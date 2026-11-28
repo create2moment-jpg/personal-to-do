@@ -128,6 +128,34 @@ class BoardService:
             uow.commit()
         return board
 
+    def import_board(self, title: str, items: Sequence[Mapping[str, Any]], source: str) -> Board:
+        """Create a board from imported items (e.g. Miro). Arrows refer to items by list index
+        (``_from``/``_to``); frames go to the back so stickies stay visible."""
+        if len(items) > MAX_ITEMS:
+            raise ValidationError(f"a board holds at most {MAX_ITEMS} items")
+        now = self._clock.now()
+        board = Board(new_id(), title, now, now)
+        ids = [new_id() for _ in items]
+        order = sorted(range(len(items)), key=lambda i: (items[i].get("kind") != "frame", i))
+        with self._uow() as uow:
+            uow.boards.add(board)
+            for z, n in enumerate(order):
+                raw = items[n]
+                values = {k: raw[k] for k in ITEM_FIELDS if k in raw}
+                if raw.get("kind") == "connector":
+                    values["from_id"] = ids[int(raw["_from"])]
+                    values["to_id"] = ids[int(raw["_to"])]
+                values["z"] = float(z)
+                uow.boards.upsert_item(
+                    BoardItem(ids[n], board.id, created_at=now, updated_at=now, **values)
+                )
+            uow.boards.reindex(board.id)
+            uow.audit.record(
+                "board", board.id, "import", details={"source": source, "items": len(items)}
+            )
+            uow.commit()
+        return board
+
     def get(self, board_id: str) -> BoardView:
         with self._uow() as uow:
             board = self._require(uow, board_id)

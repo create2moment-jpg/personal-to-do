@@ -192,3 +192,41 @@ def test_drawings_images_and_search(client: TestClient) -> None:
     client.delete(f"/api/boards/{bid}")
     hits = client.get("/api/search", params={"q": "kafka bottleneck"}).json()
     assert not any(h["entity_type"] == "board" for h in hits)
+
+
+def test_import_miro_board(client: TestClient) -> None:
+    import json
+
+    items = {
+        "data": [
+            {
+                "id": "a",
+                "type": "sticky_note",
+                "data": {"content": "Alpha idea"},
+                "position": {"x": 0, "y": 0},
+            },
+            {
+                "id": "b",
+                "type": "text",
+                "data": {"content": "Beta"},
+                "position": {"x": 300, "y": 0},
+            },
+            {"id": "k", "type": "connector", "startItem": {"id": "a"}, "endItem": {"id": "b"}},
+        ]
+    }
+    r = client.post("/api/boards/import?filename=Plan.json", content=json.dumps(items))
+    assert r.status_code == 201, r.text
+    body = r.json()
+    assert body["imported"] == 3 and body["board"]["title"] == "Plan"
+    view = client.get(f"/api/boards/{body['board']['id']}").json()
+    kinds = sorted(i["kind"] for i in view["items"])
+    assert kinds == ["connector", "sticky", "text"]
+    arrow = next(i for i in view["items"] if i["kind"] == "connector")
+    ids = {i["id"] for i in view["items"]}
+    assert arrow["from_id"] in ids and arrow["to_id"] in ids
+    assert client.get("/api/search", params={"q": "Alpha"}).status_code == 200
+
+    r = client.post("/api/boards/import?filename=Old.rtb", content=b"not a zip")
+    assert r.status_code == 422 and "Export to CSV" in r.text
+    r = client.post("/api/boards/import?filename=Empty.csv", content=b"Content\n")
+    assert r.status_code == 422

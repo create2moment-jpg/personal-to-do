@@ -114,3 +114,31 @@ test("boards: freehand pen, images, and board text in global search", async ({ p
   await page.locator("[cmdk-item]", { hasText: "Quokka planning" }).first().click();
   await expect(page).toHaveURL(/#\/boards\//);
 });
+
+test("boards: import a Miro CSV, paste text as stickies, unreadable .rtb explains what to do", async ({ page }) => {
+  await page.setViewportSize({ width: 1500, height: 950 });
+  await page.goto("/#/boards");
+  const csv = "Content,Tags\nCall the supplier,ops\nBook the review room,\nDraft the Q3 plan,\n";
+  await page.getByLabel("Import a Miro file").setInputFiles({ name: "Miro retro.csv", mimeType: "text/csv", buffer: Buffer.from(csv) });
+  await expect(page.getByLabel("Board title")).toHaveValue("Miro retro");
+  await expect(page.locator(".b-sticky")).toHaveCount(3);
+  await expect(page.locator(".b-sticky", { hasText: "Call the supplier" })).toContainText("#ops");
+  await expect(page.locator(".board-save")).toHaveText("Saved");
+
+  // paste a list copied from elsewhere: one sticky per line, bullets dropped
+  await canvas(page).click({ position: { x: 900, y: 600 } });
+  await page.evaluate(() => {
+    const dt = new DataTransfer();
+    dt.setData("text/plain", "- Follow up with legal\n- Send the deck\n");
+    window.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt }));
+  });
+  await expect(page.locator(".b-sticky")).toHaveCount(5);
+  await expect(page.locator(".b-sticky", { hasText: "Send the deck" })).toBeVisible();
+  await expect(page.locator(".board-save")).toHaveText("Saved");
+  await page.reload();
+  await expect(page.locator(".b-sticky", { hasText: "Follow up with legal" })).toBeVisible();
+
+  await page.goto("/#/boards");
+  await page.getByLabel("Import a Miro file").setInputFiles({ name: "Old board.rtb", mimeType: "application/octet-stream", buffer: Buffer.from("not readable") });
+  await expect(page.getByText(/Export to CSV/)).toBeVisible();
+});

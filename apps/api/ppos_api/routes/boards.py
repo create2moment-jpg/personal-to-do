@@ -10,7 +10,9 @@ from fastapi import APIRouter, Request, Response, status
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
+from ppos.domain import miro_import
 from ppos.domain.boards import TEMPLATES, Board
+from ppos.shared.errors import ValidationError
 from ppos_api.deps import ContainerDep
 
 router = APIRouter(prefix="/api/boards", tags=["boards"])
@@ -120,3 +122,26 @@ async def upload_image(board_id: str, request: Request, c: ContainerDep) -> dict
     data = await request.body()
     name = await run_in_threadpool(c.boards.save_image, board_id, data)
     return {"name": name, "url": f"/api/boards/files/{name}"}
+
+
+MAX_IMPORT = 100 * 1024 * 1024
+
+
+@router.post("/import", status_code=status.HTTP_201_CREATED)
+async def import_board(filename: str, request: Request, c: ContainerDep) -> dict[str, Any]:
+    """Import a Miro board: CSV export, item JSON, or a .rtb backup when it is readable."""
+    data = await request.body()
+    if len(data) > MAX_IMPORT:
+        raise ValidationError("the file is larger than 100 MB")
+    parsed = await run_in_threadpool(miro_import.parse, filename, data)
+    if not parsed.items:
+        raise ValidationError("nothing to import was found in this file")
+    board = await run_in_threadpool(
+        c.boards.import_board, parsed.title, parsed.items, parsed.source
+    )
+    return {
+        "board": _board(board, len(parsed.items)).model_dump(mode="json"),
+        "imported": len(parsed.items),
+        "skipped": parsed.skipped,
+        "source": parsed.source,
+    }

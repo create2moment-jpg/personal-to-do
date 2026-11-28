@@ -259,6 +259,12 @@ export const api = {
   updateBoard: (id: string, changes: { title?: string; emoji?: string | null; viewport?: { x: number; y: number; zoom: number } }) => request<BoardMeta>("PATCH", `/api/boards/${id}`, changes),
   deleteBoard: (id: string) => request<void>("DELETE", `/api/boards/${id}`),
   boardChanges: (id: string, upserts: BoardItem[], deletes: string[]) => request<{ version: number }>("POST", `/api/boards/${id}/changes`, { upserts, deletes }),
+  importBoard: async (file: File) => {
+    const res = await fetch(`/api/boards/import?filename=${encodeURIComponent(file.name)}`, { method: "POST", body: file });
+    const data = (await res.json()) as { board: BoardMeta; imported: number; skipped: number; source: string; detail?: unknown };
+    if (!res.ok) throw new ApiError(res.status, typeof data.detail === "string" ? data.detail : res.statusText);
+    return data;
+  },
   boardImage: async (id: string, file: Blob) => {
     const res = await fetch(`/api/boards/${id}/images`, { method: "POST", body: file });
     const data = (await res.json()) as { name?: string; url?: string; detail?: string };

@@ -154,7 +154,16 @@ press `c` and type `Prep review #demo !1 ~45m @tomorrow`, press `⌘K`, open Not
   retrospective, SWOT, weekly planning, mind map. Freehand **pen** (P) and
   **images** (button, paste or drop — stored locally). Board text shows up in
   ⌘K search. Keys: V select, H pan, S sticky, T text, R shape, F frame, L arrow,
-  P pen.
+  P pen. **Paste text** (a list from an email, a doc or Miro) and each line
+  becomes a sticky.
+  **Import from Miro** (Boards → Import from Miro): a Miro **CSV** export of
+  stickies or cards (one sticky per row, tags kept), or Miro **board JSON**
+  (its REST API item format: stickies, text, shapes, frames, cards and arrows
+  keep their positions and colours). Miro's **.rtb backup** is a private
+  format that only Miro can restore; it is imported only if it contains
+  readable board JSON. Otherwise the app tells you to export CSV from Miro.
+  Images and embeds are counted as skipped. Real-time collaboration, comments
+  and voting are not included: boards stay on this machine.
 - **Workflows** (`g f`): multi-step helpers that propose a checklist you
   approve — **Plan my week** (fits overdue, due and sprint work into each
   day's free capacity, never after a due date; objectives from your goals),

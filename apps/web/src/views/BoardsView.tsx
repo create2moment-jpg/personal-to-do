@@ -11,6 +11,7 @@ import {
   Hand,
   LayoutDashboard,
   Link2,
+  Loader2,
   ListTodo,
   Maximize,
   Minus,
@@ -25,6 +26,7 @@ import {
   Trash2,
   Type,
   Undo2,
+  Upload,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -62,6 +64,23 @@ function BoardList() {
     void qc.invalidateQueries({ queryKey: ["boards"] });
     ui.navigate("boards", b.id);
   };
+  const importInput = useRef<HTMLInputElement>(null);
+  const [importing, setImporting] = useState(false);
+  const importFile = async (f: File) => {
+    setImporting(true);
+    try {
+      const r = await api.importBoard(f);
+      void qc.invalidateQueries({ queryKey: ["boards"] });
+      toast.success(`Imported ${r.imported} item${r.imported === 1 ? "" : "s"} from ${r.source}`, {
+        description: r.skipped ? `${r.skipped} item(s) such as images or embeds could not be brought over.` : undefined,
+      });
+      ui.navigate("boards", r.board.id);
+    } catch (e) {
+      toast.error("Could not import", { description: (e as Error).message, duration: 15_000 });
+    } finally {
+      setImporting(false);
+    }
+  };
   return (
     <div className="page">
       <header className="page-head">
@@ -78,6 +97,22 @@ function BoardList() {
             <span>{name}</span>
           </button>
         ))}
+        <button className="card board-template" disabled={importing} onClick={() => importInput.current?.click()} title="Miro: CSV export of stickies or cards, board JSON, or a .rtb backup (when readable)">
+          {importing ? <Loader2 size={18} className="spin" /> : <Upload size={18} />}
+          <span>Import from Miro</span>
+        </button>
+        <input
+          ref={importInput}
+          type="file"
+          hidden
+          accept=".csv,.json,.rtb,.zip"
+          aria-label="Import a Miro file"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            e.target.value = "";
+            if (f) void importFile(f);
+          }}
+        />
       </div>
       <div className="section-label" style={{ marginTop: 22 }}>
         Your boards
@@ -531,10 +566,36 @@ function BoardCanvas({ boardId }: { boardId: string }) {
       if (file) {
         e.preventDefault();
         void placeImage(file);
+        return;
       }
+      // Text (e.g. a list copied from Miro, a doc or an email): one sticky per line, in a grid.
+      const lines = (e.clipboardData?.getData("text/plain") ?? "")
+        .split(/\r?\n/)
+        .map((l) => l.replace(/^\s*(?:[-*•]|\d+[.)]|\[[ xX]\])\s+/, "").trim())
+        .filter(Boolean)
+        .slice(0, 200);
+      if (!lines.length) return;
+      e.preventDefault();
+      const r = stage.current!.getBoundingClientRect();
+      const c = toWorld(r.left + r.width / 2, r.top + r.height / 2);
+      const cols = Math.min(lines.length, 5);
+      const [w, h] = DEFAULT_SIZE.sticky;
+      const x0 = snap(c.x - (cols * (w + 20)) / 2, true);
+      const y0 = snap(c.y - h / 2, true);
+      let z = topZ();
+      const made: BoardItem[] = lines.map((text, n) => ({ id: newId(), kind: "sticky", x: x0 + (n % cols) * (w + 20), y: y0 + Math.floor(n / cols) * (h + 20), w, h, z: z++, text: text.slice(0, 10_000), color: "yellow", style: {}, ref_type: null, ref_id: null, from_id: null, to_id: null }));
+      commit([...itemsRef.current, ...made]);
+      setSel(new Set(made.map((i) => i.id)));
+      if (made.length > 1) toast.success(`${made.length} stickies added`);
     };
+    // copying something in another app replaces what was copied on the board
+    const onBlur = () => (clipboard.current = []);
     window.addEventListener("paste", onPaste);
-    return () => window.removeEventListener("paste", onPaste);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      window.removeEventListener("paste", onPaste);
+      window.removeEventListener("blur", onBlur);
+    };
   });
 
   if (!meta) return <div className="page faint">Loading board…</div>;
