@@ -109,7 +109,8 @@ press `c` and type `Prep review #demo !1 ~45m @tomorrow`, press `⌘K`, open Not
   note's kind to Template and use `{{date}}`, `{{weekday}}`, `{{title}}`.
   **Markdown vault:** export every note as an Obsidian-compatible zip (one
   `.md` per note, front matter, `[[links]]` intact), or import a vault / `.md`
-  files — identical notes are skipped.
+  files — identical notes are skipped. **Boards in notes:** `[[board:Name]]`
+  shows a live preview of that board under the note.
   **Improve** rewrites the selection or the whole note with your local model
   (clearer, shorter, structured, grammar, professional) — you review a diff,
   and accepting keeps the previous text in History.

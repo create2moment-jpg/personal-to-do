@@ -22,6 +22,7 @@ from ppos.domain.wikilinks import (
 from ppos.shared.clock import Clock, new_id
 from ppos.shared.errors import NotFoundError, ValidationError
 
+BOARD_PREFIX = "board:"  # [[board:Title]] embeds a whiteboard in a note
 NOTE_EDITABLE_FIELDS = frozenset({"title", "body", "kind", "project_id", "note_date", "tags"})
 
 
@@ -205,6 +206,8 @@ class NoteService:
             by_key = _resolver(uow)
             outgoing = []
             for key, target, heading, alias in uow.notes.links_from(note.id):
+                if key.startswith(BOARD_PREFIX):
+                    continue  # [[board:…]] embeds are shown as board previews, not note links
                 hit = by_key.get(key)
                 outgoing.append(
                     {
@@ -270,6 +273,8 @@ class NoteService:
             edges: set[tuple[str, str]] = set()
             ghosts: dict[str, str] = {}
             for source_id, key in uow.notes.all_links():
+                if key.startswith(BOARD_PREFIX):
+                    continue
                 hit = by_key.get(key)
                 if hit:
                     if hit[0] != source_id:

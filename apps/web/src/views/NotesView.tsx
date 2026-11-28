@@ -13,6 +13,7 @@ import { NoteAssist } from "../components/NoteAssist";
 import { NoteConnections } from "../components/NoteConnections";
 import { NoteGraph } from "../components/NoteGraph";
 import { refreshWikiLinks, titleKey, WikiLink, type WikiLinkStorage } from "../components/wikilink";
+import { toSvg } from "../lib/board";
 import StarterKit from "@tiptap/starter-kit";
 import { motion } from "framer-motion";
 import {
@@ -40,6 +41,7 @@ import {
   FolderKanban,
   GraduationCap,
   LayoutTemplate,
+  LayoutDashboard,
   FolderSync,
   Network,
   type LucideIcon,
@@ -74,6 +76,14 @@ function useOpenByTitle() {
   const ui = useUi();
   const qc = useQueryClient();
   return async (title: string) => {
+    if (title.toLowerCase().startsWith("board:")) {
+      const name = title.slice(6).trim();
+      const boards = qc.getQueryData<{ id: string; title: string }[]>(["boards"]) ?? (await api.boards());
+      const b = boards.find((x) => titleKey(x.title) === titleKey(name));
+      if (b) return ui.navigate("boards", b.id);
+      toast.error(`No board called “${name}”`, { description: "Create it in Boards, or fix the link." });
+      return;
+    }
     const titles = qc.getQueryData<{ id: string; title: string }[]>(["note-titles"]) ?? (await api.noteTitles());
     const hit = titles.find((t) => titleKey(t.title) === titleKey(title));
     if (hit) return ui.navigate("notes", hit.id);
@@ -223,7 +233,12 @@ function NoteEditor({ noteId }: { noteId: string }) {
 
   const { data: aiStatus } = useQuery({ queryKey: ["ai-status"], queryFn: api.aiStatus, staleTime: 60_000 });
   const { data: titlesData } = useQuery({ queryKey: ["note-titles"], queryFn: api.noteTitles, staleTime: 30_000 });
-  const titles = useMemo(() => titlesData ?? [], [titlesData]);
+  const { data: boardsData } = useQuery({ queryKey: ["boards"], queryFn: api.boards, staleTime: 60_000 });
+  // boards take part in [[ ]] as "board:<title>" — autocomplete, colours and clicks all just work
+  const titles = useMemo(
+    () => [...(titlesData ?? []), ...(boardsData ?? []).map((b) => ({ id: `board:${b.id}`, title: `board:${b.title}`, kind: "board", updated_at: b.updated_at }))],
+    [titlesData, boardsData],
+  );
   const openByTitle = useOpenByTitle();
   const openRef = useRef(openByTitle);
   openRef.current = openByTitle;
@@ -431,6 +446,7 @@ function NoteEditor({ noteId }: { noteId: string }) {
             {!suggest.query.trim() && matches.length === 0 && <div className="faint">Type a note title…</div>}
           </div>
         )}
+        <BoardEmbeds body={note.body} />
         <NoteConnections
           noteId={note.id}
           onOpenNote={(id) => {
@@ -643,5 +659,36 @@ function VaultMenu() {
         </div>
       )}
     </span>
+  );
+}
+
+/** [[board:Title]] in a note: a live, clickable preview of that board under the text. */
+function BoardEmbeds({ body }: { body: string }) {
+  const ui = useUi();
+  const { data: boards = [] } = useQuery({ queryKey: ["boards"], queryFn: api.boards, staleTime: 60_000 });
+  const names = [...new Set([...body.replace(/\\([[\]|])/g, "$1").matchAll(/\[\[board:([^\]|#]+)/gi)].map((m) => titleKey(m[1]!)))];
+  const found = names.map((n) => boards.find((b) => titleKey(b.title) === n)).filter((b): b is NonNullable<typeof b> => !!b);
+  if (!found.length) return null;
+  return (
+    <section className="board-embeds" aria-label="Boards in this note">
+      {found.map((b) => (
+        <BoardPreview key={b.id} id={b.id} onOpen={() => ui.navigate("boards", b.id)} />
+      ))}
+    </section>
+  );
+}
+
+function BoardPreview({ id, onOpen }: { id: string; onOpen: () => void }) {
+  const { data } = useQuery({ queryKey: ["board", id], queryFn: () => api.board(id), staleTime: 30_000 });
+  if (!data) return null;
+  const src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(toSvg(data.items, data.refs, data.board.title))}`;
+  return (
+    <button className="board-embed" onClick={onOpen} title={`Open the board “${data.board.title}”`}>
+      <span className="board-embed-title">
+        <LayoutDashboard size={13} /> {data.board.title}
+        <span className="faint"> · {data.items.length} items</span>
+      </span>
+      {data.items.length ? <img src={src} alt={`Preview of the board ${data.board.title}`} /> : <span className="faint">Empty board</span>}
+    </button>
   );
 }

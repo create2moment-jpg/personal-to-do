@@ -564,6 +564,16 @@ function BoardCanvas({ boardId }: { boardId: string }) {
           {saveState === "saved" ? "Saved" : saveState === "saving" ? "Saving…" : saveState === "dirty" ? "Unsaved changes…" : "Not saved"}
         </span>
         <div style={{ marginLeft: "auto", display: "flex", gap: 4 }}>
+          <button
+            className="btn sm ghost"
+            title="Copy a link to paste into a note — the note then shows this board"
+            onClick={async () => {
+              await navigator.clipboard.writeText(`[[board:${meta.title}]]`).catch(() => undefined);
+              toast.success("Link copied", { description: `Paste [[board:${meta.title}]] into any note.` });
+            }}
+          >
+            <Copy /> Link for a note
+          </button>
           <button className="btn sm ghost" onClick={() => imageInput.current?.click()} title="Add an image (or paste / drop one on the board)">
             <ImagePlus /> Image
           </button>

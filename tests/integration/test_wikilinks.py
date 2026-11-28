@@ -65,3 +65,11 @@ def test_wikilink_api(client: TestClient) -> None:
     r = client.patch(f"/api/notes/{t['id']}", json={"title": "Eval suite"}).json()
     assert r["links_updated"] == 1
     assert client.get(f"/api/notes/{s['id']}").json()["body"] == "see [[Eval suite]]"
+
+
+def test_board_embeds_are_not_note_links(container: Container) -> None:
+    n = container.notes
+    note = n.create(title="Retro notes", body="See [[board:Sprint 12 retro]] and [[Ideas]].")
+    out = n.connections(note.id)["outgoing"]
+    assert [o["title"] for o in out] == ["Ideas"]
+    assert not any(str(x["id"]).startswith("ghost:board") for x in n.graph()["nodes"])
