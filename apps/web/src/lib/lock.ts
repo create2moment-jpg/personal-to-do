@@ -1,0 +1,73 @@
+import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
+import { api } from "./api";
+
+export interface LockStatus {
+  configured: boolean;
+  unlocked: boolean;
+  seconds_left: number;
+  idle_minutes: number;
+  idle_choices: number[];
+}
+
+const ASK = "ppos-unlock-ask";
+const DONE = "ppos-unlock-done";
+
+/** Show the unlock (or first-time set-up) dialog; resolves true once unlocked. */
+export function requestUnlock(reason?: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    const done = (e: Event) => {
+      window.removeEventListener(DONE, done);
+      resolve((e as CustomEvent<boolean>).detail);
+    };
+    window.addEventListener(DONE, done);
+    window.dispatchEvent(new CustomEvent(ASK, { detail: reason ?? "" }));
+  });
+}
+
+/** Unlocked already? Otherwise ask. */
+export async function ensureUnlocked(reason?: string): Promise<boolean> {
+  const s = await api.lockStatus().catch(() => null);
+  if (s?.unlocked) return true;
+  return requestUnlock(reason);
+}
+
+export const onUnlockAsked = (fn: (reason: string) => void) => {
+  const h = (e: Event) => fn((e as CustomEvent<string>).detail);
+  window.addEventListener(ASK, h);
+  return () => window.removeEventListener(ASK, h);
+};
+export const finishUnlock = (ok: boolean) => window.dispatchEvent(new CustomEvent(DONE, { detail: ok }));
+
+const UNLOCKED = "ppos-unlocked";
+export const onUnlocked = (fn: () => void) => {
+  window.addEventListener(UNLOCKED, fn);
+  return () => window.removeEventListener(UNLOCKED, fn);
+};
+export const announceUnlocked = () => window.dispatchEvent(new Event(UNLOCKED));
+
+/** Forget decrypted content held in the page's cache (after "Lock now" or the idle timeout). */
+export function forgetLockedContent(qc: QueryClient) {
+  // reset (not just invalidate): drops decrypted data, and open views fetch again
+  void qc.resetQueries({
+    predicate: (q) => ["note", "versions", "board"].includes(String(q.queryKey[0])),
+  });
+  for (const k of ["notes", "boards", "note-connections", "lock"]) void qc.invalidateQueries({ queryKey: [k] });
+}
+
+export function useLockStatus() {
+  const qc = useQueryClient();
+  const q = useQuery({
+    queryKey: ["lock"],
+    queryFn: api.lockStatus,
+    refetchInterval: 15_000,
+    staleTime: 5_000,
+  });
+  const was = useRef<boolean | undefined>(undefined);
+  useEffect(() => {
+    const now = q.data?.unlocked;
+    if (was.current === true && now === false) forgetLockedContent(qc); // timed out on the server
+    was.current = now;
+  }, [q.data?.unlocked, qc]);
+  return q;
+}

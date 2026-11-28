@@ -24,6 +24,7 @@ class BoardOut(BaseModel):
     emoji: str | None
     viewport: dict[str, float]
     version: int
+    locked: bool = False
     created_at: datetime
     updated_at: datetime
     item_count: int = 0
@@ -145,3 +146,14 @@ async def import_board(filename: str, request: Request, c: ContainerDep) -> dict
         "skipped": parsed.skipped,
         "source": parsed.source,
     }
+
+
+@router.post("/{board_id}/lock", response_model=BoardOut)
+def lock_board(board_id: str, c: ContainerDep) -> BoardOut:
+    """Encrypt this board's text with the lock password (the lock must be open)."""
+    return _board(c.boards.lock(board_id))
+
+
+@router.delete("/{board_id}/lock", response_model=BoardOut)
+def remove_board_lock(board_id: str, c: ContainerDep) -> BoardOut:
+    return _board(c.boards.remove_lock(board_id))

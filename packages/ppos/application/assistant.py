@@ -129,7 +129,8 @@ class AssistantService:
         """key -> (title, text) for everything worth searching by meaning."""
         out: dict[str, tuple[str, str]] = {}
         for n in uow.notes.find(NoteQuery(limit=5000)):
-            out[f"note:{n.id}"] = (n.title, n.body)
+            if not n.locked:  # locked notes are never read by the AI
+                out[f"note:{n.id}"] = (n.title, n.body)
         for b in uow.books.books():
             for node in uow.books.nodes(b.id):
                 if node.body.strip():
@@ -244,7 +245,7 @@ class AssistantService:
             for key in keys:
                 kind, _, oid = key.partition(":")
                 src: Source | None = None
-                if kind == "note" and (n := uow.notes.get(oid)):
+                if kind == "note" and (n := uow.notes.get(oid)) and not n.locked:
                     src = Source("note", oid, n.title or "Untitled note", n.body, f"notes/{oid}")
                 elif kind == "page" and (p := uow.books.get_node(oid)):
                     src = Source("page", oid, p.title or "Prompt", p.body, f"book/{oid}")

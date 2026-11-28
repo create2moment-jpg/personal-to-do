@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from datetime import date, timedelta
 from typing import Any
 
+from ppos.application.locking import LockService
 from ppos.application.ports import NoteQuery, UnitOfWork, UnitOfWorkFactory
 from ppos.domain.notes import EntityType, Link, Note, NoteKind, NoteVersion
 from ppos.domain.tasks import normalize_tags
@@ -20,7 +21,7 @@ from ppos.domain.wikilinks import (
     unlinked_mentions,
 )
 from ppos.shared.clock import Clock, new_id
-from ppos.shared.errors import NotFoundError, ValidationError
+from ppos.shared.errors import LockedError, NotFoundError, ValidationError
 
 BOARD_PREFIX = "board:"  # [[board:Title]] embeds a whiteboard in a note
 NOTE_EDITABLE_FIELDS = frozenset({"title", "body", "kind", "project_id", "note_date", "tags"})
@@ -28,15 +29,87 @@ NOTE_EDITABLE_FIELDS = frozenset({"title", "body", "kind", "project_id", "note_d
 
 class NoteService:
     def __init__(
-        self, uow_factory: UnitOfWorkFactory, clock: Clock, snapshot_interval: timedelta
+        self,
+        uow_factory: UnitOfWorkFactory,
+        clock: Clock,
+        snapshot_interval: timedelta,
+        locks: LockService | None = None,
     ) -> None:
         self._uow = uow_factory
         self._clock = clock
         self._interval = snapshot_interval
+        self._locks = locks
+
+    # ---------------------------------------------------------------- locking
+    def _lock_service(self) -> LockService:
+        if self._locks is None:
+            raise LockedError("locking is not available")
+        return self._locks
+
+    def _open(self, uow: UnitOfWork, note: Note) -> Note:
+        """Decrypt a locked note's body (requires the lock to be open)."""
+        if note.locked:
+            note.body = self._lock_service().open(f"note:{note.id}", uow.notes.sealed_body(note.id))
+            note.sealed = False
+        return note
+
+    def _visible(self, uow: UnitOfWork, note: Note) -> Note:
+        """Decrypt when the lock is open; otherwise the body stays hidden."""
+        if note.locked and self._locks is not None and self._locks.is_unlocked():
+            return self._open(uow, note)
+        return note
+
+    def _version_body(self, note: Note, v: NoteVersion) -> NoteVersion:
+        if not note.locked:
+            return v
+        body = self._lock_service().open(f"note:{note.id}@{v.version}", v.body)
+        return NoteVersion(v.note_id, v.version, v.title, body, v.created_at)
+
+    def _save_locked(self, uow: UnitOfWork, note: Note, at: Any) -> None:
+        locks = self._lock_service()
+        uow.notes.set_body(note.id, locks.seal(f"note:{note.id}", note.body), True)
+        sealed = locks.seal(f"note:{note.id}@{note.version}", note.body)
+        uow.notes.add_version(NoteVersion(note.id, note.version, note.title, sealed, at))
+
+    def lock(self, note_id: str) -> Note:
+        """Encrypt this note's body and history; it leaves search, links, AI and exports."""
+        locks = self._lock_service()
+        locks.key()  # must be set up and open
+        with self._uow() as uow:
+            note = _require_note(uow, note_id)
+            if note.locked:
+                return self._open(uow, note)
+            for v in uow.notes.versions(note_id):
+                uow.notes.set_version_body(
+                    note_id, v.version, locks.seal(f"note:{note_id}@{v.version}", v.body)
+                )
+            uow.notes.set_body(note_id, locks.seal(f"note:{note_id}", note.body), True)
+            uow.notes.replace_links(note_id, [])
+            uow.embeddings.delete(f"note:{note_id}")
+            uow.audit.record("note", note_id, "lock", details={"title": note.title})
+            uow.commit()
+            note.locked, note.sealed = True, False
+            return note
+
+    def remove_lock(self, note_id: str) -> Note:
+        """Decrypt the note back to normal storage (needs the lock open)."""
+        with self._uow() as uow:
+            note = _require_note(uow, note_id)
+            if not note.locked:
+                return note
+            self._open(uow, note)
+            for v in uow.notes.versions(note_id):
+                uow.notes.set_version_body(note_id, v.version, self._version_body(note, v).body)
+            uow.notes.set_body(note_id, note.body, False)
+            note.locked = False
+            _index_links(uow, note)
+            uow.audit.record("note", note_id, "unlock", details={"title": note.title})
+            uow.commit()
+            return note
 
     def get(self, note_id: str) -> Note:
         with self._uow() as uow:
-            return _require_note(uow, note_id)
+            return self._visible(uow, _require_note(uow, note_id))
 
     def find(self, query: NoteQuery) -> list[Note]:
         with self._uow() as uow:
@@ -83,7 +156,7 @@ class NoteService:
             raise ValidationError(f"fields not editable: {sorted(unknown)}")
         now = self._clock.now()
         with self._uow() as uow:
-            note = _require_note(uow, note_id)
+            note = self._open(uow, _require_note(uow, note_id))
             old_title = note.title
             content_changed = any(
                 k in changes and changes[k] != getattr(note, k) for k in ("title", "body")
@@ -102,7 +175,10 @@ class NoteService:
             note.updated_at = now
             Note.__post_init__(note)  # re-validate size limits etc.
             uow.notes.update(note)
-            if content_changed:
+            if note.locked:
+                if content_changed:
+                    self._save_locked(uow, note, now)
+            elif content_changed:
                 uow.notes.add_version(_snapshot(note, now))  # upsert (note_id, version)
                 _index_links(uow, note)
             if "title" in changes and title_key(old_title) != title_key(note.title):
@@ -118,15 +194,16 @@ class NoteService:
 
     def versions(self, note_id: str) -> list[NoteVersion]:
         with self._uow() as uow:
-            _require_note(uow, note_id)
-            return uow.notes.versions(note_id)
+            note = _require_note(uow, note_id)
+            return [self._version_body(note, v) for v in uow.notes.versions(note_id)]
 
     def get_version(self, note_id: str, version: int) -> NoteVersion:
         with self._uow() as uow:
+            note = _require_note(uow, note_id)
             found = uow.notes.get_version(note_id, version)
             if found is None:
                 raise NotFoundError("note version", f"{note_id}@{version}")
-            return found
+            return self._version_body(note, found)
 
     def restore(self, note_id: str, version: int) -> Note:
         """Restoring creates a *new* version; history is append-only."""
@@ -136,6 +213,8 @@ class NoteService:
     def delete(self, note_id: str) -> None:
         with self._uow() as uow:
             note = _require_note(uow, note_id)
+            if note.locked:
+                self._lock_service().key()  # deleting locked content needs the password too
             uow.notes.delete(note_id)
             uow.links.delete_for_entity(EntityType.NOTE, note_id)
             uow.audit.record("note", note_id, "delete", details={"title": note.title})
@@ -162,7 +241,7 @@ class NoteService:
         changed = 0
         for source_id in uow.notes.sources_linking(old_key):
             src = note if source_id == note.id else uow.notes.get(source_id)
-            if src is None:
+            if src is None or src.locked:
                 continue
             body, count = rename_links(src.body, old_title, note.title)
             if not count:
@@ -202,7 +281,7 @@ class NoteService:
     def connections(self, note_id: str) -> dict[str, Any]:
         """Outgoing links, backlinks (with context) and unlinked mentions of a note."""
         with self._uow() as uow:
-            note = _require_note(uow, note_id)
+            note = self._visible(uow, _require_note(uow, note_id))
             by_key = _resolver(uow)
             outgoing = []
             for key, target, heading, alias in uow.notes.links_from(note.id):
@@ -260,6 +339,8 @@ class NoteService:
         """Turn the first unlinked mention of this note's title in ``source_id`` into a link."""
         target = self.get(note_id)
         source = self.get(source_id)
+        if source.locked:
+            raise LockedError("that note is locked")
         body = link_first_mention(source.body, target.title)
         if body is None:
             raise ValidationError(f"no unlinked mention of “{target.title}” in that note")
@@ -312,6 +393,8 @@ class NoteService:
 
     def from_template(self, template_id: str, title: str = "") -> Note:
         tpl = self.get(template_id)
+        if tpl.sealed:
+            raise LockedError("that template is locked — unlock it first")
         if tpl.kind != NoteKind.TEMPLATE:
             raise ValidationError("that note is not a template")
         today = self._clock.today()

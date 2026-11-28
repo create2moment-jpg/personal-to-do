@@ -20,6 +20,7 @@ import { CareerView } from "./views/CareerView";
 import { GoalsView } from "./views/GoalsView";
 import { InsightsView } from "./views/InsightsView";
 import { ScheduledWorkflowRunner, WorkflowsView } from "./views/WorkflowsView";
+import { UnlockDialog } from "./components/Lock";
 import { BoardsView } from "./views/BoardsView";
 import { PeopleView } from "./views/PeopleView";
 import { useGadgetPrefs } from "./lib/gadgets";
@@ -167,6 +168,7 @@ export function App() {
         <RightRail view={view} />
         <ReminderRunner />
         <ScheduledWorkflowRunner />
+        <UnlockDialog />
       </div>
 
       <nav className="mobile-bar" aria-label="Mobile navigation">

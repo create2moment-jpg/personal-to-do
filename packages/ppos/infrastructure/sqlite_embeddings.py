@@ -32,6 +32,9 @@ class SqliteEmbeddingStore:
             self._c.execute("DELETE FROM embeddings WHERE key = ?", (k,))
         return len(stale)
 
+    def delete(self, key: str) -> None:
+        self._c.execute("DELETE FROM embeddings WHERE key = ?", (key,))
+
     def count(self, model: str) -> int:
         return int(
             self._c.execute("SELECT COUNT(*) FROM embeddings WHERE model = ?", (model,)).fetchone()[

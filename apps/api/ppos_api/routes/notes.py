@@ -153,3 +153,14 @@ def create_link(body: LinkCreate, c: ContainerDep) -> LinkOut:
 def delete_link(link_id: str, c: ContainerDep) -> Response:
     c.links.unlink(link_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/api/notes/{note_id}/lock", response_model=NoteOut)
+def lock_note(note_id: str, c: ContainerDep) -> NoteOut:
+    """Encrypt this note with the lock password (the lock must be open)."""
+    return NoteOut.model_validate(c.notes.lock(note_id))
+
+
+@router.delete("/api/notes/{note_id}/lock", response_model=NoteOut)
+def remove_note_lock(note_id: str, c: ContainerDep) -> NoteOut:
+    return NoteOut.model_validate(c.notes.remove_lock(note_id))

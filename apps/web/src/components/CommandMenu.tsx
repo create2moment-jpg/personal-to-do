@@ -1,5 +1,5 @@
 import { Command } from "cmdk";
-import { BookOpenText, CalendarPlus, FileText, Library, Keyboard, Monitor, Moon, NotebookPen, Phone, Plus, Repeat, Search, SquareCheck, Sun, LayoutDashboard, Zap, ListChecks } from "lucide-react";
+import { BookOpenText, CalendarPlus, FileText, Library, Keyboard, Monitor, Moon, NotebookPen, Phone, Plus, Repeat, Search, SquareCheck, Sun, LayoutDashboard, Zap, ListChecks, Lock } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -10,6 +10,7 @@ import { ALL_NAV } from "../lib/nav";
 import { DARK_PALETTES, type DarkPalette, loadAppearance, setAppearance } from "../lib/theme";
 import type { DocHit, SearchHit } from "../lib/types";
 import { useUi } from "../lib/ui-store";
+import { lockNow } from "./Lock";
 import { Dialog, Keys, Kbd } from "./primitives";
 
 export function CommandMenu({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -145,6 +146,9 @@ function MenuBody({ onClose }: { onClose: () => void }) {
           </Command.Item>
           <Command.Item value="checklists templates release onboarding" onSelect={run(() => ui.openChecklists())}>
             <ListChecks /> Checklists…
+          </Command.Item>
+          <Command.Item value="lock now locked notes boards password" onSelect={run(() => void lockNow(qc).catch((e: Error) => toast.error(e.message)))}>
+            <Lock /> Lock now
           </Command.Item>
           <Command.Item value="log a call" onSelect={run(() => ui.openLogCall())}>
             <Phone /> Log a call

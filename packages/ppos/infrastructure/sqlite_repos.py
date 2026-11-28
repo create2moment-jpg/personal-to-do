@@ -26,6 +26,7 @@ from ppos.infrastructure.sqlite_embeddings import SqliteEmbeddingStore
 from ppos.infrastructure.sqlite_facts import SqliteFactRepository
 from ppos.infrastructure.sqlite_goals import SqliteGoalRepository
 from ppos.infrastructure.sqlite_habits import SqliteHabitRepository
+from ppos.infrastructure.sqlite_locks import SqliteLockKeyRepository
 from ppos.infrastructure.sqlite_planning import (
     SqliteMeetingRepository,
     SqlitePeopleRepository,
@@ -307,8 +308,10 @@ class SqliteNoteRepository:
     def _from(row: sqlite3.Row) -> Note:
         created, updated = _dt(row["created_at"]), _dt(row["updated_at"])
         assert created is not None and updated is not None
+        locked = bool(row["locked"])
         return Note(
-            id=row["id"], title=row["title"], body=row["body"], kind=NoteKind(row["kind"]),
+            id=row["id"], title=row["title"], body="" if locked else row["body"],
+            kind=NoteKind(row["kind"]), locked=locked, sealed=locked,
             project_id=row["project_id"], note_date=_d(row["note_date"]),
             tags=json.loads(row["tags"]), version=row["version"],
             last_snapshot_at=_dt(row["last_snapshot_at"]), created_at=created, updated_at=updated,
@@ -328,13 +331,30 @@ class SqliteNoteRepository:
         return self._from(row) if row else None
 
     def update(self, note: Note) -> None:
+        # A locked note's body column holds ciphertext and changes only through set_body.
+        body = "" if note.locked else ", body=?"
         self._c.execute(
-            "UPDATE notes SET title=?, body=?, kind=?, project_id=?, note_date=?, tags=?,"
-            " version=?, last_snapshot_at=?, updated_at=? WHERE id=?",
-            (note.title, note.body, note.kind.value, note.project_id, _ds(note.note_date),
-             json.dumps(note.tags), note.version, _ts(note.last_snapshot_at),
-             _ts(note.updated_at), note.id),
+            f"UPDATE notes SET title=?{body}, kind=?, project_id=?, note_date=?, tags=?,"
+            " version=?, last_snapshot_at=?, updated_at=? WHERE id=? AND locked = ?",
+            (note.title, *(() if note.locked else (note.body,)), note.kind.value,
+             note.project_id, _ds(note.note_date), json.dumps(note.tags), note.version,
+             _ts(note.last_snapshot_at), _ts(note.updated_at), note.id, int(note.locked)),
         )  # fmt: skip
+
+    def sealed_body(self, note_id: str) -> str:
+        row = self._c.execute("SELECT body FROM notes WHERE id = ?", (note_id,)).fetchone()
+        return str(row[0]) if row else ""
+
+    def set_body(self, note_id: str, body: str, locked: bool) -> None:
+        self._c.execute(
+            "UPDATE notes SET body = ?, locked = ? WHERE id = ?", (body, int(locked), note_id)
+        )
+
+    def set_version_body(self, note_id: str, version: int, body: str) -> None:
+        self._c.execute(
+            "UPDATE note_versions SET body = ? WHERE note_id = ? AND version = ?",
+            (body, note_id, version),
+        )
 
     def delete(self, note_id: str) -> None:
         self._c.execute("DELETE FROM notes WHERE id = ?", (note_id,))
@@ -559,6 +579,7 @@ class SqliteUnitOfWork:
         self.boards = SqliteBoardRepository(conn)
         self.checklists = SqliteChecklistRepository(conn)
         self.habits = SqliteHabitRepository(conn)
+        self.lock_keys = SqliteLockKeyRepository(conn)
 
     def commit(self) -> None:
         if self.conn.in_transaction:

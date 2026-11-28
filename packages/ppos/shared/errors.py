@@ -28,3 +28,11 @@ class DataBoundaryError(PposError):
 
 class MigrationRequiredError(PposError):
     """Database has pending migrations that must be applied explicitly."""
+
+
+class LockedError(PposError):
+    """The content is locked: unlock with the password first."""
+
+
+class TooManyAttemptsError(PposError):
+    """Too many wrong passwords in a row: wait before trying again."""

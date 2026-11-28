@@ -4,22 +4,24 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Protocol
 
+from ppos.application.locking import LockService
 from ppos.application.ports import UnitOfWork, UnitOfWorkFactory
 from ppos.application.tasks import TaskService
 from ppos.domain.boards import (
     IMAGE_NAME,
     MAX_IMAGE,
     MAX_ITEMS,
+    SEALABLE_KINDS,
     TEMPLATES,
     Board,
     BoardItem,
     image_ext,
 )
 from ppos.shared.clock import Clock, new_id
-from ppos.shared.errors import NotFoundError, ValidationError
+from ppos.shared.errors import LockedError, NotFoundError, ValidationError
 
 
 class FileStore(Protocol):
@@ -60,11 +62,62 @@ class BoardService:
         clock: Clock,
         tasks: TaskService,
         files: FileStore | None = None,
+        locks: LockService | None = None,
     ) -> None:
         self._uow = uow
         self._clock = clock
         self._tasks = tasks
         self._files = files
+        self._locks = locks
+
+    # ---------------------------------------------------------------- locking
+    def _lock_service(self) -> LockService:
+        if self._locks is None:
+            raise LockedError("locking is not available")
+        return self._locks
+
+    def _items(self, uow: UnitOfWork, board: Board) -> list[BoardItem]:
+        """Items with readable text (a locked board needs the lock open)."""
+        items = uow.boards.items(board.id)
+        if not board.locked:
+            return items
+        locks = self._lock_service()
+        return [
+            replace(i, text=locks.open(f"board:{board.id}:{i.id}", i.text))
+            if i.kind in SEALABLE_KINDS and i.text
+            else i
+            for i in items
+        ]
+
+    def _store(self, uow: UnitOfWork, board: Board, item: BoardItem) -> None:
+        if board.locked and item.kind in SEALABLE_KINDS and item.text:
+            label = f"board:{board.id}:{item.id}"
+            item = replace(item, text=self._lock_service().seal(label, item.text))
+        uow.boards.upsert_item(item)
+
+    def _set_locked(self, board_id: str, locked: bool) -> Board:
+        self._lock_service().key()  # must be set up and open
+        with self._uow() as uow:
+            board = self._require(uow, board_id)
+            if board.locked == locked:
+                return board
+            items = self._items(uow, board)  # readable text
+            board.locked = locked
+            for i in items:
+                self._store(uow, board, i)
+            board.version += 1
+            uow.boards.update(board)
+            uow.boards.reindex(board.id)
+            uow.audit.record("board", board.id, "lock" if locked else "unlock")
+            uow.commit()
+            return board
+
+    def lock(self, board_id: str) -> Board:
+        """Encrypt the board's text; it is found by its title only until unlocked."""
+        return self._set_locked(board_id, True)
+
+    def remove_lock(self, board_id: str) -> Board:
+        return self._set_locked(board_id, False)
 
     def save_image(self, board_id: str, data: bytes) -> str:
         """Store an image for a board (content-addressed); returns its file name."""
@@ -159,7 +212,7 @@ class BoardService:
     def get(self, board_id: str) -> BoardView:
         with self._uow() as uow:
             board = self._require(uow, board_id)
-            items = uow.boards.items(board_id)
+            items = self._items(uow, board)
             refs: dict[str, dict[str, Any]] = {}
             for i in items:
                 if i.kind != "card" or not i.ref_id:
@@ -180,7 +233,12 @@ class BoardService:
                 else:
                     n = uow.notes.get(i.ref_id)
                     refs[key] = (
-                        {"title": n.title, "kind": n.kind.value, "excerpt": n.body[:160]}
+                        {
+                            "title": n.title,
+                            "kind": n.kind.value,
+                            "excerpt": n.body[:160],
+                            "locked": n.locked,
+                        }
                         if n
                         else {"title": "Deleted note", "missing": True}
                     )
@@ -192,6 +250,8 @@ class BoardService:
             raise ValidationError(f"fields not editable: {sorted(unknown)}")
         with self._uow() as uow:
             b = self._require(uow, board_id)
+            if b.locked:
+                self._lock_service().key()
             for k, v in changes.items():
                 setattr(b, k, v)
             b.updated_at = self._clock.now()
@@ -204,6 +264,8 @@ class BoardService:
     def delete(self, board_id: str) -> None:
         with self._uow() as uow:
             b = self._require(uow, board_id)
+            if b.locked:
+                self._lock_service().key()  # deleting locked content needs the password too
             uow.boards.delete(board_id)
             uow.audit.record("board", board_id, "delete", details={"title": b.title})
             uow.commit()
@@ -215,7 +277,7 @@ class BoardService:
         now = self._clock.now()
         with self._uow() as uow:
             board = self._require(uow, board_id)
-            existing = {i.id: i for i in uow.boards.items(board_id)}
+            existing = {i.id: i for i in self._items(uow, board)}
             if deletes:
                 uow.boards.delete_items(board_id, list(deletes))
                 for d in deletes:
@@ -245,7 +307,7 @@ class BoardService:
                             raise ValidationError("an arrow must join items on this board")
                 if item.kind == "card":
                     self._check_ref(uow, item)
-                uow.boards.upsert_item(item)
+                self._store(uow, board, item)
             board.version += 1
             board.updated_at = now
             uow.boards.update(board)
@@ -256,8 +318,8 @@ class BoardService:
     def to_task(self, board_id: str, item_id: str) -> BoardItem:
         """Turn a sticky (or text) into a task; the item becomes a live card in place."""
         with self._uow() as uow:
-            self._require(uow, board_id)
-            item = next((i for i in uow.boards.items(board_id) if i.id == item_id), None)
+            board = self._require(uow, board_id)
+            item = next((i for i in self._items(uow, board) if i.id == item_id), None)
         if item is None:
             raise NotFoundError("board item", item_id)
         if item.kind not in ("sticky", "text"):

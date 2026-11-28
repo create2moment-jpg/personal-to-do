@@ -40,6 +40,8 @@ with a reason).
 | R-026 | Obsidian features in Notes | 2026-11-28 | done ([[wikilinks]] with autocomplete, aliases, headings; ghost links create notes; backlinks with context; unlinked mentions → link; rename updates links as versions; outline; local and global graph; templates; migration 0017) | Notes |
 | R-028 | "Add whatever adds value; keep the backlog so it is not lost" | 2026-11-28 | done — B-028 and auto-apply declined by the owner; B-037 waits for the owner's test with their own model | this file |
 | R-027 | Miro-style whiteboards | 2026-11-28 | done (infinite canvas: stickies, text, shapes, frames, attached arrows with labels, live task/note cards, sticky → task, multi-select, resize, undo/redo, copy/paste, snap, zoom/pan, SVG export, 4 templates; batched transactional saves, migration 0018) | Boards (`g o`) |
+| R-030 | "Add a lock option to lock some stuff so it can only be used with a password" | 2026-11-28 | done — notes and boards; content encrypted (not just hidden), recovery key, auto-lock, Lock now; ADR-0006, migration 0024 | Settings → Lock; Lock button in a note / board |
+| R-031 | "Do we have all the nice features from Miro and Obsidian?" | 2026-11-28 | answered — gaps listed as B-038…B-049 below for the owner to pick | this file |
 | R-029 | "Do we have Miro features? Can we import a Miro backup too?" | 2026-11-28 | done — Miro CSV and board JSON import; .rtb is imported when it holds readable JSON, otherwise a clear "export CSV" message (it is Miro's private format); pasted text becomes stickies. Not included: real-time collaboration, comments, voting | Boards → Import from Miro |
 | B-013 | Periodic reviews: monthly, bi-monthly, quarterly, annual — from own data, optional grounded AI draft | 2026-11-27 | done (numbers snapshot, your four sections, AI bullets must cite records and only use their numbers, finalize/reopen, copy as Markdown) | Reviews (`g v`) |
 | B-014 | Insights: week-by-week trends from own records | 2026-11-27 | done (tasks per week, meetings vs focus, planned work done, estimate accuracy, work by project, meeting time by topic, table view) | Insights (`g i`) |
@@ -77,6 +79,19 @@ with a reason).
 | B-034 | Embed a board inside a note | 2026-11-28 | done ([[board:Title]] in a note shows a live preview under the text and opens the board; boards appear in [[ autocomplete; "Link for a note" on each board; board links stay out of the note graph) | Notes, Boards |
 | B-035 | Board text (stickies, shapes, frames) found by global search | 2026-11-28 | done (one search entry per board, kept current on every save; ⌘K opens the board) | ⌘K |
 | B-036 | Workflows on a schedule / low-risk auto-apply | 2026-11-28 | schedule done, propose-only (prepared on a chosen day/time while the app is open; you review and apply). Auto-apply declined (owner, 2026-11-28: "don't like that direction") | Workflows → card schedule |
+| B-038 | Obsidian: embed a note inside another (`![[Note]]`, live) | 2026-11-28 | idea | Notes |
+| B-039 | Obsidian: callouts (`> [!note]`, tip, warning) | 2026-11-28 | idea | Notes |
+| B-040 | Obsidian: `/` command menu in the editor (insert heading, table, checklist, link, template) | 2026-11-28 | idea | Notes |
+| B-041 | Obsidian: tag browser (all tags with counts, click to filter) and pinned / starred notes | 2026-11-28 | idea | Notes |
+| B-042 | Obsidian: diagrams (Mermaid) and maths in notes, rendered locally | 2026-11-28 | idea | Notes |
+| B-043 | Obsidian: open two notes side by side (split view / tabs) | 2026-11-28 | idea | Notes |
+| B-044 | Miro: align and distribute selected items; tidy stickies into a grid | 2026-11-28 | idea | Boards |
+| B-045 | Miro: comments on board items (yourself, as review notes) and dot-voting for workshops | 2026-11-28 | idea | Boards |
+| B-046 | Miro: presentation mode (frames become slides) and export as PNG / PDF | 2026-11-28 | idea | Boards |
+| B-047 | Miro: minimap and search within a board | 2026-11-28 | idea | Boards |
+| B-048 | Miro: lock individual items in place (so they can't be moved by accident) | 2026-11-28 | idea | Boards |
+| B-049 | Miro: mind-map with automatic layout, and kanban / table widgets on a board | 2026-11-28 | idea | Boards |
+| B-050 | Bug (found while building the lock): note autosave sent one save per keystroke; saves could land out of order and drop the last characters | 2026-11-28 | done — one save at a time, in order; regression test | Notes |
 | B-037 | Verify AI features (incl. vision OCR) against the owner's own llama.cpp server | 2026-11-28 | waiting on the owner's test | — |
 
 ## Deferred / declined, with reasons
@@ -84,6 +99,7 @@ with a reason).
 | ID | Item | Reason |
 |---|---|---|
 | D-001 | Live Microsoft Graph (Outlook) sync | Owner only needs a read-only overview; file import needs no network or IT approval. Revisit on request. |
+| D-003 | Real-time multi-user collaboration on boards (Miro) / sync and publish (Obsidian) | The app is single-user and local-first by design (ADR-0002); "mostly for office", stays on this laptop. |
 | D-002 | PostgreSQL as primary database | SQLite fits single-user local-first better (ADR-0001); Postgres stays possible behind the same ports. |
 
 ## How requests are handled

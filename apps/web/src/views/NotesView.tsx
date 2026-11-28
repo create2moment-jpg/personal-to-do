@@ -25,6 +25,8 @@ import {
   Heading1,
   Heading2,
   History,
+  Lock,
+  LockOpen,
   Italic,
   Lightbulb,
   List,
@@ -52,6 +54,7 @@ import { toast } from "sonner";
 import { EmptyState, Sheet } from "../components/primitives";
 import { api } from "../lib/api";
 import { startNoteDrag } from "../lib/drop";
+import { ensureUnlocked, onUnlocked, requestUnlock } from "../lib/lock";
 import { keys, useNotes, useUpdateNote } from "../lib/queries";
 import type { Note, NoteKind, NoteVersion } from "../lib/types";
 import { useUi } from "../lib/ui-store";
@@ -159,7 +162,10 @@ export function NotesView({ noteId }: { noteId?: string }) {
                 onDragStart={(e) => startNoteDrag(e, n.id, n.title)}
                 title="Drag onto Prompt Book in the sidebar to turn it into a prompt page"
               >
-                <span className="n-title">{n.title}</span>
+                <span className="n-title">
+                  {n.locked && <Lock size={12} className="n-lock" aria-label="Locked" />}
+                  {n.title}
+                </span>
                 <span className="n-meta">
                   <M.icon /> {M.label} · {relativeTime(n.updated_at)}
                 </span>
@@ -179,7 +185,7 @@ export function NotesView({ noteId }: { noteId?: string }) {
             <NoteGraph height={620} onOpen={(id, ghost) => (id ? ui.navigate("notes", id) : ghost && void openByTitle(ghost))} />
           </div>
         ) : noteId ? (
-          <NoteEditor key={noteId} noteId={noteId} />
+          <NoteGate key={noteId} noteId={noteId} />
         ) : (
           <div style={{ height: "100%", display: "grid", placeItems: "center" }}>
             <EmptyState icon={NotebookPen} title="Your second brain">
@@ -194,6 +200,30 @@ export function NotesView({ noteId }: { noteId?: string }) {
 
 type SaveState = "saved" | "saving" | "dirty" | "error";
 
+/** A locked note shows a lock panel until the password is entered. */
+function NoteGate({ noteId }: { noteId: string }) {
+  const qc = useQueryClient();
+  const { data: note } = useQuery({ queryKey: keys.note(noteId), queryFn: () => api.note(noteId) });
+  if (!note) return <div className="doc faint">Loading…</div>;
+  if (note.sealed)
+    return (
+      <div className="locked-panel" role="region" aria-label="Locked note">
+        <Lock size={28} />
+        <h2>{note.title}</h2>
+        <p className="faint">This note is locked. Its text is encrypted on this computer.</p>
+        <button
+          className="btn primary"
+          onClick={async () => {
+            if (await requestUnlock()) void qc.invalidateQueries({ queryKey: keys.note(noteId) });
+          }}
+        >
+          <LockOpen /> Unlock
+        </button>
+      </div>
+    );
+  return <NoteEditor noteId={noteId} />;
+}
+
 function NoteEditor({ noteId }: { noteId: string }) {
   const ui = useUi();
   const qc = useQueryClient();
@@ -204,23 +234,28 @@ function NoteEditor({ noteId }: { noteId: string }) {
   const [historyOpen, setHistoryOpen] = useState(false);
   const pending = useRef<{ title?: string; body?: string }>({});
 
-  const persist = useCallback(
-    (snapshot = false) => {
+  // Saves go one at a time, in order: a slow save can never land after a newer one.
+  const updateRef = useRef(update);
+  updateRef.current = update;
+  const inFlight = useRef<Promise<void>>(Promise.resolve());
+  const persist = useCallback((snapshot = false) => {
+    inFlight.current = inFlight.current.then(async () => {
       const changes = pending.current;
       pending.current = {};
       if (!snapshot && changes.title === undefined && changes.body === undefined) return;
       setState("saving");
-      update.mutate(
-        { ...changes, snapshot },
-        {
-          onSuccess: () => setState(Object.keys(pending.current).length ? "dirty" : "saved"),
-          onError: () => setState("error"),
-        },
-      );
-    },
-    [update],
-  );
-  const autosave = useMemo(() => debounce(() => persist(false), 700), [persist]);
+      try {
+        await updateRef.current.mutateAsync({ ...changes, snapshot });
+        setState(Object.keys(pending.current).length ? "dirty" : "saved");
+      } catch {
+        pending.current = { ...changes, ...pending.current }; // kept for the next try (e.g. after unlocking)
+        setState("error");
+      }
+    });
+    return inFlight.current;
+  }, []);
+  const autosave = useMemo(() => debounce(() => void persist(false), 700), [persist]);
+  useEffect(() => onUnlocked(() => void persist(false)), [persist]); // save what was typed while it locked
 
   useEffect(() => {
     const flush = () => autosave.flush();
@@ -374,6 +409,25 @@ function NoteEditor({ noteId }: { noteId: string }) {
         </span>
         <button className="btn sm ghost" onClick={() => setHistoryOpen(true)} title="Version history">
           <History /> History
+        </button>
+        <button
+          className="btn sm ghost"
+          title={note.locked ? "Store this note unencrypted again" : "Encrypt this note with your lock password; it is left out of search, the AI and exports"}
+          onClick={async () => {
+            autosave.flush();
+            await inFlight.current;
+            if (!(await ensureUnlocked())) return;
+            try {
+              const n = note.locked ? await api.removeNoteLock(noteId) : await api.lockNote(noteId);
+              qc.setQueryData(keys.note(noteId), n);
+              for (const k of ["notes", "note-connections", "note-graph"]) void qc.invalidateQueries({ queryKey: [k] });
+              toast.success(n.locked ? "Note locked" : "Lock removed", { description: n.locked ? "Encrypted. It opens with your password, and locks again when idle." : undefined });
+            } catch (e) {
+              toast.error((e as Error).message);
+            }
+          }}
+        >
+          {note.locked ? <LockOpen /> : <Lock />} {note.locked ? "Remove lock" : "Lock"}
         </button>
         <button
           className="btn icon sm ghost danger"
@@ -672,14 +726,22 @@ function BoardEmbeds({ body }: { body: string }) {
   return (
     <section className="board-embeds" aria-label="Boards in this note">
       {found.map((b) => (
-        <BoardPreview key={b.id} id={b.id} onOpen={() => ui.navigate("boards", b.id)} />
+        <BoardPreview key={b.id} id={b.id} locked={b.locked} onOpen={() => ui.navigate("boards", b.id)} />
       ))}
     </section>
   );
 }
 
-function BoardPreview({ id, onOpen }: { id: string; onOpen: () => void }) {
-  const { data } = useQuery({ queryKey: ["board", id], queryFn: () => api.board(id), staleTime: 30_000 });
+function BoardPreview({ id, onOpen, locked }: { id: string; onOpen: () => void; locked?: boolean }) {
+  const { data, isError } = useQuery({ queryKey: ["board", id], queryFn: () => api.board(id), staleTime: 30_000, retry: !locked });
+  if (isError && locked)
+    return (
+      <button className="board-embed" onClick={onOpen}>
+        <span className="board-embed-title">
+          <Lock size={13} /> Locked board
+        </span>
+      </button>
+    );
   if (!data) return null;
   const src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(toSvg(data.items, data.refs, data.board.title))}`;
   return (

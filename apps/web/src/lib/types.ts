@@ -69,10 +69,14 @@ export interface NoteSummary {
   tags: string[];
   version: number;
   updated_at: string;
+  /** Encrypted with the lock password. */
+  locked?: boolean;
 }
 
 export interface Note extends NoteSummary {
   body: string;
+  /** Locked and not unlocked right now: the body was not sent. */
+  sealed?: boolean;
   /** After a rename: how many other notes had their [[links]] updated. */
   links_updated?: number;
   project_id: string | null;

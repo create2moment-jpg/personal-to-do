@@ -23,6 +23,7 @@ from ppos.application.facts import FactService
 from ppos.application.goals import GoalService
 from ppos.application.habits import HabitService
 from ppos.application.insights import InsightsService
+from ppos.application.locking import LockService
 from ppos.application.meaning import MeaningMatcher
 from ppos.application.meetings import MeetingService
 from ppos.application.notes import LinkService, NoteService
@@ -49,6 +50,7 @@ from ppos.infrastructure.extract import (
 )
 from ppos.infrastructure.ics import parse_ics
 from ppos.infrastructure.jobs import ThreadJobRunner
+from ppos.infrastructure.lock_crypto import AesGcmLockCrypto
 from ppos.infrastructure.migrations import prepare_database
 from ppos.infrastructure.ocr import ocr_pdf, ocr_tools, ocr_version
 from ppos.infrastructure.sqlite_repos import SqliteUnitOfWorkFactory
@@ -90,6 +92,7 @@ class Container:
     people: PeopleService
     checklists: ChecklistService
     habits: HabitService
+    locks: LockService
 
     def search(self, query: str, limit: int = 20) -> list[SearchHit]:
         with self.uow() as uow:
@@ -117,7 +120,10 @@ def build_container(
     workspace.get()  # warm the cache so later reads never open a nested transaction
     clock = clock or ZonedClock(workspace.tz)
     tasks = TaskService(uow, clock)
-    notes = NoteService(uow, clock, timedelta(seconds=settings.note_snapshot_interval_seconds))
+    locks = LockService(uow, clock, AesGcmLockCrypto())
+    notes = NoteService(
+        uow, clock, timedelta(seconds=settings.note_snapshot_interval_seconds), locks
+    )
     notes.ensure_link_index()  # once, for notes written before [[links]] were indexed
     meetings = MeetingService(uow, clock, workspace, parse_ics)
     sprints = SprintService(uow, clock, workspace)
@@ -266,7 +272,10 @@ def build_container(
         insights=InsightsService(uow, clock, meetings),
         assistant=assistant,
         reviews=reviews,
-        boards=BoardService(uow, clock, tasks, DocumentStore(settings.local_data_dir, "boards")),
+        boards=BoardService(
+            uow, clock, tasks, DocumentStore(settings.local_data_dir, "boards"), locks
+        ),
+        locks=locks,
         vault=VaultService(notes),
         people=PeopleService(uow, clock, notes, workspace.tz),
         checklists=ChecklistService(uow, clock, tasks),

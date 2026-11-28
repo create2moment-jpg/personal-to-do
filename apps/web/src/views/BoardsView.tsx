@@ -11,6 +11,8 @@ import {
   Hand,
   LayoutDashboard,
   Link2,
+  Lock,
+  LockOpen,
   Loader2,
   ListTodo,
   Maximize,
@@ -31,7 +33,8 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { EmptyState } from "../components/primitives";
-import { api } from "../lib/api";
+import { ApiError, api } from "../lib/api";
+import { ensureUnlocked, onUnlocked, requestUnlock } from "../lib/lock";
 import { type BoardItem, type BoardMeta, type CardRef, DEFAULT_SIZE, PALETTE, bounds, center, edgePoint, fill, inside, newId, snap, strokeToItem, toSvg } from "../lib/board";
 import { invalidateTasks } from "../lib/queries";
 import { useUi } from "../lib/ui-store";
@@ -126,7 +129,7 @@ function BoardList() {
           {boards.map((b) => (
             <button key={b.id} className="card board-tile" onClick={() => ui.navigate("boards", b.id)}>
               <strong>
-                {b.emoji ? `${b.emoji} ` : ""}
+                {b.locked && <Lock size={13} aria-label="Locked" />} {b.emoji ? `${b.emoji} ` : ""}
                 {b.title}
               </strong>
               <span className="faint">
@@ -173,8 +176,16 @@ function BoardCanvas({ boardId }: { boardId: string }) {
   const clipboard = useRef<BoardItem[]>([]);
 
   // ---- load
+  const [lockedOut, setLockedOut] = useState(false);
   const load = useCallback(async () => {
-    const r = await api.board(boardId);
+    let r: Awaited<ReturnType<typeof api.board>>;
+    try {
+      r = await api.board(boardId);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 423) return setLockedOut(true);
+      throw e;
+    }
+    setLockedOut(false);
     setMeta(r.board);
     setItems(r.items);
     setRefs(r.refs);
@@ -203,8 +214,11 @@ function BoardCanvas({ boardId }: { boardId: string }) {
             setSaveState(more ? "dirty" : "saved");
             void qc.invalidateQueries({ queryKey: ["boards"] });
           } catch (e) {
+            // keep the changes so they are sent again (e.g. after unlocking)
+            for (const id of up) pending.current.up.add(id);
+            for (const id of del) pending.current.del.add(id);
             setSaveState("error");
-            toast.error(`Board not saved: ${(e as Error).message}`);
+            if (!(e instanceof ApiError && e.status === 423)) toast.error(`Board not saved: ${(e as Error).message}`);
           }
         });
       }, 500),
@@ -216,6 +230,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
     await inFlight.current;
   }, [flush]);
   useEffect(() => () => flush.flush(), [flush]);
+  useEffect(() => onUnlocked(() => (lockedOut ? void load() : flush())), [flush, load, lockedOut]);
   // Closing the tab or reloading: send what is pending with a request that outlives the page.
   useEffect(() => {
     const onLeave = () => {
@@ -598,6 +613,27 @@ function BoardCanvas({ boardId }: { boardId: string }) {
     };
   });
 
+  if (lockedOut)
+    return (
+      <div className="locked-panel" role="region" aria-label="Locked board">
+        <Lock size={28} />
+        <h2>Locked board</h2>
+        <p className="faint">This board is locked. Its text is encrypted on this computer.</p>
+        <div style={{ display: "flex", gap: 8 }}>
+          <button className="btn ghost" onClick={() => ui.navigate("boards")}>
+            <ArrowLeft /> All boards
+          </button>
+          <button
+            className="btn primary"
+            onClick={async () => {
+              if (await requestUnlock()) await load();
+            }}
+          >
+            <LockOpen /> Unlock
+          </button>
+        </div>
+      </div>
+    );
   if (!meta) return <div className="page faint">Loading board…</div>;
   const byId = new Map(items.map((i) => [i.id, i]));
   const frames = items.filter((i) => i.kind === "frame").sort((a, b) => a.z - b.z);
@@ -634,6 +670,24 @@ function BoardCanvas({ boardId }: { boardId: string }) {
             }}
           >
             <Copy /> Link for a note
+          </button>
+          <button
+            className="btn sm ghost"
+            title={meta.locked ? "Store this board unencrypted again" : "Encrypt this board's text with your lock password; it is left out of search"}
+            onClick={async () => {
+              await settle();
+              if (!(await ensureUnlocked())) return;
+              try {
+                const b = meta.locked ? await api.removeBoardLock(boardId) : await api.lockBoard(boardId);
+                setMeta(b);
+                void qc.invalidateQueries({ queryKey: ["boards"] });
+                toast.success(b.locked ? "Board locked" : "Lock removed");
+              } catch (e) {
+                toast.error((e as Error).message);
+              }
+            }}
+          >
+            {meta.locked ? <LockOpen /> : <Lock />} {meta.locked ? "Remove lock" : "Lock"}
           </button>
           <button className="btn sm ghost" onClick={() => imageInput.current?.click()} title="Add an image (or paste / drop one on the board)">
             <ImagePlus /> Image

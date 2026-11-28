@@ -164,6 +164,15 @@ press `c` and type `Prep review #demo !1 ~45m @tomorrow`, press `⌘K`, open Not
   readable board JSON. Otherwise the app tells you to export CSV from Miro.
   Images and embeds are counted as skipped. Real-time collaboration, comments
   and voting are not included: boards stay on this machine.
+- **Lock** (Settings → Lock, or **Lock** in a note or board): protect private
+  notes and boards with a password. Their content (a note's text and its whole
+  history, a board's text) is **encrypted** on this computer and left out of
+  search, links, the AI and exports; titles stay visible. Once unlocked it
+  stays open while you use it and locks again after a few idle minutes (you
+  choose 1–60), on **Lock now** (sidebar or ⌘K) and when the app stops. A
+  **recovery key** is shown once when you set the password: without the
+  password or that key, locked content cannot be opened by anyone, including
+  this app. Board images are not encrypted.
 - **Workflows** (`g f`): multi-step helpers that propose a checklist you
   approve — **Plan my week** (fits overdue, due and sprint work into each
   day's free capacity, never after a due date; objectives from your goals),

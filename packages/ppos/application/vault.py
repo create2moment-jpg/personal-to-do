@@ -115,7 +115,9 @@ class VaultService:
         self._notes = notes
 
     def export_zip(self) -> bytes:
-        notes = self._notes.find(NoteQuery(limit=100_000))
+        everything = self._notes.find(NoteQuery(limit=100_000))
+        notes = [n for n in everything if not n.locked]  # locked notes stay encrypted here
+        locked = len(everything) - len(notes)
         buf = io.BytesIO()
         used: set[str] = set()
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
@@ -130,7 +132,13 @@ class VaultService:
             z.writestr(
                 "README.txt",
                 "Personal OS notes\n\nExported as an Obsidian-compatible vault: one Markdown file"
-                " per note, [[links]] by title, metadata in front matter.\n",
+                " per note, [[links]] by title, metadata in front matter.\n"
+                + (
+                    f"\n{locked} locked note(s) are not included: remove their lock to export"
+                    " them.\n"
+                    if locked
+                    else ""
+                ),
             )
         return buf.getvalue()
 

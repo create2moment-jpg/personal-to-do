@@ -12,6 +12,7 @@ import { useHealth, useSettings } from "../lib/queries";
 import { ACCENTS, type Accent, DARK_PALETTES, type DarkPalette, useAppearance } from "../lib/theme";
 import { GadgetSettings } from "../components/GadgetSettings";
 import { ReminderSettings } from "../components/Reminders";
+import { LockSettings } from "../components/Lock";
 import { useUi } from "../lib/ui-store";
 
 export function SettingsView({ section }: { section?: string } = {}) {
@@ -161,6 +162,8 @@ export function SettingsView({ section }: { section?: string } = {}) {
       <GadgetSettings focus={section === "gadgets"} />
 
       <ReminderSettings />
+
+      <LockSettings focus={section === "lock"} />
 
       <WorkSettings />
       <AiSettings />

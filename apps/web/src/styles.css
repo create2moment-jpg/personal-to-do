@@ -1420,3 +1420,21 @@ h1, h2, h3, h4 { margin: 0; letter-spacing: -0.02em; }
 .wf-schedule { display: flex; gap: 6px; align-items: center; font-size: 0.82rem; color: var(--text-2); }
 .wf-schedule label { display: inline-flex; gap: 6px; align-items: center; }
 .wf-schedule .select, .wf-schedule .input { height: 1.9rem; width: auto; font-size: 0.82rem; }
+
+/* ---- Lock (R-030) */
+.note-item .n-lock { vertical-align: -1px; margin-right: 4px; color: var(--orange); }
+.locked-panel { height: 100%; display: grid; place-content: center; justify-items: center; gap: 10px; text-align: center; padding: 24px; color: var(--text); }
+.locked-panel h2 { margin: 0; font-size: 1.25rem; }
+.locked-panel p { margin: 0 0 6px; max-width: 360px; }
+.locked-panel > svg { color: var(--orange); }
+.lock-dialog { padding: 20px; display: grid; gap: 10px; }
+.lock-dialog form { display: grid; gap: 10px; }
+.lock-dialog h3 { margin: 0; display: flex; gap: 8px; align-items: center; }
+.lock-dialog p { margin: 0; }
+.lock-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 4px; }
+.lock-error { color: var(--red); font-size: 0.9rem; }
+.recovery-key { font-family: var(--font-mono, ui-monospace, monospace); font-size: 1.1rem; letter-spacing: 0.04em; padding: 12px; border: 1px dashed var(--border); border-radius: var(--radius-lg); text-align: center; user-select: all; word-break: break-all; }
+.lock-indicator { all: unset; cursor: pointer; display: flex; gap: 6px; align-items: center; font-size: 0.8rem; padding: 6px 8px; margin-bottom: 6px; border-radius: 8px; background: color-mix(in srgb, var(--orange) 14%, transparent); color: var(--text); }
+.lock-indicator:hover { background: color-mix(in srgb, var(--orange) 24%, transparent); }
+.lock-indicator:focus-visible { outline: 2px solid var(--accent); }
+.lock-change { align-items: flex-start; flex-direction: column; gap: 8px; }

@@ -1,0 +1,173 @@
+import sqlite3
+
+import pytest
+from fastapi.testclient import TestClient
+
+from ppos.application.locking import LockService
+from ppos.application.ports import NoteQuery
+from ppos.bootstrap import Container
+from ppos.infrastructure.config import Settings
+from ppos.infrastructure.lock_crypto import AesGcmLockCrypto
+from ppos.shared.clock import FixedClock
+from ppos.shared.errors import LockedError, TooManyAttemptsError, ValidationError
+
+PW = "correct horse"
+
+
+def _raw(container: Container, sql: str, *args: object) -> list[tuple[object, ...]]:
+    with container.uow() as uow:
+        return [tuple(r) for r in uow.conn.execute(sql, args).fetchall()]
+
+
+def test_locked_note_is_encrypted_hidden_and_editable_only_when_unlocked(
+    container: Container,
+) -> None:
+    notes, locks = container.notes, container.locks
+    other = notes.create(title="Plan", body="See [[Salary talk]]")
+    n = notes.create(title="Salary talk", body="Ask for 15% — links to [[Plan]]")
+    notes.update(n.id, {"body": "Ask for 15% — links to [[Plan]] and bonus"}, force_snapshot=True)
+
+    with pytest.raises(LockedError, match="lock password first"):
+        notes.lock(n.id)
+    recovery = locks.setup(PW)
+    assert len(recovery) == 29 and locks.status()["unlocked"]
+    locked = notes.lock(n.id)
+    assert locked.locked and "15%" in locked.body
+
+    # on disk: body and every version are ciphertext; search sees the title only
+    body, flag = _raw(container, "SELECT body, locked FROM notes WHERE id = ?", n.id)[0]
+    assert flag == 1 and str(body).startswith("enc1:") and "15%" not in str(body)
+    versions = _raw(container, "SELECT body FROM note_versions WHERE note_id = ?", n.id)
+    assert len(versions) == 2 and all(str(v[0]).startswith("enc1:") for v in versions)
+    assert not container.search("bonus") and container.search("Salary")
+    # no outgoing links from a locked note; backlinks to it from normal notes still work
+    assert notes.connections(other.id)["backlinks"] == []
+
+    # unlocked: readable, editable, history readable
+    assert "bonus" in notes.get(n.id).body
+    notes.update(n.id, {"body": "Ask for 20%"}, force_snapshot=True)
+    assert notes.versions(n.id)[0].body == "Ask for 20%"
+
+    # locked again: hidden everywhere
+    locks.lock()
+    hidden = notes.get(n.id)
+    assert hidden.sealed and hidden.body == ""
+    assert all(x.body == "" for x in notes.find(NoteQuery()) if x.id == n.id)
+    for action in (
+        lambda: notes.update(n.id, {"body": "x"}),
+        lambda: notes.versions(n.id),
+        lambda: notes.delete(n.id),
+        lambda: notes.remove_lock(n.id),
+    ):
+        with pytest.raises(LockedError):
+            action()
+    assert "Salary" not in container.vault.export_zip().decode("latin-1")
+
+    # recovery key works, and removing the lock restores normal storage
+    locks.unlock(recovery_key=recovery.lower().replace("-", " "))
+    plain = notes.remove_lock(n.id)
+    assert plain.body == "Ask for 20%" and not plain.locked
+    assert container.search("20") and notes.versions(n.id)[-1].body.startswith("Ask for 15%")
+
+
+def test_locked_board_text_is_encrypted(container: Container) -> None:
+    boards, locks = container.boards, container.locks
+    b = boards.create(template="retro")
+    boards.apply_changes(
+        b.id, [{"id": "s1", "kind": "sticky", "text": "Layoffs in Q3", "x": 0, "y": 0}], []
+    )
+    locks.setup(PW)
+    assert boards.lock(b.id).locked
+    rows = _raw(container, "SELECT text FROM board_items WHERE board_id = ?", b.id)
+    assert all(str(t[0]).startswith("enc1:") for t in rows if t[0])
+    assert not container.search("Layoffs")
+    boards.apply_changes(b.id, [{"id": "s1", "text": "Layoffs in Q4"}], [])
+    assert any(i.text == "Layoffs in Q4" for i in boards.get(b.id).items)
+    locks.lock()
+    with pytest.raises(LockedError):
+        boards.get(b.id)
+    with pytest.raises(LockedError):
+        boards.apply_changes(b.id, [{"id": "s1", "text": "x"}], [])
+    locks.unlock(PW)
+    boards.remove_lock(b.id)
+    assert container.search("Layoffs")
+
+
+def test_password_rules_change_attempts_and_idle_timeout(
+    container: Container, clock: FixedClock
+) -> None:
+    t = [0.0]
+    locks = LockService(
+        container.uow, clock, AesGcmLockCrypto(), lambda: t[0],
+        kdf={"n": 2**10, "r": 8, "p": 1},
+    )  # fmt: skip
+    with pytest.raises(ValidationError, match="at least 8"):
+        locks.setup("short")
+    recovery = locks.setup(PW)
+    locks.set_idle_minutes(5)
+    t[0] += 299
+    assert locks.is_unlocked()
+    locks.key()  # activity resets the idle timer
+    t[0] += 299
+    assert locks.is_unlocked()
+    t[0] += 301
+    assert not locks.is_unlocked()
+
+    for _ in range(5):
+        with pytest.raises(ValidationError, match="wrong password"):
+            locks.unlock("nope nope")
+    with pytest.raises(TooManyAttemptsError):
+        locks.unlock(PW)
+    t[0] += 3
+    locks.unlock(PW)
+
+    locks.change_password("new password 1", current=PW)
+    locks.lock()
+    with pytest.raises(ValidationError):
+        locks.unlock(PW)
+    locks.unlock("new password 1")
+    locks.change_password("from recovery", recovery_key=recovery)
+    locks.lock()
+    locks.unlock("from recovery")
+
+
+def test_lock_api(client: TestClient) -> None:
+    assert client.get("/api/lock").json()["configured"] is False
+    r = client.post("/api/lock/setup", json={"password": PW})
+    assert r.status_code == 201 and r.json()["recovery_key"]
+    note = client.post("/api/notes", json={"title": "Private", "body": "secret words"}).json()
+    r = client.post(f"/api/notes/{note['id']}/lock")
+    assert r.status_code == 200 and r.json()["locked"] is True
+    client.post("/api/lock/lock")
+    got = client.get(f"/api/notes/{note['id']}").json()
+    assert got["sealed"] is True and got["body"] == ""
+    assert client.get("/api/notes").json()[0]["locked"] is True
+    r = client.patch(f"/api/notes/{note['id']}", json={"body": "x"})
+    assert r.status_code == 423
+    assert client.post("/api/lock/unlock", json={"password": "wrong pass"}).status_code == 422
+    assert client.post("/api/lock/unlock", json={"password": PW}).json()["unlocked"] is True
+    assert client.get(f"/api/notes/{note['id']}").json()["body"] == "secret words"
+
+    board = client.post("/api/boards", json={"template": "swot"}).json()
+    assert client.post(f"/api/boards/{board['id']}/lock").json()["locked"] is True
+    client.post("/api/lock/lock")
+    assert client.get(f"/api/boards/{board['id']}").status_code == 423
+    assert client.get("/api/boards").json()[0]["locked"] is True
+    assert client.patch("/api/lock", json={"idle_minutes": 7}).status_code == 422
+    assert client.patch("/api/lock", json={"idle_minutes": 30}).json()["idle_minutes"] == 30
+
+
+def test_downgrade_refused_while_something_is_locked(
+    container: Container, settings: Settings
+) -> None:
+    from ppos.infrastructure.migrations import discover, downgrade
+
+    container.locks.setup(PW)
+    container.notes.lock(container.notes.create(title="x", body="y").id)
+    conn = sqlite3.connect(settings.db_path)
+    try:
+        mig = discover(settings.migrations_dir)
+        with pytest.raises(sqlite3.IntegrityError):
+            downgrade(conn, mig, 1)
+    finally:
+        conn.close()

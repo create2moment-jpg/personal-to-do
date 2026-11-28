@@ -68,6 +68,7 @@ import type {
   Today,
 } from "./types";
 import type { BoardItem, BoardMeta, CardRef } from "./board";
+import type { LockStatus } from "./lock";
 
 export class ApiError extends Error {
   constructor(
@@ -119,7 +120,12 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     headers: body === undefined ? undefined : { "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  if (!res.ok) throw await apiError(res);
+  if (!res.ok) {
+    const err = await apiError(res);
+    // Changing locked content: ask for the password (reads show a locked panel instead).
+    if (res.status === 423 && method !== "GET") window.dispatchEvent(new CustomEvent("ppos-unlock-ask", { detail: err.message }));
+    throw err;
+  }
   return res.status === 204 ? (undefined as T) : ((await res.json()) as T);
 }
 
@@ -265,6 +271,16 @@ export const api = {
     if (!res.ok) throw new ApiError(res.status, typeof data.detail === "string" ? data.detail : res.statusText);
     return data;
   },
+  lockStatus: () => request<LockStatus>("GET", "/api/lock"),
+  lockSetup: (password: string) => request<LockStatus & { recovery_key: string }>("POST", "/api/lock/setup", { password }),
+  unlock: (secret: { password?: string; recovery_key?: string }) => request<LockStatus>("POST", "/api/lock/unlock", secret),
+  lockNow: () => request<void>("POST", "/api/lock/lock"),
+  changeLockPassword: (body: { new_password: string; current_password?: string; recovery_key?: string }) => request<LockStatus>("POST", "/api/lock/password", body),
+  setLockIdle: (idle_minutes: number) => request<LockStatus>("PATCH", "/api/lock", { idle_minutes }),
+  lockNote: (id: string) => request<Note>("POST", `/api/notes/${id}/lock`),
+  removeNoteLock: (id: string) => request<Note>("DELETE", `/api/notes/${id}/lock`),
+  lockBoard: (id: string) => request<BoardMeta>("POST", `/api/boards/${id}/lock`),
+  removeBoardLock: (id: string) => request<BoardMeta>("DELETE", `/api/boards/${id}/lock`),
   boardImage: async (id: string, file: Blob) => {
     const res = await fetch(`/api/boards/${id}/images`, { method: "POST", body: file });
     const data = (await res.json()) as { name?: string; url?: string; detail?: string };

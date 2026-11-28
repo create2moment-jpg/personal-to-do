@@ -28,6 +28,7 @@ export interface BoardMeta {
   created_at: string;
   updated_at: string;
   item_count: number;
+  locked?: boolean;
 }
 
 export type CardRef = { title: string; status?: string; kind?: string; excerpt?: string; due_date?: string | null; missing?: boolean };

@@ -9,12 +9,16 @@ from datetime import datetime
 from typing import Any
 
 from ppos.domain.book import clean_emoji
+from ppos.domain.locks import SEALED_PREFIX
 from ppos.shared.errors import ValidationError
 
 ITEM_KINDS = ("sticky", "text", "shape", "frame", "connector", "card", "drawing", "image")
 REF_TYPES = ("task", "note")
 MAX_ITEMS = 5000
 MAX_TEXT = 10_000
+MAX_SEALED = 60_000  # encrypted text (base64) of a locked board
+# kinds whose text is words (encrypted on locked boards); drawings and images are not
+SEALABLE_KINDS = ("sticky", "text", "shape", "frame", "connector", "card")
 MAX_COORD = 1_000_000.0
 _ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 _POINTS = re.compile(r"^-?\d+(\.\d+)?,-?\d+(\.\d+)?( -?\d+(\.\d+)?,-?\d+(\.\d+)?)*$")
@@ -50,6 +54,7 @@ class Board:
     emoji: str | None = None
     viewport: dict[str, float] = field(default_factory=dict)
     version: int = 1
+    locked: bool = False  # item text encrypted with the lock password
 
     def __post_init__(self) -> None:
         self.title = " ".join(self.title.split())[:200] or "Untitled board"
@@ -92,7 +97,7 @@ class BoardItem:
             setattr(self, name, v)
         if self.w < 0 or self.h < 0:
             raise ValidationError("width and height cannot be negative")
-        if len(self.text) > MAX_TEXT:
+        if len(self.text) > (MAX_SEALED if self.text.startswith(SEALED_PREFIX) else MAX_TEXT):
             raise ValidationError("item text is too long")
         if self.color is not None and not _COLOR.match(self.color):
             raise ValidationError("color must be #rrggbb or a colour name")

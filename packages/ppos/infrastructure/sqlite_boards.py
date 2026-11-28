@@ -26,6 +26,7 @@ class SqliteBoardRepository:
             emoji=r["emoji"],
             viewport=json.loads(r["viewport"] or "{}"),
             version=r["version"],
+            locked=bool(r["locked"]),
             created_at=datetime.fromisoformat(r["created_at"]),
             updated_at=datetime.fromisoformat(r["updated_at"]),
         )
@@ -54,16 +55,25 @@ class SqliteBoardRepository:
 
     def add(self, b: Board) -> None:
         self._c.execute(
-            "INSERT INTO boards (id, title, emoji, viewport, version, created_at, updated_at)"
-            " VALUES (?,?,?,?,?,?,?)",
-            (b.id, b.title, b.emoji, json.dumps(b.viewport), b.version,
+            "INSERT INTO boards (id, title, emoji, viewport, version, locked, created_at,"
+            " updated_at) VALUES (?,?,?,?,?,?,?,?)",
+            (b.id, b.title, b.emoji, json.dumps(b.viewport), b.version, int(b.locked),
              b.created_at.isoformat(), b.updated_at.isoformat()),
         )  # fmt: skip
 
     def update(self, b: Board) -> None:
         self._c.execute(
-            "UPDATE boards SET title=?, emoji=?, viewport=?, version=?, updated_at=? WHERE id=?",
-            (b.title, b.emoji, json.dumps(b.viewport), b.version, b.updated_at.isoformat(), b.id),
+            "UPDATE boards SET title=?, emoji=?, viewport=?, version=?, locked=?, updated_at=?"
+            " WHERE id=?",
+            (
+                b.title,
+                b.emoji,
+                json.dumps(b.viewport),
+                b.version,
+                int(b.locked),
+                b.updated_at.isoformat(),
+                b.id,
+            ),
         )
 
     def get(self, board_id: str) -> Board | None:
@@ -84,15 +94,19 @@ class SqliteBoardRepository:
         )
 
     def reindex(self, board_id: str) -> None:
-        """Keep the board's words findable in global search (one entry per board)."""
+        """Keep the board's words findable in global search (one entry per board).
+
+        A locked board is found by its title only: its text is encrypted.
+        """
         self._c.execute(
             "DELETE FROM search_index WHERE entity_type = 'board' AND entity_id = ?", (board_id,)
         )
         self._c.execute(
             "INSERT INTO search_index (entity_type, entity_id, title, body)"
-            " SELECT 'board', b.id, b.title, COALESCE((SELECT group_concat(i.text, ' ')"
+            " SELECT 'board', b.id, b.title, CASE WHEN b.locked = 1 THEN '' ELSE"
+            " COALESCE((SELECT group_concat(i.text, ' ')"
             " FROM board_items i WHERE i.board_id = b.id"
-            " AND i.kind IN ('sticky', 'text', 'shape', 'frame', 'connector')), '')"
+            " AND i.kind IN ('sticky', 'text', 'shape', 'frame', 'connector')), '') END"
             " FROM boards b WHERE b.id = ?",
             (board_id,),
         )

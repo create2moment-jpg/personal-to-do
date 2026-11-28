@@ -6,6 +6,7 @@ import { type DropTarget, dropProps } from "../lib/drop";
 import { useHealth, useTasks, useToday } from "../lib/queries";
 import { useUi, type ViewId } from "../lib/ui-store";
 import { cx, isoDay } from "../lib/util";
+import { LockIndicator } from "./Lock";
 import { Kbd, spring } from "./primitives";
 
 const DROP_TARGETS: Partial<Record<ViewId, DropTarget>> = { today: "today", backlog: "backlog", sprint: "sprint", book: "book" };
@@ -69,6 +70,7 @@ export function Sidebar({ view }: { view: ViewId }) {
       ))}
 
       <div className="sidebar-foot">
+        <LockIndicator />
         {health.data?.demo && (
           <div className="demo-badge" title="Synthetic data created with `ppos demo`">
             <FlaskConical /> Demo data — nothing here is real

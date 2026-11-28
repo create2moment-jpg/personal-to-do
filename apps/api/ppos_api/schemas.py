@@ -125,6 +125,8 @@ class NoteOut(Out):
     created_at: datetime
     updated_at: datetime
     links_updated: int = 0  # after a rename: other notes whose [[links]] were updated
+    locked: bool = False  # encrypted with the lock password
+    sealed: bool = False  # locked and not unlocked now: body is not sent
 
 
 class NoteSummaryOut(Out):
@@ -135,6 +137,7 @@ class NoteSummaryOut(Out):
     tags: list[str]
     version: int
     updated_at: datetime
+    locked: bool = False
 
 
 class NoteCreate(BaseModel):
