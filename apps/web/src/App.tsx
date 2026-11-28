@@ -19,7 +19,7 @@ import { BoardView } from "./views/BoardView";
 import { CareerView } from "./views/CareerView";
 import { GoalsView } from "./views/GoalsView";
 import { InsightsView } from "./views/InsightsView";
-import { WorkflowsView } from "./views/WorkflowsView";
+import { ScheduledWorkflowRunner, WorkflowsView } from "./views/WorkflowsView";
 import { BoardsView } from "./views/BoardsView";
 import { PeopleView } from "./views/PeopleView";
 import { useGadgetPrefs } from "./lib/gadgets";
@@ -143,7 +143,7 @@ export function App() {
   else if (view === "reviews") page = <ReviewsView reviewId={arg} />;
   else if (view === "analytics") page = <InsightsView />;
   else if (view === "ai") page = <AssistantView initialQuestion={arg} />;
-  else if (view === "workflows") page = <WorkflowsView />;
+  else if (view === "workflows") page = <WorkflowsView runId={arg} />;
   else if (view === "boards") page = <BoardsView boardId={arg} />;
   else if (view === "people") page = <PeopleView personId={arg} />;
   else if (view === "backlog") page = <BacklogView />;
@@ -166,6 +166,7 @@ export function App() {
         </main>
         <RightRail view={view} />
         <ReminderRunner />
+        <ScheduledWorkflowRunner />
       </div>
 
       <nav className="mobile-bar" aria-label="Mobile navigation">

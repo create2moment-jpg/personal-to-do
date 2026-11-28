@@ -163,6 +163,8 @@ press `c` and type `Prep review #demo !1 ~45m @tomorrow`, press `⌘K`, open Not
   promotion evidence pack** (links the best accepted evidence per expectation,
   turns gaps into tasks, writes the pack as a note with quotes). Every action
   says why; nothing changes until you apply; runs are kept for audit.
+  Optionally have *Plan my week* or the weekly review **prepared on a
+  schedule** (e.g. Mondays 08:30) — a message says it is ready to review.
 - **Career** (`g c`): your level framework (L4, L5, …) from accepted
   expectations, with the accepted achievements and strengths you link as
   evidence. Suggestions show the words they share — or, with an embedding model

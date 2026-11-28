@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, CalendarCheck2, CheckCircle2, ClipboardCheck, Loader2, MinusCircle, Play, ShieldCheck, TrendingUp, XCircle } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { api } from "../lib/api";
 import { invalidateTasks } from "../lib/queries";
@@ -33,10 +33,11 @@ const CARDS: { id: string; icon: typeof Play; title: string; what: string; when:
 ];
 
 /** Agentic workflows: each proposes a checklist; nothing changes until you apply. */
-export function WorkflowsView() {
+export function WorkflowsView({ runId }: { runId?: string } = {}) {
   const qc = useQueryClient();
   const ui = useUi();
   const { data: runs = [] } = useQuery({ queryKey: ["workflow-runs"], queryFn: api.workflowRuns });
+  const { data: schedules } = useQuery({ queryKey: ["workflow-schedules"], queryFn: api.workflowSchedules });
   const [busy, setBusy] = useState<string | null>(null);
   const [current, setCurrent] = useState<WorkflowRun | null>(null);
   const [keep, setKeep] = useState<Set<string>>(new Set());
@@ -45,6 +46,9 @@ export function WorkflowsView() {
     setCurrent(r);
     setKeep(new Set(r.actions.filter((a) => a.selected).map((a) => a.id)));
   };
+  useEffect(() => {
+    if (runId) void api.workflowRun(runId).then(open).catch(() => undefined); // from a "ready to review" message
+  }, [runId]);
   const start = async (id: string) => {
     setBusy(id);
     try {
@@ -93,9 +97,12 @@ export function WorkflowsView() {
               <span className="chip">{c.when}</span>
             </div>
             <p>{c.what}</p>
-            <button className="btn primary" disabled={busy !== null} onClick={() => void start(c.id)}>
-              {busy === c.id ? <Loader2 className="spin" /> : <Play />} Run
-            </button>
+            <div className="wf-card-foot">
+              <button className="btn primary" disabled={busy !== null} onClick={() => void start(c.id)}>
+                {busy === c.id ? <Loader2 className="spin" /> : <Play />} Run
+              </button>
+              {schedules?.[c.id] && <ScheduleControl workflow={c.id} value={schedules[c.id]!} onChange={() => void qc.invalidateQueries({ queryKey: ["workflow-schedules"] })} />}
+            </div>
           </article>
         ))}
       </div>
@@ -194,4 +201,64 @@ export function WorkflowsView() {
       )}
     </div>
   );
+}
+
+const DAYS = ["Mondays", "Tuesdays", "Wednesdays", "Thursdays", "Fridays", "Saturdays", "Sundays"];
+
+/** Prepare this workflow's proposal on a schedule (it still waits for your review). */
+function ScheduleControl({ workflow, value: stored, onChange }: { workflow: string; value: { enabled: boolean; weekday: number; at_time: string }; onChange: () => void }) {
+  // Shown immediately and saved in the background. This control is the only place a
+  // schedule changes, so it keeps its own state (a refresh mid-edit must not undo a choice).
+  const [value, setValue] = useState(stored);
+  const save = async (next: { enabled: boolean; weekday: number; at_time: string }) => {
+    setValue(next);
+    try {
+      await api.setWorkflowSchedule(workflow, next);
+      onChange();
+      if (next.enabled && !value.enabled) toast.success(`Will be prepared on ${DAYS[next.weekday]} at ${next.at_time}`, { description: "You still review and apply it — nothing changes on its own." });
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  };
+  return (
+    <div className="wf-schedule">
+      <label>
+        <input type="checkbox" checked={value.enabled} onChange={(e) => void save({ ...value, enabled: e.target.checked })} aria-label={`Prepare ${workflow.replace("_", " ")} on a schedule`} /> Prepare on
+      </label>
+      <select className="select" value={value.weekday} disabled={!value.enabled} aria-label="Day" onChange={(e) => void save({ ...value, weekday: Number(e.target.value) })}>
+        {DAYS.map((d, i) => (
+          <option key={d} value={i}>
+            {d}
+          </option>
+        ))}
+      </select>
+      <input type="time" className="input" value={value.at_time} disabled={!value.enabled} aria-label="Time" onChange={(e) => e.target.value && void save({ ...value, at_time: e.target.value })} />
+    </div>
+  );
+}
+
+/** While the app is open: ask the server every few minutes whether a scheduled proposal is due. */
+export function ScheduledWorkflowRunner() {
+  const ui = useUi();
+  const qc = useQueryClient();
+  useEffect(() => {
+    let stop = false;
+    const tick = async () => {
+      try {
+        const runs = await api.runDueWorkflows();
+        if (stop || !runs.length) return;
+        void qc.invalidateQueries({ queryKey: ["workflow-runs"] });
+        for (const r of runs) toast(`${r.title} is ready to review`, { description: r.summary, duration: 30_000, action: { label: "Review", onClick: () => ui.navigate("workflows", r.id) } });
+      } catch {
+        /* offline or locked: try again next time */
+      }
+    };
+    void tick();
+    const t = setInterval(() => void tick(), 5 * 60_000);
+    return () => {
+      stop = true;
+      clearInterval(t);
+    };
+  }, [qc, ui]);
+  return null;
 }

@@ -46,6 +46,29 @@ def catalog(c: ContainerDep) -> dict[str, str]:
     return c.workflows.catalog()
 
 
+@router.get("/schedules")
+def schedules(c: ContainerDep) -> dict[str, dict[str, Any]]:
+    return c.workflows.schedules()
+
+
+class ScheduleIn(BaseModel):
+    enabled: bool
+    weekday: int = Field(ge=0, le=6)
+    at_time: str = Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+
+
+@router.put("/schedules/{workflow}", status_code=204)
+def set_schedule(workflow: str, body: ScheduleIn, c: ContainerDep) -> None:
+    c.workflows.set_schedule(workflow, body.enabled, body.weekday, body.at_time)
+
+
+@router.post("/schedules/run-due", response_model=list[RunOut])
+def run_due(c: ContainerDep) -> list[RunOut]:
+    """Called by the open app every few minutes; prepares due proposals, applies nothing."""
+    now = c.clock.now().astimezone(c.settings_service.tz())
+    return [run_out(r) for r in c.workflows.run_due(now)]
+
+
 @router.get("/runs", response_model=list[RunOut])
 def runs(c: ContainerDep, limit: int = 20) -> list[RunOut]:
     return [run_out(r) for r in c.workflows.recent(min(max(limit, 1), 100))]

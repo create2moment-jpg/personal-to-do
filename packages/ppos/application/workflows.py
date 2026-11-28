@@ -12,8 +12,9 @@ Design (ADR-0004, "AI proposes, application decides"):
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 
 from ppos.application.career import CareerService
@@ -30,6 +31,11 @@ from ppos.shared.clock import Clock, new_id
 from ppos.shared.errors import NotFoundError, PposError, ValidationError
 
 MAX_ACTIONS = 40
+# workflow -> default (weekday Mon=0, time); all off until the user turns them on
+DEFAULT_SCHEDULES: dict[str, tuple[int, str]] = {
+    "plan_week": (0, "08:30"),
+    "week_review": (4, "16:00"),
+}
 _DAY = "%a %d %b"
 
 
@@ -99,6 +105,48 @@ class WorkflowService:
             )
             uow.commit()
         return run
+
+    # ------------------------------------------------- schedules (propose-only)
+    def schedules(self) -> dict[str, dict[str, Any]]:
+        with self._uow() as uow:
+            stored = uow.workflows.schedules()
+        out = {}
+        for wf, (weekday, at) in DEFAULT_SCHEDULES.items():
+            enabled, wd, t, last = stored.get(wf, (False, weekday, at, None))
+            out[wf] = {"enabled": enabled, "weekday": wd, "at_time": t, "last_run_on": last}
+        return out
+
+    def set_schedule(self, workflow: str, enabled: bool, weekday: int, at_time: str) -> None:
+        if workflow not in DEFAULT_SCHEDULES:
+            raise ValidationError(f"{workflow!r} cannot be scheduled")
+        if not 0 <= weekday <= 6:
+            raise ValidationError("weekday is 0 (Monday) to 6 (Sunday)")
+        if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", at_time):
+            raise ValidationError("time must look like 08:30")
+        with self._uow() as uow:
+            uow.workflows.set_schedule(workflow, enabled, weekday, at_time)
+            uow.audit.record("workflow_schedule", workflow, "set", details={"enabled": enabled})
+            uow.commit()
+
+    def run_due(self, now_local: datetime) -> list[WorkflowRun]:
+        """Prepare scheduled proposals that are due (at most once per day each). Never applies."""
+        prepared = []
+        today = now_local.date().isoformat()
+        for wf, s in self.schedules().items():
+            if not s["enabled"] or now_local.weekday() != s["weekday"] or s["last_run_on"] == today:
+                continue
+            if now_local.strftime("%H:%M") < s["at_time"]:
+                continue
+            run = self.run(wf)
+            run.notes.insert(
+                0, "Prepared on schedule — nothing changes until you review and apply it."
+            )
+            with self._uow() as uow:
+                uow.workflows.update(run)
+                uow.workflows.mark_scheduled_run(wf, today)
+                uow.commit()
+            prepared.append(run)
+        return prepared
 
     def dismiss(self, run_id: str) -> WorkflowRun:
         run = self._proposed(run_id)

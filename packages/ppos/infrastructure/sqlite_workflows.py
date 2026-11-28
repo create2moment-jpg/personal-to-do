@@ -68,3 +68,23 @@ class SqliteWorkflowRunRepository:
             "SELECT * FROM workflow_runs ORDER BY created_at DESC LIMIT ?", (limit,)
         )
         return [self._from(r) for r in rows]
+
+    def schedules(self) -> dict[str, tuple[bool, int, str, str | None]]:
+        rows = self._c.execute("SELECT * FROM workflow_schedules")
+        return {
+            r["workflow"]: (bool(r["enabled"]), r["weekday"], r["at_time"], r["last_run_on"])
+            for r in rows
+        }
+
+    def set_schedule(self, workflow: str, enabled: bool, weekday: int, at_time: str) -> None:
+        self._c.execute(
+            "INSERT INTO workflow_schedules (workflow, enabled, weekday, at_time) VALUES (?,?,?,?)"
+            " ON CONFLICT (workflow) DO UPDATE SET enabled = excluded.enabled,"
+            " weekday = excluded.weekday, at_time = excluded.at_time",
+            (workflow, int(enabled), weekday, at_time),
+        )
+
+    def mark_scheduled_run(self, workflow: str, day: str) -> None:
+        self._c.execute(
+            "UPDATE workflow_schedules SET last_run_on = ? WHERE workflow = ?", (day, workflow)
+        )

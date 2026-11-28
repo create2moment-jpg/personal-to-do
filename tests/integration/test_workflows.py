@@ -104,3 +104,34 @@ def test_workflows_api(client: TestClient) -> None:
     assert (
         client.post("/api/workflows/evidence_pack/run", json={}).status_code == 422
     )  # no framework
+
+
+def test_scheduled_proposals_run_once_when_due_and_apply_nothing(container: Container) -> None:
+    from datetime import datetime as dt
+
+    w = container.workflows
+    t = container.tasks.create("Scheduled item", estimate_minutes=30, due_date=date(2026, 11, 27))
+    assert w.schedules()["plan_week"]["enabled"] is False
+    tue_9 = dt(2026, 11, 24, 9, 0)  # Tuesday 09:00 local
+    assert w.run_due(tue_9) == []  # off by default
+    w.set_schedule("plan_week", True, 1, "08:30")  # Tuesdays 08:30
+    assert w.run_due(dt(2026, 11, 24, 8, 0)) == []  # not yet
+    [run] = w.run_due(tue_9)
+    assert run.status == "proposed" and run.notes[0].startswith("Prepared on schedule")
+    assert container.tasks.get(t.id).scheduled_date is None  # proposing changes nothing
+    assert w.run_due(dt(2026, 11, 24, 17, 0)) == []  # once a day
+    assert w.schedules()["plan_week"]["last_run_on"] == "2026-11-24"
+    with pytest.raises(ValidationError):
+        w.set_schedule("evidence_pack", True, 0, "08:00")
+    with pytest.raises(ValidationError):
+        w.set_schedule("plan_week", True, 0, "8am")
+
+
+def test_schedule_api(client: TestClient) -> None:
+    assert client.get("/api/workflows/schedules").json()["week_review"]["weekday"] == 4
+    r = client.put(
+        "/api/workflows/schedules/week_review",
+        json={"enabled": True, "weekday": 4, "at_time": "16:00"},
+    )
+    assert r.status_code == 204
+    assert client.post("/api/workflows/schedules/run-due").status_code == 200

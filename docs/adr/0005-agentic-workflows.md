@@ -34,5 +34,7 @@ Workflows run on demand; no scheduler, and no automatic application.
 
 - New capabilities need a new action kind, an executor that calls an existing
   service, and tests — no generic "call any endpoint" action.
-- Scheduled runs or low-risk auto-apply would be a separate, explicit opt-in
-  decision (not taken).
+- Scheduled runs (2026-11-28, B-036): a workflow may be *prepared* on a day
+  and time the user picks, while the app is open, at most once a day. It is
+  still only a proposal; applying stays a user action. Low-risk auto-apply
+  remains a separate, explicit opt-in decision (not taken).
