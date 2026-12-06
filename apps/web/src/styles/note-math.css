@@ -1,0 +1,21 @@
+/* Maths and diagrams in notes (B-042): KaTeX and Mermaid output inside the editor and read-only embeds. */
+
+.ProseMirror .note-math-hidden { display: none; }
+.ProseMirror .note-math-src { font-family: var(--mono); font-size: 0.92em; color: var(--text-2); background: color-mix(in srgb, var(--accent) 10%, transparent); border-radius: 4px; padding: 1px 2px; }
+
+.ProseMirror .note-math { display: inline-block; vertical-align: baseline; cursor: text; border-radius: 4px; max-width: 100%; overflow-x: auto; overflow-y: hidden; }
+.ProseMirror .note-math:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.ProseMirror .note-math.display { display: block; text-align: center; margin: 0.4em 0; }
+.ProseMirror .note-math .katex-display { margin: 0.3em 0; }
+.ProseMirror .note-math .katex-error { color: var(--red); }
+
+/* a quick preview while the cursor is inside the source */
+.ProseMirror .note-math-live { display: inline-block; margin-left: 0.5em; padding: 0 0.4em; vertical-align: baseline; color: var(--text-2); border: 1px solid var(--border); border-radius: 6px; background: var(--surface); max-width: 100%; overflow-x: auto; }
+.ProseMirror .note-math-live.display { display: block; margin: 0.3em 0; text-align: center; }
+.ProseMirror .note-math-live .katex-display { margin: 0.3em 0; }
+
+.ProseMirror figure.note-diagram { margin: 0.5em 0 1em; padding: 0.75em; text-align: center; overflow-x: auto; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.ProseMirror figure.note-diagram:empty { display: none; }
+.ProseMirror figure.note-diagram.pending { opacity: 0.55; }
+.ProseMirror figure.note-diagram svg { max-width: 100%; height: auto; }
+.ProseMirror .diagram-error { text-align: left; font-size: 0.85rem; color: var(--red); font-family: var(--mono); }

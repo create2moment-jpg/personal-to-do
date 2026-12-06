@@ -8,11 +8,15 @@ import TableRow from "@tiptap/extension-table-row";
 import TaskItem from "@tiptap/extension-task-item";
 import TaskList from "@tiptap/extension-task-list";
 import Typography from "@tiptap/extension-typography";
+import { InputRule } from "@tiptap/core";
+import { inlineText, inMathAt } from "../components/mathScan";
 import { type Editor, EditorContent, useEditor } from "@tiptap/react";
 import { NoteAssist } from "../components/NoteAssist";
 import { NoteConnections } from "../components/NoteConnections";
 import { NoteGraph } from "../components/NoteGraph";
 import { NoteTagEditor, onShowTag, TagBrowser } from "../components/NoteTags";
+import { Diagrams } from "../components/noteDiagram";
+import { Maths } from "../components/noteMath";
 import { Callouts, filterSlash, NoteEmbeds, slashQuery, type SlashCommand } from "../components/noteBlocks";
 import { BesidePicker, NotesSplit } from "../components/NotesSplit";
 import { effectiveBeside, loadBeside, saveBeside, wantsBeside } from "../components/notesSplit";
@@ -102,6 +106,23 @@ function useOpenByTitle() {
     go(n.id);
   };
 }
+
+/** Smart typography (quotes, dashes, ½, ²…) everywhere except inside maths, where it would corrupt the TeX. */
+const SafeTypography = Typography.extend({
+  addInputRules() {
+    return (this.parent?.() ?? []).map(
+      (rule) =>
+        new InputRule({
+          find: rule.find,
+          handler: (props) => {
+            const $from = props.state.doc.resolve(props.range.from);
+            if (inMathAt(inlineText($from.parent), props.range.from - $from.start())) return null;
+            return rule.handler(props);
+          },
+        }),
+    );
+  },
+});
 
 export function NotesView({ noteId }: { noteId?: string }) {
   const ui = useUi();
@@ -356,7 +377,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
         TaskList,
         TaskItem.configure({ nested: true }),
         Link.configure({ openOnClick: false, autolink: true }),
-        Typography,
+        SafeTypography,
         Table.configure({ resizable: false }),
         TableRow,
         TableHeader,
@@ -364,6 +385,8 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
         Markdown.configure({ html: false, transformPastedText: true, linkify: true }),
         WikiLink,
         Callouts,
+        Diagrams,
+        Maths,
       ],
       content: note?.body ?? "",
       editable: true,

@@ -32,4 +32,12 @@ describe("/ menu", () => {
     expect(filterSlash("warn")[0]!.id).toBe("warning");
     expect(filterSlash("zzz")).toEqual([]);
   });
+
+  it("offers diagrams and maths", () => {
+    expect(filterSlash("diag")[0]!.id).toBe("diagram");
+    expect(filterSlash("mermaid").map((c) => c.id)).toEqual(["diagram"]);
+    expect(filterSlash("maths")[0]!.id).toBe("math-block");
+    expect(filterSlash("inline")[0]!.id).toBe("math-inline");
+    expect(filterSlash("latex").map((c) => c.id)).toEqual(["math-block", "math-inline"]);
+  });
 });

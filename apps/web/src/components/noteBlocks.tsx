@@ -30,11 +30,16 @@ import {
   Lock,
   Minus,
   Quote,
+  Sigma,
   Table as TableIcon,
+  Variable,
+  Workflow,
   type LucideIcon,
 } from "lucide-react";
 import { Markdown } from "tiptap-markdown";
 import { api } from "../lib/api";
+import { Diagrams } from "./noteDiagram";
+import { Maths } from "./noteMath";
 import { titleKey } from "./wikilink";
 
 // ---------------------------------------------------------------- callouts (B-039)
@@ -94,6 +99,12 @@ const callout = (kind: string) => (e: Editor) => {
   e.chain().focus().toggleBlockquote().insertContent(`[!${kind}] `).run();
 };
 
+/** Insert maths delimiters and put the cursor `back` characters from the end, between them. */
+function insertMath(e: Editor, source: string, back: number) {
+  e.chain().focus().insertContent({ type: "text", text: source }).run(); // not a string: that would be parsed as Markdown, collapsing the spaces
+  e.commands.setTextSelection(e.state.selection.from - back);
+}
+
 export const SLASH_COMMANDS: SlashCommand[] = [
   { id: "h1", label: "Heading 1", hint: "Big section title", keywords: "title h1 heading", icon: Heading1, run: (e) => e.chain().focus().setNode("heading", { level: 1 }).run() },
   { id: "h2", label: "Heading 2", hint: "Section", keywords: "h2 heading subtitle", icon: Heading2, run: (e) => e.chain().focus().setNode("heading", { level: 2 }).run() },
@@ -106,6 +117,16 @@ export const SLASH_COMMANDS: SlashCommand[] = [
   { id: "tip", label: "Callout: tip", hint: "> [!tip]", keywords: "callout tip idea hint box", icon: Lightbulb, run: callout("tip") },
   { id: "warning", label: "Callout: warning", hint: "> [!warning]", keywords: "callout warning caution risk box", icon: AlertTriangle, run: callout("warning") },
   { id: "code", label: "Code block", hint: "```", keywords: "code snippet pre", icon: Code, run: (e) => e.chain().focus().toggleCodeBlock().run() },
+  {
+    id: "diagram",
+    label: "Diagram",
+    hint: "Mermaid flowchart",
+    keywords: "diagram mermaid flowchart chart graph sequence",
+    icon: Workflow,
+    run: (e) => e.chain().focus().insertContent({ type: "codeBlock", attrs: { language: "mermaid" }, content: [{ type: "text", text: "graph TD\n  A[Start] --> B[Done]" }] }).run(),
+  },
+  { id: "math-block", label: "Maths block", hint: "$$ LaTeX $$", keywords: "math maths latex equation formula katex block", icon: Sigma, run: (e) => insertMath(e, "$$  $$", 3) },
+  { id: "math-inline", label: "Inline maths", hint: "$ LaTeX $", keywords: "math maths latex equation formula katex inline", icon: Variable, run: (e) => insertMath(e, "$$", 1) },
   { id: "table", label: "Table", hint: "3 × 3", keywords: "table grid", icon: TableIcon, run: (e) => e.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() },
   { id: "divider", label: "Divider", hint: "---", keywords: "divider line hr rule separator", icon: Minus, run: (e) => e.chain().focus().setHorizontalRule().run() },
   { id: "link", label: "Link to a note", hint: "[[Note]]", keywords: "link wiki note reference", icon: Link2, run: (e) => e.chain().focus().insertContent("[[").run() },
@@ -196,7 +217,7 @@ function ReadOnlyMarkdown({ markdown }: { markdown: string }) {
   const editor = useEditor(
     {
       editable: false,
-      extensions: [StarterKit, TaskList, TaskItem.configure({ nested: true }), Table, TableRow, TableHeader, TableCell, Markdown.configure({ html: false }), Callouts],
+      extensions: [StarterKit, TaskList, TaskItem.configure({ nested: true }), Table, TableRow, TableHeader, TableCell, Markdown.configure({ html: false }), Callouts, Diagrams, Maths],
       content: markdown,
     },
     [markdown],
