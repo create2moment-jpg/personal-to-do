@@ -110,7 +110,14 @@ press `c` and type `Prep review #demo !1 ~45m @tomorrow`, press `⌘K`, open Not
   **Markdown vault:** export every note as an Obsidian-compatible zip (one
   `.md` per note, front matter, `[[links]]` intact), or import a vault / `.md`
   files — identical notes are skipped. **Boards in notes:** `[[board:Name]]`
-  shows a live preview of that board under the note.
+  shows a live preview of that board under the note. **Embeds:**
+  `![[Note]]` or `![[Note#Heading]]` shows that note (or just that section)
+  live under the note — click it to open it. **Callouts:** a quote starting
+  with `[!note]`, `[!tip]`, `[!warning]` (also info, success, question,
+  danger, important, example) shows as a coloured box, as in Obsidian.
+  **`/` menu:** type `/` at the start of a word to insert a heading, list,
+  checklist, callout, table, code block, divider, link, embed, board, today's
+  date or the time (type to filter, Enter to pick).
   **Improve** rewrites the selection or the whole note with your local model
   (clearer, shorter, structured, grammar, professional) — you review a diff,
   and accepting keeps the previous text in History.

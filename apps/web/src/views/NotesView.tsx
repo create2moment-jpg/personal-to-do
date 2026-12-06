@@ -12,6 +12,7 @@ import { type Editor, EditorContent, useEditor } from "@tiptap/react";
 import { NoteAssist } from "../components/NoteAssist";
 import { NoteConnections } from "../components/NoteConnections";
 import { NoteGraph } from "../components/NoteGraph";
+import { Callouts, filterSlash, NoteEmbeds, slashQuery, type SlashCommand } from "../components/noteBlocks";
 import { refreshWikiLinks, titleKey, WikiLink, type WikiLinkStorage } from "../components/wikilink";
 import { toSvg } from "../lib/board";
 import StarterKit from "@tiptap/starter-kit";
@@ -279,6 +280,7 @@ function NoteEditor({ noteId }: { noteId: string }) {
   openRef.current = openByTitle;
   const flushRef = useRef(() => autosave.flush());
   flushRef.current = () => autosave.flush();
+  const [slash, setSlash] = useState<{ query: string; from: number; to: number; left: number; top: number; index: number } | null>(null);
   const [suggest, setSuggest] = useState<{ query: string; from: number; to: number; left: number; top: number; index: number } | null>(null);
   const editor = useEditor(
     {
@@ -295,6 +297,7 @@ function NoteEditor({ noteId }: { noteId: string }) {
         TableCell,
         Markdown.configure({ html: false, transformPastedText: true, linkify: true }),
         WikiLink,
+        Callouts,
       ],
       content: note?.body ?? "",
       editable: true,
@@ -307,6 +310,13 @@ function NoteEditor({ noteId }: { noteId: string }) {
         // [[ autocomplete: the text typed since the last "[[" on this line
         const { $from, empty } = ed.state.selection;
         const before = empty ? $from.parent.textBetween(0, $from.parentOffset, undefined, "\ufffc") : "";
+        // "/" menu: a slash that starts a word, outside code blocks
+        const sq = $from.parent.type.name === "codeBlock" ? null : slashQuery(before);
+        if (sq === null || !filterSlash(sq).length) setSlash((s) => (s === null ? s : null));
+        else {
+          const c = ed.view.coordsAtPos($from.pos);
+          setSlash((s) => ({ query: sq, from: $from.pos - sq.length - 1, to: $from.pos, left: c.left, top: c.bottom + 4, index: s && s.query === sq ? s.index : 0 }));
+        }
         const m = /\[\[([^[\]|#\n]{0,60})$/.exec(before);
         if (!m) return setSuggest((s) => (s === null ? s : null));
         const c = ed.view.coordsAtPos($from.pos);
@@ -357,6 +367,35 @@ function NoteEditor({ noteId }: { noteId: string }) {
         e.preventDefault();
         e.stopPropagation();
         pick(options[Math.min(suggest.index, options.length - 1)]!);
+      }
+    };
+    const dom = editor.view.dom;
+    dom.addEventListener("keydown", onKey, true);
+    return () => dom.removeEventListener("keydown", onKey, true);
+  });
+
+  const slashItems = slash ? filterSlash(slash.query) : [];
+  const runSlash = (cmd: SlashCommand) => {
+    if (!editor || !slash) return;
+    editor.chain().focus().deleteRange({ from: slash.from, to: slash.to }).run();
+    setSlash(null);
+    cmd.run(editor);
+  };
+  useEffect(() => {
+    if (!editor || !slash || !slashItems.length) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        return setSlash(null);
+      }
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        e.stopPropagation();
+        setSlash({ ...slash, index: (slash.index + (e.key === "ArrowDown" ? 1 : slashItems.length - 1)) % slashItems.length });
+      } else if (e.key === "Enter" || e.key === "Tab") {
+        e.preventDefault();
+        e.stopPropagation();
+        runSlash(slashItems[Math.min(slash.index, slashItems.length - 1)]!);
       }
     };
     const dom = editor.view.dom;
@@ -500,6 +539,26 @@ function NoteEditor({ noteId }: { noteId: string }) {
             {!suggest.query.trim() && matches.length === 0 && <div className="faint">Type a note title…</div>}
           </div>
         )}
+        {slash && slashItems.length > 0 && (
+          <div className="wiki-suggest slash-menu" role="listbox" aria-label="Insert" style={{ left: slash.left, top: slash.top }}>
+            {slashItems.map((c, i) => (
+              <button key={c.id} role="option" aria-selected={i === slash.index} className={cx(i === slash.index && "on")} onMouseDown={(e) => { e.preventDefault(); runSlash(c); }}>
+                <c.icon size={15} />
+                <span>{c.label}</span>
+                <span className="faint">{c.hint}</span>
+              </button>
+            ))}
+          </div>
+        )}
+        <NoteEmbeds
+          body={note.body}
+          selfId={note.id}
+          onOpen={(id, t) => {
+            autosave.flush();
+            if (id) ui.navigate("notes", id);
+            else void openByTitle(t);
+          }}
+        />
         <BoardEmbeds body={note.body} />
         <NoteConnections
           noteId={note.id}

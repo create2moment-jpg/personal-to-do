@@ -1441,3 +1441,26 @@ h1, h2, h3, h4 { margin: 0; letter-spacing: -0.02em; }
 
 /* ---- Boards: pinned items (B-048) */
 .b-pin { position: absolute; top: 4px; right: 4px; color: var(--text-2); opacity: 0.8; pointer-events: none; }
+
+/* ---- Notes: callouts (B-039) */
+.ProseMirror blockquote.callout { --c: var(--blue); border-left: 0.2143rem solid var(--c); background: color-mix(in srgb, var(--c) 9%, transparent); color: var(--text); border-radius: 0 var(--radius) var(--radius) 0; padding: 8px 12px; margin: 0.6rem 0; }
+.ProseMirror blockquote.callout > p:first-child { font-weight: 600; }
+.callout-tip, .callout-success { --c: var(--green) !important; }
+.callout-warning, .callout-important, .callout-question { --c: var(--orange) !important; }
+.callout-danger { --c: var(--red) !important; }
+.callout-example, .callout-quote { --c: var(--purple) !important; }
+.ProseMirror .callout-marker { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--c); background: color-mix(in srgb, var(--c) 16%, transparent); border-radius: 4px; padding: 1px 5px; margin-right: 4px; }
+
+/* ---- Notes: "/" menu (B-040) */
+.slash-menu { max-height: 340px; overflow-y: auto; min-width: 17rem; }
+.slash-menu button { display: grid; grid-template-columns: 18px 1fr auto; gap: 8px; align-items: center; }
+.slash-menu button .faint { font-size: 0.78rem; }
+
+/* ---- Notes: ![[embeds]] (B-038) */
+.note-embeds { display: grid; gap: 12px; margin-top: 1.6rem; }
+.note-embed { margin: 0; border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: var(--radius-lg); padding: 10px 14px; background: var(--surface-2); }
+.note-embed figcaption { margin-bottom: 6px; }
+.note-embed figcaption .link-like { all: unset; cursor: pointer; display: inline-flex; gap: 6px; align-items: center; font-weight: 600; font-size: 0.9rem; color: var(--accent); }
+.note-embed figcaption .link-like:focus-visible { outline: 2px solid var(--accent); border-radius: 4px; }
+.note-embed .embed-body .ProseMirror { outline: none; font-size: 0.95rem; }
+.note-embed .embed-body .ProseMirror > :first-child { margin-top: 0; }

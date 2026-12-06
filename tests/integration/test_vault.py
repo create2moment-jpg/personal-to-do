@@ -85,3 +85,15 @@ def test_vault_api(client: TestClient) -> None:
     z = client.get("/api/notes/export.zip")
     assert z.headers["content-type"] == "application/zip"
     assert "Ideas/Idea.md" in zipfile.ZipFile(io.BytesIO(z.content)).namelist()
+
+
+def test_obsidian_body_unescapes_embeds_and_callouts() -> None:
+    from ppos.application.vault import obsidian_body
+
+    stored = (
+        "Intro\n\n> \\[!warning\\] Budget is tight\n\n"
+        "!\\[\\[Risks#Mitigation\\]\\]\n\nPrice \\[!x\\]"
+    )
+    assert obsidian_body(stored) == (
+        "Intro\n\n> [!warning] Budget is tight\n\n![[Risks#Mitigation]]\n\nPrice \\[!x\\]"
+    )

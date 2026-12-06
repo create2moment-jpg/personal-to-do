@@ -1,0 +1,248 @@
+import { useQuery } from "@tanstack/react-query";
+import Table from "@tiptap/extension-table";
+import TableCell from "@tiptap/extension-table-cell";
+import TableHeader from "@tiptap/extension-table-header";
+import TableRow from "@tiptap/extension-table-row";
+import TaskItem from "@tiptap/extension-task-item";
+import TaskList from "@tiptap/extension-task-list";
+import { Extension, type Editor } from "@tiptap/core";
+import type { Node as PMNode } from "@tiptap/pm/model";
+import { Plugin, PluginKey } from "@tiptap/pm/state";
+import { Decoration, DecorationSet } from "@tiptap/pm/view";
+import { EditorContent, useEditor } from "@tiptap/react";
+import StarterKit from "@tiptap/starter-kit";
+import {
+  AlertTriangle,
+  CalendarDays,
+  CheckSquare,
+  Clock,
+  Code,
+  FileInput,
+  Heading1,
+  Heading2,
+  Heading3,
+  Info,
+  LayoutDashboard,
+  Lightbulb,
+  Link2,
+  List,
+  ListOrdered,
+  Lock,
+  Minus,
+  Quote,
+  Table as TableIcon,
+  type LucideIcon,
+} from "lucide-react";
+import { Markdown } from "tiptap-markdown";
+import { api } from "../lib/api";
+import { titleKey } from "./wikilink";
+
+// ---------------------------------------------------------------- callouts (B-039)
+
+/** Obsidian callout types we style; others fall back to "note". */
+export const CALLOUTS = ["note", "info", "tip", "success", "question", "warning", "danger", "important", "example", "quote"] as const;
+const CALLOUT_RE = /^\[!([a-zA-Z]+)\][+-]?/;
+const calloutKey = new PluginKey("callouts");
+
+function calloutDecos(doc: PMNode): DecorationSet {
+  const decos: Decoration[] = [];
+  doc.descendants((node, pos) => {
+    if (node.type.name !== "blockquote") return true;
+    const first = node.firstChild;
+    const m = first?.type.name === "paragraph" ? CALLOUT_RE.exec(first.textContent) : null;
+    if (m) {
+      const kind = (CALLOUTS as readonly string[]).includes(m[1]!.toLowerCase()) ? m[1]!.toLowerCase() : "note";
+      decos.push(Decoration.node(pos, pos + node.nodeSize, { class: `callout callout-${kind}`, "data-callout": kind }));
+      // the [!type] marker shows as a small label
+      decos.push(Decoration.inline(pos + 2, pos + 2 + m[0].length, { class: "callout-marker" }));
+    }
+    return false;
+  });
+  return DecorationSet.create(doc, decos);
+}
+
+/** Blockquotes that start with [!note], [!tip], [!warning] … render as callouts (Obsidian syntax). */
+export const Callouts = Extension.create({
+  name: "callouts",
+  addProseMirrorPlugins() {
+    return [
+      new Plugin({
+        key: calloutKey,
+        state: {
+          init: (_, state) => calloutDecos(state.doc),
+          apply: (tr, old) => (tr.docChanged ? calloutDecos(tr.doc) : old),
+        },
+        props: { decorations: (state) => calloutKey.getState(state) as DecorationSet },
+      }),
+    ];
+  },
+});
+
+// ---------------------------------------------------------------- "/" menu (B-040)
+
+export interface SlashCommand {
+  id: string;
+  label: string;
+  hint: string;
+  keywords: string;
+  icon: LucideIcon;
+  run: (editor: Editor) => void;
+}
+
+const pad = (n: number) => String(n).padStart(2, "0");
+const callout = (kind: string) => (e: Editor) => {
+  e.chain().focus().toggleBlockquote().insertContent(`[!${kind}] `).run();
+};
+
+export const SLASH_COMMANDS: SlashCommand[] = [
+  { id: "h1", label: "Heading 1", hint: "Big section title", keywords: "title h1 heading", icon: Heading1, run: (e) => e.chain().focus().setNode("heading", { level: 1 }).run() },
+  { id: "h2", label: "Heading 2", hint: "Section", keywords: "h2 heading subtitle", icon: Heading2, run: (e) => e.chain().focus().setNode("heading", { level: 2 }).run() },
+  { id: "h3", label: "Heading 3", hint: "Small section", keywords: "h3 heading", icon: Heading3, run: (e) => e.chain().focus().setNode("heading", { level: 3 }).run() },
+  { id: "bullets", label: "Bullet list", hint: "- item", keywords: "list bullets ul", icon: List, run: (e) => e.chain().focus().toggleBulletList().run() },
+  { id: "numbers", label: "Numbered list", hint: "1. item", keywords: "list numbered ordered ol", icon: ListOrdered, run: (e) => e.chain().focus().toggleOrderedList().run() },
+  { id: "todo", label: "Checklist", hint: "[ ] to do", keywords: "todo task checkbox checklist", icon: CheckSquare, run: (e) => e.chain().focus().toggleTaskList().run() },
+  { id: "quote", label: "Quote", hint: "> quote", keywords: "quote blockquote", icon: Quote, run: (e) => e.chain().focus().toggleBlockquote().run() },
+  { id: "note", label: "Callout: note", hint: "> [!note]", keywords: "callout note box", icon: Info, run: callout("note") },
+  { id: "tip", label: "Callout: tip", hint: "> [!tip]", keywords: "callout tip idea hint box", icon: Lightbulb, run: callout("tip") },
+  { id: "warning", label: "Callout: warning", hint: "> [!warning]", keywords: "callout warning caution risk box", icon: AlertTriangle, run: callout("warning") },
+  { id: "code", label: "Code block", hint: "```", keywords: "code snippet pre", icon: Code, run: (e) => e.chain().focus().toggleCodeBlock().run() },
+  { id: "table", label: "Table", hint: "3 × 3", keywords: "table grid", icon: TableIcon, run: (e) => e.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() },
+  { id: "divider", label: "Divider", hint: "---", keywords: "divider line hr rule separator", icon: Minus, run: (e) => e.chain().focus().setHorizontalRule().run() },
+  { id: "link", label: "Link to a note", hint: "[[Note]]", keywords: "link wiki note reference", icon: Link2, run: (e) => e.chain().focus().insertContent("[[").run() },
+  { id: "embed", label: "Embed a note", hint: "![[Note]] shows it here", keywords: "embed transclude include note", icon: FileInput, run: (e) => e.chain().focus().insertContent("![[").run() },
+  { id: "board", label: "Embed a board", hint: "[[board:Name]]", keywords: "board whiteboard miro embed", icon: LayoutDashboard, run: (e) => e.chain().focus().insertContent("[[board:").run() },
+  {
+    id: "date",
+    label: "Today's date",
+    hint: "YYYY-MM-DD",
+    keywords: "date today day",
+    icon: CalendarDays,
+    run: (e) => {
+      const d = new Date();
+      e.chain().focus().insertContent(`${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`).run();
+    },
+  },
+  {
+    id: "time",
+    label: "Current time",
+    hint: "HH:MM",
+    keywords: "time now clock",
+    icon: Clock,
+    run: (e) => {
+      const d = new Date();
+      e.chain().focus().insertContent(`${pad(d.getHours())}:${pad(d.getMinutes())}`).run();
+    },
+  },
+];
+
+/** Commands matching what was typed after "/" (label first, then keywords). */
+export function filterSlash(query: string): SlashCommand[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return SLASH_COMMANDS;
+  const starts = SLASH_COMMANDS.filter((c) => c.label.toLowerCase().startsWith(q));
+  const rest = SLASH_COMMANDS.filter((c) => !starts.includes(c) && (c.label.toLowerCase().includes(q) || c.keywords.split(" ").some((k) => k.startsWith(q))));
+  return [...starts, ...rest];
+}
+
+/** The "/query" just before the cursor, if the slash starts a word. */
+export function slashQuery(textBefore: string): string | null {
+  const m = /(?:^|\s)\/([a-z0-9]{0,20})$/i.exec(textBefore);
+  return m ? m[1]! : null;
+}
+
+// ---------------------------------------------------------------- ![[embeds]] (B-038)
+
+export interface EmbedRef {
+  title: string;
+  heading: string | null;
+}
+
+/** ![[Title]] and ![[Title#Heading]] in a note body (the editor may escape the brackets). */
+export function findEmbeds(body: string): EmbedRef[] {
+  const plain = body.replace(/\\([[\]|!#])/g, "$1");
+  const seen = new Set<string>();
+  const out: EmbedRef[] = [];
+  for (const m of plain.matchAll(/!\[\[([^[\]\n|]+?)(?:\|[^\]\n]*)?\]\]/g)) {
+    const [t, h] = m[1]!.split("#", 2);
+    const title = t!.trim();
+    if (!title || title.toLowerCase().startsWith("board:")) continue;
+    const key = `${titleKey(title)}#${(h ?? "").trim().toLowerCase()}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ title, heading: h?.trim() || null });
+  }
+  return out;
+}
+
+/** Only the part of a Markdown body under one heading (down to the next heading of the same or a higher level). */
+export function section(body: string, heading: string): string | null {
+  const lines = body.split("\n");
+  const want = heading.trim().toLowerCase();
+  const start = lines.findIndex((l) => /^#{1,6}\s/.test(l) && l.replace(/^#{1,6}\s+/, "").replace(/\\(.)/g, "$1").trim().toLowerCase() === want);
+  if (start < 0) return null;
+  const level = /^(#+)/.exec(lines[start]!)![1]!.length;
+  let end = lines.length;
+  for (let i = start + 1; i < lines.length; i++) {
+    const m = /^(#{1,6})\s/.exec(lines[i]!);
+    if (m && m[1]!.length <= level) {
+      end = i;
+      break;
+    }
+  }
+  return lines.slice(start, end).join("\n");
+}
+
+function ReadOnlyMarkdown({ markdown }: { markdown: string }) {
+  const editor = useEditor(
+    {
+      editable: false,
+      extensions: [StarterKit, TaskList, TaskItem.configure({ nested: true }), Table, TableRow, TableHeader, TableCell, Markdown.configure({ html: false }), Callouts],
+      content: markdown,
+    },
+    [markdown],
+  );
+  return <EditorContent editor={editor} className="embed-body" />;
+}
+
+function NoteEmbed({ embed, titles, onOpen }: { embed: EmbedRef; titles: { id: string; title: string }[]; onOpen: (id: string | null, title: string) => void }) {
+  const hit = titles.find((t) => titleKey(t.title) === titleKey(embed.title));
+  const { data: note } = useQuery({ queryKey: ["note", hit?.id], queryFn: () => api.note(hit!.id), enabled: !!hit, staleTime: 15_000 });
+  const label = embed.heading ? `${embed.title} › ${embed.heading}` : embed.title;
+  let content: JSX.Element;
+  if (!hit) content = <div className="faint">No note called “{embed.title}” yet — click to create it.</div>;
+  else if (!note) content = <div className="faint">Loading…</div>;
+  else if (note.sealed)
+    content = (
+      <div className="faint">
+        <Lock size={12} /> Locked note
+      </div>
+    );
+  else {
+    const md = embed.heading ? section(note.body, embed.heading) : note.body;
+    content = md === null ? <div className="faint">No heading “{embed.heading}” in that note.</div> : md.trim() ? <ReadOnlyMarkdown markdown={md} /> : <div className="faint">Empty note</div>;
+  }
+  return (
+    <figure className="note-embed" aria-label={`Embedded note ${label}`}>
+      <figcaption>
+        <button className="link-like" onClick={() => onOpen(hit?.id ?? null, embed.title)} title="Open this note">
+          <FileInput size={13} /> {label}
+        </button>
+      </figcaption>
+      {content}
+    </figure>
+  );
+}
+
+/** Live, read-only copies of the notes this note embeds with ![[…]]. */
+export function NoteEmbeds({ body, selfId, onOpen }: { body: string; selfId: string; onOpen: (id: string | null, title: string) => void }) {
+  const { data: titles = [] } = useQuery({ queryKey: ["note-titles"], queryFn: api.noteTitles, staleTime: 30_000 });
+  const embeds = findEmbeds(body).filter((e) => titles.find((t) => titleKey(t.title) === titleKey(e.title))?.id !== selfId);
+  if (!embeds.length) return null;
+  return (
+    <section className="note-embeds" aria-label="Embedded notes">
+      {embeds.map((e) => (
+        <NoteEmbed key={`${e.title}#${e.heading ?? ""}`} embed={e} titles={titles} onOpen={onOpen} />
+      ))}
+    </section>
+  );
+}

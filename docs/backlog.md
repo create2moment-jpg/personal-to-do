@@ -79,9 +79,9 @@ with a reason).
 | B-034 | Embed a board inside a note | 2026-11-28 | done ([[board:Title]] in a note shows a live preview under the text and opens the board; boards appear in [[ autocomplete; "Link for a note" on each board; board links stay out of the note graph) | Notes, Boards |
 | B-035 | Board text (stickies, shapes, frames) found by global search | 2026-11-28 | done (one search entry per board, kept current on every save; ⌘K opens the board) | ⌘K |
 | B-036 | Workflows on a schedule / low-risk auto-apply | 2026-11-28 | schedule done, propose-only (prepared on a chosen day/time while the app is open; you review and apply). Auto-apply declined (owner, 2026-11-28: "don't like that direction") | Workflows → card schedule |
-| B-038 | Obsidian: embed a note inside another (`![[Note]]`, live) | 2026-11-28 | idea | Notes |
-| B-039 | Obsidian: callouts (`> [!note]`, tip, warning) | 2026-11-28 | idea | Notes |
-| B-040 | Obsidian: `/` command menu in the editor (insert heading, table, checklist, link, template) | 2026-11-28 | idea | Notes |
+| B-038 | Obsidian: embed a note inside another (`![[Note]]`, live) | 2026-11-28 | done (live, read-only, `#Heading` shows one section; locked notes stay hidden; exported to Obsidian as `![[…]]`) | Notes |
+| B-039 | Obsidian: callouts (`> [!note]`, tip, warning) | 2026-11-28 | done (10 kinds styled; saved and exported as Obsidian syntax) | Notes |
+| B-040 | Obsidian: `/` command menu in the editor (insert heading, table, checklist, link, template) | 2026-11-28 | done (18 commands incl. callouts, table, embed, board, date/time; templates still come from the Template note kind) | Notes |
 | B-041 | Obsidian: tag browser (all tags with counts, click to filter) and pinned / starred notes | 2026-11-28 | idea | Notes |
 | B-042 | Obsidian: diagrams (Mermaid) and maths in notes, rendered locally | 2026-11-28 | idea | Notes |
 | B-043 | Obsidian: open two notes side by side (split view / tabs) | 2026-11-28 | idea | Notes |

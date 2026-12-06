@@ -37,6 +37,7 @@ FOLDERS = {
 }
 _KIND_BY_FOLDER = {v.casefold(): k for k, v in FOLDERS.items()}
 _ESCAPED_LINK = re.compile(r"\\\[\\\[(.+?)\\\]\\\]")
+_ESCAPED_CALLOUT = re.compile(r"^((?:>[ \t]?)+)\\\[!([A-Za-z]+)\\\]", re.MULTILINE)
 _UNSAFE = re.compile(r'[\\/:*?"<>|#^\[\]\x00-\x1f]')
 _FRONT = re.compile(r"^---\r?\n(.*?)\r?\n---\r?\n?", re.DOTALL)
 
@@ -48,8 +49,10 @@ def file_name(title: str) -> str:
 
 
 def obsidian_body(body: str) -> str:
-    """The editor may store ``\\[\\[link\\]\\]``; Obsidian wants ``[[link]]``."""
-    return _ESCAPED_LINK.sub(lambda m: "[[" + m.group(1).replace("\\|", "|") + "]]", body)
+    """The editor may store ``\\[\\[link\\]\\]`` and ``> \\[!tip\\]``; Obsidian wants
+    ``[[link]]`` (and ``![[embed]]``) and ``> [!tip]`` callouts."""
+    body = _ESCAPED_LINK.sub(lambda m: "[[" + m.group(1).replace("\\|", "|") + "]]", body)
+    return _ESCAPED_CALLOUT.sub(lambda m: f"{m.group(1)}[!{m.group(2)}]", body)
 
 
 def _yaml_str(s: str) -> str:
