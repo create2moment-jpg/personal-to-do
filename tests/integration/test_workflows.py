@@ -232,3 +232,19 @@ def test_enabling_a_schedule_does_not_run_a_slot_from_before(container: Containe
     container.tasks.create("Plan me", estimate_minutes=30, due_date=date(2026, 11, 27))
     w.set_schedule("plan_week", True, 6, "18:00")
     assert w.run_due(dt(2026, 11, 25, 9, 0)) == []  # Wed after enabling: last Sunday was before
+
+
+def test_a_missed_weekly_review_covers_the_week_it_was_due(container: Container) -> None:
+    from datetime import datetime as dt
+
+    w = container.workflows
+    left = container.tasks.create("Unfinished", scheduled_date=date(2026, 11, 25))
+    w.set_schedule("week_review", True, 4, "16:00")  # Fridays 16:00; today is Tue 24 Nov
+    assert w.run_due(dt(2026, 11, 27, 15, 0)) == []  # not yet
+    # the app stayed closed on Friday 27 Nov and opens Monday 30 Nov
+    [late] = w.run_due(dt(2026, 11, 30, 9, 0))
+    assert "Mon 23 Nov" in late.title and "late" in late.notes[0]
+    [move] = [a for a in late.actions if a.kind == "schedule_task"]
+    assert move.params == {"task_id": left.id, "day": "2026-11-30"}  # last week's open task
+    assert late.status == "proposed"
+    assert w.run_due(dt(2026, 11, 30, 10, 0)) == []

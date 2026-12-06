@@ -1,13 +1,13 @@
 import { Command } from "cmdk";
 import { BookOpenText, CalendarPlus, FileText, Library, Keyboard, Monitor, Moon, NotebookPen, Phone, Plus, Repeat, Search, SquareCheck, Sun, LayoutDashboard, Zap, ListChecks, Lock } from "lucide-react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { type Action, parseCommand } from "../lib/commands";
+import { type Action, commandPhrases, parseCommand } from "../lib/commands";
 import { invalidateTasks } from "../lib/queries";
 import { api } from "../lib/api";
 import { ALL_NAV } from "../lib/nav";
-import { dateFromIso, isoDay } from "../lib/util";
+import { friendlyDate, isoDay } from "../lib/util";
 import type { Task } from "../lib/types";
 import { DARK_PALETTES, type DarkPalette, loadAppearance, setAppearance } from "../lib/theme";
 import type { DocHit, SearchHit } from "../lib/types";
@@ -53,7 +53,22 @@ function MenuBody({ onClose }: { onClose: () => void }) {
   const qc = useQueryClient();
   const { data: tasks = [] } = useQuery({ queryKey: ["tasks", "command-menu"], queryFn: () => api.tasks({ top_level: true, limit: 1000 }), staleTime: 15_000 });
   const { data: checklists = [] } = useQuery({ queryKey: ["checklists"], queryFn: api.checklists, staleTime: 60_000 });
-  const action = parseCommand(q, tasks, dateFromIso(isoDay()), checklists); // "today" is the workspace's day
+  // Days and times are read by the same grammar as quick capture (on the server), not re-invented here.
+  const phrases = commandPhrases(q);
+  const phraseKey = phrases.join("\n");
+  const { data: parsed } = useQuery({
+    queryKey: ["dates-parse", phraseKey],
+    queryFn: async () => Object.fromEntries((await api.parseDates(phrases)).results.map((r, i) => [phrases[i]!, r])),
+    enabled: phrases.length > 0,
+    staleTime: Infinity,
+    placeholderData: keepPreviousData,
+  });
+  const when = (phrase: string) => {
+    const r = parsed?.[phrase];
+    return r === undefined ? undefined : r && { day: r.day, start: r.start_time };
+  };
+  const today = isoDay(); // "today" is the workspace's day
+  const action = parseCommand(q, tasks, today, checklists, when);
   const doAction = async (a: Action) => {
     try {
       // Remember how the task looked, so every action offers a real Undo.
@@ -74,11 +89,14 @@ function MenuBody({ onClose }: { onClose: () => void }) {
       } else if (a.kind === "move") {
         await api.moveTask(a.task.id, { scheduled_date: a.day });
         invalidateTasks(qc);
-        toast.success(`Moved “${a.task.title}” to ${a.day}`, undo("Undo"));
+        toast.success(`Moved “${a.task.title}” to ${friendlyDate(a.day, today)}`, {
+          ...undo("Undo"),
+          description: before?.timebox_start && before.scheduled_date !== a.day ? `Its ${before.timebox_start} start time was cleared.` : undefined,
+        });
       } else if (a.kind === "timebox") {
         await api.timebox(a.task.id, a.day, a.start);
         invalidateTasks(qc);
-        toast.success(`“${a.task.title}” at ${a.start} on ${a.day}`, undo("Undo"));
+        toast.success(`“${a.task.title}” at ${a.start} on ${friendlyDate(a.day, today)}`, undo("Undo"));
       } else if (a.kind === "note") {
         const n = await api.createNote({ title: a.title, kind: "general" });
         void qc.invalidateQueries({ queryKey: ["notes"] });
@@ -109,7 +127,7 @@ function MenuBody({ onClose }: { onClose: () => void }) {
     <Command label="Command menu" shouldFilter loop>
       <div style={{ position: "relative" }}>
         <Search className="cmdk-search-icon" />
-        <Command.Input value={q} onValueChange={setQ} placeholder="Search, or do: done …, move … to tomorrow, timebox … 14:00, note …, board …, call …" autoFocus />
+        <Command.Input value={q} onValueChange={setQ} placeholder="Search, or do: done …, move … to tomorrow, timebox … 2pm, note …, board …, call …" autoFocus />
       </div>
       <Command.List>
         <Command.Empty>No results for “{q}”.</Command.Empty>

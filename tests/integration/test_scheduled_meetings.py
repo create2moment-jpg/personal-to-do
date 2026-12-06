@@ -162,3 +162,52 @@ def test_quick_capture_meetings(client: TestClient) -> None:
     series = {s["title"]: s for s in client.get("/api/meeting-series").json()}
     assert series["Stand-up"]["plan"]["people"] == ["Ana"] and series["Stand-up"]["topic"] == "team"
     assert client.post("/api/capture", json={"text": "meeting: @mon"}).status_code == 422
+
+
+def _occ(c: Container, key: str) -> list[Meeting]:
+    ms, _ = c.meetings.between(TUE, TUE + timedelta(days=90))
+    return [m for m in ms if m.series_key == key]
+
+
+def test_editing_a_series_time_keeps_occurrence_ids_and_notes(container: Container) -> None:
+    """N-12: links to an occurrence survive a change of the series time."""
+    c = container
+    s = c.meetings.schedule(
+        "1:1 Priya", TUE + timedelta(days=7), "15:00", 30, recurrence=Recurrence("weekly")
+    )
+    assert isinstance(s, MeetingSeries)
+    before = _occ(c, s.series_key)
+    c.meetings.update(before[2].id, {"note": "bring ADR", "rating": 5})
+    c.meetings.edit_series(s.series_key, {"start_time": "16:30"})
+    after = _occ(c, s.series_key)
+    assert [m.id for m in after] == [m.id for m in before]  # same records, new time
+    assert {m.start_at.astimezone().strftime("%M") for m in after} == {"30"}
+    assert after[0].start_at != before[0].start_at
+    assert after[2].note == "bring ADR" and after[2].rating == 5
+
+
+def test_a_recurring_one_to_one_can_be_linked_to_a_person(container: Container) -> None:
+    """N-6: series-level people apply to every occurrence, so People "Next" works."""
+    c = container
+    c.meetings.import_ics(
+        "w.ics",
+        "BEGIN:VCALENDAR\nVERSION:2.0\nPRODID:-//t//EN\nBEGIN:VEVENT\nUID:m11@t\n"
+        "SUMMARY:1:1 with Priya (manager)\nDTSTART:20261201T130000Z\nDTEND:20261201T133000Z\n"
+        "RRULE:FREQ=WEEKLY;COUNT=6\nEND:VEVENT\nEND:VCALENDAR\n",
+    )
+    assert all(p.person.name != "Priya" for p in c.people.all())
+    c.meetings.update_series("m11@t", {"people": ["Priya"]})
+    priya = next(p for p in c.people.all() if p.person.name == "Priya")
+    assert priya.next_meeting is not None and priya.next_meeting.date() == date(2026, 12, 1)
+    assert [o.people for o in c.meetings.series_overview() if o.series.series_key == "m11@t"] == [
+        ["Priya"]
+    ]
+    # a later import adds more occurrences: they are with Priya too
+    c.meetings.import_ics(
+        "w.ics",
+        "BEGIN:VCALENDAR\nVERSION:2.0\nPRODID:-//t//EN\nBEGIN:VEVENT\nUID:m11@t\n"
+        "SUMMARY:1:1 with Priya (manager)\nDTSTART:20261201T130000Z\nDTEND:20261201T133000Z\n"
+        "RRULE:FREQ=WEEKLY;COUNT=9\nEND:VEVENT\nEND:VCALENDAR\n",
+    )
+    ms, _ = c.meetings.between(date(2026, 12, 1), date(2027, 2, 1))
+    assert len(ms) == 9 and all(len(m.people_ids) == 1 for m in ms)

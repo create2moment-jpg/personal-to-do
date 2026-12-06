@@ -32,6 +32,9 @@ class TodayView:
     time: DayTime | None = None
     meetings: list[Meeting] = field(default_factory=list)
     series: dict[str, MeetingSeries] = field(default_factory=dict)
+    # Open tasks due this day (or, for today and earlier, already past due) that are planned for
+    # another day: a deadline must show on its own day wherever the work was scheduled.
+    due_elsewhere: list[Task] = field(default_factory=list)
 
 
 def next_workday(day: date, workdays: list[int]) -> date:
@@ -83,6 +86,21 @@ class DayService:
                 )
                 if t.due_date is not None and t.due_date <= day
             ]
+            seen = {t.id for t in (*tasks, *overdue, *due_unscheduled)}
+            today = self._clock.today()
+            due_elsewhere = [
+                t
+                for t in uow.tasks.find(
+                    TaskQuery(
+                        statuses=(TaskStatus.BACKLOG, *OPEN_STATUSES),
+                        top_level_only=True,
+                        due_from=day if day > today else None,
+                        due_to=day,
+                        limit=200,
+                    )
+                )
+                if t.id not in seen
+            ]
             journal = uow.notes.find_daily_journal(day)
         time: DayTime | None = None
         meetings: list[Meeting] = []
@@ -103,6 +121,7 @@ class DayService:
             time=time,
             meetings=meetings,
             series=series,
+            due_elsewhere=due_elsewhere,
         )
 
     def update_plan(self, day: date, changes: Mapping[str, Any]) -> DailyPlan:

@@ -14,8 +14,9 @@ import type { Project } from "../lib/types";
 import { useUi } from "../lib/ui-store";
 import "../styles/planning.css";
 import { errorText } from "../lib/errors";
+import { readableOn } from "../lib/contrast";
 
-const COLORS = ["#6366f1", "#0ea5e9", "#10b981", "#f59e0b", "#ef4444", "#d946ef", "#64748b"];
+const COLORS = ["#5b5ee6", "#0ea5e9", "#10b981", "#f59e0b", "#ef4444", "#d946ef", "#64748b"];
 
 export function ProjectsView() {
   const qc = useQueryClient();
@@ -124,7 +125,7 @@ export function ProjectsView() {
                         {...dropProps(`project:${p.id}`, (o) => setOverProject(o ? p.id : null))}
                         title="Drop a task here to move it into this project"
                       >
-                        <div className={`project-icon${p.emoji ? " emoji" : ""}`} style={{ background: p.emoji ? undefined : color }}>
+                        <div className={`project-icon${p.emoji ? " emoji" : ""}`} style={{ background: p.emoji ? undefined : color, color: p.emoji ? undefined : readableOn(color) }}>
                           {p.emoji ?? p.name[0]}
                         </div>
                         <h4>

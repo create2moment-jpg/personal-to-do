@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import sqlite3
 from datetime import datetime, timezone
+from typing import Any
 
 from ppos.domain.skills import Rating, Skill
+from ppos.infrastructure.row_snapshot import capture, reinstate
 
 
 def _ts(v: datetime) -> str:
@@ -68,6 +70,12 @@ class SqliteSkillRepository:
 
     def delete(self, skill_id: str) -> None:
         self._c.execute("DELETE FROM skills WHERE id = ?", (skill_id,))
+
+    def snapshot(self, skill_id: str) -> dict[str, Any] | None:
+        return capture(self._c, "skills", skill_id)
+
+    def reinstate(self, snap: dict[str, Any]) -> None:
+        reinstate(self._c, snap)
 
     def max_position(self) -> float:
         return float(self._c.execute("SELECT COALESCE(MAX(position), 0) FROM skills").fetchone()[0])

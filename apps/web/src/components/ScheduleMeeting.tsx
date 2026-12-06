@@ -1,3 +1,4 @@
+import { TimeField } from "./TimeField";
 import { useQueryClient } from "@tanstack/react-query";
 import { CalendarPlus, Check, Clock, MapPin, Repeat, UserRound } from "lucide-react";
 import { useState } from "react";
@@ -137,7 +138,7 @@ function Body({ series, initialDay, recurring, onClose }: { series: MeetingSerie
           <span>
             <Clock size={14} /> Start
           </span>
-          <input className="input" type="time" value={time} onChange={(e) => setTime(e.target.value)} />
+          <TimeField label="Start time" value={time} onChange={setTime} />
         </label>
         <label className="lc-field">
           <span>Duration</span>

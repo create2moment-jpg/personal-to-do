@@ -3,13 +3,24 @@
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import Any
+from typing import Annotated, Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from ppos.domain.notes import EntityType, NoteKind
 from ppos.domain.projects import ProjectStatus
 from ppos.domain.tasks import TaskStatus
+
+
+def _plausible_year(v: date | None) -> date | None:
+    """A half-typed year (0002) or a typo (20277) is never a date anyone meant."""
+    if v is not None and not 2000 <= v.year <= 2100:
+        raise ValueError("Dates must fall between the years 2000 and 2100. Check the year.")
+    return v
+
+
+PlanDate = Annotated[date | None, AfterValidator(_plausible_year)]
+PlanDay = Annotated[date, AfterValidator(_plausible_year)]
 
 
 class Out(BaseModel):
@@ -55,8 +66,8 @@ class TaskCreate(BaseModel):
     area: str | None = None
     parent_id: str | None = None
     tags: list[str] = []
-    due_date: date | None = None
-    scheduled_date: date | None = None
+    due_date: PlanDate = None
+    scheduled_date: PlanDate = None
     recurrence: str | None = None
 
 
@@ -72,14 +83,14 @@ class TaskUpdate(BaseModel):
     area: str | None = None
     parent_id: str | None = None
     tags: list[str] | None = None
-    due_date: date | None = None
+    due_date: PlanDate = None
     recurrence: str | None = None
     position: float | None = None
 
 
 class TaskMove(BaseModel):
     status: TaskStatus | None = None
-    scheduled_date: date | None = None
+    scheduled_date: PlanDate = None
     unschedule: bool = False
     position: float | None = None
 
@@ -240,6 +251,7 @@ class TodayOut(BaseModel):
     tasks: list[TaskOut]
     overdue: list[TaskOut]
     due_today_unscheduled: list[TaskOut]
+    due_elsewhere: list[TaskOut] = []  # due this day (or past due) but planned for another day
     capacity: CapacityOut
     journal: NoteOut | None
     time: DayTimeOut | None = None
@@ -247,11 +259,24 @@ class TodayOut(BaseModel):
 
 
 class RollOverRequest(BaseModel):
-    to: date | None = None
+    to: PlanDate = None
 
 
 class CaptureRequest(BaseModel):
     text: str = Field(min_length=1, max_length=10_000)
+
+
+class DatesParseRequest(BaseModel):
+    texts: list[str] = Field(max_length=12)
+
+
+class ParsedWhenOut(BaseModel):
+    day: date | None
+    start_time: str | None
+
+
+class DatesParseOut(BaseModel):
+    results: list[ParsedWhenOut | None]
 
 
 class CapturePreviewOut(BaseModel):
@@ -294,6 +319,8 @@ class HealthOut(BaseModel):
     data_dir: str
     demo: bool
     ai: dict[str, Any]
+    restore_epoch: int = 0  # bumped by every in-app restore; other tabs compare and reload
+    restoring: bool = False
 
 
 # --------------------------------------------------------------------------- Phase 2/3
@@ -481,6 +508,7 @@ class SeriesUpdate(BaseModel):
     rating: int | None = Field(default=None, ge=1, le=5)
     topic: str | None = None
     notes: str | None = None
+    people: list[str] | None = None  # linked to every occurrence
 
 
 class SeriesOut(BaseModel):
@@ -498,6 +526,7 @@ class SeriesOut(BaseModel):
     last_start: datetime | None
     source: str = "ics"
     plan: dict[str, Any] | None = None
+    people: list[str] = []
 
 
 class IcsImportIn(BaseModel):
@@ -546,6 +575,7 @@ class WeekDayOut(BaseModel):
     capacity_minutes: int
     planned_minutes: int
     meetings: list[MeetingOut]
+    due: list[TaskOut] = []  # open tasks due this day that are planned for another day
 
 
 class WeeklyObjectiveOut(BaseModel):
@@ -596,6 +626,7 @@ class WeekReviewOut(BaseModel):
     available_minutes: int
     work_minutes: int
     objectives: list[WeeklyObjectiveOut]
+    missed_deadlines: list[TaskOut] = []
 
 
 class RankedOut(BaseModel):

@@ -26,7 +26,7 @@ async function renderDiagram(code: string, theme: string): Promise<Result> {
   try {
     const mermaid = await loadMermaid();
     // htmlLabels off: node labels are drawn as SVG text, so HTML in a label (an <img onerror=…>, a link) is never inserted as live HTML
-    mermaid.initialize({ startOnLoad: false, securityLevel: "strict", theme: theme as "default" | "dark", flowchart: { htmlLabels: false } });
+    mermaid.initialize({ startOnLoad: false, securityLevel: "strict", htmlLabels: false, theme: theme as "default" | "dark", flowchart: { htmlLabels: false } });
     await mermaid.parse(code);
     result = { svg: (await mermaid.render(id, code)).svg };
   } catch (e) {

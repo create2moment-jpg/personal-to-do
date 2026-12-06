@@ -56,6 +56,7 @@ class Draft:
     model: str
     template: str
     sources: dict[str, str] = field(default_factory=dict)  # code -> what it stands for
+    flags: dict[str, str] = field(default_factory=dict)  # bullet -> why it needs a look
 
 
 _KIND_WORD = {"month": "monthly", "bimonth": "bi-monthly", "quarter": "quarterly", "year": "annual"}
@@ -231,7 +232,7 @@ class ReviewService:
                 "items": "\n".join(f"[{k}] {v}" for k, v in items.items()),
             },
         )
-        checked = check_draft(parse_draft(text), items)
+        checked = check_draft(parse_draft(text), items, label)
         with self._uow() as uow:
             uow.audit.record(
                 subject[0],
@@ -243,7 +244,7 @@ class ReviewService:
             uow.commit()
         cited = {c for bullets in checked.sections.values() for b in bullets for c in cite_codes(b)}
         sources = {k: v for k, v in items.items() if k in cited}
-        return Draft(checked.sections, checked.dropped, model, template, sources)
+        return Draft(checked.sections, checked.dropped, model, template, sources, checked.flags)
 
     def markdown(self, review_id: str) -> str:
         r = self.get(review_id)
@@ -387,7 +388,11 @@ class ReviewService:
                 f"{ins.calls_count} call{'s' if ins.calls_count != 1 else ''}",
             )
             for name, mins, n in ins.by_person[:3]:
-                item("M", f"Time with {name}: {_fmt(mins)} over {n} meetings or calls")
+                item(
+                    "M",
+                    f"Time with {name}: {_fmt(mins)} over "
+                    f"{n} meeting{'s' if n != 1 else ''} or call{'s' if n != 1 else ''}",
+                )
             for name, mins, _n in ins.by_topic[:3]:
                 item(
                     "M",

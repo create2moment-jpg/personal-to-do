@@ -125,6 +125,7 @@ def changes(board_id: str, body: ChangesIn, c: ContainerDep) -> Response:
     return JSONResponse(
         {
             "version": r.version,
+            "base_version": r.base_version,
             "revisions": r.revisions,
             "dropped": r.dropped,
             "rejected": r.rejected,

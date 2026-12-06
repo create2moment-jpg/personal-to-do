@@ -125,10 +125,15 @@ def update_expectation(
     return ExpectationOut.model_validate(e)
 
 
-@router.delete("/expectations/{expectation_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_expectation(expectation_id: str, c: ContainerDep) -> Response:
-    c.career.delete_expectation(expectation_id)
-    return Response(status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/expectations/{expectation_id}")
+def delete_expectation(expectation_id: str, c: ContainerDep) -> dict[str, str]:
+    """Remove an expectation; the token undoes it (and un-rejects its framework fact)."""
+    return {"undo": c.career.delete_expectation(expectation_id)}
+
+
+@router.post("/expectations/undo-delete/{token}", response_model=ExpectationOut)
+def undo_delete_expectation(token: str, c: ContainerDep) -> ExpectationOut:
+    return ExpectationOut.model_validate(c.career.undo_delete_expectation(token))
 
 
 @router.get("/expectations/{expectation_id}/suggestions", response_model=list[SuggestionOut])

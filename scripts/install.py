@@ -154,14 +154,16 @@ def main() -> None:
     print(f"""
 ✓ Personal OS is installed.
 
-  Start it:          {ppos} serve --open
+  Start it:          {ppos} serve
+  It opens your browser by itself, already signed in through a one-time pairing link
+  (`{ppos} pair` makes another link for a second browser or device).
   Then, in Chrome or Edge, choose "Install Personal OS" from the address bar
   to get it as an app in your dock / start menu.
 
   Local AI (optional): Settings → Local AI, e.g. http://127.0.0.1:8080/v1
   Encrypted backup:    {ppos} backup --encrypt""")
     if a.demo:
-        print(f"  Demo workspace:      {ppos} --data-dir {demo_dir} serve --open")
+        print(f"  Demo workspace:      {ppos} --data-dir {demo_dir} serve")
 
 
 if __name__ == "__main__":

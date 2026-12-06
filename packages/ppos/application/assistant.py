@@ -123,12 +123,15 @@ class Answer:
     sources: list[Source]
     cited: list[int]
     invalid: list[int]
-    grounded: bool
     model: str
     semantic: bool
-    sentences: list[Sentence] = field(default_factory=list)  # each sentence, flagged if not cited
+    sentences: list[Sentence] = field(default_factory=list)  # each sentence, flagged if needed
+    factual: int = 0  # sentences that make a claim about your records
+    cited_sentences: int = 0  # ... of which cite a valid source
     uncited: int = 0  # factual sentences without a valid citation
-    unsupported: int = 0  # cited, but the source says nothing like it
+    invalid_citations: int = 0  # factual sentences citing a source that does not exist
+    number_missing: int = 0  # a number or date is in none of the cited sources
+    attention: int = 0  # sentences highlighted: uncited + invalid citation + number missing
 
 
 @dataclass
@@ -346,6 +349,7 @@ class AssistantService:
         want_goals = bool(_GOAL_WORDS & set(terms))
         want_meetings = bool(_MEETING_WORDS & set(terms))
         want_reviews = bool(_REVIEW_WORDS & set(terms))
+        want_next = bool({"next", "upcoming", "coming"} & set(terms))
 
         def score(title: str, body: str, bonus: float = 0.0) -> float:
             t_words, b_words = _word_set(title), _word_set(body)
@@ -395,7 +399,8 @@ class AssistantService:
             if past:
                 bits.append(
                     f"Last met {day(past[-1].start_at)[:10]} ({past[-1].title}); "
-                    f"{len(past)} meetings or calls with them in the last year."
+                    f"{len(past)} meeting{'s' if len(past) != 1 else ''} or "
+                    f"call{'s' if len(past) != 1 else ''} with them in the last year."
                 )
             else:
                 bits.append("No meetings or calls with them on record.")
@@ -430,10 +435,14 @@ class AssistantService:
                 text += f" With {', '.join(names)}."
             if m.note.strip():
                 text += f" Note: {m.note.strip()}"
-            # newest first among equal scores
+            # newest first among equal scores — but "next …" wants the soonest one still ahead
+            tie = m.start_at.timestamp() / 1e12
+            if want_next:
+                sc += 1.0 if m.start_at > now and not m.source_cancelled else 0.0
+                tie = -tie if m.start_at > now else tie
             found.append(
                 (
-                    sc + m.start_at.timestamp() / 1e12,
+                    sc + tie,
                     _record("meeting", m.id, m.title, text, "meetings"),
                 )
             )
@@ -491,23 +500,32 @@ class AssistantService:
         written in a time window — so questions about them have something to cite."""
         tset = set(terms)
         want_blocked = bool(_BLOCKED_WORDS & tset)
-        want_open = bool(_OPEN_WORDS & tset)
         want_skills = bool(_SKILL_WORDS & tset)
         want_evidence = bool(_EVIDENCE_WORDS & tset)
         today = self._clock.today()
         with self._uow() as uow:
             tasks = []
-            if want_blocked or want_open:
+            want_late = bool({"overdue", "late"} & tset)
+            want_doing = bool({"progress", "doing", "ongoing"} & tset)
+            if want_blocked or want_doing:
                 wanted = ((TaskStatus.BLOCKED,) if want_blocked else ()) + (
-                    (TaskStatus.IN_PROGRESS,) if want_open else ()
+                    (TaskStatus.IN_PROGRESS,) if want_doing else ()
                 )
                 tasks = uow.tasks.find(TaskQuery(statuses=wanted, limit=40))
-                if "overdue" in tset or "late" in tset:
-                    tasks += [
-                        t
-                        for t in uow.tasks.find(TaskQuery(order="due", limit=200))
-                        if t.due_date and t.due_date < today and t.status != TaskStatus.DONE
-                    ]
+            if want_late:
+                # the same meaning as Today and Plan my week: planned for a day that has passed;
+                # a task that was never scheduled is late when its deadline has passed
+                open_statuses = (TaskStatus.PLANNED, TaskStatus.IN_PROGRESS, TaskStatus.BLOCKED)
+                tasks += uow.tasks.find(
+                    TaskQuery(statuses=open_statuses, scheduled_before=today, limit=200)
+                )
+                tasks += [
+                    t
+                    for t in uow.tasks.find(
+                        TaskQuery(statuses=(TaskStatus.BACKLOG,), unscheduled_only=True, limit=500)
+                    )
+                    if t.due_date is not None and t.due_date < today
+                ]
             skills = uow.skills.all() if want_skills else []
             ratings = uow.skills.ratings() if want_skills else []
             facts = (
@@ -530,6 +548,8 @@ class AssistantService:
                 continue
             seen.add(t.id)
             text = f"Task ({t.status.value}): {t.title}."
+            if t.scheduled_date:
+                text += f" Scheduled for {t.scheduled_date.isoformat()}."
             if t.due_date:
                 text += f" Due {t.due_date.isoformat()}."
             for extra in (t.description, t.notes):
@@ -633,7 +653,6 @@ class AssistantService:
                 [],
                 [],
                 [],
-                False,
                 "",
                 semantic,
             )
@@ -662,9 +681,9 @@ class AssistantService:
                     "model": model,
                     "template": template,
                     "sources": len(sources),
-                    "grounded": check.grounded,
                     "uncited": check.uncited,
-                    "unsupported": check.unsupported,
+                    "invalid_citations": check.invalid_citations,
+                    "number_missing": check.number_missing,
                 },
             )
             uow.commit()
@@ -674,12 +693,15 @@ class AssistantService:
             sources,
             check.cited,
             check.invalid,
-            check.grounded,
             model,
             semantic,
             check.sentences,
+            check.factual,
+            check.cited_sentences,
             check.uncited,
-            check.unsupported,
+            check.invalid_citations,
+            check.number_missing,
+            check.attention,
         )
 
     # -- writing assistant ---------------------------------------------------------------

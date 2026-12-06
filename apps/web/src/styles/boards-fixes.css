@@ -7,7 +7,7 @@
 .board-wide { display: contents; }
 .board-narrow { display: none; }
 .board-more { min-width: 13rem; max-height: 70vh; overflow-y: auto; display: flex; flex-direction: column; }
-.board-more .danger { color: var(--red); }
+.board-more .danger { color: var(--red-text); }
 @media (max-width: 1320px) {
   .board-wide { display: none; }
   .board-narrow { display: inline-block; }
@@ -29,7 +29,7 @@
 
 /* ---- character counter in the text editor */
 .b-counter { position: absolute; right: 4px; bottom: -22px; font-size: 0.72rem; background: var(--surface); color: var(--text-2); border: 1px solid var(--border); border-radius: 6px; padding: 1px 6px; white-space: nowrap; z-index: 5; }
-.b-counter.full { color: var(--red); border-color: var(--red); }
+.b-counter.full { color: var(--red-text); border-color: var(--red); }
 
 /* ---- presenting hides editing marks */
 .board-shell.presenting .b-pin { display: none; }
@@ -76,3 +76,10 @@
 .b-item:focus-visible, .b-frame:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
 .b-item:focus, .b-frame:focus { outline-offset: 3px; }
 .board-stage:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+/* ---- arrows are keyboard stops too; board tiles get a visible ring; a skip link jumps over the toolbar */
+.b-link:focus { outline: none; }
+.b-link:focus-visible line:not(.hit) { stroke: var(--accent); stroke-width: 4; }
+.board-tile:focus-visible, .board-template:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.board-skip { position: absolute; left: -9999px; top: 0; z-index: 50; padding: 8px 12px; background: var(--surface); color: var(--text); border: 2px solid var(--accent); border-radius: 8px; }
+.board-skip:focus { left: 8px; top: 8px; }

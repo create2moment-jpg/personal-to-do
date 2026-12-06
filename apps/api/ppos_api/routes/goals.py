@@ -145,10 +145,15 @@ def update(goal_id: str, body: GoalPatch, c: ContainerDep) -> GoalOut:
     return GoalOut.model_validate(c.goals.update(goal_id, body.model_dump(exclude_unset=True)))
 
 
-@router.delete("/{goal_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete(goal_id: str, c: ContainerDep) -> Response:
-    c.goals.delete(goal_id)
-    return Response(status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/{goal_id}")
+def delete(goal_id: str, c: ContainerDep) -> dict[str, str]:
+    """Delete a goal; the token undoes it (same goal, links, sub-goals and tasks)."""
+    return {"undo": c.goals.delete(goal_id)}
+
+
+@router.post("/undo-delete/{token}", response_model=GoalOut)
+def undo_delete(token: str, c: ContainerDep) -> GoalOut:
+    return GoalOut.model_validate(c.goals.undo_delete(token))
 
 
 @router.get("/{goal_id}/tasks", response_model=list[TaskOut])

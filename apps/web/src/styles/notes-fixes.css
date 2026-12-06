@@ -88,3 +88,12 @@ textarea.doc-title { resize: none; overflow: hidden; display: block; font-family
 /* Prompt Book page footer: the used-count, rating and delete icon stay together (the icon no longer wraps onto a row of its own). */
 .sheet-actions .sheet-actions-end { display: flex; align-items: center; gap: 0.5714rem; margin-left: auto; flex-wrap: nowrap; }
 .sheet-actions .sheet-actions-end .sheet-meta { margin-left: 0; }
+
+/* The notes list loads on as it is scrolled; the count says how many there really are. */
+.notes-more { display: flex; justify-content: center; padding: 0.5714rem 0; }
+.notes-count { padding: 0.5714rem 0.8571rem; font-size: 0.8571rem; text-align: center; }
+/* A note whose Markdown the editor cannot hold exactly: its source, kept as written, editable as text. */
+.raw-md { margin: 0.5714rem 0; border: 1px dashed var(--border); border-radius: var(--radius-sm); background: var(--surface); }
+.raw-md-label { display: block; padding: 0.2857rem 0.7143rem 0; font-size: 0.7857rem; color: var(--text-faint, var(--text-muted, inherit)); }
+.raw-md textarea { display: block; width: 100%; box-sizing: border-box; min-height: 2.4rem; padding: 0.4286rem 0.7143rem 0.5714rem; border: 0; background: transparent; color: inherit; font: 0.9em/1.5 var(--font-mono, ui-monospace, monospace); resize: none; overflow: hidden; white-space: pre-wrap; tab-size: 2; }
+.raw-md textarea:focus { outline: 2px solid var(--accent, currentColor); outline-offset: -2px; }

@@ -143,6 +143,8 @@ export interface Today {
   tasks: Task[];
   overdue: Task[];
   due_today_unscheduled: Task[];
+  /** Due this day (or already past due) but planned for another day. */
+  due_elsewhere?: Task[];
   capacity: Capacity;
   journal: Note | null;
   time: DayTime | null;
@@ -189,6 +191,8 @@ export interface Health {
   data_dir: string;
   demo: boolean;
   ai: { enabled: boolean; note: string };
+  /** Bumped by every in-app restore; a tab that sees it change must reload. */
+  restore_epoch?: number;
 }
 
 // ------------------------------------------------------------------ Phase 2/3
@@ -287,6 +291,8 @@ export interface MeetingSeries {
   last_start: string | null;
   source: "ics" | "app";
   plan: SeriesPlan | null;
+  /** People linked to every occurrence (a recurring 1:1 with Priya). */
+  people?: string[];
 }
 
 export interface RecurrenceRule {
@@ -324,6 +330,8 @@ export interface WeekDay {
   capacity_minutes: number;
   planned_minutes: number;
   meetings: Meeting[];
+  /** Open tasks due this day that are planned for another day (or not planned). */
+  due?: Task[];
 }
 
 export interface WeeklyObjective {
@@ -364,6 +372,8 @@ export interface WeekReview {
   available_minutes: number;
   work_minutes: number;
   objectives: WeeklyObjective[];
+  /** Due this week, not done, and past due. */
+  missed_deadlines?: Task[];
 }
 
 export interface Ranked {
@@ -422,12 +432,15 @@ export interface BackupStatus {
   auto: { enabled: boolean; keep: number };
   auto_count: number;
   restore_command: string;
+  /** Plaintext copies of replaced data kept because the safety backup could not be verified. */
+  previous_copies?: { name: string; path: string; size: number }[];
 }
 
 export interface RestoreResult {
   restored_from: string | null;
   safety_backup: string;
   previous_data: string | null;
+  restore_epoch?: number;
 }
 
 // ------------------------------------------------------------------ Prompt Book
@@ -460,6 +473,8 @@ export interface Page extends BookNode {
   last_used_at: string | null;
   rating: number | null;
   created_at: string;
+  /** Send back as `base_rev` when saving: a save based on an older one is refused (409). */
+  rev: number;
 }
 
 export interface PromptVersion {
@@ -780,6 +795,8 @@ export interface ReviewDraft {
   template: string;
   /** What each [S1]-style code in the bullets stands for (only the ones cited). */
   sources?: Record<string, string>;
+  /** Kept bullets whose numbers were not found in the cited items (bullet → reason). */
+  flags?: Record<string, string>;
 }
 
 // ------------------------------------------------------------------ Insights
@@ -821,13 +838,17 @@ export interface AssistantAnswer {
   sources: AssistantSource[];
   cited: number[];
   invalid: number[];
-  grounded: boolean;
   model: string;
   semantic: boolean;
-  /** The answer sentence by sentence; "uncited"/"unsupported" ones are not backed by your records. */
-  sentences: { text: string; cites: number[]; status: "cited" | "uncited" | "unsupported" | "note"; reason?: string; evidence?: [number, string][] }[];
+  /** The answer sentence by sentence. Only structural problems are flagged; "cited" never means verified. */
+  sentences: { text: string; cites: number[]; status: "cited" | "uncited" | "invalid_citation" | "number_missing" | "note"; reason?: string; evidence?: [number, string][] }[];
+  factual: number;
+  cited_sentences: number;
   uncited: number;
-  unsupported: number;
+  invalid_citations: number;
+  number_missing: number;
+  /** Highlighted sentences: uncited + invalid citation + number not found. */
+  attention: number;
 }
 
 export interface AssistantStatus {

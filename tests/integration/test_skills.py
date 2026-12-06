@@ -94,7 +94,7 @@ def test_skills_api(client: TestClient) -> None:
     tree = client.get("/api/goals").json()
     assert any(n["skill_ids"] == [sid] for n in tree["roots"])
     assert client.post(f"/api/skills/{sid}/ratings", json={"level": 0}).status_code == 422
-    assert client.delete(f"/api/skills/{sid}").status_code == 204
+    assert client.delete(f"/api/skills/{sid}").status_code == 200
 
 
 def test_skills_api_serialises_evidence(client: TestClient) -> None:

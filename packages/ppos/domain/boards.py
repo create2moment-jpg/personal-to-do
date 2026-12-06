@@ -120,8 +120,15 @@ class BoardItem:
                 raise ValidationError(f"a table has at most {MAX_TABLE_COLS} columns")
         if self.color is not None and not _COLOR.match(self.color):
             raise ValidationError("color must be #rrggbb or a colour name")
+        if not isinstance(self.style, dict):
+            raise ValidationError("item style must be an object")
         if len(str(self.style)) > 2000:
             raise ValidationError("item style is too large")
+        votes = self.style.get("votes")
+        if votes is not None and (
+            isinstance(votes, bool) or not isinstance(votes, int) or not 0 <= votes <= 100_000
+        ):
+            raise ValidationError("votes must be a whole number")
         if self.kind == "card":
             if self.ref_type not in REF_TYPES or not self.ref_id:
                 raise ValidationError("a card refers to a task or a note")

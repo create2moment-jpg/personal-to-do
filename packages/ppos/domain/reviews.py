@@ -9,7 +9,7 @@ from datetime import date, datetime, timedelta
 from typing import Any
 
 from ppos.domain.goals import period_bounds
-from ppos.domain.grounding import verify
+from ppos.domain.grounding import missing_numbers
 from ppos.shared.errors import ValidationError
 
 KINDS = ("month", "bimonth", "quarter", "year")
@@ -98,7 +98,8 @@ _NUM = re.compile(r"\d+(?:[.,]\d+)?")
 @dataclass(frozen=True)
 class DraftCheck:
     sections: dict[str, list[str]]
-    dropped: list[tuple[str, str]]  # (bullet, reason)
+    dropped: list[tuple[str, str]]  # (bullet, reason) — only bullets with no valid citation
+    flags: dict[str, str] = field(default_factory=dict)  # kept bullet -> "Number not found …"
 
 
 def parse_draft(text: str) -> dict[str, list[str]]:
@@ -130,16 +131,18 @@ def strip_cites(text: str) -> str:
     return re.sub(r"\s+([.,;:!?])", r"\1", " ".join(_CITE.sub("", text).split()))
 
 
-def check_draft(raw: dict[str, list[str]], items: dict[str, str]) -> DraftCheck:
-    """Keep only bullets that cite known items and that nothing in those items contradicts.
+def check_draft(raw: dict[str, list[str]], items: dict[str, str], context: str = "") -> DraftCheck:
+    """Keep every bullet that cites known items; flag (never drop) numbers not in them.
 
-    Each clause is compared with the best-matching sentence of what it cites (negation,
-    numbers, names, verdict words such as "accurate"/"most"/"promoted" — see
-    ``ppos.domain.grounding``). A bullet that passes is still only *checkable*, not
-    proven: the app shows what it cites so you can confirm it.
+    A bullet is dropped only when it cites nothing or cites an unknown item. Wording is
+    never a reason to drop: a number, date or time that appears in none of the cited items
+    (after normalising and simple derived values, see ``ppos.domain.grounding``) is
+    flagged "Number not found in the source" and left for the person to judge with Use.
+    ``context`` (the period's label) is extra text numbers may come from.
     """
     kept: dict[str, list[str]] = {s: [] for s in SECTIONS}
     dropped: list[tuple[str, str]] = []
+    flags: dict[str, str] = {}
     for section, bullets in raw.items():
         for b in bullets:
             cites = _CITE.findall(b)
@@ -150,9 +153,9 @@ def check_draft(raw: dict[str, list[str]], items: dict[str, str]) -> DraftCheck:
             if unknown:
                 dropped.append((b, f"cites unknown item {unknown[0]}"))
                 continue
-            verdict = verify(strip_cites(b), [items[c] for c in cites])
-            if not verdict.ok:
-                dropped.append((b, f"does not match what it cites: {verdict.reason}"))
-                continue
+            gone = missing_numbers(strip_cites(b), [items[c] for c in cites], context)
+            if gone:
+                label = "Number" if len(gone) == 1 else "Numbers"
+                flags[b] = f"{label} not found in the source: {', '.join(gone)}"
             kept[section].append(b)
-    return DraftCheck(kept, dropped)
+    return DraftCheck(kept, dropped, flags)

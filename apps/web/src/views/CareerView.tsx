@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Info, Target, Link2, ListPlus, Plus, Quote, Search, Sparkles, Trash2, TrendingUp, X } from "lucide-react";
 import { type ReactNode, useMemo, useState } from "react";
 import { toast } from "sonner";
+import { ConfirmDialog } from "../components/ConfirmDialog";
 import { MatchWhy, OwnEvidenceForm } from "../components/OwnEvidence";
 import { Dialog, EmptyState } from "../components/primitives";
 import { api } from "../lib/api";
@@ -121,14 +122,29 @@ function ExpectationCard({ row, onLink }: { row: CareerRow; onLink: () => void }
     void qc.invalidateQueries({ queryKey: ["tasks"] });
     toast.success("Task added to your backlog 🌱", { description: t.title, action: { label: "Open", onClick: () => ui.openTask(t.id) } });
   };
+  const [confirmRemove, setConfirmRemove] = useState(false);
   const remove = async () => {
-    const msg = e.source_fact_id
-      ? "Remove this expectation? Its framework fact will be marked rejected so it doesn’t come back."
-      : "Remove this expectation?";
-    if (!confirm(msg)) return;
-    await api.deleteExpectation(e.id);
-    void qc.invalidateQueries({ queryKey: ["facts"] });
-    refresh();
+    try {
+      const { undo } = await api.deleteExpectation(e.id);
+      void qc.invalidateQueries({ queryKey: ["facts"] });
+      refresh();
+      setConfirmRemove(false);
+      toast.success("Expectation removed", {
+        action: {
+          label: "Undo",
+          onClick: () =>
+            void api
+              .undoDeleteExpectation(undo)
+              .then(() => {
+                void qc.invalidateQueries({ queryKey: ["facts"] });
+                refresh();
+              })
+              .catch((err: Error) => toast.error(err.message)),
+        },
+      });
+    } catch (err) {
+      toast.error((err as Error).message);
+    }
   };
 
   return (
@@ -161,9 +177,12 @@ function ExpectationCard({ row, onLink }: { row: CareerRow; onLink: () => void }
           <span className="chip" title={e.source_fact_id ? "Accepted from a framework document" : "Added by you"}>
             {e.source_fact_id ? "Framework" : "Yours"}
           </span>
-          <button className="btn icon sm ghost danger" aria-label="Remove expectation" onClick={() => void remove()}>
+          <button className="btn icon sm ghost danger" aria-label="Remove expectation" onClick={() => setConfirmRemove(true)}>
             <Trash2 />
           </button>
+          <ConfirmDialog open={confirmRemove} title="Remove this expectation?" confirmLabel="Remove" danger onClose={() => setConfirmRemove(false)} onConfirm={remove}>
+            {e.source_fact_id ? "Its framework fact is marked rejected so it doesn’t come back. " : ""}You can undo this right after.
+          </ConfirmDialog>
         </div>
       </div>
 

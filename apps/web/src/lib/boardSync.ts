@@ -1,10 +1,12 @@
 /** Saving a board: batched, conflict-aware, and never stuck on one bad item (no React). */
-import { type BoardItem } from "./board";
+import { parseTable, type BoardItem } from "./board";
 
 export type SaveStatus = "saved" | "dirty" | "saving" | "error";
 
 export interface ChangesResult {
   version: number;
+  /** The board's version before this save: when it is the one this tab last saw, nobody else saved in between. */
+  base_version?: number;
   revisions: Record<string, string>;
   dropped: string[];
   rejected: { id: string; reason: string }[];
@@ -74,6 +76,26 @@ export function mergeStyle(base: Record<string, unknown>, current: Record<string
   return out;
 }
 
+/** Cell-wise three-way merge of a table's text (rows by newline, cells by tab): different cells both stay. Null: a real conflict. */
+export function mergeTableText(base: string, current: string, next: string): string | null {
+  const b = parseTable(base);
+  const c = parseTable(current);
+  const n = parseTable(next);
+  if (b.length !== c.length || b.length !== n.length || b[0]!.length !== c[0]!.length || b[0]!.length !== n[0]!.length) return null;
+  const rows: string[][] = [];
+  for (let r = 0; r < b.length; r++) {
+    const row: string[] = [];
+    for (let k = 0; k < b[0]!.length; k++) {
+      const [bc, cc, nc] = [b[r]![k]!, c[r]![k]!, n[r]![k]!];
+      if (nc === bc || nc === cc) row.push(cc);
+      else if (cc === bc) row.push(nc);
+      else return null;
+    }
+    rows.push(row);
+  }
+  return rows.map((r) => r.join("\t")).join("\n");
+}
+
 /** Merge the changed fields `values` (with the `baseValues` they were based on) onto `current`. */
 export function mergeFields(current: BoardItem, values: Partial<Record<Field, unknown>>, baseValues: Partial<Record<Field, unknown>> | undefined): { set: Partial<BoardItem>; clash: string[] } {
   const set: Record<string, unknown> = {};
@@ -90,7 +112,11 @@ export function mergeFields(current: BoardItem, values: Partial<Record<Field, un
     const bv = baseValues[k];
     if (k === "style") set[k] = mergeStyle((bv ?? {}) as Record<string, unknown>, (cur ?? {}) as Record<string, unknown>, (nv ?? {}) as Record<string, unknown>);
     else if (same(cur, bv) || !CONTENT.has(k)) set[k] = nv;
-    else clash.push(k);
+    else {
+      const merged = k === "text" && current.kind === "table" && [bv, cur, nv].every((v) => typeof v === "string" && !v.startsWith("enc1:")) ? mergeTableText(bv as string, cur as string, nv as string) : null;
+      if (merged !== null) set[k] = merged;
+      else clash.push(k);
+    }
   }
   return { set: set as Partial<BoardItem>, clash };
 }
@@ -114,9 +140,12 @@ export function patchOf(item: BoardItem, base: { rev: string; item: BoardItem } 
 /** Where a copy of the user's version goes when their text collides with someone else's: right of the original. */
 export function conflictCopy(mine: BoardItem, theirs: BoardItem, id: string, z: number): BoardItem {
   const { updated_at: _rev, ...rest } = mine;
-  return { ...rest, id, x: theirs.x + theirs.w + 16, y: theirs.y, z };
+  const { votes: _votes, ...style } = rest.style; // a copy does not count the dots twice
+  return { ...rest, style, id, x: theirs.x + theirs.w + 16, y: theirs.y, z };
 }
 
+/** The fields where an item sent whole and the server's copy must agree for the copy to be our own earlier send. */
+const CONTENT_ONLY = ["kind", "text", "ref_type", "ref_id", "from_id", "to_id"] as const;
 const kindRank = (i: BoardItem | undefined) => (i?.kind === "connector" ? 1 : i?.kind === "comment" ? 2 : 0);
 const chunked = <T>(xs: T[], n: number): T[][] => {
   const out: T[][] = [];
@@ -134,9 +163,12 @@ export class BoardSync {
   del = new Set<string>();
   /** Ids in the save that is running right now (also worth keeping if the page closes mid-save). */
   sending = new Set<string>();
+  /** The last board version this tab has loaded (what the poll compares): a save of ours advances it only when nobody else saved in between. */
   version = 0;
   /** The last copy of each item the server confirmed, with its revision. */
   private base = new Map<string, BaseEntry>();
+  /** Items sent whole (no revision yet) whose answer has not come back: the server may or may not have them. */
+  private unconfirmed = new Map<string, BoardItem[]>();
   private chain: Promise<void> = Promise.resolve();
 
   constructor(
@@ -148,6 +180,7 @@ export class BoardSync {
   /** The board was (re)loaded from the server: these are now the known-saved copies. */
   reset(items: BoardItem[], version: number) {
     this.base = new Map(items.filter((i) => i.updated_at).map((i) => [i.id, { rev: i.updated_at!, item: i }]));
+    for (const id of [...this.unconfirmed.keys()]) if (this.base.has(id)) this.unconfirmed.delete(id);
     this.version = version;
   }
   acceptServer(items: BoardItem[]) {
@@ -173,7 +206,10 @@ export class BoardSync {
     const up: OutboxEntry[] = [];
     for (const id of ids) {
       const item = byId.get(id);
-      if (item) up.push({ item, base: this.base.get(id) ?? null });
+      if (!item) continue;
+      const base = this.base.get(id) ?? null;
+      const sent = base ? undefined : this.unconfirmed.get(id);
+      up.push(sent?.length ? { item, base, sent } : { item, base });
     }
     const del = [...this.del].filter((id) => !byId.has(id)).map((id) => ({ id, rev: this.base.get(id)?.rev ?? null }));
     return { v: 2, at: Date.now(), up, del };
@@ -220,20 +256,18 @@ export class BoardSync {
     let ids = idsIn;
     for (let attempt = 0; attempt < 4; attempt++) {
       const sent = new Map(ids.map((id) => [id, byId.get(id)!]));
+      this.noteWhole(sent);
       try {
         const res = await this.send(ids.map((id) => patchOf(sent.get(id)!, this.base.get(id))), deletes);
-        this.confirm(sent, res);
+        this.confirm(sent, res, deletes);
         this.report(sent, res);
         return undefined;
       } catch (e) {
         const err = e as SendError;
         if (err.status === 409 && err.conflicts?.length) {
           // the same text was changed elsewhere: take their copy, keep ours as a copy, save the rest
-          const pairs: ConflictPair[] = err.conflicts.filter((c) => byId.has(c.id)).map((c) => ({ mine: byId.get(c.id)!, theirs: c.current, fields: c.fields ?? [] }));
-          const gone = new Set(err.conflicts.map((c) => c.id));
-          this.acceptServer(err.conflicts.map((c) => c.current));
-          if (pairs.length) this.ev.conflict(pairs);
-          ids = ids.filter((id) => !gone.has(id));
+          const left = this.conflicted(err.conflicts);
+          ids = ids.filter((id) => !left.has(id));
           if (!ids.length && !deletes.length) return undefined;
           continue;
         }
@@ -266,16 +300,25 @@ export class BoardSync {
     for (const [ids, dels] of tries) {
       try {
         const one = new Map(ids.map((id) => [id, sent.get(id)!]));
+        this.noteWhole(one);
         const res = await this.send(ids.map((id) => patchOf(sent.get(id)!, this.base.get(id))), dels);
-        this.confirm(one, res);
+        this.confirm(one, res, dels);
         this.report(one, { ...res, rejected: [] });
         bad.push(...(res.rejected ?? []));
       } catch (e) {
         const err = e as SendError;
         if (err.status === 409 && err.conflicts?.length) {
-          const pairs: ConflictPair[] = err.conflicts.map((c) => ({ mine: sent.get(c.id)!, theirs: c.current, fields: c.fields ?? [] })).filter((p) => p.mine);
-          this.acceptServer(err.conflicts.map((c) => c.current));
-          if (pairs.length) this.ev.conflict(pairs);
+          const left = this.conflicted(err.conflicts);
+          // an item that only looked like a conflict (our own earlier send) is sent again with its new revision
+          const again = ids.filter((id) => !left.has(id));
+          if (again.length) {
+            try {
+              const res = await this.send(again.map((id) => patchOf(sent.get(id)!, this.base.get(id))), []);
+              this.confirm(new Map(again.map((id) => [id, sent.get(id)!])), res, []);
+            } catch {
+              for (const id of again) this.up.add(id);
+            }
+          }
         } else if (err.status && err.status >= 400 && err.status < 500 && ![401, 404, 423, 429].includes(err.status)) {
           for (const id of ids) bad.push({ id, reason: err.message });
         } else {
@@ -289,13 +332,56 @@ export class BoardSync {
     return first;
   }
 
-  private confirm(sent: Map<string, BoardItem>, res: ChangesResult) {
+  /** Remember what was sent without a revision: if the answer is lost, the next try can tell our own send from somebody else's edit. */
+  private noteWhole(sent: Map<string, BoardItem>) {
+    for (const [id, item] of sent)
+      if (!this.base.has(id)) {
+        const was = this.unconfirmed.get(id) ?? [];
+        if (!was.some((w) => CONTENT_ONLY.every((k) => same(w[k], item[k])))) this.unconfirmed.set(id, [...was.slice(-4), item]);
+      }
+  }
+
+  /** A 409. The server's copy is taken, and what is typed HERE NOW (not what the save started with) is handed to the screen
+   *  to keep. Returns the ids that are settled for this request (the rest are sent again with the new revision). */
+  private conflicted(conflicts: Conflict[]): Set<string> {
+    const live = new Map(this.items().map((i) => [i.id, i]));
+    const pairs: ConflictPair[] = [];
+    const settled = new Set<string>();
+    const theirsAll: BoardItem[] = [];
+    for (const c of conflicts) {
+      const was = this.unconfirmed.get(c.id);
+      if (was && !this.base.has(c.id) && was.some((w) => CONTENT_ONLY.every((k) => same(w[k], c.current[k])))) {
+        // the server only has what this tab sent earlier (the answer was lost): not a conflict, send the rest on top of it
+        this.base.set(c.id, { rev: c.current.updated_at ?? "", item: c.current });
+        this.unconfirmed.delete(c.id);
+        continue;
+      }
+      settled.add(c.id);
+      theirsAll.push(c.current);
+      const mine = live.get(c.id);
+      if (mine) pairs.push({ mine, theirs: c.current, fields: c.fields ?? [] }); // deleted here meanwhile: the delete goes out next
+    }
+    this.acceptServer(theirsAll);
+    this.unconfirmed.forEach((_v, id) => settled.has(id) && this.unconfirmed.delete(id));
+    if (pairs.length) this.ev.conflict(pairs);
+    return settled;
+  }
+
+  private confirm(sent: Map<string, BoardItem>, res: ChangesResult, deletes: string[] = []) {
     for (const [id, item] of sent) {
       const rev = res.revisions?.[id];
-      if (rev) this.base.set(id, { rev, item: { ...item, updated_at: rev } });
+      if (rev) {
+        this.base.set(id, { rev, item: { ...item, updated_at: rev } });
+        this.unconfirmed.delete(id);
+      }
+    }
+    for (const id of deletes) {
+      this.base.delete(id); // gone from the server: bringing it back (undo) sends it whole
+      this.unconfirmed.delete(id);
     }
     for (const m of res.merged ?? []) if (m.updated_at) this.base.set(m.id, { rev: m.updated_at, item: m });
-    this.version = res.version;
+    // the poll compares with the last version this tab LOADED: our own save moves it on only when nobody else saved in between
+    if (res.base_version === undefined || res.base_version === this.version) this.version = res.version;
   }
 
   private done() {
@@ -305,15 +391,24 @@ export class BoardSync {
 }
 
 // ---- keeping edits across a quick reload, a crash or a server outage: a copy in this browser until the server has them
+//
+// Every browser tab has its own outbox (`ppos-board-outbox:<board>:<tab>`), so one tab's save can never clear what another
+// tab still has unsaved. A tab that closed or crashed leaves its outbox behind; the next tab that opens the board replays
+// it through the same field merge (under a short lease, so two live tabs do not both replay it) and removes it only after
+// the server has acknowledged the items.
 
 const OUTBOX = "ppos-board-outbox:";
+const LEASE = "ppos-board-lease:";
 const OUTBOX_MAX = 3_000_000; // characters; localStorage holds about 5 MB per site
-type Store = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+export const LEASE_MS = 20_000;
+type Store = Pick<Storage, "getItem" | "setItem" | "removeItem"> & Partial<Pick<Storage, "key" | "length">>;
 
 /** An unsaved item with the copy the server last confirmed (null: the item is new). */
 export interface OutboxEntry {
   item: BoardItem;
   base: BaseEntry | null;
+  /** For a new item: what this tab sent whole without an answer. The server may already have any of these (the answer can be lost). */
+  sent?: BoardItem[];
 }
 export interface Outbox {
   v: 2;
@@ -322,27 +417,203 @@ export interface Outbox {
   del: { id: string; rev: string | null }[];
 }
 
-/** Write the outbox, or remove it when there is nothing unsaved (or it is too big to keep: never leave an older one behind). */
-export function saveOutbox(boardId: string, box: Outbox | null, store: Store = localStorage) {
+const randomId = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+let tabMemo: string | null = null;
+/** This tab's id: it survives a reload (sessionStorage), and is new for every tab. */
+export function tabId(): string {
+  if (tabMemo) return tabMemo;
+  let id = "";
   try {
-    if (!box || (!box.up.length && !box.del.length)) return store.removeItem(OUTBOX + boardId);
+    id = sessionStorage.getItem("ppos-tab") ?? "";
+    if (!id) sessionStorage.setItem("ppos-tab", (id = randomId()));
+  } catch {
+    /* no session storage: the id lasts as long as this page */
+  }
+  return (tabMemo = id || randomId());
+}
+/** A duplicated browser tab copies sessionStorage: if a live page already holds this id, take a new one. */
+export async function claimTabId(alive: (tab: string) => Promise<boolean> = tabAlive): Promise<string> {
+  const id = tabId();
+  if (await alive(id)) {
+    tabMemo = randomId();
+    try {
+      sessionStorage.setItem("ppos-tab", tabMemo);
+    } catch {
+      /* see above */
+    }
+  }
+  holdTab(tabMemo!);
+  return tabMemo!;
+}
+const held = new Set<string>();
+/** Mark this page as the live owner of its tab id (a Web Lock lives exactly as long as the page; the heartbeat covers insecure origins). */
+export function holdTab(tab: string) {
+  if (held.has(tab)) return;
+  held.add(tab);
+  try {
+    void navigator.locks?.request(`ppos-tab:${tab}`, () => new Promise<never>(() => undefined));
+  } catch {
+    /* no Web Locks */
+  }
+  const beat = () => {
+    try {
+      localStorage.setItem(`ppos-tab-live:${tab}`, String(Date.now()));
+    } catch {
+      /* storage unavailable */
+    }
+  };
+  beat();
+  setInterval(beat, 5000);
+  window.addEventListener("pagehide", (e) => {
+    if (e.persisted) return; // kept for Back/Forward: still alive
+    try {
+      localStorage.removeItem(`ppos-tab-live:${tab}`);
+    } catch {
+      /* storage unavailable */
+    }
+  });
+}
+/** Is some page (other than a closed or crashed one) still holding this tab id? */
+export async function tabAlive(tab: string, now: number = Date.now(), store: Store = localStorage): Promise<boolean> {
+  try {
+    if (navigator.locks?.request) {
+      let free = false;
+      await navigator.locks.request(`ppos-tab:${tab}`, { ifAvailable: true }, (lock) => {
+        free = !!lock;
+      });
+      return !free;
+    }
+  } catch {
+    /* fall through to the heartbeat */
+  }
+  try {
+    const at = Number(store.getItem(`ppos-tab-live:${tab}`));
+    return !!at && now - at < 60_000;
+  } catch {
+    return false;
+  }
+}
+
+export const outboxKey = (boardId: string, tab: string) => `${OUTBOX}${boardId}:${tab}`;
+
+/** Write this tab's outbox, or remove it when there is nothing unsaved (or it is too big to keep: never leave an older one behind). */
+export function saveOutbox(boardId: string, box: Outbox | null, store: Store = localStorage, tab: string = tabId()) {
+  const key = outboxKey(boardId, tab);
+  try {
+    if (!box || (!box.up.length && !box.del.length)) return store.removeItem(key);
     const raw = JSON.stringify(box);
-    if (raw.length > OUTBOX_MAX) store.removeItem(OUTBOX + boardId);
-    else store.setItem(OUTBOX + boardId, raw);
+    if (raw.length > OUTBOX_MAX) store.removeItem(key);
+    else store.setItem(key, raw);
   } catch {
     /* storage unavailable or full: the network save is still tried */
   }
 }
-export function takeOutbox(boardId: string, store: Store = localStorage): Outbox | null {
+
+const parseBox = (raw: string | null): Outbox | null => {
+  if (!raw) return null;
   try {
-    const raw = store.getItem(OUTBOX + boardId);
-    store.removeItem(OUTBOX + boardId);
-    if (!raw) return null;
     const v = JSON.parse(raw) as Partial<Outbox>;
     if (v.v !== 2 || !Array.isArray(v.up) || !Array.isArray(v.del)) return null; // an older format has no bases: it cannot be merged safely
     return v as Outbox;
   } catch {
     return null;
+  }
+};
+
+export interface FoundOutbox {
+  key: string;
+  /** The tab that wrote it ("" for the one-per-board key of older versions). */
+  tab: string;
+  box: Outbox | null;
+}
+/** Every outbox for this board in this browser (all tabs, and the older single-key one). */
+export function listOutboxes(boardId: string, store: Store = localStorage): FoundOutbox[] {
+  const out: FoundOutbox[] = [];
+  try {
+    const prefix = `${OUTBOX}${boardId}:`;
+    const legacy = `${OUTBOX}${boardId}`;
+    const n = store.length ?? 0;
+    for (let i = 0; i < n; i++) {
+      const key = store.key?.(i);
+      if (!key) continue;
+      if (key === legacy) out.push({ key, tab: "", box: parseBox(store.getItem(key)) });
+      else if (key.startsWith(prefix) && !key.slice(prefix.length).includes(":")) out.push({ key, tab: key.slice(prefix.length), box: parseBox(store.getItem(key)) });
+    }
+  } catch {
+    /* storage unavailable */
+  }
+  return out;
+}
+
+interface Lease {
+  by: string;
+  until: number;
+}
+const leaseKey = (boardId: string, tab: string) => `${LEASE}${boardId}:${tab}`;
+const readLease = (store: Store, key: string): Lease | null => {
+  try {
+    const v = JSON.parse(store.getItem(key) ?? "null") as Lease | null;
+    return v && typeof v.by === "string" ? v : null;
+  } catch {
+    return null;
+  }
+};
+/** Take (or renew) the right to replay an orphaned outbox; false when another live tab holds it. */
+export function takeLease(boardId: string, orphan: string, me: string, now: number, store: Store = localStorage): boolean {
+  const key = leaseKey(boardId, orphan);
+  try {
+    const cur = readLease(store, key);
+    if (cur && cur.by !== me && cur.until > now) return false;
+    store.setItem(key, JSON.stringify({ by: me, until: now + LEASE_MS }));
+    return readLease(store, key)?.by === me; // two tabs writing at once: the last write wins, the other sees it here
+  } catch {
+    return false;
+  }
+}
+export function dropLease(boardId: string, orphan: string, me: string, store: Store = localStorage) {
+  const key = leaseKey(boardId, orphan);
+  try {
+    if (readLease(store, key)?.by === me) store.removeItem(key);
+  } catch {
+    /* storage unavailable */
+  }
+}
+
+export interface Claimed extends FoundOutbox {
+  box: Outbox;
+}
+/** The outboxes this tab may replay now: its own, and those of tabs that are gone (not live) and not leased by another tab. */
+export async function claimOutboxes(boardId: string, me: string, opts: { store?: Store; now?: number; alive?: (tab: string) => Promise<boolean>; lease?: boolean } = {}): Promise<Claimed[]> {
+  const store = opts.store ?? localStorage;
+  const now = opts.now ?? Date.now();
+  const alive = opts.alive ?? ((t: string) => tabAlive(t, now, store));
+  const got: Claimed[] = [];
+  for (const f of listOutboxes(boardId, store)) {
+    if (!f.box) {
+      try {
+        store.removeItem(f.key); // unreadable or from an older format
+      } catch {
+        /* storage unavailable */
+      }
+      continue;
+    }
+    if (f.tab && f.tab !== me) {
+      if (await alive(f.tab)) continue; // a live tab still owns it
+      if (opts.lease !== false && !takeLease(boardId, f.tab, me, now, store)) continue;
+    }
+    got.push(f as Claimed);
+  }
+  return got;
+}
+/** After the replayed items reached the server (or this tab's own outbox rewrote them): the orphans can go. */
+export function releaseOutboxes(boardId: string, me: string, claimed: { key: string; tab: string }[], store: Store = localStorage) {
+  for (const c of claimed) {
+    try {
+      if (c.tab !== me) store.removeItem(c.key);
+    } catch {
+      /* storage unavailable */
+    }
+    if (c.tab && c.tab !== me) dropLease(boardId, c.tab, me, store);
   }
 }
 
@@ -365,8 +636,11 @@ export function replayOutbox(server: BoardItem[], box: Outbox): Replay {
   const byId = new Map(server.map((i) => [i.id, i]));
   const r: Replay = { items: server, up: new Set(), del: new Set(), conflicts: [], deletedElsewhere: [], changed: 0 };
   const out = new Map(byId);
-  for (const { item: mine, base } of box.up) {
+  for (const { item: mine, base: saved, sent } of box.up) {
     const cur = byId.get(mine.id);
+    // a new item the server may already have: what was sent whole is the common ancestor
+    const ancestor = cur && sent?.length ? (sent.find((w) => CONTENT_ONLY.every((k) => same(w[k], cur[k]))) ?? sent[sent.length - 1]!) : null;
+    const base = saved ?? (ancestor ? { rev: "", item: ancestor } : null);
     if (!base) {
       if (!cur) {
         out.set(mine.id, mine); // a new item the server never got
@@ -376,7 +650,7 @@ export function replayOutbox(server: BoardItem[], box: Outbox): Replay {
       continue; // the server has it already (the page's last save landed)
     }
     if (!cur) {
-      r.deletedElsewhere.push(mine);
+      if (saved) r.deletedElsewhere.push(mine);
       continue;
     }
     const values: Partial<Record<Field, unknown>> = {};
@@ -406,4 +680,21 @@ export function replayOutbox(server: BoardItem[], box: Outbox): Replay {
   }
   r.items = [...out.values()];
   return r;
+}
+
+/** Replay several outboxes one after the other (each on top of the result of the one before). */
+export function replayAll(server: BoardItem[], boxes: Outbox[]): Replay {
+  let acc: Replay = { items: server, up: new Set(), del: new Set(), conflicts: [], deletedElsewhere: [], changed: 0 };
+  for (const box of boxes) {
+    const r = replayOutbox(acc.items, box);
+    acc = {
+      items: r.items,
+      up: new Set([...acc.up, ...r.up]),
+      del: new Set([...acc.del, ...r.del]),
+      conflicts: [...acc.conflicts, ...r.conflicts],
+      deletedElsewhere: [...acc.deletedElsewhere, ...r.deletedElsewhere],
+      changed: acc.changed + r.changed,
+    };
+  }
+  return acc;
 }

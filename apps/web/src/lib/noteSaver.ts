@@ -16,6 +16,8 @@ export interface Changes {
   body?: string;
   kind?: string;
   tags?: string[];
+  /** Prompt Book pages: the star rating is saved through the same revisioned path as the text. */
+  rating?: number;
 }
 
 export interface SendOptions {
@@ -56,7 +58,10 @@ export class NoteSaver<N extends { rev: number }> {
   private rev: number | null = null;
   /** The body being sent right now, and the last one the server is known to hold (for the reload-time outbox). */
   private sending: string | undefined;
+  /** Everything (not only the body) of the save in flight: unconfirmed until the server answers. */
+  private sendingChanges: Changes = {};
   private known: string | undefined;
+  private mirrorTimer: ReturnType<typeof setTimeout> | undefined;
   private overwrite = false;
   private snapFirst = false;
   private chain: Promise<unknown> = Promise.resolve();
@@ -118,6 +123,7 @@ export class NoteSaver<N extends { rev: number }> {
   /** Body (or other) edits: saved shortly after typing stops. */
   queue(changes: Changes) {
     this.pending = { ...this.pending, ...changes };
+    this.mirror();
     if (this.state === "saved" || this.state === "dirty") this.set("dirty");
     clearTimeout(this.debounce);
     if (this.state === "conflict" || this.state === "deleted") return;
@@ -127,6 +133,7 @@ export class NoteSaver<N extends { rev: number }> {
   /** Edits that are saved at once (a committed title, kind, tags). */
   commit(changes: Changes) {
     this.pending = { ...this.pending, ...changes };
+    this.mirror();
     if (this.state === "saved") this.set("dirty");
     return this.flush();
   }
@@ -183,12 +190,38 @@ export class NoteSaver<N extends { rev: number }> {
     this.overwrite = false;
     this.failures = 0;
     this.set("saved");
-    clearOutbox(this.noteId);
+    clearTimeout(this.mirrorTimer);
+    this.mirrorTimer = undefined;
+    clearOutbox(this.noteId); // this tab's entry only: another tab's text is never ours to clear
   }
 
   dispose() {
     clearTimeout(this.debounce);
     clearTimeout(this.retryTimer);
+    clearTimeout(this.mirrorTimer);
+    this.mirrorTimer = undefined;
+  }
+
+  // ---------------------------------------------------------------- the outbox mirror
+  /** Everything typed or sent that the server has not confirmed (later text wins), with what the server held. */
+  outboxEntry(): OutboxEntry {
+    return { pending: { ...this.sendingChanges, ...this.pending }, ...this.stored, at: Date.now() };
+  }
+  /**
+   * Keep this tab's outbox entry in step with the text that is not stored yet, a moment after each change: when the
+   * tab is killed or crashes there is no "closing" event to write it, and the text must still be there next time.
+   */
+  private mirror() {
+    if (this.mirrorTimer) return;
+    this.mirrorTimer = setTimeout(() => {
+      this.mirrorTimer = undefined;
+      this.writeMirror();
+    }, MIRROR_MS);
+  }
+  private writeMirror() {
+    const open = this.hasPending || this.inflight > 0 || this.state === "error" || this.state === "conflict" || this.state === "deleted";
+    if (open && (this.hasPending || Object.keys(this.sendingChanges).length)) writeOutbox(this.noteId, this.outboxEntry());
+    else clearOutbox(this.noteId);
   }
 
   // ---------------------------------------------------------------- the save itself
@@ -206,6 +239,7 @@ export class NoteSaver<N extends { rev: number }> {
     if (!snapshot && bare) return true;
     this.inflight++;
     this.sending = changes.body;
+    this.sendingChanges = changes;
     this.set("saving");
     try {
       const baseRev = this.overwrite ? null : this.rev;
@@ -223,12 +257,15 @@ export class NoteSaver<N extends { rev: number }> {
       this.overwrite = false;
       this.failures = 0;
       this.deps.onSaved(note);
+      this.sendingChanges = {};
       this.set(this.hasPending ? "dirty" : "saved");
       if (!this.hasPending) clearOutbox(this.noteId);
       if (this.hasPending && !this.debounce) this.debounce = setTimeout(() => void this.run(), this.deps.debounceMs ?? 700);
       return true;
     } catch (e) {
       this.pending = { ...changes, ...this.pending }; // what was typed meanwhile is newer
+      this.sendingChanges = {};
+      this.mirror();
       const why = describeSaveError(e);
       this.failures++;
       if (why.conflict) this.set("conflict", why.message);
@@ -285,7 +322,14 @@ export const allSavers = () => [...registry.values()];
 
 /** Bodies over this size are not sent with a closing page (a `keepalive` request is limited to 64 KB). */
 export const KEEPALIVE_LIMIT = 60_000;
-const OUTBOX = "ppos.note-outbox.";
+/** The outbox follows typing this long after each change (a killed tab has no "closing" moment to write it). */
+export const MIRROR_MS = 300;
+const OUTBOX = "ppos.note-outbox."; // + note id + "." + tab id: one entry per note and tab, so a tab only ever clears its own
+const LIVE = "ppos.tab-live."; // + tab id: a heartbeat; a tab with a fresh one still holds its text in memory
+const CLAIM = "ppos.outbox-claim."; // + note id + "." + tab id: "someone is already recovering this entry"
+export const HEARTBEAT_MS = 2000;
+export const LEASE_MS = 7000;
+export const CLAIM_MS = 10_000;
 
 export interface OutboxEntry {
   /** What was typed and not stored. */
@@ -296,27 +340,177 @@ export interface OutboxEntry {
   at: number;
 }
 
+const store = (): Storage | null => {
+  try {
+    return localStorage;
+  } catch {
+    return null;
+  }
+};
+const randomId = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID().replace(/-/g, "").slice(0, 16) : Math.random().toString(36).slice(2, 12) + Date.now().toString(36));
+const stamp = (key: string): number => {
+  try {
+    return Number(store()?.getItem(key) ?? 0) || 0;
+  } catch {
+    return 0;
+  }
+};
+
+const inRecovery = new Set<string>();
+let tab: string | undefined;
+let presenceStarted = false;
+/** This tab's id: kept in sessionStorage (a reload is the same tab), replaced when another live page already uses it (a duplicated tab). */
+export function tabId(): string {
+  if (tab) return tab;
+  let id: string | null = null;
+  try {
+    id = sessionStorage.getItem("ppos.tab-id");
+  } catch {
+    /* blocked: an id for this page load only */
+  }
+  if (id && Date.now() - stamp(LIVE + id) < LEASE_MS) id = null; // a live page owns it: this is a copy of that tab
+  tab = id ?? randomId();
+  try {
+    sessionStorage.setItem("ppos.tab-id", tab);
+  } catch {
+    /* nothing to do */
+  }
+  startPresence();
+  return tab;
+}
+/** Tell other tabs this one is alive (and so still holds its own text), and that it no longer is when the page goes. */
+function startPresence() {
+  if (presenceStarted || typeof window === "undefined") return;
+  presenceStarted = true;
+  const beat = () => {
+    try {
+      store()?.setItem(LIVE + tab, String(Date.now()));
+    } catch {
+      /* nothing to do */
+    }
+  };
+  beat();
+  setInterval(beat, HEARTBEAT_MS);
+  window.addEventListener("pagehide", () => {
+    try {
+      store()?.removeItem(LIVE + tab);
+    } catch {
+      /* nothing to do */
+    }
+  });
+  window.addEventListener("pageshow", beat);
+}
+
+const keyOf = (id: string, owner: string) => `${OUTBOX}${id}.${owner}`;
+
 export function writeOutbox(id: string, entry: OutboxEntry) {
   try {
-    localStorage.setItem(OUTBOX + id, JSON.stringify(entry));
+    store()?.setItem(keyOf(id, tabId()), JSON.stringify(entry));
   } catch {
     /* storage full or blocked: the page-close warning is the only protection left */
   }
 }
+/** This tab's entry for the note. */
 export function readOutbox(id: string): OutboxEntry | null {
   try {
-    const raw = localStorage.getItem(OUTBOX + id);
+    const raw = store()?.getItem(keyOf(id, tabId()));
     return raw ? (JSON.parse(raw) as OutboxEntry) : null;
   } catch {
     return null;
   }
 }
+/** Remove this tab's entry for the note. Never another tab's. */
 export function clearOutbox(id: string) {
   try {
-    localStorage.removeItem(OUTBOX + id);
+    store()?.removeItem(keyOf(id, tabId()));
   } catch {
     /* nothing to do */
   }
+}
+
+export interface Recoverable {
+  entry: OutboxEntry;
+  /** The tab that wrote it. */
+  owner: string;
+  /** Where it is stored (a recovery already under way is not started twice). */
+  key: string;
+  /** The entry has been dealt with (kept as text, saved or turned into a copy): remove it and the claim. */
+  done: () => void;
+  /** It could not be dealt with (the copy failed): leave it where it is, for the next time the note opens. */
+  release: () => void;
+}
+
+/**
+ * Text other tabs (closed or crashed) or an earlier load of this tab left for a note. An entry of a tab that is
+ * still alive is left alone (that tab holds the text and will save it or raise a conflict itself); an entry nobody
+ * else is already recovering is claimed with a short lease, so two tabs opening the note do not both replay it.
+ * Entries are only ever removed through `done()`, after their text has been put somewhere safe.
+ */
+export function claimOutboxes(id: string, opts: { ownIsLeftover: boolean }): Recoverable[] {
+  const ls = store();
+  if (!ls) return [];
+  const me = tabId();
+  const out: Recoverable[] = [];
+  const prefix = `${OUTBOX}${id}.`;
+  let keys: string[] = [];
+  try {
+    keys = Array.from({ length: ls.length }, (_, i) => ls.key(i) ?? "").filter((k) => k.startsWith(prefix) || k === OUTBOX + id);
+  } catch {
+    return [];
+  }
+  for (const key of keys) {
+    const owner = key === OUTBOX + id ? "legacy" : key.slice(prefix.length);
+    if (owner === me && !opts.ownIsLeftover) continue; // this page's saver is alive and keeps it up to date
+    if (owner !== me && owner !== "legacy" && Date.now() - stamp(LIVE + owner) < LEASE_MS) continue; // a live tab still has it
+    let entry: OutboxEntry;
+    try {
+      entry = JSON.parse(ls.getItem(key) ?? "") as OutboxEntry;
+    } catch {
+      ls.removeItem(key);
+      continue;
+    }
+    let at = key;
+    let who = owner;
+    if (owner === me) {
+      // an earlier load of this tab: move it out of the slot this page's saver writes to, so new typing cannot overwrite it
+      who = `${me}~${randomId()}`;
+      at = keyOf(id, who);
+      try {
+        ls.setItem(at, JSON.stringify(entry));
+        ls.removeItem(key);
+      } catch {
+        continue;
+      }
+    }
+    if (inRecovery.has(at)) continue;
+    const claimKey = `${CLAIM}${id}.${who}`;
+    try {
+      const held = JSON.parse(ls.getItem(claimKey) ?? "null") as { by: string; at: number } | null;
+      if (held && held.by !== me && Date.now() - held.at < CLAIM_MS) continue; // another tab is on it
+      ls.setItem(claimKey, JSON.stringify({ by: me, at: Date.now() }));
+      const back = JSON.parse(ls.getItem(claimKey) ?? "null") as { by: string } | null;
+      if (back?.by !== me) continue; // lost the race
+    } catch {
+      continue;
+    }
+    inRecovery.add(at);
+    out.push({
+      entry,
+      owner: who,
+      key: at,
+      release: () => void inRecovery.delete(at),
+      done: () => {
+        inRecovery.delete(at);
+        try {
+          ls.removeItem(at);
+          ls.removeItem(claimKey);
+        } catch {
+          /* nothing to do */
+        }
+      },
+    });
+  }
+  return out.sort((a, b) => a.entry.at - b.entry.at);
 }
 
 /** True when the text in an outbox entry may still be unsaved (not equal to what the server holds). */
@@ -334,9 +528,41 @@ export function flushAllForUnload(): boolean {
     const open = s.hasPending || s.saving || s.state === "error" || s.state === "conflict" || s.state === "deleted";
     if (!open) continue;
     const big = (s.unsaved.body?.length ?? 0) > KEEPALIVE_LIMIT;
-    if (s.hasPending || s.state === "error" || s.state === "conflict" || s.state === "deleted") writeOutbox(s.noteId, { pending: s.unsaved, ...s.stored, at: Date.now() });
+    // always: the closing request below may be refused (the note moved on) and nobody sees its answer
+    writeOutbox(s.noteId, s.outboxEntry());
     if (s.saving || s.state === "error" || s.state === "conflict" || s.state === "deleted" || big) unsafe = true;
     if (!s.saving && !big && s.state !== "conflict" && s.state !== "deleted") void s.flush(true);
   }
   return unsafe;
+}
+
+/** A saver whose editor was closed keeps going until its text is stored; if the note moved on meanwhile, the text is kept as a new note. */
+export function adopt<N extends { rev: number }>(saver: NoteSaver<N>, rescue: (unsaved: Changes, why: "conflict" | "deleted") => void) {
+  const check = () => {
+    if (saver.listenerCount > 1) return; // an editor has it again
+    if (saver.state === "conflict" || saver.state === "deleted") {
+      off();
+      rescue(saver.unsaved, saver.state);
+      saver.discard();
+      releaseSaver(saver.noteId);
+    } else if (saver.idle) {
+      off();
+      releaseSaver(saver.noteId);
+    }
+  };
+  const off = saver.subscribe(check);
+  check();
+}
+
+// Leaving the page with text that could not be saved: ask first, and start saving whatever is pending.
+let unloadHooked = false;
+export function hookUnload() {
+  if (unloadHooked || typeof window === "undefined") return;
+  unloadHooked = true;
+  window.addEventListener("beforeunload", (e) => {
+    if (flushAllForUnload()) {
+      e.preventDefault();
+      e.returnValue = "";
+    }
+  });
 }

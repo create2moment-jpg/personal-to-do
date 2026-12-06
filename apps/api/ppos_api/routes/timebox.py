@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 from ppos.application.timebox import Timeline
 from ppos.domain.timebox import Span, to_hhmm
 from ppos_api.deps import ContainerDep
-from ppos_api.schemas import TaskOut
+from ppos_api.schemas import PlanDay, TaskOut
 
 router = APIRouter(tags=["timebox"])
 
@@ -79,7 +79,7 @@ def timeline(day: date, c: ContainerDep) -> TimelineOut:
 
 
 class TimeboxIn(BaseModel):
-    day: date
+    day: PlanDay
     start: str | None = Field(default=None, max_length=5)
 
 

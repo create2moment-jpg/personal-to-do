@@ -66,6 +66,7 @@ class DraftOut(BaseModel):
     model: str
     template: str
     sources: dict[str, str] = {}
+    flags: dict[str, str] = {}
 
 
 def _out(r: Any) -> ReviewOut:
@@ -118,6 +119,7 @@ def draft(review_id: str, c: ContainerDep) -> DraftOut:
         model=d.model,
         template=d.template,
         sources=d.sources,
+        flags=d.flags,
     )
 
 
@@ -142,6 +144,7 @@ def draft_week(monday: date, c: ContainerDep) -> DraftOut:
         model=d.model,
         template=d.template,
         sources=d.sources,
+        flags=d.flags,
     )
 
 
@@ -155,4 +158,5 @@ def draft_sprint(sprint_id: str, c: ContainerDep) -> DraftOut:
         model=d.model,
         template=d.template,
         sources=d.sources,
+        flags=d.flags,
     )

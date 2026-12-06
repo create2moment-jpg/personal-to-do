@@ -19,14 +19,16 @@ import {
   Wand2,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import { Stars } from "../components/meetings";
 import { Dialog, EmptyState, Sheet } from "../components/primitives";
 import { api } from "../lib/api";
+import { planRecovery } from "../lib/noteRecover";
+import { adopt, claimOutboxes, describeSaveError, followServer, hookUnload, NoteSaver, saverFor, type SaveState, writeOutbox } from "../lib/noteSaver";
 import type { BookNode, Improvement, NodeKind, Page } from "../lib/types";
 import { useUi } from "../lib/ui-store";
-import { cx, debounce, isTypingTarget, relativeTime, wordDiff } from "../lib/util";
+import { cx, isTypingTarget, relativeTime, wordDiff } from "../lib/util";
 
 const STYLES: { id: string; label: string; hint: string }[] = [
   { id: "clearer", label: "Clearer", hint: "Goal first, then context, then the ask" },
@@ -423,71 +425,183 @@ function Toc({
   );
 }
 
-type SaveState = "saved" | "saving" | "dirty" | "error";
+/** What a person sees of the page's saver. */
+const SAVE_LABEL: Record<SaveState, string> = { saved: "Saved", saving: "Saving…", dirty: "Editing", error: "Not saved — retrying", conflict: "Not saved — changed elsewhere", deleted: "Not saved — deleted elsewhere" };
 
 function PageEditor({ pageId, nodes, number, total, onChanged, onDeleted }: { pageId: string; nodes: BookNode[]; number: number; total: number; onChanged: () => void; onDeleted: () => void }) {
   const qc = useQueryClient();
-  const { data: page } = useQuery({ queryKey: ["page", pageId], queryFn: () => api.node(pageId) });
+  const ui = useUi();
+  const { data: page } = useQuery({ queryKey: ["page", pageId], queryFn: () => api.node(pageId), refetchInterval: 8000 }); // another tab may change it
   const [title, setTitle] = useState<string | null>(null);
   const [body, setBody] = useState<string | null>(null);
-  const [state, setState] = useState<SaveState>("saved");
   const [improveOpen, setImproveOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [vars, setVars] = useState<string[] | null>(null);
-  const pending = useRef<{ title?: string; body?: string }>({});
+  const [resolving, setResolving] = useState(false);
+  const working = useRef(false);
+  const changedRef = useRef(onChanged);
+  changedRef.current = onChanged;
+  const latest = useRef({ body: "", title: "" }); // what the fields hold now (a closure of an earlier render holds older text)
+
+  // The same safe-saving rules as notes: one save at a time, each based on the revision the last one returned, a
+  // refused save (the page changed in another tab) is a conflict and never an overwrite, text kept until stored.
+  const saverKey = `book:${pageId}`;
+  const saver = useMemo(
+    () =>
+      saverFor<Page>(
+        saverKey,
+        () =>
+          new NoteSaver<Page>(saverKey, {
+            send: (changes, o) => api.updateNode(pageId, { ...(changes as Partial<Page>), base_rev: o.baseRev }, o.unloading),
+            onSaved: (p) => {
+              qc.cancelQueries({ queryKey: ["page", pageId] }).catch(() => undefined); // an older refetch would bring older text back
+              qc.setQueryData(["page", pageId], p);
+              changedRef.current();
+            },
+          }),
+      ),
+    [saverKey, pageId, qc],
+  );
+  const state: SaveState = useSyncExternalStore(saver.subscribe, () => saver.state);
+  useEffect(() => hookUnload(), []);
+
+  // Text another tab (closed or crashed) or an earlier load left in the outbox: back in when the page is still as it was
+  // typed on top of, otherwise kept as a page of its own.
+  useMemo(() => {
+    if (!page) return;
+    const idle = !saver.hasPending && !saver.saving && saver.state === "saved";
+    for (const r of claimOutboxes(saverKey, { ownIsLeftover: idle })) {
+      const plan = planRecovery(r.entry, page, saver.hasPending || saver.saving);
+      if (plan.kind === "drop") r.done();
+      else if (plan.kind === "queue") {
+        r.done();
+        saver.setRev(page.rev, page.body);
+        saver.queue(plan.changes);
+        writeOutbox(saverKey, saver.outboxEntry());
+        toast.success("Text you typed before the page closed was restored", { description: "It is being saved now." });
+      } else {
+        void api
+          .createNode({ book_id: page.book_id, kind: "page", title: `${page.title} (unsaved copy)`, parent_id: page.parent_id, body: plan.body })
+          .then(() => {
+            r.done();
+            changedRef.current();
+            toast.warning(`“${page.title}” changed after you left; the text you typed was kept as a new page`, { duration: 10_000 });
+          })
+          .catch(() => r.release());
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [page?.id, saver]);
 
   useEffect(() => {
-    if (page && body === null) {
+    if (!page) return;
+    if (body === null) {
+      if (saver.revision === null || saver.idle) saver.setRev(page.rev, page.body);
+      setBody(saver.unsaved.body ?? page.body);
+      const t = saver.unsaved.title ?? page.title;
+      setTitle(t === "Untitled page" ? "" : t);
+      return;
+    }
+    // only a NEWER revision is news (a slow refetch answering after our own save carries older text), and only when nothing typed here is unsaved
+    if (followServer(page.rev, saver, false)) {
+      saver.setRev(page.rev, page.body);
       setBody(page.body);
       setTitle(page.title === "Untitled page" ? "" : page.title);
     }
-  }, [page, body]);
+  }, [page, body, saver, state]);
 
-  // Saves go one at a time and in order; a failed one keeps the text and is retried (never "Saving…" forever).
-  const inFlight = useRef<Promise<void>>(Promise.resolve());
-  const retry = useRef<ReturnType<typeof setTimeout>>();
-  const persist = useCallback(() => {
-    clearTimeout(retry.current);
-    inFlight.current = inFlight.current.then(async () => {
-      const changes = pending.current;
-      if (!Object.keys(changes).length) return;
-      pending.current = {};
-      setState("saving");
-      try {
-        const p = await api.updateNode(pageId, changes);
-        qc.setQueryData(["page", pageId], p);
-        setState(Object.keys(pending.current).length ? "dirty" : "saved");
-        if (changes.title !== undefined) onChanged();
-      } catch {
-        pending.current = { ...changes, ...pending.current };
-        setState("error");
-        retry.current = setTimeout(() => void persist(), 4000);
-      }
-    });
-    return inFlight.current;
-  }, [pageId, qc, onChanged]);
-  const save = useMemo(() => debounce(() => void persist(), 600), [persist]);
   useEffect(() => {
-    const leaving = (e: BeforeUnloadEvent) => {
-      save.flush();
-      if (Object.keys(pending.current).length) {
-        e.preventDefault(); // something is not stored yet (the server was unreachable)
-        e.returnValue = "";
-      }
-    };
-    window.addEventListener("beforeunload", leaving);
+    if (saver.state === "error" || saver.hasPending) void saver.retryNow(); // text kept from an earlier visit
     return () => {
-      window.removeEventListener("beforeunload", leaving);
-      save.flush();
+      void saver.flush();
+      adopt(saver, (unsaved) => {
+        const was = qc.getQueryData<Page>(["page", pageId]);
+        if (!was) return;
+        void api.createNode({ book_id: was.book_id, kind: "page", title: `${unsaved.title ?? was.title} (unsaved copy)`, parent_id: was.parent_id, body: unsaved.body ?? was.body }).then(() => {
+          changedRef.current();
+          toast.warning(`“${was.title}” was changed elsewhere; your latest text was kept as a new page`, { duration: 10_000 });
+        });
+      });
     };
-  }, [save]);
+  }, [saver, qc, pageId]);
 
   if (!page || body === null || title === null) return <div className="page-sheet faint">Loading…</div>;
+
+  // ---- ways out of a conflict: nothing typed while one runs is thrown away (the text is read again when the answer is in)
+  latest.current = { body, title };
+  const exclusive = async (run: () => Promise<void>) => {
+    if (working.current) return;
+    working.current = true;
+    setResolving(true);
+    try {
+      await run();
+    } catch (e) {
+      toast.error(describeSaveError(e).message);
+    } finally {
+      working.current = false;
+      setResolving(false);
+    }
+  };
+  const showStored = (n: Page) => {
+    saver.discard();
+    saver.setRev(n.rev, n.body);
+    qc.setQueryData(["page", pageId], n);
+    setBody(n.body);
+    setTitle(n.title === "Untitled page" ? "" : n.title);
+  };
+  const copyPage = async (then: (copy: Page, stored: Page | null) => void, withStored: boolean) => {
+    const shape = () => ({ body: latest.current.body, title: latest.current.title || page.title });
+    let sent = shape();
+    let copy = await api.createNode({ book_id: page.book_id, kind: "page", title: `${sent.title} (my copy)`, parent_id: page.parent_id, body: sent.body });
+    changedRef.current();
+    for (let round = 0; round < 25; round++) {
+      const stored = withStored ? await api.node(pageId) : null;
+      const now = shape();
+      if (now.body === sent.body) return then(copy as Page, stored);
+      copy = await api.updateNode(copy.id, { body: now.body, base_rev: (copy as Page).rev });
+      sent = now;
+    }
+    throw new Error("You are still typing — your text is in the copy; try again when you stop.");
+  };
+  const keepCopy = () =>
+    exclusive(() =>
+      copyPage((copy, stored) => {
+        if (stored) showStored(stored);
+        toast.success(`Your text is kept as “${copy.title}”`);
+      }, true),
+    );
+  const takeTheirs = () =>
+    exclusive(async () => {
+      const asked = latest.current.body;
+      const n = await api.node(pageId);
+      if (latest.current.body !== asked) return void toast.warning("You kept typing, so nothing was dropped", { description: "Your text is still here. Choose again when you are done." });
+      showStored(n);
+    });
+  const saveAsNew = () =>
+    exclusive(() =>
+      copyPage((copy) => {
+        saver.discard();
+        changedRef.current();
+        toast.success(`Your text is kept as “${copy.title}”`);
+        ui.navigate("book", copy.id);
+      }, false),
+    );
+  /** Restore / accept an AI rewrite: what is typed is stored first, or the late autosave would overwrite it. */
+  const settle = async () => {
+    if (await saver.flush()) return true;
+    toast.error("Your latest edits couldn’t be saved first, so nothing was changed. Try again in a moment.");
+    return false;
+  };
+  const adoptStored = (p: Page) => {
+    showStored(p);
+    changedRef.current();
+  };
+
   const crumbs = breadcrumb(nodes, pageId);
   const variables = Array.from(new Set([...body.matchAll(/\{\{\s*([A-Za-z_][\w.-]{0,40})\s*\}\}/g)].map((m) => m[1]!)));
 
   const copy = async (values: Record<string, string>) => {
-    save.flush();
+    void saver.flush();
     const { text } = await api.usePage(pageId, values, body);
     try {
       await navigator.clipboard.writeText(text);
@@ -513,6 +627,32 @@ function PageEditor({ pageId, nodes, number, total, onChanged, onDeleted }: { pa
         </span>
       </header>
       <div className="page-date">{new Date(page.created_at).toLocaleDateString(undefined, { weekday: "long", year: "numeric", month: "long", day: "numeric" })}</div>
+      {state === "conflict" && (
+        <div className="note-banner conflict" role="alert">
+          <span className="grow">
+            <strong>This page changed somewhere else</strong> (another tab), and your latest edits are not saved yet. Nothing has been overwritten.
+          </span>
+          <button className="btn sm primary" disabled={resolving} onClick={() => void keepCopy()}>
+            {resolving ? "Working…" : "Keep mine as a copy"}
+          </button>
+          <button className="btn sm" disabled={resolving} onClick={() => void takeTheirs()}>
+            Load the new version (drop my edits)
+          </button>
+          <button className="btn sm" disabled={resolving} onClick={() => void saver.overwriteWithMine()}>
+            Overwrite with mine
+          </button>
+        </div>
+      )}
+      {state === "deleted" && (
+        <div className="note-banner error" role="alert">
+          <span className="grow">
+            <strong>This page was deleted elsewhere.</strong> Your text is still here and nothing is retried until you choose.
+          </span>
+          <button className="btn sm primary" disabled={resolving} onClick={() => void saveAsNew()}>
+            Save as new page
+          </button>
+        </div>
+      )}
       <input
         className="page-title"
         value={title}
@@ -520,9 +660,7 @@ function PageEditor({ pageId, nodes, number, total, onChanged, onDeleted }: { pa
         aria-label="Page title"
         onChange={(e) => {
           setTitle(e.target.value);
-          pending.current.title = e.target.value || "Untitled page";
-          setState("dirty");
-          save();
+          saver.queue({ title: e.target.value || "Untitled page" });
         }}
       />
       <textarea
@@ -532,9 +670,7 @@ function PageEditor({ pageId, nodes, number, total, onChanged, onDeleted }: { pa
         placeholder={"Write your prompt…\n\nTip: use {{variables}} for parts that change — you'll be asked for them when copying."}
         onChange={(e) => {
           setBody(e.target.value);
-          pending.current.body = e.target.value;
-          setState("dirty");
-          save();
+          saver.queue({ body: e.target.value });
         }}
       />
       {variables.length > 0 && (
@@ -558,21 +694,22 @@ function PageEditor({ pageId, nodes, number, total, onChanged, onDeleted }: { pa
         <span className="sheet-actions-end">
         <span className="sheet-meta">
           {page.use_count > 0 ? `Used ${page.use_count}× · ${relativeTime(page.last_used_at!)}` : "Not used yet"}
-          <span className="faint" aria-live="polite"> · {state === "saved" ? "Saved" : state === "saving" ? "Saving…" : state === "error" ? "Not saved — retrying" : "Editing"}</span>
+          <span className="faint" aria-live="polite"> · {SAVE_LABEL[state]}</span>
           {state === "error" && (
-            <button className="btn sm" style={{ marginLeft: 6 }} onClick={() => void persist()}>
+            <button className="btn sm" style={{ marginLeft: 6 }} onClick={() => void saver.retryNow()}>
               Retry
             </button>
           )}
         </span>
         <span title="Did this prompt work well?">
-          <Stars value={page.rating} onChange={(v) => api.updateNode(pageId, { rating: v }).then((p) => qc.setQueryData(["page", pageId], p))} />
+          <Stars value={page.rating} onChange={(v) => void saver.commit(v === null ? {} : { rating: v })} />
         </span>
         <button
           className="btn icon ghost danger"
           aria-label="Delete page"
           onClick={async () => {
             if (!confirm("Delete this page and its history?")) return;
+            saver.discard();
             await api.deleteNode(pageId);
             onDeleted();
           }}
@@ -587,20 +724,16 @@ function PageEditor({ pageId, nodes, number, total, onChanged, onDeleted }: { pa
         open={improveOpen}
         pageId={pageId}
         body={body}
+        beforeAccept={settle}
         onClose={() => setImproveOpen(false)}
-        onAccepted={(p) => {
-          setBody(p.body);
-          qc.setQueryData(["page", pageId], p);
-        }}
+        onAccepted={adoptStored}
       />
       <HistorySheet
         open={historyOpen}
         pageId={pageId}
+        beforeRestore={settle}
         onClose={() => setHistoryOpen(false)}
-        onRestored={(p) => {
-          setBody(p.body);
-          qc.setQueryData(["page", pageId], p);
-        }}
+        onRestored={adoptStored}
       />
     </article>
   );
@@ -673,7 +806,7 @@ function ChangeSummary({ original, improved, notes, explaining, onExplain }: { o
   );
 }
 
-function ImproveDialog({ open, pageId, body, onClose, onAccepted }: { open: boolean; pageId: string; body: string; onClose: () => void; onAccepted: (p: Page) => void }) {
+function ImproveDialog({ open, pageId, body, onClose, onAccepted, beforeAccept }: { open: boolean; pageId: string; body: string; onClose: () => void; onAccepted: (p: Page) => void; beforeAccept: () => Promise<boolean> }) {
   const { data: status } = useQuery({ queryKey: ["ai-status"], queryFn: api.aiStatus, enabled: open, staleTime: 30_000 });
   const [style, setStyle] = useState("clearer");
   const [result, setResult] = useState<Improvement | null>(null);
@@ -831,6 +964,7 @@ function ImproveDialog({ open, pageId, body, onClose, onAccepted }: { open: bool
               <button
                 className="btn primary"
                 onClick={async () => {
+                  if (!(await beforeAccept())) return;
                   const p = await api.acceptVersion(pageId, result.version);
                   onAccepted(p);
                   toast.success("Suggestion accepted", { description: "The original is still in History." });
@@ -849,7 +983,7 @@ function ImproveDialog({ open, pageId, body, onClose, onAccepted }: { open: bool
 
 const SOURCE_LABEL: Record<string, string> = { original: "Original", edited: "Saved", ai: "AI suggestion", used: "Copied", restored: "Restored" };
 
-function HistorySheet({ open, pageId, onClose, onRestored }: { open: boolean; pageId: string; onClose: () => void; onRestored: (p: Page) => void }) {
+function HistorySheet({ open, pageId, onClose, onRestored, beforeRestore }: { open: boolean; pageId: string; onClose: () => void; onRestored: (p: Page) => void; beforeRestore: () => Promise<boolean> }) {
   const { data: versions = [] } = useQuery({ queryKey: ["page-versions", pageId], queryFn: () => api.pageVersions(pageId), enabled: open });
   const [sel, setSel] = useState<number | null>(null);
   const current = versions.find((v) => v.version === sel) ?? versions[0];
@@ -888,6 +1022,7 @@ function HistorySheet({ open, pageId, onClose, onRestored }: { open: boolean; pa
               <button
                 className="btn primary"
                 onClick={async () => {
+                  if (!(await beforeRestore())) return;
                   const p = await api.restorePage(pageId, current.version);
                   onRestored(p);
                   toast.success(`Restored version ${current.version}`);

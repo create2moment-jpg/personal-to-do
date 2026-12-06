@@ -18,7 +18,7 @@ synthetic data, and `ppos --data-dir ~/PersonalProductivityDemo serve --open` st
 
 Open http://127.0.0.1:8765. A "Demo data" badge makes it clear nothing is real;
 your own workspace is never touched. Try: drag a backlog card onto the board,
-press `c` and type `Prep review #demo !1 ~45m @tomorrow`, press `⌘K`, open Notes.
+press `c` and type `Prep review #demo !1 ~45m @tomorrow`, press `Ctrl/⌘ K`, open Notes.
 
 ## Principles
 
@@ -27,7 +27,7 @@ press `c` and type `Prep review #demo !1 ~45m @tomorrow`, press `⌘K`, open Not
   refuses to run otherwise, and a pre-commit/CI guard blocks database files,
   documents and secrets from ever being committed.
 - **Deterministic core, AI as assistant.** The app works fully without an LLM.
-  When AI arrives it only *proposes*; changes are reviewed and audited
+  With a local AI model switched on, it only *proposes*; changes are reviewed and audited
   ([ADR-0004](docs/adr/0004-ai-proposes-application-decides.md)).
 - **Safe upgrades.** `git pull` never touches your data. Schema changes are
   explicit (`ppos migrate up`), backed up first and reversible.
@@ -50,11 +50,11 @@ press `c` and type `Prep review #demo !1 ~45m @tomorrow`, press `⌘K`, open Not
 - **Reminders** (Settings → Reminders, off by default): a nudge before meetings
   you attend, when a timebox starts, and what is due today at the start of your
   workday — desktop notifications while the app is open.
-- **Checklists** (Task board → Checklists, or ⌘K `checklist release`): reusable
+- **Checklists** (Task board → Checklists, or Ctrl/⌘ K `checklist release`): reusable
   lists of steps in quick-capture syntax (`~30m !1 #tag`); apply one for today,
   tomorrow or the backlog to get a task with a subtask per step. Starters:
   release, 1:1 prep, onboarding, weekly shutdown.
-- **⌘K does things**: `done Write ADR`, `move review to monday`,
+- **Ctrl/⌘ K does things**: `done Write ADR`, `move review to monday`,
   `timebox ADR 14:00 tomorrow`, `note Retro ideas`, `board Q1 plan`,
   `call Priya 20m`, `add Book flights @fri` — the action is shown before you
   press Enter; tasks are matched by name.
@@ -171,7 +171,7 @@ press `c` and type `Prep review #demo !1 ~45m @tomorrow`, press `⌘K`, open Not
   to zoom, Space+drag to pan, fit to content. Templates:
   retrospective, SWOT, weekly planning, mind map. Freehand **pen** (P) and
   **images** (button, paste or drop — stored locally). Board text shows up in
-  ⌘K search. Keys: V select, H pan, S sticky, T text, R shape, F frame, L arrow,
+  Ctrl/⌘ K search. Keys: V select, H pan, S sticky, T text, R shape, F frame, L arrow,
   P pen. **Arrange**: with several items selected, align edges or centres,
   distribute with equal gaps, or tidy them into a grid. **Pin in place** keeps
   an item from being moved, resized or deleted by accident. **Paste text** (a list from an email, a doc or Miro) and each line
@@ -209,7 +209,7 @@ press `c` and type `Prep review #demo !1 ~45m @tomorrow`, press `⌘K`, open Not
   history, a board's text) is **encrypted** on this computer and left out of
   search, links, the AI and exports; titles stay visible. Once unlocked it
   stays open while you use it and locks again after a few idle minutes (you
-  choose 1–60), on **Lock now** (sidebar or ⌘K) and when the app stops. A
+  choose 1–60), on **Lock now** (sidebar or Ctrl/⌘ K) and when the app stops. A
   **recovery key** is shown once when you set the password: without the
   password or that key, locked content cannot be opened by anyone, including
   this app. Board images are not encrypted.
@@ -276,16 +276,17 @@ your laptop.
 ```bash
 # macOS / Linux
 python3 scripts/install.py          # add --demo for a sample workspace
-.venv/bin/ppos serve --open
+.venv/bin/ppos serve
 ```
 
 ```powershell
 # Windows
 py scripts\install.py              # add --demo for a sample workspace
-.venv\Scripts\ppos serve --open
+.venv\Scripts\ppos serve
 ```
 
-Then choose "Install Personal OS" from Chrome/Edge's address bar to get it as
+`ppos serve` opens your browser by itself, already signed in through a **one-time pairing
+link** (see [Security](#security)); you do nothing. Then choose "Install Personal OS" from Chrome/Edge's address bar to get it as
 an app window. The installer creates `.venv`, installs the pinned,
 hash-checked Python dependencies, sets your data folder
 (`~/PersonalProductivityData`, saved in `.env`) and runs `ppos doctor`. The
@@ -334,22 +335,31 @@ The container reports its health on `/healthz` (no credentials, no details), so
 
 ## Security
 
-- The app listens on `127.0.0.1` only. Every API call (and `/docs`) needs a
-  per-install token (created on first start in `LOCAL_DATA_DIR/config/api_token`,
-  mode 0600). The app's own page receives it as an HttpOnly, SameSite=Strict cookie
-  **only** when the server is bound to loopback and the request comes from the same
-  machine (checked on the connection's peer address, not the `Host` header).
-- `ppos serve --host 0.0.0.0` (or `PPOS_REQUIRE_PAIRING=true`, or Docker) never hands the
-  cookie out on its own: **pair each browser once** by opening a pairing link
-  (`http://<this computer's address>:8765/?pair=<code>`). `ppos serve` prints one link per
-  network address of the computer; `ppos pair` prints them again. The pairing code is its own
-  secret, **not** the API token, and the browser then stays signed in for about a year. To
-  sign every paired browser out (a lost phone, a shared screen): `ppos pair --reset`. There
-  is no TLS, so use a network you trust; plain IP addresses are accepted, a host *name*
-  must be listed in `PPOS_ALLOWED_HOSTS`.
+- The app listens on `127.0.0.1` only. Every API call (and `/docs`) needs either the
+  per-install token (scripts; created on first start in `LOCAL_DATA_DIR/config/api_token`,
+  mode 0600) or the cookie of a **paired browser**.
+- **Browsers are paired, by default.** Other people who use the same computer (another OS
+  account) can reach the port but get nothing, because a browser only gets in through a
+  one-time link. You do not have to do this by hand: `ppos serve` creates a link and opens
+  your browser with it. Each link works **once** and for **ten minutes**; the browser then
+  stays signed in for about a year. For a second browser or device run `ppos pair` (it prints
+  a new link; behind Docker: `docker compose -f deploy/docker-compose.yml exec app ppos pair
+  --base-url http://127.0.0.1:8765`). `ppos pair --list` shows the paired browsers,
+  `ppos pair --revoke <id>` signs one out and `ppos pair --reset` signs everybody out and
+  cancels unused links (a lost phone, a shared screen). The links are not written to the
+  access log.
+- `ppos serve --host 0.0.0.0` (or Docker) also prints one link per network address of the
+  computer. There is no TLS, so use a network you trust; plain IP addresses are accepted, a
+  host *name* must be listed in `PPOS_ALLOWED_HOSTS`.
+- `PPOS_REQUIRE_PAIRING=false` is an explicit **opt-out** that exists for automated tests and
+  throw-away setups (the end-to-end tests set it in `scripts/e2e-server.sh`): the page is then
+  handed the API token as a cookie, but only to a loopback peer that also names a loopback
+  address (`127.0.0.1`, `localhost`, `[::1]`) in its `Host` header, so a local reverse proxy
+  that forwards remote clients never gets it. Do not use it on a computer other people can log in to.
 - Requests naming an unknown host (DNS rebinding) are refused (421), state-changing
-  requests from another site's origin are refused (403), and every page carries a
-  strict Content-Security-Policy.
+  requests from another origin are refused (403) — the origin must be this server's own
+  scheme, host **and port**, so another local web page or dev server on a different port is
+  a foreign site — and every page carries a strict Content-Security-Policy.
 - Scripts: `curl -H "Authorization: Bearer $(ppos token)" http://127.0.0.1:8765/api/tasks`.
 - Dev server (`npm run dev`) forwards the token automatically.
 - Report vulnerabilities as described in [SECURITY.md](SECURITY.md); design and
@@ -366,7 +376,7 @@ Your data lives in `LOCAL_DATA_DIR`, outside the app folder, so replacing the ap
 4. In the new folder run `python3 scripts/install.py` (Windows: `py scripts\install.py`).
 5. `.venv/bin/ppos migrate up` — it backs up first and shows what it applies;
    `ppos serve` refuses to start on an older database until you do.
-6. Start it: `.venv/bin/ppos serve --open`. Check the version in Settings or with
+6. Start it: `.venv/bin/ppos serve` (it opens your browser, signed in). Check the version in Settings or with
    `ppos --version`.
 
 To roll back, stop the app, `ppos restore <backup> --force` with the old version
@@ -393,8 +403,11 @@ ppos restore <archive> --force  # current data is moved aside, never deleted
 ppos export                     # everything as portable JSON
 ```
 
-The same is in the app under **Settings → Backup & restore** (back up now, daily automatic
-backups). Backups on the same disk do not protect against a disk failure: set
+The same is in the app under **Settings → Backup & restore** (back up now, restore a backup,
+daily automatic backups; automatic backups are on and keep the last 7).
+For an encrypted backup (`--encrypt`) the passphrase is asked on the terminal; in a script or
+a service without a terminal pass `--passphrase-file <file>` (to `backup` and to `restore`) or
+set `PPOS_BACKUP_PASSPHRASE`. Backups on the same disk do not protect against a disk failure: set
 `PPOS_BACKUP_DIR` (for example a USB drive or a synced folder) to keep them elsewhere, and
 use `ppos backup --encrypt` for anything that leaves this computer.
 

@@ -331,3 +331,139 @@ test("a picture pasted into a note is stored as a file and linked, not embedded 
   await expect.poll(async () => (await get(request, note.id)).body).toMatch(/!\[shot\]\(\/api\/notes\/files\/[0-9a-f]{64}\.png\)/);
   expect((await get(request, note.id)).body.length).toBeLessThan(200); // not a data: URL
 });
+
+// ---- third review ----------------------------------------------------------------------------------------------
+
+test("two tabs: closing one never takes the other's unsaved text, and a crashed tab's text comes back as a copy", async ({ page, context, request }) => {
+  const s = stamp();
+  const note = await make(request, `Tabs ${s}`, "Base");
+  await page.goto(`/#/notes/${note.id}`);
+  await expect(page.locator(".ProseMirror")).toContainText("Base");
+  // a second tab on the same note types and is killed before its save goes out (its outbox entry stays behind)
+  const second = await context.newPage();
+  await second.goto(`/#/notes/${note.id}`);
+  await expect(second.locator(".ProseMirror")).toContainText("Base");
+  await second.route("**/api/notes/**", (r) => (r.request().method() === "PATCH" ? r.abort() : r.continue()));
+  await second.locator(".ProseMirror").click();
+  await second.keyboard.press("Control+End");
+  await second.keyboard.type(` second-tab-${s}`);
+  await expect.poll(() => second.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("ppos.note-outbox.")).length)).toBeGreaterThan(0);
+  // the first tab types too, then the second tab closes: the first tab's entry is not removed with it
+  await page.locator(".ProseMirror").click();
+  await page.keyboard.press("Control+End");
+  await page.keyboard.type(` first-tab-${s}`);
+  await second.close({ runBeforeUnload: false });
+  await expect.poll(async () => (await get(request, note.id)).body).toContain(`first-tab-${s}`);
+  // opening the note again finds the other tab's text and keeps it (as a copy: the note has moved on since)
+  await page.waitForTimeout(8000); // its heartbeat lease ends
+  await page.reload();
+  await expect(page.locator(".ProseMirror")).toContainText(`first-tab-${s}`);
+  await expect
+    .poll(async () => {
+      const all = (await (await request.get("/api/notes?limit=500")).json()) as { id: string; title: string; body: string }[];
+      const hit = all.find((n) => n.id === note.id)?.body ?? "";
+      return hit.includes(`second-tab-${s}`) || (await Promise.all(all.filter((n) => n.title.startsWith(`Tabs ${s}`) && n.id !== note.id).map((n) => get(request, n.id)))).some((n) => n.body.includes(`second-tab-${s}`));
+    })
+    .toBe(true);
+});
+
+test("Keep mine as a copy: text typed while the copy is being made is not lost, and there is one copy", async ({ page, context, request }) => {
+  const s = stamp();
+  const note = await make(request, `Race ${s}`, "Base");
+  await page.goto(`/#/notes/${note.id}`);
+  const other = await context.newPage();
+  await other.goto(`/#/notes/${note.id}`);
+  await expect(other.locator(".ProseMirror")).toContainText("Base");
+  await other.locator(".ProseMirror").click();
+  await other.keyboard.press("Control+End");
+  await other.keyboard.type(" other");
+  await expect.poll(async () => (await get(request, note.id)).body).toContain("other");
+  await page.locator(".ProseMirror").click();
+  await page.keyboard.press("Control+End");
+  await page.keyboard.type(` mine-${s}`);
+  const prompt = page.getByRole("alert").filter({ hasText: "changed somewhere else" });
+  await expect(prompt).toBeVisible({ timeout: 8000 });
+  // slow the copy down, click twice, and type while it runs
+  await page.route("**/api/notes", async (r) => {
+    if (r.request().method() === "POST") await new Promise((res) => setTimeout(res, 1200));
+    await r.continue();
+  });
+  const keep = prompt.getByRole("button", { name: /Keep mine as a copy|Working/ });
+  await keep.click();
+  await keep.click({ force: true, timeout: 500 }).catch(() => undefined);
+  await page.locator(".ProseMirror").click(); // the buttons took the focus
+  await page.keyboard.press("Control+End");
+  await page.keyboard.type(` while-copying-${s}`);
+  await expect(prompt).toHaveCount(0, { timeout: 10_000 });
+  // the copy keeps following what is typed until it holds exactly what the editor held; then the stored version is shown
+  await expect(page.locator(".ProseMirror")).toContainText("other");
+  const all = (await (await request.get("/api/notes?limit=500")).json()) as { id: string; title: string }[];
+  const copies = all.filter((n) => n.title === `Race ${s} (my copy)`);
+  expect(copies).toHaveLength(1); // two clicks, one copy
+  const copy = await get(request, copies[0]!.id);
+  expect(copy.body).toContain(`mine-${s}`);
+  expect(copy.body).toContain(`while-copying-${s}`);
+  expect((await get(request, note.id)).body).toBe("Base other");
+  await other.close();
+});
+
+test("Prompt Book: a page changed in another tab raises a conflict instead of overwriting", async ({ page, context, request }) => {
+  const s = stamp();
+  const books = (await (await request.get("/api/books")).json()) as { id: string }[];
+  const node = (await (await request.post("/api/book-nodes", { data: { book_id: books[0]!.id, kind: "page", title: `Conflict page ${s}`, body: "Base prompt" } })).json()) as { id: string };
+  await page.goto(`/#/book/${node.id}`);
+  await expect(page.locator(".page-body")).toHaveValue("Base prompt");
+  const other = await context.newPage();
+  await other.goto(`/#/book/${node.id}`);
+  await expect(other.locator(".page-body")).toHaveValue("Base prompt");
+  await other.locator(".page-body").fill("Base prompt, from the other tab");
+  await expect
+    .poll(async () => ((await (await request.get(`/api/book-nodes/${node.id}`)).json()) as { body: string }).body)
+    .toBe("Base prompt, from the other tab");
+  await page.locator(".page-body").fill("Base prompt, mine");
+  const banner = page.getByRole("alert").filter({ hasText: "This page changed somewhere else" });
+  await expect(banner).toBeVisible({ timeout: 8000 });
+  expect(((await (await request.get(`/api/book-nodes/${node.id}`)).json()) as { body: string }).body).toBe("Base prompt, from the other tab");
+  await banner.getByRole("button", { name: "Keep mine as a copy" }).click();
+  await expect(banner).toHaveCount(0, { timeout: 10_000 });
+  await expect(page.locator(".page-body")).toHaveValue("Base prompt, from the other tab");
+  await other.close();
+});
+
+test("file names are not turned into links, [[main.rs]] stays a wikilink", async ({ page, request }) => {
+  const s = stamp();
+  const body = `Open main.rs and setup.py, README.md and index.html, see [[main.rs]] and https://example.com/${s}`;
+  const note = await make(request, `Files ${s}`, body);
+  await page.goto(`/#/notes/${note.id}`);
+  await expect(page.locator(".ProseMirror")).toContainText("setup.py");
+  await page.locator(".ProseMirror").click();
+  await page.keyboard.press("Control+End");
+  await page.keyboard.type(" and notes.txt ");
+  await expect.poll(async () => (await get(request, note.id)).body).toContain("notes.txt");
+  const stored = (await get(request, note.id)).body.trimEnd();
+  expect(stored).toBe(`${body} and notes.txt`);
+  expect(stored).not.toMatch(/\]\(http:\/\/(main|setup|README|index|notes)/);
+});
+
+test("the notes list reaches every note, not only the first hundred", async ({ page, request }) => {
+  const s = stamp();
+  const total = Number((await request.get("/api/notes?limit=1")).headers()["x-total-count"] ?? "0");
+  for (let i = 0; i < 3; i++) await make(request, `ZZ-old ${s} ${i}`, "x");
+  const need = Math.max(0, 105 - total);
+  await Promise.all(Array.from({ length: need }, (_, i) => request.post("/api/notes", { data: { title: `Bulk ${s} ${i}`, body: "x" } })));
+  await page.goto("/#/notes");
+  await expect(page.locator(".notes-items")).toBeVisible();
+  // a search finds a note that is not among the newest hundred
+  await page.getByLabel("Filter notes").fill(`ZZ-old ${s} 0`);
+  await expect(page.locator(".notes-items")).toContainText(`ZZ-old ${s} 0`, { timeout: 8000 });
+  // and without a filter, scrolling the list reaches past the first hundred
+  await page.getByLabel("Filter notes").fill("");
+  await expect.poll(async () => page.locator(".notes-items .note-item").count(), { timeout: 15_000 }).toBeGreaterThan(0);
+  await page.locator(".notes-items").evaluate(async (el) => {
+    for (let i = 0; i < 8; i++) {
+      el.scrollTop = el.scrollHeight;
+      await new Promise((r) => setTimeout(r, 400));
+    }
+  });
+  await expect.poll(async () => page.locator(".notes-items .note-item").count(), { timeout: 15_000 }).toBeGreaterThan(100);
+});

@@ -6,7 +6,40 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Security
+- **Pairing is required by default.** Other people who use the same computer can no longer open the app: a browser gets in only
+  through a **one-time pairing link** (valid once, for ten minutes). `ppos serve` opens your browser with one, so
+  you notice nothing; `ppos pair` prints a new link for another browser or device, `ppos pair --list` shows the paired
+  browsers, `ppos pair --revoke <id>` signs one out and `ppos pair --reset` signs everybody out. The links are masked in
+  the access log. `PPOS_REQUIRE_PAIRING=false` is an explicit opt-out meant for automated tests. After upgrading, the
+  first start pairs your browser again.
+- **Cross-site requests:** the `Origin` of a state-changing request must be this server's own scheme, host **and port**.
+  A page or dev server on another localhost port could previously write into your data.
+- **Local reverse proxy:** the loopback cookie (only with the opt-out above) is given only when the Host header is
+  `127.0.0.1`, `localhost` or `[::1]`, never for a configured host name.
+- Releases run the whole test suite (backend, web, install, end-to-end) before anything is built, and the release notes are
+  this version's changelog section. The checksums (`SHA256SUMS`) detect damaged downloads; signing the files is up to the owner.
+- `ppos restore` of an encrypted backup without a terminal now says to pass `--passphrase-file` (also available for
+  `ppos backup --encrypt`) or set `PPOS_BACKUP_PASSPHRASE`.
+
 ### Fixed
+- **Round 3 of the delivery review:** notes and boards keep one offline copy per tab (a save in one tab
+  never clears another's unsaved text), conflict actions use what is on screen when they finish, undo never
+  reverts another tab's changes, the Prompt Book has conflict checks, file names are no longer turned into
+  links, and blocks the editor can't hold exactly are kept verbatim. Date fields save only complete dates;
+  drops outside every column do nothing; due dates show in Today, Upcoming, Week and the weekly review.
+  Claim checks are structural only (no source / unknown source / number not found) and never judge wording.
+  Restores pause writes so the safety backup holds every saved change; other tabs are told to reload.
+  Pairing is required by default (`ppos serve` opens a one-time link); existing browsers pair once again.
+- **Boards, no typed text is lost** (third QA round, checked with a randomized three-tab test of about 1,100 actions):
+  the browser copy of unsaved edits is kept **per tab**, and a tab that closed or crashed has its copy replayed by the
+  next tab that opens the board (never by two at once, and one tab's save never clears another's); text typed while a
+  conflicting save is in flight goes into the copy as well; an arrow label in a conflict is kept in a note beside the arrow
+  and **Use mine instead** really applies it; undo only reverts what this tab did, never another tab's changes or items;
+  a tab moves on to the other tabs' changes after its own save; Delete removes exactly what is selected; two tabs editing
+  different cells of one table both keep their cells; conflict copies do not double the votes; a save without a base
+  cannot overwrite newer text; a board that cannot be loaded shows **Try again**; arrows and comments are reachable with
+  Page Down / Page Up, and focus moves to a neighbour after Delete.
 - **Boards, two tabs:** saves are now a field-level three-way merge ([docs/specs/board-sync.md](docs/specs/board-sync.md)).
   Moving, resizing or recolouring an item in one tab no longer throws away text typed in another, in either
   order; only a real clash on the same text is a conflict, and then your text is kept in a copy next to the
@@ -24,7 +57,10 @@ migrations (`ppos migrate up`); a backup is taken first.
 - **Pairing lasts and is separate from the API token:** a paired browser stays signed in for about a year;
   the link uses its own pairing code (rotate with `ppos pair --reset`, which signs every paired browser out)
   and one link is printed per network address. Docker's health check works (`/healthz`).
-- Secondary text meets WCAG AA contrast in every theme (`scripts/check_contrast.py`); dark-mode shapes and
+- Text meets WCAG AA contrast (4.5:1) in every theme, including the coloured chips, priority flags, status and
+  error text, icons, keyboard hints, avatars and project initials: they use dedicated `--red-text`…`--blue-text`
+  colours that `scripts/check_contrast.py` checks over every surface and over each chip's own tint (it checks the
+  colour pairs that are drawn, not just the base tokens); dark-mode shapes and
   table headers no longer glare; the diamond has an outline; the sidebar items are real links; the service
   worker deletes the previous release's cache; toasts stay out of Present mode.
 

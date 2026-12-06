@@ -41,12 +41,13 @@ def test_grounding_rules() -> None:
     assert checked.sections["highlights"] == [
         "I completed 12 tasks [S1]",
         "I shipped the benchmark [W1]",
+        "I completed 40 tasks [S1]",  # kept: only the person can judge it, but flagged
     ]
     assert checked.sections["learnings"] == ["Estimated 9h [S1]"]
+    assert "Number not found in the source: 40" in checked.flags["I completed 40 tasks [S1]"]
     reasons = [r for _, r in checked.dropped]
-    assert any("number 40" in r for r in reasons)
     assert any("cites nothing" in r for r in reasons)
-    assert any("unknown item X9" in r for r in reasons)
+    assert any("unknown item X9" in r for r in reasons) and len(reasons) == 2
     assert parse_draft("not json") == {}
 
 

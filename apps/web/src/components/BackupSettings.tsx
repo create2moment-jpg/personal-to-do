@@ -10,6 +10,16 @@ import "../styles/work-growth.css";
 const MAX_KEEP = 365;
 type RestoreTarget = { name: string; encrypted: boolean; file?: File };
 
+/** An encrypted backup starts with this marker, whatever the file is called. */
+async function isEncryptedFile(f: File): Promise<boolean> {
+  try {
+    const head = new Uint8Array(await f.slice(0, 8).arrayBuffer());
+    return new TextDecoder().decode(head) === "PPOSENC1";
+  } catch {
+    return f.name.endsWith(".enc"); // unreadable here: fall back to the name, the server still checks
+  }
+}
+
 const size = (b: number) => (b > 1_048_576 ? `${(b / 1_048_576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
 
 /** Settings → Backup & restore: back up now (optionally encrypted), daily automatic backups, how to restore. */
@@ -75,7 +85,7 @@ export function BackupSettings() {
     setBusy(true);
     try {
       const r = restoreTarget.file ? await api.restoreUpload(restoreTarget.file, restorePass) : await api.restoreBackup(restoreTarget.name, restorePass);
-      toast.success("Restored — reloading", { description: `A safety backup of your previous data is ${r.safety_backup}.` });
+      toast.success("Restored — reloading", { description: `A safety backup of your previous data is ${r.safety_backup}.${r.previous_data ? ` A copy of the old data folder was kept at ${r.previous_data} — you can delete it in Settings.` : ""}` });
       setRestoreTarget(null);
       setTimeout(() => window.location.reload(), 1200);
     } catch (e) {
@@ -189,10 +199,29 @@ export function BackupSettings() {
             onChange={(e) => {
               const f = e.target.files?.[0];
               e.target.value = "";
-              if (f) askRestore({ name: f.name, encrypted: f.name.endsWith(".enc"), file: f });
+              if (f) void isEncryptedFile(f).then((encrypted) => askRestore({ name: f.name, encrypted, file: f }));
             }}
           />
         </div>
+        {st.previous_copies?.map((p) => (
+          <div key={p.name} className="s-help" style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+            <span>
+              A plaintext copy of data replaced by a restore is still at <code>{p.path}</code> ({size(p.size)}).
+            </span>
+            <button
+              className="btn sm ghost"
+              aria-label={`Delete ${p.name}`}
+              onClick={() =>
+                void api
+                  .deletePreviousCopy(p.name)
+                  .then((r) => qc.setQueryData(["backups"], r))
+                  .catch((e: Error) => toast.error(e.message))
+              }
+            >
+              Delete
+            </button>
+          </div>
+        ))}
         <details className="s-help">
           <summary>Or restore from a terminal, with the app closed</summary>
           <div className="code-line" style={{ width: "100%" }}>

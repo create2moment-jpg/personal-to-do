@@ -64,7 +64,9 @@ def test_assets_are_compressed_and_cacheable(tmp_path: Path, clock: FixedClock) 
     (dist / "assets").mkdir(parents=True)
     (dist / "index.html").write_text("<!doctype html><title>t</title>", encoding="utf-8")
     (dist / "assets" / "app-abc.js").write_text("console.log(1);\n" * 500, encoding="utf-8")
-    app = create_app(Settings(local_data_dir=tmp_path / "data", web_dist_dir=dist), clock)
+    app = create_app(
+        Settings(local_data_dir=tmp_path / "data", web_dist_dir=dist, require_pairing=False), clock
+    )
     c = TestClient(app, base_url="http://127.0.0.1:8765", client=("127.0.0.1", 1))
     r = c.get("/assets/app-abc.js", headers={"Accept-Encoding": "gzip"})
     assert r.headers["content-encoding"] == "gzip"

@@ -158,7 +158,8 @@ class WorkflowService:
                     continue  # never ran or enabled before: nothing was missed
             if s["last_run_on"] and s["last_run_on"] >= slot.isoformat():
                 continue
-            run = self.run(wf)
+            # a missed weekly review is the review of the week it was due, not the new one
+            run = self.run(wf, {"day": slot.isoformat()} if wf == "week_review" else None)
             late = today > slot
             run.notes.insert(
                 0,
@@ -433,9 +434,18 @@ class WorkflowService:
                 "check them yourself."
             )
             if draft.dropped:
+                listed = "; ".join(f"“{strip_cites(b)}” ({why})" for b, why in draft.dropped[:4])
                 run.notes.append(
-                    f"{len(draft.dropped)} drafted point(s) were dropped: "
-                    "they didn't match what they cite."
+                    f"{len(draft.dropped)} drafted point(s) were left out because they cite no "
+                    f"valid item: {listed}" + ("…" if len(draft.dropped) > 4 else "")
+                )
+            if draft.flags:
+                run.notes.append(
+                    f"{len(draft.flags)} drafted point(s) have a number that was not found in "
+                    "the cited item — check them before applying: "
+                    + "; ".join(
+                        f"“{strip_cites(b)}” ({w})" for b, w in list(draft.flags.items())[:4]
+                    )
                 )
         except PposError as exc:
             run.notes.append(f"No AI draft ({exc}) — wins come from your finished tasks only.")

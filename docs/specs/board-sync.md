@@ -42,3 +42,16 @@ shows the real state.
 - **Error screen / chunk errors:** the page never reloads itself while edits are unsaved or while the server
   is down.
 - Locked boards are never written to local storage.
+
+## Third-round additions
+
+- **Outbox per tab:** `ppos-board-outbox:<board>:<tab>` (tab id from sessionStorage). A tab that opens the board replays
+  the outboxes of tabs that are no longer alive (Web Lock `ppos-tab:<id>`, heartbeat fallback), under a 20 s lease so two
+  tabs never replay the same one; an outbox is removed only after its own items were acknowledged.
+- **Conflict handling uses the live editor state** at the time the 409 arrives; text typed in flight is re-queued. Arrow
+  labels become a note at the arrow midpoint; "Use mine instead" applies the kept fields.
+- **Undo is a field diff** (`boardHistory.ts`): it skips fields changed remotely and never deletes items another tab
+  changed or created.
+- **Poll vs save version:** the save response carries `base_version`; the client advances its poll version only when
+  that equals its current one, so changes saved elsewhere are still fetched.
+- **Tables merge per cell**; a lenient save without a base never overwrites an existing item's newer content.

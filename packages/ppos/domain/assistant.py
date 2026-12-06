@@ -100,12 +100,17 @@ NO_ANSWER = _NO_ANSWER
 class AnswerCheck:
     cited: list[int]  # valid source numbers used, in order of first use
     invalid: list[int]  # numbers that do not exist
-    grounded: (
-        bool  # every factual sentence cites a real source and nothing obviously contradicts it
-    )
     sentences: list[Sentence] = field(default_factory=list)
+    factual: int = 0  # sentences that make a claim about your records
+    cited_sentences: int = 0  # factual sentences with at least one valid citation
     uncited: int = 0  # factual sentences with no valid citation
-    unsupported: int = 0  # cited, but the source contradicts or doesn't contain the claim
+    invalid_citations: int = 0  # factual sentences citing a source that does not exist
+    number_missing: int = 0  # a number/date in the sentence is in none of its cited sources
+
+    @property
+    def attention(self) -> int:
+        """Sentences with a structural problem (the only ones highlighted)."""
+        return self.uncited + self.invalid_citations + self.number_missing
 
 
 def _inherit(pieces: list[str]) -> list[tuple[int, ...] | None]:
@@ -134,25 +139,25 @@ def check_answer(
     source_texts: list[str] | None = None,
     names: frozenset[str] = frozenset(),
 ) -> AnswerCheck:
-    """Check the answer sentence by sentence.
+    """Check the answer sentence by sentence — structure only, never "is it true".
 
     A factual sentence needs a valid citation ([5], [1, 5], [1][5], [^5], (source 5)); a
-    citation ending a line covers that line's sentences. When ``source_texts`` is given
-    the cited sources are compared with each clause of the sentence (see
-    ``ppos.domain.grounding``) and the best-matching source sentence is returned with it.
-    A sentence that passes is NOT proven true — it cites a source and nothing in it
-    obviously contradicts the source.
+    citation ending a line covers that line's sentences. When ``source_texts`` is given,
+    every number, date and time in a cited sentence must appear in one of the cited
+    sources (see ``ppos.domain.grounding``), and the best-matching source sentence of
+    each cited source is returned for the person to read. Nothing is called verified.
     """
     seen: list[int] = []
     bad: list[int] = []
     out: list[Sentence] = []
-    uncited = unsupported = 0
+    factual = cited_n = uncited = invalid_n = missing = 0
     known = names | (source_names(source_texts) if source_texts else frozenset())
     pieces = split_sentences(text)
     inherited = _inherit(pieces)
     for piece, inherit in zip(pieces, inherited, strict=True):
         nums = cite_numbers(piece)
         valid = tuple(dict.fromkeys(n for n in nums if 1 <= n <= n_sources))
+        wrong = tuple(dict.fromkeys(n for n in nums if not 1 <= n <= n_sources))
         for n in nums:
             target = seen if 1 <= n <= n_sources else bad
             if n not in target:
@@ -163,22 +168,29 @@ def check_answer(
             out.append(Sentence(piece, valid, "note"))
         elif all(is_gap(c) for c in split_clauses(piece)):
             out.append(Sentence(piece, valid, "note"))  # an honest "your records don't say"
+        elif wrong:
+            factual += 1
+            invalid_n += 1
+            shown = ", ".join(f"[{n}]" for n in wrong)
+            out.append(Sentence(piece, valid, "invalid_citation", f"{shown} is not a source"))
         elif not valid:
+            factual += 1
             uncited += 1
-            out.append(Sentence(piece, valid, "uncited"))
-        elif source_texts is not None:
-            v = verify(piece, [source_texts[n - 1] for n in valid], known)
-            if not v.ok:
-                unsupported += 1
-                n = valid[min(max(v.source, 0), len(valid) - 1)]
-                out.append(Sentence(piece, valid, "unsupported", v.reason, ((n, v.best),)))
-            else:
-                n = valid[min(max(v.source, 0), len(valid) - 1)]
-                out.append(Sentence(piece, valid, "cited", "", ((n, v.best),) if v.best else ()))
+            out.append(Sentence(piece, valid, "uncited", "No source cited"))
         else:
-            out.append(Sentence(piece, valid, "cited"))
-    grounded = bool(seen) and not bad and not uncited and not unsupported
-    return AnswerCheck(seen, bad, grounded, out, uncited, unsupported)
+            factual += 1
+            cited_n += 1
+            if source_texts is None:
+                out.append(Sentence(piece, valid, "cited"))
+                continue
+            v = verify(piece, [source_texts[n - 1] for n in valid], known)
+            ev = tuple((valid[i], t) for i, t in v.evidence)
+            if v.ok:
+                out.append(Sentence(piece, valid, "cited", "", ev))
+            else:
+                missing += 1
+                out.append(Sentence(piece, valid, "number_missing", v.reason, ev))
+    return AnswerCheck(seen, bad, out, factual, cited_n, uncited, invalid_n, missing)
 
 
 def strip_think(text: str) -> str:

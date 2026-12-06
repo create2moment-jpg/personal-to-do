@@ -22,6 +22,7 @@ from ppos.domain.boards import (
     BoardItem,
     image_ext,
 )
+from ppos.domain.locks import SEALED_PREFIX
 from ppos.shared.clock import Clock, new_id
 from ppos.shared.errors import ConflictError, LockedError, NotFoundError, ValidationError
 
@@ -96,6 +97,35 @@ def merge_style(
     return out
 
 
+def _table(text: str) -> list[list[str]]:
+    rows = [r.rstrip("\r").split("\t") for r in text.split("\n")]
+    cols = max(1, *(len(r) for r in rows))
+    return [r + [""] * (cols - len(r)) for r in rows]
+
+
+def merge_table_text(base: str, current: str, new: str) -> str | None:
+    """Cell-wise three-way merge of a table's text (rows by newline, cells by tab).
+
+    Two editors changing *different cells* both keep their cell. The same cell changed on both
+    sides to different values, or a different number of rows/columns on either side, returns
+    None (a real conflict: the client keeps the user's version in a copy)."""
+    b, c, n = _table(base), _table(current), _table(new)
+    if not (len(b) == len(c) == len(n) and len(b[0]) == len(c[0]) == len(n[0])):
+        return None
+    rows: list[str] = []
+    for br, cr, nr in zip(b, c, n, strict=True):
+        cells: list[str] = []
+        for bc, cc, nc in zip(br, cr, nr, strict=True):
+            if nc in (bc, cc):
+                cells.append(cc)
+            elif cc == bc:
+                cells.append(nc)
+            else:
+                return None
+        rows.append("\t".join(cells))
+    return "\n".join(rows)
+
+
 def merge_fields(
     current: BoardItem, values: Mapping[str, Any], base_values: Mapping[str, Any] | None
 ) -> tuple[dict[str, Any], list[str]]:
@@ -118,6 +148,15 @@ def merge_fields(
             out[k] = merge_style(base, cur, new)
         elif cur == base or k not in CONTENT_FIELDS:
             out[k] = new
+        elif (
+            k == "text"
+            and current.kind == "table"
+            and all(
+                isinstance(v, str) and not v.startswith(SEALED_PREFIX) for v in (base, cur, new)
+            )
+            and (merged := merge_table_text(base, cur, new)) is not None
+        ):
+            out[k] = merged  # different cells of one table: both edits stay
         else:
             clash.append(k)
     return out, clash
@@ -134,6 +173,9 @@ class BoardConflictError(ConflictError):
 @dataclass
 class SaveResult:
     version: int
+    base_version: int = (
+        0  # the board's version before this save (a client that saw it saw everything)
+    )
     revisions: dict[str, str] = field(default_factory=dict)  # saved item id -> its new revision
     dropped: list[str] = field(default_factory=list)  # ignored: gone elsewhere or dangling
     rejected: list[dict[str, str]] = field(default_factory=list)  # invalid items: {id, reason}
@@ -426,6 +468,7 @@ class BoardService:
         result = SaveResult(0)
         with self._uow() as uow:
             board = self._require(uow, board_id)
+            base_version = board.version
             existing = {i.id: i for i in self._items(uow, board)}
             before = dict(existing)
             gone = set(deletes)
@@ -441,7 +484,11 @@ class BoardService:
                 has_base = raw.get("base") is not None
                 try:
                     if prev is not None:
-                        stale = has_base and not _same_instant(prev.updated_at, raw["base"])
+                        # the editor's save without a base (a retry of a new item, a keepalive) must
+                        # not overwrite what is there; the strict batch API stays last-writer-wins
+                        stale = (not has_base and lenient) or (
+                            has_base and not _same_instant(prev.updated_at, raw["base"])
+                        )
                         if stale:
                             bv = raw.get("base_values")
                             values, clash = merge_fields(
@@ -497,6 +544,7 @@ class BoardService:
                 uow.boards.reindex(board.id)
             uow.commit()
             result.version = board.version
+            result.base_version = base_version
             return result
 
     @staticmethod

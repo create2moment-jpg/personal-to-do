@@ -200,6 +200,7 @@ function SeriesRow({ s, onEdit }: { s: MeetingSeries; onEdit: () => void }) {
   const [ending, setEnding] = useState(false);
   const [busy, setBusy] = useState(false);
   const [topic, setTopic] = useState(s.topic ?? "");
+  const [people, setPeople] = useState((s.people ?? []).join(", "));
   const update = (changes: Parameters<typeof api.updateSeries>[1]) =>
     api.updateSeries(s.series_key, changes).then(() => invalidateTime(qc)).catch((e: Error) => toast.error(e.message));
   const skipped = s.default_status === "skipped";
@@ -250,6 +251,20 @@ function SeriesRow({ s, onEdit }: { s: MeetingSeries; onEdit: () => void }) {
           {s.cadence ?? "Recurring"} · {formatMinutes(s.avg_minutes)}
           {s.next_start && ` · next ${relativeDay(isoDay(new Date(s.next_start)))} ${clockTime(s.next_start)}`}
         </div>
+        {s.source !== "app" && (
+          <input
+            className="input"
+            style={{ height: 26, marginTop: 4, maxWidth: 260 }}
+            value={people}
+            placeholder="With (e.g. Priya) — every occurrence"
+            aria-label={`People in ${s.title}`}
+            onChange={(e) => setPeople(e.target.value)}
+            onBlur={() => {
+              const names = people.split(",").map((n) => n.trim()).filter(Boolean);
+              if (names.join(", ") !== (s.people ?? []).join(", ")) void update({ people: names });
+            }}
+          />
+        )}
       </div>
       <input
         className="input"

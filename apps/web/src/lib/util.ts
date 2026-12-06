@@ -137,12 +137,21 @@ export function greetingEmoji(d: Date = new Date()): string {
   return h < 5 ? "🌙" : h < 12 ? "☀️" : h < 17 ? "🌤️" : "🌆";
 }
 
+const WEEKDAY_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const MONTH_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** The one way a day is written in toasts and chips: "Thu 10 Dec" (the year only when it is not this one). */
+export function friendlyDate(iso: string, today: string = isoDay()): string {
+  const [y, m, d] = iso.split("-").map(Number) as [number, number, number];
+  const wd = WEEKDAY_SHORT[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]!;
+  return `${wd} ${d} ${MONTH_SHORT[m - 1]}${String(y) === today.slice(0, 4) ? "" : ` ${y}`}`;
+}
+
 export function relativeDay(iso: string, today: string = isoDay()): string {
   if (iso === today) return "Today";
   if (iso === addDays(today, 1)) return "Tomorrow";
   if (iso === addDays(today, -1)) return "Yesterday";
-  const [y, m, d] = iso.split("-").map(Number) as [number, number, number];
-  return new Date(y, m - 1, d).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+  return friendlyDate(iso, today);
 }
 
 export function relativeTime(isoTs: string, now: number = Date.now()): string {

@@ -29,15 +29,16 @@ import {
   Plus,
   Sparkles,
   Wand2,
+  X,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { DayTimeline } from "../components/DayTimeline";
 import { MeetingRow } from "../components/meetings";
-import { ProgressRing, StatusDot } from "../components/primitives";
+import { Kbd, ProgressRing, StatusDot } from "../components/primitives";
 import { SortableTaskCard, TaskCard } from "../components/TaskCard";
 import { api } from "../lib/api";
-import { bulkMove, restoreSnapshots, snapshot } from "../lib/bulk";
+import { announceMove, bulkMove, restoreSnapshots, snapshot } from "../lib/bulk";
 import { celebrate } from "../lib/celebrate";
 import { columnCoordinates, inputAwareCollision, refocusCard } from "../lib/dnd";
 import { dropOutsideBoard } from "../lib/drop";
@@ -46,9 +47,10 @@ import { useAutosave } from "../lib/autosave";
 import { type AddDefaults, quickAdd, whereItWent } from "../lib/quickAdd";
 import { STATUS_LABEL, type DailyReview, type Meeting, type Task, type TaskStatus } from "../lib/types";
 import { useUi } from "../lib/ui-store";
-import { addDays, cx, formatMinutes, greeting, greetingEmoji, isoDay, nextWorkday, positionBetween, prettyDay, splitEstimate } from "../lib/util";
+import { addDays, cx, formatMinutes, friendlyDate, greeting, greetingEmoji, isoDay, nextWorkday, positionBetween, prettyDay, splitEstimate } from "../lib/util";
 import "../styles/planning.css";
 import { errorText } from "../lib/errors";
+import { MOD } from "../lib/platform";
 
 const COLUMNS: TaskStatus[] = ["planned", "in_progress", "blocked", "done"];
 const COLUMN_LABEL: Record<string, string> = { planned: "Planned", in_progress: "In progress", blocked: "Blocked", done: "Done" };
@@ -72,6 +74,7 @@ export function TodayView({ initialDay }: { initialDay?: string } = {}) {
   const { data: backlog = [] } = useTasks({ status: "backlog", top_level: true, order: "priority", limit: 80 });
   const { data: backlogTotal = backlog.length } = useTaskCount({ status: "backlog", top_level: true });
   const { data: settings } = useSettings();
+  const { data: everyTask } = useTaskCount({});
   const move = useMoveTask(day);
   const [activeTask, setActiveTask] = useState<Task | null>(null);
   const [collision] = useState(inputAwareCollision);
@@ -86,11 +89,12 @@ export function TodayView({ initialDay }: { initialDay?: string } = {}) {
   );
 
   const columns = useMemo(() => {
-    const surfaced = new Set((data?.due_today_unscheduled ?? []).map((t) => t.id));
+    const dueAll = [...(data?.due_today_unscheduled ?? []), ...(data?.due_elsewhere ?? [])];
+    const surfaced = new Set(dueAll.map((t) => t.id));
     const result: Record<string, Task[]> = {
       backlog: backlog.filter((t) => !surfaced.has(t.id)).sort((a, b) => a.priority - b.priority || a.position - b.position),
       overdue: data?.overdue ?? [],
-      due: data?.due_today_unscheduled ?? [],
+      due: dueAll,
     };
     for (const s of COLUMNS) result[s] = (data?.tasks ?? []).filter((t) => t.parent_id === null && t.status === s).sort((a, b) => a.position - b.position);
     return result;
@@ -110,6 +114,7 @@ export function TodayView({ initialDay }: { initialDay?: string } = {}) {
 
   if (isLoading || !data) return <div className="page faint">Loading…</div>;
 
+  const emptyWorkspace = everyTask === 0 && data.meetings.length === 0;
   const plan = data.plan;
   const cap = data.capacity;
   const topLevel = data.tasks.filter((t) => t.parent_id === null);
@@ -180,12 +185,18 @@ export function TodayView({ initialDay }: { initialDay?: string } = {}) {
     const position = positionBetween(list[index - 1]?.position, list[index]?.position);
     if (to === "overdue" || to === "due") return; // those lists fill themselves; nothing is dropped into them
     if (collision.wasKeyboard()) refocusCard(String(active.id));
+    // A drop that changes a task's state says so, and can be undone.
+    const before = active.data.current?.task as Task | undefined;
+    const announce = (message: string) => () => before && announceMove(before, message);
     if (to === "backlog") {
-      if (from !== "backlog") move.mutate({ id: String(active.id), status: "backlog", position });
+      if (from !== "backlog") move.mutate({ id: String(active.id), status: "backlog", position }, { onSuccess: announce("Moved to the backlog") });
       return;
     }
     if (from === to && position === columns[to]!.find((t) => t.id === active.id)?.position) return;
-    move.mutate({ id: String(active.id), status: to as TaskStatus, scheduled_date: day, position });
+    move.mutate(
+      { id: String(active.id), status: to as TaskStatus, scheduled_date: day, position },
+      { onSuccess: from === to ? undefined : announce(to === "done" ? "Completed" : `Moved to ${COLUMN_LABEL[to] ?? to}`) },
+    );
   };
 
   const card = (t: Task, containerId: string) => (
@@ -199,7 +210,7 @@ export function TodayView({ initialDay }: { initialDay?: string } = {}) {
       onOpen={ui.openTask}
       onToggleDone={containerId === "backlog" ? undefined : toggleDone}
       onToggleStar={containerId === "backlog" || containerId === "overdue" || containerId === "due" ? undefined : setStar}
-      showSchedule={containerId === "backlog" || containerId === "overdue"}
+      showSchedule={containerId === "backlog" || containerId === "overdue" || containerId === "due"}
     />
   );
 
@@ -288,6 +299,7 @@ export function TodayView({ initialDay }: { initialDay?: string } = {}) {
         )}
       </AnimatePresence>
 
+      {isToday && <GettingStarted empty={emptyWorkspace} />}
       {(data.meetings.length > 0 || isToday) && <TodayMeetings day={day} isToday={isToday} meetings={data.meetings} minutes={data.time?.meeting_minutes_total ?? 0} />}
       <DayTimeline day={day} />
 
@@ -302,7 +314,7 @@ export function TodayView({ initialDay }: { initialDay?: string } = {}) {
                   </span>
                   <button
                     className="btn sm ghost"
-                    onClick={() => void bulkMove(data.overdue, (t) => api.moveTask(t.id, { scheduled_date: day }), (n) => `Moved ${n} overdue ${n === 1 ? "task" : "tasks"} to ${isToday ? "today" : prettyDay(day)}`)}
+                    onClick={() => void bulkMove(data.overdue, (t) => api.moveTask(t.id, { scheduled_date: day }), (n) => `Moved ${n} overdue ${n === 1 ? "task" : "tasks"} to ${isToday ? "today" : friendlyDate(day)}`)}
                   >
                     Move all to {isToday ? "today" : prettyDay(day)} <ArrowRight />
                   </button>
@@ -312,10 +324,10 @@ export function TodayView({ initialDay }: { initialDay?: string } = {}) {
                 </SortableContext>
               </div>
             )}
-            {data.due_today_unscheduled.length > 0 && (
-              <div className="tray-panel">
+            {columns.due!.length > 0 && (
+              <div className="tray-panel" aria-label="Due">
                 <div className="tray-head">
-                  <span className="section-label">Due, not planned</span>
+                  <span className="section-label">Due · {columns.due!.length}</span>
                 </div>
                 <SortableContext id="due" items={columns.due!.map((t) => t.id)} strategy={verticalListSortingStrategy}>
                   {columns.due!.map((t) => card(t, "due"))}
@@ -402,7 +414,7 @@ export function TodayView({ initialDay }: { initialDay?: string } = {}) {
               }
               const target = moved[0]!.scheduled_date;
               const ids = new Set(moved.map((t) => t.id));
-              toast.success(`Moved ${moved.length} ${moved.length === 1 ? "task" : "tasks"} to ${prettyDay(target ?? nextDay)}`, {
+              toast.success(`Moved ${moved.length} ${moved.length === 1 ? "task" : "tasks"} to ${friendlyDate(target ?? nextDay)}`, {
                 action: {
                   label: "Undo",
                   onClick: () =>
@@ -426,6 +438,60 @@ export function TodayView({ initialDay }: { initialDay?: string } = {}) {
         )}
       </AnimatePresence>
     </div>
+  );
+}
+
+const GETTING_STARTED_KEY = "ppos.gettingStarted.dismissed";
+
+/** A few first steps, shown only while the workspace has no tasks; "Dismiss" keeps it away for good. */
+function GettingStarted({ empty }: { empty: boolean }) {
+  const ui = useUi();
+  const [hidden, setHidden] = useState(() => {
+    try {
+      return localStorage.getItem(GETTING_STARTED_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
+  if (!empty || hidden) return null;
+  const dismiss = () => {
+    setHidden(true);
+    try {
+      localStorage.setItem(GETTING_STARTED_KEY, "1");
+    } catch {
+      /* private window: it comes back next time */
+    }
+  };
+  return (
+    <section className="card getting-started" aria-label="Getting started">
+      <div className="tray-head">
+        <h3>
+          <Sparkles size={16} /> Getting started
+        </h3>
+        <button className="btn icon sm ghost" aria-label="Dismiss getting started" onClick={dismiss}>
+          <X />
+        </button>
+      </div>
+      <ol>
+        <li>
+          <button className="link-btn" onClick={() => ui.openCapture()}>
+            Capture a task
+          </button>{" "}
+          — press <Kbd>C</Kbd> anywhere and type, for example <code>Call the dentist ~15m @tomorrow</code>.
+        </li>
+        <li>
+          <button className="link-btn" onClick={() => ui.openPalette()}>
+            Open the command menu
+          </button>{" "}
+          with <Kbd>{MOD}</Kbd> <Kbd>K</Kbd> to search, jump anywhere, or say <code>move … to friday</code>.
+        </li>
+        <li>Plan the day: drag work from the Backlog into Planned, or give it a day with <code>@today</code>. Starred tasks are your top three.</li>
+        <li>Close the day with the end-of-day review below, and look back each Friday in Week → Weekly review.</li>
+      </ol>
+      <button className="btn sm" onClick={dismiss}>
+        Got it
+      </button>
+    </section>
   );
 }
 

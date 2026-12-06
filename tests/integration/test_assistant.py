@@ -62,8 +62,8 @@ def _seed(c: Container) -> None:
 def test_domain_helpers() -> None:
     assert next(k for k, _ in rrf([["a", "b"], ["b", "c"]])) == "b"
     chk = check_answer("Yes [1]. Also [3] and [1].", 2)
-    assert chk.cited == [1] and chk.invalid == [3] and not chk.grounded
-    assert check_answer("No citations", 2).grounded is False
+    assert chk.cited == [1] and chk.invalid == [3]
+    assert check_answer("No citations", 2).cited == []
     plan, dropped = parse_day_plan(
         '{"top": [{"id": "a", "why": "x"}, "zzz", "b", "c", "d"], "note": "n"}',
         {"a", "b", "c", "d"},
@@ -99,7 +99,7 @@ def test_meaning_search_ask_and_plan(c: Container, server: str) -> None:
     )
 
     answer = c.assistant.ask("Who did I mentor in October?")
-    assert answer.grounded and answer.cited == [1] and answer.sources[0].n == 1
+    assert answer.attention == 0 and answer.cited == [1] and answer.sources[0].n == 1
     assert "[1]" in answer.text and answer.model == "fake-llm"
 
     t1 = c.tasks.create(
@@ -353,3 +353,23 @@ def test_example_questions_are_answerable_from_structured_records(c: Container) 
     sources, _ = c.assistant.search("What did I decide last week?")  # Mon 16 – Sun 22 Nov
     texts = " ".join(s.text for s in sources)
     assert "rollout plan" in texts and "Ancient history" not in texts
+
+
+def test_assistant_overdue_means_what_today_means(c: Container) -> None:
+    """N-11: scheduled for a past day (or never scheduled and past its deadline) is overdue;
+    a task only *due* in the past but planned for the future is not."""
+    today = c.clock.today()
+    late = c.tasks.create("Planned for Thursday", scheduled_date=today - timedelta(days=3))
+    past_due = c.tasks.create("Due last week, never planned", due_date=today - timedelta(days=7))
+    future = c.tasks.create(
+        "Due last week but planned tomorrow",
+        due_date=today - timedelta(days=7),
+        scheduled_date=today + timedelta(days=1),
+    )
+    fine = c.tasks.create("Planned today", scheduled_date=today)
+    sources, _ = c.assistant.search("What is overdue?")
+    ids = {s.id for s in sources if s.kind == "task"}
+    assert {late.id, past_due.id} <= ids
+    assert future.id not in ids and fine.id not in ids
+    text = next(s.text for s in sources if s.id == late.id)
+    assert "Scheduled for" in text

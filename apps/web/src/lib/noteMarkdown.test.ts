@@ -174,15 +174,15 @@ describe("front matter", () => {
   it("is split off verbatim and joined back unchanged", () => {
     const body = "---\ntags: [a, b]\naliases:\n  - x\n---\n\n# Title\n\nbody";
     const { front, text } = splitFrontMatter(body);
-    expect(front).toBe("---\ntags: [a, b]\naliases:\n  - x\n---\n");
+    expect(front).toBe("---\ntags: [a, b]\naliases:\n  - x\n---\n\n"); // the blank line after it stays too
     expect(text).toBe("# Title\n\nbody");
     expect(joinFrontMatter(front, text)).toBe(body);
   });
 
   it("is not mistaken for two horizontal rules around text", () => {
     const body = "---\nThis is a sentence, not YAML.\n---\nmore";
-    expect(splitFrontMatter(body)).toEqual({ front: "", text: body });
-    expect(splitFrontMatter("no front matter")).toEqual({ front: "", text: "no front matter" });
+    expect(splitFrontMatter(body)).toEqual({ front: "", text: body, tail: "" });
+    expect(splitFrontMatter("no front matter\n\n")).toEqual({ front: "", text: "no front matter\n\n", tail: "\n\n" });
   });
 });
 

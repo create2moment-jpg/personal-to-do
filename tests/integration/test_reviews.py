@@ -96,7 +96,7 @@ def test_ai_draft_is_grounded(container: Container, clock: FixedClock) -> None:
         first = values["items"].splitlines()[0]  # "[S1] 1 tasks completed, ..."
         item_id, text = first[1:3], first[5:]
         return (
-            '{"highlights": ["' + text + " [" + item_id + ']", "Doubled revenue 200% [S1]"],'
+            '{"highlights": ["' + text + " [" + item_id + ']", "Doubled revenue 777% [S1]"],'
             ' "challenges": [], "learnings": ["Unsupported claim"], "next_focus": []}',
             "qwen-test",
             "reviews.period_review@v1",
@@ -106,8 +106,10 @@ def test_ai_draft_is_grounded(container: Container, clock: FixedClock) -> None:
     svc = ReviewService(c.uow, clock, c.meetings, c.goals, fake)
     d = svc.draft_with_ai(r.id)
     assert seen["period_label"] == "November 2026" and seen["kind"] == "monthly"
-    assert len(d.sections["highlights"]) == 1 and d.sections["learnings"] == []
-    assert len(d.dropped) == 2 and d.model == "qwen-test"
+    # the uncited bullet is dropped; the one with a number the source lacks is kept but flagged
+    assert len(d.sections["highlights"]) == 2 and d.sections["learnings"] == []
+    assert len(d.dropped) == 1 and d.model == "qwen-test"
+    assert list(d.flags) == ["Doubled revenue 777% [S1]"]
     assert list(d.sources) == ["S1"] and d.sources["S1"].startswith("1 tasks completed")
 
 

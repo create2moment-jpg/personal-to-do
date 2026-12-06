@@ -19,7 +19,7 @@ export function ImportReview({ file, report, onClose }: { file: File | null; rep
   const [preview, setPreview] = useState<ImportReport | null>(null);
   const shown = preview ?? report;
   if (!file || !report || !shown) return null;
-  const blocked = shown.kept_local.length + shown.conflicts.length;
+  const blocked = report.kept_local.length + report.conflicts.length; // from the first look: the choice stays after it changes what is listed
 
   const choose = async (v: Newer) => {
     setNewer(v);
@@ -59,7 +59,7 @@ export function ImportReview({ file, report, onClose }: { file: File | null; rep
         <h3>Review the import · {file.name}</h3>
         <p className="faint" style={{ marginTop: 0 }}>
           Nothing has been written yet. {shown.attachments_imported ? `${shown.attachments_imported} picture${shown.attachments_imported === 1 ? "" : "s"} will be stored with the notes that use them. ` : ""}
-          {shown.attachments_skipped ? `${shown.attachments_skipped} other file${shown.attachments_skipped === 1 ? "" : "s"} are not imported.` : ""}
+          {shown.attachments_skipped ? `${shown.attachments_skipped} other file${shown.attachments_skipped === 1 ? " is" : "s are"} not imported.` : ""}
         </p>
         <dl className="import-summary">
           {rows

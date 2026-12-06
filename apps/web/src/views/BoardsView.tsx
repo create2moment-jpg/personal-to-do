@@ -58,8 +58,9 @@ import { ensureUnlocked, onUnlocked, requestUnlock } from "../lib/lock";
 import { MAX_TEXT, clampItem, simplifyStroke, type BoardItem, type BoardMeta, type CardRef, DEFAULT_SIZE, PALETTE, align, bounds, distribute, isPinned, place, tidy, center, edgePoint, fill, inside, newId, snap, strokeToItem, findItems, fitBox, slideArea, slides, PIN, commentAnchor, addKanbanColumn, addMindNode, cardsIn, isKanbanColumn, kanbanDrop, mindMapLayout, newKanban, visibleBox, commentsOf, isBox, isVotable, itemText, formatTable, parseTable, resizedTable, tableFromPaste, openComments, totalVotes, votesOf } from "../lib/board";
 import { type CellMove, type CellPos, TableBody } from "../components/boardTable";
 import { CommentPin, CommentPopover, CommentsPanel, VoteBadge, VoteBanner } from "../components/boardComments";
-import { BoardSync, CHUNK, conflictCopy, patchOf, replayOutbox, saveOutbox, takeOutbox, type ConflictPair, type SaveStatus, type SendError } from "../lib/boardSync";
-import { focusable, itemLabel, neighbour, type Dir } from "../lib/boardKeys";
+import { BoardSync, CHUNK, claimOutboxes, claimTabId, conflictCopy, patchOf, releaseOutboxes, replayAll, saveOutbox, takeLease, type ConflictPair, type SaveStatus, type SendError } from "../lib/boardSync";
+import { History, applyStep, diffStep } from "../lib/boardHistory";
+import { focusable, itemLabel, neighbour, stepStop, stopLabel, type Dir } from "../lib/boardKeys";
 import { registerUnsaved } from "../lib/unsaved";
 import { exportPdf, exportPng, exportSvg, FindBar, Minimap, PresentBar } from "../components/boardExtras";
 import { invalidateTasks } from "../lib/queries";
@@ -249,7 +250,14 @@ function BoardCanvas({ boardId }: { boardId: string }) {
   const [refs, setRefs] = useState<Record<string, CardRef>>({});
   const [vp, setVp] = useState({ x: 120, y: 120, zoom: 1 });
   const [tool, setTool] = useState<Tool>("select");
-  const [sel, setSel] = useState<Set<string>>(new Set());
+  const [sel, setSelState] = useState<Set<string>>(new Set());
+  /** The selection as of this very moment: a key pressed before the next paint (Delete right after a click) must see it. */
+  const selRef = useRef<Set<string>>(sel);
+  const setSel = (v: Set<string> | ((p: Set<string>) => Set<string>)) => {
+    const next = typeof v === "function" ? v(selRef.current) : v;
+    selRef.current = next;
+    setSelState(next);
+  };
   const [editing, setEditing] = useState<string | null>(null);
   /** The table cell being edited (an input over it). A ref mirrors it so a late blur never acts on a cell that has moved on. */
   const [cell, setCell] = useState<CellPos | null>(null);
@@ -279,13 +287,17 @@ function BoardCanvas({ boardId }: { boardId: string }) {
     setLive(message + (liveFlip.current ? "" : "\u00a0")); // a changed string is announced even when the words repeat
   };
   const restoreRef = useRef<(list: BoardItem[]) => void>(() => undefined);
-  const keepBothRef = useRef<(pairs: ConflictPair[]) => void>(() => undefined);
+  const keepBothRef = useRef<(pairs: ConflictPair[], why?: "live" | "replay") => void>(() => undefined);
   const goneRef = useRef<(list: BoardItem[]) => void>(() => undefined);
   /** The item the keyboard user is working on: focus comes back to it after editing. */
   const kbdEdit = useRef<string | null>(null);
   const stage = useRef<HTMLDivElement>(null);
   const space = useRef(false);
-  const history = useRef<{ undo: BoardItem[][]; redo: BoardItem[][] }>({ undo: [], redo: [] });
+  const history = useRef(new History());
+  /** Items edited as text while a conflict replaced them: where the typed text goes when the editor closes (item id -> its copy). */
+  const staleEdit = useRef(new Map<string, string>());
+  /** The items as they were when a drag started (the undo step is what changed from there). */
+  const dragStart = useRef<BoardItem[] | null>(null);
   const itemsRef = useRef(items);
   itemsRef.current = items;
   const clipboard = useRef<BoardItem[]>(boardClip);
@@ -389,8 +401,13 @@ function BoardCanvas({ boardId }: { boardId: string }) {
   const [lockedOut, setLockedOut] = useState(false);
   /** The board was deleted in another tab or on another device. */
   const [boardGone, setBoardGone] = useState(false);
-  const announceRef = useRef<(r: ReturnType<typeof replayOutbox>) => void>(() => undefined);
-  const announceReplay = (r: ReturnType<typeof replayOutbox>) => announceRef.current(r);
+  /** The board could not be loaded (offline, server error): say so, with a way to try again. */
+  const [loadError, setLoadError] = useState<string | null>(null);
+  /** This browser tab's id and the outboxes of closed or crashed tabs this one has taken over (removed once the server has them). */
+  const tabRef = useRef("");
+  const adopted = useRef<{ key: string; tab: string }[]>([]);
+  const announceRef = useRef<(r: ReturnType<typeof replayAll>) => void>(() => undefined);
+  const announceReplay = (r: ReturnType<typeof replayAll>) => announceRef.current(r);
   const persistRef = useRef<() => void>(() => undefined);
   const persistOutbox = () => persistRef.current();
   const load = useCallback(
@@ -403,23 +420,29 @@ function BoardCanvas({ boardId }: { boardId: string }) {
       } catch (e) {
         if (e instanceof ApiError && e.status === 423) return setLockedOut(true);
         if (e instanceof ApiError && e.status === 404) return setBoardGone(true);
-        throw e;
+        if (opts.keepView) return; // a quiet check while the board is on screen: the connection banner says so
+        return setLoadError((e as Error).message || "The board could not be loaded.");
       }
-      setLockedOut(false);
-      let loaded = r.items;
       const sync = syncRef.current;
+      // Unsaved edits of this tab (before it was reloaded) and of tabs that closed or crashed come back through the same field merge as a live save.
+      if (!tabRef.current) tabRef.current = await claimTabId();
+      const claimed = r.board.locked ? [] : await claimOutboxes(boardId, tabRef.current);
+      // typing or saving began while the board was being fetched: this copy is older than the screen, keep the screen
+      if (opts.keepView && (sync.dirty || sync.sending.size > 0 || saveStateRef.current !== "saved" || busy.current)) return;
+      setLockedOut(false);
+      setLoadError(null);
+      let loaded = r.items;
       sync.reset(loaded, r.board.version);
       sync.up = new Set();
       sync.del = new Set();
-      // Edits that were still unsaved when this page was last closed come back through the same field merge as a live
-      // save: newer edits made elsewhere are kept, items deleted elsewhere stay deleted. Only a real difference is announced.
-      const box = r.board.locked ? null : takeOutbox(boardId);
-      let replay: ReturnType<typeof replayOutbox> | null = null;
-      if (box && (box.up.length || box.del.length)) {
-        replay = replayOutbox(loaded, box);
+      // Only a real difference is announced. Newer edits made elsewhere are kept, items deleted elsewhere stay deleted.
+      let replay: ReturnType<typeof replayAll> | null = null;
+      if (claimed.length) {
+        replay = replayAll(loaded, claimed.map((c) => c.box));
         loaded = replay.items;
         for (const id of replay.up) sync.up.add(id);
         for (const id of replay.del) sync.del.add(id);
+        adopted.current = [...adopted.current, ...claimed.filter((c) => c.tab !== tabRef.current)];
       }
       itemsRef.current = loaded;
       setMeta(r.board);
@@ -430,6 +453,11 @@ function BoardCanvas({ boardId }: { boardId: string }) {
         setSaveState("dirty");
         persistOutbox();
         flushRef.current();
+      } else if (adopted.current.length || claimed.length) {
+        // nothing left to send: the copies are no longer needed
+        releaseOutboxes(boardId, tabRef.current, adopted.current);
+        adopted.current = [];
+        saveOutbox(boardId, null);
       }
       const v = r.board.viewport;
       if (!opts.keepView && v && v.zoom) setVp({ x: v.x ?? 0, y: v.y ?? 0, zoom: v.zoom });
@@ -437,8 +465,22 @@ function BoardCanvas({ boardId }: { boardId: string }) {
     [boardId],
   );
   useEffect(() => {
-    load().catch((e: Error) => toast.error(e.message));
+    load().catch((e: Error) => setLoadError(e.message));
   }, [load]);
+  // a replayed outbox of another tab stays reserved for this tab while it is being saved
+  useEffect(() => {
+    const t = setInterval(() => {
+      for (const a of adopted.current) if (a.tab) takeLease(boardId, a.tab, tabRef.current, Date.now());
+    }, 5000);
+    return () => clearInterval(t);
+  }, [boardId]);
+  // coming back online: a board that did not load tries again
+  useEffect(() => {
+    if (!loadError) return;
+    const again = () => void load();
+    window.addEventListener("online", again);
+    return () => window.removeEventListener("online", again);
+  }, [loadError, load]);
   // a new blank board: select its name so typing replaces it
   useEffect(() => {
     if (!meta) return;
@@ -467,7 +509,12 @@ function BoardCanvas({ boardId }: { boardId: string }) {
           setSaveState(st);
           if (st === "saved") {
             // only the screen that currently owns this board may clear its outbox (an older one may finish late)
-            if (activeSyncs.get(boardId) === s) saveOutbox(boardId, null);
+            if (activeSyncs.get(boardId) === s) {
+              saveOutbox(boardId, null);
+              // the server has what the closed or crashed tabs left behind: their copies can go now
+              releaseOutboxes(boardId, tabRef.current, adopted.current);
+              adopted.current = [];
+            }
             void qc.invalidateQueries({ queryKey: ["boards"] });
           } else if (activeSyncs.get(boardId) === s) persistRef.current();
         },
@@ -580,7 +627,9 @@ function BoardCanvas({ boardId }: { boardId: string }) {
       if (stop || document.visibilityState !== "visible" || sync.dirty || saveStateRef.current !== "saved" || busy.current) return;
       try {
         const r = await api.boardRevision(boardId);
-        if (!stop && sync.version && r.version !== sync.version && !sync.dirty && !busy.current) await load({ keepView: true });
+        // a tab that closed or crashed with unsaved edits left them in this browser: take them over
+        const orphans = tabRef.current ? (await claimOutboxes(boardId, tabRef.current, { lease: false })).some((o) => o.tab !== tabRef.current) : false;
+        if (!stop && ((sync.version && r.version !== sync.version) || orphans) && !sync.dirty && !busy.current) await load({ keepView: true });
       } catch (e) {
         if (e instanceof ApiError && e.status === 404) setBoardGone(true); // deleted in another tab or on another device
         /* otherwise offline: the connection banner says so */
@@ -606,7 +655,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
     sync.up = new Set();
     sync.del = new Set();
     itemsRef.current = [];
-    history.current = { undo: [], redo: [] };
+    history.current.clear();
     setClip([]);
     setItems([]);
     setRefs({});
@@ -627,11 +676,6 @@ function BoardCanvas({ boardId }: { boardId: string }) {
   const commit = useCallback(
     (next: BoardItem[], opts: { record?: boolean } = {}) => {
       const prev = itemsRef.current;
-      if (opts.record !== false) {
-        history.current.undo.push(prev);
-        if (history.current.undo.length > 100) history.current.undo.shift();
-        history.current.redo = [];
-      }
       const prevById = new Map(prev.map((i) => [i.id, i]));
       let cut = 0;
       // the server takes at most MAX_TEXT characters per item: never queue something it would refuse
@@ -648,6 +692,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
       // and so do comments attached to an item that is gone
       const filtered = next.filter((i) => (i.kind !== "connector" || (nextIds.has(i.from_id ?? "") && nextIds.has(i.to_id ?? ""))) && (i.kind !== "comment" || !i.to_id || nextIds.has(i.to_id)));
       for (const i of next) if (!filtered.includes(i)) sync.del.add(i.id);
+      if (opts.record !== false) history.current.record(diffStep(prev, filtered)); // only this editor's own changes can be undone
       itemsRef.current = filtered;
       setItems(filtered);
       setSaveState("dirty");
@@ -658,44 +703,71 @@ function BoardCanvas({ boardId }: { boardId: string }) {
   );
   const update = (ids: Set<string> | string[], patch: Partial<BoardItem> | ((i: BoardItem) => Partial<BoardItem>)) => {
     const set = new Set(ids);
-    commit(items.map((i) => (set.has(i.id) ? { ...i, ...(typeof patch === "function" ? patch(i) : patch) } : i)));
+    commit(itemsRef.current.map((i) => (set.has(i.id) ? { ...i, ...(typeof patch === "function" ? patch(i) : patch) } : i)));
   };
   // ---- two editors, one item: nothing typed is ever discarded
-  keepBothRef.current = (pairs) => {
-    const usable = pairs.filter((p) => p.mine.kind !== "connector");
+  /** What keeps the user's side of a conflict: a copy next to the item (an arrow's label becomes a note beside the arrow; a changed
+   *  arrow end becomes a second arrow). Nothing is returned when there is nothing to keep. */
+  const keepersOf = (p: ConflictPair, byId: Map<string, BoardItem>, z: number): BoardItem[] => {
+    const { mine, theirs } = p;
+    if (mine.kind !== "connector") return [conflictCopy(mine, theirs, newId(), z)];
+    const out: BoardItem[] = [];
+    const a = byId.get(theirs.from_id ?? "");
+    const b = byId.get(theirs.to_id ?? "");
+    const all = p.fields.length ? p.fields : ["text"];
+    if (all.includes("text") && mine.text.trim() && a && b) {
+      const [w, h] = DEFAULT_SIZE.text;
+      const mid = { x: (center(a).x + center(b).x) / 2, y: (center(a).y + center(b).y) / 2 };
+      out.push({ id: newId(), kind: "text", x: snap(mid.x - w / 2, true), y: snap(mid.y + 14, true), w, h, z, text: mine.text, color: null, style: {}, ref_type: null, ref_id: null, from_id: null, to_id: null });
+    }
+    if ((all.includes("from_id") || all.includes("to_id")) && byId.has(mine.from_id ?? "") && byId.has(mine.to_id ?? "") && (mine.from_id !== theirs.from_id || mine.to_id !== theirs.to_id)) {
+      const { updated_at: _rev, ...rest } = mine;
+      out.push({ ...rest, id: newId(), z: z + 0.5, text: "" });
+    }
+    return out;
+  };
+  keepBothRef.current = (pairs, why = "live") => {
     if (!pairs.length) return;
     const theirs = new Map(pairs.map((p) => [p.theirs.id, p.theirs]));
     const base = itemsRef.current.map((i) => theirs.get(i.id) ?? i);
+    const baseById = new Map(base.map((i) => [i.id, i]));
     const top = Math.max(0, ...base.map((i) => i.z)) + 1;
-    const copies = usable.map((p, n) => conflictCopy(p.mine, p.theirs, newId(), top + n));
+    const kept = pairs.map((p, n) => ({ p, copies: keepersOf(p, baseById, top + n) }));
+    const copies = kept.flatMap((k) => k.copies);
     const next = [...base, ...copies];
     itemsRef.current = next;
     setItems(next);
     for (const c of copies) sync.up.add(c.id);
+    // a text box is open on an item that was just replaced: what is typed there when it closes goes into the copy, not over theirs
+    for (const k of kept) {
+      const id = k.p.theirs.id;
+      if (k.copies[0] && (editing === id || cellRef.current?.id === id)) staleEdit.current.set(id, k.copies[0].id);
+    }
     if (copies.length) {
       setSaveState("dirty");
       persistRef.current();
       flush();
     }
-    announce(`${pairs.length === 1 ? "An item was" : `${pairs.length} items were`} edited elsewhere at the same time. Your text is kept in a copy next to it.`);
-    toast(pairs.length === 1 ? "Edited in two places at once" : `${pairs.length} items were edited in two places at once`, {
-      description: "The other version is shown. What you typed is kept in a copy next to it.",
+    const what = pairs.every((p) => p.mine.kind === "connector") ? "label" : "text";
+    const n = pairs.length;
+    announce(`${n === 1 ? "An item was" : `${n} items were`} ${why === "replay" ? "changed elsewhere since you last saw it" : "edited elsewhere at the same time"}. Your ${what} is kept in a copy next to it.`);
+    toast(why === "replay" ? (n === 1 ? "Unsaved text kept in a copy" : `${n} items have unsaved text kept in copies`) : n === 1 ? "Edited in two places at once" : `${n} items were edited in two places at once`, {
+      description: `The other version is shown. What you typed is kept ${what === "label" ? "in a note next to the arrow" : "in a copy next to it"}.`,
       duration: 20_000,
       action: {
         label: "Use mine instead",
         onClick: () => {
-          const byTheirs = new Map(usable.map((p, n) => [p.theirs.id, { p, copy: copies[n]!.id }]));
           const drop = new Set(copies.map((c) => c.id));
+          const byTheirs = new Map(kept.map((k) => [k.p.theirs.id, k.p]));
           commit(
             itemsRef.current
               .filter((i) => !drop.has(i.id))
               .map((i) => {
-                const hit = byTheirs.get(i.id);
-                if (!hit) return i;
-                const mine = hit.p.mine;
-                const patch: Partial<BoardItem> = {};
-                for (const f of hit.p.fields) (patch as Record<string, unknown>)[f] = (mine as unknown as Record<string, unknown>)[f];
-                return { ...i, ...patch };
+                const p = byTheirs.get(i.id);
+                if (!p) return i;
+                const patch: Record<string, unknown> = {};
+                for (const f of p.fields.length ? p.fields : ["text"]) patch[f] = (p.mine as unknown as Record<string, unknown>)[f];
+                return { ...i, ...patch } as BoardItem;
               }),
           );
         },
@@ -725,20 +797,47 @@ function BoardCanvas({ boardId }: { boardId: string }) {
   };
   announceRef.current = (r) => {
     if (r.changed) toast("Restored your last edits", { description: "They were not yet saved when the page closed." });
-    if (r.conflicts.length) keepBothRef.current(r.conflicts);
+    if (r.conflicts.length) keepBothRef.current(r.conflicts, "replay");
     if (r.deletedElsewhere.length) goneRef.current(r.deletedElsewhere);
   };
 
   /** Delete what is selected, except pinned items (unpin them first). */
   const removeSelection = () => {
-    const keep = items.filter((i) => sel.has(i.id) && isPinned(i));
+    // exactly what is selected at this moment (the selection and the items are read from refs, never from an older render)
+    const chosen = selRef.current;
+    const cur = itemsRef.current;
+    const keep = cur.filter((i) => chosen.has(i.id) && isPinned(i));
     if (keep.length) toast("Pinned items stay", { description: "Unpin them first to delete them." });
-    if (keep.length === sel.size) return;
-    commit(items.filter((i) => !sel.has(i.id) || isPinned(i)));
+    if (keep.length === chosen.size) return;
+    const fromKeyboard = kbdItem();
+    const gone = cur.filter((i) => chosen.has(i.id) && !isPinned(i));
+    commit(cur.filter((i) => !chosen.has(i.id) || isPinned(i)));
     setSel(new Set(keep.map((i) => i.id)));
-    const n = sel.size - keep.length;
+    const n = chosen.size - keep.length;
     announce(`${n === 1 ? "Item" : `${n} items`} deleted. Press Control Z to undo.`);
-    (document.activeElement as HTMLElement | null)?.blur?.();
+    // keyboard focus moves to the nearest item that is left (the page would otherwise lose it)
+    const rest = focusable(itemsRef.current);
+    const at = gone.find(isBox) ?? gone[0];
+    const ax = at ? at.x + at.w / 2 : 0;
+    const ay = at ? at.y + at.h / 2 : 0;
+    const near = [...rest].sort((a, b) => Math.hypot(a.x + a.w / 2 - ax, a.y + a.h / 2 - ay) - Math.hypot(b.x + b.w / 2 - ax, b.y + b.h / 2 - ay))[0];
+    if (!fromKeyboard) (document.activeElement as HTMLElement | null)?.blur?.();
+    else if (near) focusItem(near.id);
+    else requestAnimationFrame(() => stage.current?.focus({ preventScroll: true }));
+  };
+  /** A text box (item, frame title or arrow label) closes with `text`. If a conflict replaced the item while it was open, the
+   *  text goes into the copy that was made for it; it never overwrites the other editor's version. */
+  const commitText = (id: string, text: string) => {
+    setEditing(null);
+    const copyId = staleEdit.current.get(id);
+    staleEdit.current.delete(id);
+    const cur = itemsRef.current.find((i) => i.id === id);
+    if (!cur) return;
+    if (copyId && itemsRef.current.some((i) => i.id === copyId)) {
+      patchItem(copyId, (c) => (c.text === text ? c : { ...c, text }));
+      return;
+    }
+    if (text !== cur.text) update([id], { text });
   };
   /** Comment and vote changes read the latest items, so quick successive actions never act on stale state. */
   const patchItem = (id: string, patch: (i: BoardItem) => BoardItem) => {
@@ -827,18 +926,22 @@ function BoardCanvas({ boardId }: { boardId: string }) {
     commit([...itemsRef.current, c]);
     setSel(new Set([c.id]));
   };
-  const undo = () => {
-    const prev = history.current.undo.pop();
-    if (!prev) return;
-    history.current.redo.push(itemsRef.current);
-    commit(prev, { record: false });
+  /** Undo or redo this editor's last step: only what it changed, and never what another tab changed since. */
+  const travel = (dir: "undo" | "redo") => {
+    const from = dir === "undo" ? history.current.undo : history.current.redo;
+    const step = from.pop();
+    if (!step) return;
+    const r = applyStep(itemsRef.current, step, dir);
+    if (!r.changed) {
+      toast(`Nothing to ${dir}`, { description: "Those items were changed or removed on another tab or device since." });
+      return;
+    }
+    (dir === "undo" ? history.current.redo : history.current.undo).push(step);
+    commit(r.items, { record: false });
+    if (r.skipped) toast(`Part of that step was not ${dir === "undo" ? "undone" : "redone"}`, { description: "Another tab or device changed it since, and its change was kept." });
   };
-  const redo = () => {
-    const next = history.current.redo.pop();
-    if (!next) return;
-    history.current.undo.push(itemsRef.current);
-    commit(next, { record: false });
-  };
+  const undo = () => travel("undo");
+  const redo = () => travel("redo");
 
   // ---- geometry
   const toWorld = (sx: number, sy: number) => {
@@ -899,7 +1002,20 @@ function BoardCanvas({ boardId }: { boardId: string }) {
     const sx = (it.x + it.w / 2) * vp.zoom + vp.x;
     const sy = (it.y + it.h / 2) * vp.zoom + vp.y;
     if (sx < 0 || sy < 0 || sx > screen.w || sy > screen.h) centerOn(it.x + it.w / 2, it.y + it.h / 2);
-    requestAnimationFrame(() => stage.current?.querySelector<HTMLElement>(`[data-item="${CSS.escape(id)}"]`)?.focus({ preventScroll: true }));
+    requestAnimationFrame(() => {
+      if ((document.activeElement as HTMLElement | null)?.closest?.(".b-editor")) return; // Enter was pressed before this frame: the editor keeps focus
+      stage.current?.querySelector<HTMLElement>(`[data-item="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
+    });
+  };
+  /** Focus an item, an arrow or a comment pin. */
+  const focusStop = (i: BoardItem) => {
+    if (i.kind !== "comment") return focusItem(i.id);
+    const a = commentAnchor(i, itemsRef.current);
+    const sx = (a.x + PIN / 2) * vp.zoom + vp.x;
+    const sy = (a.y + PIN / 2) * vp.zoom + vp.y;
+    if (sx < 0 || sy < 0 || sx > screen.w || sy > screen.h) centerOn(a.x + PIN / 2, a.y + PIN / 2);
+    setSel(new Set());
+    requestAnimationFrame(() => stage.current?.querySelector<HTMLElement>(`[data-pin="${CSS.escape(i.id)}"]`)?.focus({ preventScroll: true }));
   };
   const startEdit = (id: string) => {
     const it = itemsRef.current.find((i) => i.id === id);
@@ -927,7 +1043,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
     "aria-label": itemLabel(i, refs),
     "aria-describedby": "board-kbd-hint",
     onFocus: (e: React.FocusEvent) => {
-      if (e.target === e.currentTarget && !sel.has(i.id)) setSel(new Set([i.id]));
+      if (e.target === e.currentTarget && !selRef.current.has(i.id)) setSel(new Set([i.id]));
     },
   });
 
@@ -939,7 +1055,23 @@ function BoardCanvas({ boardId }: { boardId: string }) {
     if (!item) return setCellBoth(null);
     const rows = parseTable(item.text);
     if (rows[r]?.[c] === undefined) return setCellBoth(null);
-    rows[r]![c] = text.replace(/[\t\r\n]+/g, " ");
+    const typed = text.replace(/[\t\r\n]+/g, " ");
+    const copyId = staleEdit.current.get(id);
+    if (copyId && rows[r]![c] !== typed) {
+      // a conflict replaced this table while the cell was open: the typed text goes into the copy, theirs stays
+      staleEdit.current.delete(id);
+      const copy = itemsRef.current.find((i) => i.id === copyId);
+      if (copy) {
+        const crows = parseTable(copy.text);
+        if (crows[r]?.[c] !== undefined) {
+          crows[r]![c] = typed;
+          patchItem(copyId, (x) => ({ ...x, text: formatTable(crows) }));
+        }
+      }
+      return setCellBoth(null);
+    }
+    staleEdit.current.delete(id);
+    rows[r]![c] = typed;
     let next: { r: number; c: number } | null = null;
     let grow = false;
     if (move) {
@@ -1062,8 +1194,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
       const dy = w.y - drag.start.y;
       if (!drag.moved && Math.abs(dx) + Math.abs(dy) < 2 / vp.zoom) return;
       if (!drag.moved) {
-        history.current.undo.push(items);
-        history.current.redo = [];
+        dragStart.current = itemsRef.current;
         setDrag({ ...drag, moved: true });
       }
       setItems((cur) => cur.map((i) => (drag.origin.has(i.id) ? { ...i, x: snap(drag.origin.get(i.id)!.x + dx, gridSnap), y: snap(drag.origin.get(i.id)!.y + dy, gridSnap) } : i)));
@@ -1081,9 +1212,11 @@ function BoardCanvas({ boardId }: { boardId: string }) {
       // a card dropped in a kanban column snaps into its stack (part of the same undo step as the move)
       const snapped = kanbanDrop(itemsRef.current, d.origin);
       if (snapped.length) commit(place(itemsRef.current, snapped), { record: false });
+      history.current.record(diffStep(dragStart.current ?? itemsRef.current, itemsRef.current));
+      dragStart.current = null;
       flush();
     } else if (d.mode === "resize") {
-      history.current.undo.push(itemsRef.current.map((i) => (i.id === d.id ? { ...i, w: d.box.w, h: d.box.h } : i)));
+      history.current.record(diffStep(itemsRef.current.map((i) => (i.id === d.id ? { ...i, w: d.box.w, h: d.box.h } : i)), itemsRef.current));
       sync.up.add(d.id);
       setSaveState("dirty");
       flush();
@@ -1137,6 +1270,9 @@ function BoardCanvas({ boardId }: { boardId: string }) {
   // ---- keyboard
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // what is selected and on the board right now, not as of the last paint (a key pressed right after a click)
+      const sel = selRef.current;
+      const items = itemsRef.current;
       if (presentingRef.current !== null) {
         if (e.type !== "keydown") return;
         if (["ArrowRight", "ArrowDown", "PageDown", " ", "Enter"].includes(e.key)) stepSlide(1);
@@ -1210,6 +1346,12 @@ function BoardCanvas({ boardId }: { boardId: string }) {
         (document.activeElement as HTMLElement | null)?.blur?.(); // leave the board's items
         setSel(new Set());
         setTool("select");
+      } else if ((e.key === "PageDown" || e.key === "PageUp") && !mod && !e.altKey && (kbdItem() || !!(document.activeElement as HTMLElement | null)?.closest?.("[data-pin]"))) {
+        // keyboard users: step through every item, then the arrows, then the comments
+        e.preventDefault();
+        const at = (document.activeElement as HTMLElement | null)?.closest?.("[data-pin]")?.getAttribute("data-pin") ?? (sel.size === 1 ? [...sel][0]! : null);
+        const next = stepStop(items, at, e.key === "PageDown" ? 1 : -1);
+        if (next) focusStop(next);
       } else if (e.key.startsWith("Arrow") && !mod && !e.shiftKey && !e.altKey && sel.size === 1 && kbdItem()) {
         // keyboard users: arrows move between items; Shift+arrows nudge the focused item
         e.preventDefault();
@@ -1259,7 +1401,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
     try {
       await api.boardItemToTask(boardId, id);
       await load({ keepView: true });
-      history.current = { undo: [], redo: [] }; // the task now exists on the server: undo must not leave it behind
+      history.current.clear(); // the task now exists on the server: undo must not leave it behind
       invalidateTasks(qc);
       toast.success("Sticky turned into a task", { description: "It stays on the board as a live card. Delete the task from the task list to undo this." });
     } catch (e) {
@@ -1405,6 +1547,21 @@ function BoardCanvas({ boardId }: { boardId: string }) {
         </div>
       </div>
     );
+  if (!meta && loadError)
+    return (
+      <div className="locked-panel" role="alert" aria-label="Board not loaded">
+        <h2>This board could not be loaded</h2>
+        <p className="faint">{loadError} Your boards are safe on this computer; this screen only could not reach them.</p>
+        <div style={{ display: "flex", gap: 8 }}>
+          <button className="btn ghost" onClick={() => ui.navigate("boards")}>
+            <ArrowLeft /> All boards
+          </button>
+          <button className="btn primary" onClick={() => void load().catch((e: Error) => setLoadError(e.message))}>
+            Try again
+          </button>
+        </div>
+      </div>
+    );
   if (!meta) return <div className="page faint">Loading board…</div>;
   const byId = new Map(items.map((i) => [i.id, i]));
   const frames = items.filter((i) => i.kind === "frame").sort((a, b) => a.z - b.z);
@@ -1451,8 +1608,18 @@ function BoardCanvas({ boardId }: { boardId: string }) {
       <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
         {live}
       </div>
+      <a
+        href="#board-canvas"
+        className="board-skip"
+        onClick={(e) => {
+          e.preventDefault();
+          stage.current?.focus();
+        }}
+      >
+        Skip to the board
+      </a>
       <p id="board-kbd-hint" className="sr-only">
-        Arrow keys move between items. Enter or F2 edits the item. Delete removes it. Shift with arrows moves it. N adds a sticky note in the middle of the view. Escape leaves the board.
+        Arrow keys move between items. Page Down and Page Up step through every item, then the arrows, then the comments. Enter or F2 edits the item or an arrow label. Delete removes it. Shift with arrows moves it. N adds a sticky note in the middle of the view. Escape leaves the board.
       </p>
       <div className="board-top">
         <button className="btn icon sm ghost" aria-label="All boards" onClick={() => ui.navigate("boards")}>
@@ -1583,11 +1750,12 @@ function BoardCanvas({ boardId }: { boardId: string }) {
         }}
         aria-label="Board canvas"
         role="application"
+        tabIndex={-1}
       >
         <div className="board-world" style={{ transform: `translate(${vp.x}px, ${vp.y}px) scale(${vp.zoom})` }}>
           {frames.map((f) => (
             <div key={f.id} data-item={f.id} {...itemA11y(f)} className={cx("b-frame", isKanbanColumn(f) && "kanban", sel.has(f.id) && "sel")} style={{ left: f.x, top: f.y, width: f.w, height: f.h, ["--tint" as string]: fill(f.color, "gray") }}>
-              <div className="b-frame-title">{editing === f.id ? <Editor item={f} onDone={(t) => { setEditing(null); if (t !== f.text) update([f.id], { text: t }); }} single /> : <>{f.text || "Frame"}{isKanbanColumn(f) && ` · ${cardsIn(f, items).length}`}</>}</div>
+              <div className="b-frame-title">{editing === f.id ? <Editor item={f} onDone={(t) => commitText(f.id, t)} single /> : <>{f.text || "Frame"}{isKanbanColumn(f) && ` · ${cardsIn(f, items).length}`}</>}</div>
               {sel.has(f.id) && !isPinned(f) && <span data-resize={f.id} className="b-resize" />}
               {isPinned(f) && <Pin size={12} className="b-pin" aria-label="Pinned" />}
             </div>
@@ -1605,7 +1773,17 @@ function BoardCanvas({ boardId }: { boardId: string }) {
               const p = edgePoint(a, center(b).x, center(b).y);
               const q = edgePoint(b, center(a).x, center(a).y);
               return (
-                <g key={c.id} data-item={c.id} className={cx("b-link", sel.has(c.id) && "sel")}>
+                <g
+                  key={c.id}
+                  data-item={c.id}
+                  className={cx("b-link", sel.has(c.id) && "sel")}
+                  tabIndex={-1}
+                  role="group"
+                  aria-roledescription="board item"
+                  aria-label={stopLabel(c, items, refs)}
+                  aria-describedby="board-kbd-hint"
+                  onFocus={(e) => e.target === e.currentTarget && !selRef.current.has(c.id) && setSel(new Set([c.id]))}
+                >
                   <line x1={p.x} y1={p.y} x2={q.x} y2={q.y} className="hit" />
                   <line x1={p.x} y1={p.y} x2={q.x} y2={q.y} markerEnd={c.style.end === "none" ? undefined : "url(#b-arrow)"} />
                   {c.text && editing !== c.id && (
@@ -1626,7 +1804,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
               const b = byId.get(c.to_id ?? "")!;
               return (
                 <div key={c.id} className="b-link-edit" style={{ left: (center(a).x + center(b).x) / 2 - 80, top: (center(a).y + center(b).y) / 2 - 18 }}>
-                  <Editor item={c} single onDone={(t) => { setEditing(null); if (t !== c.text) update([c.id], { text: t }); }} />
+                  <Editor item={c} single onDone={(t) => commitText(c.id, t)} />
                 </div>
               );
             })}
@@ -1657,7 +1835,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
                 ) : i.kind === "table" ? (
                   <TableBody item={i} cell={cell} onDraft={(t) => (cellDraft.current = t)} onDone={(r, c, t, m) => endCell(i.id, r, c, t, m)} />
                 ) : editing === i.id ? (
-                  <Editor item={i} onDone={(t) => { setEditing(null); if (t !== i.text) update([i.id], { text: t }); }} />
+                  <Editor item={i} onDone={(t) => commitText(i.id, t)} />
                 ) : (
                   <div className="b-text">{i.text || (i.kind === "text" ? "Text" : "")}</div>
                 )}

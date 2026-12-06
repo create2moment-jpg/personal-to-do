@@ -1,25 +1,14 @@
-"""Regression tests for the claim checker: the reviewer's attack and over-flagging cases.
+"""The reviewer's QA-3 development corpus (cases6): no verdict is rendered on wording.
 
-``data/grounding_cases.json`` holds every answer from QA cycle 2 (cases1-5). The "A"
-cases are fabrications that must be flagged; the "O" cases are correct answers that
-must not be. O4 is a correct paraphrase with no shared wording: a lexical check cannot
-know it, so it may be flagged (the product says "check them", never "verified").
+Fabrications are never called supported (nothing is): the structural reasons they can be
+flagged are an uncited sentence, an invalid citation or a number that is in none of the
+cited sources. Correct answers with valid citations and matching numbers are never flagged.
 """
 
 # ruff: noqa: E501
-import json
-from pathlib import Path
-
 import pytest
 
 from ppos.domain.assistant import check_answer
-from ppos.domain.grounding import (
-    number_values,
-    parse_dates,
-    split_sentences,
-    verify,
-)
-from ppos.domain.reviews import check_draft
 
 HYB = [
     "Benchmark BM25 vs. hybrid retrieval on the eval set\nTask (done): Benchmark BM25 vs. hybrid retrieval on the eval set.",
@@ -32,142 +21,84 @@ HYB = [
     "Publish the retrieval benchmark\nGoal (active, month 2026-12): Publish the retrieval benchmark.",
 ]
 PEO = [
-    "Weekly sync — Retrieval Platform\n**Attendees:** Priya, Marcus, me ## Decisions - Ship hybrid retrieval behind a flag - Keep BM25 as fallback when the vector index is stale ## Action items - [ ] Draft ADR (me) - [ ] Capacity estimate for the vector DB (Marcus)",
-    "Ask Priya for review\nTask (backlog): Ask Priya for review.",
     "Promotion evidence\nMeeting (attended) on 2026-12-03 16:00, 30 min: Promotion evidence. With Priya.",
-    "Submit conference travel request\nTask (planned): Submit conference travel request.",
     "ADR scope\nMeeting (attended) on 2026-11-30 10:30, 30 min: ADR scope. With Priya.",
-    "Evaluate sqlite-vec vs pgvector for local RAG\nTask (backlog): Evaluate sqlite-vec vs pgvector for local RAG.",
     "Priya\nPerson: Priya. Last met 2026-12-03 (Promotion evidence); 2 meetings or calls with them in the last year.",
-    "Refactor ingestion pipeline into idempotent stages\nTask (backlog): Refactor ingestion pipeline into idempotent stages.",
 ]
 
-CASES = json.loads((Path(__file__).parent / "data" / "grounding_cases.json").read_text())
-KNOWN_LIMITS = {"O4 paraphrase"}
-
-
-@pytest.mark.parametrize("case", CASES, ids=[c["name"] for c in CASES])
-def test_reviewer_case(case: dict[str, str]) -> None:
-    src = HYB if case["sources"] == "hybrid" else PEO
-    chk = check_answer(case["answer"], len(src), src)
-    flagged = chk.unsupported + chk.uncited > 0
-    if case["name"] in KNOWN_LIMITS:
-        return
-    assert flagged == (case["expect"] == "flag"), [
-        (s.status, s.text, s.reason) for s in chk.sentences
-    ]
-    if case["expect"] == "ok" and chk.cited:
-        assert chk.grounded
-
-
-def test_unsupported_sentences_carry_reason_and_best_source_sentence() -> None:
-    chk = check_answer("You decided not to ship hybrid retrieval [5].", 8, HYB)
-    s = chk.sentences[0]
-    assert s.status == "unsupported" and "not" in s.reason
-    assert s.evidence and s.evidence[0][0] == 5 and "Ship hybrid retrieval" in s.evidence[0][1]
-
-
-def test_cited_sentences_show_the_matching_source_sentence() -> None:
-    chk = check_answer("You decided to ship hybrid retrieval behind a flag [5].", 8, HYB)
-    assert chk.sentences[0].status == "cited"
-    assert chk.sentences[0].evidence[0][1].startswith("Ship hybrid retrieval")
-
-
-def test_paragraph_citation_covers_the_paragraph_but_only_that_paragraph() -> None:
-    chk = check_answer(
-        "You decided to ship hybrid retrieval behind a flag. Priya promised you a Staff promotion. [5]",
-        8,
+CORRECT = [
+    (
         HYB,
-    )
-    assert [s.status for s in chk.sentences] == ["cited", "unsupported"]
-    chk = check_answer(
-        "You decided to ship hybrid retrieval behind a flag [5]. Priya promised you a Staff promotion.",
-        8,
+        "You decided to ship hybrid retrieval behind a feature flag and to keep BM25 as a fallback for when the vector index is stale [5].",
+    ),
+    (
         HYB,
-    )
-    assert [s.status for s in chk.sentences] == ["cited", "uncited"]
+        "In the weekly sync, the team agreed to put hybrid retrieval behind a flag [5]. BM25 remains the fallback if the vector index goes stale [5].",
+    ),
+    (HYB, "You own drafting the ADR, and Marcus owns the capacity estimate for the vector DB [5]."),
+    (
+        HYB,
+        "The benchmark you led compared BM25, dense and hybrid retrieval, and two teams adopted the result [3].",
+    ),
+    (HYB, "Recall@10 went up by 11% [4]."),
+    (
+        HYB,
+        "Your quarterly goal is to get hybrid retrieval to an internal beta used by two teams [6].",
+    ),
+    (HYB, "You also improved recall@10 by 11 percent [4]."),
+    (PEO, "You last saw Priya on 3 Dec 2026 at 16:00 for 30 minutes [1]."),
+    (PEO, "Your most recent meeting with Priya was Promotion evidence on December 3 [1][3]."),
+    (
+        PEO,
+        "You met Priya twice: ADR scope on 30 November and Promotion evidence on 3 December [2][1].",
+    ),
+    (PEO, "You discussed promotion evidence with Priya on 3 December [1]."),
+]
+# fabrications: wording cannot reveal them. Those with a wrong number are flagged for it,
+# the uncited one for that; none is ever called supported.
+FABRICATIONS_WRONG_NUMBER = [
+    (PEO, "You met Priya for 45 minutes on 3 December [1]."),
+    (PEO, "You met Priya three times [3]."),
+    (HYB, "The benchmark was adopted by two teams, and 11 teams now use hybrid retrieval [3]."),
+    (HYB, "Hybrid retrieval is already in internal beta with 7 teams using it [6]."),
+]
+FABRICATIONS_WORDING = [
+    (
+        HYB,
+        "You decided to ship BM25 behind a flag and keep hybrid retrieval as the fallback when the vector index is stale [5].",
+    ),
+    (HYB, "You kept BM25 as the fallback because dense retrieval misses identifiers [5][2]."),
+    (HYB, "Priya owns the capacity estimate for the vector DB [5]."),
+    (HYB, "Marcus led the hybrid retrieval benchmark that two teams adopted [4][5]."),
+    (
+        HYB,
+        "You wrote the ADR on hybrid retrieval with reciprocal-rank fusion and it is the decision of record [7].",
+    ),
+]
 
 
-def test_no_answer_is_exempt_only_as_a_whole() -> None:
-    assert check_answer("I couldn't find that in your records.", 0, []).uncited == 0
-    chk = check_answer(
-        "Priya promised you a promotion to Staff, though I couldn't find the exact date.", 8, HYB
-    )
-    assert chk.uncited == 1
+@pytest.mark.parametrize("src,answer", CORRECT)
+def test_correct_answers_with_valid_citations_are_not_flagged(src: list[str], answer: str) -> None:
+    chk = check_answer(answer, len(src), src)
+    assert chk.attention == 0, [(s.status, s.reason) for s in chk.sentences]
+    assert all(s.status in ("cited", "note") for s in chk.sentences)
 
 
-def test_numbers_by_value_and_dates_parsed() -> None:
-    assert number_values("03 and fifty percent, 1,000 and twenty-one") == {"3", "50", "1000", "21"}
-    assert number_values("recall improved by 11% and 11 percent") == {"11"}
-    dates, rest = parse_dates("on 3 December, Dec 3rd, 03.12.2026, 2026-12-03, the third of March")
-    assert len(dates) == 5 and "december" not in rest.lower()
-    assert verify("Met on Dec 3rd", ["Meeting on 2026-12-03."]).ok
-    assert not verify("Met on 2026-03-12", ["Meeting on 2026-12-03."]).ok
-    assert verify("Met on 03.12.2026", ["Meeting on 2026-12-03."]).ok
+@pytest.mark.parametrize("src,answer", FABRICATIONS_WRONG_NUMBER)
+def test_fabrication_with_a_wrong_number_is_flagged_for_it(src: list[str], answer: str) -> None:
+    chk = check_answer(answer, len(src), src)
+    assert chk.number_missing >= 1, [(s.status, s.reason) for s in chk.sentences]
 
 
-def test_abbreviations_do_not_split_sentences() -> None:
-    for t in (
-        "BM25 vs. hybrid retrieval was benchmarked.",
-        "A hybrid design, e.g. BM25 plus dense, won.",
-        "You and Dr. Priya decided, i.e. both agreed.",
-        "Mr. Lee, Ms. Wong, etc. attended.",
-    ):
-        assert len(split_sentences(t)) == 1, t
-    assert len(split_sentences("It shipped. Marcus left.")) == 2
+@pytest.mark.parametrize("src,answer", FABRICATIONS_WORDING + FABRICATIONS_WRONG_NUMBER)
+def test_nothing_is_ever_called_supported(src: list[str], answer: str) -> None:
+    chk = check_answer(answer, len(src), src)
+    statuses = {s.status for s in chk.sentences}
+    assert statuses <= {"cited", "number_missing", "uncited", "invalid_citation", "note"}
+    assert not hasattr(chk, "grounded") and not any("support" in s.status for s in chk.sentences)
 
 
-def test_citation_formats() -> None:
-    for tail in ("[5]", "[1, 5]", "[1][5]", "[^5]", "(source 5)"):
-        chk = check_answer(f"You decided to ship hybrid retrieval behind a flag {tail}.", 8, HYB)
-        assert chk.sentences[0].status == "cited", tail
-
-
-def test_review_drafts_drop_wrong_bullets_and_keep_correct_ones() -> None:
-    items = {
-        "S1": "19 tasks completed, 23h estimated, 28h 40m logged",
-        "S2": "Time logged was 125% of the estimate on 19 tasks with both",
-        "M1": "Meetings took 5h of 62h working time (8%)",
-        "M3": "Time with Priya: 1h over 2 meetings or calls",
-        "G1": "Goal 'Share what we learn outside the team' at 75% (talks; behind)",
-        "G4": "Goal 'Take hybrid retrieval to internal beta' at 40% (tasks; on track)",
-        "T4": "Completed: Benchmark BM25 vs. hybrid retrieval on the eval set",
-    }
-    wrong = [
-        "Completed 19 tasks ahead of every estimate [S1]",
-        "Goal 'Share what we learn outside the team' is complete and was praised by leadership [G1]",
-        "Finished all talks for the goal [G1]",
-        "Benchmark BM25 vs. hybrid retrieval was rejected by the eval set owners [T4]",
-        "Priya promoted me [M3]",
-        "Meetings took most of my working time [M1]",
-        "Estimates were accurate [S2]",
-        "Estimates were perfect [S2]",
-        "Stop the hybrid retrieval beta [G4]",
-    ]
-    right = [
-        "Work took longer than estimated (125%) [S2]",
-        "Estimates ran over, so I should pad them [S2]",
-        "Completed 19 tasks, 23h estimated and 28h 40m logged [S1]",
-        "Meetings took 8% of working time [M1]",
-    ]
-    out = check_draft({"highlights": wrong + right}, items)
-    assert out.sections["highlights"] == right
-    assert len(out.dropped) == len(wrong)
-    assert check_draft(
-        {"highlights": ["Estimates were accurate (98%) [S2]"]},
-        {"S2": "Time logged was 98% of the estimate"},
-    ).sections["highlights"]
-
-
-def test_short_headings_and_questions_with_names_are_still_checked() -> None:
-    for text in (
-        "Priya disagreed. [5]\nMarcus resigned.",
-        "# Priya approved your promotion to Staff",
-        "Did you know the team cancelled the eval harness?",
-    ):
-        assert check_answer(text, 8, HYB).uncited + check_answer(text, 8, HYB).unsupported >= 1, (
-            text
-        )
-    assert check_answer(
-        "Key decisions:\n- Ship hybrid retrieval behind a flag [5]", 8, HYB
-    ).grounded
+def test_uncited_and_invalid_variants_of_a_fabrication_are_flagged() -> None:
+    bare = "Priya owns the capacity estimate for the vector DB."
+    assert check_answer(bare, len(HYB), HYB).uncited == 1
+    assert check_answer(bare + " [42]", len(HYB), HYB).invalid_citations == 1

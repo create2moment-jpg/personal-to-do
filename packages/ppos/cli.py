@@ -49,10 +49,30 @@ def announce_data_dir(settings: Settings) -> None:
         )
 
 
-def cmd_serve(args: argparse.Namespace) -> int:
-    import uvicorn
+def _server_file(settings: Settings) -> Path:
+    return settings.local_data_dir / "config" / "server.json"
 
-    from ppos.infrastructure.pairing import pairing_secret
+
+def _running_server(settings: Settings) -> tuple[str, int] | None:
+    """Address of the `ppos serve` running on this data folder (so `ppos pair` links fit it)."""
+    import json
+
+    try:
+        info = json.loads(_server_file(settings).read_text(encoding="utf-8"))
+        os.kill(int(info["pid"]), 0)  # raises when that process is gone
+        return str(info["host"]), int(info["port"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def cmd_serve(args: argparse.Namespace) -> int:
+    import copy
+    import json
+
+    import uvicorn
+    from uvicorn.config import LOGGING_CONFIG
+
+    from ppos.infrastructure.pairing import new_pairing_code
     from ppos_api.main import create_app
     from ppos_api.security import is_loopback, pairing_urls
 
@@ -61,27 +81,57 @@ def cmd_serve(args: argparse.Namespace) -> int:
     host, port = args.host or settings.host, args.port or settings.port
     # the bound address, not the Host header, decides whether the page gets its cookie
     settings.host = host
+    settings.port = port
     app = create_app(settings)
-    links = pairing_urls(host, port, pairing_secret(settings))
-    open_url = links[0]
+    code = new_pairing_code(settings)  # one-time, valid for ten minutes
+    links = pairing_urls(host, port, code)
+    open_url = (
+        links[0]
+        if settings.require_pairing
+        else f"http://{host if is_loopback(host) else '127.0.0.1'}:{port}/"
+    )
     if not is_loopback(host):
         shown = "\n".join(f"  {u}" for u in links)
         print(
             f"WARNING: listening on {host}, so other machines can reach this port (no TLS).\n"
-            "  Use it only on a network you trust. Open ONE of these pairing links once in each\n"
-            "  browser that should use the app (it stays signed in; `ppos pair --reset` signs\n"
-            "  every browser out and changes the link). Names other than IP addresses must be\n"
-            f"  listed in PPOS_ALLOWED_HOSTS:\n{shown}",
+            "  Use it only on a network you trust. Open ONE of these one-time pairing links in\n"
+            "  each browser that should use the app (each works once, for ten minutes;\n"
+            "  `ppos pair`\n"
+            "  makes a new one, `ppos pair --list` / `--revoke <id>` manage the paired browsers).\n"
+            "  Names\n"
+            f"  other than IP addresses must be listed in PPOS_ALLOWED_HOSTS:\n{shown}",
             file=sys.stderr,
         )
     elif settings.require_pairing:
-        print(f"open this link once to sign this browser in:\n  {open_url}", file=sys.stderr)
-    if args.open:
+        print(
+            f"opening your browser with a one-time pairing link:\n  {open_url}",
+            file=sys.stderr,
+        )
+    # the browser opens by itself on a normal desktop start (a terminal, a loopback server);
+    # --open / --no-open decide
+    want = args.open if args.open is not None else (is_loopback(host) and sys.stdin.isatty())
+    if want:
         import threading
         import webbrowser
 
         threading.Timer(1.5, webbrowser.open, args=(open_url,)).start()
-    uvicorn.run(app, host=host, port=port, log_level=settings.log_level.lower())
+    log_config = copy.deepcopy(LOGGING_CONFIG)
+    log_config["filters"] = {"mask_pair": {"()": "ppos_api.security.MaskPairingCodes"}}
+    log_config["handlers"]["access"]["filters"] = ["mask_pair"]
+    info = _server_file(settings)
+    try:
+        info.parent.mkdir(parents=True, exist_ok=True)
+        info.write_text(
+            json.dumps({"host": host, "port": port, "pid": os.getpid()}), encoding="utf-8"
+        )
+    except OSError:
+        pass
+    try:
+        uvicorn.run(
+            app, host=host, port=port, log_level=settings.log_level.lower(), log_config=log_config
+        )
+    finally:
+        info.unlink(missing_ok=True)
     return 0
 
 
@@ -118,11 +168,24 @@ def cmd_migrate(args: argparse.Namespace) -> int:
     return 0
 
 
-def _passphrase(confirm: bool) -> str:
-    """PPOS_BACKUP_PASSPHRASE, else ask (twice when creating)."""
+def _passphrase(confirm: bool, file: str | None = None) -> str:
+    """--passphrase-file, else PPOS_BACKUP_PASSPHRASE, else ask (twice to create)."""
+    if file:
+        try:
+            value = Path(file).read_text(encoding="utf-8").rstrip("\r\n")
+        except OSError as exc:
+            raise SystemExit(f"error: cannot read the passphrase file {file}: {exc}") from exc
+        if not value:
+            raise SystemExit(f"error: the passphrase file {file} is empty")
+        return value
     env = os.environ.get("PPOS_BACKUP_PASSPHRASE")
     if env:
         return env
+    if not sys.stdin.isatty():
+        raise SystemExit(
+            "error: this backup needs a passphrase and there is no terminal to ask for it — "
+            "pass --passphrase-file <file> or set PPOS_BACKUP_PASSPHRASE"
+        )
     first = getpass.getpass("Backup passphrase: ")
     if confirm and getpass.getpass("Repeat passphrase: ") != first:
         raise SystemExit("passphrases do not match")
@@ -130,7 +193,7 @@ def _passphrase(confirm: bool) -> str:
 
 
 def cmd_backup(args: argparse.Namespace) -> int:
-    passphrase = _passphrase(confirm=True) if args.encrypt else None
+    passphrase = _passphrase(confirm=True, file=args.passphrase_file) if args.encrypt else None
     settings = _settings(args)
     announce_data_dir(settings)
     info = create_backup(settings, label=args.label,
@@ -148,7 +211,9 @@ def cmd_restore(args: argparse.Namespace) -> int:
         print(f"error: no such backup file: {archive}", file=sys.stderr)
         return 1
     try:
-        passphrase = _passphrase(confirm=False) if is_encrypted(archive) else None
+        passphrase = (
+            _passphrase(confirm=False, file=args.passphrase_file) if is_encrypted(archive) else None
+        )
         manifest = read_manifest(archive, passphrase)
         print(
             f"restoring backup from {manifest['created_at']} (schema v{manifest['schema_version']})"
@@ -222,21 +287,42 @@ def cmd_doctor(args: argparse.Namespace) -> int:
 
 
 def cmd_pair(args: argparse.Namespace) -> int:
-    """Print the link that signs a browser in (for LAN, Docker or `require_pairing` use)."""
-    from ppos.infrastructure.pairing import Devices, pairing_secret, reset_pairing
+    """Print a one-time link that signs a browser in; list and revoke paired browsers."""
+    from ppos.infrastructure.pairing import Devices, new_pairing_code, reset_pairing
     from ppos_api.security import pairing_urls
 
     settings = _settings(args)
     enforce_data_boundary(settings)
+    devices = Devices(settings)
     if args.reset:
-        secret = reset_pairing(settings)
-        print("pairing reset: every paired browser is signed out and the old links stop working.")
-    else:
-        secret = pairing_secret(settings)
-    host, port = args.host or settings.host, args.port or settings.port
-    print(f"browsers paired so far: {Devices(settings).count()}")
-    print("open one of these links once in the browser you want to sign in:")
-    for url in pairing_urls(host, port, secret, args.base_url):
+        reset_pairing(settings)
+        print("pairing reset: every paired browser is signed out and unused links stop working.")
+    if args.revoke:
+        if not devices.revoke(args.revoke):
+            print(
+                f"error: no paired browser has the id {args.revoke} (see `ppos pair --list`)",
+                file=sys.stderr,
+            )
+            return 1
+        print(f"signed out the browser {args.revoke}")
+        return 0
+    if args.list:
+        rows = devices.entries()
+        if not rows:
+            print("no browsers are paired")
+        for r in rows:
+            print(f"  {r['id']}  paired {r['paired_at']}  {r['label'] or '(unnamed browser)'}")
+        print("sign one out with `ppos pair --revoke <id>`, all with `ppos pair --reset`")
+        return 0
+    running = _running_server(settings)
+    host = args.host or (running[0] if running else settings.host)
+    port = args.port or (running[1] if running else settings.port)
+    code = new_pairing_code(settings)
+    print(f"browsers paired so far: {devices.count()}")
+    print(
+        "open this link once, in the browser you want to sign in (it works once, for 10 minutes):"
+    )
+    for url in pairing_urls(host, port, code, args.base_url):
         print(f"  {url}")
     return 0
 
@@ -256,6 +342,13 @@ def cmd_uninstall(args: argparse.Namespace) -> int:
     print(f"  your data stays where it is:  {settings.local_data_dir}")
     print("  (delete that folder yourself only if you no longer want your notes and tasks;")
     print("   make a backup first with `ppos backup`)")
+    from ppos.infrastructure.backup import previous_copies
+
+    for folder, size in previous_copies(settings):
+        print(
+            f"  a plaintext copy of data replaced by a restore is still at: {folder} "
+            f"({size // 1024} KiB) — delete it yourself once you don't need it"
+        )
     if not targets:
         print("  nothing to remove here (no .venv or .env found for this install)")
     for t in targets:
@@ -294,7 +387,13 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("serve", help="run the API (and built web UI)")
     p.add_argument("--host", help="address to listen on (default 127.0.0.1; 0.0.0.0 exposes it)")
     p.add_argument("--port", type=int, help="port (default 8765)")
-    p.add_argument("--open", action="store_true", help="open the app in your browser")
+    p.add_argument(
+        "--open",
+        action="store_true",
+        default=None,
+        help="open the app in your browser (the default when started from a terminal)",
+    )
+    p.add_argument("--no-open", dest="open", action="store_false", help="do not open a browser")
     p.set_defaults(func=cmd_serve)
 
     p = sub.add_parser("migrate", help="inspect or apply schema migrations")
@@ -311,13 +410,21 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--encrypt",
         action="store_true",
-        help="encrypt with a passphrase (asked, or PPOS_BACKUP_PASSPHRASE) — needed to restore",
+        help="encrypt with a passphrase (asked, --passphrase-file or PPOS_BACKUP_PASSPHRASE)",
+    )
+    p.add_argument(
+        "--passphrase-file",
+        help="read the passphrase from this file (for scripts; no terminal needed)",
     )
     p.set_defaults(func=cmd_backup)
 
     p = sub.add_parser("restore", help="restore a backup archive")
     p.add_argument("archive", help="the backup file written by `ppos backup`")
     p.add_argument("--force", action="store_true", help="replace existing data (moved aside)")
+    p.add_argument(
+        "--passphrase-file",
+        help="encrypted backup: read the passphrase from this file (no terminal needed)",
+    )
     p.set_defaults(func=cmd_restore)
 
     p = sub.add_parser("export", help="export all data as JSON")
@@ -341,10 +448,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--yes", action="store_true", help="really remove (default: only list)")
     p.set_defaults(func=cmd_uninstall)
 
-    p = sub.add_parser("pair", help="print the link that signs a browser in (LAN, Docker)")
-    p.add_argument(
-        "--reset", action="store_true", help="new pairing code; signs out every paired browser"
+    p = sub.add_parser(
+        "pair", help="print a one-time link that signs a browser in; list or revoke browsers"
     )
+    p.add_argument(
+        "--reset", action="store_true", help="sign out every paired browser and cancel unused links"
+    )
+    p.add_argument("--list", action="store_true", help="list the paired browsers")
+    p.add_argument("--revoke", metavar="ID", help="sign one paired browser out (ids from --list)")
     p.add_argument("--base-url", help="address the browser uses, e.g. http://192.168.1.20:8765")
     p.add_argument("--host", help="address the server listens on (default from settings)")
     p.add_argument("--port", type=int, help="port (default from settings)")

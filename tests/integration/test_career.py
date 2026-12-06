@@ -139,7 +139,7 @@ def test_career_api(client: TestClient) -> None:
     assert r.status_code == 404
     t = client.post(f"/api/career/expectations/{eid}/gap-task")
     assert t.status_code == 201 and t.json()["title"].startswith("Build evidence (L5)")
-    assert client.delete(f"/api/career/expectations/{eid}").status_code == 204
+    assert client.delete(f"/api/career/expectations/{eid}").status_code == 200
     assert client.get("/api/career").json()["levels"] == []
 
 

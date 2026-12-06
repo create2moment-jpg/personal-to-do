@@ -23,7 +23,9 @@ from ppos.infrastructure.backup import (
     auto_settings,
     backup_path,
     create_backup,
+    delete_previous_copy,
     list_backups,
+    previous_copies,
     prune_auto_backups,
     restore_into_running_app,
     set_auto_settings,
@@ -45,6 +47,11 @@ def _out(c: ContainerDep) -> dict[str, Any]:
         "auto_count": sum(1 for b in files if b.automatic),
         "backups": [_file(b) for b in files[:20]],
         "auto": auto_settings(c.settings),
+        # plaintext copies of replaced data kept because the safety backup could not be proven
+        "previous_copies": [
+            {"name": p.name, "path": str(p), "size": size}
+            for p, size in previous_copies(c.settings)
+        ],
         # the data folder this app really uses, so the command restores into the same one
         "restore_command": (
             f'ppos --data-dir "{c.settings.local_data_dir}" restore "{newest}" --force'
@@ -108,6 +115,15 @@ def set_auto(body: AutoIn, c: ContainerDep) -> dict[str, Any]:
     return _out(c)
 
 
+@router.delete("/previous/{name}")
+def delete_previous(name: str, c: ContainerDep) -> dict[str, Any]:
+    try:
+        delete_previous_copy(c.settings, name)
+    except BackupError as exc:
+        raise NotFoundError("previous data", name) from exc
+    return _out(c)
+
+
 @router.get("/download/{name}")
 def download(name: str, c: ContainerDep) -> FileResponse:
     try:
@@ -120,6 +136,15 @@ def download(name: str, c: ContainerDep) -> FileResponse:
 def _restore(
     c: ContainerDep, request: Request, archive: Path, passphrase: str | None
 ) -> dict[str, Any]:
+    maintenance = request.app.state.maintenance
+    with maintenance.exclusive():  # no writes from the safety backup until the swap is done
+        result = _swap(c, request, archive, passphrase)
+    return {**result, **_out(c), "restore_epoch": maintenance.epoch}
+
+
+def _swap(
+    c: ContainerDep, request: Request, archive: Path, passphrase: str | None
+) -> dict[str, Any]:
     result = restore_into_running_app(c.settings, archive, passphrase or None)
     # this browser stays signed in: keep the token the running app uses, not the backup's
     token = getattr(request.app.state, "api_token", None)
@@ -130,7 +155,7 @@ def _restore(
         path.chmod(0o600)
     c.settings_service.reload()  # the app now reads the restored settings and lock state
     c.locks.reload()
-    return {**result, **_out(c)}
+    return result
 
 
 @router.post("/restore")

@@ -1,6 +1,10 @@
 name: release
 
 # Push a tag such as v0.1.0 to publish a versioned bundle with checksums on the Releases page.
+# Nothing is built or published unless the whole CI suite (repo safety check, backend on two Python
+# versions, web unit tests, bundle install, end-to-end tests) passes on the tagged commit first.
+# The checksums (SHA256SUMS) prove the files were not damaged in transit; they are not a signature.
+# Signing the bundle (for example `gpg --detach-sign` or Sigstore) needs the owner's key and is an owner action.
 on:
   push:
     tags: ["v*"]
@@ -9,7 +13,11 @@ permissions:
   contents: write
 
 jobs:
+  tests:
+    uses: ./.github/workflows/ci.yml
+
   bundle:
+    needs: tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -35,4 +43,9 @@ jobs:
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "${GITHUB_REF_NAME}" build/*.zip build/SHA256SUMS --title "Personal OS ${GITHUB_REF_NAME}" --notes-file CHANGELOG.md
+        run: |
+          # the notes are this version's section of the changelog, not the whole file
+          v="${GITHUB_REF_NAME#v}"
+          awk -v v="$v" '/^## /{p = index($0, "[" v "]") || index($0, " " v " ") || index($0, " " v)} p' CHANGELOG.md > notes.md
+          test -s notes.md || cp CHANGELOG.md notes.md
+          gh release create "${GITHUB_REF_NAME}" build/*.zip build/SHA256SUMS --title "Personal OS ${GITHUB_REF_NAME}" --notes-file notes.md

@@ -2,20 +2,22 @@
 
 - A per-install secret token guards every /api call (and /docs). Scripts send
   ``Authorization: Bearer <token>``.
-- The app's own page gets the token as an HttpOnly, SameSite=Strict cookie
-  only when BOTH the server is bound to a loopback address AND the request
-  comes from a loopback peer (``request.client.host``, never the Host header).
-  Everyone else (another machine, any request when the server is bound to 0.0.0.0,
-  or any request when ``PPOS_REQUIRE_PAIRING=true``) must open the pairing URL
-  ``/?pair=<pairing secret>`` that ``ppos serve`` / ``ppos pair`` prints. The pairing secret
-  is separate from the API token; opening the link gives that browser its own device key as a
-  long-lived (about a year) HttpOnly, SameSite=Strict cookie and redirects to a clean URL.
-  ``ppos pair --reset`` replaces the secret and signs every paired browser out.
+- Browsers are signed in by PAIRING (the default, ``PPOS_REQUIRE_PAIRING=true``): ``ppos serve``
+  opens the browser with a one-time link ``/?pair=<code>`` (``ppos pair`` prints a new one). A code
+  works once and for ten minutes; opening it gives that browser its own device key as a long-lived
+  (about a year) HttpOnly, SameSite=Strict cookie and redirects to a clean URL, so other users of
+  this computer, and anyone else who can reach the port, get nothing. ``ppos pair --list`` shows the
+  paired browsers, ``--revoke <id>`` signs one out, ``--reset`` signs all out.
+- Only with the explicit opt-out ``PPOS_REQUIRE_PAIRING=false`` (tests, throw-away setups) is the
+  API token handed to the page as a cookie, and then only when the server is bound to loopback AND
+  the peer is loopback AND the Host header names a loopback address (``127.0.0.1``, ``localhost``,
+  ``[::1]``): a local reverse proxy forwarding a remote client never gets it.
 - ``/healthz`` answers ``{"status": "ok"}`` without a token (container health checks); it
   reveals nothing else.
 - The Host header must name this machine (loopback, a configured name or, on a
   network bind, an IP address): this defeats DNS-rebinding attacks.
-- State-changing requests from a foreign Origin are refused (CSRF).
+- State-changing requests from a foreign Origin are refused (CSRF): the Origin must be this
+  server's own origin, scheme, host AND port; another port on localhost is a foreign site.
 - Every response carries a strict Content-Security-Policy, nosniff and
   frame-ancestors 'none'.
 """
@@ -24,7 +26,10 @@ from __future__ import annotations
 
 import hmac
 import ipaddress
+import logging
+import re
 import socket
+import time
 from collections.abc import Awaitable, Callable
 from urllib.parse import urlencode, urlparse
 
@@ -36,12 +41,13 @@ from ppos.infrastructure.config import Settings
 from ppos.infrastructure.pairing import (
     DEVICE_COOKIE_MAX_AGE,
     Devices,
-    pairing_secret,
+    redeem_pairing_code,
 )
 
 __all__ = [
     "COOKIE",
     "DEVICE_COOKIE",
+    "MaskPairingCodes",
     "install",
     "is_loopback",
     "lan_addresses",
@@ -55,6 +61,21 @@ COOKIE = "ppos_token"
 DEVICE_COOKIE = "ppos_device"
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+
+
+class MaskPairingCodes(logging.Filter):
+    """Keeps pairing codes out of the access log (`GET /?pair=<code>`)."""
+
+    _CODE = re.compile(r"([?&]pair=)[^&\s\"]+")
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.args, tuple):
+            record.args = tuple(
+                self._CODE.sub(r"\1***", a) if isinstance(a, str) else a for a in record.args
+            )
+        if isinstance(record.msg, str):
+            record.msg = self._CODE.sub(r"\1***", record.msg)
+        return True
 
 
 def _hostname(value: str) -> str:
@@ -106,9 +127,9 @@ def lan_addresses() -> list[str]:
     return found
 
 
-def pairing_urls(host: str, port: int, secret: str, base_url: str | None = None) -> list[str]:
+def pairing_urls(host: str, port: int, code: str, base_url: str | None = None) -> list[str]:
     """Links that pair a browser: one per LAN address when bound to every interface."""
-    query = urlencode({"pair": secret})
+    query = urlencode({"pair": code})
     if base_url:
         return [f"{base_url.rstrip('/')}/?{query}"]
     everywhere = host in ("0.0.0.0", "::", "")  # noqa: S104 - comparing, not binding
@@ -116,8 +137,54 @@ def pairing_urls(host: str, port: int, secret: str, base_url: str | None = None)
     return [f"http://{h}:{port}/?{query}" for h in shown]
 
 
-def pairing_url(host: str, port: int, secret: str) -> str:
-    return pairing_urls(host, port, secret)[0]
+def pairing_url(host: str, port: int, code: str) -> str:
+    return pairing_urls(host, port, code)[0]
+
+
+def _port_of(netloc: str, scheme: str) -> int | None:
+    """The port in a Host header or Origin (the scheme's default when none is written)."""
+    value = netloc.strip().lower()
+    if value.startswith("["):
+        rest = value[value.index("]") + 1 :] if "]" in value else ""
+    else:
+        rest = ":" + value.rsplit(":", 1)[1] if value.count(":") == 1 else ""
+    if rest.startswith(":") and rest[1:].isdigit():
+        return int(rest[1:])
+    return {"http": 80, "https": 443}.get(scheme)
+
+
+def _device_label(user_agent: str) -> str:
+    """A short, human name for a browser from its User-Agent (for the device list)."""
+    ua = user_agent.lower()
+    browser = next(
+        (
+            n
+            for k, n in (
+                ("edg/", "Edge"),
+                ("firefox/", "Firefox"),
+                ("chrome/", "Chrome"),
+                ("safari/", "Safari"),
+            )
+            if k in ua
+        ),
+        "Browser",
+    )
+    system = next(
+        (
+            n
+            for k, n in (
+                ("windows", "Windows"),
+                ("android", "Android"),
+                ("iphone", "iPhone"),
+                ("ipad", "iPad"),
+                ("mac os", "macOS"),
+                ("linux", "Linux"),
+            )
+            if k in ua
+        ),
+        "",
+    )
+    return f"{browser} on {system}" if system else browser
 
 
 def _is_ip(host: str) -> bool:
@@ -151,6 +218,7 @@ def install(app: FastAPI, settings: Settings, token: str) -> None:
     dev_origins = {o.rstrip("/") for o in settings.cors_origins}
     network_bind = not bound_to_loopback(settings)
     devices = Devices(settings)
+    bad_pairs: list[float] = []  # recent failed pairing attempts (a brute-force brake)
 
     def secure(response: Response, path: str) -> Response:
         if not path.startswith("/api/") and not path.startswith(PROTECTED_PAGES):
@@ -162,6 +230,21 @@ def install(app: FastAPI, settings: Settings, token: str) -> None:
 
     def host_ok(host: str) -> bool:
         return host in hosts or (network_bind and _is_ip(host))
+
+    def origin_ok(origin: str, host_header: str) -> bool:
+        """The page that sent this request is served by THIS server: same host and port.
+
+        Another port on localhost is another site; `null` and unknown schemes are refused."""
+        if origin.rstrip("/") in dev_origins:
+            return True
+        parsed = urlparse(origin)
+        if parsed.scheme not in ("http", "https") or not parsed.netloc:
+            return False
+        if not host_ok(_hostname(parsed.netloc)):
+            return False
+        o_port = _port_of(parsed.netloc, parsed.scheme)
+        own = {settings.port, _port_of(host_header, parsed.scheme)}
+        return o_port in own
 
     async def guard(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
@@ -177,10 +260,12 @@ def install(app: FastAPI, settings: Settings, token: str) -> None:
             )
         if path.startswith("/api/") or path.startswith(PROTECTED_PAGES):
             origin = request.headers.get("origin")
-            if origin and request.method not in SAFE_METHODS:
-                o_host = _hostname(urlparse(origin).netloc)
-                if not host_ok(o_host) and origin.rstrip("/") not in dev_origins:
-                    return JSONResponse({"detail": "cross-site request refused"}, status_code=403)
+            if (
+                origin
+                and request.method not in SAFE_METHODS
+                and not origin_ok(origin, request.headers.get("host", ""))
+            ):
+                return JSONResponse({"detail": "cross-site request refused"}, status_code=403)
             supplied = request.cookies.get(COOKIE, "")
             auth = request.headers.get("authorization", "")
             if auth.lower().startswith("bearer "):
@@ -202,14 +287,33 @@ def install(app: FastAPI, settings: Settings, token: str) -> None:
         # The app's own page. Pairing: the one way to get the cookie from another machine.
         pair = request.query_params.get("pair")
         if pair is not None and request.method == "GET":
-            if not hmac.compare_digest(pair, pairing_secret(settings)):
-                return secure(JSONResponse({"detail": "wrong pairing code"}, status_code=403), path)
+            now = time.monotonic()
+            bad_pairs[:] = [t for t in bad_pairs if now - t < 60]
+            if len(bad_pairs) >= 20:
+                return secure(
+                    JSONResponse(
+                        {"detail": "too many wrong pairing codes — wait a minute"}, status_code=429
+                    ),
+                    path,
+                )
+            if not redeem_pairing_code(settings, pair):
+                bad_pairs.append(now)
+                return secure(
+                    JSONResponse(
+                        {
+                            "detail": "this pairing link is wrong, used up or too old: "
+                            "run `ppos pair` for a new one (links last 10 minutes)"
+                        },
+                        status_code=403,
+                    ),
+                    path,
+                )
             rest = [(k, v) for k, v in request.query_params.multi_items() if k != "pair"]
             target = path + (f"?{urlencode(rest)}" if rest else "")
             redirect = Response(status_code=303, headers={"Location": target})
             redirect.set_cookie(
                 DEVICE_COOKIE,
-                devices.register(),
+                devices.register(label=_device_label(request.headers.get("user-agent", ""))),
                 max_age=DEVICE_COOKIE_MAX_AGE,
                 httponly=True,
                 samesite="strict",
@@ -218,9 +322,16 @@ def install(app: FastAPI, settings: Settings, token: str) -> None:
             return secure(redirect, path)
         response = await call_next(request)
         peer = request.client.host if request.client else None
-        if not network_bind and not settings.require_pairing and is_loopback(peer):
-            # Same machine, loopback-only server: hand the page its token as a cookie that
-            # other sites cannot read or send. Never to other machines or other bind modes.
+        if (
+            not network_bind
+            and not settings.require_pairing
+            and is_loopback(peer)
+            and host in LOCAL_HOSTS
+        ):
+            # The explicit opt-out of pairing (PPOS_REQUIRE_PAIRING=false): same machine, a
+            # loopback-only server and a loopback name in the Host header (a reverse proxy that
+            # forwards a remote client sends its own name): the page gets its token as a cookie
+            # that other sites cannot read.
             response.set_cookie(COOKIE, token, httponly=True, samesite="strict", path="/")
         return secure(response, path)
 

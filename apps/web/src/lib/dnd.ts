@@ -25,9 +25,10 @@ export function columnCoordinates(columnIds: () => string[]): KeyboardCoordinate
 }
 
 /**
- * Collision strategy chosen by input: pointer drags drop where the pointer is
- * (so a wide card lands on the narrow column under the cursor); keyboard drags
- * use geometry, because dnd-kit has no live pointer position for them.
+ * Collision strategy chosen by input: pointer drags drop where the pointer is (so a wide card lands
+ * on the narrow column under the cursor) and a pointer released over no column does nothing: there
+ * is no "nearest column" guess, because a clumsy drop must never complete or move work. Keyboard
+ * drags use geometry, because dnd-kit has no live pointer position for them.
  * Call `track(event.activatorEvent)` from onDragStart. `deadZone` names an element that accepts no
  * drops (a drop there does nothing).
  */
@@ -39,27 +40,38 @@ export function inputAwareCollision(deadZone?: () => Element | null): { detect: 
       keyboard = e instanceof KeyboardEvent;
     },
     detect: (args) => {
-      if (!keyboard) {
-        // A pointer over a lane that takes no drops must not fall back to "nearest column".
-        const dead = deadZone?.()?.getBoundingClientRect();
-        const p = args.pointerCoordinates;
-        if (dead && p && p.x >= dead.left && p.x <= dead.right && p.y >= dead.top && p.y <= dead.bottom) return [];
-        const hits = pointerWithin(args);
-        if (hits.length > 0) return hits;
-      }
-      return closestCorners(args);
+      if (keyboard) return closestCorners(args);
+      const dead = deadZone?.()?.getBoundingClientRect();
+      const p = args.pointerCoordinates;
+      if (dead && p && p.x >= dead.left && p.x <= dead.right && p.y >= dead.top && p.y <= dead.bottom) return [];
+      return pointerWithin(args);
     },
   };
 }
 
 /**
  * After a keyboard drag the card remounts in its new place (often after the server answered), so
- * focus falls to <body>. Give it back to the moved card as soon as it exists again.
+ * focus falls to <body>. Call this when the drag ends: it waits (one animation frame at a time,
+ * for about two seconds) until the card is a new element, then gives it focus. Focus the user
+ * moved elsewhere in the meantime is left alone.
  */
-export function refocusCard(id: string, tries = 30) {
-  const el = document.querySelector<HTMLElement>(`[data-task-id="${CSS.escape(id)}"]`);
-  const active = document.activeElement;
-  if (el && (!active || active === document.body || !active.isConnected)) el.focus({ preventScroll: false });
-  else if (!el && tries > 0) setTimeout(() => refocusCard(id, tries - 1), 50);
-  else if (el && tries > 0 && active === document.body) setTimeout(() => refocusCard(id, tries - 1), 50);
+export function refocusCard(id: string, frames = 120) {
+  const find = () => document.querySelector<HTMLElement>(`[data-task-id="${CSS.escape(id)}"]`);
+  const before = find();
+  const tick = (left: number) => {
+    const el = find();
+    const active = document.activeElement;
+    const lost = !active || active === document.body || !active.isConnected;
+    if (el && el !== before && lost) {
+      el.focus({ preventScroll: false });
+      return;
+    }
+    if (el && el === before && lost && frames - left > 3) {
+      el.focus({ preventScroll: false }); // it never remounted: focus fell to <body> all the same
+      return;
+    }
+    if (!lost && active !== before) return; // the user went elsewhere
+    if (left > 0) requestAnimationFrame(() => tick(left - 1));
+  };
+  requestAnimationFrame(() => tick(frames));
 }

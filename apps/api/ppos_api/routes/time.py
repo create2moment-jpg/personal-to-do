@@ -134,6 +134,7 @@ def list_series(c: ContainerDep) -> list[SeriesOut]:
             last_start=o.last_start,
             source=o.series.source,
             plan=o.series.plan,
+            people=o.people,
         )
         for o in c.meetings.series_overview()
     ]

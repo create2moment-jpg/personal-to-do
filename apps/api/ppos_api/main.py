@@ -11,6 +11,7 @@ from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
 from starlette.middleware.gzip import GZipMiddleware
 from starlette.types import ASGIApp, Receive, Scope, Send
 
@@ -31,6 +32,7 @@ from ppos.shared.errors import (
     ValidationError,
 )
 from ppos_api import security
+from ppos_api.maintenance import RESTORING_MESSAGE, Maintenance
 from ppos_api.routes import (
     ai,
     assistant,
@@ -111,6 +113,33 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     )
 
     app.add_middleware(_StaticGZip)
+    maintenance = Maintenance(settings.local_data_dir)
+    app.state.maintenance = maintenance
+
+    @app.middleware("http")
+    async def _maintenance(
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        path = request.url.path
+        if not path.startswith("/api/") or path == "/api/health":
+            return await call_next(request)
+        if request.method in ("GET", "HEAD", "OPTIONS"):
+            if maintenance.restoring:  # never read a half-swapped data folder
+                await run_in_threadpool(maintenance.wait_until_idle)
+            return await call_next(request)
+        if path.startswith("/api/backup/restore"):
+            return await call_next(request)  # the restore takes the exclusive hold itself
+        if not maintenance.begin_write():
+            return JSONResponse(
+                {"detail": RESTORING_MESSAGE, "error": "Restoring"},
+                status_code=503,
+                headers={"Retry-After": "1"},
+            )
+        try:
+            return await call_next(request)
+        finally:
+            maintenance.end_write()
+
     # Added after CORS so it runs first: unknown hosts and missing tokens never reach a route.
     security.install(app, settings, app.state.api_token)
 
@@ -142,6 +171,17 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
 
     @app.get("/api/health", response_model=HealthOut, tags=["system"])
     def health() -> HealthOut:
+        if maintenance.restoring:  # the data folder is being swapped: do not open it
+            return HealthOut(
+                status="restoring",
+                version=__version__,
+                schema_version=0,
+                data_dir=str(settings.local_data_dir),
+                demo=False,
+                ai={"enabled": False, "provider": "none", "note": ""},
+                restore_epoch=maintenance.epoch,
+                restoring=True,
+            )
         conn = connect(settings.db_path)
         try:
             version = current_version(conn)
@@ -158,6 +198,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
                 "provider": settings.llm_provider,
                 "note": "configure a local model server in Settings → Local AI",
             },
+            restore_epoch=maintenance.epoch,
         )
 
     app.include_router(tasks.router)

@@ -1,11 +1,17 @@
 #!/usr/bin/env python3
-"""WCAG AA (4.5:1) check of the text colour tokens in apps/web/src/styles.css.
+"""WCAG AA (4.5:1) check of the colours the app draws text and icons with (apps/web/src/styles.css).
 
     python scripts/check_contrast.py
 
 Reads the token values from the stylesheet (so it fails when someone changes a colour badly) and
-prints the worst contrast of each text token over every surface of its theme. Exit code 1 on a
-failure. Does not need any dependencies.
+prints the worst contrast of each over every surface of its theme:
+
+- the text tokens (--text, --text-2, --text-3) and the accent text;
+- the semantic text colours (--red-text ... --blue-text: error text, chips, flags, icons) over the
+  surfaces AND over the tinted background each chip draws them on (colour mixed into the surface);
+- the colour pairs the chips, the demo badge and the avatars actually render.
+
+Exit code 1 on a failure. Does not need any dependencies.
 """
 
 from __future__ import annotations
@@ -46,13 +52,25 @@ def tokens(block: str) -> dict[str, str]:
     return dict(re.findall(r"--([a-z0-9-]+):\s*(#[0-9a-fA-F]{6})\b", block))
 
 
+def aliases(block: str) -> dict[str, str]:
+    """`--red-text: var(--red)`: a token that is another token (dark themes reuse plain colours)."""
+    return dict(re.findall(r"--([a-z0-9-]+):\s*var\(--([a-z0-9-]+)\)", block))
+
+
 def main() -> int:
     css = CSS.read_text(encoding="utf-8")
     light = tokens(css[css.index("/* light */") : css.index(':root[data-theme="dark"] {')])
-    base_dark = tokens(css[css.index(':root[data-theme="dark"] {') :].split("}")[0])
+    dark_block = css[css.index(':root[data-theme="dark"] {') :].split("}")[0]
+    base_dark = tokens(dark_block)
     themes = {"light": light, "dark": {**light, **base_dark}}
+    for name, ref in aliases(dark_block).items():
+        if ref in themes["dark"]:
+            themes["dark"][name] = themes["dark"][ref]
     for m in re.finditer(r':root\[data-theme="dark"\]\[data-dark="(\w+)"\] \{(.*?)\}', css, re.S):
         themes[m.group(1)] = {**themes["dark"], **tokens(m.group(2))}
+        for name, ref in aliases(dark_block).items():  # the plain colours of a dark theme as text
+            if ref in themes[m.group(1)]:
+                themes[m.group(1)][name] = themes[m.group(1)][ref]
     accents = re.findall(r"--accent: (#[0-9a-fA-F]{6})", css)
     failures = 0
     print(f"{'theme':10} {'text on surfaces':34} {'value':24} ratio")
@@ -72,6 +90,27 @@ def main() -> int:
         checks.append(
             ("demo badge", "62% orange + text", ratio(mix(orange, t["text"], 0.62), tint))
         )
+        # semantic colours as text or icons: on the plain surfaces and on their own chip tint
+        for hue in ("red", "orange", "yellow", "green", "blue"):
+            fg = t.get(f"{hue}-text", t[hue])
+            tints = [
+                mix(t[hue], s, share)
+                for s in (t["bg"], t["surface"])
+                for share in (0.04, 0.11, 0.14)
+            ]
+            worst = min(ratio(fg, s) for s in [*surfaces, *tints])
+            checks.append((f"{hue}-text (chips, flags, icons)", fg, worst))
+        kbd_fg = t["text-2"]
+        checks.append(("keyboard hint", "text-2 on surface-2", ratio(kbd_fg, t["surface-2"])))
+        for a in accents:
+            avatar_bg = mix(a, t["surface"], 0.18)
+            checks.append(
+                (
+                    "avatar initials",
+                    f"accent text on {a}",
+                    ratio(mix(a, t["text"], 0.62), avatar_bg),
+                )
+            )
         for label, value, r in checks:
             ok = r >= MIN
             failures += not ok

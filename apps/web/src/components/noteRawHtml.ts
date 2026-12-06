@@ -1,5 +1,6 @@
 import { Node } from "@tiptap/core";
 import DOMPurify from "dompurify";
+import { rawBlockHtml } from "./noteRawMarkdown";
 
 /**
  * Raw HTML inside Markdown (`<u>x</u>`, `<details>`, `<!-- comments -->`, `<img>` with sizes…) is kept verbatim.
@@ -36,7 +37,7 @@ const patched = new WeakSet<object>();
 export function setupRawHtml(md: MarkdownIt): void {
   if (patched.has(md)) return;
   patched.add(md);
-  md.renderer.rules.html_block = (tokens, idx) => `<div data-raw-html="${attr((tokens[idx]!.content ?? "").replace(/\n+$/, ""))}"></div>`;
+  md.renderer.rules.html_block = (tokens, idx) => rawBlockHtml(tokens[idx]!.content ?? "") ?? `<div data-raw-html="${attr((tokens[idx]!.content ?? "").replace(/\n+$/, ""))}"></div>`;
   md.renderer.rules.html_inline = (tokens, idx) => {
     const raw = tokens[idx]!.content ?? "";
     if (TASK_BOX.test(raw)) return raw; // the checkbox of a `- [ ]` item: tiptap-markdown reads it back

@@ -165,6 +165,12 @@ class SqliteTaskRepository:
         if query.scheduled_to is not None:
             where.append("scheduled_date <= ?")
             args.append(query.scheduled_to.isoformat())
+        if query.due_from is not None:
+            where.append("due_date >= ?")
+            args.append(query.due_from.isoformat())
+        if query.due_to is not None:
+            where.append("due_date <= ?")
+            args.append(query.due_to.isoformat())
         if query.completed_from is not None:
             where.append("completed_at >= ?")
             args.append(_ts(query.completed_from))
@@ -481,7 +487,8 @@ class SqliteNoteRepository:
             "DELETE FROM note_trash WHERE deleted_at < ?", (_ts(older_than) if older_than else "",)
         ).rowcount
 
-    def find(self, query: NoteQuery) -> list[Note]:
+    @staticmethod
+    def _where(query: NoteQuery) -> tuple[str, list[Any]]:
         where: list[str] = []
         args: list[Any] = []
         if query.kind is not None:
@@ -504,12 +511,24 @@ class SqliteNoteRepository:
         if query.starred is not None:
             where.append("starred = ?")
             args.append(int(query.starred))
-        clause = f"WHERE {' AND '.join(where)}" if where else ""
+        if query.title_contains:
+            where.append("lower(title) LIKE ? ESCAPE '\\'")
+            needle = query.title_contains.lower()
+            needle = needle.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            args.append(f"%{needle}%")
+        return (f"WHERE {' AND '.join(where)}" if where else ""), args
+
+    def find(self, query: NoteQuery) -> list[Note]:
+        clause, args = self._where(query)
         rows = self._c.execute(
-            f"SELECT * FROM notes {clause} ORDER BY starred DESC, updated_at DESC LIMIT ? OFFSET ?",
+            f"SELECT * FROM notes {clause} ORDER BY starred DESC, updated_at DESC, rowid DESC LIMIT ? OFFSET ?",
             (*args, query.limit, query.offset),
         ).fetchall()
         return [self._from(r) for r in rows]
+
+    def count(self, query: NoteQuery) -> int:
+        clause, args = self._where(query)
+        return int(self._c.execute(f"SELECT count(*) FROM notes {clause}", args).fetchone()[0])
 
     def add_version(self, version: NoteVersion) -> None:
         self._c.execute(

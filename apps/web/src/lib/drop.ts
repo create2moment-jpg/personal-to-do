@@ -3,6 +3,7 @@ import type { DragEvent } from "react";
 import { toast } from "sonner";
 import { api } from "./api";
 import { invalidateTasks, invalidateTime, queryClient } from "./queries";
+import { announceMove } from "./bulk";
 import { addDays, isoDay, relativeDay } from "./util";
 
 /*
@@ -30,13 +31,16 @@ export function startNoteDrag(e: DragEvent, noteId: string, title: string) {
 
 export async function dropTask(target: DropTarget, taskId: string): Promise<void> {
   try {
+    const before = target === "today" || target === "tomorrow" || target === "backlog" || target.startsWith("day:") ? await api.task(taskId).catch(() => null) : null;
     if (target === "today" || target === "tomorrow" || target.startsWith("day:")) {
       const day = target === "today" ? isoDay() : target === "tomorrow" ? addDays(isoDay(), 1) : target.slice(4);
       await api.moveTask(taskId, { scheduled_date: day });
-      toast.success(`Planned for ${relativeDay(day)}`);
+      if (before) announceMove(before, `Planned for ${relativeDay(day)}`);
+      else toast.success(`Planned for ${relativeDay(day)}`);
     } else if (target === "backlog") {
       await api.moveTask(taskId, { status: "backlog" });
-      toast.success("Moved to the backlog");
+      if (before) announceMove(before, "Moved to the backlog");
+      else toast.success("Moved to the backlog");
     } else if (target === "sprint") {
       const sprint = await api.currentSprint();
       if (!sprint) {

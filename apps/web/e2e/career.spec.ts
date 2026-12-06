@@ -56,7 +56,7 @@ test("career: add an expectation by hand and remove it", async ({ page }) => {
   await page.getByRole("button", { name: "Add", exact: true }).click();
   const row = page.getByRole("region", { name: "Level L7" }).locator(".expectation");
   await expect(row).toContainText("Yours");
-  page.once("dialog", (d) => void d.accept());
   await row.getByRole("button", { name: "Remove expectation" }).click();
+  await page.getByRole("dialog", { name: "Remove this expectation?" }).getByRole("button", { name: "Remove", exact: true }).click();
   await expect(page.getByRole("region", { name: "Level L7" })).toHaveCount(0);
 });

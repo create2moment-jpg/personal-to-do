@@ -25,26 +25,31 @@ router = APIRouter(tags=["notes"])
 
 @router.get("/api/notes", response_model=list[NoteSummaryOut])
 def list_notes(
+    response: Response,
     c: ContainerDep,
     kind: NoteKind | None = None,
     project_id: str | None = None,
     note_date: date | None = None,
     tag: str | None = Query(default=None, max_length=80),
     starred: bool | None = None,
+    q: str | None = Query(default=None, max_length=200),
     limit: int = Query(default=100, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
 ) -> list[NoteSummaryOut]:
-    notes = c.notes.find(
-        NoteQuery(
-            kind=kind,
-            project_id=project_id,
-            note_date=note_date,
-            tag=tag.strip().lstrip("#").lower() if tag else None,
-            starred=starred,
-            limit=limit,
-            offset=offset,
-        )
+    """One page of notes (starred first, then newest). ``q`` filters by title on the server;
+    ``X-Total-Count`` is every match, so a list can say how many notes there are and page on."""
+    query = NoteQuery(
+        kind=kind,
+        project_id=project_id,
+        note_date=note_date,
+        tag=tag.strip().lstrip("#").lower() if tag else None,
+        starred=starred,
+        title_contains=q.strip() if q and q.strip() else None,
+        limit=limit,
+        offset=offset,
     )
+    notes = c.notes.find(query)
+    response.headers["X-Total-Count"] = str(c.notes.count(query))
     return [NoteSummaryOut.model_validate(n) for n in notes]
 
 

@@ -363,11 +363,55 @@ def restore_into_running_app(
         upgrade(conn, discover(settings.migrations_dir))
     finally:
         conn.close()
+    # The moved-aside folder is a full plaintext copy of the old data. Once the safety backup
+    # is proven readable it holds the same thing, so the copy goes; if that cannot be shown it
+    # is kept and reported (Settings lists it with a Delete button, `ppos uninstall` names it).
+    kept = aside
+    if aside is not None and _safety_is_good(safety.path):
+        shutil.rmtree(aside, ignore_errors=True)
+        kept = aside if aside.exists() else None
     return {
         "restored_from": manifest.get("created_at"),
         "safety_backup": safety.path.name,
-        "previous_data": str(aside) if aside else None,
+        "previous_data": str(kept) if kept else None,
     }
+
+
+def _safety_is_good(archive: Path) -> bool:
+    """Every file in the (unencrypted) safety backup matches its checksum."""
+    try:
+        with tarfile.open(archive, "r:gz") as tar, tempfile.TemporaryDirectory() as tmp:
+            members = _safe_members(tar)
+            if hasattr(tarfile, "data_filter"):
+                tar.extractall(tmp, members=members, filter="data")
+            else:
+                tar.extractall(tmp, members=members)  # noqa: S202 - members validated above
+            manifest = json.loads((Path(tmp) / MANIFEST).read_text(encoding="utf-8"))
+            return all(
+                (Path(tmp) / rel).is_file() and _sha256(Path(tmp) / rel) == want
+                for rel, want in manifest["files"].items()
+            )
+    except (tarfile.TarError, EOFError, OSError, KeyError, ValueError):
+        return False
+
+
+def previous_copies(settings: Settings) -> list[tuple[Path, int]]:
+    """Folders ``<data_dir>.pre-restore-*`` left beside the data folder, with their size."""
+    root = settings.local_data_dir
+    out = []
+    for p in sorted(root.parent.glob(f"{root.name}.pre-restore-*")):
+        if p.is_dir():
+            size = sum(f.stat().st_size for f in p.rglob("*") if f.is_file())
+            out.append((p, size))
+    return out
+
+
+def delete_previous_copy(settings: Settings, name: str) -> None:
+    for p, _ in previous_copies(settings):
+        if p.name == name:
+            shutil.rmtree(p)
+            return
+    raise BackupError("no such previous-data folder")
 
 
 # Derived data, rebuilt from the rest: never exported (and binary vectors aren't JSON).

@@ -138,10 +138,15 @@ def update(skill_id: str, body: SkillPatch, c: ContainerDep) -> SkillOut:
     return SkillOut.model_validate(c.skills.update(skill_id, body.model_dump(exclude_unset=True)))
 
 
-@router.delete("/{skill_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete(skill_id: str, c: ContainerDep) -> Response:
-    c.skills.delete(skill_id)
-    return Response(status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/{skill_id}")
+def delete(skill_id: str, c: ContainerDep) -> dict[str, str]:
+    """Remove a skill and its ratings; the token undoes it."""
+    return {"undo": c.skills.delete(skill_id)}
+
+
+@router.post("/undo-delete/{token}", response_model=SkillOut)
+def undo_delete(token: str, c: ContainerDep) -> SkillOut:
+    return SkillOut.model_validate(c.skills.undo_delete(token))
 
 
 @router.post("/{skill_id}/ratings", response_model=RatingOut, status_code=status.HTTP_201_CREATED)

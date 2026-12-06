@@ -43,6 +43,7 @@ class PageOut(NodeOut):
     last_used_at: datetime | None
     rating: int | None
     created_at: datetime
+    rev: int = 0  # send back as base_rev when saving
 
 
 class TreeOut(BaseModel):
@@ -77,6 +78,7 @@ class NodePatch(BaseModel):
     body: str | None = None
     tags: list[str] | None = None
     rating: int | None = Field(default=None, ge=1, le=5)
+    base_rev: int | None = None  # the revision this edit was based on; stale -> 409
 
 
 class MoveIn(BaseModel):
@@ -132,6 +134,7 @@ def page_out(n: BookNode) -> PageOut:
         last_used_at=n.last_used_at,
         rating=n.rating,
         created_at=n.created_at,
+        rev=n.rev,
     )
 
 
@@ -189,7 +192,9 @@ def get_node(node_id: str, c: ContainerDep) -> PageOut:
 
 @router.patch("/api/book-nodes/{node_id}", response_model=PageOut)
 def update_node(node_id: str, body: NodePatch, c: ContainerDep) -> PageOut:
-    return page_out(c.book.update_node(node_id, body.model_dump(exclude_unset=True)))
+    changes = body.model_dump(exclude_unset=True)
+    base_rev = changes.pop("base_rev", None)
+    return page_out(c.book.update_node(node_id, changes, base_rev=base_rev))
 
 
 @router.post("/api/book-nodes/{node_id}/move", response_model=PageOut)

@@ -5,10 +5,16 @@ import pytest
 from fastapi.testclient import TestClient
 
 from ppos.infrastructure.config import Settings
-from ppos.infrastructure.pairing import pairing_secret, reset_pairing
+from ppos.infrastructure.pairing import (
+    CODE_TTL_SECONDS,
+    Devices,
+    new_pairing_code,
+    redeem_pairing_code,
+    reset_pairing,
+)
 from ppos.shared.clock import FixedClock
 from ppos_api.main import create_app
-from ppos_api.security import COOKIE, DEVICE_COOKIE, pairing_urls, token_path
+from ppos_api.security import COOKIE, DEVICE_COOKIE, MaskPairingCodes, pairing_urls, token_path
 from tests.conftest import POSIX_MODES
 
 
@@ -21,7 +27,9 @@ def _app(tmp_path: Path, clock: FixedClock, **kw: object):  # type: ignore[no-un
 
 
 def test_token_cookie_host_and_origin(tmp_path: Path, clock: FixedClock) -> None:
-    app, settings = _app(tmp_path, clock)
+    app, settings = _app(
+        tmp_path, clock, require_pairing=False
+    )  # the explicit opt-out (tests, throw-away setups)
     token = app.state.api_token
     path = token_path(settings)
     assert path.read_text(encoding="utf-8").strip() == token and len(token) >= 32
@@ -56,6 +64,23 @@ def test_token_cookie_host_and_origin(tmp_path: Path, clock: FixedClock) -> None
     assert (
         c.post(
             "/api/tasks", json={"title": "dev"}, headers={"Origin": "http://localhost:5173"}
+        ).status_code
+        == 201
+    )
+    # ... and so is ANOTHER PORT on localhost (any other local web page or dev server), and `null`
+    for foreign in (
+        "http://localhost:9999",
+        "http://127.0.0.1:9999",
+        "http://127.0.0.1",
+        "null",
+        "file://",
+    ):
+        r = c.post("/api/tasks", json={"title": "x"}, headers={"Origin": foreign})
+        assert r.status_code == 403, foreign
+    # the same server under another loopback name is still itself
+    assert (
+        c.post(
+            "/api/tasks", json={"title": "n"}, headers={"Origin": "http://localhost:8765"}
         ).status_code
         == 201
     )
@@ -100,10 +125,70 @@ def test_installable_app_files_are_served(tmp_path: Path, clock: FixedClock) -> 
     assert sw.status_code == 200 and "javascript" in sw.headers["content-type"]
 
 
+def test_origin_must_match_the_servers_own_port(tmp_path: Path, clock: FixedClock) -> None:
+    # started with --port 8891 (the Host header says so) while the default setting is 8765
+    app, _ = _app(tmp_path, clock, require_pairing=False, allowed_hosts=["mybox.lan"])
+    c = TestClient(
+        app,
+        base_url="http://127.0.0.1:8891",
+        headers={"Authorization": f"Bearer {app.state.api_token}"},
+    )
+    ok = {"title": "ok"}
+    assert (
+        c.post("/api/tasks", json=ok, headers={"Origin": "http://127.0.0.1:8891"}).status_code
+        == 201
+    )
+    assert (
+        c.post("/api/tasks", json=ok, headers={"Origin": "http://localhost:8891"}).status_code
+        == 201
+    )
+    assert c.post("/api/tasks", json=ok, headers={"Origin": "http://[::1]:8891"}).status_code == 201
+    assert (
+        c.post("/api/tasks", json=ok, headers={"Origin": "http://localhost:8892"}).status_code
+        == 403
+    )
+    assert (
+        c.post("/api/tasks", json=ok, headers={"Origin": "http://evil.example:8891"}).status_code
+        == 403
+    )
+    # a configured name behind a proxy on the default port
+    proxied = TestClient(
+        app,
+        base_url="https://mybox.lan",
+        headers={"Authorization": f"Bearer {app.state.api_token}"},
+    )
+    assert (
+        proxied.post("/api/tasks", json=ok, headers={"Origin": "https://mybox.lan"}).status_code
+        == 201
+    )
+    assert (
+        proxied.post(
+            "/api/tasks", json=ok, headers={"Origin": "https://mybox.lan:8443"}
+        ).status_code
+        == 403
+    )
+
+
+def test_cookie_only_for_a_loopback_host_name_never_for_a_proxied_remote_client(
+    tmp_path: Path, clock: FixedClock
+) -> None:
+    app, _ = _app(tmp_path, clock, require_pairing=False, allowed_hosts=["box.tailnet.ts.net"])
+    # a local reverse proxy (peer 127.0.0.1) forwards a remote client: the Host is the public name
+    proxied = TestClient(
+        app, base_url="http://box.tailnet.ts.net:8765", client=("127.0.0.1", 40000)
+    )
+    page = proxied.get("/")
+    assert page.status_code == 200 and "set-cookie" not in page.headers
+    assert proxied.get("/api/tasks").status_code == 401
+    for host in ("127.0.0.1", "localhost", "[::1]"):
+        local = TestClient(app, base_url=f"http://{host}:8765", client=("127.0.0.1", 40001))
+        assert COOKIE in local.get("/").headers["set-cookie"], host
+
+
 def test_token_is_not_handed_to_other_machines(tmp_path: Path, clock: FixedClock) -> None:
     app, settings = _app(tmp_path, clock)
     token = app.state.api_token
-    secret = pairing_secret(settings)
+    secret = new_pairing_code(settings)
     assert secret != token
     # another machine on the LAN reaching a loopback-bound server (e.g. through a proxy):
     # the peer address, not the Host header, decides
@@ -116,7 +201,12 @@ def test_token_is_not_handed_to_other_machines(tmp_path: Path, clock: FixedClock
     assert lan.get("/?pair=wrong", follow_redirects=False).status_code == 403
     # the API token is not a pairing code
     assert lan.get(f"/?pair={token}", follow_redirects=False).status_code == 403
-    paired = lan.get(f"/?pair={secret}&x=1", follow_redirects=False)
+    assert lan.get(f"/?pair={token}", follow_redirects=False).status_code == 403
+    paired = lan.get(
+        f"/?pair={secret}&x=1",
+        follow_redirects=False,
+        headers={"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) Firefox/130.0"},
+    )
     assert paired.status_code == 303 and paired.headers["location"] == "/?x=1"
     low = paired.headers["set-cookie"].lower()
     assert "httponly" in low and "samesite=strict" in low
@@ -124,28 +214,84 @@ def test_token_is_not_handed_to_other_machines(tmp_path: Path, clock: FixedClock
     assert token not in paired.headers["set-cookie"] and secret not in paired.headers["set-cookie"]
     assert lan.get("/api/tasks").status_code == 200
     assert lan.cookies.get(DEVICE_COOKIE) and lan.cookies.get(COOKIE) is None
+    assert Devices(settings).entries()[0]["label"] == "Firefox on Linux"
+    # the code was used up: the same link does not pair a second browser
+    other = TestClient(app, base_url="http://localhost:8765", client=("192.168.1.21", 50000))
+    assert other.get(f"/?pair={secret}", follow_redirects=False).status_code == 403
+    assert other.get("/api/tasks").status_code == 401
 
 
-def test_reset_signs_every_paired_browser_out(tmp_path: Path, clock: FixedClock) -> None:
+def test_pairing_codes_expire_and_work_once(
+    tmp_path: Path, clock: FixedClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, settings = _app(tmp_path, clock)
+    t = 1_000_000.0
+    code = new_pairing_code(settings, now=t)
+    assert not redeem_pairing_code(settings, "nope", now=t)
+    assert not redeem_pairing_code(
+        settings, code, now=t + CODE_TTL_SECONDS + 1
+    )  # older than ten minutes
+    fresh = new_pairing_code(settings, now=t)
+    assert redeem_pairing_code(settings, fresh, now=t + CODE_TTL_SECONDS - 1)
+    assert not redeem_pairing_code(settings, fresh, now=t + 1)  # used up
+    two = new_pairing_code(settings, now=t), new_pairing_code(settings, now=t)
+    assert two[0] != two[1] and all(redeem_pairing_code(settings, c, now=t) for c in two)
+    # the file holds hashes, not codes
+    assert two[0] not in (settings.local_data_dir / "config" / "pairing_codes.json").read_text(
+        encoding="utf-8"
+    )
+
+
+def test_wrong_codes_are_braked(tmp_path: Path, clock: FixedClock) -> None:
+    app, settings = _app(tmp_path, clock)
+    lan = TestClient(app, base_url="http://localhost:8765", client=("192.168.1.20", 50000))
+    codes = [lan.get(f"/?pair=wrong{n}", follow_redirects=False).status_code for n in range(25)]
+    assert codes[:20] == [403] * 20 and codes[20:] == [429] * 5
+    assert (
+        lan.get(f"/?pair={new_pairing_code(settings)}", follow_redirects=False).status_code == 429
+    )
+
+
+def test_each_paired_browser_can_be_listed_and_revoked_and_reset_signs_everyone_out(
+    tmp_path: Path, clock: FixedClock
+) -> None:
     app, settings = _app(tmp_path, clock)
     a = TestClient(app, base_url="http://localhost:8765", client=("192.168.1.20", 50000))
     b = TestClient(app, base_url="http://localhost:8765", client=("192.168.1.21", 50000))
     for c in (a, b):
         assert (
-            c.get(f"/?pair={pairing_secret(settings)}", follow_redirects=False).status_code == 303
+            c.get(f"/?pair={new_pairing_code(settings)}", follow_redirects=False).status_code == 303
         )
         assert c.get("/api/tasks").status_code == 200
-    old = pairing_secret(settings)
-    new = reset_pairing(settings)  # `ppos pair --reset`, while the server keeps running
-    assert new != old and pairing_secret(settings) == new
-    assert a.get("/api/tasks").status_code == 401 and b.get("/api/tasks").status_code == 401
-    assert a.get(f"/?pair={old}", follow_redirects=False).status_code == 403
-    assert a.get(f"/?pair={new}", follow_redirects=False).status_code == 303
-    assert a.get("/api/tasks").status_code == 200
-    assert b.get("/api/tasks").status_code == 401  # only the browser that paired again is back
+    rows = Devices(settings).entries()
+    assert len(rows) == 2 and rows[0]["id"] != rows[1]["id"]
+    assert Devices(settings).revoke(rows[0]["id"]) and not Devices(settings).revoke("nope")
+    assert a.get("/api/tasks").status_code == 401 and b.get("/api/tasks").status_code == 200
+    pending = new_pairing_code(settings)
+    reset_pairing(settings)  # `ppos pair --reset`, while the server keeps running
+    assert b.get("/api/tasks").status_code == 401
+    assert (
+        a.get(f"/?pair={pending}", follow_redirects=False).status_code == 403
+    )  # unused codes are cancelled
     # the device list holds hashes only
     text = (settings.local_data_dir / "config" / "devices.json").read_text(encoding="utf-8")
-    assert a.cookies.get(DEVICE_COOKIE) not in text
+    assert b.cookies.get(DEVICE_COOKIE) not in text
+
+
+def test_access_log_never_shows_a_pairing_code() -> None:
+    import logging
+
+    rec = logging.LogRecord(
+        "uvicorn.access",
+        logging.INFO,
+        "",
+        0,
+        '%s - "%s %s HTTP/%s" %d',
+        ("1.2.3.4:5", "GET", "/?pair=SECRETCODE&x=1", "1.1", 303),
+        None,
+    )
+    assert MaskPairingCodes().filter(rec)
+    assert "SECRETCODE" not in rec.getMessage() and "pair=***&x=1" in rec.getMessage()
 
 
 def test_healthz_needs_no_token_and_reveals_nothing(tmp_path: Path, clock: FixedClock) -> None:
@@ -172,7 +318,7 @@ def test_network_bind_never_sets_the_cookie_automatically(
     tmp_path: Path, clock: FixedClock
 ) -> None:
     app, settings = _app(tmp_path, clock, host="0.0.0.0", allowed_hosts=["mybox.lan"])
-    secret = pairing_secret(settings)
+    secret = new_pairing_code(settings)
     local = TestClient(app, base_url="http://127.0.0.1:8765", client=("127.0.0.1", 1))
     assert "set-cookie" not in local.get("/").headers  # even a loopback peer must pair
     assert local.get("/api/tasks").status_code == 401
@@ -180,13 +326,15 @@ def test_network_bind_never_sets_the_cookie_automatically(
     lan = TestClient(app, base_url="http://192.168.1.5:8765", client=("192.168.1.20", 1))
     assert lan.get(f"/?pair={secret}", follow_redirects=False).status_code == 303
     assert lan.get("/api/tasks").status_code == 200
+    secret = new_pairing_code(settings)
     # ... but an unlisted name is still refused (DNS rebinding)
     evil = TestClient(app, base_url="http://evil.example:8765", client=("192.168.1.20", 1))
     assert evil.get(f"/?pair={secret}").status_code == 421
 
 
 def test_require_pairing_and_security_headers(tmp_path: Path, clock: FixedClock) -> None:
-    app, settings = _app(tmp_path, clock, require_pairing=True)
+    app, settings = _app(tmp_path, clock)  # pairing is required by default
+    assert settings.require_pairing
     c = TestClient(app, base_url="http://127.0.0.1:8765", client=("127.0.0.1", 1))
     page = c.get("/")
     assert "set-cookie" not in page.headers
@@ -194,4 +342,6 @@ def test_require_pairing_and_security_headers(tmp_path: Path, clock: FixedClock)
     assert "default-src 'self'" in csp and "frame-ancestors 'none'" in csp
     assert page.headers["x-content-type-options"] == "nosniff"
     assert page.headers["x-frame-options"] == "DENY"
-    assert c.get(f"/?pair={pairing_secret(settings)}", follow_redirects=False).status_code == 303
+    assert c.get("/api/tasks").status_code == 401  # another user of this computer gets nothing
+    assert c.get(f"/?pair={new_pairing_code(settings)}", follow_redirects=False).status_code == 303
+    assert c.get("/api/tasks").status_code == 200

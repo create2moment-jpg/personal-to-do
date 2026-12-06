@@ -140,6 +140,7 @@ def week(day: date, c: ContainerDep) -> WeekOut:
                 capacity_minutes=d.capacity_minutes,
                 planned_minutes=d.planned_minutes,
                 meetings=[ser(m, v.series) for m in d.meetings],
+                due=[TaskOut.model_validate(t) for t in d.due],
             )
             for d in v.days
         ],
@@ -161,9 +162,11 @@ def week_review(day: date, c: ContainerDep) -> WeekReviewOut:
     r = c.weeks.review(day)
     d = dict(r.__dict__)
     d["objectives"] = [WeeklyObjectiveOut(text=o.text, done=o.done) for o in r.objectives]
+    d["missed_deadlines"] = [TaskOut.model_validate(t) for t in r.missed_deadlines]
     return WeekReviewOut(**d)
 
 
 @router.post("/api/weeks/{day}/roll-over")
 def week_roll_over(day: date, c: ContainerDep) -> dict[str, int]:
-    return {"moved": c.weeks.roll_over(day)}
+    r = c.weeks.roll_over_week(day)
+    return {"moved": r.moved, "kept_times": r.kept_times, "cleared_times": r.cleared_times}

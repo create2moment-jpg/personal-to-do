@@ -10,8 +10,10 @@ import { BesidePicker, NotesSplit } from "../components/NotesSplit";
 import { effectiveBeside, loadBeside, saveBeside, wantsBeside } from "../components/notesSplit";
 import { refreshWikiLinks, titleKey, type WikiLinkStorage } from "../components/wikilink";
 import { toSvg } from "../lib/board";
+import { guardMarkdown } from "../lib/noteGuard";
 import { joinFrontMatter, noteExtensions, splitFrontMatter } from "../lib/noteMarkdown";
-import { type Changes, clearOutbox, flushAllForUnload, followServer, NoteSaver, readOutbox, releaseSaver, sameText, saverFor, type SaveState } from "../lib/noteSaver";
+import { adopt, type Changes, claimOutboxes, describeSaveError, followServer, hookUnload, NoteSaver, saverFor, type SaveState, writeOutbox } from "../lib/noteSaver";
+import { planRecovery } from "../lib/noteRecover";
 import { imageFiles, insertImages } from "../lib/noteImages";
 import { ImportReview } from "../components/noteImport";
 import { NoteTrashButton } from "../components/noteTrash";
@@ -57,6 +59,7 @@ import { EmptyState, Sheet } from "../components/primitives";
 import { api, type ImportReport } from "../lib/api";
 import { startNoteDrag } from "../lib/drop";
 import { ensureUnlocked, onUnlocked, requestUnlock } from "../lib/lock";
+import { useNoteList, useSettled } from "../lib/noteList";
 import { keys, useNotes } from "../lib/queries";
 import type { Note, NoteKind, NoteVersion } from "../lib/types";
 import { useUi } from "../lib/ui-store";
@@ -107,7 +110,9 @@ export function NotesView({ noteId }: { noteId?: string }) {
   const [filter, setFilter] = useState("");
   const [tag, setTag] = useState<string | undefined>();
   const [starredOnly, setStarredOnly] = useState(false);
-  const { data: notes = [] } = useNotes(kind, tag, starredOnly);
+  const settledFilter = useSettled(filter);
+  const list = useNoteList(kind, tag, starredOnly, settledFilter);
+  const shown = list.notes;
   useEffect(() => onShowTag((t) => (setTag(t), setKind(undefined), setStarredOnly(false))), []);
   const openByTitle = useOpenByTitle();
 
@@ -126,7 +131,16 @@ export function NotesView({ noteId }: { noteId?: string }) {
   const openBeside = (id: string) => id !== noteId && setBeside(id);
   const onGone = useCallback(() => setBeside(null), []);
 
-  const shown = notes.filter((n) => !filter || n.title.toLowerCase().includes(filter.toLowerCase()));
+  // the next page loads when the end of the list scrolls into view
+  const more = useRef<HTMLDivElement>(null);
+  const { hasNextPage, isFetchingNextPage, fetchNextPage } = list;
+  useEffect(() => {
+    const el = more.current;
+    if (!el || !hasNextPage || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver((hits) => hits.some((h) => h.isIntersecting) && !isFetchingNextPage && void fetchNextPage(), { rootMargin: "200px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [hasNextPage, isFetchingNextPage, fetchNextPage, shown.length]);
 
   const [creating, setCreating] = useState(false);
   const create = async () => {
@@ -213,7 +227,23 @@ export function NotesView({ noteId }: { noteId?: string }) {
               </button>
             );
           })}
-          {shown.length === 0 && <div className="faint" style={{ padding: 14, fontSize: "0.9286rem" }}>{tag ? `No notes tagged #${tag}.` : starredOnly ? "Star a note (☆ in its toolbar) to keep it here." : "No notes here yet."}</div>}
+          {hasNextPage && (
+            <div ref={more} className="notes-more">
+              <button className="btn sm ghost" disabled={isFetchingNextPage} onClick={() => void fetchNextPage()}>
+                {isFetchingNextPage ? "Loading…" : `Load more (${shown.length} of ${list.total})`}
+              </button>
+            </div>
+          )}
+          {shown.length > 0 && !hasNextPage && list.total > 12 && (
+            <div className="faint notes-count" aria-live="polite">
+              {list.total} note{list.total === 1 ? "" : "s"}
+            </div>
+          )}
+          {shown.length === 0 && !list.isFetching && (
+            <div className="faint" style={{ padding: 14, fontSize: "0.9286rem" }}>
+              {settledFilter.trim() ? `No notes titled like “${settledFilter.trim()}”.` : tag ? `No notes tagged #${tag}.` : starredOnly ? "Star a note (☆ in its toolbar) to keep it here." : "No notes here yet."}
+            </div>
+          )}
         </div>
       </aside>
       {noteId === GRAPH ? (
@@ -326,37 +356,6 @@ function afterSave(qc: ReturnType<typeof useQueryClient>, n: Note) {
   if (n.links_locked) toast.warning(`${n.links_locked} locked note${n.links_locked === 1 ? "" : "s"} can’t be checked`, { description: "If they link to the old title, unlock them to update those links." });
 }
 
-/** A saver whose editor was closed keeps going until its text is stored; if the note moved on meanwhile, the text is kept as a new note. */
-function adopt(saver: NoteSaver<Note>, rescue: (unsaved: Changes, why: "conflict" | "deleted") => void) {
-  const check = () => {
-    if (saver.listenerCount > 1) return; // an editor has it again
-    if (saver.state === "conflict" || saver.state === "deleted") {
-      off();
-      rescue(saver.unsaved, saver.state);
-      saver.discard();
-      releaseSaver(saver.noteId);
-    } else if (saver.idle) {
-      off();
-      releaseSaver(saver.noteId);
-    }
-  };
-  const off = saver.subscribe(check);
-  check();
-}
-
-// Leaving the page with text that could not be saved: ask first, and start saving whatever is pending.
-let unloadHooked = false;
-function hookUnload() {
-  if (unloadHooked) return;
-  unloadHooked = true;
-  window.addEventListener("beforeunload", (e) => {
-    if (flushAllForUnload()) {
-      e.preventDefault();
-      e.returnValue = "";
-    }
-  });
-}
-
 function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
   const ui = useUi();
   const paneRef = useRef(pane);
@@ -370,6 +369,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [restoring, setRestoring] = useState(false);
   const frontRef = useRef(""); // the note's own `---` YAML block: kept verbatim, not shown as text
+  const tailRef = useRef(""); // the closing newline(s) of the note, written back as they were
   const [front, setFront] = useState("");
   const lossy = useRef(false);
 
@@ -393,32 +393,39 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
     if (saver.state === "error" || saver.hasPending) void saver.retryNow(); // text kept from an earlier visit that could not be stored
   }, [saver]);
 
-  const bodyOf = (ed: Editor) => joinFrontMatter(frontRef.current, markdownOf(ed));
-  // Text typed just before the page closed (a save in flight, a note over the 64 KB a closing page may send): back into the note.
+  const bodyOf = (ed: Editor) => joinFrontMatter(frontRef.current, markdownOf(ed), tailRef.current);
+  // Text left in the outbox by another tab that closed or crashed, or by an earlier load of this one: put back into the
+  // note when the note is still as it was typed on top of; otherwise kept as a note of its own. Never silently dropped.
   useMemo(() => {
-    const ob = readOutbox(noteId);
-    if (!ob || !note || note.sealed || saver.hasPending || saver.saving) return;
-    clearOutbox(noteId);
-    if (ob.pending.body === undefined && ob.pending.title === undefined) return;
-    const stored = note.body;
-    if (ob.pending.body !== undefined && sameText(stored, ob.pending.body)) return; // it was saved after all
-    const based = sameText(stored, ob.known) || sameText(stored, ob.sending); // the note is as the typing started from
-    if (based || ob.pending.body === undefined) {
-      saver.setRev(note.rev, note.body);
-      saver.queue(ob.pending);
-      toast.success("Text you typed before the page closed was restored", { description: "It is being saved now." });
-    } else {
-      void api.createNote({ title: `${note.title} (unsaved copy)`, body: ob.pending.body }).then(() => {
-        void qc.invalidateQueries({ queryKey: ["notes"] });
-        toast.warning(`“${note.title}” changed after you left; the text you typed was kept as a new note`, { duration: 10_000 });
-      });
+    if (!note || note.sealed) return;
+    const idle = !saver.hasPending && !saver.saving && saver.state === "saved";
+    for (const r of claimOutboxes(noteId, { ownIsLeftover: idle })) {
+      const plan = planRecovery(r.entry, note, saver.hasPending || saver.saving);
+      if (plan.kind === "drop") r.done();
+      else if (plan.kind === "queue") {
+        r.done();
+        saver.setRev(note.rev, note.body);
+        saver.queue(plan.changes);
+        writeOutbox(noteId, saver.outboxEntry()); // in this tab's own entry right away, in case this tab is killed too
+        toast.success("Text you typed before the page closed was restored", { description: "It is being saved now." });
+      } else {
+        void api
+          .createNote({ title: `${note.title} (unsaved copy)`, body: plan.body })
+          .then(() => {
+            r.done();
+            void qc.invalidateQueries({ queryKey: ["notes"] });
+            toast.warning(`“${note.title}” changed after you left; the text you typed was kept as a new note`, { duration: 10_000 });
+          })
+          .catch(() => r.release());
+      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [note?.id, saver]);
   const initial = useMemo(() => {
     const sp = splitFrontMatter(saver.unsaved.body ?? note?.body ?? "");
     frontRef.current = sp.front;
-    return sp.text;
+    tailRef.current = sp.tail;
+    return guardMarkdown(sp.text); // blocks the editor cannot hold exactly stay as written
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [note?.id, saver]);
   useEffect(() => setFront(frontRef.current), [note?.id]);
@@ -562,10 +569,11 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
       if (!editor) return;
       const sp = splitFrontMatter(n.body);
       frontRef.current = sp.front;
+      tailRef.current = sp.tail;
       setFront(sp.front);
       const { from } = editor.state.selection;
       // not an undo step: Ctrl+Z must never take back what another tab, a rename or an import wrote
-      editor.chain().setMeta("addToHistory", false).setContent(sp.text, false).run();
+      editor.chain().setMeta("addToHistory", false).setContent(guardMarkdown(sp.text), false).run();
       if (editor.isFocused) editor.commands.setTextSelection(Math.min(from, Math.max(1, editor.state.doc.content.size - 1)));
       if (titleDraft.current === null) setTitle(n.title === "Untitled" ? "" : n.title);
       lossy.current = false;
@@ -728,31 +736,93 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
     return () => window.removeEventListener("keydown", onKey);
   }, [saveVersion, noteId]);
 
-  const takeTheirs = async () => {
+  // The three ways out of a conflict (and "Save as new note") each take a moment on the network. The person may keep
+  // typing meanwhile, so none of them throws text away at the click: what the editor holds is read again when the
+  // answer is in, copied or kept, and only text that was already copied is replaced.
+  const [resolving, setResolving] = useState<null | "copy" | "theirs" | "new" | "delete">(null);
+  const working = useRef(false);
+  const exclusive = async (what: "copy" | "theirs" | "new" | "delete", run: () => Promise<void>) => {
+    if (working.current) return; // a second click while it runs would make a second copy
+    working.current = true;
+    setResolving(what);
     try {
-      const n = await api.note(noteId);
-      saver.discard();
-      saver.setRev(n.rev, n.body);
-      qc.setQueryData(keys.note(noteId), n);
-      loadInto(n);
-    } catch (e) {
-      toast.error((e as Error).message);
+      await run();
+    } finally {
+      working.current = false;
+      setResolving(null);
     }
+  };
+  /** Everything the editor holds now that is not (all) in the stored note: text, and a title, kind or tags changed here. */
+  const mineNow = () => ({
+    body: editor ? bodyOf(editor) : "",
+    title: (titleDraft.current?.trim() || saver.unsaved.title || note?.title || "Untitled").replace(/\s+/g, " "),
+    kind: saver.unsaved.kind ?? note?.kind ?? "general",
+    tags: saver.unsaved.tags ?? note?.tags ?? [],
+  });
+  const sameMine = (a: ReturnType<typeof mineNow>, b: ReturnType<typeof mineNow>) => a.body === b.body && a.title === b.title && a.kind === b.kind && a.tags.join("\u0001") === b.tags.join("\u0001");
+  /** The stored note replaces what is in the editor; whatever was pending is dropped (the caller has just checked that nothing newer exists). */
+  const showStored = (n: Note) => {
+    saver.discard();
+    titleDraft.current = null;
+    saver.setRev(n.rev, n.body);
+    qc.setQueryData(keys.note(noteId), n);
+    loadInto(n);
+  };
+  const failure = (e: unknown) => toast.error(describeSaveError(e).message);
+
+  const takeTheirs = () =>
+    exclusive("theirs", async () => {
+      try {
+        const asked = mineNow();
+        const n = await api.note(noteId);
+        if (!sameMine(asked, mineNow())) {
+          // typed since the click: that text is not "my old edits" to drop, so nothing is dropped
+          toast.warning("You kept typing, so nothing was dropped", { description: "Your text is still here. Choose again when you are done." });
+          return;
+        }
+        showStored(n);
+      } catch (e) {
+        failure(e);
+      }
+    });
+  /** The first free "Title (my copy)", "(my copy 2)"… so a copy never shares its title with another note. */
+  const copyTitle = (title: string) => {
+    const used = new Set(titles.map((t) => titleKey(t.title)));
+    for (let i = 1; ; i++) {
+      const t = `${title} (my copy${i > 1 ? ` ${i}` : ""})`;
+      if (!used.has(titleKey(t))) return t;
+    }
+  };
+  /** Make a note of what is typed here and keep it up to date with anything typed while that goes on; resolves when the copy holds exactly what the editor holds (nothing awaited after the check). */
+  const copyUntilSettled = async (title: string, then: (copy: Note, stored: Note | null) => void, fetchStored: boolean) => {
+    let sent = mineNow();
+    let copy = await api.createNote({ title, body: sent.body, kind: sent.kind as NoteKind, tags: sent.tags });
+    void qc.invalidateQueries({ queryKey: ["notes"] });
+    for (let round = 0; round < 25; round++) {
+      const stored = fetchStored ? await api.note(noteId) : null;
+      const now = mineNow();
+      if (sameMine(sent, now)) return then(copy, stored);
+      copy = await api.updateNote(copy.id, { body: now.body, kind: now.kind as NoteKind, tags: now.tags, base_rev: copy.rev });
+      sent = now;
+    }
+    throw new Error("You are still typing — your text is in the copy; try again when you stop.");
   };
   /** "Save my text as a new note": the note is gone, so what was typed becomes a note of its own. */
-  const saveAsNew = async () => {
-    if (!editor) return;
-    try {
-      const copy = await api.createNote({ title: titleDraft.current?.trim() || note?.title || "Untitled", body: bodyOf(editor), kind: note?.kind ?? "general", tags: note?.tags ?? [] });
-      saver.discard();
-      titleDraft.current = null;
-      for (const k of ["notes", "note-titles", "note-graph"]) void qc.invalidateQueries({ queryKey: [k] });
-      toast.success(`Your text is kept as “${copy.title}”`);
-      ui.navigate("notes", copy.id);
-    } catch (e) {
-      toast.error((e as Error).message);
-    }
-  };
+  const saveAsNew = () =>
+    exclusive("new", async () => {
+      if (!editor) return;
+      try {
+        await copyUntilSettled(mineNow().title, (copy) => {
+          saver.discard();
+          titleDraft.current = null;
+          for (const k of ["notes", "note-titles", "note-graph"]) void qc.invalidateQueries({ queryKey: [k] });
+          toast.success(`Your text is kept as “${copy.title}”`);
+          ui.navigate("notes", copy.id);
+        }, false);
+      } catch (e) {
+        failure(e);
+      }
+    });
   /** "Restore": the note comes back from the trash under the same id; what was typed is saved on top of it. */
   const restoreDeleted = async () => {
     try {
@@ -775,17 +845,56 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
       toast.error((e as Error).message);
     }
   };
-  const keepCopy = async () => {
-    if (!editor) return;
-    try {
-      const copy = await api.createNote({ title: `${note?.title ?? "Note"} (my copy)`, body: bodyOf(editor), kind: note?.kind ?? "general" });
-      void qc.invalidateQueries({ queryKey: ["notes"] });
-      toast.success(`Your text is kept as “${copy.title}”`);
-      await takeTheirs();
-    } catch (e) {
-      toast.error((e as Error).message);
-    }
-  };
+  const keepCopy = () =>
+    exclusive("copy", async () => {
+      if (!editor) return;
+      try {
+        await copyUntilSettled(copyTitle(mineNow().title), (copy, stored) => {
+          if (stored) showStored(stored);
+          toast.success(`Your text is kept as “${copy.title}”`);
+        }, true);
+      } catch (e) {
+        failure(e);
+      }
+    });
+  /** Delete: the last typed text is stored first, so the trashed note (and Undo) holds it. */
+  const remove = () =>
+    exclusive("delete", async () => {
+      if (!note) return;
+      try {
+        await commitRef.current({ confirmDup: false });
+        if (!(await saver.flush()) && editor) {
+          // offline, refused or in conflict: the latest text could not be stored, so it is kept as a note of its own
+          await api.createNote({ title: `${note.title} (unsaved copy)`, body: bodyOf(editor), kind: note.kind });
+          void qc.invalidateQueries({ queryKey: ["notes"] });
+          toast.warning("Your latest text could not be saved first, so it was kept as a new note");
+        }
+        await api.deleteNote(noteId);
+      } catch (e) {
+        return void toast.error(describeSaveError(e).message);
+      }
+      const late = saver.unsaved; // typed while the delete ran: goes back into the note if it is brought back
+      saver.discard();
+      titleDraft.current = null;
+      for (const k of ["notes", "note-titles", "note-graph", "note-connections"]) void qc.invalidateQueries({ queryKey: [k] });
+      toast(`Deleted “${note.title}”`, {
+        duration: 12_000,
+        action: {
+          label: "Undo",
+          onClick: () =>
+            void api
+              .restoreDeletedNote(noteId)
+              .then(async (back) => {
+                if (late.body !== undefined && late.body.trimEnd() !== back.body.trimEnd()) await api.updateNote(back.id, { ...(late as Partial<Note>), base_rev: back.rev });
+                for (const k of ["notes", "note-titles", "note-graph", "note-connections", "note"]) void qc.invalidateQueries({ queryKey: [k] });
+                ui.navigate("notes", back.id);
+              })
+              .catch((e: Error) => toast.error(e.message)),
+        },
+      });
+      if (pane.onDeleted) pane.onDeleted();
+      else ui.navigate("notes");
+    });
 
   if (!note) return <div className="doc faint">Loading…</div>;
   const M = KIND_META[note.kind];
@@ -851,37 +960,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
           >
             {note.locked ? <LockOpen /> : <Lock />} {note.locked ? "Remove lock" : "Lock"}
           </button>
-          <button
-            className="btn icon sm ghost danger"
-            aria-label="Delete note"
-            onClick={async () => {
-              // no "are you sure": the note goes to the trash and the toast can bring it straight back
-              saver.discard();
-              titleDraft.current = null;
-              try {
-                await api.deleteNote(noteId);
-              } catch (e) {
-                return void toast.error((e as Error).message);
-              }
-              for (const k of ["notes", "note-titles", "note-graph", "note-connections"]) void qc.invalidateQueries({ queryKey: [k] });
-              toast(`Deleted “${note.title}”`, {
-                duration: 12_000,
-                action: {
-                  label: "Undo",
-                  onClick: () =>
-                    void api
-                      .restoreDeletedNote(noteId)
-                      .then((back) => {
-                        for (const k of ["notes", "note-titles", "note-graph", "note-connections"]) void qc.invalidateQueries({ queryKey: [k] });
-                        ui.navigate("notes", back.id);
-                      })
-                      .catch((e: Error) => toast.error(e.message)),
-                },
-              });
-              if (pane.onDeleted) pane.onDeleted();
-              else ui.navigate("notes");
-            }}
-          >
+          <button className="btn icon sm ghost danger" aria-label="Delete note" disabled={resolving !== null} onClick={() => void remove()}>
             <Trash2 />
           </button>
         </span>
@@ -891,16 +970,16 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
           <span className="grow">
             <strong>This note changed somewhere else</strong> (another tab or pane, or a link rename), and your latest edits are not saved yet. Nothing has been overwritten.
           </span>
-          <button className="btn sm primary" onClick={() => void keepCopy()}>
-            Keep mine as a copy
+          <button className="btn sm primary" disabled={resolving !== null} onClick={() => void keepCopy()}>
+            {resolving === "copy" ? "Making a copy…" : "Keep mine as a copy"}
           </button>
           <button className="btn sm" aria-pressed={theirs !== null} onClick={() => void compare()}>
             {theirs === null ? "Compare" : "Hide comparison"}
           </button>
-          <button className="btn sm" onClick={() => void takeTheirs()}>
+          <button className="btn sm" disabled={resolving !== null} onClick={() => void takeTheirs()}>
             Load the new version (drop my edits)
           </button>
-          <button className="btn sm" onClick={() => void saver.overwriteWithMine()}>
+          <button className="btn sm" disabled={resolving !== null} onClick={() => void saver.overwriteWithMine()}>
             Overwrite with mine
           </button>
           {theirs !== null && editor && (
@@ -919,10 +998,10 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
           <span className="grow">
             <strong>This note was deleted elsewhere.</strong> Your text is still here and nothing is retried until you choose.
           </span>
-          <button className="btn sm primary" onClick={() => void saveAsNew()}>
-            Save as new note
+          <button className="btn sm primary" disabled={resolving !== null} onClick={() => void saveAsNew()}>
+            {resolving === "new" ? "Saving…" : "Save as new note"}
           </button>
-          <button className="btn sm" onClick={() => void restoreDeleted()}>
+          <button className="btn sm" disabled={resolving !== null} onClick={() => void restoreDeleted()}>
             Restore
           </button>
         </div>

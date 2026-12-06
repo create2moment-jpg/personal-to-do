@@ -12,3 +12,9 @@ describe("friendly errors", () => {
     expect(friendlyMessage("title is required")).toBe("title is required");
   });
 });
+
+describe("validation messages", () => {
+  it("drops the framework prefix", () => {
+    expect(friendlyMessage("Value error, Dates must fall between the years 2000 and 2100. Check the year.")).toBe("Dates must fall between the years 2000 and 2100. Check the year.");
+  });
+});

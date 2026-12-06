@@ -31,6 +31,7 @@ import { periodLabel } from "../views/GoalsView";
 import { DurationInput } from "./DurationPicker";
 import { ProjectOptions } from "./ProjectOptions";
 import { RepeatPicker } from "./RepeatPicker";
+import { DateField } from "./DateField";
 import { Sheet, StatusDot } from "./primitives";
 import "../styles/planning.css";
 import { errorText } from "../lib/errors";
@@ -46,30 +47,43 @@ export function TaskSheet({ taskId, onClose, onOpenTask }: { taskId: string | nu
 }
 
 function TaskSheetBody({ taskId, onClose, onOpenTask }: { taskId: string; onClose: () => void; onOpenTask: (id: string) => void }) {
-  const qc = useQueryClient();
   const { data: task } = useTask(taskId);
+  if (!task) return <div className="sheet-body faint">Loading…</div>;
+  return <TaskSheetContent key={task.id} task={task} onClose={onClose} onOpenTask={onOpenTask} />;
+}
+
+function TaskSheetContent({ task, onClose, onOpenTask }: { task: Task; onClose: () => void; onOpenTask: (id: string) => void }) {
+  const qc = useQueryClient();
+  const taskId = task.id;
   const { data: subtasks = [] } = useTasks({ parent_id: taskId });
   const { data: goals = [] } = useQuery({ queryKey: ["goals", "flat"], queryFn: api.goalsFlat });
   const { data: sprints = [] } = useSprints();
   const update = useUpdateTask();
   const move = useMoveTask();
-  const [title, setTitle] = useState("");
   const [newSub, setNewSub] = useState("");
   const titleRef = useRef<HTMLTextAreaElement>(null);
 
-  useEffect(() => {
-    if (task) setTitle(task.title);
-  }, [task?.title]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Title, area and tags save a moment after you stop typing, like the description (see TaskTextFields).
+  const [ident, setIdent] = useState({ title: task.title, area: task.area ?? "", tags: task.tags.join(" ") });
+  const onServer = useRef(ident);
+  const autosave = useAutosave(ident, async (v) => {
+    const changes: Partial<Task> = {};
+    if (v.title.trim() && v.title !== onServer.current.title) changes.title = v.title;
+    if (v.area !== onServer.current.area) changes.area = v.area.trim() || null;
+    if (v.tags !== onServer.current.tags) changes.tags = v.tags.split(/[\s,]+/).filter(Boolean);
+    if (!Object.keys(changes).length) return;
+    onServer.current = { ...onServer.current, ...v, title: changes.title ?? onServer.current.title };
+    const saved = await api.updateTask(task.id, changes, JSON.stringify(changes).length < 60_000);
+    qc.setQueryData<Task>(keys.task(task.id), saved);
+    invalidateTasks(qc);
+  });
+  const { title } = ident;
 
-  // Once the task has loaded, put the cursor in the title (unless focus already went to a field).
-  const loaded = !!task;
+  // The cursor goes to the title (unless focus already went to a field).
   useEffect(() => {
-    if (!loaded) return;
     const a = document.activeElement;
     if (!a || a === document.body || (a instanceof HTMLElement && a.classList.contains("sheet"))) titleRef.current?.focus({ preventScroll: true });
-  }, [loaded]);
-
-  if (!task) return <div className="sheet-body faint">Loading…</div>;
+  }, []);
 
   const save = (changes: Partial<Task>) => update.mutate({ id: task.id, changes });
   const field = <K extends keyof Task>(k: K) => ({
@@ -130,10 +144,10 @@ function TaskSheetBody({ taskId, onClose, onOpenTask }: { taskId: string; onClos
           rows={Math.min(4, Math.ceil(title.length / 38) || 1)}
           value={title}
           aria-label="Title"
-          onChange={(e) => setTitle(e.target.value.replace(/\n/g, ""))}
+          onChange={(e) => setIdent({ ...ident, title: e.target.value.replace(/\n/g, "") })}
           onBlur={() => {
-            if (!title.trim()) setTitle(task.title); // the server keeps the old title: show it, not a blank
-            else if (title !== task.title) save({ title });
+            if (!title.trim()) setIdent({ ...ident, title: onServer.current.title }); // the server keeps the old title: show it, not a blank
+            else autosave.flush();
           }}
           onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), titleRef.current?.blur())}
         />
@@ -162,15 +176,11 @@ function TaskSheetBody({ taskId, onClose, onOpenTask }: { taskId: string; onClos
           </select>
 
           <Label icon={CalendarClock} text="Scheduled" />
-          <input
-            type="date"
-            className="input"
-            {...field("scheduled_date")}
-            onChange={(e) =>
-              move.mutate(
-                e.target.value ? { id: task.id, scheduled_date: e.target.value } : { id: task.id, unschedule: true },
-                { onSuccess: (t) => qc.setQueryData<Task>(keys.task(t.id), t) },
-              )
+          <DateField
+            label="Scheduled date"
+            value={task.scheduled_date}
+            onCommit={(v) =>
+              move.mutate(v ? { id: task.id, scheduled_date: v } : { id: task.id, unschedule: true }, { onSuccess: (t) => qc.setQueryData<Task>(keys.task(t.id), t) })
             }
           />
 
@@ -199,7 +209,7 @@ function TaskSheetBody({ taskId, onClose, onOpenTask }: { taskId: string; onClos
           )}
 
           <Label icon={AlarmClock} text="Due" />
-          <input type="date" className="input" {...field("due_date")} onChange={(e) => save({ due_date: e.target.value || null })} />
+          <DateField label="Due date" value={task.due_date} onCommit={(v) => save({ due_date: v })} />
 
           <Label icon={Clock} text="Estimate" />
           <DurationInput label="Estimate" value={task.estimate_minutes} onSave={(m) => save({ estimate_minutes: m })} />
@@ -255,16 +265,10 @@ function TaskSheetBody({ taskId, onClose, onOpenTask }: { taskId: string; onClos
           </select>
 
           <Label icon={MapPin} text="Area" />
-          <input className="input" placeholder="e.g. Work, Home" {...field("area")} onBlur={(e) => save({ area: e.target.value || null })} />
+          <input className="input" placeholder="e.g. Work, Home" aria-label="Area" value={ident.area} onChange={(e) => setIdent({ ...ident, area: e.target.value })} onBlur={autosave.flush} />
 
           <Label icon={Hash} text="Tags" />
-          <input
-            className="input"
-            placeholder="space separated"
-            defaultValue={task.tags.join(" ")}
-            key={task.tags.join(" ")}
-            onBlur={(e) => save({ tags: e.target.value.split(/[\s,]+/).filter(Boolean) })}
-          />
+          <input className="input" placeholder="space separated" aria-label="Tags" value={ident.tags} onChange={(e) => setIdent({ ...ident, tags: e.target.value })} onBlur={autosave.flush} />
 
           <Label icon={Repeat} text="Repeats" />
           <RepeatPicker

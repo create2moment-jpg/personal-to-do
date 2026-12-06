@@ -1,5 +1,6 @@
 /** Server messages are written for logs; people get a plain sentence with a next step. */
 export function friendlyMessage(message: string): string {
+  message = message.replace(/^Value error, /, "");
   const blocked = /^blocked by unfinished dependency: ['"](.+)['"]$/.exec(message);
   if (blocked) return `Can't complete this yet: it is waiting on “${blocked[1]}”. Finish that one first, or remove the dependency.`;
   if (message === "dependency would create a cycle") return "That would make two tasks wait on each other. Pick a different task.";

@@ -6,8 +6,10 @@ Grammar (tokens may appear anywhere, order-independent):
     !1 .. !4        priority
     ~30m / ~2h      estimate (also ~1h30m)
     @today @tomorrow @mon..@sun @2026-12-01   schedule for a day
-    @next week · @in 3 days · @dec 15 · @dec 15 2027 · @15.12 · @15.12.2027
-    @mon 14:00 · @tomorrow 9am · @9:30pm      (a time also timeboxes the task)
+    Dates and times use the one shared grammar in ``dategrammar`` (also read by the command menu).
+    every 2 weeks from completion   count the next repeat from the day it is finished
+    @next week · @next mon · @in 3 days · @dec 15 · @dec 15 2027 · @15.12 · @15.12.2027
+    @mon 14:00 · @tomorrow 9am · @tomorrow at 3pm · @9:30pm      (a time also timeboxes the task)
     due:2026-12-01  due date; takes the same dates as @ (due:fri, due:dec 20, due:next week)
     +project-name   project hint (resolved by the application layer)
     idea: ...       prefix → goes to the Ideas inbox as a note
@@ -29,9 +31,10 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from datetime import date, timedelta
+from datetime import date
 from enum import Enum
 
+from ppos.domain.dategrammar import TIMEISH_RE, WEEKDAYS, clock_time, date_phrase, resolve_day
 from ppos.domain.meetings import Recurrence
 from ppos.domain.tasks import Priority
 from ppos.shared.errors import ValidationError
@@ -59,126 +62,13 @@ class ParsedCapture:
     start_time: str | None = None  # HH:MM for calls and meetings
     recurrence: Recurrence | None = None  # meetings only
     unparsed: list[str] = field(default_factory=list)  # @tokens a task capture did not understand
+    from_completion: bool = False  # a repeating task counted from the day it is finished
 
 
-_WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 _EST_RE = re.compile(r"^~(?:(\d+)h)?(?:(\d+)m)?$")
 _PREFIX_RE = re.compile(r"^\s*(idea|note|task|call|meeting|mtg)\s*:\s*", re.IGNORECASE)
 _HHMM_RE = re.compile(r"^@([01]?\d|2[0-3]):([0-5]\d)$")
-
-
-def resolve_day(word: str, today: date) -> date | None:
-    word = word.lower()
-    if word == "today":
-        return today
-    if word in ("tomorrow", "tmr", "tmrw"):
-        return today + timedelta(days=1)
-    if word[:3] in _WEEKDAYS and len(word) <= 9:
-        target = _WEEKDAYS.index(word[:3])
-        delta = (target - today.weekday()) % 7 or 7  # always the *next* such day
-        return today + timedelta(days=delta)
-    try:
-        return date.fromisoformat(word)
-    except ValueError:
-        return None
-
-
-_MONTH_NAMES = (
-    "january", "february", "march", "april", "may", "june", "july", "august",
-    "september", "october", "november", "december",
-)  # fmt: skip
-_MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
-_TIME_RE = re.compile(r"^([01]?\d|2[0-3]):([0-5]\d)$")
-_CLOCK_RE = re.compile(r"^(\d{1,2})(?::([0-5]\d))?(am|pm)?$")
-_YEAR_RE = re.compile(r"^(20\d{2})$")
-_TIMEISH_RE = re.compile(
-    r"^(\d{1,2}:\d{1,2}\w*|\d{1,2}(am|pm)\w*|\d{4}\w*)$"
-)  # looks like a time or year
-
-
-def clock_time(word: str) -> str | None:
-    """'14:00', '9:30', '9am', '2pm', '9:30pm' -> 'HH:MM'. A bare number is not a time."""
-    m = _CLOCK_RE.match(word.lower())
-    if not m or not (m.group(2) or m.group(3)):
-        return None
-    hour, minute, half = int(m.group(1)), int(m.group(2) or 0), m.group(3)
-    if half:
-        if not 1 <= hour <= 12:
-            return None
-        hour = hour % 12 + (12 if half == "pm" else 0)
-    elif hour > 23:
-        return None
-    return f"{hour:02d}:{minute:02d}"
-
-
-def _on_or_after(month: int, day: int, today: date) -> date | None:
-    """The next occurrence of month/day (this year, else next); None for an impossible date."""
-    for year in (today.year, today.year + 1):
-        try:
-            d = date(year, month, day)
-        except ValueError:
-            return None
-        if d >= today:
-            return d
-    return None
-
-
-def _date_phrase(
-    word: str, rest: list[str], today: date, allow_time: bool = True
-) -> tuple[date, str | None, int] | None:
-    """A date written with one or more words: ``word`` is the first (without its ``@`` / ``due:``)
-    and ``rest`` the tokens after it. One grammar serves ``@`` and ``due:``.
-
-    Returns (day, start time, tokens used including the first): ``@next week`` (the Monday),
-    ``@in 3 days``, ``@dec 15`` / ``@dec 15 2027``, ``@15.12`` / ``@15.12.2027``, a weekday or
-    ISO date, each optionally followed by a start time (``14:00``, ``9am``) when ``allow_time``.
-    """
-    word = word.lower()
-    nxt = [r.lower() for r in rest]
-    day: date | None = None
-    used = 1
-    if word == "next" and nxt[:1] == ["week"]:
-        day, used = today + timedelta(days=7 - today.weekday()), 2
-    elif (
-        word == "in"
-        and len(nxt) >= 2
-        and nxt[0].isdigit()
-        and (unit := nxt[1].rstrip("s")) in ("day", "week")
-    ):
-        day, used = today + timedelta(days=int(nxt[0]) * (7 if unit == "week" else 1)), 3
-    elif m := re.fullmatch(r"(\d{1,2})\.(\d{1,2})\.?(\d{4})?", word):
-        try:
-            if m.group(3):
-                day = date(int(m.group(3)), int(m.group(2)), int(m.group(1)))
-            else:
-                day = _on_or_after(int(m.group(2)), int(m.group(1)), today)
-        except ValueError:
-            day = None
-    elif (
-        len(word) >= 3
-        and word[:3] in _MONTHS
-        and any(name.startswith(word) for name in _MONTH_NAMES)
-        and nxt
-        and (dm := re.fullmatch(r"(\d{1,2})(?:st|nd|rd|th)?", nxt[0]))
-    ):
-        month_no, dom = _MONTHS.index(word[:3]) + 1, int(dm.group(1))
-        used = 2
-        if len(nxt) > 1 and (ym := _YEAR_RE.match(nxt[1])):
-            used = 3
-            try:
-                day = date(int(ym.group(1)), month_no, dom)
-            except ValueError:
-                day = None
-        else:
-            day = _on_or_after(month_no, dom, today)
-    else:
-        day = resolve_day(word, today)
-    if day is None:
-        return None
-    start: str | None = None
-    if allow_time and len(rest) > used - 1 and (t := clock_time(rest[used - 1])):
-        start, used = t, used + 1
-    return day, start, used
+_WEEKDAYS = WEEKDAYS
 
 
 def parse_capture(text: str, today: date) -> ParsedCapture:
@@ -195,10 +85,14 @@ def parse_capture(text: str, today: date) -> ParsedCapture:
         return _parse_meeting(text, today)
 
     repeat: Recurrence | None = None
+    from_completion = False
+    unflagged: list[str] = []
     if kind == CaptureKind.TASK:
         text, repeat = _task_repeat(text)
+        text, from_completion, unflagged = _from_completion(text, repeat is not None)
 
-    result = ParsedCapture(kind=kind, title="")
+    result = ParsedCapture(kind=kind, title="", from_completion=from_completion)
+    result.unparsed.extend(unflagged)
     words: list[str] = []
     tokens = text.split()
     skip = 0
@@ -216,7 +110,7 @@ def parse_capture(text: str, today: date) -> ParsedCapture:
             continue
         is_due = lower.startswith("due:")
         if (is_due or lower.startswith("@")) and (
-            phrase := _date_phrase(
+            phrase := date_phrase(
                 token[4:] if is_due else token[1:], tokens[i + 1 :], today, not is_due
             )
         ):
@@ -241,7 +135,7 @@ def parse_capture(text: str, today: date) -> ParsedCapture:
         else:
             if (lower.startswith("@") and len(token) > 1) or lower.startswith("due:"):
                 result.unparsed.append(token)  # left in the title, and flagged to the user
-            elif i == after_date and _TIMEISH_RE.match(lower):
+            elif i == after_date and TIMEISH_RE.match(lower):
                 # A time or year right after a date that the date did not take (``@dec 15 25:00``):
                 # keep it visible instead of leaving a half-understood date behind.
                 result.unparsed.append(token)
@@ -249,6 +143,20 @@ def parse_capture(text: str, today: date) -> ParsedCapture:
     result.title = " ".join(words).strip()
     result.recurrence = repeat
     return result
+
+
+_FROM_COMPLETION_RE = re.compile(r"\s*\b(?:from|after)\s+completion\b", re.IGNORECASE)
+
+
+def _from_completion(text: str, has_repeat: bool) -> tuple[str, bool, list[str]]:
+    """``every 2 weeks from completion``: count the next one from the day it is finished. Without
+    a repeat the words mean nothing, so they stay in the title and are flagged."""
+    m = _FROM_COMPLETION_RE.search(text)
+    if not m:
+        return text, False, []
+    if not has_repeat:
+        return text, False, [m.group(0).strip()]
+    return (text[: m.start()] + " " + text[m.end() :]).strip(), True, []
 
 
 def _task_repeat(text: str) -> tuple[str, Recurrence | None]:

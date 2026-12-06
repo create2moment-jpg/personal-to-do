@@ -24,7 +24,7 @@ from urllib.parse import unquote
 
 from ppos.application.notes import NoteService
 from ppos.application.ports import NoteQuery
-from ppos.domain.boards import MAX_IMAGE
+from ppos.domain.boards import MAX_IMAGE, image_ext
 from ppos.domain.notes import Note, NoteKind
 from ppos.domain.wikilinks import retarget_links, title_key
 from ppos.shared.errors import ValidationError
@@ -33,6 +33,7 @@ from ppos.shared.text import decode_text
 MAX_ARCHIVE = 50 * 1024 * 1024
 MAX_FILE = 2 * 1024 * 1024
 MAX_FILES = 5000
+MAX_PICTURES_TOTAL = 200 * 1024 * 1024
 FOLDERS = {
     NoteKind.GENERAL: "Notes",
     NoteKind.JOURNAL: "Journal",
@@ -53,8 +54,9 @@ _IMAGE_EXT = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
 _API_FILE = re.compile(r"!\[([^\]]*)\]\(/api/notes/files/([0-9a-f]{64}\.(?:png|jpg|gif|webp))\)")
 _MD_IMAGE = re.compile(r"!\[([^\]]*)\]\(([^)\s]+?)(\s+\"[^\"]*\")?\)")
 _EMBED_IMAGE = re.compile(
-    r"!\[\[([^\]|#]+?\.(?:png|jpe?g|gif|webp))(?:\|[^\]]*)?\]\]", re.IGNORECASE
+    r"!\[\[([^\]|#]+?\.(?:png|jpe?g|gif|webp))(?:\|([^\]]*))?\]\]", re.IGNORECASE
 )
+_SIZE = re.compile(r"\d+(?:x\d+)?")
 NEWER_GRACE = timedelta(seconds=2)
 _ESCAPED_LINK = re.compile(r"\\\[\\\[(.+?)\\\]\\\]")
 _ESCAPED_CALLOUT = re.compile(r"^((?:>[ \t]?)+)\\\[!([A-Za-z]+)\\\]", re.MULTILINE)
@@ -138,6 +140,21 @@ def to_markdown(n: Note, body: str | None = None, aliases: list[str] | None = No
         f"{key('updated')}: {n.updated_at.isoformat()}",
     ]
     lines.append(f"ppos_id: {n.id}")
+    # which plain keys above are ours: on import only these are the note's own data; a `date:`
+    # (or any other key) the person wrote themselves is theirs and stays in the note
+    written = [
+        name
+        for name, on in (
+            ("title", True),
+            ("kind", True),
+            ("date", bool(n.note_date)),
+            ("starred", n.starred),
+            ("created", True),
+            ("updated", True),
+        )
+        if on and key(name) == name
+    ]
+    lines.append(f"ppos_keys: [{', '.join(written)}]")
     extra = [b for b in user if b[0] != "tags" and not (b[0] or "").startswith("ppos_")]
     if aliases:  # the real title, when the file name had to differ from it
         kept = [b for b in extra if b[0] in ("aliases", "alias")]
@@ -256,6 +273,33 @@ def _when(value: object) -> datetime | None:
     return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
 
 
+def _front_signature(body: str) -> tuple[dict[str, object], str]:
+    """A body as its front-matter *data* (not its layout: order, quoting, list style) and its text.
+    Tags are left out (they merge into the note's tags) and so are our own ``ppos_*`` keys."""
+    own, rest = split_front(obsidian_body(body))
+    meta = parse_markdown(own)[0] if own else {}
+    return {
+        k: v for k, v in meta.items() if k != "tags" and not k.startswith("ppos_")
+    }, rest.strip()
+
+
+def _same_note(current: Note, e: _Entry) -> bool:
+    """Would importing this file change the note? Not when only the front matter's layout differs
+    (an export re-quotes and reorders it) and the file brings no new title, kind, date or tag."""
+    if current.title != e.title or current.kind != e.kind:
+        return False
+    if e.note_date and e.note_date != current.note_date:
+        return False
+    effective = {
+        *current.tags,
+        *clean_tags(_as_list(parse_markdown(split_front(current.body)[0])[0].get("tags"))),
+        *inline_tags(current.body),
+    }
+    if not set(e.tags) <= effective:
+        return False
+    return _front_signature(current.body) == _front_signature(e.body)
+
+
 class VaultService:
     def __init__(self, notes: NoteService) -> None:
         self._notes = notes
@@ -267,7 +311,9 @@ class VaultService:
         buf = io.BytesIO()
         used: set[str] = set()
         paths: dict[str, tuple[str, str]] = {}  # note id -> (path, file stem)
-        for n in sorted(notes, key=lambda x: x.created_at):
+        # find() lists ties newest insert first: reversed + a stable sort = creation order.
+        notes = sorted(reversed(notes), key=lambda x: x.created_at)
+        for n in notes:
             folder = FOLDERS.get(n.kind, "Notes")
             base = f"{folder}/{file_name(n.title)}"
             path, i = f"{base}.md", 2
@@ -282,7 +328,7 @@ class VaultService:
             stem_for.setdefault(title_key(n.title), paths[n.id][1])
         pictures: dict[str, bytes] = {}
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
-            for n in sorted(notes, key=lambda x: x.created_at):
+            for n in notes:
                 path, stem = paths[n.id]
                 body = retarget_links(n.body, lambda t: stem_for.get(title_key(t)))
                 body = self._pictures_out(body, pictures)
@@ -351,6 +397,8 @@ class VaultService:
                 and i.file_size <= MAX_IMAGE
             ]
             result.attachments_skipped = len(visible) - len(members) - len(images)
+            if sum(i.file_size for i in images) > MAX_PICTURES_TOTAL:
+                raise ValidationError("the pictures in the archive add up to too much data")
             if len(members) > MAX_FILES:
                 raise ValidationError(f"at most {MAX_FILES} notes per import")
             if sum(i.file_size for i in members) > MAX_ARCHIVE * 4:
@@ -412,9 +460,17 @@ class VaultService:
             ours = (
                 "ppos_id" in meta
             )  # a file we wrote: our keys are ours unless a ppos_<key> says otherwise
+            # the plain keys we wrote (newer exports list them in ppos_keys; older ones wrote all)
+            owned = (
+                set(_as_list(meta.get("ppos_keys")))
+                if "ppos_keys" in meta
+                else {"title", "kind", "date", "created", "updated", "starred"}
+                if ours
+                else {"title", "kind"}
+            )
 
-            def mine(name: str, _meta: dict[str, object] = meta, _ours: bool = ours) -> bool:
-                return f"ppos_{name}" not in _meta and (_ours or name in ("title", "kind", "tags"))
+            def mine(name: str, _meta: dict[str, object] = meta, _owned: set[str] = owned) -> bool:
+                return f"ppos_{name}" not in _meta and name in _owned
 
             def val(name: str, _meta: dict[str, object] = meta) -> object:
                 return _meta.get(f"ppos_{name}") or _meta.get(name)
@@ -446,8 +502,7 @@ class VaultService:
                     note_date = None
             consumed = {
                 "tags",
-                *(k for k in ("title", "kind") if mine(k)),
-                *(k for k in ("date", "created", "updated", "starred") if ours and mine(k)),
+                *(k for k in ("title", "kind", "date", "created", "updated", "starred") if mine(k)),
             }
             if kind == NoteKind.JOURNAL and note_date and not ours:
                 consumed.add("date")
@@ -473,7 +528,9 @@ class VaultService:
             tags = clean_tags([*_as_list(meta.get("tags")), *inline_tags(body)])
             nid = str(meta["ppos_id"]) if meta.get("ppos_id") else None
             starred = (
-                str(val("starred") or "").lower() == "true" if ours and mine("starred") else False
+                str(val("starred") or "").lower() == "true"
+                if mine("starred") or "ppos_starred" in meta
+                else False
             )
             entries.append(
                 _Entry(
@@ -485,7 +542,9 @@ class VaultService:
                     kind,
                     tags,
                     nid,
-                    file_updated=_when(val("updated")) if ours and mine("updated") else None,
+                    file_updated=_when(val("updated"))
+                    if mine("updated") or "ppos_updated" in meta
+                    else None,
                     starred=starred,
                     note_date=note_date,
                 )
@@ -526,10 +585,7 @@ class VaultService:
                 result.errors.append(f"{e.path}: the note is locked, not updated")
                 e.action = "skip-error"
                 return
-            if (current.title, obsidian_body(current.body).strip()) == (
-                e.title,
-                obsidian_body(e.body).strip(),
-            ):
+            if _same_note(current, e):
                 result.skipped.append(e.title)
                 e.action = "skip"
                 return
@@ -610,7 +666,12 @@ class VaultService:
         out: dict[str, str] = {}
         for path, data in pictures.items():
             if dry_run:
-                out[path] = path
+                try:
+                    image_ext(data)  # the type comes from the bytes: a fake .png is not a picture
+                except ValidationError:
+                    result.attachments_skipped += 1
+                else:
+                    out[path] = path
                 continue
             try:
                 out[path] = self._notes.save_attachment(data)
@@ -641,6 +702,11 @@ class VaultService:
         def embed(m: re.Match[str]) -> str:
             name = find(m.group(1))
             alt = m.group(1).rsplit("/", 1)[-1].rsplit(".", 1)[0]
+            spec = (m.group(2) or "").strip()
+            if (
+                spec
+            ):  # `|300` is a width (Obsidian writes it as `![alt|300](…)`); other text is the alt
+                alt = f"{alt}|{spec}" if _SIZE.fullmatch(spec) else spec
             return f"![{alt}](/api/notes/files/{name})" if name else m.group(0)
 
         def md_image(m: re.Match[str]) -> str:
@@ -659,6 +725,12 @@ class VaultService:
             changes: dict[str, object] = {"title": e.title, "body": e.body, "kind": e.kind}
             if e.tags:
                 changes["tags"] = sorted({*current.tags, *e.tags})
+            if (
+                e.note_date
+                and e.note_date != current.note_date
+                and (e.kind != NoteKind.JOURNAL or self._notes.journal_for(e.note_date) is None)
+            ):
+                changes["note_date"] = e.note_date
             self._notes.update(current.id, changes, force_snapshot=True)
             by_id[current.id] = self._notes.get(current.id)
             return

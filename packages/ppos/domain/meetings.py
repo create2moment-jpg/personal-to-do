@@ -47,6 +47,7 @@ class MeetingSeries:
     notes: str = ""
     source: str = "ics"  # ics | app (created in the app, with a plan)
     plan: dict[str, object] | None = None
+    people_ids: list[str] = field(default_factory=list)  # linked to every occurrence
 
 
 @dataclass

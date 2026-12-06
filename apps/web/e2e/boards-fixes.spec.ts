@@ -183,6 +183,7 @@ test("boards work from the keyboard: items are named, arrows move between them, 
   await page.keyboard.press("ArrowLeft");
   await expect(alpha).toBeFocused();
   await page.keyboard.press("ArrowRight");
+  await expect(beta).toBeFocused();
 
   // Enter edits; focus comes back to the item afterwards
   await page.keyboard.press("Enter");
@@ -249,4 +250,180 @@ test("a screen whose app file cannot load shows a message with Reload instead of
   await page.unroute("**/assets/NotesView-*");
   await page.goto("/#/today");
   await expect(page.getByRole("link", { name: "Skip to content" })).toBeAttached();
+});
+
+// ---- third QA round: typed text is never lost, in any of these races
+
+const boardId = (page: Page) => page.url().split("/boards/")[1]!.split(/[?#]/)[0]!;
+type Item = { id: string; kind: string; text: string; updated_at: string };
+const serverItems = async (page: Page): Promise<Item[]> => ((await (await page.request.get(`/api/boards/${boardId(page)}`)).json()) as { items: Item[] }).items;
+const wholeItem = (id: string, kind: string, x: number, y: number, w: number, h: number, text: string, extra: object = {}) => ({ id, kind, x, y, w, h, z: 1, text, color: kind === "sticky" ? "yellow" : null, style: {}, ref_type: null, ref_id: null, from_id: null, to_id: null, ...extra });
+const seed = async (page: Page, upserts: object[]) => {
+  await page.request.post(`/api/boards/${boardId(page)}/changes`, { data: { upserts, deletes: [] } });
+  await page.request.patch(`/api/boards/${boardId(page)}`, { data: { viewport: { x: 0, y: 0, zoom: 1 } } });
+  await page.reload();
+};
+const clickAway = async (page: Page) => {
+  const box = (await canvas(page).boundingBox())!;
+  await page.mouse.click(box.x + box.width - 60, box.y + box.height - 60);
+};
+
+test("B4: text typed while a conflicting save is in flight is kept", async ({ context, page }) => {
+  await page.setViewportSize({ width: 1500, height: 950 });
+  await newBoard(page, "In flight");
+  await seed(page, [wholeItem("s1", "sticky", 200, 200, 200, 140, "S1")]);
+  const other = await context.newPage();
+  await other.setViewportSize({ width: 1500, height: 950 });
+  await other.goto(page.url());
+  await other.locator("[data-item=s1]").dblclick();
+  await other.getByLabel("Edit text").fill("S1 other tab");
+  await clickAway(other);
+  await saved(other);
+
+  // tab A is still on the old text; its saves take 1.5 s to answer
+  await page.route("**/api/boards/*/changes", async (route) => {
+    await new Promise((r) => setTimeout(r, 1500));
+    await route.continue();
+  });
+  await page.locator("[data-item=s1]").dblclick();
+  await page.getByLabel("Edit text").fill("S1 FIRST");
+  await clickAway(page); // the save is on its way ...
+  await page.locator("[data-item=s1]").dblclick();
+  await page.getByLabel("Edit text").fill("S1 FIRST SECOND");
+  await clickAway(page); // ... and this is typed while it is in flight
+  await expect(page.getByText(/edited in two places/i)).toBeVisible({ timeout: 10_000 });
+  await saved(page);
+  const texts = (await serverItems(page)).map((i) => i.text).join(" | ");
+  expect(texts).toContain("S1 other tab");
+  expect(texts).toContain("S1 FIRST SECOND");
+  await expect(page.locator(".b-sticky", { hasText: "S1 FIRST SECOND" })).toHaveCount(1);
+});
+
+test("B1: an arrow label typed in a conflict is kept next to the arrow, and Use mine applies it", async ({ context, page }) => {
+  await page.setViewportSize({ width: 1500, height: 950 });
+  await newBoard(page, "Arrow label");
+  await seed(page, [
+    wholeItem("s1", "sticky", 100, 150, 180, 120, "S1"),
+    wholeItem("s2", "sticky", 500, 150, 180, 120, "S2"),
+    wholeItem("c1", "connector", 0, 0, 0, 0, "label", { z: 3, from_id: "s1", to_id: "s2", style: { end: "arrow" } }),
+  ]);
+  const hit = (await page.locator("[data-item=c1] line.hit").boundingBox())!;
+  await page.mouse.dblclick(hit.x + hit.width / 2, hit.y + hit.height / 2);
+  await expect(page.getByLabel("Edit text")).toBeVisible();
+  // the other tab renames the arrow meanwhile
+  const c1 = (await serverItems(page)).find((i) => i.id === "c1")!;
+  await page.request.post(`/api/boards/${boardId(page)}/changes`, { data: { upserts: [{ id: "c1", base: c1.updated_at, text: "label from B", base_values: { text: "label" } }], deletes: [] } });
+  await page.getByLabel("Edit text").fill("IMPORTANT label typed in A");
+  await page.keyboard.press("Enter");
+  await expect(page.getByText(/edited in two places/i)).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByText("in a note next to the arrow")).toBeVisible();
+  await saved(page);
+  expect((await serverItems(page)).map((i) => i.text)).toEqual(expect.arrayContaining(["label from B", "IMPORTANT label typed in A"]));
+  await page.getByRole("button", { name: "Use mine instead" }).click();
+  await saved(page);
+  const after = await serverItems(page);
+  expect(after.find((i) => i.id === "c1")!.text).toBe("IMPORTANT label typed in A");
+  expect(after.filter((i) => i.kind === "text")).toHaveLength(0);
+  void context;
+});
+
+test("B2: undo only reverts what this tab did, never another tab's work", async ({ context, page }) => {
+  await page.setViewportSize({ width: 1500, height: 950 });
+  await newBoard(page, "Undo");
+  await seed(page, [wholeItem("s1", "sticky", 150, 150, 200, 140, "S1"), wholeItem("s2", "sticky", 550, 150, 200, 140, "S2")]);
+  await page.locator("[data-item=s1]").dblclick();
+  await page.getByLabel("Edit text").fill("S1 typed in A");
+  await clickAway(page);
+  await saved(page);
+
+  const other = await context.newPage();
+  await other.setViewportSize({ width: 1500, height: 950 });
+  await other.goto(page.url());
+  await other.locator("[data-item=s2]").dblclick();
+  await other.getByLabel("Edit text").fill("S2 typed in B");
+  await clickAway(other);
+  await addSticky(other, 700, 600, "created in B");
+  await saved(other);
+
+  // A picks the changes up by itself, then undoes twice
+  await expect(page.locator(".b-sticky", { hasText: "created in B" })).toBeVisible({ timeout: 20_000 });
+  await clickAway(page);
+  await page.keyboard.press("Control+z");
+  await page.keyboard.press("Control+z");
+  await saved(page);
+  const texts = (await serverItems(page)).map((i) => i.text);
+  expect(texts).toEqual(expect.arrayContaining(["S2 typed in B", "created in B"]));
+  expect(texts).not.toContain("S1 typed in A"); // A's own edit was undone
+  await expect(page.locator(".b-sticky", { hasText: "created in B" })).toHaveCount(1);
+});
+
+test("B3: a tab that closed with unsaved text leaves its own outbox; another tab's save does not clear it", async ({ context, page }) => {
+  await page.setViewportSize({ width: 1500, height: 950 });
+  await newBoard(page, "Outboxes");
+  await seed(page, [wholeItem("s1", "sticky", 150, 150, 200, 140, "S1"), wholeItem("s2", "sticky", 550, 150, 200, 140, "S2")]);
+  const url = page.url();
+  // tab A cannot reach the server and has unsaved text
+  await page.route("**/api/boards/*/changes", (route) => route.abort("connectionreset"));
+  await page.locator("[data-item=s1]").dblclick();
+  await page.getByLabel("Edit text").fill("S1 typed in A, not saved");
+  await clickAway(page);
+  await expect(page.locator(".board-save")).toHaveText(/not saved|error|retry/i, { timeout: 10_000 });
+  // tab B saves something else on the same board
+  const other = await context.newPage();
+  await other.setViewportSize({ width: 1500, height: 950 });
+  await other.goto(url);
+  await other.locator("[data-item=s2]").dblclick();
+  await other.getByLabel("Edit text").fill("S2 typed in B");
+  await clickAway(other);
+  await saved(other);
+  const keys = await other.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("ppos-board-outbox:")));
+  expect(keys.length).toBe(1); // A's outbox is still there after B's save
+  await page.unroute("**/api/boards/*/changes");
+  await page.close(); // A goes away (its unload save cannot reach the server either way)
+  // a third tab replays what A left behind
+  const third = await context.newPage();
+  await third.setViewportSize({ width: 1500, height: 950 });
+  await third.goto(url);
+  await expect(third.locator(".b-sticky", { hasText: "S1 typed in A, not saved" })).toBeVisible({ timeout: 15_000 });
+  await saved(third);
+  const texts = (await serverItems(third)).map((i) => i.text);
+  expect(texts).toEqual(expect.arrayContaining(["S1 typed in A, not saved", "S2 typed in B"]));
+});
+
+test("a board that cannot be loaded says so and loads again with Try again", async ({ page }) => {
+  await newBoard(page, "Load retry");
+  const url = page.url();
+  await page.route("**/api/boards/*", (route) => (route.request().method() === "GET" && !route.request().url().includes("files") ? route.abort("connectionreset") : route.continue()), { times: 6 });
+  await page.goto("/#/boards");
+  await page.goto(url);
+  await page.reload();
+  await expect(page.getByRole("alert", { name: "Board not loaded" })).toBeVisible({ timeout: 15_000 });
+  await page.unroute("**/api/boards/*");
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(canvas(page)).toBeVisible();
+});
+
+test("keyboard: Page Down reaches arrows and comments, and Delete leaves focus on a neighbour", async ({ page }) => {
+  await page.setViewportSize({ width: 1500, height: 950 });
+  await newBoard(page, "Keys");
+  await seed(page, [
+    wholeItem("s1", "sticky", 100, 150, 180, 120, "S1"),
+    wholeItem("s2", "sticky", 500, 150, 180, 120, "S2"),
+    wholeItem("c1", "connector", 0, 0, 0, 0, "the arrow", { z: 3, from_id: "s1", to_id: "s2", style: { end: "arrow" } }),
+  ]);
+  await page.locator("[data-item=s1]").focus();
+  await page.keyboard.press("PageDown"); // s2
+  await page.keyboard.press("PageDown"); // the arrow
+  await expect(page.locator("[data-item=c1]")).toBeFocused();
+  await expect(page.locator("[data-item=c1]")).toHaveAttribute("aria-label", /Arrow from .* to .*: the arrow/);
+  await page.keyboard.press("Enter"); // edit the label from the keyboard
+  await expect(page.getByLabel("Edit text")).toBeVisible();
+  await page.getByLabel("Edit text").fill("renamed by keyboard");
+  await page.keyboard.press("Enter");
+  await saved(page);
+  expect((await serverItems(page)).find((i) => i.id === "c1")!.text).toBe("renamed by keyboard");
+  // Delete: focus goes to a neighbour, not to the page
+  await page.locator("[data-item=s2]").focus();
+  await page.keyboard.press("Delete");
+  await expect(page.locator("[data-item=s1]")).toBeFocused();
 });

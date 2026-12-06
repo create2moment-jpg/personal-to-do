@@ -1,22 +1,18 @@
-"""Claim-level checks: does the cited source say what the sentence says?
+"""Structural checks on an answer's citations and numbers.
 
-Deliberately lexical, deterministic and explainable — no model involved. A lexical
-check can *catch* many unsupported claims (a negation that the source doesn't have, a
-number, date or name that isn't there, a role or verdict word nobody wrote) but it can
-never *prove* a claim true. So a sentence that passes is only "cites a source and
-nothing obviously contradicts it"; the app shows the best-matching source sentence so a
-person can verify, and never says a claim is verified.
+A word-matching check cannot tell a correct sentence from a fabricated one (measured on
+unseen cases it was wrong both ways), so this module no longer renders a verdict on what
+a sentence *says*. It reports only what can be established reliably:
 
-How a claim is checked (every step has a human-readable reason):
+- a factual sentence with no valid citation ("uncited");
+- a citation to a source that does not exist ("invalid citation");
+- a number, date or time in the sentence that appears in none of the cited sources, after
+  normalising (03 = 3, "fifty" = 50, "11 percent" = 11%, date formats, "4 pm" = 16:00) and
+  allowing simple derived values (X% vs 100% - X%, the sum, difference or ratio of two
+  numbers the sources contain, hours vs minutes).
 
-1. It is split into clauses at "and / but / while / so / though / because" and ";".
-2. Each clause is compared with the best-matching *sentence* of what it cites (not the
-   whole source), plus a second sentence so that a claim spanning two lines can pass.
-3. A clause fails when: its negation differs from that sentence; a number (compared by
-   value: 03 = 3, "fifty" = 50, "11%" = "11 percent") or a date (parsed from ISO,
-   "3 December", "Dec 3rd", "03.12.2026") is not there; a name, role or verdict word
-   (Staff, manager, promoted, rejected, accurate, most ...) is not there; an action
-   item is owned by someone else; or too many of its content words are missing.
+Nothing is ever called supported or verified. For every cited source the best-matching
+source sentence is returned so the person can read it next to the claim.
 """
 
 from __future__ import annotations
@@ -122,105 +118,6 @@ _EXTRA_IRREGULAR = {
     "finishing": "complete", "versus": "vs", "estimates": "estimate", "estimated": "estimate",
     "cancelled": "cancel", "canceled": "cancel", "benchmarks": "benchmark",
 }  # fmt: skip
-# words that carry a verdict, role or direction: these are never excused as "a missing
-# word", they must be in the source (or follow from its numbers)
-_STRICT = frozenset(
-    [
-        "staff",
-        "principal",
-        "senior",
-        "junior",
-        "manager",
-        "director",
-        "vp",
-        "cto",
-        "ceo",
-        "cfo",
-        "coo",
-        "chief",
-        "head",
-        "skip",
-        "intern",
-        "promoted",
-        "promotion",
-        "promise",
-        "promised",
-        "approved",
-        "approve",
-        "fired",
-        "hired",
-        "resigned",
-        "demoted",
-        "praised",
-        "praise",
-        "rejected",
-        "declined",
-        "cancelled",
-        "canceled",
-        "accurate",
-        "accurately",
-        "perfect",
-        "perfectly",
-        "most",
-        "mostly",
-        "majority",
-        "every",
-        "all",
-        "always",
-        "never",
-        "entirely",
-        "fully",
-        "completely",
-        "exactly",
-        "ahead",
-        "behind",
-        "exceeded",
-        "outperformed",
-        "beats",
-        "beat",
-        "better",
-        "worse",
-        "faster",
-        "slower",
-        "replaced",
-        "dropped",
-        "removed",
-        "stop",
-        "stopped",
-        "halt",
-        "pause",
-        "paused",
-        "abandoned",
-        "abandon",
-        "scrap",
-        "scrapped",
-        "delayed",
-        "postponed",
-        "complete",
-        "completed",
-        "finished",
-        "failed",
-        "succeeded",
-        "achieved",
-        "won",
-        "lost",
-        "increased",
-        "decreased",
-        "reduced",
-        "improved",
-        "excellent",
-        "outstanding",
-        "great",
-        "amazing",
-        "flawless",
-        "raise",
-        "bonus",
-        "salary",
-        "fired",
-        "leadership",
-    ]
-)
-_STRICT_STEMS = frozenset(stem(_EXTRA_IRREGULAR.get(w, w)) for w in _STRICT)
 _NEGATIONS = frozenset(
     {"not", "no", "never", "none", "nothing", "neither", "nor", "without", "cannot", "cant"}
 )
@@ -364,8 +261,10 @@ _ORDW = "|".join(sorted([*_ORD_COMPOUND, *_ORD], key=len, reverse=True))
 _DAY = rf"(\d{{1,2}})(?:st|nd|rd|th)?|({_ORDW})"
 _DATE_ISO = re.compile(r"(?<!\d)(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?!\d)")
 _DATE_DMY = re.compile(r"(?<![\d.])(\d{1,2})([./])(\d{1,2})\2(\d{4}|\d{2})(?![\d])")
-_DATE_DAY_MON = re.compile(rf"\b(?:{_DAY})(?:\s+of)?\s+({_MON})(?:,?\s+(\d{{4}}))?(?!\d)", re.I)
-_DATE_MON_DAY = re.compile(rf"\b({_MON})\s+(?:{_DAY})(?!\d)(?:,?\s+(\d{{4}}))?(?!\d)", re.I)
+_DATE_DAY_MON = re.compile(
+    rf"\b(?:{_DAY})(?:[ \t]+of)?[ \t]+({_MON})(?:,?[ \t]+(\d{{4}}))?(?!\d)", re.I
+)
+_DATE_MON_DAY = re.compile(rf"\b({_MON})[ \t]+(?:{_DAY})(?!\d)(?:,?[ \t]+(\d{{4}}))?(?!\d)", re.I)
 _MONTH_WORD = re.compile(rf"\b({_MON})\b(?:\s+(\d{{4}}))?", re.I)
 _PERCENT = re.compile(r"(\d+(?:\.\d+)?)\s*(?:%|percent|per cent)", re.I)
 _NUM = re.compile(r"(?<![A-Za-z\d.,])\d+(?:,\d{3})*(?:[.,]\d+)?")
@@ -746,15 +645,173 @@ def split_clauses(text: str) -> list[str]:
     return [p.strip(" ,.") for p in pieces if p.strip(" ,.")]
 
 
-# --------------------------------------------------------------------------- verification
+# --------------------------------------------------------------------------- numbers check
+
+_TIME = re.compile(
+    r"(?<![\d:.])(\d{1,2}):(\d{2})(?!\d)(?:\s*([ap])\.?m\b\.?)?|(?<![\d:.])(\d{1,2})\s*([ap])\.?m\b\.?",
+    re.I,
+)
+_RATIO_11 = re.compile(r"\b1:1\b")
+_HM = re.compile(r"(\d+(?:\.\d+)?)\s*h(?:ours?|rs?)?\s*(?:and\s*)?(\d+)\s*m", re.I)
+_YEAR_LIKE = re.compile(r"(?:19|20)\d\d")
+_ONE_WORD = re.compile(r"\bone\b", re.I)
+
+
+@dataclass(frozen=True)
+class Figures:
+    numbers: frozenset[float]
+    dates: tuple[Date, ...]
+    times: tuple[frozenset[int], ...]  # alternatives, in minutes since midnight
+    percents: frozenset[float] = frozenset()  # the numbers written as a percentage
+    groups: tuple[frozenset[float], ...] = ()  # numbers of each sentence (for derived values)
+
+
+def _times(text: str) -> tuple[list[frozenset[int]], str]:
+    found: list[frozenset[int]] = []
+
+    def repl(m: re.Match[str]) -> str:
+        h = int(m.group(1) or m.group(4))
+        mi = int(m.group(2) or 0)
+        ap = (m.group(3) or m.group(5) or "").lower()
+        if h > 24 or mi > 59:
+            return m.group(0)
+        if ap:
+            h = h % 12 + (12 if ap == "p" else 0)
+            found.append(frozenset({h * 60 + mi}))
+        else:
+            alts = {h * 60 + mi}
+            if h < 12:
+                alts.add((h + 12) * 60 + mi)  # "4:00" may be 16:00
+            found.append(frozenset(alts))
+        return " "
+
+    return found, _TIME.sub(repl, text)
+
+
+def figures(
+    text: str, *, is_claim: bool = False, with_groups: bool = True, derive: bool = True
+) -> Figures:
+    """Numbers (dates and times set apart) in ``text``, normalised by value."""
+    t = strip_cites(text)
+    t = _RATIO_11.sub(" ", t)
+    if is_claim:
+        t = _ONE_WORD.sub(" ", t)  # "one of the teams" is not a quantity
+    t = _normalise_number_words(t)
+    dates, t = parse_dates(t)
+    times, t = _times(t)
+    t = _VERSION.sub(" ", t)
+    pct = {float(m.group(1)) for m in _PERCENT.finditer(t)}
+    nums: set[float] = set()
+    for raw in _NUM.findall(t):
+        s = (
+            raw.replace(",", "")
+            if re.fullmatch(r"\d{1,3}(?:,\d{3})+", raw)
+            else raw.replace(",", ".")
+        )
+        try:
+            nums.add(float(s))
+        except ValueError:
+            continue
+    if derive and not is_claim:
+        for m in _HM.finditer(t):
+            total = float(m.group(1)) * 60 + float(m.group(2))
+            nums |= {total, round(total / 60, 2)}
+    groups: tuple[frozenset[float], ...] = ()
+    if not is_claim and with_groups:
+        sets = (
+            figures(sg.text, with_groups=False, derive=False).numbers for sg in split_segments(text)
+        )
+        groups = tuple(g for g in sets if len(g) > 1)
+    return Figures(frozenset(nums), tuple(dates), tuple(times), frozenset(pct), groups)
+
+
+def _close(a: float, b: float) -> bool:
+    return abs(a - b) < 0.005
+
+
+def number_found(
+    n: float,
+    pool: frozenset[float],
+    groups: tuple[frozenset[float], ...] = (),
+    percent: bool = False,
+    source_percents: frozenset[float] = frozenset(),
+) -> bool:
+    """Is ``n`` a number of the sources, or simply derived from them?
+
+    Derived: 100 - X and X - 100 for a source percentage X, hours vs minutes, and
+    the sum, difference or ratio of two numbers of the *same source sentence* (28h 40m
+    against 23h gives 5h 40m and 125%). A percentage is compared as people round it.
+    """
+    if any(_close(n, s) for s in pool):
+        return True
+    for s in source_percents:  # 125% in the source: "25% longer", "a factor of 1.25"
+        if _close(n, 100 - s) or _close(n, s - 100) or _close(n, s / 100):
+            return True
+    for s in pool:
+        if _close(n, s * 60) or _close(n, s / 60):
+            return True
+    tol = 0.5 if float(n).is_integer() else 0.051
+    for g in groups:
+        for a in g:
+            for b in g - {a}:
+                if _close(n, a + b) or _close(n, abs(a - b)):
+                    return True
+                if not b:
+                    continue
+                if _close(n, a / b) or (
+                    percent
+                    and any(
+                        abs(v - n) <= tol
+                        for v in (a / b * 100, (a / b - 1) * 100, (1 - a / b) * 100)
+                    )
+                ):
+                    return True
+    return False
+
+
+def missing_numbers(claim: str, cited_texts: list[str], extra: str = "") -> list[str]:
+    """Numbers, dates and times in the claim found in none of the cited sources."""
+    want = figures(claim, is_claim=True)
+    if not (want.numbers or want.dates or want.times):
+        return []
+    have = [figures(t) for t in [*cited_texts, extra] if t]
+    pool = frozenset(n for f in have for n in f.numbers)
+    groups = tuple(g for f in have for g in f.groups)
+    pcts = frozenset(p for f in have for p in f.percents)
+    dates = [d for f in have for d in f.dates]
+    times = [x for f in have for x in f.times]
+    out: list[str] = []
+    for d in want.dates:
+        if not _date_matches(d, dates):
+            y, mo, dy = sorted(d, key=lambda x: (x[0] is None, x))[0]
+            out.append(f"{dy:02d}/{mo:02d}" + (f"/{y}" if y else ""))
+    for tm in want.times:
+        if not any(tm & h for h in times):
+            m = min(tm)
+            out.append(f"{m // 60:02d}:{m % 60:02d}")
+    for n in sorted(want.numbers):
+        if float(n).is_integer() and _YEAR_LIKE.fullmatch(str(int(n))):
+            continue  # a bare year is not worth flagging
+        if not number_found(n, pool, groups, n in want.percents, pcts):
+            out.append(f"{n:g}")
+    return out
+
+
+# --------------------------------------------------------------------------- best source sentence
 
 
 @dataclass(frozen=True)
 class Verdict:
+    """Structural result. ``ok`` is False only when a number is not in any cited source.
+
+    It never means a claim is true: ``best``/``evidence`` are what to read next to it.
+    """
+
     ok: bool
-    reason: str = ""  # why it failed; empty when it passed
-    best: str = ""  # the best-matching source sentence (for the person to compare)
+    reason: str = ""
+    best: str = ""  # the best-matching source sentence overall
     source: int = -1  # index (into the cited texts) of the source it came from
+    evidence: tuple[tuple[int, str], ...] = ()  # (index into cited texts, best sentence) each
 
 
 def _stem(w: str) -> str:
@@ -771,227 +828,72 @@ def _stems(text: str) -> set[str]:
     for w in _WORD.findall(rest):
         lw = w.lower()
         s = _stem(lw)
-        # a verdict word ("done" → complete) is never filler, even if its spelling is a stopword:
-        # a source that says "(done)" must be able to back a claim that says it is done
-        if s not in _STRICT_STEMS and lw in _STOPWORDS:
+        if lw in _STOPWORDS or lw in _NEGATIONS or len(lw) < 2 or lw in _WEEKDAYS:
             continue
-        if lw in _NEGATIONS or len(lw) < 2 or lw in _WEEKDAYS or lw in _MONTHS:
-            continue
-        if s in _STOPWORDS or s in _LIGHT_STEMS:
+        if lw in _MONTHS or s in _STOPWORDS or s in _LIGHT_STEMS:
             continue
         out.add(s)
     return out
 
 
-def _orig(text: str, st: str) -> str:
-    """The word as the claim wrote it (not its stem), for messages."""
-    for w in _WORD.findall(text):
-        if _stem(w) == st:
-            return str(w)
-    return st
-
-
-def _negated(text: str) -> bool:
-    low = text.lower().replace("’", "'")
-    return bool(_NEG_NT.search(low)) or bool(_NEGATIONS & set(re.findall(r"[a-z]+", low)))
-
-
-def _months_of(text: str, dates: list[Date]) -> set[int]:
-    _, rest = parse_dates(text)
-    out = {
-        _MONTHS[m.group(1).lower().rstrip(".")]
-        for m in _MONTH_WORD.finditer(rest)
-        if m.group(1).lower() != "may" or m.group(1)[:1].isupper()
-    }
-    for d in dates:
-        out |= {x[1] for x in d}
-    return out
-
-
-def _implied(seg_text: str) -> set[str]:
-    """Words that follow from a percentage in the sentence (125% of the estimate → over)."""
-    out: set[str] = set()
-    for m in _PERCENT.finditer(seg_text):
-        p = float(m.group(1))
-        if p > 105:
-            out |= {"took", "longer", "over", "overran", "ran", "exceeded", "above", "more",
-                    "higher"}  # fmt: skip
-        if p < 95:
-            out |= {"under", "shorter", "less", "faster", "below", "quicker", "lower", "fewer"}
-        if 90 <= p <= 110:
-            out |= {"accurate", "accurately", "close", "target", "precise", "near"}
-        if p > 50:
-            out |= {"most", "mostly", "majority"}
-        if 45 <= p <= 55:
-            out |= {"half"}
-        if p >= 100:
-            out |= {"complete", "completed", "finished", "achieved"}
-    return {_stem(w) for w in out}
-
-
-_ADVICE = re.compile(
-    r"^(?:(?:i|we)\s+(?:should|will|want to|need to|could|might|plan to|aim to|'ll|can)\b|"
-    r"next time\b|consider\b|try to\b|let[’']s\b)",
-    re.I,
-)
-
-
-def _score(
-    clause_stems: set[str],
-    clause_names: set[str],
-    clause_nums: set[str],
-    clause_dates: list[Date],
-    seg: Seg,
-) -> float:
+def _score(claim_stems: set[str], claim_names: set[str], claim_nums: Figures, seg: Seg) -> float:
     st = _stems(seg.text)
     seg_names = {w.lower() for w, _ in _words_cased(seg.text)}
-    seg_dates, _ = parse_dates(seg.text)
-    sc = float(len(clause_stems & st))
-    sc += 1.5 * len(clause_names & seg_names)
-    sc += 2.0 * len(clause_nums & number_values(seg.text))
-    sc += 2.0 * sum(1 for d in clause_dates if _date_matches(d, seg_dates))
+    seg_fig = figures(seg.text)
+    sc = float(len(claim_stems & st))
+    sc += 1.5 * len(claim_names & seg_names)
+    sc += 2.0 * len(claim_nums.numbers & seg_fig.numbers)
+    sc += 2.0 * sum(1 for d in claim_nums.dates if _date_matches(d, list(seg_fig.dates)))
     return sc
 
 
-def _check_clause(
-    clause: str, segs: list[Seg], texts: list[str], known: frozenset[str], *, follows: bool
-) -> Verdict:
-    plain = _plain(clause)
-    if not segs:
-        return Verdict(False, "there is no cited source to compare with")
-    c_dates, c_rest = parse_dates(_normalise_number_words(plain))
+def best_sentences(
+    claim: str, cited_texts: list[str], known: frozenset[str] = frozenset()
+) -> list[tuple[int, str, float]]:
+    """For each cited source, the sentence that shares most with the claim (ranking only)."""
+    plain = _plain(claim)
     c_stems = _stems(plain)
-    c_nums = number_values(plain)
-    c_names = name_candidates(plain, known, mid=follows)
-    ranked = sorted(
-        range(len(segs)),
-        key=lambda i: -_score(c_stems, c_names, c_nums, c_dates, segs[i]),
-    )
-    best = segs[ranked[0]]
-    shown = best.text
-
-    def fail(why: str) -> Verdict:
-        return Verdict(False, why, shown, best.source)
-
-    ok = Verdict(True, "", shown, best.source)
-
-    ctx = f"{best.title} {best.text}"
-    ctx_stems = _stems(ctx)
-    pool = set(ctx_stems)
-    seen_src = {best.source}
-    for i in ranked[
-        1:
-    ]:  # a claim that draws on several cited sources may use each one's best sentence
-        if (
-            segs[i].source not in seen_src
-            and _score(c_stems, c_names, c_nums, c_dates, segs[i]) > 0
-        ):
-            seen_src.add(segs[i].source)
-            pool |= _stems(segs[i].text)
-    if len(ranked) > 1:
-        pool |= _stems(segs[ranked[1]].text)
-    implied = _implied(ctx)
-
-    advice = bool(_ADVICE.match(plain)) and not c_names and not c_nums and not c_dates
-    if advice:
-        return ok
-
-    # negation
-    if _negated(plain) != _negated(best.text):
-        return fail(
-            "it says "
-            + ("not/never" if _negated(plain) else "the opposite of a negative")
-            + " where the source does not"
-            if _negated(plain)
-            else "the source says no/not/never where this does not"
-        )
-
-    # dates
-    s_dates, _ = parse_dates(ctx)
-    for d in c_dates:
-        if not _date_matches(d, s_dates):
-            return fail("a date in it is not the date in the source")
-    s_months = _months_of(ctx, s_dates)
-    c_months = _months_of(c_rest, [])
-    if c_months - s_months:
-        return fail("a month it names is not in the source")
-    weekdays = {w for w in _WEEKDAYS if re.search(rf"\b{w}\b", plain, re.I)}
-    if weekdays:
-        have = {w for w in _WEEKDAYS if re.search(rf"\b{w}\b", ctx, re.I)}
-        for dset in s_dates:
-            for y, mth, d_ in dset:
-                if y:
-                    have.add(_WEEKDAYS[date(y, mth, d_).weekday()])
-        if weekdays - have:
-            return fail("the weekday it names is not the source's")
-
-    # numbers (by value)
-    s_nums = number_values(ctx) | {str(y) for dset in s_dates for x in dset for y in [x[0]] if y}
-    missing_nums = c_nums - s_nums
-    if missing_nums:
-        return fail(f"the number {sorted(missing_nums)[0]} is not in the source sentence")
-
-    # names, roles and who-owns-what
-    s_all = {w.lower() for t in texts for w, _ in _words_cased(t)}
-    for n in sorted(c_names):
-        if n not in s_all:
-            return fail(f"“{n.title() if not n.isupper() else n}” is not in the cited source")
-    if best.owner and (best.owner == "me" or best.owner in known):
-        subj_you = bool(re.search(r"\b(?:you|your|i|my)\b", plain, re.I))
-        others = {n for n in c_names if n != best.owner}
-        if best.owner == "me" and others and not subj_you:
-            return fail("the source gives that action to you, not to someone else")
-        if best.owner != "me" and subj_you and best.owner not in {n for n in c_names}:
-            return fail(f"the source gives that action to {best.owner.title()}, not to you")
-
-    # verdict / role / direction words must be present (or follow from a percentage)
-    want = c_stems - {_stem(n) for n in c_names}
-    all_stems = {_stem(w) for w in _WORD.findall(_NEG_NT.sub(" ", plain.lower()))}
-    # "most", "never" and the like are stopwords for matching but still verdicts to verify
-    strict = {s for s in want | all_stems if s in _STRICT_STEMS} - {_stem(n) for n in c_names}
-    lacking = [s for s in strict if s not in pool and s not in implied]
-    if lacking:
-        return fail(f"“{_orig(plain, lacking[0])}” is not in the source sentence")
-
-    rest = [s for s in want if s not in implied and s not in _STRICT_STEMS]
-    present = [s for s in rest if s in pool]
-    absent = [s for s in rest if s not in pool]
-    total = len(rest) + len(strict)
-    if total and not present and not strict and not c_nums and not c_dates:
-        return fail("nothing in the source sentence matches what it says")
-    if len(absent) > total // 4:
-        return fail(f"“{_orig(plain, absent[0])}” is not in the source sentence")
-    return ok
-
-
-def verify(claim: str, cited_texts: list[str], known: frozenset[str] = frozenset()) -> Verdict:
-    """Check one sentence against the sources it cites. See the module docstring."""
-    segs: list[Seg] = []
-    for i, t in enumerate(cited_texts):
-        segs += split_segments(t, i)
-    names = known | source_names(cited_texts)
-    clauses = split_clauses(claim)
-    if not clauses:
-        return Verdict(True)
-    first_best: Verdict | None = None
-    for idx, c in enumerate(clauses):
-        if is_gap(c):
+    c_names = name_candidates(plain, known, mid=True)
+    c_fig = figures(plain, is_claim=True)
+    out: list[tuple[int, str, float]] = []
+    for i, text in enumerate(cited_texts):
+        segs = split_segments(text, i)
+        if not segs:
             continue
-        v = _check_clause(c, segs, cited_texts, names, follows=idx > 0)
-        if not v.ok:
-            return v
-        first_best = first_best or v
-    return first_best or Verdict(True)
+        # a heading line is the source's title; prefer the body when the scores tie
+        scored = [(_score(c_stems, c_names, c_fig, sg), -k, sg) for k, sg in enumerate(segs)]
+        top = max(scored, key=lambda x: (x[0], x[1]))
+        out.append((i, top[2].text, top[0]))
+    return out
 
 
-def supported(claim: str, cited_texts: list[str], known: frozenset[str] = frozenset()) -> bool:
-    return verify(claim, cited_texts, known).ok
+def verify(
+    claim: str,
+    cited_texts: list[str],
+    known: frozenset[str] = frozenset(),
+    context: str = "",
+) -> Verdict:
+    """Structural check of one sentence against the sources it cites (see the docstring).
+
+    ``context`` is extra text numbers may come from without being cited (a review's
+    period label and dates).
+    """
+    ranked = best_sentences(claim, cited_texts, known)
+    evidence = tuple((i, t) for i, t, _ in ranked)
+    best_i, best_t, _ = max(ranked, key=lambda x: x[2], default=(-1, "", 0.0))
+    gone = missing_numbers(claim, cited_texts, context)
+    if gone:
+        label = "Number" if len(gone) == 1 else "Numbers"
+        return Verdict(
+            False, f"{label} not found in the source: {', '.join(gone)}", best_t, best_i, evidence
+        )
+    return Verdict(True, "", best_t, best_i, evidence)
 
 
 @dataclass(frozen=True)
 class Sentence:
     text: str  # including any [n] markers and trailing space, so segments rejoin exactly
     cites: tuple[int, ...]
-    status: str  # cited | uncited | unsupported | note
-    reason: str = ""  # why it was flagged (unsupported)
+    status: str  # cited | uncited | invalid_citation | number_missing | note
+    reason: str = ""  # why it was flagged
     evidence: tuple[tuple[int, str], ...] = ()  # (source number, best-matching source sentence)

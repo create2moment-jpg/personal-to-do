@@ -8,7 +8,6 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from typing import Any
 
-from ppos.application.daily import next_workday
 from ppos.application.meetings import MeetingService
 from ppos.application.ports import TaskQuery, UnitOfWork, UnitOfWorkFactory
 from ppos.application.settings import SettingsService
@@ -335,6 +334,8 @@ class WeekDay:
     capacity_minutes: int
     planned_minutes: int
     meetings: list[Meeting]
+    # open tasks due this day that are planned for another day (or not planned at all)
+    due: list[Task] = field(default_factory=list)
 
 
 @dataclass
@@ -361,6 +362,14 @@ class WeekReview:
     available_minutes: int
     work_minutes: int
     objectives: list[WeeklyObjective]
+    missed_deadlines: list[Task] = field(default_factory=list)  # due this week, not done, past due
+
+
+@dataclass
+class WeekRollOver:
+    moved: int
+    kept_times: int  # repeating tasks keep their start time
+    cleared_times: int  # every other task loses it (a start time belongs to its day)
 
 
 class WeekService:
@@ -396,6 +405,20 @@ class WeekService:
             # The load counts subtasks too (a checklist is its steps), exactly as the day view does.
             scheduled_all = uow.tasks.find(
                 TaskQuery(scheduled_from=week_start, scheduled_to=week_end, limit=5000)
+            )
+            due_open = uow.tasks.find(
+                TaskQuery(
+                    statuses=(
+                        TaskStatus.BACKLOG,
+                        TaskStatus.PLANNED,
+                        TaskStatus.IN_PROGRESS,
+                        TaskStatus.BLOCKED,
+                    ),
+                    top_level_only=True,
+                    due_from=week_start,
+                    due_to=week_end,
+                    limit=500,
+                )
             )
             plans: dict[date, DailyPlan | None] = {
                 week_start + timedelta(days=i): uow.days.get(week_start + timedelta(days=i))
@@ -438,6 +461,7 @@ class WeekService:
                     cap,
                     planned,
                     day_meetings,
+                    [t for t in due_open if t.due_date == d and t.scheduled_date != d],
                 )
             )
         return WeekView(week_start, plan, days, sprint, backlog, series)
@@ -485,6 +509,23 @@ class WeekService:
         tasks = [t for d in view.days for t in d.tasks]
         done = [t for t in tasks if t.status == TaskStatus.DONE]
         open_ = [t for t in tasks if t.status != TaskStatus.DONE]
+        today = self._clock.today()
+        with self._uow() as uow:
+            due_open = uow.tasks.find(
+                TaskQuery(
+                    statuses=(
+                        TaskStatus.BACKLOG,
+                        TaskStatus.PLANNED,
+                        TaskStatus.IN_PROGRESS,
+                        TaskStatus.BLOCKED,
+                    ),
+                    top_level_only=True,
+                    due_from=view.week_start,
+                    due_to=min(view.week_start + timedelta(days=6), today),
+                    order="due",
+                    limit=200,
+                )
+            )
         return WeekReview(
             week_start=view.week_start,
             planned=len(tasks),
@@ -498,18 +539,24 @@ class WeekService:
             available_minutes=sum(d.time.available_minutes for d in view.days),
             work_minutes=sum(d.time.work_minutes for d in view.days),
             objectives=view.plan.objectives,
+            missed_deadlines=due_open,
         )
 
     def roll_over(self, any_day: date, to_week_start: date | None = None) -> int:
-        """Move unfinished tasks of a week to the first workday of the next week.
+        return self.roll_over_week(any_day, to_week_start).moved
 
-        Times are dropped, as with any move to another day."""
+    def roll_over_week(self, any_day: date, to_week_start: date | None = None) -> WeekRollOver:
+        """Move unfinished tasks of a week to the next one, each on the same weekday (Thursday
+        stays Thursday, so the week does not pile up on Monday).
+
+        A start time belongs to its day: repeating tasks keep theirs (they are routines at a fixed
+        hour), every other task loses it, as with any move to another day."""
         week_start = monday_of(any_day)
-        target = to_week_start or next_workday(
-            week_start + timedelta(days=6), self._settings.get().workdays
-        )
+        shift = timedelta(days=(monday_of(to_week_start) - week_start).days if to_week_start else 7)
+        if shift <= timedelta(0):
+            raise ValidationError("roll-over target must be a later week")
         now = self._clock.now()
-        moved = 0
+        moved = kept = cleared = 0
         with self._uow() as uow:
             for t in uow.tasks.find(
                 TaskQuery(
@@ -520,13 +567,19 @@ class WeekService:
             ):
                 if t.status == TaskStatus.DONE:
                     continue
-                t.schedule(target, now)
+                start = t.timebox_start
+                t.schedule((t.scheduled_date or week_start) + shift, now)
+                if start and t.recurrence:
+                    t.timebox_start = start
+                    kept += 1
+                elif start:
+                    cleared += 1
                 if t.status == TaskStatus.IN_PROGRESS:
                     t.status = TaskStatus.PLANNED
                 uow.tasks.update(t)
                 moved += 1
             uow.commit()
-        return moved
+        return WeekRollOver(moved, kept, cleared)
 
     def _sprint_for(self, start: date, end: date) -> Sprint | None:
         sprints = [s for s in self._sprints.find() if s.status != SprintStatus.COMPLETED]

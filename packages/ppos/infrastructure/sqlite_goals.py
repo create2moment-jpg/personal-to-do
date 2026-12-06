@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from ppos.domain.goals import Goal
+from ppos.infrastructure.row_snapshot import capture, reinstate
 
 _COLS = [f.name for f in fields(Goal)]
 _TS = {"created_at", "updated_at", "achieved_at"}
@@ -49,6 +50,12 @@ class SqliteGoalRepository:
 
     def delete(self, goal_id: str) -> None:
         self._c.execute("DELETE FROM goals WHERE id = ?", (goal_id,))
+
+    def snapshot(self, goal_id: str) -> dict[str, Any] | None:
+        return capture(self._c, "goals", goal_id)
+
+    def reinstate(self, snap: dict[str, Any]) -> None:
+        reinstate(self._c, snap)
 
     def find(self, year: int | None = None) -> list[Goal]:
         sql, args = "SELECT * FROM goals", []

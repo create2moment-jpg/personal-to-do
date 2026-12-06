@@ -2,6 +2,7 @@ name: ci
 on:
   push:
   pull_request:
+  workflow_call: # the release workflow runs this whole suite before it builds anything
 
 jobs:
   safety:

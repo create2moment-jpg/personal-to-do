@@ -155,7 +155,8 @@ def plan_answer(user_message: str) -> str:
 
 
 def review_draft(user_message: str) -> str:
-    """Cite the first items verbatim; add one bullet that invents a number (must be dropped)."""
+    """Cite the first items verbatim, plus one bullet that invents a number (kept, but flagged) and
+    one that cites nothing (must be left out)."""
     items = re.findall(r"^\[([A-Z]\d+)\] (.+)$", user_message, re.MULTILINE)
     by_prefix: dict[str, list[tuple[str, str]]] = {}
     for item_id, text in items:
@@ -175,7 +176,8 @@ def review_draft(user_message: str) -> str:
         {
             "highlights": bullet("S")
             + bullet("G")
-            + ["Was promoted to principal engineer with 300 percent impact [S1]"],
+            + ["Was promoted to principal engineer with 4800 percent impact [S1]"]
+            + ["Became the most trusted engineer on the team"],
             "challenges": bullet("M")[:1] + bullet("B"),
             "learnings": bullet("L") or ["No new learnings recorded"],
             "next_focus": bullet("G")[:1],

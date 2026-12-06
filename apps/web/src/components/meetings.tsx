@@ -1,3 +1,4 @@
+import { TimeField } from "./TimeField";
 import { useQueryClient } from "@tanstack/react-query";
 import { Check, Clock, Pencil, Phone, Repeat, Star, Trash2, UserRound, Users, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -310,7 +311,7 @@ function LogCallBody({ draft, onClose }: { draft?: CallDraft; onClose: () => voi
           <span>
             <Clock size={14} /> Start
           </span>
-          <input className="input" type="time" value={time} onChange={(e) => setTime(e.target.value)} />
+          <TimeField label="Start time" value={time} onChange={setTime} />
         </label>
         <label className="lc-field">
           <span>Duration</span>

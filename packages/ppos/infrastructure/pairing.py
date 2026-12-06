@@ -1,12 +1,13 @@
 """Pairing browsers and devices (threat model T3).
 
-The API token (``config/api_token``) is for scripts. Opening the app from another
-machine uses a *separate* pairing secret instead (``config/pairing_secret``): a
-browser that opens ``/?pair=<secret>`` is given its own random device key as a
-long-lived cookie, and the server remembers only a hash of it
-(``config/devices.json``). So a printed link never contains the API token, and
-``ppos pair --reset`` can revoke every paired browser at once by replacing the
-secret and emptying that list.
+The API token (``config/api_token``) is for scripts. A browser is signed in by a **one-time
+pairing code** instead: ``ppos pair`` (and ``ppos serve``) create a fresh random code, valid for
+10 minutes and for one browser. A browser that opens ``/?pair=<code>`` uses the code up and is
+given its own random device key as a long-lived cookie; the server remembers only hashes
+(``config/pairing_codes.json``, ``config/devices.json``). So a printed link never contains the
+API token, a leaked link is useless after one use or ten minutes, and each paired browser can be
+listed and revoked on its own (``ppos pair --list`` / ``--revoke <id>``); ``ppos pair --reset``
+signs every browser out and cancels every unused code.
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ import json
 import os
 import secrets
 import threading
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -24,11 +26,15 @@ from typing import Any
 from ppos.infrastructure.config import Settings
 
 MAX_DEVICES = 50  # the oldest pairings fall off beyond this
+MAX_OPEN_CODES = 20  # unused codes kept at once
+CODE_TTL_SECONDS = 10 * 60  # a pairing code works once, for ten minutes
 DEVICE_COOKIE_MAX_AGE = 400 * 24 * 3600  # about a year; browsers cap cookies near 400 days
 
+_FILE_LOCK = threading.Lock()
 
-def secret_path(settings: Settings) -> Path:
-    return settings.local_data_dir / "config" / "pairing_secret"
+
+def codes_path(settings: Settings) -> Path:
+    return settings.local_data_dir / "config" / "pairing_codes.json"
 
 
 def devices_path(settings: Settings) -> Path:
@@ -48,24 +54,59 @@ def _hash(key: str) -> str:
     return hashlib.sha256(key.encode("utf-8")).hexdigest()
 
 
-def pairing_secret(settings: Settings) -> str:
-    """The code a browser needs to pair (random, stored in the data folder)."""
-    path = secret_path(settings)
-    if path.exists():
-        value = path.read_text(encoding="utf-8").strip()
-        if len(value) >= 24:
-            return value
-    value = secrets.token_urlsafe(24)
-    _write_private(path, value + "\n")
-    return value
+def _read_rows(path: Path) -> list[dict[str, Any]]:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError):
+        return []
+    return (
+        [r for r in data if isinstance(r, dict) and "hash" in r] if isinstance(data, list) else []
+    )
 
 
-def reset_pairing(settings: Settings) -> str:
-    """New pairing secret; every paired browser is signed out."""
-    value = secrets.token_urlsafe(24)
-    _write_private(secret_path(settings), value + "\n")
-    _write_private(devices_path(settings), "[]\n")
-    return value
+def new_pairing_code(settings: Settings, now: float | None = None) -> str:
+    """A fresh one-time code (valid 10 minutes). Older unused codes stay valid until they expire."""
+    stamp = time.time() if now is None else now
+    code = secrets.token_urlsafe(24)
+    with _FILE_LOCK:
+        rows = [r for r in _read_rows(codes_path(settings)) if float(r.get("expires", 0)) > stamp]
+        rows = [*rows, {"hash": _hash(code), "expires": stamp + CODE_TTL_SECONDS}][-MAX_OPEN_CODES:]
+        _write_private(codes_path(settings), json.dumps(rows) + "\n")
+    stale = (
+        settings.local_data_dir / "config" / "pairing_secret"
+    )  # the reusable secret of older versions
+    if stale.exists():
+        stale.unlink(missing_ok=True)
+    return code
+
+
+def redeem_pairing_code(settings: Settings, code: str, now: float | None = None) -> bool:
+    """Use a pairing code up: true once for a valid, unexpired code, false for anything else."""
+    if not code or len(code) > 200:
+        return False
+    stamp = time.time() if now is None else now
+    digest = _hash(code)
+    with _FILE_LOCK:
+        rows = _read_rows(codes_path(settings))
+        live = [r for r in rows if float(r.get("expires", 0)) > stamp]
+        hit = next((r for r in live if hmac.compare_digest(str(r["hash"]), digest)), None)
+        if len(live) != len(rows) or hit is not None:
+            _write_private(
+                codes_path(settings), json.dumps([r for r in live if r is not hit]) + "\n"
+            )
+        return hit is not None
+
+
+def open_codes(settings: Settings, now: float | None = None) -> int:
+    stamp = time.time() if now is None else now
+    return sum(1 for r in _read_rows(codes_path(settings)) if float(r.get("expires", 0)) > stamp)
+
+
+def reset_pairing(settings: Settings) -> None:
+    """Every paired browser is signed out and every unused code is cancelled."""
+    with _FILE_LOCK:
+        _write_private(devices_path(settings), "[]\n")
+        _write_private(codes_path(settings), "[]\n")
 
 
 class Devices:
@@ -102,15 +143,44 @@ class Devices:
             rows = self._load()
             return any(hmac.compare_digest(str(r["hash"]), digest) for r in rows)
 
-    def register(self, now: datetime | None = None) -> str:
+    def register(self, now: datetime | None = None, label: str = "") -> str:
         """Pair a new browser: returns its device key (shown to the browser once, as a cookie)."""
         key = secrets.token_urlsafe(32)
         stamp = (now or datetime.now(timezone.utc)).isoformat(timespec="seconds")
+        row = {
+            "id": secrets.token_hex(4),
+            "hash": _hash(key),
+            "paired_at": stamp,
+            "label": " ".join(label.split())[:80],
+        }
         with self._lock:
-            rows = [*self._load(), {"hash": _hash(key), "paired_at": stamp}][-MAX_DEVICES:]
+            rows = [*self._load(), row][-MAX_DEVICES:]
             _write_private(self._path, json.dumps(rows) + "\n")
             self._stamp = None
         return key
+
+    def entries(self) -> list[dict[str, str]]:
+        """The paired browsers (never their keys): id, when, and what they said they were."""
+        with self._lock:
+            return [
+                {
+                    "id": str(r.get("id") or _hash(str(r["hash"]))[:8]),
+                    "paired_at": str(r.get("paired_at", "")),
+                    "label": str(r.get("label", "")),
+                }
+                for r in self._load()
+            ]
+
+    def revoke(self, device_id: str) -> bool:
+        """Sign one browser out; false when no paired browser has that id."""
+        with self._lock:
+            rows = self._load()
+            keep = [r for r in rows if str(r.get("id") or _hash(str(r["hash"]))[:8]) != device_id]
+            if len(keep) == len(rows):
+                return False
+            _write_private(self._path, json.dumps(keep) + "\n")
+            self._stamp = None
+            return True
 
     def count(self) -> int:
         with self._lock:

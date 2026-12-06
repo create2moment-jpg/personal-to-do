@@ -9,6 +9,7 @@ from typing import Any
 
 from ppos.application.ports import UnitOfWork, UnitOfWorkFactory
 from ppos.application.tasks import TaskService
+from ppos.application.undo import UndoBin
 from ppos.domain.goals import (
     Goal,
     Progress,
@@ -51,6 +52,7 @@ class GoalService:
         self._uow = uow
         self._clock = clock
         self._tasks = tasks
+        self._undo = UndoBin()
 
     # -- commands -------------------------------------------------------------
     def create(self, title: str, horizon: str, period: str | None = None, **fields: Any) -> Goal:
@@ -104,13 +106,27 @@ class GoalService:
             uow.commit()
             return g
 
-    def delete(self, goal_id: str) -> None:
-        """Delete a goal; its sub-goals and tasks stay (they lose the link)."""
+    def delete(self, goal_id: str) -> str:
+        """Delete a goal; its sub-goals and tasks stay (they lose the link).
+
+        Returns an undo token: ``undo_delete`` brings back the same goal with its links,
+        sub-goals and tasks.
+        """
         with self._uow() as uow:
             self._require(uow, goal_id)
+            snap = uow.goals.snapshot(goal_id)
             uow.goals.delete(goal_id)
             uow.audit.record("goal", goal_id, "delete")
             uow.commit()
+        return self._undo.put(snap)
+
+    def undo_delete(self, token: str) -> Goal:
+        snap = self._undo.take(token)
+        with self._uow() as uow:
+            uow.goals.reinstate(snap)
+            uow.audit.record("goal", snap["id"], "restore")
+            uow.commit()
+            return self._require(uow, snap["id"])
 
     def link(self, goal_id: str, kind: str, other_id: str, on: bool = True) -> None:
         table = {

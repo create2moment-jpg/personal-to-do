@@ -189,6 +189,17 @@ function CaptureBody({ initial, onClose, onDraft, asking, onKeep }: { initial?: 
         <AnimatePresence initial={false}>
           {preview && <PreviewChips key="chips" p={preview} />}
         </AnimatePresence>
+        {preview?.kind === "task" && preview.project_hint && !preview.project_name && (
+          <NewProject
+            key={preview.project_hint}
+            name={preview.project_hint}
+            onCreated={() => {
+              void qc.invalidateQueries({ queryKey: ["projects"] });
+              api.capturePreview(text).then(setPreview).catch(() => undefined);
+              ref.current?.focus();
+            }}
+          />
+        )}
       </div>
 
       {log.length > 0 && (
@@ -207,9 +218,9 @@ function CaptureBody({ initial, onClose, onDraft, asking, onKeep }: { initial?: 
         <span><code>#tag</code> tag</span>
         <span><code>!1</code>–<code>!4</code> priority</span>
         <span><code>~45m</code> <code>~1h30m</code> estimate</span>
-        <span><code>@today</code> <code>@fri</code> <code>@dec 15</code> <code>@dec 15 2027</code> <code>@mon 14:00</code> <code>@tomorrow 9am</code> schedule</span>
+        <span><code>@today</code> <code>@fri</code> <code>@dec 15</code> <code>@dec 15 2027</code> <code>@mon 14:00</code> <code>@tomorrow at 3pm</code> <code>@next mon</code> <code>@in 3 days</code> schedule</span>
         <span><code>due:fri</code> <code>due:dec 20</code> due date</span>
-        <span><code>every mon</code> <code>every weekday</code> repeat</span>
+        <span><code>every mon</code> <code>every weekday</code> <code>every 2 weeks from completion</code> repeat</span>
         <span><code>+project</code> project</span>
         <span><code>idea:</code> ideas inbox</span>
         <span><code>note:</code> quick note</span>
@@ -218,6 +229,47 @@ function CaptureBody({ initial, onClose, onDraft, asking, onKeep }: { initial?: 
         <span><Kbd>{MOD}</Kbd><Kbd>↵</Kbd> save &amp; keep open</span>
       </div>
       </details>
+    </div>
+  );
+}
+
+/** An unknown +project: offer to create it, after a confirm shown in the preview (nothing is made by accident). */
+function NewProject({ name, onCreated }: { name: string; onCreated: () => void }) {
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const create = async () => {
+    setBusy(true);
+    try {
+      await api.createProject({ name });
+      toast.success(`Project “${name}” created`);
+      onCreated();
+    } catch (e) {
+      toast.error(errorText(e));
+    } finally {
+      setBusy(false);
+      setAsking(false);
+    }
+  };
+  return (
+    <div className="capture-newproject">
+      {asking ? (
+        <>
+          <span>Create the project “{name}” and file this task under it?</span>
+          <button className="btn sm primary" onClick={() => void create()} disabled={busy}>
+            Create project
+          </button>
+          <button className="btn sm ghost" onClick={() => setAsking(false)}>
+            Not now
+          </button>
+        </>
+      ) : (
+        <>
+          <span className="faint">There is no project called “{name}” yet.</span>
+          <button className="btn sm" onClick={() => setAsking(true)}>
+            <FolderKanban /> New project “{name}”…
+          </button>
+        </>
+      )}
     </div>
   );
 }

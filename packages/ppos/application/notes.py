@@ -130,6 +130,10 @@ class NoteService:
         with self._uow() as uow:
             return uow.notes.find(query)
 
+    def count(self, query: NoteQuery) -> int:
+        with self._uow() as uow:
+            return uow.notes.count(query)
+
     def star(self, note_id: str, starred: bool = True) -> Note:
         """Star a note so it stays at the top of the list (no new version)."""
         with self._uow() as uow:

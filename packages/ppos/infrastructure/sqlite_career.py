@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from ppos.domain.career import EvidenceLink, Expectation
+from ppos.infrastructure.row_snapshot import capture, reinstate
 
 _EXP_COLS = [f.name for f in fields(Expectation)]
 _LINK_COLS = [f.name for f in fields(EvidenceLink)]
@@ -52,6 +53,12 @@ class SqliteCareerRepository:
 
     def delete_expectation(self, expectation_id: str) -> None:
         self._c.execute("DELETE FROM career_expectations WHERE id = ?", (expectation_id,))
+
+    def snapshot_expectation(self, expectation_id: str) -> dict[str, Any] | None:
+        return capture(self._c, "career_expectations", expectation_id)
+
+    def reinstate(self, snap: dict[str, Any]) -> None:
+        reinstate(self._c, snap)
 
     def get_expectation(self, expectation_id: str) -> Expectation | None:
         r = self._c.execute(

@@ -93,5 +93,42 @@ def test_goals_api(client: TestClient) -> None:
         ).status_code
         == 422
     )
-    assert client.delete(f"/api/goals/{gid}").status_code == 204
+    assert client.delete(f"/api/goals/{gid}").status_code == 200
     assert len(client.get("/api/goals/flat").json()) == 1
+
+
+def test_delete_goal_skill_expectation_can_be_undone(client: TestClient) -> None:
+    """N-10: Undo brings back the very same record with its links, ratings and tasks."""
+    q = client.post("/api/goals", json={"title": "Q4 talk", "horizon": "quarter"}).json()
+    sub = client.post(
+        "/api/goals", json={"title": "Slides", "horizon": "month", "parent_id": q["id"]}
+    ).json()
+    task = client.post(f"/api/goals/{q['id']}/tasks", json={"title": "Submit CFP"}).json()
+    e = client.post("/api/career/expectations", json={"level": "L5", "text": "Teaches"}).json()
+    client.post(f"/api/goals/{q['id']}/expectations", json={"id": e["id"]})
+    token = client.delete(f"/api/goals/{q['id']}").json()["undo"]
+    assert client.get(f"/api/tasks/{task['id']}").json()["goal_id"] is None
+    back = client.post(f"/api/goals/undo-delete/{token}").json()
+    assert back["id"] == q["id"] and back["title"] == "Q4 talk"
+    assert client.get(f"/api/tasks/{task['id']}").json()["goal_id"] == q["id"]
+    flat = {g["id"]: g for g in client.get("/api/goals/flat").json()}
+    assert flat[sub["id"]]["parent_id"] == q["id"]
+    assert (
+        client.get("/api/career").json()["levels"][0]["rows"][0]["goals"][0]["title"] == "Q4 talk"
+    )
+    assert client.post(f"/api/goals/undo-delete/{token}").status_code == 404  # used once
+
+    s = client.post("/api/skills", json={"name": "Systems", "category": "Eng"}).json()
+    client.post(f"/api/skills/{s['id']}/ratings", json={"level": 3, "note": "x"})
+    token = client.delete(f"/api/skills/{s['id']}").json()["undo"]
+    assert client.get("/api/skills").json()["categories"] == []
+    assert client.post(f"/api/skills/undo-delete/{token}").json()["id"] == s["id"]
+    row = client.get("/api/skills").json()["categories"][0]["rows"][0]
+    assert row["level"] == 3  # the rating history came back too
+
+    token = client.delete(f"/api/career/expectations/{e['id']}").json()["undo"]
+    assert client.get("/api/career").json()["levels"] == []
+    back_e = client.post(f"/api/career/expectations/undo-delete/{token}").json()
+    assert (
+        back_e["id"] == e["id"] and client.get("/api/career").json()["levels"][0]["level"] == "L5"
+    )

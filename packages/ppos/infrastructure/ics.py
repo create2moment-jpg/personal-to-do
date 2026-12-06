@@ -56,6 +56,11 @@ def _text(component: Any, key: str) -> str | None:
     return s or None
 
 
+def occurrence_key(uid: str, original: datetime, tz: tzinfo) -> str:
+    """UID + the local date an occurrence of a recurring event originally fell on."""
+    return f"{uid}|{original.astimezone(tz).date().isoformat()}"
+
+
 def parse_ics(
     content: str | bytes, window_start: datetime, window_end: datetime, default_tz: tzinfo
 ) -> tuple[list[ImportedEvent], list[ImportedSeries]]:
@@ -106,12 +111,14 @@ def parse_ics(
             end = start + timedelta(hours=24)
         uid = _text(occ, "UID") or f"no-uid-{_text(occ, 'SUMMARY')}-{start.isoformat()}"
         # a single event is its UID (so moving it updates it); an occurrence of a recurring
-        # event is UID + its original start (RECURRENCE-ID), which a move does not change
+        # event is UID + the date it originally fell on (RECURRENCE-ID), which neither moving
+        # one occurrence nor changing the whole series' time alters — so re-importing updates
+        # the same records in place instead of duplicating every past meeting
         key = uid
         if uid in recurring_uids:
             rid = occ.get("RECURRENCE-ID")
             original = _as_utc(occ.decoded("RECURRENCE-ID"), default_tz)[0] if rid else start
-            key = f"{uid}|{original.isoformat()}"
+            key = occurrence_key(uid, original, default_tz)
         if key in seen:
             continue
         seen.add(key)

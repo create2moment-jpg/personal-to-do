@@ -69,9 +69,10 @@ class Settings(BaseSettings):
     auth: bool = True
     api_token: str = ""  # fixed token (automation, tests); else generated in config/api_token
     allowed_hosts: list[str] = []  # extra host names that may reach the app (e.g. a VPN name)
-    # Never hand out the token cookie automatically, even on loopback: the page must be opened
-    # through the pairing URL that `ppos serve` prints (see docs/threat-model.md).
-    require_pairing: bool = False
+    # A browser gets access only through a one-time pairing link (`ppos serve` opens it for you;
+    # `ppos pair` prints a new one), so other users of this computer cannot simply open the page.
+    # false = the page gets the API token as a cookie on loopback (tests, throw-away setups).
+    require_pairing: bool = True
     # A second place for backups, outside the data folder (a disk failure then loses only one copy).
     backup_dir: Path | None = None
     log_level: str = "INFO"

@@ -22,12 +22,13 @@ import { ProjectOptions } from "../components/ProjectOptions";
 import { SortableTaskCard, TaskCard } from "../components/TaskCard";
 import { StatusDot } from "../components/primitives";
 import { api } from "../lib/api";
+import { announceMove } from "../lib/bulk";
 import { columnCoordinates, inputAwareCollision, refocusCard } from "../lib/dnd";
 import { dropOutsideBoard } from "../lib/drop";
 import { invalidateTasks, useDebounced, useProjectLookup, useSettings, useTaskCount, useTasks, useToggleDone } from "../lib/queries";
 import type { Task, TaskStatus } from "../lib/types";
 import { useUi } from "../lib/ui-store";
-import { cx, formatMinutes, isoDay, positionBetween } from "../lib/util";
+import { cx, formatMinutes, friendlyDate, positionBetween } from "../lib/util";
 import { AddRow } from "./TodayView";
 
 const COLUMNS: { status: TaskStatus; label: string; empty: string }[] = [
@@ -131,6 +132,7 @@ export function BoardView() {
     const from = containerOf(id);
     const to = containerOf(String(e.over.id));
     if (!from || !to) return;
+    const before = e.active.data.current?.task as Task | undefined;
     const list = columns[to].filter((t) => t.id !== id);
     let index = list.findIndex((t) => t.id === e.over!.id);
     if (index === -1) index = list.length;
@@ -140,8 +142,11 @@ export function BoardView() {
     if (collision.wasKeyboard()) refocusCard(id); // the card remounts in its new column; keep the keyboard on it
     try {
       const moved = await api.moveTask(id, { status: to, position });
-      if (to === "done") toast.success("Completed", { description: moved.title, action: { label: "Undo", onClick: () => void api.moveTask(id, { status: from }).then(() => invalidateTasks(qc)) } });
-      else if (from === "backlog" && moved.scheduled_date === isoDay()) toast("Planned for today", { description: "Change the day in the task panel if it belongs elsewhere." });
+      // Any drop that changes the state says so, and can be undone.
+      if (from !== to && before) {
+        const where = from === "backlog" && moved.scheduled_date ? ` (planned for ${friendlyDate(moved.scheduled_date)})` : "";
+        announceMove(before, to === "done" ? "Completed" : `Moved to ${COLUMNS.find((c) => c.status === to)!.label}${where}`);
+      }
     } catch (err) {
       toast.error(errorText(err));
     } finally {

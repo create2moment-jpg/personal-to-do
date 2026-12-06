@@ -18,6 +18,7 @@ import { Maths } from "../components/noteMath";
 import { inlineText, inMathAt, MATH_LANG } from "../components/mathScan";
 import { escapePipes } from "../components/noteText";
 import { RawHtmlBlock, RawHtmlInline } from "../components/noteRawHtml";
+import { AfterRawBlock, RawMarkdownBlock } from "../components/noteRawMarkdown";
 import { WikiLink } from "../components/wikilink";
 
 /** Smart typography (quotes, dashes, ½, ²…) everywhere except inside maths, where it would corrupt the TeX. */
@@ -42,8 +43,13 @@ export const SafeTypography = Typography.extend({
  * `[the guide](…)` + " before Friday" became one link). Autolinking of typed URLs still works. A link keeps
  * its `"title"` too.
  */
+const EXPLICIT_LINK = /^(?:[a-z][a-z0-9+.-]*:\/\/|www\.|mailto:|[^\s@/]+@[^\s@/]+\.[a-z]{2,}$)/i;
 export const NoteLink = Link.extend({
   inclusive: () => false,
+  addOptions() {
+    // typing or pasting `config.py` must not make a link: only an address that says what it is
+    return { ...this.parent?.(), validate: (url: string) => EXPLICIT_LINK.test(url), shouldAutoLink: (url: string) => EXPLICIT_LINK.test(url) };
+  },
   addAttributes() {
     return { ...this.parent?.(), title: { default: null, parseHTML: (el: HTMLElement) => el.getAttribute("title") } };
   },
@@ -70,22 +76,29 @@ const AlignedCell = TableCell.extend({
 
 // ---------------------------------------------------------------- front matter
 
-/** A leading `---` YAML block, kept verbatim and out of the editor (it is not a heading and not text to edit). */
-export function splitFrontMatter(body: string): { front: string; text: string } {
+/**
+ * A leading `---` YAML block, kept verbatim and out of the editor (it is not a heading and not text to edit), together
+ * with the blank lines after it, and the note's closing newlines: put back as they were when the note is saved.
+ */
+export function splitFrontMatter(body: string): { front: string; text: string; tail: string } {
+  const tail = /(?:\r?\n)+$/.exec(body)?.[0] ?? "";
   const m = /^---[ \t]*\r?\n([\s\S]*?)\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/.exec(body);
-  if (!m) return { front: "", text: body };
+  if (!m) return { front: "", text: body, tail };
   const yaml = m[1]!.split(/\r?\n/);
-  if (!yaml.every((l) => /^(\s*$|\s*#|\s+\S|\s*-\s|[A-Za-z_][\w -]*:)/.test(l))) return { front: "", text: body }; // two horizontal rules, not YAML
-  return { front: m[0].replace(/\r?\n?$/, "\n"), text: body.slice(m[0].length).replace(/^\r?\n/, "") };
+  if (!yaml.every((l) => /^(\s*$|\s*#|\s+\S|\s*-\s|[A-Za-z_][\w -]*:)/.test(l))) return { front: "", text: body, tail }; // two horizontal rules, not YAML
+  const rest = body.slice(m[0].length);
+  const blank = /^(?:[ \t]*\r?\n)*/.exec(rest)![0];
+  return { front: m[0].replace(/\r?\n?$/, "\n") + blank, text: rest.slice(blank.length), tail };
 }
 
-export const joinFrontMatter = (front: string, text: string) => (front ? `${front}${text ? "\n" : ""}${text}` : text);
+export const joinFrontMatter = (front: string, text: string, tail = "") => (text ? `${front}${text}${tail}` : front);
 
 // ---------------------------------------------------------------- markdown rules that keep a note as written
 
 interface Tok {
   type: string;
   level: number;
+  map?: [number, number] | null;
   markup: string;
   block: boolean;
   attrSet: (name: string, value: string) => void;
@@ -97,6 +110,7 @@ interface CoreState {
 }
 interface MdLike {
   disable: (rules: string[], ignoreInvalid?: boolean) => unknown;
+  linkify: { set: (options: { fuzzyLink?: boolean; fuzzyEmail?: boolean; fuzzyIP?: boolean }) => unknown };
   core: { ruler: { push: (name: string, fn: (state: CoreState) => void) => void } };
 }
 const lite = new WeakSet<object>();
@@ -131,7 +145,7 @@ function splitMixedLists(state: CoreState): void {
       let to = from;
       while (to + 1 < items.length && items[to + 1]!.task === items[from]!.task) to++;
       const open = new state.Token("bullet_list_open", "ul", 1);
-      Object.assign(open, { level: t.level, markup: t.markup, block: true });
+      Object.assign(open, { level: t.level, markup: t.markup, block: true, map: t.map }); // the pieces still say which source lines they came from
       if (items[from]!.task) open.attrSet("class", "contains-task-list");
       const end = new state.Token("bullet_list_close", "ul", -1);
       Object.assign(end, { level: t.level, markup: t.markup, block: true });
@@ -195,9 +209,13 @@ const serializeTable: Serialize = (state, node) => {
 };
 
 const isPlainUrl = (mark: PMMark, parent: PMNode, index: number) => {
-  if (mark.attrs.title || !/^\w+:/.test(mark.attrs.href as string)) return false;
+  const href = mark.attrs.href as string;
+  if (mark.attrs.title || !/^\w+:/.test(href)) return false;
   const content = parent.child(index);
-  if (!content.isText || content.text !== mark.attrs.href || content.marks[content.marks.length - 1] !== mark) return false;
+  const text = content.text ?? "";
+  // the text is the address itself, or the address as it was written: `www.x.org` (linked as http://www.x.org), `me@x.org` (mailto:)
+  const written = text === href || (href.startsWith("mailto:") && text === href.slice(7)) || (/^www\./i.test(text) && href === `http://${text}`);
+  if (!content.isText || !written || content.marks[content.marks.length - 1] !== mark) return false;
   return index === parent.childCount - 1 || !mark.isInSet(parent.child(index + 1).marks);
 };
 
@@ -269,6 +287,9 @@ export const NoteMarkdownRules = Extension.create({
             if (lite.has(md)) return;
             lite.add(md);
             md.disable(["reference"], true);
+            // `config.py`, `README.md`, `setup.sh`, `main.rs` are file names that happen to be web domains: only an
+            // address that says so (https://, www., mailto:, name@host) is a link, never a bare `word.tld`
+            md.linkify.set({ fuzzyLink: false, fuzzyIP: false });
             md.core.ruler.push("note_split_mixed_lists", splitMixedLists);
           },
         },
@@ -327,6 +348,8 @@ export function noteExtensions(opts: NoteExtensionOptions = {}): Extensions {
     NoteMarkdownRules,
     RawHtmlBlock,
     RawHtmlInline,
+    RawMarkdownBlock,
+    AfterRawBlock,
     WikiLink,
     Callouts,
     Diagrams,

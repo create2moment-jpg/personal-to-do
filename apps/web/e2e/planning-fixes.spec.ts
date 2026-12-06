@@ -259,3 +259,267 @@ test.describe("phone", () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
   });
 });
+
+// ---------------------------------------------------------------------------------------------
+// Cycle 3
+// ---------------------------------------------------------------------------------------------
+const addDaysIso = (iso: string, n: number) => {
+  const [y, m, d] = iso.split("-").map(Number) as [number, number, number];
+  return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
+};
+const workspaceToday = async (page: Page) => ((await (await page.request.get("/api/today")).json()) as { day: string }).day;
+const taskCard = (page: Page, id: string) => page.locator(`[data-task-id="${id}"]`).first();
+
+/** A stepwise pointer drag (dnd-kit needs real moves): from the middle of `from` to a page point. */
+async function dragTo(page: Page, from: ReturnType<Page["locator"]>, to: { x: number; y: number }) {
+  const box = (await from.boundingBox())!;
+  const sx = box.x + Math.min(30, box.width / 2);
+  const sy = box.y + box.height / 2;
+  await page.mouse.move(sx, sy);
+  await page.mouse.down();
+  for (let i = 1; i <= 14; i++) await page.mouse.move(sx + ((to.x - sx) * i) / 14, sy + ((to.y - sy) * i) / 14);
+  await page.waitForTimeout(120);
+  await page.mouse.up();
+  await page.waitForTimeout(500);
+}
+/** The middle of the part of `loc` that is on screen (a tall column can reach past the viewport; the mouse cannot). */
+const centreOf = async (loc: ReturnType<Page["locator"]>) => {
+  const b = (await loc.boundingBox())!;
+  const view = loc.page().viewportSize()!;
+  const top = Math.max(b.y, 0);
+  const bottom = Math.min(b.y + b.height, view.height);
+  const left = Math.max(b.x, 0);
+  const right = Math.min(b.x + b.width, view.width);
+  return { x: (left + right) / 2, y: (top + bottom) / 2 };
+};
+
+test("NEW-1 typing a date saves it once, never a half-typed year", async ({ page }) => {
+  const t = await makeTask(page, `Typed dates ${uid()}`);
+  const writes: string[] = [];
+  page.on("request", (r) => {
+    if (["PATCH", "POST", "PUT"].includes(r.method()) && r.url().includes(`/api/tasks/${t.id}`)) writes.push(r.postData() ?? "");
+  });
+  await open(page, "backlog");
+  await page.getByLabel("Filter backlog").fill(t.title);
+  await page.locator(".list-row", { hasText: t.title }).first().click();
+  const sheet = page.getByRole("dialog", { name: "Task details" });
+  await expect(sheet).toBeVisible();
+
+  await sheet.getByLabel("Scheduled date").focus();
+  await page.keyboard.type("01152027", { delay: 120 });
+  await sheet.getByLabel("Due date").focus(); // leaving the field saves
+  await page.keyboard.type("12202027", { delay: 120 });
+  await page.keyboard.press("Enter");
+  await expect.poll(async () => (await getTask(page, t.id)).scheduled_date, { timeout: 6000 }).toBe("2027-01-15");
+  await expect.poll(async () => (await getTask(page, t.id)).due_date, { timeout: 6000 }).toBe("2027-12-20");
+  expect(writes.filter((w) => /"(0\d{3}|1\d{3})-/.test(w))).toEqual([]); // no year 0002, 0020, 0202 …
+  await expect(sheet.getByLabel("Due date")).toHaveValue("2027-12-20");
+});
+
+test("NEW-1 the server refuses a date outside 2000-2100 with a plain sentence", async ({ page }) => {
+  const t = await makeTask(page, `Odd year ${uid()}`);
+  const r = await page.request.patch(`/api/tasks/${t.id}`, { data: { due_date: "0002-12-20" } });
+  expect(r.status()).toBe(422);
+  expect(JSON.stringify(await r.json())).toContain("between the years 2000 and 2100");
+  expect((await getTask(page, t.id)).due_date).toBeNull();
+});
+
+test("NEW-4 backlog select mode: range, count, one due save, clear, complete", async ({ page }) => {
+  const tag = `sel${uid()}`;
+  const tasks = [await makeTask(page, `${tag} alpha`), await makeTask(page, `${tag} beta`), await makeTask(page, `${tag} gamma`)];
+  await open(page, "backlog");
+  await page.getByLabel("Filter backlog").fill(tag);
+  await expect(page.locator(".list-row")).toHaveCount(3);
+  await page.getByRole("button", { name: "Select", exact: true }).click();
+  const bar = page.getByRole("toolbar", { name: "Actions for selected tasks" });
+  // a square selection box, not the round check of a done task
+  await expect(page.locator(".list-row .pick-box")).toHaveCount(3);
+  await expect(page.locator(".list-row input.check")).toHaveCount(0);
+  await page.locator(".list-row", { hasText: "alpha" }).locator(".task-card").click();
+  await expect(bar.getByText("1 selected")).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Task details" })).toHaveCount(0); // a click selects, it does not open
+  await page.locator(".list-row", { hasText: "gamma" }).locator(".task-card").click({ modifiers: ["Shift"] });
+  await expect(bar.getByText("3 selected")).toBeVisible();
+
+  // one typed date: one save, one toast
+  await bar.getByLabel("Set due date").focus();
+  await page.keyboard.type("12242027", { delay: 120 });
+  await page.keyboard.press("Enter");
+  await expect.poll(async () => (await getTask(page, tasks[0]!.id)).due_date, { timeout: 6000 }).toBe("2027-12-24");
+  await expect.poll(async () => (await getTask(page, tasks[2]!.id)).due_date).toBe("2027-12-24");
+  await expect(page.locator("[data-sonner-toast]", { hasText: "Due date set on 3 tasks" })).toHaveCount(1);
+  // the same date can be applied again to another selection, and a due date can be cleared
+  await bar.getByRole("button", { name: "Clear due date" }).click();
+  await expect.poll(async () => (await getTask(page, tasks[1]!.id)).due_date).toBeNull();
+
+  // narrowing the list drops what is out of sight from the selection
+  await page.getByLabel("Filter backlog").fill(`${tag} beta`);
+  await expect(page.locator(".list-row")).toHaveCount(1);
+  await expect(bar.getByText("1 selected")).toBeVisible();
+  await bar.getByRole("button", { name: "Complete" }).click();
+  await expect.poll(async () => (await getTask(page, tasks[1]!.id)).status).toBe("done");
+  await expect(bar.getByText("0 selected")).toBeVisible();
+  expect((await getTask(page, tasks[0]!.id)).status).toBe("backlog"); // alpha was out of sight: untouched
+});
+
+test("NEW-2 a drop that lands on no column does nothing; a real drop says so and can be undone", async ({ page }) => {
+  const day = await workspaceToday(page);
+  const t = await makeTask(page, `Clumsy drop ${uid()}`, { scheduled_date: day });
+  // first in its column: the shared demo server's Planned column grows with every test, and the mouse cannot reach below the viewport
+  expect((await page.request.patch(`/api/tasks/${t.id}`, { data: { position: -1_000_000 } })).ok()).toBeTruthy();
+  await open(page, "today");
+  const card = taskCard(page, t.id);
+  await expect(card).toBeVisible();
+  // released on the Meetings card, then on the page header: neither is a column
+  await dragTo(page, card, await centreOf(page.locator("section.card", { hasText: "Meetings today" }).first()));
+  expect((await getTask(page, t.id)).status).toBe("planned");
+  await dragTo(page, taskCard(page, t.id), await centreOf(page.locator(".hero-title")));
+  expect((await getTask(page, t.id)).status).toBe("planned");
+
+  // a real drop onto "In progress" announces itself and Undo puts the task back
+  await dragTo(page, taskCard(page, t.id), await centreOf(page.getByRole("region", { name: "In progress" })));
+  await expect.poll(async () => (await getTask(page, t.id)).status).toBe("in_progress");
+  const toast = page.locator("[data-sonner-toast]", { hasText: "Moved to In progress" });
+  await expect(toast).toBeVisible();
+  await toast.getByRole("button", { name: "Undo" }).click();
+  await expect.poll(async () => (await getTask(page, t.id)).status).toBe("planned");
+});
+
+test("NEW-2 on the task board a drop on the header does nothing", async ({ page }) => {
+  const t = await makeTask(page, `Board drop ${uid()}`);
+  await open(page, "board");
+  await page.getByLabel("Filter tasks").fill(t.title);
+  const card = taskCard(page, t.id);
+  await expect(card).toBeVisible();
+  await dragTo(page, card, await centreOf(page.locator(".page-title")));
+  expect((await getTask(page, t.id)).status).toBe("backlog");
+});
+
+test("N10 keyboard drag gives focus back to the moved card", async ({ page }) => {
+  const day = await workspaceToday(page);
+  const t = await makeTask(page, `Keyboard drag ${uid()}`, { scheduled_date: day });
+  await open(page, "today");
+  const card = taskCard(page, t.id);
+  await card.focus();
+  await page.keyboard.press("Space");
+  await expect(page.locator(".task-card.overlay")).toBeVisible(); // the drag started
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))); // and dnd-kit has measured the columns
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByRole("region", { name: "In progress" })).toHaveClass(/drop-active/); // the keyboard move landed
+  await page.keyboard.press("Space");
+  await expect.poll(async () => (await getTask(page, t.id)).status).toBe("in_progress");
+  await expect(taskCard(page, t.id)).toBeFocused({ timeout: 4000 });
+});
+
+test("NEW-3 Upcoming shows a deadline on its day, with a Due marker", async ({ page }) => {
+  const day = await workspaceToday(page);
+  const due = addDaysIso(day, 3);
+  const t = await makeTask(page, `Budget draft ${uid()}`, { due_date: due, priority: 1 }); // not planned on any day
+  await open(page, "upcoming");
+  await expect(page.getByText("A clear week ahead")).toHaveCount(0);
+  const row = page.locator(".upcoming-due", { hasText: t.title });
+  await expect(row).toBeVisible();
+  await expect(row.getByText("Due", { exact: true }).first()).toBeVisible();
+});
+
+test("NEW-3 Week shows due markers per day, and the weekly review lists missed deadlines", async ({ page }) => {
+  const day = await workspaceToday(page);
+  const t = await makeTask(page, `Contract sign-off ${uid()}`, { due_date: day, priority: 1 });
+  await open(page, "week");
+  const col = page.getByRole("region", { name: `Day ${day}` });
+  await expect(col.locator(".wd-due", { hasText: t.title })).toBeVisible();
+  await page.getByRole("tab", { name: "Weekly review" }).click();
+  const missed = page.getByRole("region", { name: "Missed deadlines" });
+  await expect(missed).toContainText(t.title);
+});
+
+test("NEW-3 Today lists a deadline whose work is planned for another day", async ({ page }) => {
+  const day = await workspaceToday(page);
+  const t = await makeTask(page, `Planned later ${uid()}`, { due_date: day, scheduled_date: addDaysIso(day, 2), priority: 1 });
+  await open(page, "today");
+  await expect(page.getByLabel("Due", { exact: true }).getByText(t.title)).toBeVisible();
+});
+
+test("NEW-5 the sidebar's Week link leaves the review tab", async ({ page }) => {
+  await open(page, "week/review");
+  await expect(page.getByRole("tab", { name: "Weekly review" })).toHaveAttribute("aria-selected", "true");
+  await page.locator(".sidebar .nav-item", { hasText: "Week" }).first().click();
+  await expect(page.getByRole("tab", { name: "Plan" })).toHaveAttribute("aria-selected", "true");
+});
+
+test("Week backlog tray: drag backlog work onto a day", async ({ page }) => {
+  const day = await workspaceToday(page);
+  const t = await makeTask(page, `Tray task ${uid()}`, { priority: 1 });
+  await open(page, "week");
+  const tray = page.getByRole("region", { name: "Backlog" });
+  const card = tray.locator(`[data-task-id="${t.id}"]`);
+  await expect(card).toBeVisible();
+  await card.scrollIntoViewIfNeeded(); // the tray is long on a shared demo server
+  await dragTo(page, card, await centreOf(page.getByRole("region", { name: `Day ${day}` })));
+  await expect.poll(async () => (await getTask(page, t.id)).scheduled_date).toBe(day);
+  const toast = page.locator("[data-sonner-toast]", { hasText: "Planned for" });
+  await expect(toast.getByRole("button", { name: "Undo" })).toBeVisible();
+});
+
+test("N11 title, area and tags save while typing", async ({ page }) => {
+  const t = await makeTask(page, `Title autosave ${uid()}`);
+  await open(page, "backlog");
+  await page.getByLabel("Filter backlog").fill(t.title);
+  await page.locator(".list-row", { hasText: t.title }).first().click();
+  const sheet = page.getByRole("dialog", { name: "Task details" });
+  const renamed = `${t.title} renamed`;
+  await sheet.getByLabel("Title", { exact: true }).fill(renamed);
+  await sheet.getByLabel("Area", { exact: true }).fill("Home");
+  await sheet.getByLabel("Tags", { exact: true }).fill("alpha beta");
+  await expect.poll(async () => (await getTask(page, t.id)).title, { timeout: 5000 }).toBe(renamed);
+  await expect.poll(async () => (await getTask(page, t.id)).area).toBe("Home");
+  await expect.poll(async () => (await getTask(page, t.id)).tags).toEqual(["alpha", "beta"]);
+});
+
+test("NEW-9 the command menu reads dates like capture does", async ({ page }) => {
+  const t = await makeTask(page, `Menu move ${uid()}`, { scheduled_date: await workspaceToday(page) });
+  await open(page, "today");
+  await page.keyboard.press("Control+k");
+  const input = page.getByPlaceholder(/Search, or do/);
+  await input.fill(`move ${t.title} to dec 15`);
+  const item = page.locator(".cmd-do");
+  await expect(item).toContainText(/Move .* to \w{3} 15 Dec/);
+  await page.keyboard.press("Enter");
+  await expect.poll(async () => String((await getTask(page, t.id)).scheduled_date)).toMatch(/-12-15$/);
+  await expect(page.locator("[data-sonner-toast]", { hasText: /to \w{3} 15 Dec/ })).toBeVisible(); // not an ISO date
+});
+
+test("NEW-9 capture: 'from completion' is a repeat option, a repeating task starts today", async ({ page }) => {
+  const title = `Water plants ${uid()}`;
+  await open(page, "backlog");
+  await page.keyboard.press("c");
+  await page.locator(".capture-input").fill(`${title} every 2 weeks from completion`);
+  await expect(page.locator(".capture-preview")).toContainText("counted from completion");
+  await expect(page.locator(".capture-preview")).not.toContainText("didn’t understand");
+  await page.locator(".capture-input").press("Enter");
+  await expect(page.locator(".capture-input")).toHaveCount(0);
+  const found = (await (await page.request.get(`/api/tasks?q=${encodeURIComponent(title)}`)).json()) as Record<string, unknown>[];
+  expect(found[0]!.title).toBe(title);
+  expect(found[0]!.recurrence).toBe("FREQ=WEEKLY;INTERVAL=2;FROM=COMPLETION");
+  expect(found[0]!.scheduled_date).toBe(await workspaceToday(page));
+});
+
+test("capture can create the project a +hint names, after a confirm", async ({ page }) => {
+  const name = `Zeta ${uid()}`;
+  const title = `Draft plan ${uid()}`;
+  await open(page, "backlog");
+  await page.keyboard.press("c");
+  await page.locator(".capture-input").fill(`${title} +${name.replace(" ", "-")}`);
+  await page.getByRole("button", { name: new RegExp(`New project “${name}”`) }).click();
+  await expect(page.getByText(`Create the project “${name}”`)).toBeVisible();
+  await page.getByRole("button", { name: "Create project" }).click();
+  await expect(page.locator(".capture-preview")).toContainText(name);
+  await expect(page.getByRole("button", { name: /New project/ })).toHaveCount(0);
+  await page.locator(".capture-input").press("Enter");
+  await expect(page.locator(".capture-input")).toHaveCount(0);
+  const projects = (await (await page.request.get("/api/projects")).json()) as { id: string; name: string }[];
+  const p = projects.find((x) => x.name === name)!;
+  expect(p).toBeTruthy();
+  const found = (await (await page.request.get(`/api/tasks?q=${encodeURIComponent(title)}`)).json()) as { project_id: string }[];
+  expect(found[0]!.project_id).toBe(p.id);
+});

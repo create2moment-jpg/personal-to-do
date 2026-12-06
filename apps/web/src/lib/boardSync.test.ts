@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { BoardItem } from "./board";
-import { BoardSync, CHUNK, conflictCopy, mergeFields, mergeStyle, patchOf, replayOutbox, saveOutbox, takeOutbox, type ChangesResult, type SendError, type SyncEvents } from "./boardSync";
+import { BoardSync, CHUNK, conflictCopy, mergeFields, mergeStyle, patchOf, claimOutboxes, replayOutbox, saveOutbox, type ChangesResult, type SendError, type SyncEvents } from "./boardSync";
 
 const sticky = (id: string, text = "", extra: Partial<BoardItem> = {}): BoardItem => ({
   id, kind: "sticky", x: 0, y: 0, w: 100, h: 80, z: 0, text, color: "yellow", style: {}, ref_type: null, ref_id: null, from_id: null, to_id: null, updated_at: "r1", ...extra,
@@ -81,12 +81,11 @@ describe("board save queue", () => {
     expect(events.status).toHaveBeenLastCalledWith("saved");
   });
 
-  it("a quick reload: the outbox puts unsaved edits back on top of the server copy", () => {
+  it("a quick reload: the outbox puts unsaved edits back on top of the server copy", async () => {
     const mem = memStore();
     const box = { v: 2 as const, at: 1, up: [{ item: sticky("new", "typed just now", { updated_at: undefined }), base: null }], del: [{ id: "old", rev: "r1" }] };
-    saveOutbox("b1", box, mem);
-    const taken = takeOutbox("b1", mem)!;
-    expect(takeOutbox("b1", mem)).toBeNull(); // taken once
+    saveOutbox("b1", box, mem, "tabA");
+    const taken = (await claimOutboxes("b1", "tabA", { store: mem, alive: async () => false }))[0]!.box;
     const r = replayOutbox([sticky("old"), sticky("keep", "server")], taken);
     expect(r.items.map((i) => i.id).sort()).toEqual(["keep", "new"]);
     expect(r.changed).toBe(2);
@@ -95,7 +94,16 @@ describe("board save queue", () => {
 
 const memStore = () => {
   const store = new Map<string, string>();
-  return { store, getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) };
+  return {
+    store,
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => void store.set(k, v),
+    removeItem: (k: string) => void store.delete(k),
+    key: (n: number) => [...store.keys()][n] ?? null,
+    get length() {
+      return store.size;
+    },
+  };
 };
 
 describe("field-level merge (the same rules as the server)", () => {
@@ -237,20 +245,21 @@ describe("the browser outbox", () => {
     expect(ob.up[0]!.base!.item.text).toBe("one");
     expect(ob.up[0]!.item.text).toBe("two");
     const mem = memStore();
-    saveOutbox("b", ob, mem);
+    saveOutbox("b", ob, mem, "t1");
     expect(mem.store.size).toBe(1);
-    saveOutbox("b", sync.outbox([]), mem); // nothing left to keep: the key goes away
+    saveOutbox("b", sync.outbox([]), mem, "t1"); // nothing left to keep: the key goes away
     expect(mem.store.size).toBe(0);
   });
   it("an outbox too big for storage never leaves an older one behind", () => {
     const mem = memStore();
-    saveOutbox("b", box([{ item: sticky("a", "old"), base: null }]), mem);
-    saveOutbox("b", box([{ item: sticky("a", "x".repeat(3_100_000)), base: null }]), mem);
+    saveOutbox("b", box([{ item: sticky("a", "old"), base: null }]), mem, "t1");
+    saveOutbox("b", box([{ item: sticky("a", "x".repeat(3_100_000)), base: null }]), mem, "t1");
     expect(mem.store.size).toBe(0);
   });
-  it("an outbox in the old format (no bases) is ignored", () => {
+  it("an outbox in the old format (no bases) is ignored and removed", async () => {
     const mem = memStore();
-    mem.setItem("ppos-board-outbox:b", JSON.stringify({ up: [sticky("a")], del: [] }));
-    expect(takeOutbox("b", mem)).toBeNull();
+    mem.setItem("ppos-board-outbox:b:t1", JSON.stringify({ up: [sticky("a")], del: [] }));
+    expect(await claimOutboxes("b", "t1", { store: mem })).toEqual([]);
+    expect(mem.store.size).toBe(0);
   });
 });

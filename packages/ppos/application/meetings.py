@@ -74,6 +74,7 @@ class SeriesOverview:
     next_start: datetime | None
     last_start: datetime | None
     topic_name: str | None
+    people: list[str] = field(default_factory=list)  # linked to the whole series
 
 
 @dataclass
@@ -161,6 +162,7 @@ class MeetingService:
         with self._uow() as uow:
             for s in series:
                 uow.meetings.upsert_series(s.series_key, s.title, s.cadence)
+            linked = {k: v.people_ids for k, v in uow.meetings.series().items() if v.people_ids}
             for ev in events:
                 outcome = uow.meetings.upsert_imported(
                     Meeting(
@@ -177,6 +179,7 @@ class MeetingService:
                         source_cancelled=ev.cancelled,
                         created_at=now,
                         updated_at=now,
+                        people_ids=list(linked.get(ev.series_key or "", [])),
                     ),
                     import_source=filename,
                 )
@@ -249,7 +252,8 @@ class MeetingService:
                 title=title or (f"Call with {', '.join(people or [])}" if people else "Call"),
                 start_at=start_at.astimezone(timezone.utc),
                 end_at=(start_at + timedelta(minutes=minutes)).astimezone(timezone.utc),
-                status=Attendance.ATTENDED,
+                # a call logged for a time that has not come yet is planned, not attended
+                status=Attendance.ATTENDED if start_at.astimezone(timezone.utc) <= now else None,
                 topic_id=topic_id,
                 note=note,
                 rating=rating,
@@ -366,7 +370,15 @@ class MeetingService:
                 s = uow.meetings.get_series(key) or s
                 s.topic_id = uow.topics.get_or_create(new_plan.topic).id if new_plan.topic else None
                 uow.meetings.update_series(s)
-            self._materialise(uow, key, title, new_plan, from_day=today, replace_future=True)
+            self._materialise(
+                uow,
+                key,
+                title,
+                new_plan,
+                from_day=today,
+                replace_future=True,
+                replace_people="people" in changes,
+            )
             uow.audit.record(
                 "meeting_series", key, "edit", details={k: str(v) for k, v in changes.items()}
             )
@@ -465,29 +477,32 @@ class MeetingService:
         plan: SeriesPlan,
         from_day: date,
         replace_future: bool = False,
+        replace_people: bool = False,
     ) -> int:
         tz = self._settings.tz()
         horizon = self._clock.today() + timedelta(days=IMPORT_FUTURE_DAYS)
-        kept: dict[str, Meeting] = {}
+        existing: dict[str, Meeting] = {}
         if replace_future:
             for m in uow.meetings.occurrences(key):
-                if m.start_at.astimezone(tz).date() >= from_day:
-                    if m.external_key:
-                        kept[m.external_key.rsplit(":", 1)[-1]] = m
-                    uow.meetings.delete(m.id)
+                if m.start_at.astimezone(tz).date() >= from_day and m.external_key:
+                    existing[m.external_key.rsplit(":", 1)[-1]] = m
         days = [d for d in plan.recurrence.days(plan.first_day, horizon) if d >= from_day]
         for d in days:
             m = self._occurrence(uow, title, plan, d, key, tz)
-            old = kept.get(d.isoformat())
-            if old is not None:  # carry over what the user set on this occurrence
-                m.status, m.note, m.rating, m.cancelled = (
-                    old.status,
-                    old.note,
-                    old.rating,
-                    old.cancelled,
-                )
-                m.attended_minutes = old.attended_minutes
-            uow.meetings.add(m)
+            old = existing.pop(d.isoformat(), None)
+            if old is None:
+                uow.meetings.add(m)
+                continue
+            # the same occurrence on the same date keeps its id (links, notes, attendance, rating)
+            # and only takes the series' new time, length and details
+            old.title, old.kind, old.location = m.title, m.kind, m.location
+            old.start_at, old.end_at, old.topic_id = m.start_at, m.end_at, m.topic_id
+            if replace_people:
+                old.people_ids = m.people_ids
+            old.updated_at = m.updated_at
+            uow.meetings.update(old)
+        for gone in existing.values():  # dates the new pattern no longer has
+            uow.meetings.delete(gone.id)
         return len(days)
 
     def get(self, meeting_id: str) -> tuple[Meeting, dict[str, MeetingSeries]]:
@@ -572,7 +587,7 @@ class MeetingService:
             uow.commit()
 
     def update_series(self, key: str, changes: Mapping[str, Any]) -> MeetingSeries:
-        allowed = {"default_status", "rating", "topic", "notes"}
+        allowed = {"default_status", "rating", "topic", "notes", "people"}
         unknown = set(changes) - allowed
         if unknown:
             raise ValidationError(f"fields not editable: {sorted(unknown)}")
@@ -591,6 +606,18 @@ class MeetingService:
                     s.rating = v
                 elif k == "topic":
                     s.topic_id = uow.topics.get_or_create(v).id if v else None
+                elif k == "people":
+                    # a recurring 1:1 with Priya: every occurrence (past and future, and the
+                    # ones a later import adds) is with her; people added one by one stay
+                    s.people_ids = list(
+                        dict.fromkeys(
+                            uow.people.get_or_create(n.strip()).id for n in v if n.strip()
+                        )
+                    )
+                    for m in uow.meetings.occurrences(key):
+                        merged = list(dict.fromkeys([*m.people_ids, *s.people_ids]))
+                        if merged != m.people_ids:
+                            uow.meetings.set_people(m.id, merged)
                 else:
                     s.notes = v
             s.updated_at = self._clock.now()
@@ -612,6 +639,7 @@ class MeetingService:
         today = self._clock.today()
         meetings, series = self.between(today - timedelta(days=28), today + timedelta(days=27))
         topics = {t.id: t.name for t in self.topics()}
+        names = {p.id: p.name for p in self.people()}
         now = self._clock.now()
         grouped: dict[str, list[Meeting]] = defaultdict(list)
         for m in meetings:
@@ -635,6 +663,7 @@ class MeetingService:
                     next_start=upcoming[0].start_at if upcoming else None,
                     last_start=past[-1].start_at if past else None,
                     topic_name=topics.get(s.topic_id) if s.topic_id else None,
+                    people=[names[i] for i in s.people_ids if i in names],
                 )
             )
         out.sort(key=lambda o: (-o.minutes_per_month, o.series.title.lower()))

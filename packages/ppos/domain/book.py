@@ -65,6 +65,7 @@ class BookNode:
     use_count: int = 0
     last_used_at: datetime | None = None
     rating: int | None = None
+    rev: int = 0  # bumped by every save of the page; saves based on an older revision are refused
 
     def __post_init__(self) -> None:
         self.title = " ".join(self.title.split()) or (

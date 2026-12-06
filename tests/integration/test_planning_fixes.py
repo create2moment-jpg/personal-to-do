@@ -126,14 +126,20 @@ def test_roll_over_follows_the_workspace_workdays(container: Container) -> None:
     assert container.tasks.get(t.id).scheduled_date == date(2026, 12, 2)
 
 
-def test_week_roll_over_uses_first_workday_and_drops_times(container: Container) -> None:
+def test_week_roll_over_keeps_each_weekday_and_times_of_repeating_tasks(
+    container: Container,
+) -> None:
     c = container
-    c.settings_service.update({"workdays": [1, 2, 3]})  # Tue-Thu
-    t = c.tasks.create("Wednesday work", scheduled_date=date(2026, 11, 25))
-    c.tasks.timebox(t.id, date(2026, 11, 25), "10:00")
-    assert c.weeks.roll_over(TUE) == 1
-    after = c.tasks.get(t.id)
-    assert after.scheduled_date == date(2026, 12, 1) and after.timebox_start is None
+    wed = c.tasks.create("Wednesday work", scheduled_date=date(2026, 11, 25))
+    thu = c.tasks.create("Thursday routine", scheduled_date=date(2026, 11, 26))
+    c.tasks.update(thu.id, {"recurrence": "FREQ=WEEKLY;BYDAY=TH"})
+    c.tasks.timebox(wed.id, date(2026, 11, 25), "10:00")
+    c.tasks.timebox(thu.id, date(2026, 11, 26), "09:30")
+    r = c.weeks.roll_over_week(TUE)
+    assert (r.moved, r.kept_times, r.cleared_times) == (2, 1, 1)
+    a, b = c.tasks.get(wed.id), c.tasks.get(thu.id)
+    assert a.scheduled_date == date(2026, 12, 2) and a.timebox_start is None  # Wednesday stays
+    assert b.scheduled_date == date(2026, 12, 3) and b.timebox_start == "09:30"  # Thursday stays
 
 
 # -- sprint numbering (#21) ---------------------------------------------------------------
@@ -259,3 +265,67 @@ def test_capture_timeboxes_a_task_with_a_time_and_warns_about_unknown_tokens(
     assert any("@soonish" in w for w in r["warnings"])
     preview = client.post("/api/capture/preview", json={"text": "x @nope"}).json()
     assert preview["unparsed"] == ["@nope"]
+
+
+# -- dates, deadlines and capture (QA cycle 3) --------------------------------------------
+@pytest.mark.parametrize("bad", ["0002-12-20", "1999-12-31", "2101-01-01"])
+def test_task_dates_outside_2000_2100_are_refused(client: TestClient, bad: str) -> None:
+    t = client.post("/api/tasks", json={"title": "x"}).json()
+    for r in (
+        client.patch(f"/api/tasks/{t['id']}", json={"due_date": bad}),
+        client.post(f"/api/tasks/{t['id']}/move", json={"scheduled_date": bad}),
+        client.put(f"/api/tasks/{t['id']}/timebox", json={"day": bad, "start": "09:00"}),
+        client.post("/api/tasks", json={"title": "y", "due_date": bad}),
+    ):
+        assert r.status_code == 422, r.text
+        assert "between the years 2000 and 2100" in str(r.json()["detail"])
+    assert client.get(f"/api/tasks/{t['id']}").json()["due_date"] is None
+    ok = client.patch(f"/api/tasks/{t['id']}", json={"due_date": "2026-12-20"})
+    assert ok.status_code == 200 and ok.json()["due_date"] == "2026-12-20"
+
+
+def test_deadlines_show_on_their_day_in_today_and_week(
+    client: TestClient, container: Container
+) -> None:
+    due = date(2026, 11, 27)  # Friday of the clock's week
+    later = container.tasks.create("Budget draft", scheduled_date=date(2026, 11, 30), due_date=due)
+    backlog = container.tasks.create("Unplanned deadline", due_date=due)
+    own = container.tasks.create("Planned on its due day", scheduled_date=due, due_date=due)
+    today_fri = client.get("/api/today", params={"day": due.isoformat()}).json()
+    assert [t["id"] for t in today_fri["due_elsewhere"]] == [later.id]  # planned for Monday
+    assert [t["id"] for t in today_fri["due_today_unscheduled"]] == [backlog.id]
+    assert own.id in [t["id"] for t in today_fri["tasks"]]
+    week = client.get("/api/weeks/2026-11-24").json()
+    friday = next(d for d in week["days"] if d["day"] == due.isoformat())
+    assert {t["id"] for t in friday["due"]} == {later.id, backlog.id}  # not the one planned there
+    thursday = next(d for d in week["days"] if d["day"] == "2026-11-26")
+    assert thursday["due"] == []
+
+
+def test_week_review_lists_missed_deadlines(client: TestClient, container: Container) -> None:
+    missed = container.tasks.create("Missed", scheduled_date=TUE, due_date=date(2026, 11, 23))
+    done = container.tasks.create("Done in time", scheduled_date=TUE, due_date=date(2026, 11, 23))
+    container.tasks.move(done.id, status=TaskStatus.DONE)
+    container.tasks.create("Due later this week", due_date=date(2026, 11, 27))  # today is Tuesday
+    r = client.get("/api/weeks/2026-11-24/review").json()
+    assert [t["id"] for t in r["missed_deadlines"]] == [missed.id]
+
+
+def test_capture_from_completion_and_a_repeat_without_a_day_starts_today(
+    client: TestClient,
+) -> None:
+    r = client.post("/api/capture", json={"text": "Water plants every 2 weeks from completion"})
+    task = r.json()["task"]
+    assert task["title"] == "Water plants" and task["scheduled_date"] == "2026-11-24"
+    assert task["recurrence"] == "FREQ=WEEKLY;INTERVAL=2;FROM=COMPLETION"
+    p = client.post("/api/capture/preview", json={"text": "x every day from completion"}).json()
+    assert p["repeat"] == "Daily, counted from completion"
+
+
+def test_dates_parse_endpoint_uses_the_capture_grammar(client: TestClient) -> None:
+    r = client.post("/api/dates/parse", json={"texts": ["next mon", "2pm fri", "nonsense"]})
+    assert r.json()["results"] == [
+        {"day": "2026-11-30", "start_time": None},
+        {"day": "2026-11-27", "start_time": "14:00"},
+        None,
+    ]

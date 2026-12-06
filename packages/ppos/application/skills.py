@@ -15,6 +15,7 @@ from typing import Any
 from ppos.application.goals import GoalService
 from ppos.application.meaning import MeaningMatcher
 from ppos.application.ports import UnitOfWork, UnitOfWorkFactory
+from ppos.application.undo import UndoBin
 from ppos.domain.career import EVIDENCE_KINDS, match_score, meaning_matches
 from ppos.domain.facts import Fact
 from ppos.domain.goals import Goal, period_of
@@ -79,6 +80,7 @@ class SkillService:
         self._clock = clock
         self._goals = goals
         self._meaning = meaning
+        self._undo = UndoBin()
 
     @staticmethod
     def _query(s: Skill) -> str:
@@ -137,12 +139,23 @@ class SkillService:
             uow.commit()
             return s
 
-    def delete(self, skill_id: str) -> None:
+    def delete(self, skill_id: str) -> str:
+        """Remove a skill with its ratings. Returns an undo token for ``undo_delete``."""
         with self._uow() as uow:
             self._require(uow, skill_id)
+            snap = uow.skills.snapshot(skill_id)
             uow.skills.delete(skill_id)
             uow.audit.record("skill", skill_id, "delete")
             uow.commit()
+        return self._undo.put(snap)
+
+    def undo_delete(self, token: str) -> Skill:
+        snap = self._undo.take(token)
+        with self._uow() as uow:
+            uow.skills.reinstate(snap)
+            uow.audit.record("skill", snap["id"], "restore")
+            uow.commit()
+            return self._require(uow, snap["id"])
 
     def rate(self, skill_id: str, level: int, note: str = "") -> Rating:
         """Record a self-assessment; earlier ratings stay as history."""

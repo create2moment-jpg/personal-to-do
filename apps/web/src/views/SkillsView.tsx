@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDownRight, ArrowUpRight, Brain, Check, ChevronDown, Info, Link2, Plus, Quote, Search, Sparkles, Sprout, Trash2, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
+import { ConfirmDialog } from "../components/ConfirmDialog";
 import { MatchWhy, OwnEvidenceForm } from "../components/OwnEvidence";
 import { Dialog, EmptyState } from "../components/primitives";
 import { api } from "../lib/api";
@@ -120,6 +121,20 @@ function SkillLine({ row, levels, categories, onLink }: { row: SkillRow; levels:
   const qc = useQueryClient();
   const s = row.skill;
   const [open, setOpen] = useState(false);
+  const [confirmRemove, setConfirmRemove] = useState(false);
+  const removeSkill = async () => {
+    try {
+      const { undo } = await api.deleteSkill(s.id);
+      refresh(qc);
+      setConfirmRemove(false);
+      toast.success(`Removed “${s.name}”`, {
+        description: "Its rating history was removed with it.",
+        action: { label: "Undo", onClick: () => void api.undoDeleteSkill(undo).then(() => refresh(qc)).catch((e: Error) => toast.error(e.message)) },
+      });
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  };
   const trend = row.level !== null && row.previous !== null ? row.level - row.previous : 0;
 
   const rate = async (level: number) => {
@@ -219,14 +234,13 @@ function SkillLine({ row, levels, categories, onLink }: { row: SkillRow; levels:
             <button
               className="btn sm ghost danger"
               style={{ marginLeft: "auto" }}
-              onClick={async () => {
-                if (!confirm(`Remove “${s.name}” and its rating history?`)) return;
-                await api.deleteSkill(s.id);
-                refresh(qc);
-              }}
+              onClick={() => setConfirmRemove(true)}
             >
               <Trash2 /> Remove
             </button>
+            <ConfirmDialog open={confirmRemove} title={`Remove “${s.name}”?`} confirmLabel="Remove skill" danger onClose={() => setConfirmRemove(false)} onConfirm={removeSkill}>
+              Its rating history goes with it. You can undo this right after.
+            </ConfirmDialog>
           </div>
           <div className="skill-cols">
             <div>

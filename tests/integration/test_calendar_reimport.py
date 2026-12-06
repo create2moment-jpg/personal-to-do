@@ -223,3 +223,55 @@ def test_delete_and_undo_restores_the_same_record(client: TestClient) -> None:
         and back["people"] == ["Ana"]
     )
     assert back["duration_minutes"] == 45
+
+
+def _weekly(hour: str, extra: str = "") -> str:
+    return (
+        "BEGIN:VCALENDAR\nVERSION:2.0\nPRODID:-//t//EN\nBEGIN:VEVENT\nUID:one1@t\n"
+        "SUMMARY:1:1 Priya\n"
+        f"DTSTART:20261103T{hour}0000Z\nDTEND:20261103T{int(hour) + 1:02d}0000Z\n"
+        f"RRULE:FREQ=WEEKLY;COUNT=10\nEND:VEVENT\n{extra}END:VCALENDAR\n"
+    )
+
+
+def _series(c: Container) -> list[tuple[str, str, str]]:
+    ms = c.meetings.between(datetime(2026, 10, 25).date(), datetime(2027, 1, 30).date())[0]
+    return [(m.id, m.start_at.strftime("%m-%d %H"), m.note) for m in ms if m.title == "1:1 Priya"]
+
+
+def test_series_time_change_updates_every_occurrence_in_place(container: Container) -> None:
+    """N-5: Outlook's "change all occurrences" must not duplicate past meetings or lose notes."""
+    c = container
+    c.meetings.import_ics("cal.ics", _weekly("12"))
+    before = _series(c)
+    assert len(before) == 10
+    past, future = before[2], before[6]  # 17 Nov (past) and 15 Dec
+    c.meetings.update(past[0], {"note": "past note", "rating": 4})
+    c.meetings.update(future[0], {"note": "future note"})
+
+    r = c.meetings.import_ics("cal.ics", _weekly("14"))  # the whole series moves to 14:00
+    assert (r.created, r.updated) == (0, 10) and r.removable == []
+    after = _series(c)
+    assert [a[0] for a in after] == [b[0] for b in before]  # the same records, same ids
+    assert {a[1][-2:] for a in after} == {"14"}
+    notes = {a[0]: a[2] for a in after}
+    assert notes[past[0]] == "past note" and notes[future[0]] == "future note"
+    assert c.meetings.get(past[0])[0].rating == 4
+
+
+def test_old_style_keys_are_adopted_on_the_next_import(container: Container) -> None:
+    """Data imported before keys became UID + date is matched, not duplicated."""
+    c = container
+    c.meetings.import_ics("cal.ics", _weekly("12"))
+    with c.uow() as uow:
+        for m in uow.meetings.occurrences("one1@t"):
+            old_key = f"one1@t|{m.start_at.isoformat()}"
+            uow.meetings._c.execute(  # type: ignore[attr-defined]
+                "UPDATE meetings SET external_key = ? WHERE id = ?", (old_key, m.id)
+            )
+        uow.commit()
+    before = [m[0] for m in _series(c)]
+    r = c.meetings.import_ics("cal.ics", _weekly("14"))
+    assert r.created == 0 and [m[0] for m in _series(c)] == before
+    again = c.meetings.import_ics("cal.ics", _weekly("14"))
+    assert again.created == 0 and len(_series(c)) == 10

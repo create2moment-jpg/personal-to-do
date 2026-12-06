@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from typing import Any
 
 from ppos.application.ports import UnitOfWork, UnitOfWorkFactory
@@ -18,7 +19,9 @@ from ppos.domain.book import (
     fill_variables,
 )
 from ppos.shared.clock import Clock, new_id
-from ppos.shared.errors import NotFoundError, ValidationError
+from ppos.shared.errors import ConflictError, NotFoundError, ValidationError
+
+EDIT_WINDOW_MINUTES = 2  # edits within this long of the last version share it
 
 IMPROVE_STYLES: dict[str, str] = {
     "clearer": (
@@ -154,20 +157,45 @@ class BookService:
             uow.commit()
             return n
 
-    def update_node(self, node_id: str, changes: Mapping[str, Any]) -> BookNode:
+    def update_node(
+        self, node_id: str, changes: Mapping[str, Any], *, base_rev: int | None = None
+    ) -> BookNode:
+        """Save a page. ``base_rev`` is optimistic concurrency, as for notes: the revision the
+        caller's text was based on. When the page moved on (another tab) the save is refused with a
+        ConflictError instead of overwriting newer text. A text change keeps the text it replaces in
+        the page's history (once per editing window), so nothing typed is ever unrecoverable."""
         allowed = {"title", "emoji", "body", "tags", "rating"}
         unknown = set(changes) - allowed
         if unknown:
             raise ValidationError(f"fields not editable: {sorted(unknown)}")
+        now = self._clock.now()
         with self._uow() as uow:
             n = self._node(uow, node_id)
+            if base_rev is not None and base_rev != n.rev:
+                raise ConflictError(
+                    f"this page was changed elsewhere (revision {n.rev}, yours {base_rev}):"
+                    " reload it before saving"
+                )
+            before = n.body
             for k, v in changes.items():
                 setattr(n, k, v)
-            n.updated_at = self._clock.now()
+            n.updated_at = now
+            n.rev += 1
             BookNode.__post_init__(n)
+            if n.kind == NodeKind.PAGE and "body" in changes and n.body != before:
+                self._keep_replaced_text(uow, n, before, now)
             uow.books.update_node(n)
             uow.commit()
             return n
+
+    def _keep_replaced_text(self, uow: UnitOfWork, n: BookNode, before: str, now: datetime) -> None:
+        """Version the text an edit replaces, unless history already holds it or the last version is
+        recent (one version per editing window, like notes)."""
+        latest = uow.books.versions(n.id)
+        if before.strip() and (not latest or latest[0].body != before):
+            window = timedelta(minutes=EDIT_WINDOW_MINUTES)
+            if not latest or now - latest[0].created_at >= window:
+                self._add_version(uow, n, before, VersionSource.EDITED, note="before edits")
 
     def move(self, node_id: str, parent_id: str | None, position: float | None = None) -> BookNode:
         with self._uow() as uow:
@@ -214,6 +242,7 @@ class BookService:
             if old is None:
                 raise NotFoundError("prompt version", f"{node_id}@{version}")
             n.body = old.body
+            n.rev += 1
             self._add_version(uow, n, old.body, VersionSource.RESTORED, note=f"restored v{version}")
             uow.books.update_node(n)
             uow.commit()
@@ -335,6 +364,7 @@ class BookService:
             if v is None:
                 raise NotFoundError("prompt version", f"{node_id}@{version}")
             n.body = v.body
+            n.rev += 1
             n.updated_at = self._clock.now()
             uow.books.update_node(n)
             uow.audit.record("book_node", node_id, "accept_ai", details={"version": version})

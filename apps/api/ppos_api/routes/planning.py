@@ -17,7 +17,10 @@ from ppos_api.schemas import (
     DailyPlanOut,
     DailyPlanUpdate,
     DailyReviewUpdate,
+    DatesParseOut,
+    DatesParseRequest,
     NoteOut,
+    ParsedWhenOut,
     ProjectCreate,
     ProjectOut,
     ProjectUpdate,
@@ -62,6 +65,7 @@ def today(c: ContainerDep, day: date | None = None) -> TodayOut:
         tasks=[TaskOut.model_validate(t) for t in view.tasks],
         overdue=[TaskOut.model_validate(t) for t in view.overdue],
         due_today_unscheduled=[TaskOut.model_validate(t) for t in view.due_today_unscheduled],
+        due_elsewhere=[TaskOut.model_validate(t) for t in view.due_elsewhere],
         capacity=_capacity(view.capacity),
         journal=NoteOut.model_validate(view.journal) if view.journal else None,
         time=day_time_out(view.time) if view.time else None,
@@ -113,9 +117,24 @@ def capture_preview(body: CaptureRequest, c: ContainerDep) -> CapturePreviewOut:
         project_name=project_name,
         people=parsed.people,
         start_time=parsed.start_time,
-        repeat=parsed.recurrence.describe() if parsed.recurrence else None,
+        repeat=(
+            parsed.recurrence.describe()
+            + (", counted from completion" if parsed.from_completion else "")
+            if parsed.recurrence
+            else None
+        ),
         unparsed=parsed.unparsed,
     )
+
+
+@router.post("/api/dates/parse", response_model=DatesParseOut)
+def dates_parse(body: DatesParseRequest, c: ContainerDep) -> DatesParseOut:
+    """Read day/time phrases with the capture grammar (one answer per text; null if not a date)."""
+    out: list[ParsedWhenOut | None] = []
+    for text in body.texts:
+        w = c.capture.parse_when(text)
+        out.append(ParsedWhenOut(day=w[0], start_time=w[1]) if w else None)
+    return DatesParseOut(results=out)
 
 
 @router.post("/api/capture/ai")

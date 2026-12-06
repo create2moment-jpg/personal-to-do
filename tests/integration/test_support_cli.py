@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from ppos.cli import main
-from ppos.infrastructure.pairing import Devices, pairing_secret
+from ppos.infrastructure.pairing import Devices, redeem_pairing_code
 
 
 def _data(tmp_path: Path) -> str:
@@ -36,7 +36,7 @@ def test_doctor_report_has_no_content_and_no_secrets(
     assert "diagnostics written" in capsys.readouterr().out
 
 
-def test_pair_prints_a_link_and_reset_revokes(
+def test_pair_prints_a_one_time_link_lists_revokes_and_resets(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     data = _data(tmp_path)
@@ -45,12 +45,65 @@ def test_pair_prints_a_link_and_reset_revokes(
     settings = Settings(local_data_dir=Path(data))
     assert main(["--data-dir", data, "pair", "--base-url", "http://192.168.1.9:8765"]) == 0
     first = capsys.readouterr().out
-    secret = pairing_secret(settings)
-    assert f"http://192.168.1.9:8765/?pair={secret}" in first
-    Devices(settings).register()
+    code = first.split("?pair=")[1].split()[0]
+    assert redeem_pairing_code(settings, code)  # a real, unused code ...
+    assert not redeem_pairing_code(settings, code)  # ... that works once
+    assert main(["--data-dir", data, "pair", "--base-url", "http://x:1"]) == 0
+    assert capsys.readouterr().out.split("?pair=")[1].split()[0] != code  # a new one every time
+    Devices(settings).register(label="Firefox on Linux")
+    key = Devices(settings).register()
+    assert Devices(settings).count() == 2
+    assert main(["--data-dir", data, "pair", "--list"]) == 0
+    listed = capsys.readouterr().out
+    first_id = Devices(settings).entries()[0]["id"]
+    assert first_id in listed and "Firefox on Linux" in listed and key not in listed
+    assert main(["--data-dir", data, "pair", "--revoke", first_id]) == 0
     assert Devices(settings).count() == 1
+    assert main(["--data-dir", data, "pair", "--revoke", "nothere"]) == 1
     assert main(["--data-dir", data, "pair", "--reset", "--base-url", "http://x:1"]) == 0
-    assert pairing_secret(settings) != secret and Devices(settings).count() == 0
+    assert Devices(settings).count() == 0
+
+
+def test_encrypted_restore_without_a_terminal_says_what_to_do(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data = _data(tmp_path)
+    pw = tmp_path / "pw.txt"
+    pw.write_text("correct horse battery\n", encoding="utf-8")
+    monkeypatch.delenv("PPOS_BACKUP_PASSPHRASE", raising=False)
+    assert (
+        main(
+            [
+                "--data-dir",
+                data,
+                "backup",
+                "--encrypt",
+                "--passphrase-file",
+                str(pw),
+                "--dest",
+                str(tmp_path / "out"),
+            ]
+        )
+        == 0
+    )
+    archive = next((tmp_path / "out").iterdir())
+    monkeypatch.setattr("sys.stdin", open("/dev/null") if Path("/dev/null").exists() else None)  # noqa: SIM115
+    with pytest.raises(SystemExit) as stop:
+        main(["--data-dir", str(tmp_path / "other"), "restore", str(archive)])
+    assert "--passphrase-file" in str(stop.value) and "PPOS_BACKUP_PASSPHRASE" in str(stop.value)
+    assert (
+        main(
+            [
+                "--data-dir",
+                str(tmp_path / "other"),
+                "restore",
+                str(archive),
+                "--passphrase-file",
+                str(pw),
+            ]
+        )
+        == 0
+    )
 
 
 def test_uninstall_lists_by_default_and_never_touches_data(

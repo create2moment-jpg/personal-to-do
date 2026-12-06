@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from datetime import date, datetime, timezone
 from typing import Any
@@ -379,6 +380,8 @@ class SqliteMeetingRepository:
         r = self._c.execute(
             "SELECT id FROM meetings WHERE external_key = ?", (m.external_key,)
         ).fetchone()
+        if r is None and m.external_key and m.series_key:
+            r = self._legacy_occurrence(m)
         if m.source_cancelled:
             if r is None:
                 return None
@@ -412,6 +415,41 @@ class SqliteMeetingRepository:
             ),
         )
         return "updated"
+
+    def _legacy_occurrence(self, m: Meeting) -> sqlite3.Row | None:
+        """An occurrence stored under the old key ``UID|<start as UTC timestamp>``.
+
+        Occurrences are now keyed by UID + date. A stored one on the same date (within a
+        day, for timezones) is the same occurrence even if the series' time changed; it is
+        re-keyed so later imports match it directly.
+        """
+        uid, _, day = (m.external_key or "").rpartition("|")
+        if not uid or not re.fullmatch(r"\d{4}-\d\d-\d\d", day):
+            return None
+        d = date.fromisoformat(day)
+        rows = self._c.execute(
+            "SELECT id, external_key, start_at FROM meetings WHERE source = 'ics'"
+            " AND series_key = ?",
+            (m.series_key,),
+        ).fetchall()
+        legacy: list[tuple[int, sqlite3.Row]] = []
+        for r in rows:
+            head, _, tail = (r["external_key"] or "").rpartition("|")
+            if head == uid and re.fullmatch(r"\d{4}-\d\d-\d\dT.*", tail):
+                off = abs((date.fromisoformat(tail[:10]) - d).days)
+                if off <= 1:
+                    legacy.append((off, r))
+        if not legacy:
+            return None
+        nearest = min(off for off, _ in legacy)  # the same date first; a neighbour only for zones
+        best = min(
+            (r for off, r in legacy if off == nearest),
+            key=lambda r: abs(datetime.fromisoformat(r["start_at"]) - m.start_at),
+        )
+        self._c.execute(
+            "UPDATE meetings SET external_key = ? WHERE id = ?", (m.external_key, best["id"])
+        )
+        return best
 
     def missing_from_import(
         self, import_source: str, keep_keys: set[str], after: datetime, end: datetime
@@ -486,6 +524,7 @@ class SqliteMeetingRepository:
             updated_at=_req(r["updated_at"]),
             source=r["source"],
             plan=json.loads(r["plan"]) if r["plan"] else None,
+            people_ids=json.loads(r["people"] or "[]"),
         )
 
     def upsert_series(self, key: str, title: str, cadence: str | None) -> None:
@@ -497,9 +536,17 @@ class SqliteMeetingRepository:
 
     def update_series(self, s: MeetingSeries) -> None:
         self._c.execute(
-            "UPDATE meeting_series SET default_status=?, topic_id=?, rating=?, notes=?, updated_at=?"
-            " WHERE series_key=?",
-            (s.default_status, s.topic_id, s.rating, s.notes, _ts(s.updated_at), s.series_key),
+            "UPDATE meeting_series SET default_status=?, topic_id=?, rating=?, notes=?, people=?,"
+            " updated_at=? WHERE series_key=?",
+            (
+                s.default_status,
+                s.topic_id,
+                s.rating,
+                s.notes,
+                json.dumps(s.people_ids),
+                _ts(s.updated_at),
+                s.series_key,
+            ),
         )
 
     def set_series_plan(

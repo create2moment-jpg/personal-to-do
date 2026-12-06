@@ -3,6 +3,7 @@ import { motion } from "framer-motion";
 import { CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CornerDownRight, FolderKanban, Pencil, Plus, Sprout, Target, Trash2, TrendingUp } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
+import { ConfirmDialog } from "../components/ConfirmDialog";
 import { TaskCard } from "../components/TaskCard";
 import { Dialog, EmptyState } from "../components/primitives";
 import { api } from "../lib/api";
@@ -407,7 +408,28 @@ function GoalDialog({ state, year, all, onClose }: { state: { goal?: Goal; paren
     }
   };
 
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const removeGoal = async () => {
+    if (!g) return;
+    try {
+      const { undo } = await api.deleteGoal(g.id);
+      invalidate(qc);
+      setConfirmDelete(false);
+      onClose();
+      toast.success(`Deleted “${g.title}”`, {
+        description: "Its tasks and sub-goals are kept.",
+        action: {
+          label: "Undo",
+          onClick: () => void api.undoDeleteGoal(undo).then(() => invalidate(qc)).catch((e: Error) => toast.error(e.message)),
+        },
+      });
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  };
+
   return (
+    <>
     <Dialog open={!!state} onClose={onClose} label={g ? "Edit goal" : "New goal"} width={600}>
       {state && (
         <form
@@ -508,12 +530,7 @@ function GoalDialog({ state, year, all, onClose }: { state: { goal?: Goal; paren
                 type="button"
                 className="btn ghost danger"
                 style={{ marginRight: "auto" }}
-                onClick={async () => {
-                  if (!confirm(`Delete “${g.title}”? Its tasks and sub-goals are kept.`)) return;
-                  await api.deleteGoal(g.id);
-                  invalidate(qc);
-                  onClose();
-                }}
+                onClick={() => setConfirmDelete(true)}
               >
                 <Trash2 /> Delete
               </button>
@@ -538,6 +555,10 @@ function GoalDialog({ state, year, all, onClose }: { state: { goal?: Goal; paren
         </form>
       )}
     </Dialog>
+    <ConfirmDialog open={confirmDelete} title={`Delete “${g?.title ?? ""}”?`} confirmLabel="Delete goal" danger onClose={() => setConfirmDelete(false)} onConfirm={removeGoal}>
+      Its tasks and sub-goals are kept (they lose the link). You can undo this right after.
+    </ConfirmDialog>
+    </>
   );
 }
 

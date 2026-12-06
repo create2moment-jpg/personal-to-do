@@ -1,3 +1,4 @@
+import { TimeField } from "../components/TimeField";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, CalendarCheck2, CheckCircle2, ClipboardCheck, Loader2, MinusCircle, Play, ShieldCheck, TrendingUp, XCircle } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -248,7 +249,7 @@ function ScheduleControl({ workflow, value: stored, onChange }: { workflow: stri
           </option>
         ))}
       </select>
-      <input type="time" className="input" value={value.at_time} disabled={!value.enabled} aria-label="Time" onChange={(e) => e.target.value && void save({ ...value, at_time: e.target.value })} />
+      <TimeField value={value.at_time} disabled={!value.enabled} onChange={(t) => void save({ ...value, at_time: t })} />
     </div>
   );
 }

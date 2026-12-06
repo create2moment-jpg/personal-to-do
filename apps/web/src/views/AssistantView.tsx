@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, BookOpenText, CalendarClock, CalendarRange, CheckCircle2, FileText, Loader2, NotebookPen, RefreshCw, Search, ShieldCheck, Sparkles, SquareCheck, Star, Target, Users, Wand2 } from "lucide-react";
+import { AlertTriangle, BookOpenText, CalendarClock, CalendarRange, FileText, Loader2, NotebookPen, RefreshCw, Search, ShieldCheck, Sparkles, SquareCheck, Star, Target, Users, Wand2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { api } from "../lib/api";
@@ -111,7 +111,7 @@ export function AssistantView({ initialQuestion }: { initialQuestion?: string } 
       <header className="page-head">
         <div>
           <h1 className="page-title">Assistant</h1>
-          <div className="page-sub">Answers from your own notes, documents, tasks, meetings, people, goals and prompts — every answer cites its sources. Runs on your local model only.</div>
+          <div className="page-sub">Answers from your own notes, documents, tasks, meetings, people, goals and prompts — the model is asked to cite its sources, and you check them. Runs on your local model only.</div>
         </div>
         <div className="assistant-status">
           <span className={cx("chip", ai && !unreachable ? "green" : unreachable ? "orange" : "")} title={unreachable ? "The model server isn't answering — start it, or check Settings → Local AI" : undefined}>
@@ -211,7 +211,7 @@ function AnswerCard({ a }: { a: AssistantAnswer }) {
       <div className="answer-q">{a.question}</div>
       <div className="answer-text">
         {answerSegments(a).map((seg, si) => (
-          <span key={si} className={cx(seg.status === "uncited" && "sent-uncited", seg.status === "unsupported" && "sent-unsupported")} title={seg.status === "uncited" ? "No source cited — not from your records" : seg.status === "unsupported" ? `The cited source doesn't back this up${seg.reason ? `: ${seg.reason}` : ""}` : seg.evidence?.length ? `Best matching source sentence [${seg.evidence[0]![0]}]: ${seg.evidence[0]![1]}` : undefined}>
+          <span key={si} className={cx(isFlagged(seg.status) && "sent-flag")} title={sentenceTitle(seg)}>
             {seg.text.split(/(\[\^?\d{1,2}(?:\s*[,;]\s*\^?\d{1,2})*\]|\(\s*sources?\s+\d{1,2}(?:\s*[,&]\s*\d{1,2})*\s*\))/i).flatMap((part, i) => {
               const ms = /^[[(]/.test(part) && /\d/.test(part) ? part.match(/\d{1,2}/g) : null;
               if (!ms) return [<span key={i}>{part}</span>];
@@ -225,45 +225,41 @@ function AnswerCard({ a }: { a: AssistantAnswer }) {
                 );
               });
             })}
-            {seg.status !== "cited" && seg.status !== "note" && <span className="answer-flag">{seg.status === "uncited" ? "not from your records" : "needs checking"}</span>}
+            {isFlagged(seg.status) && <span className="answer-flag">{FLAG_LABEL[seg.status]}</span>}{" "}
           </span>
         ))}
       </div>
-      <div className={cx("grounding", a.grounded ? "ok" : "warn")}>
-        {a.grounded ? <CheckCircle2 size={14} /> : <AlertTriangle size={14} />}
+      <div className={cx("grounding", a.attention > 0 || a.invalid.length > 0 ? "warn" : "neutral")}>
+        {a.attention > 0 || a.invalid.length > 0 ? <AlertTriangle size={14} /> : <BookOpenText size={14} />}
         {a.sources.length === 0
           ? "Nothing in your records matched."
-          : a.grounded
-            ? `All sentences cite a source (${a.cited.length} of ${a.sources.length}) — check them against the sources; nothing here is verified`
-            : a.invalid.length
-              ? `Cites a source that doesn't exist ([${a.invalid.join("], [")}]) — check before relying on it`
-              : a.cited.length === 0
-                ? "No citations — treat this answer with care"
-                : `${a.uncited + a.unsupported} sentence${a.uncited + a.unsupported === 1 ? "" : "s"} need${a.uncited + a.unsupported === 1 ? "s" : ""} checking (highlighted) — no source, or the source doesn't back ${a.uncited + a.unsupported === 1 ? "it" : "them"} up`}
+          : a.cited.length === 0
+            ? "No citations — treat this answer with care"
+            : `Sources cited for ${a.cited_sentences} of ${a.factual} sentence${a.factual === 1 ? "" : "s"} — check them against the sources${a.attention > 0 ? `. ${a.attention} sentence${a.attention === 1 ? " needs" : "s need"} attention (highlighted)` : ""}`}
         <span className="faint">
           {a.model ? ` · ${a.model}` : ""}
           {a.sources.length > 0 ? (a.semantic ? " · keyword + meaning" : " · keyword search") : ""}
         </span>
       </div>
-      {answerSegments(a).some((s) => s.evidence?.length || s.status === "unsupported") && (
+      {answerSegments(a).some((s) => s.evidence?.length) && (
         <details className="answer-evidence">
-          <summary>Show the source sentence behind each claim</summary>
+          <summary>Show the source sentences next to each claim</summary>
           <ul>
             {answerSegments(a)
-              .filter((s) => s.status === "cited" || s.status === "unsupported")
+              .filter((s) => s.evidence?.length)
               .map((s, i) => (
-                <li key={i} className={cx(s.status === "unsupported" && "bad")}>
+                <li key={i} className={cx(isFlagged(s.status) && "bad")}>
                   <span className="ae-claim">{s.text.replace(/\[\^?\d[^\]]*\]/g, "").trim()}</span>
                   {s.evidence?.map(([n, t]) => (
                     <span key={n} className="ae-src">
                       <span className="cite">{n}</span> {t}
                     </span>
                   ))}
-                  {s.status === "unsupported" && s.reason && <span className="ae-why">Check: {s.reason}</span>}
-                  {s.status === "cited" && <span className="faint ae-why">Matched by wording only — read the source to confirm.</span>}
+                  {isFlagged(s.status) && s.reason && <span className="ae-why">{s.reason}</span>}
                 </li>
               ))}
           </ul>
+          <p className="faint ae-why">Best match by shared words — it may not be the sentence the answer relied on. Read the source.</p>
         </details>
       )}
       {a.sources.length > 0 && (
@@ -278,6 +274,17 @@ function AnswerCard({ a }: { a: AssistantAnswer }) {
 }
 
 /** The answer as segments; older cached answers without per-sentence checks show as one piece. */
+const FLAG_LABEL: Record<string, string> = {
+  uncited: "No source cited",
+  invalid_citation: "Source doesn’t exist",
+  number_missing: "Number not found in the source",
+};
+const isFlagged = (status: string) => status in FLAG_LABEL;
+function sentenceTitle(seg: AssistantAnswer["sentences"][number]): string | undefined {
+  if (isFlagged(seg.status)) return seg.reason || FLAG_LABEL[seg.status];
+  return seg.evidence?.length ? `Best matching source sentence [${seg.evidence[0]![0]}]: ${seg.evidence[0]![1]}` : undefined;
+}
+
 function answerSegments(a: AssistantAnswer): AssistantAnswer["sentences"] {
   return a.sentences?.length ? a.sentences : [{ text: a.text, cites: a.cited, status: "cited" }];
 }

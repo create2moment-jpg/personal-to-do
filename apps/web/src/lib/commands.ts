@@ -1,3 +1,5 @@
+import { friendlyDate } from "./util";
+
 /** ⌘K actions (B-025): turn what you type into one concrete, previewable action. Pure. */
 
 export interface TaskRef {
@@ -16,27 +18,37 @@ export type Action =
   | { kind: "capture"; line: string; label: string }
   | { kind: "checklist"; id: string; name: string; label: string };
 
-const WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
+/** What the shared date grammar (the capture parser, on the server) made of a phrase. */
+export interface When {
+  day: string | null;
+  start: string | null;
+}
+/** Looks a phrase up: undefined while the answer is still on its way, null when it is no date. */
+export type WhenResolver = (phrase: string) => When | null | undefined;
 
-const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const MOVE_RE = /^(?:move|schedule|plan)\s+(.+)\s+(?:to|for|on)\s+(.+)$/i;
+const MAX_TAIL = 4;
 
-/** "today", "tomorrow", "mon"/"monday" (next one), "next week" (Monday), or an ISO date. */
-export function resolveDay(word: string, today: Date): string | null {
-  const w = word.trim().toLowerCase();
-  const d = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-  if (w === "today") return iso(d);
-  if (w === "tomorrow" || w === "tmrw") return iso(new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1));
-  if (w === "next week") {
-    const add = ((8 - d.getDay()) % 7) || 7;
-    return iso(new Date(d.getFullYear(), d.getMonth(), d.getDate() + add));
+/** Words at the end of `rest` that could be the "when" (1 to 4 words), shortest first. */
+function tails(rest: string): { name: string; phrase: string }[] {
+  const words = rest.trim().split(/\s+/);
+  const out: { name: string; phrase: string }[] = [];
+  for (let k = 1; k <= Math.min(MAX_TAIL, words.length - 1); k++) {
+    out.push({ name: words.slice(0, words.length - k).join(" ").replace(/\s+at$/i, ""), phrase: words.slice(-k).join(" ") });
   }
-  const idx = WEEKDAYS.findIndex((x) => x === w || x.slice(0, 3) === w);
-  if (idx >= 0) {
-    const target = (idx + 1) % 7; // JS: Sunday = 0
-    const add = ((target - d.getDay() + 7) % 7) || 7;
-    return iso(new Date(d.getFullYear(), d.getMonth(), d.getDate() + add));
-  }
-  return /^\d{4}-\d{2}-\d{2}$/.test(w) ? w : null;
+  return out;
+}
+
+/**
+ * The date phrases a typed command needs read by the shared grammar. Dates are not understood
+ * here: capture, the add rows and this menu all ask the same parser, so one phrase works everywhere.
+ */
+export function commandPhrases(input: string): string[] {
+  const s = input.trim();
+  let m: RegExpExecArray | null;
+  if ((m = MOVE_RE.exec(s))) return [m[2]!.trim()];
+  if ((m = /^timebox\s+(.+)$/i.exec(s))) return tails(m[1]!).map((t) => t.phrase);
+  return [];
 }
 
 /** Best open task for a typed name: exact, then prefix, then contains (case-insensitive). */
@@ -52,9 +64,14 @@ export function findTask(name: string, tasks: TaskRef[]): TaskRef | null {
   );
 }
 
+function timeboxAction(task: TaskRef, w: When, today: string): Action {
+  const day = w.day ?? today;
+  return { kind: "timebox", task, day, start: w.start!, label: `Timebox ${q(task)} at ${w.start} on ${friendlyDate(day, today)}` };
+}
+
 const q = (t: TaskRef) => `“${t.title}”`;
 
-export function parseCommand(input: string, tasks: TaskRef[], today: Date, checklists: { id: string; name: string }[] = []): Action | null {
+export function parseCommand(input: string, tasks: TaskRef[], today: string, checklists: { id: string; name: string }[] = [], when: WhenResolver = () => undefined): Action | null {
   const s = input.trim();
   let m: RegExpExecArray | null;
   if ((m = /^(?:checklist|run)\s+(.+)$/i.exec(s))) {
@@ -66,16 +83,20 @@ export function parseCommand(input: string, tasks: TaskRef[], today: Date, check
     const t = findTask(m[1]!, tasks);
     return t ? { kind: "done", task: t, label: `Mark ${q(t)} done` } : null;
   }
-  if ((m = /^(?:move|schedule|plan)\s+(.+?)\s+(?:to|for|on)\s+(today|tomorrow|tmrw|next week|\w+|\d{4}-\d{2}-\d{2})$/i.exec(s))) {
+  if ((m = MOVE_RE.exec(s))) {
     const t = findTask(m[1]!, tasks);
-    const day = resolveDay(m[2]!, today);
-    return t && day ? { kind: "move", task: t, day, label: `Move ${q(t)} to ${m[2]!.toLowerCase()} (${day})` } : null;
+    const w = when(m[2]!.trim());
+    if (!t || !w) return null;
+    if (w.start) return timeboxAction(t, w, today);
+    return w.day ? { kind: "move", task: t, day: w.day, label: `Move ${q(t)} to ${friendlyDate(w.day, today)}` } : null;
   }
-  if ((m = /^timebox\s+(.+?)\s+(?:at\s+)?([01]?\d|2[0-3])[:.]([0-5]\d)(?:\s+(today|tomorrow|tmrw|\w+))?$/i.exec(s))) {
-    const t = findTask(m[1]!, tasks);
-    const day = resolveDay(m[4] ?? "today", today);
-    const start = `${m[2]!.padStart(2, "0")}:${m[3]}`;
-    return t && day ? { kind: "timebox", task: t, day, start, label: `Timebox ${q(t)} at ${start} on ${day}` } : null;
+  if ((m = /^timebox\s+(.+)$/i.exec(s))) {
+    for (const { name, phrase } of tails(m[1]!)) {
+      const w = when(phrase);
+      const t = w?.start ? findTask(name, tasks) : null;
+      if (t && w?.start) return timeboxAction(t, w, today);
+    }
+    return null;
   }
   if ((m = /^(?:new\s+)?note\s+(.+)$/i.exec(s))) return { kind: "note", title: m[1]!.trim(), label: `New note “${m[1]!.trim()}”` };
   if ((m = /^(?:new\s+)?board\s+(.+)$/i.exec(s))) return { kind: "board", title: m[1]!.trim(), label: `New board “${m[1]!.trim()}”` };

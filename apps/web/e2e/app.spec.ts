@@ -39,10 +39,11 @@ test("drag a backlog task onto the board with the mouse", async ({ page }) => {
   await card.scrollIntoViewIfNeeded();
   const from = (await card.boundingBox())!;
   const to = (await target.boundingBox())!;
+  const toY = Math.max(to.y, 0) + 60; // the page may be scrolled so the column's top is above the viewport: drop on its visible body
   await page.mouse.move(from.x + 30, from.y + 12);
   await page.mouse.down();
   for (let i = 1; i <= 10; i++) {
-    await page.mouse.move(from.x + 30 + ((to.x + 40 - from.x - 30) * i) / 10, from.y + 12 + ((to.y + 60 - from.y - 12) * i) / 10);
+    await page.mouse.move(from.x + 30 + ((to.x + 40 - from.x - 30) * i) / 10, from.y + 12 + ((toY - from.y - 12) * i) / 10);
   }
   await page.mouse.up();
   await expect(target.getByText("Refactor ingestion pipeline")).toBeVisible();

@@ -4,13 +4,14 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import timedelta, timezone, tzinfo
+from datetime import date, timedelta, timezone, tzinfo
 
 from ppos.application.meetings import MeetingService
 from ppos.application.notes import NoteService
 from ppos.application.ports import UnitOfWorkFactory
 from ppos.application.tasks import TaskService
 from ppos.domain.capture import CaptureKind, ParsedCapture, parse_capture
+from ppos.domain.dategrammar import parse_when
 from ppos.domain.meetings import Meeting, MeetingSeries
 from ppos.domain.notes import Note, NoteKind
 from ppos.domain.repeat import to_rule
@@ -61,6 +62,10 @@ class CaptureService:
                 project = uow.projects.find_by_name(parsed.project_hint)
             project_name = project.name if project else None
         return parsed, project_name
+
+    def parse_when(self, text: str) -> tuple[date | None, str | None] | None:
+        """A day and/or start time written the way capture reads them (for the command menu)."""
+        return parse_when(text, self._clock.today())
 
     def meeting_defaults(self, parsed: ParsedCapture) -> ParsedCapture:
         """Fill the day, start and duration a meeting capture left out (shown in the preview)."""
@@ -119,7 +124,11 @@ class CaptureService:
                 project_id = project.id
         for token in parsed.unparsed:
             warnings.append(f"didn't understand {token!r}; it stays in the title")
-        day = parsed.scheduled_date or (self._clock.today() if parsed.start_time else None)
+        # A time, or a repeat with no day, starts today (a repeating task left in the backlog
+        # would never show up on any day).
+        day = parsed.scheduled_date or (
+            self._clock.today() if parsed.start_time or parsed.recurrence else None
+        )
         task = self._tasks.create(
             parsed.title,
             scheduled_date=day,
@@ -127,7 +136,11 @@ class CaptureService:
             priority=parsed.priority,
             estimate_minutes=parsed.estimate_minutes,
             due_date=parsed.due_date,
-            recurrence=to_rule(parsed.recurrence) if parsed.recurrence else None,
+            recurrence=(
+                to_rule(parsed.recurrence) + (";FROM=COMPLETION" if parsed.from_completion else "")
+                if parsed.recurrence
+                else None
+            ),
             project_id=project_id,
         )
         if parsed.start_time and day is not None:

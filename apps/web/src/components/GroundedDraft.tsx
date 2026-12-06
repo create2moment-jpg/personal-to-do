@@ -14,7 +14,7 @@ export interface DraftField<K extends string> {
 
 /**
  * "Draft with AI" for any review form: suggestions come from your own records,
- * each cites them, and unsupported ones are dropped and listed. Nothing is
+ * each cites them, and ones citing nothing valid are left out and listed. Nothing is
  * written into the form until you press Use.
  */
 export function GroundedDraft<K extends string>({ fetchDraft, fields, onUse }: { fetchDraft: () => Promise<ReviewDraft>; fields: DraftField<K>[]; onUse: (key: K, bullets: string[]) => void }) {
@@ -37,7 +37,7 @@ export function GroundedDraft<K extends string>({ fetchDraft, fields, onUse }: {
             setDraft(d);
             setUsed(new Set());
             const kept = Object.values(d.sections).reduce((a, b) => a + (b?.length ?? 0), 0);
-            toast.success(`Draft ready: ${kept} suggestion(s)`, { description: (d.dropped.length ? `${d.dropped.length} left out — didn’t match their sources. ` : "") + "Each suggestion cites an item from your records and passed a wording check — that doesn't prove it's right, so read each one." });
+            toast.success(`Draft ready: ${kept} suggestion(s)`, { description: (d.dropped.length ? `${d.dropped.length} left out — no valid source cited. ` : "") + (Object.keys(d.flags ?? {}).length ? `${Object.keys(d.flags ?? {}).length} have a number not found in the source. ` : "") + "Each suggestion cites an item from your records — read each one against it before you use it." });
           } catch (e) {
             toast.error((e as Error).message);
           } finally {
@@ -59,7 +59,14 @@ export function GroundedDraft<K extends string>({ fetchDraft, fields, onUse }: {
                 </div>
                 {bullets.map((b) => (
                   <div key={b} className="ai-suggestion">
-                    <span title={draft.sources && Object.keys(draft.sources).length ? "Based on the items listed in brackets" : undefined}>{readableBullet(b, draft.sources ?? {})}</span>
+                    <span title={draft.sources && Object.keys(draft.sources).length ? "Based on the items listed in brackets" : undefined}>
+                      {readableBullet(b, draft.sources ?? {})}
+                      {draft.flags?.[b] && (
+                        <span className="chip orange" style={{ marginLeft: 6 }} title={draft.flags[b]}>
+                          Number not found in the source
+                        </span>
+                      )}
+                    </span>
                     <button
                       type="button"
                       className="btn sm ghost"
@@ -78,7 +85,7 @@ export function GroundedDraft<K extends string>({ fetchDraft, fields, onUse }: {
           {draft.dropped.length > 0 && (
             <details className="dropped-box">
               <summary>
-                <ShieldCheck size={14} /> {draft.dropped.length} suggestion(s) left out because they didn’t match what they cite
+                <ShieldCheck size={14} /> {draft.dropped.length} suggestion(s) left out because they cite no valid item from your records
               </summary>
               <ul>
                 {draft.dropped.map(([b, why]) => (

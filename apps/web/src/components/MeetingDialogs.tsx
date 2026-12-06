@@ -1,3 +1,4 @@
+import { TimeField } from "./TimeField";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Pencil } from "lucide-react";
 import { useState } from "react";
@@ -87,7 +88,7 @@ function EditForm({ m, onClose }: { m: Meeting; onClose: () => void }) {
         </label>
         <label className="lc-field">
           <span>Start</span>
-          <input className="input" type="time" value={time} disabled={!own} onChange={(e) => setTime(e.target.value)} />
+          <TimeField label="Start time" value={time} disabled={!own} onChange={setTime} />
         </label>
         <label className="lc-field">
           <span>Duration</span>

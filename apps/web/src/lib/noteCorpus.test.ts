@@ -4,14 +4,15 @@
 // difference shows up as a failing test).
 import { Editor } from "@tiptap/core";
 import { afterEach, describe, expect, it } from "vitest";
-import { CORPUS } from "./noteCorpus";
+import { CORPUS, CORPUS_QA3 } from "./noteCorpus";
+import { guardMarkdown } from "./noteGuard";
 import { fenceFor, joinFrontMatter, noteExtensions, splitFrontMatter } from "./noteMarkdown";
 
 const editors: Editor[] = [];
 afterEach(() => editors.splice(0).forEach((e) => e.destroy()));
 const md = (e: Editor) => (e.storage as { markdown: { getMarkdown: () => string } }).markdown.getMarkdown();
 const open = (text: string) => {
-  const e = new Editor({ extensions: noteExtensions(), content: text });
+  const e = new Editor({ extensions: noteExtensions(), content: guardMarkdown(text) }); // as the app opens a note
   editors.push(e);
   return e;
 };
@@ -33,30 +34,21 @@ const save = (src: string, edit?: (e: Editor) => void) => {
   const sp = splitFrontMatter(src.replace(/\r\n/g, "\n"));
   const e = open(sp.text);
   edit?.(e);
-  return joinFrontMatter(sp.front, md(e).trimEnd()).trimEnd();
+  return joinFrontMatter(sp.front, md(e).trimEnd(), sp.tail).trimEnd();
 };
 
-/** Equivalent rewrites (same words and meaning), by sample name. */
+/**
+ * Equivalent rewrites (same words and meaning), by sample name: only what the editor writes in one agreed form.
+ * Everything else it cannot hold exactly (`1)` lists, `\(maths\)`, `<br>`, tab-indented outlines, `>>` quotes, entities…)
+ * stays in the note as a raw block, byte for byte.
+ */
 const NORMALISED: Record<string, string> = {
-  front_matter: "---\ntags: [a, b]\naliases:\n  - X\ncreated: 2024-01-01\n---\n\n# Heading\n\nBody",
   table_align: "| Left | Center | Right |\n| :--- | :---: | ---: |\n| a | b | c |\n| [[Note\\|alias]] | `x\\|y` | 3 |",
   hr_and_setext: "# Title\n\nPara\n\n---\n\nAfter rule",
-  links: "[text](https://example.com/a_\\(b\\)) and https://x.org and https://bare.org/path?q=1&r=2",
-  blockquote_nested: "> quote\n>\n> > nested\n> > back",
   html_comment: "<!-- hidden comment -->\n\nVisible",
-  numbered_paren: "1. first\n2. second",
-  backslashes: "Path C:\\Users\\me and regex \\d+\\s\\* and \\server",
-  angle: "a < b and x&lt;y and &lt;not a tag and 5 > 3",
-  ampersand: "AT&T and & and © and R&D",
   trailing_spaces_break: "line one\nline two",
-  callout_code: "Intro\n\n> [!tip] Snippet\n>\n> ```js\n> const a = b | c;\n> ```\n>\n> - item one\n> - item two",
-  list_quote: "- item\n\n  > quoted in list\n\n- next",
   star_bullets: "Intro\n\n- star one\n- star two",
-  emphasis_edge: "Intro\n\n**bold**text and \\_under_score and *a*b and **init**.py",
   heading_trailing_hashes: "## Title\n\nbody",
-  link_with_title_angle: "Intro\n\n[x](path%20with%20spaces.md) and [y](a.md \"title\")",
-  tab_indent: "Intro\n\n- a\n  - b\n    - c",
-  indented_code: "Intro\n\n```\nindented code line\nsecond\n```",
 };
 
 describe("the QA corpus", () => {
@@ -71,7 +63,7 @@ describe("the QA corpus", () => {
       // a character typed at the start, then removed: the rest of the note is untouched
       const edited = save(src, (e) => e.commands.insertContentAt(firstText(e), { type: "text", text: "Z" }));
       expect(edited).toContain("Z");
-      expect(edited.replace("Z", "")).toBe(want);
+      expect(edited.replace("Z", "").trimEnd()).toBe(want); // (a raw-only note takes the Z in its closing line)
     });
   }
 });
@@ -198,5 +190,91 @@ describe("headings, links, tables", () => {
     const t = "| a | b | c | d |\n| :--- | :---: | ---: | --- |\n| 1 | 2 | 3 | 4 |";
     expect(save(t)).toBe(t);
     expect(save("[y](a.md \"title\")")).toBe("[y](a.md \"title\")");
+  });
+});
+
+// ---- the third review's 47 real-world notes: no word lost, a second save changes nothing, most byte for byte ----
+const MK = "¤";
+const words = (s: string) => s.match(/[\p{L}\p{N}]+/gu) ?? [];
+const missing = (a: string, b: string) => {
+  const have = new Map<string, number>();
+  for (const w of words(b)) have.set(w, (have.get(w) ?? 0) + 1);
+  const out: string[] = [];
+  for (const w of words(a)) {
+    const c = have.get(w) ?? 0;
+    if (c > 0) have.set(w, c - 1);
+    else out.push(w);
+  }
+  return out;
+};
+const saveRaw = (src: string, type: boolean) => {
+  const sp = splitFrontMatter(src.replace(/\r\n/g, "\n"));
+  const e = open(sp.text);
+  if (type) typeAtEnd(MK)(e);
+  return joinFrontMatter(sp.front, md(e), sp.tail);
+};
+
+describe("the third review's corpus", () => {
+  const names = Object.keys(CORPUS_QA3);
+  it("has the 47 notes", () => expect(names.length).toBe(47));
+
+  for (const name of names) {
+    const src = CORPUS_QA3[name]!;
+    it(`${name}: no word lost, and a second save changes nothing`, () => {
+      const opened = saveRaw(src, false);
+      expect(missing(src, opened)).toEqual([]);
+      const once = saveRaw(src, true);
+      expect(missing(src, once)).toEqual([]);
+      expect(once).toContain(MK);
+      const twice = saveRaw(once.replace(MK, ""), true);
+      expect(twice.replace(MK, "").trimEnd()).toBe(once.replace(MK, "").trimEnd());
+    });
+  }
+
+  it("keeps at least 34 of the 47 byte for byte (was 18)", () => {
+    const exact = names.filter((n) => saveRaw(CORPUS_QA3[n]!, false).trimEnd() === CORPUS_QA3[n]!.replace(/\r\n/g, "\n").trimEnd());
+    expect(exact.length).toBeGreaterThanOrEqual(34);
+  });
+});
+
+describe("what the third review found", () => {
+  it("keeps [[wikilinks]] with a dot, and does not link bare file names", () => {
+    const src = "See [[main.rs]] and [[notes.md]] then open main.rs, setup.py and README.md or index.html.";
+    expect(save(src)).toBe(src);
+    const e = open(src);
+    let links = 0;
+    e.state.doc.descendants((n) => {
+      if (n.marks.some((m) => m.type.name === "link")) links++;
+    });
+    expect(links).toBe(0);
+  });
+
+  it("still links an explicit web address", () => {
+    const e = open("go to https://example.com/a and mail me@example.com");
+    const hrefs: string[] = [];
+    e.state.doc.descendants((n) => {
+      for (const m of n.marks) if (m.type.name === "link") hrefs.push(String(m.attrs.href));
+    });
+    expect(hrefs.length).toBeGreaterThan(0);
+    expect(hrefs.some((h) => h.startsWith("https://example.com"))).toBe(true);
+  });
+
+  it("keeps extra table cells and a pipe inside code", () => {
+    const src = "| a | b |\n| --- | --- |\n| 1 | 2 | 3 |\n| `x\\|y` | z |";
+    const out = save(src);
+    expect(out).toContain("3");
+    expect(out).toContain("x\\|y");
+  });
+
+  it("keeps Obsidian task statuses verbatim", () => {
+    const src = "- [-] cancelled\n- [/] half\n- [>] later\n- [x] done\n- [ ] open";
+    expect(save(src)).toBe(src);
+  });
+
+  it("keeps the Dataview fields, a footnote continuation and a line break tag", () => {
+    for (const src of ["status:: active\nowner:: [[Ann]]", "Text[^1]\n\n[^1]: first line\n    second line", "one<br>two", "\\(a+b\\)"]) {
+      expect(missing(src, save(src))).toEqual([]);
+      expect(save(src)).toBe(src);
+    }
   });
 });

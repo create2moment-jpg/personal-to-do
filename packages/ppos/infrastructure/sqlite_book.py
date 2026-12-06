@@ -92,6 +92,7 @@ class SqliteBookRepository:
             use_count=r["use_count"],
             last_used_at=_dt(r["last_used_at"]),
             rating=r["rating"],
+            rev=r["rev"],
         )
 
     def add_node(self, n: BookNode) -> None:
@@ -120,7 +121,7 @@ class SqliteBookRepository:
     def update_node(self, n: BookNode) -> None:
         self._c.execute(
             "UPDATE book_nodes SET parent_id=?, title=?, emoji=?, body=?, tags=?, position=?, version=?, use_count=?,"
-            " last_used_at=?, rating=?, updated_at=? WHERE id=?",
+            " last_used_at=?, rating=?, updated_at=?, rev=? WHERE id=?",
             (
                 n.parent_id,
                 n.title,
@@ -133,6 +134,7 @@ class SqliteBookRepository:
                 _ts(n.last_used_at),
                 n.rating,
                 _ts(n.updated_at),
+                n.rev,
                 n.id,
             ),
         )

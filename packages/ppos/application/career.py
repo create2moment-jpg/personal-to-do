@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from ppos.application.meaning import MeaningMatcher
 from ppos.application.ports import TaskQuery, UnitOfWork, UnitOfWorkFactory
 from ppos.application.tasks import TaskService
+from ppos.application.undo import UndoBin
 from ppos.domain.career import (
     EVIDENCE_KINDS,
     EvidenceLink,
@@ -106,6 +107,7 @@ class CareerService:
         self._clock = clock
         self._tasks = tasks
         self._meaning = meaning
+        self._undo = UndoBin()
 
     # -- framework ----------------------------------------------------------
     def sync(self) -> int:
@@ -184,9 +186,11 @@ class CareerService:
             uow.commit()
             return e
 
-    def delete_expectation(self, expectation_id: str) -> None:
+    def delete_expectation(self, expectation_id: str) -> str:
+        """Remove an expectation. Returns an undo token for ``undo_delete_expectation``."""
         with self._uow() as uow:
             e = self._require(uow, expectation_id)
+            rejected_fact: str | None = None
             if e.source_fact_id:
                 # Dismissing a framework row is done by rejecting its fact, so the
                 # next sync does not bring it back.
@@ -195,9 +199,26 @@ class CareerService:
                     f.status = "rejected"
                     f.updated_at = self._clock.now()
                     uow.facts.update(f)
+                    rejected_fact = f.id
+            snap = uow.career.snapshot_expectation(expectation_id)
             uow.career.delete_expectation(expectation_id)
             uow.audit.record("expectation", expectation_id, "delete")
             uow.commit()
+        return self._undo.put({"snap": snap, "fact": rejected_fact})
+
+    def undo_delete_expectation(self, token: str) -> Expectation:
+        saved = self._undo.take(token)
+        with self._uow() as uow:
+            uow.career.reinstate(saved["snap"])
+            if saved["fact"]:
+                f = uow.facts.get(saved["fact"])
+                if f is not None and f.status == "rejected":
+                    f.status = "accepted"
+                    f.updated_at = self._clock.now()
+                    uow.facts.update(f)
+            uow.audit.record("expectation", saved["snap"]["id"], "restore")
+            uow.commit()
+            return self._require(uow, saved["snap"]["id"])
 
     # -- evidence -----------------------------------------------------------
     def _evidence_facts(self, uow: UnitOfWork) -> list[Fact]:

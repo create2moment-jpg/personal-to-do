@@ -274,3 +274,58 @@ test("a deleted meeting comes back as the same record with Undo", async ({ page,
   const back = (await (await request.get(`/api/meetings/${made.id}`)).json()) as { note: string; rating: number; duration_minutes: number };
   expect(back).toMatchObject({ note: "keep this note", rating: 4, duration_minutes: 25 });
 });
+
+test("goals: deleting asks in the app, and Undo brings the same goal back", async ({ page, request }) => {
+  const title = `WG goal ${run}`;
+  const g = await (await request.post("/api/goals", { data: { title, horizon: "quarter" } })).json();
+  await open(page, "goals");
+  await page.getByRole("button", { name: `Edit ${title}` }).click();
+  await page.getByRole("button", { name: "Delete" }).click();
+  const confirm = page.getByRole("dialog", { name: `Delete “${title}”?` }); // an in-app dialog, not window.confirm
+  await expect(confirm).toContainText("You can undo this right after");
+  await confirm.getByRole("button", { name: "Delete goal" }).click();
+  await expect(page.getByRole("article", { name: `Goal: ${title}` })).toHaveCount(0);
+  await page.locator("[data-sonner-toast]", { hasText: `Deleted “${title}”` }).getByRole("button", { name: "Undo" }).click();
+  await expect(page.getByRole("article", { name: `Goal: ${title}` })).toBeVisible();
+  const flat = (await (await request.get("/api/goals/flat")).json()) as { id: string }[];
+  expect(flat.map((x) => x.id)).toContain(g.id); // the very same record
+  await request.delete(`/api/goals/${g.id}`);
+});
+
+test("another tab is told about a restore and stops saving stale state", async ({ page }) => {
+  let restoredElsewhere = false;
+  await page.route("**/api/health", async (route) => {
+    const res = await route.fetch();
+    const body = await res.json();
+    await route.fulfill({ response: res, json: { ...body, restore_epoch: restoredElsewhere ? 8 : 7 } });
+  });
+  await open(page, "today"); // the tab has loaded and the banner has noted epoch 7 (other callers of /api/health make a call count unreliable)
+  restoredElsewhere = true; // a restore happened elsewhere: the next poll sees epoch 8
+  const banner = page.locator(".conn-banner");
+  await expect(banner).toContainText("Data was restored", { timeout: 15_000 });
+  await expect(banner.getByRole("button", { name: "Reload" })).toBeVisible();
+});
+
+test("settings: a picked backup is recognised as encrypted by its content, not its name", async ({ page }) => {
+  await open(page, "settings");
+  const section = page.getByRole("region", { name: "Backup and restore" });
+  await section.getByLabel("Backup file to restore").setInputFiles({ name: "renamed-backup.tar.gz", mimeType: "application/gzip", buffer: Buffer.from("PPOSENC1" + "x".repeat(64)) });
+  const dialog = page.getByRole("dialog", { name: "Restore this backup?" });
+  await expect(dialog.getByLabel("Passphrase of this backup")).toBeVisible();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await section.getByLabel("Backup file to restore").setInputFiles({ name: "plain.tar.gz", mimeType: "application/gzip", buffer: Buffer.from("\x1f\x8b" + "x".repeat(64)) });
+  await expect(dialog.getByLabel("Passphrase of this backup")).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+});
+
+test("the Assistant says what it checked: sources cited, never verified", async ({ page }) => {
+  await open(page, "ai");
+  await expect(page.locator(".page-sub")).not.toContainText("every answer cites");
+  await page.getByLabel("Ask the assistant").fill("What did I decide about hybrid retrieval?");
+  await page.getByRole("button", { name: "Ask", exact: true }).click();
+  const answer = page.getByRole("article", { name: /Answer: What did I decide/ });
+  await expect(answer).toBeVisible({ timeout: 15_000 });
+  await expect(answer.locator(".grounding")).toContainText(/Sources cited for \d+ of \d+ sentences? — check them against the sources/);
+  await expect(answer.locator(".grounding")).not.toContainText(/verified|supported|All sentences/);
+  await expect(answer.locator(".grounding svg.lucide-circle-check-big, .grounding svg.lucide-check-circle-2")).toHaveCount(0); // no green tick
+});

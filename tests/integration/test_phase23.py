@@ -171,7 +171,7 @@ def test_week_view_review_and_rollover(container: Container) -> None:
     r = container.weeks.review(TUE)
     assert (r.planned, r.done, r.open) == (2, 1, 1) and r.meeting_minutes > 0
     assert container.weeks.roll_over(TUE) == 1
-    assert container.tasks.find(TaskQuery(scheduled_date=date(2026, 11, 30)))[0].title == "tue"
+    assert container.tasks.find(TaskQuery(scheduled_date=date(2026, 12, 1)))[0].title == "tue"
 
 
 def test_migration_from_v1_preserves_data(tmp_path: Path) -> None:

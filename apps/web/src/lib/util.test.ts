@@ -42,6 +42,13 @@ describe("ordering and labels", () => {
     expect(relativeDay("2026-11-24", "2026-11-24")).toBe("Today");
     expect(relativeDay("2026-11-25", "2026-11-24")).toBe("Tomorrow");
     expect(relativeDay("2026-11-23", "2026-11-24")).toBe("Yesterday");
+    expect(relativeDay("2026-12-10", "2026-12-06")).toBe("Thu 10 Dec");
+  });
+
+  it("writes days the one friendly way", async () => {
+    const { friendlyDate } = await import("./util");
+    expect(friendlyDate("2026-12-10", "2026-12-06")).toBe("Thu 10 Dec");
+    expect(friendlyDate("2027-01-04", "2026-12-06")).toBe("Mon 4 Jan 2027"); // another year says so
   });
 });
 

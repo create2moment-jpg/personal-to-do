@@ -10,7 +10,7 @@ import {
 } from "@dnd-kit/core";
 import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { useQuery } from "@tanstack/react-query";
-import { CalendarPlus, ArrowRight, CalendarCheck2, CalendarRange, ChevronLeft, ChevronRight, ClipboardCheck, Rocket, Sparkles, Target } from "lucide-react";
+import { AlarmClock, CalendarPlus, ArrowRight, CalendarCheck2, Inbox, CalendarRange, ChevronLeft, ChevronRight, ClipboardCheck, Rocket, Sparkles, Target } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { DayTimeChart } from "../components/charts";
@@ -21,12 +21,12 @@ import { api } from "../lib/api";
 import { celebrate } from "../lib/celebrate";
 import { columnCoordinates, inputAwareCollision, refocusCard } from "../lib/dnd";
 import { dropOutsideBoard } from "../lib/drop";
-import { invalidateTasks, queryClient, useMoveTask, useProjectLookup, useToggleDone, useWeek } from "../lib/queries";
+import { invalidateTasks, queryClient, useMoveTask, useProjectLookup, useTaskCount, useTasks, useToggleDone, useWeek } from "../lib/queries";
 import { useAutosave } from "../lib/autosave";
-import { restoreSnapshots, snapshot } from "../lib/bulk";
+import { announceMove, restoreSnapshots, snapshot } from "../lib/bulk";
 import type { Task, Week, WeeklyObjective } from "../lib/types";
 import { useUi } from "../lib/ui-store";
-import { addDays, clockTime, cx, formatMinutes, isoDay, mondayOf } from "../lib/util";
+import { addDays, clockTime, cx, formatMinutes, friendlyDate, isoDay, mondayOf } from "../lib/util";
 import "../styles/planning.css";
 import { AddRow } from "./TodayView";
 import { appendBullets, GroundedDraft } from "../components/GroundedDraft";
@@ -37,6 +37,7 @@ type Tab = "plan" | "review";
 export function WeekView({ initialTab = "plan" }: { initialTab?: Tab }) {
   const [anchor, setAnchor] = useState(isoDay());
   const [tab, setTab] = useState<Tab>(initialTab);
+  useEffect(() => setTab(initialTab), [initialTab]); // the sidebar's "Week" link, from the review tab, shows the plan
   const monday = mondayOf(anchor);
   const { data: week } = useWeek(monday);
   const thisWeek = monday === mondayOf(isoDay());
@@ -151,7 +152,14 @@ function WeekPlan({ week }: { week: Week }) {
   const today = isoDay();
   const toggleDone = useToggleDone();
   const hasSprint = !!week.sprint;
-  const columnIds = useMemo(() => [...week.days.map((d) => d.day), ...(hasSprint ? ["sprint-backlog"] : [])], [week, hasSprint]);
+  // Backlog work can be dragged onto any day, with or without a sprint.
+  const { data: backlogAll = [] } = useTasks({ status: "backlog", top_level: true, order: "priority", limit: 60 });
+  const { data: backlogTotal = backlogAll.length } = useTaskCount({ status: "backlog", top_level: true });
+  const backlog = useMemo(() => {
+    const taken = new Set([...week.sprint_backlog, ...week.days.flatMap((d) => d.tasks)].map((t) => t.id));
+    return backlogAll.filter((t) => !taken.has(t.id));
+  }, [backlogAll, week]);
+  const columnIds = useMemo(() => [...week.days.map((d) => d.day), ...(hasSprint ? ["sprint-backlog"] : []), "backlog"], [week, hasSprint]);
   const gridRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     // On narrow screens the grid scrolls sideways: bring today into view. Only the grid moves, and
@@ -164,19 +172,35 @@ function WeekPlan({ week }: { week: Week }) {
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
     useSensor(KeyboardSensor, { coordinateGetter: columnCoordinates(() => columnIds), keyboardCodes: { start: ["Space"], cancel: ["Escape"], end: ["Space", "Enter"] } }),
   );
-  const containerOf = (id: string) => (columnIds.includes(id) ? id : (week.days.find((d) => d.tasks.some((t) => t.id === id))?.day ?? (week.sprint_backlog.some((t) => t.id === id) ? "sprint-backlog" : undefined)));
+  const containerOf = (id: string) =>
+    columnIds.includes(id)
+      ? id
+      : (week.days.find((d) => d.tasks.some((t) => t.id === id))?.day ?? (week.sprint_backlog.some((t) => t.id === id) ? "sprint-backlog" : backlog.some((t) => t.id === id) ? "backlog" : undefined));
 
   const onDragEnd = (e: DragEndEvent) => {
     setActive(null);
     setOver(null);
     if (dropOutsideBoard(e)) return;
-    if (!e.over) return;
+    if (!e.over) {
+      // Released on the sprint lane while no sprint covers this week: say why nothing happened.
+      const lane = laneRef.current?.getBoundingClientRect();
+      const start = e.activatorEvent as PointerEvent;
+      if (lane && !hasSprint && "clientX" in start) {
+        const x = start.clientX + e.delta.x;
+        const y = start.clientY + e.delta.y;
+        if (x >= lane.left && x <= lane.right && y >= lane.top && y <= lane.bottom) toast("No sprint covers this week", { description: "Plan a sprint to use this lane. The task stayed where it was." });
+      }
+      return;
+    }
     const to = containerOf(String(e.over.id));
     const from = containerOf(String(e.active.id));
     if (!to || to === from) return;
     const id = String(e.active.id);
     if (collision.wasKeyboard()) refocusCard(id);
-    if (to === "sprint-backlog") {
+    const before = e.active.data.current?.task as Task | undefined;
+    if (to === "backlog") {
+      move.mutate({ id, status: "backlog" }, { onSuccess: () => before && announceMove(before, "Moved to the backlog") });
+    } else if (to === "sprint-backlog") {
       // Only a real sprint accepts drops here (the lane is disabled without one). Work that is not
       // in it yet is committed to it; either way it loses its day and waits to be scheduled.
       const sprint = week.sprint;
@@ -190,7 +214,7 @@ function WeekPlan({ week }: { week: Week }) {
           toast.error(errorText(err));
           invalidateTasks();
         });
-    } else move.mutate({ id, scheduled_date: to }, { onSuccess: () => toast.success(`Planned for ${fmt(to)}`) });
+    } else move.mutate({ id, scheduled_date: to }, { onSuccess: () => (before ? announceMove(before, `Planned for ${friendlyDate(to)}`) : toast.success(`Planned for ${friendlyDate(to)}`)) });
   };
 
   return (
@@ -242,6 +266,15 @@ function WeekPlan({ week }: { week: Week }) {
                       </div>
                     </>
                   )}
+                  {(d.due ?? []).length > 0 && (
+                    <div className="wd-dues" aria-label={`Due on ${friendlyDate(d.day)}`}>
+                      {d.due!.map((t) => (
+                        <button key={t.id} className={cx("wd-due", d.day < today && "late")} title={`Due ${friendlyDate(d.day)}${t.scheduled_date ? `, planned for ${friendlyDate(t.scheduled_date)}` : ", not planned"}`} onClick={() => ui.openTask(t.id)}>
+                          <AlarmClock /> <span className="wd-due-label">Due</span> <span className="wd-due-title">{t.title}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
                   {d.meetings.length > 0 && (
                     <div className="wd-meetings">
                       {d.meetings.slice(0, 5).map((m) => (
@@ -262,6 +295,7 @@ function WeekPlan({ week }: { week: Week }) {
               );
             })}
           </div>
+          <div className="week-side">
           <DayColumn id="sprint-backlog" disabled={!hasSprint} innerRef={laneRef} className={cx("lane", !hasSprint && "disabled", over === "sprint-backlog" && active && "drop-active")}>
             <div className="tray-head">
               <span className="section-label" style={{ display: "flex", alignItems: "center", gap: 6 }}>
@@ -292,13 +326,33 @@ function WeekPlan({ week }: { week: Week }) {
               </EmptyState>
             )}
           </DayColumn>
+          <DayColumn id="backlog" className={cx("lane", "backlog-lane", over === "backlog" && active && "drop-active")}>
+            <div className="tray-head">
+              <span className="section-label" style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <Inbox size={13} /> Backlog · {backlogTotal}
+              </span>
+              <button className="btn sm ghost" onClick={() => ui.navigate("backlog")}>
+                All <ArrowRight />
+              </button>
+            </div>
+            <div className="faint" style={{ fontSize: "0.8571rem", padding: "0 4px" }}>
+              Drag work onto a day to plan it. No sprint needed.
+            </div>
+            <SortableContext id="backlog" items={backlog.map((t) => t.id)} strategy={verticalListSortingStrategy}>
+              {backlog.slice(0, 30).map((t) => (
+                <SortableTaskCard key={t.id} containerId="backlog" task={t} onOpen={ui.openTask} project={t.project_id ? projectById.get(t.project_id) : undefined} />
+              ))}
+            </SortableContext>
+            {backlog.length === 0 && <div className="column-empty">Backlog is clear</div>}
+          </DayColumn>
+          </div>
         </div>
         <DragOverlay dropAnimation={{ duration: 160 }}>{active && <TaskCard task={active} overlay onOpen={() => {}} />}</DragOverlay>
       </DndContext>
       <div className="day-actions">
         <button
           className="btn ghost"
-          title="Moves unfinished tasks to the first working day of next week; their start times are dropped"
+          title="Moves unfinished tasks to next week, each on the same weekday. Repeating tasks keep their start time; other start times are cleared"
           onClick={async () => {
             const open = week.days.flatMap((d) => d.tasks).filter((t) => t.status !== "done");
             try {
@@ -308,7 +362,8 @@ function WeekPlan({ week }: { week: Week }) {
                 toast.success("Nothing to roll over");
                 return;
               }
-              toast.success(`Moved ${r.moved} unfinished ${r.moved === 1 ? "task" : "tasks"} to next week`, {
+              toast.success(`Moved ${r.moved} unfinished ${r.moved === 1 ? "task" : "tasks"} to next week, each on the same weekday`, {
+                description: r.cleared_times ? `${r.cleared_times} start ${r.cleared_times === 1 ? "time was" : "times were"} cleared${r.kept_times ? `; ${r.kept_times} repeating ${r.kept_times === 1 ? "task keeps its" : "tasks keep their"} time` : ""}.` : undefined,
                 action: { label: "Undo", onClick: () => void restoreSnapshots(open.map(snapshot)).then((bad) => bad && toast.error(`${bad} could not be put back`)) },
               });
             } catch (e) {
@@ -328,7 +383,7 @@ function WeekPlan({ week }: { week: Week }) {
  * "closest" to a drag, and the drop would then land on a neighbouring day.
  */
 function DayColumn({ id, className, disabled, innerRef, children }: { id: string; className?: string; disabled?: boolean; innerRef?: React.RefObject<HTMLElement | null>; children: React.ReactNode }) {
-  const label = id === "sprint-backlog" ? "Sprint backlog" : `Day ${id}`;
+  const label = id === "sprint-backlog" ? "Sprint backlog" : id === "backlog" ? "Backlog" : `Day ${id}`;
   if (disabled)
     return (
       <section ref={innerRef as React.RefObject<HTMLElement>} className={cx("week-day", className)} aria-label={label} aria-disabled>
@@ -348,6 +403,7 @@ function DroppableColumn({ id, className, label, children }: { id: string; class
 }
 
 function WeekReviewPanel({ week, onPlanNext }: { week: Week; onPlanNext: () => void }) {
+  const ui = useUi();
   const { data: r } = useQuery({ queryKey: ["week", week.week_start, "review"], queryFn: () => api.weekReview(week.week_start) });
   const [form, setForm] = useState({
     review_wins: week.plan.review_wins,
@@ -361,7 +417,8 @@ function WeekReviewPanel({ week, onPlanNext }: { week: Week; onPlanNext: () => v
     void queryClient.invalidateQueries({ queryKey: ["week"] });
   });
   if (!r) return <div className="faint">Loading…</div>;
-  const accuracy = r.estimate_minutes ? Math.round((r.actual_minutes / r.estimate_minutes) * 100) : null;
+  // No logged time is not a measurement: 0% "faster than estimated" would be nonsense.
+  const accuracy = r.estimate_minutes && r.actual_minutes > 0 ? Math.round((r.actual_minutes / r.estimate_minutes) * 100) : null;
   const meetingShare = r.work_minutes ? Math.round((r.meeting_minutes / r.work_minutes) * 100) : 0;
 
   return (
@@ -371,8 +428,23 @@ function WeekReviewPanel({ week, onPlanNext }: { week: Week; onPlanNext: () => v
         <Kpi label="Unfinished" value={String(r.open)} sub="roll over or drop" />
         <Kpi label="Meetings" value={formatMinutes(r.meeting_minutes)} sub={`${meetingShare}% of working hours`} />
         <Kpi label="Free for focus" value={formatMinutes(r.available_minutes)} sub={`of ${formatMinutes(r.work_minutes)} working`} />
-        <Kpi label="Estimate accuracy" value={accuracy === null ? "—" : `${accuracy}%`} sub={accuracy === null ? "log actual time on tasks" : accuracy > 115 ? "took longer than estimated" : accuracy < 85 ? "faster than estimated" : "on target"} />
+        <Kpi label="Estimate accuracy" value={accuracy === null ? "—" : `${accuracy}%`} sub={accuracy === null ? "log time spent on tasks to see this" : accuracy > 115 ? "took longer than estimated" : accuracy < 85 ? "faster than estimated" : "on target"} />
       </div>
+      {(r.missed_deadlines ?? []).length > 0 && (
+        <section className="card panel missed-deadlines" aria-label="Missed deadlines" style={{ marginBottom: 14 }}>
+          <h3>
+            <AlarmClock size={16} /> Missed deadlines · {r.missed_deadlines!.length}
+          </h3>
+          <div className="faint" style={{ fontSize: "0.8929rem", marginBottom: 6 }}>
+            Due this week and still open. Finish them, move the date, or drop them.
+          </div>
+          <div className="list">
+            {r.missed_deadlines!.map((t) => (
+              <TaskCard key={t.id} task={t} showSchedule onOpen={ui.openTask} />
+            ))}
+          </div>
+        </section>
+      )}
       <div className="grid-2">
         <section className="card panel">
           <h3>Meetings vs. focus</h3>

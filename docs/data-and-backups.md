@@ -54,8 +54,12 @@ ppos restore path/to/backup.tar.gz --force    # replace existing data
 
 Restore verifies every checksum in a staging directory first. With `--force`,
 the current data dir is **moved aside** to
-`<data_dir>.pre-restore-<timestamp>` (never deleted); existing backups are
-carried over. If the backup is from an older schema, run `ppos migrate up`
+`<data_dir>.pre-restore-<timestamp>` (a full plaintext copy; `ppos uninstall`
+lists it and you delete it yourself); existing backups are carried over. The
+in-app Restore makes a safety backup first and, once that is verified, removes
+the moved-aside copy again (it is kept and listed in Settings only if the
+safety backup could not be verified). While it runs, the app answers writes with
+"Restoring — try again in a moment", and other open tabs ask you to reload. If the backup is from an older schema, run `ppos migrate up`
 afterwards.
 
 ## Export

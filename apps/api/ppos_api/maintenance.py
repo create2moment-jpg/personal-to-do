@@ -1,0 +1,95 @@
+"""Maintenance mode for an in-app restore.
+
+A restore swaps the whole data folder, so while it runs nothing else may write: write
+requests get 503 "Restoring — try again in a moment", reads wait for the swap to finish,
+and the restore itself waits for writes already in flight, so the safety backup it takes
+first contains every acknowledged write. Each successful restore bumps ``epoch`` (kept in
+the data folder, so it survives a restart); other open tabs compare it to the one they
+loaded with and ask for a reload.
+"""
+
+from __future__ import annotations
+
+import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+
+from ppos.shared.errors import ConflictError
+
+EPOCH_FILE = "restore-epoch"
+RESTORING_MESSAGE = "Restoring — try again in a moment"
+
+
+class Maintenance:
+    def __init__(self, data_dir: Path) -> None:
+        self._dir = data_dir
+        self._cond = threading.Condition()
+        self._writers = 0
+        self._restoring = False
+        self._epoch = self._read_epoch()
+
+    def _read_epoch(self) -> int:
+        try:
+            return int((self._dir / EPOCH_FILE).read_text(encoding="utf-8").strip() or 0)
+        except (OSError, ValueError):
+            return 0
+
+    @property
+    def restoring(self) -> bool:
+        return self._restoring
+
+    @property
+    def epoch(self) -> int:
+        return self._epoch
+
+    # -- requests ---------------------------------------------------------------------
+    def begin_write(self) -> bool:
+        """Count a write request in; False while a restore is running (answer 503)."""
+        with self._cond:
+            if self._restoring:
+                return False
+            self._writers += 1
+            return True
+
+    def end_write(self) -> None:
+        with self._cond:
+            self._writers -= 1
+            self._cond.notify_all()
+
+    def wait_until_idle(self, timeout: float = 30.0) -> None:
+        """Reads wait for a running restore instead of touching a half-swapped folder."""
+        with self._cond:
+            self._cond.wait_for(lambda: not self._restoring, timeout)
+
+    # -- the restore ------------------------------------------------------------------
+    @contextmanager
+    def exclusive(self, drain_timeout: float = 30.0) -> Iterator[None]:
+        """Stop new writes, wait for those in flight, and hold until the swap is done."""
+        with self._cond:
+            if self._restoring:
+                raise ConflictError("another restore is already running")
+            self._restoring = True  # from now on begin_write() refuses
+            drained = self._cond.wait_for(lambda: self._writers == 0, drain_timeout)
+            if not drained:
+                self._restoring = False
+                self._cond.notify_all()
+                raise ConflictError("the app is busy saving — try the restore again in a moment")
+        ok = False
+        try:
+            yield
+            ok = True
+        finally:
+            with self._cond:
+                if ok:
+                    self._epoch += 1
+                    self._write_epoch()
+                self._restoring = False
+                self._cond.notify_all()
+
+    def _write_epoch(self) -> None:
+        try:
+            self._dir.mkdir(parents=True, exist_ok=True)
+            (self._dir / EPOCH_FILE).write_text(str(self._epoch), encoding="utf-8")
+        except OSError:
+            pass  # the in-memory number still tells every open tab

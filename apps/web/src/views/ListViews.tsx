@@ -1,19 +1,20 @@
 import { AnimatePresence, motion } from "framer-motion";
-import { AlarmClock, ArrowRight, CalendarDays, CheckSquare, Inbox, RotateCcw, Search, SunMedium, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { AlarmClock, ArrowRight, CalendarDays, CheckCheck, CheckSquare, Inbox, RotateCcw, Search, SunMedium, Trash2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { DateField } from "../components/DateField";
 import { EmptyState } from "../components/primitives";
 import { ProjectOptions } from "../components/ProjectOptions";
 import { TaskCard } from "../components/TaskCard";
 import { api } from "../lib/api";
 import { bulkMove } from "../lib/bulk";
 import { invalidateTasks, keys, useDebounced, useMoveTask, useProjectLookup, useTaskCount, useTasks, useToggleDone } from "../lib/queries";
-import type { Task } from "../lib/types";
+import type { Task, Today } from "../lib/types";
 import { useUi } from "../lib/ui-store";
 import { dropProps } from "../lib/drop";
-import { addDays, formatMinutes, isoDay, relativeTime } from "../lib/util";
+import { addDays, cx, formatMinutes, isoDay, relativeTime } from "../lib/util";
 import "../styles/planning.css";
 import { AddRow } from "./TodayView";
 import { errorText } from "../lib/errors";
@@ -41,8 +42,34 @@ export function BacklogView() {
   const [selecting, setSelecting] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const chosen = tasks.filter((t) => picked.has(t.id));
+  const lastPicked = useRef<string | null>(null);
   const stopSelecting = () => (setSelecting(false), setPicked(new Set()));
-  const togglePick = (id: string) => setPicked((p) => (p.has(id) ? new Set([...p].filter((x) => x !== id)) : new Set(p).add(id)));
+  // A task that leaves the list (moved, deleted, filtered out) is no longer selected: the bar only
+  // counts, and acts on, what you can see.
+  useEffect(() => {
+    setPicked((p) => {
+      const shown = new Set(tasks.map((t) => t.id));
+      const kept = [...p].filter((id) => shown.has(id));
+      return kept.length === p.size ? p : new Set(kept);
+    });
+  }, [tasks]);
+  /** Toggle a row; with Shift, select (or clear) everything between it and the last row clicked. */
+  const pick = (id: string, range = false) => {
+    setPicked((p) => {
+      const next = new Set(p);
+      const ids = tasks.map((t) => t.id);
+      const from = range && lastPicked.current ? ids.indexOf(lastPicked.current) : -1;
+      if (from >= 0) {
+        const [a, b] = [Math.min(from, ids.indexOf(id)), Math.max(from, ids.indexOf(id))];
+        const on = !p.has(id);
+        ids.slice(a, b + 1).forEach((x) => (on ? next.add(x) : next.delete(x)));
+      } else if (p.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+    lastPicked.current = id;
+  };
+  const afterBulk = (job: Promise<unknown>) => void job.finally(() => setPicked(new Set()));
 
   /** Change one field on every chosen task; Undo puts the old values back. */
   const setField = async (changes: Partial<Task>, message: (n: number) => string) => {
@@ -135,33 +162,40 @@ export function BacklogView() {
 
       {selecting && (
         <div className="bulk-bar" role="toolbar" aria-label="Actions for selected tasks">
-          <strong>{picked.size} selected</strong>
-          <button className="btn sm ghost" onClick={() => setPicked(picked.size === tasks.length ? new Set() : new Set(tasks.map((t) => t.id)))}>
-            {picked.size === tasks.length && tasks.length > 0 ? "Clear" : `Select all ${tasks.length} shown`}
+          <strong aria-live="polite">{chosen.length} selected</strong>
+          <button className="btn sm ghost" onClick={() => setPicked(chosen.length === tasks.length ? new Set() : new Set(tasks.map((t) => t.id)))}>
+            {chosen.length === tasks.length && tasks.length > 0 ? "Clear" : `Select all ${tasks.length} shown`}
           </button>
-          <button className="btn sm" disabled={!picked.size} onClick={() => void bulkMove(chosen, (t) => api.moveTask(t.id, { scheduled_date: isoDay() }), (n) => `Planned ${n} for today`)}>
+          <span className="faint" style={{ fontSize: "0.8571rem" }}>Shift-click selects a range</span>
+          <button className="btn sm" disabled={!chosen.length} onClick={() => afterBulk(bulkMove(chosen, (t) => api.moveTask(t.id, { scheduled_date: isoDay() }), (n) => `Planned ${n} for today`))}>
             <SunMedium /> Today
           </button>
-          <button className="btn sm" disabled={!picked.size} onClick={() => void bulkMove(chosen, (t) => api.moveTask(t.id, { scheduled_date: addDays(isoDay(), 1) }), (n) => `Planned ${n} for tomorrow`)}>
+          <button className="btn sm" disabled={!chosen.length} onClick={() => afterBulk(bulkMove(chosen, (t) => api.moveTask(t.id, { scheduled_date: addDays(isoDay(), 1) }), (n) => `Planned ${n} for tomorrow`))}>
             Tomorrow <ArrowRight />
           </button>
-          <select className="select" aria-label="Set priority" disabled={!picked.size} value="" onChange={(e) => e.target.value && void setField({ priority: Number(e.target.value) as Task["priority"] }, (n) => `Priority set on ${n} ${n === 1 ? "task" : "tasks"}`)}>
+          <button className="btn sm" disabled={!chosen.length} onClick={() => afterBulk(bulkMove(chosen, (t) => api.moveTask(t.id, { status: "done" }), (n) => `Completed ${n} ${n === 1 ? "task" : "tasks"}`))}>
+            <CheckCheck /> Complete
+          </button>
+          <select className="select" aria-label="Set priority" disabled={!chosen.length} value="" onChange={(e) => e.target.value && void setField({ priority: Number(e.target.value) as Task["priority"] }, (n) => `Priority set on ${n} ${n === 1 ? "task" : "tasks"}`)}>
             <option value="">Priority…</option>
             <option value="1">P1 · Urgent</option>
             <option value="2">P2 · High</option>
             <option value="3">P3 · Medium</option>
             <option value="4">P4 · None</option>
           </select>
-          <select className="select" aria-label="Set project" disabled={!picked.size} value="" onChange={(e) => e.target.value && void setField({ project_id: e.target.value === "none" ? null : e.target.value }, (n) => `Project set on ${n} ${n === 1 ? "task" : "tasks"}`)}>
+          <select className="select" aria-label="Set project" disabled={!chosen.length} value="" onChange={(e) => e.target.value && void setField({ project_id: e.target.value === "none" ? null : e.target.value }, (n) => `Project set on ${n} ${n === 1 ? "task" : "tasks"}`)}>
             <option value="">Project…</option>
             <option value="none">No project</option>
             <ProjectOptions only={undefined} />
           </select>
-          <label className="bulk-due">
-            <AlarmClock /> Due
-            <input type="date" className="input" aria-label="Set due date" disabled={!picked.size} onChange={(e) => e.target.value && void setField({ due_date: e.target.value }, (n) => `Due date set on ${n} ${n === 1 ? "task" : "tasks"}`)} />
-          </label>
-          <button className="btn sm danger" disabled={!picked.size} onClick={() => void removeChosen()}>
+          <div className="bulk-due" role="group" aria-label="Due date">
+            <AlarmClock /> <span>Due</span>
+            <DateField label="Set due date" value="" resetAfterCommit disabled={!chosen.length} onCommit={(v) => v && void setField({ due_date: v }, (n) => `Due date set on ${n} ${n === 1 ? "task" : "tasks"}`)} />
+            <button className="btn sm ghost clear-due" disabled={!chosen.length} onClick={() => void setField({ due_date: null }, (n) => `Due date cleared on ${n} ${n === 1 ? "task" : "tasks"}`)}>
+              Clear due date
+            </button>
+          </div>
+          <button className="btn sm danger" disabled={!chosen.length} onClick={() => void removeChosen()}>
             <Trash2 /> Delete
           </button>
         </div>
@@ -175,13 +209,29 @@ export function BacklogView() {
         <div className="list">
           <AnimatePresence initial={false}>
             {tasks.map((t) => (
-              <motion.div key={t.id} className="list-row" layout initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, x: 20 }} transition={{ duration: 0.16 }}>
-                <TaskCard task={t} project={t.project_id ? projectById.get(t.project_id) : undefined} onOpen={ui.openTask} onToggleDone={toggleDone} />
-                {selecting ? (
-                  <label className="row-pick">
-                    <input type="checkbox" className="check" checked={picked.has(t.id)} onChange={() => togglePick(t.id)} aria-label={`Select ${t.title}`} />
-                  </label>
-                ) : (
+              <motion.div
+                key={t.id}
+                className={cx("list-row", selecting && "selecting", selecting && picked.has(t.id) && "picked")}
+                layout
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0, x: 20 }}
+                transition={{ duration: 0.16 }}
+                // While selecting, a click anywhere on the row toggles it (Shift: a range) instead of opening the task.
+                onClickCapture={(e) => {
+                  if (!selecting) return;
+                  e.preventDefault();
+                  e.stopPropagation();
+                  pick(t.id, e.shiftKey);
+                }}
+              >
+                {selecting && (
+                  <span className="row-pick">
+                    <input type="checkbox" className="pick-box" checked={picked.has(t.id)} onChange={() => undefined} aria-label={`Select ${t.title}`} />
+                  </span>
+                )}
+                <TaskCard task={t} project={t.project_id ? projectById.get(t.project_id) : undefined} onOpen={selecting ? (id) => pick(id) : ui.openTask} onToggleDone={selecting ? undefined : toggleDone} />
+                {selecting ? null : (
                 <div className="row-actions">
                   <button className="btn sm" onClick={() => move.mutate({ id: t.id, scheduled_date: isoDay() })}>
                     <SunMedium /> Today
@@ -297,7 +347,13 @@ export function UpcomingView() {
   const results = useQueries({ queries: days.map((d) => ({ queryKey: keys.today(d), queryFn: () => api.today(d) })) });
   const projectById = useProjectLookup();
   const toggleDone = useToggleDone();
-  const allEmpty = results.every((r) => r.data && r.data.tasks.length === 0);
+  /** Top-level tasks due on `day` that are not already listed under it (planned elsewhere, or not planned). */
+  const dueOnly = (day: string, data: Today | undefined): Task[] => {
+    if (!data) return [];
+    const listed = new Set(data.tasks.map((t) => t.id));
+    return [...data.due_today_unscheduled, ...(data.due_elsewhere ?? [])].filter((t) => t.due_date === day && t.parent_id === null && !listed.has(t.id));
+  };
+  const allEmpty = results.every((r, i) => r.data && r.data.tasks.length === 0 && dueOnly(days[i]!, r.data).length === 0);
 
   return (
     <div className="page">
@@ -315,6 +371,8 @@ export function UpcomingView() {
       {days.map((d, i) => {
         const data = results[i]?.data;
         const tasks: Task[] = (data?.tasks ?? []).filter((t) => t.parent_id === null);
+        const dueHere = dueOnly(d, data);
+        const dueCount = tasks.filter((t) => t.due_date === d && t.status !== "done").length + dueHere.length;
         const mins = data?.capacity.planned_minutes ?? 0;
         const meetings = data?.meetings.length ?? 0;
         const dayOff = !!data?.time && data.time.work_minutes === 0;
@@ -325,6 +383,7 @@ export function UpcomingView() {
               <h3>{weekday}</h3>
               <span className="faint">{new Date(`${d}T12:00:00Z`).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" })}</span>
               <span className="day-chips">
+                {dueCount > 0 && <span className="chip orange">{dueCount} due</span>}
                 {meetings > 0 && <span className="chip">{meetings} {meetings === 1 ? "meeting" : "meetings"}</span>}
                 {dayOff && <span className="chip">Day off</span>}
                 {mins > 0 && (
@@ -335,8 +394,21 @@ export function UpcomingView() {
               </span>
             </div>
             <div className="list" style={{ marginBottom: 8 }}>
-              {tasks.map((t) => (
-                <TaskCard key={t.id} task={t} project={t.project_id ? projectById.get(t.project_id) : undefined} onOpen={ui.openTask} onToggleDone={toggleDone} />
+              {tasks.map((t) =>
+                t.due_date === d && t.status !== "done" ? (
+                  <div key={t.id} className="upcoming-due">
+                    <span className="due-flag"><AlarmClock /> Due</span>
+                    <TaskCard task={t} project={t.project_id ? projectById.get(t.project_id) : undefined} onOpen={ui.openTask} onToggleDone={toggleDone} />
+                  </div>
+                ) : (
+                  <TaskCard key={t.id} task={t} project={t.project_id ? projectById.get(t.project_id) : undefined} onOpen={ui.openTask} onToggleDone={toggleDone} />
+                ),
+              )}
+              {dueHere.map((t) => (
+                <div key={t.id} className="upcoming-due">
+                  <span className="due-flag"><AlarmClock /> Due</span>
+                  <TaskCard task={t} project={t.project_id ? projectById.get(t.project_id) : undefined} onOpen={ui.openTask} onToggleDone={toggleDone} showSchedule />
+                </div>
               ))}
               <AddRow placeholder={`Add to ${weekday}`} defaults={{ scheduled_date: d }} />
             </div>

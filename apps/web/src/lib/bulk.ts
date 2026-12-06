@@ -26,6 +26,17 @@ export async function restoreSnapshots(items: TaskSnapshot[]): Promise<number> {
   return results.filter((r) => r.status === "rejected").length;
 }
 
+/** Toast with Undo after one task changed state or day (a drop, a keyboard move): puts it back as it was. */
+export function announceMove(before: Task, message: string, description: string | undefined = before.title): void {
+  toast.success(message, {
+    description,
+    action: {
+      label: "Undo",
+      onClick: () => void restoreSnapshots([snapshot(before)]).then((bad) => bad && toast.error("Could not put it back")),
+    },
+  });
+}
+
 /**
  * Run a bulk move, report partial failures, and offer Undo for what did move.
  * `move` performs the action for one task.
