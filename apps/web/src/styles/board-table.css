@@ -1,0 +1,8 @@
+/* Table widget on boards */
+.b-table { background: var(--surface); color: var(--text); border: 1px solid var(--border-strong, var(--border)); border-radius: 4px; overflow: hidden; box-shadow: 0 1px 2px rgb(0 0 0 / 10%); }
+.b-table-grid { table-layout: fixed; width: 100%; height: 100%; border-collapse: collapse; font-size: 13px; }
+.b-table-grid th, .b-table-grid td { border: 1px solid var(--border); padding: 0 6px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: left; vertical-align: middle; position: relative; }
+.b-table-grid th { background: var(--fill); color: #1d1d22; font-weight: 700; }
+.b-table-grid .editing { padding: 0; overflow: visible; outline: 2px solid var(--accent); outline-offset: -2px; }
+.b-cell-input { all: unset; box-sizing: border-box; width: 100%; height: 100%; padding: 0 6px; font: inherit; font-weight: inherit; color: var(--text); background: var(--surface); cursor: text; }
+.b-table-ops { display: contents; }

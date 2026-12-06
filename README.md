@@ -117,7 +117,12 @@ press `c` and type `Prep review #demo !1 ~45m @tomorrow`, press `⌘K`, open Not
   Starred). **Side by side:** Ctrl/Cmd+click (or Shift+click) a note in the
   list, use **Open beside** in the toolbar, or Ctrl/Cmd+click a `[[link]]` to
   open a second note next to the current one; links clicked in that pane open
-  there. Swap or close either pane; the pair is remembered. **Embeds:**
+  there. Swap or close either pane; the pair is remembered. **Diagrams and
+  maths**: a ` ```mermaid ` code block shows its diagram below it, and
+  `$inline$` / `$$display$$` LaTeX renders in place (click it to edit the
+  source; "$5 and $10" stays text). Both are drawn on this computer (Mermaid
+  and KaTeX, loaded only when a note uses them) and saved exactly as Obsidian
+  writes them. **Embeds:**
   `![[Note]]` or `![[Note#Heading]]` shows that note (or just that section)
   live under the note — click it to open it. **Callouts:** a quote starting
   with `[!note]`, `[!tip]`, `[!warning]` (also info, success, question,
@@ -196,6 +201,10 @@ press `c` and type `Prep review #demo !1 ~45m @tomorrow`, press `⌘K`, open Not
   child and **Enter** a sibling, laid out as you go. **Kanban**: **Insert
   kanban** adds To do / Doing / Done columns (in free space); cards dropped into
   a column stack neatly, each column shows its count, and **+ Column** adds one.
+  **Tables** (B): click to insert, double-click a cell to edit, Tab / Enter to
+  move (Tab on the last cell adds a row), add or remove rows and columns,
+  header row on or off; pasting cells from Excel / Sheets or a Markdown table
+  onto the board makes a table. Cell text is encrypted on a locked board.
 - **Lock** (Settings → Lock, or **Lock** in a note or board): protect private
   notes and boards with a password. Their content (a note's text and its whole
   history, a board's text) is **encrypted** on this computer and left out of
@@ -329,7 +338,9 @@ Python packages are pinned with hashes in `requirements.lock` (runtime) and
 Regenerate after changing `pyproject.toml`:
 `uv pip compile pyproject.toml --python-version 3.10 --generate-hashes --universal -o requirements.lock`
 (add `--extra dev -o requirements-dev.lock` for the dev lock). Web packages are
-locked in `apps/web/package-lock.json`.
+locked in `apps/web/package-lock.json` with exact versions. Mermaid and KaTeX
+(diagrams and maths in notes) are loaded on demand from their own chunks, so
+they do not slow down the app's start.
 
 ## Backups
 

@@ -1,6 +1,6 @@
 /** Whiteboard model and geometry helpers (no React). */
 
-export type ItemKind = "sticky" | "text" | "shape" | "frame" | "connector" | "card" | "drawing" | "image" | "comment";
+export type ItemKind = "sticky" | "text" | "shape" | "frame" | "connector" | "card" | "drawing" | "image" | "comment" | "table";
 
 export interface BoardItem {
   id: string;
@@ -12,7 +12,7 @@ export interface BoardItem {
   z: number;
   text: string;
   color: string | null;
-  style: { shape?: "rect" | "ellipse" | "diamond"; size?: "s" | "m" | "l"; end?: "arrow" | "none"; vw?: number; vh?: number; stroke?: number; pinned?: boolean; votes?: number; resolved?: boolean } & Record<string, unknown>;
+  style: { shape?: "rect" | "ellipse" | "diamond"; size?: "s" | "m" | "l"; end?: "arrow" | "none"; vw?: number; vh?: number; stroke?: number; pinned?: boolean; votes?: number; resolved?: boolean; colWidths?: number[]; header?: boolean } & Record<string, unknown>;
   ref_type: "task" | "note" | null;
   ref_id: string | null;
   from_id: string | null;
@@ -53,6 +53,7 @@ export const DEFAULT_SIZE: Record<Exclude<ItemKind, "connector" | "drawing" | "i
   shape: [180, 110],
   frame: [520, 360],
   card: [240, 92],
+  table: [360, 160],
 };
 
 let seq = 0;
@@ -107,6 +108,36 @@ export interface SvgOptions {
   images?: Record<string, string>;
 }
 
+/** A table as a grid of cells with clipped text (header row tinted and bold). */
+function tableSvg(i: BoardItem): string {
+  const rows = parseTable(i.text);
+  const widths = columnFractions(i.style.colWidths, rows[0]!.length);
+  const rh = i.h / rows.length;
+  const header = i.style.header !== false;
+  const id = `clip-${i.id.replace(/[^A-Za-z0-9_-]/g, "")}`;
+  const out: string[] = [`<clipPath id="${id}"><rect x="${i.x}" y="${i.y}" width="${i.w}" height="${i.h}"/></clipPath><rect x="${i.x}" y="${i.y}" width="${i.w}" height="${i.h}" fill="#ffffff"/>`];
+  if (header) out.push(`<rect x="${i.x}" y="${i.y}" width="${i.w}" height="${rh}" fill="${fill(i.color, "gray")}"/>`);
+  let cy = i.y;
+  rows.forEach((row, r) => {
+    let cx = i.x;
+    row.forEach((cell, c) => {
+      const cw = widths[c]! * i.w;
+      if (cell) out.push(`<text x="${cx + 6}" y="${cy + rh / 2 + 5}" font-size="13" ${header && r === 0 ? 'font-weight="700" ' : ""}fill="#1d1d22">${esc(cell.slice(0, Math.max(1, Math.floor((cw - 12) / 7))))}</text>`);
+      cx += cw;
+    });
+    cy += rh;
+  });
+  // grid lines on top
+  let gx = i.x;
+  for (const f of widths.slice(0, -1)) {
+    gx += f * i.w;
+    out.push(`<line x1="${gx}" y1="${i.y}" x2="${gx}" y2="${i.y + i.h}" stroke="#c9c9d1"/>`);
+  }
+  for (let r = 1; r < rows.length; r++) out.push(`<line x1="${i.x}" y1="${i.y + r * rh}" x2="${i.x + i.w}" y2="${i.y + r * rh}" stroke="#c9c9d1"/>`);
+  out.push(`<rect x="${i.x}" y="${i.y}" width="${i.w}" height="${i.h}" fill="none" stroke="#55555c"/>`);
+  return `<g clip-path="url(#${id})">${out.join("")}</g>`;
+}
+
 /** A standalone SVG of the board (stickies, shapes, frames, cards, arrows, text). */
 export function toSvg(items: BoardItem[], refs: Record<string, CardRef>, title: string, opts: SvgOptions = {}): string {
   const bb = opts.box ?? bounds(items) ?? { x: 0, y: 0, w: 400, h: 300 };
@@ -121,6 +152,7 @@ export function toSvg(items: BoardItem[], refs: Record<string, CardRef>, title: 
   const parts: string[] = [];
   for (const i of [...items].sort((a, b) => (a.kind === "frame" ? -1 : 0) - (b.kind === "frame" ? -1 : 0) || a.z - b.z)) {
     if (i.kind === "frame") parts.push(`<rect x="${i.x}" y="${i.y}" width="${i.w}" height="${i.h}" rx="10" fill="#fafafa" stroke="#c9c9d1"/><text x="${i.x + 10}" y="${i.y - 8}" font-size="14" font-weight="600" fill="#55555c">${esc(i.text)}</text>`);
+    else if (i.kind === "table") parts.push(tableSvg(i));
     else if (i.kind === "sticky") parts.push(`<rect x="${i.x}" y="${i.y}" width="${i.w}" height="${i.h}" rx="4" fill="${fill(i.color)}"/>${text(i, i.text)}`);
     else if (i.kind === "shape") {
       const f = fill(i.color, "white");
@@ -431,6 +463,7 @@ export function addKanbanColumn(items: BoardItem[], column: BoardItem): BoardIte
 export function itemText(i: BoardItem, refs: Record<string, CardRef>): string {
   if (i.kind === "card") return refs[`${i.ref_type}:${i.ref_id}`]?.title ?? "";
   if (i.kind === "drawing" || i.kind === "image") return "";
+  if (i.kind === "table") return parseTable(i.text).flat().filter(Boolean).join(" ");
   return i.text;
 }
 
@@ -497,7 +530,7 @@ export function commentAnchor(c: BoardItem, items: BoardItem[]): { x: number; y:
 }
 
 /** Items that can be voted on (dot-voting): words, shapes and pictures, not frames, arrows or pins. */
-export const isVotable = (i: BoardItem) => ["sticky", "card", "shape", "text", "image"].includes(i.kind);
+export const isVotable = (i: BoardItem) => ["sticky", "card", "shape", "text", "image", "table"].includes(i.kind);
 export const votesOf = (i: BoardItem) => (typeof i.style?.votes === "number" && i.style.votes > 0 ? Math.floor(i.style.votes) : 0);
 export const totalVotes = (items: BoardItem[]) => items.reduce((s, i) => s + (isVotable(i) ? votesOf(i) : 0), 0);
 
@@ -508,4 +541,86 @@ export function voteResults(items: BoardItem[], refs: Record<string, CardRef>, l
     .sort((a, b) => votesOf(b) - votesOf(a) || a.y - b.y || a.x - b.x)
     .slice(0, limit)
     .map((item) => ({ item, votes: votesOf(item), label: itemText(item, refs).trim().split("\n")[0]!.slice(0, 60) || (item.kind === "image" ? "Image" : "(empty)") }));
+}
+
+// ---------------------------------------------------------------- tables (B-049)
+
+export const TABLE_MAX_ROWS = 50;
+export const TABLE_MAX_COLS = 12;
+
+/** A table's text is TSV: rows split by a newline, cells by a tab. Ragged rows are padded; never empty. */
+export function parseTable(text: string): string[][] {
+  const rows = text.split("\n").map((r) => r.replace(/\r$/, "").split("\t"));
+  const cols = Math.max(1, ...rows.map((r) => r.length));
+  return rows.map((r) => Array.from({ length: cols }, (_, c) => r[c] ?? ""));
+}
+
+/** Rows → TSV; tabs and line breaks inside a cell become spaces. */
+export function formatTable(rows: string[][]): string {
+  return rows.map((r) => r.map((c) => c.replace(/[\t\r\n]+/g, " ")).join("\t")).join("\n");
+}
+
+/** Pasted text that is a table: TSV from a spreadsheet (two columns on some line), or a Markdown pipe table. Null for anything else. */
+export function tableFromPaste(text: string): string[][] | null {
+  const lines = text.split(/\r?\n/);
+  while (lines.length && !lines[lines.length - 1]!.trim()) lines.pop();
+  if (lines.length < 1) return null;
+  const pipe = (l: string) => l.trim().startsWith("|") && l.trim().endsWith("|") && l.trim().length > 2;
+  let rows: string[][];
+  if (lines.length >= 2 && lines.every(pipe)) {
+    const split = (l: string) => l.trim().slice(1, -1).split("|").map((c) => c.trim());
+    rows = lines.filter((l) => !/^\s*\|[\s:|-]+\|\s*$/.test(l) || !l.includes("-")).map(split);
+  } else if (lines.some((l) => l.includes("\t"))) rows = lines.map((l) => l.split("\t").map((c) => c.trim()));
+  else return null;
+  const cols = Math.max(...rows.map((r) => r.length));
+  if (cols < 2 || !rows.length) return null;
+  return rows.slice(0, TABLE_MAX_ROWS).map((r) => Array.from({ length: Math.min(cols, TABLE_MAX_COLS) }, (_, c) => r[c] ?? ""));
+}
+
+/** Add (positive) or remove (negative) rows and columns: additions go at the end, removals from `at` (default the end).
+ *  Never fewer than 1 row or 1 column, never more than the limits. */
+export function resizeTable(rows: string[][], dRows: number, dCols: number, at: { r?: number; c?: number } = {}): string[][] {
+  let out = rows.map((r) => [...r]);
+  const cols = () => out[0]!.length;
+  for (let n = 0; n < dRows && out.length < TABLE_MAX_ROWS; n++) out.push(Array(cols()).fill(""));
+  for (let n = 0; n > dRows && out.length > 1; n--) out.splice(Math.min(at.r ?? out.length - 1, out.length - 1), 1);
+  for (let n = 0; n < dCols && cols() < TABLE_MAX_COLS; n++) out = out.map((r) => [...r, ""]);
+  for (let n = 0; n > dCols && cols() > 1; n--) {
+    const c = Math.min(at.c ?? cols() - 1, cols() - 1);
+    out = out.map((r) => r.filter((_, k) => k !== c));
+  }
+  return out;
+}
+
+/** Relative column widths as fractions that add up to 1 (equal when missing or unusable). */
+export function columnFractions(widths: unknown, cols: number): number[] {
+  const w = Array.isArray(widths) && widths.length === cols && widths.every((x) => typeof x === "number" && x > 0) ? (widths as number[]) : Array(cols).fill(1);
+  const sum = w.reduce((a, b) => a + b, 0);
+  return w.map((x) => x / sum);
+}
+
+/** A table item after adding or removing rows/columns: the text, the column widths and the box follow
+ *  (a new row or column is as big as the average one; removing one gives its space back). */
+export function resizedTable(item: BoardItem, dRows: number, dCols: number, at: { r?: number; c?: number } = {}): BoardItem {
+  const rows = parseTable(item.text);
+  const next = resizeTable(rows, dRows, dCols, at);
+  const nr = next.length;
+  const nc = next[0]!.length;
+  const h = Math.max(30, Math.round((item.h / rows.length) * nr));
+  let style = item.style;
+  let w = item.w;
+  if (nc !== rows[0]!.length) {
+    const fr = columnFractions(item.style.colWidths, rows[0]!.length);
+    const colW = fr.map((f) => f * item.w);
+    const avg = item.w / rows[0]!.length;
+    let ws = colW;
+    if (nc > rows[0]!.length) ws = [...colW, ...Array(nc - colW.length).fill(avg)];
+    else {
+      ws = [...colW];
+      for (let n = rows[0]!.length; n > nc; n--) ws.splice(Math.min(at.c ?? ws.length - 1, ws.length - 1), 1);
+    }
+    w = Math.max(40, Math.round(ws.reduce((a, b) => a + b, 0)));
+    style = { ...style, colWidths: ws.map((x) => Math.round(x)) };
+  }
+  return { ...item, text: formatTable(next), h, w, style };
 }

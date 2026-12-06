@@ -106,7 +106,7 @@ class SqliteBoardRepository:
             " SELECT 'board', b.id, b.title, CASE WHEN b.locked = 1 THEN '' ELSE"
             " COALESCE((SELECT group_concat(i.text, ' ')"
             " FROM board_items i WHERE i.board_id = b.id"
-            " AND i.kind IN ('sticky', 'text', 'shape', 'frame', 'connector', 'comment')), '') END"
+            " AND i.kind IN ('sticky', 'text', 'shape', 'frame', 'connector', 'comment', 'table')), '') END"
             " FROM boards b WHERE b.id = ?",
             (board_id,),
         )

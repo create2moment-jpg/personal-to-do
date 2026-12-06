@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addKanbanColumn, addMindNode, align, bounds, kanbanDrop, mindMapLayout, mindRoot, newKanban, stackColumn, commentAnchor, commentsOf, distribute, findItems, fitBox, openComments, place, slides, tidy, toSvg, totalVotes, union, visibleBox, voteResults, type BoardItem } from "./board";
+import { addKanbanColumn, formatTable, itemText, parseTable, resizeTable, resizedTable, tableFromPaste, isVotable, addMindNode, align, bounds, kanbanDrop, mindMapLayout, mindRoot, newKanban, stackColumn, commentAnchor, commentsOf, distribute, findItems, fitBox, openComments, place, slides, tidy, toSvg, totalVotes, union, visibleBox, voteResults, type BoardItem } from "./board";
 
 const box = (id: string, x: number, y: number, w = 100, h = 80, style: BoardItem["style"] = {}): BoardItem => ({
   id, kind: "sticky", x, y, w, h, z: 0, text: id, color: null, style, ref_type: null, ref_id: null, from_id: null, to_id: null,
@@ -237,5 +237,64 @@ describe("kanban", () => {
     const busy = [box("s", 450, 280, 160, 100), box("t", 900, -40, 100, 80)];
     const placed = newKanban({ x: 500, y: 300 }, busy);
     expect([placed[0]!.x, placed[0]!.y]).toEqual([1120, -40]);
+  });
+});
+
+describe("tables (B-049)", () => {
+  const table = (text: string, style: BoardItem["style"] = {}): BoardItem => ({ ...box("t", 10, 20, 300, 90, style), kind: "table", text });
+
+  it("parses TSV, padding ragged rows, and formats it back without tabs or newlines in cells", () => {
+    expect(parseTable("a\tb\tc\nd")).toEqual([["a", "b", "c"], ["d", "", ""]]);
+    expect(parseTable("")).toEqual([[""]]);
+    expect(formatTable([["a\tb", "c\nd"], ["", "e"]])).toBe("a b\tc d\n\te");
+    expect(parseTable(formatTable([["x", ""], ["", "y"]]))).toEqual([["x", ""], ["", "y"]]);
+  });
+
+  it("recognises spreadsheet and Markdown tables on paste, and nothing else", () => {
+    expect(tableFromPaste("Name\tQty\r\nBolts\t4\r\nNuts\t")).toEqual([["Name", "Qty"], ["Bolts", "4"], ["Nuts", ""]]);
+    expect(tableFromPaste("| a | b |\n|---|:-:|\n| 1 | 2 |\n")).toEqual([["a", "b"], ["1", "2"]]);
+    expect(tableFromPaste("- one\n- two")).toBeNull();
+    expect(tableFromPaste("just one line")).toBeNull();
+    expect(tableFromPaste("a\nb\nc")).toBeNull();
+    expect(tableFromPaste("one column\ttab only at the end?")).toEqual([["one column", "tab only at the end?"]]);
+    const wide = tableFromPaste(Array.from({ length: 60 }, () => Array.from({ length: 15 }, () => "x").join("\t")).join("\n"))!;
+    expect([wide.length, wide[0]!.length]).toEqual([50, 12]);
+  });
+
+  it("adds and removes rows and columns within 1..limits", () => {
+    const rows = [["a", "b"], ["c", "d"]];
+    expect(resizeTable(rows, 1, 1)).toEqual([["a", "b", ""], ["c", "d", ""], ["", "", ""]]);
+    expect(resizeTable(rows, -1, 0)).toEqual([["a", "b"]]);
+    expect(resizeTable(rows, -1, -1, { r: 0, c: 0 })).toEqual([["d"]]);
+    expect(resizeTable([["x"]], -3, -3)).toEqual([["x"]]);
+    expect(resizeTable([["x"]], 100, 100)).toHaveLength(50);
+    expect(resizeTable([["x"]], 100, 100)[0]).toHaveLength(12);
+    expect(rows).toEqual([["a", "b"], ["c", "d"]]); // input untouched
+  });
+
+  it("keeps the box and column widths in step when rows or columns change", () => {
+    const t = table("a\tb\nc\td", { colWidths: [1, 3] });
+    const more = resizedTable(t, 1, 1);
+    expect(more.text).toBe("a\tb\t\nc\td\t\n\t\t");
+    expect(more.h).toBe(135);
+    expect(more.w).toBe(450);
+    expect(more.style.colWidths).toEqual([75, 225, 150]);
+    const less = resizedTable(more, -1, -1);
+    expect([less.w, less.h]).toEqual([300, 90]);
+    expect(less.style.colWidths).toEqual([75, 225]);
+  });
+
+  it("is findable, votable and drawn as a grid with clipped cell text", () => {
+    const t = table("Name\tRole\nZoltan\tPlumber", { header: true });
+    expect(itemText(t, {})).toBe("Name Role Zoltan Plumber");
+    expect(findItems([t], {}, "plumber").map((i) => i.id)).toEqual(["t"]);
+    expect(isVotable(t)).toBe(true);
+    const svg = toSvg([t], {}, "T");
+    expect(svg).toContain(">Zoltan</text>");
+    expect(svg).toContain(">Plumber</text>");
+    expect(svg).toContain('font-weight="700"');
+    expect(svg).toContain("clip-path");
+    expect(toSvg([{ ...t, style: { header: false } }], {}, "T")).not.toContain('font-weight="700"');
+    expect(toSvg([table("<b>\t&")], {}, "T")).toContain("&lt;b&gt;");
   });
 });

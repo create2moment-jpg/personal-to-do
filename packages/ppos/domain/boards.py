@@ -22,13 +22,16 @@ ITEM_KINDS = (
     "drawing",
     "image",
     "comment",
+    "table",
 )
 REF_TYPES = ("task", "note")
 MAX_ITEMS = 5000
 MAX_TEXT = 10_000
 MAX_SEALED = 60_000  # encrypted text (base64) of a locked board
 # kinds whose text is words (encrypted on locked boards); drawings and images are not
-SEALABLE_KINDS = ("sticky", "text", "shape", "frame", "connector", "card", "comment")
+SEALABLE_KINDS = ("sticky", "text", "shape", "frame", "connector", "card", "comment", "table")
+MAX_TABLE_ROWS = 50
+MAX_TABLE_COLS = 12
 MAX_COORD = 1_000_000.0
 _ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 _POINTS = re.compile(r"^-?\d+(\.\d+)?,-?\d+(\.\d+)?( -?\d+(\.\d+)?,-?\d+(\.\d+)?)*$")
@@ -109,6 +112,12 @@ class BoardItem:
             raise ValidationError("width and height cannot be negative")
         if len(self.text) > (MAX_SEALED if self.text.startswith(SEALED_PREFIX) else MAX_TEXT):
             raise ValidationError("item text is too long")
+        if self.kind == "table" and not self.text.startswith(SEALED_PREFIX):
+            rows = self.text.split("\n")
+            if len(rows) > MAX_TABLE_ROWS:
+                raise ValidationError(f"a table has at most {MAX_TABLE_ROWS} rows")
+            if any(len(r.split("\t")) > MAX_TABLE_COLS for r in rows):
+                raise ValidationError(f"a table has at most {MAX_TABLE_COLS} columns")
         if self.color is not None and not _COLOR.match(self.color):
             raise ValidationError("color must be #rrggbb or a colour name")
         if len(str(self.style)) > 2000:

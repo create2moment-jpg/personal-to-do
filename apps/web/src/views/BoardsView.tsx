@@ -42,6 +42,7 @@ import {
   SendToBack,
   Square,
   StickyNote,
+  Table as TableIcon,
   Trash2,
   Type,
   Undo2,
@@ -53,7 +54,8 @@ import { toast } from "sonner";
 import { EmptyState } from "../components/primitives";
 import { ApiError, api } from "../lib/api";
 import { ensureUnlocked, onUnlocked, requestUnlock } from "../lib/lock";
-import { type BoardItem, type BoardMeta, type CardRef, DEFAULT_SIZE, PALETTE, align, bounds, distribute, isPinned, place, tidy, center, edgePoint, fill, inside, newId, snap, strokeToItem, findItems, fitBox, slideArea, slides, PIN, commentAnchor, addKanbanColumn, addMindNode, cardsIn, isKanbanColumn, kanbanDrop, mindMapLayout, newKanban, visibleBox, commentsOf, isBox, isVotable, itemText, openComments, totalVotes, votesOf } from "../lib/board";
+import { type BoardItem, type BoardMeta, type CardRef, DEFAULT_SIZE, PALETTE, align, bounds, distribute, isPinned, place, tidy, center, edgePoint, fill, inside, newId, snap, strokeToItem, findItems, fitBox, slideArea, slides, PIN, commentAnchor, addKanbanColumn, addMindNode, cardsIn, isKanbanColumn, kanbanDrop, mindMapLayout, newKanban, visibleBox, commentsOf, isBox, isVotable, itemText, formatTable, parseTable, resizedTable, tableFromPaste, openComments, totalVotes, votesOf } from "../lib/board";
+import { type CellMove, type CellPos, TableBody } from "../components/boardTable";
 import { CommentPin, CommentPopover, CommentsPanel, VoteBadge, VoteBanner } from "../components/boardComments";
 import { exportPdf, exportPng, exportSvg, FindBar, Minimap, PresentBar } from "../components/boardExtras";
 import { invalidateTasks } from "../lib/queries";
@@ -61,7 +63,7 @@ import { useUi } from "../lib/ui-store";
 import "../styles/board-layout.css";
 import { cx, debounce, isTypingTarget, relativeTime } from "../lib/util";
 
-type Tool = "select" | "hand" | "sticky" | "text" | "shape" | "frame" | "connector" | "pen";
+type Tool = "select" | "hand" | "sticky" | "text" | "shape" | "frame" | "connector" | "pen" | "table";
 const TOOLS: { id: Tool; label: string; key: string; icon: typeof Square }[] = [
   { id: "select", label: "Select", key: "V", icon: MousePointer2 },
   { id: "hand", label: "Pan", key: "H", icon: Hand },
@@ -71,6 +73,7 @@ const TOOLS: { id: Tool; label: string; key: string; icon: typeof Square }[] = [
   { id: "frame", label: "Frame", key: "F", icon: Frame },
   { id: "connector", label: "Arrow (drag from one item to another)", key: "L", icon: ArrowUpRight },
   { id: "pen", label: "Pen (draw freehand)", key: "P", icon: PenLine },
+  { id: "table", label: "Table", key: "B", icon: TableIcon },
 ];
 
 /** Boards: a list of whiteboards, or one board's canvas. */
@@ -182,6 +185,15 @@ function BoardCanvas({ boardId }: { boardId: string }) {
   const [tool, setTool] = useState<Tool>("select");
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [editing, setEditing] = useState<string | null>(null);
+  /** The table cell being edited (an input over it). A ref mirrors it so a late blur never acts on a cell that has moved on. */
+  const [cell, setCell] = useState<CellPos | null>(null);
+  const cellRef = useRef<CellPos | null>(null);
+  const cellDraft = useRef<string | null>(null);
+  const setCellBoth = (c: CellPos | null) => {
+    cellRef.current = c;
+    cellDraft.current = null;
+    setCell(c);
+  };
   const [drag, setDrag] = useState<Drag | null>(null);
   const [gridSnap, setGridSnap] = useState(true);
   const [cardPicker, setCardPicker] = useState(false);
@@ -533,9 +545,9 @@ function BoardCanvas({ boardId }: { boardId: string }) {
       w,
       h,
       z: kind === "frame" ? Math.min(0, ...items.map((i) => i.z)) - 1 : topZ(),
-      text: kind === "frame" ? "Frame" : kind === "shape" ? "" : "",
-      color: kind === "sticky" ? "yellow" : kind === "shape" ? "white" : kind === "frame" ? "gray" : null,
-      style: kind === "shape" ? { shape: "rect" } : {},
+      text: kind === "frame" ? "Frame" : kind === "table" ? "\t\t\n\t\t\n\t\t" : "",
+      color: kind === "sticky" ? "yellow" : kind === "shape" ? "white" : kind === "frame" || kind === "table" ? "gray" : null,
+      style: kind === "shape" ? { shape: "rect" } : kind === "table" ? { header: true } : {},
       ref_type: null,
       ref_id: null,
       from_id: null,
@@ -545,7 +557,59 @@ function BoardCanvas({ boardId }: { boardId: string }) {
     commit([...items, item]);
     setSel(new Set([item.id]));
     if (kind === "sticky" || kind === "text" || kind === "shape") setEditing(item.id);
+    if (kind === "table") setCellBoth({ id: item.id, r: 0, c: 0 });
     return item;
+  };
+  /** A cell edit ends: store the text (one undo step), then move on (Tab on the last cell adds a row) or finish. */
+  const endCell = (id: string, r: number, c: number, text: string, move: CellMove) => {
+    const cur = cellRef.current;
+    if (!cur || cur.id !== id || cur.r !== r || cur.c !== c) return; // a stale blur
+    const item = itemsRef.current.find((i) => i.id === id);
+    if (!item) return setCellBoth(null);
+    const rows = parseTable(item.text);
+    if (rows[r]?.[c] === undefined) return setCellBoth(null);
+    rows[r]![c] = text.replace(/[\t\r\n]+/g, " ");
+    let next: { r: number; c: number } | null = null;
+    let grow = false;
+    if (move) {
+      const cols = rows[0]!.length;
+      let nr = r;
+      let nc = c;
+      if (move === "next") [nr, nc] = c + 1 < cols ? [r, c + 1] : [r + 1, 0];
+      else if (move === "prev") [nr, nc] = c > 0 ? [r, c - 1] : r > 0 ? [r - 1, cols - 1] : [0, 0];
+      else nr = r + 1;
+      if (nr >= rows.length && move === "next") grow = rows.length < 50;
+      if (nr < rows.length || grow) next = { r: nr, c: nc };
+    }
+    let updated: BoardItem = { ...item, text: formatTable(rows) };
+    if (grow) updated = resizedTable(updated, 1, 0);
+    setCellBoth(next ? { id, ...next } : null);
+    patchItem(id, () => updated);
+  };
+  /** The table with what is being typed in its open cell folded in (toolbar actions must not lose it). */
+  const withDraft = (item: BoardItem): BoardItem => {
+    const cur = cellRef.current?.id === item.id ? cellRef.current : null;
+    if (!cur || cellDraft.current === null) return item;
+    const rows = parseTable(item.text);
+    if (rows[cur.r]?.[cur.c] === undefined) return item;
+    rows[cur.r]![cur.c] = cellDraft.current.replace(/[\t\r\n]+/g, " ");
+    return { ...item, text: formatTable(rows) };
+  };
+  /** Toolbar: add or remove a row or column (of the cell being edited, else the last one); keeps what was typed. */
+  const tableOp = (id: string, dRows: number, dCols: number) => {
+    const item = itemsRef.current.find((i) => i.id === id);
+    if (!item) return;
+    const cur = cellRef.current?.id === id ? cellRef.current : null;
+    const updated = resizedTable(withDraft(item), dRows, dCols, cur ? { r: cur.r, c: cur.c } : {});
+    setCellBoth(null);
+    patchItem(id, () => updated);
+  };
+  const toggleHeader = (id: string) => {
+    const item = itemsRef.current.find((i) => i.id === id);
+    if (!item) return;
+    const updated = withDraft(item);
+    setCellBoth(null);
+    patchItem(id, () => ({ ...updated, style: { ...updated.style, header: updated.style.header === false } }));
   };
 
   // ---- pointer handling
@@ -605,7 +669,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
       return;
     }
     // empty canvas
-    if (tool === "sticky" || tool === "text" || tool === "shape" || tool === "frame") {
+    if (tool === "sticky" || tool === "text" || tool === "shape" || tool === "frame" || tool === "table") {
       add(tool, w);
       if (!e.shiftKey) setTool("select");
       return;
@@ -681,7 +745,9 @@ function BoardCanvas({ boardId }: { boardId: string }) {
   };
   const onDoubleClick = (e: React.MouseEvent) => {
     if (votingRef.current) return;
-    const el = (e.target as HTMLElement).closest<HTMLElement>("[data-item]");
+    // the stage captures the pointer while pressed, so the event can target the stage itself: look at what is under the pointer
+    const under = (e.target === e.currentTarget ? document.elementFromPoint(e.clientX, e.clientY) : e.target) as HTMLElement | null;
+    const el = under?.closest<HTMLElement>("[data-item]") ?? null;
     if (!el) {
       add("sticky", toWorld(e.clientX, e.clientY));
       return;
@@ -691,6 +757,9 @@ function BoardCanvas({ boardId }: { boardId: string }) {
     if (it.kind === "card") {
       if (it.ref_type === "task" && it.ref_id) ui.openTask(it.ref_id);
       else if (it.ref_id) ui.navigate("notes", it.ref_id);
+    } else if (it.kind === "table") {
+      const td = under?.closest<HTMLElement>("[data-c]");
+      setCellBoth({ id: it.id, r: Number(td?.dataset.r ?? 0), c: Number(td?.dataset.c ?? 0) });
     } else setEditing(it.id);
   };
 
@@ -755,6 +824,9 @@ function BoardCanvas({ boardId }: { boardId: string }) {
       } else if ((e.key === "Delete" || e.key === "Backspace") && sel.size) {
         e.preventDefault();
         removeSelection();
+      } else if (!mod && !e.shiftKey && !e.altKey && e.key === "Enter" && sel.size === 1 && items.find((i) => i.id === [...sel][0])?.kind === "table") {
+        e.preventDefault();
+        setCellBoth({ id: [...sel][0]!, r: 0, c: 0 });
       } else if (!mod && !e.shiftKey && !e.altKey && (e.key === "Tab" || e.key === "Enter") && sel.size === 1 && mindAdd([...sel][0]!, e.key === "Tab" ? "child" : "sibling")) {
         e.preventDefault();
       } else if (e.key === "Escape") {
@@ -837,8 +909,22 @@ function BoardCanvas({ boardId }: { boardId: string }) {
         void placeImage(file);
         return;
       }
+      const pasted = e.clipboardData?.getData("text/plain") ?? "";
+      // A table copied from a spreadsheet or written in Markdown becomes one table.
+      const grid = tableFromPaste(pasted);
+      if (grid) {
+        e.preventDefault();
+        const r = stage.current!.getBoundingClientRect();
+        const c = toWorld(r.left + r.width / 2, r.top + r.height / 2);
+        const w = Math.min(960, Math.max(240, grid[0]!.length * 120));
+        const h = Math.max(40, grid.length * 36);
+        const t: BoardItem = { id: newId(), kind: "table", x: snap(c.x - w / 2, true), y: snap(c.y - h / 2, true), w, h, z: topZ(), text: formatTable(grid), color: "gray", style: { header: true }, ref_type: null, ref_id: null, from_id: null, to_id: null };
+        commit([...itemsRef.current, t]);
+        setSel(new Set([t.id]));
+        return;
+      }
       // Text (e.g. a list copied from Miro, a doc or an email): one sticky per line, in a grid.
-      const lines = (e.clipboardData?.getData("text/plain") ?? "")
+      const lines = pasted
         .split(/\r?\n/)
         .map((l) => l.replace(/^\s*(?:[-*•]|\d+[.)]|\[[ xX]\])\s+/, "").trim())
         .filter(Boolean)
@@ -1096,7 +1182,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
                 key={i.id}
                 data-item={i.id}
                 className={cx("b-item", `b-${i.kind}`, i.kind === "shape" && `shape-${i.style.shape ?? "rect"}`, `size-${i.style.size ?? "m"}`, sel.has(i.id) && "sel", r?.missing && "missing")}
-                style={{ left: i.x, top: i.y, width: i.w, height: i.h, zIndex: 2, ["--fill" as string]: fill(i.color, i.kind === "shape" ? "white" : "yellow") }}
+                style={{ left: i.x, top: i.y, width: i.w, height: i.h, zIndex: 2, ["--fill" as string]: fill(i.color, i.kind === "shape" ? "white" : i.kind === "table" ? "gray" : "yellow") }}
               >
                 {i.kind === "drawing" ? (
                   <svg className="b-draw" viewBox={`0 0 ${i.style.vw || i.w} ${i.style.vh || i.h}`} preserveAspectRatio="none" aria-hidden>
@@ -1112,6 +1198,8 @@ function BoardCanvas({ boardId }: { boardId: string }) {
                     <strong className={cx(r?.status === "done" && "done")}>{r?.title ?? "…"}</strong>
                     {r?.excerpt && <span className="b-card-excerpt">{r.excerpt}</span>}
                   </div>
+                ) : i.kind === "table" ? (
+                  <TableBody item={i} cell={cell} onDraft={(t) => (cellDraft.current = t)} onDone={(r, c, t, m) => endCell(i.id, r, c, t, m)} />
                 ) : editing === i.id ? (
                   <Editor item={i} onDone={(t) => { setEditing(null); if (t !== i.text) update([i.id], { text: t }); }} />
                 ) : (
@@ -1133,7 +1221,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
 
         {selBox && !drag && !editing && !voting && (
           <div className="b-toolbar" role="toolbar" aria-label="Selection" style={{ left: Math.max(8, selBox.x * vp.zoom + vp.x), top: Math.max(8, selBox.y * vp.zoom + vp.y - 52) }} onPointerDown={(e) => e.stopPropagation()}>
-            {selected.some((i) => i.kind === "sticky" || i.kind === "shape" || i.kind === "frame") && !selected.some((i) => i.kind === "drawing") &&
+            {selected.some((i) => i.kind === "sticky" || i.kind === "shape" || i.kind === "frame" || i.kind === "table") && !selected.some((i) => i.kind === "drawing") &&
               Object.entries(PALETTE).map(([name, hex]) => (
                 <button key={name} className="b-swatch" style={{ background: hex }} aria-label={`Colour ${name}`} onClick={() => update(sel, { color: name })} />
               ))}
@@ -1159,6 +1247,28 @@ function BoardCanvas({ boardId }: { boardId: string }) {
                     {s.toUpperCase()}
                   </button>
                 ))}
+              </>
+            )}
+            {one?.kind === "table" && (
+              <>
+                <span className="b-sep" />
+                <span className="b-table-ops" onMouseDown={(e) => e.preventDefault()}>
+                  <button className="btn sm ghost" aria-label="Add row" onClick={() => tableOp(one.id, 1, 0)}>
+                    <Plus /> Row
+                  </button>
+                  <button className="btn sm ghost" aria-label="Add column" onClick={() => tableOp(one.id, 0, 1)}>
+                    <Plus /> Column
+                  </button>
+                  <button className="btn sm ghost" aria-label="Remove row" onClick={() => tableOp(one.id, -1, 0)}>
+                    <Minus /> Row
+                  </button>
+                  <button className="btn sm ghost" aria-label="Remove column" onClick={() => tableOp(one.id, 0, -1)}>
+                    <Minus /> Column
+                  </button>
+                  <button className={cx("btn sm ghost", one.style.header !== false && "on")} aria-label="Header row" aria-pressed={one.style.header !== false} onClick={() => toggleHeader(one.id)}>
+                    Header row
+                  </button>
+                </span>
               </>
             )}
             {one && isBox(one) && links.some((c) => c.from_id === one.id) && (
@@ -1356,7 +1466,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
         </div>
         {items.length === 0 && (
           <div className="b-hint" aria-hidden>
-            Double-click anywhere for a sticky note · <b>S</b> sticky · <b>T</b> text · <b>R</b> shape · <b>F</b> frame · <b>L</b> arrow · <b>P</b> pen · paste or drop images · Ctrl+scroll to zoom · Space+drag to pan
+            Double-click anywhere for a sticky note · <b>S</b> sticky · <b>T</b> text · <b>R</b> shape · <b>F</b> frame · <b>L</b> arrow · <b>P</b> pen · <b>B</b> table · paste or drop images · Ctrl+scroll to zoom · Space+drag to pan
           </div>
         )}
       </div>
