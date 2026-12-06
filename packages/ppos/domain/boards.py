@@ -12,13 +12,23 @@ from ppos.domain.book import clean_emoji
 from ppos.domain.locks import SEALED_PREFIX
 from ppos.shared.errors import ValidationError
 
-ITEM_KINDS = ("sticky", "text", "shape", "frame", "connector", "card", "drawing", "image")
+ITEM_KINDS = (
+    "sticky",
+    "text",
+    "shape",
+    "frame",
+    "connector",
+    "card",
+    "drawing",
+    "image",
+    "comment",
+)
 REF_TYPES = ("task", "note")
 MAX_ITEMS = 5000
 MAX_TEXT = 10_000
 MAX_SEALED = 60_000  # encrypted text (base64) of a locked board
 # kinds whose text is words (encrypted on locked boards); drawings and images are not
-SEALABLE_KINDS = ("sticky", "text", "shape", "frame", "connector", "card")
+SEALABLE_KINDS = ("sticky", "text", "shape", "frame", "connector", "card", "comment")
 MAX_COORD = 1_000_000.0
 _ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 _POINTS = re.compile(r"^-?\d+(\.\d+)?,-?\d+(\.\d+)?( -?\d+(\.\d+)?,-?\d+(\.\d+)?)*$")
@@ -115,6 +125,9 @@ class BoardItem:
         if self.kind == "connector":
             if not self.from_id or not self.to_id or self.from_id == self.to_id:
                 raise ValidationError("an arrow joins two different items")
+        elif self.kind == "comment":
+            if self.from_id or self.to_id == self.id:
+                raise ValidationError("a comment is attached to another item or to nothing")
         elif self.from_id or self.to_id:
             raise ValidationError("only arrows join items")
 

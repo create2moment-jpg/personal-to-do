@@ -1,6 +1,6 @@
 /** Whiteboard model and geometry helpers (no React). */
 
-export type ItemKind = "sticky" | "text" | "shape" | "frame" | "connector" | "card" | "drawing" | "image";
+export type ItemKind = "sticky" | "text" | "shape" | "frame" | "connector" | "card" | "drawing" | "image" | "comment";
 
 export interface BoardItem {
   id: string;
@@ -12,7 +12,7 @@ export interface BoardItem {
   z: number;
   text: string;
   color: string | null;
-  style: { shape?: "rect" | "ellipse" | "diamond"; size?: "s" | "m" | "l"; end?: "arrow" | "none"; vw?: number; vh?: number; stroke?: number; pinned?: boolean } & Record<string, unknown>;
+  style: { shape?: "rect" | "ellipse" | "diamond"; size?: "s" | "m" | "l"; end?: "arrow" | "none"; vw?: number; vh?: number; stroke?: number; pinned?: boolean; votes?: number; resolved?: boolean } & Record<string, unknown>;
   ref_type: "task" | "note" | null;
   ref_id: string | null;
   from_id: string | null;
@@ -47,7 +47,7 @@ export const PALETTE: Record<string, string> = {
 };
 export const fill = (c: string | null, fallback = "yellow") => (c && c.startsWith("#") ? c : PALETTE[c ?? fallback] ?? PALETTE[fallback]!);
 
-export const DEFAULT_SIZE: Record<Exclude<ItemKind, "connector" | "drawing" | "image">, [number, number]> = {
+export const DEFAULT_SIZE: Record<Exclude<ItemKind, "connector" | "drawing" | "image" | "comment">, [number, number]> = {
   sticky: [180, 140],
   text: [220, 44],
   shape: [180, 110],
@@ -72,8 +72,11 @@ export function edgePoint(i: BoardItem, tx: number, ty: number) {
   return { x: c.x + dx * s, y: c.y + dy * s };
 }
 
+/** Items that take up room on the canvas: not arrows, not review comments (pins are overlays). */
+export const isBox = (i: BoardItem) => i.kind !== "connector" && i.kind !== "comment";
+
 export function bounds(items: BoardItem[]) {
-  const boxes = items.filter((i) => i.kind !== "connector");
+  const boxes = items.filter(isBox);
   if (!boxes.length) return null;
   const x = Math.min(...boxes.map((i) => i.x));
   const y = Math.min(...boxes.map((i) => i.y));
@@ -172,11 +175,11 @@ export type AlignEdge = "left" | "hcenter" | "right" | "top" | "vcenter" | "bott
 type Pos = { id: string; x: number; y: number };
 
 export const isPinned = (i: BoardItem) => i.style?.pinned === true;
-const movable = (items: BoardItem[]) => items.filter((i) => i.kind !== "connector" && !isPinned(i));
+const movable = (items: BoardItem[]) => items.filter((i) => isBox(i) && !isPinned(i));
 
 /** New positions that line the items up on one edge or centre line of their bounding box. */
 export function align(items: BoardItem[], edge: AlignEdge): Pos[] {
-  const bb = bounds(items.filter((i) => i.kind !== "connector"));
+  const bb = bounds(items);
   if (!bb) return [];
   return movable(items).map((i) => {
     switch (edge) {
@@ -198,7 +201,7 @@ export function align(items: BoardItem[], edge: AlignEdge): Pos[] {
 
 /** Equal gaps between items along one axis; the first and last stay where they are. */
 export function distribute(items: BoardItem[], axis: "x" | "y"): Pos[] {
-  const boxes = items.filter((i) => i.kind !== "connector");
+  const boxes = items.filter(isBox);
   if (boxes.length < 3) return [];
   const size = axis === "x" ? "w" : "h";
   const sorted = [...boxes].sort((a, b) => a[axis] - b[axis]);
@@ -258,7 +261,7 @@ export function itemText(i: BoardItem, refs: Record<string, CardRef>): string {
 export function findItems(items: BoardItem[], refs: Record<string, CardRef>, query: string): BoardItem[] {
   const q = query.trim().toLowerCase();
   if (!q) return [];
-  return items.filter((i) => itemText(i, refs).toLowerCase().includes(q)).sort((a, b) => a.y - b.y || a.x - b.x);
+  return items.filter((i) => i.kind !== "comment" && itemText(i, refs).toLowerCase().includes(q)).sort((a, b) => a.y - b.y || a.x - b.x);
 }
 
 /** Frames in reading order (rows top to bottom, then left to right); a board without frames is one slide. */
@@ -295,4 +298,37 @@ export function union(a: Box, b: Box): Box {
   const x = Math.min(a.x, b.x);
   const y = Math.min(a.y, b.y);
   return { x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y };
+}
+
+// ---------------------------------------------------------------- comments and dot-voting (B-045)
+
+/** Pin size of a review comment (world units). */
+export const PIN = 24;
+
+export const isComment = (i: BoardItem) => i.kind === "comment";
+export const isResolved = (i: BoardItem) => i.style?.resolved === true;
+export const commentsOf = (items: BoardItem[]) => items.filter(isComment);
+export const openComments = (items: BoardItem[]) => commentsOf(items).filter((c) => !isResolved(c));
+
+/** Where a comment pin sits (its top-left corner): at the top-right of the item it is attached to,
+ *  shifted left for every earlier comment on the same item; a free comment stays where it was dropped. */
+export function commentAnchor(c: BoardItem, items: BoardItem[]): { x: number; y: number } {
+  const target = c.to_id ? items.find((i) => i.id === c.to_id && i.kind !== "comment") : undefined;
+  if (!target) return { x: c.x, y: c.y };
+  const n = items.filter((i) => i.kind === "comment" && i.to_id === c.to_id && (i.z < c.z || (i.z === c.z && items.indexOf(i) < items.indexOf(c)))).length;
+  return { x: target.x + target.w - PIN / 2 - n * (PIN + 4), y: target.y - PIN / 2 };
+}
+
+/** Items that can be voted on (dot-voting): words, shapes and pictures, not frames, arrows or pins. */
+export const isVotable = (i: BoardItem) => ["sticky", "card", "shape", "text", "image"].includes(i.kind);
+export const votesOf = (i: BoardItem) => (typeof i.style?.votes === "number" && i.style.votes > 0 ? Math.floor(i.style.votes) : 0);
+export const totalVotes = (items: BoardItem[]) => items.reduce((s, i) => s + (isVotable(i) ? votesOf(i) : 0), 0);
+
+/** Items with votes, most votes first (ties in reading order), at most `limit`. */
+export function voteResults(items: BoardItem[], refs: Record<string, CardRef>, limit = 10): { item: BoardItem; votes: number; label: string }[] {
+  return items
+    .filter((i) => isVotable(i) && votesOf(i) > 0)
+    .sort((a, b) => votesOf(b) - votesOf(a) || a.y - b.y || a.x - b.x)
+    .slice(0, limit)
+    .map((item) => ({ item, votes: votesOf(item), label: itemText(item, refs).trim().split("\n")[0]!.slice(0, 60) || (item.kind === "image" ? "Image" : "(empty)") }));
 }

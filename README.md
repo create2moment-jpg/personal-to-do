@@ -183,8 +183,14 @@ press `c` and type `Prep review #demo !1 ~45m @tomorrow`, press `⌘K`, open Not
   keep their positions and colours). Miro's **.rtb backup** is a private
   format that only Miro can restore; it is imported only if it contains
   readable board JSON. Otherwise the app tells you to export CSV from Miro.
-  Images and embeds are counted as skipped. Real-time collaboration, comments
-  and voting are not included: boards stay on this machine.
+  Images and embeds are counted as skipped. Real-time collaboration is not
+  included: boards stay on this machine.
+  **Comments**: select an item → **Add comment** for your own review notes; the
+  pin follows the item, can be resolved or reopened, and **Comments** lists
+  them (click one to jump there). Comments are encrypted on a locked board and
+  left out of exports and presentations. **Vote** runs a dot-vote for a
+  workshop: click items to add dots (Alt+click removes), see **Results**, or
+  clear them; every change can be undone.
 - **Lock** (Settings → Lock, or **Lock** in a note or board): protect private
   notes and boards with a password. Their content (a note's text and its whole
   history, a board's text) is **encrypted** on this computer and left out of

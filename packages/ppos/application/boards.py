@@ -305,6 +305,8 @@ class BoardService:
                     for end in (item.from_id, item.to_id):
                         if end not in existing:
                             raise ValidationError("an arrow must join items on this board")
+                if item.kind == "comment" and item.to_id and item.to_id not in existing:
+                    raise ValidationError("a comment must be attached to an item on this board")
                 if item.kind == "card":
                     self._check_ref(uow, item)
                 self._store(uow, board, item)

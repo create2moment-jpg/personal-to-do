@@ -106,7 +106,7 @@ class SqliteBoardRepository:
             " SELECT 'board', b.id, b.title, CASE WHEN b.locked = 1 THEN '' ELSE"
             " COALESCE((SELECT group_concat(i.text, ' ')"
             " FROM board_items i WHERE i.board_id = b.id"
-            " AND i.kind IN ('sticky', 'text', 'shape', 'frame', 'connector')), '') END"
+            " AND i.kind IN ('sticky', 'text', 'shape', 'frame', 'connector', 'comment')), '') END"
             " FROM boards b WHERE b.id = ?",
             (board_id,),
         )
@@ -139,9 +139,9 @@ class SqliteBoardRepository:
         self._c.executemany(
             "DELETE FROM board_items WHERE board_id = ? AND id = ?", [(board_id, i) for i in ids]
         )
-        # arrows attached to removed items go with them
+        # arrows attached to removed items go with them, and so do comments
         self._c.executemany(
-            "DELETE FROM board_items WHERE board_id = ? AND kind = 'connector'"
+            "DELETE FROM board_items WHERE board_id = ? AND kind IN ('connector', 'comment')"
             " AND (from_id = ? OR to_id = ?)",
             [(board_id, i, i) for i in ids],
         )

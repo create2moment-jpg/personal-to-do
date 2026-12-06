@@ -1,6 +1,6 @@
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Search, X } from "lucide-react";
 import { useEffect, useRef } from "react";
-import { type Box, type BoardItem, type CardRef, bounds, fill, slides, toSvg, union, visibleBox } from "../lib/board";
+import { type Box, type BoardItem, type CardRef, bounds, fill, isBox, slides, toSvg, union, visibleBox } from "../lib/board";
 
 // ---------------------------------------------------------------- export (B-046)
 
@@ -130,7 +130,7 @@ export function Minimap({ items, vp, screen, onCenter }: { items: BoardItem[]; v
       onPointerMove={(e) => e.buttons === 1 && go(e)}
     >
       {items
-        .filter((i) => i.kind !== "connector")
+        .filter(isBox)
         .map((i) => (
           <rect
             key={i.id}

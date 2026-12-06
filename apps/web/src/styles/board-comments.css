@@ -1,0 +1,38 @@
+/* Board comments and dot-voting (B-045). Uses the app's colour variables, so it follows light and dark mode. */
+.b-comment-pin { all: unset; box-sizing: border-box; position: absolute; z-index: 6; display: flex; align-items: center; justify-content: center; border-radius: 50% 50% 50% 4px; background: var(--accent); color: #fff; cursor: pointer; box-shadow: var(--shadow-sm); border: 2px solid var(--surface); transition: opacity 0.15s; }
+.b-comment-pin:hover { filter: brightness(1.1); }
+.b-comment-pin.open { outline: 2px solid var(--text); outline-offset: 1px; }
+.b-comment-pin:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.b-comment-pin.resolved { opacity: 0.4; background: var(--text-3); }
+.b-comment-pop { position: absolute; z-index: 30; width: 280px; display: grid; gap: 6px; padding: 10px; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-lg); }
+.b-comment-target { font-size: 0.78rem; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.b-comment-text { width: 100%; box-sizing: border-box; resize: vertical; min-height: 4.5em; font: inherit; font-size: 0.9rem; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; }
+.b-comment-text:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.b-comment-actions { display: flex; justify-content: space-between; gap: 4px; }
+
+.b-comments-panel { position: absolute; z-index: 28; top: 0; right: 0; bottom: 0; width: 300px; display: flex; flex-direction: column; gap: 6px; padding: 10px; background: var(--surface); border-left: 1px solid var(--border); box-shadow: var(--shadow-sm); overflow-y: auto; color: var(--text); }
+.b-panel-head { display: flex; align-items: center; justify-content: space-between; }
+.b-panel-check { display: flex; align-items: center; gap: 6px; font-size: 0.84rem; color: var(--text-2); }
+.b-panel-empty { font-size: 0.86rem; padding: 8px 2px; }
+.b-comments-panel ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.b-panel-entry { all: unset; box-sizing: border-box; display: grid; gap: 2px; width: 100%; cursor: pointer; padding: 8px; border: 1px solid var(--border); border-radius: 8px; }
+.b-panel-entry:hover, .b-panel-entry:focus-visible { background: var(--surface-2); }
+.b-panel-entry.resolved { opacity: 0.6; }
+.b-panel-text { font-size: 0.88rem; color: var(--text); white-space: pre-wrap; word-break: break-word; }
+.b-panel-on { font-size: 0.76rem; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* the panel covers the right edge: move the zoom controls and minimap beside it */
+.board-stage.with-comments .b-zoom { right: 312px; }
+.board-stage.with-comments .b-minimap { right: 312px; }
+.board-shell.presenting .b-comment-pin, .board-shell.presenting .b-comment-pop, .board-shell.presenting .b-comments-panel, .board-shell.presenting .b-vote { display: none; }
+
+.b-votes { position: absolute; z-index: 5; left: -10px; top: -10px; min-width: 22px; height: 22px; box-sizing: border-box; padding: 0 5px; display: flex; align-items: center; justify-content: center; border-radius: 999px; background: var(--accent); color: #fff; border: 2px solid var(--surface); font-size: 0.74rem; font-weight: 700; font-variant-numeric: tabular-nums; pointer-events: none; }
+.board-stage.voting { cursor: copy; }
+.board-stage.voting .b-item { cursor: copy; }
+.b-vote { position: absolute; z-index: 26; top: 12px; left: 50%; transform: translateX(-50%); display: grid; gap: 6px; justify-items: center; width: max-content; max-width: calc(100% - 24px); }
+.b-vote-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 6px 8px 6px 14px; background: var(--surface); color: var(--text); border: 1px solid var(--accent); border-radius: 12px; box-shadow: var(--shadow-sm); font-size: 0.86rem; }
+.b-vote-results { min-width: 16rem; max-width: 26rem; padding: 8px; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-lg); }
+.b-vote-results ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.b-vote-results button { all: unset; box-sizing: border-box; width: 100%; display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 6px; cursor: pointer; font-size: 0.86rem; }
+.b-vote-results button:hover, .b-vote-results button:focus-visible { background: var(--surface-2); }
+.b-res-n { min-width: 1.6rem; text-align: center; font-weight: 700; color: var(--accent); font-variant-numeric: tabular-nums; }
+.b-res-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

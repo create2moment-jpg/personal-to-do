@@ -23,6 +23,7 @@ import {
   Lock,
   LockOpen,
   Loader2,
+  MessageSquare,
   ListTodo,
   Map as MapIcon,
   Maximize,
@@ -43,13 +44,15 @@ import {
   Type,
   Undo2,
   Upload,
+  Vote,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { EmptyState } from "../components/primitives";
 import { ApiError, api } from "../lib/api";
 import { ensureUnlocked, onUnlocked, requestUnlock } from "../lib/lock";
-import { type BoardItem, type BoardMeta, type CardRef, DEFAULT_SIZE, PALETTE, align, bounds, distribute, isPinned, place, tidy, center, edgePoint, fill, inside, newId, snap, strokeToItem, findItems, fitBox, slideArea, slides } from "../lib/board";
+import { type BoardItem, type BoardMeta, type CardRef, DEFAULT_SIZE, PALETTE, align, bounds, distribute, isPinned, place, tidy, center, edgePoint, fill, inside, newId, snap, strokeToItem, findItems, fitBox, slideArea, slides, PIN, commentAnchor, commentsOf, isBox, isVotable, itemText, openComments, totalVotes, votesOf } from "../lib/board";
+import { CommentPin, CommentPopover, CommentsPanel, VoteBadge, VoteBanner } from "../components/boardComments";
 import { exportPdf, exportPng, exportSvg, FindBar, Minimap, PresentBar } from "../components/boardExtras";
 import { invalidateTasks } from "../lib/queries";
 import { useUi } from "../lib/ui-store";
@@ -190,6 +193,17 @@ function BoardCanvas({ boardId }: { boardId: string }) {
   itemsRef.current = items;
   const clipboard = useRef<BoardItem[]>([]);
 
+  // ---- comments and dot-voting (B-045)
+  const [openComment, setOpenComment] = useState<string | null>(null);
+  const [commentsPanel, setCommentsPanel] = useState(false);
+  const [showResolved, setShowResolved] = useState(false);
+  const [voting, setVoting] = useState(false);
+  const [resultsOpen, setResultsOpen] = useState(false);
+  const votingRef = useRef(voting);
+  votingRef.current = voting;
+  const resultsRef = useRef(resultsOpen);
+  resultsRef.current = resultsOpen;
+
   // ---- find, minimap, present (B-046, B-047)
   const [finder, setFinder] = useState<string | null>(null);
   const [hit, setHit] = useState(0);
@@ -240,6 +254,8 @@ function BoardCanvas({ boardId }: { boardId: string }) {
   const startPresent = () => {
     if (!slideList.length) return toast("Add something to the board first");
     savedVp.current = vp;
+    setVoting(false);
+    setOpenComment(null);
     setSel(new Set());
     setEditing(null);
     setFinder(null);
@@ -359,7 +375,8 @@ function BoardCanvas({ boardId }: { boardId: string }) {
       for (const i of next) if (prevById.get(i.id) !== i) pending.current.up.add(i.id);
       for (const i of prev) if (!nextIds.has(i.id)) pending.current.del.add(i.id);
       // arrows whose ends are gone go too
-      const filtered = next.filter((i) => i.kind !== "connector" || (nextIds.has(i.from_id ?? "") && nextIds.has(i.to_id ?? "")));
+      // and so do comments attached to an item that is gone
+      const filtered = next.filter((i) => (i.kind !== "connector" || (nextIds.has(i.from_id ?? "") && nextIds.has(i.to_id ?? ""))) && (i.kind !== "comment" || !i.to_id || nextIds.has(i.to_id)));
       for (const i of next) if (!filtered.includes(i)) pending.current.del.add(i.id);
       itemsRef.current = filtered;
       setItems(filtered);
@@ -379,6 +396,67 @@ function BoardCanvas({ boardId }: { boardId: string }) {
     if (keep.length === sel.size) return;
     commit(items.filter((i) => !sel.has(i.id) || isPinned(i)));
     setSel(new Set(keep.map((i) => i.id)));
+  };
+  /** Comment and vote changes read the latest items, so quick successive actions never act on stale state. */
+  const patchItem = (id: string, patch: (i: BoardItem) => BoardItem) => {
+    const cur = itemsRef.current;
+    const found = cur.find((i) => i.id === id);
+    if (!found) return;
+    const next = patch(found);
+    if (JSON.stringify(next) === JSON.stringify(found)) return;
+    commit(cur.map((i) => (i.id === id ? next : i)));
+  };
+  const addComment = (target: BoardItem) => {
+    const c: BoardItem = { id: newId(), kind: "comment", x: target.x + target.w - PIN / 2, y: target.y - PIN / 2, w: PIN, h: PIN, z: topZ(), text: "", color: null, style: {}, ref_type: null, ref_id: null, from_id: null, to_id: target.id };
+    commit([...itemsRef.current, c]);
+    setSel(new Set());
+    setOpenComment(c.id);
+  };
+  const saveCommentText = (id: string, text: string) => patchItem(id, (c) => ({ ...c, text }));
+  const closeComment = (id: string, text: string) => {
+    setOpenComment(null);
+    if (!text.trim()) commit(itemsRef.current.filter((i) => i.id !== id)); // an empty comment is not kept
+    else saveCommentText(id, text);
+  };
+  const resolveComment = (id: string, text: string, resolved: boolean) => {
+    patchItem(id, (c) => ({ ...c, text, style: { ...c.style, resolved: resolved || undefined } }));
+    setOpenComment(null);
+  };
+  const deleteComment = (id: string) => {
+    setOpenComment(null);
+    commit(itemsRef.current.filter((i) => i.id !== id));
+  };
+  const goToComment = (c: BoardItem) => {
+    const a = commentAnchor(c, itemsRef.current);
+    centerOn(a.x + PIN / 2, a.y + PIN / 2, Math.max(vp.zoom, 0.8));
+    setOpenComment(c.id);
+  };
+  const vote = (id: string, delta: 1 | -1) =>
+    patchItem(id, (i) => {
+      if (!isVotable(i)) return i;
+      const n = Math.max(0, votesOf(i) + delta);
+      const { votes: _old, ...rest } = i.style;
+      return { ...i, style: n > 0 ? { ...rest, votes: n } : rest };
+    });
+  const clearVotes = () => {
+    const total = totalVotes(itemsRef.current);
+    if (!total || !confirm(`Remove all ${total} dot${total === 1 ? "" : "s"} from this board?`)) return;
+    commit(
+      itemsRef.current.map((i) => {
+        if (!votesOf(i) && i.style.votes === undefined) return i;
+        const { votes: _old, ...rest } = i.style;
+        return { ...i, style: rest };
+      }),
+    );
+  };
+  const toggleVoting = () => {
+    setVoting((v) => !v);
+    setResultsOpen(false);
+    setTool("select");
+    setSel(new Set());
+    setEditing(null);
+    setOpenComment(null);
+    setFinder(null);
   };
   const arrange = (pos: { id: string; x: number; y: number }[]) => pos.length && commit(place(items, pos));
   const undo = () => {
@@ -417,7 +495,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
   };
 
   const topZ = () => Math.max(0, ...items.map((i) => i.z)) + 1;
-  const add = (kind: Exclude<BoardItem["kind"], "connector" | "drawing" | "image">, at: { x: number; y: number }, extra: Partial<BoardItem> = {}) => {
+  const add = (kind: Exclude<BoardItem["kind"], "connector" | "drawing" | "image" | "comment">, at: { x: number; y: number }, extra: Partial<BoardItem> = {}) => {
     const [w, h] = DEFAULT_SIZE[kind];
     const item: BoardItem = {
       id: newId(),
@@ -445,6 +523,13 @@ function BoardCanvas({ boardId }: { boardId: string }) {
   // ---- pointer handling
   const onPointerDown = (e: React.PointerEvent) => {
     if (editing) return;
+    if (votingRef.current) {
+      // vote mode: a click adds a dot (Alt+click removes one); nothing else on the canvas reacts
+      e.preventDefault();
+      const id = (e.target as HTMLElement).closest<HTMLElement>("[data-item]")?.dataset.item;
+      if (id) vote(id, e.altKey ? -1 : 1);
+      return;
+    }
     // Keep focus where it is: otherwise the browser's default focus change right
     // after this handler would blur a text box we have just opened.
     e.preventDefault();
@@ -484,10 +569,10 @@ function BoardCanvas({ boardId }: { boardId: string }) {
       const moving = new Set(next);
       for (const id2 of next) {
         const f = items.find((i) => i.id === id2);
-        if (f?.kind === "frame") for (const i of items) if (i.kind !== "frame" && i.kind !== "connector" && inside(f, i)) moving.add(i.id);
+        if (f?.kind === "frame") for (const i of items) if (i.kind !== "frame" && isBox(i) && inside(f, i)) moving.add(i.id);
       }
       // pinned items stay where they are
-      const origin = new Map(items.filter((i) => moving.has(i.id) && i.kind !== "connector" && !isPinned(i)).map((i) => [i.id, { x: i.x, y: i.y }]));
+      const origin = new Map(items.filter((i) => moving.has(i.id) && isBox(i) && !isPinned(i)).map((i) => [i.id, { x: i.x, y: i.y }]));
       setDrag({ mode: "move", start: w, origin, moved: false });
       return;
     }
@@ -541,7 +626,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
       const y = Math.min(d.start.y, d.now.y);
       const box = { x, y, w: Math.abs(d.now.x - d.start.x), h: Math.abs(d.now.y - d.start.y) };
       if (box.w > 4 || box.h > 4) {
-        const hit = items.filter((i) => i.kind !== "connector" && i.x >= box.x && i.y >= box.y && i.x + i.w <= box.x + box.w && i.y + i.h <= box.y + box.h).map((i) => i.id);
+        const hit = items.filter((i) => isBox(i) && i.x >= box.x && i.y >= box.y && i.x + i.w <= box.x + box.w && i.y + i.h <= box.y + box.h).map((i) => i.id);
         setSel(new Set([...(d.additive ? sel : []), ...hit]));
       }
     } else if (d.mode === "pen") {
@@ -564,6 +649,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
     else setVp({ ...vp, x: vp.x - e.deltaX, y: vp.y - e.deltaY });
   };
   const onDoubleClick = (e: React.MouseEvent) => {
+    if (votingRef.current) return;
     const el = (e.target as HTMLElement).closest<HTMLElement>("[data-item]");
     if (!el) {
       add("sticky", toWorld(e.clientX, e.clientY));
@@ -591,6 +677,21 @@ function BoardCanvas({ boardId }: { boardId: string }) {
         e.preventDefault();
         return;
       }
+      if (votingRef.current) {
+        // vote mode: Escape leaves it (the results list closes first); undo and redo still work
+        if (e.type !== "keydown" || isTypingTarget(e.target)) return;
+        const mk = e.key.toLowerCase();
+        if (e.key === "Escape") {
+          if (resultsRef.current) setResultsOpen(false);
+          else toggleVoting();
+        } else if ((e.metaKey || e.ctrlKey) && mk === "z") {
+          if (e.shiftKey) redo();
+          else undo();
+        } else if ((e.metaKey || e.ctrlKey) && mk === "y") redo();
+        else return;
+        e.preventDefault();
+        return;
+      }
       if (e.type === "keydown" && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f" && !editing) {
         e.preventDefault();
         setFinder((f) => f ?? "");
@@ -614,7 +715,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
         redo();
       } else if (mod && k === "a") {
         e.preventDefault();
-        setSel(new Set(items.map((i) => i.id)));
+        setSel(new Set(items.filter(isBox).map((i) => i.id)));
       } else if (mod && k === "c" && sel.size) {
         clipboard.current = items.filter((i) => sel.has(i.id));
       } else if (mod && (k === "v" || k === "d") && (k === "d" ? sel.size : clipboard.current.length)) {
@@ -650,7 +751,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
 
   const duplicate = (src: BoardItem[]) => {
     const map = new Map<string, string>();
-    const boxes = src.filter((i) => i.kind !== "connector").map((i) => {
+    const boxes = src.filter(isBox).map((i) => {
       const id = newId();
       map.set(i.id, id);
       return { ...i, id, x: i.x + 30, y: i.y + 30, z: i.kind === "frame" ? i.z : i.z + 0.5 };
@@ -757,12 +858,17 @@ function BoardCanvas({ boardId }: { boardId: string }) {
   if (!meta) return <div className="page faint">Loading board…</div>;
   const byId = new Map(items.map((i) => [i.id, i]));
   const frames = items.filter((i) => i.kind === "frame").sort((a, b) => a.z - b.z);
-  const boxes = items.filter((i) => i.kind !== "frame" && i.kind !== "connector").sort((a, b) => a.z - b.z);
+  const boxes = items.filter((i) => i.kind !== "frame" && isBox(i)).sort((a, b) => a.z - b.z);
   const links = items.filter((i) => i.kind === "connector");
   const selected = items.filter((i) => sel.has(i.id));
   const selBox = bounds(selected);
   const one = selected.length === 1 ? selected[0]! : null;
   const grid = 20 * vp.zoom;
+  const comments = commentsOf(items);
+  const openCount = openComments(items).length;
+  const openItem = openComment ? comments.find((c) => c.id === openComment) : undefined;
+  const openAt = openItem ? commentAnchor(openItem, items) : null;
+  const openTarget = openItem?.to_id ? byId.get(openItem.to_id) : undefined;
 
   return (
     <div className={cx("board-shell", presenting !== null && "presenting")}>
@@ -827,6 +933,12 @@ function BoardCanvas({ boardId }: { boardId: string }) {
           <button className="btn sm ghost" onClick={() => setCardPicker(true)} title="Add a live card for a task or note">
             <Link2 /> Card
           </button>
+          <button className="btn sm ghost" aria-pressed={commentsPanel} title="Your review comments on this board" onClick={() => setCommentsPanel((o) => !o)}>
+            <MessageSquare /> Comments {openCount}
+          </button>
+          <button className="btn sm ghost" aria-pressed={voting} title="Dot-voting for workshops: click items to add dots" onClick={toggleVoting}>
+            <Vote /> Vote
+          </button>
           <button className="btn sm ghost" aria-pressed={finder !== null} title="Find on this board — Ctrl+F" onClick={() => setFinder((f) => (f === null ? "" : null))}>
             <Search /> Find
           </button>
@@ -877,7 +989,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
 
       <div
         ref={stage}
-        className={cx("board-stage", `tool-${tool}`, drag?.mode === "pan" && "panning")}
+        className={cx("board-stage", `tool-${tool}`, drag?.mode === "pan" && "panning", voting && "voting", commentsPanel && "with-comments")}
         style={{ backgroundSize: `${grid}px ${grid}px`, backgroundPosition: `${vp.x}px ${vp.y}px` }}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
@@ -971,15 +1083,19 @@ function BoardCanvas({ boardId }: { boardId: string }) {
                 )}
                 {sel.has(i.id) && selected.length === 1 && !isPinned(i) && <span data-resize={i.id} className="b-resize" />}
                 {isPinned(i) && <Pin size={12} className="b-pin" aria-label="Pinned" />}
+                <VoteBadge item={i} />
               </div>
             );
           })}
+          {comments.map((c) => (
+            <CommentPin key={c.id} comment={c} at={commentAnchor(c, items)} open={openComment === c.id} onOpen={() => setOpenComment(openComment === c.id ? null : c.id)} />
+          ))}
           {drag?.mode === "marquee" && (
             <div className="b-marquee" style={{ left: Math.min(drag.start.x, drag.now.x), top: Math.min(drag.start.y, drag.now.y), width: Math.abs(drag.now.x - drag.start.x), height: Math.abs(drag.now.y - drag.start.y) }} />
           )}
         </div>
 
-        {selBox && !drag && !editing && (
+        {selBox && !drag && !editing && !voting && (
           <div className="b-toolbar" role="toolbar" aria-label="Selection" style={{ left: Math.max(8, selBox.x * vp.zoom + vp.x), top: Math.max(8, selBox.y * vp.zoom + vp.y - 52) }} onPointerDown={(e) => e.stopPropagation()}>
             {selected.some((i) => i.kind === "sticky" || i.kind === "shape" || i.kind === "frame") && !selected.some((i) => i.kind === "drawing") &&
               Object.entries(PALETTE).map(([name, hex]) => (
@@ -1009,6 +1125,11 @@ function BoardCanvas({ boardId }: { boardId: string }) {
                 ))}
               </>
             )}
+            {one && one.kind !== "connector" && (
+              <button className="btn icon sm ghost" aria-label="Add comment" title="Add a comment (your own review note) to this item" onClick={() => addComment(one)}>
+                <MessageSquare />
+              </button>
+            )}
             {one?.kind === "connector" && (
               <button className="btn sm ghost" onClick={() => update(sel, (i) => ({ style: { ...i.style, end: i.style.end === "none" ? "arrow" : "none" } }))}>
                 {one.style.end === "none" ? "Add arrowhead" : "Plain line"}
@@ -1022,7 +1143,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
                 </button>
               </>
             )}
-            {selected.filter((i) => i.kind !== "connector").length >= 2 && (
+            {selected.filter(isBox).length >= 2 && (
               <>
                 <span className="b-sep" />
                 {(
@@ -1039,7 +1160,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
                     <Icon />
                   </button>
                 ))}
-                {selected.filter((i) => i.kind !== "connector").length >= 3 && (
+                {selected.filter(isBox).length >= 3 && (
                   <>
                     <button className="btn icon sm ghost" aria-label="Distribute horizontally" title="Equal gaps, left to right" onClick={() => arrange(distribute(selected, "x"))}>
                       <AlignHorizontalSpaceAround />
@@ -1081,7 +1202,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
           </div>
         )}
 
-        {finder !== null && presenting === null && (
+        {finder !== null && presenting === null && !voting && (
           <FindBar
             query={finder}
             onQuery={(q) => {
@@ -1122,10 +1243,37 @@ function BoardCanvas({ boardId }: { boardId: string }) {
             <PresentBar index={presenting} total={slideList.length} title={slideList[presenting]?.title ?? ""} onStep={stepSlide} onExit={stopPresent} />
           </>
         )}
+        {presenting === null && voting && (
+          <VoteBanner
+            items={items}
+            refs={refs}
+            onDone={toggleVoting}
+            onClear={clearVotes}
+            resultsOpen={resultsOpen}
+            setResultsOpen={setResultsOpen}
+            onGo={(i) => centerOn(i.x + i.w / 2, i.y + i.h / 2, Math.max(vp.zoom, 0.8))}
+          />
+        )}
+        {presenting === null && openItem && openAt && (
+          <CommentPopover
+            key={openItem.id}
+            comment={openItem}
+            target={openTarget ? itemText(openTarget, refs).trim().split("\n")[0]!.slice(0, 40) || openTarget.kind : ""}
+            left={Math.max(8, Math.min(screen.w - 296, (openAt.x + PIN + 6) * vp.zoom + vp.x))}
+            top={Math.max(8, Math.min(screen.h - 200, openAt.y * vp.zoom + vp.y))}
+            onSave={(t) => saveCommentText(openItem.id, t)}
+            onClose={(t) => closeComment(openItem.id, t)}
+            onResolve={(t, r) => resolveComment(openItem.id, t, r)}
+            onDelete={() => deleteComment(openItem.id)}
+          />
+        )}
+        {presenting === null && commentsPanel && (
+          <CommentsPanel comments={comments} items={items} refs={refs} showResolved={showResolved} onShowResolved={setShowResolved} onPick={goToComment} onClose={() => setCommentsPanel(false)} />
+        )}
         {presenting === null && showMap && items.length > 0 && <Minimap items={items} vp={vp} screen={screen} onCenter={(x, y) => centerOn(x, y)} />}
         <div className="b-tools" role="toolbar" aria-label="Board tools" onPointerDown={(e) => e.stopPropagation()}>
           {TOOLS.map((t) => (
-            <button key={t.id} className={cx("btn icon ghost", tool === t.id && "on")} aria-pressed={tool === t.id} aria-label={`${t.label} (${t.key})`} title={`${t.label} — ${t.key}`} onClick={() => setTool(t.id)}>
+            <button key={t.id} disabled={voting} className={cx("btn icon ghost", tool === t.id && "on")} aria-pressed={tool === t.id} aria-label={`${t.label} (${t.key})`} title={`${t.label} — ${t.key}`} onClick={() => setTool(t.id)}>
               <t.icon />
             </button>
           ))}
