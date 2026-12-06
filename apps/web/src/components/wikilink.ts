@@ -16,7 +16,8 @@ export function splitTarget(inner: string): { target: string; heading: string | 
 
 export interface WikiLinkStorage {
   known: Set<string>; // title keys of existing notes
-  onOpen: (title: string, heading: string | null) => void;
+  /** `beside` is true for Ctrl/Cmd+click: open the target next to this note. */
+  onOpen: (title: string, heading: string | null, beside?: boolean) => void;
 }
 
 const key = new PluginKey("wikilink");
@@ -66,7 +67,7 @@ export const WikiLink = Extension.create<Record<string, never>, WikiLinkStorage>
             const text = view.state.doc.textBetween(d.from, d.to);
             const inner = text.slice(2, -2);
             const { target, heading } = splitTarget(inner);
-            storage.onOpen(target, heading);
+            storage.onOpen(target, heading, event.ctrlKey || event.metaKey);
             return true;
           },
         },

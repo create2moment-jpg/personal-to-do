@@ -85,7 +85,7 @@ with a reason).
 | B-040 | Obsidian: `/` command menu in the editor (insert heading, table, checklist, link, template) | 2026-11-28 | done (18 commands incl. callouts, table, embed, board, date/time; templates still come from the Template note kind) | Notes |
 | B-041 | Obsidian: tag browser (all tags with counts, click to filter) and pinned / starred notes | 2026-11-28 | done (tag editor in each note, tag list with counts and nested tags, Starred filter; starring adds no version) | Notes |
 | B-042 | Obsidian: diagrams (Mermaid) and maths in notes, rendered locally | 2026-11-28 | idea | Notes |
-| B-043 | Obsidian: open two notes side by side (split view / tabs) | 2026-11-28 | idea | Notes |
+| B-043 | Obsidian: open two notes side by side (split view / tabs) | 2026-11-28 | done (two panes, each a full editor; open beside from the list, toolbar picker or Ctrl/Cmd+click a link; swap, close, remembered; stacks on narrow windows) | Notes |
 | B-044 | Miro: align and distribute selected items; tidy stickies into a grid | 2026-11-28 | done (6 align buttons, distribute with equal gaps — the outer items stay, tidy into a grid in reading order; one undo step each) | Boards → selection toolbar |
 | B-045 | Miro: comments on board items (yourself, as review notes) and dot-voting for workshops | 2026-11-28 | idea | Boards |
 | B-046 | Miro: presentation mode (frames become slides) and export as PNG / PDF | 2026-11-28 | done (frames become slides in reading order, outside is masked; PNG with images, PDF one page per frame via the print dialog) | Boards |

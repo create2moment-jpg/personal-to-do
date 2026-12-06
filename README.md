@@ -114,7 +114,10 @@ press `c` and type `Prep review #demo !1 ~45m @tomorrow`, press `⌘K`, open Not
   a note's title (`parent/child` nests them); the tag list above the notes
   shows every tag with its count (a parent counts its nested tags) — click to
   filter. **Star** a note to keep it at the top of the list (and under
-  Starred). **Embeds:**
+  Starred). **Side by side:** Ctrl/Cmd+click (or Shift+click) a note in the
+  list, use **Open beside** in the toolbar, or Ctrl/Cmd+click a `[[link]]` to
+  open a second note next to the current one; links clicked in that pane open
+  there. Swap or close either pane; the pair is remembered. **Embeds:**
   `![[Note]]` or `![[Note#Heading]]` shows that note (or just that section)
   live under the note — click it to open it. **Callouts:** a quote starting
   with `[!note]`, `[!tip]`, `[!warning]` (also info, success, question,

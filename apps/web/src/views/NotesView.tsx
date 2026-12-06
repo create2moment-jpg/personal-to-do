@@ -14,6 +14,8 @@ import { NoteConnections } from "../components/NoteConnections";
 import { NoteGraph } from "../components/NoteGraph";
 import { NoteTagEditor, onShowTag, TagBrowser } from "../components/NoteTags";
 import { Callouts, filterSlash, NoteEmbeds, slashQuery, type SlashCommand } from "../components/noteBlocks";
+import { BesidePicker, NotesSplit } from "../components/NotesSplit";
+import { effectiveBeside, loadBeside, saveBeside, wantsBeside } from "../components/notesSplit";
 import { refreshWikiLinks, titleKey, WikiLink, type WikiLinkStorage } from "../components/wikilink";
 import { toSvg } from "../lib/board";
 import StarterKit from "@tiptap/starter-kit";
@@ -81,7 +83,8 @@ const GRAPH = "~graph";
 function useOpenByTitle() {
   const ui = useUi();
   const qc = useQueryClient();
-  return async (title: string) => {
+  return async (title: string, open?: (id: string) => void) => {
+    const go = open ?? ((id: string) => ui.navigate("notes", id));
     if (title.toLowerCase().startsWith("board:")) {
       const name = title.slice(6).trim();
       const boards = qc.getQueryData<{ id: string; title: string }[]>(["boards"]) ?? (await api.boards());
@@ -92,11 +95,11 @@ function useOpenByTitle() {
     }
     const titles = qc.getQueryData<{ id: string; title: string }[]>(["note-titles"]) ?? (await api.noteTitles());
     const hit = titles.find((t) => titleKey(t.title) === titleKey(title));
-    if (hit) return ui.navigate("notes", hit.id);
+    if (hit) return go(hit.id);
     const n = await api.createNote({ title, kind: "general" });
     for (const k of ["notes", "note-titles", "note-graph", "note-connections"]) void qc.invalidateQueries({ queryKey: [k] });
     toast.success(`Created “${title}”`);
-    ui.navigate("notes", n.id);
+    go(n.id);
   };
 }
 
@@ -110,6 +113,21 @@ export function NotesView({ noteId }: { noteId?: string }) {
   const { data: notes = [] } = useNotes(kind, tag, starredOnly);
   useEffect(() => onShowTag((t) => (setTag(t), setKind(undefined), setStarredOnly(false))), []);
   const openByTitle = useOpenByTitle();
+
+  // The note shown beside the main one (the main one lives in the URL). Remembered per browser.
+  const [beside, setBeside] = useState<string | null>(() => loadBeside());
+  const [swap, setSwap] = useState<{ from: string; to: string } | null>(null);
+  const besideRaw = swap && noteId === swap.to ? swap.from : beside; // a swap is one visual step, so neither pane remounts
+  const besideId = effectiveBeside(noteId, besideRaw, GRAPH);
+  useEffect(() => {
+    if (swap && noteId === swap.to) (setBeside(swap.from), setSwap(null));
+    else if (swap && noteId !== swap.from) setSwap(null); // navigated elsewhere before the swap landed
+    else if (beside && beside === noteId) setBeside(null); // the main pane took over that note (or it was promoted)
+  }, [swap, beside, noteId]);
+  useEffect(() => saveBeside(beside), [beside]);
+  const canBeside = !!noteId && noteId !== GRAPH;
+  const openBeside = (id: string) => id !== noteId && setBeside(id);
+  const onGone = useCallback(() => setBeside(null), []);
 
   const shown = notes.filter((n) => !filter || n.title.toLowerCase().includes(filter.toLowerCase()));
 
@@ -167,10 +185,10 @@ export function NotesView({ noteId }: { noteId?: string }) {
               <button
                 key={n.id}
                 className={cx("note-item", n.id === noteId && "active")}
-                onClick={() => ui.navigate("notes", n.id)}
+                onClick={(e) => (canBeside && wantsBeside(e, true) ? openBeside(n.id) : ui.navigate("notes", n.id))}
                 draggable
                 onDragStart={(e) => startNoteDrag(e, n.id, n.title)}
-                title="Drag onto Prompt Book in the sidebar to turn it into a prompt page"
+                title="Ctrl/Cmd+click to open beside the current note. Drag onto Prompt Book in the sidebar to turn it into a prompt page"
               >
                 <span className="n-title">
                   {n.starred && <Star size={12} className="n-star" aria-label="Starred" />}
@@ -186,8 +204,8 @@ export function NotesView({ noteId }: { noteId?: string }) {
           {shown.length === 0 && <div className="faint" style={{ padding: 14, fontSize: "0.9286rem" }}>{tag ? `No notes tagged #${tag}.` : starredOnly ? "Star a note (☆ in its toolbar) to keep it here." : "No notes here yet."}</div>}
         </div>
       </aside>
-      <div className="editor-wrap">
-        {noteId === GRAPH ? (
+      {noteId === GRAPH ? (
+        <div className="editor-wrap">
           <div className="doc graph-page">
             <h1 className="page-title" style={{ fontSize: "1.4rem", marginBottom: 6 }}>
               Graph
@@ -195,24 +213,59 @@ export function NotesView({ noteId }: { noteId?: string }) {
             <p className="faint" style={{ marginTop: 0 }}>Every note and the [[links]] between them. Hover to highlight neighbours; click to open; drag to pin, double-click to release.</p>
             <NoteGraph height={620} onOpen={(id, ghost) => (id ? ui.navigate("notes", id) : ghost && void openByTitle(ghost))} />
           </div>
-        ) : noteId ? (
-          <NoteGate key={noteId} noteId={noteId} />
-        ) : (
+        </div>
+      ) : noteId ? (
+        <NotesSplit
+          main={noteId}
+          beside={besideId}
+          onGone={onGone}
+          onSwap={() => {
+            if (!besideId) return;
+            setSwap({ from: noteId, to: besideId });
+            ui.navigate("notes", besideId);
+          }}
+          onClose={(role) => {
+            if (role === "beside") setBeside(null);
+            else if (besideId) ui.navigate("notes", besideId); // the beside note becomes the main pane
+          }}
+          render={(id, role) => (
+            <NoteGate
+              noteId={id}
+              beside={role === "beside"}
+              onOpenHere={role === "beside" ? (nid) => nid !== noteId && setBeside(nid) : undefined}
+              onOpenBeside={openBeside}
+              onDeleted={() => (role === "beside" ? setBeside(null) : besideId ? ui.navigate("notes", besideId) : ui.navigate("notes"))}
+            />
+          )}
+        />
+      ) : (
+        <div className="editor-wrap">
           <div style={{ height: "100%", display: "grid", placeItems: "center" }}>
             <EmptyState icon={NotebookPen} title="Your second brain">
               Pick a note on the left or create one. Markdown shortcuts work as you type — <code>#</code> heading, <code>-</code> list, <code>[ ]</code> checklist.
             </EmptyState>
           </div>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 }
 
 type SaveState = "saved" | "saving" | "dirty" | "error";
 
+/** What an editor needs to know about the pane it sits in. Without them it is the single/main pane. */
+interface PaneProps {
+  beside?: boolean;
+  /** Open a note in this pane (the beside pane replaces its note; the main pane navigates). */
+  onOpenHere?: (id: string) => void;
+  /** Open a note in the beside pane. */
+  onOpenBeside?: (id: string) => void;
+  /** This note was deleted from its pane. */
+  onDeleted?: () => void;
+}
+
 /** A locked note shows a lock panel until the password is entered. */
-function NoteGate({ noteId }: { noteId: string }) {
+function NoteGate({ noteId, ...pane }: { noteId: string } & PaneProps) {
   const qc = useQueryClient();
   const { data: note } = useQuery({ queryKey: keys.note(noteId), queryFn: () => api.note(noteId) });
   if (!note) return <div className="doc faint">Loading…</div>;
@@ -232,11 +285,14 @@ function NoteGate({ noteId }: { noteId: string }) {
         </button>
       </div>
     );
-  return <NoteEditor noteId={noteId} />;
+  return <NoteEditor noteId={noteId} {...pane} />;
 }
 
-function NoteEditor({ noteId }: { noteId: string }) {
+function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
   const ui = useUi();
+  const paneRef = useRef(pane);
+  paneRef.current = pane;
+  const goHere = (id: string) => (pane.onOpenHere ? pane.onOpenHere(id) : ui.navigate("notes", id));
   const qc = useQueryClient();
   const { data: note } = useQuery({ queryKey: keys.note(noteId), queryFn: () => api.note(noteId) });
   const update = useUpdateNote(noteId);
@@ -340,9 +396,10 @@ function NoteEditor({ noteId }: { noteId: string }) {
   useEffect(() => {
     if (!editor) return;
     const st = (editor.storage as unknown as { wikiLink: WikiLinkStorage }).wikiLink;
-    st.onOpen = (title) => {
+    st.onOpen = (title, _heading, besideClick) => {
       flushRef.current();
-      void openRef.current(title);
+      const p = paneRef.current;
+      void openRef.current(title, besideClick && p.onOpenBeside ? p.onOpenBeside : p.onOpenHere); // Ctrl/Cmd+click opens beside
     };
     // Re-colour links only when the set of titles really changed: the list refreshes
     // after every autosave, and an extra transaction mid-typing can drop keystrokes.
@@ -421,6 +478,9 @@ function NoteEditor({ noteId }: { noteId: string }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
+        // with two notes open, only the pane that has focus saves a version (nothing focused: the main pane)
+        const owner = (document.activeElement as HTMLElement | null)?.closest("[data-note-id]");
+        if (owner ? owner.getAttribute("data-note-id") !== noteId : paneRef.current.beside) return;
         e.preventDefault();
         autosave.flush();
         persist(true);
@@ -473,6 +533,7 @@ function NoteEditor({ noteId }: { noteId: string }) {
         >
           <Star className={note.starred ? "starred" : undefined} />
         </button>
+        {pane.onOpenBeside && <BesidePicker currentId={noteId} onPick={pane.onOpenBeside} />}
         <button className="btn sm ghost" onClick={() => setHistoryOpen(true)} title="Version history">
           <History /> History
         </button>
@@ -503,7 +564,8 @@ function NoteEditor({ noteId }: { noteId: string }) {
             await api.deleteNote(noteId);
             void qc.invalidateQueries({ queryKey: ["notes"] });
             toast(`Deleted “${note.title}”`);
-            ui.navigate("notes");
+            if (pane.onDeleted) pane.onDeleted();
+            else ui.navigate("notes");
           }}
         >
           <Trash2 />
@@ -578,8 +640,8 @@ function NoteEditor({ noteId }: { noteId: string }) {
           selfId={note.id}
           onOpen={(id, t) => {
             autosave.flush();
-            if (id) ui.navigate("notes", id);
-            else void openByTitle(t);
+            if (id) goHere(id);
+            else void openByTitle(t, pane.onOpenHere);
           }}
         />
         <BoardEmbeds body={note.body} />
@@ -587,9 +649,9 @@ function NoteEditor({ noteId }: { noteId: string }) {
           noteId={note.id}
           onOpenNote={(id) => {
             autosave.flush();
-            ui.navigate("notes", id);
+            goHere(id);
           }}
-          onOpenTitle={(t) => void openByTitle(t)}
+          onOpenTitle={(t) => void openByTitle(t, pane.onOpenHere)}
           onJumpHeading={(i) => editor?.view.dom.querySelectorAll("h1, h2, h3, h4, h5, h6")[i]?.scrollIntoView({ behavior: "smooth", block: "center" })}
         />
       </motion.article>
