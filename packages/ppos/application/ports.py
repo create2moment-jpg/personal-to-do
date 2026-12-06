@@ -55,6 +55,8 @@ class NoteQuery:
     kind: NoteKind | None = None
     project_id: str | None = None
     note_date: date | None = None
+    tag: str | None = None
+    starred: bool | None = None
     limit: int = 100
     offset: int = 0
 
@@ -112,6 +114,8 @@ class NoteRepository(Protocol):
     def sealed_body(self, note_id: str) -> str: ...
     def set_body(self, note_id: str, body: str, locked: bool) -> None: ...
     def set_version_body(self, note_id: str, version: int, body: str) -> None: ...
+    def set_starred(self, note_id: str, starred: bool) -> None: ...
+    def tag_counts(self) -> list[tuple[str, int]]: ...
 
 
 class DailyPlanRepository(Protocol):

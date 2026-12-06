@@ -29,11 +29,21 @@ def list_notes(
     kind: NoteKind | None = None,
     project_id: str | None = None,
     note_date: date | None = None,
+    tag: str | None = Query(default=None, max_length=80),
+    starred: bool | None = None,
     limit: int = Query(default=100, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
 ) -> list[NoteSummaryOut]:
     notes = c.notes.find(
-        NoteQuery(kind=kind, project_id=project_id, note_date=note_date, limit=limit, offset=offset)
+        NoteQuery(
+            kind=kind,
+            project_id=project_id,
+            note_date=note_date,
+            tag=tag.strip().lstrip("#").lower() if tag else None,
+            starred=starred,
+            limit=limit,
+            offset=offset,
+        )
     )
     return [NoteSummaryOut.model_validate(n) for n in notes]
 
@@ -62,6 +72,22 @@ async def import_vault(
     data = await request.body()
     r = await run_in_threadpool(c.vault.import_files, filename, data)  # keep the server responsive
     return {"created": r.created, "skipped": r.skipped, "errors": r.errors}
+
+
+@router.get("/api/notes/tags")
+def note_tags(c: ContainerDep) -> list[dict[str, Any]]:
+    """All tags on notes, with counts (most used first)."""
+    return c.notes.tags()
+
+
+@router.put("/api/notes/{note_id}/star", response_model=NoteOut)
+def star_note(note_id: str, c: ContainerDep) -> NoteOut:
+    return NoteOut.model_validate(c.notes.star(note_id, True))
+
+
+@router.delete("/api/notes/{note_id}/star", response_model=NoteOut)
+def unstar_note(note_id: str, c: ContainerDep) -> NoteOut:
+    return NoteOut.model_validate(c.notes.star(note_id, False))
 
 
 @router.get("/api/notes/titles")

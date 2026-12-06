@@ -1464,3 +1464,36 @@ h1, h2, h3, h4 { margin: 0; letter-spacing: -0.02em; }
 .note-embed figcaption .link-like:focus-visible { outline: 2px solid var(--accent); border-radius: 4px; }
 .note-embed .embed-body .ProseMirror { outline: none; font-size: 0.95rem; }
 .note-embed .embed-body .ProseMirror > :first-child { margin-top: 0; }
+
+/* tags and stars (B-041) */
+.tag-browser { display: flex; gap: 0.2857rem; flex-wrap: wrap; padding: 0.5714rem 1rem; border-bottom: 1px solid var(--border); max-height: 9rem; overflow-y: auto; }
+.tag-chip .tag-count { font-size: 0.75rem; opacity: 0.6; font-variant-numeric: tabular-nums; }
+.note-item .n-star { vertical-align: -1px; margin-right: 4px; color: var(--yellow, #e3a008); fill: currentColor; }
+svg.starred { color: var(--yellow, #e3a008); fill: currentColor; }
+.note-tags { display: inline-flex; gap: 4px; flex-wrap: wrap; align-items: center; }
+.note-tag { display: inline-flex; align-items: center; gap: 2px; padding-right: 3px; }
+.note-tag .link-like { color: inherit; font: inherit; padding: 0; }
+.note-tag .tag-x { display: inline-grid; place-items: center; border: 0; background: none; color: inherit; opacity: 0.55; cursor: pointer; padding: 1px; border-radius: 4px; }
+.note-tag .tag-x:hover { opacity: 1; background: var(--surface-hover); }
+.tag-input { height: 1.6rem; width: 11rem; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); padding: 0 6px; font-size: 0.8571rem; }
+.tag-add { height: 1.6rem; }
+
+/* boards: find, minimap, present (B-046, B-047) */
+.b-find { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 25; display: flex; align-items: center; gap: 4px; padding: 4px 6px 4px 10px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow-sm); color: var(--text-2); }
+.b-find-input { border: 0; outline: none; background: none; color: var(--text); font: inherit; width: 14rem; padding: 4px 2px; }
+.b-find-count { font-size: 0.8rem; color: var(--text-3); min-width: 5.5rem; text-align: right; font-variant-numeric: tabular-nums; }
+.b-minimap { position: absolute; right: 12px; bottom: 60px; z-index: 20; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow-sm); cursor: pointer; }
+.b-minimap-view { fill: color-mix(in srgb, var(--accent, #2f7de1) 12%, transparent); stroke: var(--accent, #2f7de1); stroke-width: 1.5; }
+.board-shell.presenting { position: fixed; inset: 0; z-index: 1000; height: 100vh; background: var(--bg); }
+.board-shell.presenting .board-top,
+.board-shell.presenting .b-tools,
+.board-shell.presenting .b-zoom,
+.board-shell.presenting .b-toolbar,
+.board-shell.presenting .b-handle { display: none; }
+.board-shell.presenting .board-stage { background-image: none; background-color: var(--bg); }
+.b-present-cover { position: absolute; inset: 0; z-index: 30; cursor: pointer; }
+.b-present-bar { position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%); z-index: 40; display: flex; align-items: center; gap: 6px; padding: 4px 8px; background: var(--surface); border: 1px solid var(--border); border-radius: 999px; box-shadow: var(--shadow-sm); opacity: 0.35; transition: opacity 0.15s; }
+.b-present-bar:hover, .b-present-bar:focus-within { opacity: 1; }
+.b-present-pos { font-size: 0.86rem; color: var(--text-2); padding: 0 4px; max-width: 40vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.b-present-spot { position: absolute; z-index: 29; pointer-events: none; box-shadow: 0 0 0 200vmax var(--bg); }
+.b-present-bar { opacity: 0.6; }

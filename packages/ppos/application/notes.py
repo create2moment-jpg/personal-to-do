@@ -115,6 +115,20 @@ class NoteService:
         with self._uow() as uow:
             return uow.notes.find(query)
 
+    def star(self, note_id: str, starred: bool = True) -> Note:
+        """Star a note so it stays at the top of the list (no new version)."""
+        with self._uow() as uow:
+            note = _require_note(uow, note_id)
+            uow.notes.set_starred(note_id, starred)
+            uow.commit()
+            note.starred = starred
+            return note
+
+    def tags(self) -> list[dict[str, Any]]:
+        """Every tag used on a note, with how many notes use it."""
+        with self._uow() as uow:
+            return [{"tag": t, "count": n} for t, n in uow.notes.tag_counts()]
+
     def create(self, title: str = "", body: str = "", **fields: Any) -> Note:
         unknown = set(fields) - NOTE_EDITABLE_FIELDS
         if unknown:

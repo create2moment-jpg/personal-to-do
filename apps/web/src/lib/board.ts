@@ -91,10 +91,23 @@ export const snap = (v: number, on: boolean, step = 10) => (on ? Math.round(v / 
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
+export interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+export interface SvgOptions {
+  /** Only this part of the board (a frame), edge to edge. */
+  box?: Box;
+  /** Image file name → data URL, so images are embedded (needed for PNG/PDF). */
+  images?: Record<string, string>;
+}
+
 /** A standalone SVG of the board (stickies, shapes, frames, cards, arrows, text). */
-export function toSvg(items: BoardItem[], refs: Record<string, CardRef>, title: string): string {
-  const bb = bounds(items) ?? { x: 0, y: 0, w: 400, h: 300 };
-  const pad = 40;
+export function toSvg(items: BoardItem[], refs: Record<string, CardRef>, title: string, opts: SvgOptions = {}): string {
+  const bb = opts.box ?? bounds(items) ?? { x: 0, y: 0, w: 400, h: 300 };
+  const pad = opts.box ? 0 : 40;
   const byId = new Map(items.map((i) => [i.id, i]));
   const text = (i: BoardItem, s: string, size = 14) =>
     s
@@ -122,6 +135,8 @@ export function toSvg(items: BoardItem[], refs: Record<string, CardRef>, title: 
       const sy = i.h / (i.style.vh || i.h || 1);
       const pts = i.text.split(" ").map((p) => p.split(",").map(Number)).map(([x, y]) => `${i.x + x! * sx},${i.y + y! * sy}`).join(" ");
       parts.push(`<polyline points="${pts}" fill="none" stroke="${i.color ?? "#55555c"}" stroke-width="${i.style.stroke ?? 3}" stroke-linecap="round" stroke-linejoin="round"/>`);
+    } else if (i.kind === "image" && opts.images?.[i.text]) {
+      parts.push(`<image href="${opts.images[i.text]}" x="${i.x}" y="${i.y}" width="${i.w}" height="${i.h}" preserveAspectRatio="xMidYMid meet"/>`);
     } else if (i.kind === "image") {
       parts.push(`<rect x="${i.x}" y="${i.y}" width="${i.w}" height="${i.h}" fill="#f1f1f4" stroke="#c9c9d1"/><text x="${i.x + i.w / 2}" y="${i.y + i.h / 2}" font-size="12" text-anchor="middle" fill="#8b8b93">image</text>`);
     } else if (i.kind === "connector") {
@@ -134,8 +149,9 @@ export function toSvg(items: BoardItem[], refs: Record<string, CardRef>, title: 
       if (i.text) parts.push(`<text x="${(p.x + q.x) / 2}" y="${(p.y + q.y) / 2 - 6}" font-size="12" text-anchor="middle" fill="#55555c">${esc(i.text)}</text>`);
     }
   }
-  const vb = `${bb.x - pad} ${bb.y - pad - 20} ${bb.w + pad * 2} ${bb.h + pad * 2 + 20}`;
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb}" width="${bb.w + pad * 2}" height="${bb.h + pad * 2 + 20}" font-family="Inter, system-ui, sans-serif"><title>${esc(title)}</title><defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#55555c"/></marker></defs><rect x="${bb.x - pad}" y="${bb.y - pad - 20}" width="100%" height="100%" fill="#ffffff"/>${parts.join("")}</svg>`;
+  const top = opts.box ? 0 : 20;
+  const vb = `${bb.x - pad} ${bb.y - pad - top} ${bb.w + pad * 2} ${bb.h + pad * 2 + top}`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb}" width="${bb.w + pad * 2}" height="${bb.h + pad * 2 + top}" font-family="Inter, system-ui, sans-serif"><title>${esc(title)}</title><defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#55555c"/></marker></defs><rect x="${bb.x - pad}" y="${bb.y - pad - top}" width="100%" height="100%" fill="#ffffff"/>${parts.join("")}</svg>`;
 }
 
 /** Points of a pen stroke (world coordinates) → a drawing item's box and compact path. */
@@ -227,4 +243,56 @@ export function place(items: BoardItem[], pos: Pos[]): BoardItem[] {
     const p = m.get(i.id);
     return p && (p.x !== i.x || p.y !== i.y) ? { ...i, x: Math.round(p.x), y: Math.round(p.y) } : i;
   });
+}
+
+// ---------------------------------------------------------------- find, slides, minimap (B-046, B-047)
+
+/** The text a person sees on an item (cards show their live title). */
+export function itemText(i: BoardItem, refs: Record<string, CardRef>): string {
+  if (i.kind === "card") return refs[`${i.ref_type}:${i.ref_id}`]?.title ?? "";
+  if (i.kind === "drawing" || i.kind === "image") return "";
+  return i.text;
+}
+
+/** Items whose text contains the query (case-insensitive), in reading order. */
+export function findItems(items: BoardItem[], refs: Record<string, CardRef>, query: string): BoardItem[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return [];
+  return items.filter((i) => itemText(i, refs).toLowerCase().includes(q)).sort((a, b) => a.y - b.y || a.x - b.x);
+}
+
+/** Frames in reading order (rows top to bottom, then left to right); a board without frames is one slide. */
+export function slides(items: BoardItem[]): (Box & { title: string; id: string | null })[] {
+  const frames = items.filter((i) => i.kind === "frame").sort((a, b) => a.y - b.y || a.x - b.x);
+  if (!frames.length) {
+    const bb = bounds(items);
+    return bb ? [{ ...bb, title: "", id: null }] : [];
+  }
+  const rows: BoardItem[][] = [];
+  for (const f of frames) {
+    const row = rows[rows.length - 1];
+    // same row while it starts above the middle of the row's first frame
+    if (row && f.y < row[0]!.y + row[0]!.h / 2) row.push(f);
+    else rows.push([f]);
+  }
+  return rows.flatMap((r) => r.sort((a, b) => a.x - b.x)).map((f) => ({ x: f.x, y: f.y, w: f.w, h: f.h, title: f.text, id: f.id }));
+}
+
+/** What a slide shows: the frame plus its title above it (a frameless board has no title strip). */
+export const slideArea = (s: Box & { id: string | null }): Box => (s.id ? { x: s.x, y: s.y - 30, w: s.w, h: s.h + 30 } : s);
+
+/** The viewport that shows a box centred in a w×h screen with a margin. */
+export function fitBox(box: Box, w: number, h: number, margin = 40, maxZoom = 4) {
+  const zoom = Math.max(0.05, Math.min(maxZoom, (w - margin * 2) / box.w, (h - margin * 2) / box.h));
+  return { zoom, x: w / 2 - (box.x + box.w / 2) * zoom, y: h / 2 - (box.y + box.h / 2) * zoom };
+}
+
+/** The part of the board the screen shows (world coordinates). */
+export const visibleBox = (vp: { x: number; y: number; zoom: number }, w: number, h: number): Box => ({ x: -vp.x / vp.zoom, y: -vp.y / vp.zoom, w: w / vp.zoom, h: h / vp.zoom });
+
+/** Smallest box holding both. */
+export function union(a: Box, b: Box): Box {
+  const x = Math.min(a.x, b.x);
+  const y = Math.min(a.y, b.y);
+  return { x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y };
 }

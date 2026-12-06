@@ -1,0 +1,210 @@
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Search, X } from "lucide-react";
+import { useEffect, useRef } from "react";
+import { type Box, type BoardItem, type CardRef, bounds, fill, slides, toSvg, union, visibleBox } from "../lib/board";
+
+// ---------------------------------------------------------------- export (B-046)
+
+const fileName = (title: string, ext: string) => `${title.replace(/[^\w -]+/g, "").trim() || "board"}.${ext}`;
+
+function download(blob: Blob, name: string) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+/** Board images as data URLs, so exported files carry them. */
+async function imageData(items: BoardItem[]): Promise<Record<string, string>> {
+  const out: Record<string, string> = {};
+  await Promise.all(
+    items
+      .filter((i) => i.kind === "image" && i.text)
+      .map(async (i) => {
+        try {
+          const blob = await (await fetch(`/api/boards/files/${i.text}`)).blob();
+          out[i.text] = await new Promise<string>((ok, bad) => {
+            const r = new FileReader();
+            r.onload = () => ok(String(r.result));
+            r.onerror = bad;
+            r.readAsDataURL(blob);
+          });
+        } catch {
+          /* left as a placeholder */
+        }
+      }),
+  );
+  return out;
+}
+
+async function svgToPng(svg: string, scale = 2): Promise<Blob> {
+  const img = new Image();
+  img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  await img.decode();
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(img.width * scale));
+  canvas.height = Math.max(1, Math.round(img.height * scale));
+  const ctx = canvas.getContext("2d")!;
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  return new Promise((ok, bad) => canvas.toBlob((b) => (b ? ok(b) : bad(new Error("could not make the PNG"))), "image/png"));
+}
+
+export async function exportSvg(items: BoardItem[], refs: Record<string, CardRef>, title: string) {
+  download(new Blob([toSvg(items, refs, title, { images: await imageData(items) })], { type: "image/svg+xml" }), fileName(title, "svg"));
+}
+
+/** The whole board as a PNG (2× for sharp text). */
+export async function exportPng(items: BoardItem[], refs: Record<string, CardRef>, title: string) {
+  download(await svgToPng(toSvg(items, refs, title, { images: await imageData(items) })), fileName(title, "png"));
+}
+
+/** The print page: one landscape page per frame (or the whole board), each scaled to fit. */
+export function printHtml(items: BoardItem[], refs: Record<string, CardRef>, title: string, images: Record<string, string> = {}): string {
+  const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const pages = slides(items).map((s) => {
+    const svg = toSvg(items, refs, s.title || title, { box: s, images });
+    return `<section class="page">${s.title ? `<h2>${esc(s.title)}</h2>` : ""}<img alt="${esc(s.title || title)}" src="data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}"></section>`;
+  });
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>
+@page { size: A4 landscape; margin: 10mm; }
+html, body { margin: 0; font-family: Inter, system-ui, sans-serif; }
+.page { height: 185mm; display: flex; flex-direction: column; break-after: page; page-break-after: always; }
+.page:last-child { break-after: auto; page-break-after: auto; }
+h2 { margin: 0 0 4mm; font-size: 14pt; }
+img { flex: 1; min-height: 0; width: 100%; object-fit: contain; }
+</style></head><body>${pages.join("")}</body></html>`;
+}
+
+/** Opens the system print dialog; "Save as PDF" there gives one page per frame. */
+export async function exportPdf(items: BoardItem[], refs: Record<string, CardRef>, title: string) {
+  const frame = document.createElement("iframe");
+  frame.setAttribute("aria-hidden", "true");
+  frame.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0";
+  document.body.appendChild(frame);
+  const doc = frame.contentDocument!;
+  doc.open();
+  doc.write(printHtml(items, refs, title, await imageData(items)));
+  doc.close();
+  await Promise.all([...doc.images].map((i) => i.decode().catch(() => undefined)));
+  frame.contentWindow!.focus();
+  frame.contentWindow!.print();
+  setTimeout(() => frame.remove(), 60_000);
+}
+
+// ---------------------------------------------------------------- minimap (B-047)
+
+const MAP_W = 180;
+const MAP_H = 120;
+
+/** The whole board in miniature; the box is what the screen shows. Click or drag to move there. */
+export function Minimap({ items, vp, screen, onCenter }: { items: BoardItem[]; vp: { x: number; y: number; zoom: number }; screen: { w: number; h: number }; onCenter: (wx: number, wy: number) => void }) {
+  const seen = visibleBox(vp, screen.w, screen.h);
+  const bb = bounds(items);
+  if (!bb) return null;
+  const world: Box = union(bb, seen);
+  const pad = Math.max(world.w, world.h) * 0.04;
+  const w = { x: world.x - pad, y: world.y - pad, w: world.w + pad * 2, h: world.h + pad * 2 };
+  const k = Math.min(MAP_W / w.w, MAP_H / w.h);
+  const ox = (MAP_W - w.w * k) / 2;
+  const oy = (MAP_H - w.h * k) / 2;
+  const sx = (x: number) => ox + (x - w.x) * k;
+  const sy = (y: number) => oy + (y - w.y) * k;
+  const go = (e: React.PointerEvent<SVGSVGElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    onCenter(w.x + (e.clientX - r.left - ox) / k, w.y + (e.clientY - r.top - oy) / k);
+  };
+  return (
+    <svg
+      className="b-minimap"
+      width={MAP_W}
+      height={MAP_H}
+      role="img"
+      aria-label="Minimap"
+      onPointerDown={(e) => {
+        e.stopPropagation();
+        e.currentTarget.setPointerCapture(e.pointerId);
+        go(e);
+      }}
+      onPointerMove={(e) => e.buttons === 1 && go(e)}
+    >
+      {items
+        .filter((i) => i.kind !== "connector")
+        .map((i) => (
+          <rect
+            key={i.id}
+            x={sx(i.x)}
+            y={sy(i.y)}
+            width={Math.max(1, i.w * k)}
+            height={Math.max(1, i.h * k)}
+            rx={1}
+            fill={i.kind === "frame" ? "none" : i.kind === "sticky" ? fill(i.color) : "var(--text-3)"}
+            stroke={i.kind === "frame" ? "var(--text-3)" : "none"}
+            opacity={i.kind === "sticky" || i.kind === "frame" ? 0.9 : 0.5}
+          />
+        ))}
+      <rect className="b-minimap-view" x={sx(seen.x)} y={sy(seen.y)} width={seen.w * k} height={seen.h * k} />
+    </svg>
+  );
+}
+
+// ---------------------------------------------------------------- find (B-047)
+
+export function FindBar({ query, onQuery, count, index, onStep, onClose }: { query: string; onQuery: (q: string) => void; count: number; index: number; onStep: (d: 1 | -1) => void; onClose: () => void }) {
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => input.current?.select(), []);
+  return (
+    <div className="b-find" role="search" onPointerDown={(e) => e.stopPropagation()}>
+      <Search size={14} />
+      <input
+        ref={input}
+        className="b-find-input"
+        aria-label="Find on this board"
+        placeholder="Find on this board"
+        value={query}
+        onChange={(e) => onQuery(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") onStep(e.shiftKey ? -1 : 1);
+          else if (e.key === "Escape") onClose();
+          else return;
+          e.preventDefault();
+        }}
+      />
+      <span className="b-find-count" aria-live="polite">
+        {query.trim() ? (count ? `${index + 1} of ${count}` : "No matches") : ""}
+      </span>
+      <button className="btn icon sm ghost" aria-label="Previous match" disabled={!count} onClick={() => onStep(-1)}>
+        <ChevronUp />
+      </button>
+      <button className="btn icon sm ghost" aria-label="Next match" disabled={!count} onClick={() => onStep(1)}>
+        <ChevronDown />
+      </button>
+      <button className="btn icon sm ghost" aria-label="Close find" onClick={onClose}>
+        <X />
+      </button>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- present (B-046)
+
+export function PresentBar({ index, total, title, onStep, onExit }: { index: number; total: number; title: string; onStep: (d: 1 | -1) => void; onExit: () => void }) {
+  return (
+    <div className="b-present-bar" role="toolbar" aria-label="Presentation" onPointerDown={(e) => e.stopPropagation()}>
+      <button className="btn icon sm ghost" aria-label="Previous slide" disabled={index === 0} onClick={() => onStep(-1)}>
+        <ChevronLeft />
+      </button>
+      <span className="b-present-pos" aria-live="polite">
+        {index + 1} / {total}
+        {title ? ` · ${title}` : ""}
+      </span>
+      <button className="btn icon sm ghost" aria-label="Next slide" disabled={index >= total - 1} onClick={() => onStep(1)}>
+        <ChevronRight />
+      </button>
+      <button className="btn sm ghost" onClick={onExit}>
+        Exit
+      </button>
+    </div>
+  );
+}

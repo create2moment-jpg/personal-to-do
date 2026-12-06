@@ -24,7 +24,10 @@ import {
   LockOpen,
   Loader2,
   ListTodo,
+  Map as MapIcon,
   Maximize,
+  Presentation,
+  Search,
   Minus,
   Pin,
   PinOff,
@@ -46,7 +49,8 @@ import { toast } from "sonner";
 import { EmptyState } from "../components/primitives";
 import { ApiError, api } from "../lib/api";
 import { ensureUnlocked, onUnlocked, requestUnlock } from "../lib/lock";
-import { type BoardItem, type BoardMeta, type CardRef, DEFAULT_SIZE, PALETTE, align, bounds, distribute, isPinned, place, tidy, center, edgePoint, fill, inside, newId, snap, strokeToItem, toSvg } from "../lib/board";
+import { type BoardItem, type BoardMeta, type CardRef, DEFAULT_SIZE, PALETTE, align, bounds, distribute, isPinned, place, tidy, center, edgePoint, fill, inside, newId, snap, strokeToItem, findItems, fitBox, slideArea, slides } from "../lib/board";
+import { exportPdf, exportPng, exportSvg, FindBar, Minimap, PresentBar } from "../components/boardExtras";
 import { invalidateTasks } from "../lib/queries";
 import { useUi } from "../lib/ui-store";
 import { cx, debounce, isTypingTarget, relativeTime } from "../lib/util";
@@ -186,6 +190,84 @@ function BoardCanvas({ boardId }: { boardId: string }) {
   itemsRef.current = items;
   const clipboard = useRef<BoardItem[]>([]);
 
+  // ---- find, minimap, present (B-046, B-047)
+  const [finder, setFinder] = useState<string | null>(null);
+  const [hit, setHit] = useState(0);
+  const [showMap, setShowMap] = useState(() => {
+    try {
+      return localStorage.getItem("ppos-board-minimap") !== "0";
+    } catch {
+      return true;
+    }
+  });
+  const [presenting, setPresenting] = useState<number | null>(null);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [screen, setScreen] = useState({ w: 800, h: 600 });
+  const savedVp = useRef<{ x: number; y: number; zoom: number } | null>(null);
+  const presentingRef = useRef(presenting);
+  presentingRef.current = presenting;
+  const observed = useRef<{ el: HTMLElement; ro: ResizeObserver } | null>(null);
+  useEffect(() => {
+    // the stage element changes when the board loads or unlocks: observe the current one
+    const el = stage.current;
+    if (observed.current?.el === el) return;
+    observed.current?.ro.disconnect();
+    observed.current = null;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setScreen((p) => (p.w === el.clientWidth && p.h === el.clientHeight ? p : { w: el.clientWidth, h: el.clientHeight })));
+    ro.observe(el);
+    observed.current = { el, ro };
+  });
+  useEffect(() => () => observed.current?.ro.disconnect(), []);
+  const matches = useMemo(() => (finder === null ? [] : findItems(items, refs, finder)), [finder, items, refs]);
+  const slideList = useMemo(() => slides(items), [items]);
+  const centerOn = (wx: number, wy: number, zoom = vp.zoom) => setVp({ zoom, x: screen.w / 2 - wx * zoom, y: screen.h / 2 - wy * zoom });
+  const showMatch = (n: number) => {
+    const m = matches[n];
+    if (!m) return;
+    setHit(n);
+    setSel(new Set([m.id]));
+    centerOn(m.x + m.w / 2, m.y + m.h / 2, Math.max(vp.zoom, 0.8));
+  };
+  const toggleMap = () => {
+    setShowMap(!showMap);
+    try {
+      localStorage.setItem("ppos-board-minimap", showMap ? "0" : "1");
+    } catch {
+      /* per-browser preference only */
+    }
+  };
+  const startPresent = () => {
+    if (!slideList.length) return toast("Add something to the board first");
+    savedVp.current = vp;
+    setSel(new Set());
+    setEditing(null);
+    setFinder(null);
+    setPresenting(0);
+    void document.documentElement.requestFullscreen?.().catch(() => undefined);
+  };
+  const stopPresent = () => {
+    setPresenting(null);
+    if (savedVp.current) setVp(savedVp.current);
+    if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
+  };
+  const stepSlide = (d: 1 | -1) => setPresenting((p) => (p === null ? p : Math.max(0, Math.min(slideList.length - 1, p + d))));
+  useEffect(() => {
+    if (presenting === null) return;
+    const s = slideList[Math.min(presenting, slideList.length - 1)];
+    if (s) setVp(fitBox(slideArea(s), screen.w, screen.h, 56));
+  }, [presenting, screen, slideList]);
+  useEffect(() => {
+    const onFs = () => {
+      if (!document.fullscreenElement && presentingRef.current !== null) {
+        setPresenting(null);
+        if (savedVp.current) setVp(savedVp.current);
+      }
+    };
+    document.addEventListener("fullscreenchange", onFs);
+    return () => document.removeEventListener("fullscreenchange", onFs);
+  }, []);
+
   // ---- load
   const [lockedOut, setLockedOut] = useState(false);
   const load = useCallback(async () => {
@@ -259,7 +341,9 @@ function BoardCanvas({ boardId }: { boardId: string }) {
     return () => window.removeEventListener("pagehide", onLeave);
   }, [boardId]);
   const saveViewport = useMemo(() => debounce((v: { x: number; y: number; zoom: number }) => void api.updateBoard(boardId, { viewport: v }).catch(() => undefined), 1200), [boardId]);
-  useEffect(() => saveViewport(vp), [vp, saveViewport]);
+  useEffect(() => {
+    if (presentingRef.current === null) saveViewport(vp); // slides do not move the saved view
+  }, [vp, saveViewport]);
 
   /** Apply a change: remember the previous state for undo, mark what to save. */
   const commit = useCallback(
@@ -496,6 +580,22 @@ function BoardCanvas({ boardId }: { boardId: string }) {
   // ---- keyboard
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (presentingRef.current !== null) {
+        if (e.type !== "keydown") return;
+        if (["ArrowRight", "ArrowDown", "PageDown", " ", "Enter"].includes(e.key)) stepSlide(1);
+        else if (["ArrowLeft", "ArrowUp", "PageUp", "Backspace"].includes(e.key)) stepSlide(-1);
+        else if (e.key === "Home") setPresenting(0);
+        else if (e.key === "End") setPresenting(slideList.length - 1);
+        else if (e.key === "Escape") stopPresent();
+        else return;
+        e.preventDefault();
+        return;
+      }
+      if (e.type === "keydown" && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f" && !editing) {
+        e.preventDefault();
+        setFinder((f) => f ?? "");
+        return;
+      }
       if (editing || isTypingTarget(e.target)) return;
       const mod = e.metaKey || e.ctrlKey;
       if (e.key === " ") {
@@ -665,7 +765,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
   const grid = 20 * vp.zoom;
 
   return (
-    <div className="board-shell">
+    <div className={cx("board-shell", presenting !== null && "presenting")}>
       <div className="board-top">
         <button className="btn icon sm ghost" aria-label="All boards" onClick={() => ui.navigate("boards")}>
           <ArrowLeft />
@@ -727,20 +827,39 @@ function BoardCanvas({ boardId }: { boardId: string }) {
           <button className="btn sm ghost" onClick={() => setCardPicker(true)} title="Add a live card for a task or note">
             <Link2 /> Card
           </button>
-          <button
-            className="btn sm ghost"
-            title="Export as SVG"
-            onClick={() => {
-              const blob = new Blob([toSvg(items, refs, meta.title)], { type: "image/svg+xml" });
-              const a = document.createElement("a");
-              a.href = URL.createObjectURL(blob);
-              a.download = `${meta.title.replace(/[^\w -]+/g, "").trim() || "board"}.svg`;
-              a.click();
-              URL.revokeObjectURL(a.href);
-            }}
-          >
-            <Download /> SVG
+          <button className="btn sm ghost" aria-pressed={finder !== null} title="Find on this board — Ctrl+F" onClick={() => setFinder((f) => (f === null ? "" : null))}>
+            <Search /> Find
           </button>
+          <button className="btn sm ghost" title="Present: each frame becomes a slide (← → to move, Esc to stop)" onClick={startPresent}>
+            <Presentation /> Present
+          </button>
+          <span style={{ position: "relative" }}>
+            <button className="btn sm ghost" aria-expanded={exportOpen} onClick={() => setExportOpen((o) => !o)} title="Download the board">
+              <Download /> Export
+            </button>
+            {exportOpen && (
+              <div className="menu-pop" role="menu" aria-label="Export" onMouseLeave={() => setExportOpen(false)}>
+                {(
+                  [
+                    ["PNG image", exportPng],
+                    ["SVG (vector)", exportSvg],
+                    ["PDF: one page per frame", exportPdf],
+                  ] as const
+                ).map(([label, fn]) => (
+                  <button
+                    key={label}
+                    role="menuitem"
+                    onClick={() => {
+                      setExportOpen(false);
+                      void fn(items, refs, meta.title).catch((e: Error) => toast.error(`Export failed: ${e.message}`));
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </span>
           <button
             className="btn icon sm ghost danger"
             aria-label="Delete board"
@@ -962,6 +1081,48 @@ function BoardCanvas({ boardId }: { boardId: string }) {
           </div>
         )}
 
+        {finder !== null && presenting === null && (
+          <FindBar
+            query={finder}
+            onQuery={(q) => {
+              setFinder(q);
+              setHit(0);
+              const m = findItems(items, refs, q)[0];
+              if (m) {
+                setSel(new Set([m.id]));
+                centerOn(m.x + m.w / 2, m.y + m.h / 2, Math.max(vp.zoom, 0.8));
+              }
+            }}
+            count={matches.length}
+            index={Math.min(hit, Math.max(0, matches.length - 1))}
+            onStep={(d) => matches.length && showMatch((hit + d + matches.length) % matches.length)}
+            onClose={() => setFinder(null)}
+          />
+        )}
+        {presenting !== null && (
+          <>
+            {slideList[presenting] && (
+              <div
+                className="b-present-spot"
+                aria-hidden
+                style={(() => {
+                  const a = slideArea(slideList[presenting]!);
+                  return { left: a.x * vp.zoom + vp.x, top: a.y * vp.zoom + vp.y, width: a.w * vp.zoom, height: a.h * vp.zoom };
+                })()}
+              />
+            )}
+            <div
+              className="b-present-cover"
+              aria-hidden
+              onPointerDown={(e) => e.stopPropagation()}
+              onWheel={(e) => e.stopPropagation()}
+              onDoubleClick={(e) => e.stopPropagation()}
+              onClick={(e) => stepSlide(e.shiftKey ? -1 : 1)}
+            />
+            <PresentBar index={presenting} total={slideList.length} title={slideList[presenting]?.title ?? ""} onStep={stepSlide} onExit={stopPresent} />
+          </>
+        )}
+        {presenting === null && showMap && items.length > 0 && <Minimap items={items} vp={vp} screen={screen} onCenter={(x, y) => centerOn(x, y)} />}
         <div className="b-tools" role="toolbar" aria-label="Board tools" onPointerDown={(e) => e.stopPropagation()}>
           {TOOLS.map((t) => (
             <button key={t.id} className={cx("btn icon ghost", tool === t.id && "on")} aria-pressed={tool === t.id} aria-label={`${t.label} (${t.key})`} title={`${t.label} — ${t.key}`} onClick={() => setTool(t.id)}>
@@ -994,6 +1155,9 @@ function BoardCanvas({ boardId }: { boardId: string }) {
           </button>
           <button className="btn icon sm ghost" aria-label="Fit to content" title="Fit — Shift+1" onClick={fit}>
             <Maximize />
+          </button>
+          <button className="btn icon sm ghost" aria-label={showMap ? "Hide minimap" : "Show minimap"} aria-pressed={showMap} onClick={toggleMap}>
+            <MapIcon />
           </button>
         </div>
         {items.length === 0 && (

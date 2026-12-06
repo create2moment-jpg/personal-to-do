@@ -167,7 +167,8 @@ def test_downgrade_refused_while_something_is_locked(
     conn = sqlite3.connect(settings.db_path)
     try:
         mig = discover(settings.migrations_dir)
+        steps = max(m.version for m in mig) - 24 + 1  # down to and including 0024_locks
         with pytest.raises(sqlite3.IntegrityError):
-            downgrade(conn, mig, 1)
+            downgrade(conn, mig, steps)
     finally:
         conn.close()

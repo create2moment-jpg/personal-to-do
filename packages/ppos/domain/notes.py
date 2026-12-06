@@ -40,6 +40,7 @@ class Note:
     links_updated: int = 0  # set by a rename: other notes whose [[links]] were updated (not stored)
     locked: bool = False  # body (and history) encrypted with the lock password
     sealed: bool = False  # locked and not unlocked right now: body is hidden (not stored)
+    starred: bool = False  # shown at the top of the notes list (B-041)
 
     def __post_init__(self) -> None:
         self.title = " ".join(self.title.split()) or "Untitled"

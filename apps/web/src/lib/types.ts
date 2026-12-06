@@ -71,6 +71,8 @@ export interface NoteSummary {
   updated_at: string;
   /** Encrypted with the lock password. */
   locked?: boolean;
+  /** Kept at the top of the notes list. */
+  starred?: boolean;
 }
 
 export interface Note extends NoteSummary {

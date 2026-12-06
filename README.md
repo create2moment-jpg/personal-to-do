@@ -110,7 +110,11 @@ press `c` and type `Prep review #demo !1 ~45m @tomorrow`, press `⌘K`, open Not
   **Markdown vault:** export every note as an Obsidian-compatible zip (one
   `.md` per note, front matter, `[[links]]` intact), or import a vault / `.md`
   files — identical notes are skipped. **Boards in notes:** `[[board:Name]]`
-  shows a live preview of that board under the note. **Embeds:**
+  shows a live preview of that board under the note. **Tags:** add tags under
+  a note's title (`parent/child` nests them); the tag list above the notes
+  shows every tag with its count (a parent counts its nested tags) — click to
+  filter. **Star** a note to keep it at the top of the list (and under
+  Starred). **Embeds:**
   `![[Note]]` or `![[Note#Heading]]` shows that note (or just that section)
   live under the note — click it to open it. **Callouts:** a quote starting
   with `[!note]`, `[!tip]`, `[!warning]` (also info, success, question,
@@ -157,14 +161,19 @@ press `c` and type `Prep review #demo !1 ~45m @tomorrow`, press `⌘K`, open Not
   your real tasks and notes (double-click to open); **To task** turns a sticky
   into a task in place. Colours, text sizes, multi-select (Shift or drag a box),
   resize, duplicate (Ctrl+D), copy/paste, undo/redo, snap to grid, Ctrl+scroll
-  to zoom, Space+drag to pan, fit to content, SVG export. Templates:
+  to zoom, Space+drag to pan, fit to content. Templates:
   retrospective, SWOT, weekly planning, mind map. Freehand **pen** (P) and
   **images** (button, paste or drop — stored locally). Board text shows up in
   ⌘K search. Keys: V select, H pan, S sticky, T text, R shape, F frame, L arrow,
   P pen. **Arrange**: with several items selected, align edges or centres,
   distribute with equal gaps, or tidy them into a grid. **Pin in place** keeps
   an item from being moved, resized or deleted by accident. **Paste text** (a list from an email, a doc or Miro) and each line
-  becomes a sticky.
+  becomes a sticky. **Find** (Ctrl+F) jumps between items whose text (or live
+  card title) matches; a **minimap** shows where you are (click or drag it to
+  move). **Present** turns each frame into a slide, in reading order (← → or
+  click to move, Esc to stop; boards without frames show as one slide).
+  **Export** as PNG, SVG, or PDF with one page per frame (through the print
+  dialog's "Save as PDF"); images are included.
   **Import from Miro** (Boards → Import from Miro): a Miro **CSV** export of
   stickies or cards (one sticky per row, tags kept), or Miro **board JSON**
   (its REST API item format: stickies, text, shapes, frames, cards and arrows

@@ -161,7 +161,9 @@ export const api = {
   restoreTask: (id: string) => request<Task>("POST", `/api/tasks/${id}/restore`),
   trash: () => request<Task[]>("GET", "/api/tasks/trash"),
 
-  notes: (params: { kind?: NoteKind } = {}) => request<NoteSummary[]>("GET", `/api/notes${qs(params)}`),
+  notes: (params: { kind?: NoteKind; tag?: string; starred?: boolean } = {}) => request<NoteSummary[]>("GET", `/api/notes${qs(params)}`),
+  noteTags: () => request<{ tag: string; count: number }[]>("GET", "/api/notes/tags"),
+  starNote: (id: string, starred: boolean) => request<Note>(starred ? "PUT" : "DELETE", `/api/notes/${id}/star`),
   note: (id: string) => request<Note>("GET", `/api/notes/${id}`),
   createNote: (data: Partial<Note>) => request<Note>("POST", "/api/notes", data),
   noteTitles: () => request<{ id: string; title: string; kind: string; updated_at: string }[]>("GET", "/api/notes/titles"),

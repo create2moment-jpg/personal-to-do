@@ -42,6 +42,7 @@ with a reason).
 | R-027 | Miro-style whiteboards | 2026-11-28 | done (infinite canvas: stickies, text, shapes, frames, attached arrows with labels, live task/note cards, sticky → task, multi-select, resize, undo/redo, copy/paste, snap, zoom/pan, SVG export, 4 templates; batched transactional saves, migration 0018) | Boards (`g o`) |
 | R-030 | "Add a lock option to lock some stuff so it can only be used with a password" | 2026-11-28 | done — notes and boards; content encrypted (not just hidden), recovery key, auto-lock, Lock now; ADR-0006, migration 0024 | Settings → Lock; Lock button in a note / board |
 | R-031 | "Do we have all the nice features from Miro and Obsidian?" | 2026-11-28 | answered — gaps listed as B-038…B-049 below for the owner to pick | this file |
+| R-032 | "Implement the next set of features" / "What are the next features from our backlog — implement them" | 2026-12-06 | done — B-038, B-039, B-040, B-044, B-048, then B-041, B-046, B-047 | Notes, Boards |
 | R-029 | "Do we have Miro features? Can we import a Miro backup too?" | 2026-11-28 | done — Miro CSV and board JSON import; .rtb is imported when it holds readable JSON, otherwise a clear "export CSV" message (it is Miro's private format); pasted text becomes stickies. Not included: real-time collaboration, comments, voting | Boards → Import from Miro |
 | B-013 | Periodic reviews: monthly, bi-monthly, quarterly, annual — from own data, optional grounded AI draft | 2026-11-27 | done (numbers snapshot, your four sections, AI bullets must cite records and only use their numbers, finalize/reopen, copy as Markdown) | Reviews (`g v`) |
 | B-014 | Insights: week-by-week trends from own records | 2026-11-27 | done (tasks per week, meetings vs focus, planned work done, estimate accuracy, work by project, meeting time by topic, table view) | Insights (`g i`) |
@@ -82,13 +83,13 @@ with a reason).
 | B-038 | Obsidian: embed a note inside another (`![[Note]]`, live) | 2026-11-28 | done (live, read-only, `#Heading` shows one section; locked notes stay hidden; exported to Obsidian as `![[…]]`) | Notes |
 | B-039 | Obsidian: callouts (`> [!note]`, tip, warning) | 2026-11-28 | done (10 kinds styled; saved and exported as Obsidian syntax) | Notes |
 | B-040 | Obsidian: `/` command menu in the editor (insert heading, table, checklist, link, template) | 2026-11-28 | done (18 commands incl. callouts, table, embed, board, date/time; templates still come from the Template note kind) | Notes |
-| B-041 | Obsidian: tag browser (all tags with counts, click to filter) and pinned / starred notes | 2026-11-28 | idea | Notes |
+| B-041 | Obsidian: tag browser (all tags with counts, click to filter) and pinned / starred notes | 2026-11-28 | done (tag editor in each note, tag list with counts and nested tags, Starred filter; starring adds no version) | Notes |
 | B-042 | Obsidian: diagrams (Mermaid) and maths in notes, rendered locally | 2026-11-28 | idea | Notes |
 | B-043 | Obsidian: open two notes side by side (split view / tabs) | 2026-11-28 | idea | Notes |
 | B-044 | Miro: align and distribute selected items; tidy stickies into a grid | 2026-11-28 | done (6 align buttons, distribute with equal gaps — the outer items stay, tidy into a grid in reading order; one undo step each) | Boards → selection toolbar |
 | B-045 | Miro: comments on board items (yourself, as review notes) and dot-voting for workshops | 2026-11-28 | idea | Boards |
-| B-046 | Miro: presentation mode (frames become slides) and export as PNG / PDF | 2026-11-28 | idea | Boards |
-| B-047 | Miro: minimap and search within a board | 2026-11-28 | idea | Boards |
+| B-046 | Miro: presentation mode (frames become slides) and export as PNG / PDF | 2026-11-28 | done (frames become slides in reading order, outside is masked; PNG with images, PDF one page per frame via the print dialog) | Boards |
+| B-047 | Miro: minimap and search within a board | 2026-11-28 | done (Ctrl+F find with next/previous, cards by live title; minimap click/drag to move, can be hidden) | Boards |
 | B-048 | Miro: lock individual items in place (so they can't be moved by accident) | 2026-11-28 | done (Pin in place: not moved by dragging, arrow keys, align or tidy, no resize handle, not deleted until unpinned; still editable) | Boards → selection toolbar |
 | B-049 | Miro: mind-map with automatic layout, and kanban / table widgets on a board | 2026-11-28 | idea | Boards |
 | B-050 | Bug (found while building the lock): note autosave sent one save per keystroke; saves could land out of order and drop the last characters | 2026-11-28 | done — one save at a time, in order; regression test | Notes |

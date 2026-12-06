@@ -312,6 +312,7 @@ class SqliteNoteRepository:
         return Note(
             id=row["id"], title=row["title"], body="" if locked else row["body"],
             kind=NoteKind(row["kind"]), locked=locked, sealed=locked,
+            starred=bool(row["starred"]),
             project_id=row["project_id"], note_date=_d(row["note_date"]),
             tags=json.loads(row["tags"]), version=row["version"],
             last_snapshot_at=_dt(row["last_snapshot_at"]), created_at=created, updated_at=updated,
@@ -356,6 +357,21 @@ class SqliteNoteRepository:
             (body, note_id, version),
         )
 
+    def set_starred(self, note_id: str, starred: bool) -> None:
+        self._c.execute("UPDATE notes SET starred = ? WHERE id = ?", (int(starred), note_id))
+
+    def tag_counts(self) -> list[tuple[str, int]]:
+        """Notes per tag; a nested tag ("work/1on1") also counts for its parents, once per note."""
+        counts: dict[str, int] = {}
+        for (raw,) in self._c.execute("SELECT tags FROM notes WHERE tags != '[]'"):
+            seen: set[str] = set()
+            for tag in json.loads(raw):
+                parts = str(tag).split("/")
+                seen.update("/".join(parts[:i]) for i in range(1, len(parts) + 1))
+            for t in seen:
+                counts[t] = counts.get(t, 0) + 1
+        return sorted(counts.items())
+
     def delete(self, note_id: str) -> None:
         self._c.execute("DELETE FROM notes WHERE id = ?", (note_id,))
 
@@ -371,9 +387,20 @@ class SqliteNoteRepository:
         if query.note_date is not None:
             where.append("note_date = ?")
             args.append(query.note_date.isoformat())
+        if query.tag is not None:
+            # a tag also matches its children: "work" finds "work/1on1"
+            where.append(
+                "EXISTS (SELECT 1 FROM json_each(notes.tags)"
+                " WHERE value = ? OR value LIKE ? ESCAPE '\\')"
+            )
+            escaped = query.tag.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            args += [query.tag, escaped + "/%"]
+        if query.starred is not None:
+            where.append("starred = ?")
+            args.append(int(query.starred))
         clause = f"WHERE {' AND '.join(where)}" if where else ""
         rows = self._c.execute(
-            f"SELECT * FROM notes {clause} ORDER BY updated_at DESC LIMIT ? OFFSET ?",
+            f"SELECT * FROM notes {clause} ORDER BY starred DESC, updated_at DESC LIMIT ? OFFSET ?",
             (*args, query.limit, query.offset),
         ).fetchall()
         return [self._from(r) for r in rows]

@@ -16,7 +16,7 @@ export const keys = {
   today: (day: string) => ["today", day] as const,
   tasks: (params: object) => ["tasks", params] as const,
   task: (id: string) => ["task", id] as const,
-  notes: (kind?: NoteKind) => ["notes", kind ?? "all"] as const,
+  notes: (kind?: NoteKind, tag?: string, starred?: boolean) => ["notes", kind ?? "all", tag ?? "", starred ? "starred" : ""] as const,
   note: (id: string) => ["note", id] as const,
   versions: (id: string) => ["versions", id] as const,
   projects: ["projects"] as const,
@@ -54,8 +54,8 @@ export function useTasks(params: Parameters<typeof api.tasks>[0]) {
   return useQuery({ queryKey: keys.tasks(params ?? {}), queryFn: () => api.tasks(params) });
 }
 
-export const useNotes = (kind?: NoteKind) =>
-  useQuery({ queryKey: keys.notes(kind), queryFn: () => api.notes(kind ? { kind } : {}) });
+export const useNotes = (kind?: NoteKind, tag?: string, starred?: boolean) =>
+  useQuery({ queryKey: keys.notes(kind, tag, starred), queryFn: () => api.notes({ ...(kind ? { kind } : {}), ...(tag ? { tag } : {}), ...(starred ? { starred: true } : {}) }) });
 
 export interface MoveArgs {
   id: string;

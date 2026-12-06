@@ -12,6 +12,7 @@ import { type Editor, EditorContent, useEditor } from "@tiptap/react";
 import { NoteAssist } from "../components/NoteAssist";
 import { NoteConnections } from "../components/NoteConnections";
 import { NoteGraph } from "../components/NoteGraph";
+import { NoteTagEditor, onShowTag, TagBrowser } from "../components/NoteTags";
 import { Callouts, filterSlash, NoteEmbeds, slashQuery, type SlashCommand } from "../components/noteBlocks";
 import { refreshWikiLinks, titleKey, WikiLink, type WikiLinkStorage } from "../components/wikilink";
 import { toSvg } from "../lib/board";
@@ -37,6 +38,7 @@ import {
   Plus,
   Quote,
   Search,
+  Star,
   Trash2,
   Users,
   Wrench,
@@ -103,13 +105,16 @@ export function NotesView({ noteId }: { noteId?: string }) {
   const qc = useQueryClient();
   const [kind, setKind] = useState<NoteKind | undefined>();
   const [filter, setFilter] = useState("");
-  const { data: notes = [] } = useNotes(kind);
+  const [tag, setTag] = useState<string | undefined>();
+  const [starredOnly, setStarredOnly] = useState(false);
+  const { data: notes = [] } = useNotes(kind, tag, starredOnly);
+  useEffect(() => onShowTag((t) => (setTag(t), setKind(undefined), setStarredOnly(false))), []);
   const openByTitle = useOpenByTitle();
 
   const shown = notes.filter((n) => !filter || n.title.toLowerCase().includes(filter.toLowerCase()));
 
   const create = async () => {
-    const n = await api.createNote({ title: "", kind: kind ?? "general" });
+    const n = await api.createNote({ title: "", kind: kind ?? "general", tags: tag ? [tag] : [] });
     void qc.invalidateQueries({ queryKey: ["notes"] });
     ui.navigate("notes", n.id);
   };
@@ -139,8 +144,11 @@ export function NotesView({ noteId }: { noteId?: string }) {
           </div>
         </div>
         <div className="notes-filter" role="group" aria-label="Filter by kind">
-          <button className="filter-chip" aria-pressed={!kind} onClick={() => setKind(undefined)}>
+          <button className="filter-chip" aria-pressed={!kind && !starredOnly && !tag} onClick={() => (setKind(undefined), setStarredOnly(false), setTag(undefined))}>
             All
+          </button>
+          <button className="filter-chip" aria-pressed={starredOnly} onClick={() => setStarredOnly(!starredOnly)}>
+            <Star /> Starred
           </button>
           {(["idea", "journal", "meeting", "technical", "learning", "career_evidence", "template"] as NoteKind[]).map((k) => {
             const M = KIND_META[k];
@@ -151,6 +159,7 @@ export function NotesView({ noteId }: { noteId?: string }) {
             );
           })}
         </div>
+        <TagBrowser value={tag} onChange={setTag} />
         <div className="notes-items">
           {shown.map((n) => {
             const M = KIND_META[n.kind];
@@ -164,6 +173,7 @@ export function NotesView({ noteId }: { noteId?: string }) {
                 title="Drag onto Prompt Book in the sidebar to turn it into a prompt page"
               >
                 <span className="n-title">
+                  {n.starred && <Star size={12} className="n-star" aria-label="Starred" />}
                   {n.locked && <Lock size={12} className="n-lock" aria-label="Locked" />}
                   {n.title}
                 </span>
@@ -173,7 +183,7 @@ export function NotesView({ noteId }: { noteId?: string }) {
               </button>
             );
           })}
-          {shown.length === 0 && <div className="faint" style={{ padding: 14, fontSize: "0.9286rem" }}>No notes here yet.</div>}
+          {shown.length === 0 && <div className="faint" style={{ padding: 14, fontSize: "0.9286rem" }}>{tag ? `No notes tagged #${tag}.` : starredOnly ? "Star a note (☆ in its toolbar) to keep it here." : "No notes here yet."}</div>}
         </div>
       </aside>
       <div className="editor-wrap">
@@ -446,6 +456,23 @@ function NoteEditor({ noteId }: { noteId: string }) {
           <span className="dot" style={{ background: state === "saved" ? "var(--green)" : state === "error" ? "var(--red)" : "var(--orange)" }} />
           {state === "saved" ? `Saved · v${note.version}` : state === "saving" ? "Saving…" : state === "dirty" ? "Editing" : "Save failed"}
         </span>
+        <button
+          className="btn icon sm ghost"
+          aria-label={note.starred ? "Unstar note" : "Star note"}
+          aria-pressed={!!note.starred}
+          title={note.starred ? "Starred: kept at the top of the list" : "Star: keep at the top of the list"}
+          onClick={async () => {
+            try {
+              const n = await api.starNote(noteId, !note.starred);
+              qc.setQueryData<Note>(keys.note(noteId), (old) => (old ? { ...old, starred: n.starred } : old));
+              void qc.invalidateQueries({ queryKey: ["notes"] });
+            } catch (e) {
+              toast.error((e as Error).message);
+            }
+          }}
+        >
+          <Star className={note.starred ? "starred" : undefined} />
+        </button>
         <button className="btn sm ghost" onClick={() => setHistoryOpen(true)} title="Version history">
           <History /> History
         </button>
@@ -514,11 +541,7 @@ function NoteEditor({ noteId }: { noteId: string }) {
               </option>
             ))}
           </select>
-          {note.tags.map((t) => (
-            <span key={t} className="chip accent">
-              #{t}
-            </span>
-          ))}
+          <NoteTagEditor tags={note.tags} onChange={(tags) => update.mutate({ tags })} />
           <span className="faint" style={{ fontSize: "0.8571rem" }}>
             Edited {relativeTime(note.updated_at)}
           </span>
