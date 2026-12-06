@@ -56,13 +56,14 @@ def detail(person_id: str, c: ContainerDep) -> dict[str, Any]:
 
 
 class PersonPatch(BaseModel):
+    name: str | None = Field(default=None, max_length=120)
     role: str | None = Field(default=None, max_length=120)
     talking_points: str | None = Field(default=None, max_length=20_000)
 
 
 @router.patch("/{person_id}", status_code=status.HTTP_204_NO_CONTENT)
 def update(person_id: str, body: PersonPatch, c: ContainerDep) -> None:
-    c.people.update(person_id, body.role, body.talking_points)
+    c.people.update(person_id, body.role, body.talking_points, body.name)
 
 
 @router.post("/{person_id}/prep-note")

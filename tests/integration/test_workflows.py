@@ -135,3 +135,74 @@ def test_schedule_api(client: TestClient) -> None:
     )
     assert r.status_code == 204
     assert client.post("/api/workflows/schedules/run-due").status_code == 200
+
+
+def test_plan_week_on_the_weekend_plans_next_week(container: Container, clock) -> None:  # type: ignore[no-untyped-def]
+    from datetime import datetime as dt
+
+    c = container
+    clock.advance(days=4, hours=3)  # Sat 28 Nov 12:00
+    assert clock.today() == date(2026, 11, 28)
+    t = c.tasks.create("Weekend thought", estimate_minutes=30, due_date=date(2026, 12, 2))
+    run = c.workflows.run("plan_week")
+    assert run.title == "Plan for the week of Mon 30 Nov"
+    assert any("plans next week" in n for n in run.notes)
+    placed = [a for a in run.actions if a.kind == "schedule_task"]
+    assert placed and placed[0].params["task_id"] == t.id
+    assert date.fromisoformat(placed[0].params["day"]) >= date(2026, 11, 30)
+    # an explicit day is respected
+    assert c.workflows.run("plan_week", {"day": "2026-11-24"}).title.endswith("Mon 23 Nov")
+    _ = dt
+
+
+def test_schedule_catches_up_and_stays_quiet_when_nothing_to_propose(container: Container) -> None:
+    from datetime import datetime as dt
+
+    w = container.workflows
+    w.set_schedule("plan_week", True, 0, "08:30")  # Mondays; today is Tue → not run retroactively
+    assert w.run_due(dt(2026, 11, 24, 9, 0)) == []
+    container.tasks.create("Unfinished", estimate_minutes=30, scheduled_date=THU)
+    w.set_schedule("week_review", True, 4, "16:00")  # Fridays 16:00
+    assert w.run_due(dt(2026, 11, 27, 15, 0)) == []
+    [late] = w.run_due(dt(2026, 11, 28, 10, 0))  # app opened on Saturday: caught up
+    assert "late" in late.notes[0]
+    assert w.run_due(dt(2026, 11, 28, 11, 0)) == []
+
+
+def test_moving_a_schedule_to_a_slot_still_ahead_runs_it(container: Container) -> None:
+    from datetime import datetime as dt
+
+    w = container.workflows
+    container.tasks.create("Due soon", estimate_minutes=30, due_date=date(2026, 11, 27))
+    w.set_schedule(
+        "plan_week", True, 0, "08:30"
+    )  # Mondays: this week's slot has passed (today is Tue)
+    assert w.run_due(dt(2026, 11, 24, 9, 0)) == []
+    w.set_schedule("plan_week", True, 1, "10:00")  # moved to today, later: it is still due
+    assert w.run_due(dt(2026, 11, 24, 9, 0)) == []
+    [run] = w.run_due(dt(2026, 11, 24, 10, 30))
+    assert run.status == "proposed"
+
+
+def test_empty_scheduled_plan_is_not_announced(container: Container) -> None:
+    from datetime import datetime as dt
+
+    w = container.workflows
+    w.set_schedule("plan_week", True, 1, "08:30")
+    assert w.run_due(dt(2026, 11, 24, 9, 0)) == []  # nothing to plan
+    [run] = w.recent(1)
+    assert run.status == "dismissed" and w.schedules()["plan_week"]["last_run_on"] == "2026-11-24"
+
+
+def test_gap_task_and_evidence_note_are_not_duplicated(container: Container) -> None:
+    c = container
+    e = c.career.add_expectation("L5", "Owns incident response for the platform")
+    a, b = c.career.gap_task(e.id), c.career.gap_task(e.id)
+    assert a.id == b.id
+    for _ in range(2):
+        run = c.workflows.run("evidence_pack")
+        c.workflows.apply(run.id, [x.id for x in run.actions])
+    titles = [n.title for n in c.notes.find(NoteQuery()) if n.title.startswith("Evidence pack")]
+    assert len(titles) == 1
+    built = [t for t in c.tasks.find(TaskQuery(limit=500)) if t.title.startswith("Build evidence")]
+    assert len(built) == 1

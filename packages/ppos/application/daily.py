@@ -34,6 +34,16 @@ class TodayView:
     series: dict[str, MeetingSeries] = field(default_factory=dict)
 
 
+def next_workday(day: date, workdays: list[int]) -> date:
+    """The first day after ``day`` whose weekday is a workday (tomorrow if none is set)."""
+    days = set(workdays)
+    for i in range(1, 8):
+        candidate = day + timedelta(days=i)
+        if candidate.weekday() in days:
+            return candidate
+    return day + timedelta(days=1)
+
+
 class DayService:
     def __init__(
         self,
@@ -43,12 +53,14 @@ class DayService:
         day_meetings: Callable[[date], tuple[DayTime, list[Meeting], dict[str, MeetingSeries]]]
         | None = None,
         unestimated_minutes: Callable[[], int] = lambda: 30,
+        workdays: Callable[[], list[int]] = lambda: [0, 1, 2, 3, 4],
     ) -> None:
         self._uow = uow_factory
         self._clock = clock
         self._default_capacity = default_capacity_minutes
         self._day_meetings = day_meetings
         self._unestimated = unestimated_minutes
+        self._workdays = workdays
 
     def plan_for(self, day: date) -> DailyPlan:
         with self._uow() as uow:
@@ -153,16 +165,17 @@ class DayService:
         }
 
     def roll_over(self, day: date, to: date | None = None) -> list[Task]:
-        """Move unfinished (non-done) tasks of ``day`` to ``to`` (default next day)."""
-        target = to or day + timedelta(days=1)
+        """Move unfinished (non-done) tasks of ``day`` to ``to`` (default: the next workday).
+
+        Like any move to another day, this drops a task's timebox time."""
+        target = to or next_workday(day, self._workdays())
         if target <= day:
             raise ValidationError("roll-over target must be after the source day")
         now = self._clock.now()
         moved: list[Task] = []
         with self._uow() as uow:
             for task in uow.tasks.find(TaskQuery(scheduled_date=day, statuses=OPEN_STATUSES)):
-                task.scheduled_date = target
-                task.updated_at = now
+                task.schedule(target, now)
                 if task.status == TaskStatus.IN_PROGRESS:
                     task.status = TaskStatus.PLANNED
                 uow.tasks.update(task)

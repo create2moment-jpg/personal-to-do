@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Any
 
@@ -22,6 +22,7 @@ from ppos.domain.reviews import (
     SECTIONS,
     Review,
     check_draft,
+    cite_codes,
     parse_draft,
     period_containing,
     period_label,
@@ -54,6 +55,7 @@ class Draft:
     dropped: list[tuple[str, str]]
     model: str
     template: str
+    sources: dict[str, str] = field(default_factory=dict)  # code -> what it stands for
 
 
 _KIND_WORD = {"month": "monthly", "bimonth": "bi-monthly", "quarter": "quarterly", "year": "annual"}
@@ -87,6 +89,7 @@ class ReviewService:
         today = self._clock.today()
         with self._uow() as uow:
             existing = {(r.kind, r.period): r for r in uow.reviews.all()}
+            first = uow.reviews.first_activity()
         out = []
         for kind in KINDS:
             for period, running in (
@@ -94,6 +97,13 @@ class ReviewService:
                 (period_containing(kind, today), True),
             ):
                 r = existing.get((kind, period))
+                # a period that ended before you had any records isn't "due" — nothing to review
+                if (
+                    r is None
+                    and not running
+                    and (first is None or review_bounds(kind, period)[1].isoformat() < first)
+                ):
+                    continue
                 out.append(
                     DueReview(
                         kind,
@@ -231,7 +241,9 @@ class ReviewService:
                 details={"model": model, "template": template, "dropped": len(checked.dropped)},
             )
             uow.commit()
-        return Draft(checked.sections, checked.dropped, model, template)
+        cited = {c for bullets in checked.sections.values() for b in bullets for c in cite_codes(b)}
+        sources = {k: v for k, v in items.items() if k in cited}
+        return Draft(checked.sections, checked.dropped, model, template, sources)
 
     def markdown(self, review_id: str) -> str:
         r = self.get(review_id)
@@ -456,6 +468,9 @@ class ReviewService:
             "tasks": {
                 "completed": len(done), "estimated_minutes": est, "actual_minutes": actual,
                 "accuracy": accuracy, "on_time": on_time, "with_due": len(with_due),
+                "both_count": len(both),
+                "both_estimated_minutes": sum(x.estimate_minutes or 0 for x in both),
+                "both_actual_minutes": sum(x.actual_minutes for x in both),
                 "by_project": [[n, c, m] for n, (c, m) in top_projects],
                 "top": [x.title for x in highlights],
             },

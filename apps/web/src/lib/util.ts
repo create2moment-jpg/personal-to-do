@@ -92,8 +92,40 @@ export function isTypingTarget(el: EventTarget | null): boolean {
   return el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName);
 }
 
+function workspaceClock(d: Date): [number, number] {
+  const parts = new Intl.DateTimeFormat("en-US", { timeZone: getWorkspaceTimeZone(), hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(d);
+  const get = (t: string) => Number(parts.find((p) => p.type === t)?.value ?? 0);
+  return [get("hour") % 24, get("minute")];
+}
+
+/** Hour of day (0-23) of an instant in the workspace time zone. */
+export function workspaceHour(d: Date = new Date()): number {
+  return workspaceClock(d)[0];
+}
+
+/** Minutes since midnight of an instant in the workspace time zone. */
+export function workspaceMinutes(d: Date = new Date()): number {
+  const [h, m] = workspaceClock(d);
+  return h * 60 + m;
+}
+
+/** A local-midnight Date for a YYYY-MM-DD string (for code that reads local date parts). */
+export function dateFromIso(iso: string): Date {
+  const [y, m, d] = iso.split("-").map(Number) as [number, number, number];
+  return new Date(y, m - 1, d);
+}
+
+/** The first workday after `day` (weekday numbers: Mon = 0); tomorrow if none is set. */
+export function nextWorkday(day: string, workdays: number[]): string {
+  for (let i = 1; i <= 7; i++) {
+    const c = addDays(day, i);
+    if (workdays.includes((new Date(`${c}T12:00:00Z`).getUTCDay() + 6) % 7)) return c;
+  }
+  return addDays(day, 1);
+}
+
 export function greeting(d: Date = new Date()): string {
-  const h = d.getHours();
+  const h = workspaceHour(d);
   if (h < 5) return "Working late";
   if (h < 12) return "Good morning";
   if (h < 17) return "Good afternoon";
@@ -101,7 +133,7 @@ export function greeting(d: Date = new Date()): string {
 }
 
 export function greetingEmoji(d: Date = new Date()): string {
-  const h = d.getHours();
+  const h = workspaceHour(d);
   return h < 5 ? "🌙" : h < 12 ? "☀️" : h < 17 ? "🌤️" : "🌆";
 }
 

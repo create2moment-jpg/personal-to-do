@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import re
 import shutil
 import sqlite3
 import tarfile
@@ -18,7 +19,7 @@ import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -132,6 +133,96 @@ def _create_backup(
                 tar.add(path, arcname=rel_name)
     out.chmod(0o600)
     return BackupInfo(out, len(files), schema_version, manifest["created_at"])
+
+
+# ---------------------------------------------------------------- app backups (Settings)
+AUTO_LABEL = "auto"
+AUTO_FILE = "auto-backup.json"
+AUTO_EVERY_HOURS = 24
+AUTO_KEEP_DEFAULT = 7
+_BACKUP_NAME = re.compile(r"^ppos-\d{8}T\d{6}\d*Z-[A-Za-z0-9_-]+\.tar\.gz(\.enc)?$")
+
+
+@dataclass(frozen=True)
+class BackupFile:
+    name: str
+    created_at: datetime
+    size: int
+    encrypted: bool
+    automatic: bool
+
+
+def list_backups(settings: Settings) -> list[BackupFile]:
+    """Backups in the data folder's backups directory, newest first."""
+    out = []
+    if settings.backups_dir.is_dir():
+        for p in settings.backups_dir.iterdir():
+            if p.is_file() and not p.is_symlink() and _BACKUP_NAME.match(p.name):
+                st = p.stat()
+                out.append(
+                    BackupFile(
+                        p.name,
+                        datetime.fromtimestamp(st.st_mtime, tz=timezone.utc),
+                        st.st_size,
+                        p.name.endswith(".enc"),
+                        f"-{AUTO_LABEL}.tar.gz" in p.name,
+                    )
+                )
+    return sorted(out, key=lambda b: b.created_at, reverse=True)
+
+
+def backup_path(settings: Settings, name: str) -> Path:
+    """The file for a listed backup name; anything else (paths, other files) is refused."""
+    if not _BACKUP_NAME.match(name):
+        raise BackupError("not a backup file")
+    path = settings.backups_dir / name
+    if not path.is_file() or path.is_symlink():
+        raise BackupError("that backup no longer exists")
+    return path
+
+
+def auto_settings(settings: Settings) -> dict[str, Any]:
+    path = settings.backups_dir / AUTO_FILE
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return {
+            "enabled": bool(data.get("enabled", False)),
+            "keep": max(1, min(int(data.get("keep", AUTO_KEEP_DEFAULT)), 60)),
+        }
+    except (OSError, ValueError, TypeError):
+        return {"enabled": False, "keep": AUTO_KEEP_DEFAULT}
+
+
+def set_auto_settings(settings: Settings, enabled: bool, keep: int) -> dict[str, Any]:
+    if not 1 <= keep <= 60:
+        raise BackupError("keep between 1 and 60 automatic backups")
+    settings.backups_dir.mkdir(parents=True, exist_ok=True)
+    (settings.backups_dir / AUTO_FILE).write_text(
+        json.dumps({"enabled": enabled, "keep": keep}), encoding="utf-8"
+    )
+    return auto_settings(settings)
+
+
+def prune_auto_backups(settings: Settings, keep: int) -> int:
+    """Delete the oldest automatic backups beyond ``keep``; manual ones are never touched."""
+    old = [b for b in list_backups(settings) if b.automatic][keep:]
+    for b in old:
+        (settings.backups_dir / b.name).unlink(missing_ok=True)
+    return len(old)
+
+
+def auto_backup_if_due(settings: Settings, now: datetime | None = None) -> BackupInfo | None:
+    """Daily automatic backup (unencrypted — it has no passphrase to use), then prune."""
+    cfg = auto_settings(settings)
+    if not cfg["enabled"] or not settings.db_path.exists():
+        return None
+    now = now or datetime.now(timezone.utc)
+    last = next((b for b in list_backups(settings) if b.automatic), None)
+    if last and now - last.created_at < timedelta(hours=AUTO_EVERY_HOURS):
+        return None
+    info = create_backup(settings, label=AUTO_LABEL)
+    prune_auto_backups(settings, cfg["keep"])
+    return info
 
 
 def _safe_members(tar: tarfile.TarFile) -> list[tarfile.TarInfo]:

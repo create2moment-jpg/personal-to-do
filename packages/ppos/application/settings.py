@@ -7,18 +7,23 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from ppos.application.ports import UnitOfWorkFactory
-from ppos.domain.settings import WorkspaceSettings
+from ppos.domain.settings import DEFAULT_TIMEZONE, WorkspaceSettings
+
+# Marker kept next to the settings once a time zone was chosen or detected.
+_TZ_MARKER = "timezone_confirmed"
 
 
 class SettingsService:
     def __init__(self, uow_factory: UnitOfWorkFactory) -> None:
         self._uow = uow_factory
         self._cache: WorkspaceSettings | None = None
+        self._confirmed = False
 
     def get(self) -> WorkspaceSettings:
         if self._cache is None:
             with self._uow() as uow:
                 stored = uow.settings.all()
+            self._confirmed = bool(stored.pop(_TZ_MARKER, False))
             self._cache = WorkspaceSettings().merged(stored) if stored else WorkspaceSettings()
         return self._cache
 
@@ -26,10 +31,26 @@ class SettingsService:
         updated = self.get().merged(dict(changes))  # validates
         with self._uow() as uow:
             uow.settings.set_many(updated.to_dict())
+            if "timezone" in changes:
+                uow.settings.set_many({_TZ_MARKER: True})
             uow.audit.record("settings", "workspace", "update", details=dict(changes))
             uow.commit()
         self._cache = updated
+        if "timezone" in changes:
+            self._confirmed = True
         return updated
+
+    def timezone_confirmed(self) -> bool:
+        """True once someone picked a zone (or one was detected); a stored non-default zone
+        also counts, as it can only have been chosen."""
+        settings = self.get()
+        return self._confirmed or settings.timezone != DEFAULT_TIMEZONE
+
+    def detect_timezone(self, zone: str) -> WorkspaceSettings:
+        """First run: adopt the device's zone, unless a zone was already chosen."""
+        if self.timezone_confirmed():
+            return self.get()
+        return self.update({"timezone": zone})
 
     def tz(self) -> ZoneInfo:
         return self.get().tz

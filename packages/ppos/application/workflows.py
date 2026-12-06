@@ -20,11 +20,12 @@ from typing import Any
 from ppos.application.career import CareerService
 from ppos.application.notes import NoteService
 from ppos.application.planning import WeekService
-from ppos.application.ports import TaskQuery, UnitOfWorkFactory
+from ppos.application.ports import NoteQuery, TaskQuery, UnitOfWorkFactory
 from ppos.application.reviews import ReviewService
 from ppos.application.tasks import TaskService
 from ppos.domain.goals import period_of
 from ppos.domain.planning import monday_of
+from ppos.domain.reviews import strip_cites
 from ppos.domain.tasks import Task, TaskStatus
 from ppos.domain.workflows import WORKFLOWS, Action, Candidate, WorkflowRun, fit_week
 from ppos.shared.clock import Clock, new_id
@@ -123,29 +124,51 @@ class WorkflowService:
             raise ValidationError("weekday is 0 (Monday) to 6 (Sunday)")
         if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", at_time):
             raise ValidationError("time must look like 08:30")
+        today = self._clock.today()
+        slot = monday_of(today) + timedelta(days=weekday)
         with self._uow() as uow:
             uow.workflows.set_schedule(workflow, enabled, weekday, at_time)
+            if enabled and slot < today:
+                # turning it on mid-week doesn't run this week's old slot; marking the slot itself
+                # (not today) keeps a later change to a slot that is still ahead able to run
+                uow.workflows.mark_scheduled_run(workflow, slot.isoformat())
             uow.audit.record("workflow_schedule", workflow, "set", details={"enabled": enabled})
             uow.commit()
 
     def run_due(self, now_local: datetime) -> list[WorkflowRun]:
-        """Prepare scheduled proposals that are due (at most once per day each). Never applies."""
+        """Prepare scheduled proposals that are due (once per week each). Never applies.
+
+        A slot missed because the app was closed is caught up the next time it opens
+        in the same week ("prepared late"). A run that proposes nothing is kept in the
+        history but not announced.
+        """
         prepared = []
-        today = now_local.date().isoformat()
+        today = now_local.date()
         for wf, s in self.schedules().items():
-            if not s["enabled"] or now_local.weekday() != s["weekday"] or s["last_run_on"] == today:
+            if not s["enabled"]:
                 continue
-            if now_local.strftime("%H:%M") < s["at_time"]:
+            slot = monday_of(today) + timedelta(days=s["weekday"])
+            if today < slot or (today == slot and now_local.strftime("%H:%M") < s["at_time"]):
+                continue
+            if s["last_run_on"] and s["last_run_on"] >= slot.isoformat():
                 continue
             run = self.run(wf)
+            late = today > slot
             run.notes.insert(
-                0, "Prepared on schedule — nothing changes until you review and apply it."
+                0,
+                "Prepared on schedule"
+                + (f" (late: it was due {_fmt_day(slot)} and the app was closed)" if late else "")
+                + " — nothing changes until you review and apply it.",
             )
+            if not run.actions:
+                run.status = "dismissed"
+                run.notes.append("Nothing to propose, so this was not announced.")
             with self._uow() as uow:
                 uow.workflows.update(run)
-                uow.workflows.mark_scheduled_run(wf, today)
+                uow.workflows.mark_scheduled_run(wf, today.isoformat())
                 uow.commit()
-            prepared.append(run)
+            if run.actions:
+                prepared.append(run)
         return prepared
 
     def dismiss(self, run_id: str) -> WorkflowRun:
@@ -223,22 +246,39 @@ class WorkflowService:
             self._career.gap_task(p["expectation_id"])
         elif a.kind == "evidence_note":
             title, body = self._evidence_markdown(p["level"])
-            self._notes.create(title=title, body=body)
+            existing = next(
+                (n for n in self._notes.find(NoteQuery(limit=5000)) if n.title == title), None
+            )
+            if existing is not None:  # same level, same day: refresh it rather than add another
+                self._notes.update(existing.id, {"body": body}, force_snapshot=True)
+            else:
+                self._notes.create(title=title, body=body)
 
     # ------------------------------------------------------- 1. plan my week
     def _plan_week(self, params: dict[str, Any]) -> WorkflowRun:
-        anchor = date.fromisoformat(params["day"]) if params.get("day") else self._clock.today()
-        week = self._weeks.view(anchor)
-        monday, sunday = week.week_start, week.week_start + timedelta(days=6)
         today = self._clock.today()
+        anchor = date.fromisoformat(params["day"]) if params.get("day") else today
+        week = self._weeks.view(anchor)
+        rolled = False
+
+        def free_days(w: Any) -> dict[date, int]:
+            return {
+                d.day: max(0, d.capacity_minutes - d.planned_minutes)
+                for d in w.days
+                if d.day >= today and d.time.work_minutes > 0
+            }
+
+        free = free_days(week)
+        if not free and not params.get("day"):
+            # no working days left (the weekend, or after the last workday): plan the next week
+            week = self._weeks.view(week.week_start + timedelta(days=7))
+            free, rolled = free_days(week), True
+        monday, sunday = week.week_start, week.week_start + timedelta(days=6)
         run = self._new("plan_week", f"Plan for the week of {_fmt_day(monday)}")
-        free = {
-            d.day: max(0, d.capacity_minutes - d.planned_minutes)
-            for d in week.days
-            if d.day >= today and d.time.work_minutes > 0
-        }
+        if rolled:
+            run.notes.append("No working days are left this week, so this plans next week.")
         if not free:
-            run.notes.append("No working days left in this week to plan.")
+            run.notes.append("No working days in this week to plan.")
 
         default = self._default_minutes()
         open_statuses = (TaskStatus.PLANNED, TaskStatus.IN_PROGRESS)
@@ -375,7 +415,7 @@ class WorkflowService:
             for key, section in mapping.items():
                 bullets = draft.sections.get(section) or []
                 if bullets and not str(getattr(plan, key, "")).strip():
-                    fields[key] = _bullets(bullets)
+                    fields[key] = _bullets([strip_cites(b) for b in bullets])  # codes go stale
             model_note = (
                 f" Lessons, risks and focus drafted by {draft.model}, each citing your records."
             )

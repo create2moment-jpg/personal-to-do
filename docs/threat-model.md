@@ -1,4 +1,4 @@
-# Threat model (Phase 1)
+# Threat model (version 0.1.0, reviewed 2026-12-06)
 
 Scope: a single user running the app on their own machine. Assets, in order of
 sensitivity: performance reviews and career evidence (Phase 4+), notes and
@@ -8,9 +8,9 @@ journal, tasks and plans, AI histories, backups.
 |---|---|---|
 | T1 | Private data committed to Git and pushed / mirrored to the office repo | Data dir outside repo, enforced at startup ✅; pre-commit + CI guard ✅; `.gitignore` ✅ |
 | T2 | Secrets committed (API keys, tokens) | Guard scans for key/token patterns ✅; `.env` ignored, only `.env.example` tracked ✅ |
-| T3 | Other local users or processes read the data dir | `0700` dirs, `0600` backups/exports and API token ✅; passphrase-encrypted backups (`ppos backup --encrypt`, AES-256-GCM + scrypt, authenticated chunks) ✅; the live database relies on OS full-disk encryption (recommended) |
-| T4 | Network exposure of the API | Binds `127.0.0.1` by default ✅; Docker publishes on loopback only ✅; every `/api` call needs the per-install token (0600 file in the data folder, or `PPOS_API_TOKEN`) ✅; the app's page receives it as an HttpOnly, SameSite=Strict cookie ✅. Still: don't expose to a LAN without TLS in front |
-| T5 | Malicious website calls the local API (CSRF / DNS rebinding) | CORS restricted to the dev origins ✅; Host-header allow-list (loopback + `PPOS_ALLOWED_HOSTS`) rejects rebinding with 421 ✅; state-changing calls from a foreign `Origin` refused with 403 ✅; token required (a foreign site can neither read nor send the SameSite=Strict cookie) ✅ |
+| T3 | Other local users or processes read the data dir | `0700` dirs, `0600` backups/exports and API token ✅ (the token file is 0600, but see T4: another OS user on a shared machine can still reach the loopback port and obtain the cookie — use a per-user machine or `PPOS_REQUIRE_PAIRING=true`); passphrase-encrypted backups (`ppos backup --encrypt`, AES-256-GCM + scrypt, authenticated chunks) ✅; the live database relies on OS full-disk encryption (recommended) |
+| T4 | Network exposure of the API; token handed to the wrong client | Binds `127.0.0.1` by default ✅; Docker publishes on loopback only ✅; every `/api` call and `/docs` needs the per-install token (0600 file in the data folder, or `PPOS_API_TOKEN`) ✅. The page gets the token as an HttpOnly, SameSite=Strict cookie **only** if the server is bound to loopback **and** the connection's peer address is loopback (the `Host` header is never trusted for this) ✅; on `--host 0.0.0.0`, or with `PPOS_REQUIRE_PAIRING=true`, a browser must open the pairing link `/?pair=<token>` that `ppos serve` prints, which sets the cookie and redirects ✅; `ppos serve` warns loudly on a non-loopback bind ✅. Still: no TLS — do not expose to a LAN you do not trust, and the pairing link contains the token (treat it like a password) |
+| T5 | Malicious website calls the local API (CSRF / DNS rebinding / clickjacking) | CORS restricted to the dev origins ✅; Host-header allow-list (loopback, `PPOS_ALLOWED_HOSTS`, and on a network bind plain IP addresses) rejects rebinding with 421 — note this stops browsers, not scripts that can forge a Host header, which is why the token (not the Host check) is the access control ✅; state-changing calls from a foreign `Origin` refused with 403 ✅; token required (a foreign site can neither read nor send the SameSite=Strict cookie) ✅; every page has a Content-Security-Policy (`default-src 'self'`, `frame-ancestors 'none'`), `X-Frame-Options: DENY` and `nosniff` ✅ |
 | T6 | Data loss from an upgrade or bad migration | No implicit migration of existing data ✅; backup before migrate ✅; transactional migrations + tamper detection ✅ |
 | T7 | Corrupt or malicious backup archive on restore | Manifest SHA-256 verification ✅; path-traversal / non-regular members rejected ✅; existing data moved aside, never deleted ✅ |
 | T8 | Search query injection | User text is tokenised and quoted before FTS5 `MATCH` ✅; all SQL parameterised; dynamic SQL limited to whitelisted column names ✅ |
@@ -25,5 +25,7 @@ journal, tasks and plans, AI histories, backups.
 
 Residual risks to accept knowingly for now: the token protects against other
 sites and other machines, not against other processes running as you (they
-can read the token file — same as your data); no encryption at rest beyond OS
+can read the token file — same as your data), and on a shared computer another
+user's process can request the page from the loopback port and receive the
+cookie unless pairing is required; no encryption at rest beyond OS
 disk encryption, except for content you lock with a password (T16).

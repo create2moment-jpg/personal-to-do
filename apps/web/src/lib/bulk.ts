@@ -1,0 +1,54 @@
+import { toast } from "sonner";
+import { api } from "./api";
+import { invalidateTasks } from "./queries";
+import type { Task, TaskStatus } from "./types";
+
+/** What a bulk action needs to remember to be undone. */
+export interface TaskSnapshot {
+  id: string;
+  status: TaskStatus;
+  scheduled_date: string | null;
+  timebox_start: string | null;
+}
+
+export const snapshot = (t: Task): TaskSnapshot => ({ id: t.id, status: t.status, scheduled_date: t.scheduled_date, timebox_start: t.timebox_start ?? null });
+
+/** Put tasks back as they were: state, day and start time. Resolves with how many could not be restored. */
+export async function restoreSnapshots(items: TaskSnapshot[]): Promise<number> {
+  const results = await Promise.allSettled(
+    items.map(async (s) => {
+      if (s.scheduled_date) await api.moveTask(s.id, { status: s.status, scheduled_date: s.scheduled_date });
+      else await api.moveTask(s.id, { status: s.status, unschedule: true });
+      if (s.timebox_start && s.scheduled_date) await api.timebox(s.id, s.scheduled_date, s.timebox_start);
+    }),
+  );
+  invalidateTasks();
+  return results.filter((r) => r.status === "rejected").length;
+}
+
+/**
+ * Run a bulk move, report partial failures, and offer Undo for what did move.
+ * `move` performs the action for one task.
+ */
+export async function bulkMove(tasks: Task[], move: (t: Task) => Promise<unknown>, doneMessage: (moved: number) => string): Promise<void> {
+  if (tasks.length === 0) return;
+  const results = await Promise.allSettled(tasks.map(move));
+  const moved = tasks.filter((_, i) => results[i]!.status === "fulfilled");
+  const failed = tasks.length - moved.length;
+  invalidateTasks();
+  if (failed > 0) {
+    const first = results.find((r): r is PromiseRejectedResult => r.status === "rejected");
+    toast.error(`${failed} of ${tasks.length} task${tasks.length === 1 ? "" : "s"} could not be moved`, { description: first ? (first.reason as Error).message : undefined });
+  }
+  if (moved.length === 0) return;
+  const before = moved.map(snapshot);
+  toast.success(doneMessage(moved.length), {
+    action: {
+      label: "Undo",
+      onClick: () =>
+        void restoreSnapshots(before).then((bad) => {
+          if (bad) toast.error(`${bad} task${bad === 1 ? "" : "s"} could not be put back`);
+        }),
+    },
+  });
+}

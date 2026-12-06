@@ -48,3 +48,11 @@ def test_grounding_rules() -> None:
     assert any("cites nothing" in r for r in reasons)
     assert any("unknown item X9" in r for r in reasons)
     assert parse_draft("not json") == {}
+
+
+def test_strip_cites_removes_stale_codes() -> None:
+    from ppos.domain.reviews import strip_cites
+
+    assert strip_cites("Estimates were close [S1] . Shipped it [T2][M1].") == (
+        "Estimates were close. Shipped it."
+    )

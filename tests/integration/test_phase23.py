@@ -50,12 +50,11 @@ def test_reimport_is_idempotent_and_keeps_user_choices(container: Container) -> 
     assert qp2.status is not None and qp2.status.value == "skipped" and qp2.rating == 2
     assert series["standup-001@example.test"].default_status == "skipped"
     assert container.meetings.day_time(TUE).meeting_minutes == 60  # only arch review counts
-    # removing an event from the file cancels it on re-import
-    container.meetings.import_ics(
-        "a.ics",
-        ICS.replace("SUMMARY:Quarterly planning", "SUMMARY:Quarterly planning\nSTATUS:CANCELLED"),
-    )
-    assert all(m.title != "Quarterly planning" for m in container.meetings.between(TUE, TUE)[0])
+    # a meeting you rated is never removed because the file dropped it
+    gone = ICS.replace("SUMMARY:Quarterly planning", "SUMMARY:Quarterly planning\nSTATUS:CANCELLED")
+    r3 = container.meetings.import_ics("a.ics", gone, remove_missing=True)
+    assert r3.cancelled == 0 and r3.removable == []
+    assert any(m.title == "Quarterly planning" for m in container.meetings.between(TUE, TUE)[0])
 
 
 def test_imported_meetings_are_read_only(container: Container) -> None:

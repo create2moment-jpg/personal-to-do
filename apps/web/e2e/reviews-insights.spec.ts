@@ -33,7 +33,8 @@ test("reviews: open this month, numbers from records, grounded AI draft, use a s
   const highlights = page.locator(".review-section", { hasText: "Highlights" });
   await expect(highlights.locator(".cite").first()).toBeVisible();
   await highlights.getByRole("button", { name: "Use", exact: true }).first().click();
-  await expect(highlights.locator("textarea")).toHaveValue(/^- .+\[S1\]/);
+  await expect(highlights.locator("textarea")).toHaveValue(/^- .+\(from: /); // readable basis, no stale [S1] code
+  await expect(highlights.locator("textarea")).not.toHaveValue(/\[S1\]/);
 
   await page.getByRole("button", { name: "Copy" }).click();
   await expect(page.locator("[data-sonner-toast]", { hasText: "Copied as Markdown" })).toBeVisible();
@@ -66,7 +67,7 @@ test("assistant: grounded answer with sources, search by meaning, plan my day wi
   await page.getByRole("button", { name: "Ask", exact: true }).click();
   const answer = page.getByRole("article", { name: /Answer: What did I decide/ });
   await expect(answer).toBeVisible({ timeout: 15_000 });
-  await expect(answer.locator(".grounding")).toContainText("Cites 1 of");
+  await expect(answer.locator(".grounding")).toContainText("Every claim cites your records (1 of");
   await expect(answer.locator(".source").first()).toBeVisible();
   // open the cited source
   await answer.locator(".answer-text .cite").first().click();
@@ -95,5 +96,6 @@ test("weekly review: grounded AI draft fills Wins only when you press Use", asyn
   const winsBox = page.getByPlaceholder("What moved the needle?");
   await expect(winsBox).toHaveValue("");
   await wins.getByRole("button", { name: "Use" }).first().click();
-  await expect(winsBox).toHaveValue(/^- .+\[[A-Z]\d+\]/);
+  await expect(winsBox).toHaveValue(/^- .+\(from: /);
+  await expect(winsBox).not.toHaveValue(/\[[A-Z]\d+\]/);
 });

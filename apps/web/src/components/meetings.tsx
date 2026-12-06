@@ -1,12 +1,15 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { Check, Clock, Phone, Repeat, Star, Trash2, UserRound, Users, X } from "lucide-react";
+import { Check, Clock, Pencil, Phone, Repeat, Star, Trash2, UserRound, Users, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api } from "../lib/api";
 import { invalidateTime, usePeople, useTopics } from "../lib/queries";
 import type { Attendance, Meeting } from "../lib/types";
-import { clockTime, cx, formatMinutes, isoDay, zonedInstant } from "../lib/util";
+import { clockTime, cx, formatMinutes, isoDay, parseDuration, zonedInstant } from "../lib/util";
+import { TextPromptDialog } from "./ConfirmDialog";
+import { EditMeetingDialog } from "./MeetingDialogs";
 import { Dialog, Kbd } from "./primitives";
+import "../styles/work-growth.css";
 
 const ATTENDANCE: { value: Attendance; label: string }[] = [
   { value: "attended", label: "Attend" },
@@ -52,6 +55,28 @@ export function MeetingRow({ m, compact }: { m: Meeting; compact?: boolean }) {
     }
   };
   const skipped = m.effective_status === "skipped";
+  const [editing, setEditing] = useState(false);
+  const [partly, setPartly] = useState(false);
+  const remove = async () => {
+    try {
+      await api.deleteMeeting(m.id);
+      invalidateTime(qc);
+      toast(`Removed “${m.title}”`, {
+        action: m.series_key
+          ? undefined
+          : {
+              label: "Undo",
+              onClick: () =>
+                void api
+                  .logCall({ title: m.title, people: m.people, topic: m.topic, start_at: m.start_at, minutes: m.duration_minutes, note: m.note, rating: m.rating, kind: m.kind })
+                  .then(() => invalidateTime(qc))
+                  .catch((e: Error) => toast.error(e.message)),
+            },
+      });
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  };
 
   return (
     <div className={cx("meeting-row", skipped && "skipped", m.kind === "call" && "call")} data-meeting-id={m.id}>
@@ -75,6 +100,7 @@ export function MeetingRow({ m, compact }: { m: Meeting; compact?: boolean }) {
             {m.cadence && <span>{m.cadence}</span>}
             {m.series_default_status === "skipped" && m.status === null && <span className="chip">Series skipped</span>}
             {m.location && <span>{m.location}</span>}
+            {m.note.trim() && <span className="m-note">{m.note.trim().length > 90 ? `${m.note.trim().slice(0, 89)}…` : m.note.trim()}</span>}
           </div>
         )}
       </div>
@@ -86,33 +112,47 @@ export function MeetingRow({ m, compact }: { m: Meeting; compact?: boolean }) {
                 key={a.value}
                 aria-pressed={m.effective_status === a.value}
                 onClick={() => {
-                  if (a.value === "partial") {
-                    const v = prompt("How many minutes did you attend?", String(Math.round(m.duration_minutes / 2)));
-                    if (v === null) return;
-                    void update({ status: "partial", attended_minutes: Math.max(0, Number(v) || 0) });
-                  } else void update({ status: a.value });
+                  if (a.value === "partial") setPartly(true);
+                  else void update({ status: a.value });
                 }}
               >
                 {a.label}
               </button>
             ))}
           </div>
-          {(ended || m.rating !== null) && !skipped && <Stars value={m.rating} onChange={(v) => void update({ rating: v })} />}
-          {m.source === "manual" && (
-            <button
-              className="btn icon sm ghost"
-              aria-label="Delete"
-              onClick={async () => {
-                await api.deleteMeeting(m.id);
-                invalidateTime(qc);
-                toast(`Removed “${m.title}”`);
-              }}
-            >
-              <Trash2 />
+          <span className="m-stars-slot">{(ended || m.rating !== null) && !skipped && <Stars value={m.rating} onChange={(v) => void update({ rating: v })} />}</span>
+          <span className="m-icons">
+            <button className="btn icon sm ghost" aria-label={`Edit ${m.title}`} title="Edit title, time, people and notes" onClick={() => setEditing(true)}>
+              <Pencil />
             </button>
-          )}
+            {m.source === "manual" && (
+              <button className="btn icon sm ghost" aria-label="Delete" onClick={() => void remove()}>
+                <Trash2 />
+              </button>
+            )}
+          </span>
         </div>
       )}
+      <EditMeetingDialog id={m.id} open={editing} onClose={() => setEditing(false)} />
+      <TextPromptDialog
+        open={partly}
+        title="Partly attended"
+        label={`Minutes you attended (0–${m.duration_minutes})`}
+        initial={String(Math.round(m.duration_minutes / 2))}
+        inputMode="numeric"
+        submitLabel="Save"
+        validate={(v) => {
+          const n = Number(v.trim());
+          if (!v.trim() || !Number.isInteger(n) || n < 0) return "Enter a whole number of minutes, e.g. 20";
+          if (n > m.duration_minutes) return `The meeting only lasted ${m.duration_minutes} minutes`;
+          return null;
+        }}
+        onSubmit={async (v) => {
+          await update({ status: "partial", attended_minutes: Number(v.trim()) });
+          setPartly(false);
+        }}
+        onClose={() => setPartly(false)}
+      />
     </div>
   );
 }
@@ -143,7 +183,10 @@ function LogCallBody({ draft, onClose }: { draft?: CallDraft; onClose: () => voi
   const [topic, setTopic] = useState("");
   const [day, setDay] = useState(isoDay(startDate));
   const [time, setTime] = useState(clockTime(startDate).replace(/\s?[AP]M$/i, ""));
-  const [minutes, setMinutes] = useState(draft?.minutes ?? 30);
+  const [duration, setDuration] = useState(formatMinutes(draft?.minutes ?? 30).replace(" ", ""));
+  const [note, setNote] = useState("");
+  const minutes = parseDuration(duration);
+  const setMinutes = (m: number) => setDuration(formatMinutes(m).replace(" ", ""));
   const [rating, setRating] = useState<number | null>(null);
   const [kind, setKind] = useState<"call" | "meeting">("call");
   const whoRef = useRef<HTMLInputElement>(null);
@@ -162,9 +205,13 @@ function LogCallBody({ draft, onClose }: { draft?: CallDraft; onClose: () => voi
       toast.error("Add who you talked to or what it was about");
       return;
     }
+    if (!minutes) {
+      toast.error("Duration: use minutes or hours, e.g. 30, 1h20, 1.5h");
+      return;
+    }
     try {
       const hhmm = /^\d{1,2}:\d{2}$/.test(time) ? time : "09:00";
-      await api.logCall({ title, people, topic: topic || null, start_at: zonedInstant(day, hhmm), minutes, rating, kind });
+      await api.logCall({ title, people, topic: topic || null, start_at: zonedInstant(day, hhmm), minutes, rating, kind, note: note.trim() });
       invalidateTime(qc);
       toast.success(kind === "call" ? "Call logged" : "Meeting logged", { description: `${people.join(", ") || title} · ${formatMinutes(minutes)}` });
       onClose();
@@ -265,8 +312,8 @@ function LogCallBody({ draft, onClose }: { draft?: CallDraft; onClose: () => voi
           <input className="input" type="time" value={time} onChange={(e) => setTime(e.target.value)} />
         </label>
         <label className="lc-field">
-          <span>Minutes</span>
-          <input className="input" type="number" min={1} max={720} step={1} value={minutes} onChange={(e) => setMinutes(Number(e.target.value))} />
+          <span>Duration</span>
+          <input className={cx("input", !minutes && duration && "invalid")} value={duration} onChange={(e) => setDuration(e.target.value)} placeholder="e.g. 30, 1h20" aria-label="Duration" />
         </label>
       </div>
       <div className="lc-quick">
@@ -276,6 +323,10 @@ function LogCallBody({ draft, onClose }: { draft?: CallDraft; onClose: () => voi
           </button>
         ))}
       </div>
+      <label className="lc-field">
+        <span>Notes</span>
+        <textarea className="input" rows={3} value={note} placeholder="What was said or decided (optional) — shows on the person's page" onChange={(e) => setNote(e.target.value)} aria-label="Notes" style={{ resize: "vertical" }} />
+      </label>
       <div className="lc-field">
         <span>Was it worth it?</span>
         <Stars value={rating} onChange={setRating} size={18} />

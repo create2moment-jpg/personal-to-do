@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlarmClock,
   CalendarClock,
@@ -9,7 +9,10 @@ import {
   FolderKanban,
   Hash,
   Hourglass,
+  Link2Off,
+  Lock,
   MapPin,
+  Search,
   Plus,
   Repeat,
   Rocket,
@@ -20,13 +23,14 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api } from "../lib/api";
-import { invalidateTasks, keys, useMoveTask, useProjects, useSprints, useTask, useTasks, useUpdateTask } from "../lib/queries";
+import { invalidateTasks, keys, useDebounced, useMoveTask, useProjects, useSprints, useTask, useTasks, useUpdateTask } from "../lib/queries";
 import { STATUS_LABEL, type Task, type TaskStatus } from "../lib/types";
 import { relativeTime } from "../lib/util";
 import { periodLabel } from "../views/GoalsView";
 import { DurationInput } from "./DurationPicker";
 import { RepeatPicker } from "./RepeatPicker";
 import { Sheet, StatusDot } from "./primitives";
+import "../styles/planning.css";
 
 const STATUSES = Object.keys(STATUS_LABEL) as TaskStatus[];
 
@@ -54,6 +58,14 @@ function TaskSheetBody({ taskId, onClose, onOpenTask }: { taskId: string; onClos
   useEffect(() => {
     if (task) setTitle(task.title);
   }, [task?.title]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Once the task has loaded, put the cursor in the title (unless focus already went to a field).
+  const loaded = !!task;
+  useEffect(() => {
+    if (!loaded) return;
+    const a = document.activeElement;
+    if (!a || a === document.body || (a instanceof HTMLElement && a.classList.contains("sheet"))) titleRef.current?.focus({ preventScroll: true });
+  }, [loaded]);
 
   if (!task) return <div className="sheet-body faint">Loading…</div>;
 
@@ -83,6 +95,7 @@ function TaskSheetBody({ taskId, onClose, onOpenTask }: { taskId: string; onClos
               await api.deleteTask(task.id);
               onClose(); // close first: the panel must not re-fetch a task that is now in the trash
               qc.removeQueries({ queryKey: keys.task(task.id) });
+              qc.removeQueries({ queryKey: ["task-deps", task.id] });
               invalidateTasks(qc);
               void qc.invalidateQueries({ queryKey: ["trash"] });
               toast(`Moved “${task.title}”${subtasks.length ? " and its subtasks" : ""} to the trash`, {
@@ -109,6 +122,7 @@ function TaskSheetBody({ taskId, onClose, onOpenTask }: { taskId: string; onClos
       <div className="sheet-body">
         <textarea
           ref={titleRef}
+          data-autofocus
           className="sheet-title"
           rows={Math.min(4, Math.ceil(title.length / 38) || 1)}
           value={title}
@@ -269,6 +283,8 @@ function TaskSheetBody({ taskId, onClose, onOpenTask }: { taskId: string; onClos
         </div>
         <textarea className="textarea" rows={3} placeholder="What happened, outcomes, links to evidence…" {...field("notes")} onBlur={(e) => save({ notes: e.target.value })} />
 
+        <Dependencies task={task} onOpenTask={onOpenTask} />
+
         <div className="section-label" style={{ margin: "22px 0 4px", display: "flex", justifyContent: "space-between" }}>
           <span>Subtasks</span>
           <span>
@@ -318,5 +334,94 @@ function Label({ icon: Icon, text }: { icon: typeof Flag; text: string }) {
     <div className="p-label">
       <Icon /> {text}
     </div>
+  );
+}
+
+const OPEN_STATUSES: TaskStatus[] = ["backlog", "planned", "in_progress", "blocked"];
+
+/** "Blocked by" — tasks that must be finished before this one can be completed. */
+function Dependencies({ task, onOpenTask }: { task: Task; onOpenTask: (id: string) => void }) {
+  const qc = useQueryClient();
+  const { data: ids = [] } = useQuery({ queryKey: ["task-deps", task.id], queryFn: () => api.dependencies(task.id) });
+  const deps = useQueries({ queries: ids.map((id) => ({ queryKey: keys.task(id), queryFn: () => api.task(id) })) });
+  const [q, setQ] = useState("");
+  const term = useDebounced(q.trim(), 200);
+  const { data: found = [] } = useQuery({
+    queryKey: ["task-deps-search", term],
+    queryFn: () => api.tasks({ q: term, status: OPEN_STATUSES, top_level: true, limit: 8 }),
+    enabled: term.length > 0,
+  });
+  const candidates = found.filter((t) => t.id !== task.id && !ids.includes(t.id));
+  const loaded = deps.map((d) => d.data).filter((t): t is Task => !!t);
+  const open = loaded.filter((t) => t.status !== "done" && !t.deleted_at);
+
+  const refresh = () => {
+    void qc.invalidateQueries({ queryKey: ["task-deps", task.id] });
+    void qc.invalidateQueries({ queryKey: ["blocked-ids"] });
+  };
+  const add = async (other: Task) => {
+    try {
+      await api.addDependency(task.id, other.id);
+      setQ("");
+      refresh();
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  };
+  const remove = async (other: Task) => {
+    try {
+      await api.removeDependency(task.id, other.id);
+      refresh();
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  };
+
+  return (
+    <section className="deps" aria-label="Dependencies">
+      <div className="section-label" style={{ margin: "22px 0 6px", display: "flex", justifyContent: "space-between" }}>
+        <span>Blocked by</span>
+        {loaded.length > 0 && (
+          <span>
+            {loaded.length - open.length}/{loaded.length} done
+          </span>
+        )}
+      </div>
+      {open.length > 0 && task.status !== "done" && (
+        <div className="dep-banner" role="status">
+          <Lock /> Blocked — finish {open.length === 1 ? "this task" : `these ${open.length} tasks`} first. It can’t be completed until then.
+        </div>
+      )}
+      <ul className="dep-list">
+        {loaded.map((t) => (
+          <li key={t.id} className={t.status === "done" ? "dep done" : "dep"}>
+            <StatusDot status={t.status} />
+            <button className="link-btn dep-title" onClick={() => onOpenTask(t.id)}>
+              {t.title}
+            </button>
+            <span className="faint">{STATUS_LABEL[t.status]}</span>
+            <button className="btn icon sm ghost" aria-label={`Remove dependency ${t.title}`} title="No longer blocked by this" onClick={() => void remove(t)}>
+              <Link2Off />
+            </button>
+          </li>
+        ))}
+      </ul>
+      <div className="dep-add">
+        <Search />
+        <input value={q} placeholder="Add a blocker — search tasks" aria-label="Add a blocking task" onChange={(e) => setQ(e.target.value)} />
+      </div>
+      {term && (
+        <ul className="dep-results" aria-label="Matching tasks">
+          {candidates.map((t) => (
+            <li key={t.id}>
+              <button className="dep-result" onClick={() => void add(t)}>
+                <StatusDot status={t.status} /> {t.title}
+              </button>
+            </li>
+          ))}
+          {candidates.length === 0 && <li className="faint dep-none">No other open task matches “{term}”.</li>}
+        </ul>
+      )}
+    </section>
   );
 }

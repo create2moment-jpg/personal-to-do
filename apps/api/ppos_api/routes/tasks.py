@@ -1,8 +1,9 @@
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
+from typing import Literal
 
-from fastapi import APIRouter, Query, Response, status
+from fastapi import APIRouter, Depends, Query, Response, status
 
 from ppos.application.ports import TaskQuery
 from ppos.domain.tasks import Priority, TaskStatus
@@ -12,33 +13,70 @@ from ppos_api.schemas import TaskCreate, TaskMove, TaskOut, TaskUpdate
 router = APIRouter(prefix="/api/tasks", tags=["tasks"])
 
 
-@router.get("", response_model=list[TaskOut])
-def list_tasks(
-    c: ContainerDep,
-    status_: list[TaskStatus] = Query(default=[], alias="status"),  # noqa: B008
-    scheduled_date: date | None = None,
-    unscheduled: bool = False,
-    project_id: str | None = None,
-    parent_id: str | None = None,
-    top_level: bool = False,
-    tag: str | None = None,
-    limit: int = Query(default=200, ge=1, le=1000),
-    offset: int = Query(default=0, ge=0),
-) -> list[TaskOut]:
-    tasks = c.tasks.find(
-        TaskQuery(
-            statuses=tuple(status_),
-            scheduled_date=scheduled_date,
-            unscheduled_only=unscheduled,
-            project_id=project_id,
-            parent_id=parent_id,
-            top_level_only=top_level,
-            tag=tag,
+class TaskFilters:
+    """Query-string filters shared by the task list and its count."""
+
+    def __init__(
+        self,
+        status_: list[TaskStatus] = Query(default=[], alias="status"),  # noqa: B008
+        scheduled_date: date | None = None,
+        unscheduled: bool = False,
+        project_id: str | None = None,
+        parent_id: str | None = None,
+        top_level: bool = False,
+        tag: str | None = None,
+        q: str | None = None,
+        completed_since: datetime | None = None,
+    ) -> None:
+        self.statuses = tuple(status_)
+        self.scheduled_date = scheduled_date
+        self.unscheduled = unscheduled
+        self.project_id = project_id
+        self.parent_id = parent_id
+        self.top_level = top_level
+        self.tag = tag
+        self.q = q
+        self.completed_since = completed_since
+
+    def query(self, *, limit: int = 1, offset: int = 0, order: str | None = None) -> TaskQuery:
+        return TaskQuery(
+            statuses=self.statuses,
+            scheduled_date=self.scheduled_date,
+            unscheduled_only=self.unscheduled,
+            project_id=self.project_id,
+            parent_id=self.parent_id,
+            top_level_only=self.top_level,
+            tag=self.tag,
+            text=self.q,
+            completed_from=self.completed_since,
+            order=order,
             limit=limit,
             offset=offset,
         )
-    )
+
+
+@router.get("", response_model=list[TaskOut])
+def list_tasks(
+    c: ContainerDep,
+    filters: TaskFilters = Depends(),  # noqa: B008
+    order: Literal["priority", "due", "newest"] | None = None,
+    limit: int = Query(default=200, ge=1, le=5000),
+    offset: int = Query(default=0, ge=0),
+) -> list[TaskOut]:
+    tasks = c.tasks.find(filters.query(limit=limit, offset=offset, order=order))
     return [TaskOut.model_validate(t) for t in tasks]
+
+
+@router.get("/count")
+def count_tasks(c: ContainerDep, filters: TaskFilters = Depends()) -> dict[str, int]:  # noqa: B008
+    """How many tasks match the same filters as the list (the list itself is paged)."""
+    return {"total": c.tasks.count(filters.query())}
+
+
+@router.get("/blocked-ids", response_model=list[str])
+def blocked_ids(c: ContainerDep) -> list[str]:
+    """Open tasks that still wait for an unfinished dependency."""
+    return sorted(c.tasks.blocked_ids())
 
 
 @router.post("", response_model=TaskOut, status_code=status.HTTP_201_CREATED)
@@ -57,6 +95,19 @@ def create_task(body: TaskCreate, c: ContainerDep) -> TaskOut:
 def trash(c: ContainerDep) -> list[TaskOut]:
     """Deleted tasks, newest first; kept for 30 days."""
     return [TaskOut.model_validate(t) for t in c.tasks.trash()]
+
+
+@router.delete("/trash", status_code=status.HTTP_200_OK)
+def empty_trash(c: ContainerDep) -> dict[str, int]:
+    """Delete everything in the trash for good."""
+    return {"removed": c.tasks.empty_trash()}
+
+
+@router.delete("/trash/{task_id}", status_code=status.HTTP_204_NO_CONTENT)
+def purge_task(task_id: str, c: ContainerDep) -> Response:
+    """Delete one trashed task (and its trashed subtasks) for good."""
+    c.tasks.purge(task_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post("/{task_id}/restore", response_model=TaskOut)

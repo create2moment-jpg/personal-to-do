@@ -1,11 +1,12 @@
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { AlarmClock, CalendarClock, Clock, Flag, ListChecks, Repeat, Star } from "lucide-react";
+import { AlarmClock, CalendarClock, Clock, Flag, ListChecks, Lock, Repeat, Star } from "lucide-react";
 import type { CSSProperties, KeyboardEvent } from "react";
 import type { Project, Task } from "../lib/types";
 import { startTaskDrag } from "../lib/drop";
 import { describeRepeat } from "../lib/repeat";
 import { DurationChip } from "./DurationPicker";
+import { useBlockedIds } from "../lib/queries";
 import { cx, formatMinutes, isoDay, relativeDay } from "../lib/util";
 
 export interface TaskCardProps {
@@ -40,6 +41,7 @@ export function TaskCard({
   innerRef,
 }: TaskCardProps) {
   const done = task.status === "done";
+  const blocked = useBlockedIds().has(task.id);
   const today = isoDay();
   const { onKeyDown: dragKeyDown, ...restDrag } = (dragProps ?? {}) as { onKeyDown?: (e: KeyboardEvent<HTMLDivElement>) => void };
   const late = !done && task.due_date !== null && task.due_date < today;
@@ -96,6 +98,11 @@ export function TaskCard({
             <span title="Estimate">
               <Clock /> {task.actual_minutes > 0 ? `${formatMinutes(task.actual_minutes)} / ` : ""}
               {formatMinutes(task.estimate_minutes)}
+            </span>
+          )}
+          {blocked && !done && !overlay && (
+            <span className="t-blocked" title="Waiting for an unfinished task — open it to see which" aria-label="Blocked by an unfinished task">
+              <Lock /> Blocked
             </span>
           )}
           {task.recurrence && (

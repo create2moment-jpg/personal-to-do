@@ -6,7 +6,7 @@ test("boards: stickies, arrow, shape, frame, undo, to-task, saved across reloads
   await page.setViewportSize({ width: 1500, height: 950 });
   await page.goto("/#/boards");
   await page.locator(".board-templates").getByRole("button", { name: "Blank board" }).click();
-  await expect(page.getByLabel("Board title")).toHaveValue("Blank board");
+  await expect(page.getByLabel("Board title")).toHaveValue(/^Untitled board \d+$/);
   const stage = canvas(page);
   const box = (await stage.boundingBox())!;
 

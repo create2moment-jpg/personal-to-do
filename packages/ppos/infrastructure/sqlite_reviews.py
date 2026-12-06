@@ -51,6 +51,20 @@ class SqliteReviewRepository:
             [*(_enc(c, getattr(r, c)) for c in cols), r.id],
         )
 
+    def first_activity(self) -> str | None:
+        """ISO date of the earliest record of any kind (None for a brand-new workspace)."""
+        row = self._c.execute(
+            "SELECT min(d) FROM ("
+            " SELECT min(substr(created_at, 1, 10)) AS d FROM tasks"
+            " UNION ALL SELECT min(substr(completed_at, 1, 10)) FROM tasks"
+            " UNION ALL SELECT min(scheduled_date) FROM tasks"
+            " UNION ALL SELECT min(substr(created_at, 1, 10)) FROM notes"
+            " UNION ALL SELECT min(substr(start_at, 1, 10)) FROM meetings WHERE cancelled = 0"
+            " UNION ALL SELECT min(day) FROM daily_plans"
+            " UNION ALL SELECT min(substr(created_at, 1, 10)) FROM goals)"
+        ).fetchone()
+        return row[0] if row and row[0] else None
+
     def get(self, review_id: str) -> Review | None:
         row = self._c.execute("SELECT * FROM reviews WHERE id = ?", (review_id,)).fetchone()
         return _review(row) if row else None

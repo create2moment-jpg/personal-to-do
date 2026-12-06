@@ -1,0 +1,134 @@
+import { expect, test, type Page } from "@playwright/test";
+
+// Delivery-review fixes for boards: oversized items, two tabs, narrow windows, failed app files.
+test.use({ serviceWorkers: "block" });
+
+const canvas = (page: Page) => page.getByRole("application", { name: "Board canvas" });
+
+/** A new blank board with a unique name; returns the name. */
+async function newBoard(page: Page, label: string): Promise<string> {
+  const name = `${label} ${Date.now().toString(36)}`;
+  await page.goto("/#/boards");
+  await page.locator(".board-templates").getByRole("button", { name: "Blank board" }).click();
+  const title = page.getByLabel("Board title");
+  await expect(title).toHaveValue(/^Untitled board \d+$/);
+  await title.fill(name);
+  await title.press("Enter");
+  await expect(canvas(page)).toBeVisible();
+  return name;
+}
+
+async function addSticky(page: Page, x: number, y: number, text: string) {
+  const box = (await canvas(page).boundingBox())!;
+  await page.mouse.dblclick(box.x + x, box.y + y);
+  await page.getByLabel("Edit text").fill(text);
+  await page.mouse.click(box.x + box.width - 60, box.y + box.height - 60); // click away: the text is stored
+}
+
+const saved = (page: Page) => expect(page.locator(".board-save")).toHaveText("Saved", { timeout: 10_000 });
+
+test("an oversized sticky and a very long pen stroke are repaired and never stop the board saving", async ({ page }) => {
+  await page.setViewportSize({ width: 1500, height: 950 });
+  await newBoard(page, "Big items");
+  const box = (await canvas(page).boundingBox())!;
+
+  // 12,000 characters: shortened to the server limit, with a visible message
+  await addSticky(page, 300, 200, "x".repeat(12_000));
+  await expect(page.getByText("Text shortened")).toBeVisible();
+
+  // a long spiral with ~1200 pointer moves
+  await page.getByRole("button", { name: /^Pen \(draw freehand\)/ }).click();
+  const cx = box.x + 800;
+  const cy = box.y + 450;
+  await page.mouse.move(cx, cy);
+  await page.mouse.down();
+  for (let n = 1; n <= 1200; n++) await page.mouse.move(cx + Math.cos(n / 20) * (n / 5), cy + Math.sin(n / 20) * (n / 5));
+  await page.mouse.up();
+  await expect(page.locator(".b-drawing")).toHaveCount(1);
+
+  // later edits still save
+  await page.getByRole("button", { name: /^Select/ }).click();
+  await addSticky(page, 300, 600, "after the big ones");
+  await saved(page);
+  await expect(page.getByText(/not saved/i)).toHaveCount(0);
+
+  await page.reload();
+  await expect(page.locator(".b-sticky", { hasText: "after the big ones" })).toHaveCount(1);
+  await expect(page.locator(".b-drawing")).toHaveCount(1);
+  await expect(page.locator(".b-sticky").first()).toBeVisible();
+});
+
+test("two tabs: a move in one tab does not undo text typed in the other, and neither tab gets stuck", async ({ context, page }) => {
+  await page.setViewportSize({ width: 1500, height: 950 });
+  const name = await newBoard(page, "Two tabs");
+  await addSticky(page, 400, 250, "One");
+  await saved(page);
+
+  const other = await context.newPage();
+  await other.setViewportSize({ width: 1500, height: 950 });
+  await other.goto(page.url());
+  await expect(other.locator(".b-sticky", { hasText: "One" })).toBeVisible();
+
+  // tab B edits the text
+  const box = (await canvas(other).boundingBox())!;
+  await other.locator(".b-sticky", { hasText: "One" }).dblclick();
+  await other.getByLabel("Edit text").fill("One - typed in tab B");
+  await other.mouse.click(box.x + box.width - 60, box.y + box.height - 60);
+  await saved(other);
+
+  // tab A (still showing "One") only drags the sticky
+  const sticky = page.locator(".b-sticky", { hasText: "One" });
+  const sb = (await sticky.boundingBox())!;
+  await page.mouse.move(sb.x + sb.width / 2, sb.y + sb.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(sb.x + sb.width / 2 + 120, sb.y + sb.height / 2 + 60, { steps: 6 });
+  await page.mouse.up();
+  await saved(page);
+
+  await page.reload();
+  await expect(page.locator(".b-sticky", { hasText: "One - typed in tab B" })).toHaveCount(1);
+  await expect(page.getByLabel("Board title")).toHaveValue(name);
+});
+
+test("the board toolbar is reachable at 1024px: Present, Export and Delete are on screen", async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await newBoard(page, "Narrow");
+  const present = page.getByRole("button", { name: /Present/ });
+  const pb = (await present.boundingBox())!;
+  expect(pb.x + pb.width).toBeLessThanOrEqual(1024);
+  const more = page.getByRole("button", { name: "More board actions" });
+  await expect(more).toBeVisible();
+  const mb = (await more.boundingBox())!;
+  expect(mb.x + mb.width).toBeLessThanOrEqual(1024);
+  await more.click();
+  const menu = page.getByRole("menu", { name: "More board actions" });
+  await expect(menu.getByRole("menuitem", { name: "Export PNG image" })).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: "Delete board" })).toBeVisible();
+  const menuBox = (await menu.boundingBox())!;
+  expect(menuBox.x).toBeGreaterThanOrEqual(0);
+  expect(menuBox.x + menuBox.width).toBeLessThanOrEqual(1024);
+});
+
+test("deleting a board can be undone", async ({ page }) => {
+  await page.setViewportSize({ width: 1500, height: 950 });
+  const name = await newBoard(page, "Undo delete");
+  await addSticky(page, 300, 200, "keep me");
+  await saved(page);
+  await page.getByRole("button", { name: "Delete board" }).click();
+  await expect(page.getByText(`Deleted “${name}”`)).toBeVisible();
+  await expect(page.getByRole("button", { name: new RegExp(name) })).toHaveCount(0);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(page.getByRole("button", { name: new RegExp(name) })).toBeVisible();
+});
+
+test("a screen whose app file cannot load shows a message with Reload instead of a blank page", async ({ page }) => {
+  await page.route("**/assets/NotesView-*", (route) => route.abort());
+  await page.goto("/#/notes");
+  const alert = page.getByRole("alert").filter({ hasText: "Couldn't load this screen" });
+  await expect(alert).toBeVisible({ timeout: 20_000 });
+  await expect(alert.getByRole("button", { name: "Reload" })).toBeVisible();
+  // the rest of the app still works
+  await page.unroute("**/assets/NotesView-*");
+  await page.goto("/#/today");
+  await expect(page.getByRole("link", { name: "Skip to content" })).toBeAttached();
+});

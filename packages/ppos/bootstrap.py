@@ -228,6 +228,7 @@ def build_container(
     days = DayService(
         uow, clock, settings.default_capacity_minutes, day_meetings,
         unestimated_minutes=lambda: workspace.get().default_task_minutes,
+        workdays=lambda: workspace.get().workdays,
     )  # fmt: skip
     assistant = AssistantService(uow, clock, ai, run_template, job_runner, days, workspace.tz)
     weeks = WeekService(uow, clock, workspace, meetings, sprints)

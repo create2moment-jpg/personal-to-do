@@ -1,11 +1,14 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarClock, ClipboardList, NotebookPen, Phone, Plus, Search, Star, Users } from "lucide-react";
+import { CalendarClock, ClipboardList, NotebookPen, Pencil, Phone, Plus, Search, Star, Trash2, Users } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
+import { ConfirmDialog, TextPromptDialog } from "../components/ConfirmDialog";
+import { EditMeetingDialog } from "../components/MeetingDialogs";
 import { EmptyState } from "../components/primitives";
 import { api } from "../lib/api";
 import { useUi } from "../lib/ui-store";
 import { cx, debounce, formatMinutes, relativeTime } from "../lib/util";
+import "../styles/work-growth.css";
 
 /** People: a page per person — time together, meetings and calls, follow-ups, notes, 1:1 prep. */
 export function PeopleView({ personId }: { personId?: string }) {
@@ -13,6 +16,7 @@ export function PeopleView({ personId }: { personId?: string }) {
   const qc = useQueryClient();
   const { data: people = [] } = useQuery({ queryKey: ["people-overview"], queryFn: api.peopleOverview });
   const [q, setQ] = useState("");
+  const [adding, setAdding] = useState(false);
   const shown = people.filter((p) => !q || `${p.name} ${p.role}`.toLowerCase().includes(q.toLowerCase()));
   const selected = personId ?? shown[0]?.id;
   return (
@@ -22,22 +26,24 @@ export function PeopleView({ personId }: { personId?: string }) {
           <h1 className="page-title" style={{ fontSize: "1.4rem" }}>
             People
           </h1>
-          <button
-            className="btn sm primary"
-            onClick={async () => {
-              const name = prompt("Name");
-              if (!name?.trim()) return;
-              try {
-                const p = await api.addPerson(name.trim());
-                void qc.invalidateQueries({ queryKey: ["people-overview"] });
-                ui.navigate("people", p.id);
-              } catch (e) {
-                toast.error((e as Error).message);
-              }
-            }}
-          >
+          <button className="btn sm primary" onClick={() => setAdding(true)}>
             <Plus /> Add
           </button>
+          <TextPromptDialog
+            open={adding}
+            title="Add a person"
+            label="Name"
+            placeholder="e.g. Priya Sharma"
+            submitLabel="Add"
+            validate={(v) => (!v.trim() ? "Type a name" : v.trim().length > 120 ? "Keep the name under 120 characters" : null)}
+            onSubmit={async (v) => {
+              const p = await api.addPerson(v.trim());
+              void qc.invalidateQueries({ queryKey: ["people-overview"] });
+              setAdding(false);
+              ui.navigate("people", p.id);
+            }}
+            onClose={() => setAdding(false)}
+          />
         </div>
         <div className="search-input" style={{ maxWidth: "none", margin: "0 12px 8px" }}>
           <Search />
@@ -81,8 +87,11 @@ const initials = (n: string) =>
 function PersonPage({ id }: { id: string }) {
   const ui = useUi();
   const qc = useQueryClient();
-  const { data: p } = useQuery({ queryKey: ["person", id], queryFn: () => api.person(id) });
+  const { data: p, isError } = useQuery({ queryKey: ["person", id], queryFn: () => api.person(id), retry: false });
   const [points, setPoints] = useState<string | null>(null);
+  const [renaming, setRenaming] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [editMeeting, setEditMeeting] = useState<string | null>(null);
   const save = useMemo(
     () =>
       debounce((changes: { role?: string; talking_points?: string }) => {
@@ -94,6 +103,16 @@ function PersonPage({ id }: { id: string }) {
   useEffect(() => {
     if (p && points === null) setPoints(p.talking_points);
   }, [p, points]);
+  if (isError && !p)
+    return (
+      <div className="wg-notfound">
+        <h2 style={{ margin: 0 }}>Person not found</h2>
+        <span>They may have been removed, or the link is out of date.</span>
+        <button className="btn" onClick={() => ui.navigate("people")}>
+          Back to People
+        </button>
+      </div>
+    );
   if (!p) return <div className="faint" style={{ padding: 24 }}>Loading…</div>;
   return (
     <div className="person-page">
@@ -105,9 +124,15 @@ function PersonPage({ id }: { id: string }) {
           <h2>{p.name}</h2>
           <input className="person-role" defaultValue={p.role} placeholder="Role (e.g. Staff engineer, my manager)" aria-label="Role" onChange={(e) => save({ role: e.target.value })} />
         </div>
-        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+        <div className="person-actions">
           <button className="btn sm" onClick={() => ui.openLogCall({ people: [p.name] })}>
             <Phone /> Log call
+          </button>
+          <button className="btn sm ghost" onClick={() => setRenaming(true)} aria-label={`Rename ${p.name}`}>
+            <Pencil /> Rename
+          </button>
+          <button className="btn sm ghost danger" onClick={() => setDeleting(true)} aria-label={`Delete ${p.name}`}>
+            <Trash2 /> Delete
           </button>
           <button
             className="btn sm primary"
@@ -124,6 +149,46 @@ function PersonPage({ id }: { id: string }) {
           </button>
         </div>
       </header>
+      <TextPromptDialog
+        open={renaming}
+        title={`Rename ${p.name}`}
+        label="Name"
+        initial={p.name}
+        validate={(v) => (!v.trim() ? "Type a name" : v.trim().length > 120 ? "Keep the name under 120 characters" : null)}
+        onSubmit={async (v) => {
+          await api.updatePerson(id, { name: v.trim() });
+          await qc.invalidateQueries({ queryKey: ["person"] });
+          void qc.invalidateQueries({ queryKey: ["people-overview"] });
+          void qc.invalidateQueries({ queryKey: ["people"] });
+          setRenaming(false);
+          toast.success("Renamed");
+        }}
+        onClose={() => setRenaming(false)}
+      />
+      <ConfirmDialog
+        open={deleting}
+        title={`Delete ${p.name}?`}
+        confirmLabel="Delete person"
+        danger
+        onClose={() => setDeleting(false)}
+        onConfirm={async () => {
+          try {
+            await api.deletePerson(id);
+            setDeleting(false);
+            void qc.invalidateQueries({ queryKey: ["people-overview"] });
+            void qc.invalidateQueries({ queryKey: ["people"] });
+            void qc.invalidateQueries({ queryKey: ["insights"] });
+            toast.success(`Deleted ${p.name}`);
+            ui.navigate("people");
+            qc.removeQueries({ queryKey: ["person", id] }); // an old link must ask the server, not show the cached page
+          } catch (e) {
+            toast.error((e as Error).message);
+          }
+        }}
+      >
+        <span>Their talking points are deleted and they are removed from the meetings and calls they are on. The meetings themselves, your notes and tasks stay.</span>
+      </ConfirmDialog>
+      {editMeeting && <EditMeetingDialog id={editMeeting} open onClose={() => setEditMeeting(null)} />}
       <div className="person-stats">
         <Stat label="Last 30 days" value={formatMinutes(p.minutes_30d)} />
         <Stat label="Last 90 days" value={`${formatMinutes(p.minutes_90d)} · ${p.meetings_90d}×`} />
@@ -180,6 +245,9 @@ function PersonPage({ id }: { id: string }) {
                   </span>
                   <span className="faint">{formatMinutes(m.minutes)}</span>
                   {m.note && <span className="pm-note">{m.note}</span>}
+                  <button className="btn icon sm ghost wg-edit" aria-label={`Edit ${m.title}`} title="Edit this meeting: notes, people, time" onClick={() => setEditMeeting(m.id)}>
+                    <Pencil />
+                  </button>
                 </li>
               ))}
             </ul>

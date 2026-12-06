@@ -8,6 +8,7 @@ import logging
 from ppos.domain.documents import ExtractedPage, first_heading
 from ppos.infrastructure.docx import DOCX_MIME, docx_pages, docx_title, is_docx
 from ppos.shared.errors import ValidationError
+from ppos.shared.text import decode_text
 
 EXTRACTOR_VERSION = "extract:v2(pypdf5,docx1,text)+chunk:v2"
 log = logging.getLogger("ppos.extract")
@@ -22,16 +23,14 @@ def sniff(filename: str, data: bytes) -> str:
     ext = "." + filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
     if is_docx(data):
         return DOCX_MIME
-    if b"\x00" not in data[:4096]:
-        try:
-            data[:65536].decode("utf-8")
-        except UnicodeDecodeError:
-            pass
-        else:
-            return TEXT_EXTENSIONS.get(ext, "text/plain")
+    if decode_text(data) is not None:
+        return TEXT_EXTENSIONS.get(ext, "text/plain")
     if ext == ".doc":
         raise ValidationError("old .doc files are not supported — save as .docx or PDF")
-    raise ValidationError("unsupported file type — PDF, Word (.docx), .txt and .md are supported")
+    raise ValidationError(
+        "unsupported file type — PDF, Word (.docx), .txt and .md are supported"
+        " (or the text encoding could not be read)"
+    )
 
 
 def extract_pages(mime: str, data: bytes) -> list[ExtractedPage]:
@@ -53,7 +52,7 @@ def extract_pages(mime: str, data: bytes) -> list[ExtractedPage]:
         except Exception as exc:  # pypdf raises many types on damaged files
             raise ValidationError(f"could not read the PDF: {exc}") from exc
         return pages
-    text = data.decode("utf-8", errors="replace").replace("\r\n", "\n")
+    text = (decode_text(data) or data.decode("utf-8", errors="replace")).replace("\r\n", "\n")
     parts = text.split("\f") if "\f" in text else [text]
     return [ExtractedPage(i + 1, p) for i, p in enumerate(parts)]
 

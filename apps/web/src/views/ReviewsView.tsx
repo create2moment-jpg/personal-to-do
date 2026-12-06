@@ -3,12 +3,15 @@ import { CalendarRange, Check, ClipboardCopy, FileText, Loader2, Lock, RefreshCw
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { RankBars } from "../components/charts";
+import { ConfirmDialog } from "../components/ConfirmDialog";
 import { EmptyState } from "../components/primitives";
 import { api } from "../lib/api";
+import { readableBullet } from "../lib/citations";
 import type { DueReview, Review, ReviewDraft, ReviewKind, ReviewSection } from "../lib/types";
 import { useUi } from "../lib/ui-store";
 import { cx, formatMinutes, relativeTime } from "../lib/util";
 import { Kpi } from "./WeekView";
+import "../styles/work-growth.css";
 
 const KIND_LABEL: Record<ReviewKind, string> = { month: "Monthly", bimonth: "Bi-monthly", quarter: "Quarterly", year: "Annual" };
 const SECTIONS: { key: ReviewSection; label: string; placeholder: string }[] = [
@@ -84,11 +87,22 @@ export function ReviewsView({ reviewId }: { reviewId?: string }) {
 function ReviewDoc({ id }: { id: string }) {
   const ui = useUi();
   const qc = useQueryClient();
-  const { data: r } = useQuery({ queryKey: ["reviews", "one", id], queryFn: () => api.review(id) });
+  const { data: r, isError, isLoading } = useQuery({ queryKey: ["reviews", "one", id], queryFn: () => api.review(id), retry: false });
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const { data: ai } = useQuery({ queryKey: ["ai-status"], queryFn: api.aiStatus, staleTime: 60_000 });
   const [draft, setDraft] = useState<ReviewDraft | null>(null);
   const [drafting, setDrafting] = useState(false);
-  if (!r) return <div className="page faint">Loading…</div>;
+  if (isError && !r)
+    return (
+      <div className="page wg-notfound">
+        <h2 style={{ margin: 0 }}>This review no longer exists</h2>
+        <span>It may have been deleted, or the link is out of date.</span>
+        <button className="btn" onClick={() => ui.navigate("reviews")}>
+          Back to Reviews
+        </button>
+      </div>
+    );
+  if (!r || isLoading) return <div className="page faint">Loading…</div>;
   const s = r.snapshot;
   const final = r.status === "final";
   const items = Object.fromEntries(s.items.map((i) => [i.id, i.text]));
@@ -137,7 +151,7 @@ function ReviewDoc({ id }: { id: string }) {
                   const d = await api.draftReview(id);
                   setDraft(d);
                   const kept = Object.values(d.sections).reduce((a, b) => a + (b?.length ?? 0), 0);
-                  toast.success(`Draft ready: ${kept} suggestion(s)`, { description: d.dropped.length ? `${d.dropped.length} dropped — not supported by your records` : "Every suggestion cites your records" });
+                  toast.success(`Draft ready: ${kept} suggestion(s)`, { description: (d.dropped.length ? `${d.dropped.length} dropped — not supported by your records. ` : "") + "Each kept suggestion cites an item from your records — check it says what you mean." });
                 } catch (e) {
                   toast.error((e as Error).message);
                 } finally {
@@ -163,21 +177,31 @@ function ReviewDoc({ id }: { id: string }) {
           <button
             className="btn icon sm ghost danger"
             aria-label="Delete review"
-            onClick={async () => {
-              if (!confirm(`Delete the ${r.label} review?`)) return;
+            onClick={() => setConfirmDelete(true)}
+          >
+            <Trash2 />
+          </button>
+          <ConfirmDialog
+            open={confirmDelete}
+            title={`Delete the ${r.label} review?`}
+            confirmLabel="Delete"
+            danger
+            onClose={() => setConfirmDelete(false)}
+            onConfirm={async () => {
               await api.deleteReview(id);
+              setConfirmDelete(false);
               void qc.invalidateQueries({ queryKey: ["reviews"] });
               ui.navigate("reviews");
             }}
           >
-            <Trash2 />
-          </button>
+            Your numbers are recomputed from your records if you open this period again; the text you wrote here is lost.
+          </ConfirmDialog>
         </div>
       </header>
 
       <div className="kpis">
         <Kpi label="Tasks completed" value={String(s.tasks.completed)} sub={`${formatMinutes(s.tasks.actual_minutes)} logged · ${formatMinutes(s.tasks.estimated_minutes)} estimated`} />
-        <Kpi label="Estimate accuracy" value={s.tasks.accuracy === null ? "—" : `${Math.round(s.tasks.accuracy * 100)}%`} sub="time logged ÷ estimate" warn={s.tasks.accuracy !== null && s.tasks.accuracy > 1.3} />
+        <Kpi label="Estimate accuracy" value={s.tasks.accuracy === null ? "—" : `${Math.round(s.tasks.accuracy * 100)}%`} sub={s.tasks.both_count ? `${formatMinutes(s.tasks.both_actual_minutes ?? 0)} logged ÷ ${formatMinutes(s.tasks.both_estimated_minutes ?? 0)} estimated, on ${s.tasks.both_count} task${s.tasks.both_count === 1 ? "" : "s"} with both` : "needs tasks with an estimate and logged time"} warn={s.tasks.accuracy !== null && s.tasks.accuracy > 1.3} />
         <Kpi label="On time" value={s.tasks.with_due ? `${s.tasks.on_time}/${s.tasks.with_due}` : "—"} sub="tasks with a due date" />
         <Kpi label="In meetings" value={s.time.meeting_share !== undefined ? `${s.time.meeting_share}%` : "—"} sub={s.time.meeting_minutes !== undefined ? `${formatMinutes(s.time.meeting_minutes)} of ${formatMinutes(s.time.work_minutes ?? 0)}` : undefined} warn={(s.time.meeting_share ?? 0) > 40} />
         <Kpi label="Goals achieved" value={String(goalsAchieved)} sub={`${s.goals.length} goals in this period`} />
@@ -266,7 +290,7 @@ function ReviewDoc({ id }: { id: string }) {
       )}
 
       {SECTIONS.map((sec) => (
-        <SectionEditor key={sec.key} review={r} section={sec} suggestions={draft?.sections[sec.key] ?? []} items={items} onSaved={reload} onUsed={() => setDraft((d) => (d ? { ...d, sections: { ...d.sections, [sec.key]: [] } } : d))} draftMeta={draft} />
+        <SectionEditor key={sec.key} review={r} section={sec} suggestions={draft?.sections[sec.key] ?? []} items={items} onSaved={reload} onUsed={(used) => setDraft((d) => (d ? { ...d, sections: { ...d.sections, [sec.key]: (d.sections[sec.key] ?? []).filter((b) => !used.includes(b)) } } : d))} draftMeta={draft} />
       ))}
       <p className="faint review-foot">
         <FileText size={13} /> Numbers are computed from your own records only. AI suggestions must cite those records and only use numbers they contain — anything else is dropped before you see it.
@@ -289,7 +313,7 @@ function SectionEditor({
   suggestions: string[];
   items: Record<string, string>;
   onSaved: (r: Review) => void;
-  onUsed: () => void;
+  onUsed: (used: string[]) => void;
   draftMeta: ReviewDraft | null;
 }) {
   const [text, setText] = useState(review[section.key]);
@@ -300,11 +324,11 @@ function SectionEditor({
     onSaved(await api.updateReview(review.id, { [section.key]: value, ...extra }));
   };
   const use = async (bullets: string[]) => {
-    const add = bullets.map((b) => `- ${b}`).join("\n");
+    const add = bullets.map((b) => `- ${readableBullet(b, draftMeta?.sources ?? items)}`).join("\n"); // codes go stale; keep what they stand for
     const next = text.trim() ? `${text.trim()}\n${add}` : add;
     setText(next);
     await save(next, draftMeta ? { ai_model: draftMeta.model, ai_template: draftMeta.template } : {});
-    onUsed();
+    onUsed(bullets);
   };
   return (
     <section className="review-section">

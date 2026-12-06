@@ -9,6 +9,7 @@ from datetime import date, datetime, timedelta
 from typing import Any
 
 from ppos.domain.goals import period_bounds
+from ppos.domain.grounding import supported
 from ppos.shared.errors import ValidationError
 
 KINDS = ("month", "bimonth", "quarter", "year")
@@ -120,8 +121,18 @@ def parse_draft(text: str) -> dict[str, list[str]]:
     return out
 
 
+def cite_codes(text: str) -> list[str]:
+    return list(dict.fromkeys(_CITE.findall(text)))
+
+
+def strip_cites(text: str) -> str:
+    """Remove [S1]-style codes (they are positional and go stale) and tidy the spacing."""
+    return re.sub(r"\s+([.,;:!?])", r"\1", " ".join(_CITE.sub("", text).split()))
+
+
 def check_draft(raw: dict[str, list[str]], items: dict[str, str]) -> DraftCheck:
-    """Keep only bullets that cite known items and whose numbers appear in what they cite."""
+    """Keep only bullets that cite known items, whose numbers appear in what they cite and
+    whose key words are found there too (a real ID is not enough)."""
     kept: dict[str, list[str]] = {s: [] for s in SECTIONS}
     dropped: list[tuple[str, str]] = []
     for section, bullets in raw.items():
@@ -141,6 +152,9 @@ def check_draft(raw: dict[str, list[str]], items: dict[str, str]) -> DraftCheck:
                 dropped.append(
                     (b, f"number {sorted(numbers - src_numbers)[0]} is not in the cited items")
                 )
+                continue
+            if not supported(b, [items[c] for c in cites]):
+                dropped.append((b, "what it says does not match the items it cites"))
                 continue
             kept[section].append(b)
     return DraftCheck(kept, dropped)

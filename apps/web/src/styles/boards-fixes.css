@@ -1,0 +1,64 @@
+/* Boards and shell fixes from the delivery review. */
+
+/* ---- board top bar: nothing is cut off; secondary actions fold into "More" on narrower windows */
+.board-top { flex-wrap: wrap; row-gap: 4px; min-width: 0; }
+.board-top .board-title { flex: 1 1 8rem; min-width: 5rem; max-width: 24rem; overflow: hidden; text-overflow: ellipsis; }
+.board-actions { margin-left: auto; display: flex; gap: 4px; align-items: center; flex-wrap: wrap; justify-content: flex-end; min-width: 0; }
+.board-wide { display: contents; }
+.board-narrow { display: none; }
+.board-more { min-width: 13rem; max-height: 70vh; overflow-y: auto; display: flex; flex-direction: column; }
+.board-more .danger { color: var(--red); }
+@media (max-width: 1320px) {
+  .board-wide { display: none; }
+  .board-narrow { display: inline-block; }
+}
+@media (max-width: 640px) {
+  .board-actions .lbl { display: none; }
+  .board-top { padding: 6px 8px; }
+}
+
+/* ---- zoom controls and tools stay above the phone tab bar */
+@media (max-width: 860px) {
+  .b-zoom { bottom: 5.6rem; }
+  .b-tools { top: auto; bottom: 5.6rem; transform: none; flex-direction: row; max-width: calc(100% - 10rem); overflow-x: auto; }
+  .b-tools .b-sep.h { display: none; }
+}
+
+/* ---- the selection toolbar stays on one row (scrolls when it is long) and never covers the item's top edge */
+.b-toolbar { flex-wrap: nowrap; max-width: calc(100% - 24px); overflow-x: auto; scrollbar-width: thin; }
+
+/* ---- character counter in the text editor */
+.b-counter { position: absolute; right: 4px; bottom: -22px; font-size: 0.72rem; background: var(--surface); color: var(--text-2); border: 1px solid var(--border); border-radius: 6px; padding: 1px 6px; white-space: nowrap; z-index: 5; }
+.b-counter.full { color: var(--red); border-color: var(--red); }
+
+/* ---- presenting hides editing marks */
+.board-shell.presenting .b-pin { display: none; }
+
+/* ---- a diamond keeps its outline on frames and has no stray line under it */
+.b-shape.shape-diamond { overflow: visible; }
+.b-shape.shape-diamond::after { content: none; }
+
+/* ---- dark mode: white shapes and grey table headers follow the surface */
+:root[data-theme="dark"] .b-shape[style*="#FFFFFF" i] { --fill: var(--surface-2) !important; color: var(--text); }
+:root[data-theme="dark"] .b-shape[style*="#FFFFFF" i] .b-text { color: var(--text); }
+:root[data-theme="dark"] .b-table[style*="#E6E6EA" i] .b-table-grid th { background: var(--surface-2); color: var(--text); }
+
+/* ---- shell: the sidebar footer (Settings, New capture) stays in view; only the groups scroll */
+.sidebar-foot { position: sticky; bottom: 0; background: var(--bg-sunken); z-index: 2; }
+
+/* ---- skip link */
+.skip-link { position: fixed; left: 8px; top: -60px; z-index: 3000; background: var(--accent); color: #fff; padding: 8px 14px; border-radius: 8px; font-weight: 600; text-decoration: none; transition: top 0.1s; }
+.skip-link:focus { top: 8px; outline: 2px solid var(--text); outline-offset: 2px; }
+
+/* ---- error and connection screens */
+.fault-screen { position: fixed; inset: 0; z-index: 2000; display: grid; place-items: center; background: var(--bg); padding: 24px; }
+.fault-card { max-width: 30rem; display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
+.fault-card h1 { margin: 0; font-size: 1.4rem; }
+.fault-card p { margin: 0; color: var(--text-2); }
+.fault-card code { background: var(--surface-2); padding: 1px 6px; border-radius: 6px; }
+.fault-card pre { max-width: 100%; overflow: auto; background: var(--surface-2); padding: 8px; border-radius: 8px; font-size: 0.75rem; }
+.fault-inline { padding: 24px; display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
+.conn-banner { position: fixed; top: 0; left: 0; right: 0; z-index: 1900; background: var(--red); color: #fff; text-align: center; padding: 6px 12px; font-size: 0.86rem; }
+.about-grid { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 0; }
+.about-grid dt { color: var(--text-3); }
+.about-grid dd { margin: 0; }

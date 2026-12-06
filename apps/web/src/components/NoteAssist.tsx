@@ -1,6 +1,6 @@
 import type { Editor } from "@tiptap/react";
 import { AlertTriangle, Loader2, Wand2 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api } from "../lib/api";
 import { wordDiff } from "../lib/util";
@@ -30,10 +30,22 @@ const markdownOf = (editor: Editor) => (editor.storage as { markdown: { getMarkd
  * local model, shows a word-level diff, and applies it only when you accept.
  * Accepting first saves a version, so the previous text is always in History.
  */
-export function NoteAssist({ editor, enabled, saveVersion }: { editor: Editor; enabled: boolean; saveVersion: () => Promise<void> }) {
+export function NoteAssist({ editor, enabled, saveVersion }: { editor: Editor; enabled: boolean; saveVersion: () => Promise<boolean> }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [result, setResult] = useState<Result | null>(null);
+  // The passage being rewritten, kept in step with whatever is typed while the model works (mapped through every change).
+  const anchor = useRef<{ from: number; to: number } | null>(null);
+  const tracking = busy !== null || result !== null;
+  useEffect(() => {
+    if (!tracking) return;
+    const follow = ({ transaction }: { transaction: { docChanged: boolean; mapping: { map: (pos: number, assoc?: number) => number } } }) => {
+      const a = anchor.current;
+      if (a && transaction.docChanged) anchor.current = { from: transaction.mapping.map(a.from, 1), to: transaction.mapping.map(a.to, -1) };
+    };
+    editor.on("transaction", follow);
+    return () => void editor.off("transaction", follow);
+  }, [editor, tracking]);
 
   const run = async (style: string) => {
     setOpen(false);
@@ -41,11 +53,12 @@ export function NoteAssist({ editor, enabled, saveVersion }: { editor: Editor; e
     const range = empty ? null : { from, to };
     const text = range ? editor.state.doc.textBetween(from, to, "\n\n") : markdownOf(editor);
     if (!text.trim()) return toast("Write something first, or select a passage");
+    anchor.current = range;
     setBusy(style);
     try {
       const r = await api.rewriteNote(text, style);
       if (r.text.trim() === text.trim()) toast("Nothing to change — it already reads well");
-      else setResult({ ...r, range });
+      else setResult({ ...r, original: text, range });
     } catch (e) {
       toast.error((e as Error).message);
     } finally {
@@ -53,12 +66,24 @@ export function NoteAssist({ editor, enabled, saveVersion }: { editor: Editor; e
     }
   };
 
+  /** The text now at the anchor, or null when what was selected is no longer there exactly as it was. */
+  const unchanged = (r: Result) => {
+    if (!r.range) return markdownOf(editor) === r.original;
+    const a = anchor.current;
+    return !!a && a.from < a.to && editor.state.doc.textBetween(a.from, a.to, "\n\n") === r.original;
+  };
+
   const accept = async () => {
     if (!result) return;
-    await saveVersion(); // the current text stays restorable from History
-    const chain = editor.chain().focus();
-    if (result.range) chain.insertContentAt(result.range, result.text).run();
-    else editor.commands.setContent(result.text, true);
+    if (!(await saveVersion())) return void toast.error("Couldn’t save a version first, so nothing was changed. Try again in a moment.");
+    // checked after the wait above and applied right away: never splice into a place that moved or changed
+    if (!unchanged(result)) {
+      toast.error("The text you selected changed while the rewrite was working, so nothing was replaced.", { description: "Select the passage again and run Improve once more." });
+      return setResult(null);
+    }
+    const a = anchor.current;
+    if (result.range && a) editor.chain().focus().insertContentAt({ from: a.from, to: a.to }, result.text).run();
+    else editor.chain().focus().setContent(result.text, true).run();
     toast.success("Applied — the previous text is in History");
     setResult(null);
   };
@@ -89,8 +114,16 @@ export function NoteAssist({ editor, enabled, saveVersion }: { editor: Editor; e
             )}
             <div className="compare">
               <section>
-                <div className="section-label">Your text</div>
-                <pre>{result.original}</pre>
+                <div className="section-label">Your text · removed words struck through</div>
+                <pre>
+                  {wordDiff(result.original, result.text).map((p, i) =>
+                    p.kind === "add" ? null : (
+                      <span key={i} className={p.kind === "del" ? "diff-del" : undefined}>
+                        {p.text}
+                      </span>
+                    ),
+                  )}
+                </pre>
               </section>
               <section>
                 <div className="section-label">Suggestion · changes highlighted</div>

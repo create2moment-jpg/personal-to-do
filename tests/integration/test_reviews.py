@@ -65,11 +65,21 @@ def test_snapshot_and_lifecycle(container: Container, clock: FixedClock) -> None
     assert md.startswith("# November 2026 — monthly review") and "Shipped the benchmark" in md
 
     due = {(d.kind, d.period): d for d in c.reviews.due()}
-    assert (
-        due[("month", "2026-10")].in_progress is False
-        and due[("month", "2026-11")].review_id == r.id
-    )
-    assert ("bimonth", "2026-B5") in due and ("year", "2025") in due
+    assert due[("month", "2026-11")].review_id == r.id
+    # periods that ended before your first record are not "due": there is nothing to review
+    assert ("month", "2026-10") not in due and ("year", "2025") not in due
+    assert due[("month", "2026-11")].in_progress is True
+
+
+def test_due_lists_finished_periods_only_since_your_first_record(container: Container) -> None:
+    from datetime import datetime, timezone
+
+    c = container
+    assert [d.period for d in c.reviews.due() if not d.in_progress] == []  # brand-new workspace
+    c.meetings.log_call("Old call", datetime(2026, 9, 10, 10, tzinfo=timezone.utc), 30)
+    due = {(d.kind, d.period): d for d in c.reviews.due()}
+    assert due[("month", "2026-10")].in_progress is False and ("bimonth", "2026-B5") in due
+    assert ("quarter", "2026-Q3") in due and ("year", "2025") not in due
 
 
 def test_ai_draft_is_grounded(container: Container, clock: FixedClock) -> None:
@@ -98,6 +108,7 @@ def test_ai_draft_is_grounded(container: Container, clock: FixedClock) -> None:
     assert seen["period_label"] == "November 2026" and seen["kind"] == "monthly"
     assert len(d.sections["highlights"]) == 1 and d.sections["learnings"] == []
     assert len(d.dropped) == 2 and d.model == "qwen-test"
+    assert list(d.sources) == ["S1"] and d.sources["S1"].startswith("1 tasks completed")
 
 
 def test_empty_period_and_api(client: TestClient) -> None:

@@ -73,15 +73,24 @@ def summarize_capacity(
     planned = 0
     unestimated = 0
     done = 0
+    by_id = {t.id: t for t in tasks}
+    open_children: dict[str, list[Task]] = {}
     for task in tasks:
-        if task.parent_id is not None:
-            continue  # subtasks are accounted for by their parent's estimate
+        if task.parent_id in by_id and task.is_open:
+            open_children.setdefault(task.parent_id or "", []).append(task)
+    for task in tasks:
+        if task.parent_id in by_id:
+            continue  # counted through its parent (below)
         if not task.is_open:
             done += task.actual_minutes or (task.estimate_minutes or 0)
             continue
-        if task.estimate_minutes is None:
-            unestimated += 1
-            planned += unestimated_minutes
-        else:
-            planned += task.remaining_minutes()
+        # A parent's own estimate covers its subtasks. Without one, it is the sum of its open
+        # subtasks (a checklist counts once, as its steps).
+        items = [task] if task.estimate_minutes is not None else open_children.get(task.id)
+        for item in items or [task]:
+            if item.estimate_minutes is None:
+                unestimated += 1
+                planned += unestimated_minutes
+            else:
+                planned += item.remaining_minutes()
     return CapacitySummary(capacity_minutes, planned, unestimated, done)

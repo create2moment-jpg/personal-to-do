@@ -117,9 +117,12 @@ class CaptureService:
                 warnings.append(f"unknown project {parsed.project_hint!r}; captured without it")
             else:
                 project_id = project.id
+        for token in parsed.unparsed:
+            warnings.append(f"didn't understand {token!r}; it stays in the title")
+        day = parsed.scheduled_date or (self._clock.today() if parsed.start_time else None)
         task = self._tasks.create(
             parsed.title,
-            scheduled_date=parsed.scheduled_date,
+            scheduled_date=day,
             tags=parsed.tags,
             priority=parsed.priority,
             estimate_minutes=parsed.estimate_minutes,
@@ -127,6 +130,8 @@ class CaptureService:
             recurrence=to_rule(parsed.recurrence) if parsed.recurrence else None,
             project_id=project_id,
         )
+        if parsed.start_time and day is not None:
+            task = self._tasks.timebox(task.id, day, parsed.start_time)
         return CaptureResult(parsed, task=task, warnings=warnings)
 
     def _capture_call(self, parsed: ParsedCapture) -> CaptureResult:

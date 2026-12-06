@@ -12,6 +12,7 @@ import { invalidateTasks, useProjects } from "../lib/queries";
 import type { CareerMatrix, Goal, GoalHorizon, GoalMode, GoalNode, GoalPace } from "../lib/types";
 import { useUi } from "../lib/ui-store";
 import { cx } from "../lib/util";
+import "../styles/work-growth.css";
 import { AddRow } from "./TodayView";
 import { Kpi } from "./WeekView";
 
@@ -420,8 +421,8 @@ function GoalDialog({ state, year, all, onClose }: { state: { goal?: Goal; paren
             <Target size={18} />
             <h3>{g ? "Edit goal" : "New goal"}</h3>
           </div>
-          <div className="lc-row">
-            <label className="lc-field" style={{ maxWidth: "5rem" }}>
+          <div className="lc-row goal-title-row">
+            <label className="lc-field" style={{ width: "5rem" }}>
               <span>Emoji</span>
               <input className="input" value={emoji} maxLength={4} placeholder="🎯" onChange={(e) => setEmoji(e.target.value)} />
             </label>

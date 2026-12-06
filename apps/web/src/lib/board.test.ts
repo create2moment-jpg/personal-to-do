@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addKanbanColumn, formatTable, itemText, parseTable, resizeTable, resizedTable, tableFromPaste, isVotable, addMindNode, align, bounds, kanbanDrop, mindMapLayout, mindRoot, newKanban, stackColumn, commentAnchor, commentsOf, distribute, findItems, fitBox, openComments, place, slides, tidy, toSvg, totalVotes, union, visibleBox, voteResults, type BoardItem } from "./board";
+import { MAX_TEXT, addKanbanColumn, clampItem, parseDelimited, simplifyStroke, strokeToItem, wrapText, formatTable, itemText, parseTable, resizeTable, resizedTable, tableFromPaste, isVotable, addMindNode, align, bounds, kanbanDrop, mindMapLayout, mindRoot, newKanban, stackColumn, commentAnchor, commentsOf, distribute, findItems, fitBox, openComments, place, slides, tidy, toSvg, totalVotes, union, visibleBox, voteResults, type BoardItem } from "./board";
 
 const box = (id: string, x: number, y: number, w = 100, h = 80, style: BoardItem["style"] = {}): BoardItem => ({
   id, kind: "sticky", x, y, w, h, z: 0, text: id, color: null, style, ref_type: null, ref_id: null, from_id: null, to_id: null,
@@ -251,14 +251,58 @@ describe("tables (B-049)", () => {
   });
 
   it("recognises spreadsheet and Markdown tables on paste, and nothing else", () => {
-    expect(tableFromPaste("Name\tQty\r\nBolts\t4\r\nNuts\t")).toEqual([["Name", "Qty"], ["Bolts", "4"], ["Nuts", ""]]);
-    expect(tableFromPaste("| a | b |\n|---|:-:|\n| 1 | 2 |\n")).toEqual([["a", "b"], ["1", "2"]]);
+    expect(tableFromPaste("Name\tQty\r\nBolts\t4\r\nNuts\t")?.rows).toEqual([["Name", "Qty"], ["Bolts", "4"], ["Nuts", ""]]);
+    expect(tableFromPaste("| a | b |\n|---|:-:|\n| 1 | 2 |\n")?.rows).toEqual([["a", "b"], ["1", "2"]]);
     expect(tableFromPaste("- one\n- two")).toBeNull();
     expect(tableFromPaste("just one line")).toBeNull();
     expect(tableFromPaste("a\nb\nc")).toBeNull();
-    expect(tableFromPaste("one column\ttab only at the end?")).toEqual([["one column", "tab only at the end?"]]);
+    expect(tableFromPaste("one column\ttab only at the end?")?.rows).toEqual([["one column", "tab only at the end?"]]);
     const wide = tableFromPaste(Array.from({ length: 60 }, () => Array.from({ length: 15 }, () => "x").join("\t")).join("\n"))!;
-    expect([wide.length, wide[0]!.length]).toEqual([50, 12]);
+    expect([wide.rows.length, wide.rows[0]!.length, wide.cutRows, wide.cutCols]).toEqual([50, 12, 10, 3]);
+  });
+
+  it("reads Excel's quoting: line breaks and quotes inside cells", () => {
+    const got = tableFromPaste('Name\tNotes\n"Ana"\t"line one\nline two"\nBen\t"He said ""hi"""')!;
+    expect(got.rows).toEqual([["Name", "Notes"], ["Ana", "line one line two"], ["Ben", 'He said "hi"']]);
+    expect(parseDelimited('a,"b,c",""\r\n"x""y",z', ",")).toEqual([["a", "b,c", ""], ['x"y', "z"]]);
+    expect(parseDelimited('say "hi"\tb', "\t")).toEqual([['say "hi"', "b"]]); // a quote inside a word is text
+    expect(tableFromPaste("| **wip** | `x` |\n|---|---|\n| a | b |")?.rows[0]).toEqual(["wip", "x"]);
+  });
+
+  it("thins pen strokes and clamps text to what the server accepts", () => {
+    const spiral = Array.from({ length: 1200 }, (_, n) => ({ x: Math.cos(n / 20) * (n / 4), y: Math.sin(n / 20) * (n / 4) }));
+    const slim = simplifyStroke(spiral);
+    expect(slim.length).toBeLessThanOrEqual(400);
+    expect(slim[0]).toEqual(spiral[0]);
+    expect(slim[slim.length - 1]).toEqual(spiral[spiral.length - 1]);
+    const line = Array.from({ length: 500 }, (_, n) => ({ x: n, y: 0 }));
+    expect(simplifyStroke(line)).toHaveLength(2); // a straight line needs two points
+    const big = { ...box("d", 0, 0), kind: "drawing" as const, text: strokeToItem(spiral).text };
+    expect(big.text.length).toBeGreaterThan(MAX_TEXT);
+    const fixed = clampItem(big);
+    expect(fixed.cut).toBe(true);
+    expect(fixed.item.text.length).toBeLessThanOrEqual(MAX_TEXT);
+    expect(fixed.item.text.split(" ").every((p) => /^-?[\d.]+,-?[\d.]+$/.test(p))).toBe(true);
+    const note = clampItem({ ...box("s", 0, 0), text: "x".repeat(MAX_TEXT + 50) });
+    expect([note.cut, note.item.text.length]).toEqual([true, MAX_TEXT]);
+    expect(clampItem(box("ok", 0, 0)).cut).toBe(false);
+    const table = clampItem({ ...box("t", 0, 0), kind: "table", text: Array.from({ length: 10 }, () => Array.from({ length: 10 }, () => "y".repeat(200)).join("\t")).join("\n") });
+    expect(table.item.text.length).toBeLessThanOrEqual(MAX_TEXT);
+  });
+
+  it("wraps export text inside the box instead of running past it", () => {
+    const w = (s: string) => s.length * 7; // a fixed-width font
+    expect(wrapText("Our deployment pipeline was much faster", 150, 14, 99, w)).toEqual(["Our deployment", "pipeline was much", "faster"]);
+    expect(wrapText("Supercalifragilisticexpialidocious", 70, 14, 99, w).every((l) => w(l) <= 70)).toBe(true);
+    const cut = wrapText("one two three four five six seven eight", 60, 14, 2, w);
+    expect(cut).toHaveLength(2);
+    expect(cut[1]!.endsWith("…")).toBe(true);
+    expect(wrapText("a\n\nb", 100, 14, 9, w)).toEqual(["a", "", "b"]);
+    const svg = toSvg([{ ...box("s1", 0, 0, 180, 100), text: "Our deployment pipeline was much faster this sprint thanks to caching of docker layers & more" }], {}, "t");
+    expect(svg).not.toContain("thanks t<"); // not cut mid-word at 60 characters
+    expect(svg).toContain("caching…"); // what does not fit ends in an ellipsis, inside the sticky
+    expect(toSvg([{ ...box("s2", 0, 0, 180, 100), text: "R &amp; D" }], {}, "t")).toContain("R &amp;amp; D"); // text is escaped
+    expect(svg).toContain("clip-path");
   });
 
   it("adds and removes rows and columns within 1..limits", () => {

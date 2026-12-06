@@ -1,23 +1,28 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { motion } from "framer-motion";
-import { FolderKanban, Plus } from "lucide-react";
-import { useMemo, useState } from "react";
+import { Archive, ArchiveRestore, FolderKanban, Plus, Trash2 } from "lucide-react";
+import { forwardRef, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { ConfirmDialog } from "../components/ConfirmDialog";
 import { EmojiPicker } from "../components/EmojiPicker";
 import { EmptyState } from "../components/primitives";
 import { TaskCard } from "../components/TaskCard";
 import { api } from "../lib/api";
 import { dropProps } from "../lib/drop";
-import { keys, useProjects, useTasks } from "../lib/queries";
+import { invalidateTasks, keys, useTaskCount, useTasks, useToggleDone } from "../lib/queries";
+import type { Project } from "../lib/types";
 import { useUi } from "../lib/ui-store";
+import "../styles/planning.css";
 
 const COLORS = ["#6366f1", "#0ea5e9", "#10b981", "#f59e0b", "#ef4444", "#d946ef", "#64748b"];
 
 export function ProjectsView() {
-  const ui = useUi();
   const qc = useQueryClient();
-  const { data: projects = [] } = useProjects();
-  const { data: allTasks = [] } = useTasks({ top_level: true });
+  const [showArchived, setShowArchived] = useState(false);
+  // Archived projects only load when asked for; the key is under "projects", so every edit refreshes both.
+  const { data: projects = [] } = useQuery({ queryKey: [...keys.projects, showArchived ? "all" : "active"], queryFn: showArchived ? api.allProjects : api.projects });
+  // True totals from the server (a task list would stop at its page size).
+  const { data: stats = {} } = useQuery({ queryKey: ["project-stats"], queryFn: api.projectStats });
   const [selected, setSelected] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
@@ -25,21 +30,13 @@ export function ProjectsView() {
   const [color, setColor] = useState(COLORS[0]!);
   const [emoji, setEmoji] = useState<string | null>(null);
   const [overProject, setOverProject] = useState<string | null>(null);
-
-  const stats = useMemo(() => {
-    const m = new Map<string, { open: number; done: number }>();
-    for (const t of allTasks) {
-      if (!t.project_id) continue;
-      const s = m.get(t.project_id) ?? { open: 0, done: 0 };
-      if (t.status === "done") s.done++;
-      else s.open++;
-      m.set(t.project_id, s);
-    }
-    return m;
-  }, [allTasks]);
+  const detail = useRef<HTMLElement>(null);
+  useEffect(() => {
+    // The panel sits beside the cards on wide screens; on phones it is above them: bring it into view.
+    if (selected && window.matchMedia("(max-width: 1100px)").matches) detail.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [selected]);
 
   const areas = [...new Set(projects.map((p) => p.area ?? "Unsorted"))].sort();
-  const selectedTasks = allTasks.filter((t) => t.project_id === selected).sort((a, b) => Number(a.status === "done") - Number(b.status === "done") || a.priority - b.priority);
   const selectedProject = projects.find((p) => p.id === selected);
 
   return (
@@ -49,10 +46,16 @@ export function ProjectsView() {
           <h1 className="page-title">Projects</h1>
           <div className="page-sub">Outcomes you’re driving, grouped by area of responsibility.</div>
         </div>
-        <button className="btn primary" onClick={() => setCreating((c) => !c)}>
-          <Plus /> New project
-        </button>
+        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <label className="check-label">
+            <input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} /> Show archived
+          </label>
+          <button className="btn primary" onClick={() => setCreating((c) => !c)}>
+            <Plus /> New project
+          </button>
+        </div>
       </header>
+
 
       {creating && (
         <motion.form
@@ -93,77 +96,172 @@ export function ProjectsView() {
         </motion.form>
       )}
 
-      {projects.length === 0 ? (
-        <EmptyState icon={FolderKanban} title="No projects yet">
-          Projects group related tasks and notes. Create one, then use <code>+project-name</code> in quick capture.
-        </EmptyState>
-      ) : (
-        areas.map((a) => (
-          <section key={a}>
-            <div className="group-head">
-              <h3>{a}</h3>
-            </div>
-            <div className="projects-grid">
-              {projects
-                .filter((p) => (p.area ?? "Unsorted") === a)
-                .map((p) => {
-                  const s = stats.get(p.id) ?? { open: 0, done: 0 };
-                  const total = s.open + s.done;
-                  const color = p.color ?? "#64748b";
-                  return (
-                    <button
-                      key={p.id}
-                      className={`card project-card ${selected === p.id ? "active" : ""} ${overProject === p.id ? "drop-over-zone" : ""}`}
-                      onClick={() => setSelected(selected === p.id ? null : p.id)}
-                      {...dropProps(`project:${p.id}`, (o) => setOverProject(o ? p.id : null))}
-                      title="Drop a task here to move it into this project"
-                    >
-                      <div className={`project-icon${p.emoji ? " emoji" : ""}`} style={{ background: p.emoji ? undefined : color }}>
-                        {p.emoji ?? p.name[0]}
-                      </div>
-                      <h4>{p.name}</h4>
-                      <div className="faint" style={{ fontSize: "0.8929rem" }}>
-                        {s.open} open · {s.done} done
-                      </div>
-                      <div className="project-bar">
-                        <motion.i initial={{ width: 0 }} animate={{ width: `${total ? (s.done / total) * 100 : 0}%` }} style={{ background: color }} />
-                      </div>
-                    </button>
-                  );
-                })}
-            </div>
-          </section>
-        ))
-      )}
-
-      {selectedProject && (
-        <motion.section initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} style={{ marginTop: 26 }}>
-          <div className="group-head">
-            <h3 style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <EmojiPicker
-                value={selectedProject.emoji}
-                label="Project emoji"
-                onChange={async (e) => {
-                  try {
-                    await api.updateProject(selectedProject.id, { emoji: e });
-                    void qc.invalidateQueries({ queryKey: keys.projects });
-                  } catch (err) {
-                    toast.error((err as Error).message);
-                  }
-                }}
-              />
-              {selectedProject.name}
-            </h3>
-            <span className="faint">{selectedTasks.length} tasks</span>
-          </div>
-          <div className="list">
-            {selectedTasks.map((t) => (
-              <TaskCard key={t.id} task={t} onOpen={ui.openTask} showSchedule />
-            ))}
-            {selectedTasks.length === 0 && <div className="faint">No tasks yet.</div>}
-          </div>
-        </motion.section>
-      )}
+      <div className={selectedProject ? "projects-layout has-detail" : "projects-layout"}>
+        <div className="projects-main">
+        {projects.length === 0 ? (
+          <EmptyState icon={FolderKanban} title="No projects yet">
+            Projects group related tasks and notes. Create one, then use <code>+project-name</code> in quick capture.
+          </EmptyState>
+        ) : (
+          areas.map((a) => (
+            <section key={a}>
+              <div className="group-head">
+                <h3>{a}</h3>
+              </div>
+              <div className="projects-grid">
+                {projects
+                  .filter((p) => (p.area ?? "Unsorted") === a)
+                  .map((p) => {
+                    const s = stats[p.id] ?? { open: 0, done: 0 };
+                    const total = s.open + s.done;
+                    const color = p.color ?? "#64748b";
+                    return (
+                      <button
+                        key={p.id}
+                        className={`card project-card ${selected === p.id ? "active" : ""} ${overProject === p.id ? "drop-over-zone" : ""} ${p.status === "archived" ? "archived" : ""}`}
+                        onClick={() => setSelected(selected === p.id ? null : p.id)}
+                        {...dropProps(`project:${p.id}`, (o) => setOverProject(o ? p.id : null))}
+                        title="Drop a task here to move it into this project"
+                      >
+                        <div className={`project-icon${p.emoji ? " emoji" : ""}`} style={{ background: p.emoji ? undefined : color }}>
+                          {p.emoji ?? p.name[0]}
+                        </div>
+                        <h4>
+                          {p.name}
+                          {p.status === "archived" && <span className="chip">Archived</span>}
+                        </h4>
+                        <div className="faint" style={{ fontSize: "0.8929rem" }}>
+                          {s.open} open · {s.done} done
+                        </div>
+                        <div className="project-bar">
+                          <motion.i initial={{ width: 0 }} animate={{ width: `${total ? (s.done / total) * 100 : 0}%` }} style={{ background: color }} />
+                        </div>
+                      </button>
+                    );
+                  })}
+              </div>
+            </section>
+          ))
+        )}
+        </div>
+        {selectedProject && <ProjectDetail key={selectedProject.id} ref={detail} project={selectedProject} areas={areas} hidesArchived={!showArchived} onGone={() => setSelected(null)} />}
+      </div>
     </div>
   );
 }
+
+
+/** The selected project: edit it, archive it, delete it, and see its tasks. */
+const ProjectDetail = forwardRef<HTMLElement, { project: Project; areas: string[]; hidesArchived: boolean; onGone: () => void }>(function ProjectDetail({ project, areas, hidesArchived, onGone }, ref) {
+  const ui = useUi();
+  const qc = useQueryClient();
+  const toggleDone = useToggleDone();
+  const [name, setName] = useState(project.name);
+  const [area, setArea] = useState(project.area ?? "");
+  const [confirming, setConfirming] = useState(false);
+  const where = { project_id: project.id, top_level: true };
+  const { data: tasks = [] } = useTasks({ ...where, limit: 500 });
+  const { data: total = tasks.length } = useTaskCount(where);
+  const sorted = [...tasks].sort((a, b) => Number(a.status === "done") - Number(b.status === "done") || a.priority - b.priority);
+  const archived = project.status === "archived";
+
+  const refresh = () => {
+    void qc.invalidateQueries({ queryKey: keys.projects });
+    void qc.invalidateQueries({ queryKey: ["project-stats"] });
+    invalidateTasks(qc);
+  };
+  const save = async (changes: Partial<Project>, ok?: string) => {
+    try {
+      await api.updateProject(project.id, changes);
+      refresh();
+      if (ok) toast.success(ok);
+      return true;
+    } catch (err) {
+      toast.error((err as Error).message);
+      setName(project.name);
+      setArea(project.area ?? "");
+      return false;
+    }
+  };
+  const toggleArchived = async () => {
+    const saved = await save({ status: archived ? "active" : "archived" }, archived ? "Project restored" : "Project archived");
+    // an archived project leaves the list: close its panel so a later click on its card opens it, not closes it
+    if (saved && !archived && hidesArchived) onGone();
+  };
+
+  return (
+    <motion.section ref={ref} className="card project-detail" aria-label={`Project ${project.name}`} initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }}>
+      <div className="project-edit">
+        <EmojiPicker value={project.emoji} label="Project emoji" onChange={(e) => void save({ emoji: e })} />
+        <input
+          className="input project-name-input"
+          value={name}
+          placeholder="Name"
+          aria-label="Project name"
+          onChange={(e) => setName(e.target.value)}
+          onBlur={() => name.trim() && name.trim() !== project.name ? void save({ name: name.trim() }, "Renamed") : setName(project.name)}
+          onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+        />
+        <input
+          className="input project-area-input"
+          value={area}
+          placeholder="Area"
+          aria-label="Project area"
+          list="project-areas"
+          onChange={(e) => setArea(e.target.value)}
+          onBlur={() => area.trim() !== (project.area ?? "") && void save({ area: area.trim() || null }, "Area saved")}
+          onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+        />
+        <datalist id="project-areas">
+          {areas.filter((a) => a !== "Unsorted").map((a) => (
+            <option key={a} value={a} />
+          ))}
+        </datalist>
+        <div className="swatches" role="group" aria-label="Project colour">
+          {COLORS.map((c) => (
+            <button type="button" key={c} className="swatch" style={{ background: c }} aria-pressed={c === project.color} aria-label={`Colour ${c}`} onClick={() => void save({ color: c })} />
+          ))}
+        </div>
+        <div className="project-edit-actions">
+          <button className="btn sm" onClick={() => void toggleArchived()}>
+            {archived ? <ArchiveRestore /> : <Archive />} {archived ? "Unarchive" : "Archive"}
+          </button>
+          <button className="btn sm ghost danger" onClick={() => setConfirming(true)}>
+            <Trash2 /> Delete
+          </button>
+        </div>
+      </div>
+      <div className="group-head">
+        <h3>Tasks</h3>
+        <span className="faint">
+          {total} {total === 1 ? "task" : "tasks"}
+          {tasks.length < total && ` · showing ${tasks.length}`}
+        </span>
+      </div>
+      <div className="list">
+        {sorted.map((t) => (
+          <TaskCard key={t.id} task={t} onOpen={ui.openTask} onToggleDone={toggleDone} showSchedule />
+        ))}
+        {sorted.length === 0 && <div className="faint">No tasks yet.</div>}
+      </div>
+      <ConfirmDialog
+        open={confirming}
+        title={`Delete “${project.name}”?`}
+        confirmLabel="Delete project"
+        onClose={() => setConfirming(false)}
+        onConfirm={() =>
+          void api
+            .deleteProject(project.id)
+            .then(() => {
+              refresh();
+              onGone();
+              toast.success(`Project “${project.name}” deleted`, { description: "Its tasks and notes are kept, just without a project." });
+            })
+            .catch((e: Error) => toast.error(e.message))
+        }
+      >
+        The project goes away; its {total} {total === 1 ? "task" : "tasks"} and any notes stay, without a project. Archive it instead to hide it but keep it.
+      </ConfirmDialog>
+    </motion.section>
+  );
+});

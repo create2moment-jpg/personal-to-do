@@ -11,6 +11,8 @@ from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware.gzip import GZipMiddleware
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from ppos import __version__
 from ppos.ai.provider import AIOutputError, AIUnavailableError
@@ -32,6 +34,7 @@ from ppos_api import security
 from ppos_api.routes import (
     ai,
     assistant,
+    backup,
     boards,
     book,
     career,
@@ -69,6 +72,30 @@ _STATUS: dict[type[Exception], int] = {
 }
 
 
+class _StaticGZip:
+    """Compress the app page and its assets, but never /api (streamed AI answers stay live)."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+        self.gzip = GZipMiddleware(app, minimum_size=1024)
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http" and not scope["path"].startswith("/api/"):
+            await self.gzip(scope, receive, send)
+        else:
+            await self.app(scope, receive, send)
+
+
+class _ImmutableAssets(StaticFiles):
+    """Hashed build files never change: let the browser keep them for a year."""
+
+    async def get_response(self, path: str, scope: Scope) -> Response:
+        response = await super().get_response(path, scope)
+        if response.status_code == 200:
+            response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        return response
+
+
 def create_app(settings: Settings | None = None, clock: Clock | None = None) -> FastAPI:
     settings = settings or Settings()
     container: Container = build_container(settings, clock)
@@ -83,6 +110,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         allow_headers=["*"],
     )
 
+    app.add_middleware(_StaticGZip)
     # Added after CORS so it runs first: unknown hosts and missing tokens never reach a route.
     security.install(app, settings, app.state.api_token)
 
@@ -120,7 +148,11 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             schema_version=version,
             data_dir=str(settings.local_data_dir),
             demo=(settings.local_data_dir / "DEMO").exists(),
-            ai={"enabled": False, "note": "local LLM integration arrives in Phase 5"},
+            ai={
+                "enabled": settings.llm_provider != "none",
+                "provider": settings.llm_provider,
+                "note": "configure a local model server in Settings → Local AI",
+            },
         )
 
     app.include_router(tasks.router)
@@ -142,11 +174,12 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     app.include_router(skills.router)
     app.include_router(reviews.router)
     app.include_router(assistant.router)
+    app.include_router(backup.router)
     app.include_router(time_routes.router)
 
     dist = settings.web_dist_dir
     if (dist / "index.html").exists():
-        app.mount("/assets", StaticFiles(directory=dist / "assets"), name="assets")
+        app.mount("/assets", _ImmutableAssets(directory=dist / "assets"), name="assets")
 
         @app.get("/{path:path}", include_in_schema=False)
         def spa(path: str) -> FileResponse:
@@ -154,7 +187,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
                 raise HTTPException(status_code=404)
             candidate = (dist / path).resolve()
             if path and candidate.is_file() and candidate.is_relative_to(dist.resolve()):
-                return FileResponse(candidate)
-            return FileResponse(dist / "index.html")
+                return FileResponse(candidate, headers={"Cache-Control": "no-cache"})
+            return FileResponse(dist / "index.html", headers={"Cache-Control": "no-cache"})
 
     return app

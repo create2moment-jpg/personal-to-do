@@ -68,10 +68,21 @@ def export_vault(c: ContainerDep) -> Response:
 async def import_vault(
     request: Request, c: ContainerDep, filename: str = "notes.zip"
 ) -> dict[str, Any]:
-    """Import an Obsidian vault (.zip) or a single .md file; identical notes are skipped."""
+    """Import an Obsidian vault (.zip) or a single .md file.
+
+    Notes that carry a ``ppos_id`` of an existing note update it (history kept); identical
+    notes are skipped; a title that is taken gets a numeric suffix.
+    """
     data = await request.body()
     r = await run_in_threadpool(c.vault.import_files, filename, data)  # keep the server responsive
-    return {"created": r.created, "skipped": r.skipped, "errors": r.errors}
+    return {
+        "created": r.created,
+        "updated": r.updated,
+        "skipped": r.skipped,
+        "renamed": r.renamed,
+        "errors": r.errors,
+        "attachments_skipped": r.attachments_skipped,
+    }
 
 
 @router.get("/api/notes/tags")
@@ -139,7 +150,13 @@ def get_note(note_id: str, c: ContainerDep) -> NoteOut:
 def update_note(note_id: str, body: NoteUpdate, c: ContainerDep) -> NoteOut:
     changes = body.model_dump(exclude_unset=True)
     snapshot = bool(changes.pop("snapshot", False))
-    return NoteOut.model_validate(c.notes.update(note_id, changes, force_snapshot=snapshot))
+    base_rev = changes.pop("base_rev", None)
+    propagate = bool(changes.pop("propagate_links", True))
+    return NoteOut.model_validate(
+        c.notes.update(
+            note_id, changes, force_snapshot=snapshot, base_rev=base_rev, propagate_links=propagate
+        )
+    )
 
 
 @router.delete("/api/notes/{note_id}", status_code=status.HTTP_204_NO_CONTENT)

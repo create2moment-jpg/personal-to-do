@@ -8,6 +8,8 @@ import re
 from array import array
 from dataclasses import dataclass, field
 
+from ppos.domain.grounding import Sentence, is_factual, split_sentences, supported
+
 RRF_K = 60  # reciprocal-rank fusion constant (Cormack et al.)
 
 _QUESTION_TEXT = (
@@ -30,7 +32,7 @@ def keyword_terms(question: str) -> list[str]:
 class Source:
     """One retrieved passage, numbered for citation in an answer."""
 
-    kind: str  # note | page | chunk | task
+    kind: str  # note | page | chunk | task | meeting | person | goal | review
     id: str
     title: str
     text: str
@@ -81,24 +83,54 @@ def cosine_top(
 # --------------------------------------------------------------------------- answers
 
 _CITE = re.compile(r"\[(\d{1,2})\]")
+NO_ANSWER = re.compile(r"couldn.t find|could not find|no information|not in your records", re.I)
 
 
 @dataclass(frozen=True)
 class AnswerCheck:
     cited: list[int]  # valid source numbers used, in order of first use
     invalid: list[int]  # numbers that do not exist
-    grounded: bool  # at least one valid citation and no invalid ones
+    grounded: bool  # every factual sentence cites a real source that supports it
+    sentences: list[Sentence] = field(default_factory=list)
+    uncited: int = 0  # factual sentences with no valid citation
+    unsupported: int = 0  # cited, but the source shares nothing with the sentence
 
 
-def check_answer(text: str, n_sources: int) -> AnswerCheck:
+def check_answer(text: str, n_sources: int, source_texts: list[str] | None = None) -> AnswerCheck:
+    """Check the answer sentence by sentence.
+
+    A factual sentence needs a valid [n]; when ``source_texts`` is given the cited
+    sources must also support it (shared key words and numbers). Anything else is
+    flagged so the app can show it as not coming from your records.
+    """
     seen: list[int] = []
     bad: list[int] = []
-    for m in _CITE.finditer(text):
-        n = int(m.group(1))
-        target = seen if 1 <= n <= n_sources else bad
-        if n not in target:
-            target.append(n)
-    return AnswerCheck(seen, bad, bool(seen) and not bad)
+    out: list[Sentence] = []
+    uncited = unsupported = 0
+    for piece in split_sentences(text):
+        nums = [int(m.group(1)) for m in _CITE.finditer(piece)]
+        valid = tuple(dict.fromkeys(n for n in nums if 1 <= n <= n_sources))
+        for n in nums:
+            target = seen if 1 <= n <= n_sources else bad
+            if n not in target:
+                target.append(n)
+        if not is_factual(piece):
+            out.append(Sentence(piece, valid, "note"))
+        elif not valid:
+            if NO_ANSWER.search(piece):
+                out.append(Sentence(piece, valid, "note"))
+            else:
+                uncited += 1
+                out.append(Sentence(piece, valid, "uncited"))
+        elif source_texts is not None and not supported(
+            piece, [source_texts[n - 1] for n in valid]
+        ):
+            unsupported += 1
+            out.append(Sentence(piece, valid, "unsupported"))
+        else:
+            out.append(Sentence(piece, valid, "cited"))
+    grounded = bool(seen) and not bad and not uncited and not unsupported
+    return AnswerCheck(seen, bad, grounded, out, uncited, unsupported)
 
 
 def strip_think(text: str) -> str:

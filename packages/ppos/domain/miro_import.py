@@ -81,10 +81,23 @@ def _num(v: Any, default: float = 0.0) -> float:
     return f if abs(f) < 1_000_000 else default
 
 
+def _delimiter(text: str) -> str:
+    """Excel in many European locales saves CSV with semicolons (or tabs): look at the header."""
+    first = text.split("\n", 1)[0]
+    try:
+        return csv.Sniffer().sniff(first, delimiters=",;\t").delimiter
+    except csv.Error:
+        return ","
+
+
 def from_csv(data: bytes, title: str) -> Imported:
     """Miro's "Export to CSV" of stickies or cards: one sticky per row, laid out in a grid."""
     text = data.decode("utf-8-sig", errors="replace")
-    rows = [r for r in csv.reader(io.StringIO(text)) if any(c.strip() for c in r)]
+    rows = [
+        r
+        for r in csv.reader(io.StringIO(text), delimiter=_delimiter(text))
+        if any(c.strip() for c in r)
+    ]
     if not rows:
         raise ValidationError("the CSV file is empty")
     header = [h.strip().lower() for h in rows[0]]
@@ -94,7 +107,7 @@ def from_csv(data: bytes, title: str) -> Imported:
     )
     body = rows[1:] if col is not None else rows
     col = col or 0
-    tag_col = header.index("tags") if "tags" in header else None
+    tag_col = next((header.index(k) for k in ("tags", "tag") if k in header), None)
     out = Imported(title, source="Miro CSV")
     for i, r in enumerate(body[:MAX_ITEMS]):
         words = plain(r[col] if col < len(r) else "")

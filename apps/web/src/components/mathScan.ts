@@ -2,6 +2,7 @@
 // (a markdown-it rule that keeps maths source raw on load, and the matching text serialiser) so backslashes
 // and underscores inside maths survive a save/load round trip unescaped, exactly as Obsidian writes them.
 import type { Node as PMNode } from "@tiptap/pm/model";
+import { escapeText } from "./noteText";
 
 export interface MathRange {
   /** Offsets of the whole source including its `$` delimiters. */
@@ -153,6 +154,8 @@ function blockInfo(block: PMNode) {
 
 interface TextState {
   text: (text: string, escape?: boolean) => void;
+  atBlockStart?: boolean;
+  inAutolink?: boolean;
 }
 
 /**
@@ -160,7 +163,12 @@ interface TextState {
  * is written unescaped, so `$x_1 \\ y$` is stored as typed and Obsidian reads it as is.
  */
 export function serializeText(state: TextState, node: PMNode, parent: PMNode, index: number): void {
-  const plain = (t: string) => state.text(t.replace(/</g, "&lt;").replace(/>/g, "&gt;"));
+  if (state.inAutolink) return state.text(node.text ?? "", false); // <https://…> is written as is
+  let first = true;
+  const plain = (t: string) => {
+    state.text(escapeText(t, { startOfLine: first && !!state.atBlockStart }), false);
+    first = false;
+  };
   if (!parent.isTextblock) return plain(node.text ?? "");
   const { text, ranges, starts } = blockInfo(parent);
   const a = starts[index] ?? 0;
@@ -169,7 +177,7 @@ export function serializeText(state: TextState, node: PMNode, parent: PMNode, in
   for (const piece of splitByMath(text, ranges, a, a + node.nodeSize)) {
     const chunk = real.slice(at, at + piece.text.length);
     at += piece.text.length;
-    if (piece.math) state.text(chunk, false);
+    if (piece.math) (state.text(chunk, false), (first = false));
     else chunk.split(/(\\\$)/).forEach((part) => (part === "\\$" ? state.text(part, false) : part && plain(part)));
   }
 }

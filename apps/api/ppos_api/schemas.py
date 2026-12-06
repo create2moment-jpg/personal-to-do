@@ -125,6 +125,7 @@ class NoteOut(Out):
     created_at: datetime
     updated_at: datetime
     links_updated: int = 0  # after a rename: other notes whose [[links]] were updated
+    rev: int = 0  # revision to send back as base_rev when saving
     locked: bool = False  # encrypted with the lock password
     sealed: bool = False  # locked and not unlocked now: body is not sent
     starred: bool = False
@@ -158,7 +159,9 @@ class NoteUpdate(BaseModel):
     project_id: str | None = None
     note_date: date | None = None
     tags: list[str] | None = None
-    snapshot: bool = False  # force a new version (e.g. explicit "save version")
+    snapshot: bool = False  # close the editing window: the next change starts a new version
+    base_rev: int | None = None  # the revision this edit was based on; stale -> 409
+    propagate_links: bool = True  # a rename rewrites [[links]] in other notes
 
 
 class NoteVersionOut(Out):
@@ -263,6 +266,7 @@ class CapturePreviewOut(BaseModel):
     people: list[str] = []
     start_time: str | None = None
     repeat: str | None = None  # human-readable, meetings only
+    unparsed: list[str] = []  # @tokens a task capture did not understand
 
 
 class CaptureOut(BaseModel):
@@ -303,6 +307,11 @@ class WorkspaceSettingsOut(BaseModel):
     sprint_length_days: int
     default_task_minutes: int
     work_minutes: int
+    timezone_confirmed: bool = True
+
+
+class TimezoneDetect(BaseModel):
+    timezone: str
 
 
 class WorkspaceSettingsUpdate(BaseModel):
@@ -492,6 +501,13 @@ class SeriesOut(BaseModel):
 class IcsImportIn(BaseModel):
     filename: str = Field(default="calendar.ics", max_length=255)
     content: str = Field(min_length=10, max_length=10 * 1024 * 1024)
+    remove_missing: bool = False  # confirm: remove future, untouched meetings the file dropped
+
+
+class RemovableMeetingOut(BaseModel):
+    id: str
+    title: str
+    start_at: datetime
 
 
 class IcsImportOut(BaseModel):
@@ -502,6 +518,7 @@ class IcsImportOut(BaseModel):
     series: int
     window_start: datetime
     window_end: datetime
+    removable: list[RemovableMeetingOut] = []
 
 
 class NamedOut(Out):

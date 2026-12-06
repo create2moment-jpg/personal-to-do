@@ -134,10 +134,22 @@ class PeopleService:
             uow.commit()
         return next(s for s in self.all() if s.person.id == p.id)
 
-    def update(self, person_id: str, role: str | None, talking_points: str | None) -> None:
+    def update(
+        self,
+        person_id: str,
+        role: str | None,
+        talking_points: str | None,
+        name: str | None = None,
+    ) -> None:
         with self._uow() as uow:
             if uow.people.get(person_id) is None:
                 raise NotFoundError("person", person_id)
+            if name is not None:
+                clean = " ".join(name.split())
+                if not clean or len(clean) > 120:
+                    raise ValidationError("a name of 1–120 characters, please")
+                if not uow.people.rename(person_id, clean):
+                    raise ValidationError(f"someone called “{clean}” already exists")
             cur_role, cur_points = uow.people.profile(person_id)
             new_points = cur_points if talking_points is None else talking_points
             if len(new_points) > 20_000:

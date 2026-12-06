@@ -40,10 +40,13 @@ class ImportResult:
     events: int
     created: int
     updated: int
-    cancelled: int
+    cancelled: int  # removed from your calendar by this import (only when asked)
     series: int
     window_start: datetime
     window_end: datetime
+    # Future, untouched meetings from this same file name that the new file no longer
+    # lists. They are only removed when the caller confirms (remove_missing=True).
+    removable: list[Meeting] = field(default_factory=list)
 
 
 @dataclass
@@ -122,7 +125,15 @@ class MeetingService:
             return uow.meetings.last_import()
 
     # ---------------------------------------------------------------- import
-    def import_ics(self, filename: str, content: str | bytes) -> ImportResult:
+    def import_ics(
+        self, filename: str, content: str | bytes, remove_missing: bool = False
+    ) -> ImportResult:
+        """Add and refresh meetings from a calendar file.
+
+        Nothing is ever removed silently: meetings that vanished from the same file
+        name are only listed (``removable``) unless ``remove_missing`` is set, and
+        even then only future meetings you have not touched are removed.
+        """
         now = self._clock.now()
         start = now - timedelta(days=IMPORT_PAST_DAYS)
         end = now + timedelta(days=IMPORT_FUTURE_DAYS)
@@ -146,11 +157,15 @@ class MeetingService:
                         organizer=ev.organizer,
                         created_at=now,
                         updated_at=now,
-                    )
+                    ),
+                    import_source=filename,
                 )
                 created += is_new
                 updated += not is_new
-            cancelled = uow.meetings.cancel_missing({e.external_key for e in events}, start, end)
+            removable = uow.meetings.missing_from_import(
+                filename, {e.external_key for e in events if e.external_key}, now, end
+            )
+            cancelled = uow.meetings.cancel([m.id for m in removable]) if remove_missing else 0
             uow.meetings.record_import(filename, (start, end), len(events), len(series))
             uow.audit.record(
                 "calendar",
@@ -162,10 +177,20 @@ class MeetingService:
                     "events": len(events),
                     "created": created,
                     "cancelled": cancelled,
+                    "removable": len(removable),
                 },
             )
             uow.commit()
-        return ImportResult(len(events), created, updated, cancelled, len(series), start, end)
+        return ImportResult(
+            len(events),
+            created,
+            updated,
+            cancelled,
+            len(series),
+            start,
+            end,
+            removable=[] if remove_missing else removable,
+        )
 
     # ---------------------------------------------------------------- calls / edits
     def log_call(
@@ -186,7 +211,9 @@ class MeetingService:
             start_at = start_at.replace(tzinfo=tz)
         now = self._clock.now()
         with self._uow() as uow:
-            person_ids = [uow.people.get_or_create(n).id for n in people or [] if n.strip()]
+            person_ids = list(
+                dict.fromkeys(uow.people.get_or_create(n).id for n in people or [] if n.strip())
+            )
             topic_id = uow.topics.get_or_create(topic).id if topic and topic.strip() else None
             meeting = Meeting(
                 id=new_id(),
@@ -428,6 +455,11 @@ class MeetingService:
             uow.meetings.add(m)
         return len(days)
 
+    def get(self, meeting_id: str) -> tuple[Meeting, dict[str, MeetingSeries]]:
+        with self._uow() as uow:
+            m = self._require(uow, meeting_id)
+            return m, uow.meetings.series()
+
     def update(self, meeting_id: str, changes: Mapping[str, Any]) -> Meeting:
         allowed = {
             "status",
@@ -458,7 +490,9 @@ class MeetingService:
                 elif key == "topic":
                     m.topic_id = uow.topics.get_or_create(value).id if value else None
                 elif key == "people":
-                    m.people_ids = [uow.people.get_or_create(n).id for n in value if n.strip()]
+                    m.people_ids = list(
+                        dict.fromkeys(uow.people.get_or_create(n).id for n in value if n.strip())
+                    )
                 elif key == "kind":
                     m.kind = MeetingKind(value)
                 elif key == "start_at":

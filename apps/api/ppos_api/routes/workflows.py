@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from dataclasses import asdict
 from datetime import datetime
 from typing import Any
@@ -10,6 +11,7 @@ from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
 from ppos.domain.workflows import WorkflowRun
+from ppos.infrastructure.backup import auto_backup_if_due
 from ppos_api.deps import ContainerDep
 
 router = APIRouter(prefix="/api/workflows", tags=["workflows"])
@@ -66,6 +68,10 @@ def set_schedule(workflow: str, body: ScheduleIn, c: ContainerDep) -> None:
 def run_due(c: ContainerDep) -> list[RunOut]:
     """Called by the open app every few minutes; prepares due proposals, applies nothing."""
     now = c.clock.now().astimezone(c.settings_service.tz())
+    try:  # the daily automatic backup (when switched on in Settings) rides on the same poll
+        auto_backup_if_due(c.settings)
+    except Exception:  # never let a backup problem stop the workflows
+        logging.getLogger("ppos.backup").warning("automatic backup failed", exc_info=True)
     return [run_out(r) for r in c.workflows.run_due(now)]
 
 

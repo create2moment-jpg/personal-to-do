@@ -71,14 +71,14 @@ def test_downgrade_refused_while_comments_exist(container: Container, settings: 
     try:
         mig = discover(settings.migrations_dir)
         with pytest.raises(sqlite3.IntegrityError):
-            downgrade(conn, mig, 2)  # 0027 and 0026
+            downgrade(conn, mig, len(mig) - 25)  # back through 0026 (later migrations first)
     finally:
         conn.close()
 
     container.boards.apply_changes(b.id, [], ["c1"])
     conn = sqlite3.connect(settings.db_path)
     try:
-        downgrade(conn, mig, 2)  # no comments left: reverts cleanly
+        downgrade(conn, mig, len(mig) - 25)  # no comments left: reverts cleanly
         kinds = conn.execute("SELECT kind FROM board_items WHERE board_id = ?", (b.id,)).fetchall()
         assert kinds == [("sticky",)]
         with pytest.raises(sqlite3.IntegrityError):

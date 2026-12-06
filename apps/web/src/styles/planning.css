@@ -1,0 +1,95 @@
+/* Planning and tasks: fixes from the planning QA pass. Loaded by the views that use these rules. */
+
+/* Quick capture: "discard what you typed?" */
+.capture-discard { display: flex; align-items: center; gap: 0.5714rem; margin: 0 1.2857rem 0.5714rem; padding: 0.5714rem 0.7143rem; border-radius: var(--radius); background: color-mix(in srgb, var(--orange) 12%, transparent); font-size: 0.9286rem; }
+.capture-discard span { flex: 1; }
+
+/* Danger confirm button */
+.btn.danger-solid { background: var(--red); border-color: var(--red); color: #fff; }
+.btn.danger-solid:hover { filter: brightness(1.08); }
+
+/* Task sheet: dependencies ("Blocked by") */
+.deps .dep-banner { display: flex; align-items: center; gap: 0.5rem; padding: 0.5714rem 0.7143rem; margin-bottom: 0.5714rem; border-radius: var(--radius); background: color-mix(in srgb, var(--orange) 12%, transparent); color: var(--text); font-size: 0.8929rem; }
+.deps .dep-banner svg { width: 1rem; height: 1rem; flex: none; color: var(--orange); }
+.dep-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.2857rem; }
+.dep { display: flex; align-items: center; gap: 0.5714rem; padding: 0.2857rem 0.5rem; border-radius: var(--radius); background: var(--surface-2); }
+.dep.done .dep-title { text-decoration: line-through; color: var(--text-3); }
+.dep-title { flex: 1; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-decoration: none; color: var(--text); }
+.dep-add { display: flex; align-items: center; gap: 0.5714rem; height: 2.2857rem; padding: 0 0.7143rem; margin-top: 0.4286rem; border-radius: var(--radius); border: 1px dashed var(--border-strong); color: var(--text-3); }
+.dep-add svg { width: 1rem; height: 1rem; flex: none; }
+.dep-add input { flex: 1; border: 0; background: transparent; outline: none; font-size: 0.9286rem; color: var(--text); }
+.dep-results { list-style: none; margin: 0.2857rem 0 0; padding: 0.2857rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); display: flex; flex-direction: column; }
+.dep-result { display: flex; align-items: center; gap: 0.5714rem; width: 100%; padding: 0.4286rem 0.5rem; border: 0; background: none; border-radius: 0.4286rem; text-align: left; color: var(--text); cursor: pointer; }
+.dep-result:hover, .dep-result:focus-visible { background: var(--accent-soft); }
+.dep-none { padding: 0.4286rem 0.5rem; }
+.task-card .t-meta .t-blocked { color: var(--orange); font-weight: 500; }
+
+/* Phone: "All views" menu */
+.more-menu { padding: 1rem 1.1429rem 1.2857rem; display: flex; flex-direction: column; gap: 0.8571rem; max-height: 80vh; overflow-y: auto; }
+.more-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.4286rem; margin-top: 0.4286rem; }
+.more-item { display: flex; align-items: center; gap: 0.5714rem; min-height: 2.7143rem; padding: 0 0.7143rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); text-align: left; cursor: pointer; }
+.more-item svg { width: 1.0714rem; height: 1.0714rem; flex: none; color: var(--text-3); }
+.more-item.active { background: var(--accent-soft); border-color: transparent; color: var(--accent-text); }
+
+/* Projects: edit panel, archived cards */
+.project-detail { padding: 1rem 1.1429rem 1.1429rem; margin-bottom: 1.5rem; }
+.project-edit { display: flex; flex-wrap: wrap; align-items: center; gap: 0.7143rem; }
+.project-name-input { flex: 2; min-width: 12rem; font-weight: 620; }
+.project-area-input { flex: 1; min-width: 9rem; }
+.project-edit-actions { display: flex; gap: 0.4286rem; margin-left: auto; }
+.project-card.archived { opacity: 0.6; }
+.project-card h4 .chip { margin-left: 0.4286rem; vertical-align: middle; }
+.check-label { display: inline-flex; align-items: center; gap: 0.4286rem; font-size: 0.9286rem; color: var(--text-2); }
+
+/* Backlog, trash, long lists */
+.show-more { align-self: center; margin: 0.5714rem auto; }
+.tray-more { width: 100%; justify-content: center; }
+.trash-foot { display: flex; justify-content: flex-end; padding-top: 0.5714rem; border-top: 1px solid var(--border); margin-top: 0.4286rem; }
+.list-row .row-actions { align-items: center; }
+
+/* Upcoming day headers */
+.day-chips { margin-left: auto; display: inline-flex; gap: 0.4286rem; }
+
+/* Today: day off */
+.day-off-chip { margin-left: 0.5714rem; vertical-align: middle; }
+
+/* Sprint */
+.sprint-name { border: 0; background: transparent; font: inherit; color: inherit; padding: 0 0.2857rem; border-radius: 0.2857rem; min-width: 4rem; }
+.sprint-name:hover, .sprint-name:focus { background: var(--surface-2); outline: none; box-shadow: 0 0 0 1px var(--border-strong); }
+
+/* Week: the sprint lane only takes drops when there is a sprint */
+.week-day.lane.disabled { opacity: 0.7; background: var(--bg-sunken); border-style: dashed; }
+.lane-hint { display: block; margin-bottom: 0.5714rem; }
+
+/* Week: narrower screens keep every day usable instead of squeezing 7 columns + the lane */
+.week-grid { overflow-x: auto; scroll-snap-type: x proximity; padding-bottom: 0.2857rem; }
+.week-grid > .week-day { min-width: 0; }
+@media (max-width: 1280px) {
+  .week-layout { grid-template-columns: minmax(0, 1fr); }
+  .week-grid { grid-template-columns: repeat(7, minmax(9.5rem, 1fr)) !important; }
+}
+
+/* Add rows: keep the hint readable in narrow columns */
+.add-row input { text-overflow: ellipsis; min-width: 0; }
+
+/* Phones: let headers and rows wrap instead of clipping */
+@media (max-width: 480px) {
+  .page-head { flex-wrap: wrap; }
+  .page-title { overflow-wrap: anywhere; }
+  .tray-head { flex-wrap: wrap; gap: 0.2857rem; }
+  .list-row { grid-template-columns: 1fr; }
+  .list-row .row-actions { opacity: 1; flex-wrap: wrap; }
+  .stat-value small { white-space: normal; }
+  .more-grid { grid-template-columns: 1fr; }
+  .project-edit-actions { margin-left: 0; }
+}
+
+/* Projects: the selected project's panel sits beside the cards (above them on narrow screens) */
+.projects-layout.has-detail { display: grid; grid-template-columns: minmax(0, 1fr) 27rem; gap: 1.2857rem; align-items: start; }
+.projects-layout.has-detail .project-detail { position: sticky; top: 1rem; max-height: calc(100vh - 2rem); overflow-y: auto; margin-bottom: 0; }
+@media (max-width: 1100px) {
+  .projects-layout.has-detail { grid-template-columns: minmax(0, 1fr); }
+  .projects-layout.has-detail .project-detail { order: -1; position: static; max-height: none; }
+}
+
+.dialog:focus, .sheet:focus { outline: none; }

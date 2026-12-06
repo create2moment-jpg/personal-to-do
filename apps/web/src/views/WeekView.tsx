@@ -11,7 +11,7 @@ import {
 import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { useQuery } from "@tanstack/react-query";
 import { CalendarPlus, ArrowRight, CalendarCheck2, CalendarRange, ChevronLeft, ChevronRight, ClipboardCheck, Rocket, Sparkles, Target } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { DayTimeChart } from "../components/charts";
 import { EmojiPicker } from "../components/EmojiPicker";
@@ -21,10 +21,13 @@ import { api } from "../lib/api";
 import { celebrate } from "../lib/celebrate";
 import { columnCoordinates, inputAwareCollision } from "../lib/dnd";
 import { dropOutsideBoard } from "../lib/drop";
-import { invalidateTasks, queryClient, useMoveTask, useProjects, useWeek } from "../lib/queries";
+import { invalidateTasks, queryClient, useMoveTask, useProjects, useToggleDone, useWeek } from "../lib/queries";
+import { useAutosave } from "../lib/autosave";
+import { restoreSnapshots, snapshot } from "../lib/bulk";
 import type { Task, Week, WeeklyObjective } from "../lib/types";
 import { useUi } from "../lib/ui-store";
 import { addDays, clockTime, cx, formatMinutes, isoDay, mondayOf } from "../lib/util";
+import "../styles/planning.css";
 import { AddRow } from "./TodayView";
 import { appendBullets, GroundedDraft } from "../components/GroundedDraft";
 
@@ -76,7 +79,7 @@ export function WeekView({ initialTab = "plan" }: { initialTab?: Tab }) {
           <ClipboardCheck /> Weekly review
         </button>
       </div>
-      {!week ? <div className="faint">Loading…</div> : tab === "plan" ? <WeekPlan week={week} /> : <WeekReviewPanel week={week} onPlanNext={() => { setAnchor(addDays(monday, 7)); setTab("plan"); }} />}
+      {!week ? <div className="faint">Loading…</div> : tab === "plan" ? <WeekPlan week={week} /> : <WeekReviewPanel key={week.week_start} week={week} onPlanNext={() => { setAnchor(addDays(monday, 7)); setTab("plan"); }} />}
     </div>
   );
 }
@@ -145,7 +148,14 @@ function WeekPlan({ week }: { week: Week }) {
   const [collision] = useState(inputAwareCollision);
   const [over, setOver] = useState<string | null>(null);
   const today = isoDay();
-  const columnIds = useMemo(() => [...week.days.map((d) => d.day), "sprint-backlog"], [week]);
+  const toggleDone = useToggleDone();
+  const hasSprint = !!week.sprint;
+  const columnIds = useMemo(() => [...week.days.map((d) => d.day), ...(hasSprint ? ["sprint-backlog"] : [])], [week, hasSprint]);
+  const gridRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // On narrow screens the grid scrolls sideways: bring today into view.
+    gridRef.current?.querySelector<HTMLElement>(".week-day.today")?.scrollIntoView({ block: "nearest", inline: "center" });
+  }, [week.week_start]);
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
     useSensor(KeyboardSensor, { coordinateGetter: columnCoordinates(() => columnIds), keyboardCodes: { start: ["Space"], cancel: ["Escape"], end: ["Space", "Enter"] } }),
@@ -161,8 +171,21 @@ function WeekPlan({ week }: { week: Week }) {
     const from = containerOf(String(e.active.id));
     if (!to || to === from) return;
     const id = String(e.active.id);
-    if (to === "sprint-backlog") move.mutate({ id, unschedule: true });
-    else move.mutate({ id, scheduled_date: to }, { onSuccess: () => toast.success(`Planned for ${fmt(to)}`) });
+    if (to === "sprint-backlog") {
+      // Only a real sprint accepts drops here (the lane is disabled without one). Work that is not
+      // in it yet is committed to it; either way it loses its day and waits to be scheduled.
+      const sprint = week.sprint;
+      if (!sprint) return;
+      const task = (active?.id === id ? active : null) ?? week.days.flatMap((d) => d.tasks).find((t) => t.id === id);
+      const join = task && task.sprint_id === sprint.id ? Promise.resolve() : api.addToSprint(sprint.id, [id], "committed");
+      void join
+        .then(() => move.mutateAsync({ id, unschedule: true }))
+        .then(() => toast.success(`In ${sprint.name}, not scheduled yet`))
+        .catch((err: Error) => {
+          toast.error(err.message);
+          invalidateTasks();
+        });
+    } else move.mutate({ id, scheduled_date: to }, { onSuccess: () => toast.success(`Planned for ${fmt(to)}`) });
   };
 
   return (
@@ -180,7 +203,7 @@ function WeekPlan({ week }: { week: Week }) {
         onDragCancel={() => setActive(null)}
       >
         <div className="week-layout">
-          <div className="week-grid">
+          <div className="week-grid" ref={gridRef} style={{ gridTemplateColumns: week.days.map((d) => (d.time.work_minutes === 0 && d.tasks.length === 0 ? "minmax(0, 0.6fr)" : "minmax(0, 1fr)")).join(" ") }}>
             {week.days.map((d) => {
               const off = d.time.work_minutes === 0;
               const meetShare = d.time.work_minutes ? Math.min(1, d.time.meeting_minutes / d.time.work_minutes) : 0;
@@ -226,15 +249,15 @@ function WeekPlan({ week }: { week: Week }) {
                   )}
                   <SortableContext id={d.day} items={d.tasks.map((t) => t.id)} strategy={verticalListSortingStrategy}>
                     {d.tasks.map((t) => (
-                      <SortableTaskCard key={t.id} containerId={d.day} task={t} onOpen={ui.openTask} project={t.project_id ? projectById.get(t.project_id) : undefined} />
+                      <SortableTaskCard key={t.id} containerId={d.day} task={t} onOpen={ui.openTask} onToggleDone={toggleDone} project={t.project_id ? projectById.get(t.project_id) : undefined} />
                     ))}
                   </SortableContext>
-                  <AddRow placeholder="Add" onAdd={(title, est) => api.createTask({ title, scheduled_date: d.day, estimate_minutes: est }).then(() => invalidateTasks())} />
+                  <AddRow placeholder="Add" defaults={{ scheduled_date: d.day }} />
                 </DayColumn>
               );
             })}
           </div>
-          <DayColumn id="sprint-backlog" className={cx("lane", over === "sprint-backlog" && active && "drop-active")}>
+          <DayColumn id="sprint-backlog" disabled={!hasSprint} className={cx("lane", !hasSprint && "disabled", over === "sprint-backlog" && active && "drop-active")}>
             <div className="tray-head">
               <span className="section-label" style={{ display: "flex", alignItems: "center", gap: 6 }}>
                 <Rocket size={13} /> Sprint backlog · {week.sprint_backlog.length}
@@ -250,13 +273,14 @@ function WeekPlan({ week }: { week: Week }) {
                 </div>
                 <SortableContext id="sprint-backlog" items={week.sprint_backlog.map((t) => t.id)} strategy={verticalListSortingStrategy}>
                   {week.sprint_backlog.map((t) => (
-                    <SortableTaskCard key={t.id} containerId="sprint-backlog" task={t} onOpen={ui.openTask} project={t.project_id ? projectById.get(t.project_id) : undefined} />
+                    <SortableTaskCard key={t.id} containerId="sprint-backlog" task={t} onOpen={ui.openTask} onToggleDone={toggleDone} project={t.project_id ? projectById.get(t.project_id) : undefined} />
                   ))}
                 </SortableContext>
                 {week.sprint_backlog.length === 0 && <div className="column-empty">Everything in the sprint is scheduled</div>}
               </>
             ) : (
               <EmptyState icon={Rocket} title="No sprint this week">
+                <span className="lane-hint">Drops are off until a sprint covers this week.</span>
                 <button className="btn sm" onClick={() => ui.navigate("sprint")}>
                   Plan a sprint
                 </button>
@@ -269,10 +293,22 @@ function WeekPlan({ week }: { week: Week }) {
       <div className="day-actions">
         <button
           className="btn ghost"
+          title="Moves unfinished tasks to the first working day of next week; their start times are dropped"
           onClick={async () => {
-            const r = await api.rollOverWeek(week.week_start);
-            invalidateTasks();
-            toast.success(r.moved ? `Moved ${r.moved} unfinished task(s) to next Monday` : "Nothing to roll over");
+            const open = week.days.flatMap((d) => d.tasks).filter((t) => t.status !== "done");
+            try {
+              const r = await api.rollOverWeek(week.week_start);
+              invalidateTasks();
+              if (!r.moved) {
+                toast.success("Nothing to roll over");
+                return;
+              }
+              toast.success(`Moved ${r.moved} unfinished ${r.moved === 1 ? "task" : "tasks"} to next week`, {
+                action: { label: "Undo", onClick: () => void restoreSnapshots(open.map(snapshot)).then((bad) => bad && toast.error(`${bad} could not be put back`)) },
+              });
+            } catch (e) {
+              toast.error((e as Error).message);
+            }
           }}
         >
           <CalendarCheck2 /> Roll unfinished to next week
@@ -282,10 +318,10 @@ function WeekPlan({ week }: { week: Week }) {
   );
 }
 
-function DayColumn({ id, className, children }: { id: string; className?: string; children: React.ReactNode }) {
-  const { setNodeRef } = useDroppable({ id });
+function DayColumn({ id, className, disabled, children }: { id: string; className?: string; disabled?: boolean; children: React.ReactNode }) {
+  const { setNodeRef } = useDroppable({ id, disabled });
   return (
-    <section ref={setNodeRef} className={cx("week-day", className)} aria-label={id === "sprint-backlog" ? "Sprint backlog" : `Day ${id}`}>
+    <section ref={setNodeRef} className={cx("week-day", className)} aria-label={id === "sprint-backlog" ? "Sprint backlog" : `Day ${id}`} aria-disabled={disabled || undefined}>
       {children}
     </section>
   );
@@ -298,6 +334,11 @@ function WeekReviewPanel({ week, onPlanNext }: { week: Week; onPlanNext: () => v
     review_lessons: week.plan.review_lessons,
     review_risks: week.plan.review_risks,
     review_next_focus: week.plan.review_next_focus,
+  });
+  // Typed text is kept: saved a moment after you stop, and when you switch tab or week.
+  const autosave = useAutosave(form, async (f) => {
+    await api.updateWeek(week.week_start, f);
+    void queryClient.invalidateQueries({ queryKey: ["week"] });
   });
   if (!r) return <div className="faint">Loading…</div>;
   const accuracy = r.estimate_minutes ? Math.round((r.actual_minutes / r.estimate_minutes) * 100) : null;
@@ -376,6 +417,7 @@ function WeekReviewPanel({ week, onPlanNext }: { week: Week; onPlanNext: () => v
             className="btn primary"
             onClick={async () => {
               await api.updateWeek(week.week_start, { ...form, complete_review: true });
+              autosave.markSaved();
               void queryClient.invalidateQueries({ queryKey: ["week"] });
               celebrate("week");
               toast.success("✨ Week reviewed", { description: "Now set next week's objectives." });
@@ -388,6 +430,7 @@ function WeekReviewPanel({ week, onPlanNext }: { week: Week; onPlanNext: () => v
             className="btn ghost"
             onClick={async () => {
               await api.updateWeek(week.week_start, form);
+              autosave.markSaved();
               toast("Saved");
             }}
           >

@@ -3,6 +3,7 @@ import { Loader2, ShieldCheck, Sparkles, XCircle } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { api } from "../lib/api";
+import { readableBullet } from "../lib/citations";
 import type { ReviewDraft, ReviewSection } from "../lib/types";
 
 export interface DraftField<K extends string> {
@@ -36,7 +37,7 @@ export function GroundedDraft<K extends string>({ fetchDraft, fields, onUse }: {
             setDraft(d);
             setUsed(new Set());
             const kept = Object.values(d.sections).reduce((a, b) => a + (b?.length ?? 0), 0);
-            toast.success(`Draft ready: ${kept} suggestion(s)`, { description: d.dropped.length ? `${d.dropped.length} dropped — not supported by your records` : "Every suggestion cites your records" });
+            toast.success(`Draft ready: ${kept} suggestion(s)`, { description: (d.dropped.length ? `${d.dropped.length} dropped — not supported by your records. ` : "") + "Each kept suggestion cites an item from your records — check it says what you mean." });
           } catch (e) {
             toast.error((e as Error).message);
           } finally {
@@ -58,12 +59,12 @@ export function GroundedDraft<K extends string>({ fetchDraft, fields, onUse }: {
                 </div>
                 {bullets.map((b) => (
                   <div key={b} className="ai-suggestion">
-                    <span>{b}</span>
+                    <span title={draft.sources && Object.keys(draft.sources).length ? "Based on the items listed in brackets" : undefined}>{readableBullet(b, draft.sources ?? {})}</span>
                     <button
                       type="button"
                       className="btn sm ghost"
                       onClick={() => {
-                        onUse(f.key, [b]);
+                        onUse(f.key, [readableBullet(b, draft.sources ?? {})]);
                         setUsed(new Set([...used, b]));
                       }}
                     >

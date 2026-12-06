@@ -68,6 +68,11 @@ export async function dropTask(target: DropTarget, taskId: string): Promise<void
 export async function dropNoteOnBook(noteId: string): Promise<string | null> {
   try {
     const note = await api.note(noteId);
+    if (note.locked || note.sealed) {
+      // the page would hold the text unencrypted, in search and in what the AI reads
+      toast.error("A locked note can’t be turned into a prompt page", { description: "Its text stays encrypted. Remove the lock first, or copy what you need by hand." });
+      return null;
+    }
     let books = await api.books();
     if (books.length === 0) books = [await api.createBook({ title: "My prompts", emoji: "📘" })];
     const page = await api.createNode({ book_id: books[0]!.id, kind: "page", title: note.title, body: note.body });

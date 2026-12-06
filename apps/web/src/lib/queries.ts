@@ -1,6 +1,7 @@
-import { QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { api } from "./api";
+import { api, type TaskListParams } from "./api";
 import type { Note, NoteKind, Task, TaskStatus, Today } from "./types";
 
 export const queryClient = new QueryClient({
@@ -25,7 +26,7 @@ export const keys = {
 
 /** Anything that changes tasks invalidates every task-shaped view. */
 export function invalidateTasks(qc: QueryClient = queryClient) {
-  for (const k of ["today", "tasks", "task", "week", "sprint", "sprints", "timeline"]) void qc.invalidateQueries({ queryKey: [k] });
+  for (const k of ["today", "tasks", "task", "task-count", "blocked-ids", "task-deps", "project-stats", "week", "sprint", "sprints", "timeline"]) void qc.invalidateQueries({ queryKey: [k] });
 }
 
 /** Meetings affect capacity, so they refresh day/week views too. */
@@ -50,8 +51,49 @@ export const useHealth = () => useQuery({ queryKey: keys.health, queryFn: api.he
 export const useProjects = () => useQuery({ queryKey: keys.projects, queryFn: api.projects });
 export const useTask = (id: string) => useQuery({ queryKey: keys.task(id), queryFn: () => api.task(id) });
 
-export function useTasks(params: Parameters<typeof api.tasks>[0]) {
-  return useQuery({ queryKey: keys.tasks(params ?? {}), queryFn: () => api.tasks(params) });
+export function useTasks(params: TaskListParams) {
+  return useQuery({ queryKey: keys.tasks(params ?? {}), queryFn: () => api.tasks(params), placeholderData: keepPreviousData });
+}
+
+/** True number of tasks matching the filters (the list itself is capped). */
+export function useTaskCount(params: TaskListParams) {
+  return useQuery({ queryKey: ["task-count", params], queryFn: () => api.taskCount(params), select: (r) => r.total, placeholderData: keepPreviousData });
+}
+
+/** Ids of open tasks that still wait for an unfinished dependency (for the lock chip). */
+export function useBlockedIds(): Set<string> {
+  const { data } = useQuery({ queryKey: ["blocked-ids"], queryFn: api.blockedIds, staleTime: 30_000 });
+  return new Set(data ?? []);
+}
+
+/** Debounced copy of a value, for server-side search boxes. */
+export function useDebounced<T>(value: T, ms = 250): T {
+  const [v, setV] = useState(value);
+  useEffect(() => {
+    const t = setTimeout(() => setV(value), ms);
+    return () => clearTimeout(t);
+  }, [value, ms]);
+  return v;
+}
+
+/** Complete or reopen a task from any list, with an Undo toast. */
+export function useToggleDone() {
+  const qc = useQueryClient();
+  return (t: Task) => {
+    const prev = t.status;
+    const next: TaskStatus = prev === "done" ? "planned" : "done";
+    api
+      .moveTask(t.id, { status: next, scheduled_date: t.scheduled_date ?? undefined })
+      .then(() => {
+        invalidateTasks(qc);
+        if (next === "done")
+          toast.success("Completed", {
+            description: t.title,
+            action: { label: "Undo", onClick: () => void api.moveTask(t.id, { status: prev }).then(() => invalidateTasks(qc)).catch((e: Error) => toast.error(e.message)) },
+          });
+      })
+      .catch((e: Error) => toast.error(e.message));
+  };
 }
 
 export const useNotes = (kind?: NoteKind, tag?: string, starred?: boolean) =>
@@ -140,6 +182,7 @@ export function useUpdateNote(id: string) {
       void qc.invalidateQueries({ queryKey: ["notes"] });
       void qc.invalidateQueries({ queryKey: keys.versions(id) });
       for (const k of ["note-titles", "note-connections", "note-graph"]) void qc.invalidateQueries({ queryKey: [k] });
+      if (note.links_updated) void qc.invalidateQueries({ queryKey: ["note"] }); // open panes show the rewritten links
       if (note.links_updated) toast.success(`Updated links in ${note.links_updated} note${note.links_updated === 1 ? "" : "s"}`, { description: "Every [[link]] to the old title now points here." });
     },
   });

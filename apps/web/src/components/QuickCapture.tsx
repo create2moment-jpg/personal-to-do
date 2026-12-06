@@ -1,25 +1,51 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "framer-motion";
-import { AlarmClock, CalendarClock, CalendarPlus, CheckCircle2, Repeat, Clock, Flag, FolderKanban, Hash, Lightbulb, Loader2, NotebookPen, Phone, Sparkles, SquareCheck, UserRound } from "lucide-react";
+import { AlarmClock, AlertTriangle, CalendarClock, CalendarPlus, CheckCircle2, Repeat, Clock, Flag, FolderKanban, Hash, Lightbulb, Loader2, NotebookPen, Phone, Sparkles, SquareCheck, UserRound } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api } from "../lib/api";
 import { invalidateTasks, invalidateTime } from "../lib/queries";
 import type { CapturePreview } from "../lib/types";
 import { clockTime, formatMinutes, isoDay, relativeDay } from "../lib/util";
+import { MOD } from "../lib/platform";
 import { Dialog, Kbd } from "./primitives";
+import "../styles/planning.css";
 
 export function QuickCapture({ open, initial, onClose }: { open: boolean; initial?: string; onClose: () => void }) {
+  // Escape or a click outside must not throw typed text away: ask first (a second Escape or click discards).
+  const draft = useRef("");
+  const [asking, setAsking] = useState(false);
+  useEffect(() => {
+    if (!open) {
+      draft.current = "";
+      setAsking(false);
+    }
+  }, [open]);
+  const guardedClose = () => {
+    if (draft.current.trim() && !asking) setAsking(true);
+    else onClose();
+  };
   return (
-    <Dialog open={open} onClose={onClose} label="Quick capture" width={680}>
-      {open && <CaptureBody initial={initial} onClose={onClose} />}
+    <Dialog open={open} onClose={guardedClose} label="Quick capture" width={680}>
+      {open && <CaptureBody initial={initial} onClose={onClose} onDraft={(t) => {
+        draft.current = t;
+      }} asking={asking} onKeep={() => setAsking(false)} />}
     </Dialog>
   );
 }
 
-function CaptureBody({ initial, onClose }: { initial?: string; onClose: () => void }) {
+function CaptureBody({ initial, onClose, onDraft, asking, onKeep }: { initial?: string; onClose: () => void; onDraft: (text: string) => void; asking: boolean; onKeep: () => void }) {
   const qc = useQueryClient();
   const [text, setText] = useState(initial ?? "");
+  const submitting = useRef(false); // a second Enter while the first is still saving must not create a duplicate
+  useEffect(() => {
+    onDraft(text);
+  }, [text]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (asking) discardBtn.current?.focus();
+    else ref.current?.focus();
+  }, [asking]);
+  const discardBtn = useRef<HTMLButtonElement>(null);
   const [preview, setPreview] = useState<CapturePreview | null>(null);
   const [log, setLog] = useState<{ id: number; text: string }[]>([]);
   const ref = useRef<HTMLInputElement>(null);
@@ -57,7 +83,8 @@ function CaptureBody({ initial, onClose }: { initial?: string; onClose: () => vo
   }, [text]);
 
   const submit = async (keepOpen: boolean) => {
-    if (!text.trim()) return;
+    if (!text.trim() || submitting.current) return;
+    submitting.current = true;
     try {
       const r = await api.capture(text);
       const label = r.series
@@ -82,6 +109,8 @@ function CaptureBody({ initial, onClose }: { initial?: string; onClose: () => vo
       }
     } catch (e) {
       toast.error((e as Error).message);
+    } finally {
+      submitting.current = false;
     }
   };
 
@@ -137,6 +166,18 @@ function CaptureBody({ initial, onClose }: { initial?: string; onClose: () => vo
         </div>
       )}
 
+      {asking && (
+        <div className="capture-discard" role="alertdialog" aria-label="Discard this draft?">
+          <span>Discard what you typed?</span>
+          <button ref={discardBtn} className="btn sm danger" onClick={onClose}>
+            Discard
+          </button>
+          <button className="btn sm" onClick={onKeep}>
+            Keep editing
+          </button>
+        </div>
+      )}
+
       <div className="capture-preview" aria-live="polite">
         <AnimatePresence initial={false}>
           {preview && <PreviewChips key="chips" p={preview} />}
@@ -157,7 +198,7 @@ function CaptureBody({ initial, onClose }: { initial?: string; onClose: () => vo
         <span><code>#tag</code> tag</span>
         <span><code>!1</code>–<code>!4</code> priority</span>
         <span><code>~45m</code> <code>~1h30m</code> estimate</span>
-        <span><code>@today</code> <code>@fri</code> schedule</span>
+        <span><code>@today</code> <code>@fri</code> <code>@dec 15</code> <code>@mon 14:00</code> schedule</span>
         <span><code>due:fri</code> due date</span>
         <span><code>every mon</code> <code>every weekday</code> repeat</span>
         <span><code>+project</code> project</span>
@@ -165,7 +206,7 @@ function CaptureBody({ initial, onClose }: { initial?: string; onClose: () => vo
         <span><code>note:</code> quick note</span>
         <span><code>call: Priya / topic ~30m</code> log a call</span>
         <span className="wide"><code>meeting: Planning @mon @10:00 ~1h every 2 weeks with Ana</code> add a meeting · repeats: <code>daily</code> <code>weekdays</code> <code>weekly</code> <code>monthly</code> <code>every tue,thu</code> <code>until 2027-03-01</code> <code>6 times</code></span>
-        <span><Kbd>⌘</Kbd><Kbd>↵</Kbd> save &amp; keep open</span>
+        <span><Kbd>{MOD}</Kbd><Kbd>↵</Kbd> save &amp; keep open</span>
       </div>
     </div>
   );
@@ -208,16 +249,10 @@ function PreviewChips({ p }: { p: CapturePreview }) {
   if (p.scheduled_date) chips.push({ icon: CalendarClock, text: relativeDay(p.scheduled_date), tone: "green" });
   if (p.due_date) chips.push({ icon: AlarmClock, text: `Due ${relativeDay(p.due_date)}` });
   if (p.project_hint) chips.push({ icon: FolderKanban, text: p.project_name ?? `${p.project_hint} (unknown)`, tone: p.project_name ? undefined : "red" });
+  if (p.start_time && p.kind === "task") chips.push({ icon: CalendarClock, text: `at ${p.start_time}`, tone: "green" });
   p.tags.forEach((t) => chips.push({ icon: Hash, text: t }));
-  return (
-    <motion.div style={{ display: "flex", gap: 6, flexWrap: "wrap" }} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-      {chips.map((c, i) => (
-        <motion.span key={`${c.text}-${i}`} layout className={`chip ${c.tone ?? ""}`} initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }}>
-          <c.icon /> {c.text}
-        </motion.span>
-      ))}
-    </motion.div>
-  );
+  (p.unparsed ?? []).forEach((t) => chips.push({ icon: AlertTriangle, text: `didn’t understand “${t}”`, tone: "red" }));
+  return <ChipRow chips={chips} />;
 }
 
 function ChipRow({ chips }: { chips: { icon: typeof Flag; text: string; tone?: string }[] }) {

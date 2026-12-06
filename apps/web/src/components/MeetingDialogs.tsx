@@ -1,0 +1,129 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Check, Pencil } from "lucide-react";
+import { useState } from "react";
+import { toast } from "sonner";
+import { api } from "../lib/api";
+import { invalidateTime, usePeople, useTopics } from "../lib/queries";
+import type { Meeting } from "../lib/types";
+import { clockTime, cx, formatMinutes, isoDay, parseDuration, zonedInstant } from "../lib/util";
+import { Dialog } from "./primitives";
+import "../styles/work-growth.css";
+
+/** Edit a meeting or call: notes and people on any meeting; title, time and length on ones you created. */
+export function EditMeetingDialog({ id, open, onClose }: { id: string; open: boolean; onClose: () => void }) {
+  return (
+    <Dialog open={open} onClose={onClose} label="Edit meeting" width={560}>
+      {open && <EditBody id={id} onClose={onClose} />}
+    </Dialog>
+  );
+}
+
+function EditBody({ id, onClose }: { id: string; onClose: () => void }) {
+  const { data: m } = useQuery({ queryKey: ["meeting", id], queryFn: () => api.meeting(id) });
+  if (!m) return <div className="wg-dialog faint">Loading…</div>;
+  return <EditForm m={m} onClose={onClose} />;
+}
+
+function EditForm({ m, onClose }: { m: Meeting; onClose: () => void }) {
+  const qc = useQueryClient();
+  const { data: knownPeople = [] } = usePeople();
+  const { data: topics = [] } = useTopics();
+  const own = m.source === "manual";
+  const [title, setTitle] = useState(m.title);
+  const [day, setDay] = useState(isoDay(new Date(m.start_at)));
+  const [time, setTime] = useState(clockTime(m.start_at));
+  const [duration, setDuration] = useState(formatMinutes(m.duration_minutes).replace(" ", ""));
+  const [who, setWho] = useState(m.people.join(", "));
+  const [topic, setTopic] = useState(m.topic ?? "");
+  const [note, setNote] = useState(m.note);
+  const [saving, setSaving] = useState(false);
+  const minutes = parseDuration(duration);
+
+  const save = async () => {
+    if (own && !title.trim()) return toast.error("Give the meeting a title");
+    if (own && !minutes) return toast.error("Duration: use minutes or hours, e.g. 50, 1h20, 1.5h");
+    if (own && !/^\d{1,2}:\d{2}$/.test(time)) return toast.error("Start time looks like 14:30");
+    const people = who.split(",").map((p) => p.trim()).filter(Boolean);
+    const changes: Parameters<typeof api.updateMeeting>[1] = { note, people, topic: topic.trim() || null };
+    if (own) Object.assign(changes, { title: title.trim(), minutes: minutes!, start_at: zonedInstant(day, time) });
+    setSaving(true);
+    try {
+      await api.updateMeeting(m.id, changes);
+      invalidateTime(qc);
+      void qc.invalidateQueries({ queryKey: ["meeting", m.id] });
+      void qc.invalidateQueries({ queryKey: ["person"] });
+      void qc.invalidateQueries({ queryKey: ["people-overview"] });
+      toast.success("Meeting saved");
+      onClose();
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <form
+      className="log-call"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void save();
+      }}
+      onKeyDown={(e) => (e.metaKey || e.ctrlKey) && e.key === "Enter" && void save()}
+    >
+      <div className="lc-head">
+        <Pencil size={18} />
+        <h3>Edit meeting</h3>
+      </div>
+      <label className="lc-field">
+        <span>Title</span>
+        <input className="input" value={title} disabled={!own} onChange={(e) => setTitle(e.target.value)} />
+      </label>
+      {!own && <div className="faint" style={{ fontSize: "0.8571rem" }}>Title and time come from your imported calendar. You can still add people, a topic and notes.</div>}
+      <div className="lc-row">
+        <label className="lc-field">
+          <span>Day</span>
+          <input className="input" type="date" value={day} disabled={!own} onChange={(e) => setDay(e.target.value)} />
+        </label>
+        <label className="lc-field">
+          <span>Start</span>
+          <input className="input" type="time" value={time} disabled={!own} onChange={(e) => setTime(e.target.value)} />
+        </label>
+        <label className="lc-field">
+          <span>Duration</span>
+          <input className={cx("input", own && !minutes && duration && "invalid")} value={duration} disabled={!own} onChange={(e) => setDuration(e.target.value)} aria-label="Duration" />
+        </label>
+      </div>
+      <label className="lc-field">
+        <span>People</span>
+        <input className="input" value={who} list="edit-people-list" placeholder="Names, separated by commas" onChange={(e) => setWho(e.target.value)} aria-label="People" />
+        <datalist id="edit-people-list">
+          {knownPeople.map((p) => (
+            <option key={p.id} value={p.name} />
+          ))}
+        </datalist>
+      </label>
+      <label className="lc-field">
+        <span>Topic</span>
+        <input className="input" value={topic} list="edit-topic-list" onChange={(e) => setTopic(e.target.value)} aria-label="Topic" />
+        <datalist id="edit-topic-list">
+          {topics.map((t) => (
+            <option key={t.id} value={t.name} />
+          ))}
+        </datalist>
+      </label>
+      <label className="lc-field">
+        <span>Notes</span>
+        <textarea className="input" rows={5} value={note} placeholder="What was said or decided — shows on the person's page and in 1:1 prep" onChange={(e) => setNote(e.target.value)} aria-label="Notes" style={{ resize: "vertical" }} />
+      </label>
+      <div className="lc-foot">
+        <button type="button" className="btn ghost" onClick={onClose}>
+          Cancel
+        </button>
+        <button type="submit" className="btn primary" disabled={saving}>
+          <Check /> Save
+        </button>
+      </div>
+    </form>
+  );
+}

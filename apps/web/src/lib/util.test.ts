@@ -65,3 +65,31 @@ describe("wordDiff", () => {
     expect(d.map((p) => (p.kind === "del" ? "" : p.text)).join("")).toBe("fix the flaky bug now");
   });
 });
+
+describe("workspace clock helpers", () => {
+  it("greets by the workspace hour, not the browser's", async () => {
+    const u = await import("./util");
+    const at = new Date("2026-12-06T16:54:00Z"); // 17:54 Berlin, 01:54 Tokyo (next day), 08:54 Los Angeles
+    u.setWorkspaceTimeZone("Europe/Berlin");
+    expect(u.workspaceHour(at)).toBe(17);
+    expect(u.greeting(at)).toBe("Good evening");
+    u.setWorkspaceTimeZone("Asia/Tokyo");
+    expect(u.workspaceHour(at)).toBe(1);
+    expect(u.greeting(at)).toBe("Working late");
+    expect(u.isoDay(at)).toBe("2026-12-07");
+    u.setWorkspaceTimeZone("America/Los_Angeles");
+    expect(u.greeting(at)).toBe("Good morning");
+    expect(u.workspaceMinutes(at)).toBe(8 * 60 + 54);
+    u.setWorkspaceTimeZone(undefined);
+  });
+
+  it("finds the next workday and builds local dates from ISO strings", async () => {
+    const { nextWorkday, dateFromIso } = await import("./util");
+    expect(nextWorkday("2026-12-11", [0, 1, 2, 3, 4])).toBe("2026-12-14"); // Friday -> Monday
+    expect(nextWorkday("2026-12-06", [0, 1, 2, 3, 4])).toBe("2026-12-07"); // Sunday -> Monday
+    expect(nextWorkday("2026-12-07", [0, 2, 4])).toBe("2026-12-09");
+    expect(nextWorkday("2026-12-07", [0])).toBe("2026-12-14");
+    const d = dateFromIso("2026-12-31");
+    expect([d.getFullYear(), d.getMonth(), d.getDate()]).toEqual([2026, 11, 31]);
+  });
+});

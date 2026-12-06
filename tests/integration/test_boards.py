@@ -118,19 +118,21 @@ def test_boards_api(client: TestClient) -> None:
             ]
         },
     )
-    assert ch.json() == {"version": 2}
+    assert ch.json()["version"] == 2 and ch.json()["rejected"] == []
     got = client.get(f"/api/boards/{bid}").json()
     assert got["items"][0]["text"] == "Hello" and got["board"]["item_count"] == 1
     assert client.patch(
         f"/api/boards/{bid}", json={"viewport": {"x": 10, "y": -5, "zoom": 1.5}}
     ).json()["viewport"] == {"x": 10.0, "y": -5.0, "zoom": 1.5}
     assert client.get("/api/boards").json()[0]["item_count"] == 1
-    assert (
-        client.post(
-            f"/api/boards/{bid}/changes", json={"upserts": [{"id": "z", "kind": "laser"}]}
-        ).status_code
-        == 422
-    )
+    # one invalid item is reported and skipped; it never blocks the rest of a save
+    bad = client.post(
+        f"/api/boards/{bid}/changes",
+        json={
+            "upserts": [{"id": "z", "kind": "laser"}, {"id": "ok", "kind": "text", "text": "fine"}]
+        },
+    ).json()
+    assert [r["id"] for r in bad["rejected"]] == ["z"] and "ok" in bad["revisions"]
     assert client.delete(f"/api/boards/{bid}").status_code == 204
     assert client.get(f"/api/boards/{bid}").status_code == 404
 
@@ -186,7 +188,7 @@ def test_drawings_images_and_search(client: TestClient) -> None:
         f"/api/boards/{bid}/changes",
         json={"upserts": [{"id": "p2", "kind": "drawing", "text": "rm -rf"}]},
     )
-    assert bad.status_code == 422
+    assert bad.status_code == 200 and [r["id"] for r in bad.json()["rejected"]] == ["p2"]
     hits = client.get("/api/search", params={"q": "kafka bottleneck"}).json()
     assert any(h["entity_type"] == "board" and h["entity_id"] == bid for h in hits)
     client.delete(f"/api/boards/{bid}")

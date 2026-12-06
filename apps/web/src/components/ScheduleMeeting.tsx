@@ -44,6 +44,7 @@ function Body({ series, initialDay, recurring, onClose }: { series: MeetingSerie
   const [who, setWho] = useState((plan?.people ?? []).join(", "));
   const [topic, setTopic] = useState(plan?.topic ?? "");
   const [location, setLocation] = useState(plan?.location ?? "");
+  const [note, setNote] = useState("");
   const [repeat, setRepeat] = useState<Repeat>(series ? repeatOf(plan?.recurrence) : recurring ? "weekly" : "never");
   const [interval, setInterval] = useState(plan?.recurrence.interval ?? 1);
   const [weekdays, setWeekdays] = useState<number[]>(plan?.recurrence.weekdays.length ? plan.recurrence.weekdays : [new Date().getDay() === 0 ? 6 : new Date().getDay() - 1]);
@@ -86,7 +87,7 @@ function Body({ series, initialDay, recurring, onClose }: { series: MeetingSerie
         await api.editSeriesPlan(series.series_key, { title, start_time: time, minutes, people: peopleList, topic: topic || null, location: location || null, kind, recurrence: recurrence() ?? undefined });
         toast.success("Series updated", { description: "Future meetings changed; past ones kept as they were." });
       } else {
-        const r = await api.scheduleMeeting({ title, day, start_time: time, minutes, people: peopleList, topic: topic || null, location: location || null, kind, recurrence: recurrence() });
+        const r = await api.scheduleMeeting({ title, day, start_time: time, minutes, people: peopleList, topic: topic || null, location: location || null, kind, recurrence: recurrence(), note: repeat === "never" ? note.trim() : "" });
         toast.success(r.series_key ? "Recurring meeting added 🔁" : "Meeting added 📅", { description: `${title} · ${r.cadence ?? day} · ${formatMinutes(minutes)} at ${time}` });
       }
       invalidateTime(qc);
@@ -228,6 +229,12 @@ function Body({ series, initialDay, recurring, onClose }: { series: MeetingSerie
         </span>
         <input className="input" value={location} placeholder="Room, Teams link … (optional)" onChange={(e) => setLocation(e.target.value)} />
       </label>
+      {!series && repeat === "never" && (
+        <label className="lc-field">
+          <span>Notes</span>
+          <textarea className="input" rows={3} value={note} placeholder="Agenda or what to cover (optional)" onChange={(e) => setNote(e.target.value)} aria-label="Notes" style={{ resize: "vertical" }} />
+        </label>
+      )}
 
       <div className="lc-foot">
         <span className="schedule-summary">

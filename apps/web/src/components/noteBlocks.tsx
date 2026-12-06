@@ -178,6 +178,16 @@ export interface EmbedRef {
   heading: string | null;
 }
 
+/** `![[diagram.png]]`: a file, not a note (a vault import brings Markdown only). */
+export const ATTACHMENT = /\.(png|jpe?g|gif|webp|svg|bmp|avif|pdf|mp3|mp4|m4a|wav|ogg|webm|mov|docx?|xlsx?|pptx?|zip|csv)$/i;
+
+/** Names of the files embedded with `![[name.png]]`. */
+export function findAttachments(body: string): string[] {
+  const plain = body.replace(/\\([[\]|!#])/g, "$1");
+  const names = [...plain.matchAll(/!\[\[([^[\]\n|#]+?)(?:[|#][^\]\n]*)?\]\]/g)].map((m) => m[1]!.trim()).filter((n) => ATTACHMENT.test(n));
+  return [...new Set(names)];
+}
+
 /** ![[Title]] and ![[Title#Heading]] in a note body (the editor may escape the brackets). */
 export function findEmbeds(body: string): EmbedRef[] {
   const plain = body.replace(/\\([[\]|!#])/g, "$1");
@@ -186,7 +196,7 @@ export function findEmbeds(body: string): EmbedRef[] {
   for (const m of plain.matchAll(/!\[\[([^[\]\n|]+?)(?:\|[^\]\n]*)?\]\]/g)) {
     const [t, h] = m[1]!.split("#", 2);
     const title = t!.trim();
-    if (!title || title.toLowerCase().startsWith("board:")) continue;
+    if (!title || title.toLowerCase().startsWith("board:") || ATTACHMENT.test(title)) continue;
     const key = `${titleKey(title)}#${(h ?? "").trim().toLowerCase()}`;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -258,9 +268,15 @@ function NoteEmbed({ embed, titles, onOpen }: { embed: EmbedRef; titles: { id: s
 export function NoteEmbeds({ body, selfId, onOpen }: { body: string; selfId: string; onOpen: (id: string | null, title: string) => void }) {
   const { data: titles = [] } = useQuery({ queryKey: ["note-titles"], queryFn: api.noteTitles, staleTime: 30_000 });
   const embeds = findEmbeds(body).filter((e) => titles.find((t) => titleKey(t.title) === titleKey(e.title))?.id !== selfId);
-  if (!embeds.length) return null;
+  const files = findAttachments(body);
+  if (!embeds.length && !files.length) return null;
   return (
     <section className="note-embeds" aria-label="Embedded notes">
+      {files.map((f) => (
+        <div key={f} className="faint note-attachment">
+          Attachment “{f}” is not part of this note (imports bring Markdown only).
+        </div>
+      ))}
       {embeds.map((e) => (
         <NoteEmbed key={`${e.title}#${e.heading ?? ""}`} embed={e} titles={titles} onOpen={onOpen} />
       ))}

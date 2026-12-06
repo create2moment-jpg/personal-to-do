@@ -25,12 +25,12 @@ def test_token_cookie_host_and_origin(tmp_path: Path, clock: FixedClock) -> None
     assert path.read_text(encoding="utf-8").strip() == token and len(token) >= 32
     assert not POSIX_MODES or stat.S_IMODE(path.stat().st_mode) == 0o600
 
-    c = TestClient(app, base_url="http://127.0.0.1:8765")
+    c = TestClient(app, base_url="http://127.0.0.1:8765", client=("127.0.0.1", 50000))
     assert c.get("/api/tasks").status_code == 401  # no token
     assert c.get("/api/tasks", headers={"Authorization": "Bearer wrong"}).status_code == 401
     assert c.get("/api/health").status_code == 401  # even health reveals paths: guarded
 
-    page = c.get("/")  # the app's own page hands out the cookie
+    page = c.get("/")  # same-machine peer on a loopback-bound server: the page gets the cookie
     assert page.status_code == 200
     set_cookie = page.headers["set-cookie"].lower()
     assert "httponly" in set_cookie and "samesite=strict" in set_cookie
@@ -96,3 +96,51 @@ def test_installable_app_files_are_served(tmp_path: Path, clock: FixedClock) -> 
     )
     sw = c.get("/sw.js")
     assert sw.status_code == 200 and "javascript" in sw.headers["content-type"]
+
+
+def test_token_is_not_handed_to_other_machines(tmp_path: Path, clock: FixedClock) -> None:
+    app, _ = _app(tmp_path, clock)
+    token = app.state.api_token
+    # another machine on the LAN reaching a loopback-bound server (e.g. through a proxy):
+    # the peer address, not the Host header, decides
+    lan = TestClient(app, base_url="http://localhost:8765", client=("192.168.1.20", 50000))
+    page = lan.get("/")
+    assert page.status_code == 200 and "set-cookie" not in page.headers
+    assert lan.get("/api/tasks").status_code == 401
+    assert lan.get("/docs").status_code == 401 and lan.get("/openapi.json").status_code == 401
+    # ... but the pairing link (printed on the server's console) signs a browser in
+    assert lan.get("/?pair=wrong", follow_redirects=False).status_code == 403
+    paired = lan.get(f"/?pair={token}&x=1", follow_redirects=False)
+    assert paired.status_code == 303 and paired.headers["location"] == "/?x=1"
+    low = paired.headers["set-cookie"].lower()
+    assert "httponly" in low and "samesite=strict" in low and token in paired.headers["set-cookie"]
+    assert lan.get("/api/tasks").status_code == 200
+
+
+def test_network_bind_never_sets_the_cookie_automatically(
+    tmp_path: Path, clock: FixedClock
+) -> None:
+    app, _ = _app(tmp_path, clock, host="0.0.0.0", allowed_hosts=["mybox.lan"])
+    token = app.state.api_token
+    local = TestClient(app, base_url="http://127.0.0.1:8765", client=("127.0.0.1", 1))
+    assert "set-cookie" not in local.get("/").headers  # even a loopback peer must pair
+    assert local.get("/api/tasks").status_code == 401
+    # on a network bind, a plain IP in the Host header is fine (rebinding needs a name) ...
+    lan = TestClient(app, base_url="http://192.168.1.5:8765", client=("192.168.1.20", 1))
+    assert lan.get(f"/?pair={token}", follow_redirects=False).status_code == 303
+    assert lan.get("/api/tasks").status_code == 200
+    # ... but an unlisted name is still refused (DNS rebinding)
+    evil = TestClient(app, base_url="http://evil.example:8765", client=("192.168.1.20", 1))
+    assert evil.get(f"/?pair={token}").status_code == 421
+
+
+def test_require_pairing_and_security_headers(tmp_path: Path, clock: FixedClock) -> None:
+    app, _ = _app(tmp_path, clock, require_pairing=True)
+    c = TestClient(app, base_url="http://127.0.0.1:8765", client=("127.0.0.1", 1))
+    page = c.get("/")
+    assert "set-cookie" not in page.headers
+    csp = page.headers["content-security-policy"]
+    assert "default-src 'self'" in csp and "frame-ancestors 'none'" in csp
+    assert page.headers["x-content-type-options"] == "nosniff"
+    assert page.headers["x-frame-options"] == "DENY"
+    assert c.get(f"/?pair={app.state.api_token}", follow_redirects=False).status_code == 303

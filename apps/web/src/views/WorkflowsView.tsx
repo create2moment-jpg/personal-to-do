@@ -7,13 +7,14 @@ import { invalidateTasks } from "../lib/queries";
 import type { WorkflowRun } from "../lib/types";
 import { useUi } from "../lib/ui-store";
 import { cx, relativeTime } from "../lib/util";
+import "../styles/work-growth.css";
 
 const CARDS: { id: string; icon: typeof Play; title: string; what: string; when: string }[] = [
   {
     id: "plan_week",
     icon: CalendarCheck2,
     title: "Plan my week",
-    what: "Fits overdue work, tasks due this week and unscheduled sprint work into each day's free capacity — earliest day first, never after a due date — and suggests weekly objectives from your goals.",
+    what: "Fits overdue work, tasks due this week and unscheduled sprint work into each day's free capacity (on a weekend, next week's) — earliest day first, never after a due date — and suggests weekly objectives from your goals.",
     when: "Monday morning",
   },
   {
@@ -27,7 +28,7 @@ const CARDS: { id: string; icon: typeof Play; title: string; what: string; when:
     id: "evidence_pack",
     icon: TrendingUp,
     title: "Build a promotion evidence pack",
-    what: "For the next level you're working towards: links the best-matching accepted evidence to each uncovered expectation, turns real gaps into tasks, and writes the pack as a note with quotes.",
+    what: "For the level you pick (or the first one not fully covered): links the best-matching accepted evidence to each uncovered expectation, turns real gaps into tasks, and writes the pack as a note with quotes.",
     when: "Before a 1:1 or review",
   },
 ];
@@ -38,6 +39,8 @@ export function WorkflowsView({ runId }: { runId?: string } = {}) {
   const ui = useUi();
   const { data: runs = [] } = useQuery({ queryKey: ["workflow-runs"], queryFn: api.workflowRuns });
   const { data: schedules } = useQuery({ queryKey: ["workflow-schedules"], queryFn: api.workflowSchedules });
+  const { data: career } = useQuery({ queryKey: ["career"], queryFn: api.career });
+  const [level, setLevel] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [current, setCurrent] = useState<WorkflowRun | null>(null);
   const [keep, setKeep] = useState<Set<string>>(new Set());
@@ -52,7 +55,7 @@ export function WorkflowsView({ runId }: { runId?: string } = {}) {
   const start = async (id: string) => {
     setBusy(id);
     try {
-      open(await api.runWorkflow(id));
+      open(await api.runWorkflow(id, id === "evidence_pack" && level ? { level } : {}));
       void qc.invalidateQueries({ queryKey: ["workflow-runs"] });
     } catch (e) {
       toast.error((e as Error).message);
@@ -97,6 +100,19 @@ export function WorkflowsView({ runId }: { runId?: string } = {}) {
               <span className="chip">{c.when}</span>
             </div>
             <p>{c.what}</p>
+            {c.id === "evidence_pack" && (
+              <label className="wf-card-opts">
+                Level
+                <select className="select wg-select" value={level} onChange={(e) => setLevel(e.target.value)} aria-label="Level for the evidence pack">
+                  <option value="">Next one not fully covered</option>
+                  {career?.levels.map((l) => (
+                    <option key={l.level} value={l.level}>
+                      {l.level} — {l.covered} of {l.total} covered
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             <div className="wf-card-foot">
               <button className="btn primary" disabled={busy !== null} onClick={() => void start(c.id)}>
                 {busy === c.id ? <Loader2 className="spin" /> : <Play />} Run

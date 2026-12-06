@@ -87,10 +87,20 @@ def write_env(data_dir: Path) -> None:
 
 def main() -> None:
     p = argparse.ArgumentParser(description="Install Personal OS on this machine.")
-    p.add_argument("--data-dir", type=Path, default=Path.home() / "PersonalProductivityData")
+    p.add_argument(
+        "--data-dir",
+        type=Path,
+        default=Path.home() / "PersonalProductivityData",
+        help="where your data lives (default: ~/PersonalProductivityData); saved in .env",
+    )
     p.add_argument("--demo", action="store_true", help="also create a demo workspace")
     p.add_argument("--no-env", action="store_true", help="do not write the data folder to .env")
-    p.add_argument("--venv", type=Path, default=Path(os.environ.get("PPOS_VENV", ROOT / ".venv")))
+    p.add_argument(
+        "--venv",
+        type=Path,
+        default=Path(os.environ.get("PPOS_VENV", ROOT / ".venv")),
+        help="folder for the Python environment (default: .venv here)",
+    )
     a = p.parse_args()
 
     if sys.version_info < (3, 10):  # noqa: UP036 - runs before the venv exists

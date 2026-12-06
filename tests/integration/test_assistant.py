@@ -293,3 +293,32 @@ def test_stopping_a_stream_closes_the_model_connection(c: Container, server: str
     assert next(events)["type"] == "delta"
     events.close()  # what the server does when the browser stops reading
     assert c.book.versions(pid) == [] or all(v.source.value != "ai" for v in c.book.versions(pid))
+
+
+def test_assistant_finds_meetings_people_goals_and_reviews(c: Container) -> None:
+    from datetime import datetime, timezone
+
+    now = datetime(2026, 11, 24, 9, tzinfo=timezone.utc)
+    c.meetings.log_call(
+        "Design review", now - timedelta(days=2), 45, people=["Priya Sharma"], note="Agreed on RRF."
+    )
+    c.meetings.log_call("Planning", now + timedelta(days=3), 30, people=["Priya Sharma"])
+    c.meetings.log_call("Lunch", now - timedelta(days=1), 30, people=["Ana"])
+    c.goals.create("Lead the retrieval launch", "year", description="Ship hybrid search.")
+    c.reviews.open("month", "2026-10")
+    r = c.reviews.open("month", "2026-10")
+    c.reviews.update(r.id, {"highlights": "- Shipped the benchmark"})
+
+    sources, _ = c.assistant.search("When did I last meet Priya?")
+    kinds = [s.kind for s in sources]
+    assert "person" in kinds and "meeting" in kinds
+    person = next(s for s in sources if s.kind == "person")
+    assert "Last met 2026-11-22" in person.text and person.link.startswith("people/")
+    assert all("Lunch" not in s.title for s in sources)  # Ana's lunch is not about Priya
+
+    goals, _ = c.assistant.search("What are my goals?")
+    assert goals[0].kind == "goal" and "retrieval launch" in goals[0].title
+    assert goals[0].link == "goals"
+
+    revs, _ = c.assistant.search("What did I highlight in my October review?")
+    assert any(s.kind == "review" and "Shipped the benchmark" in s.text for s in revs)

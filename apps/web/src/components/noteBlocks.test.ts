@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { filterSlash, findEmbeds, section, slashQuery } from "./noteBlocks";
+import { filterSlash, findAttachments, findEmbeds, section, slashQuery } from "./noteBlocks";
 
 describe("note embeds", () => {
   it("finds ![[Note]] and ![[Note#Heading]], escaped or not, once each, never boards or plain links", () => {
@@ -8,6 +8,11 @@ describe("note embeds", () => {
       { title: "Plan", heading: null },
       { title: "Plan", heading: "Risks" },
     ]);
+  });
+
+  it("treats ![[file.png]] as an attachment, not a note to create", () => {
+    expect(findEmbeds("![[diagram.png]] and ![[Plan]]")).toEqual([{ title: "Plan", heading: null }]);
+    expect(findAttachments("![[diagram.png]] ![[a.PDF|x]] ![[Plan]]")).toEqual(["diagram.png", "a.PDF"]);
   });
 
   it("cuts out one section", () => {

@@ -69,14 +69,14 @@ def test_downgrade_refused_while_tables_exist(container: Container, settings: Se
     try:
         mig = discover(settings.migrations_dir)
         with pytest.raises(sqlite3.IntegrityError):
-            downgrade(conn, mig, 1)  # 0027 only
+            downgrade(conn, mig, len(mig) - 26)  # back through 0027 (later migrations first)
     finally:
         conn.close()
 
     container.boards.apply_changes(b.id, [], ["t1"])
     conn = sqlite3.connect(settings.db_path)
     try:
-        downgrade(conn, mig, 1)
+        downgrade(conn, mig, len(mig) - 26)
         with pytest.raises(sqlite3.IntegrityError):
             conn.execute(
                 "INSERT INTO board_items (id, board_id, kind, created_at, updated_at)"

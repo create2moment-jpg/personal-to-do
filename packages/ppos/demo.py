@@ -28,6 +28,9 @@ def seed_demo(c: Container, today: date | None = None) -> dict[str, int]:
         raise ValidationError("refusing to seed demo data into a workspace that already has tasks")
     yesterday = today - timedelta(days=1)
     tomorrow = today + timedelta(days=1)
+    # The demo's dates and meeting times are written for this zone; don't let the first
+    # browser to open it re-detect a different one.
+    c.settings_service.update({"timezone": c.settings_service.get().timezone})
 
     platform = c.projects.create(
         "Retrieval Platform", area="Engineering", color="#6366f1",

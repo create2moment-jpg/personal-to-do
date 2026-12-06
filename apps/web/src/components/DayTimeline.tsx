@@ -6,7 +6,7 @@ import { api } from "../lib/api";
 import { invalidateTasks } from "../lib/queries";
 import type { Task, TimeboxProposal, TimeSpan } from "../lib/types";
 import { useUi } from "../lib/ui-store";
-import { cx, formatMinutes, isoDay } from "../lib/util";
+import { cx, formatMinutes, isoDay, workspaceMinutes } from "../lib/util";
 
 const SNAP = 15;
 const toMin = (hhmm: string) => {
@@ -51,7 +51,7 @@ export function DayTimeline({ day }: { day: string }) {
   const hours: number[] = [];
   for (let h = range.start; h <= range.end; h += 60) hours.push(h);
   const now = new Date();
-  const nowMin = day === isoDay() ? now.getHours() * 60 + now.getMinutes() : null;
+  const nowMin = day === isoDay(now) ? workspaceMinutes(now) : null; // workspace time, like everything else on the page
 
   const refresh = () => {
     invalidateTasks(qc);

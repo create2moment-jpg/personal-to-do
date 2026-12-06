@@ -4,11 +4,11 @@ A local-first personal work operating system: plan the day, run the week and
 sprint, capture notes and ideas, and — in later phases — use a **local** LLM
 over your own private data to write, review and track career evidence.
 
-> **Status:** Phase 1 (tasks, Today, notes, local database) and Phase 1.5
-> (premium experience: design system, optimistic UI, keyboard drag and drop,
-> rich-text notes, demo workspace) are implemented and tested. Week/Sprint,
-> calendar, documents, local AI, goals/skills and reviews follow — see
-> [docs/roadmap.md](docs/roadmap.md).
+> **Status:** version 0.1.0. Tasks, Today, Week and Sprint, meetings and time, notes, boards,
+> the Prompt Book, documents and Knowledge, goals, skills, reviews, the assistant and local-AI
+> features are all implemented and tested; live calendar sync is deliberately not included
+> (calendar import is file-based). See [CHANGELOG.md](CHANGELOG.md), the
+> [backlog](docs/backlog.md) and [docs/roadmap.md](docs/roadmap.md).
 
 ## Show it to someone
 
@@ -89,7 +89,7 @@ press `c` and type `Prep review #demo !1 ~45m @tomorrow`, press `⌘K`, open Not
   daily / weekdays / weekly on chosen days / monthly, any duration), log calls (`call: Priya / ADR review ~30m
   #retrieval`), rate whether meetings were worth it, and see meeting vs. focus
   hours, time per person and per topic. Capacity is computed automatically from
-  your working hours (default 08:00–17:00, Europe/Berlin) minus meetings.
+  your working hours (default 08:00–17:00; the time zone is a setting) minus meetings.
 - **Tasks**: priority, estimate vs actual, due date, project/area, tags,
   subtasks, dependencies (completion blocked until they're done), and
   **repeats** (every day / weekday / week on chosen days / N weeks / month):
@@ -251,7 +251,7 @@ press `c` and type `Prep review #demo !1 ~45m @tomorrow`, press `⌘K`, open Not
   day** proposes three priorities that only apply when you approve.
 - **Scales to your monitor**: comfortable text on 24″ and 32″ screens
   (Display size: Auto / S / M / L / XL), optional celebration moments.
-- **CLI**: `ppos serve | migrate | backup [--encrypt] | restore | export | demo | doctor | token`.
+- **CLI**: `ppos serve | migrate | backup [--encrypt] | restore | export | demo | doctor | token`, and `ppos --version`.
 
 ### Importing your Outlook calendar
 
@@ -266,9 +266,12 @@ your attendance choices and ratings are kept.
 Requirements: **Python ≥ 3.10 only.** No Node.js, Docker or other tools on
 your laptop.
 
-1. Download the ready-made bundle: in GitHub open **Actions → ci → latest run
-   on your branch → Artifacts → personal-os-bundle**, and unzip it (it contains
-   the app with the web UI already built — no Node.js needed).
+1. Download the ready-made bundle `personal-os-<version>.zip` from the
+   repository's **Releases** page (check it against `SHA256SUMS` on the same page)
+   and unzip it. It contains the app with the web UI already built — no Node.js
+   needed. (Release builds are made by `.github/workflows/release.yml` when a
+   `v*` tag is pushed; builds from other branches are CI artifacts that expire
+   after 30 days.)
 2. Install and start:
 
 ```bash
@@ -298,7 +301,7 @@ To make a bundle yourself: `npm run build` in `apps/web`, then
 For development:
 
 ```bash
-make setup          # venv + Python/Node deps + git hooks (commit author: Jimmy)
+make setup          # venv + Python/Node deps + git hooks
 make build          # build the web UI
 make api            # http://127.0.0.1:8765
 ```
@@ -307,7 +310,12 @@ Development with hot reload: `make api` in one terminal, `make web` in another
 (http://127.0.0.1:5173, proxies `/api`).
 
 Configuration is via environment variables or a git-ignored `.env`; see
-[.env.example](.env.example). The most important one:
+[.env.example](.env.example). The `.env` is read from the **install folder** (where
+`scripts/install.py` writes it) and from `~/.config/ppos/.env` (Windows:
+`%APPDATA%\PersonalOS\.env`) — never from the folder you happen to be in — and
+`PPOS_ENV_FILE` can name another file. `ppos serve` and `ppos backup` print the data
+folder they use, and warn if it is empty while another one has data. The most important
+setting:
 
 ```bash
 export PPOS_LOCAL_DATA_DIR=~/PersonalProductivityData
@@ -321,14 +329,40 @@ PPOS_LOCAL_DATA_DIR=~/PersonalProductivityData docker compose -f deploy/docker-c
 
 ## Security
 
-- The app listens on `127.0.0.1` only. Every API call needs a per-install
-  token (created on first start in `LOCAL_DATA_DIR/config/api_token`, mode
-  0600); the app's own page receives it as a cookie other sites can't read
-  or send. Requests naming another host (DNS rebinding) or changing data from
-  another site's origin are refused.
+- The app listens on `127.0.0.1` only. Every API call (and `/docs`) needs a
+  per-install token (created on first start in `LOCAL_DATA_DIR/config/api_token`,
+  mode 0600). The app's own page receives it as an HttpOnly, SameSite=Strict cookie
+  **only** when the server is bound to loopback and the request comes from the same
+  machine (checked on the connection's peer address, not the `Host` header).
+- `ppos serve --host 0.0.0.0` (or `PPOS_REQUIRE_PAIRING=true`) never hands the
+  cookie out on its own: open the pairing link that `ppos serve` prints once per
+  browser (`http://<host>:8765/?pair=<token>`). There is no TLS, so use a network
+  you trust, and list the host name you use in `PPOS_ALLOWED_HOSTS`.
+- Requests naming an unknown host (DNS rebinding) are refused (421), state-changing
+  requests from another site's origin are refused (403), and every page carries a
+  strict Content-Security-Policy.
 - Scripts: `curl -H "Authorization: Bearer $(ppos token)" http://127.0.0.1:8765/api/tasks`.
 - Dev server (`npm run dev`) forwards the token automatically.
-- See [docs/threat-model.md](docs/threat-model.md).
+- Report vulnerabilities as described in [SECURITY.md](SECURITY.md); design and
+  residual risks are in [docs/threat-model.md](docs/threat-model.md).
+
+## Upgrading (bundle users)
+
+Your data lives in `LOCAL_DATA_DIR`, outside the app folder, so replacing the app never touches it.
+
+1. `ppos backup` (or `ppos backup --encrypt`) with the **old** version still installed.
+2. Unzip the new `personal-os-<version>.zip` next to the old folder.
+3. Copy the old folder's `.env` into the new folder (it holds `PPOS_LOCAL_DATA_DIR`), or
+   pass `--data-dir DIR` to the installer.
+4. In the new folder run `python3 scripts/install.py` (Windows: `py scripts\install.py`).
+5. `.venv/bin/ppos migrate up` — it backs up first and shows what it applies;
+   `ppos serve` refuses to start on an older database until you do.
+6. Start it: `.venv/bin/ppos serve --open`. Check the version in Settings or with
+   `ppos --version`.
+
+To roll back, stop the app, `ppos restore <backup> --force` with the old version
+(the current data is moved aside, not deleted), and start the old folder.
+Reload open browser tabs after an upgrade. See [CHANGELOG.md](CHANGELOG.md) for what changed.
 
 ## Dependencies
 
@@ -369,15 +403,13 @@ Framer Motion, Lucide, Sonner. Design rules: [docs/design-system.md](docs/design
 | `packages/ppos/domain` | entities and rules (no I/O) |
 | `packages/ppos/application` | use cases and ports |
 | `packages/ppos/infrastructure` | SQLite, FTS5, migrations, backup, config |
-| `packages/ppos/ai`, `analytics` | reserved for Phases 5 and 8 |
+| `packages/ppos/ai`, `analytics` | local-AI provider layer and insights |
 | `migrations/` | versioned `up`/`down` SQL |
-| `prompts/`, `schemas/` | AI prompt library contract (Phase 5+) |
+| `prompts/`, `schemas/` | AI prompt library contract |
 | `scripts/` | repo safety guard, git hook installer |
 | `docs/` | architecture, ADRs, threat model, roadmap |
 
-Commit rules: small logical commits, imperative messages, author `Jimmy`
-(`scripts/install-git-hooks.sh` sets the name; supply your own email via
-`PPOS_GIT_AUTHOR_EMAIL`). Never commit anything from `LOCAL_DATA_DIR`.
+Conventions for contributors are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Documentation
 
@@ -389,3 +421,4 @@ Commit rules: small logical commits, imperative messages, author `Jimmy`
 - [Threat model](docs/threat-model.md)
 - [Data, backups and upgrades](docs/data-and-backups.md)
 - [Roadmap, open questions, technical debt](docs/roadmap.md)
+- [Changelog](CHANGELOG.md) · [Security policy](SECURITY.md) · [Third-party notices](THIRD-PARTY-NOTICES.md)

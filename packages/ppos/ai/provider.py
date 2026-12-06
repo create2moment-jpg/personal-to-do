@@ -111,7 +111,10 @@ class _HttpProvider:
                 f"model server returned HTTP {exc.code}{hint}: {exc.read()[:200]!r}"
             ) from exc
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
-            raise AIUnavailableError(f"cannot reach the model at {self.base_url}: {exc}") from exc
+            raise AIUnavailableError(
+                f"cannot reach the model at {self.base_url} — is your local model server "
+                "(llama.cpp, Ollama, …) running?"
+            ) from exc
         except ValueError as exc:
             raise AIUnavailableError(f"{self.base_url}{path} did not answer with JSON") from exc
 
@@ -324,7 +327,10 @@ class OpenAICompatibleProvider(_HttpProvider):
                 f"model server returned HTTP {exc.code}{hint}: {exc.read()[:200]!r}"
             ) from exc
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
-            raise AIUnavailableError(f"cannot reach the model at {self.base_url}: {exc}") from exc
+            raise AIUnavailableError(
+                f"cannot reach the model at {self.base_url} — is your local model server "
+                "(llama.cpp, Ollama, …) running?"
+            ) from exc
 
     def embed(self, texts: list[str], model: str) -> list[list[float]]:
         """Vectors from the server's /embeddings endpoint (llama.cpp needs --embeddings)."""

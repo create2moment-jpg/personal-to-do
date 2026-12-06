@@ -15,13 +15,14 @@ import { useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "framer-motion";
 import { ListChecks, Search } from "lucide-react";
 import { type ReactNode, useMemo, useState } from "react";
+import "../styles/planning.css";
 import { toast } from "sonner";
 import { SortableTaskCard, TaskCard } from "../components/TaskCard";
 import { StatusDot } from "../components/primitives";
 import { api } from "../lib/api";
 import { columnCoordinates, inputAwareCollision } from "../lib/dnd";
 import { dropOutsideBoard } from "../lib/drop";
-import { invalidateTasks, useCreateTask, useProjects, useSettings, useTasks } from "../lib/queries";
+import { invalidateTasks, useDebounced, useProjects, useSettings, useTaskCount, useTasks, useToggleDone } from "../lib/queries";
 import type { Task, TaskStatus } from "../lib/types";
 import { useUi } from "../lib/ui-store";
 import { cx, formatMinutes, isoDay, positionBetween } from "../lib/util";
@@ -34,6 +35,8 @@ const COLUMNS: { status: TaskStatus; label: string; empty: string }[] = [
   { status: "blocked", label: "Blocked", empty: "Nothing waiting. Nice." },
   { status: "done", label: "Completed", empty: "Nothing completed in this period" },
 ];
+const LOAD = 600; // tasks fetched per column; the rest is reachable through the filter
+const SHOW = 150; // cards drawn per column until "Show more"
 const DONE_RANGES: [string, number | null][] = [
   ["7 days", 7],
   ["30 days", 30],
@@ -44,19 +47,45 @@ const DONE_RANGES: [string, number | null][] = [
 export function BoardView() {
   const ui = useUi();
   const qc = useQueryClient();
-  const create = useCreateTask();
   const { data: projects = [] } = useProjects();
   const { data: settings } = useSettings();
-  const lists = {
-    backlog: useTasks({ status: "backlog", top_level: true }).data,
-    planned: useTasks({ status: "planned", top_level: true }).data,
-    in_progress: useTasks({ status: "in_progress", top_level: true }).data,
-    blocked: useTasks({ status: "blocked", top_level: true }).data,
-    done: useTasks({ status: "done", top_level: true, limit: 1000 }).data,
-  } as Record<TaskStatus, Task[] | undefined>;
   const [q, setQ] = useState("");
   const [project, setProject] = useState("");
   const [doneDays, setDoneDays] = useState<number | null>(7);
+  // Search, project and the completed range are applied by the server, so no column is cut off
+  // at an arbitrary size; the counts in the headers are the true totals.
+  const needle = useDebounced(q.trim());
+  const doneSince = useMemo(() => {
+    if (!doneDays) return undefined;
+    const d = new Date();
+    d.setHours(0, 0, 0, 0);
+    return new Date(d.getTime() - doneDays * 86_400_000).toISOString();
+  }, [doneDays]);
+  const base = { top_level: true, project_id: project || undefined, q: needle || undefined };
+  const spec: Record<TaskStatus, Parameters<typeof useTasks>[0]> = {
+    backlog: { ...base, status: "backlog", order: "priority", limit: LOAD },
+    planned: { ...base, status: "planned", limit: LOAD },
+    in_progress: { ...base, status: "in_progress", limit: LOAD },
+    blocked: { ...base, status: "blocked", limit: LOAD },
+    done: { ...base, status: "done", completed_since: doneSince, limit: LOAD },
+  };
+  const countOf = (status: TaskStatus) => ({ ...spec[status], limit: undefined, order: undefined });
+  const lists: Record<TaskStatus, Task[] | undefined> = {
+    backlog: useTasks(spec.backlog).data,
+    planned: useTasks(spec.planned).data,
+    in_progress: useTasks(spec.in_progress).data,
+    blocked: useTasks(spec.blocked).data,
+    done: useTasks(spec.done).data,
+  };
+  const totals: Record<TaskStatus, number | undefined> = {
+    backlog: useTaskCount(countOf("backlog")).data,
+    planned: useTaskCount(countOf("planned")).data,
+    in_progress: useTaskCount(countOf("in_progress")).data,
+    blocked: useTaskCount(countOf("blocked")).data,
+    done: useTaskCount(countOf("done")).data,
+  };
+  const toggleDone = useToggleDone();
+  const [shown, setShown] = useState<Record<string, number>>({});
   const [optimistic, setOptimistic] = useState<Record<string, { status: TaskStatus; position: number }>>({});
   const [active, setActive] = useState<Task | null>(null);
   const [over, setOver] = useState<string | null>(null);
@@ -65,16 +94,11 @@ export function BoardView() {
   const fallback = settings?.default_task_minutes ?? 30;
 
   const columns = useMemo(() => {
-    const since = doneDays ? Date.now() - doneDays * 86_400_000 : 0;
-    const needle = q.trim().toLowerCase();
     const all = Object.values(lists).flatMap((l) => l ?? []);
     const out = Object.fromEntries(COLUMNS.map((c) => [c.status, [] as Task[]])) as Record<TaskStatus, Task[]>;
     for (const raw of all) {
       const o = optimistic[raw.id];
       const t = o ? { ...raw, ...o } : raw;
-      if (project && t.project_id !== project) continue;
-      if (needle && !`${t.title} ${t.tags.join(" ")}`.toLowerCase().includes(needle)) continue;
-      if (t.status === "done" && since && (!t.completed_at || Date.parse(t.completed_at) < since)) continue;
       out[t.status].push(t);
     }
     for (const c of COLUMNS) {
@@ -84,7 +108,7 @@ export function BoardView() {
     }
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lists.backlog, lists.planned, lists.in_progress, lists.blocked, lists.done, q, project, doneDays, optimistic]);
+  }, [lists.backlog, lists.planned, lists.in_progress, lists.blocked, lists.done, optimistic]);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -158,11 +182,13 @@ export function BoardView() {
         <div className="all-board">
           {COLUMNS.map(({ status, label, empty }) => {
             const tasks = columns[status];
+            const total = Math.max(totals[status] ?? tasks.length, tasks.length);
+            const limit = shown[status] ?? SHOW;
             const mins = tasks.reduce((s, t) => s + (t.estimate_minutes ?? (status === "done" ? 0 : fallback)), 0);
             return (
               <Column key={status} id={status} label={label} active={over === status && active?.status !== status}>
                 <div className="column-head">
-                  <StatusDot status={status} /> {label} <span className="count">{tasks.length}</span>
+                  <StatusDot status={status} /> {label} <span className="count">{total}</span>
                   {mins > 0 && <span className="mins" title={status === "done" ? "Estimated time of completed work" : "Estimated time (tasks without an estimate use your default)"}>{formatMinutes(mins)}</span>}
                 </div>
                 {status === "done" && (
@@ -176,16 +202,21 @@ export function BoardView() {
                 )}
                 <SortableContext id={status} items={tasks.map((t) => t.id)} strategy={verticalListSortingStrategy}>
                   <AnimatePresence initial={false}>
-                    {tasks.slice(0, 150).map((t) => (
+                    {tasks.slice(0, limit).map((t) => (
                       <motion.div key={t.id} layout="position" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, scale: 0.96 }} transition={{ duration: 0.18 }}>
-                        <SortableTaskCard containerId={status} task={t} project={t.project_id ? projectById.get(t.project_id) : undefined} onOpen={ui.openTask} showSchedule={status !== "backlog"} />
+                        <SortableTaskCard containerId={status} task={t} project={t.project_id ? projectById.get(t.project_id) : undefined} onOpen={ui.openTask} showSchedule={status !== "backlog"} onToggleDone={toggleDone} />
                       </motion.div>
                     ))}
                   </AnimatePresence>
                 </SortableContext>
-                {tasks.length > 150 && <div className="column-empty">+{tasks.length - 150} more — narrow with the filter</div>}
+                {tasks.length > limit && (
+                  <button className="btn sm ghost show-more" onClick={() => setShown((m) => ({ ...m, [status]: limit + SHOW }))}>
+                    Show {Math.min(SHOW, tasks.length - limit)} more
+                  </button>
+                )}
+                {tasks.length <= limit && total > tasks.length && <div className="column-empty">+{total - tasks.length} more not loaded — narrow with the filter</div>}
                 {!loading && tasks.length === 0 && <div className="column-empty">{empty}</div>}
-                {status === "backlog" && <AddRow placeholder="Add to backlog — e.g. Draft ADR ~1h" onAdd={(title, est) => create.mutateAsync({ title, estimate_minutes: est, project_id: project || null })} />}
+                {status === "backlog" && <AddRow placeholder="Add to backlog (~1h)" defaults={{ project_id: project || null }} />}
               </Column>
             );
           })}

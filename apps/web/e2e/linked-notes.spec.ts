@@ -27,6 +27,7 @@ test("linked notes: [[autocomplete]], click to open, backlinks, rename updates l
 
   // rename: links elsewhere follow
   await page.locator(".doc-title").fill("Zeta search design");
+  await page.locator(".doc-title").press("Enter"); // the title is committed (and links rewritten) on Enter or blur, not while typing
   await expect(page.locator("[data-sonner-toast]", { hasText: "Updated links in 2 notes" })).toBeVisible({ timeout: 8000 });
   await expect.poll(async () => (await (await request.get(`/api/notes/${source.id}`)).json()).body as string).toContain("Zeta search design");
 

@@ -41,6 +41,7 @@ class Note:
     locked: bool = False  # body (and history) encrypted with the lock password
     sealed: bool = False  # locked and not unlocked right now: body is hidden (not stored)
     starred: bool = False  # shown at the top of the notes list (B-041)
+    rev: int = 0  # bumped by every save; saves based on an older revision are refused
 
     def __post_init__(self) -> None:
         self.title = " ".join(self.title.split()) or "Untitled"

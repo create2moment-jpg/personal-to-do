@@ -62,7 +62,10 @@ def get_config(c: ContainerDep) -> dict[str, object]:
 @router.put("/config")
 def apply_config(body: ApplyIn, c: ContainerDep) -> dict[str, object]:
     c.ai.apply(body.to_config(), api_key=body.api_key, clear_key=body.clear_key)
-    return _state(c)
+    state = _state(c)
+    # saved either way; say honestly whether the server answers right now
+    state["reachable"] = c.ai.reachable() if c.ai.name != "none" else False
+    return state
 
 
 @router.post("/test")

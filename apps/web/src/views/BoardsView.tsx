@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlignCenterHorizontal,
   AlignCenterVertical,
@@ -28,6 +28,7 @@ import {
   ListTodo,
   Map as MapIcon,
   Maximize,
+  MoreHorizontal,
   Presentation,
   Search,
   Minus,
@@ -54,9 +55,10 @@ import { toast } from "sonner";
 import { EmptyState } from "../components/primitives";
 import { ApiError, api } from "../lib/api";
 import { ensureUnlocked, onUnlocked, requestUnlock } from "../lib/lock";
-import { type BoardItem, type BoardMeta, type CardRef, DEFAULT_SIZE, PALETTE, align, bounds, distribute, isPinned, place, tidy, center, edgePoint, fill, inside, newId, snap, strokeToItem, findItems, fitBox, slideArea, slides, PIN, commentAnchor, addKanbanColumn, addMindNode, cardsIn, isKanbanColumn, kanbanDrop, mindMapLayout, newKanban, visibleBox, commentsOf, isBox, isVotable, itemText, formatTable, parseTable, resizedTable, tableFromPaste, openComments, totalVotes, votesOf } from "../lib/board";
+import { MAX_TEXT, clampItem, simplifyStroke, type BoardItem, type BoardMeta, type CardRef, DEFAULT_SIZE, PALETTE, align, bounds, distribute, isPinned, place, tidy, center, edgePoint, fill, inside, newId, snap, strokeToItem, findItems, fitBox, slideArea, slides, PIN, commentAnchor, addKanbanColumn, addMindNode, cardsIn, isKanbanColumn, kanbanDrop, mindMapLayout, newKanban, visibleBox, commentsOf, isBox, isVotable, itemText, formatTable, parseTable, resizedTable, tableFromPaste, openComments, totalVotes, votesOf } from "../lib/board";
 import { type CellMove, type CellPos, TableBody } from "../components/boardTable";
 import { CommentPin, CommentPopover, CommentsPanel, VoteBadge, VoteBanner } from "../components/boardComments";
+import { BoardSync, applyOutbox, patchOf, saveOutbox, takeOutbox, type SaveStatus, type SendError } from "../lib/boardSync";
 import { exportPdf, exportPng, exportSvg, FindBar, Minimap, PresentBar } from "../components/boardExtras";
 import { invalidateTasks } from "../lib/queries";
 import { useUi } from "../lib/ui-store";
@@ -76,6 +78,12 @@ const TOOLS: { id: Tool; label: string; key: string; icon: typeof Square }[] = [
   { id: "table", label: "Table", key: "B", icon: TableIcon },
 ];
 
+const EXPORTS = [
+  ["PNG image", exportPng],
+  ["SVG (vector)", exportSvg],
+  ["PDF: one page per frame", exportPdf],
+] as const;
+
 /** Boards: a list of whiteboards, or one board's canvas. */
 export function BoardsView({ boardId }: { boardId?: string }) {
   return boardId ? <BoardCanvas key={boardId} boardId={boardId} /> : <BoardList />;
@@ -87,7 +95,13 @@ function BoardList() {
   const { data: boards = [] } = useQuery({ queryKey: ["boards"], queryFn: api.boards });
   const { data: templates = {} } = useQuery({ queryKey: ["board-templates"], queryFn: api.boardTemplates, staleTime: Infinity });
   const create = async (template: string) => {
-    const b = await api.createBoard({ template });
+    // a blank board gets a name that looks like a name ("Untitled board 3"), selected so typing replaces it
+    const b = await api.createBoard(template === "blank" ? { template, title: `Untitled board ${boards.length + 1}` } : { template });
+    try {
+      sessionStorage.setItem("ppos-board-new", b.id);
+    } catch {
+      /* only used to select the title */
+    }
     void qc.invalidateQueries({ queryKey: ["boards"] });
     ui.navigate("boards", b.id);
   };
@@ -150,7 +164,7 @@ function BoardList() {
         </EmptyState>
       ) : (
         <div className="board-grid">
-          {boards.map((b) => (
+          {boards.filter((b) => !deleting.has(b.id)).map((b) => (
             <button key={b.id} className="card board-tile" onClick={() => ui.navigate("boards", b.id)}>
               <strong>
                 {b.locked && <Lock size={13} aria-label="Locked" />} {b.emoji ? `${b.emoji} ` : ""}
@@ -166,6 +180,48 @@ function BoardList() {
     </div>
   );
 }
+
+/** Copied items: kept across boards (and put on the system clipboard as plain text). */
+let boardClip: BoardItem[] = [];
+
+/** Boards waiting out their undo window before they are really deleted. */
+const deleting = new Map<string, ReturnType<typeof setTimeout>>();
+const UNDO_MS = 8000;
+
+/** Delete a board after a few seconds, unless "Undo" is pressed (the files go with it once it is really gone). */
+function deleteBoardWithUndo(qc: QueryClient, id: string, title: string) {
+  const refresh = () => void qc.invalidateQueries({ queryKey: ["boards"] });
+  deleting.set(
+    id,
+    setTimeout(() => {
+      api
+        .deleteBoard(id)
+        .catch((e: Error) => toast.error(`Could not delete the board: ${e.message}`))
+        .finally(() => {
+          deleting.delete(id);
+          refresh();
+        });
+    }, UNDO_MS),
+  );
+  qc.setQueryData<BoardMeta[]>(["boards"], (old) => old?.filter((b) => b.id !== id));
+  toast(`Deleted “${title}”`, {
+    description: "Its pictures are removed with it.",
+    duration: UNDO_MS,
+    action: {
+      label: "Undo",
+      onClick: () => {
+        clearTimeout(deleting.get(id));
+        deleting.delete(id);
+        refresh();
+      },
+    },
+  });
+}
+if (typeof window !== "undefined")
+  window.addEventListener("pagehide", () => {
+    // leaving within the undo window: the delete was meant, so finish it
+    for (const id of deleting.keys()) void fetch(`/api/boards/${id}`, { method: "DELETE", keepalive: true }).catch(() => undefined);
+  });
 
 type Drag =
   | { mode: "move"; start: { x: number; y: number }; origin: Map<string, { x: number; y: number }>; moved: boolean }
@@ -199,14 +255,21 @@ function BoardCanvas({ boardId }: { boardId: string }) {
   const [cardPicker, setCardPicker] = useState(false);
   const [penColor, setPenColor] = useState("#3b3b45");
   const imageInput = useRef<HTMLInputElement>(null);
-  const [saveState, setSaveState] = useState<"saved" | "dirty" | "saving" | "error">("saved");
+  const [saveState, setSaveStateRaw] = useState<SaveStatus>("saved");
+  const saveStateRef = useRef<SaveStatus>("saved");
+  const setSaveState = (s: SaveStatus) => {
+    saveStateRef.current = s;
+    setSaveStateRaw(s);
+  };
   const stage = useRef<HTMLDivElement>(null);
   const space = useRef(false);
   const history = useRef<{ undo: BoardItem[][]; redo: BoardItem[][] }>({ undo: [], redo: [] });
-  const pending = useRef<{ up: Set<string>; del: Set<string> }>({ up: new Set(), del: new Set() });
   const itemsRef = useRef(items);
   itemsRef.current = items;
-  const clipboard = useRef<BoardItem[]>([]);
+  const clipboard = useRef<BoardItem[]>(boardClip);
+  const setClip = (c: BoardItem[]) => {
+    clipboard.current = boardClip = c;
+  };
 
   // ---- comments and dot-voting (B-045)
   const [openComment, setOpenComment] = useState<string | null>(null);
@@ -231,6 +294,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
   });
   const [presenting, setPresenting] = useState<number | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [screen, setScreen] = useState({ w: 800, h: 600 });
   const savedVp = useRef<{ x: number; y: number; zoom: number } | null>(null);
   const presentingRef = useRef(presenting);
@@ -301,76 +365,196 @@ function BoardCanvas({ boardId }: { boardId: string }) {
 
   // ---- load
   const [lockedOut, setLockedOut] = useState(false);
-  const load = useCallback(async () => {
-    let r: Awaited<ReturnType<typeof api.board>>;
-    try {
-      r = await api.board(boardId);
-    } catch (e) {
-      if (e instanceof ApiError && e.status === 423) return setLockedOut(true);
-      throw e;
-    }
-    setLockedOut(false);
-    setMeta(r.board);
-    setItems(r.items);
-    setRefs(r.refs);
-    const v = r.board.viewport;
-    if (v && v.zoom) setVp({ x: v.x ?? 0, y: v.y ?? 0, zoom: v.zoom });
-  }, [boardId]);
+  const load = useCallback(
+    async (opts: { keepView?: boolean } = {}) => {
+      let r: Awaited<ReturnType<typeof api.board>>;
+      try {
+        r = await api.board(boardId);
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 423) return setLockedOut(true);
+        throw e;
+      }
+      setLockedOut(false);
+      let loaded = r.items;
+      const sync = syncRef.current;
+      sync.reset(loaded, r.board.version);
+      sync.up = new Set();
+      sync.del = new Set();
+      // edits that were still unsaved when this page was last closed come back on top of the server copy
+      const box = r.board.locked ? null : takeOutbox(boardId);
+      if (box && (box.up.length || box.del.length)) {
+        loaded = applyOutbox(loaded, box);
+        for (const i of box.up) sync.up.add(i.id);
+        for (const id of box.del) sync.del.add(id);
+        toast("Restored your last edits", { description: "They were not yet saved when the page closed." });
+      }
+      itemsRef.current = loaded;
+      setMeta(r.board);
+      setItems(loaded);
+      setRefs(r.refs);
+      if (sync.dirty) {
+        setSaveState("dirty");
+        flushRef.current();
+      }
+      const v = r.board.viewport;
+      if (!opts.keepView && v && v.zoom) setVp({ x: v.x ?? 0, y: v.y ?? 0, zoom: v.zoom });
+    },
+    [boardId],
+  );
   useEffect(() => {
     load().catch((e: Error) => toast.error(e.message));
   }, [load]);
+  // a new blank board: select its name so typing replaces it
+  useEffect(() => {
+    if (!meta) return;
+    try {
+      if (sessionStorage.getItem("ppos-board-new") === boardId) {
+        sessionStorage.removeItem("ppos-board-new");
+        const t = document.querySelector<HTMLInputElement>(".board-title");
+        t?.focus();
+        t?.select();
+      }
+    } catch {
+      /* optional nicety */
+    }
+  }, [meta, boardId]);
 
-  // ---- save (batched; saves run one after another, in order)
-  const inFlight = useRef<Promise<void>>(Promise.resolve());
-  const flush = useMemo(
-    () =>
-      debounce(() => {
-        inFlight.current = inFlight.current.then(async () => {
-          const { up, del } = pending.current;
-          if (!up.size && !del.size) return;
-          pending.current = { up: new Set(), del: new Set() };
-          const byId = new Map(itemsRef.current.map((i) => [i.id, i]));
-          const upserts = [...up].map((id) => byId.get(id)).filter((i): i is BoardItem => !!i);
-          setSaveState("saving");
-          try {
-            await api.boardChanges(boardId, upserts, [...del].filter((id) => !byId.has(id)));
-            const more = pending.current.up.size + pending.current.del.size > 0;
-            setSaveState(more ? "dirty" : "saved");
+  // ---- save (batched; saves run one after another, in order; one bad item never blocks the rest)
+  const flushRef = useRef<() => void>(() => undefined);
+  const retryTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const syncRef = useRef<BoardSync>(null as unknown as BoardSync);
+  if (!syncRef.current || (syncRef.current as BoardSync & { board?: string }).board !== boardId) {
+    const s = new BoardSync(
+      (upserts, deletes) => api.boardChanges(boardId, upserts, deletes),
+      () => itemsRef.current,
+      {
+        status: (st) => {
+          setSaveState(st);
+          if (st === "saved") {
+            saveOutbox(boardId, [], []);
             void qc.invalidateQueries({ queryKey: ["boards"] });
-          } catch (e) {
-            // keep the changes so they are sent again (e.g. after unlocking)
-            for (const id of up) pending.current.up.add(id);
-            for (const id of del) pending.current.del.add(id);
-            setSaveState("error");
-            if (!(e instanceof ApiError && e.status === 423)) toast.error(`Board not saved: ${(e as Error).message}`);
           }
-        });
-      }, 500),
-    [boardId, qc],
-  );
+        },
+        conflict: (current) => {
+          // another tab changed these: show their version and say so
+          const theirs = new Map(current.map((i) => [i.id, i]));
+          const have = new Set(itemsRef.current.map((i) => i.id));
+          const merged = [...itemsRef.current.map((i) => theirs.get(i.id) ?? i), ...current.filter((i) => !have.has(i.id))];
+          itemsRef.current = merged;
+          setItems(merged);
+          history.current = { undo: [], redo: [] }; // older snapshots would bring old text back
+          toast("Changed in another tab", { description: `${current.length} item${current.length === 1 ? " was" : "s were"} edited elsewhere, so the latest text is shown. Your other changes were saved.`, duration: 10_000 });
+        },
+        dropped: (ids) => {
+          const gone = new Set(ids);
+          const next = itemsRef.current.filter((i) => !gone.has(i.id));
+          itemsRef.current = next;
+          setItems(next);
+        },
+        rejected: (list) => toast.error(`${list.length} item${list.length === 1 ? " was" : "s were"} not saved`, { description: list[0]!.reason, duration: 15_000 }),
+        failed: (e: SendError) => {
+          if (e.status === 423) return; // the unlock dialog is already open
+          if (e.status === 401) toast.error("Board not saved", { description: "Your session with the local app expired — reload the page." });
+          else toast.error(`Board not saved: ${e.message}`, { description: "It will be tried again in a few seconds." });
+          clearTimeout(retryTimer.current);
+          retryTimer.current = setTimeout(() => flushRef.current(), 6000);
+        },
+      },
+    );
+    (s as BoardSync & { board?: string }).board = boardId;
+    syncRef.current = s;
+  }
+  const sync = syncRef.current;
+  const flush = useMemo(() => debounce(() => void sync.settle(), 400), [sync]);
+  flushRef.current = () => void sync.settle();
   /** Send what is pending and wait until every save has landed. */
   const settle = useCallback(async () => {
     flush.flush();
-    await inFlight.current;
-  }, [flush]);
+    await sync.settle();
+  }, [flush, sync]);
   useEffect(() => () => flush.flush(), [flush]);
   useEffect(() => onUnlocked(() => (lockedOut ? void load() : flush())), [flush, load, lockedOut]);
-  // Closing the tab or reloading: send what is pending with a request that outlives the page.
+  // Leaving (reload, closing, switching away): keep a copy in this browser, then send with a request that outlives the page.
   useEffect(() => {
     const onLeave = () => {
-      const { up, del } = pending.current;
-      if (!up.size && !del.size) return;
+      if (!sync.dirty && saveStateRef.current !== "saving") return;
       const byId = new Map(itemsRef.current.map((i) => [i.id, i]));
-      const body = JSON.stringify({
-        upserts: [...up].map((id) => byId.get(id)).filter(Boolean),
-        deletes: [...del].filter((id) => !byId.has(id)),
-      });
-      pending.current = { up: new Set(), del: new Set() };
-      void fetch(`/api/boards/${boardId}/changes`, { method: "POST", headers: { "Content-Type": "application/json" }, body, keepalive: true });
+      const ids = new Set([...sync.up, ...sync.sending]);
+      const ups = [...ids].map((id) => byId.get(id)).filter((i): i is BoardItem => !!i);
+      const dels = [...sync.del].filter((id) => !byId.has(id));
+      if (!meta?.locked) saveOutbox(boardId, ups, dels);
+      try {
+        void fetch(`/api/boards/${boardId}/changes`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ upserts: ups.map((i) => patchOf(i, sync.baseOf(i.id))), deletes: dels }), keepalive: true }).catch(() => undefined);
+      } catch {
+        /* the outbox copy restores it on the next visit */
+      }
+    };
+    const onHide = () => document.visibilityState === "hidden" && onLeave();
+    const onBack = () => document.visibilityState === "visible" && saveStateRef.current === "saved" && saveOutbox(boardId, [], []);
+    const onBefore = (e: BeforeUnloadEvent) => {
+      if (saveStateRef.current === "saved") return;
+      onLeave();
+      e.preventDefault(); // the browser asks "leave site?" while changes are not yet on the server
+      e.returnValue = "";
     };
     window.addEventListener("pagehide", onLeave);
-    return () => window.removeEventListener("pagehide", onLeave);
-  }, [boardId]);
+    window.addEventListener("beforeunload", onBefore);
+    document.addEventListener("visibilitychange", onHide);
+    document.addEventListener("visibilitychange", onBack);
+    return () => {
+      window.removeEventListener("pagehide", onLeave);
+      window.removeEventListener("beforeunload", onBefore);
+      document.removeEventListener("visibilitychange", onHide);
+      document.removeEventListener("visibilitychange", onBack);
+    };
+  }, [boardId, sync, meta?.locked]);
+  // Another tab or window may have changed this board: look now and then, and when this tab is shown again.
+  const busy = useRef(false);
+  busy.current = !!drag || !!editing || !!cell || presenting !== null;
+  useEffect(() => {
+    if (lockedOut) return;
+    let stop = false;
+    const check = async () => {
+      if (stop || document.visibilityState !== "visible" || sync.dirty || saveStateRef.current !== "saved" || busy.current) return;
+      try {
+        const r = await api.boardRevision(boardId);
+        if (!stop && sync.version && r.version !== sync.version && !sync.dirty && !busy.current) await load({ keepView: true });
+      } catch {
+        /* offline: the connection banner says so */
+      }
+    };
+    const t = setInterval(() => void check(), 8000);
+    const onShow = () => void check();
+    document.addEventListener("visibilitychange", onShow);
+    window.addEventListener("focus", onShow);
+    return () => {
+      stop = true;
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", onShow);
+      window.removeEventListener("focus", onShow);
+    };
+  }, [boardId, lockedOut, load, sync]);
+  // The lock timed out while this board is open: wipe the decrypted content and show the locked panel.
+  const { data: lock } = useQuery({ queryKey: ["lock"], queryFn: api.lockStatus, refetchInterval: meta?.locked ? 5000 : 15_000, staleTime: 2000 });
+  const lockedNow = !!meta?.locked && !!lock && lock.configured && !lock.unlocked;
+  useEffect(() => {
+    if (!lockedNow) return;
+    if (sync.dirty) toast.error("Board locked", { description: "The last edits could not be saved before the lock closed." });
+    sync.up = new Set();
+    sync.del = new Set();
+    itemsRef.current = [];
+    history.current = { undo: [], redo: [] };
+    setClip([]);
+    setItems([]);
+    setRefs({});
+    setSel(new Set());
+    setEditing(null);
+    setCellBoth(null);
+    setOpenComment(null);
+    setFinder(null);
+    setSaveState("saved");
+    setLockedOut(true);
+  }, [lockedNow]); // eslint-disable-line react-hooks/exhaustive-deps
   const saveViewport = useMemo(() => debounce((v: { x: number; y: number; zoom: number }) => void api.updateBoard(boardId, { viewport: v }).catch(() => undefined), 1200), [boardId]);
   useEffect(() => {
     if (presentingRef.current === null) saveViewport(vp); // slides do not move the saved view
@@ -386,19 +570,27 @@ function BoardCanvas({ boardId }: { boardId: string }) {
         history.current.redo = [];
       }
       const prevById = new Map(prev.map((i) => [i.id, i]));
+      let cut = 0;
+      // the server takes at most MAX_TEXT characters per item: never queue something it would refuse
+      next = next.map((i) => {
+        if (prevById.get(i.id) === i || i.text.length <= MAX_TEXT) return i;
+        cut++;
+        return clampItem(i).item;
+      });
+      if (cut) toast.warning("Text shortened", { description: `Items can hold ${MAX_TEXT.toLocaleString()} characters; the rest was cut off.` });
       const nextIds = new Set(next.map((i) => i.id));
-      for (const i of next) if (prevById.get(i.id) !== i) pending.current.up.add(i.id);
-      for (const i of prev) if (!nextIds.has(i.id)) pending.current.del.add(i.id);
+      for (const i of next) if (prevById.get(i.id) !== i) sync.up.add(i.id);
+      for (const i of prev) if (!nextIds.has(i.id)) sync.del.add(i.id);
       // arrows whose ends are gone go too
       // and so do comments attached to an item that is gone
       const filtered = next.filter((i) => (i.kind !== "connector" || (nextIds.has(i.from_id ?? "") && nextIds.has(i.to_id ?? ""))) && (i.kind !== "comment" || !i.to_id || nextIds.has(i.to_id)));
-      for (const i of next) if (!filtered.includes(i)) pending.current.del.add(i.id);
+      for (const i of next) if (!filtered.includes(i)) sync.del.add(i.id);
       itemsRef.current = filtered;
       setItems(filtered);
       setSaveState("dirty");
       flush();
     },
-    [flush],
+    [flush, sync],
   );
   const update = (ids: Set<string> | string[], patch: Partial<BoardItem> | ((i: BoardItem) => Partial<BoardItem>)) => {
     const set = new Set(ids);
@@ -705,7 +897,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
     setDrag(null);
     if (!d) return;
     if (d.mode === "move" && d.moved) {
-      for (const id of d.origin.keys()) pending.current.up.add(id);
+      for (const id of d.origin.keys()) sync.up.add(id);
       setSaveState("dirty");
       // a card dropped in a kanban column snaps into its stack (part of the same undo step as the move)
       const snapped = kanbanDrop(itemsRef.current, d.origin);
@@ -713,7 +905,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
       flush();
     } else if (d.mode === "resize") {
       history.current.undo.push(itemsRef.current.map((i) => (i.id === d.id ? { ...i, w: d.box.w, h: d.box.h } : i)));
-      pending.current.up.add(d.id);
+      sync.up.add(d.id);
       setSaveState("dirty");
       flush();
     } else if (d.mode === "marquee") {
@@ -726,7 +918,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
       }
     } else if (d.mode === "pen") {
       if (d.points.length < 2) return;
-      const s = strokeToItem(d.points.slice(0, 2000));
+      const s = strokeToItem(simplifyStroke(d.points, 400, 0.8 / vp.zoom));
       const item: BoardItem = { id: newId(), kind: "drawing", ...s, z: topZ(), color: penColor, style: { vw: s.w, vh: s.h, stroke: 3 }, ref_type: null, ref_id: null, from_id: null, to_id: null };
       commit([...items, item]);
     } else if (d.mode === "link") {
@@ -817,7 +1009,9 @@ function BoardCanvas({ boardId }: { boardId: string }) {
         e.preventDefault();
         setSel(new Set(items.filter(isBox).map((i) => i.id)));
       } else if (mod && k === "c" && sel.size) {
-        clipboard.current = items.filter((i) => sel.has(i.id));
+        setClip(items.filter((i) => sel.has(i.id)));
+        const words = boardClip.map((i) => i.text).filter((t) => t && !/^\d+(\.\d+)?,/.test(t)).join("\n");
+        if (words) void navigator.clipboard?.writeText(words).catch(() => undefined); // also paste-able into a note or email
       } else if (mod && (k === "v" || k === "d") && (k === "d" ? sel.size : clipboard.current.length)) {
         e.preventDefault();
         duplicate(k === "d" ? items.filter((i) => sel.has(i.id)) : clipboard.current);
@@ -870,9 +1064,10 @@ function BoardCanvas({ boardId }: { boardId: string }) {
     await settle(); // a late save must not turn the new card back into a sticky
     try {
       await api.boardItemToTask(boardId, id);
-      await load();
+      await load({ keepView: true });
+      history.current = { undo: [], redo: [] }; // the task now exists on the server: undo must not leave it behind
       invalidateTasks(qc);
-      toast.success("Sticky turned into a task", { description: "It stays on the board as a live card." });
+      toast.success("Sticky turned into a task", { description: "It stays on the board as a live card. Delete the task from the task list to undo this." });
     } catch (e) {
       toast.error((e as Error).message);
     }
@@ -911,9 +1106,11 @@ function BoardCanvas({ boardId }: { boardId: string }) {
       }
       const pasted = e.clipboardData?.getData("text/plain") ?? "";
       // A table copied from a spreadsheet or written in Markdown becomes one table.
-      const grid = tableFromPaste(pasted);
-      if (grid) {
+      const pastedTable = tableFromPaste(pasted);
+      if (pastedTable) {
+        const grid = pastedTable.rows;
         e.preventDefault();
+        if (pastedTable.cutRows || pastedTable.cutCols) toast.warning("Table cut to fit", { description: `A table holds 50 rows and 12 columns: ${pastedTable.cutRows ? `${pastedTable.cutRows} row(s)` : ""}${pastedTable.cutRows && pastedTable.cutCols ? " and " : ""}${pastedTable.cutCols ? `${pastedTable.cutCols} column(s)` : ""} were left out.` });
         const r = stage.current!.getBoundingClientRect();
         const c = toWorld(r.left + r.width / 2, r.top + r.height / 2);
         const w = Math.min(960, Math.max(240, grid[0]!.length * 120));
@@ -924,11 +1121,11 @@ function BoardCanvas({ boardId }: { boardId: string }) {
         return;
       }
       // Text (e.g. a list copied from Miro, a doc or an email): one sticky per line, in a grid.
-      const lines = pasted
+      const allLines = pasted
         .split(/\r?\n/)
         .map((l) => l.replace(/^\s*(?:[-*•]|\d+[.)]|\[[ xX]\])\s+/, "").trim())
-        .filter(Boolean)
-        .slice(0, 200);
+        .filter(Boolean);
+      const lines = allLines.slice(0, 200);
       if (!lines.length) return;
       e.preventDefault();
       const r = stage.current!.getBoundingClientRect();
@@ -941,10 +1138,12 @@ function BoardCanvas({ boardId }: { boardId: string }) {
       const made: BoardItem[] = lines.map((text, n) => ({ id: newId(), kind: "sticky", x: x0 + (n % cols) * (w + 20), y: y0 + Math.floor(n / cols) * (h + 20), w, h, z: z++, text: text.slice(0, 10_000), color: "yellow", style: {}, ref_type: null, ref_id: null, from_id: null, to_id: null }));
       commit([...itemsRef.current, ...made]);
       setSel(new Set(made.map((i) => i.id)));
-      if (made.length > 1) toast.success(`${made.length} stickies added`);
+      if (allLines.length > lines.length) toast.warning(`${lines.length} of ${allLines.length} lines added`, { description: "A paste makes at most 200 stickies; paste the rest again." });
+      else if (made.length > 1) toast.success(`${made.length} stickies added`);
+      if (lines.some((l) => l.length > MAX_TEXT)) toast.warning("Long lines shortened", { description: `A sticky holds ${MAX_TEXT.toLocaleString()} characters.` });
     };
     // copying something in another app replaces what was copied on the board
-    const onBlur = () => (clipboard.current = []);
+    const onBlur = () => setClip([]);
     window.addEventListener("paste", onPaste);
     window.addEventListener("blur", onBlur);
     return () => {
@@ -989,6 +1188,32 @@ function BoardCanvas({ boardId }: { boardId: string }) {
   const openAt = openItem ? commentAnchor(openItem, items) : null;
   const openTarget = openItem?.to_id ? byId.get(openItem.to_id) : undefined;
 
+  const copyLink = async () => {
+    await navigator.clipboard.writeText(`[[board:${meta.title}]]`).catch(() => undefined);
+    toast.success("Link copied", { description: `Paste [[board:${meta.title}]] into any note.` });
+  };
+  const toggleLock = async () => {
+    await settle();
+    if (!(await ensureUnlocked())) return;
+    try {
+      const b = meta.locked ? await api.removeBoardLock(boardId) : await api.lockBoard(boardId);
+      setMeta(b);
+      void qc.invalidateQueries({ queryKey: ["boards"] });
+      toast.success(b.locked ? "Board locked" : "Lock removed");
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  };
+  const runExport = (fn: (typeof EXPORTS)[number][1]) => {
+    setExportOpen(false);
+    void fn(items, refs, meta.title).catch((e: Error) => toast.error(`Export failed: ${e.message}`));
+  };
+  const removeBoard = async () => {
+    await settle(); // nothing typed in the last moments is lost if the delete is undone
+    deleteBoardWithUndo(qc, boardId, meta.title);
+    ui.navigate("boards");
+  };
+
   return (
     <div className={cx("board-shell", presenting !== null && "presenting")}>
       <div className="board-top">
@@ -1002,41 +1227,90 @@ function BoardCanvas({ boardId }: { boardId: string }) {
           onBlur={(e) => e.target.value.trim() && e.target.value !== meta.title && void api.updateBoard(boardId, { title: e.target.value }).then((b) => setMeta(b))}
           onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
         />
-        <span className={cx("board-save", saveState)} aria-live="polite">
+        <span className={cx("board-save", saveState)} role="status" aria-live="polite">
           {saveState === "saved" ? "Saved" : saveState === "saving" ? "Saving…" : saveState === "dirty" ? "Unsaved changes…" : "Not saved"}
         </span>
-        <div style={{ marginLeft: "auto", display: "flex", gap: 4 }}>
-          <button
-            className="btn sm ghost"
-            title="Copy a link to paste into a note — the note then shows this board"
-            onClick={async () => {
-              await navigator.clipboard.writeText(`[[board:${meta.title}]]`).catch(() => undefined);
-              toast.success("Link copied", { description: `Paste [[board:${meta.title}]] into any note.` });
-            }}
-          >
-            <Copy /> Link for a note
+        <div className="board-actions">
+          <button className="btn sm ghost" aria-pressed={finder !== null} title="Find on this board — Ctrl+F" onClick={() => setFinder((f) => (f === null ? "" : null))}>
+            <Search /> <span className="lbl">Find</span>
           </button>
-          <button
-            className="btn sm ghost"
-            title={meta.locked ? "Store this board unencrypted again" : "Encrypt this board's text with your lock password; it is left out of search"}
-            onClick={async () => {
-              await settle();
-              if (!(await ensureUnlocked())) return;
-              try {
-                const b = meta.locked ? await api.removeBoardLock(boardId) : await api.lockBoard(boardId);
-                setMeta(b);
-                void qc.invalidateQueries({ queryKey: ["boards"] });
-                toast.success(b.locked ? "Board locked" : "Lock removed");
-              } catch (e) {
-                toast.error((e as Error).message);
-              }
-            }}
-          >
-            {meta.locked ? <LockOpen /> : <Lock />} {meta.locked ? "Remove lock" : "Lock"}
+          <button className="btn sm ghost" title="Present: each frame becomes a slide (← → to move, Esc to stop)" onClick={startPresent}>
+            <Presentation /> <span className="lbl">Present</span>
           </button>
-          <button className="btn sm ghost" onClick={() => imageInput.current?.click()} title="Add an image (or paste / drop one on the board)">
-            <ImagePlus /> Image
-          </button>
+          <span className="board-wide">
+            <button className="btn sm ghost" title="Copy a link to paste into a note — the note then shows this board" onClick={copyLink}>
+              <Copy /> Link for a note
+            </button>
+            <button className="btn sm ghost" title={meta.locked ? "Store this board unencrypted again" : "Encrypt this board's text with your lock password; it is left out of search"} onClick={() => void toggleLock()}>
+              {meta.locked ? <LockOpen /> : <Lock />} {meta.locked ? "Remove lock" : "Lock"}
+            </button>
+            <button className="btn sm ghost" onClick={() => imageInput.current?.click()} title="Add an image (or paste / drop one on the board)">
+              <ImagePlus /> Image
+            </button>
+            <button className="btn icon sm ghost" aria-label="Insert kanban" title="Insert kanban: three columns (To do, Doing, Done)" onClick={insertKanban}>
+              <Columns3 />
+            </button>
+            <button className="btn sm ghost" onClick={() => setCardPicker(true)} title="Add a live card for a task or note">
+              <Link2 /> Card
+            </button>
+            <button className="btn sm ghost" aria-pressed={commentsPanel} title="Your review comments on this board" onClick={() => setCommentsPanel((o) => !o)}>
+              <MessageSquare /> Comments {openCount}
+            </button>
+            <button className="btn sm ghost" aria-pressed={voting} title="Dot-voting for workshops: click items to add dots" onClick={toggleVoting}>
+              <Vote /> Vote
+            </button>
+            <span style={{ position: "relative" }}>
+              <button className="btn sm ghost" aria-expanded={exportOpen} onClick={() => setExportOpen((o) => !o)} title="Download the board">
+                <Download /> Export
+              </button>
+              {exportOpen && (
+                <div className="menu-pop" role="menu" aria-label="Export" onMouseLeave={() => setExportOpen(false)}>
+                  {EXPORTS.map(([label, fn]) => (
+                    <button key={label} role="menuitem" onClick={() => runExport(fn)}>
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </span>
+            <button className="btn icon sm ghost danger" aria-label="Delete board" onClick={removeBoard}>
+              <Trash2 />
+            </button>
+          </span>
+          <span className="board-narrow" style={{ position: "relative" }}>
+            <button className="btn sm ghost" aria-label="More board actions" aria-expanded={moreOpen} aria-haspopup="menu" onClick={() => setMoreOpen((o) => !o)}>
+              <MoreHorizontal /> <span className="lbl">More</span>
+            </button>
+            {moreOpen && (
+              <div className="menu-pop board-more" role="menu" aria-label="More board actions" onMouseLeave={() => setMoreOpen(false)}>
+                {(
+                  [
+                    ["Link for a note", copyLink],
+                    [meta.locked ? "Remove lock" : "Lock", () => void toggleLock()],
+                    ["Image", () => imageInput.current?.click()],
+                    ["Insert kanban", insertKanban],
+                    ["Card", () => setCardPicker(true)],
+                    [`Comments ${openCount}`, () => setCommentsPanel((o) => !o)],
+                    ["Vote", toggleVoting],
+                    ...EXPORTS.map(([label, fn]) => [`Export ${label}`, () => runExport(fn)] as const),
+                    ["Delete board", removeBoard],
+                  ] as const
+                ).map(([label, fn]) => (
+                  <button
+                    key={label}
+                    role="menuitem"
+                    className={label === "Delete board" ? "danger" : undefined}
+                    onClick={() => {
+                      setMoreOpen(false);
+                      fn();
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </span>
           <input
             ref={imageInput}
             type="file"
@@ -1049,63 +1323,6 @@ function BoardCanvas({ boardId }: { boardId: string }) {
               if (f) void placeImage(f);
             }}
           />
-          <button className="btn icon sm ghost" aria-label="Insert kanban" title="Insert kanban: three columns (To do, Doing, Done)" onClick={insertKanban}>
-            <Columns3 />
-          </button>
-          <button className="btn sm ghost" onClick={() => setCardPicker(true)} title="Add a live card for a task or note">
-            <Link2 /> Card
-          </button>
-          <button className="btn sm ghost" aria-pressed={commentsPanel} title="Your review comments on this board" onClick={() => setCommentsPanel((o) => !o)}>
-            <MessageSquare /> Comments {openCount}
-          </button>
-          <button className="btn sm ghost" aria-pressed={voting} title="Dot-voting for workshops: click items to add dots" onClick={toggleVoting}>
-            <Vote /> Vote
-          </button>
-          <button className="btn sm ghost" aria-pressed={finder !== null} title="Find on this board — Ctrl+F" onClick={() => setFinder((f) => (f === null ? "" : null))}>
-            <Search /> Find
-          </button>
-          <button className="btn sm ghost" title="Present: each frame becomes a slide (← → to move, Esc to stop)" onClick={startPresent}>
-            <Presentation /> Present
-          </button>
-          <span style={{ position: "relative" }}>
-            <button className="btn sm ghost" aria-expanded={exportOpen} onClick={() => setExportOpen((o) => !o)} title="Download the board">
-              <Download /> Export
-            </button>
-            {exportOpen && (
-              <div className="menu-pop" role="menu" aria-label="Export" onMouseLeave={() => setExportOpen(false)}>
-                {(
-                  [
-                    ["PNG image", exportPng],
-                    ["SVG (vector)", exportSvg],
-                    ["PDF: one page per frame", exportPdf],
-                  ] as const
-                ).map(([label, fn]) => (
-                  <button
-                    key={label}
-                    role="menuitem"
-                    onClick={() => {
-                      setExportOpen(false);
-                      void fn(items, refs, meta.title).catch((e: Error) => toast.error(`Export failed: ${e.message}`));
-                    }}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            )}
-          </span>
-          <button
-            className="btn icon sm ghost danger"
-            aria-label="Delete board"
-            onClick={async () => {
-              if (!confirm(`Delete the board “${meta.title}” and everything on it?`)) return;
-              await api.deleteBoard(boardId);
-              void qc.invalidateQueries({ queryKey: ["boards"] });
-              ui.navigate("boards");
-            }}
-          >
-            <Trash2 />
-          </button>
         </div>
       </div>
 
@@ -1368,7 +1585,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
               if (m) {
                 setSel(new Set([m.id]));
                 centerOn(m.x + m.w / 2, m.y + m.h / 2, Math.max(vp.zoom, 0.8));
-              }
+              } else if (q.trim()) setSel(new Set()); // no match: nothing stays selected
             }}
             count={matches.length}
             index={Math.min(hit, Math.max(0, matches.length - 1))}
@@ -1491,6 +1708,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
 function Editor({ item, onDone, single }: { item: BoardItem; onDone: (text: string) => void; single?: boolean }) {
   const [v, setV] = useState(item.text);
   return (
+    <>
     <textarea
       className={cx("b-editor", single && "single")}
       autoFocus
@@ -1508,6 +1726,12 @@ function Editor({ item, onDone, single }: { item: BoardItem; onDone: (text: stri
         }
       }}
     />
+    {v.length >= MAX_TEXT * 0.9 && (
+      <span className={cx("b-counter", v.length >= MAX_TEXT && "full")} role="status">
+        {v.length.toLocaleString()} / {MAX_TEXT.toLocaleString()}{v.length > MAX_TEXT ? " — will be shortened" : v.length === MAX_TEXT ? " — limit reached" : ""}
+      </span>
+    )}
+    </>
   );
 }
 

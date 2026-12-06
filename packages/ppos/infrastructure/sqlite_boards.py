@@ -122,6 +122,14 @@ class SqliteBoardRepository:
         rows = self._c.execute("SELECT id FROM board_items WHERE board_id = ?", (board_id,))
         return {r[0] for r in rows}
 
+    def image_in_use(self, name: str) -> bool:
+        return (
+            self._c.execute(
+                "SELECT 1 FROM board_items WHERE kind = 'image' AND text = ? LIMIT 1", (name,)
+            ).fetchone()
+            is not None
+        )
+
     def upsert_item(self, i: BoardItem) -> None:
         self._c.execute(
             f"INSERT INTO board_items ({_ITEM_COLS}) VALUES ({','.join('?' * 17)})"

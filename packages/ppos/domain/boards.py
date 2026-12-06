@@ -151,7 +151,7 @@ TEMPLATES: dict[str, tuple[str, list[_T]]] = {
             ("frame", 0, 0, 380, 520, "Went well", "green", {}),
             ("frame", 420, 0, 380, 520, "To improve", "orange", {}),
             ("frame", 840, 0, 380, 520, "Actions", "blue", {}),
-            ("sticky", 30, 60, 160, 120, "Add a sticky (S) …", "yellow", {}),
+            ("sticky", 30, 60, 160, 120, "Double-click to edit", "yellow", {}),
         ],
     ),
     "swot": (

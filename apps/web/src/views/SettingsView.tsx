@@ -6,6 +6,7 @@ import { api } from "../lib/api";
 import type { WorkspaceSettings } from "../lib/types";
 import { formatMinutes, setWorkspaceTimeZone } from "../lib/util";
 import { AiSettings } from "../components/AiSettings";
+import { BackupSettings } from "../components/BackupSettings";
 import { DurationInput } from "../components/DurationPicker";
 import { Keys } from "../components/primitives";
 import { useHealth, useSettings } from "../lib/queries";
@@ -167,6 +168,7 @@ export function SettingsView({ section }: { section?: string } = {}) {
 
       <WorkSettings />
       <AiSettings />
+      <BackupSettings />
 
       <section className="card settings-section">
         <h3 style={{ display: "flex", gap: 8, alignItems: "center" }}>
@@ -185,7 +187,7 @@ export function SettingsView({ section }: { section?: string } = {}) {
             <div className="s-label" style={{ display: "flex", gap: 6, alignItems: "center" }}>
               <HardDrive size={14} /> Data location
             </div>
-            <div className="s-help">Kept outside the source code repository; the app refuses to run otherwise.</div>
+            <div className="s-help">Your data folder. It lives apart from the app, so upgrades never touch it.</div>
           </div>
           <div className="code-line" style={{ width: "100%" }}>{health?.data_dir ?? "…"}</div>
         </div>
@@ -261,7 +263,7 @@ function WorkSettings() {
       <div className="setting-row">
         <div>
           <div className="s-label">Time zone</div>
-          <div className="s-help">Default: Central European Time (Europe/Berlin)</div>
+          <div className="s-help">Detected from this device on first run. Decides what “today” is and what time the timeline shows.</div>
         </div>
         <select className="select" style={{ width: 240 }} value={s.timezone} aria-label="Time zone" onChange={(e) => void save({ timezone: e.target.value })}>
           {zones.map((z) => (

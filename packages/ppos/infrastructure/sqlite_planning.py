@@ -231,6 +231,16 @@ class SqlitePeopleRepository(_NamedRepository):
     def delete(self, person_id: str) -> None:
         self._c.execute("DELETE FROM people WHERE id = ?", (person_id,))
 
+    def rename(self, person_id: str, name: str) -> bool:
+        """Rename; False when another person already has that name (case-insensitive)."""
+        clash = self._c.execute(
+            "SELECT 1 FROM people WHERE lower(name) = lower(?) AND id <> ?", (name, person_id)
+        ).fetchone()
+        if clash:
+            return False
+        self._c.execute("UPDATE people SET name = ? WHERE id = ?", (name, person_id))
+        return True
+
     def get(self, person_id: str) -> Person | None:
         r = self._c.execute("SELECT * FROM people WHERE id = ?", (person_id,)).fetchone()
         return Person(r["id"], r["name"], _req(r["created_at"])) if r else None
@@ -356,13 +366,16 @@ class SqliteMeetingRepository:
         )
         self.set_people(m.id, m.people_ids)
 
-    def upsert_imported(self, m: Meeting) -> bool:
+    def upsert_imported(self, m: Meeting, import_source: str | None = None) -> bool:
         """Insert, or refresh only the imported columns. Returns True if new."""
         r = self._c.execute(
             "SELECT id FROM meetings WHERE external_key = ?", (m.external_key,)
         ).fetchone()
         if r is None:
             self.add(m)
+            self._c.execute(
+                "UPDATE meetings SET import_source = ? WHERE id = ?", (import_source, m.id)
+            )
             return True
         self._c.execute(
             "UPDATE meetings SET title=?, start_at=?, end_at=?, all_day=?, location=?, organizer=?,"
@@ -379,18 +392,35 @@ class SqliteMeetingRepository:
                 r["id"],
             ),
         )
+        self._c.execute(
+            "UPDATE meetings SET import_source = ? WHERE id = ?", (import_source, r["id"])
+        )
         return False
 
-    def cancel_missing(self, keep_keys: set[str], start: datetime, end: datetime) -> int:
+    def missing_from_import(
+        self, import_source: str, keep_keys: set[str], after: datetime, end: datetime
+    ) -> list[Meeting]:
+        """Future, untouched meetings from this same source that a new file no longer lists.
+
+        A meeting you rated, noted, gave people/a topic or an attendance choice is
+        never a candidate, and nothing that started before ``after`` is either.
+        """
         rows = self._c.execute(
-            "SELECT id, external_key FROM meetings WHERE source = 'ics' AND cancelled = 0"
-            " AND start_at >= ? AND start_at < ?",
-            (_ts(start), _ts(end)),
+            f"SELECT {_MEETING_COLS} FROM meetings WHERE source = 'ics' AND cancelled = 0"
+            " AND import_source = ? AND start_at >= ? AND start_at < ?"
+            " AND rating IS NULL AND note = '' AND status IS NULL AND attended_minutes IS NULL"
+            " AND topic_id IS NULL"
+            " AND NOT EXISTS (SELECT 1 FROM meeting_people mp WHERE mp.meeting_id = meetings.id)"
+            " ORDER BY start_at",
+            (import_source, _ts(after), _ts(end)),
         ).fetchall()
-        gone = [r["id"] for r in rows if r["external_key"] not in keep_keys]
-        for mid in gone:
+        gone = [r for r in rows if r["external_key"] not in keep_keys]
+        return [self._from(r, {}) for r in gone]
+
+    def cancel(self, meeting_ids: list[str]) -> int:
+        for mid in meeting_ids:
             self._c.execute("UPDATE meetings SET cancelled = 1 WHERE id = ?", (mid,))
-        return len(gone)
+        return len(meeting_ids)
 
     def get(self, meeting_id: str) -> Meeting | None:
         r = self._c.execute(

@@ -95,13 +95,28 @@ class TimelineService:
                 blocks.append(MeetingBlock(m, span, status != Attendance.SKIPPED))
         blocks.sort(key=lambda b: b.span.start)
         boxes, unboxed = [], []
-        for t in self._tasks.find(TaskQuery(scheduled_date=day, limit=500)):
+        day_tasks = self._tasks.find(TaskQuery(scheduled_date=day, limit=500))
+        # Work is booked once: a parent with its own estimate stands for its subtasks, and a
+        # checklist without one is its subtasks (same rule as the day's capacity).
+        by_id = {t.id: t for t in day_tasks}
+        covered = {
+            t.id
+            for t in day_tasks
+            if t.parent_id in by_id and by_id[t.parent_id or ""].estimate_minutes is not None
+        } | {
+            t.parent_id
+            for t in day_tasks
+            if t.parent_id in by_id
+            and t.status != TaskStatus.DONE
+            and by_id[t.parent_id or ""].estimate_minutes is None
+        }
+        for t in day_tasks:
             if t.timebox_start:
                 start = to_minutes(t.timebox_start)
                 boxes.append(
                     TaskBlock(t, Span(start, min(24 * 60, start + self._minutes(t, default))))
                 )
-            elif t.status != TaskStatus.DONE:
+            elif t.status != TaskStatus.DONE and t.id not in covered:
                 unboxed.append(t)
         boxes.sort(key=lambda b: b.span.start)
         busy = [b.span for b in blocks if b.attending] + [b.span for b in boxes]

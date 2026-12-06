@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import argparse
 import getpass
+import gzip
 import logging
 import os
 import sys
+import tarfile
 from pathlib import Path
 
 from ppos import __version__
@@ -25,20 +27,57 @@ def _settings(args: argparse.Namespace) -> Settings:
     return Settings()
 
 
+def _other_data_dirs(settings: Settings) -> list[Path]:
+    """Other places that look like a real workspace while the chosen one is still empty."""
+    if settings.db_path.exists():
+        return []
+    candidates = [Path.home() / "PersonalProductivityData"]
+    return [p for p in candidates if p.resolve() != settings.local_data_dir and (p / "db").exists()]
+
+
+def announce_data_dir(settings: Settings) -> None:
+    """Say which data folder is in use; shout when it is empty but another one has data."""
+    print(f"data folder: {settings.local_data_dir}", file=sys.stderr)
+    for other in _other_data_dirs(settings):
+        print(
+            "WARNING: this data folder has no database yet, but another one does:\n"
+            f"  {other}\n"
+            "  If your data seems to be missing, you probably started ppos from a different\n"
+            "  setup. Pass --data-dir, or set PPOS_LOCAL_DATA_DIR (in the .env file next to the\n"
+            "  app, or in ~/.config/ppos/.env).",
+            file=sys.stderr,
+        )
+
+
 def cmd_serve(args: argparse.Namespace) -> int:
     import uvicorn
 
     from ppos_api.main import create_app
+    from ppos_api.security import is_loopback, pairing_url
 
     settings = _settings(args)
-    app = create_app(settings)
+    announce_data_dir(settings)
     host, port = args.host or settings.host, args.port or settings.port
+    # the bound address, not the Host header, decides whether the page gets its cookie
+    settings.host = host
+    app = create_app(settings)
+    token = app.state.api_token
+    open_url = pairing_url(host, port, token)
+    if not is_loopback(host):
+        print(
+            f"WARNING: listening on {host}, so other machines can reach this port (no TLS).\n"
+            "  Use it only on a network you trust. Each browser must open its own pairing link\n"
+            "  once (the host name you use must be listed in PPOS_ALLOWED_HOSTS):\n"
+            f"  {open_url}",
+            file=sys.stderr,
+        )
+    elif settings.require_pairing:
+        print(f"open this link once to sign this browser in:\n  {open_url}", file=sys.stderr)
     if args.open:
         import threading
         import webbrowser
 
-        shown = "127.0.0.1" if host in ("0.0.0.0", "::") else host  # noqa: S104
-        threading.Timer(1.5, webbrowser.open, args=(f"http://{shown}:{port}/",)).start()
+        threading.Timer(1.5, webbrowser.open, args=(open_url,)).start()
     uvicorn.run(app, host=host, port=port, log_level=settings.log_level.lower())
     return 0
 
@@ -89,7 +128,9 @@ def _passphrase(confirm: bool) -> str:
 
 def cmd_backup(args: argparse.Namespace) -> int:
     passphrase = _passphrase(confirm=True) if args.encrypt else None
-    info = create_backup(_settings(args), label=args.label,
+    settings = _settings(args)
+    announce_data_dir(settings)
+    info = create_backup(settings, label=args.label,
                          dest_dir=Path(args.dest) if args.dest else None,
                          passphrase=passphrase)  # fmt: skip
     print(f"backup written: {info.path} ({info.files} files, schema v{info.schema_version})")
@@ -100,10 +141,19 @@ def cmd_restore(args: argparse.Namespace) -> int:
     settings = _settings(args)
     enforce_data_boundary(settings)
     archive = Path(args.archive)
-    passphrase = _passphrase(confirm=False) if is_encrypted(archive) else None
-    manifest = read_manifest(archive, passphrase)
-    print(f"restoring backup from {manifest['created_at']} (schema v{manifest['schema_version']})")
-    aside = restore_backup(settings, archive, force=args.force, passphrase=passphrase)
+    if not archive.is_file():
+        print(f"error: no such backup file: {archive}", file=sys.stderr)
+        return 1
+    try:
+        passphrase = _passphrase(confirm=False) if is_encrypted(archive) else None
+        manifest = read_manifest(archive, passphrase)
+        print(
+            f"restoring backup from {manifest['created_at']} (schema v{manifest['schema_version']})"
+        )
+        aside = restore_backup(settings, archive, force=args.force, passphrase=passphrase)
+    except (tarfile.TarError, gzip.BadGzipFile, EOFError, KeyError, ValueError, OSError) as exc:
+        print(f"error: {archive} is not a usable Personal OS backup ({exc})", file=sys.stderr)
+        return 1
     if aside:
         print(f"previous data moved to {aside}")
     print(f"restored into {settings.local_data_dir}")
@@ -134,6 +184,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     print(f"ppos {__version__}")
     print(f"repository:     {REPO_ROOT}")
     print(f"LOCAL_DATA_DIR: {settings.local_data_dir}")
+    announce_data_dir(settings)
     enforce_data_boundary(settings)
     print("data boundary:  OK (data dir is outside the repository)")
     if settings.db_path.exists():
@@ -168,13 +219,13 @@ def cmd_token(args: argparse.Namespace) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="ppos", description=__doc__)
-    parser.add_argument("--version", action="version", version=__version__)
+    parser.add_argument("--version", action="version", version=f"ppos {__version__}")
     parser.add_argument("--data-dir", help="override PPOS_LOCAL_DATA_DIR")
     sub = parser.add_subparsers(dest="command", required=True)
 
     p = sub.add_parser("serve", help="run the API (and built web UI)")
-    p.add_argument("--host")
-    p.add_argument("--port", type=int)
+    p.add_argument("--host", help="address to listen on (default 127.0.0.1; 0.0.0.0 exposes it)")
+    p.add_argument("--port", type=int, help="port (default 8765)")
     p.add_argument("--open", action="store_true", help="open the app in your browser")
     p.set_defaults(func=cmd_serve)
 
@@ -187,7 +238,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_migrate)
 
     p = sub.add_parser("backup", help="write a verified backup archive")
-    p.add_argument("--label", default="manual")
+    p.add_argument("--label", default="manual", help="short name added to the archive file name")
     p.add_argument("--dest", help="directory (default: LOCAL_DATA_DIR/backups)")
     p.add_argument(
         "--encrypt",
@@ -197,12 +248,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_backup)
 
     p = sub.add_parser("restore", help="restore a backup archive")
-    p.add_argument("archive")
+    p.add_argument("archive", help="the backup file written by `ppos backup`")
     p.add_argument("--force", action="store_true", help="replace existing data (moved aside)")
     p.set_defaults(func=cmd_restore)
 
     p = sub.add_parser("export", help="export all data as JSON")
-    p.add_argument("--dest")
+    p.add_argument("--dest", help="directory (default: LOCAL_DATA_DIR/exports)")
     p.set_defaults(func=cmd_export)
 
     p = sub.add_parser("demo", help="create a synthetic showcase workspace (separate data dir)")

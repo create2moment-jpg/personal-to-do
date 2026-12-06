@@ -53,6 +53,10 @@ class ZonedClock:
     def today(self) -> date:
         return datetime.now(self._tz()).date()
 
+    def local_now(self) -> datetime:
+        """The current time on the workspace's wall clock (for text such as ``{{time}}``)."""
+        return datetime.now(self._tz())
+
 
 def new_id() -> str:
     return uuid.uuid4().hex

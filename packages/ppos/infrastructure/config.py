@@ -19,6 +19,26 @@ from ppos.shared.errors import DataBoundaryError
 REPO_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_MIGRATIONS_DIR = REPO_ROOT / "migrations"
 
+
+def user_config_dir() -> Path:
+    """Per-user settings folder: %APPDATA%/PersonalOS on Windows, else ~/.config/ppos."""
+    if os.name == "nt":
+        return Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming") / "PersonalOS"
+    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "ppos"
+
+
+def env_files() -> tuple[Path, ...]:
+    """Where settings files are read from, never the current directory.
+
+    Later files win: the per-user file, then the install folder's ``.env`` (written by
+    ``scripts/install.py``), then ``PPOS_ENV_FILE`` if set. Real environment variables beat all.
+    """
+    files = [user_config_dir() / ".env", REPO_ROOT / ".env"]
+    if os.environ.get("PPOS_ENV_FILE"):
+        files.append(Path(os.environ["PPOS_ENV_FILE"]).expanduser())
+    return tuple(files)
+
+
 DATA_SUBDIRS = (
     "db",
     "notes",
@@ -34,7 +54,7 @@ DATA_SUBDIRS = (
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="PPOS_", env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(env_prefix="PPOS_", env_file=env_files(), extra="ignore")
 
     local_data_dir: Path = Field(default_factory=lambda: Path.home() / "PersonalProductivityData")
     host: str = "127.0.0.1"
@@ -49,6 +69,9 @@ class Settings(BaseSettings):
     auth: bool = True
     api_token: str = ""  # fixed token (automation, tests); else generated in config/api_token
     allowed_hosts: list[str] = []  # extra host names that may reach the app (e.g. a VPN name)
+    # Never hand out the token cookie automatically, even on loopback: the page must be opened
+    # through the pairing URL that `ppos serve` prints (see docs/threat-model.md).
+    require_pairing: bool = False
     log_level: str = "INFO"
     # Local AI (Phase 5 slice). Off unless a provider and model are set.
     llm_provider: str = "none"  # none | ollama | openai_compatible

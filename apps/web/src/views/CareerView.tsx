@@ -113,8 +113,11 @@ function ExpectationCard({ row, onLink }: { row: CareerRow; onLink: () => void }
       refresh();
     } else setText(e.text);
   };
+  const [gap, setGap] = useState<{ id: string; title: string } | null>(null);
   const gapTask = async () => {
+    if (gap) return ui.openTask(gap.id); // already made: open it rather than add another
     const t = await api.gapTask(e.id);
+    setGap({ id: t.id, title: t.title });
     void qc.invalidateQueries({ queryKey: ["tasks"] });
     toast.success("Task added to your backlog 🌱", { description: t.title, action: { label: "Open", onClick: () => ui.openTask(t.id) } });
   };
@@ -215,7 +218,7 @@ function ExpectationCard({ row, onLink }: { row: CareerRow; onLink: () => void }
         </button>
         {row.evidence.length === 0 && (
           <button className="btn sm ghost" onClick={() => void gapTask()}>
-            <ListPlus /> Create a task to build evidence
+            <ListPlus /> {gap ? "Task created — open it" : "Create a task to build evidence"}
           </button>
         )}
       </div>

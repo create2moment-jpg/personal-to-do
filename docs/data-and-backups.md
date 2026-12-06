@@ -7,14 +7,19 @@
 ```
 PersonalProductivityData/
 ├── db/ppos.sqlite3      canonical database (+ -wal/-shm while running)
-├── notes/               (Phase 4+) human-readable note mirror
+├── notes/               reserved (currently empty): notes live in the database
 ├── documents/           original documents, content-hashed (ab/abcdef….pdf), 0600
-├── indexes/  cache/     derived, rebuildable
-├── ai/                  (Phase 5) AI job history, model state
+├── boards/              board images, content-hashed; removed with their board
+├── indexes/  cache/     derived, rebuildable (indexes/ is reserved)
+├── ai/                  reserved (currently empty)
 ├── config/              private configuration
 ├── backups/             verified backup archives
 └── exports/             JSON exports
 ```
+
+Which folder is used is decided by `PPOS_LOCAL_DATA_DIR` (environment, the `.env` in the
+install folder, or `~/.config/ppos/.env`) or `--data-dir`; the current working directory
+plays no part. `ppos serve`, `ppos backup` and `ppos doctor` print the folder in use.
 
 The app refuses to run if this directory is inside the repository (or the
 repository is inside it).
@@ -63,6 +68,8 @@ the app. Original document files stay in `documents/` (see
 `documents[].storage_path`) and are part of every backup.
 
 ## Upgrading the code
+
+Bundle users: see "Upgrading (bundle users)" in the README (back up, unzip the new bundle, copy `.env`, run the installer, `ppos migrate up`). From a Git checkout:
 
 ```bash
 git pull

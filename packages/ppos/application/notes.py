@@ -21,7 +21,7 @@ from ppos.domain.wikilinks import (
     unlinked_mentions,
 )
 from ppos.shared.clock import Clock, new_id
-from ppos.shared.errors import LockedError, NotFoundError, ValidationError
+from ppos.shared.errors import ConflictError, LockedError, NotFoundError, ValidationError
 
 BOARD_PREFIX = "board:"  # [[board:Title]] embeds a whiteboard in a note
 NOTE_EDITABLE_FIELDS = frozenset({"title", "body", "kind", "project_id", "note_date", "tags"})
@@ -154,7 +154,13 @@ class NoteService:
             return note
 
     def update(
-        self, note_id: str, changes: Mapping[str, Any], *, force_snapshot: bool = False
+        self,
+        note_id: str,
+        changes: Mapping[str, Any],
+        *,
+        force_snapshot: bool = False,
+        base_rev: int | None = None,
+        propagate_links: bool = True,
     ) -> Note:
         """Autosave entry point.
 
@@ -164,6 +170,15 @@ class NoteService:
         interval) has elapsed, or ``force_snapshot`` is set, a new version
         number starts. Earlier windows' versions are never modified, so rapid
         autosaves do not flood history and nothing is silently discarded.
+
+        ``force_snapshot`` with a content change starts a new version at once.
+        Without one it *closes the window*: the text saved so far stays as its
+        own version and the next change starts a new one (this is what "save a
+        version" and "accepting an AI rewrite saves a version first" rely on).
+
+        ``base_rev`` is optimistic concurrency: the revision the caller's text was
+        based on. When the note moved on (another tab, a link rename), the save
+        is refused with a ConflictError instead of overwriting newer text.
         """
         unknown = set(changes) - NOTE_EDITABLE_FIELDS
         if unknown:
@@ -171,10 +186,21 @@ class NoteService:
         now = self._clock.now()
         with self._uow() as uow:
             note = self._open(uow, _require_note(uow, note_id))
+            if changes and base_rev is not None and base_rev != note.rev:
+                raise ConflictError(
+                    f"this note was changed elsewhere (revision {note.rev}, yours {base_rev}):"
+                    " reload it before saving"
+                )
             old_title = note.title
             content_changed = any(
                 k in changes and changes[k] != getattr(note, k) for k in ("title", "body")
             )
+            if not changes:  # a bare "save a version": close the editing window
+                if force_snapshot and note.last_snapshot_at is not None:
+                    note.last_snapshot_at = now - self._interval
+                    uow.notes.update(note)
+                    uow.commit()
+                return note
             if content_changed and (force_snapshot or note.needs_snapshot(now, self._interval)):
                 note.version += 1
                 note.last_snapshot_at = now
@@ -187,6 +213,7 @@ class NoteService:
                     value = " ".join(str(value).split()) or "Untitled"
                 setattr(note, key, value)
             note.updated_at = now
+            note.rev += 1
             Note.__post_init__(note)  # re-validate size limits etc.
             uow.notes.update(note)
             if note.locked:
@@ -195,7 +222,11 @@ class NoteService:
             elif content_changed:
                 uow.notes.add_version(_snapshot(note, now))  # upsert (note_id, version)
                 _index_links(uow, note)
-            if "title" in changes and title_key(old_title) != title_key(note.title):
+            if (
+                propagate_links
+                and "title" in changes
+                and title_key(old_title) != title_key(note.title)
+            ):
                 note.links_updated = self._propagate_rename(uow, note, old_title, now)
             uow.audit.record(
                 "note",
@@ -250,8 +281,12 @@ class NoteService:
         valid for it). Every changed note gets a new version, so it is undoable.
         """
         old_key = title_key(old_title)
-        if any(title_key(t) == old_key for i, t, _, _ in uow.notes.titles() if i != note.id):
-            return 0
+        new_key = title_key(note.title)
+        others = [title_key(t) for i, t, _, _ in uow.notes.titles() if i != note.id]
+        if old_key in others:
+            return 0  # another note still has the old title: its links stay valid
+        if new_key in others:
+            return 0  # the new title is another note's: rewriting would merge two notes' links
         changed = 0
         for source_id in uow.notes.sources_linking(old_key):
             src = note if source_id == note.id else uow.notes.get(source_id)
@@ -264,6 +299,7 @@ class NoteService:
             src.version += 1
             src.last_snapshot_at = now
             src.updated_at = now
+            src.rev += 1
             uow.notes.update(src)
             uow.notes.add_version(_snapshot(src, now))
             _index_links(uow, src)
@@ -412,7 +448,7 @@ class NoteService:
         if tpl.kind != NoteKind.TEMPLATE:
             raise ValidationError("that note is not a template")
         today = self._clock.today()
-        now = self._clock.now()
+        now = getattr(self._clock, "local_now", self._clock.now)()  # {{time}} is workspace time
         name = title.strip() or f"{tpl.title} {today.isoformat()}"
         values = {
             "date": today.isoformat(),

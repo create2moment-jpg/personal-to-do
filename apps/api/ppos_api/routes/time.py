@@ -18,11 +18,13 @@ from ppos_api.schemas import (
     MeetingUpdate,
     NamedOut,
     RankedOut,
+    RemovableMeetingOut,
     ScheduleIn,
     SeriesOut,
     SeriesPlanPatch,
     SeriesRankOut,
     SeriesUpdate,
+    TimezoneDetect,
     WorkspaceSettingsOut,
     WorkspaceSettingsUpdate,
 )
@@ -33,11 +35,22 @@ router = APIRouter(tags=["time"])
 
 def _settings_out(c: ContainerDep) -> WorkspaceSettingsOut:
     s = c.settings_service.get()
-    return WorkspaceSettingsOut(**s.to_dict(), work_minutes=s.work_minutes)
+    return WorkspaceSettingsOut(
+        **s.to_dict(),
+        work_minutes=s.work_minutes,
+        timezone_confirmed=c.settings_service.timezone_confirmed(),
+    )
 
 
 @router.get("/api/settings", response_model=WorkspaceSettingsOut)
 def get_settings(c: ContainerDep) -> WorkspaceSettingsOut:
+    return _settings_out(c)
+
+
+@router.post("/api/settings/detect-timezone", response_model=WorkspaceSettingsOut)
+def detect_timezone(body: TimezoneDetect, c: ContainerDep) -> WorkspaceSettingsOut:
+    """First run: adopt the browser's time zone if none was chosen yet."""
+    c.settings_service.detect_timezone(body.timezone)
     return _settings_out(c)
 
 
@@ -67,6 +80,12 @@ def log_call(body: CallCreate, c: ContainerDep) -> MeetingOut:
         kind=MeetingKind(body.kind),
     )
     return MeetingSerializer(c)(m, {})
+
+
+@router.get("/api/meetings/{meeting_id}", response_model=MeetingOut)
+def get_meeting(meeting_id: str, c: ContainerDep) -> MeetingOut:
+    m, series = c.meetings.get(meeting_id)
+    return MeetingSerializer(c)(m, series)
 
 
 @router.patch("/api/meetings/{meeting_id}", response_model=MeetingOut)
@@ -147,8 +166,13 @@ def update_series(series_key: str, body: SeriesUpdate, c: ContainerDep) -> dict[
 
 @router.post("/api/calendar/import", response_model=IcsImportOut)
 def import_calendar(body: IcsImportIn, c: ContainerDep) -> IcsImportOut:
-    r = c.meetings.import_ics(body.filename, body.content)
-    return IcsImportOut(**r.__dict__)
+    r = c.meetings.import_ics(body.filename, body.content, remove_missing=body.remove_missing)
+    return IcsImportOut(
+        **{k: v for k, v in r.__dict__.items() if k != "removable"},
+        removable=[
+            RemovableMeetingOut(id=m.id, title=m.title, start_at=m.start_at) for m in r.removable
+        ],
+    )
 
 
 @router.get("/api/calendar/last-import")

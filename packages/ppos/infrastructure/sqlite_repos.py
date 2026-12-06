@@ -9,7 +9,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import date, datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 from ppos.application.ports import Actor, NoteQuery, SearchHit, TaskQuery
 from ppos.domain.daily import DailyPlan, DailyReview
@@ -129,7 +129,8 @@ class SqliteTaskRepository:
     def delete(self, task_id: str) -> None:
         self._c.execute("DELETE FROM tasks WHERE id = ?", (task_id,))
 
-    def find(self, query: TaskQuery) -> list[Task]:
+    @staticmethod
+    def _where(query: TaskQuery) -> tuple[str, list[Any]]:
         where: list[str] = []
         args: list[Any] = []
         if query.statuses:
@@ -173,15 +174,67 @@ class SqliteTaskRepository:
         if query.tag is not None:
             where.append("EXISTS (SELECT 1 FROM json_each(tasks.tags) WHERE value = ?)")
             args.append(query.tag.lower())
-        clause = f"WHERE {' AND '.join(where)}" if where else ""
-        sql = (
-            f"SELECT {_TASK_COLS} FROM tasks {clause} "
-            "ORDER BY CASE status WHEN 'in_progress' THEN 0 WHEN 'planned' THEN 1 "
+        if query.text:
+            needle = query.text.strip().lower()
+            if needle.startswith("#") and len(needle) > 1:
+                where.append("EXISTS (SELECT 1 FROM json_each(tasks.tags) WHERE value = ?)")
+                args.append(needle[1:])
+            elif needle:
+                escaped = needle.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+                where.append(
+                    "(lower(title) LIKE ? ESCAPE '\\' OR EXISTS ("
+                    "SELECT 1 FROM json_each(tasks.tags) WHERE value LIKE ? ESCAPE '\\'))"
+                )
+                args += [f"%{escaped}%", f"%{escaped}%"]
+        return (f"WHERE {' AND '.join(where)}" if where else ""), args
+
+    _ORDERS: ClassVar[dict[str, str]] = {
+        "priority": "priority, position, created_at",
+        "due": "due_date IS NULL, due_date, priority, position",
+        "newest": "created_at DESC",
+    }
+
+    def find(self, query: TaskQuery) -> list[Task]:
+        clause, args = self._where(query)
+        order = self._ORDERS.get(query.order or "") or (
+            "CASE status WHEN 'in_progress' THEN 0 WHEN 'planned' THEN 1 "
             "WHEN 'blocked' THEN 2 WHEN 'backlog' THEN 3 ELSE 4 END, "
-            "position, priority, created_at LIMIT ? OFFSET ?"
+            "position, priority, created_at"
         )
+        sql = f"SELECT {_TASK_COLS} FROM tasks {clause} ORDER BY {order} LIMIT ? OFFSET ?"
         rows = self._c.execute(sql, (*args, query.limit, query.offset)).fetchall()
         return [_task_from(r) for r in rows]
+
+    def count(self, query: TaskQuery) -> int:
+        clause, args = self._where(query)
+        return int(self._c.execute(f"SELECT count(*) FROM tasks {clause}", args).fetchone()[0])
+
+    def blocked_ids(self) -> set[str]:
+        """Open tasks that wait for at least one unfinished dependency."""
+        rows = self._c.execute(
+            "SELECT DISTINCT d.task_id FROM task_dependencies d"
+            " JOIN tasks me ON me.id = d.task_id JOIN tasks dep ON dep.id = d.depends_on"
+            " WHERE me.status <> 'done' AND me.deleted_at IS NULL"
+            " AND dep.status <> 'done' AND dep.deleted_at IS NULL"
+        )
+        return {r[0] for r in rows}
+
+    def project_stats(self) -> dict[str, tuple[int, int]]:
+        """Per project: (open, done) top-level tasks that are not in the trash."""
+        rows = self._c.execute(
+            "SELECT project_id, sum(status <> 'done'), sum(status = 'done') FROM tasks"
+            " WHERE project_id IS NOT NULL AND parent_id IS NULL AND deleted_at IS NULL"
+            " GROUP BY project_id"
+        )
+        return {r[0]: (int(r[1]), int(r[2])) for r in rows}
+
+    def spawned_followup(self, task_id: str) -> str | None:
+        row = self._c.execute(
+            "SELECT entity_id FROM audit_log WHERE entity_type = 'task' AND action = 'repeat'"
+            " AND json_extract(details, '$.from') = ? ORDER BY id DESC LIMIT 1",
+            (task_id,),
+        ).fetchone()
+        return str(row[0]) if row else None
 
     def dependencies(self) -> dict[str, set[str]]:
         edges: dict[str, set[str]] = {}
@@ -255,6 +308,9 @@ class SqliteProjectRepository:
              project.color, _ts(project.updated_at), project.emoji, project.id),
         )  # fmt: skip
 
+    def delete(self, project_id: str) -> None:
+        self._c.execute("DELETE FROM projects WHERE id = ?", (project_id,))
+
     def find(self, include_archived: bool = False) -> list[Project]:
         sql = "SELECT * FROM projects"
         if not include_archived:
@@ -312,7 +368,7 @@ class SqliteNoteRepository:
         return Note(
             id=row["id"], title=row["title"], body="" if locked else row["body"],
             kind=NoteKind(row["kind"]), locked=locked, sealed=locked,
-            starred=bool(row["starred"]),
+            starred=bool(row["starred"]), rev=row["rev"],
             project_id=row["project_id"], note_date=_d(row["note_date"]),
             tags=json.loads(row["tags"]), version=row["version"],
             last_snapshot_at=_dt(row["last_snapshot_at"]), created_at=created, updated_at=updated,
@@ -336,10 +392,11 @@ class SqliteNoteRepository:
         body = "" if note.locked else ", body=?"
         self._c.execute(
             f"UPDATE notes SET title=?{body}, kind=?, project_id=?, note_date=?, tags=?,"
-            " version=?, last_snapshot_at=?, updated_at=? WHERE id=? AND locked = ?",
+            " version=?, last_snapshot_at=?, updated_at=?, rev=? WHERE id=? AND locked = ?",
             (note.title, *(() if note.locked else (note.body,)), note.kind.value,
              note.project_id, _ds(note.note_date), json.dumps(note.tags), note.version,
-             _ts(note.last_snapshot_at), _ts(note.updated_at), note.id, int(note.locked)),
+             _ts(note.last_snapshot_at), _ts(note.updated_at), note.rev, note.id,
+             int(note.locked)),
         )  # fmt: skip
 
     def sealed_body(self, note_id: str) -> str:
@@ -535,6 +592,9 @@ def to_fts_query(text: str) -> str:
     return " ".join(f'"{t}"*' for t in tokens[:12])
 
 
+_MD_ESCAPE = re.compile(r"\\([\\`*_{}\[\]()#+\-.!|<>~$])")
+
+
 class SqliteSearchIndex:
     def __init__(self, conn: sqlite3.Connection) -> None:
         self._c = conn
@@ -552,7 +612,11 @@ class SqliteSearchIndex:
         ).fetchall()
         return [
             SearchHit(
-                EntityType(r["entity_type"]), r["entity_id"], r["title"], r["snip"], -r["score"]
+                EntityType(r["entity_type"]),
+                r["entity_id"],
+                r["title"],
+                _MD_ESCAPE.sub(r"\1", r["snip"]),  # the editor's \[ \* \| escapes are noise here
+                -r["score"],
             )
             for r in rows
         ]

@@ -6,6 +6,7 @@ Grammar (tokens may appear anywhere, order-independent):
     !1 .. !4        priority
     ~30m / ~2h      estimate (also ~1h30m)
     @today @tomorrow @mon..@sun @2026-12-01   schedule for a day
+    @next week · @dec 15 · @15.12 · @mon 14:00   (a time also timeboxes the task)
     due:2026-12-01  due date (also due:today / due:tomorrow / due:fri)
     +project-name   project hint (resolved by the application layer)
     idea: ...       prefix → goes to the Ideas inbox as a note
@@ -56,6 +57,7 @@ class ParsedCapture:
     people: list[str] = field(default_factory=list)
     start_time: str | None = None  # HH:MM for calls and meetings
     recurrence: Recurrence | None = None  # meetings only
+    unparsed: list[str] = field(default_factory=list)  # @tokens a task capture did not understand
 
 
 _WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
@@ -80,6 +82,53 @@ def resolve_day(word: str, today: date) -> date | None:
         return None
 
 
+_MONTH_NAMES = (
+    "january", "february", "march", "april", "may", "june", "july", "august",
+    "september", "october", "november", "december",
+)  # fmt: skip
+_MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
+_TIME_RE = re.compile(r"^([01]?\d|2[0-3]):([0-5]\d)$")
+
+
+def _on_or_after(month: int, day: int, today: date) -> date | None:
+    """The next occurrence of month/day (this year, else next); None for an impossible date."""
+    for year in (today.year, today.year + 1):
+        try:
+            d = date(year, month, day)
+        except ValueError:
+            return None
+        if d >= today:
+            return d
+    return None
+
+
+def _date_phrase(tokens: list[str], i: int, today: date) -> tuple[date, str | None, int] | None:
+    """A date written with more than one word, starting at ``tokens[i]`` (an ``@`` token).
+
+    Returns (day, start time, tokens used): ``@next week`` (the Monday), ``@dec 15``,
+    ``@15.12``, and ``@mon 14:00`` / ``@tomorrow 9:30`` (a day followed by a start time).
+    """
+    word = tokens[i].lower()[1:]
+    nxt = tokens[i + 1].lower() if i + 1 < len(tokens) else ""
+    if word == "next" and nxt == "week":
+        return today + timedelta(days=7 - today.weekday()), None, 2
+    if (m := re.fullmatch(r"(\d{1,2})\.(\d{1,2})\.?", word)) and (
+        day := _on_or_after(int(m.group(2)), int(m.group(1)), today)
+    ):
+        return day, None, 1
+    if (
+        len(word) >= 3
+        and word[:3] in _MONTHS
+        and any(name.startswith(word) for name in _MONTH_NAMES)
+        and re.fullmatch(r"\d{1,2}", nxt)
+        and (day := _on_or_after(_MONTHS.index(word[:3]) + 1, int(nxt), today))
+    ):
+        return day, None, 2
+    if (day := resolve_day(word, today)) and (t := _TIME_RE.match(nxt)):
+        return day, f"{int(t.group(1)):02d}:{t.group(2)}", 2
+    return None
+
+
 def parse_capture(text: str, today: date) -> ParsedCapture:
     kind = CaptureKind.TASK
     prefix = _PREFIX_RE.match(text)
@@ -99,7 +148,12 @@ def parse_capture(text: str, today: date) -> ParsedCapture:
 
     result = ParsedCapture(kind=kind, title="")
     words: list[str] = []
-    for token in text.split():
+    tokens = text.split()
+    skip = 0
+    for i, token in enumerate(tokens):
+        if skip:
+            skip -= 1
+            continue
         lower = token.lower()
         if kind != CaptureKind.TASK:
             # Notes/ideas keep their text verbatim except for tags.
@@ -107,7 +161,13 @@ def parse_capture(text: str, today: date) -> ParsedCapture:
                 result.tags.append(token[1:])
             words.append(token)
             continue
-        if token.startswith("#") and len(token) > 1:
+        if lower.startswith("@") and (phrase := _date_phrase(tokens, i, today)):
+            result.scheduled_date, start, used = phrase
+            result.start_time = start or result.start_time
+            skip = used - 1
+        elif lower.startswith("@") and (t := _TIME_RE.match(lower[1:])):
+            result.start_time = f"{int(t.group(1)):02d}:{t.group(2)}"
+        elif token.startswith("#") and len(token) > 1:
             result.tags.append(token[1:])
         elif re.fullmatch(r"![1-4]", token):
             result.priority = Priority(int(token[1]))
@@ -120,6 +180,8 @@ def parse_capture(text: str, today: date) -> ParsedCapture:
         elif token.startswith("+") and len(token) > 1:
             result.project_hint = token[1:].replace("-", " ").replace("_", " ")
         else:
+            if (lower.startswith("@") and len(token) > 1) or lower.startswith("due:"):
+                result.unparsed.append(token)  # left in the title, and flagged to the user
             words.append(token)
     result.title = " ".join(words).strip()
     result.recurrence = repeat

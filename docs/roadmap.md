@@ -9,7 +9,7 @@ quality bar**, not just "feature complete":
 
 1. **Instant** — interactions update optimistically; the server confirms in the
    background. Target: < 100 ms perceived response for every task/note action,
-   first load < 200 KB gzipped (heavy editors load on demand).
+   first load kept small (about 300 KB gzipped today, and the server compresses it; heavy editors load on demand).
 2. **Keyboard-first, mouse-friendly, touch-capable** — every action has a
    shortcut; drag and drop works with pointer, touch *and* keyboard.
 3. **Calm and dense** — one accent colour, hairline borders, restrained motion

@@ -3,8 +3,9 @@ import { FlaskConical, Plus, Search, Zap } from "lucide-react";
 import { NAV_GROUPS, SETTINGS_ITEM, type NavItem } from "../lib/nav";
 import { useState } from "react";
 import { type DropTarget, dropProps } from "../lib/drop";
-import { useHealth, useTasks, useToday } from "../lib/queries";
+import { useHealth, useTaskCount, useToday } from "../lib/queries";
 import { useUi, type ViewId } from "../lib/ui-store";
+import { MOD } from "../lib/platform";
 import { cx, isoDay } from "../lib/util";
 import { LockIndicator } from "./Lock";
 import { Kbd, spring } from "./primitives";
@@ -16,11 +17,11 @@ export function Sidebar({ view }: { view: ViewId }) {
   const [over, setOver] = useState<string | null>(null);
   const health = useHealth();
   const today = useToday(isoDay());
-  const backlog = useTasks({ status: "backlog", top_level: true });
+  const backlog = useTaskCount({ status: "backlog", top_level: true }); // the true total, not a page
 
   const counts: Partial<Record<ViewId, number>> = {
     today: today.data?.tasks.filter((t) => t.parent_id === null && t.status !== "done").length,
-    backlog: backlog.data?.length,
+    backlog: backlog.data,
   };
 
   const item = (n: NavItem) => {
@@ -59,7 +60,7 @@ export function Sidebar({ view }: { view: ViewId }) {
       <button className="search-trigger" onClick={ui.openPalette}>
         <Search />
         <span>Search or jump to…</span>
-        <Kbd>⌘K</Kbd>
+        <Kbd>{MOD}K</Kbd>
       </button>
 
       {NAV_GROUPS.map((g) => (

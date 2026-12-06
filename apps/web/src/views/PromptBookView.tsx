@@ -420,7 +420,7 @@ function Toc({
   );
 }
 
-type SaveState = "saved" | "saving" | "dirty";
+type SaveState = "saved" | "saving" | "dirty" | "error";
 
 function PageEditor({ pageId, nodes, number, total, onChanged, onDeleted }: { pageId: string; nodes: BookNode[]; number: number; total: number; onChanged: () => void; onDeleted: () => void }) {
   const qc = useQueryClient();
@@ -440,21 +440,44 @@ function PageEditor({ pageId, nodes, number, total, onChanged, onDeleted }: { pa
     }
   }, [page, body]);
 
-  const save = useMemo(
-    () =>
-      debounce(async () => {
-        const changes = pending.current;
-        pending.current = {};
-        if (!Object.keys(changes).length) return;
-        setState("saving");
+  // Saves go one at a time and in order; a failed one keeps the text and is retried (never "Saving…" forever).
+  const inFlight = useRef<Promise<void>>(Promise.resolve());
+  const retry = useRef<ReturnType<typeof setTimeout>>();
+  const persist = useCallback(() => {
+    clearTimeout(retry.current);
+    inFlight.current = inFlight.current.then(async () => {
+      const changes = pending.current;
+      if (!Object.keys(changes).length) return;
+      pending.current = {};
+      setState("saving");
+      try {
         const p = await api.updateNode(pageId, changes);
         qc.setQueryData(["page", pageId], p);
         setState(Object.keys(pending.current).length ? "dirty" : "saved");
         if (changes.title !== undefined) onChanged();
-      }, 600),
-    [pageId, qc, onChanged],
-  );
-  useEffect(() => () => save.flush(), [save]);
+      } catch {
+        pending.current = { ...changes, ...pending.current };
+        setState("error");
+        retry.current = setTimeout(() => void persist(), 4000);
+      }
+    });
+    return inFlight.current;
+  }, [pageId, qc, onChanged]);
+  const save = useMemo(() => debounce(() => void persist(), 600), [persist]);
+  useEffect(() => {
+    const leaving = (e: BeforeUnloadEvent) => {
+      save.flush();
+      if (Object.keys(pending.current).length) {
+        e.preventDefault(); // something is not stored yet (the server was unreachable)
+        e.returnValue = "";
+      }
+    };
+    window.addEventListener("beforeunload", leaving);
+    return () => {
+      window.removeEventListener("beforeunload", leaving);
+      save.flush();
+    };
+  }, [save]);
 
   if (!page || body === null || title === null) return <div className="page-sheet faint">Loading…</div>;
   const crumbs = breadcrumb(nodes, pageId);
@@ -531,7 +554,12 @@ function PageEditor({ pageId, nodes, number, total, onChanged, onDeleted }: { pa
         </button>
         <span className="sheet-meta">
           {page.use_count > 0 ? `Used ${page.use_count}× · ${relativeTime(page.last_used_at!)}` : "Not used yet"}
-          <span className="faint"> · {state === "saved" ? "Saved" : state === "saving" ? "Saving…" : "Editing"}</span>
+          <span className="faint" aria-live="polite"> · {state === "saved" ? "Saved" : state === "saving" ? "Saving…" : state === "error" ? "Not saved — retrying" : "Editing"}</span>
+          {state === "error" && (
+            <button className="btn sm" style={{ marginLeft: 6 }} onClick={() => void persist()}>
+              Retry
+            </button>
+          )}
         </span>
         <span title="Did this prompt work well?">
           <Stars value={page.rating} onChange={(v) => api.updateNode(pageId, { rating: v }).then((p) => qc.setQueryData(["page", pageId], p))} />

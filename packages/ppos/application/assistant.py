@@ -11,7 +11,7 @@ import hashlib
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import date, tzinfo
+from datetime import date, datetime, timedelta, tzinfo
 
 from ppos.ai.output import clean_improved
 from ppos.ai.runtime import AIRuntime
@@ -30,6 +30,9 @@ from ppos.domain.assistant import (
     strip_think,
 )
 from ppos.domain.documents import DocStatus
+from ppos.domain.grounding import Sentence
+from ppos.domain.meetings import Attendance, Meeting, MeetingSeries
+from ppos.domain.reviews import period_label
 from ppos.domain.tasks import TaskStatus
 from ppos.shared.clock import Clock
 from ppos.shared.errors import ValidationError
@@ -53,6 +56,15 @@ PLAN_TEMPLATE = "03_daily/plan_day/v1.md"
 MAX_SOURCE_CHARS = 1500
 EMBED_BATCH = 16
 SEARCHABLE = ("task", "note", "page", "chunk")
+# words that say "look at my goals / meetings / reviews" rather than matching text
+_GOAL_WORDS = frozenset({"goal", "goals", "objective", "objectives", "okr", "okrs"})
+_MEETING_WORDS = frozenset(
+    {"meet", "met", "meeting", "meetings", "call", "calls", "sync", "talk", "talked", "spoke"}
+)
+_REVIEW_WORDS = frozenset({"review", "reviews", "retro", "retrospective"})
+_GENERIC = _GOAL_WORDS | _MEETING_WORDS | _REVIEW_WORDS | {"last", "recent", "latest", "next"}
+MEETING_LOOKBACK_DAYS = 365
+MEETING_LOOKAHEAD_DAYS = 60
 
 
 @dataclass
@@ -74,6 +86,9 @@ class Answer:
     grounded: bool
     model: str
     semantic: bool
+    sentences: list[Sentence] = field(default_factory=list)  # each sentence, flagged if not cited
+    uncited: int = 0  # factual sentences without a valid citation
+    unsupported: int = 0  # cited, but the source says nothing like it
 
 
 @dataclass
@@ -101,6 +116,45 @@ class PlanProposal:
     capacity_minutes: int = 0
     meeting_minutes: int = 0
     current_top: list[str] = field(default_factory=list)
+
+
+@dataclass
+class _Record:
+    key: str
+    source: Source
+
+
+def _record(kind: str, oid: str, title: str, text: str, link: str) -> _Record:
+    src = Source(kind, oid, title, " ".join(text.split())[:MAX_SOURCE_CHARS], link)
+    return _Record(f"{kind}:{oid}", src)
+
+
+def _word_set(text: str) -> set[str]:
+    import re
+
+    return set(re.findall(r"[\w#@+-]{2,}", text.lower()))
+
+
+def _same(term: str, word: str) -> bool:
+    """A question word matches a word in a record: equal, or a shared stem of 4+ letters."""
+    if term == word:
+        return True
+    n = min(len(term), len(word))
+    return n >= 4 and term[: n - 1] == word[: n - 1] and abs(len(term) - len(word)) <= 3
+
+
+def _name_asked(name: str, words: list[str]) -> bool:
+    parts = _word_set(name)
+    return any(w in parts for w in words)
+
+
+def _attended(m: Meeting, series: dict[str, MeetingSeries]) -> bool:
+    return m.effective_status(series.get(m.series_key or "")) != Attendance.SKIPPED
+
+
+def _attended_word(m: Meeting, series: dict[str, MeetingSeries]) -> str:
+    st = m.effective_status(series.get(m.series_key or ""))
+    return {"skipped": "skipped", "partial": "attended part"}.get(st.value, "attended")
 
 
 class AssistantService:
@@ -217,6 +271,8 @@ class AssistantService:
                 uow.embeddings.vectors(self._ai.embedding_model) if self._ai.embedding_model else []
             )
         keyword = [kk for kk in keyword if kk.split(":")[0] in SEARCHABLE]
+        records = self._records(terms)
+        extra = [x.key for x in records]
         meaning: list[str] = []
         if vectors:
             try:
@@ -228,14 +284,150 @@ class AssistantService:
                 meaning = [key for key, score in top if score >= cutoff]
             except Exception as exc:  # fall back to keywords only
                 log.info("search by meaning unavailable: %s", exc)
-        fused = [key for key, _ in rrf([keyword, meaning])][:k]
-        sources = self._load(fused)
+        fused = [key for key, _ in rrf([keyword, meaning, extra])][:k]
+        by_key = {x.key: x.source for x in records}
+        loaded = {f"{x.kind}:{x.id}": x for x in self._load([f for f in fused if f not in by_key])}
+        sources = [
+            by_key.get(key) or loaded[key] for key in fused if key in by_key or key in loaded
+        ]
         for s in sources:
             key = f"{s.kind}:{s.id}"
             s.via = [
-                name for name, lst in (("keyword", keyword), ("meaning", meaning)) if key in lst
+                name
+                for name, lst in (("keyword", keyword + extra), ("meaning", meaning))
+                if key in lst
             ]
         return sources, bool(meaning)
+
+    # -- your meetings, people, goals and reviews ----------------------------------------
+    def _records(self, terms: list[str]) -> list[_Record]:
+        """Meetings, people, goals and reviews that match the question, as citeable sources."""
+        words = [t for t in terms if t not in _GENERIC]
+        want_goals = bool(_GOAL_WORDS & set(terms))
+        want_meetings = bool(_MEETING_WORDS & set(terms))
+        want_reviews = bool(_REVIEW_WORDS & set(terms))
+
+        def score(title: str, body: str, bonus: float = 0.0) -> float:
+            t_words, b_words = _word_set(title), _word_set(body)
+            pts = 0.0
+            for w in words:
+                if any(_same(w, x) for x in t_words):
+                    pts += 2.0
+                elif any(_same(w, x) for x in b_words):
+                    pts += 1.0
+            return pts + (bonus if pts or bonus >= 1 else 0.0)
+
+        tz = self._tz()
+        now = self._clock.now()
+        found: list[tuple[float, _Record]] = []
+        with self._uow() as uow:
+            people = {p.id: p for p in uow.people.find()}
+            meetings = [
+                m
+                for m in uow.meetings.find(
+                    now - timedelta(days=MEETING_LOOKBACK_DAYS),
+                    now + timedelta(days=MEETING_LOOKAHEAD_DAYS),
+                )
+                if not m.cancelled
+            ]
+            series = uow.meetings.series()
+            profiles = {pid: uow.people.profile(pid) for pid in people}
+            goals = uow.goals.find()
+            reviews = uow.reviews.all()
+
+        def day(d: datetime) -> str:
+            return d.astimezone(tz).strftime("%Y-%m-%d %H:%M")
+
+        # people (and what they imply for meetings)
+        asked = set()
+        for pid, p in people.items():
+            role, points = profiles[pid]
+            mine = sorted((m for m in meetings if pid in m.people_ids), key=lambda m: m.start_at)
+            past = [m for m in mine if m.start_at <= now and _attended(m, series)]
+            ahead = [m for m in mine if m.start_at > now]
+            sc = score(p.name, f"{role} {points}")
+            if sc <= 0:
+                continue
+            if _name_asked(p.name, words):
+                asked.add(pid)
+            bits = [f"Person: {p.name}" + (f" ({role})" if role else "") + "."]
+            if past:
+                bits.append(
+                    f"Last met {day(past[-1].start_at)[:10]} ({past[-1].title}); "
+                    f"{len(past)} meetings or calls with them in the last year."
+                )
+            else:
+                bits.append("No meetings or calls with them on record.")
+            if ahead:
+                bits.append(f"Next: {day(ahead[0].start_at)[:10]} ({ahead[0].title}).")
+            if points.strip():
+                bits.append(f"Talking points: {points.strip()}")
+            found.append(
+                (sc + 1.0, _record("person", p.id, p.name, " ".join(bits), f"people/{p.id}"))
+            )
+
+        # meetings
+        for m in meetings:
+            names = [people[i].name for i in m.people_ids if i in people]
+            body = f"{m.note} {' '.join(names)}"
+            sc = score(m.title, body)
+            if any(i in asked for i in m.people_ids):
+                sc += 2.0
+            if sc <= 0 and not want_meetings:
+                continue
+            if sc <= 0 and words:
+                continue  # a specific name/topic was asked for; don't list unrelated meetings
+            when = "upcoming" if m.start_at > now else _attended_word(m, series)
+            text = f"Meeting ({when}) on {day(m.start_at)}, {m.duration_minutes} min: {m.title}."
+            if names:
+                text += f" With {', '.join(names)}."
+            if m.note.strip():
+                text += f" Note: {m.note.strip()}"
+            # newest first among equal scores
+            found.append(
+                (
+                    sc + m.start_at.timestamp() / 1e12,
+                    _record("meeting", m.id, m.title, text, "meetings"),
+                )
+            )
+
+        # goals
+        for g in goals:
+            sc = score(g.title, g.description, 1.0 if want_goals and g.status == "active" else 0.0)
+            if sc <= 0:
+                continue
+            text = f"Goal ({g.status}, {g.horizon} {g.period}): {g.title}."
+            if g.description.strip():
+                text += f" {g.description.strip()}"
+            found.append((sc, _record("goal", g.id, g.title, text, "goals")))
+
+        # reviews
+        for r in reviews:
+            label = f"{period_label(r.kind, r.period)} review"
+            body = " ".join((r.highlights, r.challenges, r.learnings, r.next_focus))
+            sc = score(label, body, 1.0 if want_reviews else 0.0)
+            if sc <= 0:
+                continue
+            text = f"Review {label} ({r.status})."
+            for name, val in (
+                ("Highlights", r.highlights),
+                ("Challenges", r.challenges),
+                ("Learnings", r.learnings),
+                ("Next focus", r.next_focus),
+            ):
+                if val.strip():
+                    text += f" {name}: {val.strip()}"
+            found.append((sc, _record("review", r.id, label, text, f"reviews/{r.id}")))
+
+        found.sort(key=lambda x: -x[0])
+        per_kind: dict[str, int] = {}
+        out: list[_Record] = []
+        for _, rec in found:
+            if per_kind.get(rec.source.kind, 0) >= 5:
+                continue
+            per_kind[rec.source.kind] = per_kind.get(rec.source.kind, 0) + 1
+            out.append(rec)
+        return out[:12]
 
     def _load(self, keys: list[str]) -> list[Source]:
         out: list[Source] = []
@@ -281,7 +473,8 @@ class AssistantService:
         if not sources:
             return Answer(
                 question,
-                "I couldn't find anything about that in your notes, documents, tasks or prompts.",
+                "I couldn't find anything about that in your notes, documents, tasks, meetings, "
+                "people, goals or prompts.",
                 [],
                 [],
                 [],
@@ -297,7 +490,7 @@ class AssistantService:
             {"question": question, "sources": block, "today": self._clock.today().isoformat()},
         )
         answer = strip_think(text)
-        check = check_answer(answer, len(sources))
+        check = check_answer(answer, len(sources), [f"{s.title} {s.text}" for s in sources])
         with self._uow() as uow:
             uow.audit.record(
                 "assistant",
@@ -309,11 +502,23 @@ class AssistantService:
                     "template": template,
                     "sources": len(sources),
                     "grounded": check.grounded,
+                    "uncited": check.uncited,
+                    "unsupported": check.unsupported,
                 },
             )
             uow.commit()
         return Answer(
-            question, answer, sources, check.cited, check.invalid, check.grounded, model, semantic
+            question,
+            answer,
+            sources,
+            check.cited,
+            check.invalid,
+            check.grounded,
+            model,
+            semantic,
+            check.sentences,
+            check.uncited,
+            check.unsupported,
         )
 
     # -- writing assistant ---------------------------------------------------------------

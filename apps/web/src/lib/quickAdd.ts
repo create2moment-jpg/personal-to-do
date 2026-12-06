@@ -1,0 +1,38 @@
+import { toast } from "sonner";
+import { api } from "./api";
+import { invalidateTasks, invalidateTime, queryClient } from "./queries";
+import type { Task } from "./types";
+
+export interface AddDefaults {
+  /** Day to plan the task on when the text names none (the column or day it was typed into). */
+  scheduled_date?: string;
+  /** Project to file it under when the text names none. */
+  project_id?: string | null;
+}
+
+/**
+ * The inline "Add" rows speak the same language as quick capture (#tag, !1, ~20m, @tomorrow,
+ * +project …): the text goes through the capture parser, and the row's own day or project only
+ * fills what the text left out.
+ */
+export async function quickAdd(text: string, defaults: AddDefaults = {}): Promise<Task | null> {
+  try {
+    const r = await api.capture(text);
+    r.warnings.forEach((w) => toast.warning(w));
+    let task = r.task;
+    if (!task) {
+      invalidateTasks();
+      invalidateTime();
+      void queryClient.invalidateQueries({ queryKey: ["notes"] });
+      toast.success(r.meeting || r.series ? "Meeting added" : "Saved", { description: "That wasn't a task, so it went where quick capture would put it." });
+      return null;
+    }
+    if (defaults.scheduled_date && !task.scheduled_date) task = await api.moveTask(task.id, { scheduled_date: defaults.scheduled_date });
+    if (defaults.project_id && !task.project_id) task = await api.updateTask(task.id, { project_id: defaults.project_id });
+    invalidateTasks();
+    return task;
+  } catch (e) {
+    toast.error((e as Error).message);
+    return null;
+  }
+}

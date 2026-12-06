@@ -17,6 +17,8 @@ export interface BoardItem {
   ref_id: string | null;
   from_id: string | null;
   to_id: string | null;
+  /** The item's revision as the server last reported it (set when loaded or saved; sent back as `base`). */
+  updated_at?: string;
 }
 
 export interface BoardMeta {
@@ -108,6 +110,62 @@ export interface SvgOptions {
   images?: Record<string, string>;
 }
 
+let measureCtx: CanvasRenderingContext2D | null | undefined;
+/** Width of a text in px at a font size (canvas when the browser has one, else an average glyph width). */
+function textWidth(s: string, size: number, bold = false): number {
+  if (measureCtx === undefined) {
+    try {
+      measureCtx = typeof document === "undefined" ? null : document.createElement("canvas").getContext("2d");
+    } catch {
+      measureCtx = null;
+    }
+  }
+  if (measureCtx) {
+    measureCtx.font = `${bold ? "600 " : ""}${size}px Inter, system-ui, sans-serif`;
+    const w = measureCtx.measureText(s).width;
+    if (w > 0) return w;
+  }
+  return s.length * size * 0.56;
+}
+
+/** Word-wrap `text` into lines no wider than `maxWidth`; breaks over-long words; at most `maxLines`, the last one ending in "…". */
+export function wrapText(text: string, maxWidth: number, size: number, maxLines = 99, measure: (s: string) => number = (s) => textWidth(s, size)): string[] {
+  const lines: string[] = [];
+  for (const para of text.split("\n")) {
+    let line = "";
+    const push = (l: string) => lines.push(l);
+    for (const word of para.split(/\s+/).filter(Boolean)) {
+      let w = word;
+      while (measure(w) > maxWidth && w.length > 1) {
+        // a word wider than the box: break it
+        let n = w.length - 1;
+        while (n > 1 && measure(w.slice(0, n)) > maxWidth) n--;
+        if (line) {
+          push(line);
+          line = "";
+        }
+        push(w.slice(0, n));
+        w = w.slice(n);
+      }
+      const trial = line ? `${line} ${w}` : w;
+      if (measure(trial) <= maxWidth || !line) line = trial;
+      else {
+        push(line);
+        line = w;
+      }
+    }
+    push(line);
+  }
+  if (lines.length > maxLines) {
+    const cut = lines.slice(0, maxLines);
+    let last = cut[maxLines - 1]!;
+    while (last.length > 1 && measure(`${last}…`) > maxWidth) last = last.slice(0, -1);
+    cut[maxLines - 1] = `${last}…`;
+    return cut;
+  }
+  return lines;
+}
+
 /** A table as a grid of cells with clipped text (header row tinted and bold). */
 function tableSvg(i: BoardItem): string {
   const rows = parseTable(i.text);
@@ -143,15 +201,25 @@ export function toSvg(items: BoardItem[], refs: Record<string, CardRef>, title: 
   const bb = opts.box ?? bounds(items) ?? { x: 0, y: 0, w: 400, h: 300 };
   const pad = opts.box ? 0 : 40;
   const byId = new Map(items.map((i) => [i.id, i]));
-  const text = (i: BoardItem, s: string, size = 14) =>
-    s
-      .split("\n")
-      .slice(0, 12)
-      .map((line, n) => `<text x="${i.x + 12}" y="${i.y + 24 + n * (size + 5)}" font-size="${size}" fill="#1d1d22">${esc(line.slice(0, 60))}</text>`)
-      .join("");
+  const clips: string[] = [];
+  /** Wrapped text inside a box (clipped to it), left-aligned from the top or centred in the middle. */
+  const text = (i: BoardItem, s: string, size = 14, o: { center?: boolean; inset?: number; bold?: boolean } = {}) => {
+    const pad = o.inset ?? 12;
+    const lh = size + 5;
+    const bw = Math.max(10, i.w - pad * 2);
+    const bh = Math.max(lh, i.h - (o.center ? pad : 24 - size + 10));
+    const lines = wrapText(s, bw, size, Math.max(1, Math.floor(bh / lh)), (t) => textWidth(t, size, o.bold));
+    if (!lines.some(Boolean)) return "";
+    const id = `tc-${i.id.replace(/[^A-Za-z0-9_-]/g, "")}`;
+    clips.push(`<clipPath id="${id}"><rect x="${i.x}" y="${i.y}" width="${i.w}" height="${i.h}"/></clipPath>`);
+    const y0 = o.center ? i.y + i.h / 2 - ((lines.length - 1) * lh) / 2 + size * 0.35 : i.y + 10 + size;
+    const x = o.center ? i.x + i.w / 2 : i.x + pad;
+    const body = lines.map((line, n) => `<text x="${x}" y="${y0 + n * lh}" font-size="${size}"${o.bold ? ' font-weight="600"' : ""}${o.center ? ' text-anchor="middle"' : ""} fill="#1d1d22">${esc(line)}</text>`).join("");
+    return `<g clip-path="url(#${id})">${body}</g>`;
+  };
   const parts: string[] = [];
   for (const i of [...items].sort((a, b) => (a.kind === "frame" ? -1 : 0) - (b.kind === "frame" ? -1 : 0) || a.z - b.z)) {
-    if (i.kind === "frame") parts.push(`<rect x="${i.x}" y="${i.y}" width="${i.w}" height="${i.h}" rx="10" fill="#fafafa" stroke="#c9c9d1"/><text x="${i.x + 10}" y="${i.y - 8}" font-size="14" font-weight="600" fill="#55555c">${esc(i.text)}</text>`);
+    if (i.kind === "frame") parts.push(`<rect x="${i.x}" y="${i.y}" width="${i.w}" height="${i.h}" rx="10" fill="#fafafa" stroke="#c9c9d1"/><text x="${i.x + 10}" y="${i.y - 8}" font-size="14" font-weight="600" fill="#55555c">${esc(wrapText(i.text, Math.max(40, i.w - 20), 14, 1, (t) => textWidth(t, 14, true))[0] ?? "")}</text>`);
     else if (i.kind === "table") parts.push(tableSvg(i));
     else if (i.kind === "sticky") parts.push(`<rect x="${i.x}" y="${i.y}" width="${i.w}" height="${i.h}" rx="4" fill="${fill(i.color)}"/>${text(i, i.text)}`);
     else if (i.kind === "shape") {
@@ -160,11 +228,11 @@ export function toSvg(items: BoardItem[], refs: Record<string, CardRef>, title: 
       if (shape === "ellipse") parts.push(`<ellipse cx="${i.x + i.w / 2}" cy="${i.y + i.h / 2}" rx="${i.w / 2}" ry="${i.h / 2}" fill="${f}" stroke="#55555c"/>`);
       else if (shape === "diamond") parts.push(`<polygon points="${i.x + i.w / 2},${i.y} ${i.x + i.w},${i.y + i.h / 2} ${i.x + i.w / 2},${i.y + i.h} ${i.x},${i.y + i.h / 2}" fill="${f}" stroke="#55555c"/>`);
       else parts.push(`<rect x="${i.x}" y="${i.y}" width="${i.w}" height="${i.h}" rx="8" fill="${f}" stroke="#55555c"/>`);
-      parts.push(`<text x="${i.x + i.w / 2}" y="${i.y + i.h / 2 + 5}" font-size="14" text-anchor="middle" fill="#1d1d22">${esc(i.text.slice(0, 60))}</text>`);
+      parts.push(text({ ...i, x: i.x + i.w * (shape === "rect" ? 0 : 0.15), w: i.w * (shape === "rect" ? 1 : 0.7), y: i.y + (shape === "diamond" ? i.h * 0.2 : 0), h: i.h * (shape === "diamond" ? 0.6 : 1) }, i.text, 14, { center: true, inset: 8 }));
     } else if (i.kind === "text") parts.push(text(i, i.text, 16));
     else if (i.kind === "card") {
       const r = refs[`${i.ref_type}:${i.ref_id}`];
-      parts.push(`<rect x="${i.x}" y="${i.y}" width="${i.w}" height="${i.h}" rx="8" fill="#ffffff" stroke="#c9c9d1"/><text x="${i.x + 12}" y="${i.y + 20}" font-size="11" fill="#8b8b93">${i.ref_type === "task" ? `Task · ${esc(r?.status ?? "")}` : "Note"}</text><text x="${i.x + 12}" y="${i.y + 42}" font-size="14" fill="#1d1d22">${esc((r?.title ?? "").slice(0, 40))}</text>`);
+      parts.push(`<rect x="${i.x}" y="${i.y}" width="${i.w}" height="${i.h}" rx="8" fill="#ffffff" stroke="#c9c9d1"/><text x="${i.x + 12}" y="${i.y + 20}" font-size="11" fill="#8b8b93">${i.ref_type === "task" ? `Task · ${esc(r?.status ?? "")}` : "Note"}</text>${text({ ...i, y: i.y + 26, h: i.h - 26 }, r?.title ?? "", 14, { bold: true })}`);
     } else if (i.kind === "drawing") {
       const sx = i.w / (i.style.vw || i.w || 1);
       const sy = i.h / (i.style.vh || i.h || 1);
@@ -186,7 +254,7 @@ export function toSvg(items: BoardItem[], refs: Record<string, CardRef>, title: 
   }
   const top = opts.box ? 0 : 20;
   const vb = `${bb.x - pad} ${bb.y - pad - top} ${bb.w + pad * 2} ${bb.h + pad * 2 + top}`;
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb}" width="${bb.w + pad * 2}" height="${bb.h + pad * 2 + top}" font-family="Inter, system-ui, sans-serif"><title>${esc(title)}</title><defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#55555c"/></marker></defs><rect x="${bb.x - pad}" y="${bb.y - pad - top}" width="100%" height="100%" fill="#ffffff"/>${parts.join("")}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb}" width="${bb.w + pad * 2}" height="${bb.h + pad * 2 + top}" font-family="Inter, system-ui, sans-serif"><title>${esc(title)}</title><defs>${clips.join("")}<marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#55555c"/></marker></defs><rect x="${bb.x - pad}" y="${bb.y - pad - top}" width="100%" height="100%" fill="#ffffff"/>${parts.join("")}</svg>`;
 }
 
 /** Points of a pen stroke (world coordinates) → a drawing item's box and compact path. */
@@ -199,6 +267,73 @@ export function strokeToItem(points: { x: number; y: number }[]) {
   const h = Math.max(1, Math.max(...ys) - y);
   const r = (v: number) => Math.round(v * 10) / 10;
   return { x, y, w, h, text: points.map((p) => `${r(p.x - x)},${r(p.y - y)}`).join(" ") };
+}
+
+/** The server accepts at most this much text per item. */
+export const MAX_TEXT = 10_000;
+/** Pen strokes are thinned to about this many points, so a long drawing always fits in MAX_TEXT. */
+export const MAX_STROKE_POINTS = 400;
+
+/** Ramer–Douglas–Peucker: drop points that lie within `tol` of the line through their neighbours. */
+export function simplifyPoints<P extends { x: number; y: number }>(points: P[], tol: number): P[] {
+  if (points.length <= 2) return points;
+  const keep = new Uint8Array(points.length);
+  keep[0] = keep[points.length - 1] = 1;
+  const stack: [number, number][] = [[0, points.length - 1]];
+  while (stack.length) {
+    const [a, b] = stack.pop()!;
+    const pa = points[a]!;
+    const pb = points[b]!;
+    const dx = pb.x - pa.x;
+    const dy = pb.y - pa.y;
+    const len = Math.hypot(dx, dy);
+    let far = -1;
+    let max = tol;
+    for (let i = a + 1; i < b; i++) {
+      const p = points[i]!;
+      const d = len === 0 ? Math.hypot(p.x - pa.x, p.y - pa.y) : Math.abs(dy * p.x - dx * p.y + pb.x * pa.y - pb.y * pa.x) / len;
+      if (d > max) {
+        max = d;
+        far = i;
+      }
+    }
+    if (far >= 0) {
+      keep[far] = 1;
+      stack.push([a, far], [far, b]);
+    }
+  }
+  return points.filter((_, i) => keep[i]);
+}
+
+/** A pen stroke that is light enough to save: simplified, and never more than `max` points
+ *  (the tolerance grows until it fits; a last resort samples evenly). */
+export function simplifyStroke<P extends { x: number; y: number }>(points: P[], max = MAX_STROKE_POINTS, tol = 0.8): P[] {
+  let out = simplifyPoints(points, tol);
+  for (let t = tol * 2; out.length > max && t < 200; t *= 2) out = simplifyPoints(points, t);
+  if (out.length > max) {
+    const step = (out.length - 1) / (max - 1);
+    out = Array.from({ length: max }, (_, i) => out[Math.round(i * step)]!);
+  }
+  return out;
+}
+
+/** An item that the server will accept: over-long text is cut (a table cell by cell) and a drawing is thinned.
+ *  Returns the same object when nothing needs to change; `cut` says whether something was lost. */
+export function clampItem(item: BoardItem): { item: BoardItem; cut: boolean } {
+  if (item.text.length <= MAX_TEXT) return { item, cut: false };
+  if (item.kind === "drawing") {
+    const pts = item.text.split(" ").map((p) => {
+      const [x, y] = p.split(",").map(Number);
+      return { x: x ?? 0, y: y ?? 0 };
+    });
+    return { item: { ...item, text: simplifyStroke(pts).map((p) => `${p.x},${p.y}`).join(" ") }, cut: true };
+  }
+  if (item.kind === "table") {
+    const rows = parseTable(item.text);
+    const per = Math.max(1, Math.floor(MAX_TEXT / (rows.length * rows[0]!.length)) - 1);
+    return { item: { ...item, text: formatTable(rows.map((r) => r.map((c) => c.slice(0, per)))) }, cut: true };
+  }
+  return { item: { ...item, text: item.text.slice(0, MAX_TEXT) }, cut: true };
 }
 
 // ---- layout: align, distribute, tidy (B-044); pinned items never move (B-048)
@@ -560,21 +695,73 @@ export function formatTable(rows: string[][]): string {
   return rows.map((r) => r.map((c) => c.replace(/[\t\r\n]+/g, " ")).join("\t")).join("\n");
 }
 
-/** Pasted text that is a table: TSV from a spreadsheet (two columns on some line), or a Markdown pipe table. Null for anything else. */
-export function tableFromPaste(text: string): string[][] | null {
+/** Delimited text as rows of cells (RFC 4180 style): `"quoted"` fields may hold the delimiter, line breaks and `""` quotes. */
+export function parseDelimited(text: string, delim = "\t"): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = "";
+  let quoted = false;
+  let atStart = true; // a quote only opens a field at its very start
+  const endRow = () => {
+    row.push(cell);
+    rows.push(row);
+    row = [];
+    cell = "";
+    atStart = true;
+  };
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]!;
+    if (quoted) {
+      if (ch === '"') {
+        if (text[i + 1] === '"') {
+          cell += '"';
+          i++;
+        } else quoted = false;
+      } else cell += ch;
+    } else if (ch === '"' && atStart) {
+      quoted = true;
+      atStart = false;
+    } else if (ch === delim) {
+      row.push(cell);
+      cell = "";
+      atStart = true;
+    } else if (ch === "\n" || ch === "\r") {
+      if (ch === "\r" && text[i + 1] === "\n") i++;
+      endRow();
+    } else {
+      cell += ch;
+      atStart = false;
+    }
+  }
+  if (cell || row.length || !atStart) endRow();
+  return rows;
+}
+
+/** Light Markdown in a pasted cell (`**bold**`, `_it_`, `` `code` ``) shown as plain words. */
+const plainCell = (c: string) => c.trim().replace(/\*\*(.+?)\*\*|__(.+?)__/g, "$1$2").replace(/`([^`]+)`/g, "$1");
+
+/** Pasted text that is a table: TSV from a spreadsheet (Excel and Sheets quote cells that hold line breaks or quotes),
+ *  or a Markdown pipe table. Null for anything else. */
+export function tableFromPaste(text: string): { rows: string[][]; cutRows: number; cutCols: number } | null {
+  const pipe = (l: string) => l.trim().startsWith("|") && l.trim().endsWith("|") && l.trim().length > 2;
   const lines = text.split(/\r?\n/);
   while (lines.length && !lines[lines.length - 1]!.trim()) lines.pop();
   if (lines.length < 1) return null;
-  const pipe = (l: string) => l.trim().startsWith("|") && l.trim().endsWith("|") && l.trim().length > 2;
   let rows: string[][];
   if (lines.length >= 2 && lines.every(pipe)) {
-    const split = (l: string) => l.trim().slice(1, -1).split("|").map((c) => c.trim());
+    const split = (l: string) => l.trim().slice(1, -1).split("|").map(plainCell);
     rows = lines.filter((l) => !/^\s*\|[\s:|-]+\|\s*$/.test(l) || !l.includes("-")).map(split);
-  } else if (lines.some((l) => l.includes("\t"))) rows = lines.map((l) => l.split("\t").map((c) => c.trim()));
-  else return null;
+  } else if (text.includes("\t")) {
+    rows = parseDelimited(text.replace(/(\r?\n)+$/, ""), "\t").map((r) => r.map((c) => c.trim()));
+  } else return null;
   const cols = Math.max(...rows.map((r) => r.length));
   if (cols < 2 || !rows.length) return null;
-  return rows.slice(0, TABLE_MAX_ROWS).map((r) => Array.from({ length: Math.min(cols, TABLE_MAX_COLS) }, (_, c) => r[c] ?? ""));
+  const cell = (c: string | undefined) => (c ?? "").replace(/\s*\r?\n\s*/g, " "); // a table cell is one line
+  return {
+    rows: rows.slice(0, TABLE_MAX_ROWS).map((r) => Array.from({ length: Math.min(cols, TABLE_MAX_COLS) }, (_, c) => cell(r[c]))),
+    cutRows: Math.max(0, rows.length - TABLE_MAX_ROWS),
+    cutCols: Math.max(0, cols - TABLE_MAX_COLS),
+  };
 }
 
 /** Add (positive) or remove (negative) rows and columns: additions go at the end, removals from `at` (default the end).

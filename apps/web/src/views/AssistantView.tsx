@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, BookOpenText, CheckCircle2, FileText, Loader2, NotebookPen, RefreshCw, Search, ShieldCheck, Sparkles, SquareCheck, Star, Wand2 } from "lucide-react";
+import { AlertTriangle, BookOpenText, CalendarClock, CalendarRange, CheckCircle2, FileText, Loader2, NotebookPen, RefreshCw, Search, ShieldCheck, Sparkles, SquareCheck, Star, Target, Users, Wand2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { api } from "../lib/api";
@@ -8,13 +8,21 @@ import type { AssistantAnswer, AssistantSource, DayPlanProposal } from "../lib/t
 import type { ViewId } from "../lib/ui-store";
 import { useUi } from "../lib/ui-store";
 import { cx, formatMinutes, isoDay } from "../lib/util";
+import "../styles/work-growth.css";
 
 const KIND: Record<AssistantSource["kind"], { label: string; icon: typeof FileText }> = {
   note: { label: "Note", icon: NotebookPen },
   page: { label: "Prompt", icon: BookOpenText },
   chunk: { label: "Document", icon: FileText },
   task: { label: "Task", icon: SquareCheck },
+  meeting: { label: "Meeting", icon: CalendarClock },
+  person: { label: "Person", icon: Users },
+  goal: { label: "Goal", icon: Target },
+  review: { label: "Review", icon: CalendarRange },
 };
+
+// Answers survive leaving the page and coming back (kept in memory for this session).
+let savedAnswers: AssistantAnswer[] = [];
 
 function useOpenSource() {
   const ui = useUi();
@@ -34,9 +42,25 @@ export function AssistantView({ initialQuestion }: { initialQuestion?: string } 
     if (initialQuestion) setQ(initialQuestion); // from the Assistant gadget
   }, [initialQuestion]);
   const [busy, setBusy] = useState(false);
-  const [answers, setAnswers] = useState<AssistantAnswer[]>([]);
+  const [answers, setAnswersState] = useState<AssistantAnswer[]>(savedAnswers);
+  const setAnswers = (f: (xs: AssistantAnswer[]) => AssistantAnswer[]) =>
+    setAnswersState((xs) => {
+      savedAnswers = f(xs);
+      return savedAnswers;
+    });
+  const { data: aiStatus } = useQuery({ queryKey: ["ai-status"], queryFn: api.aiStatus, refetchInterval: 20_000 });
+  const { data: people = [] } = useQuery({ queryKey: ["people-overview"], queryFn: api.peopleOverview });
+  const { data: health } = useQuery({ queryKey: ["health"], queryFn: api.health, staleTime: 60_000 });
   const [results, setResults] = useState<{ q: string; sources: AssistantSource[]; semantic: boolean } | null>(null);
   const ai = st?.ai ?? false;
+  const unreachable = ai && aiStatus !== undefined && !aiStatus.reachable;
+  const hints = [
+    "What did I decide last week?",
+    "Which tasks are blocked and why?",
+    "What are my goals?",
+    ...(people[0] ? [`When did I last meet ${people[0].name}?`] : []),
+    ...(health?.demo ? ["What did I decide about hybrid retrieval?", "Summarise my notes on the eval harness"] : []),
+  ];
 
   const submit = async (mode: "ask" | "search") => {
     const text = q.trim();
@@ -52,7 +76,15 @@ export function AssistantView({ initialQuestion }: { initialQuestion?: string } 
         setResults({ q: text, ...r });
       }
     } catch (e) {
-      toast.error((e as Error).message);
+      if (mode === "ask") {
+        // the model didn't answer: say so plainly and still show what your records contain
+        toast.error("The local model didn't answer", { description: (e as Error).message });
+        try {
+          setResults({ q: text, ...(await api.assistantSearch(text)) });
+        } catch {
+          /* search failing too: the toast above is enough */
+        }
+      } else toast.error((e as Error).message);
     } finally {
       setBusy(false);
     }
@@ -63,10 +95,12 @@ export function AssistantView({ initialQuestion }: { initialQuestion?: string } 
       <header className="page-head">
         <div>
           <h1 className="page-title">Assistant</h1>
-          <div className="page-sub">Answers from your own notes, documents, tasks and prompts — every answer cites its sources. Runs on your local model only.</div>
+          <div className="page-sub">Answers from your own notes, documents, tasks, meetings, people, goals and prompts — every answer cites its sources. Runs on your local model only.</div>
         </div>
         <div className="assistant-status">
-          <span className={cx("chip", ai ? "green" : "")}>{ai ? "Local AI on" : "Local AI off"}</span>
+          <span className={cx("chip", ai && !unreachable ? "green" : unreachable ? "orange" : "")} title={unreachable ? "The model server isn't answering — start it, or check Settings → Local AI" : undefined}>
+            {!ai ? "Local AI off" : unreachable ? "Local AI unreachable" : "Local AI on"}
+          </span>
           {st && (
             <span className={cx("chip", st.model ? "accent" : "")} title={st.model ? `Embedding model: ${st.model}` : "Set an embedding model in Settings → Local AI"}>
               {st.model ? `Search by meaning · ${st.indexed}/${st.total}` : "Keyword search"}
@@ -107,7 +141,7 @@ export function AssistantView({ initialQuestion }: { initialQuestion?: string } 
               className="ask-input"
               rows={2}
               value={q}
-              placeholder={ai ? "Ask about your work — e.g. What did I decide about hybrid retrieval?" : "Search everything you've written — notes, documents, tasks, prompts"}
+              placeholder={ai ? "Ask about your work — e.g. What did I decide last week?" : "Search everything you've written — notes, documents, tasks, meetings, prompts"}
               aria-label="Ask the assistant"
               onChange={(e) => setQ(e.target.value)}
               onKeyDown={(e) => {
@@ -138,7 +172,7 @@ export function AssistantView({ initialQuestion }: { initialQuestion?: string } 
           ))}
           {!results && answers.length === 0 && (
             <div className="assistant-hints">
-              {["What did I decide about hybrid retrieval?", "Who did I mentor this quarter?", "Which tasks are blocked and why?", "Summarise my notes on the eval harness"].map((h) => (
+              {hints.map((h) => (
                 <button key={h} className="filter-chip" onClick={() => setQ(h)}>
                   {h}
                 </button>
@@ -160,28 +194,38 @@ function AnswerCard({ a }: { a: AssistantAnswer }) {
     <article className="card answer-card" aria-label={`Answer: ${a.question}`}>
       <div className="answer-q">{a.question}</div>
       <div className="answer-text">
-        {a.text.split(/(\[\d{1,2}\])/).map((part, i) => {
-          const m = /^\[(\d{1,2})\]$/.exec(part);
-          if (!m) return <span key={i}>{part}</span>;
-          const n = Number(m[1]);
-          const ok = n >= 1 && n <= a.sources.length;
-          return (
-            <button key={i} className={cx("cite", !ok && "bad")} title={ok ? a.sources[n - 1]!.title : "This source does not exist"} onMouseEnter={() => ok && setFocus(n)} onMouseLeave={() => setFocus(null)} onClick={() => ok && open(a.sources[n - 1]!)}>
-              {n}
-            </button>
-          );
-        })}
+        {answerSegments(a).map((seg, si) => (
+          <span key={si} className={cx(seg.status === "uncited" && "sent-uncited", seg.status === "unsupported" && "sent-unsupported")} title={seg.status === "uncited" ? "No source cited — not from your records" : seg.status === "unsupported" ? "The cited source doesn't say this" : undefined}>
+            {seg.text.split(/(\[\d{1,2}\])/).map((part, i) => {
+              const m = /^\[(\d{1,2})\]$/.exec(part);
+              if (!m) return <span key={i}>{part}</span>;
+              const n = Number(m[1]);
+              const ok = n >= 1 && n <= a.sources.length;
+              return (
+                <button key={i} className={cx("cite", !ok && "bad")} title={ok ? a.sources[n - 1]!.title : "This source does not exist"} onMouseEnter={() => ok && setFocus(n)} onMouseLeave={() => setFocus(null)} onClick={() => ok && open(a.sources[n - 1]!)}>
+                  {n}
+                </button>
+              );
+            })}
+            {seg.status !== "cited" && seg.status !== "note" && <span className="answer-flag">{seg.status === "uncited" ? "not from your records" : "source doesn't say this"}</span>}
+          </span>
+        ))}
       </div>
       <div className={cx("grounding", a.grounded ? "ok" : "warn")}>
         {a.grounded ? <CheckCircle2 size={14} /> : <AlertTriangle size={14} />}
         {a.sources.length === 0
           ? "Nothing in your records matched."
           : a.grounded
-            ? `Cites ${a.cited.length} of ${a.sources.length} sources from your records`
+            ? `Every claim cites your records (${a.cited.length} of ${a.sources.length} sources)`
             : a.invalid.length
               ? `Cites a source that doesn't exist ([${a.invalid.join("], [")}]) — check before relying on it`
-              : "No citations — treat this answer with care"}
-        <span className="faint"> · {a.model}{a.semantic ? " · keyword + meaning" : " · keyword search"}</span>
+              : a.cited.length === 0
+                ? "No citations — treat this answer with care"
+                : `Only partly grounded: ${a.uncited + a.unsupported} sentence${a.uncited + a.unsupported === 1 ? " is" : "s are"} not backed by a source (highlighted) — don't rely on ${a.uncited + a.unsupported === 1 ? "it" : "them"}`}
+        <span className="faint">
+          {a.model ? ` · ${a.model}` : ""}
+          {a.sources.length > 0 ? (a.semantic ? " · keyword + meaning" : " · keyword search") : ""}
+        </span>
       </div>
       {a.sources.length > 0 && (
         <div className="source-list">
@@ -192,6 +236,11 @@ function AnswerCard({ a }: { a: AssistantAnswer }) {
       )}
     </article>
   );
+}
+
+/** The answer as segments; older cached answers without per-sentence checks show as one piece. */
+function answerSegments(a: AssistantAnswer): AssistantAnswer["sentences"] {
+  return a.sentences?.length ? a.sentences : [{ text: a.text, cites: a.cited, status: "cited" }];
 }
 
 function SourceCard({ s, dim, focus }: { s: AssistantSource; dim?: boolean; focus?: boolean }) {
@@ -273,7 +322,12 @@ function PlanDayCard({ enabled }: { enabled: boolean }) {
               </li>
             ))}
           </ol>
-          {p.note && <p className="plan-note">{p.note}</p>}
+          {p.note && (
+            <p className="plan-note">
+              <span className="plan-note-label">Model’s note — not checked against your records</span>
+              {p.note}
+            </p>
+          )}
           {p.dropped.length > 0 && (
             <div className="faint" style={{ fontSize: "0.8rem" }}>
               <ShieldCheck size={12} /> {p.dropped.length} suggestion(s) ignored — not in your task list
@@ -292,10 +346,14 @@ function PlanDayCard({ enabled }: { enabled: boolean }) {
               className="btn primary"
               disabled={p.top.length === 0}
               onClick={async () => {
-                await api.applyDayPlan(p.day, p.top.map((t) => t.id));
-                invalidateTasks(qc);
-                toast.success("Today’s top priorities set ⭐", { action: { label: "Open Today", onClick: () => ui.navigate("today") } });
-                setP(null);
+                try {
+                  await api.applyDayPlan(p.day, p.top.map((t) => t.id));
+                  invalidateTasks(qc);
+                  toast.success("Today’s top priorities set ⭐", { action: { label: "Open Today", onClick: () => ui.navigate("today") } });
+                  setP(null);
+                } catch (e) {
+                  toast.error("Couldn't set the priorities", { description: (e as Error).message });
+                }
               }}
             >
               <Star /> Approve

@@ -33,8 +33,10 @@ export function TagBrowser({ value, onChange }: { value: string | undefined; onC
           title={`${r.count} note${r.count === 1 ? "" : "s"}`}
         >
           <Hash size={11} />
-          {tagDepth(r.tag) ? <span className="faint">{r.tag.slice(0, r.tag.lastIndexOf("/") + 1)}</span> : null}
-          {r.tag.slice(r.tag.lastIndexOf("/") + 1)}
+          <span className="tag-name">
+            {tagDepth(r.tag) ? <span className="faint">{r.tag.slice(0, r.tag.lastIndexOf("/") + 1)}</span> : null}
+            {r.tag.slice(r.tag.lastIndexOf("/") + 1)}
+          </span>
           <span className="tag-count">{r.count}</span>
         </button>
       ))}
@@ -61,10 +63,10 @@ export function NoteTagEditor({ tags, onChange }: { tags: string[]; onChange: (t
     <span className="note-tags">
       {tags.map((t) => (
         <span key={t} className="chip accent note-tag">
-          <button className="link-like" onClick={() => showTag(t)} title="Show notes with this tag">
+          <button className="note-tag-name" onClick={() => showTag(t)} title="Show notes with this tag">
             #{t}
           </button>
-          <button className="tag-x" aria-label={`Remove tag ${t}`} onClick={() => onChange(tags.filter((x) => x !== t))}>
+          <button className="tag-x" aria-label={`Remove tag ${t}`} title={`Remove tag ${t}`} onClick={() => onChange(tags.filter((x) => x !== t))}>
             <X size={11} />
           </button>
         </span>

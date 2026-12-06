@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
+from datetime import datetime
 from typing import Any, Protocol
 
 from ppos.application.locking import LockService
@@ -21,7 +23,7 @@ from ppos.domain.boards import (
     image_ext,
 )
 from ppos.shared.clock import Clock, new_id
-from ppos.shared.errors import LockedError, NotFoundError, ValidationError
+from ppos.shared.errors import ConflictError, LockedError, NotFoundError, ValidationError
 
 
 class FileStore(Protocol):
@@ -29,6 +31,7 @@ class FileStore(Protocol):
 
     def save(self, sha256: str, ext: str, data: bytes) -> str: ...
     def read(self, rel: str) -> bytes: ...
+    def delete(self, rel: str) -> None: ...
 
 
 ITEM_FIELDS = (
@@ -46,6 +49,34 @@ ITEM_FIELDS = (
     "from_id",
     "to_id",
 )
+
+
+# Changing these on a stale copy would silently replace someone else's edit: such a save is refused.
+# Position, size, colour and style are merged field by field instead (last writer wins).
+CONTENT_FIELDS = frozenset({"kind", "text", "ref_type", "ref_id", "from_id", "to_id"})
+
+
+class BoardConflictError(ConflictError):
+    """A save would overwrite changes made elsewhere (another tab); carries the current items."""
+
+    def __init__(self, conflicts: list[dict[str, Any]]) -> None:
+        super().__init__("this board changed elsewhere — the items were refreshed")
+        self.conflicts = conflicts
+
+
+@dataclass
+class SaveResult:
+    version: int
+    revisions: dict[str, str] = field(default_factory=dict)  # saved item id -> its new revision
+    dropped: list[str] = field(default_factory=list)  # ignored: gone elsewhere or dangling
+    rejected: list[dict[str, str]] = field(default_factory=list)  # invalid items: {id, reason}
+
+
+def _same_instant(a: datetime, b: Any) -> bool:
+    try:
+        return a == datetime.fromisoformat(str(b))
+    except ValueError:
+        return False
 
 
 @dataclass
@@ -266,56 +297,163 @@ class BoardService:
             b = self._require(uow, board_id)
             if b.locked:
                 self._lock_service().key()  # deleting locked content needs the password too
+            images = {i.text for i in uow.boards.items(board_id) if i.kind == "image"}
             uow.boards.delete(board_id)
             uow.audit.record("board", board_id, "delete", details={"title": b.title})
             uow.commit()
+        self._drop_unused_images(images)
+
+    def _drop_unused_images(self, names: set[str]) -> None:
+        """Remove image files that no board refers to any more (a deleted board's pictures)."""
+        if self._files is None:
+            return
+        for name in names:
+            if not IMAGE_NAME.match(name):
+                continue
+            with self._uow() as uow:
+                if uow.boards.image_in_use(name):
+                    continue
+            with contextlib.suppress(OSError):  # gone already or not removable: never block
+                self._files.delete(f"{self._files_folder}/{name[:2]}/{name}")
 
     def apply_changes(
         self, board_id: str, upserts: Sequence[Mapping[str, Any]], deletes: Sequence[str]
     ) -> int:
-        """Save a batch of edits in one transaction; returns the new board version."""
+        """Save a batch of edits in one transaction (strict: any bad item rejects the batch);
+        returns the new board version."""
+        return self._apply(board_id, upserts, deletes, lenient=False).version
+
+    def save_changes(
+        self, board_id: str, upserts: Sequence[Mapping[str, Any]], deletes: Sequence[str]
+    ) -> SaveResult:
+        """The editor's save: one bad or orphaned item never blocks the rest.
+
+        An upsert may carry ``base`` (the item's ``updated_at`` as the editor last saw it) and
+        only the fields it changed. If the item changed elsewhere meanwhile, edits to its
+        content raise BoardConflictError (nothing is saved); position, size and style merge.
+        Items that no longer exist, arrows or comments whose target is gone and cards of
+        deleted tasks are dropped; invalid items are reported in ``rejected``.
+        """
+        return self._apply(board_id, upserts, deletes, lenient=True)
+
+    def revision(self, board_id: str) -> tuple[int, datetime]:
+        with self._uow() as uow:
+            board = self._require(uow, board_id)
+            return board.version, board.updated_at
+
+    def _apply(
+        self,
+        board_id: str,
+        upserts: Sequence[Mapping[str, Any]],
+        deletes: Sequence[str],
+        *,
+        lenient: bool,
+    ) -> SaveResult:
         now = self._clock.now()
+        result = SaveResult(0)
         with self._uow() as uow:
             board = self._require(uow, board_id)
             existing = {i.id: i for i in self._items(uow, board)}
-            if deletes:
-                uow.boards.delete_items(board_id, list(deletes))
-                for d in deletes:
-                    existing.pop(d, None)
+            before = dict(existing)
+            gone = set(deletes)
+            for d in gone:
+                existing.pop(d, None)
             new_items: list[BoardItem] = []
+            conflicts: list[dict[str, Any]] = []
             for raw in upserts:
                 item_id = str(raw.get("id") or "")
-                prev = existing.get(item_id)
+                prev = None if item_id in gone else before.get(item_id)
                 values = {k: raw[k] for k in ITEM_FIELDS if k in raw}
-                if prev is not None:
-                    merged = {k: getattr(prev, k) for k in ITEM_FIELDS} | values
-                    item = BoardItem(
-                        item_id, board_id, created_at=prev.created_at, updated_at=now, **merged
-                    )
-                else:
-                    if "kind" not in values:
-                        raise ValidationError("a new item needs a kind")
-                    item = BoardItem(item_id, board_id, created_at=now, updated_at=now, **values)
+                has_base = raw.get("base") is not None
+                try:
+                    if prev is not None:
+                        if has_base and not _same_instant(prev.updated_at, raw["base"]):
+                            changed = {k for k, v in values.items() if getattr(prev, k) != v}
+                            if changed & CONTENT_FIELDS:
+                                conflicts.append({"id": item_id, "current": self._wire(prev)})
+                                continue
+                        merged = {k: getattr(prev, k) for k in ITEM_FIELDS} | values
+                        item = BoardItem(
+                            item_id, board_id, created_at=prev.created_at, updated_at=now, **merged
+                        )
+                    else:
+                        if has_base and lenient:
+                            result.dropped.append(item_id)  # deleted in another tab
+                            continue
+                        if "kind" not in values:
+                            raise ValidationError("a new item needs a kind")
+                        item = BoardItem(
+                            item_id, board_id, created_at=now, updated_at=now, **values
+                        )
+                except ValidationError as exc:
+                    if not lenient:
+                        raise
+                    result.rejected.append({"id": item_id, "reason": str(exc)})
+                    continue
                 existing[item.id] = item
                 new_items.append(item)
+            if conflicts:
+                raise BoardConflictError(conflicts)
             if len(existing) > MAX_ITEMS:
                 raise ValidationError(f"a board holds at most {MAX_ITEMS} items")
+            new_items = self._repair(uow, new_items, existing, result, lenient)
+            if deletes:
+                uow.boards.delete_items(board_id, list(deletes))
             for item in new_items:
-                if item.kind == "connector":
-                    for end in (item.from_id, item.to_id):
-                        if end not in existing:
-                            raise ValidationError("an arrow must join items on this board")
-                if item.kind == "comment" and item.to_id and item.to_id not in existing:
-                    raise ValidationError("a comment must be attached to an item on this board")
-                if item.kind == "card":
-                    self._check_ref(uow, item)
                 self._store(uow, board, item)
-            board.version += 1
-            board.updated_at = now
-            uow.boards.update(board)
-            uow.boards.reindex(board.id)
+                result.revisions[item.id] = item.updated_at.isoformat()
+            if new_items or deletes:
+                board.version += 1
+                board.updated_at = now
+                uow.boards.update(board)
+                uow.boards.reindex(board.id)
             uow.commit()
-            return board.version
+            result.version = board.version
+            return result
+
+    @staticmethod
+    def _wire(i: BoardItem) -> dict[str, Any]:
+        return {k: getattr(i, k) for k in ("id", *ITEM_FIELDS)} | {
+            "updated_at": i.updated_at.isoformat()
+        }
+
+    def _repair(
+        self,
+        uow: UnitOfWork,
+        new_items: list[BoardItem],
+        existing: dict[str, BoardItem],
+        result: SaveResult,
+        lenient: bool,
+    ) -> list[BoardItem]:
+        """Arrows, comments and cards must point at something real (dropped when lenient)."""
+        keep = list(new_items)
+        changed = True
+        while changed:
+            changed = False
+            for item in list(keep):
+                problem: str | None = None
+                if item.kind == "connector" and any(
+                    end not in existing for end in (item.from_id, item.to_id)
+                ):
+                    problem = "an arrow must join items on this board"
+                elif item.kind == "comment" and item.to_id and item.to_id not in existing:
+                    problem = "a comment must be attached to an item on this board"
+                elif item.kind == "card":
+                    try:
+                        self._check_ref(uow, item)
+                    except NotFoundError:
+                        if not lenient:
+                            raise
+                        problem = "the task or note on this card no longer exists"
+                if problem is None:
+                    continue
+                if not lenient:
+                    raise ValidationError(problem)
+                keep.remove(item)
+                existing.pop(item.id, None)
+                result.dropped.append(item.id)
+                changed = True
+        return keep
 
     def to_task(self, board_id: str, item_id: str) -> BoardItem:
         """Turn a sticky (or text) into a task; the item becomes a live card in place."""

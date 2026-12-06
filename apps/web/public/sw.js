@@ -5,10 +5,25 @@
  * Requests to /api/ are never intercepted or stored, so your data stays in
  * your database and is always fresh.
  */
-const SHELL = "ppos-shell-v1";
+const SHELL = "ppos-shell-v2";
 const PRECACHE = ["/", "/favicon.svg", "/manifest.webmanifest", "/icon-192.png"];
 
+// Shown when the server is not running (instead of an app that can only say "Loading…").
+const OFFLINE = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Personal OS</title>
+<body style="font:16px system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0;background:#fafafa;color:#1d1d22">
+<main style="max-width:28rem;padding:24px"><h1 style="margin:0 0 8px">Personal OS isn't running</h1>
+<p>Start it on this computer with <code>ppos serve</code>. This page reconnects by itself.</p>
+<button onclick="location.reload()" style="padding:8px 14px;font:inherit">Try again</button></main>
+<script>setInterval(function(){fetch("/",{cache:"no-store"}).then(function(r){if(r.ok)location.reload()}).catch(function(){})},3000)</script></body>`;
+
 self.addEventListener("install", (event) => {
+  // Calls to /api go straight to the network without waking this worker (a page that is closing
+  // can then still deliver its last save). Browsers without the Static Routing API ignore this.
+  try {
+    event.addRoutes?.([{ condition: { urlPattern: "/api/*" }, source: "network" }]);
+  } catch {
+    /* older browser */
+  }
   event.waitUntil(caches.open(SHELL).then((c) => c.addAll(PRECACHE)).then(() => self.skipWaiting()));
 });
 
@@ -48,7 +63,7 @@ self.addEventListener("fetch", (event) => {
           if (res.ok) caches.open(SHELL).then((c) => c.put("/", res.clone()));
           return res;
         })
-        .catch(() => caches.match("/")),
+        .catch(() => new Response(OFFLINE, { status: 503, headers: { "Content-Type": "text/html; charset=utf-8" } })),
     );
   }
 });

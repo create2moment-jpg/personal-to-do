@@ -29,6 +29,7 @@ import type {
   DocumentDetail,
   DocumentInfo,
   AiStatus,
+  BackupStatus,
   Book,
   BookNode,
   Improvement,
@@ -71,6 +72,8 @@ import type { BoardItem, BoardMeta, CardRef } from "./board";
 import type { LockStatus } from "./lock";
 
 export class ApiError extends Error {
+  /** Set on a 409 from a board save: the items as they are on the server now. */
+  conflicts?: { id: string; current: BoardItem }[];
   constructor(
     public status: number,
     message: string,
@@ -114,11 +117,12 @@ async function streamEvents<E>(path: string, body: unknown, onEvent: (e: E) => v
   if (buf.trim()) onEvent(JSON.parse(buf) as E);
 }
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function request<T>(method: string, path: string, body?: unknown, keepalive = false): Promise<T> {
   const res = await fetch(path, {
     method,
     headers: body === undefined ? undefined : { "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
+    keepalive,
   });
   if (!res.ok) {
     const err = await apiError(res);
@@ -127,6 +131,33 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     throw err;
   }
   return res.status === 204 ? (undefined as T) : ((await res.json()) as T);
+}
+
+export interface TaskListParams {
+  status?: TaskStatus | TaskStatus[];
+  unscheduled?: boolean;
+  project_id?: string;
+  parent_id?: string;
+  top_level?: boolean;
+  tag?: string;
+  /** Search text matched against title and tags on the server; a leading # means tag. */
+  q?: string;
+  /** Only tasks completed at or after this ISO instant. */
+  completed_since?: string;
+  order?: "priority" | "due" | "newest";
+  limit?: number;
+  offset?: number;
+}
+
+function taskQs(params: TaskListParams): string {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) {
+    if (v === undefined || v === null || v === "") continue;
+    if (Array.isArray(v)) for (const x of v) p.append(k, String(x));
+    else p.set(k, String(v));
+  }
+  const s = p.toString();
+  return s ? `?${s}` : "";
 }
 
 const qs = (params: Record<string, string | number | boolean | undefined | null>) => {
@@ -150,8 +181,12 @@ export const api = {
   rollOver: (day: string) => request<Task[]>("POST", `/api/days/${day}/roll-over`, {}),
   journal: (day: string) => request<Note>("POST", `/api/days/${day}/journal`),
 
-  tasks: (params: { status?: TaskStatus; unscheduled?: boolean; project_id?: string; parent_id?: string; top_level?: boolean; tag?: string; limit?: number } = {}) =>
-    request<Task[]>("GET", `/api/tasks${qs(params)}`),
+  tasks: (params: TaskListParams = {}) => request<Task[]>("GET", `/api/tasks${taskQs(params)}`),
+  taskCount: (params: TaskListParams = {}) => request<{ total: number }>("GET", `/api/tasks/count${taskQs({ ...params, limit: undefined, offset: undefined, order: undefined })}`),
+  blockedIds: () => request<string[]>("GET", "/api/tasks/blocked-ids"),
+  dependencies: (id: string) => request<string[]>("GET", `/api/tasks/${id}/dependencies`),
+  addDependency: (id: string, dependsOn: string) => request<void>("PUT", `/api/tasks/${id}/dependencies/${dependsOn}`),
+  removeDependency: (id: string, dependsOn: string) => request<void>("DELETE", `/api/tasks/${id}/dependencies/${dependsOn}`),
   task: (id: string) => request<Task>("GET", `/api/tasks/${id}`),
   createTask: (data: Partial<Task> & { title: string }) => request<Task>("POST", "/api/tasks", data),
   updateTask: (id: string, changes: Partial<Task>) => request<Task>("PATCH", `/api/tasks/${id}`, changes),
@@ -160,6 +195,8 @@ export const api = {
   deleteTask: (id: string) => request<void>("DELETE", `/api/tasks/${id}`),
   restoreTask: (id: string) => request<Task>("POST", `/api/tasks/${id}/restore`),
   trash: () => request<Task[]>("GET", "/api/tasks/trash"),
+  purgeTask: (id: string) => request<void>("DELETE", `/api/tasks/trash/${id}`),
+  emptyTrash: () => request<{ removed: number }>("DELETE", "/api/tasks/trash"),
 
   notes: (params: { kind?: NoteKind; tag?: string; starred?: boolean } = {}) => request<NoteSummary[]>("GET", `/api/notes${qs(params)}`),
   noteTags: () => request<{ tag: string; count: number }[]>("GET", "/api/notes/tags"),
@@ -171,13 +208,15 @@ export const api = {
   noteGraph: (focus?: string, depth = 1) => request<NoteGraphData>("GET", `/api/notes/graph${focus ? `?note=${encodeURIComponent(focus)}&depth=${depth}` : ""}`),
   linkMention: (noteId: string, sourceId: string) => request<Note>("POST", `/api/notes/${noteId}/link-mention`, { source_id: sourceId }),
   noteFromTemplate: (templateId: string, title = "") => request<Note>("POST", "/api/notes/from-template", { template_id: templateId, title }),
-  updateNote: (id: string, changes: Partial<Note> & { snapshot?: boolean }) =>
-    request<Note>("PATCH", `/api/notes/${id}`, changes),
+  /** `base_rev` is the revision the edit is based on (a stale one is refused with 409); `snapshot` closes the version window. */
+  updateNote: (id: string, changes: Partial<Note> & { snapshot?: boolean; base_rev?: number | null }, keepalive = false) =>
+    request<Note>("PATCH", `/api/notes/${id}`, changes, keepalive),
   deleteNote: (id: string) => request<void>("DELETE", `/api/notes/${id}`),
   versions: (id: string) => request<NoteVersion[]>("GET", `/api/notes/${id}/versions`),
   restoreVersion: (id: string, v: number) => request<Note>("POST", `/api/notes/${id}/versions/${v}/restore`),
 
   projects: () => request<Project[]>("GET", "/api/projects"),
+  allProjects: () => request<Project[]>("GET", "/api/projects?include_archived=true"),
   createProject: (data: { name: string; area?: string; description?: string; color?: string; emoji?: string | null }) =>
     request<Project>("POST", "/api/projects", data),
 
@@ -206,18 +245,19 @@ export const api = {
   meetings: (start: string, end: string) => request<Meeting[]>("GET", `/api/meetings${qs({ start, end })}`),
   logCall: (data: { title?: string; people: string[]; topic?: string | null; start_at: string; minutes: number; note?: string; rating?: number | null; kind?: "call" | "meeting" }) =>
     request<Meeting>("POST", "/api/meetings", data),
+  meeting: (id: string) => request<Meeting>("GET", `/api/meetings/${id}`),
   updateMeeting: (id: string, changes: Partial<Omit<Meeting, "people">> & { people?: string[]; minutes?: number; clear_status?: boolean }) =>
     request<Meeting>("PATCH", `/api/meetings/${id}`, changes),
   deleteMeeting: (id: string) => request<void>("DELETE", `/api/meetings/${id}`),
   meetingSeries: () => request<MeetingSeries[]>("GET", "/api/meeting-series"),
-  scheduleMeeting: (body: { title: string; day: string; start_time: string; minutes: number; people: string[]; topic: string | null; location: string | null; kind: "meeting" | "call"; recurrence: RecurrenceRule | null }) =>
+  scheduleMeeting: (body: { title: string; day: string; start_time: string; minutes: number; people: string[]; topic: string | null; location: string | null; kind: "meeting" | "call"; recurrence: RecurrenceRule | null; note?: string }) =>
     request<{ meeting?: Meeting; series_key?: string; cadence?: string; title?: string }>("POST", "/api/meetings/schedule", body),
   editSeriesPlan: (key: string, changes: Partial<Omit<SeriesPlan, "first_day">> & { title?: string }) =>
     request<{ series_key: string; cadence: string; title: string }>("PATCH", `/api/meeting-series/${encodeURIComponent(key)}/plan`, changes),
   endSeries: (key: string) => request<{ removed: number }>("DELETE", `/api/meeting-series/${encodeURIComponent(key)}`),
   updateSeries: (key: string, changes: Partial<Pick<MeetingSeries, "default_status" | "rating" | "notes">> & { topic?: string | null }) =>
     request<unknown>("PATCH", `/api/meeting-series/${encodeURIComponent(key)}`, changes),
-  importCalendar: (filename: string, content: string) => request<IcsImportResult>("POST", "/api/calendar/import", { filename, content }),
+  importCalendar: (filename: string, content: string, remove_missing = false) => request<IcsImportResult>("POST", "/api/calendar/import", { filename, content, remove_missing }),
   lastImport: () => request<{ filename: string; imported_at: string; events: number; series: number } | null>("GET", "/api/calendar/last-import"),
   people: () => request<Named[]>("GET", "/api/people"),
   topics: () => request<Named[]>("GET", "/api/topics"),
@@ -249,7 +289,11 @@ export const api = {
   peopleOverview: () => request<PersonRow[]>("GET", "/api/people-overview"),
   addPerson: (name: string, role = "") => request<PersonRow>("POST", "/api/people-overview", { name, role }),
   person: (id: string) => request<PersonDetail>("GET", `/api/people-overview/${id}`),
-  updatePerson: (id: string, changes: { role?: string; talking_points?: string }) => request<void>("PATCH", `/api/people-overview/${id}`, changes),
+  updatePerson: (id: string, changes: { name?: string; role?: string; talking_points?: string }) => request<void>("PATCH", `/api/people-overview/${id}`, changes),
+  deletePerson: (id: string) => request<void>("DELETE", `/api/people/${id}`),
+  backups: () => request<BackupStatus>("GET", "/api/backup"),
+  backUpNow: (passphrase?: string) => request<BackupStatus & { created: string }>("POST", "/api/backup", { passphrase: passphrase || null }),
+  setAutoBackup: (enabled: boolean, keep: number) => request<BackupStatus>("PUT", "/api/backup/auto", { enabled, keep }),
   prepNote: (id: string) => request<{ id: string; title: string }>("POST", `/api/people-overview/${id}/prep-note`),
   habits: () => request<HabitRow[]>("GET", "/api/habits"),
   addHabit: (name: string, cadence = "daily") => request<HabitRow>("POST", "/api/habits", { name, cadence }),
@@ -266,7 +310,20 @@ export const api = {
   board: (id: string) => request<{ board: BoardMeta; items: BoardItem[]; refs: Record<string, CardRef> }>("GET", `/api/boards/${id}`),
   updateBoard: (id: string, changes: { title?: string; emoji?: string | null; viewport?: { x: number; y: number; zoom: number } }) => request<BoardMeta>("PATCH", `/api/boards/${id}`, changes),
   deleteBoard: (id: string) => request<void>("DELETE", `/api/boards/${id}`),
-  boardChanges: (id: string, upserts: BoardItem[], deletes: string[]) => request<{ version: number }>("POST", `/api/boards/${id}/changes`, { upserts, deletes }),
+  boardChanges: async (id: string, upserts: Record<string, unknown>[], deletes: string[]) => {
+    const res = await fetch(`/api/boards/${id}/changes`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ upserts, deletes }) });
+    if (res.status === 409) {
+      const data = (await res.json().catch(() => ({}))) as { detail?: string; conflicts?: { id: string; current: BoardItem }[] };
+      throw Object.assign(new ApiError(409, data.detail ?? "this board changed elsewhere"), { conflicts: data.conflicts });
+    }
+    if (!res.ok) {
+      const err = await apiError(res);
+      if (res.status === 423) window.dispatchEvent(new CustomEvent("ppos-unlock-ask", { detail: err.message }));
+      throw err;
+    }
+    return (await res.json()) as { version: number; revisions: Record<string, string>; dropped: string[]; rejected: { id: string; reason: string }[] };
+  },
+  boardRevision: (id: string) => request<{ version: number; updated_at: string }>("GET", `/api/boards/${id}/revision`),
   importBoard: async (file: File) => {
     const res = await fetch(`/api/boards/import?filename=${encodeURIComponent(file.name)}`, { method: "POST", body: file });
     const data = (await res.json()) as { board: BoardMeta; imported: number; skipped: number; source: string; detail?: unknown };
@@ -317,9 +374,9 @@ export const api = {
   searchDocuments: (q: string) => request<DocHit[]>("GET", `/api/documents/search${qs({ q })}`),
   importNotes: async (file: File) => {
     const res = await fetch(`/api/notes/import${qs({ filename: file.name })}`, { method: "POST", body: file });
-    const data = (await res.json()) as { created?: string[]; skipped?: string[]; errors?: string[]; detail?: string };
+    const data = (await res.json()) as { detail?: string };
     if (!res.ok) throw new ApiError(res.status, typeof data.detail === "string" ? data.detail : res.statusText);
-    return data as { created: string[]; skipped: string[]; errors: string[] };
+    return data as unknown as { created: string[]; updated: string[]; skipped: string[]; renamed: string[]; errors: string[]; attachments_skipped: number };
   },
   uploadDocument: async (file: File, kind: string) => {
     const res = await fetch(`/api/documents${qs({ filename: file.name, kind })}`, { method: "POST", body: file });
@@ -386,6 +443,9 @@ export const api = {
   capturePreview: (text: string) => request<CapturePreview>("POST", "/api/capture/preview", { text }),
   health: () => request<Health>("GET", "/api/health"),
   updateProject: (id: string, changes: Partial<Project>) => request<Project>("PATCH", `/api/projects/${id}`, changes),
+  deleteProject: (id: string) => request<void>("DELETE", `/api/projects/${id}`),
+  projectStats: () => request<Record<string, { open: number; done: number }>>("GET", "/api/projects/stats"),
+  detectTimezone: (timezone: string) => request<WorkspaceSettings>("POST", "/api/settings/detect-timezone", { timezone }),
   search: (q: string) => request<SearchHit[]>("GET", `/api/search${qs({ q })}`),
 };
 

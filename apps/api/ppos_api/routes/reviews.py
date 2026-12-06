@@ -65,6 +65,7 @@ class DraftOut(BaseModel):
     dropped: list[tuple[str, str]]
     model: str
     template: str
+    sources: dict[str, str] = {}
 
 
 def _out(r: Any) -> ReviewOut:
@@ -111,7 +112,13 @@ def finalize(review_id: str, c: ContainerDep, final: bool = True) -> ReviewOut:
 @router.post("/{review_id}/draft", response_model=DraftOut)
 def draft(review_id: str, c: ContainerDep) -> DraftOut:
     d = c.reviews.draft_with_ai(review_id)
-    return DraftOut(sections=d.sections, dropped=d.dropped, model=d.model, template=d.template)
+    return DraftOut(
+        sections=d.sections,
+        dropped=d.dropped,
+        model=d.model,
+        template=d.template,
+        sources=d.sources,
+    )
 
 
 @router.get("/{review_id}/markdown", response_class=PlainTextResponse)
@@ -129,11 +136,23 @@ def delete(review_id: str, c: ContainerDep) -> Response:
 def draft_week(monday: date, c: ContainerDep) -> DraftOut:
     """Grounded AI draft for Week → Review (wins, lessons, risks, next focus)."""
     d = c.reviews.draft_week(monday)
-    return DraftOut(sections=d.sections, dropped=d.dropped, model=d.model, template=d.template)
+    return DraftOut(
+        sections=d.sections,
+        dropped=d.dropped,
+        model=d.model,
+        template=d.template,
+        sources=d.sources,
+    )
 
 
 @router.post("/sprint/{sprint_id}/draft", response_model=DraftOut)
 def draft_sprint(sprint_id: str, c: ContainerDep) -> DraftOut:
     """Grounded AI draft for a sprint's summary and lessons."""
     d = c.reviews.draft_sprint(sprint_id)
-    return DraftOut(sections=d.sections, dropped=d.dropped, model=d.model, template=d.template)
+    return DraftOut(
+        sections=d.sections,
+        dropped=d.dropped,
+        model=d.model,
+        template=d.template,
+        sources=d.sources,
+    )

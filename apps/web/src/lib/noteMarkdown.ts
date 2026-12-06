@@ -1,0 +1,276 @@
+import { InputRule, Extension, type Extensions } from "@tiptap/core";
+import Image from "@tiptap/extension-image";
+import Link from "@tiptap/extension-link";
+import Placeholder from "@tiptap/extension-placeholder";
+import Table from "@tiptap/extension-table";
+import TableCell from "@tiptap/extension-table-cell";
+import TableHeader from "@tiptap/extension-table-header";
+import TableRow from "@tiptap/extension-table-row";
+import TaskItem from "@tiptap/extension-task-item";
+import TaskList from "@tiptap/extension-task-list";
+import Typography from "@tiptap/extension-typography";
+import type { Mark as PMMark, Node as PMNode } from "@tiptap/pm/model";
+import StarterKit from "@tiptap/starter-kit";
+import { Markdown } from "tiptap-markdown";
+import { Callouts } from "../components/noteBlocks";
+import { Diagrams } from "../components/noteDiagram";
+import { Maths } from "../components/noteMath";
+import { inlineText, inMathAt } from "../components/mathScan";
+import { escapePipes } from "../components/noteText";
+import { RawHtmlBlock, RawHtmlInline } from "../components/noteRawHtml";
+import { WikiLink } from "../components/wikilink";
+
+/** Smart typography (quotes, dashes, ½, ²…) everywhere except inside maths, where it would corrupt the TeX. */
+export const SafeTypography = Typography.extend({
+  addInputRules() {
+    return (this.parent?.() ?? []).map(
+      (rule) =>
+        new InputRule({
+          find: rule.find,
+          handler: (props) => {
+            const $from = props.state.doc.resolve(props.range.from);
+            if (inMathAt(inlineText($from.parent), props.range.from - $from.start())) return null;
+            return rule.handler(props);
+          },
+        }),
+    );
+  },
+});
+
+// ---------------------------------------------------------------- front matter
+
+/** A leading `---` YAML block, kept verbatim and out of the editor (it is not a heading and not text to edit). */
+export function splitFrontMatter(body: string): { front: string; text: string } {
+  const m = /^---[ \t]*\r?\n([\s\S]*?)\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/.exec(body);
+  if (!m) return { front: "", text: body };
+  const yaml = m[1]!.split(/\r?\n/);
+  if (!yaml.every((l) => /^(\s*$|\s*#|\s+\S|\s*-\s|[A-Za-z_][\w -]*:)/.test(l))) return { front: "", text: body }; // two horizontal rules, not YAML
+  return { front: m[0].replace(/\r?\n?$/, "\n"), text: body.slice(m[0].length).replace(/^\r?\n/, "") };
+}
+
+export const joinFrontMatter = (front: string, text: string) => (front ? `${front}${text ? "\n" : ""}${text}` : text);
+
+// ---------------------------------------------------------------- markdown rules that keep a note as written
+
+interface Tok {
+  type: string;
+  level: number;
+  markup: string;
+  block: boolean;
+  attrSet: (name: string, value: string) => void;
+  attrGet: (name: string) => string | null;
+}
+interface CoreState {
+  tokens: Tok[];
+  Token: new (type: string, tag: string, nesting: number) => Tok;
+}
+interface MdLike {
+  disable: (rules: string[], ignoreInvalid?: boolean) => unknown;
+  core: { ruler: { push: (name: string, fn: (state: CoreState) => void) => void } };
+}
+const lite = new WeakSet<object>();
+
+const hasClass = (t: Tok | undefined, cls: string) => !!t && (t.attrGet("class") ?? "").split(" ").includes(cls);
+
+/**
+ * `- item` and `- [ ] task` in one list (copied from Obsidian or a chat) would give a task list with plain items
+ * in it, which the editor cannot hold (it showed an empty checkbox and split the list). Cut such a list into runs
+ * of plain items and runs of tasks.
+ */
+function splitMixedLists(state: CoreState): void {
+  const out: Tok[] = [];
+  const toks = state.tokens;
+  for (let i = 0; i < toks.length; i++) {
+    const t = toks[i]!;
+    if (t.type !== "bullet_list_open" || !hasClass(t, "contains-task-list")) {
+      out.push(t);
+      continue;
+    }
+    let close = i + 1;
+    while (!(toks[close]!.type === "bullet_list_close" && toks[close]!.level === t.level)) close++;
+    const items: { task: boolean; tokens: Tok[] }[] = [];
+    for (let p = i + 1; p < close; ) {
+      let end = p;
+      while (!(toks[end]!.type === "list_item_close" && toks[end]!.level === t.level + 1)) end++;
+      items.push({ task: hasClass(toks[p], "task-list-item"), tokens: toks.slice(p, end + 1) });
+      p = end + 1;
+    }
+    let from = 0;
+    while (from < items.length) {
+      let to = from;
+      while (to + 1 < items.length && items[to + 1]!.task === items[from]!.task) to++;
+      const open = new state.Token("bullet_list_open", "ul", 1);
+      Object.assign(open, { level: t.level, markup: t.markup, block: true });
+      if (items[from]!.task) open.attrSet("class", "contains-task-list");
+      const end = new state.Token("bullet_list_close", "ul", -1);
+      Object.assign(end, { level: t.level, markup: t.markup, block: true });
+      out.push(open, ...items.slice(from, to + 1).flatMap((it) => it.tokens), end);
+      from = to + 1;
+    }
+    i = close;
+  }
+  state.tokens = out;
+}
+
+type Serialize = (this: unknown, state: SerializerState, node: PMNode, parent: PMNode, index: number) => void;
+interface SerializerState {
+  out: string;
+  write: (s?: string) => void;
+  text: (s: string, escape?: boolean) => void;
+  renderInline: (n: PMNode) => void;
+  ensureNewLine: () => void;
+  closeBlock: (n: PMNode) => void;
+  inTable?: boolean;
+  inAutolink?: boolean;
+}
+
+/** One GFM table: always a header row, `|` escaped in cells, several paragraphs in a cell joined with `<br>`. */
+const serializeTable: Serialize = (state, node) => {
+  const rows: PMNode[][] = [];
+  node.forEach((row) => {
+    const cells: PMNode[] = [];
+    row.forEach((cell) => cells.push(cell));
+    rows.push(cells);
+  });
+  const cols = Math.max(1, ...rows.map((r) => r.length));
+  state.inTable = true;
+  rows.forEach((cells, i) => {
+    state.write("| ");
+    for (let j = 0; j < cols; j++) {
+      if (j) state.write(" | ");
+      const cell = cells[j];
+      if (!cell) continue;
+      const start = state.out.length;
+      cell.forEach((block, _o, k) => {
+        if (k) state.text("<br>", false);
+        if (block.inlineContent) state.renderInline(block);
+        else state.text(block.textContent.replace(/\s+/g, " "), true);
+      });
+      state.out = state.out.slice(0, start) + escapePipes(state.out.slice(start));
+    }
+    state.write(" |");
+    state.ensureNewLine();
+    if (!i) {
+      state.write(`| ${Array.from({ length: cols }, () => "---").join(" | ")} |`);
+      state.ensureNewLine();
+    }
+  });
+  state.closeBlock(node);
+  state.inTable = false;
+};
+
+const isPlainUrl = (mark: PMMark, parent: PMNode, index: number) => {
+  if (mark.attrs.title || !/^\w+:/.test(mark.attrs.href as string)) return false;
+  const content = parent.child(index);
+  if (!content.isText || content.text !== mark.attrs.href || content.marks[content.marks.length - 1] !== mark) return false;
+  return index === parent.childCount - 1 || !mark.isInSet(parent.child(index + 1).marks);
+};
+
+/** A link whose text is its address is written as the bare address (read as a link by Obsidian and by us), not `<address>`. */
+const linkMark = {
+  open(this: unknown, state: SerializerState, mark: PMMark, parent: PMNode, index: number) {
+    state.inAutolink = isPlainUrl(mark, parent, index);
+    return state.inAutolink ? "" : "[";
+  },
+  close(this: unknown, state: SerializerState, mark: PMMark) {
+    const bare = state.inAutolink;
+    state.inAutolink = undefined;
+    if (bare) return "";
+    const href = (mark.attrs.href as string).replace(/[()"]/g, "\\$&");
+    return `](${href}${mark.attrs.title ? ` "${(mark.attrs.title as string).replace(/"/g, '\\"')}"` : ""})`;
+  },
+  mixable: true,
+};
+
+/** A line break is a plain newline (Obsidian shows it as a break); in a table cell it is `<br>`. */
+const serializeBreak: Serialize = (state, node, parent, index) => {
+  for (let i = index + 1; i < parent.childCount; i++)
+    if (parent.child(i).type !== node.type) {
+      state.write(state.inTable ? "<br>" : "\n");
+      return;
+    }
+};
+
+/** Markdown behaviour that keeps notes written by other tools intact (see the tests for the samples). */
+export const NoteMarkdownRules = Extension.create({
+  name: "noteMarkdownRules",
+  addStorage() {
+    return {
+      markdown: {
+        parse: {
+          // `[^1]: source` and `[text]: url` are plain text to us, not link definitions that vanish on load
+          // `- [ ] task` leaves a space after the (removed) checkbox; pasted into a note it showed up as `[ ]  task`
+          updateDOM: (element: HTMLElement) => {
+            element.querySelectorAll('li[data-type="taskItem"], li.task-list-item').forEach((li) => {
+              const first = [...li.childNodes].find((n) => !(n instanceof HTMLInputElement));
+              const text = first instanceof HTMLElement ? first.firstChild : first;
+              if (text?.nodeType === Node.TEXT_NODE) text.textContent = (text.textContent ?? "").replace(/^\s+/, "");
+            });
+          },
+          setup: (md: MdLike) => {
+            if (lite.has(md)) return;
+            lite.add(md);
+            md.disable(["reference"], true);
+            md.core.ruler.push("note_split_mixed_lists", splitMixedLists);
+          },
+        },
+      },
+    };
+  },
+  addGlobalAttributes() {
+    // task lists are tight unless the source had paragraphs in them (like bullet and numbered lists)
+    return [
+      {
+        types: ["taskList"],
+        attributes: {
+          tight: {
+            default: true,
+            parseHTML: (el: HTMLElement) => el.getAttribute("data-tight") === "true" || !el.querySelector("p"),
+            renderHTML: (a: { tight?: boolean }) => (a.tight ? { class: "tight", "data-tight": "true" } : {}),
+          },
+        },
+      },
+    ];
+  },
+  onBeforeCreate() {
+    const patch = (name: string, serialize: unknown) => {
+      const ext = this.editor.extensionManager.extensions.find((e) => e.name === name);
+      if (!ext) return;
+      const storage = (ext.storage ?? {}) as { markdown?: Record<string, unknown> };
+      storage.markdown = { ...storage.markdown, serialize };
+      ext.storage = storage;
+    };
+    patch("table", serializeTable);
+    patch("hardBreak", serializeBreak);
+    patch("link", linkMark);
+  },
+});
+
+export interface NoteExtensionOptions {
+  placeholder?: string;
+}
+
+/** The editor's full extension list (shared by the app and the Markdown round-trip tests). */
+export function noteExtensions(opts: NoteExtensionOptions = {}): Extensions {
+  return [
+    StarterKit.configure({ heading: { levels: [1, 2, 3] } }),
+    ...(opts.placeholder ? [Placeholder.configure({ placeholder: opts.placeholder })] : []),
+    TaskList,
+    TaskItem.configure({ nested: true }),
+    Link.configure({ openOnClick: false, autolink: true }),
+    Image.configure({ inline: true, allowBase64: true }),
+    SafeTypography,
+    Table.configure({ resizable: false }),
+    TableRow,
+    TableHeader,
+    TableCell,
+    Markdown.configure({ html: true, transformPastedText: true, linkify: true, breaks: true }),
+    NoteMarkdownRules,
+    RawHtmlBlock,
+    RawHtmlInline,
+    WikiLink,
+    Callouts,
+    Diagrams,
+    Maths,
+  ];
+}

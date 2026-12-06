@@ -30,20 +30,24 @@ import {
   Sparkles,
   Wand2,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { DayTimeline } from "../components/DayTimeline";
 import { MeetingRow } from "../components/meetings";
 import { ProgressRing, StatusDot } from "../components/primitives";
 import { SortableTaskCard, TaskCard } from "../components/TaskCard";
 import { api } from "../lib/api";
+import { bulkMove, restoreSnapshots, snapshot } from "../lib/bulk";
 import { celebrate } from "../lib/celebrate";
 import { columnCoordinates, inputAwareCollision } from "../lib/dnd";
 import { dropOutsideBoard } from "../lib/drop";
-import { invalidateTasks, queryClient, useCreateTask, useMoveTask, useProjects, useSettings, useTasks, useToday } from "../lib/queries";
+import { invalidateTasks, queryClient, useMoveTask, useProjects, useSettings, useTaskCount, useTasks, useToday } from "../lib/queries";
+import { useAutosave } from "../lib/autosave";
+import { type AddDefaults, quickAdd } from "../lib/quickAdd";
 import { STATUS_LABEL, type DailyReview, type Meeting, type Task, type TaskStatus } from "../lib/types";
 import { useUi } from "../lib/ui-store";
-import { addDays, cx, formatMinutes, greeting, greetingEmoji, isoDay, positionBetween, prettyDay, splitEstimate } from "../lib/util";
+import { addDays, cx, formatMinutes, greeting, greetingEmoji, isoDay, nextWorkday, positionBetween, prettyDay, splitEstimate } from "../lib/util";
+import "../styles/planning.css";
 
 const COLUMNS: TaskStatus[] = ["planned", "in_progress", "blocked", "done"];
 const COLUMN_LABEL: Record<string, string> = { planned: "Planned", in_progress: "In progress", blocked: "Blocked", done: "Done" };
@@ -64,11 +68,11 @@ export function TodayView({ initialDay }: { initialDay?: string } = {}) {
   }, [initialDay]);
   const isToday = day === isoDay();
   const { data, isLoading } = useToday(day);
-  const { data: backlog = [] } = useTasks({ status: "backlog", top_level: true });
+  const { data: backlog = [] } = useTasks({ status: "backlog", top_level: true, order: "priority", limit: 80 });
+  const { data: backlogTotal = backlog.length } = useTaskCount({ status: "backlog", top_level: true });
   const { data: projects = [] } = useProjects();
   const { data: settings } = useSettings();
   const move = useMoveTask(day);
-  const create = useCreateTask();
   const [activeTask, setActiveTask] = useState<Task | null>(null);
   const [collision] = useState(inputAwareCollision);
   const [overContainer, setOverContainer] = useState<string | null>(null);
@@ -83,7 +87,11 @@ export function TodayView({ initialDay }: { initialDay?: string } = {}) {
 
   const columns = useMemo(() => {
     const surfaced = new Set((data?.due_today_unscheduled ?? []).map((t) => t.id));
-    const result: Record<string, Task[]> = { backlog: backlog.filter((t) => !surfaced.has(t.id)).sort((a, b) => a.priority - b.priority || a.position - b.position) };
+    const result: Record<string, Task[]> = {
+      backlog: backlog.filter((t) => !surfaced.has(t.id)).sort((a, b) => a.priority - b.priority || a.position - b.position),
+      overdue: data?.overdue ?? [],
+      due: data?.due_today_unscheduled ?? [],
+    };
     for (const s of COLUMNS) result[s] = (data?.tasks ?? []).filter((t) => t.parent_id === null && t.status === s).sort((a, b) => a.position - b.position);
     return result;
   }, [data, backlog]);
@@ -107,6 +115,9 @@ export function TodayView({ initialDay }: { initialDay?: string } = {}) {
   const topLevel = data.tasks.filter((t) => t.parent_id === null);
   const doneCount = topLevel.filter((t) => t.status === "done").length;
   const progress = topLevel.length ? doneCount / topLevel.length : 0;
+  const nextDay = nextWorkday(day, settings?.workdays ?? [0, 1, 2, 3, 4]);
+  const nextLabel = nextDay === addDays(day, 1) ? "tomorrow" : new Date(`${nextDay}T12:00:00Z`).toLocaleDateString(undefined, { weekday: "long", timeZone: "UTC" });
+  const dayOff = !!data.time && data.time.work_minutes === 0 && plan.capacity_mode === "auto";
   const loadPct = cap.capacity_minutes ? Math.min(1, cap.planned_minutes / cap.capacity_minutes) : 1;
 
   const containerOf = (id: string): string | undefined => {
@@ -167,6 +178,7 @@ export function TodayView({ initialDay }: { initialDay?: string } = {}) {
       if (oldIndex < overIndex) index += 1;
     }
     const position = positionBetween(list[index - 1]?.position, list[index]?.position);
+    if (to === "overdue" || to === "due") return; // those lists fill themselves; nothing is dropped into them
     if (to === "backlog") {
       if (from !== "backlog") move.mutate({ id: String(active.id), status: "backlog", position });
       return;
@@ -185,8 +197,8 @@ export function TodayView({ initialDay }: { initialDay?: string } = {}) {
       starred={plan.top_priority_ids.includes(t.id)}
       onOpen={ui.openTask}
       onToggleDone={containerId === "backlog" ? undefined : toggleDone}
-      onToggleStar={containerId === "backlog" ? undefined : setStar}
-      showSchedule={containerId === "backlog"}
+      onToggleStar={containerId === "backlog" || containerId === "overdue" || containerId === "due" ? undefined : setStar}
+      showSchedule={containerId === "backlog" || containerId === "overdue"}
     />
   );
 
@@ -216,7 +228,7 @@ export function TodayView({ initialDay }: { initialDay?: string } = {}) {
         </div>
         <div className="hero-stats">
           <ProgressRing value={progress} label={`${doneCount} of ${topLevel.length} tasks done`} />
-          <div className={cx("stat", cap.overcommitted && "warn")}>
+          <div className={cx("stat", cap.overcommitted && !dayOff && "warn")}>
             <div className="stat-label">
               <Gauge /> Planned focus
               {plan.capacity_mode === "manual" ? (
@@ -243,13 +255,14 @@ export function TodayView({ initialDay }: { initialDay?: string } = {}) {
               <small>
                 {" / "}
                 <CapacityInput day={day} value={plan.capacity_minutes} />h
+                {dayOff && <span className="chip day-off-chip" title="No working hours on this day, so there is no capacity to exceed">Day off</span>}
               </small>
             </div>
             <div className="capacity-track">
               <motion.i
                 initial={false}
                 animate={{ width: `${loadPct * 100}%` }}
-                style={{ background: cap.overcommitted ? "var(--red)" : loadPct > 0.85 ? "var(--orange)" : "var(--green)" }}
+                style={{ background: cap.overcommitted && !dayOff ? "var(--red)" : dayOff ? "var(--text-3)" : loadPct > 0.85 ? "var(--orange)" : "var(--green)" }}
               />
             </div>
           </div>
@@ -266,7 +279,7 @@ export function TodayView({ initialDay }: { initialDay?: string } = {}) {
       </header>
 
       <AnimatePresence>
-        {cap.overcommitted && (
+        {cap.overcommitted && !dayOff && (
           <motion.div className="alert-strip" style={{ marginBottom: 16 }} initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }}>
             <AlertTriangle /> You’ve planned {formatMinutes(-cap.remaining_capacity)} more than your capacity. Move something back to the backlog or tomorrow.
             {cap.unestimated_count > 0 && <span className="faint"> ({cap.unestimated_count} task(s) without an estimate counted as {formatMinutes(settings?.default_task_minutes ?? 30)} each — set their time on the card)</span>}
@@ -274,7 +287,7 @@ export function TodayView({ initialDay }: { initialDay?: string } = {}) {
         )}
       </AnimatePresence>
 
-      {(data.meetings.length > 0 || isToday) && <TodayMeetings meetings={data.meetings} minutes={data.time?.meeting_minutes_total ?? 0} />}
+      {(data.meetings.length > 0 || isToday) && <TodayMeetings day={day} isToday={isToday} meetings={data.meetings} minutes={data.time?.meeting_minutes_total ?? 0} />}
       <DayTimeline day={day} />
 
       <DndContext sensors={sensors} collisionDetection={collision.detect} onDragStart={onDragStart} onDragOver={onDragOver} onDragEnd={onDragEnd} onDragCancel={() => setActiveTask(null)}>
@@ -288,14 +301,14 @@ export function TodayView({ initialDay }: { initialDay?: string } = {}) {
                   </span>
                   <button
                     className="btn sm ghost"
-                    onClick={() => Promise.all(data.overdue.map((t) => api.moveTask(t.id, { scheduled_date: day }))).then(() => invalidateTasks())}
+                    onClick={() => void bulkMove(data.overdue, (t) => api.moveTask(t.id, { scheduled_date: day }), (n) => `Moved ${n} overdue ${n === 1 ? "task" : "tasks"} to ${isToday ? "today" : prettyDay(day)}`)}
                   >
-                    Move all to today <ArrowRight />
+                    Move all to {isToday ? "today" : prettyDay(day)} <ArrowRight />
                   </button>
                 </div>
-                {data.overdue.map((t) => (
-                  <TaskCard key={t.id} task={t} onOpen={ui.openTask} showSchedule project={t.project_id ? projectById.get(t.project_id) : undefined} />
-                ))}
+                <SortableContext id="overdue" items={columns.overdue!.map((t) => t.id)} strategy={verticalListSortingStrategy}>
+                  {columns.overdue!.map((t) => card(t, "overdue"))}
+                </SortableContext>
               </div>
             )}
             {data.due_today_unscheduled.length > 0 && (
@@ -303,15 +316,15 @@ export function TodayView({ initialDay }: { initialDay?: string } = {}) {
                 <div className="tray-head">
                   <span className="section-label">Due, not planned</span>
                 </div>
-                {data.due_today_unscheduled.map((t) => (
-                  <TaskCard key={t.id} task={t} onOpen={ui.openTask} project={t.project_id ? projectById.get(t.project_id) : undefined} />
-                ))}
+                <SortableContext id="due" items={columns.due!.map((t) => t.id)} strategy={verticalListSortingStrategy}>
+                  {columns.due!.map((t) => card(t, "due"))}
+                </SortableContext>
               </div>
             )}
             <DroppablePanel id="backlog" active={overContainer === "backlog" && activeTask?.status !== "backlog"}>
               <div className="tray-head">
                 <span className="section-label" style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                  <Inbox size={13} /> Backlog · {columns.backlog!.length}
+                  <Inbox size={13} /> Backlog · {backlogTotal}
                 </span>
                 <button className="btn sm ghost" onClick={() => ui.navigate("backlog")}>
                   All <ArrowRight />
@@ -320,6 +333,11 @@ export function TodayView({ initialDay }: { initialDay?: string } = {}) {
               <SortableContext id="backlog" items={columns.backlog!.map((t) => t.id)} strategy={verticalListSortingStrategy}>
                 {columns.backlog!.slice(0, 40).map((t) => card(t, "backlog"))}
               </SortableContext>
+              {backlogTotal > 40 && columns.backlog!.length > 0 && (
+                <button className="btn sm ghost tray-more" onClick={() => ui.navigate("backlog")}>
+                  +{backlogTotal - Math.min(40, columns.backlog!.length)} more in the backlog <ArrowRight />
+                </button>
+              )}
               {columns.backlog!.length === 0 && <div className="column-empty">Backlog is clear</div>}
             </DroppablePanel>
           </aside>
@@ -344,7 +362,7 @@ export function TodayView({ initialDay }: { initialDay?: string } = {}) {
                     </AnimatePresence>
                   </SortableContext>
                   {tasks.length === 0 && <div className="column-empty">{COLUMN_EMPTY[status]}</div>}
-                  {status === "planned" && <AddRow placeholder="Add task — e.g. Write spec ~50m" onAdd={(title, est) => create.mutateAsync({ title, scheduled_date: day, estimate_minutes: est })} />}
+                  {status === "planned" && <AddRow placeholder="Add task (~50m)" defaults={{ scheduled_date: day }} />}
                 </DroppableColumn>
               );
             })}
@@ -371,21 +389,38 @@ export function TodayView({ initialDay }: { initialDay?: string } = {}) {
         </button>
         <button
           className="btn ghost"
-          title="Move unfinished tasks to the next day"
+          title={`Move unfinished tasks to the next working day (${prettyDay(nextDay)}); their start times are dropped`}
           onClick={async () => {
-            const moved = await api.rollOver(day);
-            invalidateTasks();
-            toast.success(moved.length ? `Moved ${moved.length} task(s) to ${prettyDay(addDays(day, 1))}` : "Nothing to roll over");
+            const before = data.tasks.filter((t) => t.parent_id === null && t.status !== "done");
+            try {
+              const moved = await api.rollOver(day);
+              invalidateTasks();
+              if (moved.length === 0) {
+                toast.success("Nothing to roll over");
+                return;
+              }
+              const target = moved[0]!.scheduled_date;
+              const ids = new Set(moved.map((t) => t.id));
+              toast.success(`Moved ${moved.length} ${moved.length === 1 ? "task" : "tasks"} to ${prettyDay(target ?? nextDay)}`, {
+                action: {
+                  label: "Undo",
+                  onClick: () =>
+                    void restoreSnapshots(before.filter((t) => ids.has(t.id)).map(snapshot)).then((bad) => bad && toast.error(`${bad} could not be put back`)),
+                },
+              });
+            } catch (e) {
+              toast.error((e as Error).message);
+            }
           }}
         >
-          <CalendarCheck2 /> Roll unfinished to tomorrow
+          <CalendarCheck2 /> Roll unfinished to {nextLabel}
         </button>
       </div>
 
       <AnimatePresence>
         {showReview && (
           <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 8 }}>
-            <ReviewCard day={day} review={plan.review} tasks={topLevel} />
+            <ReviewCard key={day} day={day} review={plan.review} tasks={topLevel} />
           </motion.div>
         )}
       </AnimatePresence>
@@ -447,21 +482,37 @@ function CapacityInput({ day, value }: { day: string; value: number }) {
   );
 }
 
-/** Quick add; a trailing "~50m" / "~1h30" sets the estimate. */
-export function AddRow({ onAdd, placeholder = "Add task" }: { onAdd: (title: string, estimate: number | null) => Promise<unknown>; placeholder?: string }) {
+/**
+ * Quick add. The text goes through quick capture, so #tags, !priority, ~estimate, @day and
+ * +project work here too; `defaults` (the day or project of the list it sits in) fill the rest.
+ */
+export function AddRow({ defaults, onAdd, placeholder = "Add task" }: { defaults?: AddDefaults; placeholder?: string; onAdd?: (title: string, estimate: number | null) => Promise<unknown> }) {
   const [value, setValue] = useState("");
+  const busy = useRef(false);
   return (
     <label className="add-row">
       <Plus />
       <input
         value={value}
         placeholder={placeholder}
+        aria-label={placeholder}
         onChange={(e) => setValue(e.target.value)}
         onKeyDown={async (e) => {
-          if (e.key === "Enter" && value.trim()) {
-            const { title, minutes } = splitEstimate(value);
-            setValue("");
-            await onAdd(title, minutes);
+          if (e.key !== "Enter" || !value.trim() || busy.current) return;
+          busy.current = true; // a second Enter while this one is saving must not add a duplicate
+          const text = value;
+          setValue("");
+          try {
+            if (onAdd) {
+              // a list with its own way of creating (e.g. linking to a goal): only "~50m" is understood
+              const { title, minutes } = splitEstimate(text);
+              await onAdd(title, minutes);
+            } else {
+              const task = await quickAdd(text, defaults);
+              if (!task) setValue((v) => v || text); // not saved: give the text back
+            }
+          } finally {
+            busy.current = false;
           }
         }}
       />
@@ -480,9 +531,15 @@ const REVIEW_FIELDS: { key: keyof Omit<DailyReview, "completed_at">; label: stri
 function ReviewCard({ day, review, tasks }: { day: string; review: DailyReview; tasks: Task[] }) {
   const [form, setForm] = useState<Omit<DailyReview, "completed_at">>(review);
   const completed = tasks.filter((t) => t.status === "done");
+  // What you type is kept: saved a moment after you stop, and when the card closes or you leave.
+  const autosave = useAutosave(form, async (f) => {
+    await api.saveReview(day, f);
+    void queryClient.invalidateQueries({ queryKey: ["today"] }); // so reopening the card shows what was saved
+  });
 
   const save = async (complete: boolean) => {
     await api.saveReview(day, { ...form, complete });
+    autosave.markSaved();
     void queryClient.invalidateQueries({ queryKey: ["today"] });
     toast.success(complete ? "🌙 Day closed. See you tomorrow." : "Review saved");
   };
@@ -541,14 +598,14 @@ function ReviewCard({ day, review, tasks }: { day: string; review: DailyReview; 
   );
 }
 
-function TodayMeetings({ meetings, minutes }: { meetings: Meeting[]; minutes: number }) {
+function TodayMeetings({ day, isToday, meetings, minutes }: { day: string; isToday: boolean; meetings: Meeting[]; minutes: number }) {
   const ui = useUi();
   const [open, setOpen] = useState(true);
   return (
     <section className="card" style={{ padding: "10px 12px", marginBottom: 16 }}>
       <div className="tray-head" style={{ padding: "0 2px 6px" }}>
         <button className="btn sm ghost" style={{ paddingLeft: 2 }} onClick={() => setOpen((o) => !o)} aria-expanded={open}>
-          <CalendarClock /> <strong>Meetings today</strong>
+          <CalendarClock /> <strong>{isToday ? "Meetings today" : `Meetings · ${prettyDay(day)}`}</strong>
           <span className="faint">
             {meetings.length} · {formatMinutes(minutes)}
           </span>
@@ -560,7 +617,7 @@ function TodayMeetings({ meetings, minutes }: { meetings: Meeting[]; minutes: nu
           <button className="btn sm ghost" onClick={() => ui.openLogCall()}>
             <Phone /> Log call
           </button>
-          <button className="btn sm" onClick={() => ui.openScheduleMeeting({ day: isoDay() })}>
+          <button className="btn sm" onClick={() => ui.openScheduleMeeting({ day })}>
             <CalendarPlus /> Add meeting
           </button>
         </div>
@@ -568,7 +625,7 @@ function TodayMeetings({ meetings, minutes }: { meetings: Meeting[]; minutes: nu
       {open &&
         (meetings.length === 0 ? (
           <div className="faint" style={{ fontSize: "0.8929rem", padding: "2px 4px 4px" }}>
-            No meetings today — a full day for focus. Use “Add meeting” for one-time or recurring meetings.
+            No meetings {isToday ? "today" : "on this day"} — a full day for focus. Use “Add meeting” for one-time or recurring meetings.
           </div>
         ) : (
           <div className="meeting-list">

@@ -1,0 +1,52 @@
+/* Notes QA fixes: toolbar wrapping, tag chips, save banners, raw HTML, images, task checkboxes. */
+
+/* The note toolbar wraps instead of running off-screen at narrow widths (1024px and below). */
+.editor-top { flex-wrap: wrap; row-gap: 0.4286rem; }
+.editor-top .crumbs { flex: 0 0 auto; }
+.editor-top .save-indicator { flex: 0 0 auto; }
+.editor-top .format-bar { flex: 0 1 auto; flex-wrap: wrap; }
+.editor-top .editor-actions { display: inline-flex; align-items: center; gap: 0.2857rem; flex-wrap: wrap; margin-left: auto; }
+.editor-top .editor-actions .save-indicator { margin-left: 0; }
+.doc-title { overflow-wrap: anywhere; text-wrap: balance; }
+
+/* Tag chips: the button is a plain label inside the chip (no browser border, readable in light and dark). */
+.note-tag .note-tag-name { all: unset; box-sizing: border-box; cursor: pointer; color: inherit; font: inherit; padding: 0 0 0 2px; border-radius: 4px; }
+.note-tag .note-tag-name:hover { text-decoration: underline; }
+.note-tag .note-tag-name:focus-visible, .note-tag .tag-x:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.chip.accent.note-tag { color: var(--accent-text); background: var(--accent-soft); }
+.tag-chip .tag-name { display: inline-flex; align-items: baseline; }
+
+/* Banners above the editor: save problems and edit conflicts. */
+.note-banner { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5714rem; margin: 0.5714rem 1.7143rem 0; padding: 0.5714rem 0.8571rem; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--surface); font-size: 0.9286rem; }
+.note-banner.error { border-color: color-mix(in srgb, var(--red) 55%, var(--border)); background: color-mix(in srgb, var(--red) 10%, var(--surface)); }
+.note-banner.conflict { border-color: color-mix(in srgb, var(--orange) 55%, var(--border)); background: color-mix(in srgb, var(--orange) 12%, var(--surface)); }
+.note-banner .grow { flex: 1 1 18rem; }
+.save-indicator .btn { margin-left: 0.2857rem; }
+
+/* Front matter kept verbatim (not shown as a heading). */
+.note-frontmatter { margin: 0 0 0.7143rem; font-size: 0.8571rem; color: var(--text-3); }
+.note-frontmatter summary { cursor: pointer; }
+.note-frontmatter pre { white-space: pre-wrap; font-family: var(--mono); margin: 0.4286rem 0 0; padding: 0.5714rem 0.7143rem; border-radius: var(--radius-sm); background: var(--surface); border: 1px solid var(--border); color: var(--text-2); }
+
+/* Raw HTML kept as written: shown sanitised, or as muted source. */
+.ProseMirror .raw-html { margin: 0.5714rem 0; padding: 0.4286rem 0.7143rem; border-left: 3px solid var(--border); background: color-mix(in srgb, var(--surface) 70%, transparent); border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
+.ProseMirror .raw-html-source, .ProseMirror .raw-html-inline { font-family: var(--mono); font-size: 0.8571rem; color: var(--text-3); }
+.ProseMirror .raw-html-inline { padding: 0 0.1429rem; border-radius: 3px; background: color-mix(in srgb, var(--surface-hover) 60%, transparent); }
+.ProseMirror .ProseMirror-selectednode.raw-html, .ProseMirror .ProseMirror-selectednode.raw-html-inline { outline: 2px solid var(--accent); }
+.ProseMirror img { max-width: 100%; height: auto; border-radius: 4px; }
+.ProseMirror img.ProseMirror-selectednode { outline: 2px solid var(--accent); }
+
+/* Formatting-bar buttons only show "on" while the editor has focus. */
+.format-bar.blurred button.on { background: none; color: var(--text-2); }
+
+/* Improve: the review dialog's deletions. */
+.diff-del { text-decoration: line-through; color: var(--red); background: color-mix(in srgb, var(--red) 12%, transparent); }
+.note-assist-busy { opacity: 0.6; }
+
+/* History: rendered version and diff. */
+.version-body { line-height: 1.6; }
+.version-diff { white-space: pre-wrap; font-family: var(--mono); font-size: 0.8929rem; line-height: 1.6; color: var(--text-2); }
+.version-diff .diff-add { background: color-mix(in srgb, var(--green) 18%, transparent); }
+.n-meta .chip { margin-left: 0.2857rem; }
+.n-title .n-current { margin-left: 0.4286rem; font-size: 0.7143rem; }
+.note-attachment { margin: 0.4286rem 0; font-size: 0.8571rem; }

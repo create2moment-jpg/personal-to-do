@@ -4,6 +4,7 @@ import { BarChart3, CalendarClock, CalendarPlus, Pencil, ChevronLeft, ChevronRig
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { DayTimeChart, RankBars } from "../components/charts";
+import { askToRemoveMissing, CalendarRemovalsHost } from "../components/CalendarRemovals";
 import { MeetingRow, Stars } from "../components/meetings";
 import { EmptyState } from "../components/primitives";
 import { api } from "../lib/api";
@@ -12,12 +13,28 @@ import type { Meeting, MeetingSeries } from "../lib/types";
 import { useUi } from "../lib/ui-store";
 import { addDays, clockTime, cx, formatMinutes, isoDay, mondayOf, relativeDay, relativeTime } from "../lib/util";
 import { Kpi } from "./WeekView";
+import "../styles/work-growth.css";
 
 type Tab = "insights" | "recurring" | "log";
 
 export function MeetingsView() {
   const ui = useUi();
-  const [tab, setTab] = useState<Tab>("insights");
+  const [tab, setTabState] = useState<Tab>(() => {
+    try {
+      const t = sessionStorage.getItem("meetings-tab");
+      return t === "recurring" || t === "log" ? t : "insights";
+    } catch {
+      return "insights";
+    }
+  });
+  const setTab = (t: Tab) => {
+    setTabState(t);
+    try {
+      sessionStorage.setItem("meetings-tab", t);
+    } catch {
+      /* private window: the tab simply isn't remembered */
+    }
+  };
   const edit = (series: MeetingSeries | null) => ui.openScheduleMeeting(series ? { series } : {});
   return (
     <div className="page">
@@ -50,6 +67,7 @@ export function MeetingsView() {
       {tab === "insights" && <Insights />}
       {tab === "recurring" && <Recurring onEdit={edit} />}
       {tab === "log" && <MeetingLog />}
+      <CalendarRemovalsHost />
     </div>
   );
 }
@@ -300,7 +318,8 @@ export function useIcsImport() {
       const content = await file.text();
       const r = await api.importCalendar(file.name, content);
       invalidateTime(qc);
-      toast.success(`Imported ${r.events} meetings`, { description: `${r.series} recurring series · ${r.created} new · ${r.cancelled} removed` });
+      toast.success(`Imported ${r.events} meetings`, { description: `${r.series} recurring series · ${r.created} added · ${r.updated} updated · 0 removed${r.removable.length ? ` · ${r.removable.length} to confirm` : ""}` });
+      if (r.removable.length > 0) askToRemoveMissing({ filename: file.name, content, removable: r.removable });
     } catch (e) {
       toast.error((e as Error).message);
     }
@@ -371,7 +390,7 @@ export function ImportPanel() {
         <Upload size={22} />
         <div style={{ fontWeight: 600, marginTop: 6 }}>Drop an .ics file here, or click to choose</div>
         <div className="faint" style={{ fontSize: "0.8929rem", marginTop: 4 }}>
-          Recurring meetings are expanded 30 days back and 4 months ahead. Re-import any time — your choices are kept.
+          Recurring meetings are expanded 30 days back and 4 months ahead. Re-import any time — your ratings, notes and people are kept, and nothing is removed without asking.
         </div>
       </div>
       <input ref={ref} type="file" accept=".ics,text/calendar" hidden onChange={(e) => e.target.files?.[0] && void doImport(e.target.files[0])} />

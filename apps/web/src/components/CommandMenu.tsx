@@ -7,11 +7,20 @@ import { type Action, parseCommand } from "../lib/commands";
 import { invalidateTasks } from "../lib/queries";
 import { api } from "../lib/api";
 import { ALL_NAV } from "../lib/nav";
+import { dateFromIso, isoDay } from "../lib/util";
+import type { Task } from "../lib/types";
 import { DARK_PALETTES, type DarkPalette, loadAppearance, setAppearance } from "../lib/theme";
 import type { DocHit, SearchHit } from "../lib/types";
 import { useUi } from "../lib/ui-store";
 import { lockNow } from "./Lock";
 import { Dialog, Keys, Kbd } from "./primitives";
+
+/** Put a task back the way it was: state, day and start time. */
+async function restoreTask(before: Task): Promise<void> {
+  if (before.scheduled_date) await api.moveTask(before.id, { status: before.status, scheduled_date: before.scheduled_date });
+  else await api.moveTask(before.id, { status: before.status, unschedule: true });
+  if (before.timebox_start && before.scheduled_date) await api.timebox(before.id, before.scheduled_date, before.timebox_start);
+}
 
 export function CommandMenu({ open, onClose }: { open: boolean; onClose: () => void }) {
   return (
@@ -43,27 +52,38 @@ function MenuBody({ onClose }: { onClose: () => void }) {
   const qc = useQueryClient();
   const { data: tasks = [] } = useQuery({ queryKey: ["tasks", "command-menu"], queryFn: () => api.tasks({ top_level: true, limit: 1000 }), staleTime: 15_000 });
   const { data: checklists = [] } = useQuery({ queryKey: ["checklists"], queryFn: api.checklists, staleTime: 60_000 });
-  const action = parseCommand(q, tasks, new Date(), checklists);
+  const action = parseCommand(q, tasks, dateFromIso(isoDay()), checklists); // "today" is the workspace's day
   const doAction = async (a: Action) => {
     try {
+      // Remember how the task looked, so every action offers a real Undo.
+      const before: Task | null = "task" in a ? await api.task(a.task.id).catch(() => null) : null;
+      const undo = (what: string) =>
+        before
+          ? {
+              action: {
+                label: "Undo",
+                onClick: () => void restoreTask(before).then(() => invalidateTasks(qc)).catch((e: Error) => toast.error(`${what}: ${e.message}`)),
+              },
+            }
+          : {};
       if (a.kind === "done") {
         await api.moveTask(a.task.id, { status: "done" });
         invalidateTasks(qc);
-        toast.success(`Done: ${a.task.title}`);
+        toast.success(`Done: ${a.task.title}`, undo("Undo"));
       } else if (a.kind === "move") {
         await api.moveTask(a.task.id, { scheduled_date: a.day });
         invalidateTasks(qc);
-        toast.success(`Moved “${a.task.title}” to ${a.day}`);
+        toast.success(`Moved “${a.task.title}” to ${a.day}`, undo("Undo"));
       } else if (a.kind === "timebox") {
         await api.timebox(a.task.id, a.day, a.start);
         invalidateTasks(qc);
-        toast.success(`“${a.task.title}” at ${a.start} on ${a.day}`);
+        toast.success(`“${a.task.title}” at ${a.start} on ${a.day}`, undo("Undo"));
       } else if (a.kind === "note") {
         const n = await api.createNote({ title: a.title, kind: "general" });
         void qc.invalidateQueries({ queryKey: ["notes"] });
         ui.navigate("notes", n.id);
       } else if (a.kind === "checklist") {
-        const t = await api.applyChecklist(a.id, new Date().toISOString().slice(0, 10));
+        const t = await api.applyChecklist(a.id, isoDay()); // the workspace's today, not the UTC date
         invalidateTasks(qc);
         toast.success(`“${t.title}” added`, { action: { label: "Open", onClick: () => ui.openTask(t.id) } });
       } else if (a.kind === "board") {

@@ -1,36 +1,30 @@
+import { ALL_NAV, GOTO_KEYS } from "../lib/nav";
+import { MOD } from "../lib/platform";
 import { Dialog, Keys } from "./primitives";
 
-const SHORTCUTS: [string, string][] = [
-  ["Command menu / search", "⌘ K"],
+const GLOBAL: [string, string][] = [
+  ["Command menu / search", `${MOD} K`],
+  ["Search (same menu)", "/"],
   ["Quick capture", "C"],
+  ["Understand plain language in capture", `${MOD} I`],
   ["Keyboard shortcuts", "?"],
-  ["Go to Today", "G T"],
-  ["Go to Week", "G W"],
-  ["Go to Sprint", "G R"],
-  ["Go to Meetings & time", "G M"],
-  ["Go to Upcoming", "G U"],
-  ["Go to Backlog", "G B"],
-  ["Go to Projects", "G P"],
-  ["Go to Notes", "G N"],
-  ["Go to Prompt Book", "G K"],
-  ["Go to Knowledge", "G D"],
-  ["Go to Career", "G C"],
-  ["Go to Task board", "G A"],
-  ["Go to Goals", "G G"],
-  ["Go to Skills", "G L"],
-  ["Go to Reviews", "G V"],
-  ["Go to Insights", "G I"],
-  ["Go to Assistant", "G J"],
-  ["Prompt Book: previous / next page", "← →"],
-  ["Go to Settings", "G S"],
+];
+
+const TASKS: [string, string][] = [
   ["Open focused task", "↵"],
-  ["Complete focused task", "X"],
+  ["Complete focused task (any list)", "X"],
   ["Pick up / drop task (keyboard)", "Space"],
   ["Move picked-up task", "← ↑ → ↓"],
-  ["Save capture, keep open", "⌘ ↵"],
-  ["Close panel", "Esc"],
-  ["New version of note", "⌘ S"],
+  ["Save capture, keep open", `${MOD} ↵`],
+  ["Close panel (saves what you typed)", "Esc"],
+  ["Prompt Book: previous / next page", "← →"],
+  ["New version of note", `${MOD} S`],
 ];
+
+// Generated from the same table the G chords use, so the list can't drift from what works.
+const GO_TO: [string, string][] = Object.entries(GOTO_KEYS).map(([key, view]) => [`Go to ${ALL_NAV.find((n) => n.id === view)?.label ?? view}`, `G ${key.toUpperCase()}`]);
+
+const SHORTCUTS: [string, string][] = [...GLOBAL, ...GO_TO, ...TASKS];
 
 export function ShortcutsDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   return (

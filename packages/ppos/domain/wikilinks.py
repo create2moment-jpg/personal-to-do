@@ -9,6 +9,7 @@ code blocks are ignored, as in Obsidian.
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 
 # [[ ... ]] with optionally escaped brackets; the inner part may not span lines.
@@ -85,7 +86,8 @@ def rename_links(body: str, old_title: str, new_title: str) -> tuple[str, int]:
         if title_key(target) != old:
             return m.group(0)
         count += 1
-        escaped = m.group(1).startswith("\\")
+        # inside a table cell the alias separator is written \| and must stay so
+        escaped = m.group(1).startswith("\\") or _ESC_PIPE in m.group(2)
         inner = (
             new_title
             + (f"#{heading}" if heading else "")
@@ -102,6 +104,35 @@ def rename_links(body: str, old_title: str, new_title: str) -> tuple[str, int]:
         last = m.end()
     parts.append(body[last:])
     return "".join(parts), count
+
+
+def retarget_links(body: str, resolve: Callable[[str], str | None]) -> str:
+    """Point links at other names: ``resolve(target)`` is the new target text, or None to keep it.
+
+    The link keeps showing what it showed (the old target becomes the alias) and a heading stays.
+    Inside a table row the alias separator is written ``\\|``.
+    """
+    code = _code_ranges(body)
+    parts: list[str] = []
+    last = 0
+    for m in _LINK.finditer(body):
+        parts.append(body[last : m.start()])
+        last = m.end()
+        target, heading, alias = _split_inner(m.group(2))
+        new = resolve(target) if target and not _in(code, m.start()) else None
+        if new is None or new == target:
+            parts.append(m.group(0))
+            continue
+        shown = alias or target
+        line = body[body.rfind("\n", 0, m.start()) + 1 : m.start()]
+        in_table = _ESC_PIPE in m.group(2) or line.lstrip().startswith("|")
+        sep = _ESC_PIPE if in_table else "|"
+        inner = new + (f"#{heading}" if heading else "")
+        if title_key(shown) != title_key(new):
+            inner += sep + shown
+        parts.append(f"{m.group(1)}{inner}{m.group(3)}")
+    parts.append(body[last:])
+    return "".join(parts)
 
 
 def _mention_pattern(title: str) -> re.Pattern[str]:

@@ -5,9 +5,12 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { Toaster } from "sonner";
 import { App } from "./App";
+import { ConnectionBanner } from "./components/ConnectionBanner";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { queryClient } from "./lib/queries";
 import { applyAppearance, loadAppearance, useAppearance } from "./lib/theme";
 import "./styles.css";
+import "./styles/boards-fixes.css";
 
 applyAppearance(loadAppearance());
 
@@ -20,7 +23,10 @@ createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <MotionConfig reducedMotion="user">
-        <App />
+        <ErrorBoundary>
+          <App />
+        </ErrorBoundary>
+        <ConnectionBanner />
         <ThemedToaster />
       </MotionConfig>
     </QueryClientProvider>

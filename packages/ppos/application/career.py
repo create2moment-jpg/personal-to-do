@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from ppos.application.meaning import MeaningMatcher
-from ppos.application.ports import UnitOfWork, UnitOfWorkFactory
+from ppos.application.ports import TaskQuery, UnitOfWork, UnitOfWorkFactory
 from ppos.application.tasks import TaskService
 from ppos.domain.career import (
     EVIDENCE_KINDS,
@@ -20,7 +20,7 @@ from ppos.domain.career import (
     meaning_matches,
 )
 from ppos.domain.facts import Fact
-from ppos.domain.tasks import Task
+from ppos.domain.tasks import Task, TaskStatus
 from ppos.shared.clock import Clock, new_id
 from ppos.shared.errors import ConflictError, NotFoundError, ValidationError
 
@@ -331,6 +331,16 @@ class CareerService:
         title = f"Build evidence ({e.level}): {e.text}"
         if len(title) > 200:
             title = title[:199].rstrip() + "…"
+        open_states = (
+            TaskStatus.BACKLOG,
+            TaskStatus.PLANNED,
+            TaskStatus.IN_PROGRESS,
+            TaskStatus.BLOCKED,
+        )
+        with self._uow() as uow:
+            for t in uow.tasks.find(TaskQuery(statuses=open_states, limit=5000)):
+                if t.title == title:
+                    return t  # already on your list: don't pile up duplicates
         return self._tasks.create(
             title,
             tags=["career", e.level.lower()],

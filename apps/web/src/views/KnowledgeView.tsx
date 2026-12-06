@@ -230,13 +230,15 @@ function DocumentReader({ doc, chunkId }: { doc: DocumentInfo; chunkId?: string 
           </select>
           <span className="faint" style={{ fontSize: "0.86rem" }}>
             {doc.filename} · {fmtSize(doc.size_bytes)}
-            {doc.pages ? ` · ${doc.pages} pages` : ""} · added {relativeTime(doc.created_at)}
+            {doc.pages ? ` · ${doc.pages} ${doc.pages === 1 ? "page" : "pages"}` : ""} · added {relativeTime(doc.created_at)}
           </span>
         </div>
-        <div className="provenance">
-          <ShieldCheck size={14} /> SHA-256 <code>{doc.sha256.slice(0, 12)}…</code> · extractor <code>{doc.extractor_version ?? "—"}</code>
-          {doc.processed_at && ` · indexed ${relativeTime(doc.processed_at)}`}
-        </div>
+        <details className="provenance">
+          <summary>
+            <ShieldCheck size={14} /> Details{doc.processed_at && ` · indexed ${relativeTime(doc.processed_at)}`}
+          </summary>
+          SHA-256 <code>{doc.sha256.slice(0, 12)}…</code> · extractor <code>{doc.extractor_version ?? "—"}</code>
+        </details>
         {doc.extractor_version?.includes("+ocr(") && doc.status === "ready" && (
           <div className="ocr-note" role="note">
             <ScanText size={14} />{" "}

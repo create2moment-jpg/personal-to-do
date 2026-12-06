@@ -7,11 +7,13 @@ import { Dialog, EmptyState } from "../components/primitives";
 import { TaskCard } from "../components/TaskCard";
 import { appendBullets, GroundedDraft } from "../components/GroundedDraft";
 import { api } from "../lib/api";
+import { useAutosave } from "../lib/autosave";
 import { celebrate } from "../lib/celebrate";
-import { invalidateTasks, useProjects, useSettings, useSprints, useSprintSummary, useTasks } from "../lib/queries";
-import type { Sprint, Task } from "../lib/types";
+import { invalidateTasks, useDebounced, useProjects, useSettings, useSprints, useSprintSummary, useTaskCount, useTasks, useToggleDone } from "../lib/queries";
+import type { Sprint, Task, TaskStatus } from "../lib/types";
 import { useUi } from "../lib/ui-store";
 import { formatMinutes } from "../lib/util";
+import "../styles/planning.css";
 import { Kpi } from "./WeekView";
 
 const fmt = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
@@ -70,6 +72,7 @@ function SprintDetail({ sprint, sprints, onSelect }: { sprint: Sprint; sprints: 
   const ui = useUi();
   const qc = useQueryClient();
   const { data: s } = useSprintSummary(sprint.id);
+  const toggleDone = useToggleDone();
   const { data: projects = [] } = useProjects();
   const projectById = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]);
   const [goal, setGoal] = useState(sprint.goal);
@@ -103,7 +106,7 @@ function SprintDetail({ sprint, sprints, onSelect }: { sprint: Sprint; sprints: 
       </div>
       {sortTasks(tasks).map((t) => (
         <div key={t.id} className="list-row">
-          <TaskCard task={t} onOpen={ui.openTask} showSchedule project={t.project_id ? projectById.get(t.project_id) : undefined} />
+          <TaskCard task={t} onOpen={ui.openTask} onToggleDone={toggleDone} showSchedule project={t.project_id ? projectById.get(t.project_id) : undefined} />
           {sprint.status !== "completed" && (
             <div className="row-actions">
               <button
@@ -129,7 +132,8 @@ function SprintDetail({ sprint, sprints, onSelect }: { sprint: Sprint; sprints: 
       <header className="sprint-head" style={{ marginBottom: 18 }}>
         <div style={{ flex: 1 }}>
           <div className="hero-greeting">
-            <Rocket size={14} /> {sprint.name}
+            <Rocket size={14} />
+            <SprintName sprint={sprint} onSaved={refresh} />
             <span className={sprint.status === "active" ? "chip accent" : sprint.status === "completed" ? "chip green" : "chip"}>{sprint.status}</span>
             <span className="faint">
               {fmt(sprint.start_date)} – {fmt(sprint.end_date)}
@@ -244,30 +248,37 @@ function SprintDetail({ sprint, sprints, onSelect }: { sprint: Sprint; sprints: 
 }
 
 function ReviewNotes({ sprint }: { sprint: Sprint }) {
+  const qc = useQueryClient();
   const [v, setV] = useState(sprint.review_lessons);
+  const save = (text: string) => api.updateSprint(sprint.id, { review_lessons: text }).then(() => void qc.invalidateQueries({ queryKey: ["sprints"] }));
+  useAutosave(v, save);
   return (
     <textarea
       className="textarea"
       rows={6}
       value={v}
       placeholder="Jot down what's working, what isn't, surprises… These become the sprint's lessons."
+      aria-label="Notes for the review"
       onChange={(e) => setV(e.target.value)}
-      onBlur={() => v !== sprint.review_lessons && api.updateSprint(sprint.id, { review_lessons: v })}
     />
   );
 }
 
 function BacklogPicker({ open, sprint, onClose, onAdded }: { open: boolean; sprint: Sprint; onClose: () => void; onAdded: () => void }) {
-  const { data: backlog = [] } = useTasks({ top_level: true });
   const [q, setQ] = useState("");
-  const candidates = backlog.filter((t) => t.status !== "done" && t.sprint_id !== sprint.id && (!q || t.title.toLowerCase().includes(q.toLowerCase())));
+  const needle = useDebounced(q.trim());
+  // open work only, searched on the server so older tasks are reachable too
+  const where = { status: ["backlog", "planned", "in_progress", "blocked"] as TaskStatus[], top_level: true, q: needle || undefined };
+  const { data: found = [] } = useTasks({ ...where, order: "priority", limit: 200 });
+  const { data: total = found.length } = useTaskCount(where);
+  const candidates = found.filter((t) => t.sprint_id !== sprint.id);
   return (
     <Dialog open={open} onClose={onClose} label="Add work to sprint" width={680}>
       <div style={{ padding: "16px 18px", display: "flex", flexDirection: "column", gap: 10, maxHeight: "70vh" }}>
         <h3 style={{ fontSize: "1.2143rem", fontWeight: 650 }}>Add work to {sprint.name}</h3>
         <div className="search-input" style={{ maxWidth: "none" }}>
           <Search />
-          <input className="input" autoFocus placeholder="Filter open tasks" value={q} onChange={(e) => setQ(e.target.value)} />
+          <input className="input" autoFocus placeholder="Filter open tasks" aria-label="Filter open tasks" value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
         <div className="list" style={{ overflowY: "auto" }}>
           {candidates.map((t) => (
@@ -283,7 +294,8 @@ function BacklogPicker({ open, sprint, onClose, onAdded }: { open: boolean; spri
               </div>
             </div>
           ))}
-          {candidates.length === 0 && <EmptyState icon={CheckCircle2} title="Nothing left to add" />}
+          {candidates.length === 0 && <EmptyState icon={CheckCircle2} title={needle ? "No matches" : "Nothing left to add"} />}
+          {total > found.length && <div className="faint" style={{ padding: "6px 4px" }}>Showing {found.length} of {total} — type to narrow the list.</div>}
         </div>
       </div>
     </Dialog>
@@ -292,8 +304,15 @@ function BacklogPicker({ open, sprint, onClose, onAdded }: { open: boolean; spri
 
 function CompleteDialog({ open, sprint, openCount, onClose, onDone }: { open: boolean; sprint: Sprint; openCount: number; onClose: () => void; onDone: (nextId?: string) => void }) {
   const [rollover, setRollover] = useState<"next" | "backlog">("next");
-  const [summary, setSummary] = useState("");
+  const [summary, setSummary] = useState(sprint.review_summary);
   const [lessons, setLessons] = useState(sprint.review_lessons);
+  // Start from what is saved on the sprint (the "Notes for the review" you wrote) every time it opens.
+  useEffect(() => {
+    if (open) {
+      setSummary(sprint.review_summary);
+      setLessons(sprint.review_lessons);
+    }
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <Dialog open={open} onClose={onClose} label="Complete sprint" width={600}>
       <form
@@ -349,3 +368,24 @@ function CompleteDialog({ open, sprint, openCount, onClose, onDone }: { open: bo
   );
 }
 
+
+/** The sprint's name, editable in place (a click, then Enter or leave the field to save). */
+function SprintName({ sprint, onSaved }: { sprint: Sprint; onSaved: () => void }) {
+  const [name, setName] = useState(sprint.name);
+  useEffect(() => setName(sprint.name), [sprint.name]);
+  return (
+    <input
+      className="sprint-name"
+      value={name}
+      aria-label="Sprint name"
+      size={Math.max(6, name.length + 1)}
+      onChange={(e) => setName(e.target.value)}
+      onBlur={() => {
+        const next = name.trim();
+        if (!next) setName(sprint.name);
+        else if (next !== sprint.name) api.updateSprint(sprint.id, { name: next }).then(onSaved).catch((e: Error) => (toast.error(e.message), setName(sprint.name)));
+      }}
+      onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+    />
+  );
+}

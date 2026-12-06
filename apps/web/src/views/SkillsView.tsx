@@ -25,7 +25,8 @@ export function SkillsView() {
   const levels = m?.levels ?? {};
   const rows = m?.categories.flatMap((c) => c.rows) ?? [];
   const rated = rows.filter((r) => r.level !== null);
-  const gaps = rows.filter((r) => (r.gap ?? 0) > 0);
+  const gaps = rows.filter((r) => r.level !== null && (r.gap ?? 0) > 0); // an unrated skill is not a gap yet
+  const unrated = rows.filter((r) => r.level === null);
   const withEvidence = rows.filter((r) => r.evidence.length > 0);
 
   return (
@@ -80,7 +81,7 @@ export function SkillsView() {
       {rows.length > 0 && (
         <div className="kpis">
           <Kpi label="Skills" value={String(rows.length)} sub={`${rated.length} rated`} />
-          <Kpi label="Below your target" value={String(gaps.length)} sub="gap between today and target" />
+          <Kpi label="Below your target" value={String(gaps.length)} sub={unrated.length ? `${unrated.length} not rated yet, not counted` : "gap between today and target"} />
           <Kpi label="Backed by evidence" value={String(withEvidence.length)} sub={`of ${rows.length} skills`} />
         </div>
       )}
@@ -167,7 +168,7 @@ function SkillLine({ row, levels, categories, onLink }: { row: SkillRow; levels:
             <button className="chip green" onClick={() => ui.navigate("goals")}>
               <Sprout /> growth goal
             </button>
-          ) : (row.gap ?? 0) > 0 ? (
+          ) : row.level !== null && (row.gap ?? 0) > 0 ? (
             <button
               className="btn sm ghost"
               onClick={async () => {

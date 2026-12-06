@@ -40,9 +40,13 @@ export function AiSettings() {
       setForm(next.config);
       setApiKey("");
       void qc.invalidateQueries({ queryKey: ["ai-status"] });
-      toast.success(next.config.enabled ? "Local AI settings applied" : "Local AI turned off", {
-        description: next.config.enabled ? `${next.active.model || "model detected on first use"} · ${next.config.base_url}` : undefined,
-      });
+      if (next.config.enabled && next.reachable === false) {
+        toast.warning("Saved, but your local model isn't answering", { description: `Nothing is listening at ${next.config.base_url} — start the model server (llama.cpp, Ollama, …). The Assistant will show “unreachable” until it does.` });
+      } else {
+        toast.success(next.config.enabled ? "Local AI settings applied" : "Local AI turned off", {
+          description: next.config.enabled ? `${next.active.model || "model detected on first use"} · ${next.config.base_url}` : undefined,
+        });
+      }
     } catch (e) {
       toast.error((e as Error).message);
     } finally {
@@ -76,7 +80,7 @@ export function AiSettings() {
         </label>
       </div>
       <p>
-        Any OpenAI-compatible server on this machine: the Prompt Book, fact extraction and future assistants use it. Changes apply immediately — no restart.
+        Any OpenAI-compatible server on this machine. The Assistant, note rewriting, drafts, the Prompt Book and fact extraction use it. Changes apply immediately — no restart.
       </p>
 
       <div className="preset-row" role="group" aria-label="Server preset">

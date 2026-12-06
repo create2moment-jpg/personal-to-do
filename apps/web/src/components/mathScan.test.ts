@@ -77,11 +77,12 @@ describe("markdown serialising", () => {
     return out;
   };
 
-  it("writes maths unescaped and the rest escaped", () => {
-    expect(write(["a_b $x_{1}\\\\ y$ c_d"])).toBe("a\\_b $x_{1}\\\\ y$ c\\_d");
+  it("writes maths unescaped and only what could change meaning escaped", () => {
+    expect(write(["a_b $x_{1}\\\\ y$ c_d"])).toBe("a_b $x_{1}\\\\ y$ c_d"); // an underscore inside a word is not emphasis
     expect(write(["$$\\int_0^1 *x*$$"])).toBe("$$\\int_0^1 *x*$$");
     expect(write(["cost \\$5 [x]"])).toBe("cost \\$5 \\[x\\]");
-    expect(write(["a < b $c<d$"])).toBe("a &lt; b $c<d$");
+    expect(write(["a < b $c<d$"])).toBe("a < b $c<d$"); // "< " cannot start a tag
+    expect(write(["a <b> c"])).toBe("a &lt;b> c"); // this one could
   });
 
   it("does not treat marked text as maths", () => {

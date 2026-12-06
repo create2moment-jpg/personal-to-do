@@ -30,7 +30,7 @@ test("task dropped on a project card moves into that project", async ({ page, re
   await open(page, "projects");
   await page.locator(".project-card", { hasText: "Model Evaluation" }).click();
   // wait until the list shows that project's tasks before picking a card
-  await expect(page.getByRole("heading", { name: "Model Evaluation", level: 3 })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Project Model Evaluation" })).toBeVisible();
   await expect(page.locator(".list .task-card", { hasText: "Run regression evals" })).toBeVisible();
   await page.waitForLoadState("networkidle"); // project cards settle (counts refresh) before the drag
   const card = page.locator(".list .task-card").first();

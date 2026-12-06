@@ -81,6 +81,8 @@ export interface Note extends NoteSummary {
   sealed?: boolean;
   /** After a rename: how many other notes had their [[links]] updated. */
   links_updated?: number;
+  /** Revision of the stored note: send it back as `base_rev` when saving. */
+  rev: number;
   project_id: string | null;
   created_at: string;
 }
@@ -174,6 +176,8 @@ export interface CapturePreview {
   due_date: string | null;
   project_hint: string | null;
   project_name: string | null;
+  /** @tokens the parser did not understand (they stay in the title). */
+  unparsed?: string[];
 }
 
 export interface Health {
@@ -196,6 +200,8 @@ export interface WorkspaceSettings {
   sprint_length_days: number;
   default_task_minutes: number;
   work_minutes: number;
+  /** false until someone chose a time zone or the browser's was adopted on first run. */
+  timezone_confirmed?: boolean;
 }
 
 export type SprintStatus = "planned" | "active" | "completed";
@@ -390,6 +396,25 @@ export interface IcsImportResult {
   updated: number;
   cancelled: number;
   series: number;
+  /** Future, untouched meetings the file no longer lists — removed only after you confirm. */
+  removable: { id: string; title: string; start_at: string }[];
+}
+
+export interface BackupFileInfo {
+  name: string;
+  created_at: string;
+  size: number;
+  encrypted: boolean;
+  automatic: boolean;
+}
+
+export interface BackupStatus {
+  folder: string;
+  last: BackupFileInfo | null;
+  count: number;
+  backups: BackupFileInfo[];
+  auto: { enabled: boolean; keep: number };
+  restore_command: string;
 }
 
 // ------------------------------------------------------------------ Prompt Book
@@ -601,6 +626,8 @@ export interface AiConfigState {
   presets: Record<LlmPreset, string>;
   local_only: boolean;
   active: { provider: string; model: string };
+  /** Only on Apply: whether the model server answered right after saving. */
+  reachable?: boolean;
 }
 
 export interface AiTestReport {
@@ -696,7 +723,7 @@ export interface ReviewSnapshot {
   end: string;
   computed_at: string;
   complete: boolean;
-  tasks: { completed: number; estimated_minutes: number; actual_minutes: number; accuracy: number | null; on_time: number; with_due: number; by_project: [string, number, number][]; top: string[] };
+  tasks: { completed: number; estimated_minutes: number; actual_minutes: number; accuracy: number | null; both_count?: number; both_estimated_minutes?: number; both_actual_minutes?: number; on_time: number; with_due: number; by_project: [string, number, number][]; top: string[] };
   time: { meeting_minutes?: number; work_minutes?: number; meeting_share?: number; meetings?: number; calls?: number; by_person?: [string, number, number][]; by_topic?: [string, number, number][]; avg_rating?: number | null };
   sprints: { name: string; goal: string; committed: number; done: number; status: string }[];
   goals: { title: string; horizon: string; period: string; status: string; progress: number | null; pace: string; basis: string; achieved_in_period: boolean }[];
@@ -738,6 +765,8 @@ export interface ReviewDraft {
   dropped: [string, string][];
   model: string;
   template: string;
+  /** What each [S1]-style code in the bullets stands for (only the ones cited). */
+  sources?: Record<string, string>;
 }
 
 // ------------------------------------------------------------------ Insights
@@ -764,7 +793,7 @@ export interface Trends {
 
 // ------------------------------------------------------------------ Assistant
 export interface AssistantSource {
-  kind: "note" | "page" | "chunk" | "task";
+  kind: "note" | "page" | "chunk" | "task" | "meeting" | "person" | "goal" | "review";
   id: string;
   title: string;
   text: string;
@@ -782,6 +811,10 @@ export interface AssistantAnswer {
   grounded: boolean;
   model: string;
   semantic: boolean;
+  /** The answer sentence by sentence; "uncited"/"unsupported" ones are not backed by your records. */
+  sentences: { text: string; cites: number[]; status: "cited" | "uncited" | "unsupported" | "note" }[];
+  uncited: number;
+  unsupported: number;
 }
 
 export interface AssistantStatus {

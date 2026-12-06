@@ -64,6 +64,14 @@ class TaskService:
         with self._uow() as uow:
             return uow.tasks.find(query)
 
+    def count(self, query: TaskQuery) -> int:
+        with self._uow() as uow:
+            return uow.tasks.count(query)
+
+    def blocked_ids(self) -> set[str]:
+        with self._uow() as uow:
+            return uow.tasks.blocked_ids()
+
     def dependencies_of(self, task_id: str) -> list[str]:
         with self._uow() as uow:
             _require_task(uow, task_id)
@@ -193,6 +201,8 @@ class TaskService:
                 task.schedule(scheduled_date, now)
             spawn = False
             was_scheduled = task.scheduled_date  # before completion auto-dates it
+            if status is not None and status != TaskStatus.DONE and task.status == TaskStatus.DONE:
+                self._withdraw_followup(uow, task)
             if status is not None:
                 if status == TaskStatus.DONE:
                     self._assert_dependencies_done(uow, task)
@@ -219,6 +229,26 @@ class TaskService:
             )
             uow.commit()
             return task
+
+    @staticmethod
+    def _withdraw_followup(uow: UnitOfWork, reopened: Task) -> None:
+        """Undoing the completion of a repeating task: drop the untouched next occurrence
+        it spawned and give the repeat rule back, so the undo is a true undo."""
+        if reopened.recurrence is not None:
+            return
+        follow_id = uow.tasks.spawned_followup(reopened.id)
+        follow = uow.tasks.get(follow_id) if follow_id else None
+        if (
+            follow is None
+            or follow.deleted_at is not None
+            or follow.status == TaskStatus.DONE
+            or follow.updated_at != follow.created_at  # edited since: keep it
+        ):
+            return
+        reopened.recurrence = follow.recurrence
+        uow.tasks.delete(follow.id)
+        uow.links.delete_for_entity(EntityType.TASK, follow.id)
+        uow.audit.record("task", follow.id, "repeat_withdrawn", details={"for": reopened.id})
 
     def _spawn_next(
         self, uow: UnitOfWork, done: Task, now: datetime, scheduled: date | None
@@ -305,8 +335,41 @@ class TaskService:
 
     def trash(self) -> list[Task]:
         with self._uow() as uow:
-            items = uow.tasks.find(TaskQuery(trashed=True, top_level_only=False, limit=500))
+            items = uow.tasks.find(TaskQuery(trashed=True, top_level_only=False, limit=2000))
         return sorted(items, key=lambda t: t.deleted_at or t.updated_at, reverse=True)
+
+    def purge(self, task_id: str) -> int:
+        """Delete a trashed task (and its trashed subtasks) for good."""
+        with self._uow() as uow:
+            task = uow.tasks.get(task_id)
+            if task is None or task.deleted_at is None:
+                raise NotFoundError("deleted task", task_id)
+            ids = [task.id]
+            stack = [task.id]
+            while stack:
+                for child in uow.tasks.find(
+                    TaskQuery(parent_id=stack.pop(), trashed=True, limit=5000)
+                ):
+                    ids.append(child.id)
+                    stack.append(child.id)
+            for tid in reversed(ids):
+                uow.tasks.delete(tid)
+                uow.links.delete_for_entity(EntityType.TASK, tid)
+            uow.audit.record("task", task_id, "purge", details={"count": len(ids)})
+            uow.commit()
+            return len(ids)
+
+    def empty_trash(self) -> int:
+        with self._uow() as uow:
+            items = uow.tasks.find(TaskQuery(trashed=True, limit=100000))
+            # children first, so no row ever points at a parent that is already gone
+            for t in sorted(items, key=lambda x: x.parent_id is None):
+                uow.tasks.delete(t.id)
+                uow.links.delete_for_entity(EntityType.TASK, t.id)
+            if items:
+                uow.audit.record("task", "trash", "empty", details={"removed": len(items)})
+            uow.commit()
+            return len(items)
 
     def purge_trash(self, days: int = TRASH_DAYS) -> int:
         """Delete for good what has been in the trash longer than ``days``."""
@@ -367,6 +430,18 @@ class ProjectService:
         with self._uow() as uow:
             return uow.projects.find(include_archived)
 
+    def stats(self) -> dict[str, tuple[int, int]]:
+        with self._uow() as uow:
+            return uow.tasks.project_stats()
+
+    def delete(self, project_id: str) -> None:
+        """Remove a project; its tasks and notes stay, just without a project."""
+        with self._uow() as uow:
+            project = _require_project(uow, project_id)
+            uow.projects.delete(project_id)
+            uow.audit.record("project", project_id, "delete", details={"name": project.name})
+            uow.commit()
+
     def create(self, name: str, **fields: Any) -> Project:
         unknown = set(fields) - PROJECT_EDITABLE_FIELDS
         if unknown:
@@ -391,6 +466,9 @@ class ProjectService:
             data["status"] = ProjectStatus(data["status"])
             data["updated_at"] = self._clock.now()
             updated = Project(**data)  # re-run invariants
+            clash = uow.projects.find_by_name(updated.name)
+            if clash is not None and clash.id != project_id:
+                raise ValidationError(f"project {updated.name!r} already exists")
             uow.projects.update(updated)
             uow.audit.record("project", project_id, "update", details=dict(changes))
             uow.commit()

@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Any
 
-from fastapi import APIRouter, Query, status
+from fastapi import APIRouter, Query, Response, status
 
 from ppos.domain.daily import CapacitySummary
 from ppos_api.deps import ContainerDep
@@ -114,6 +114,7 @@ def capture_preview(body: CaptureRequest, c: ContainerDep) -> CapturePreviewOut:
         people=parsed.people,
         start_time=parsed.start_time,
         repeat=parsed.recurrence.describe() if parsed.recurrence else None,
+        unparsed=parsed.unparsed,
     )
 
 
@@ -159,6 +160,18 @@ def list_projects(c: ContainerDep, include_archived: bool = False) -> list[Proje
 def create_project(body: ProjectCreate, c: ContainerDep) -> ProjectOut:
     data = body.model_dump()
     return ProjectOut.model_validate(c.projects.create(data.pop("name"), **data))
+
+
+@router.get("/api/projects/stats")
+def project_stats(c: ContainerDep) -> dict[str, dict[str, int]]:
+    """Open and done top-level task counts per project (true totals, not a page)."""
+    return {pid: {"open": o, "done": d} for pid, (o, d) in c.projects.stats().items()}
+
+
+@router.delete("/api/projects/{project_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_project(project_id: str, c: ContainerDep) -> Response:
+    c.projects.delete(project_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.patch("/api/projects/{project_id}", response_model=ProjectOut)

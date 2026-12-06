@@ -7,9 +7,11 @@ from datetime import datetime
 from typing import Any
 
 from fastapi import APIRouter, Request, Response, status
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
+from ppos.application.boards import BoardConflictError
 from ppos.domain import miro_import
 from ppos.domain.boards import TEMPLATES, Board
 from ppos.shared.errors import ValidationError
@@ -107,8 +109,32 @@ class ChangesIn(BaseModel):
 
 
 @router.post("/{board_id}/changes")
-def changes(board_id: str, body: ChangesIn, c: ContainerDep) -> dict[str, int]:
-    return {"version": c.boards.apply_changes(board_id, body.upserts, body.deletes)}
+def changes(board_id: str, body: ChangesIn, c: ContainerDep) -> Response:
+    """Save edits. An upsert may carry ``base`` (the item's ``updated_at`` as the editor last
+    saw it) and just the fields it changed; a stale content edit answers 409 with the current
+    items. Orphaned or invalid items are reported (``dropped`` / ``rejected``), not fatal."""
+    try:
+        r = c.boards.save_changes(board_id, body.upserts, body.deletes)
+    except BoardConflictError as exc:
+        return JSONResponse(
+            {"detail": str(exc), "error": "BoardConflictError", "conflicts": exc.conflicts},
+            status_code=status.HTTP_409_CONFLICT,
+        )
+    return JSONResponse(
+        {
+            "version": r.version,
+            "revisions": r.revisions,
+            "dropped": r.dropped,
+            "rejected": r.rejected,
+        }
+    )
+
+
+@router.get("/{board_id}/revision")
+def revision(board_id: str, c: ContainerDep) -> dict[str, Any]:
+    """Cheap change check for tabs that poll: the version moves with every saved edit."""
+    version, updated = c.boards.revision(board_id)
+    return {"version": version, "updated_at": updated.isoformat()}
 
 
 @router.post("/{board_id}/items/{item_id}/to-task")

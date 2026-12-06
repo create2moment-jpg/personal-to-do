@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from "framer-motion";
 import type { LucideIcon } from "lucide-react";
-import { type ReactNode, useEffect } from "react";
+import { type ReactNode, type RefObject, useCallback, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import type { TaskStatus } from "../lib/types";
 
@@ -38,14 +38,18 @@ export function Dialog({
   label: string;
   width?: number;
 }) {
-  useEscape(open, onClose);
+  const close = useFlushedClose(onClose);
+  const trap = useFocusTrap<HTMLDivElement>(open);
+  useEscape(open, close);
   return createPortal(
     <AnimatePresence>
       {open && (
         <>
-          <motion.div className="overlay" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.15 }} onClick={onClose} />
-          <div className="dialog-wrap" onClick={onClose}>
+          <motion.div className="overlay" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.15 }} onClick={close} />
+          <div className="dialog-wrap" onClick={close}>
             <motion.div
+              ref={trap}
+              tabIndex={-1}
               className="dialog"
               role="dialog"
               aria-modal
@@ -69,13 +73,17 @@ export function Dialog({
 
 /** Right-hand slide-over panel. */
 export function Sheet({ open, onClose, children, label }: { open: boolean; onClose: () => void; children: ReactNode; label: string }) {
-  useEscape(open, onClose);
+  const close = useFlushedClose(onClose);
+  const trap = useFocusTrap<HTMLElement>(open);
+  useEscape(open, close);
   return createPortal(
     <AnimatePresence>
       {open && (
         <>
-          <motion.div className="overlay" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }} onClick={onClose} />
+          <motion.div className="overlay" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }} onClick={close} />
           <motion.aside
+            ref={trap}
+            tabIndex={-1}
             className="sheet"
             role="dialog"
             aria-modal
@@ -92,6 +100,84 @@ export function Sheet({ open, onClose, children, label }: { open: boolean; onClo
     </AnimatePresence>,
     document.body,
   );
+}
+
+/**
+ * Closing must never lose what is being typed: fields save on blur, and Escape or a backdrop
+ * click would otherwise remove them without a blur. Blur the focused field first.
+ */
+function useFlushedClose(onClose: () => void) {
+  const ref = useRef(onClose);
+  ref.current = onClose;
+  return useCallback(() => {
+    const el = document.activeElement;
+    if (el instanceof HTMLElement && el !== document.body) el.blur();
+    ref.current();
+  }, []);
+}
+
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+const trapStack: HTMLElement[] = [];
+
+function focusables(root: HTMLElement): HTMLElement[] {
+  return [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== "hidden");
+}
+
+/**
+ * Modal focus: move focus inside on open (the first field marked data-autofocus, else the first
+ * control, else the dialog itself), keep Tab inside, and give focus back to the opener on close.
+ * Only the topmost open modal traps, so a dialog opened over a panel works.
+ */
+function useFocusTrap<T extends HTMLElement>(open: boolean): RefObject<T> {
+  const ref = useRef<T>(null);
+  // Who had focus when it opened: read while rendering, before autofocus inside the modal moves it.
+  const opener = useRef<HTMLElement | null>(null);
+  const wasOpen = useRef(false);
+  if (open && !wasOpen.current && typeof document !== "undefined") opener.current = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
+  wasOpen.current = open;
+  useEffect(() => {
+    if (!open) return;
+    const root = ref.current;
+    if (root) {
+      trapStack.push(root);
+      if (!root.contains(document.activeElement)) (root.querySelector<HTMLElement>("[data-autofocus]") ?? focusables(root)[0] ?? root).focus({ preventScroll: true });
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Tab" || !root || trapStack[trapStack.length - 1] !== root) return;
+      const items = focusables(root);
+      if (items.length === 0) {
+        e.preventDefault();
+        root.focus();
+        return;
+      }
+      const first = items[0]!;
+      const last = items[items.length - 1]!;
+      const active = document.activeElement;
+      if (!root.contains(active)) {
+        e.preventDefault();
+        (e.shiftKey ? last : first).focus();
+      } else if (e.shiftKey && (active === first || active === root)) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && active === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener("keydown", onKey, true);
+    return () => {
+      document.removeEventListener("keydown", onKey, true);
+      if (root) {
+        const at = trapStack.lastIndexOf(root);
+        if (at >= 0) trapStack.splice(at, 1);
+      }
+      // give focus back, unless something else already took it (e.g. another dialog opened)
+      const now = document.activeElement;
+      const back = opener.current;
+      if (back?.isConnected && (now === document.body || !now || (root?.contains(now) ?? true))) back.focus({ preventScroll: true });
+    };
+  }, [open]);
+  return ref;
 }
 
 function useEscape(active: boolean, onClose: () => void) {

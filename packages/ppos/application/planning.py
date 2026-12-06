@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from typing import Any
 
+from ppos.application.daily import next_workday
 from ppos.application.meetings import MeetingService
 from ppos.application.ports import TaskQuery, UnitOfWork, UnitOfWorkFactory
 from ppos.application.settings import SettingsService
@@ -26,6 +28,14 @@ from ppos.domain.planning import (
 from ppos.domain.tasks import Task, TaskStatus
 from ppos.shared.clock import Clock, new_id
 from ppos.shared.errors import ConflictError, NotFoundError, ValidationError
+
+
+def _next_sprint_number(existing: list[Sprint]) -> int:
+    """One more than the highest "Sprint N" so far (counting sprints would repeat numbers)."""
+    numbers = [
+        int(m.group(1)) for s in existing if (m := re.fullmatch(r"Sprint (\d+)", s.name.strip()))
+    ]
+    return max(numbers, default=0) + 1
 
 
 @dataclass
@@ -93,7 +103,7 @@ class SprintService:
             now = self._clock.now()
             sprint = Sprint(
                 id=new_id(),
-                name=name or f"Sprint {len(existing) + 1}",
+                name=name or f"Sprint {_next_sprint_number(existing)}",
                 goal=goal,
                 start_date=start_date,
                 end_date=end_date,
@@ -491,9 +501,13 @@ class WeekService:
         )
 
     def roll_over(self, any_day: date, to_week_start: date | None = None) -> int:
-        """Move unfinished tasks of a week to the Monday of the next week."""
+        """Move unfinished tasks of a week to the first workday of the next week.
+
+        Times are dropped, as with any move to another day."""
         week_start = monday_of(any_day)
-        target = to_week_start or week_start + timedelta(days=7)
+        target = to_week_start or next_workday(
+            week_start + timedelta(days=6), self._settings.get().workdays
+        )
         now = self._clock.now()
         moved = 0
         with self._uow() as uow:
@@ -506,10 +520,9 @@ class WeekService:
             ):
                 if t.status == TaskStatus.DONE:
                     continue
-                t.scheduled_date = target
+                t.schedule(target, now)
                 if t.status == TaskStatus.IN_PROGRESS:
                     t.status = TaskStatus.PLANNED
-                t.updated_at = now
                 uow.tasks.update(t)
                 moved += 1
             uow.commit()
