@@ -172,7 +172,7 @@ export function strokeToItem(points: { x: number; y: number }[]) {
 // ---- layout: align, distribute, tidy (B-044); pinned items never move (B-048)
 
 export type AlignEdge = "left" | "hcenter" | "right" | "top" | "vcenter" | "bottom";
-type Pos = { id: string; x: number; y: number };
+export type Pos = { id: string; x: number; y: number; w?: number };
 
 export const isPinned = (i: BoardItem) => i.style?.pinned === true;
 const movable = (items: BoardItem[]) => items.filter((i) => isBox(i) && !isPinned(i));
@@ -239,13 +239,190 @@ export function tidy(items: BoardItem[], gap = 20): Pos[] {
   return out;
 }
 
-/** Apply positions to a list of items (unchanged ones keep their identity). */
+/** Apply positions (and widths, when given) to a list of items (unchanged ones keep their identity). */
 export function place(items: BoardItem[], pos: Pos[]): BoardItem[] {
   const m = new Map(pos.map((p) => [p.id, p]));
   return items.map((i) => {
     const p = m.get(i.id);
-    return p && (p.x !== i.x || p.y !== i.y) ? { ...i, x: Math.round(p.x), y: Math.round(p.y) } : i;
+    if (!p) return i;
+    const x = Math.round(p.x);
+    const y = Math.round(p.y);
+    const w = p.w === undefined ? i.w : Math.round(p.w);
+    return x !== i.x || y !== i.y || w !== i.w ? { ...i, x, y, w } : i;
   });
+}
+
+// ---------------------------------------------------------------- mind map and kanban (B-049)
+
+export interface MindOpts {
+  hGap?: number;
+  vGap?: number;
+}
+
+/** The box an arrow starts from (the "parent" of the box it points to), if both ends are boxes. */
+const parentArrow = (items: BoardItem[], id: string) => {
+  const boxes = new Set(items.filter(isBox).map((i) => i.id));
+  return items.find((c) => c.kind === "connector" && c.to_id === id && !!c.from_id && c.from_id !== id && boxes.has(c.from_id));
+};
+
+/** The top of the tree an item hangs from: walk arrows backwards (first parent found; cycles stop the walk). */
+export function mindRoot(items: BoardItem[], id: string): string {
+  const seen = new Set<string>();
+  let cur = id;
+  for (;;) {
+    seen.add(cur);
+    const a = parentArrow(items, cur);
+    if (!a || seen.has(a.from_id!)) return cur;
+    cur = a.from_id!;
+  }
+}
+
+/** Positions for the tree below `rootId` (arrows from → to). Children sit in a column to the right of their parent,
+ *  stacked in their current top-to-bottom order and centred on it; a root with 4+ children grows to both sides.
+ *  The root and pinned items stay put (a pinned item's own children still follow it). */
+export function mindMapLayout(items: BoardItem[], rootId: string, opts: MindOpts = {}): Pos[] {
+  const hGap = opts.hGap ?? 80;
+  const vGap = opts.vGap ?? 24;
+  const boxes = new Map(items.filter(isBox).map((i) => [i.id, i]));
+  const root = boxes.get(rootId);
+  if (!root) return [];
+  const arrows = new Map<string, string[]>();
+  for (const c of items) if (c.kind === "connector" && c.from_id && c.to_id && boxes.has(c.from_id) && boxes.has(c.to_id)) arrows.set(c.from_id, [...(arrows.get(c.from_id) ?? []), c.to_id]);
+  const kids = new Map<string, BoardItem[]>();
+  const seen = new Set([rootId]);
+  const queue = [rootId];
+  while (queue.length) {
+    const id = queue.shift()!;
+    const list: BoardItem[] = [];
+    for (const to of arrows.get(id) ?? []) {
+      if (seen.has(to)) continue;
+      seen.add(to);
+      list.push(boxes.get(to)!);
+    }
+    list.sort((a, b) => a.y - b.y || a.x - b.x);
+    kids.set(id, list);
+    queue.push(...list.map((i) => i.id));
+  }
+  const H = new Map<string, number>();
+  const height = (n: BoardItem): number => {
+    const ks = kids.get(n.id) ?? [];
+    const h = Math.max(n.h, ks.reduce((t, k) => t + height(k), 0) + vGap * Math.max(0, ks.length - 1));
+    H.set(n.id, h);
+    return h;
+  };
+  height(root);
+  const pos = new Map<string, Pos>();
+  const stack = (parent: Box, list: BoardItem[], dir: 1 | -1) => {
+    if (!list.length) return;
+    let top = parent.y + parent.h / 2 - (list.reduce((t, k) => t + H.get(k.id)!, 0) + vGap * (list.length - 1)) / 2;
+    for (const k of list) {
+      const cy = top + H.get(k.id)! / 2;
+      top += H.get(k.id)! + vGap;
+      const p = isPinned(k) ? { x: k.x, y: k.y } : { x: dir > 0 ? parent.x + parent.w + hGap : parent.x - hGap - k.w, y: cy - k.h / 2 };
+      if (!isPinned(k)) pos.set(k.id, { id: k.id, ...p });
+      stack({ ...p, w: k.w, h: k.h }, kids.get(k.id) ?? [], dir);
+    }
+  };
+  const top = kids.get(rootId) ?? [];
+  if (top.length >= 4) {
+    const right: BoardItem[] = [];
+    const left: BoardItem[] = [];
+    let hr = 0;
+    let hl = 0;
+    for (const k of top) {
+      if (hr <= hl) (right.push(k), (hr += H.get(k.id)! + vGap));
+      else (left.push(k), (hl += H.get(k.id)! + vGap));
+    }
+    stack(root, right, 1);
+    stack(root, left, -1);
+  } else stack(root, top, 1);
+  return [...pos.values()];
+}
+
+/** A new child (or sibling) of a sticky or shape in a mind map, joined by an arrow, with the whole tree laid out again.
+ *  Null when the item can't have one (a sibling needs a parent). */
+export function addMindNode(items: BoardItem[], id: string, mode: "child" | "sibling"): { items: BoardItem[]; id: string } | null {
+  const node = items.find((i) => i.id === id);
+  if (!node || (node.kind !== "sticky" && node.kind !== "shape")) return null;
+  const parentId = mode === "child" ? id : parentArrow(items, id)?.from_id;
+  const parent = items.find((i) => i.id === parentId);
+  if (!parent) return null;
+  const z = Math.max(0, ...items.map((i) => i.z)) + 1;
+  const sibs = items.filter((c) => c.kind === "connector" && c.from_id === parent.id).map((c) => items.find((i) => i.id === c.to_id)).filter((i): i is BoardItem => !!i && isBox(i));
+  // the layout keeps the current top-to-bottom order: a child goes last, a sibling right after the item
+  const y = mode === "sibling" ? node.y + 0.5 : sibs.length ? Math.max(...sibs.map((s) => s.y)) + 1 : parent.y;
+  const style: BoardItem["style"] = {};
+  if (node.style.shape) style.shape = node.style.shape;
+  if (node.style.size) style.size = node.style.size;
+  const child: BoardItem = { id: newId(), kind: node.kind, x: parent.x + parent.w + 80, y, w: node.w, h: node.h, z, text: "", color: node.color, style, ref_type: null, ref_id: null, from_id: null, to_id: null };
+  const arrow: BoardItem = { id: newId(), kind: "connector", x: 0, y: 0, w: 0, h: 0, z: z + 1, text: "", color: null, style: { end: "arrow" }, ref_type: null, ref_id: null, from_id: parent.id, to_id: child.id };
+  const next = [...items, child, arrow];
+  return { items: place(next, mindMapLayout(next, mindRoot(next, parent.id))), id: child.id };
+}
+
+/** Kanban: frames marked style.kanban = group id, style.col = position. Cards are stickies, cards and shapes. */
+export const isKanbanColumn = (i: BoardItem) => i.kind === "frame" && typeof i.style.kanban === "string";
+export const isKanbanCard = (i: BoardItem) => i.kind === "sticky" || i.kind === "card" || i.kind === "shape";
+export const KANBAN_PAD = 20;
+export const KANBAN_TOP = 48;
+
+/** The cards in a column (centre inside it), top to bottom. */
+export const cardsIn = (column: BoardItem, items: BoardItem[]) => items.filter((i) => isKanbanCard(i) && inside(column, i)).sort((a, b) => a.y - b.y || a.x - b.x);
+
+/** A column's cards stacked top to bottom below its title, as wide as the column allows (pinned cards stay put). */
+export function stackColumn(column: BoardItem, items: BoardItem[], gap = 12): Pos[] {
+  const out: Pos[] = [];
+  let y = column.y + KANBAN_TOP;
+  for (const i of cardsIn(column, items)) {
+    if (isPinned(i)) continue;
+    out.push({ id: i.id, x: column.x + KANBAN_PAD, y, w: column.w - KANBAN_PAD * 2 });
+    y += i.h + gap;
+  }
+  return out;
+}
+
+/** After cards were dropped: re-stack every column a moved card now sits in or has left. `origin` holds where they started.
+ *  A column that was itself moved keeps what it carried. */
+export function kanbanDrop(items: BoardItem[], origin: Map<string, { x: number; y: number }>): Pos[] {
+  const cols = items.filter(isKanbanColumn);
+  if (!cols.length) return [];
+  const touched = new Set<string>();
+  for (const [id, o] of origin) {
+    const i = items.find((x) => x.id === id);
+    if (!i || !isKanbanCard(i)) continue;
+    for (const probe of [i, { ...i, x: o.x, y: o.y }]) {
+      const c = cols.find((col) => inside(col, probe));
+      if (c) touched.add(c.id);
+    }
+  }
+  return cols.filter((c) => touched.has(c.id) && !origin.has(c.id)).flatMap((c) => stackColumn(c, items));
+}
+
+/** Three empty columns, side by side, centred on a point. */
+export function newKanban(at: { x: number; y: number }, items: BoardItem[]): BoardItem[] {
+  const group = newId();
+  const [w, h] = [260, 520];
+  let x0 = Math.round((at.x - (3 * w + 2 * KANBAN_PAD) / 2) / 10) * 10;
+  let y0 = Math.round((at.y - h / 2) / 10) * 10;
+  // never on top of existing things (they would count as cards): go right of the content instead
+  const area = { x: x0, y: y0, w: 3 * w + 2 * KANBAN_PAD, h };
+  const boxes = items.filter(isBox);
+  if (boxes.some((i) => i.x < area.x + area.w && i.x + i.w > area.x && i.y < area.y + area.h && i.y + i.h > area.y)) {
+    const bb = bounds(boxes)!;
+    x0 = Math.round((bb.x + bb.w + 120) / 10) * 10;
+    y0 = Math.round(bb.y / 10) * 10;
+  }
+  const z = Math.min(0, ...items.map((i) => i.z)) - 1;
+  return ["To do", "Doing", "Done"].map((text, n) => ({ id: newId(), kind: "frame", x: x0 + n * (w + KANBAN_PAD), y: y0, w, h, z, text, color: "gray", style: { kanban: group, col: n }, ref_type: null, ref_id: null, from_id: null, to_id: null }));
+}
+
+/** A new column to the right of the group's last one. */
+export function addKanbanColumn(items: BoardItem[], column: BoardItem): BoardItem | null {
+  const group = column.style.kanban;
+  if (typeof group !== "string") return null;
+  const cols = items.filter((i) => i.kind === "frame" && i.style.kanban === group);
+  const last = cols.reduce((a, b) => (Number(b.style.col ?? 0) >= Number(a.style.col ?? 0) ? b : a));
+  return { ...last, id: newId(), x: last.x + last.w + KANBAN_PAD, text: "New column", style: { kanban: group, col: Number(last.style.col ?? 0) + 1 }, z: Math.min(0, ...items.map((i) => i.z)) - 1 };
 }
 
 // ---------------------------------------------------------------- find, slides, minimap (B-046, B-047)

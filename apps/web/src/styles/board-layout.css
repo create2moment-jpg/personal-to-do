@@ -1,0 +1,3 @@
+/* Kanban columns and mind maps on boards (B-049) */
+.b-frame.kanban { background: color-mix(in srgb, var(--tint) 18%, var(--surface)); }
+.b-frame.kanban .b-frame-title { font-variant-numeric: tabular-nums; }

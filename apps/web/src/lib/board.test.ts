@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { align, bounds, commentAnchor, commentsOf, distribute, findItems, fitBox, openComments, place, slides, tidy, toSvg, totalVotes, union, visibleBox, voteResults, type BoardItem } from "./board";
+import { addKanbanColumn, addMindNode, align, bounds, kanbanDrop, mindMapLayout, mindRoot, newKanban, stackColumn, commentAnchor, commentsOf, distribute, findItems, fitBox, openComments, place, slides, tidy, toSvg, totalVotes, union, visibleBox, voteResults, type BoardItem } from "./board";
 
 const box = (id: string, x: number, y: number, w = 100, h = 80, style: BoardItem["style"] = {}): BoardItem => ({
   id, kind: "sticky", x, y, w, h, z: 0, text: id, color: null, style, ref_type: null, ref_id: null, from_id: null, to_id: null,
@@ -125,5 +125,117 @@ describe("comments and dot-voting", () => {
   it("labels cards with their live title", () => {
     const card: BoardItem = { ...box("k", 0, 0), kind: "card", ref_type: "task", ref_id: "t1", text: "", style: { votes: 2 } };
     expect(voteResults([card], { "task:t1": { title: "Ship it" } })[0]!.label).toBe("Ship it");
+  });
+});
+
+const arrow = (from: string, to: string): BoardItem => ({ ...box(`${from}>${to}`, 0, 0, 0, 0), kind: "connector", from_id: from, to_id: to });
+const at = (items: BoardItem[], pos: ReturnType<typeof mindMapLayout>) => Object.fromEntries(place(items, pos).filter((i) => i.kind !== "connector").map((i) => [i.id, [i.x, i.y]]));
+const overlap = (a: BoardItem, b: BoardItem) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+describe("mind map layout", () => {
+  it("lays a chain out to the right of the root, level by level", () => {
+    const items = [box("r", 0, 0), box("a", 500, 300), box("b", -90, 40), arrow("r", "a"), arrow("a", "b")];
+    expect(at(items, mindMapLayout(items, "r"))).toEqual({ r: [0, 0], a: [180, 0], b: [360, 0] });
+  });
+
+  it("centres siblings on their parent, in their current top-to-bottom order", () => {
+    const items = [box("r", 0, 100), box("c", 700, 300), box("a", 300, 0), box("b", 100, 100), arrow("r", "a"), arrow("r", "b"), arrow("r", "c")];
+    // heights 80 + gaps 24 → 288 in total, centred on the root's middle (140): top at -4
+    expect(at(items, mindMapLayout(items, "r"))).toEqual({ r: [0, 100], a: [180, -4], b: [180, 100], c: [180, 204] });
+  });
+
+  it("never overlaps uneven subtrees", () => {
+    const items = [box("r", 0, 0), box("a", 0, 0), box("b", 0, 50), box("a1", 0, 0), box("a2", 0, 10), box("a3", 0, 20, 100, 200), box("b1", 0, 5), box("a3x", 0, 0), box("a3y", 0, 1), arrow("r", "a"), arrow("r", "b"), arrow("a", "a1"), arrow("a", "a2"), arrow("a", "a3"), arrow("b", "b1"), arrow("a3", "a3x"), arrow("a3", "a3y")];
+    const laid = place(items, mindMapLayout(items, "r")).filter((i) => i.kind !== "connector");
+    for (let n = 0; n < laid.length; n++) for (let m = n + 1; m < laid.length; m++) expect(overlap(laid[n]!, laid[m]!), `${laid[n]!.id} / ${laid[m]!.id}`).toBe(false);
+    const b = laid.find((i) => i.id === "b")!;
+    const b1 = laid.find((i) => i.id === "b1")!;
+    expect(b1.y + b1.h / 2).toBe(b.y + b.h / 2);
+  });
+
+  it("is safe with cycles and joins: each box is placed once", () => {
+    const items = [box("r", 0, 0), box("a", 0, 0), box("b", 0, 100), box("j", 0, 50), arrow("r", "a"), arrow("r", "b"), arrow("a", "j"), arrow("b", "j"), arrow("j", "r"), arrow("j", "a")];
+    const pos = mindMapLayout(items, "r");
+    expect(pos.map((p) => p.id).sort()).toEqual(["a", "b", "j"]);
+    expect(mindRoot(items, "j")).toBe("r");
+  });
+
+  it("grows to both sides from a root with four or more children", () => {
+    const kids = ["a", "b", "c", "d"].map((id, n) => box(id, 300, n * 100));
+    const items = [box("r", 400, 0), ...kids, ...kids.map((k) => arrow("r", k.id))];
+    const laid = Object.fromEntries(place(items, mindMapLayout(items, "r")).map((i) => [i.id, i]));
+    expect(laid.a!.x).toBe(580);
+    expect(laid.b!.x).toBe(400 - 80 - 100);
+    expect(laid.c!.x).toBe(580);
+    expect(laid.d!.x).toBe(220);
+    expect(laid.a!.y + 40).toBeLessThan(laid.c!.y + 40);
+    expect(laid.r!.x).toBe(400);
+  });
+
+  it("keeps pinned boxes where they are but lays their children out from them", () => {
+    const items = [box("r", 0, 0), box("p", 900, 700, 100, 80, { pinned: true }), box("k", 0, 0), arrow("r", "p"), arrow("p", "k")];
+    const pos = mindMapLayout(items, "r");
+    expect(pos.map((x) => x.id)).toEqual(["k"]);
+    expect(at(items, pos).k).toEqual([1080, 700]);
+  });
+
+  it("finds the root by walking arrows backwards", () => {
+    const items = [box("r", 0, 0), box("a", 0, 0), box("b", 0, 0), arrow("r", "a"), arrow("a", "b")];
+    expect(mindRoot(items, "b")).toBe("r");
+    expect(mindRoot(items, "r")).toBe("r");
+  });
+
+  it("adds a child or a sibling and lays the tree out", () => {
+    const items = [box("r", 0, 0), box("a", 300, 0), arrow("r", "a")];
+    const c = addMindNode(items, "a", "child")!;
+    const child = c.items.find((i) => i.id === c.id)!;
+    expect(child).toMatchObject({ kind: "sticky", text: "", x: 360, w: 100, h: 80 });
+    expect(c.items.some((i) => i.kind === "connector" && i.from_id === "a" && i.to_id === c.id)).toBe(true);
+    const s = addMindNode(items, "a", "sibling")!;
+    const sib = s.items.find((i) => i.id === s.id)!;
+    expect(sib.x).toBe(180);
+    expect(sib.y).toBeGreaterThan(s.items.find((i) => i.id === "a")!.y);
+    expect(addMindNode(items, "r", "sibling")).toBeNull();
+  });
+});
+
+describe("kanban", () => {
+  const col = { ...box("col", 100, 100, 260, 520), kind: "frame" as const, style: { kanban: "g", col: 1 } };
+
+  it("stacks cards top to bottom below the title, in y order, at the column's width", () => {
+    const items = [col, box("b", 120, 300, 100, 80), box("a", 150, 200, 100, 50), box("out", 900, 200)];
+    expect(stackColumn(col, items)).toEqual([
+      { id: "a", x: 120, y: 148, w: 220 },
+      { id: "b", x: 120, y: 210, w: 220 },
+    ]);
+  });
+
+  it("skips pinned cards", () => {
+    expect(stackColumn(col, [col, box("a", 150, 200, 100, 50, { pinned: true })])).toEqual([]);
+  });
+
+  it("re-stacks the column a card was dropped in and the one it left, but not a column that moved", () => {
+    const other = { ...col, id: "other", x: 400, style: { kanban: "g", col: 2 } };
+    const moved = box("m", 420, 150, 100, 80); // dropped in `other`, came from `col`
+    const stay = box("s", 130, 400, 100, 80);
+    const items = [col, other, moved, stay];
+    const pos = kanbanDrop(items, new Map([["m", { x: 130, y: 150 }]]));
+    expect(pos).toContainEqual({ id: "s", x: 120, y: 148, w: 220 });
+    expect(pos).toContainEqual({ id: "m", x: 420, y: 148, w: 220 });
+    expect(kanbanDrop(items, new Map([["m", { x: 130, y: 150 }], ["other", { x: 0, y: 0 }]])).map((p) => p.id)).toEqual(["s"]);
+  });
+
+  it("makes three columns and appends a fourth", () => {
+    const cols = newKanban({ x: 500, y: 300 }, []);
+    expect(cols.map((c) => c.text)).toEqual(["To do", "Doing", "Done"]);
+    expect(cols.map((c) => c.x - cols[0]!.x)).toEqual([0, 280, 560]);
+    expect(new Set(cols.map((c) => c.style.kanban)).size).toBe(1);
+    const more = addKanbanColumn(cols, cols[0]!)!;
+    expect(more).toMatchObject({ x: cols[2]!.x + 280, y: cols[0]!.y, w: 260, h: 520, text: "New column", style: { kanban: cols[0]!.style.kanban, col: 3 } });
+    expect(addKanbanColumn(cols, box("x", 0, 0))).toBeNull();
+    // over existing content: placed to the right of it, clear of everything
+    const busy = [box("s", 450, 280, 160, 100), box("t", 900, -40, 100, 80)];
+    const placed = newKanban({ x: 500, y: 300 }, busy);
+    expect([placed[0]!.x, placed[0]!.y]).toEqual([1120, -40]);
   });
 });

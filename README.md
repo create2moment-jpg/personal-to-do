@@ -190,7 +190,12 @@ press `c` and type `Prep review #demo !1 ~45m @tomorrow`, press `⌘K`, open Not
   them (click one to jump there). Comments are encrypted on a locked board and
   left out of exports and presentations. **Vote** runs a dot-vote for a
   workshop: click items to add dots (Alt+click removes), see **Results**, or
-  clear them; every change can be undone.
+  clear them; every change can be undone. **Mind map**: join items with arrows,
+  select the central one → **Mind map layout** and the tree is laid out (both
+  sides once it has four branches); with a sticky selected, **Tab** adds a
+  child and **Enter** a sibling, laid out as you go. **Kanban**: **Insert
+  kanban** adds To do / Doing / Done columns (in free space); cards dropped into
+  a column stack neatly, each column shows its count, and **+ Column** adds one.
 - **Lock** (Settings → Lock, or **Lock** in a note or board): protect private
   notes and boards with a password. Their content (a note's text and its whole
   history, a board's text) is **encrypted** on this computer and left out of

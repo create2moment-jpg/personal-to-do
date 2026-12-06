@@ -91,7 +91,7 @@ with a reason).
 | B-046 | Miro: presentation mode (frames become slides) and export as PNG / PDF | 2026-11-28 | done (frames become slides in reading order, outside is masked; PNG with images, PDF one page per frame via the print dialog) | Boards |
 | B-047 | Miro: minimap and search within a board | 2026-11-28 | done (Ctrl+F find with next/previous, cards by live title; minimap click/drag to move, can be hidden) | Boards |
 | B-048 | Miro: lock individual items in place (so they can't be moved by accident) | 2026-11-28 | done (Pin in place: not moved by dragging, arrow keys, align or tidy, no resize handle, not deleted until unpinned; still editable) | Boards → selection toolbar |
-| B-049 | Miro: mind-map with automatic layout, and kanban / table widgets on a board | 2026-11-28 | idea | Boards |
+| B-049 | Miro: mind-map with automatic layout, and kanban / table widgets on a board | 2026-11-28 | in progress — mind map (auto layout, Tab child / Enter sibling) and kanban columns (cards stack, counts, add column) done; table widget next | Boards |
 | B-050 | Bug (found while building the lock): note autosave sent one save per keystroke; saves could land out of order and drop the last characters | 2026-11-28 | done — one save at a time, in order; regression test | Notes |
 | B-037 | Verify AI features (incl. vision OCR) against the owner's own llama.cpp server | 2026-11-28 | waiting on the owner's test | — |
 

@@ -12,6 +12,7 @@ import {
   ArrowUpRight,
   BringToFront,
   Circle,
+  Columns3,
   Copy,
   Diamond,
   Download,
@@ -30,6 +31,7 @@ import {
   Presentation,
   Search,
   Minus,
+  Network,
   Pin,
   PinOff,
   MousePointer2,
@@ -51,11 +53,12 @@ import { toast } from "sonner";
 import { EmptyState } from "../components/primitives";
 import { ApiError, api } from "../lib/api";
 import { ensureUnlocked, onUnlocked, requestUnlock } from "../lib/lock";
-import { type BoardItem, type BoardMeta, type CardRef, DEFAULT_SIZE, PALETTE, align, bounds, distribute, isPinned, place, tidy, center, edgePoint, fill, inside, newId, snap, strokeToItem, findItems, fitBox, slideArea, slides, PIN, commentAnchor, commentsOf, isBox, isVotable, itemText, openComments, totalVotes, votesOf } from "../lib/board";
+import { type BoardItem, type BoardMeta, type CardRef, DEFAULT_SIZE, PALETTE, align, bounds, distribute, isPinned, place, tidy, center, edgePoint, fill, inside, newId, snap, strokeToItem, findItems, fitBox, slideArea, slides, PIN, commentAnchor, addKanbanColumn, addMindNode, cardsIn, isKanbanColumn, kanbanDrop, mindMapLayout, newKanban, visibleBox, commentsOf, isBox, isVotable, itemText, openComments, totalVotes, votesOf } from "../lib/board";
 import { CommentPin, CommentPopover, CommentsPanel, VoteBadge, VoteBanner } from "../components/boardComments";
 import { exportPdf, exportPng, exportSvg, FindBar, Minimap, PresentBar } from "../components/boardExtras";
 import { invalidateTasks } from "../lib/queries";
 import { useUi } from "../lib/ui-store";
+import "../styles/board-layout.css";
 import { cx, debounce, isTypingTarget, relativeTime } from "../lib/util";
 
 type Tool = "select" | "hand" | "sticky" | "text" | "shape" | "frame" | "connector" | "pen";
@@ -459,6 +462,31 @@ function BoardCanvas({ boardId }: { boardId: string }) {
     setFinder(null);
   };
   const arrange = (pos: { id: string; x: number; y: number }[]) => pos.length && commit(place(items, pos));
+  /** Mind map: add a child or sibling of a sticky or shape, lay the tree out again; one undo step. */
+  const mindAdd = (id: string, mode: "child" | "sibling") => {
+    const r = addMindNode(itemsRef.current, id, mode);
+    if (!r) return false;
+    commit(r.items);
+    setSel(new Set([r.id]));
+    setEditing(r.id);
+    return true;
+  };
+  const mindLayout = (id: string) => arrange(mindMapLayout(items, id));
+  const insertKanban = () => {
+    const r = stage.current!.getBoundingClientRect();
+    const cols = newKanban(toWorld(r.left + r.width / 2, r.top + r.height / 2), itemsRef.current);
+    commit([...itemsRef.current, ...cols]);
+    setSel(new Set([cols[0]!.id]));
+    const bb = bounds(cols)!;
+    const seen = visibleBox(vp, screen.w, screen.h);
+    if (bb.x < seen.x || bb.y < seen.y || bb.x + bb.w > seen.x + seen.w || bb.y + bb.h > seen.y + seen.h) setVp(fitBox(bb, screen.w, screen.h, 60, vp.zoom)); // bring it into view
+  };
+  const addColumn = (col: BoardItem) => {
+    const c = addKanbanColumn(itemsRef.current, col);
+    if (!c) return;
+    commit([...itemsRef.current, c]);
+    setSel(new Set([c.id]));
+  };
   const undo = () => {
     const prev = history.current.undo.pop();
     if (!prev) return;
@@ -615,6 +643,9 @@ function BoardCanvas({ boardId }: { boardId: string }) {
     if (d.mode === "move" && d.moved) {
       for (const id of d.origin.keys()) pending.current.up.add(id);
       setSaveState("dirty");
+      // a card dropped in a kanban column snaps into its stack (part of the same undo step as the move)
+      const snapped = kanbanDrop(itemsRef.current, d.origin);
+      if (snapped.length) commit(place(itemsRef.current, snapped), { record: false });
       flush();
     } else if (d.mode === "resize") {
       history.current.undo.push(itemsRef.current.map((i) => (i.id === d.id ? { ...i, w: d.box.w, h: d.box.h } : i)));
@@ -724,6 +755,8 @@ function BoardCanvas({ boardId }: { boardId: string }) {
       } else if ((e.key === "Delete" || e.key === "Backspace") && sel.size) {
         e.preventDefault();
         removeSelection();
+      } else if (!mod && !e.shiftKey && !e.altKey && (e.key === "Tab" || e.key === "Enter") && sel.size === 1 && mindAdd([...sel][0]!, e.key === "Tab" ? "child" : "sibling")) {
+        e.preventDefault();
       } else if (e.key === "Escape") {
         setSel(new Set());
         setTool("select");
@@ -930,6 +963,9 @@ function BoardCanvas({ boardId }: { boardId: string }) {
               if (f) void placeImage(f);
             }}
           />
+          <button className="btn icon sm ghost" aria-label="Insert kanban" title="Insert kanban: three columns (To do, Doing, Done)" onClick={insertKanban}>
+            <Columns3 />
+          </button>
           <button className="btn sm ghost" onClick={() => setCardPicker(true)} title="Add a live card for a task or note">
             <Link2 /> Card
           </button>
@@ -1009,8 +1045,8 @@ function BoardCanvas({ boardId }: { boardId: string }) {
       >
         <div className="board-world" style={{ transform: `translate(${vp.x}px, ${vp.y}px) scale(${vp.zoom})` }}>
           {frames.map((f) => (
-            <div key={f.id} data-item={f.id} className={cx("b-frame", sel.has(f.id) && "sel")} style={{ left: f.x, top: f.y, width: f.w, height: f.h, ["--tint" as string]: fill(f.color, "gray") }}>
-              <div className="b-frame-title">{editing === f.id ? <Editor item={f} onDone={(t) => { setEditing(null); if (t !== f.text) update([f.id], { text: t }); }} single /> : f.text || "Frame"}</div>
+            <div key={f.id} data-item={f.id} className={cx("b-frame", isKanbanColumn(f) && "kanban", sel.has(f.id) && "sel")} style={{ left: f.x, top: f.y, width: f.w, height: f.h, ["--tint" as string]: fill(f.color, "gray") }}>
+              <div className="b-frame-title">{editing === f.id ? <Editor item={f} onDone={(t) => { setEditing(null); if (t !== f.text) update([f.id], { text: t }); }} single /> : <>{f.text || "Frame"}{isKanbanColumn(f) && ` · ${cardsIn(f, items).length}`}</>}</div>
               {sel.has(f.id) && !isPinned(f) && <span data-resize={f.id} className="b-resize" />}
               {isPinned(f) && <Pin size={12} className="b-pin" aria-label="Pinned" />}
             </div>
@@ -1124,6 +1160,16 @@ function BoardCanvas({ boardId }: { boardId: string }) {
                   </button>
                 ))}
               </>
+            )}
+            {one && isBox(one) && links.some((c) => c.from_id === one.id) && (
+              <button className="btn icon sm ghost" aria-label="Mind map layout" title="Mind map layout: arrange what hangs from this item as a tree (Tab adds a child, Enter a sibling)" onClick={() => mindLayout(one.id)}>
+                <Network />
+              </button>
+            )}
+            {one && isKanbanColumn(one) && (
+              <button className="btn sm ghost" aria-label="Add column" title="Add a column to the right of this board's last one" onClick={() => addColumn(one)}>
+                <Plus /> Column
+              </button>
             )}
             {one && one.kind !== "connector" && (
               <button className="btn icon sm ghost" aria-label="Add comment" title="Add a comment (your own review note) to this item" onClick={() => addComment(one)}>
