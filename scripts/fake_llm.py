@@ -162,7 +162,14 @@ def review_draft(user_message: str) -> str:
         by_prefix.setdefault(item_id[0], []).append((item_id, text))
 
     def bullet(prefix: str) -> list[str]:
-        return [f"{text} [{item_id}]" for item_id, text in by_prefix.get(prefix, [])[:2]]
+        out = []
+        for item_id, text in by_prefix.get(prefix, [])[:2]:
+            # a stats line is summarised, not echoed, so the UI's "(from: ...)" basis is exercised
+            done = re.match(r"(\d+) tasks? completed", text)
+            out.append(
+                f"Completed {done.group(1)} tasks [{item_id}]" if done else f"{text} [{item_id}]"
+            )
+        return out
 
     return json.dumps(
         {

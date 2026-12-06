@@ -49,7 +49,7 @@ test("calendar re-import never hides meetings behind your back", async ({ page }
   await open(page, "meetings");
   const smaller = ics([{ uid: `keep-${run}`, title: keep, start: at(3, 10) }]);
   await page.locator('input[type="file"]').first().setInputFiles({ name: file, mimeType: "text/calendar", buffer: Buffer.from(smaller) });
-  await expect(page.locator("[data-sonner-toast]", { hasText: "Imported" }).first()).toContainText("0 removed");
+  await expect(page.locator("[data-sonner-toast]", { hasText: "Imported" }).first()).toContainText("no longer in the file");
   const dialog = page.getByRole("dialog", { name: /Remove 1 meeting/ });
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText(gone); // the future, untouched one
@@ -180,7 +180,9 @@ test("people: adding someone uses an in-app dialog", async ({ page, request }) =
 test("settings: back up now from the app", async ({ page }) => {
   await open(page, "settings");
   const section = page.getByRole("region", { name: "Backup and restore" });
-  await expect(section).toContainText("ppos restore");
+  await section.getByText("Or restore from a terminal").click();
+  await expect(section).toContainText("--data-dir");
+  await expect(section).toContainText("restore");
   await section.getByRole("button", { name: "Back up now" }).click();
   await expect(page.locator("[data-sonner-toast]", { hasText: "Backup saved" })).toBeVisible();
   await expect(section).toContainText("Last backup:");
@@ -191,4 +193,84 @@ test("settings: back up now from the app", async ({ page }) => {
   await section.getByLabel("Backup passphrase").fill("a passphrase that is long enough");
   await section.getByRole("button", { name: "Back up now" }).click();
   await expect(page.locator("[data-sonner-toast]", { hasText: "Encrypted backup saved" })).toBeVisible();
+});
+
+test("settings: the 'keep' field saves on Enter or blur, validates, and confirms before deleting backups", async ({ page, request }) => {
+  await open(page, "settings");
+  const section = page.getByRole("region", { name: "Backup and restore" });
+  const keep = section.getByLabel("Automatic backups to keep");
+  await section.getByLabel("Back up automatically every day").check();
+  const keepNow = async () => ((await (await request.get("/api/backup")).json()) as { auto: { keep: number } }).auto.keep;
+  // typing "1" on the way to "10" must not save anything
+  await keep.fill("");
+  await keep.press("1");
+  expect(await keepNow()).toBe(7);
+  await keep.press("0");
+  await keep.press("Enter");
+  await expect.poll(keepNow).toBe(10);
+  // an empty or out-of-range value is refused, not turned into 1
+  await keep.fill("");
+  await keep.blur();
+  await expect(page.locator("[data-sonner-toast]", { hasText: "whole number from 1 to 365" }).first()).toBeVisible();
+  expect(await keepNow()).toBe(10);
+  await keep.fill("400");
+  await keep.press("Enter");
+  expect(await keepNow()).toBe(10);
+  // lowering it below the number of automatic backups asks first (one automatic backup exists once this is on)
+  const st = (await (await request.get("/api/backup")).json()) as { auto_count: number };
+  if (st.auto_count > 1) {
+    await keep.fill("1");
+    await keep.press("Enter");
+    const confirm = page.getByRole("dialog", { name: /Keep only 1 automatic backup/ });
+    await expect(confirm).toContainText(`This will delete ${st.auto_count - 1} older automatic backup`);
+    await confirm.getByRole("button", { name: "Cancel" }).click();
+    expect(await keepNow()).toBe(10);
+  }
+});
+
+test("settings: restore asks for a strong confirmation and names the safety backup", async ({ page }) => {
+  await open(page, "settings");
+  const section = page.getByRole("region", { name: "Backup and restore" });
+  await section.getByRole("button", { name: "Back up now" }).click();
+  await expect(page.locator("[data-sonner-toast]", { hasText: "Backup saved" }).first()).toBeVisible();
+  await section.getByRole("button", { name: /^Restore ppos-/ }).first().click();
+  const dialog = page.getByRole("dialog", { name: "Restore this backup?" });
+  await expect(dialog).toContainText("This replaces all current data");
+  await expect(dialog).toContainText("safety backup");
+  const go = dialog.getByRole("button", { name: "Replace all my data" });
+  await expect(go).toBeDisabled();
+  await dialog.getByLabel("Type restore to confirm").fill("restore");
+  await expect(go).toBeEnabled();
+  await dialog.getByRole("button", { name: "Cancel" }).click(); // the e2e workspace is shared: don't actually restore
+  await expect(dialog).toBeHidden();
+});
+
+test("meetings at phone width: titles wrap, nothing is clipped, New meeting is reachable", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const title = `WG phone ${run} a rather long meeting title that has to wrap onto several lines`;
+  await page.request.post("/api/meetings", { data: { title, start_at: new Date().toISOString(), minutes: 30, people: ["Phone Person"], note: "n" } });
+  await open(page, "meetings");
+  await expect(page.getByRole("button", { name: "New meeting" })).toBeInViewport();
+  await page.getByRole("tab", { name: /Meetings & calls/ }).click();
+  const row = await meetingRow(page, `WG phone ${run}`);
+  await expect(row).toBeVisible();
+  await row.scrollIntoViewIfNeeded(); // the shared workspace has many meetings today: this row may be far down the page
+  const box = (await row.boundingBox())!;
+  expect(box.x + box.width).toBeLessThanOrEqual(390);
+  expect((await row.locator(".m-title").boundingBox())!.width).toBeGreaterThan(150);
+  await expect(row.getByRole("button", { name: /^Edit / })).toBeInViewport();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(391);
+});
+
+test("a deleted meeting comes back as the same record with Undo", async ({ page, request }) => {
+  const title = `WG undo ${run}`;
+  const made = (await (await request.post("/api/meetings", { data: { title, start_at: new Date().toISOString(), minutes: 25, people: ["Undo Person"], note: "keep this note", rating: 4 } })).json()) as { id: string };
+  await open(page, "meetings");
+  await page.getByRole("tab", { name: /Meetings & calls/ }).click();
+  const row = await meetingRow(page, title);
+  await row.getByRole("button", { name: "Delete" }).click();
+  await page.locator("[data-sonner-toast]", { hasText: `Removed “${title}”` }).getByRole("button", { name: "Undo" }).click();
+  await expect(row).toBeVisible();
+  const back = (await (await request.get(`/api/meetings/${made.id}`)).json()) as { note: string; rating: number; duration_minutes: number };
+  expect(back).toMatchObject({ note: "keep this note", rating: 4, duration_minutes: 25 });
 });

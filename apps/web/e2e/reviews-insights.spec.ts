@@ -27,7 +27,7 @@ test("reviews: open this month, numbers from records, grounded AI draft, use a s
   await page.getByRole("button", { name: "Draft with AI" }).click();
   await expect(page.locator("[data-sonner-toast]", { hasText: "Draft ready" })).toBeVisible({ timeout: 15_000 });
   // the invented "300 percent" bullet never reaches the page
-  await expect(page.locator(".dropped-box")).toContainText("dropped");
+  await expect(page.locator(".dropped-box")).toContainText("left out");
   await expect(page.locator(".review-doc")).not.toContainText("300 percent impact [S1]Use");
   await expect(page.locator(".ai-suggestion", { hasText: "300 percent" })).toHaveCount(0);
   const highlights = page.locator(".review-section", { hasText: "Highlights" });
@@ -67,7 +67,11 @@ test("assistant: grounded answer with sources, search by meaning, plan my day wi
   await page.getByRole("button", { name: "Ask", exact: true }).click();
   const answer = page.getByRole("article", { name: /Answer: What did I decide/ });
   await expect(answer).toBeVisible({ timeout: 15_000 });
-  await expect(answer.locator(".grounding")).toContainText("Every claim cites your records (1 of");
+  await expect(answer.locator(".grounding")).toContainText("All sentences cite a source (1 of");
+  await expect(answer.locator(".grounding")).toContainText("nothing here is verified");
+  await expect(answer.locator(".grounding")).not.toContainText("Every claim");
+  await answer.locator(".answer-evidence summary").click(); // the source sentence behind each claim
+  await expect(answer.locator(".answer-evidence li").first()).toContainText("Matched by wording only");
   await expect(answer.locator(".source").first()).toBeVisible();
   // open the cited source
   await answer.locator(".answer-text .cite").first().click();

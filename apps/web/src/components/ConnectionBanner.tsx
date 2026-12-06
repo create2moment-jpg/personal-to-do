@@ -1,7 +1,17 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 
-type State = "ok" | "down" | "expired";
+type State = "ok" | "down" | "expired" | "unpaired";
+
+/** Remembered per browser: has this browser ever been signed in? (Tells "never paired" from "session ended".) */
+const PAIRED = "ppos-paired-once";
+const wasPaired = () => {
+  try {
+    return localStorage.getItem(PAIRED) === "1";
+  } catch {
+    return true;
+  }
+};
 
 /** Watches the local server. While it is unreachable the app says so (instead of "Loading…" for ever)
  *  and comes back by itself when `ppos serve` is running again. */
@@ -16,8 +26,14 @@ export function ConnectionBanner() {
       let next: State = "ok";
       try {
         const res = await fetch("/api/health", { cache: "no-store" });
-        if (res.status === 401) next = "expired";
+        if (res.status === 401) next = wasPaired() ? "expired" : "unpaired";
         else if (!res.ok && res.status >= 500) next = "down";
+        else
+          try {
+            localStorage.setItem(PAIRED, "1");
+          } catch {
+            /* optional */
+          }
       } catch {
         next = "down";
       }
@@ -43,14 +59,17 @@ export function ConnectionBanner() {
   }, [qc]);
   if (state === "ok") return null;
   const text =
-    state === "expired"
-      ? "Your session with Personal OS ended. Reload, or open the pairing link that `ppos serve` prints."
-      : "Personal OS is not reachable. Start it with `ppos serve`; this page reconnects by itself.";
+    state === "unpaired"
+      ? "This browser isn't paired yet. On the computer that runs Personal OS, run `ppos pair` and open the link it prints in this browser."
+      : state === "expired"
+        ? "This browser's pairing is no longer valid (it may have been reset). Run `ppos pair` on the computer that runs Personal OS and open the new link."
+        : "Personal OS is not reachable. Start it with `ppos serve`; this page reconnects by itself.";
+  const auth = state === "expired" || state === "unpaired";
   if (first)
     return (
       <div className="fault-screen" role="alert">
         <div className="fault-card">
-          <h1>{state === "expired" ? "Signed out" : "Personal OS isn't running"}</h1>
+          <h1>{state === "unpaired" ? "Pair this browser" : state === "expired" ? "Signed out" : "Personal OS isn't running"}</h1>
           <p>{text}</p>
           <button className="btn primary" onClick={() => window.location.reload()}>
             Reload
@@ -60,7 +79,7 @@ export function ConnectionBanner() {
     );
   return (
     <div className="conn-banner" role="alert">
-      {state === "expired" ? text : "Disconnected from Personal OS — your changes are kept and retried; reconnecting…"}
+      {auth ? text : "Disconnected from Personal OS — your changes are kept and retried; reconnecting…"}
     </div>
   );
 }

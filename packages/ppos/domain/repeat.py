@@ -1,6 +1,7 @@
 """Repeating tasks: a small, well-defined subset of RFC 5545 RRULE.
 
-Supported: FREQ=DAILY|WEEKLY|MONTHLY, INTERVAL=n (1–52), BYDAY=MO,TU,… (weekly only).
+Supported: FREQ=DAILY|WEEKLY|MONTHLY, INTERVAL=n (1–52), BYDAY=MO,TU,… (weekly only), and
+FROM=COMPLETION (the next one is counted from the day the task is completed, not from its date).
 Completing a repeating task creates the next occurrence (see TaskService.move).
 """
 
@@ -27,11 +28,13 @@ def parse_rule(text: str | None) -> Recurrence | None:
         if not sep:
             raise ValidationError(f"invalid repeat rule part {piece!r}")
         parts[key] = value
-    unknown = set(parts) - {"FREQ", "INTERVAL", "BYDAY"}
+    unknown = set(parts) - {"FREQ", "INTERVAL", "BYDAY", "FROM"}
     if unknown:
         raise ValidationError(
-            f"repeat rules support FREQ, INTERVAL and BYDAY only (not {sorted(unknown)[0]})"
+            f"repeat rules support FREQ, INTERVAL, BYDAY and FROM only (not {sorted(unknown)[0]})"
         )
+    if parts.get("FROM", "COMPLETION") != "COMPLETION":
+        raise ValidationError("FROM must be COMPLETION")
     freq = _FREQS.get(parts.get("FREQ", ""))
     if freq is None:
         raise ValidationError("repeat must be daily, weekly or monthly")
@@ -55,10 +58,19 @@ def to_rule(r: Recurrence) -> str:
     return out
 
 
+def repeats_from_completion(text: str | None) -> bool:
+    """True when the rule counts from the completion day (``FROM=COMPLETION``)."""
+    if not text or parse_rule(text) is None:
+        return False
+    return any(p.strip().upper() == "FROM=COMPLETION" for p in text.split(";"))
+
+
 def normalize_rule(text: str | None) -> str | None:
     """Validate and canonicalise a stored rule."""
     r = parse_rule(text)
-    return to_rule(r) if r else None
+    if not r:
+        return None
+    return to_rule(r) + (";FROM=COMPLETION" if repeats_from_completion(text) else "")
 
 
 def describe_rule(text: str | None) -> str:

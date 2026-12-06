@@ -63,12 +63,19 @@ def test_same_file_drops_only_future_untouched_and_needs_confirmation(container:
 
     preview = c.meetings.import_ics("cal.ics", smaller)  # not confirmed: nothing removed
     assert preview.cancelled == 0
-    assert [m.title for m in preview.removable] == ["Future sync"]  # past + touched are safe
+    # past meetings are safe; the touched one is listed too, but is only marked cancelled
+    assert [m.title for m in preview.removable] == ["Future sync", "Future retro"]
     assert "Future sync" in _titles(c)
 
     done = c.meetings.import_ics("cal.ics", smaller, remove_missing=True)
-    assert done.cancelled == 1 and done.removable == []
+    assert done.cancelled == 1 and done.marked_cancelled == 1 and done.removable == []
     assert _titles(c) == ["Architecture review", "Future retro", "Only event"]
+    retro = next(
+        m
+        for m in c.meetings.between(datetime(2026, 12, 3).date(), datetime(2026, 12, 4).date())[0]
+        if m.title == "Future retro"
+    )
+    assert retro.source_cancelled and retro.note == "bring numbers"  # kept, shown as cancelled
 
 
 def test_import_api_reports_removable_and_confirms(client: TestClient) -> None:
@@ -139,3 +146,80 @@ def test_get_one_meeting(client: TestClient) -> None:
     got = client.get(f"/api/meetings/{m['id']}").json()
     assert got["title"] == "Chat" and got["note"] == "n" and got["source"] == "manual"
     assert client.get("/api/meetings/nope").status_code == 404
+
+
+def test_moved_meeting_updates_in_place_by_uid(container: Container) -> None:
+    c = container
+    c.meetings.import_ics("cal.ics", _ics(("m", "Design sync", "20261208", "100000", "110000")))
+    first = c.meetings.between(datetime(2026, 12, 8).date(), datetime(2026, 12, 9).date())[0][0]
+    c.meetings.update(first.id, {"note": "agenda", "people": ["Aisha"]})
+    r = c.meetings.import_ics("cal.ics", _ics(("m", "Design sync", "20261209", "140000", "150000")))
+    assert (r.created, r.updated, r.removable) == (0, 1, [])
+    ms = c.meetings.between(datetime(2026, 12, 7).date(), datetime(2026, 12, 12).date())[0]
+    assert [(m.id, m.start_at.day, m.note) for m in ms] == [(first.id, 9, "agenda")]
+
+
+def test_recurring_instance_moved_keeps_its_identity(container: Container) -> None:
+    c = container
+    base = (
+        "BEGIN:VCALENDAR\nVERSION:2.0\nPRODID:-//t//EN\nBEGIN:VEVENT\nUID:wk@t\nSUMMARY:Weekly\n"
+        "DTSTART:20261208T100000Z\nDTEND:20261208T103000Z\nRRULE:FREQ=WEEKLY;COUNT=3\nEND:VEVENT\n"
+    )
+    moved = (
+        "BEGIN:VEVENT\nUID:wk@t\nRECURRENCE-ID:20261215T100000Z\nSUMMARY:Weekly\n"
+        "DTSTART:20261216T150000Z\nDTEND:20261216T153000Z\nEND:VEVENT\n"
+    )
+    c.meetings.import_ics("w.ics", base + "END:VCALENDAR\n")
+    r = c.meetings.import_ics("w.ics", base + moved + "END:VCALENDAR\n")
+    ms = c.meetings.between(datetime(2026, 12, 7).date(), datetime(2026, 12, 30).date())[0]
+    assert sorted(m.start_at.strftime("%d %H") for m in ms) == ["08 10", "16 15", "22 10"]
+    assert r.created == 0  # the moved instance is the same meeting as before
+
+
+def test_cancelled_event_is_marked_cancelled_and_keeps_notes(container: Container) -> None:
+    c = container
+    day = (datetime(2026, 12, 10).date(), datetime(2026, 12, 11).date())
+    c.meetings.import_ics("cal.ics", _ics(("d", "Hiring debrief", "20261210", "100000", "103000")))
+    m = c.meetings.between(*day)[0][0]
+    c.meetings.update(m.id, {"note": "bring scorecards", "people": ["Aisha"]})
+    cancelled = (
+        "BEGIN:VCALENDAR\nVERSION:2.0\nPRODID:-//t//EN\nBEGIN:VEVENT\nUID:d@t\nSTATUS:CANCELLED\n"
+        "SUMMARY:Hiring debrief\nDTSTART:20261210T100000Z\nDTEND:20261210T103000Z\n"
+        "END:VEVENT\nEND:VCALENDAR\n"
+    )
+    c.meetings.import_ics("cal.ics", cancelled)
+    got, _ = c.meetings.between(*day)
+    assert len(got) == 1 and got[0].source_cancelled and got[0].note == "bring scorecards"
+    assert got[0].counted_minutes(None) == 0
+    aisha = next(x for x in c.people.all() if x.person.name == "Aisha")
+    assert aisha.next_meeting is None  # a cancelled meeting is not "Next"
+    # a reinstated event comes back
+    c.meetings.import_ics("cal.ics", _ics(("d", "Hiring debrief", "20261210", "100000", "103000")))
+    assert not c.meetings.between(*day)[0][0].source_cancelled
+
+
+def test_delete_and_undo_restores_the_same_record(client: TestClient) -> None:
+    m = client.post(
+        "/api/meetings",
+        json={
+            "title": "Chat",
+            "people": ["Ana"],
+            "start_at": "2026-11-20T10:00:00Z",
+            "minutes": 45,
+            "note": "n",
+            "rating": 4,
+        },
+    ).json()
+    assert client.delete(f"/api/meetings/{m['id']}").status_code == 204
+    assert (
+        client.get("/api/meetings", params={"start": "2026-11-20", "end": "2026-11-21"}).json()
+        == []
+    )
+    back = client.post(f"/api/meetings/{m['id']}/restore").json()
+    assert (
+        back["id"] == m["id"]
+        and back["note"] == "n"
+        and back["rating"] == 4
+        and back["people"] == ["Ana"]
+    )
+    assert back["duration_minutes"] == 45

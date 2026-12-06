@@ -4,7 +4,7 @@ import { Plugin, PluginKey, TextSelection } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import type KatexType from "katex";
 import "../styles/note-math.css";
-import { findMath, inlineText, serializeText, setupMathParsing, type MathRange } from "./mathScan";
+import { findMath, inlineText, MATH_LANG, serializeText, setupMathParsing, type MathRange } from "./mathScan";
 
 // ---------------------------------------------------------------- KaTeX, loaded on first use (own chunk, CSS and fonts from the bundle)
 
@@ -37,11 +37,18 @@ interface Found extends MathRange {
   /** Absolute document positions. */
   from: number;
   to: number;
+  /** A whole `$$` code block (not maths inside a paragraph). */
+  block?: boolean;
 }
 
+/** A `$$` block (a code block with the maths language) is shown with its rendering right below the source. */
 function scan(doc: PMNode): Found[] {
   const out: Found[] = [];
   doc.descendants((node, pos) => {
+    if (node.type.name === "codeBlock" && node.attrs.language === MATH_LANG) {
+      if (node.textContent.trim()) out.push({ from: pos, to: pos + node.nodeSize, display: true, tex: node.textContent.trim(), block: true });
+      return false;
+    }
     if (!node.isTextblock || node.type.spec.code) return !node.isTextblock;
     const text = inlineText(node);
     if (text.includes("$")) for (const r of findMath(text)) out.push({ ...r, from: pos + 1 + r.from, to: pos + 1 + r.to });
@@ -91,6 +98,11 @@ export const Maths = Extension.create({
             const { from, to } = state.selection;
             const decos: Decoration[] = [];
             for (const m of found) {
+              if (m.block) {
+                decos.push(Decoration.node(m.from, m.to, { class: "note-math-block" }));
+                decos.push(Decoration.widget(m.to, () => mathDom(m.tex, true, "note-math-live"), { key: `blk|${m.tex}`, side: 1, ignoreSelection: true }));
+                continue;
+              }
               const delim = m.display ? 2 : 1;
               const srcLen = m.to - m.from;
               const active = editable && from <= m.to && to >= m.from;

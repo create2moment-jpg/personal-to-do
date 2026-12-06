@@ -52,8 +52,8 @@ function Body({ onClose }: { onClose: () => void }) {
         }}
       >
         <h3>{edit.id ? "Edit checklist" : "New checklist"}</h3>
-        <input className="input" autoFocus placeholder="Name, e.g. Release checklist" value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} aria-label="Checklist name" />
-        <textarea className="input checklist-lines" placeholder={"One step per line — quick-capture syntax works:\nTag the release ~15m !1 #release\nAnnounce in the channel ~10m"} value={edit.lines} onChange={(e) => setEdit({ ...edit, lines: e.target.value })} aria-label="Steps, one per line" />
+        <input className="input" autoFocus placeholder="Name, e.g. Weekly reset" value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} aria-label="Checklist name" />
+        <textarea className="input checklist-lines" placeholder={"One step per line — quick-capture syntax works:\nClear the desk ~15m !1 #home\nPlan next week ~10m"} value={edit.lines} onChange={(e) => setEdit({ ...edit, lines: e.target.value })} aria-label="Steps, one per line" />
         <div className="lc-foot">
           <span className="faint" style={{ fontSize: "0.82rem" }}>~30m time · !1 priority · #tag</span>
           <button type="button" className="btn ghost" onClick={() => setEdit(null)}>

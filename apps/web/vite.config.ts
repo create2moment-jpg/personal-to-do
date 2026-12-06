@@ -18,6 +18,9 @@ function apiToken(): string {
 // Dev server proxies the API so the browser talks to one origin.
 export default defineConfig({
   plugins: [react()],
+  // a new id per build: the service worker is registered with it, so every release installs a fresh
+  // worker and the previous release's cached files are deleted
+  define: { "import.meta.env.VITE_BUILD_ID": JSON.stringify(Date.now().toString(36)) },
   server: {
     host: "127.0.0.1",
     port: 5173,

@@ -14,6 +14,7 @@ import type { DocHit, SearchHit } from "../lib/types";
 import { useUi } from "../lib/ui-store";
 import { lockNow } from "./Lock";
 import { Dialog, Keys, Kbd } from "./primitives";
+import { errorText } from "../lib/errors";
 
 /** Put a task back the way it was: state, day and start time. */
 async function restoreTask(before: Task): Promise<void> {
@@ -94,7 +95,7 @@ function MenuBody({ onClose }: { onClose: () => void }) {
         ui.openCapture(a.kind === "call" ? a.line.replace(/\b(\d+)\s?(m|min|h)\b/g, (_m, n, u) => `~${n}${u === "h" ? "h" : "m"}`) : a.line);
       }
     } catch (e) {
-      toast.error((e as Error).message);
+      toast.error(errorText(e));
     }
   };
 

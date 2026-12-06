@@ -101,8 +101,8 @@ export function TaskCard({
             </span>
           )}
           {blocked && !done && !overlay && (
-            <span className="t-blocked" title="Waiting for an unfinished task — open it to see which" aria-label="Blocked by an unfinished task">
-              <Lock /> Blocked
+            <span className="t-blocked" title="Waiting for an unfinished task — open it to see which" aria-label="Waiting on an unfinished task">
+              <Lock /> Waiting
             </span>
           )}
           {task.recurrence && (

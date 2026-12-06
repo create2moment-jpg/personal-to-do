@@ -49,6 +49,14 @@ class LockService:
         self._configured = keys is not None
         self._idle = float((keys.idle_minutes if keys else 10) * 60)
 
+    def reload(self) -> None:
+        """Lock again and re-read the configuration (after the data was replaced by a restore)."""
+        keys = self._keys()
+        with self._state:
+            self._key = None
+            self._configured = keys is not None
+            self._idle = float((keys.idle_minutes if keys else 10) * 60)
+
     # ---------------------------------------------------------------- status
     def _keys(self) -> LockKeys | None:
         with self._uow() as uow:

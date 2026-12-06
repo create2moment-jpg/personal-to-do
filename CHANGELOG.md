@@ -6,6 +6,52 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Fixed
+- **Boards, two tabs:** saves are now a field-level three-way merge ([docs/specs/board-sync.md](docs/specs/board-sync.md)).
+  Moving, resizing or recolouring an item in one tab no longer throws away text typed in another, in either
+  order; only a real clash on the same text is a conflict, and then your text is kept in a copy next to the
+  other version. Votes add up and style settings merge key by key. An item deleted elsewhere is reported with
+  a **Restore** option instead of vanishing. A board deleted elsewhere closes with a clear message (no endless
+  retries); opening a board during its 8-second delete window cancels the delete.
+- **Boards, unsaved edits:** the browser copy of unsaved edits is kept up to date as you work, survives
+  leaving the board, a crash or a server outage, is merged (never blindly applied) when you come back, and
+  "Restored your last edits" appears only when something was really restored. The error screen no longer
+  reloads the page while edits are unsaved or the server is down.
+- **Boards, big changes:** saves go out in chunks of 500, so moving a 3,000-item selection takes seconds.
+- **Boards, keyboard and screen readers:** items can be reached with Tab and the arrow keys, are named
+  ("Sticky note: …"), Enter edits, Delete removes, `N` adds a sticky in the middle of the view, Escape leaves,
+  and actions are announced.
+- **Pairing lasts and is separate from the API token:** a paired browser stays signed in for about a year;
+  the link uses its own pairing code (rotate with `ppos pair --reset`, which signs every paired browser out)
+  and one link is printed per network address. Docker's health check works (`/healthz`).
+- Secondary text meets WCAG AA contrast in every theme (`scripts/check_contrast.py`); dark-mode shapes and
+  table headers no longer glare; the diamond has an outline; the sidebar items are real links; the service
+  worker deletes the previous release's cache; toasts stay out of Present mode.
+
+- **Notes never lose or change text:** code blocks containing backticks, maths blocks, headings 4–6,
+  lines after Shift+Enter and table alignment survive editing (53 real-world samples round-trip in tests);
+  ⌘S, Improve and "keep a version" are checked against edits made in another tab; a slow background refresh
+  never puts old text back and is not part of Undo; typing after a link no longer extends it; Improve keeps
+  formatting and links; a note deleted elsewhere while you type offers Save as new note / Restore; text typed
+  during a save survives a reload.
+- **AI honesty:** claims are checked clause by clause against the best-matching source sentence (negation,
+  numbers and dates, names and roles, verdict words like "accurate"); the app never calls an answer verified —
+  it shows the source sentence behind each claim and asks you to check.
+- **Meetings:** a moved calendar meeting updates in place; one cancelled in the calendar is marked cancelled;
+  deleting a meeting can be undone; ending a series keeps meetings with your notes; Prep 1:1 updates one note.
+- **Planning:** the Week opens at the top; phone layouts apply; one Escape closes only the top dialog;
+  overdue repeating tasks move to the next date after today; task descriptions save while typing; capture
+  understands explicit years, times after dates and `due:` dates.
+- Knowledge search finds documents however many notes match; Notes, Knowledge and the Prompt Book use a
+  list-then-detail layout below 860 px wide.
+
+### Added
+- Restore a backup from Settings (a safety backup is made first); automatic daily backups are on by default (keep 7).
+- Paste or drop pictures into notes; a note Trash with Undo; vault re-import shows a preview and never overwrites newer edits.
+- Backlog Select mode for bulk changes (dates, priority, project, delete) with Undo; "Repeat from completion".
+- `ppos pair`, `ppos uninstall`, `ppos doctor --report` (redacted diagnostics for support), `PPOS_BACKUP_DIR`.
+- [docs/licensing.md](docs/licensing.md): the LGPL and dual-licensed packages, for legal sign-off.
+
 ## [0.1.0] - 2026-12-06
 
 First release.

@@ -36,3 +36,14 @@ def test_next_dates() -> None:
     jan31 = date(2026, 1, 31)
     assert next_after("FREQ=MONTHLY", jan31) == date(2026, 2, 28)  # clamped, never skipped
     assert next_after("FREQ=MONTHLY;INTERVAL=3", date(2026, 11, 24)) == date(2027, 2, 24)
+
+
+def test_from_completion_is_kept_and_does_not_change_the_dates() -> None:
+    from ppos.domain.repeat import repeats_from_completion
+
+    rule = normalize_rule("freq=weekly;from=completion;interval=2")
+    assert rule == "FREQ=WEEKLY;INTERVAL=2;FROM=COMPLETION"
+    assert repeats_from_completion(rule) and not repeats_from_completion("FREQ=DAILY")
+    assert describe_rule(rule) == "Every 2 weeks"
+    with pytest.raises(ValidationError):
+        normalize_rule("FREQ=DAILY;FROM=START")

@@ -16,13 +16,15 @@ import { AnimatePresence, motion } from "framer-motion";
 import { ListChecks, Search } from "lucide-react";
 import { type ReactNode, useMemo, useState } from "react";
 import "../styles/planning.css";
+import { errorText } from "../lib/errors";
 import { toast } from "sonner";
+import { ProjectOptions } from "../components/ProjectOptions";
 import { SortableTaskCard, TaskCard } from "../components/TaskCard";
 import { StatusDot } from "../components/primitives";
 import { api } from "../lib/api";
-import { columnCoordinates, inputAwareCollision } from "../lib/dnd";
+import { columnCoordinates, inputAwareCollision, refocusCard } from "../lib/dnd";
 import { dropOutsideBoard } from "../lib/drop";
-import { invalidateTasks, useDebounced, useProjects, useSettings, useTaskCount, useTasks, useToggleDone } from "../lib/queries";
+import { invalidateTasks, useDebounced, useProjectLookup, useSettings, useTaskCount, useTasks, useToggleDone } from "../lib/queries";
 import type { Task, TaskStatus } from "../lib/types";
 import { useUi } from "../lib/ui-store";
 import { cx, formatMinutes, isoDay, positionBetween } from "../lib/util";
@@ -47,7 +49,6 @@ const DONE_RANGES: [string, number | null][] = [
 export function BoardView() {
   const ui = useUi();
   const qc = useQueryClient();
-  const { data: projects = [] } = useProjects();
   const { data: settings } = useSettings();
   const [q, setQ] = useState("");
   const [project, setProject] = useState("");
@@ -90,7 +91,7 @@ export function BoardView() {
   const [active, setActive] = useState<Task | null>(null);
   const [over, setOver] = useState<string | null>(null);
   const [collision] = useState(inputAwareCollision);
-  const projectById = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]);
+  const projectById = useProjectLookup();
   const fallback = settings?.default_task_minutes ?? 30;
 
   const columns = useMemo(() => {
@@ -136,12 +137,13 @@ export function BoardView() {
     const position = positionBetween(list[index - 1]?.position, list[index]?.position);
     if (from === to && to !== "backlog") return; // other columns are ordered by day
     setOptimistic((o) => ({ ...o, [id]: { status: to, position } }));
+    if (collision.wasKeyboard()) refocusCard(id); // the card remounts in its new column; keep the keyboard on it
     try {
       const moved = await api.moveTask(id, { status: to, position });
       if (to === "done") toast.success("Completed", { description: moved.title, action: { label: "Undo", onClick: () => void api.moveTask(id, { status: from }).then(() => invalidateTasks(qc)) } });
       else if (from === "backlog" && moved.scheduled_date === isoDay()) toast("Planned for today", { description: "Change the day in the task panel if it belongs elsewhere." });
     } catch (err) {
-      toast.error((err as Error).message);
+      toast.error(errorText(err));
     } finally {
       await invalidateTasks(qc);
       setOptimistic((o) => {
@@ -169,11 +171,7 @@ export function BoardView() {
           </div>
           <select className="select" value={project} onChange={(e) => setProject(e.target.value)} aria-label="Project">
             <option value="">All projects</option>
-            {projects.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
+            <ProjectOptions />
           </select>
         </div>
       </header>

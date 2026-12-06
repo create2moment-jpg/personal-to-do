@@ -25,14 +25,15 @@ async function renderDiagram(code: string, theme: string): Promise<Result> {
   let result: Result;
   try {
     const mermaid = await loadMermaid();
-    mermaid.initialize({ startOnLoad: false, securityLevel: "strict", theme: theme as "default" | "dark" });
+    // htmlLabels off: node labels are drawn as SVG text, so HTML in a label (an <img onerror=…>, a link) is never inserted as live HTML
+    mermaid.initialize({ startOnLoad: false, securityLevel: "strict", theme: theme as "default" | "dark", flowchart: { htmlLabels: false } });
     await mermaid.parse(code);
     result = { svg: (await mermaid.render(id, code)).svg };
   } catch (e) {
     document.getElementById(id)?.remove();
     document.getElementById(`d${id}`)?.remove(); // mermaid parks failed renders here
     const message = e instanceof Error ? e.message : String(e);
-    result = { error: message.split("\n").find((l) => l.trim())?.trim() || "Could not draw this diagram" };
+    result = { error: message.split("\n").filter((l) => l.trim()).slice(0, 2).join(" — ").trim() || "Could not draw this diagram" };
   }
   if (done.size > 60) done.delete(done.keys().next().value!);
   done.set(key, result);

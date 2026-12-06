@@ -322,3 +322,34 @@ def test_assistant_finds_meetings_people_goals_and_reviews(c: Container) -> None
 
     revs, _ = c.assistant.search("What did I highlight in my October review?")
     assert any(s.kind == "review" and "Shipped the benchmark" in s.text for s in revs)
+
+
+def test_example_questions_are_answerable_from_structured_records(c: Container) -> None:
+    from datetime import datetime, timezone
+
+    from ppos.domain.tasks import TaskStatus
+
+    now = datetime(2026, 11, 24, 9, tzinfo=timezone.utc)  # Tuesday
+    blocked = c.tasks.create("Re-ranker experiment on A100 pool", notes="Waiting for GPU quota")
+    c.tasks.move(blocked.id, status=TaskStatus.BLOCKED)
+    c.skills.create("System design", target_level=4)
+    c.meetings.log_call(
+        "Sync", now - timedelta(days=8), 30, people=["Ana"], note="Agreed on rollout plan"
+    )
+    c.meetings.log_call(
+        "Old one", now - timedelta(days=40), 30, people=["Ana"], note="Ancient history"
+    )
+    c.notes.create(title="Retro thoughts", body="We decided to cut scope.")
+
+    sources, _ = c.assistant.search("Which tasks are blocked and why?")
+    hit = next(s for s in sources if s.kind == "task")
+    assert "Re-ranker" in hit.title and "blocked" in hit.text and "GPU quota" in hit.text
+
+    sources, _ = c.assistant.search("What skills am I weakest at?")
+    assert any(
+        s.kind == "skill" and "System design" in s.title and "not rated" in s.text for s in sources
+    )
+
+    sources, _ = c.assistant.search("What did I decide last week?")  # Mon 16 – Sun 22 Nov
+    texts = " ".join(s.text for s in sources)
+    assert "rollout plan" in texts and "Ancient history" not in texts

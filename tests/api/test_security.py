@@ -1,12 +1,14 @@
 import stat
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 from ppos.infrastructure.config import Settings
+from ppos.infrastructure.pairing import pairing_secret, reset_pairing
 from ppos.shared.clock import FixedClock
 from ppos_api.main import create_app
-from ppos_api.security import COOKIE, token_path
+from ppos_api.security import COOKIE, DEVICE_COOKIE, pairing_urls, token_path
 from tests.conftest import POSIX_MODES
 
 
@@ -99,8 +101,10 @@ def test_installable_app_files_are_served(tmp_path: Path, clock: FixedClock) -> 
 
 
 def test_token_is_not_handed_to_other_machines(tmp_path: Path, clock: FixedClock) -> None:
-    app, _ = _app(tmp_path, clock)
+    app, settings = _app(tmp_path, clock)
     token = app.state.api_token
+    secret = pairing_secret(settings)
+    assert secret != token
     # another machine on the LAN reaching a loopback-bound server (e.g. through a proxy):
     # the peer address, not the Host header, decides
     lan = TestClient(app, base_url="http://localhost:8765", client=("192.168.1.20", 50000))
@@ -110,32 +114,79 @@ def test_token_is_not_handed_to_other_machines(tmp_path: Path, clock: FixedClock
     assert lan.get("/docs").status_code == 401 and lan.get("/openapi.json").status_code == 401
     # ... but the pairing link (printed on the server's console) signs a browser in
     assert lan.get("/?pair=wrong", follow_redirects=False).status_code == 403
-    paired = lan.get(f"/?pair={token}&x=1", follow_redirects=False)
+    # the API token is not a pairing code
+    assert lan.get(f"/?pair={token}", follow_redirects=False).status_code == 403
+    paired = lan.get(f"/?pair={secret}&x=1", follow_redirects=False)
     assert paired.status_code == 303 and paired.headers["location"] == "/?x=1"
     low = paired.headers["set-cookie"].lower()
-    assert "httponly" in low and "samesite=strict" in low and token in paired.headers["set-cookie"]
+    assert "httponly" in low and "samesite=strict" in low
+    assert f"max-age={400 * 24 * 3600}" in low  # lasts: not a session cookie
+    assert token not in paired.headers["set-cookie"] and secret not in paired.headers["set-cookie"]
     assert lan.get("/api/tasks").status_code == 200
+    assert lan.cookies.get(DEVICE_COOKIE) and lan.cookies.get(COOKIE) is None
+
+
+def test_reset_signs_every_paired_browser_out(tmp_path: Path, clock: FixedClock) -> None:
+    app, settings = _app(tmp_path, clock)
+    a = TestClient(app, base_url="http://localhost:8765", client=("192.168.1.20", 50000))
+    b = TestClient(app, base_url="http://localhost:8765", client=("192.168.1.21", 50000))
+    for c in (a, b):
+        assert (
+            c.get(f"/?pair={pairing_secret(settings)}", follow_redirects=False).status_code == 303
+        )
+        assert c.get("/api/tasks").status_code == 200
+    old = pairing_secret(settings)
+    new = reset_pairing(settings)  # `ppos pair --reset`, while the server keeps running
+    assert new != old and pairing_secret(settings) == new
+    assert a.get("/api/tasks").status_code == 401 and b.get("/api/tasks").status_code == 401
+    assert a.get(f"/?pair={old}", follow_redirects=False).status_code == 403
+    assert a.get(f"/?pair={new}", follow_redirects=False).status_code == 303
+    assert a.get("/api/tasks").status_code == 200
+    assert b.get("/api/tasks").status_code == 401  # only the browser that paired again is back
+    # the device list holds hashes only
+    text = (settings.local_data_dir / "config" / "devices.json").read_text(encoding="utf-8")
+    assert a.cookies.get(DEVICE_COOKIE) not in text
+
+
+def test_healthz_needs_no_token_and_reveals_nothing(tmp_path: Path, clock: FixedClock) -> None:
+    app, _ = _app(tmp_path, clock)
+    c = TestClient(app, base_url="http://127.0.0.1:8765", client=("172.17.0.1", 50000))
+    r = c.get("/healthz")
+    assert r.status_code == 200 and r.json() == {"status": "ok"}
+    assert c.get("/api/health").status_code == 401  # the detailed one stays guarded
+    evil = TestClient(app, base_url="http://evil.example:8765")
+    assert evil.get("/healthz").status_code == 421
+
+
+def test_pairing_links_name_the_lan_addresses(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("ppos_api.security.lan_addresses", lambda: ["192.168.1.20", "10.0.0.5"])
+    urls = pairing_urls("0.0.0.0", 8765, "SECRET")
+    assert urls == ["http://192.168.1.20:8765/?pair=SECRET", "http://10.0.0.5:8765/?pair=SECRET"]
+    assert pairing_urls("127.0.0.1", 8765, "S") == ["http://127.0.0.1:8765/?pair=S"]
+    assert pairing_urls("0.0.0.0", 8765, "S", "http://localhost:9000/") == [
+        "http://localhost:9000/?pair=S"
+    ]
 
 
 def test_network_bind_never_sets_the_cookie_automatically(
     tmp_path: Path, clock: FixedClock
 ) -> None:
-    app, _ = _app(tmp_path, clock, host="0.0.0.0", allowed_hosts=["mybox.lan"])
-    token = app.state.api_token
+    app, settings = _app(tmp_path, clock, host="0.0.0.0", allowed_hosts=["mybox.lan"])
+    secret = pairing_secret(settings)
     local = TestClient(app, base_url="http://127.0.0.1:8765", client=("127.0.0.1", 1))
     assert "set-cookie" not in local.get("/").headers  # even a loopback peer must pair
     assert local.get("/api/tasks").status_code == 401
     # on a network bind, a plain IP in the Host header is fine (rebinding needs a name) ...
     lan = TestClient(app, base_url="http://192.168.1.5:8765", client=("192.168.1.20", 1))
-    assert lan.get(f"/?pair={token}", follow_redirects=False).status_code == 303
+    assert lan.get(f"/?pair={secret}", follow_redirects=False).status_code == 303
     assert lan.get("/api/tasks").status_code == 200
     # ... but an unlisted name is still refused (DNS rebinding)
     evil = TestClient(app, base_url="http://evil.example:8765", client=("192.168.1.20", 1))
-    assert evil.get(f"/?pair={token}").status_code == 421
+    assert evil.get(f"/?pair={secret}").status_code == 421
 
 
 def test_require_pairing_and_security_headers(tmp_path: Path, clock: FixedClock) -> None:
-    app, _ = _app(tmp_path, clock, require_pairing=True)
+    app, settings = _app(tmp_path, clock, require_pairing=True)
     c = TestClient(app, base_url="http://127.0.0.1:8765", client=("127.0.0.1", 1))
     page = c.get("/")
     assert "set-cookie" not in page.headers
@@ -143,4 +194,4 @@ def test_require_pairing_and_security_headers(tmp_path: Path, clock: FixedClock)
     assert "default-src 'self'" in csp and "frame-ancestors 'none'" in csp
     assert page.headers["x-content-type-options"] == "nosniff"
     assert page.headers["x-frame-options"] == "DENY"
-    assert c.get(f"/?pair={app.state.api_token}", follow_redirects=False).status_code == 303
+    assert c.get(f"/?pair={pairing_secret(settings)}", follow_redirects=False).status_code == 303

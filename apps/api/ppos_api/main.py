@@ -135,6 +135,11 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             )  # fmt: skip
         return response
 
+    @app.get("/healthz", include_in_schema=False)
+    def healthz() -> dict[str, str]:
+        """Liveness for container health checks: no token, no details."""
+        return {"status": "ok"}
+
     @app.get("/api/health", response_model=HealthOut, tags=["system"])
     def health() -> HealthOut:
         conn = connect(settings.db_path)

@@ -77,6 +77,9 @@ export function inlineText(block: PMNode): string {
   return s;
 }
 
+/** Display maths written on its own lines (`$$ … $$`) is a code block with this language: its content is never read as Markdown. */
+export const MATH_LANG = "$$";
+
 // ---------------------------------------------------------------- Markdown glue
 
 interface InlineState {
@@ -85,8 +88,54 @@ interface InlineState {
   posMax: number;
   push: (type: string, tag: string, nesting: number) => { content: string };
 }
+interface BlockState {
+  src: string;
+  bMarks: number[];
+  eMarks: number[];
+  tShift: number[];
+  sCount: number[];
+  blkIndent: number;
+  line: number;
+  getLines: (begin: number, end: number, indent: number, keepLastLF: boolean) => string;
+  push: (type: string, tag: string, nesting: number) => { content: string; info: string; markup: string; map: [number, number] | null };
+}
 interface MarkdownIt {
   inline: { ruler: { before: (before: string, name: string, fn: (state: InlineState, silent: boolean) => boolean) => void } };
+  block: { ruler: { before: (before: string, name: string, fn: (state: BlockState, start: number, end: number, silent: boolean) => boolean, opts?: { alt: string[] }) => void } };
+}
+
+/**
+ * markdown-it block rule: `$$` on a line of its own up to the line that ends with `$$` is one display-maths block,
+ * kept verbatim (newlines, `%` comments, lines that start with `-`, `+`, `#` or `>`, which are TeX here and not
+ * lists or headings). It becomes a fenced code block with the `$$` language, so the editor never rewrites it.
+ * One-line `$$x$$` stays inline maths.
+ */
+function mathBlockRule(state: BlockState, start: number, end: number, silent: boolean): boolean {
+  const at = state.bMarks[start]! + state.tShift[start]!;
+  if (state.sCount[start]! - state.blkIndent >= 4 || state.src.slice(at, at + 2) !== "$$") return false;
+  const first = state.src.slice(at + 2, state.eMarks[start]);
+  if (first.includes("$$")) return false;
+  let close = -1;
+  for (let n = start + 1; n < end; n++) {
+    const from = state.bMarks[n]! + state.tShift[n]!;
+    const to = state.eMarks[n]!;
+    if (state.sCount[n]! < state.blkIndent && from < to) break; // the container (list item, quote) ended
+    if (state.src.slice(from, to).trimEnd().endsWith("$$")) {
+      close = n;
+      break;
+    }
+  }
+  if (close < 0) return false;
+  if (silent) return true;
+  const last = state.src.slice(state.bMarks[close]! + state.tShift[close]!, state.eMarks[close]).trimEnd().slice(0, -2);
+  const tex = (first.trim() ? `${first}\n` : "") + state.getLines(start + 1, close, state.blkIndent, true) + (last.trim() ? `${last}\n` : "");
+  const token = state.push("fence", "code", 0);
+  token.info = MATH_LANG;
+  token.markup = "$$";
+  token.content = tex;
+  token.map = [start, close + 1];
+  state.line = close + 1;
+  return true;
 }
 
 /** markdown-it rule: `$…$`, `$$…$$` and `\$` pass through as raw text (no emphasis, no backslash escapes inside). */
@@ -111,6 +160,7 @@ export function setupMathParsing(md: MarkdownIt): void {
   if (patched.has(md)) return;
   patched.add(md);
   md.inline.ruler.before("escape", "note_math", mathRule);
+  md.block.ruler.before("fence", "note_math_block", mathBlockRule, { alt: ["paragraph", "reference", "blockquote", "list"] });
 }
 
 export interface TextPiece {
@@ -165,8 +215,10 @@ interface TextState {
 export function serializeText(state: TextState, node: PMNode, parent: PMNode, index: number): void {
   if (state.inAutolink) return state.text(node.text ?? "", false); // <https://…> is written as is
   let first = true;
+  // text right after a line break starts a line too: "# x", "- x", "> x", "1. x" there must stay text
+  const afterBreak = index > 0 && parent.child(index - 1).type.name === "hardBreak";
   const plain = (t: string) => {
-    state.text(escapeText(t, { startOfLine: first && !!state.atBlockStart }), false);
+    state.text(escapeText(t, { startOfLine: first && (!!state.atBlockStart || afterBreak) }), false);
     first = false;
   };
   if (!parent.isTextblock) return plain(node.text ?? "");

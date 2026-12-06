@@ -6,7 +6,10 @@
 Needs only Python 3.10 or newer. Node.js is needed only when the web app has
 not been built yet (a ready-made bundle from CI already contains it).
 
-- creates .venv and installs the hash-locked Python dependencies
+- creates .venv and installs the hash-locked Python dependencies. The app itself is an
+  "editable" install that points at this folder (it reads its migrations and web files from
+  here): if you move the folder, run this script again there; your data is unaffected.
+  To remove it again: `ppos uninstall`.
 - builds the web app if it is missing and Node.js 20+ is available
 - sets the data folder (default: PersonalProductivityData in your home) in .env
 - optionally creates a demo workspace
@@ -61,8 +64,8 @@ def build_web() -> None:
     if not node or not npm:
         fail(
             "The web app is not built and Node.js is not installed.\n"
-            "  Easiest: download the ready-made bundle (personal-os-bundle) from the\n"
-            "  repository's Actions page, unzip it and run this script again — it needs\n"
+            "  Easiest: download the ready-made bundle (personal-os-bundle.zip) from the\n"
+            "  project's Releases page, unzip it and run this script again — it needs\n"
             "  only Python. Or install Node.js 20+ (https://nodejs.org/)."
         )
     out = subprocess.run([node, "-p", "process.versions.node"], capture_output=True, text=True)  # noqa: S603
@@ -129,7 +132,7 @@ def main() -> None:
         )
         run([uv, "pip", "install", "-q", "--python", str(py), "--no-deps", "-e", "."])
     else:
-        run([str(py), "-m", "pip", "install", "-q", "--upgrade", "pip"])
+        run([str(py), "-m", "pip", "install", "-q", "--upgrade", "pip==25.0.1"])
         run([str(py), "-m", "pip", "install", "-q", "--require-hashes", "-r", "requirements.lock"])
         run([str(py), "-m", "pip", "install", "-q", "--no-deps", "-e", "."])
 

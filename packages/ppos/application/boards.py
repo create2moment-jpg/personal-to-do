@@ -51,9 +51,76 @@ ITEM_FIELDS = (
 )
 
 
-# Changing these on a stale copy would silently replace someone else's edit: such a save is refused.
-# Position, size, colour and style are merged field by field instead (last writer wins).
+# How two editors' changes to the same item are merged (a field-level three-way merge)
+# ----------------------------------------------------------------------------------
+# A client sends, for each changed item, only the fields it changed (``x``, ``text`` ...), the
+# revision it last saw (``base``) and the values those fields had then (``base_values``).
+# For every changed field the server compares three values: *base* (what the client saw),
+# *current* (what is stored now) and *new* (what the client wants):
+#   current == new   -> nothing to do (both sides made the same edit)
+#   current == base  -> nobody else touched the field: apply
+#   otherwise        -> somebody else changed it too:
+#       * content fields (text, kind, links): a conflict on that item; the server answers 409
+#         with the current item, nothing of this request is saved, and the client keeps the
+#         user's text (a copy next to the item) instead of discarding it;
+#       * position, size and stacking (x, y, w, h, z) and colour: the last writer wins;
+#       * ``style`` is merged key by key (pinned, resolved, shape ...); the ``votes`` count is
+#         merged as a delta (current + (new - base)), so two people's votes add up.
+# Without ``base_values`` (older clients) a content edit on a stale revision is a conflict.
+# A patch with ``base`` for an item that no longer exists is reported in ``gone`` (deleted in
+# another tab): it is never re-created behind the user's back; the client offers to restore it.
 CONTENT_FIELDS = frozenset({"kind", "text", "ref_type", "ref_id", "from_id", "to_id"})
+
+
+def merge_style(
+    base: Mapping[str, Any], current: Mapping[str, Any], new: Mapping[str, Any]
+) -> dict[str, Any]:
+    """Key-wise three-way merge of an item's style map (votes merge as a delta)."""
+    out = dict(current)
+    for key in set(base) | set(new):
+        b, n = base.get(key), new.get(key)
+        if b == n:
+            continue  # this side did not touch the key
+        if key == "votes" and all(
+            isinstance(v, (int, float)) for v in (b or 0, n or 0, out.get(key) or 0)
+        ):
+            total = max(0, int((out.get(key) or 0) + (n or 0) - (b or 0)))
+            if total:
+                out[key] = total
+            else:
+                out.pop(key, None)
+        elif n is None:
+            out.pop(key, None)
+        else:
+            out[key] = n
+    return out
+
+
+def merge_fields(
+    current: BoardItem, values: Mapping[str, Any], base_values: Mapping[str, Any] | None
+) -> tuple[dict[str, Any], list[str]]:
+    """Three-way merge of ``values`` onto ``current``: (fields to set, conflicting fields)."""
+    out: dict[str, Any] = {}
+    clash: list[str] = []
+    for k, new in values.items():
+        cur = getattr(current, k)
+        if cur == new:
+            continue
+        if base_values is None or k not in base_values:
+            # base unknown: content must not be overwritten blindly, the rest is last-writer-wins
+            if k in CONTENT_FIELDS:
+                clash.append(k)
+            else:
+                out[k] = new
+            continue
+        base = base_values[k]
+        if k == "style" and isinstance(new, Mapping) and isinstance(base, Mapping):
+            out[k] = merge_style(base, cur, new)
+        elif cur == base or k not in CONTENT_FIELDS:
+            out[k] = new
+        else:
+            clash.append(k)
+    return out, clash
 
 
 class BoardConflictError(ConflictError):
@@ -70,6 +137,12 @@ class SaveResult:
     revisions: dict[str, str] = field(default_factory=dict)  # saved item id -> its new revision
     dropped: list[str] = field(default_factory=list)  # ignored: gone elsewhere or dangling
     rejected: list[dict[str, str]] = field(default_factory=list)  # invalid items: {id, reason}
+    gone: list[str] = field(
+        default_factory=list
+    )  # edited here but deleted elsewhere (not re-created)
+    merged: list[dict[str, Any]] = field(
+        default_factory=list
+    )  # items whose stored state includes other edits
 
 
 def _same_instant(a: datetime, b: Any) -> bool:
@@ -359,6 +432,7 @@ class BoardService:
             for d in gone:
                 existing.pop(d, None)
             new_items: list[BoardItem] = []
+            stale_merged: list[BoardItem] = []
             conflicts: list[dict[str, Any]] = []
             for raw in upserts:
                 item_id = str(raw.get("id") or "")
@@ -367,10 +441,20 @@ class BoardService:
                 has_base = raw.get("base") is not None
                 try:
                     if prev is not None:
-                        if has_base and not _same_instant(prev.updated_at, raw["base"]):
-                            changed = {k for k, v in values.items() if getattr(prev, k) != v}
-                            if changed & CONTENT_FIELDS:
-                                conflicts.append({"id": item_id, "current": self._wire(prev)})
+                        stale = has_base and not _same_instant(prev.updated_at, raw["base"])
+                        if stale:
+                            bv = raw.get("base_values")
+                            values, clash = merge_fields(
+                                prev, values, bv if isinstance(bv, Mapping) else None
+                            )
+                            if clash:
+                                conflicts.append(
+                                    {"id": item_id, "fields": clash, "current": self._wire(prev)}
+                                )
+                                continue
+                            if not values:  # everything was already there
+                                result.revisions[item_id] = prev.updated_at.isoformat()
+                                result.merged.append(self._wire(prev))
                                 continue
                         merged = {k: getattr(prev, k) for k in ITEM_FIELDS} | values
                         item = BoardItem(
@@ -379,6 +463,7 @@ class BoardService:
                     else:
                         if has_base and lenient:
                             result.dropped.append(item_id)  # deleted in another tab
+                            result.gone.append(item_id)
                             continue
                         if "kind" not in values:
                             raise ValidationError("a new item needs a kind")
@@ -392,6 +477,8 @@ class BoardService:
                     continue
                 existing[item.id] = item
                 new_items.append(item)
+                if prev is not None and stale:
+                    stale_merged.append(item)
             if conflicts:
                 raise BoardConflictError(conflicts)
             if len(existing) > MAX_ITEMS:
@@ -402,6 +489,7 @@ class BoardService:
             for item in new_items:
                 self._store(uow, board, item)
                 result.revisions[item.id] = item.updated_at.isoformat()
+            result.merged.extend(self._wire(i) for i in stale_merged if i in new_items)
             if new_items or deletes:
                 board.version += 1
                 board.updated_at = now

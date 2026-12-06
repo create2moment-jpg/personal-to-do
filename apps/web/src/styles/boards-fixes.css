@@ -34,14 +34,20 @@
 /* ---- presenting hides editing marks */
 .board-shell.presenting .b-pin { display: none; }
 
-/* ---- a diamond keeps its outline on frames and has no stray line under it */
-.b-shape.shape-diamond { overflow: visible; }
-.b-shape.shape-diamond::after { content: none; }
+/* ---- a diamond has a real outline (a clipped border shows only at four points), and no stray line under it:
+   the outline is the full diamond in the border colour, the fill is a slightly smaller diamond on top */
+.b-shape.shape-diamond { overflow: visible; border: none; background: transparent; }
+.b-shape.shape-diamond::before { content: ""; position: absolute; inset: 0; background: #55555c; border: none; clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); z-index: -1; }
+.b-shape.shape-diamond::after { content: ""; position: absolute; inset: 0; background: var(--fill); clip-path: polygon(50% 3.5%, 96.5% 50%, 50% 96.5%, 3.5% 50%); z-index: -1; }
 
-/* ---- dark mode: white shapes and grey table headers follow the surface */
-:root[data-theme="dark"] .b-shape[style*="#FFFFFF" i] { --fill: var(--surface-2) !important; color: var(--text); }
-:root[data-theme="dark"] .b-shape[style*="#FFFFFF" i] .b-text { color: var(--text); }
-:root[data-theme="dark"] .b-table[style*="#E6E6EA" i] .b-table-grid th { background: var(--surface-2); color: var(--text); }
+/* ---- dark mode: shapes and table headers take a dark tint of their colour (they were bright paper-white on the dark canvas).
+   Stickies stay light, like paper notes. */
+:root[data-theme="dark"] .b-shape { --shape-fill: color-mix(in srgb, var(--fill) 26%, var(--surface-2)); background: var(--shape-fill); color: var(--text); border-color: var(--border-strong); }
+:root[data-theme="dark"] .b-shape.shape-diamond { background: transparent; }
+:root[data-theme="dark"] .b-shape.shape-diamond::before { background: var(--text-3); }
+:root[data-theme="dark"] .b-shape.shape-diamond::after { background: var(--shape-fill); }
+:root[data-theme="dark"] .b-shape .b-text { color: var(--text); }
+:root[data-theme="dark"] .b-table .b-table-grid th { background: color-mix(in srgb, var(--fill) 22%, var(--surface-2)); color: var(--text); }
 
 /* ---- shell: the sidebar footer (Settings, New capture) stays in view; only the groups scroll */
 .sidebar-foot { position: sticky; bottom: 0; background: var(--bg-sunken); z-index: 2; }
@@ -62,3 +68,11 @@
 .about-grid { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 0; }
 .about-grid dt { color: var(--text-3); }
 .about-grid dd { margin: 0; }
+
+/* ---- presenting: toasts would sit over the slide controls, so they wait until Present ends */
+:root:has(.board-shell.presenting) [data-sonner-toaster] { display: none; }
+
+/* ---- keyboard focus on a board item or frame: a clear ring (selection uses the same outline) */
+.b-item:focus-visible, .b-frame:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+.b-item:focus, .b-frame:focus { outline-offset: 3px; }
+.board-stage:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }

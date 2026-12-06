@@ -66,6 +66,7 @@ export function BurndownChart({ points }: { points: BurndownPoint[] }) {
   const ideal = points.map((p, i) => `${i === 0 ? "M" : "L"}${x(i)},${y(p.ideal_minutes)}`).join(" ");
   const line = actual.map(({ p, i }, k) => `${k === 0 ? "M" : "L"}${x(i)},${y(p.remaining_minutes)}`).join(" ");
   const ticks = [0, max / 2, max];
+  const step = Math.ceil(points.length / Math.max(2, Math.floor(W / 90)));
   const last = actual[actual.length - 1];
   const hp = hover !== null ? points[hover] : undefined;
 
@@ -100,7 +101,8 @@ export function BurndownChart({ points }: { points: BurndownPoint[] }) {
           </g>
         ))}
         {points.map((p, i) =>
-          i % Math.ceil(points.length / Math.max(2, Math.floor(W / 90))) === 0 || i === points.length - 1 ? (
+          // every step-th day, plus the last; a regular label closer than one step to the last one is dropped so they never overlap
+          i === points.length - 1 || (i % step === 0 && points.length - 1 - i >= step) ? (
             <text key={p.day} x={x(i)} y={H - 8} textAnchor="middle" className="axis">
               {weekday(p.day)} {Number(p.day.slice(8))}
             </text>

@@ -6,8 +6,9 @@ Grammar (tokens may appear anywhere, order-independent):
     !1 .. !4        priority
     ~30m / ~2h      estimate (also ~1h30m)
     @today @tomorrow @mon..@sun @2026-12-01   schedule for a day
-    @next week · @dec 15 · @15.12 · @mon 14:00   (a time also timeboxes the task)
-    due:2026-12-01  due date (also due:today / due:tomorrow / due:fri)
+    @next week · @in 3 days · @dec 15 · @dec 15 2027 · @15.12 · @15.12.2027
+    @mon 14:00 · @tomorrow 9am · @9:30pm      (a time also timeboxes the task)
+    due:2026-12-01  due date; takes the same dates as @ (due:fri, due:dec 20, due:next week)
     +project-name   project hint (resolved by the application layer)
     idea: ...       prefix → goes to the Ideas inbox as a note
     note: ...       prefix → general note
@@ -70,7 +71,7 @@ def resolve_day(word: str, today: date) -> date | None:
     word = word.lower()
     if word == "today":
         return today
-    if word in ("tomorrow", "tmr"):
+    if word in ("tomorrow", "tmr", "tmrw"):
         return today + timedelta(days=1)
     if word[:3] in _WEEKDAYS and len(word) <= 9:
         target = _WEEKDAYS.index(word[:3])
@@ -88,6 +89,26 @@ _MONTH_NAMES = (
 )  # fmt: skip
 _MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
 _TIME_RE = re.compile(r"^([01]?\d|2[0-3]):([0-5]\d)$")
+_CLOCK_RE = re.compile(r"^(\d{1,2})(?::([0-5]\d))?(am|pm)?$")
+_YEAR_RE = re.compile(r"^(20\d{2})$")
+_TIMEISH_RE = re.compile(
+    r"^(\d{1,2}:\d{1,2}\w*|\d{1,2}(am|pm)\w*|\d{4}\w*)$"
+)  # looks like a time or year
+
+
+def clock_time(word: str) -> str | None:
+    """'14:00', '9:30', '9am', '2pm', '9:30pm' -> 'HH:MM'. A bare number is not a time."""
+    m = _CLOCK_RE.match(word.lower())
+    if not m or not (m.group(2) or m.group(3)):
+        return None
+    hour, minute, half = int(m.group(1)), int(m.group(2) or 0), m.group(3)
+    if half:
+        if not 1 <= hour <= 12:
+            return None
+        hour = hour % 12 + (12 if half == "pm" else 0)
+    elif hour > 23:
+        return None
+    return f"{hour:02d}:{minute:02d}"
 
 
 def _on_or_after(month: int, day: int, today: date) -> date | None:
@@ -102,31 +123,62 @@ def _on_or_after(month: int, day: int, today: date) -> date | None:
     return None
 
 
-def _date_phrase(tokens: list[str], i: int, today: date) -> tuple[date, str | None, int] | None:
-    """A date written with more than one word, starting at ``tokens[i]`` (an ``@`` token).
+def _date_phrase(
+    word: str, rest: list[str], today: date, allow_time: bool = True
+) -> tuple[date, str | None, int] | None:
+    """A date written with one or more words: ``word`` is the first (without its ``@`` / ``due:``)
+    and ``rest`` the tokens after it. One grammar serves ``@`` and ``due:``.
 
-    Returns (day, start time, tokens used): ``@next week`` (the Monday), ``@dec 15``,
-    ``@15.12``, and ``@mon 14:00`` / ``@tomorrow 9:30`` (a day followed by a start time).
+    Returns (day, start time, tokens used including the first): ``@next week`` (the Monday),
+    ``@in 3 days``, ``@dec 15`` / ``@dec 15 2027``, ``@15.12`` / ``@15.12.2027``, a weekday or
+    ISO date, each optionally followed by a start time (``14:00``, ``9am``) when ``allow_time``.
     """
-    word = tokens[i].lower()[1:]
-    nxt = tokens[i + 1].lower() if i + 1 < len(tokens) else ""
-    if word == "next" and nxt == "week":
-        return today + timedelta(days=7 - today.weekday()), None, 2
-    if (m := re.fullmatch(r"(\d{1,2})\.(\d{1,2})\.?", word)) and (
-        day := _on_or_after(int(m.group(2)), int(m.group(1)), today)
+    word = word.lower()
+    nxt = [r.lower() for r in rest]
+    day: date | None = None
+    used = 1
+    if word == "next" and nxt[:1] == ["week"]:
+        day, used = today + timedelta(days=7 - today.weekday()), 2
+    elif (
+        word == "in"
+        and len(nxt) >= 2
+        and nxt[0].isdigit()
+        and (unit := nxt[1].rstrip("s")) in ("day", "week")
     ):
-        return day, None, 1
-    if (
+        day, used = today + timedelta(days=int(nxt[0]) * (7 if unit == "week" else 1)), 3
+    elif m := re.fullmatch(r"(\d{1,2})\.(\d{1,2})\.?(\d{4})?", word):
+        try:
+            if m.group(3):
+                day = date(int(m.group(3)), int(m.group(2)), int(m.group(1)))
+            else:
+                day = _on_or_after(int(m.group(2)), int(m.group(1)), today)
+        except ValueError:
+            day = None
+    elif (
         len(word) >= 3
         and word[:3] in _MONTHS
         and any(name.startswith(word) for name in _MONTH_NAMES)
-        and re.fullmatch(r"\d{1,2}", nxt)
-        and (day := _on_or_after(_MONTHS.index(word[:3]) + 1, int(nxt), today))
+        and nxt
+        and (dm := re.fullmatch(r"(\d{1,2})(?:st|nd|rd|th)?", nxt[0]))
     ):
-        return day, None, 2
-    if (day := resolve_day(word, today)) and (t := _TIME_RE.match(nxt)):
-        return day, f"{int(t.group(1)):02d}:{t.group(2)}", 2
-    return None
+        month_no, dom = _MONTHS.index(word[:3]) + 1, int(dm.group(1))
+        used = 2
+        if len(nxt) > 1 and (ym := _YEAR_RE.match(nxt[1])):
+            used = 3
+            try:
+                day = date(int(ym.group(1)), month_no, dom)
+            except ValueError:
+                day = None
+        else:
+            day = _on_or_after(month_no, dom, today)
+    else:
+        day = resolve_day(word, today)
+    if day is None:
+        return None
+    start: str | None = None
+    if allow_time and len(rest) > used - 1 and (t := clock_time(rest[used - 1])):
+        start, used = t, used + 1
+    return day, start, used
 
 
 def parse_capture(text: str, today: date) -> ParsedCapture:
@@ -150,6 +202,7 @@ def parse_capture(text: str, today: date) -> ParsedCapture:
     words: list[str] = []
     tokens = text.split()
     skip = 0
+    after_date = -1  # index of the token right after a date phrase
     for i, token in enumerate(tokens):
         if skip:
             skip -= 1
@@ -161,27 +214,37 @@ def parse_capture(text: str, today: date) -> ParsedCapture:
                 result.tags.append(token[1:])
             words.append(token)
             continue
-        if lower.startswith("@") and (phrase := _date_phrase(tokens, i, today)):
-            result.scheduled_date, start, used = phrase
-            result.start_time = start or result.start_time
+        is_due = lower.startswith("due:")
+        if (is_due or lower.startswith("@")) and (
+            phrase := _date_phrase(
+                token[4:] if is_due else token[1:], tokens[i + 1 :], today, not is_due
+            )
+        ):
+            day, start, used = phrase
+            if is_due:
+                result.due_date = day
+            else:
+                result.scheduled_date = day
+                result.start_time = start or result.start_time
             skip = used - 1
-        elif lower.startswith("@") and (t := _TIME_RE.match(lower[1:])):
-            result.start_time = f"{int(t.group(1)):02d}:{t.group(2)}"
+            after_date = i + used
+        elif lower.startswith("@") and (t := clock_time(lower[1:])):
+            result.start_time = t
         elif token.startswith("#") and len(token) > 1:
             result.tags.append(token[1:])
         elif re.fullmatch(r"![1-4]", token):
             result.priority = Priority(int(token[1]))
         elif (m := _EST_RE.match(lower)) and (m.group(1) or m.group(2)):
             result.estimate_minutes = int(m.group(1) or 0) * 60 + int(m.group(2) or 0)
-        elif lower.startswith("@") and (day := resolve_day(lower[1:], today)):
-            result.scheduled_date = day
-        elif lower.startswith("due:") and (day := resolve_day(lower[4:], today)):
-            result.due_date = day
         elif token.startswith("+") and len(token) > 1:
             result.project_hint = token[1:].replace("-", " ").replace("_", " ")
         else:
             if (lower.startswith("@") and len(token) > 1) or lower.startswith("due:"):
                 result.unparsed.append(token)  # left in the title, and flagged to the user
+            elif i == after_date and _TIMEISH_RE.match(lower):
+                # A time or year right after a date that the date did not take (``@dec 15 25:00``):
+                # keep it visible instead of leaving a half-understood date behind.
+                result.unparsed.append(token)
             words.append(token)
     result.title = " ".join(words).strip()
     result.recurrence = repeat

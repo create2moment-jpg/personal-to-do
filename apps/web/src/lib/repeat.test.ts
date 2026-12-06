@@ -16,3 +16,13 @@ describe("repeat rules", () => {
     expect(describeRepeat("FREQ=DAILY")).toBe("Daily");
   });
 });
+
+describe("repeat from completion", () => {
+  it("is kept through a round trip and described", () => {
+    const rule = "FREQ=WEEKLY;INTERVAL=2;FROM=COMPLETION";
+    expect(parseRepeat(rule)?.fromCompletion).toBe(true);
+    expect(toRule(parseRepeat(rule))).toBe(rule);
+    expect(describeRepeat(rule)).toBe("Every 2 weeks, counted from when you finish it");
+    expect(parseRepeat("FREQ=DAILY")?.fromCompletion).toBeUndefined();
+  });
+});

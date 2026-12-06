@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, Flag, History, Play, Plus, Rocket, Search, X } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { BurndownChart } from "../components/charts";
 import { Dialog, EmptyState } from "../components/primitives";
@@ -9,7 +9,7 @@ import { appendBullets, GroundedDraft } from "../components/GroundedDraft";
 import { api } from "../lib/api";
 import { useAutosave } from "../lib/autosave";
 import { celebrate } from "../lib/celebrate";
-import { invalidateTasks, useDebounced, useProjects, useSettings, useSprints, useSprintSummary, useTaskCount, useTasks, useToggleDone } from "../lib/queries";
+import { invalidateTasks, useDebounced, useProjectLookup, useSettings, useSprints, useSprintSummary, useTaskCount, useTasks, useToggleDone } from "../lib/queries";
 import type { Sprint, Task, TaskStatus } from "../lib/types";
 import { useUi } from "../lib/ui-store";
 import { formatMinutes } from "../lib/util";
@@ -73,10 +73,11 @@ function SprintDetail({ sprint, sprints, onSelect }: { sprint: Sprint; sprints: 
   const qc = useQueryClient();
   const { data: s } = useSprintSummary(sprint.id);
   const toggleDone = useToggleDone();
-  const { data: projects = [] } = useProjects();
-  const projectById = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]);
+  const projectById = useProjectLookup();
   const [goal, setGoal] = useState(sprint.goal);
   const [completing, setCompleting] = useState(false);
+  // The review notes you are typing: saved now (not 0.9 s from now) when Complete is clicked, and seeded into its dialog.
+  const notes = useRef<{ text: string; flush: () => void } | null>(null);
   const [picking, setPicking] = useState(false);
   useEffect(() => setGoal(sprint.goal), [sprint.goal]);
 
@@ -178,7 +179,7 @@ function SprintDetail({ sprint, sprints, onSelect }: { sprint: Sprint; sprints: 
             </button>
           )}
           {sprint.status === "active" && (
-            <button className="btn primary" onClick={() => setCompleting(true)}>
+            <button className="btn primary" onClick={() => (notes.current?.flush(), setCompleting(true))}>
               <Flag /> Complete sprint
             </button>
           )}
@@ -223,7 +224,7 @@ function SprintDetail({ sprint, sprints, onSelect }: { sprint: Sprint; sprints: 
               )}
             </>
           ) : (
-            <ReviewNotes sprint={sprint} />
+            <ReviewNotes sprint={sprint} live={notes} />
           )}
         </section>
       </div>
@@ -242,16 +243,18 @@ function SprintDetail({ sprint, sprints, onSelect }: { sprint: Sprint; sprints: 
       </div>
 
       <BacklogPicker open={picking} sprint={sprint} onClose={() => setPicking(false)} onAdded={refresh} />
-      <CompleteDialog open={completing} sprint={sprint} openCount={s.tasks.filter((t) => t.status !== "done").length} onClose={() => setCompleting(false)} onDone={(next) => { refresh(); if (next) onSelect(next); }} />
+      <CompleteDialog open={completing} sprint={sprint} liveLessons={() => notes.current?.text} openCount={s.tasks.filter((t) => t.status !== "done").length} onClose={() => setCompleting(false)} onDone={(next) => { refresh(); if (next) onSelect(next); }} />
     </>
   );
 }
 
-function ReviewNotes({ sprint }: { sprint: Sprint }) {
+function ReviewNotes({ sprint, live }: { sprint: Sprint; live: React.MutableRefObject<{ text: string; flush: () => void } | null> }) {
   const qc = useQueryClient();
   const [v, setV] = useState(sprint.review_lessons);
   const save = (text: string) => api.updateSprint(sprint.id, { review_lessons: text }).then(() => void qc.invalidateQueries({ queryKey: ["sprints"] }));
-  useAutosave(v, save);
+  const autosave = useAutosave(v, save);
+  live.current = { text: v, flush: autosave.flush };
+  useEffect(() => () => void (live.current = null), [live]);
   return (
     <textarea
       className="textarea"
@@ -302,7 +305,7 @@ function BacklogPicker({ open, sprint, onClose, onAdded }: { open: boolean; spri
   );
 }
 
-function CompleteDialog({ open, sprint, openCount, onClose, onDone }: { open: boolean; sprint: Sprint; openCount: number; onClose: () => void; onDone: (nextId?: string) => void }) {
+function CompleteDialog({ open, sprint, liveLessons, openCount, onClose, onDone }: { open: boolean; sprint: Sprint; liveLessons: () => string | undefined; openCount: number; onClose: () => void; onDone: (nextId?: string) => void }) {
   const [rollover, setRollover] = useState<"next" | "backlog">("next");
   const [summary, setSummary] = useState(sprint.review_summary);
   const [lessons, setLessons] = useState(sprint.review_lessons);
@@ -310,7 +313,7 @@ function CompleteDialog({ open, sprint, openCount, onClose, onDone }: { open: bo
   useEffect(() => {
     if (open) {
       setSummary(sprint.review_summary);
-      setLessons(sprint.review_lessons);
+      setLessons(liveLessons() ?? sprint.review_lessons);
     }
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
   return (

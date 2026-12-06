@@ -1,3 +1,4 @@
+import { DOMParser as PMDOMParser, type Node as PMNode } from "@tiptap/pm/model";
 import type { Editor } from "@tiptap/react";
 import { AlertTriangle, Loader2, Wand2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -21,9 +22,47 @@ interface Result {
   model: string;
   new_numbers: string[];
   range: { from: number; to: number } | null; // null = whole note
+  /** The selection is inside one paragraph or heading: the rewrite goes in as inline content, not as a new block. */
+  inline: boolean;
+  code: boolean;
 }
 
-const markdownOf = (editor: Editor) => (editor.storage as { markdown: { getMarkdown: () => string } }).markdown.getMarkdown();
+interface MarkdownStorage {
+  markdown: { getMarkdown: () => string; serializer: { serialize: (n: PMNode) => string }; parser: { parse: (md: string, o?: { inline?: boolean }) => string } };
+}
+const mdStorage = (editor: Editor) => (editor.storage as unknown as MarkdownStorage).markdown;
+const markdownOf = (editor: Editor) => mdStorage(editor).getMarkdown();
+
+/** The selected passage as Markdown (links, bold, code and images included), not as bare text. */
+export function markdownOfRange(editor: Editor, from: number, to: number): string {
+  const { doc, schema } = editor.state;
+  const $from = doc.resolve(from);
+  if ($from.parent.type.spec.code) return doc.textBetween(from, to, "\n"); // code is code: no Markdown around it
+  const frag = doc.slice(from, to).content;
+  const inline = !!frag.firstChild?.isInline;
+  const top = schema.topNodeType.create(null, inline ? schema.nodes.paragraph!.create(null, frag) : frag);
+  return mdStorage(editor).serializer.serialize(top).trim();
+}
+
+/** Replace a range inside one paragraph with Markdown read as inline content (no new paragraph is made). */
+export function insertInline(editor: Editor, from: number, to: number, markdown: string) {
+  const html = mdStorage(editor).parser.parse(markdown.replace(/\s*\n+\s*/g, " "), { inline: true });
+  const dom = new DOMParser().parseFromString(html, "text/html").body; // inert: nothing in it runs or loads
+  const slice = PMDOMParser.fromSchema(editor.schema).parseSlice(dom, { context: editor.state.doc.resolve(from) });
+  editor.view.dispatch(editor.state.tr.replaceRange(from, to, slice).scrollIntoView());
+  editor.view.focus();
+}
+
+/** `[text](url)` and `![alt](url)` addresses in a text. */
+const urlsIn = (md: string) => [...md.matchAll(/\]\(<?([^)\s>]+)/g)].map((m) => m[1]!);
+
+/** Web addresses and picture paths that were in the original but are not in the rewrite. */
+export function droppedUrls(original: string, rewritten: string): string[] {
+  const kept = new Set(urlsIn(rewritten));
+  const bare = (md: string) => [...md.matchAll(/https?:\/\/[^\s)>\]]+/g)].map((m) => m[0]);
+  const keptBare = new Set(bare(rewritten));
+  return [...new Set([...urlsIn(original).filter((u) => !kept.has(u) && !keptBare.has(u)), ...bare(original).filter((u) => !keptBare.has(u) && !kept.has(u))])];
+}
 
 /**
  * Writing assistant for a note: rewrites the selection (or the whole note) with the
@@ -51,14 +90,17 @@ export function NoteAssist({ editor, enabled, saveVersion }: { editor: Editor; e
     setOpen(false);
     const { from, to, empty } = editor.state.selection;
     const range = empty ? null : { from, to };
-    const text = range ? editor.state.doc.textBetween(from, to, "\n\n") : markdownOf(editor);
+    const text = range ? markdownOfRange(editor, from, to) : markdownOf(editor);
+    const $from = editor.state.doc.resolve(from);
+    const inline = !!range && $from.parent.isTextblock && $from.sameParent(editor.state.doc.resolve(to));
+    const code = !!range && !!$from.parent.type.spec.code;
     if (!text.trim()) return toast("Write something first, or select a passage");
     anchor.current = range;
     setBusy(style);
     try {
       const r = await api.rewriteNote(text, style);
       if (r.text.trim() === text.trim()) toast("Nothing to change — it already reads well");
-      else setResult({ ...r, original: text, range });
+      else setResult({ ...r, original: text, range, inline, code });
     } catch (e) {
       toast.error((e as Error).message);
     } finally {
@@ -70,7 +112,7 @@ export function NoteAssist({ editor, enabled, saveVersion }: { editor: Editor; e
   const unchanged = (r: Result) => {
     if (!r.range) return markdownOf(editor) === r.original;
     const a = anchor.current;
-    return !!a && a.from < a.to && editor.state.doc.textBetween(a.from, a.to, "\n\n") === r.original;
+    return !!a && a.from < a.to && markdownOfRange(editor, a.from, a.to) === r.original;
   };
 
   const accept = async () => {
@@ -82,8 +124,11 @@ export function NoteAssist({ editor, enabled, saveVersion }: { editor: Editor; e
       return setResult(null);
     }
     const a = anchor.current;
-    if (result.range && a) editor.chain().focus().insertContentAt({ from: a.from, to: a.to }, result.text).run();
-    else editor.chain().focus().setContent(result.text, true).run();
+    if (result.range && a) {
+      // parsed as Markdown, so links, bold and code come back as formatting
+      if (result.inline && !result.code) insertInline(editor, a.from, a.to, result.text);
+      else editor.chain().focus().insertContentAt({ from: a.from, to: a.to }, result.code ? { type: "text", text: result.text } : result.text).run();
+    } else editor.chain().focus().setContent(result.text, true).run();
     toast.success("Applied — the previous text is in History");
     setResult(null);
   };
@@ -107,6 +152,11 @@ export function NoteAssist({ editor, enabled, saveVersion }: { editor: Editor; e
         {result && (
           <div className="rewrite-review">
             <h3>Review the rewrite · {STYLES.find(([k]) => k === result.style)?.[1]}</h3>
+            {droppedUrls(result.original, result.text).length > 0 && (
+              <div className="alert-strip" style={{ margin: "0 0 10px" }}>
+                <AlertTriangle /> The rewrite dropped {droppedUrls(result.original, result.text).length === 1 ? "a link or picture address" : "link or picture addresses"} that was in your text ({droppedUrls(result.original, result.text).join(", ")}). Accepting would lose {droppedUrls(result.original, result.text).length === 1 ? "it" : "them"}.
+              </div>
+            )}
             {result.new_numbers.length > 0 && (
               <div className="alert-strip" style={{ margin: "0 0 10px" }}>
                 <AlertTriangle /> The rewrite contains numbers that weren’t in your text ({result.new_numbers.join(", ")}). Check before accepting.
@@ -114,7 +164,7 @@ export function NoteAssist({ editor, enabled, saveVersion }: { editor: Editor; e
             )}
             <div className="compare">
               <section>
-                <div className="section-label">Your text · removed words struck through</div>
+                <div className="section-label">Your text · removed words struck through (shown as Markdown, so formatting changes show too)</div>
                 <pre>
                   {wordDiff(result.original, result.text).map((p, i) =>
                     p.kind === "add" ? null : (

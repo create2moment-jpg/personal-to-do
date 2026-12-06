@@ -125,6 +125,7 @@ class NoteOut(Out):
     created_at: datetime
     updated_at: datetime
     links_updated: int = 0  # after a rename: other notes whose [[links]] were updated
+    links_locked: int = 0  # ... and locked notes that still link to the old title
     rev: int = 0  # revision to send back as base_rev when saving
     locked: bool = False  # encrypted with the lock password
     sealed: bool = False  # locked and not unlocked now: body is not sent
@@ -415,6 +416,7 @@ class MeetingOut(BaseModel):
     people: list[str]
     series_default_status: str | None
     cadence: str | None
+    source_cancelled: bool = False  # cancelled in the calendar file; kept with your notes
 
 
 class MeetingUpdate(BaseModel):
@@ -508,6 +510,7 @@ class RemovableMeetingOut(BaseModel):
     id: str
     title: str
     start_at: datetime
+    keeps_notes: bool = False  # you annotated it: it is marked cancelled, not removed
 
 
 class IcsImportOut(BaseModel):
@@ -519,6 +522,7 @@ class IcsImportOut(BaseModel):
     window_start: datetime
     window_end: datetime
     removable: list[RemovableMeetingOut] = []
+    marked_cancelled: int = 0
 
 
 class NamedOut(Out):

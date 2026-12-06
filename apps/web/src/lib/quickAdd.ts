@@ -2,6 +2,9 @@ import { toast } from "sonner";
 import { api } from "./api";
 import { invalidateTasks, invalidateTime, queryClient } from "./queries";
 import type { Task } from "./types";
+import type { ViewId } from "./ui-store";
+import { isoDay, relativeDay } from "./util";
+import { errorText } from "./errors";
 
 export interface AddDefaults {
   /** Day to plan the task on when the text names none (the column or day it was typed into). */
@@ -32,7 +35,18 @@ export async function quickAdd(text: string, defaults: AddDefaults = {}): Promis
     invalidateTasks();
     return task;
   } catch (e) {
-    toast.error((e as Error).message);
+    toast.error(errorText(e));
     return null;
   }
+}
+
+/**
+ * Where an added task ended up, when that is not the list it was typed into (an add row on the
+ * backlog whose text said "@tomorrow", a day column whose text named another day): the row would
+ * otherwise clear and the task seem to vanish.
+ */
+export function whereItWent(task: Task, defaults: AddDefaults): { label: string; view: ViewId } | null {
+  const day = task.scheduled_date;
+  if (!day || day === defaults.scheduled_date) return null;
+  return { label: `Added to ${relativeDay(day)}`, view: day === isoDay() ? "today" : "upcoming" };
 }

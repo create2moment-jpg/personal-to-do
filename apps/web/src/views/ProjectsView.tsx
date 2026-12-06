@@ -13,6 +13,7 @@ import { invalidateTasks, keys, useTaskCount, useTasks, useToggleDone } from "..
 import type { Project } from "../lib/types";
 import { useUi } from "../lib/ui-store";
 import "../styles/planning.css";
+import { errorText } from "../lib/errors";
 
 const COLORS = ["#6366f1", "#0ea5e9", "#10b981", "#f59e0b", "#ef4444", "#d946ef", "#64748b"];
 
@@ -73,13 +74,13 @@ export function ProjectsView() {
               setEmoji(null);
               setCreating(false);
             } catch (err) {
-              toast.error((err as Error).message);
+              toast.error(errorText(err));
             }
           }}
         >
           <EmojiPicker value={emoji} onChange={setEmoji} label="Project emoji" />
           <input className="input" style={{ flex: 2, minWidth: 200 }} placeholder="Project name" value={name} onChange={(e) => setName(e.target.value)} autoFocus required />
-          <input className="input" style={{ flex: 1, minWidth: 140 }} placeholder="Area (e.g. Engineering)" value={area} onChange={(e) => setArea(e.target.value)} list="areas" />
+          <input className="input" style={{ flex: 1, minWidth: 140 }} placeholder="Area (e.g. Work, Home)" value={area} onChange={(e) => setArea(e.target.value)} list="areas" />
           <datalist id="areas">
             {areas.map((a) => (
               <option key={a} value={a} />
@@ -160,7 +161,8 @@ const ProjectDetail = forwardRef<HTMLElement, { project: Project; areas: string[
   const [area, setArea] = useState(project.area ?? "");
   const [confirming, setConfirming] = useState(false);
   const where = { project_id: project.id, top_level: true };
-  const { data: tasks = [] } = useTasks({ ...where, limit: 500 });
+  const [limit, setLimit] = useState(500);
+  const { data: tasks = [] } = useTasks({ ...where, limit });
   const { data: total = tasks.length } = useTaskCount(where);
   const sorted = [...tasks].sort((a, b) => Number(a.status === "done") - Number(b.status === "done") || a.priority - b.priority);
   const archived = project.status === "archived";
@@ -177,7 +179,7 @@ const ProjectDetail = forwardRef<HTMLElement, { project: Project; areas: string[
       if (ok) toast.success(ok);
       return true;
     } catch (err) {
-      toast.error((err as Error).message);
+      toast.error(errorText(err));
       setName(project.name);
       setArea(project.area ?? "");
       return false;
@@ -243,6 +245,11 @@ const ProjectDetail = forwardRef<HTMLElement, { project: Project; areas: string[
           <TaskCard key={t.id} task={t} onOpen={ui.openTask} onToggleDone={toggleDone} showSchedule />
         ))}
         {sorted.length === 0 && <div className="faint">No tasks yet.</div>}
+        {tasks.length < total && (
+          <button className="btn show-more" onClick={() => setLimit((l) => l + 500)}>
+            Show {Math.min(500, total - tasks.length)} more · {tasks.length} of {total}
+          </button>
+        )}
       </div>
       <ConfirmDialog
         open={confirming}

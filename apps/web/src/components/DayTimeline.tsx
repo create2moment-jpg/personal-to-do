@@ -7,6 +7,7 @@ import { invalidateTasks } from "../lib/queries";
 import type { Task, TimeboxProposal, TimeSpan } from "../lib/types";
 import { useUi } from "../lib/ui-store";
 import { cx, formatMinutes, isoDay, workspaceMinutes } from "../lib/util";
+import { errorText } from "../lib/errors";
 
 const SNAP = 15;
 const toMin = (hhmm: string) => {
@@ -62,7 +63,7 @@ export function DayTimeline({ day }: { day: string }) {
       await api.timebox(taskId, day, start);
       refresh();
     } catch (e) {
-      toast.error((e as Error).message);
+      toast.error(errorText(e));
     }
   };
   const minuteAt = (clientX: number) => {
@@ -76,7 +77,7 @@ export function DayTimeline({ day }: { day: string }) {
       if (p.placements.length === 0) toast.info(tl.unboxed.length ? "None of the remaining tasks fits into the free time left today" : "Every task on this day already has a time");
       else setProposal(p);
     } catch (e) {
-      toast.error((e as Error).message);
+      toast.error(errorText(e));
     }
   };
   const apply = async () => {
@@ -87,7 +88,7 @@ export function DayTimeline({ day }: { day: string }) {
       setProposal(null);
       refresh();
     } catch (e) {
-      toast.error((e as Error).message);
+      toast.error(errorText(e));
     }
   };
 

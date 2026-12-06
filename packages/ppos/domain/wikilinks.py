@@ -106,10 +106,15 @@ def rename_links(body: str, old_title: str, new_title: str) -> tuple[str, int]:
     return "".join(parts), count
 
 
-def retarget_links(body: str, resolve: Callable[[str], str | None]) -> str:
+def retarget_links(
+    body: str,
+    resolve: Callable[[str], str | None],
+    label: Callable[[str], str] | None = None,
+) -> str:
     """Point links at other names: ``resolve(target)`` is the new target text, or None to keep it.
 
-    The link keeps showing what it showed (the old target becomes the alias) and a heading stays.
+    The link keeps showing what it showed (the old target becomes the alias; ``label`` can give
+    a shorter text for it, e.g. a path link shown as its file name) and a heading stays.
     Inside a table row the alias separator is written ``\\|``.
     """
     code = _code_ranges(body)
@@ -123,7 +128,7 @@ def retarget_links(body: str, resolve: Callable[[str], str | None]) -> str:
         if new is None or new == target:
             parts.append(m.group(0))
             continue
-        shown = alias or target
+        shown = alias or (label(target) if label else target)
         line = body[body.rfind("\n", 0, m.start()) + 1 : m.start()]
         in_table = _ESC_PIPE in m.group(2) or line.lstrip().startswith("|")
         sep = _ESC_PIPE if in_table else "|"

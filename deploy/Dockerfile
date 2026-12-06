@@ -23,5 +23,5 @@ RUN pip install --no-cache-dir --require-hashes -r requirements.lock \
 COPY --from=web /app/apps/web/dist apps/web/dist
 USER ppos
 EXPOSE 8765
-HEALTHCHECK --interval=30s --timeout=3s CMD python -c "import urllib.request,sys; urllib.request.urlopen('http://127.0.0.1:8765/api/health'); sys.exit(0)"
+HEALTHCHECK --interval=30s --timeout=3s CMD python -c "import urllib.request,sys; urllib.request.urlopen('http://127.0.0.1:8765/healthz'); sys.exit(0)"
 CMD ["ppos", "serve"]

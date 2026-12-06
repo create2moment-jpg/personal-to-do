@@ -43,4 +43,34 @@
 /* Meeting rows: the same slots on every row, so call rows (with a delete icon) line up with the rest */
 .meeting-row .m-actions { justify-content: flex-end; }
 .meeting-row .m-stars-slot { min-width: 6.4rem; display: inline-flex; justify-content: flex-end; }
-.meeting-row .m-icons { min-width: 4.2rem; display: inline-flex; justify-content: flex-end; gap: 0.15rem; }
+.meeting-row .m-icons { min-width: 4.2rem; display: inline-flex; justify-content: flex-start; gap: 0.15rem; }
+
+/* assistant: evidence behind each claim */
+.answer-evidence { margin: 0.5rem 0 0; font-size: 0.85rem; }
+.answer-evidence summary { cursor: pointer; color: var(--text-2, inherit); }
+.answer-evidence ul { list-style: none; margin: 0.4rem 0 0; padding: 0; display: grid; gap: 0.5rem; }
+.answer-evidence li { display: grid; gap: 0.15rem; padding-left: 0.6rem; border-left: 2px solid var(--border, #ccc); }
+.answer-evidence li.bad { border-left-color: var(--warn, #b45309); }
+.answer-evidence .ae-src { display: block; opacity: 0.85; }
+.answer-evidence .ae-why { font-size: 0.8rem; }
+
+/* meetings: cancelled in the calendar file (kept because you annotated them) */
+.meeting-row.cancelled { opacity: 0.7; border-left-color: var(--border-strong); }
+.meeting-row.cancelled .m-title > span:first-of-type { text-decoration: line-through; }
+.chip.warn { background: color-mix(in srgb, var(--yellow) 22%, transparent); color: var(--text-2); }
+
+/* phone width: titles wrap, the controls drop to their own line, nothing is clipped */
+@media (max-width: 640px) {
+  .page-head { flex-direction: column; align-items: stretch; gap: 0.75rem; }
+  .page-head-actions { flex-wrap: wrap; }
+  .meeting-row { grid-template-columns: auto minmax(0, 1fr); gap: 0.4rem 0.7rem; }
+  .meeting-row .m-title span { white-space: normal; overflow: visible; }
+  .meeting-row .m-actions { grid-column: 1 / -1; flex-wrap: wrap; justify-content: space-between; gap: 0.4rem; }
+  .meeting-row .m-stars-slot { min-width: 0; }
+  .meeting-row .m-icons { min-width: 0; }
+  .people-layout { height: auto; min-height: 100vh; }
+  .people-list { max-height: 45vh; }
+  .people-items { padding-bottom: 2rem; }
+  .person-page { padding: 1rem 1rem 4rem; }
+  .person-meetings li { grid-template-columns: 1fr auto; }
+}

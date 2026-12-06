@@ -29,11 +29,12 @@ export function Sidebar({ view }: { view: ViewId }) {
     const Icon = n.icon;
     const target = DROP_TARGETS[n.id];
     return (
-      <button
+      <a
         key={n.id}
+        href={`#/${n.id}`}
+        draggable={false}
         {...(target ? dropProps(target, (o) => setOver(o ? n.id : null), (pageId) => pageId && ui.navigate("book", pageId)) : {})}
         className={cx("nav-item", active && "active", n.phase && "later", over === n.id && "drop-over")}
-        onClick={() => ui.navigate(n.id)}
         title={n.phase ? `Coming in ${n.phase}` : n.shortcut ? `${n.label} · ${n.shortcut}` : n.label}
         aria-current={active ? "page" : undefined}
       >
@@ -41,7 +42,7 @@ export function Sidebar({ view }: { view: ViewId }) {
         <Icon />
         <span>{n.label}</span>
         {n.phase ? <span className="soon">Soon</span> : counts[n.id] ? <span className="count">{counts[n.id]}</span> : null}
-      </button>
+      </a>
     );
   };
 

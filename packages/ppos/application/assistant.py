@@ -12,6 +12,7 @@ import logging
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, tzinfo
+from typing import Any
 
 from ppos.ai.output import clean_improved
 from ppos.ai.runtime import AIRuntime
@@ -29,6 +30,7 @@ from ppos.domain.assistant import (
     rrf,
     strip_think,
 )
+from ppos.domain.career import EVIDENCE_KINDS
 from ppos.domain.documents import DocStatus
 from ppos.domain.grounding import Sentence
 from ppos.domain.meetings import Attendance, Meeting, MeetingSeries
@@ -62,9 +64,47 @@ _MEETING_WORDS = frozenset(
     {"meet", "met", "meeting", "meetings", "call", "calls", "sync", "talk", "talked", "spoke"}
 )
 _REVIEW_WORDS = frozenset({"review", "reviews", "retro", "retrospective"})
-_GENERIC = _GOAL_WORDS | _MEETING_WORDS | _REVIEW_WORDS | {"last", "recent", "latest", "next"}
+_BLOCKED_WORDS = frozenset({"blocked", "blocker", "blockers", "stuck", "waiting"})
+_OPEN_WORDS = frozenset({"progress", "overdue", "late", "doing", "ongoing"})
+_SKILL_WORDS = frozenset(
+    {"skill", "skills", "weakest", "strongest", "gap", "gaps", "level", "levels"}
+)
+_EVIDENCE_WORDS = frozenset({"evidence", "achievement", "achievements", "strength", "strengths"})
+_GENERIC = (
+    _GOAL_WORDS
+    | _MEETING_WORDS
+    | _REVIEW_WORDS
+    | _BLOCKED_WORDS
+    | _OPEN_WORDS
+    | _SKILL_WORDS
+    | _EVIDENCE_WORDS
+    | {"last", "recent", "latest", "next", "week", "month", "today", "yesterday", "tasks", "task"}
+)
 MEETING_LOOKBACK_DAYS = 365
 MEETING_LOOKAHEAD_DAYS = 60
+
+
+def time_window(question: str, today: date) -> tuple[date, date, str] | None:
+    """ "last week", "this month", "yesterday" … → (first day, last day, label); None if absent."""
+    q = question.lower()
+    monday = today - timedelta(days=today.weekday())
+    if "last week" in q or "past week" in q:
+        return monday - timedelta(days=7), monday - timedelta(days=1), "last week"
+    if "this week" in q:
+        return monday, monday + timedelta(days=6), "this week"
+    if "yesterday" in q:
+        y = today - timedelta(days=1)
+        return y, y, "yesterday"
+    if "today" in q:
+        return today, today, "today"
+    first = today.replace(day=1)
+    if "last month" in q or "past month" in q:
+        end = first - timedelta(days=1)
+        return end.replace(day=1), end, "last month"
+    if "this month" in q:
+        nxt = (first + timedelta(days=32)).replace(day=1)
+        return first, nxt - timedelta(days=1), "this month"
+    return None
 
 
 @dataclass
@@ -271,7 +311,7 @@ class AssistantService:
                 uow.embeddings.vectors(self._ai.embedding_model) if self._ai.embedding_model else []
             )
         keyword = [kk for kk in keyword if kk.split(":")[0] in SEARCHABLE]
-        records = self._records(terms)
+        records = self._records(terms, query)
         extra = [x.key for x in records]
         meaning: list[str] = []
         if vectors:
@@ -300,7 +340,7 @@ class AssistantService:
         return sources, bool(meaning)
 
     # -- your meetings, people, goals and reviews ----------------------------------------
-    def _records(self, terms: list[str]) -> list[_Record]:
+    def _records(self, terms: list[str], question: str = "") -> list[_Record]:
         """Meetings, people, goals and reviews that match the question, as citeable sources."""
         words = [t for t in terms if t not in _GENERIC]
         want_goals = bool(_GOAL_WORDS & set(terms))
@@ -319,6 +359,7 @@ class AssistantService:
 
         tz = self._tz()
         now = self._clock.now()
+        window = time_window(question, self._clock.today())
         found: list[tuple[float, _Record]] = []
         with self._uow() as uow:
             people = {p.id: p for p in uow.people.find()}
@@ -344,7 +385,7 @@ class AssistantService:
             role, points = profiles[pid]
             mine = sorted((m for m in meetings if pid in m.people_ids), key=lambda m: m.start_at)
             past = [m for m in mine if m.start_at <= now and _attended(m, series)]
-            ahead = [m for m in mine if m.start_at > now]
+            ahead = [m for m in mine if m.start_at > now and not m.source_cancelled]
             sc = score(p.name, f"{role} {points}")
             if sc <= 0:
                 continue
@@ -373,9 +414,15 @@ class AssistantService:
             sc = score(m.title, body)
             if any(i in asked for i in m.people_ids):
                 sc += 2.0
-            if sc <= 0 and not want_meetings:
+            in_window = False
+            if window is not None:
+                d = m.start_at.astimezone(tz).date()
+                in_window = window[0] <= d <= window[1] and bool(m.note.strip() or want_meetings)
+                if in_window:
+                    sc += 1.5
+            if sc <= 0 and not want_meetings and not in_window:
                 continue
-            if sc <= 0 and words:
+            if sc <= 0 and words and not in_window:
                 continue  # a specific name/topic was asked for; don't list unrelated meetings
             when = "upcoming" if m.start_at > now else _attended_word(m, series)
             text = f"Meeting ({when}) on {day(m.start_at)}, {m.duration_minutes} min: {m.title}."
@@ -419,6 +466,7 @@ class AssistantService:
                     text += f" {name}: {val.strip()}"
             found.append((sc, _record("review", r.id, label, text, f"reviews/{r.id}")))
 
+        self._structured_records(found, words, terms, window, question, tz, score)
         found.sort(key=lambda x: -x[0])
         per_kind: dict[str, int] = {}
         out: list[_Record] = []
@@ -428,6 +476,113 @@ class AssistantService:
             per_kind[rec.source.kind] = per_kind.get(rec.source.kind, 0) + 1
             out.append(rec)
         return out[:12]
+
+    def _structured_records(
+        self,
+        found: list[tuple[float, _Record]],
+        words: list[str],
+        terms: list[str],
+        window: tuple[date, date, str] | None,
+        question: str,
+        tz: Any,
+        score: Callable[[str, str, float], float],
+    ) -> None:
+        """Task status (blocked, in progress, overdue), skills, career evidence and notes
+        written in a time window — so questions about them have something to cite."""
+        tset = set(terms)
+        want_blocked = bool(_BLOCKED_WORDS & tset)
+        want_open = bool(_OPEN_WORDS & tset)
+        want_skills = bool(_SKILL_WORDS & tset)
+        want_evidence = bool(_EVIDENCE_WORDS & tset)
+        today = self._clock.today()
+        with self._uow() as uow:
+            tasks = []
+            if want_blocked or want_open:
+                wanted = ((TaskStatus.BLOCKED,) if want_blocked else ()) + (
+                    (TaskStatus.IN_PROGRESS,) if want_open else ()
+                )
+                tasks = uow.tasks.find(TaskQuery(statuses=wanted, limit=40))
+                if "overdue" in tset or "late" in tset:
+                    tasks += [
+                        t
+                        for t in uow.tasks.find(TaskQuery(order="due", limit=200))
+                        if t.due_date and t.due_date < today and t.status != TaskStatus.DONE
+                    ]
+            skills = uow.skills.all() if want_skills else []
+            ratings = uow.skills.ratings() if want_skills else []
+            facts = (
+                [f for k in EVIDENCE_KINDS for f in uow.facts.find(kind=k, status="accepted")]
+                if want_evidence
+                else []
+            )
+            notes = (
+                [
+                    n
+                    for n in uow.notes.find(NoteQuery(limit=300))
+                    if not n.locked and window[0] <= n.updated_at.astimezone(tz).date() <= window[1]
+                ]
+                if window is not None
+                else []
+            )
+        seen: set[str] = set()
+        for t in tasks:
+            if t.id in seen:
+                continue
+            seen.add(t.id)
+            text = f"Task ({t.status.value}): {t.title}."
+            if t.due_date:
+                text += f" Due {t.due_date.isoformat()}."
+            for extra in (t.description, t.notes):
+                if extra.strip():
+                    text += f" {extra.strip()}"
+            found.append(
+                (
+                    3.0 + score(t.title, text, 0.0),
+                    _record("task", t.id, t.title, text, f"task/{t.id}"),
+                )
+            )
+        latest: dict[str, int] = {}
+        for r in sorted(ratings, key=lambda r: r.rated_at):
+            latest[r.skill_id] = r.level
+        for s in skills:
+            lvl = latest.get(s.id)
+            text = (
+                f"Skill {s.name} ({s.category}): "
+                + (f"level {lvl}" if lvl else "not rated yet")
+                + (f", target level {s.target_level}" if s.target_level else "")
+                + "."
+            )
+            gap = (s.target_level - lvl) if lvl and s.target_level else 0
+            if gap > 0:
+                text += f" {gap} level{'s' if gap != 1 else ''} below target."
+            found.append(
+                (
+                    2.0 + gap + score(s.name, text, 0.0),
+                    _record("skill", s.id, s.name, text, "skills"),
+                )
+            )
+        for f in facts:
+            found.append(
+                (
+                    2.0 + score(f.statement, f.note, 0.0),
+                    _record(
+                        "evidence",
+                        f.id,
+                        f.statement[:80],
+                        f"Accepted {f.kind}: {f.statement}",
+                        "career",
+                    ),
+                )
+            )
+        for n in notes:
+            when = n.updated_at.astimezone(tz).date().isoformat()
+            text = f"Note updated {when}: {n.title or 'Untitled'}. {n.body}"
+            found.append(
+                (
+                    2.0 + score(n.title, n.body, 0.0),
+                    _record("note", n.id, n.title or "Untitled note", text, f"notes/{n.id}"),
+                )
+            )
 
     def _load(self, keys: list[str]) -> list[Source]:
         out: list[Source] = []
@@ -490,7 +645,13 @@ class AssistantService:
             {"question": question, "sources": block, "today": self._clock.today().isoformat()},
         )
         answer = strip_think(text)
-        check = check_answer(answer, len(sources), [f"{s.title} {s.text}" for s in sources])
+        with self._uow() as uow:
+            people = frozenset(
+                w.lower() for p in uow.people.find() for w in p.name.replace("-", " ").split()
+            )
+        check = check_answer(
+            answer, len(sources), [f"{s.title}\n{s.text}" for s in sources], people
+        )
         with self._uow() as uow:
             uow.audit.record(
                 "assistant",

@@ -35,6 +35,21 @@ IMPORT_PAST_DAYS = 30
 IMPORT_FUTURE_DAYS = 120
 
 
+def annotated(m: Meeting, *, with_people: bool = True) -> bool:
+    """You wrote something on it, so it is never hidden or deleted, only marked cancelled.
+
+    Occurrences of a series you created get the series' people and topic automatically,
+    so for those only what you wrote on the occurrence itself counts (``with_people=False``).
+    """
+    return bool(
+        m.rating is not None
+        or m.note.strip()
+        or m.status is not None
+        or m.attended_minutes is not None
+        or (with_people and (m.topic_id or m.people_ids))
+    )
+
+
 @dataclass
 class ImportResult:
     events: int
@@ -47,6 +62,7 @@ class ImportResult:
     # Future, untouched meetings from this same file name that the new file no longer
     # lists. They are only removed when the caller confirms (remove_missing=True).
     removable: list[Meeting] = field(default_factory=list)
+    marked_cancelled: int = 0  # annotated meetings kept but shown as cancelled
 
 
 @dataclass
@@ -131,8 +147,11 @@ class MeetingService:
         """Add and refresh meetings from a calendar file.
 
         Nothing is ever removed silently: meetings that vanished from the same file
-        name are only listed (``removable``) unless ``remove_missing`` is set, and
-        even then only future meetings you have not touched are removed.
+        name are only listed (``removable``) unless ``remove_missing`` is set. Even
+        then only future meetings are touched: ones you have not annotated are removed,
+        ones with your notes/people/rating are kept and shown as cancelled. Events the
+        file marks STATUS:CANCELLED are marked cancelled right away (notes kept), and a
+        moved meeting (same UID, new time) is updated in place.
         """
         now = self._clock.now()
         start = now - timedelta(days=IMPORT_PAST_DAYS)
@@ -143,7 +162,7 @@ class MeetingService:
             for s in series:
                 uow.meetings.upsert_series(s.series_key, s.title, s.cadence)
             for ev in events:
-                is_new = uow.meetings.upsert_imported(
+                outcome = uow.meetings.upsert_imported(
                     Meeting(
                         id=new_id(),
                         source="ics",
@@ -155,17 +174,23 @@ class MeetingService:
                         all_day=ev.all_day,
                         location=ev.location,
                         organizer=ev.organizer,
+                        source_cancelled=ev.cancelled,
                         created_at=now,
                         updated_at=now,
                     ),
                     import_source=filename,
                 )
-                created += is_new
-                updated += not is_new
-            removable = uow.meetings.missing_from_import(
+                created += outcome == "created"
+                updated += outcome == "updated"
+            gone = uow.meetings.missing_from_import(
                 filename, {e.external_key for e in events if e.external_key}, now, end
             )
-            cancelled = uow.meetings.cancel([m.id for m in removable]) if remove_missing else 0
+            hide = [m for m in gone if not annotated(m)]
+            keep = [m for m in gone if annotated(m)]
+            cancelled = marked = 0
+            if remove_missing:
+                cancelled = uow.meetings.cancel([m.id for m in hide])
+                marked = uow.meetings.mark_source_cancelled([m.id for m in keep])
             uow.meetings.record_import(filename, (start, end), len(events), len(series))
             uow.audit.record(
                 "calendar",
@@ -177,7 +202,8 @@ class MeetingService:
                     "events": len(events),
                     "created": created,
                     "cancelled": cancelled,
-                    "removable": len(removable),
+                    "removable": len(gone),
+                    "marked_cancelled": marked,
                 },
             )
             uow.commit()
@@ -189,7 +215,8 @@ class MeetingService:
             len(series),
             start,
             end,
-            removable=[] if remove_missing else removable,
+            removable=[] if remove_missing else gone,
+            marked_cancelled=marked,
         )
 
     # ---------------------------------------------------------------- calls / edits
@@ -348,27 +375,35 @@ class MeetingService:
             assert out is not None
             return out
 
-    def end_series(self, key: str) -> int:
-        """Stop a series you created: future occurrences are removed, history is kept."""
+    def end_series(self, key: str) -> tuple[int, int]:
+        """Stop a series you created. Returns (removed, kept).
+
+        Future occurrences are removed, except ones with your notes, people or a rating:
+        those stay as one-off meetings. History is kept.
+        """
         today, now = self._clock.today(), self._clock.now()
         with self._uow() as uow:
             s, plan = self._app_series(uow, key)
-            occurrences = uow.meetings.occurrences(key)
+            occurrences = [m for m in uow.meetings.occurrences(key) if not m.cancelled]
             past = [m for m in occurrences if m.start_at < now]
-            for m in occurrences:
-                if m.start_at >= now:
-                    uow.meetings.delete(m.id)
-            removed = len(occurrences) - len(past)
-            if past:
+            future = [m for m in occurrences if m.start_at >= now]
+            kept = [m for m in future if annotated(m, with_people=False)]
+            for m in future:
+                if m not in kept:
+                    uow.meetings.delete(m.id)  # an unannotated future occurrence is just a slot
+            removed = len(future) - len(kept)
+            if past or kept:
                 r = plan.recurrence
                 ended = Recurrence(r.freq, r.interval, r.weekdays, until=today - timedelta(days=1))
                 new_plan = SeriesPlan.from_dict(plan.to_dict() | {"recurrence": ended.to_dict()})
                 uow.meetings.set_series_plan(key, s.title, ended.describe(), new_plan.to_dict())
             else:
                 uow.meetings.delete_series(key)
-            uow.audit.record("meeting_series", key, "end", details={"removed": removed})
+            uow.audit.record(
+                "meeting_series", key, "end", details={"removed": removed, "kept": len(kept)}
+            )
             uow.commit()
-            return removed
+            return removed, len(kept)
 
     def top_up_series(self) -> int:
         """Keep open-ended series you created filled up to the planning horizon."""
@@ -520,12 +555,20 @@ class MeetingService:
                 raise ValidationError(
                     "imported meetings can't be deleted; mark them as skipped instead"
                 )
-            if m.series_key:  # one occurrence of a series you created: cancel just this one
-                m.cancelled, m.updated_at = True, self._clock.now()
-                uow.meetings.update(m)
-            else:
-                uow.meetings.delete(meeting_id)
+            # hidden, not erased: Undo brings back this very record (notes, people, status)
+            m.cancelled, m.updated_at = True, self._clock.now()
+            uow.meetings.update(m)
             uow.audit.record("meeting", meeting_id, "delete")
+            uow.commit()
+
+    def restore(self, meeting_id: str) -> None:
+        """Bring back a meeting deleted with ``delete`` (undo)."""
+        with self._uow() as uow:
+            m = self._require(uow, meeting_id)
+            if m.source != "manual":
+                raise ValidationError("only meetings you added can be restored")
+            uow.meetings.restore(meeting_id)
+            uow.audit.record("meeting", meeting_id, "restore")
             uow.commit()
 
     def update_series(self, key: str, changes: Mapping[str, Any]) -> MeetingSeries:

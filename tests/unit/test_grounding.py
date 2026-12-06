@@ -15,7 +15,8 @@ def test_one_citation_no_longer_grounds_a_whole_answer() -> None:
     chk = check_answer(FABRICATED, 8, SRC)
     assert chk.cited == [1] and chk.invalid == []
     assert not chk.grounded and chk.uncited == 1
-    assert [s.status for s in chk.sentences] == ["cited", "uncited"]
+    # "adopt" is not what the task says, so even the cited sentence is flagged now
+    assert [s.status for s in chk.sentences] == ["unsupported", "uncited"]
     assert "".join(s.text for s in chk.sentences) == FABRICATED  # nothing is lost
 
 
@@ -73,3 +74,17 @@ def test_review_draft_drops_bullets_unrelated_to_what_they_cite() -> None:
     ]
     assert checked.sections["challenges"] == []
     assert sum("does not match" in r for _, r in checked.dropped) == 2
+
+
+def test_a_done_status_in_the_source_backs_a_claim_that_it_is_done() -> None:
+    # "done" is filler in ordinary prose but a verdict word here: the record's own label must count
+    src = [
+        "Benchmark BM25 vs. hybrid retrieval on the eval set\n"
+        "Task (done): Benchmark BM25 vs. hybrid retrieval on the eval set."
+    ]
+    assert supported("Task (done): Benchmark BM25 vs.", src)
+    assert supported("The benchmark is done.", src)
+    assert supported("You completed the BM25 benchmark.", src)
+    # and an open task still cannot be reported as done
+    open_src = ["Benchmark BM25\nTask (todo): Benchmark BM25."]
+    assert not supported("The benchmark is done.", open_src)

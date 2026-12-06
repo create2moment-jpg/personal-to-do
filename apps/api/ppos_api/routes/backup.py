@@ -6,24 +6,30 @@ directory, never in the source repository. A passphrase is used once and never s
 
 from __future__ import annotations
 
+import tempfile
+from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Header, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
+from ppos.infrastructure.api_token import token_path
 from ppos.infrastructure.backup import (
+    MAX_KEEP,
     BackupError,
     auto_backup_if_due,
+    auto_backups_beyond,
     auto_settings,
     backup_path,
     create_backup,
     list_backups,
     prune_auto_backups,
+    restore_into_running_app,
     set_auto_settings,
 )
 from ppos.infrastructure.backup_crypto import MIN_PASSPHRASE, BackupCryptoError
-from ppos.shared.errors import NotFoundError
+from ppos.shared.errors import ConflictError, NotFoundError, ValidationError
 from ppos_api.deps import ContainerDep
 
 router = APIRouter(prefix="/api/backup", tags=["backup"])
@@ -31,13 +37,18 @@ router = APIRouter(prefix="/api/backup", tags=["backup"])
 
 def _out(c: ContainerDep) -> dict[str, Any]:
     files = list_backups(c.settings)
+    newest = str(c.settings.backups_dir / files[0].name) if files else "<backup file>"
     return {
         "folder": str(c.settings.backups_dir),
         "last": _file(files[0]) if files else None,
         "count": len(files),
+        "auto_count": sum(1 for b in files if b.automatic),
         "backups": [_file(b) for b in files[:20]],
         "auto": auto_settings(c.settings),
-        "restore_command": "ppos restore <backup file> --force",
+        # the data folder this app really uses, so the command restores into the same one
+        "restore_command": (
+            f'ppos --data-dir "{c.settings.local_data_dir}" restore "{newest}" --force'
+        ),
     }
 
 
@@ -57,7 +68,14 @@ class BackupIn(BaseModel):
 
 class AutoIn(BaseModel):
     enabled: bool
-    keep: int = Field(default=7, ge=1, le=60)
+    keep: int = Field(default=7, ge=1, le=MAX_KEEP)
+    confirm_prune: bool = False  # you agreed to delete the older automatic backups
+
+
+class RestoreIn(BaseModel):
+    name: str
+    passphrase: str | None = Field(default=None, max_length=500)
+    confirm: bool = False
 
 
 @router.get("")
@@ -77,6 +95,12 @@ def back_up_now(body: BackupIn, c: ContainerDep) -> dict[str, Any]:
 
 @router.put("/auto")
 def set_auto(body: AutoIn, c: ContainerDep) -> dict[str, Any]:
+    doomed = auto_backups_beyond(c.settings, body.keep) if body.enabled else 0
+    if doomed and not body.confirm_prune:
+        raise ConflictError(
+            f"This will delete {doomed} older automatic backup{'s' if doomed != 1 else ''}. "
+            "Confirm to continue."
+        )
     set_auto_settings(c.settings, body.enabled, body.keep)
     if body.enabled:
         prune_auto_backups(c.settings, body.keep)
@@ -91,3 +115,58 @@ def download(name: str, c: ContainerDep) -> FileResponse:
     except BackupError as exc:
         raise NotFoundError("backup", name) from exc
     return FileResponse(path, media_type="application/octet-stream", filename=name)
+
+
+def _restore(
+    c: ContainerDep, request: Request, archive: Path, passphrase: str | None
+) -> dict[str, Any]:
+    result = restore_into_running_app(c.settings, archive, passphrase or None)
+    # this browser stays signed in: keep the token the running app uses, not the backup's
+    token = getattr(request.app.state, "api_token", None)
+    if token:
+        path = token_path(c.settings)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(str(token), encoding="utf-8")
+        path.chmod(0o600)
+    c.settings_service.reload()  # the app now reads the restored settings and lock state
+    c.locks.reload()
+    return {**result, **_out(c)}
+
+
+@router.post("/restore")
+def restore(body: RestoreIn, request: Request, c: ContainerDep) -> dict[str, Any]:
+    """Replace everything with a listed backup (a safety backup is made first)."""
+    if not body.confirm:
+        raise ValidationError("confirm that this replaces all current data")
+    try:
+        path = backup_path(c.settings, body.name)
+    except BackupError as exc:
+        raise NotFoundError("backup", body.name) from exc
+    return _restore(c, request, path, body.passphrase)
+
+
+MAX_UPLOAD_BYTES = 2 * 1024**3
+
+
+@router.post("/restore-upload")
+async def restore_upload(
+    request: Request,
+    c: ContainerDep,
+    x_backup_passphrase: str | None = Header(default=None, max_length=500),
+    x_confirm_restore: str | None = Header(default=None),
+) -> dict[str, Any]:
+    """Same as ``/restore`` for a backup file you pick from your computer (raw request body)."""
+    if x_confirm_restore != "yes":
+        raise ValidationError("confirm that this replaces all current data")
+    if int(request.headers.get("content-length") or 0) > MAX_UPLOAD_BYTES:
+        raise ValidationError("that file is too large to be a backup")
+    with tempfile.TemporaryDirectory(prefix="ppos-upload-") as tmp:
+        path = Path(tmp) / "upload.bin"
+        size = 0
+        with path.open("wb") as fh:
+            async for chunk in request.stream():
+                size += len(chunk)
+                if size > MAX_UPLOAD_BYTES:
+                    raise ValidationError("that file is too large to be a backup")
+                fh.write(chunk)
+        return _restore(c, request, path, x_backup_passphrase)

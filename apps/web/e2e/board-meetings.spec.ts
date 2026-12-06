@@ -79,8 +79,8 @@ test("meetings: add a recurring meeting with a custom duration, edit it, end it"
   const after = (await (await request.get("/api/meeting-series")).json()) as { title: string; plan: { minutes: number } }[];
   expect(after.find((s) => s.title === "E2E design sync")!.plan.minutes).toBe(70);
 
-  page.once("dialog", (d) => void d.accept());
-  await page.getByRole("button", { name: "End E2E design sync" }).click();
+  await page.getByRole("button", { name: "End E2E design sync" }).click(); // an in-app dialog, not the browser's confirm()
+  await page.getByRole("dialog", { name: /^End “E2E design sync”/ }).getByRole("button", { name: "End series" }).click();
   await expect(page.locator("[data-sonner-toast]", { hasText: "Series ended" })).toBeVisible();
 });
 

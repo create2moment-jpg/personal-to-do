@@ -72,6 +72,8 @@ class Settings(BaseSettings):
     # Never hand out the token cookie automatically, even on loopback: the page must be opened
     # through the pairing URL that `ppos serve` prints (see docs/threat-model.md).
     require_pairing: bool = False
+    # A second place for backups, outside the data folder (a disk failure then loses only one copy).
+    backup_dir: Path | None = None
     log_level: str = "INFO"
     # Local AI (Phase 5 slice). Off unless a provider and model are set.
     llm_provider: str = "none"  # none | ollama | openai_compatible
@@ -89,6 +91,11 @@ class Settings(BaseSettings):
     # Escape hatch for unusual layouts; never enable for real personal data.
     allow_data_dir_in_repo: bool = False
 
+    @field_validator("backup_dir", mode="after")
+    @classmethod
+    def _expand_backup(cls, value: Path | None) -> Path | None:
+        return value.expanduser().resolve() if value else None
+
     @field_validator("local_data_dir", mode="after")
     @classmethod
     def _expand(cls, value: Path) -> Path:
@@ -100,7 +107,8 @@ class Settings(BaseSettings):
 
     @property
     def backups_dir(self) -> Path:
-        return self.local_data_dir / "backups"
+        """PPOS_BACKUP_DIR (a USB drive, a synced folder) if set, else the data folder."""
+        return self.backup_dir if self.backup_dir else self.local_data_dir / "backups"
 
 
 def is_inside(child: Path, parent: Path) -> bool:

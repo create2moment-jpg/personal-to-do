@@ -85,11 +85,13 @@ def parse_ics(
     events: list[ImportedEvent] = []
     seen: set[str] = set()
     for occ in occurrences:
-        if str(occ.get("STATUS", "")).upper() == "CANCELLED":
+        cancelled = str(occ.get("STATUS", "")).upper() == "CANCELLED"
+        if not cancelled and str(occ.get("TRANSP", "")).upper() == "TRANSPARENT":
             continue
-        if str(occ.get("TRANSP", "")).upper() == "TRANSPARENT":
-            continue
-        if str(occ.get("X-MICROSOFT-CDO-BUSYSTATUS", "")).upper() in _FREE_STATUSES:
+        if (
+            not cancelled
+            and str(occ.get("X-MICROSOFT-CDO-BUSYSTATUS", "")).upper() in _FREE_STATUSES
+        ):
             continue
         dtstart = occ.decoded("DTSTART")
         start, all_day = _as_utc(dtstart, default_tz)
@@ -103,7 +105,13 @@ def parse_ics(
             all_day = True
             end = start + timedelta(hours=24)
         uid = _text(occ, "UID") or f"no-uid-{_text(occ, 'SUMMARY')}-{start.isoformat()}"
-        key = f"{uid}|{start.isoformat()}"
+        # a single event is its UID (so moving it updates it); an occurrence of a recurring
+        # event is UID + its original start (RECURRENCE-ID), which a move does not change
+        key = uid
+        if uid in recurring_uids:
+            rid = occ.get("RECURRENCE-ID")
+            original = _as_utc(occ.decoded("RECURRENCE-ID"), default_tz)[0] if rid else start
+            key = f"{uid}|{original.isoformat()}"
         if key in seen:
             continue
         seen.add(key)
@@ -123,6 +131,7 @@ def parse_ics(
                 all_day=all_day,
                 location=_text(occ, "LOCATION"),
                 organizer=str(org_name) if org_name else None,
+                cancelled=cancelled,
             )
         )
     series = [ImportedSeries(uid, t, c) for uid, (t, c) in recurring_uids.items()]

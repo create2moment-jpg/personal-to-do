@@ -30,6 +30,7 @@ import type {
   DocumentInfo,
   AiStatus,
   BackupStatus,
+  RestoreResult,
   Book,
   BookNode,
   Improvement,
@@ -70,6 +71,23 @@ import type {
 } from "./types";
 import type { BoardItem, BoardMeta, CardRef } from "./board";
 import type { LockStatus } from "./lock";
+import { friendlyMessage } from "./errors";
+
+/** What a vault import did (or, for a preview, would do). */
+export interface ImportReport {
+  created: string[];
+  updated: string[];
+  skipped: string[];
+  renamed: string[];
+  /** Edited here after the file was exported: left as they are. */
+  kept_local: string[];
+  /** Both sides differ and the file has no date to tell which is newer. */
+  conflicts: string[];
+  errors: string[];
+  attachments_skipped: number;
+  attachments_imported: number;
+  dry_run: boolean;
+}
 
 export class ApiError extends Error {
   /** Set on a 409 from a board save: the items as they are on the server now. */
@@ -92,7 +110,7 @@ async function apiError(res: Response): Promise<ApiError> {
     /* non-JSON error body */
   }
   if (res.status === 401) message = "Your session with the local app expired — reload the page.";
-  return new ApiError(res.status, message);
+  return new ApiError(res.status, friendlyMessage(message));
 }
 
 /** POST that answers newline-delimited JSON events; calls onEvent for each one. */
@@ -185,11 +203,12 @@ export const api = {
   taskCount: (params: TaskListParams = {}) => request<{ total: number }>("GET", `/api/tasks/count${taskQs({ ...params, limit: undefined, offset: undefined, order: undefined })}`),
   blockedIds: () => request<string[]>("GET", "/api/tasks/blocked-ids"),
   dependencies: (id: string) => request<string[]>("GET", `/api/tasks/${id}/dependencies`),
+  dependents: (id: string) => request<string[]>("GET", `/api/tasks/${id}/dependents`),
   addDependency: (id: string, dependsOn: string) => request<void>("PUT", `/api/tasks/${id}/dependencies/${dependsOn}`),
   removeDependency: (id: string, dependsOn: string) => request<void>("DELETE", `/api/tasks/${id}/dependencies/${dependsOn}`),
   task: (id: string) => request<Task>("GET", `/api/tasks/${id}`),
   createTask: (data: Partial<Task> & { title: string }) => request<Task>("POST", "/api/tasks", data),
-  updateTask: (id: string, changes: Partial<Task>) => request<Task>("PATCH", `/api/tasks/${id}`, changes),
+  updateTask: (id: string, changes: Partial<Task>, keepalive = false) => request<Task>("PATCH", `/api/tasks/${id}`, changes, keepalive),
   moveTask: (id: string, move: { status?: TaskStatus; scheduled_date?: string; unschedule?: boolean; position?: number }) =>
     request<Task>("POST", `/api/tasks/${id}/move`, move),
   deleteTask: (id: string) => request<void>("DELETE", `/api/tasks/${id}`),
@@ -211,7 +230,17 @@ export const api = {
   /** `base_rev` is the revision the edit is based on (a stale one is refused with 409); `snapshot` closes the version window. */
   updateNote: (id: string, changes: Partial<Note> & { snapshot?: boolean; base_rev?: number | null }, keepalive = false) =>
     request<Note>("PATCH", `/api/notes/${id}`, changes, keepalive),
-  deleteNote: (id: string) => request<void>("DELETE", `/api/notes/${id}`),
+  /** Moves the note to the trash (30 days). `ifEmpty`: only while it is still empty and untitled. */
+  deleteNote: (id: string, ifEmpty = false) => request<void>("DELETE", `/api/notes/${id}${ifEmpty ? "?if_empty=true" : ""}`),
+  deletedNotes: () => request<{ id: string; title: string; deleted_at: string }[]>("GET", "/api/notes/trash"),
+  restoreDeletedNote: (id: string) => request<Note>("POST", `/api/notes/trash/${id}/restore`),
+  purgeDeletedNote: (id: string) => request<void>("DELETE", `/api/notes/trash/${id}`),
+  /** Store a picture pasted or dropped into a note; the url goes into the note as ![](url). */
+  uploadNoteImage: async (file: Blob) => {
+    const res = await fetch("/api/notes/attachments", { method: "POST", body: file });
+    if (!res.ok) throw await apiError(res);
+    return (await res.json()) as { name: string; url: string };
+  },
   versions: (id: string) => request<NoteVersion[]>("GET", `/api/notes/${id}/versions`),
   restoreVersion: (id: string, v: number) => request<Note>("POST", `/api/notes/${id}/versions/${v}/restore`),
 
@@ -254,7 +283,8 @@ export const api = {
     request<{ meeting?: Meeting; series_key?: string; cadence?: string; title?: string }>("POST", "/api/meetings/schedule", body),
   editSeriesPlan: (key: string, changes: Partial<Omit<SeriesPlan, "first_day">> & { title?: string }) =>
     request<{ series_key: string; cadence: string; title: string }>("PATCH", `/api/meeting-series/${encodeURIComponent(key)}/plan`, changes),
-  endSeries: (key: string) => request<{ removed: number }>("DELETE", `/api/meeting-series/${encodeURIComponent(key)}`),
+  restoreMeeting: (id: string) => request<Meeting>("POST", `/api/meetings/${id}/restore`),
+  endSeries: (key: string) => request<{ removed: number; kept: number }>("DELETE", `/api/meeting-series/${encodeURIComponent(key)}`),
   updateSeries: (key: string, changes: Partial<Pick<MeetingSeries, "default_status" | "rating" | "notes">> & { topic?: string | null }) =>
     request<unknown>("PATCH", `/api/meeting-series/${encodeURIComponent(key)}`, changes),
   importCalendar: (filename: string, content: string, remove_missing = false) => request<IcsImportResult>("POST", "/api/calendar/import", { filename, content, remove_missing }),
@@ -293,7 +323,13 @@ export const api = {
   deletePerson: (id: string) => request<void>("DELETE", `/api/people/${id}`),
   backups: () => request<BackupStatus>("GET", "/api/backup"),
   backUpNow: (passphrase?: string) => request<BackupStatus & { created: string }>("POST", "/api/backup", { passphrase: passphrase || null }),
-  setAutoBackup: (enabled: boolean, keep: number) => request<BackupStatus>("PUT", "/api/backup/auto", { enabled, keep }),
+  setAutoBackup: (enabled: boolean, keep: number, confirm_prune = false) => request<BackupStatus>("PUT", "/api/backup/auto", { enabled, keep, confirm_prune }),
+  restoreBackup: (name: string, passphrase?: string) => request<RestoreResult>("POST", "/api/backup/restore", { name, passphrase: passphrase || null, confirm: true }),
+  restoreUpload: async (file: File, passphrase?: string) => {
+    const res = await fetch("/api/backup/restore-upload", { method: "POST", body: file, headers: { "X-Confirm-Restore": "yes", ...(passphrase ? { "X-Backup-Passphrase": passphrase } : {}) } });
+    if (!res.ok) throw await apiError(res);
+    return (await res.json()) as RestoreResult;
+  },
   prepNote: (id: string) => request<{ id: string; title: string }>("POST", `/api/people-overview/${id}/prep-note`),
   habits: () => request<HabitRow[]>("GET", "/api/habits"),
   addHabit: (name: string, cadence = "daily") => request<HabitRow>("POST", "/api/habits", { name, cadence }),
@@ -372,11 +408,12 @@ export const api = {
   deleteDocument: (id: string) => request<void>("DELETE", `/api/documents/${id}`),
   reindexDocument: (id: string) => request<{ queued: number }>("POST", `/api/documents/${id}/reindex`),
   searchDocuments: (q: string) => request<DocHit[]>("GET", `/api/documents/search${qs({ q })}`),
-  importNotes: async (file: File) => {
-    const res = await fetch(`/api/notes/import${qs({ filename: file.name })}`, { method: "POST", body: file });
+  /** Import a vault; with `dryRun` nothing is written and the result says what would happen. */
+  importNotes: async (file: File, opts: { dryRun?: boolean; newer?: "keep" | "copy" | "overwrite" } = {}) => {
+    const res = await fetch(`/api/notes/import${qs({ filename: file.name, dry_run: opts.dryRun ? "true" : undefined, newer: opts.newer })}`, { method: "POST", body: file });
     const data = (await res.json()) as { detail?: string };
     if (!res.ok) throw new ApiError(res.status, typeof data.detail === "string" ? data.detail : res.statusText);
-    return data as unknown as { created: string[]; updated: string[]; skipped: string[]; renamed: string[]; errors: string[]; attachments_skipped: number };
+    return data as unknown as ImportReport;
   },
   uploadDocument: async (file: File, kind: string) => {
     const res = await fetch(`/api/documents${qs({ filename: file.name, kind })}`, { method: "POST", body: file });

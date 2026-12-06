@@ -128,19 +128,21 @@ class WorkflowService:
         slot = monday_of(today) + timedelta(days=weekday)
         with self._uow() as uow:
             uow.workflows.set_schedule(workflow, enabled, weekday, at_time)
-            if enabled and slot < today:
-                # turning it on mid-week doesn't run this week's old slot; marking the slot itself
-                # (not today) keeps a later change to a slot that is still ahead able to run
-                uow.workflows.mark_scheduled_run(workflow, slot.isoformat())
+            if enabled:
+                # turning it on never runs a slot that passed before you turned it on: mark the
+                # latest slot that is already behind us (not today), so a later one still runs,
+                # and one you miss afterwards is caught up on the next open
+                behind = slot if slot < today else slot - timedelta(days=7)
+                uow.workflows.mark_scheduled_run(workflow, behind.isoformat())
             uow.audit.record("workflow_schedule", workflow, "set", details={"enabled": enabled})
             uow.commit()
 
     def run_due(self, now_local: datetime) -> list[WorkflowRun]:
         """Prepare scheduled proposals that are due (once per week each). Never applies.
 
-        A slot missed because the app was closed is caught up the next time it opens
-        in the same week ("prepared late"). A run that proposes nothing is kept in the
-        history but not announced.
+        A slot missed because the app was closed is caught up the next time it opens,
+        also in a later week ("prepared late"), once per missed slot at most. A run that
+        proposes nothing is kept in the history but not announced.
         """
         prepared = []
         today = now_local.date()
@@ -149,7 +151,11 @@ class WorkflowService:
                 continue
             slot = monday_of(today) + timedelta(days=s["weekday"])
             if today < slot or (today == slot and now_local.strftime("%H:%M") < s["at_time"]):
-                continue
+                slot -= timedelta(
+                    days=7
+                )  # this week's slot is still ahead: last week's may be owed
+                if not s["last_run_on"]:
+                    continue  # never ran or enabled before: nothing was missed
             if s["last_run_on"] and s["last_run_on"] >= slot.isoformat():
                 continue
             run = self.run(wf)
@@ -288,7 +294,13 @@ class WorkflowService:
         ):
             pool[t.id] = (
                 t,
-                f"overdue since {_fmt_day(t.scheduled_date)}" if t.scheduled_date else "",
+                (
+                    f"overdue since {_fmt_day(t.scheduled_date)}"
+                    if t.scheduled_date < today
+                    else f"scheduled for {_fmt_day(t.scheduled_date)}"
+                )
+                if t.scheduled_date
+                else "",
             )
         for t in self._tasks.find(
             TaskQuery(statuses=(TaskStatus.BACKLOG,), unscheduled_only=True, limit=500)
@@ -417,11 +429,13 @@ class WorkflowService:
                 if bullets and not str(getattr(plan, key, "")).strip():
                     fields[key] = _bullets([strip_cites(b) for b in bullets])  # codes go stale
             model_note = (
-                f" Lessons, risks and focus drafted by {draft.model}, each citing your records."
+                f" Lessons, risks and focus drafted by {draft.model}; each cites your records, but "
+                "check them yourself."
             )
             if draft.dropped:
                 run.notes.append(
-                    f"{len(draft.dropped)} drafted point(s) were dropped: not grounded."
+                    f"{len(draft.dropped)} drafted point(s) were dropped: "
+                    "they didn't match what they cite."
                 )
         except PposError as exc:
             run.notes.append(f"No AI draft ({exc}) — wins come from your finished tasks only.")

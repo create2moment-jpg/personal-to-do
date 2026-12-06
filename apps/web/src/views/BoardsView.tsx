@@ -58,7 +58,9 @@ import { ensureUnlocked, onUnlocked, requestUnlock } from "../lib/lock";
 import { MAX_TEXT, clampItem, simplifyStroke, type BoardItem, type BoardMeta, type CardRef, DEFAULT_SIZE, PALETTE, align, bounds, distribute, isPinned, place, tidy, center, edgePoint, fill, inside, newId, snap, strokeToItem, findItems, fitBox, slideArea, slides, PIN, commentAnchor, addKanbanColumn, addMindNode, cardsIn, isKanbanColumn, kanbanDrop, mindMapLayout, newKanban, visibleBox, commentsOf, isBox, isVotable, itemText, formatTable, parseTable, resizedTable, tableFromPaste, openComments, totalVotes, votesOf } from "../lib/board";
 import { type CellMove, type CellPos, TableBody } from "../components/boardTable";
 import { CommentPin, CommentPopover, CommentsPanel, VoteBadge, VoteBanner } from "../components/boardComments";
-import { BoardSync, applyOutbox, patchOf, saveOutbox, takeOutbox, type SaveStatus, type SendError } from "../lib/boardSync";
+import { BoardSync, CHUNK, conflictCopy, patchOf, replayOutbox, saveOutbox, takeOutbox, type ConflictPair, type SaveStatus, type SendError } from "../lib/boardSync";
+import { focusable, itemLabel, neighbour, type Dir } from "../lib/boardKeys";
+import { registerUnsaved } from "../lib/unsaved";
 import { exportPdf, exportPng, exportSvg, FindBar, Minimap, PresentBar } from "../components/boardExtras";
 import { invalidateTasks } from "../lib/queries";
 import { useUi } from "../lib/ui-store";
@@ -187,6 +189,8 @@ let boardClip: BoardItem[] = [];
 /** Boards waiting out their undo window before they are really deleted. */
 const deleting = new Map<string, ReturnType<typeof setTimeout>>();
 const UNDO_MS = 8000;
+/** The sync object of the board screen that is open right now, per board (an older one may still be finishing). */
+const activeSyncs = new Map<string, BoardSync>();
 
 /** Delete a board after a few seconds, unless "Undo" is pressed (the files go with it once it is really gone). */
 function deleteBoardWithUndo(qc: QueryClient, id: string, title: string) {
@@ -205,17 +209,23 @@ function deleteBoardWithUndo(qc: QueryClient, id: string, title: string) {
   );
   qc.setQueryData<BoardMeta[]>(["boards"], (old) => old?.filter((b) => b.id !== id));
   toast(`Deleted “${title}”`, {
+    id: `board-delete-${id}`,
     description: "Its pictures are removed with it.",
     duration: UNDO_MS,
     action: {
       label: "Undo",
-      onClick: () => {
-        clearTimeout(deleting.get(id));
-        deleting.delete(id);
-        refresh();
-      },
+      onClick: () => cancelBoardDelete(qc, id),
     },
   });
+}
+/** Undo a delete that is still waiting out its few seconds (also used when the board is opened again). */
+function cancelBoardDelete(qc: QueryClient, id: string): boolean {
+  if (!deleting.has(id)) return false;
+  clearTimeout(deleting.get(id));
+  deleting.delete(id);
+  toast.dismiss(`board-delete-${id}`);
+  void qc.invalidateQueries({ queryKey: ["boards"] });
+  return true;
 }
 if (typeof window !== "undefined")
   window.addEventListener("pagehide", () => {
@@ -261,6 +271,18 @@ function BoardCanvas({ boardId }: { boardId: string }) {
     saveStateRef.current = s;
     setSaveStateRaw(s);
   };
+  /** Spoken to screen readers (a polite live region): what just happened on the board. */
+  const [live, setLive] = useState("");
+  const liveFlip = useRef(false);
+  const announce = (message: string) => {
+    liveFlip.current = !liveFlip.current;
+    setLive(message + (liveFlip.current ? "" : "\u00a0")); // a changed string is announced even when the words repeat
+  };
+  const restoreRef = useRef<(list: BoardItem[]) => void>(() => undefined);
+  const keepBothRef = useRef<(pairs: ConflictPair[]) => void>(() => undefined);
+  const goneRef = useRef<(list: BoardItem[]) => void>(() => undefined);
+  /** The item the keyboard user is working on: focus comes back to it after editing. */
+  const kbdEdit = useRef<string | null>(null);
   const stage = useRef<HTMLDivElement>(null);
   const space = useRef(false);
   const history = useRef<{ undo: BoardItem[][]; redo: BoardItem[][] }>({ undo: [], redo: [] });
@@ -365,13 +387,22 @@ function BoardCanvas({ boardId }: { boardId: string }) {
 
   // ---- load
   const [lockedOut, setLockedOut] = useState(false);
+  /** The board was deleted in another tab or on another device. */
+  const [boardGone, setBoardGone] = useState(false);
+  const announceRef = useRef<(r: ReturnType<typeof replayOutbox>) => void>(() => undefined);
+  const announceReplay = (r: ReturnType<typeof replayOutbox>) => announceRef.current(r);
+  const persistRef = useRef<() => void>(() => undefined);
+  const persistOutbox = () => persistRef.current();
   const load = useCallback(
     async (opts: { keepView?: boolean } = {}) => {
+      // opening a board during its delete window cancels the delete: edits made here must not vanish with it
+      if (cancelBoardDelete(qc, boardId)) toast("Deletion cancelled", { description: "This board was about to be deleted. It is back." });
       let r: Awaited<ReturnType<typeof api.board>>;
       try {
         r = await api.board(boardId);
       } catch (e) {
         if (e instanceof ApiError && e.status === 423) return setLockedOut(true);
+        if (e instanceof ApiError && e.status === 404) return setBoardGone(true);
         throw e;
       }
       setLockedOut(false);
@@ -380,20 +411,24 @@ function BoardCanvas({ boardId }: { boardId: string }) {
       sync.reset(loaded, r.board.version);
       sync.up = new Set();
       sync.del = new Set();
-      // edits that were still unsaved when this page was last closed come back on top of the server copy
+      // Edits that were still unsaved when this page was last closed come back through the same field merge as a live
+      // save: newer edits made elsewhere are kept, items deleted elsewhere stay deleted. Only a real difference is announced.
       const box = r.board.locked ? null : takeOutbox(boardId);
+      let replay: ReturnType<typeof replayOutbox> | null = null;
       if (box && (box.up.length || box.del.length)) {
-        loaded = applyOutbox(loaded, box);
-        for (const i of box.up) sync.up.add(i.id);
-        for (const id of box.del) sync.del.add(id);
-        toast("Restored your last edits", { description: "They were not yet saved when the page closed." });
+        replay = replayOutbox(loaded, box);
+        loaded = replay.items;
+        for (const id of replay.up) sync.up.add(id);
+        for (const id of replay.del) sync.del.add(id);
       }
       itemsRef.current = loaded;
       setMeta(r.board);
       setItems(loaded);
       setRefs(r.refs);
+      if (replay) announceReplay(replay);
       if (sync.dirty) {
         setSaveState("dirty");
+        persistOutbox();
         flushRef.current();
       }
       const v = r.board.viewport;
@@ -431,19 +466,20 @@ function BoardCanvas({ boardId }: { boardId: string }) {
         status: (st) => {
           setSaveState(st);
           if (st === "saved") {
-            saveOutbox(boardId, [], []);
+            // only the screen that currently owns this board may clear its outbox (an older one may finish late)
+            if (activeSyncs.get(boardId) === s) saveOutbox(boardId, null);
             void qc.invalidateQueries({ queryKey: ["boards"] });
-          }
+          } else if (activeSyncs.get(boardId) === s) persistRef.current();
         },
-        conflict: (current) => {
-          // another tab changed these: show their version and say so
-          const theirs = new Map(current.map((i) => [i.id, i]));
-          const have = new Set(itemsRef.current.map((i) => i.id));
-          const merged = [...itemsRef.current.map((i) => theirs.get(i.id) ?? i), ...current.filter((i) => !have.has(i.id))];
-          itemsRef.current = merged;
-          setItems(merged);
-          history.current = { undo: [], redo: [] }; // older snapshots would bring old text back
-          toast("Changed in another tab", { description: `${current.length} item${current.length === 1 ? " was" : "s were"} edited elsewhere, so the latest text is shown. Your other changes were saved.`, duration: 10_000 });
+        conflict: (pairs) => keepBothRef.current(pairs),
+        merged: (list) => {
+          // saved together with other editors' changes: show the merged state (not over what is being edited now)
+          const pending = new Set([...s.up, ...s.sending]);
+          const theirs = new Map(list.filter((i) => !pending.has(i.id)).map((i) => [i.id, i]));
+          if (!theirs.size) return;
+          const next = itemsRef.current.map((i) => theirs.get(i.id) ?? i);
+          itemsRef.current = next;
+          setItems(next);
         },
         dropped: (ids) => {
           const gone = new Set(ids);
@@ -451,11 +487,13 @@ function BoardCanvas({ boardId }: { boardId: string }) {
           itemsRef.current = next;
           setItems(next);
         },
+        gone: (list) => goneRef.current(list),
         rejected: (list) => toast.error(`${list.length} item${list.length === 1 ? " was" : "s were"} not saved`, { description: list[0]!.reason, duration: 15_000 }),
         failed: (e: SendError) => {
           if (e.status === 423) return; // the unlock dialog is already open
-          if (e.status === 401) toast.error("Board not saved", { description: "Your session with the local app expired — reload the page." });
-          else toast.error(`Board not saved: ${e.message}`, { description: "It will be tried again in a few seconds." });
+          if (e.status === 404) return setBoardGone(true); // deleted elsewhere: nothing to retry
+          if (e.status === 401) toast.error("Board not saved", { description: "This browser is no longer signed in to Personal OS — your edits are kept here. Reload, or pair this browser again." });
+          else toast.error("Board not saved", { id: "board-save-failed", description: "Your edits are kept in this browser and sent again in a few seconds." });
           clearTimeout(retryTimer.current);
           retryTimer.current = setTimeout(() => flushRef.current(), 6000);
         },
@@ -463,6 +501,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
     );
     (s as BoardSync & { board?: string }).board = boardId;
     syncRef.current = s;
+    activeSyncs.set(boardId, s);
   }
   const sync = syncRef.current;
   const flush = useMemo(() => debounce(() => void sync.settle(), 400), [sync]);
@@ -474,23 +513,48 @@ function BoardCanvas({ boardId }: { boardId: string }) {
   }, [flush, sync]);
   useEffect(() => () => flush.flush(), [flush]);
   useEffect(() => onUnlocked(() => (lockedOut ? void load() : flush())), [flush, load, lockedOut]);
+
+  // ---- never lose typed text: a copy in this browser as soon as something is unsaved
+  const lockedRef = useRef(false);
+  lockedRef.current = !!meta?.locked;
+  const writeOutbox = useCallback(() => {
+    if (lockedRef.current || activeSyncs.get(boardId) !== sync) return;
+    saveOutbox(boardId, sync.dirty || sync.sending.size ? sync.outbox(itemsRef.current) : null);
+  }, [boardId, sync]);
+  const persistThrottled = useMemo(() => debounce(writeOutbox, 250), [writeOutbox]);
+  persistRef.current = () => {
+    // write at once the first time and then at most a few times a second (large boards stringify a lot)
+    if (!outboxDirty.current) {
+      outboxDirty.current = true;
+      writeOutbox();
+      setTimeout(() => (outboxDirty.current = false), 250);
+    } else persistThrottled();
+  };
+  const outboxDirty = useRef(false);
+  // other screens (the error boundary) ask whether a reload would lose anything
+  useEffect(() => registerUnsaved(() => sync.dirty || sync.sending.size > 0 || saveStateRef.current === "error"), [sync]);
+  // leaving this board (another screen, or an error screen): keep what is unsaved
+  useEffect(
+    () => () => {
+      if (!lockedRef.current && activeSyncs.get(boardId) === sync && (sync.dirty || sync.sending.size)) saveOutbox(boardId, sync.outbox(itemsRef.current));
+    },
+    [boardId, sync, persistThrottled],
+  );
   // Leaving (reload, closing, switching away): keep a copy in this browser, then send with a request that outlives the page.
   useEffect(() => {
     const onLeave = () => {
       if (!sync.dirty && saveStateRef.current !== "saving") return;
-      const byId = new Map(itemsRef.current.map((i) => [i.id, i]));
-      const ids = new Set([...sync.up, ...sync.sending]);
-      const ups = [...ids].map((id) => byId.get(id)).filter((i): i is BoardItem => !!i);
-      const dels = [...sync.del].filter((id) => !byId.has(id));
-      if (!meta?.locked) saveOutbox(boardId, ups, dels);
+      const box = sync.outbox(itemsRef.current);
+      if (!meta?.locked) saveOutbox(boardId, box);
       try {
-        void fetch(`/api/boards/${boardId}/changes`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ upserts: ups.map((i) => patchOf(i, sync.baseOf(i.id))), deletes: dels }), keepalive: true }).catch(() => undefined);
+        // a keepalive request may carry about 64 KB; a bigger save relies on the copy above
+        const body = JSON.stringify({ upserts: box.up.map((e) => patchOf(e.item, e.base ?? undefined)), deletes: box.del.map((d) => d.id) });
+        if (body.length < 60_000) void fetch(`/api/boards/${boardId}/changes`, { method: "POST", headers: { "Content-Type": "application/json" }, body, keepalive: true }).catch(() => undefined);
       } catch {
         /* the outbox copy restores it on the next visit */
       }
     };
     const onHide = () => document.visibilityState === "hidden" && onLeave();
-    const onBack = () => document.visibilityState === "visible" && saveStateRef.current === "saved" && saveOutbox(boardId, [], []);
     const onBefore = (e: BeforeUnloadEvent) => {
       if (saveStateRef.current === "saved") return;
       onLeave();
@@ -500,27 +564,26 @@ function BoardCanvas({ boardId }: { boardId: string }) {
     window.addEventListener("pagehide", onLeave);
     window.addEventListener("beforeunload", onBefore);
     document.addEventListener("visibilitychange", onHide);
-    document.addEventListener("visibilitychange", onBack);
     return () => {
       window.removeEventListener("pagehide", onLeave);
       window.removeEventListener("beforeunload", onBefore);
       document.removeEventListener("visibilitychange", onHide);
-      document.removeEventListener("visibilitychange", onBack);
     };
   }, [boardId, sync, meta?.locked]);
   // Another tab or window may have changed this board: look now and then, and when this tab is shown again.
   const busy = useRef(false);
   busy.current = !!drag || !!editing || !!cell || presenting !== null;
   useEffect(() => {
-    if (lockedOut) return;
+    if (lockedOut || boardGone) return;
     let stop = false;
     const check = async () => {
       if (stop || document.visibilityState !== "visible" || sync.dirty || saveStateRef.current !== "saved" || busy.current) return;
       try {
         const r = await api.boardRevision(boardId);
         if (!stop && sync.version && r.version !== sync.version && !sync.dirty && !busy.current) await load({ keepView: true });
-      } catch {
-        /* offline: the connection banner says so */
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 404) setBoardGone(true); // deleted in another tab or on another device
+        /* otherwise offline: the connection banner says so */
       }
     };
     const t = setInterval(() => void check(), 8000);
@@ -533,7 +596,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
       document.removeEventListener("visibilitychange", onShow);
       window.removeEventListener("focus", onShow);
     };
-  }, [boardId, lockedOut, load, sync]);
+  }, [boardId, lockedOut, boardGone, load, sync]);
   // The lock timed out while this board is open: wipe the decrypted content and show the locked panel.
   const { data: lock } = useQuery({ queryKey: ["lock"], queryFn: api.lockStatus, refetchInterval: meta?.locked ? 5000 : 15_000, staleTime: 2000 });
   const lockedNow = !!meta?.locked && !!lock && lock.configured && !lock.unlocked;
@@ -588,6 +651,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
       itemsRef.current = filtered;
       setItems(filtered);
       setSaveState("dirty");
+      persistRef.current();
       flush();
     },
     [flush, sync],
@@ -596,6 +660,75 @@ function BoardCanvas({ boardId }: { boardId: string }) {
     const set = new Set(ids);
     commit(items.map((i) => (set.has(i.id) ? { ...i, ...(typeof patch === "function" ? patch(i) : patch) } : i)));
   };
+  // ---- two editors, one item: nothing typed is ever discarded
+  keepBothRef.current = (pairs) => {
+    const usable = pairs.filter((p) => p.mine.kind !== "connector");
+    if (!pairs.length) return;
+    const theirs = new Map(pairs.map((p) => [p.theirs.id, p.theirs]));
+    const base = itemsRef.current.map((i) => theirs.get(i.id) ?? i);
+    const top = Math.max(0, ...base.map((i) => i.z)) + 1;
+    const copies = usable.map((p, n) => conflictCopy(p.mine, p.theirs, newId(), top + n));
+    const next = [...base, ...copies];
+    itemsRef.current = next;
+    setItems(next);
+    for (const c of copies) sync.up.add(c.id);
+    if (copies.length) {
+      setSaveState("dirty");
+      persistRef.current();
+      flush();
+    }
+    announce(`${pairs.length === 1 ? "An item was" : `${pairs.length} items were`} edited elsewhere at the same time. Your text is kept in a copy next to it.`);
+    toast(pairs.length === 1 ? "Edited in two places at once" : `${pairs.length} items were edited in two places at once`, {
+      description: "The other version is shown. What you typed is kept in a copy next to it.",
+      duration: 20_000,
+      action: {
+        label: "Use mine instead",
+        onClick: () => {
+          const byTheirs = new Map(usable.map((p, n) => [p.theirs.id, { p, copy: copies[n]!.id }]));
+          const drop = new Set(copies.map((c) => c.id));
+          commit(
+            itemsRef.current
+              .filter((i) => !drop.has(i.id))
+              .map((i) => {
+                const hit = byTheirs.get(i.id);
+                if (!hit) return i;
+                const mine = hit.p.mine;
+                const patch: Partial<BoardItem> = {};
+                for (const f of hit.p.fields) (patch as Record<string, unknown>)[f] = (mine as unknown as Record<string, unknown>)[f];
+                return { ...i, ...patch };
+              }),
+          );
+        },
+      },
+    });
+  };
+  goneRef.current = (list) => {
+    // edited here, deleted elsewhere: say so, and keep a way back
+    const ids = new Set(list.map((i) => i.id));
+    const next = itemsRef.current.filter((i) => !ids.has(i.id));
+    if (next.length !== itemsRef.current.length) {
+      itemsRef.current = next;
+      setItems(next);
+    }
+    setSel((p) => new Set([...p].filter((id) => !ids.has(id))));
+    announce(`${list.length === 1 ? "An item" : `${list.length} items`} you edited ${list.length === 1 ? "was" : "were"} deleted elsewhere.`);
+    toast(list.length === 1 ? "This item was deleted on another tab or device" : `${list.length} items were deleted on another tab or device`, {
+      description: "Your last change to it was not kept. Restore it to bring it back as you had it.",
+      duration: 20_000,
+      action: { label: "Restore", onClick: () => restoreRef.current(list) },
+    });
+  };
+  restoreRef.current = (list) => {
+    const have = new Set(itemsRef.current.map((i) => i.id));
+    const back = list.filter((i) => !have.has(i.id)).map(({ updated_at: _rev, ...i }) => i as BoardItem);
+    if (back.length) commit([...itemsRef.current, ...back]);
+  };
+  announceRef.current = (r) => {
+    if (r.changed) toast("Restored your last edits", { description: "They were not yet saved when the page closed." });
+    if (r.conflicts.length) keepBothRef.current(r.conflicts);
+    if (r.deletedElsewhere.length) goneRef.current(r.deletedElsewhere);
+  };
+
   /** Delete what is selected, except pinned items (unpin them first). */
   const removeSelection = () => {
     const keep = items.filter((i) => sel.has(i.id) && isPinned(i));
@@ -603,6 +736,9 @@ function BoardCanvas({ boardId }: { boardId: string }) {
     if (keep.length === sel.size) return;
     commit(items.filter((i) => !sel.has(i.id) || isPinned(i)));
     setSel(new Set(keep.map((i) => i.id)));
+    const n = sel.size - keep.length;
+    announce(`${n === 1 ? "Item" : `${n} items`} deleted. Press Control Z to undo.`);
+    (document.activeElement as HTMLElement | null)?.blur?.();
   };
   /** Comment and vote changes read the latest items, so quick successive actions never act on stale state. */
   const patchItem = (id: string, patch: (i: BoardItem) => BoardItem) => {
@@ -752,6 +888,49 @@ function BoardCanvas({ boardId }: { boardId: string }) {
     if (kind === "table") setCellBoth({ id: item.id, r: 0, c: 0 });
     return item;
   };
+  // ---- keyboard and screen-reader access to items
+  /** True when keyboard focus is on a board item (arrows then move between items instead of nudging). */
+  const kbdItem = () => !!(document.activeElement as HTMLElement | null)?.closest?.("[data-item]");
+  const focusItem = (id: string) => {
+    const it = itemsRef.current.find((i) => i.id === id);
+    if (!it) return;
+    setSel(new Set([id]));
+    // bring it into view first when it is off screen
+    const sx = (it.x + it.w / 2) * vp.zoom + vp.x;
+    const sy = (it.y + it.h / 2) * vp.zoom + vp.y;
+    if (sx < 0 || sy < 0 || sx > screen.w || sy > screen.h) centerOn(it.x + it.w / 2, it.y + it.h / 2);
+    requestAnimationFrame(() => stage.current?.querySelector<HTMLElement>(`[data-item="${CSS.escape(id)}"]`)?.focus({ preventScroll: true }));
+  };
+  const startEdit = (id: string) => {
+    const it = itemsRef.current.find((i) => i.id === id);
+    if (!it) return;
+    kbdEdit.current = id;
+    if (it.kind === "card") {
+      if (it.ref_type === "task" && it.ref_id) ui.openTask(it.ref_id);
+      else if (it.ref_id) ui.navigate("notes", it.ref_id);
+    } else if (it.kind === "table") setCellBoth({ id, r: 0, c: 0 });
+    else if (it.kind !== "image" && it.kind !== "drawing") setEditing(id);
+  };
+  // after a keyboard edit, focus returns to the item
+  useEffect(() => {
+    if (editing || cell || !kbdEdit.current) return;
+    const id = kbdEdit.current;
+    kbdEdit.current = null;
+    requestAnimationFrame(() => stage.current?.querySelector<HTMLElement>(`[data-item="${CSS.escape(id)}"]`)?.focus({ preventScroll: true }));
+  }, [editing, cell]);
+  const rovingId = sel.size === 1 ? [...sel][0]! : (focusable(items)[0]?.id ?? "");
+  /** Props that make an item a keyboard stop with a spoken name. */
+  const itemA11y = (i: BoardItem) => ({
+    tabIndex: rovingId === i.id ? 0 : -1,
+    role: "group" as const,
+    "aria-roledescription": "board item",
+    "aria-label": itemLabel(i, refs),
+    "aria-describedby": "board-kbd-hint",
+    onFocus: (e: React.FocusEvent) => {
+      if (e.target === e.currentTarget && !sel.has(i.id)) setSel(new Set([i.id]));
+    },
+  });
+
   /** A cell edit ends: store the text (one undo step), then move on (Tab on the last cell adds a row) or finish. */
   const endCell = (id: string, r: number, c: number, text: string, move: CellMove) => {
     const cur = cellRef.current;
@@ -1018,14 +1197,24 @@ function BoardCanvas({ boardId }: { boardId: string }) {
       } else if ((e.key === "Delete" || e.key === "Backspace") && sel.size) {
         e.preventDefault();
         removeSelection();
+      } else if (!mod && !e.altKey && (e.key === "Enter" || e.key === "F2") && sel.size === 1 && kbdItem() && items.find((i) => i.id === [...sel][0])?.kind !== "table") {
+        // keyboard users: Enter (or F2) edits the focused item, cards open
+        e.preventDefault();
+        startEdit([...sel][0]!);
       } else if (!mod && !e.shiftKey && !e.altKey && e.key === "Enter" && sel.size === 1 && items.find((i) => i.id === [...sel][0])?.kind === "table") {
         e.preventDefault();
         setCellBoth({ id: [...sel][0]!, r: 0, c: 0 });
       } else if (!mod && !e.shiftKey && !e.altKey && (e.key === "Tab" || e.key === "Enter") && sel.size === 1 && mindAdd([...sel][0]!, e.key === "Tab" ? "child" : "sibling")) {
         e.preventDefault();
       } else if (e.key === "Escape") {
+        (document.activeElement as HTMLElement | null)?.blur?.(); // leave the board's items
         setSel(new Set());
         setTool("select");
+      } else if (e.key.startsWith("Arrow") && !mod && !e.shiftKey && !e.altKey && sel.size === 1 && kbdItem()) {
+        // keyboard users: arrows move between items; Shift+arrows nudge the focused item
+        e.preventDefault();
+        const next = neighbour(items, [...sel][0]!, e.key.slice(5).toLowerCase() as Dir);
+        if (next) focusItem(next.id);
       } else if (e.key.startsWith("Arrow") && sel.size) {
         e.preventDefault();
         const step = e.shiftKey ? 10 : 1;
@@ -1035,7 +1224,12 @@ function BoardCanvas({ boardId }: { boardId: string }) {
       } else if (!mod && (k === "+" || k === "=")) zoomAt(1.2);
       else if (!mod && k === "-") zoomAt(1 / 1.2);
       else if (!mod && e.shiftKey && k === "1") fit();
-      else if (!mod) {
+      else if (!mod && !e.shiftKey && !e.altKey && k === "n") {
+        e.preventDefault();
+        const it = add("sticky", { x: (screen.w / 2 - vp.x) / vp.zoom, y: (screen.h / 2 - vp.y) / vp.zoom });
+        announce("Sticky note added in the middle of the view. Type to write on it, Escape when done.");
+        kbdEdit.current = it.id;
+      } else if (!mod) {
         const t = TOOLS.find((x) => x.key.toLowerCase() === k || (k === "o" && x.id === "shape"));
         if (t) setTool(t.id);
       }
@@ -1152,6 +1346,44 @@ function BoardCanvas({ boardId }: { boardId: string }) {
     };
   });
 
+  if (boardGone)
+    return (
+      <div className="locked-panel" role="alert" aria-label="Board deleted">
+        <Trash2 size={28} />
+        <h2>This board was deleted</h2>
+        <p className="faint">It was deleted in another tab or on another device, so changes made here can no longer be saved.</p>
+        <div style={{ display: "flex", gap: 8 }}>
+          <button
+            className="btn ghost"
+            onClick={() => {
+              saveOutbox(boardId, null);
+              ui.navigate("boards");
+            }}
+          >
+            <ArrowLeft /> All boards
+          </button>
+          {itemsRef.current.length > 0 && (
+            <button
+              className="btn primary"
+              onClick={async () => {
+                try {
+                  const nb = await api.createBoard({ title: `${meta?.title ?? "Board"} (restored)` });
+                  const whole = [...itemsRef.current].sort((a, b) => (a.kind === "connector" ? 1 : 0) - (b.kind === "connector" ? 1 : 0)).map((i) => patchOf({ ...i, updated_at: undefined }, undefined));
+                  for (let n = 0; n < whole.length; n += CHUNK) await api.boardChanges(nb.id, whole.slice(n, n + CHUNK), []);
+                  saveOutbox(boardId, null);
+                  void qc.invalidateQueries({ queryKey: ["boards"] });
+                  ui.navigate("boards", nb.id);
+                } catch (e) {
+                  toast.error("Could not restore the board", { description: (e as Error).message });
+                }
+              }}
+            >
+              Restore as a new board
+            </button>
+          )}
+        </div>
+      </div>
+    );
   if (lockedOut)
     return (
       <div className="locked-panel" role="region" aria-label="Locked board">
@@ -1216,6 +1448,12 @@ function BoardCanvas({ boardId }: { boardId: string }) {
 
   return (
     <div className={cx("board-shell", presenting !== null && "presenting")}>
+      <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+        {live}
+      </div>
+      <p id="board-kbd-hint" className="sr-only">
+        Arrow keys move between items. Enter or F2 edits the item. Delete removes it. Shift with arrows moves it. N adds a sticky note in the middle of the view. Escape leaves the board.
+      </p>
       <div className="board-top">
         <button className="btn icon sm ghost" aria-label="All boards" onClick={() => ui.navigate("boards")}>
           <ArrowLeft />
@@ -1348,7 +1586,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
       >
         <div className="board-world" style={{ transform: `translate(${vp.x}px, ${vp.y}px) scale(${vp.zoom})` }}>
           {frames.map((f) => (
-            <div key={f.id} data-item={f.id} className={cx("b-frame", isKanbanColumn(f) && "kanban", sel.has(f.id) && "sel")} style={{ left: f.x, top: f.y, width: f.w, height: f.h, ["--tint" as string]: fill(f.color, "gray") }}>
+            <div key={f.id} data-item={f.id} {...itemA11y(f)} className={cx("b-frame", isKanbanColumn(f) && "kanban", sel.has(f.id) && "sel")} style={{ left: f.x, top: f.y, width: f.w, height: f.h, ["--tint" as string]: fill(f.color, "gray") }}>
               <div className="b-frame-title">{editing === f.id ? <Editor item={f} onDone={(t) => { setEditing(null); if (t !== f.text) update([f.id], { text: t }); }} single /> : <>{f.text || "Frame"}{isKanbanColumn(f) && ` · ${cardsIn(f, items).length}`}</>}</div>
               {sel.has(f.id) && !isPinned(f) && <span data-resize={f.id} className="b-resize" />}
               {isPinned(f) && <Pin size={12} className="b-pin" aria-label="Pinned" />}
@@ -1398,6 +1636,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
               <div
                 key={i.id}
                 data-item={i.id}
+                {...itemA11y(i)}
                 className={cx("b-item", `b-${i.kind}`, i.kind === "shape" && `shape-${i.style.shape ?? "rect"}`, `size-${i.style.size ?? "m"}`, sel.has(i.id) && "sel", r?.missing && "missing")}
                 style={{ left: i.x, top: i.y, width: i.w, height: i.h, zIndex: 2, ["--fill" as string]: fill(i.color, i.kind === "shape" ? "white" : i.kind === "table" ? "gray" : "yellow") }}
               >

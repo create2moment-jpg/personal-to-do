@@ -191,6 +191,7 @@ class PeopleService:
                 "note": m.note,
                 "upcoming": m.start_at > now,
                 "skipped": not self._attended(m, series),
+                "cancelled": m.source_cancelled,
             }
             for m in mine[:60]
         ]
@@ -247,9 +248,34 @@ class PeopleService:
         if last:
             lines += ["", f"## Last time ({last['day']})", last["note"].strip() or "- no notes"]
         lines += ["", "## Notes", ""]
+        title = f"1:1 {name} {today.isoformat()}"
+        body = "\n".join(lines)
+        with self._uow() as uow:
+            existing = next(
+                (
+                    n
+                    for n in uow.notes.find(NoteQuery(kind=NoteKind.MEETING, limit=300))
+                    if n.title == title and not n.locked
+                ),
+                None,
+            )
+        if existing is not None:
+            # same meeting, same day: refresh the generated parts, keep what you typed under Notes
+            mine = (
+                existing.body.split("## Notes", 1)[1].strip("\n")
+                if "## Notes" in existing.body
+                else ""
+            )
+            fresh = body.rstrip("\n").removesuffix("## Notes").rstrip("\n")
+            merged = fresh + "\n\n## Notes\n" + (mine + "\n" if mine else "")
+            return (
+                self._notes.update(existing.id, {"body": merged})
+                if merged != existing.body
+                else existing
+            )
         return self._notes.create(
-            title=f"1:1 {name} {today.isoformat()}",
-            body="\n".join(lines),
+            title=title,
+            body=body,
             kind=NoteKind.MEETING,
             tags=["one-on-one"],
         )

@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type Editor, EditorContent, useEditor } from "@tiptap/react";
+import { Selection } from "@tiptap/pm/state";
 import { NoteAssist } from "../components/NoteAssist";
 import { NoteConnections } from "../components/NoteConnections";
 import { NoteGraph } from "../components/NoteGraph";
@@ -10,12 +11,16 @@ import { effectiveBeside, loadBeside, saveBeside, wantsBeside } from "../compone
 import { refreshWikiLinks, titleKey, type WikiLinkStorage } from "../components/wikilink";
 import { toSvg } from "../lib/board";
 import { joinFrontMatter, noteExtensions, splitFrontMatter } from "../lib/noteMarkdown";
-import { type Changes, flushAllForUnload, NoteSaver, releaseSaver, saverFor, type SaveState } from "../lib/noteSaver";
+import { type Changes, clearOutbox, flushAllForUnload, followServer, NoteSaver, readOutbox, releaseSaver, sameText, saverFor, type SaveState } from "../lib/noteSaver";
+import { imageFiles, insertImages } from "../lib/noteImages";
+import { ImportReview } from "../components/noteImport";
+import { NoteTrashButton } from "../components/noteTrash";
 import "../styles/notes-fixes.css";
 import { motion } from "framer-motion";
 import {
   Bold,
   BookOpen,
+  ChevronLeft,
   Briefcase,
   Code,
   FileText,
@@ -49,7 +54,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import { EmptyState, Sheet } from "../components/primitives";
-import { api } from "../lib/api";
+import { api, type ImportReport } from "../lib/api";
 import { startNoteDrag } from "../lib/drop";
 import { ensureUnlocked, onUnlocked, requestUnlock } from "../lib/lock";
 import { keys, useNotes } from "../lib/queries";
@@ -141,7 +146,10 @@ export function NotesView({ noteId }: { noteId?: string }) {
   };
 
   return (
-    <div className="notes-layout">
+    <div className="notes-layout" data-pane={noteId ? "detail" : "list"}>
+      <button className="notes-back btn sm ghost" aria-label="Back to the notes list" onClick={() => ui.navigate("notes")}>
+        <ChevronLeft /> Notes
+      </button>
       <aside className="notes-sidebar">
         <div className="notes-sidebar-head">
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
@@ -153,6 +161,7 @@ export function NotesView({ noteId }: { noteId?: string }) {
                 <Network /> Graph
               </button>
               <TemplateMenu />
+              <NoteTrashButton />
               <VaultMenu />
               <button className="btn sm primary" onClick={create}>
                 <Plus /> New
@@ -161,7 +170,7 @@ export function NotesView({ noteId }: { noteId?: string }) {
           </div>
           <div className="search-input" style={{ maxWidth: "none" }}>
             <Search />
-            <input className="input" placeholder="Filter notes" value={filter} onChange={(e) => setFilter(e.target.value)} />
+            <input className="input" aria-label="Filter notes" placeholder="Filter notes" value={filter} onChange={(e) => setFilter(e.target.value)} />
           </div>
         </div>
         <div className="notes-filter" role="group" aria-label="Filter by kind">
@@ -306,6 +315,7 @@ const freshNotes = new Map<string, number>();
 
 /** A save went through: the stored note is the truth for everything that shows it. */
 function afterSave(qc: ReturnType<typeof useQueryClient>, n: Note) {
+  void qc.cancelQueries({ queryKey: keys.note(n.id) }); // a refetch that started before this save would bring the older text back
   qc.setQueryData(keys.note(n.id), n);
   for (const k of ["notes", "note-titles", "note-connections", "note-graph"]) void qc.invalidateQueries({ queryKey: [k] });
   void qc.invalidateQueries({ queryKey: keys.versions(n.id) });
@@ -313,15 +323,16 @@ function afterSave(qc: ReturnType<typeof useQueryClient>, n: Note) {
     void qc.invalidateQueries({ queryKey: ["note"] }); // notes whose [[links]] were rewritten: any open pane reloads them
     toast.success(`Updated links in ${n.links_updated} note${n.links_updated === 1 ? "" : "s"}`, { description: "Every [[link]] to the old title now points here." });
   }
+  if (n.links_locked) toast.warning(`${n.links_locked} locked note${n.links_locked === 1 ? "" : "s"} can’t be checked`, { description: "If they link to the old title, unlock them to update those links." });
 }
 
 /** A saver whose editor was closed keeps going until its text is stored; if the note moved on meanwhile, the text is kept as a new note. */
-function adopt(saver: NoteSaver<Note>, rescue: (unsaved: Changes) => void) {
+function adopt(saver: NoteSaver<Note>, rescue: (unsaved: Changes, why: "conflict" | "deleted") => void) {
   const check = () => {
     if (saver.listenerCount > 1) return; // an editor has it again
-    if (saver.state === "conflict") {
+    if (saver.state === "conflict" || saver.state === "deleted") {
       off();
-      rescue(saver.unsaved);
+      rescue(saver.unsaved, saver.state);
       saver.discard();
       releaseSaver(saver.noteId);
     } else if (saver.idle) {
@@ -355,7 +366,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
   const { data: note } = useQuery({ queryKey: keys.note(noteId), queryFn: () => api.note(noteId), refetchInterval: 8000 }); // another tab or pane may change it
   const [title, setTitle] = useState<string | null>(null);
   const titleDraft = useRef<string | null>(null); // typed in the title field, not committed yet
-  const titleInput = useRef<HTMLInputElement>(null);
+  const titleInput = useRef<HTMLTextAreaElement>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [restoring, setRestoring] = useState(false);
   const frontRef = useRef(""); // the note's own `---` YAML block: kept verbatim, not shown as text
@@ -383,6 +394,27 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
   }, [saver]);
 
   const bodyOf = (ed: Editor) => joinFrontMatter(frontRef.current, markdownOf(ed));
+  // Text typed just before the page closed (a save in flight, a note over the 64 KB a closing page may send): back into the note.
+  useMemo(() => {
+    const ob = readOutbox(noteId);
+    if (!ob || !note || note.sealed || saver.hasPending || saver.saving) return;
+    clearOutbox(noteId);
+    if (ob.pending.body === undefined && ob.pending.title === undefined) return;
+    const stored = note.body;
+    if (ob.pending.body !== undefined && sameText(stored, ob.pending.body)) return; // it was saved after all
+    const based = sameText(stored, ob.known) || sameText(stored, ob.sending); // the note is as the typing started from
+    if (based || ob.pending.body === undefined) {
+      saver.setRev(note.rev, note.body);
+      saver.queue(ob.pending);
+      toast.success("Text you typed before the page closed was restored", { description: "It is being saved now." });
+    } else {
+      void api.createNote({ title: `${note.title} (unsaved copy)`, body: ob.pending.body }).then(() => {
+        void qc.invalidateQueries({ queryKey: ["notes"] });
+        toast.warning(`“${note.title}” changed after you left; the text you typed was kept as a new note`, { duration: 10_000 });
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [note?.id, saver]);
   const initial = useMemo(() => {
     const sp = splitFrontMatter(saver.unsaved.body ?? note?.body ?? "");
     frontRef.current = sp.front;
@@ -427,6 +459,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
   openRef.current = openByTitle;
   const flushRef = useRef(() => void saver.flush());
   flushRef.current = () => void saver.flush();
+  const editorRef = useRef<Editor | null>(null);
   const [slash, setSlash] = useState<{ query: string; from: number; to: number; left: number; top: number; index: number } | null>(null);
   const [suggest, setSuggest] = useState<{ query: string; from: number; to: number; left: number; top: number; index: number } | null>(null);
   const editor = useEditor(
@@ -434,7 +467,25 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
       extensions: noteExtensions({ placeholder: "Start writing… use # for headings, - for lists, [ ] for checklists" }),
       content: initial,
       editable: true,
-      editorProps: { attributes: { "aria-label": "Note text", "aria-multiline": "true", role: "textbox" } },
+      editorProps: {
+        attributes: { "aria-label": "Note text", "aria-multiline": "true", role: "textbox" },
+        // a screenshot on the clipboard or a picture file dropped in: stored on the server, linked as ![](…)
+        handlePaste: (_view, event) => {
+          const files = imageFiles(event.clipboardData);
+          if (!files.length || !editorRef.current) return false;
+          event.preventDefault();
+          void insertImages(editorRef.current, files);
+          return true;
+        },
+        handleDrop: (view, event) => {
+          const files = imageFiles((event as DragEvent).dataTransfer);
+          if (!files.length || !editorRef.current) return false;
+          event.preventDefault();
+          const at = view.posAtCoords({ left: (event as DragEvent).clientX, top: (event as DragEvent).clientY })?.pos;
+          void insertImages(editorRef.current, files, at);
+          return true;
+        },
+      },
       onUpdate: ({ editor: ed }) => {
         if (lossy.current) {
           lossy.current = false;
@@ -462,6 +513,8 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
     [note?.id],
   );
 
+  editorRef.current = editor;
+
   // Was this note read back exactly as stored? If not, the first edit will rewrite it: arm the "keep the original in History" snapshot.
   useEffect(() => {
     if (!editor || !note || note.sealed) return;
@@ -482,6 +535,27 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
     return () => void editor.off("update", label);
   }, [editor]);
 
+  // A picture the page may not load (other sites' images are blocked on purpose) shows as a clear placeholder, not a broken icon.
+  useEffect(() => {
+    if (!editor) return;
+    const dom = editor.view.dom;
+    const broken = (e: Event) => {
+      const img = e.target;
+      if (!(img instanceof HTMLImageElement)) return;
+      let host = "";
+      try {
+        host = new URL(img.src, location.href).host;
+      } catch {
+        /* a relative or odd address */
+      }
+      img.classList.add("img-blocked");
+      img.title = host && host !== location.host ? `Picture from ${host}: not loaded, to keep your notes private. Save the picture and drop it into the note to keep it here.` : "This picture could not be loaded.";
+      if (!img.alt) img.alt = host ? `Picture from ${host} (not loaded)` : "Picture (not loaded)";
+    };
+    dom.addEventListener("error", broken, true); // error events do not bubble
+    return () => dom.removeEventListener("error", broken, true);
+  }, [editor]);
+
   /** Put the stored note into the editor (it changed elsewhere, or a version was restored). */
   const loadInto = useCallback(
     (n: Pick<Note, "title" | "body">) => {
@@ -490,7 +564,8 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
       frontRef.current = sp.front;
       setFront(sp.front);
       const { from } = editor.state.selection;
-      editor.commands.setContent(sp.text, false);
+      // not an undo step: Ctrl+Z must never take back what another tab, a rename or an import wrote
+      editor.chain().setMeta("addToHistory", false).setContent(sp.text, false).run();
       if (editor.isFocused) editor.commands.setTextSelection(Math.min(from, Math.max(1, editor.state.doc.content.size - 1)));
       if (titleDraft.current === null) setTitle(n.title === "Untitled" ? "" : n.title);
       lossy.current = false;
@@ -501,10 +576,10 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
   // The note changed on the server (another tab or pane, a link rename): follow it when there is nothing unsaved here.
   useEffect(() => {
     if (!note || !editor || note.sealed) return;
-    if (saver.revision === null) return void saver.setRev(note.rev);
-    if (note.rev === saver.revision) return;
-    if (saver.idle && titleDraft.current === null) {
-      saver.setRev(note.rev);
+    if (saver.revision === null) return void saver.setRev(note.rev, note.body);
+    // only a NEWER revision is news: a slow refetch that answers after our own save carries the older text
+    if (followServer(note.rev, saver, titleDraft.current !== null)) {
+      saver.setRev(note.rev, note.body);
       loadInto(note);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -516,18 +591,22 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
       const started = freshNotes.get(noteId);
       void commitRef.current({ confirmDup: false });
       void saver.flush();
-      const rescue = (unsaved: Changes) => {
+      const rescue = (unsaved: Changes, why: "conflict" | "deleted") => {
         const was = qc.getQueryData<Note>(keys.note(noteId))?.title ?? "Note";
         void api.createNote({ title: `${unsaved.title ?? was} (unsaved copy)`, body: unsaved.body ?? "" }).then(() => {
           void qc.invalidateQueries({ queryKey: ["notes"] });
-          toast.warning(`“${was}” was changed elsewhere; your latest text was kept as a new note`, { duration: 10_000 });
+          toast.warning(`“${was}” was ${why === "deleted" ? "deleted" : "changed"} elsewhere; your latest text was kept as a new note`, { duration: 10_000 });
         });
       };
       adopt(saver, rescue);
       const n = qc.getQueryData<Note>(keys.note(noteId));
       if (started && Date.now() - started > 1000 && n && n.title === "Untitled" && !n.body.trim() && !n.tags.length && !n.starred && !n.locked && saver.idle && titleDraft.current === null) {
         freshNotes.delete(noteId);
-        void api.deleteNote(noteId).then(() => qc.invalidateQueries({ queryKey: ["notes"] }));
+        // "if empty" is checked by the server too: another tab may have written into this note meanwhile
+        void api
+          .deleteNote(noteId, true)
+          .then(() => api.note(noteId).then(() => undefined, () => toast("Empty note discarded")))
+          .then(() => qc.invalidateQueries({ queryKey: ["notes"] }));
       }
     },
     [noteId, qc, saver],
@@ -611,6 +690,13 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
     return () => dom.removeEventListener("keydown", onKey, true);
   });
 
+  // the title field grows with its text (long titles wrap instead of being clipped)
+  useEffect(() => {
+    const el = titleInput.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  }, [title, note?.id]);
   useEffect(() => {
     if (note && title === null) setTitle(note.title === "Untitled" ? "" : note.title);
   }, [note, title]);
@@ -646,9 +732,45 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
     try {
       const n = await api.note(noteId);
       saver.discard();
-      saver.setRev(n.rev);
+      saver.setRev(n.rev, n.body);
       qc.setQueryData(keys.note(noteId), n);
       loadInto(n);
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  };
+  /** "Save my text as a new note": the note is gone, so what was typed becomes a note of its own. */
+  const saveAsNew = async () => {
+    if (!editor) return;
+    try {
+      const copy = await api.createNote({ title: titleDraft.current?.trim() || note?.title || "Untitled", body: bodyOf(editor), kind: note?.kind ?? "general", tags: note?.tags ?? [] });
+      saver.discard();
+      titleDraft.current = null;
+      for (const k of ["notes", "note-titles", "note-graph"]) void qc.invalidateQueries({ queryKey: [k] });
+      toast.success(`Your text is kept as “${copy.title}”`);
+      ui.navigate("notes", copy.id);
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  };
+  /** "Restore": the note comes back from the trash under the same id; what was typed is saved on top of it. */
+  const restoreDeleted = async () => {
+    try {
+      const back = await api.restoreDeletedNote(noteId);
+      saver.setRev(back.rev, back.body);
+      qc.setQueryData(keys.note(noteId), back);
+      for (const k of ["notes", "note-titles", "note-graph", "note-connections"]) void qc.invalidateQueries({ queryKey: [k] });
+      await saver.resume(back.rev);
+      toast.success(`Restored “${back.title}”`);
+      editor?.commands.focus(); // the Restore button is gone: keep typing where you were
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  };
+  const [theirs, setTheirs] = useState<string | null>(null);
+  const compare = async () => {
+    try {
+      setTheirs(theirs === null ? (await api.note(noteId)).body : null);
     } catch (e) {
       toast.error((e as Error).message);
     }
@@ -680,8 +802,8 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
         {editor && <NoteAssist editor={editor} enabled={!!aiStatus?.enabled} saveVersion={saveVersion} />}
         <span className="editor-actions">
           <span className="save-indicator" aria-live="polite">
-            <span className="dot" style={{ background: shownState === "saved" ? "var(--green)" : shownState === "error" || shownState === "conflict" ? "var(--red)" : "var(--orange)" }} />
-            {shownState === "saved" ? `Saved · v${note.version}` : shownState === "saving" ? "Saving…" : shownState === "dirty" ? "Editing" : shownState === "conflict" ? "Not saved — changed elsewhere" : "Not saved — retrying"}
+            <span className="dot" style={{ background: shownState === "saved" ? "var(--green)" : shownState === "error" || shownState === "conflict" || shownState === "deleted" ? "var(--red)" : "var(--orange)" }} />
+            {shownState === "saved" ? `Saved · v${note.version}` : shownState === "saving" ? "Saving…" : shownState === "dirty" ? "Editing" : shownState === "conflict" ? "Not saved — changed elsewhere" : shownState === "deleted" ? "Not saved — deleted elsewhere" : "Not saved — retrying"}
             {shownState === "error" && (
               <button className="btn sm" onClick={() => void saver.retryNow()}>
                 Retry
@@ -719,7 +841,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
               try {
                 const n = note.locked ? await api.removeNoteLock(noteId) : await api.lockNote(noteId);
                 qc.setQueryData(keys.note(noteId), n);
-                saver.setRev(n.rev);
+                saver.setRev(n.rev, n.body);
                 for (const k of ["notes", "note-connections", "note-graph"]) void qc.invalidateQueries({ queryKey: [k] });
                 toast.success(n.locked ? "Note locked" : "Lock removed", { description: n.locked ? "Encrypted. It opens with your password, and locks again when idle." : undefined });
               } catch (e) {
@@ -733,12 +855,29 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
             className="btn icon sm ghost danger"
             aria-label="Delete note"
             onClick={async () => {
-              if (!confirm("Delete this note and its version history?")) return;
+              // no "are you sure": the note goes to the trash and the toast can bring it straight back
               saver.discard();
               titleDraft.current = null;
-              await api.deleteNote(noteId);
-              void qc.invalidateQueries({ queryKey: ["notes"] });
-              toast(`Deleted “${note.title}”`);
+              try {
+                await api.deleteNote(noteId);
+              } catch (e) {
+                return void toast.error((e as Error).message);
+              }
+              for (const k of ["notes", "note-titles", "note-graph", "note-connections"]) void qc.invalidateQueries({ queryKey: [k] });
+              toast(`Deleted “${note.title}”`, {
+                duration: 12_000,
+                action: {
+                  label: "Undo",
+                  onClick: () =>
+                    void api
+                      .restoreDeletedNote(noteId)
+                      .then((back) => {
+                        for (const k of ["notes", "note-titles", "note-graph", "note-connections"]) void qc.invalidateQueries({ queryKey: [k] });
+                        ui.navigate("notes", back.id);
+                      })
+                      .catch((e: Error) => toast.error(e.message)),
+                },
+              });
               if (pane.onDeleted) pane.onDeleted();
               else ui.navigate("notes");
             }}
@@ -752,14 +891,39 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
           <span className="grow">
             <strong>This note changed somewhere else</strong> (another tab or pane, or a link rename), and your latest edits are not saved yet. Nothing has been overwritten.
           </span>
+          <button className="btn sm primary" onClick={() => void keepCopy()}>
+            Keep mine as a copy
+          </button>
+          <button className="btn sm" aria-pressed={theirs !== null} onClick={() => void compare()}>
+            {theirs === null ? "Compare" : "Hide comparison"}
+          </button>
           <button className="btn sm" onClick={() => void takeTheirs()}>
             Load the new version (drop my edits)
           </button>
-          <button className="btn sm" onClick={() => void keepCopy()}>
-            Keep mine as a copy
-          </button>
-          <button className="btn sm primary" onClick={() => void saver.overwriteWithMine()}>
+          <button className="btn sm" onClick={() => void saver.overwriteWithMine()}>
             Overwrite with mine
+          </button>
+          {theirs !== null && editor && (
+            <pre className="version-diff note-compare" aria-label="What is stored now compared with your text">
+              {wordDiff(theirs, bodyOf(editor)).map((p, i) => (
+                <span key={i} className={p.kind === "add" ? "diff-add" : p.kind === "del" ? "diff-del" : undefined}>
+                  {p.text}
+                </span>
+              ))}
+            </pre>
+          )}
+        </div>
+      )}
+      {state === "deleted" && (
+        <div className="note-banner error" role="alert">
+          <span className="grow">
+            <strong>This note was deleted elsewhere.</strong> Your text is still here and nothing is retried until you choose.
+          </span>
+          <button className="btn sm primary" onClick={() => void saveAsNew()}>
+            Save as new note
+          </button>
+          <button className="btn sm" onClick={() => void restoreDeleted()}>
+            Restore
           </button>
         </div>
       )}
@@ -774,22 +938,27 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
         </div>
       )}
       <motion.article className="doc" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2 }}>
-        <input
+        <textarea
           ref={titleInput}
           className="doc-title"
+          rows={1}
           value={title ?? ""}
           placeholder="Untitled"
           aria-label="Title"
           onChange={(e) => {
-            setTitle(e.target.value);
-            titleDraft.current = e.target.value;
+            setTitle(e.target.value.replace(/\n/g, " "));
+            titleDraft.current = e.target.value.replace(/\n/g, " ");
           }}
           onBlur={() => void commitTitle()}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
               e.preventDefault();
               void commitTitle();
-              editor?.commands.focus("start");
+              // synchronously: tiptap's own focus() waits a frame, and fast typing after Enter landed in the title
+              if (editor) {
+                editor.view.dispatch(editor.state.tr.setSelection(Selection.atStart(editor.state.doc)));
+                editor.view.focus();
+              }
             }
           }}
         />
@@ -878,7 +1047,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
         onRestored={(n) => {
           // the server is the truth now: drop anything still pending and show what was stored
           saver.discard();
-          saver.setRev(n.rev);
+          saver.setRev(n.rev, n.body);
           titleDraft.current = null;
           setTitle(n.title === "Untitled" ? "" : n.title);
           loadInto(n);
@@ -1078,8 +1247,8 @@ function TemplateMenu() {
 
 /** Export all notes as an Obsidian-compatible vault, or import one (.zip or .md). */
 function VaultMenu() {
-  const qc = useQueryClient();
   const [open, setOpen] = useState(false);
+  const [review, setReview] = useState<{ file: File; report: ImportReport } | null>(null);
   const file = useRef<HTMLInputElement>(null);
   useEffect(() => {
     const go = () => file.current?.click();
@@ -1102,25 +1271,13 @@ function VaultMenu() {
           e.target.value = "";
           if (!f) return;
           try {
-            const r = await api.importNotes(f);
-            for (const k of ["notes", "note-titles", "note-graph", "note-connections"]) void qc.invalidateQueries({ queryKey: [k] });
-            toast.success(`Imported ${r.created.length} note${r.created.length === 1 ? "" : "s"}${r.updated.length ? `, updated ${r.updated.length}` : ""}`, {
-              description:
-                [
-                  r.skipped.length ? `${r.skipped.length} already here (skipped)` : "",
-                  r.renamed.length ? `${r.renamed.length} got a “(2)” because the title was taken` : "",
-                  r.attachments_skipped ? `${r.attachments_skipped} attachment${r.attachments_skipped === 1 ? "" : "s"} (images, files) not imported` : "",
-                  r.errors.length ? `${r.errors.length} could not be read` : "",
-                ]
-                  .filter(Boolean)
-                  .join(" · ") || undefined,
-            });
-            if (r.updated.length) void qc.invalidateQueries({ queryKey: ["note"] });
+            setReview({ file: f, report: await api.importNotes(f, { dryRun: true }) }); // read only: nothing is written until the person confirms
           } catch (err) {
             toast.error((err as Error).message);
           }
         }}
       />
+      <ImportReview key={review ? `${review.file.name}|${review.file.size}|${review.file.lastModified}` : "none"} file={review?.file ?? null} report={review?.report ?? null} onClose={() => setReview(null)} />
       {open && (
         <div className="menu-pop" role="menu" aria-label="Markdown vault" onMouseLeave={() => setOpen(false)}>
           <a role="menuitem" className="menu-link" href="/api/notes/export.zip" download onClick={() => setOpen(false)}>

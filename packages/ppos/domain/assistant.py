@@ -8,7 +8,18 @@ import re
 from array import array
 from dataclasses import dataclass, field
 
-from ppos.domain.grounding import Sentence, is_factual, split_sentences, supported
+from ppos.domain.grounding import (
+    _BULLET,
+    Sentence,
+    cite_numbers,
+    is_factual,
+    is_gap,
+    source_names,
+    split_clauses,
+    split_sentences,
+    verify,
+)
+from ppos.domain.grounding import NO_ANSWER as _NO_ANSWER
 
 RRF_K = 60  # reciprocal-rank fusion constant (Cormack et al.)
 
@@ -32,7 +43,7 @@ def keyword_terms(question: str) -> list[str]:
 class Source:
     """One retrieved passage, numbered for citation in an answer."""
 
-    kind: str  # note | page | chunk | task | meeting | person | goal | review
+    kind: str  # note | page | chunk | task | meeting | person | goal | review | skill | evidence
     id: str
     title: str
     text: str
@@ -82,51 +93,88 @@ def cosine_top(
 
 # --------------------------------------------------------------------------- answers
 
-_CITE = re.compile(r"\[(\d{1,2})\]")
-NO_ANSWER = re.compile(r"couldn.t find|could not find|no information|not in your records", re.I)
+NO_ANSWER = _NO_ANSWER
 
 
 @dataclass(frozen=True)
 class AnswerCheck:
     cited: list[int]  # valid source numbers used, in order of first use
     invalid: list[int]  # numbers that do not exist
-    grounded: bool  # every factual sentence cites a real source that supports it
+    grounded: (
+        bool  # every factual sentence cites a real source and nothing obviously contradicts it
+    )
     sentences: list[Sentence] = field(default_factory=list)
     uncited: int = 0  # factual sentences with no valid citation
-    unsupported: int = 0  # cited, but the source shares nothing with the sentence
+    unsupported: int = 0  # cited, but the source contradicts or doesn't contain the claim
 
 
-def check_answer(text: str, n_sources: int, source_texts: list[str] | None = None) -> AnswerCheck:
+def _inherit(pieces: list[str]) -> list[tuple[int, ...] | None]:
+    """A citation at the end of a line covers that line's earlier sentences too."""
+    cites = [tuple(cite_numbers(p)) for p in pieces]
+    out: list[tuple[int, ...] | None] = [None] * len(pieces)
+    i = 0
+    while i < len(pieces):
+        j = i
+        while j + 1 < len(pieces) and "\n" not in pieces[j][len(pieces[j].rstrip()) :]:
+            j += 1
+        # pieces i..j are one line; the line's last citation applies to its bare sentences
+        tail = cites[j]
+        bullet = _BULLET.match(pieces[i]) is not None
+        if tail and not bullet:
+            for k in range(i, j):
+                if not cites[k]:
+                    out[k] = tail
+        i = j + 1
+    return out
+
+
+def check_answer(
+    text: str,
+    n_sources: int,
+    source_texts: list[str] | None = None,
+    names: frozenset[str] = frozenset(),
+) -> AnswerCheck:
     """Check the answer sentence by sentence.
 
-    A factual sentence needs a valid [n]; when ``source_texts`` is given the cited
-    sources must also support it (shared key words and numbers). Anything else is
-    flagged so the app can show it as not coming from your records.
+    A factual sentence needs a valid citation ([5], [1, 5], [1][5], [^5], (source 5)); a
+    citation ending a line covers that line's sentences. When ``source_texts`` is given
+    the cited sources are compared with each clause of the sentence (see
+    ``ppos.domain.grounding``) and the best-matching source sentence is returned with it.
+    A sentence that passes is NOT proven true — it cites a source and nothing in it
+    obviously contradicts the source.
     """
     seen: list[int] = []
     bad: list[int] = []
     out: list[Sentence] = []
     uncited = unsupported = 0
-    for piece in split_sentences(text):
-        nums = [int(m.group(1)) for m in _CITE.finditer(piece)]
+    known = names | (source_names(source_texts) if source_texts else frozenset())
+    pieces = split_sentences(text)
+    inherited = _inherit(pieces)
+    for piece, inherit in zip(pieces, inherited, strict=True):
+        nums = cite_numbers(piece)
         valid = tuple(dict.fromkeys(n for n in nums if 1 <= n <= n_sources))
         for n in nums:
             target = seen if 1 <= n <= n_sources else bad
             if n not in target:
                 target.append(n)
-        if not is_factual(piece):
+        if not valid and inherit:
+            valid = tuple(n for n in inherit if 1 <= n <= n_sources)
+        if not is_factual(piece, known):
             out.append(Sentence(piece, valid, "note"))
+        elif all(is_gap(c) for c in split_clauses(piece)):
+            out.append(Sentence(piece, valid, "note"))  # an honest "your records don't say"
         elif not valid:
-            if NO_ANSWER.search(piece):
-                out.append(Sentence(piece, valid, "note"))
+            uncited += 1
+            out.append(Sentence(piece, valid, "uncited"))
+        elif source_texts is not None:
+            v = verify(piece, [source_texts[n - 1] for n in valid], known)
+            if not v.ok:
+                unsupported += 1
+                n = valid[min(max(v.source, 0), len(valid) - 1)]
+                out.append(Sentence(piece, valid, "unsupported", v.reason, ((n, v.best),)))
             else:
-                uncited += 1
-                out.append(Sentence(piece, valid, "uncited"))
-        elif source_texts is not None and not supported(
-            piece, [source_texts[n - 1] for n in valid]
-        ):
-            unsupported += 1
-            out.append(Sentence(piece, valid, "unsupported"))
+                n = valid[min(max(v.source, 0), len(valid) - 1)]
+                out.append(Sentence(piece, valid, "cited", "", ((n, v.best),) if v.best else ()))
         else:
             out.append(Sentence(piece, valid, "cited"))
     grounded = bool(seen) and not bad and not uncited and not unsupported

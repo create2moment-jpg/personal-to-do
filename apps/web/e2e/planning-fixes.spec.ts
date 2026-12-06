@@ -150,3 +150,112 @@ test("#12 dialogs take focus, keep Tab inside and give focus back", async ({ pag
     expect(await page.evaluate(() => !!document.activeElement?.closest("[role=dialog]"))).toBe(true);
   }
 });
+
+// ---- round 2 ---------------------------------------------------------------------------------
+
+const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
+test("N1 the week opens at the top: only the grid scrolls sideways to today", async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await open(page, "week");
+  await page.waitForTimeout(400);
+  expect(await page.evaluate(() => document.querySelector(".main")!.scrollTop)).toBe(0);
+  await expect(page.getByRole("button", { name: "Next week", exact: true })).toBeInViewport();
+  await expect(page.locator(".week-day.today")).toBeInViewport({ ratio: 0.1 });
+});
+
+test("N3 a drop on the sprint lane of a week without a sprint does nothing", async ({ page }) => {
+  const far = new Date();
+  far.setDate(far.getDate() + 7 * 12);
+  const monday = new Date(far);
+  monday.setDate(far.getDate() - ((far.getDay() + 6) % 7));
+  const tuesday = new Date(monday);
+  tuesday.setDate(monday.getDate() + 1);
+  const t = await makeTask(page, `Lane drop ${uid()}`, { scheduled_date: iso(tuesday), status: "planned" });
+  await open(page, "week");
+  for (let i = 0; i < 12; i++) {
+    await page.getByRole("button", { name: "Next week", exact: true }).click();
+    await page.waitForTimeout(120);
+  }
+  const lane = page.locator('section[aria-label="Sprint backlog"]');
+  await expect(lane).toHaveAttribute("aria-disabled", "true");
+  const card = page.locator(".week-day .task-card", { hasText: t.title });
+  await expect(card).toBeVisible();
+  await card.scrollIntoViewIfNeeded();
+  const a2 = (await card.boundingBox())!;
+  const b = (await lane.boundingBox())!;
+  const from = { x: a2.x + 30, y: a2.y + 12 };
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  const to = { x: b.x + b.width / 2, y: b.y + Math.min(b.height / 2, 120) };
+  for (let i = 1; i <= 12; i++) await page.mouse.move(from.x + ((to.x - from.x) * i) / 12, from.y + ((to.y - from.y) * i) / 12);
+  await page.mouse.up();
+  await page.waitForTimeout(700);
+  await expect(page.getByText(/^Planned for/)).toHaveCount(0);
+  expect((await getTask(page, t.id)).scheduled_date).toBe(iso(tuesday));
+});
+
+test("N4 Escape closes only the top overlay", async ({ page }) => {
+  const t = await makeTask(page, `Stacked ${uid()}`);
+  await open(page, "backlog");
+  await page.getByLabel("Filter backlog").fill(t.title);
+  await page.locator(".list-row", { hasText: t.title }).first().click();
+  const sheet = page.getByRole("dialog", { name: "Task details" });
+  await expect(sheet).toBeVisible();
+  await page.keyboard.press("Control+k");
+  const menu = page.getByRole("dialog", { name: "Command menu" });
+  await expect(menu).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect(sheet).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(sheet).toHaveCount(0);
+});
+
+test("N7 the discard prompt defaults to Keep editing, and Enter keeps the draft", async ({ page }) => {
+  await open(page, "backlog");
+  await page.keyboard.press("c");
+  const draft = `Precious ${uid()}`;
+  await page.locator(".capture-input").fill(draft);
+  await page.keyboard.press("Escape");
+  await expect(page.getByText("Discard what you typed?")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Keep editing" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("Discard what you typed?")).toHaveCount(0);
+  await expect(page.locator(".capture-input")).toHaveValue(draft);
+  await expect(page.locator(".capture-input")).toBeFocused();
+});
+
+test("N11 a task's description is saved while typing, without leaving the field", async ({ page }) => {
+  const t = await makeTask(page, `Autosave ${uid()}`);
+  await open(page, "backlog");
+  await page.getByLabel("Filter backlog").fill(t.title);
+  await page.locator(".list-row", { hasText: t.title }).first().click();
+  const sheet = page.getByRole("dialog", { name: "Task details" });
+  const text = `typed ${uid()}`;
+  await sheet.getByLabel("Description").fill(text);
+  await expect.poll(async () => (await getTask(page, t.id)).description, { timeout: 5000 }).toBe(text);
+  await sheet.getByLabel("Notes", { exact: true }).fill(`${text} notes`);
+  await page.keyboard.press("Escape"); // closing flushes what is pending
+  await expect(sheet).toHaveCount(0);
+  await expect.poll(async () => (await getTask(page, t.id)).notes, { timeout: 5000 }).toBe(`${text} notes`);
+});
+
+test.describe("phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  test("N2 backlog rows are full width and their actions are visible without hover", async ({ page }) => {
+    const t = await makeTask(page, `Phone row ${uid()}`);
+    await open(page, "backlog");
+    await page.getByLabel("Filter backlog").fill(t.title);
+    const row = page.locator(".list-row", { hasText: t.title }).first();
+    await expect(row).toBeVisible();
+    const card = (await row.locator(".task-card").boundingBox())!;
+    expect(card.width).toBeGreaterThan(250);
+    const actions = row.locator(".row-actions");
+    expect(await actions.evaluate((el) => getComputedStyle(el).opacity)).toBe("1");
+    await expect(actions.getByRole("button", { name: "Today" })).toBeInViewport();
+    // the page itself does not scroll sideways
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+  });
+});

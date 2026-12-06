@@ -52,8 +52,9 @@ def announce_data_dir(settings: Settings) -> None:
 def cmd_serve(args: argparse.Namespace) -> int:
     import uvicorn
 
+    from ppos.infrastructure.pairing import pairing_secret
     from ppos_api.main import create_app
-    from ppos_api.security import is_loopback, pairing_url
+    from ppos_api.security import is_loopback, pairing_urls
 
     settings = _settings(args)
     announce_data_dir(settings)
@@ -61,14 +62,16 @@ def cmd_serve(args: argparse.Namespace) -> int:
     # the bound address, not the Host header, decides whether the page gets its cookie
     settings.host = host
     app = create_app(settings)
-    token = app.state.api_token
-    open_url = pairing_url(host, port, token)
+    links = pairing_urls(host, port, pairing_secret(settings))
+    open_url = links[0]
     if not is_loopback(host):
+        shown = "\n".join(f"  {u}" for u in links)
         print(
             f"WARNING: listening on {host}, so other machines can reach this port (no TLS).\n"
-            "  Use it only on a network you trust. Each browser must open its own pairing link\n"
-            "  once (the host name you use must be listed in PPOS_ALLOWED_HOSTS):\n"
-            f"  {open_url}",
+            "  Use it only on a network you trust. Open ONE of these pairing links once in each\n"
+            "  browser that should use the app (it stays signed in; `ppos pair --reset` signs\n"
+            "  every browser out and changes the link). Names other than IP addresses must be\n"
+            f"  listed in PPOS_ALLOWED_HOSTS:\n{shown}",
             file=sys.stderr,
         )
     elif settings.require_pairing:
@@ -181,6 +184,15 @@ def cmd_demo(args: argparse.Namespace) -> int:
 
 def cmd_doctor(args: argparse.Namespace) -> int:
     settings = _settings(args)
+    if args.report:
+        from ppos.infrastructure.diagnostics import write_report
+
+        enforce_data_boundary(settings)
+        path = write_report(settings, Path(args.out) if args.out else None)
+        print(f"diagnostics written: {path}")
+        print("It lists versions, settings and row counts only — no note, task or board text.")
+        print("Read it, then attach it to your support request (see SECURITY.md).")
+        return 0
     print(f"ppos {__version__}")
     print(f"repository:     {REPO_ROOT}")
     print(f"LOCAL_DATA_DIR: {settings.local_data_dir}")
@@ -206,6 +218,62 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         path = token_path(settings)
         mode = oct(path.stat().st_mode & 0o777) if path.exists() else "not created yet"
         print(f"API access:     token file {path} ({mode})")
+    return 0
+
+
+def cmd_pair(args: argparse.Namespace) -> int:
+    """Print the link that signs a browser in (for LAN, Docker or `require_pairing` use)."""
+    from ppos.infrastructure.pairing import Devices, pairing_secret, reset_pairing
+    from ppos_api.security import pairing_urls
+
+    settings = _settings(args)
+    enforce_data_boundary(settings)
+    if args.reset:
+        secret = reset_pairing(settings)
+        print("pairing reset: every paired browser is signed out and the old links stop working.")
+    else:
+        secret = pairing_secret(settings)
+    host, port = args.host or settings.host, args.port or settings.port
+    print(f"browsers paired so far: {Devices(settings).count()}")
+    print("open one of these links once in the browser you want to sign in:")
+    for url in pairing_urls(host, port, secret, args.base_url):
+        print(f"  {url}")
+    return 0
+
+
+def cmd_uninstall(args: argparse.Namespace) -> int:
+    """Remove what the installer added (never your data folder)."""
+    import shutil
+
+    from ppos.infrastructure.config import user_config_dir
+
+    settings = _settings(args)
+    venv = REPO_ROOT / ".venv"
+    targets = [p for p in (REPO_ROOT / ".env", user_config_dir() / ".env") if p.exists()]
+    if venv.is_dir() and Path(sys.prefix).resolve() == venv.resolve():
+        targets.append(venv)
+    print("Uninstalling Personal OS")
+    print(f"  your data stays where it is:  {settings.local_data_dir}")
+    print("  (delete that folder yourself only if you no longer want your notes and tasks;")
+    print("   make a backup first with `ppos backup`)")
+    if not targets:
+        print("  nothing to remove here (no .venv or .env found for this install)")
+    for t in targets:
+        print(f"  {'would remove' if not args.yes else 'removing'}: {t}")
+    if not args.yes:
+        print("Run `ppos uninstall --yes` to remove the items above.")
+    else:
+        for t in targets:
+            if t.is_dir():
+                shutil.rmtree(t, ignore_errors=True)
+            else:
+                t.unlink(missing_ok=True)
+        if os.name == "nt":
+            print("On Windows, close this window and delete the .venv folder if it is still there.")
+    print(f"Finally, delete the program folder to finish: {REPO_ROOT}")
+    print(
+        "Also remove the app from your browser (Install Personal OS) and any autostart you added."
+    )
     return 0
 
 
@@ -260,10 +328,27 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_demo)
 
     p = sub.add_parser("doctor", help="check configuration, data boundary and DB integrity")
+    p.add_argument(
+        "--report", action="store_true", help="write a redacted diagnostics file for support"
+    )
+    p.add_argument("--out", help="--report: file or folder to write to (default: exports/)")
     p.set_defaults(func=cmd_doctor)
 
     p = sub.add_parser("token", help="print the local API token (for scripts)")
     p.set_defaults(func=cmd_token)
+
+    p = sub.add_parser("uninstall", help="remove the installed environment (never your data)")
+    p.add_argument("--yes", action="store_true", help="really remove (default: only list)")
+    p.set_defaults(func=cmd_uninstall)
+
+    p = sub.add_parser("pair", help="print the link that signs a browser in (LAN, Docker)")
+    p.add_argument(
+        "--reset", action="store_true", help="new pairing code; signs out every paired browser"
+    )
+    p.add_argument("--base-url", help="address the browser uses, e.g. http://192.168.1.20:8765")
+    p.add_argument("--host", help="address the server listens on (default from settings)")
+    p.add_argument("--port", type=int, help="port (default from settings)")
+    p.set_defaults(func=cmd_pair)
     return parser
 
 

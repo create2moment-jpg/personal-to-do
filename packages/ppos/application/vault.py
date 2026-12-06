@@ -4,20 +4,27 @@ Export: a zip with one ``.md`` file per note in a folder per kind, YAML front
 matter (kind, tags, dates, id) and the body with ``[[links]]`` unescaped, so
 the zip opens as an Obsidian vault. Import: a vault zip or single ``.md``
 files; titles come from front matter or the file name, links resolve by title.
-Nothing is written to disk on import; archives are size-capped and only
-``.md`` members are read.
+Nothing is written to disk on import except pictures (stored like pasted ones); archives
+are size-capped, only ``.md`` notes and PNG/JPEG/GIF/WebP pictures are read.
+
+Import never overwrites newer work silently: a note that was edited here after the file
+was exported is kept as it is (or imported as a copy, if asked), and ``dry_run`` lists what
+an import would do so the person can confirm first.
 """
 
 from __future__ import annotations
 
 import io
+import posixpath
 import re
 import zipfile
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
+from urllib.parse import unquote
 
 from ppos.application.notes import NoteService
 from ppos.application.ports import NoteQuery
+from ppos.domain.boards import MAX_IMAGE
 from ppos.domain.notes import Note, NoteKind
 from ppos.domain.wikilinks import retarget_links, title_key
 from ppos.shared.errors import ValidationError
@@ -38,11 +45,23 @@ FOLDERS = {
     NoteKind.TEMPLATE: "Templates",
 }
 _KIND_BY_FOLDER = {v.casefold(): k for k, v in FOLDERS.items()}
+_KIND_BY_FOLDER.update(
+    {"daily": NoteKind.JOURNAL, "daily notes": NoteKind.JOURNAL, "journals": NoteKind.JOURNAL}
+)
+_DAY_STEM = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_IMAGE_EXT = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
+_API_FILE = re.compile(r"!\[([^\]]*)\]\(/api/notes/files/([0-9a-f]{64}\.(?:png|jpg|gif|webp))\)")
+_MD_IMAGE = re.compile(r"!\[([^\]]*)\]\(([^)\s]+?)(\s+\"[^\"]*\")?\)")
+_EMBED_IMAGE = re.compile(
+    r"!\[\[([^\]|#]+?\.(?:png|jpe?g|gif|webp))(?:\|[^\]]*)?\]\]", re.IGNORECASE
+)
+NEWER_GRACE = timedelta(seconds=2)
 _ESCAPED_LINK = re.compile(r"\\\[\\\[(.+?)\\\]\\\]")
 _ESCAPED_CALLOUT = re.compile(r"^((?:>[ \t]?)+)\\\[!([A-Za-z]+)\\\]", re.MULTILINE)
 _UNSAFE = re.compile(r'[\\/:*?"<>|#^\[\]\x00-\x1f]')
 _FRONT = re.compile(r"^---\r?\n(.*?)\r?\n---\r?\n?", re.DOTALL)
-_OWN_KEYS = frozenset({"title", "kind", "tags", "date", "created", "updated", "ppos_id"})
+# what a file's front matter says about the note itself (the rest is the person's own: kept)
+_OWN_KEYS = frozenset({"title", "kind", "tags", "date", "created", "updated", "starred"})
 _KEY_LINE = re.compile(r"^([A-Za-z_][\w-]*)\s*:")
 _INLINE_TAG = re.compile(r"(?<![\w/#&\]\)])#([\w][\w/-]{0,60})")
 _CODE = re.compile(r"^(```|~~~).*?^\1|`[^`\n]+`", re.MULTILINE | re.DOTALL)
@@ -93,18 +112,33 @@ def _front_blocks(front: str) -> list[tuple[str | None, list[str]]]:
 
 
 def to_markdown(n: Note, body: str | None = None, aliases: list[str] | None = None) -> str:
-    """One note as a vault file. Front matter the note itself carries (aliases, cssclasses…)
-    is merged into ours, so the file has exactly one block."""
+    """One note as a vault file. Front matter the note itself carries (aliases, cssclasses, its
+    own ``created:``…) is merged with ours into exactly one block, and the person's keys are kept
+    verbatim: where we would have written a key they already use, ours is written as ``ppos_<key>``
+    instead, and their ``tags`` are merged into the note's tags."""
     own, rest = split_front(obsidian_body(n.body if body is None else body))
-    lines = ["---", f"title: {_yaml_str(n.title)}", f"kind: {n.kind.value}"]
-    if n.tags:
+    user = _front_blocks(own)
+    taken = {k for k, _ in user if k}
+
+    def key(name: str) -> str:
+        return f"ppos_{name}" if name in taken else name
+
+    kept_tags = clean_tags(_as_list(parse_markdown(own)[0].get("tags"))) if own else []
+    tags = [*n.tags, *(t for t in kept_tags if t not in n.tags)]
+    lines = ["---", f"{key('title')}: {_yaml_str(n.title)}", f"{key('kind')}: {n.kind.value}"]
+    if tags:
         lines.append("tags:")
-        lines += [f"  - {t}" for t in n.tags]
+        lines += [f"  - {t}" for t in tags]
     if n.note_date:
-        lines.append(f"date: {n.note_date.isoformat()}")
-    lines += [f"created: {n.created_at.isoformat()}", f"updated: {n.updated_at.isoformat()}"]
+        lines.append(f"{key('date')}: {n.note_date.isoformat()}")
+    if n.starred:
+        lines.append(f"{key('starred')}: true")
+    lines += [
+        f"{key('created')}: {n.created_at.isoformat()}",
+        f"{key('updated')}: {n.updated_at.isoformat()}",
+    ]
     lines.append(f"ppos_id: {n.id}")
-    extra = [b for b in _front_blocks(own) if b[0] not in _OWN_KEYS]
+    extra = [b for b in user if b[0] != "tags" and not (b[0] or "").startswith("ppos_")]
     if aliases:  # the real title, when the file name had to differ from it
         kept = [b for b in extra if b[0] in ("aliases", "alias")]
         old = _as_list(parse_markdown(own)[0].get("aliases")) if kept else []
@@ -183,8 +217,16 @@ class ImportResult:
     )  # existing notes (same ppos_id) brought up to date
     skipped: list[str] = field(default_factory=list)  # identical note already here
     renamed: list[str] = field(default_factory=list)  # "A -> A (2)": the title was already taken
+    kept_local: list[str] = field(
+        default_factory=list
+    )  # edited here after the file was exported: left as it is
+    conflicts: list[str] = field(
+        default_factory=list
+    )  # same note, both sides differ and the file has no date to tell which is newer
     errors: list[str] = field(default_factory=list)
-    attachments_skipped: int = 0  # images and other non-Markdown files (not imported)
+    attachments_skipped: int = 0  # files that are neither notes nor pictures (not imported)
+    attachments_imported: int = 0  # pictures stored for the notes that use them
+    dry_run: bool = False  # nothing was written: this is what an import would do
 
 
 @dataclass
@@ -197,6 +239,21 @@ class _Entry:
     kind: NoteKind
     tags: list[str]
     note_id: str | None
+    file_updated: datetime | None = None
+    starred: bool = False
+    note_date: date | None = None
+    # decided by the plan
+    action: str = "create"  # create | update | skip | keep | conflict
+    final_title: str = ""
+    body_key: str = ""
+
+
+def _when(value: object) -> datetime | None:
+    try:
+        d = datetime.fromisoformat(str(value))
+    except ValueError:
+        return None
+    return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
 
 
 class VaultService:
@@ -223,16 +280,21 @@ class VaultService:
         stem_for: dict[str, str] = {}
         for n in sorted(notes, key=lambda x: x.updated_at, reverse=True):  # the newest wins a tie
             stem_for.setdefault(title_key(n.title), paths[n.id][1])
+        pictures: dict[str, bytes] = {}
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
             for n in sorted(notes, key=lambda x: x.created_at):
                 path, stem = paths[n.id]
                 body = retarget_links(n.body, lambda t: stem_for.get(title_key(t)))
+                body = self._pictures_out(body, pictures)
                 aliases = [n.title] if stem != n.title else None
                 z.writestr(path, to_markdown(n, obsidian_body(body), aliases))
+            for name, data in pictures.items():
+                z.writestr(f"attachments/{name}", data)
             z.writestr(
                 "README.txt",
                 "Personal OS notes\n\nExported as an Obsidian-compatible vault: one Markdown file"
-                " per note, [[links]] by file name, metadata in front matter.\n"
+                " per note, [[links]] by file name, metadata in front matter, pictures in"
+                " attachments/.\n"
                 + (
                     f"\n{locked} locked note(s) are not included: remove their lock to export"
                     " them.\n"
@@ -242,11 +304,34 @@ class VaultService:
             )
         return buf.getvalue()
 
-    def import_files(self, filename: str, data: bytes) -> ImportResult:
+    def _pictures_out(self, body: str, pictures: dict[str, bytes]) -> str:
+        """Stored picture links become ``attachments/<hash>.png``; the files go in the zip."""
+
+        def swap(m: re.Match[str]) -> str:
+            name = m.group(2)
+            if name not in pictures:
+                try:
+                    pictures[name] = self._notes.attachment(name)[0]
+                except Exception:  # missing file: leave the link as it is
+                    return m.group(0)
+            return f"![{m.group(1)}](attachments/{name})"
+
+        return _API_FILE.sub(swap, body)
+
+    # ------------------------------------------------------------------ import
+    def import_files(
+        self, filename: str, data: bytes, *, dry_run: bool = False, newer: str = "keep"
+    ) -> ImportResult:
+        """Import a vault. ``dry_run`` only reports. ``newer`` says what to do with a note that was
+        edited here after the file was exported: ``keep`` (default), ``copy`` (import the file as
+        "… (from vault)") or ``overwrite``."""
+        if newer not in ("keep", "copy", "overwrite"):
+            raise ValidationError("newer must be keep, copy or overwrite")
         if len(data) > MAX_ARCHIVE:
             raise ValidationError("files up to 50 MB can be imported")
-        result = ImportResult()
+        result = ImportResult(dry_run=dry_run)
         files: list[tuple[str, bytes]] = []
+        pictures: dict[str, bytes] = {}  # path -> bytes
         if data.startswith(b"PK\x03\x04"):
             try:
                 z = zipfile.ZipFile(io.BytesIO(data))
@@ -259,7 +344,13 @@ class VaultService:
                 and not any(p.startswith(".") for p in i.filename.split("/"))  # .obsidian, .trash
             ]
             members = [i for i in visible if i.filename.lower().endswith(".md")]
-            result.attachments_skipped = len(visible) - len(members)
+            images = [
+                i
+                for i in visible
+                if posixpath.splitext(i.filename.lower())[1] in _IMAGE_EXT
+                and i.file_size <= MAX_IMAGE
+            ]
+            result.attachments_skipped = len(visible) - len(members) - len(images)
             if len(members) > MAX_FILES:
                 raise ValidationError(f"at most {MAX_FILES} notes per import")
             if sum(i.file_size for i in members) > MAX_ARCHIVE * 4:
@@ -269,6 +360,8 @@ class VaultService:
                     result.errors.append(f"{i.filename}: larger than 2 MB, not imported")
                     continue
                 files.append((i.filename, z.read(i)))
+            for i in images:
+                pictures[i.filename] = z.read(i)
         elif filename.lower().endswith(".md"):
             files.append((filename, data))
         else:
@@ -285,9 +378,22 @@ class VaultService:
         }
         for e in entries:
             try:
-                self._import_one(e, result, by_id, taken, same)
+                self._plan(e, result, by_id, taken, same, newer)
             except Exception as exc:  # one bad file must not stop the import
                 result.errors.append(f"{e.path}: {exc}")
+                e.action = "skip-error"
+        self._retarget_paths(entries)
+        stored = self._store_pictures(pictures, dry_run, result)
+        if not dry_run:
+            for e in entries:
+                if e.action in ("create", "update"):
+                    e.body = self._pictures_in(e.body, e.path, stored)
+        for e in entries:
+            if e.action in ("create", "update") and not dry_run:
+                try:
+                    self._apply(e, by_id, result)
+                except Exception as exc:
+                    result.errors.append(f"{e.path}: {exc}")
         return result
 
     # ------------------------------------------------------------------ import steps
@@ -303,8 +409,25 @@ class VaultService:
             fm = _FRONT.match(text)
             parts = path.split("/")
             stem = parts[-1][:-3].strip() or "Untitled"
-            title = " ".join(str(meta.get("title") or stem).split()) or "Untitled"
-            kind_raw = str(meta.get("kind") or "")
+            ours = (
+                "ppos_id" in meta
+            )  # a file we wrote: our keys are ours unless a ppos_<key> says otherwise
+
+            def mine(name: str, _meta: dict[str, object] = meta, _ours: bool = ours) -> bool:
+                return f"ppos_{name}" not in _meta and (_ours or name in ("title", "kind", "tags"))
+
+            def val(name: str, _meta: dict[str, object] = meta) -> object:
+                return _meta.get(f"ppos_{name}") or _meta.get(name)
+
+            title = (
+                " ".join(
+                    str(
+                        (val("title") if mine("title") or "ppos_title" in meta else None) or stem
+                    ).split()
+                )
+                or "Untitled"
+            )
+            kind_raw = str(val("kind") or "") if mine("kind") or "ppos_kind" in meta else ""
             kind = (
                 NoteKind(kind_raw)
                 if kind_raw in NoteKind._value2member_map_
@@ -312,10 +435,30 @@ class VaultService:
                 if len(parts) > 1
                 else NoteKind.GENERAL
             )
+            note_date: date | None = None
+            raw_date = val("date") if (mine("date") or "ppos_date" in meta) else None
+            if raw_date is None and kind == NoteKind.JOURNAL:
+                raw_date = meta.get("date") or (stem if _DAY_STEM.match(stem) else None)
+            if raw_date:
+                try:
+                    note_date = date.fromisoformat(str(raw_date)[:10])
+                except ValueError:
+                    note_date = None
+            consumed = {
+                "tags",
+                *(k for k in ("title", "kind") if mine(k)),
+                *(k for k in ("date", "created", "updated", "starred") if ours and mine(k)),
+            }
+            if kind == NoteKind.JOURNAL and note_date and not ours:
+                consumed.add("date")
             body = body.lstrip("\n")
-            # front matter we do not model (aliases, cssclasses, …) stays with the note, verbatim
+            # front matter we do not model (aliases, cssclasses, own created:…) stays, verbatim
             extra = (
-                [b for b in _front_blocks(fm.group(0)) if b[0] and b[0] not in _OWN_KEYS]
+                [
+                    b
+                    for b in _front_blocks(fm.group(0))
+                    if b[0] and b[0] not in consumed and not b[0].startswith("ppos_")
+                ]
                 if fm
                 else []
             )
@@ -329,7 +472,24 @@ class VaultService:
                 body = f"---\n{block}\n---\n\n{body}"
             tags = clean_tags([*_as_list(meta.get("tags")), *inline_tags(body)])
             nid = str(meta["ppos_id"]) if meta.get("ppos_id") else None
-            entries.append(_Entry(path, stem, title, body, meta, kind, tags, nid))
+            starred = (
+                str(val("starred") or "").lower() == "true" if ours and mine("starred") else False
+            )
+            entries.append(
+                _Entry(
+                    path,
+                    stem,
+                    title,
+                    body,
+                    meta,
+                    kind,
+                    tags,
+                    nid,
+                    file_updated=_when(val("updated")) if ours and mine("updated") else None,
+                    starred=starred,
+                    note_date=note_date,
+                )
+            )
         return entries
 
     @staticmethod
@@ -349,54 +509,167 @@ class VaultService:
         for e in entries:
             e.body = retarget_links(e.body, lambda t: alias_of.get(title_key(t)))
 
-    def _import_one(
+    def _plan(
         self,
         e: _Entry,
         result: ImportResult,
         by_id: dict[str, Note],
         taken: set[str],
         same: set[tuple[str, str]],
+        newer: str,
     ) -> None:
+        """Decide what this file becomes (and report it); nothing is written here."""
+        e.final_title = e.title
         current = by_id.get(e.note_id) if e.note_id else None
         if current is not None:  # the same note (ppos_id): bring it up to date, keep its history
             if current.locked:
                 result.errors.append(f"{e.path}: the note is locked, not updated")
+                e.action = "skip-error"
                 return
             if (current.title, obsidian_body(current.body).strip()) == (
                 e.title,
                 obsidian_body(e.body).strip(),
             ):
                 result.skipped.append(e.title)
+                e.action = "skip"
                 return
+            if e.file_updated is None:
+                local_newer = None  # the file cannot say when it was exported
+            else:
+                local_newer = current.updated_at > e.file_updated + NEWER_GRACE
+            if local_newer is not False:  # edited here since the export (or cannot tell)
+                if newer == "overwrite":
+                    e.action = "update"
+                    result.updated.append(e.title)
+                    return
+                if newer == "copy":
+                    e.action, e.note_id = "create", None
+                    e.title = f"{e.title} (from vault)"
+                    self._plan_create(e, result, taken, same, force=True)
+                    return
+                (result.conflicts if local_newer is None else result.kept_local).append(e.title)
+                e.action = "keep"
+                return
+            e.action = "update"
+            result.updated.append(e.title)
+            return
+        self._plan_create(e, result, taken, same)
+
+    @staticmethod
+    def _plan_create(
+        e: _Entry,
+        result: ImportResult,
+        taken: set[str],
+        same: set[tuple[str, str]],
+        force: bool = False,
+    ) -> None:
+        e.body_key = obsidian_body(e.body).strip()
+        if not force and (_DUP_SUFFIX.sub("", title_key(e.title)), e.body_key) in same:
+            result.skipped.append(e.title)
+            e.action = "skip"
+            return
+        title, n = e.title, 2
+        while title_key(title) in taken:  # [[links]] resolve by title: keep every title unique
+            title, n = f"{e.title} ({n})", n + 1
+        e.final_title = title
+        e.action = "create"
+        taken.add(title_key(title))
+        same.add((_DUP_SUFFIX.sub("", title_key(title)), e.body_key))
+        result.created.append(title)
+        if title != e.title:
+            result.renamed.append(f"{e.title} → {title}")
+
+    @staticmethod
+    def _retarget_paths(entries: list[_Entry]) -> None:
+        """``[[Projects/Meeting notes]]`` names a file by its folder: point it at the note that file
+        became (its title may have got a "(2)"), still showing "Meeting notes"."""
+        by_path: dict[str, str] = {}
+        for e in entries:
+            if e.action in ("create", "update", "skip", "keep") and e.final_title:
+                by_path[e.path[:-3].casefold()] = e.final_title
+        if not any("/" in p for p in by_path):
+            return
+
+        def resolve(target: str) -> str | None:
+            if "/" not in target:
+                return None
+            t = "/" + target.strip().strip("/").casefold()
+            hits = [title for p, title in by_path.items() if ("/" + p).endswith(t)]
+            return hits[0] if len(hits) == 1 else None
+
+        def label(target: str) -> str:
+            return target.rsplit("/", 1)[-1]
+
+        for e in entries:
+            e.body = retarget_links(e.body, resolve, label)
+
+    def _store_pictures(
+        self, pictures: dict[str, bytes], dry_run: bool, result: ImportResult
+    ) -> dict[str, str]:
+        """Store the vault's pictures like pasted ones (path -> stored name)."""
+        out: dict[str, str] = {}
+        for path, data in pictures.items():
+            if dry_run:
+                out[path] = path
+                continue
+            try:
+                out[path] = self._notes.save_attachment(data)
+            except ValidationError:  # not really a picture: counted with the other skipped files
+                result.attachments_skipped += 1
+        result.attachments_imported = len(out)
+        return out
+
+    @staticmethod
+    def _pictures_in(body: str, note_path: str, stored: dict[str, str]) -> str:
+        """Point ``![[pic.png]]`` and ``![](attachments/pic.png)`` at the stored pictures."""
+        if not stored:
+            return body
+        by_name: dict[str, str] = {}
+        for path, name in stored.items():
+            by_name.setdefault(path.rsplit("/", 1)[-1].casefold(), name)
+        folder = note_path.rsplit("/", 1)[0] if "/" in note_path else ""
+
+        def find(ref: str) -> str | None:
+            ref = unquote(ref.strip().lstrip("<").rstrip(">"))
+            if re.match(r"^[a-z][a-z0-9+.-]*:", ref, re.IGNORECASE) or ref.startswith("/"):
+                return None
+            for cand in (posixpath.normpath(posixpath.join(folder, ref)), ref):
+                if cand in stored:
+                    return stored[cand]
+            return by_name.get(ref.rsplit("/", 1)[-1].casefold())
+
+        def embed(m: re.Match[str]) -> str:
+            name = find(m.group(1))
+            alt = m.group(1).rsplit("/", 1)[-1].rsplit(".", 1)[0]
+            return f"![{alt}](/api/notes/files/{name})" if name else m.group(0)
+
+        def md_image(m: re.Match[str]) -> str:
+            name = find(m.group(2))
+            return (
+                f"![{m.group(1)}](/api/notes/files/{name}{m.group(3) or ''})"
+                if name
+                else m.group(0)
+            )
+
+        return _MD_IMAGE.sub(md_image, _EMBED_IMAGE.sub(embed, body))
+
+    def _apply(self, e: _Entry, by_id: dict[str, Note], result: ImportResult) -> None:
+        if e.action == "update" and e.note_id:
+            current = by_id[e.note_id]
             changes: dict[str, object] = {"title": e.title, "body": e.body, "kind": e.kind}
             if e.tags:
                 changes["tags"] = sorted({*current.tags, *e.tags})
             self._notes.update(current.id, changes, force_snapshot=True)
             by_id[current.id] = self._notes.get(current.id)
-            result.updated.append(e.title)
             return
-        body_key = obsidian_body(e.body).strip()
-        if (_DUP_SUFFIX.sub("", title_key(e.title)), body_key) in same:
-            result.skipped.append(e.title)
-            return
-        note_date = None
-        if e.kind == NoteKind.JOURNAL and e.meta.get("date"):
-            try:
-                note_date = date.fromisoformat(str(e.meta["date"]))
-            except ValueError:
-                note_date = None
-        title, n = e.title, 2
-        while title_key(title) in taken:  # [[links]] resolve by title: keep every title unique
-            title, n = f"{e.title} ({n})", n + 1
         fields: dict[str, object] = {"kind": e.kind, "tags": e.tags}
-        if note_date and self._notes.journal_for(note_date) is None:
-            fields["note_date"] = note_date
+        if e.note_date and (
+            e.kind != NoteKind.JOURNAL or self._notes.journal_for(e.note_date) is None
+        ):
+            fields["note_date"] = e.note_date
         elif e.kind == NoteKind.JOURNAL:
             fields["kind"] = NoteKind.GENERAL  # one journal per day: keep it as a note
-        created = self._notes.create(title=title, body=e.body, **fields)
+        created = self._notes.create(title=e.final_title, body=e.body, **fields)
+        if e.starred:
+            self._notes.star(created.id, True)
         by_id[created.id] = created
-        taken.add(title_key(title))
-        same.add((_DUP_SUFFIX.sub("", title_key(title)), body_key))
-        result.created.append(title)
-        if title != e.title:
-            result.renamed.append(f"{e.title} → {title}")

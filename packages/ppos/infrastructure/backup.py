@@ -140,6 +140,7 @@ AUTO_LABEL = "auto"
 AUTO_FILE = "auto-backup.json"
 AUTO_EVERY_HOURS = 24
 AUTO_KEEP_DEFAULT = 7
+MAX_KEEP = 365
 _BACKUP_NAME = re.compile(r"^ppos-\d{8}T\d{6}\d*Z-[A-Za-z0-9_-]+\.tar\.gz(\.enc)?$")
 
 
@@ -186,21 +187,26 @@ def auto_settings(settings: Settings) -> dict[str, Any]:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
         return {
-            "enabled": bool(data.get("enabled", False)),
-            "keep": max(1, min(int(data.get("keep", AUTO_KEEP_DEFAULT)), 60)),
+            "enabled": bool(data.get("enabled", True)),
+            "keep": max(1, min(int(data.get("keep", AUTO_KEEP_DEFAULT)), MAX_KEEP)),
         }
     except (OSError, ValueError, TypeError):
-        return {"enabled": False, "keep": AUTO_KEEP_DEFAULT}
+        return {"enabled": True, "keep": AUTO_KEEP_DEFAULT}  # on by default (daily)
 
 
 def set_auto_settings(settings: Settings, enabled: bool, keep: int) -> dict[str, Any]:
-    if not 1 <= keep <= 60:
-        raise BackupError("keep between 1 and 60 automatic backups")
+    if not 1 <= keep <= MAX_KEEP:
+        raise BackupError(f"keep between 1 and {MAX_KEEP} automatic backups")
     settings.backups_dir.mkdir(parents=True, exist_ok=True)
     (settings.backups_dir / AUTO_FILE).write_text(
         json.dumps({"enabled": enabled, "keep": keep}), encoding="utf-8"
     )
     return auto_settings(settings)
+
+
+def auto_backups_beyond(settings: Settings, keep: int) -> int:
+    """How many automatic backups keeping only ``keep`` would delete."""
+    return max(0, sum(1 for b in list_backups(settings) if b.automatic) - keep)
 
 
 def prune_auto_backups(settings: Settings, keep: int) -> int:
@@ -325,6 +331,43 @@ def _restore_backup(settings: Settings, archive: Path, *, force: bool = False) -
         (root / "db" / stale).unlink(missing_ok=True)
     ensure_data_dir(settings)
     return moved_aside
+
+
+def restore_into_running_app(
+    settings: Settings, archive: Path, passphrase: str | None = None
+) -> dict[str, Any]:
+    """Replace this workspace with ``archive`` while the app runs (the in-app Restore).
+
+    Same code as ``ppos restore --force``: the archive is verified in a staging folder
+    first; the current data is moved aside (never deleted) and a fresh backup of it is
+    written to the backups folder before anything changes. Returns what happened.
+    """
+    from ppos.infrastructure.migrations import discover, upgrade
+
+    try:
+        manifest = read_manifest(archive, passphrase)
+    except (tarfile.TarError, EOFError, OSError, KeyError, ValueError) as exc:
+        raise BackupError("that file is not a Personal OS backup") from exc
+    known = max((m.version for m in discover(settings.migrations_dir)), default=0)
+    if int(manifest.get("schema_version", 0)) > known:
+        raise BackupError(
+            "that backup was made by a newer version of the app; update the app first"
+        )
+    safety = create_backup(settings, label="before-restore")  # the way back
+    try:
+        aside = restore_backup(settings, archive, force=True, passphrase=passphrase)
+    except (tarfile.TarError, EOFError, OSError, KeyError, ValueError) as exc:
+        raise BackupError("that file is not a usable Personal OS backup") from exc
+    conn = connect(settings.db_path)
+    try:
+        upgrade(conn, discover(settings.migrations_dir))
+    finally:
+        conn.close()
+    return {
+        "restored_from": manifest.get("created_at"),
+        "safety_backup": safety.path.name,
+        "previous_data": str(aside) if aside else None,
+    }
 
 
 # Derived data, rebuilt from the rest: never exported (and binary vectors aren't JSON).

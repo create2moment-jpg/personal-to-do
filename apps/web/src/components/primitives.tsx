@@ -40,7 +40,7 @@ export function Dialog({
 }) {
   const close = useFlushedClose(onClose);
   const trap = useFocusTrap<HTMLDivElement>(open);
-  useEscape(open, close);
+  useEscape(open, close, trap);
   return createPortal(
     <AnimatePresence>
       {open && (
@@ -75,7 +75,7 @@ export function Dialog({
 export function Sheet({ open, onClose, children, label }: { open: boolean; onClose: () => void; children: ReactNode; label: string }) {
   const close = useFlushedClose(onClose);
   const trap = useFocusTrap<HTMLElement>(open);
-  useEscape(open, close);
+  useEscape(open, close, trap);
   return createPortal(
     <AnimatePresence>
       {open && (
@@ -116,7 +116,7 @@ function useFlushedClose(onClose: () => void) {
   }, []);
 }
 
-const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+const FOCUSABLE = 'a[href], summary, button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 const trapStack: HTMLElement[] = [];
 
 function focusables(root: HTMLElement): HTMLElement[] {
@@ -180,18 +180,25 @@ function useFocusTrap<T extends HTMLElement>(open: boolean): RefObject<T> {
   return ref;
 }
 
-function useEscape(active: boolean, onClose: () => void) {
+/**
+ * Escape closes only the topmost open modal: the one at the top of the focus-trap stack. This is
+ * the single place Escape is handled for dialogs and sheets, so stacked overlays (⌘K over a task
+ * sheet) peel off one at a time.
+ */
+function useEscape(active: boolean, onClose: () => void, modal: RefObject<HTMLElement>) {
   useEffect(() => {
     if (!active) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.stopPropagation();
-        onClose();
-      }
+      if (e.key !== "Escape") return;
+      const root = modal.current;
+      if (!root || trapStack[trapStack.length - 1] !== root) return;
+      e.stopImmediatePropagation();
+      e.stopPropagation();
+      onClose();
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [active, onClose]);
+  }, [active, onClose, modal]);
 }
 
 export function EmptyState({ icon: Icon, title, children }: { icon: LucideIcon; title: string; children?: ReactNode }) {

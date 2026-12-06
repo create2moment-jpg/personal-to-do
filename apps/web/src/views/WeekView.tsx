@@ -19,9 +19,9 @@ import { EmptyState } from "../components/primitives";
 import { SortableTaskCard, TaskCard } from "../components/TaskCard";
 import { api } from "../lib/api";
 import { celebrate } from "../lib/celebrate";
-import { columnCoordinates, inputAwareCollision } from "../lib/dnd";
+import { columnCoordinates, inputAwareCollision, refocusCard } from "../lib/dnd";
 import { dropOutsideBoard } from "../lib/drop";
-import { invalidateTasks, queryClient, useMoveTask, useProjects, useToggleDone, useWeek } from "../lib/queries";
+import { invalidateTasks, queryClient, useMoveTask, useProjectLookup, useToggleDone, useWeek } from "../lib/queries";
 import { useAutosave } from "../lib/autosave";
 import { restoreSnapshots, snapshot } from "../lib/bulk";
 import type { Task, Week, WeeklyObjective } from "../lib/types";
@@ -30,6 +30,7 @@ import { addDays, clockTime, cx, formatMinutes, isoDay, mondayOf } from "../lib/
 import "../styles/planning.css";
 import { AddRow } from "./TodayView";
 import { appendBullets, GroundedDraft } from "../components/GroundedDraft";
+import { errorText } from "../lib/errors";
 
 type Tab = "plan" | "review";
 
@@ -126,7 +127,7 @@ function Objectives({ week }: { week: Week }) {
             <input
               className="input"
               value={o.text}
-              placeholder={["e.g. Retrieval ADR approved", "e.g. Eval harness covers 4-bit model", "e.g. Mid-year self-review drafted"][i]}
+              placeholder={["e.g. Proposal sent to the client", "e.g. Budget draft reviewed", "e.g. Quarterly goals written down"][i]}
               aria-label={`Objective ${i + 1}`}
               onChange={(e) => setItems(items.map((x, j) => (j === i ? { ...x, text: e.target.value } : x)))}
               onBlur={() => void save(items)}
@@ -142,10 +143,10 @@ function Objectives({ week }: { week: Week }) {
 function WeekPlan({ week }: { week: Week }) {
   const ui = useUi();
   const move = useMoveTask();
-  const { data: projects = [] } = useProjects();
-  const projectById = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]);
+  const projectById = useProjectLookup();
   const [active, setActive] = useState<Task | null>(null);
-  const [collision] = useState(inputAwareCollision);
+  const laneRef = useRef<HTMLElement | null>(null);
+  const [collision] = useState(() => inputAwareCollision(() => (laneRef.current?.classList.contains("disabled") ? laneRef.current : null)));
   const [over, setOver] = useState<string | null>(null);
   const today = isoDay();
   const toggleDone = useToggleDone();
@@ -153,8 +154,11 @@ function WeekPlan({ week }: { week: Week }) {
   const columnIds = useMemo(() => [...week.days.map((d) => d.day), ...(hasSprint ? ["sprint-backlog"] : [])], [week, hasSprint]);
   const gridRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    // On narrow screens the grid scrolls sideways: bring today into view.
-    gridRef.current?.querySelector<HTMLElement>(".week-day.today")?.scrollIntoView({ block: "nearest", inline: "center" });
+    // On narrow screens the grid scrolls sideways: bring today into view. Only the grid moves, and
+    // only sideways: scrollIntoView would also scroll the page down to the tall day column.
+    const grid = gridRef.current;
+    const el = grid?.querySelector<HTMLElement>(".week-day.today");
+    if (grid && el) grid.scrollLeft += el.getBoundingClientRect().left - grid.getBoundingClientRect().left - (grid.clientWidth - el.clientWidth) / 2;
   }, [week.week_start]);
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -171,6 +175,7 @@ function WeekPlan({ week }: { week: Week }) {
     const from = containerOf(String(e.active.id));
     if (!to || to === from) return;
     const id = String(e.active.id);
+    if (collision.wasKeyboard()) refocusCard(id);
     if (to === "sprint-backlog") {
       // Only a real sprint accepts drops here (the lane is disabled without one). Work that is not
       // in it yet is committed to it; either way it loses its day and waits to be scheduled.
@@ -182,7 +187,7 @@ function WeekPlan({ week }: { week: Week }) {
         .then(() => move.mutateAsync({ id, unschedule: true }))
         .then(() => toast.success(`In ${sprint.name}, not scheduled yet`))
         .catch((err: Error) => {
-          toast.error(err.message);
+          toast.error(errorText(err));
           invalidateTasks();
         });
     } else move.mutate({ id, scheduled_date: to }, { onSuccess: () => toast.success(`Planned for ${fmt(to)}`) });
@@ -203,7 +208,7 @@ function WeekPlan({ week }: { week: Week }) {
         onDragCancel={() => setActive(null)}
       >
         <div className="week-layout">
-          <div className="week-grid" ref={gridRef} style={{ gridTemplateColumns: week.days.map((d) => (d.time.work_minutes === 0 && d.tasks.length === 0 ? "minmax(0, 0.6fr)" : "minmax(0, 1fr)")).join(" ") }}>
+          <div className="week-grid" ref={gridRef}>
             {week.days.map((d) => {
               const off = d.time.work_minutes === 0;
               const meetShare = d.time.work_minutes ? Math.min(1, d.time.meeting_minutes / d.time.work_minutes) : 0;
@@ -257,7 +262,7 @@ function WeekPlan({ week }: { week: Week }) {
               );
             })}
           </div>
-          <DayColumn id="sprint-backlog" disabled={!hasSprint} className={cx("lane", !hasSprint && "disabled", over === "sprint-backlog" && active && "drop-active")}>
+          <DayColumn id="sprint-backlog" disabled={!hasSprint} innerRef={laneRef} className={cx("lane", !hasSprint && "disabled", over === "sprint-backlog" && active && "drop-active")}>
             <div className="tray-head">
               <span className="section-label" style={{ display: "flex", alignItems: "center", gap: 6 }}>
                 <Rocket size={13} /> Sprint backlog · {week.sprint_backlog.length}
@@ -307,7 +312,7 @@ function WeekPlan({ week }: { week: Week }) {
                 action: { label: "Undo", onClick: () => void restoreSnapshots(open.map(snapshot)).then((bad) => bad && toast.error(`${bad} could not be put back`)) },
               });
             } catch (e) {
-              toast.error((e as Error).message);
+              toast.error(errorText(e));
             }
           }}
         >
@@ -318,10 +323,25 @@ function WeekPlan({ week }: { week: Week }) {
   );
 }
 
-function DayColumn({ id, className, disabled, children }: { id: string; className?: string; disabled?: boolean; children: React.ReactNode }) {
-  const { setNodeRef } = useDroppable({ id, disabled });
+/**
+ * A disabled column is not registered with dnd-kit at all: a disabled droppable can still be
+ * "closest" to a drag, and the drop would then land on a neighbouring day.
+ */
+function DayColumn({ id, className, disabled, innerRef, children }: { id: string; className?: string; disabled?: boolean; innerRef?: React.RefObject<HTMLElement | null>; children: React.ReactNode }) {
+  const label = id === "sprint-backlog" ? "Sprint backlog" : `Day ${id}`;
+  if (disabled)
+    return (
+      <section ref={innerRef as React.RefObject<HTMLElement>} className={cx("week-day", className)} aria-label={label} aria-disabled>
+        {children}
+      </section>
+    );
+  return <DroppableColumn id={id} className={className} label={label}>{children}</DroppableColumn>;
+}
+
+function DroppableColumn({ id, className, label, children }: { id: string; className?: string; label: string; children: React.ReactNode }) {
+  const { setNodeRef } = useDroppable({ id });
   return (
-    <section ref={setNodeRef} className={cx("week-day", className)} aria-label={id === "sprint-backlog" ? "Sprint backlog" : `Day ${id}`} aria-disabled={disabled || undefined}>
+    <section ref={setNodeRef} className={cx("week-day", className)} aria-label={label}>
       {children}
     </section>
   );

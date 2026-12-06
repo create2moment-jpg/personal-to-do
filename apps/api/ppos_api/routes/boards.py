@@ -111,8 +111,10 @@ class ChangesIn(BaseModel):
 @router.post("/{board_id}/changes")
 def changes(board_id: str, body: ChangesIn, c: ContainerDep) -> Response:
     """Save edits. An upsert may carry ``base`` (the item's ``updated_at`` as the editor last
-    saw it) and just the fields it changed; a stale content edit answers 409 with the current
-    items. Orphaned or invalid items are reported (``dropped`` / ``rejected``), not fatal."""
+    saw it), just the fields it changed and their values at that revision (``base_values``);
+    the server merges field by field (see ``ppos.application.boards``). A real text conflict
+    answers 409 with the current items; items deleted elsewhere are listed in ``gone``;
+    orphaned or invalid items are reported (``dropped`` / ``rejected``), not fatal."""
     try:
         r = c.boards.save_changes(board_id, body.upserts, body.deletes)
     except BoardConflictError as exc:
@@ -126,6 +128,8 @@ def changes(board_id: str, body: ChangesIn, c: ContainerDep) -> Response:
             "revisions": r.revisions,
             "dropped": r.dropped,
             "rejected": r.rejected,
+            "gone": r.gone,
+            "merged": r.merged,
         }
     )
 

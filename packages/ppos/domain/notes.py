@@ -38,6 +38,7 @@ class Note:
     version: int = 1
     last_snapshot_at: datetime | None = None
     links_updated: int = 0  # set by a rename: other notes whose [[links]] were updated (not stored)
+    links_locked: int = 0  # set by a rename: locked notes that may still link to the old title
     locked: bool = False  # body (and history) encrypted with the lock password
     sealed: bool = False  # locked and not unlocked right now: body is hidden (not stored)
     starred: bool = False  # shown at the top of the notes list (B-041)

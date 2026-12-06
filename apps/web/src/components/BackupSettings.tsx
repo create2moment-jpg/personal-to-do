@@ -1,10 +1,14 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Archive, Download, Loader2, Lock, ShieldCheck } from "lucide-react";
-import { useState } from "react";
+import { Archive, Download, FileUp, Loader2, Lock, RotateCcw, ShieldCheck } from "lucide-react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { api } from "../lib/api";
 import { relativeTime } from "../lib/util";
+import { ConfirmDialog } from "./ConfirmDialog";
 import "../styles/work-growth.css";
+
+const MAX_KEEP = 365;
+type RestoreTarget = { name: string; encrypted: boolean; file?: File };
 
 const size = (b: number) => (b > 1_048_576 ? `${(b / 1_048_576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
 
@@ -15,6 +19,12 @@ export function BackupSettings() {
   const [passphrase, setPassphrase] = useState("");
   const [encrypt, setEncrypt] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [keepText, setKeepText] = useState<string | null>(null); // what is typed, until you press Enter or leave the field
+  const [pruning, setPruning] = useState<number | null>(null);
+  const [restoreTarget, setRestoreTarget] = useState<RestoreTarget | null>(null);
+  const [restorePass, setRestorePass] = useState("");
+  const [restoreWord, setRestoreWord] = useState("");
+  const fileInput = useRef<HTMLInputElement>(null);
   if (!st) return null;
   const tooShort = encrypt && passphrase.length < 12;
 
@@ -32,11 +42,46 @@ export function BackupSettings() {
       setBusy(false);
     }
   };
-  const setAuto = async (enabled: boolean, keep = st.auto.keep) => {
+  const setAuto = async (enabled: boolean, keep = st.auto.keep, confirmPrune = false) => {
     try {
-      qc.setQueryData(["backups"], await api.setAutoBackup(enabled, keep));
+      qc.setQueryData(["backups"], await api.setAutoBackup(enabled, keep, confirmPrune));
+      return true;
     } catch (e) {
       toast.error((e as Error).message);
+      return false;
+    }
+  };
+  /** Save the "keep" number: only on Enter or leaving the field, validated, and never silently deleting. */
+  const commitKeep = async () => {
+    if (keepText === null) return;
+    const n = Number(keepText);
+    setKeepText(null);
+    if (keepText.trim() === "" || !Number.isInteger(n) || n < 1 || n > MAX_KEEP) {
+      toast.error(`Keep a whole number from 1 to ${MAX_KEEP}`);
+      return;
+    }
+    if (n === st.auto.keep) return;
+    const doomed = st.auto.enabled ? Math.max(0, st.auto_count - n) : 0;
+    if (doomed > 0) setPruning(n);
+    else await setAuto(st.auto.enabled, n);
+  };
+  const askRestore = (t: RestoreTarget) => {
+    setRestorePass("");
+    setRestoreWord("");
+    setRestoreTarget(t);
+  };
+  const doRestore = async () => {
+    if (!restoreTarget) return;
+    setBusy(true);
+    try {
+      const r = restoreTarget.file ? await api.restoreUpload(restoreTarget.file, restorePass) : await api.restoreBackup(restoreTarget.name, restorePass);
+      toast.success("Restored — reloading", { description: `A safety backup of your previous data is ${r.safety_backup}.` });
+      setRestoreTarget(null);
+      setTimeout(() => window.location.reload(), 1200);
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -79,7 +124,24 @@ export function BackupSettings() {
           </label>
           <label style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
             keep
-            <input className="input" type="number" min={1} max={60} value={st.auto.keep} style={{ width: 70 }} aria-label="Automatic backups to keep" onChange={(e) => void setAuto(st.auto.enabled, Math.min(60, Math.max(1, Number(e.target.value) || 1)))} />
+            <input
+              className="input"
+              type="number"
+              min={1}
+              max={MAX_KEEP}
+              value={keepText ?? st.auto.keep}
+              style={{ width: 80 }}
+              aria-label="Automatic backups to keep"
+              onChange={(e) => setKeepText(e.target.value)}
+              onBlur={() => void commitKeep()}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault(); // the confirm dialog may take focus: the Enter must not then "click" its Cancel button
+                  void commitKeep();
+                }
+                if (e.key === "Escape") setKeepText(null);
+              }}
+            />
           </label>
         </div>
       </div>
@@ -90,7 +152,7 @@ export function BackupSettings() {
             Recent backups ({st.count})
           </div>
           <ul className="backup-list">
-            {st.backups.slice(0, 5).map((b) => (
+            {st.backups.slice(0, 8).map((b) => (
               <li key={b.name}>
                 <a className="link-btn" href={`/api/backup/download/${encodeURIComponent(b.name)}`} download={b.name} aria-label={`Download ${b.name}`}>
                   <Download size={13} /> {relativeTime(b.created_at)}
@@ -100,6 +162,9 @@ export function BackupSettings() {
                   {b.encrypted ? " · encrypted" : ""}
                   {b.automatic ? " · automatic" : ""}
                 </span>
+                <button className="btn sm ghost" aria-label={`Restore ${b.name}`} onClick={() => askRestore({ name: b.name, encrypted: b.encrypted })}>
+                  <RotateCcw size={13} /> Restore…
+                </button>
               </li>
             ))}
           </ul>
@@ -109,15 +174,70 @@ export function BackupSettings() {
       <div className="setting-row" style={{ alignItems: "flex-start", flexDirection: "column", gap: 6 }}>
         <div>
           <div className="s-label">Restore</div>
-          <div className="s-help">Restoring replaces what the app is showing, so it is done with the app closed. Stop the app, then run this in a terminal (your current data is moved aside, not deleted; an encrypted backup asks for its passphrase):</div>
+          <div className="s-help">Pick one of the backups above, or a backup file from your computer. A fresh backup of your current data is made first, so you can undo a restore. An encrypted backup asks for its passphrase.</div>
         </div>
-        <div className="code-line" style={{ width: "100%" }}>
-          {st.restore_command}
+        <div className="backup-actions">
+          <button className="btn" onClick={() => fileInput.current?.click()}>
+            <FileUp /> Restore from a file…
+          </button>
+          <input
+            ref={fileInput}
+            type="file"
+            accept=".gz,.enc,.tar.gz"
+            hidden
+            aria-label="Backup file to restore"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              e.target.value = "";
+              if (f) askRestore({ name: f.name, encrypted: f.name.endsWith(".enc"), file: f });
+            }}
+          />
         </div>
+        <details className="s-help">
+          <summary>Or restore from a terminal, with the app closed</summary>
+          <div className="code-line" style={{ width: "100%" }}>
+            {st.restore_command}
+          </div>
+        </details>
         <div className="s-help">
           Backups are saved in <code>{st.folder}</code> — on this computer only, never in the source code folder. Copy them to another disk or a cloud drive yourself if you want an off-site copy.
         </div>
       </div>
+      <ConfirmDialog
+        open={pruning !== null}
+        title={`Keep only ${pruning} automatic backup${pruning === 1 ? "" : "s"}?`}
+        confirmLabel={`Delete ${Math.max(0, st.auto_count - (pruning ?? 0))} older`}
+        danger
+        onClose={() => setPruning(null)}
+        onConfirm={async () => {
+          const n = pruning;
+          setPruning(null);
+          if (n !== null) await setAuto(st.auto.enabled, n, true);
+        }}
+      >
+        <p style={{ margin: 0 }}>
+          This will delete {Math.max(0, st.auto_count - (pruning ?? 0))} older automatic backup{st.auto_count - (pruning ?? 0) === 1 ? "" : "s"}. Backups you made yourself are never deleted.
+        </p>
+      </ConfirmDialog>
+      <ConfirmDialog
+        open={restoreTarget !== null}
+        title="Restore this backup?"
+        confirmLabel="Replace all my data"
+        danger
+        busy={busy}
+        confirmDisabled={restoreWord.trim().toLowerCase() !== "restore" || (restoreTarget?.encrypted && restorePass.length === 0) || false}
+        onClose={() => setRestoreTarget(null)}
+        onConfirm={doRestore}
+      >
+        <p style={{ margin: "0 0 8px" }}>
+          <b>This replaces all current data</b> with “{restoreTarget?.name}”. A safety backup of what you have now is made first, and the app reloads when it is done.
+        </p>
+        {restoreTarget?.encrypted && <input className="input" type="password" autoComplete="off" placeholder="Backup passphrase" aria-label="Passphrase of this backup" value={restorePass} onChange={(e) => setRestorePass(e.target.value)} style={{ width: "100%", marginBottom: 8 }} />}
+        <label className="s-help" style={{ display: "grid", gap: 4 }}>
+          Type “restore” to confirm
+          <input className="input" aria-label="Type restore to confirm" value={restoreWord} onChange={(e) => setRestoreWord(e.target.value)} autoComplete="off" />
+        </label>
+      </ConfirmDialog>
       <div className="ai-note">
         <ShieldCheck /> Nothing leaves this computer unless you copy a backup yourself.
       </div>

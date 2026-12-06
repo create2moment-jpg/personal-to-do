@@ -90,6 +90,124 @@ test("two tabs: a move in one tab does not undo text typed in the other, and nei
   await expect(page.getByLabel("Board title")).toHaveValue(name);
 });
 
+test("two tabs: moving in one tab and typing in the other keeps both, with no conflict message", async ({ context, page }) => {
+  await page.setViewportSize({ width: 1500, height: 950 });
+  await newBoard(page, "Move then type");
+  await addSticky(page, 400, 250, "One");
+  await saved(page);
+  const before = (await page.locator(".b-sticky", { hasText: "One" }).boundingBox())!;
+
+  const other = await context.newPage();
+  await other.setViewportSize({ width: 1500, height: 950 });
+  await other.goto(page.url());
+  await expect(other.locator(".b-sticky", { hasText: "One" })).toBeVisible();
+
+  // tab A opens the text editor (this also pauses its refresh) ...
+  await page.locator(".b-sticky", { hasText: "One" }).dblclick();
+  const editor = page.getByLabel("Edit text");
+  await expect(editor).toBeVisible();
+
+  // ... tab B drags the sticky and saves
+  const sb = (await other.locator(".b-sticky", { hasText: "One" }).boundingBox())!;
+  await other.mouse.move(sb.x + sb.width / 2, sb.y + sb.height / 2);
+  await other.mouse.down();
+  await other.mouse.move(sb.x + sb.width / 2 + 160, sb.y + sb.height / 2 + 60, { steps: 6 });
+  await other.mouse.up();
+  await saved(other);
+
+  // tab A types and clicks away: different fields, so it merges silently
+  await editor.fill("One - typed in tab A");
+  const box = (await canvas(page).boundingBox())!;
+  await page.mouse.click(box.x + box.width - 60, box.y + box.height - 60);
+  await saved(page);
+  await expect(page.getByText(/edited in two places/i)).toHaveCount(0);
+  await expect(page.getByText(/not saved/i)).toHaveCount(0);
+
+  await page.reload();
+  const typed = page.locator(".b-sticky", { hasText: "One - typed in tab A" });
+  await expect(typed).toHaveCount(1);
+  const after = (await typed.boundingBox())!;
+  expect(after.x - before.x).toBeGreaterThan(100); // the move from tab B survived too
+});
+
+test("editing an item that another tab deleted says so and can restore it", async ({ context, page }) => {
+  await page.setViewportSize({ width: 1500, height: 950 });
+  await newBoard(page, "Deleted elsewhere");
+  await addSticky(page, 400, 250, "Doomed");
+  await saved(page);
+
+  const other = await context.newPage();
+  await other.setViewportSize({ width: 1500, height: 950 });
+  await other.goto(page.url());
+  await expect(other.locator(".b-sticky", { hasText: "Doomed" })).toBeVisible();
+
+  await page.locator(".b-sticky", { hasText: "Doomed" }).dblclick();
+  const editor = page.getByLabel("Edit text");
+  await expect(editor).toBeVisible();
+
+  // tab B deletes it
+  await other.locator(".b-sticky", { hasText: "Doomed" }).click();
+  await other.keyboard.press("Delete");
+  await saved(other);
+
+  // tab A keeps typing and clicks away
+  await editor.fill("Doomed - three more paragraphs of work");
+  const box = (await canvas(page).boundingBox())!;
+  await page.mouse.click(box.x + box.width - 60, box.y + box.height - 60);
+  await expect(page.getByText("This item was deleted on another tab or device")).toBeVisible({ timeout: 10_000 });
+  await page.getByRole("button", { name: "Restore" }).click();
+  await expect(page.locator(".b-sticky", { hasText: "Doomed - three more paragraphs of work" })).toHaveCount(1);
+  await saved(page);
+
+  await page.reload();
+  await expect(page.locator(".b-sticky", { hasText: "Doomed - three more paragraphs of work" })).toHaveCount(1);
+});
+
+test("boards work from the keyboard: items are named, arrows move between them, Enter edits, N adds, Delete removes", async ({ page }) => {
+  await page.setViewportSize({ width: 1500, height: 950 });
+  await newBoard(page, "Keyboard");
+  await addSticky(page, 300, 200, "Alpha");
+  await addSticky(page, 700, 200, "Beta");
+  await saved(page);
+  await page.keyboard.press("Escape");
+
+  const alpha = page.getByRole("group", { name: "Sticky note: Alpha" });
+  const beta = page.getByRole("group", { name: "Sticky note: Beta" });
+  await expect(alpha).toHaveCount(1);
+  await alpha.focus();
+  await expect(alpha).toBeFocused();
+
+  // arrows move between items
+  await page.keyboard.press("ArrowRight");
+  await expect(beta).toBeFocused();
+  await page.keyboard.press("ArrowLeft");
+  await expect(alpha).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+
+  // Enter edits; focus comes back to the item afterwards
+  await page.keyboard.press("Enter");
+  await page.getByLabel("Edit text").fill("Beta two");
+  await page.keyboard.press("Control+Enter");
+  const beta2 = page.getByRole("group", { name: "Sticky note: Beta two" });
+  await expect(beta2).toBeFocused();
+
+  // Delete removes it, and a screen-reader message says so
+  await page.keyboard.press("Delete");
+  await expect(beta2).toHaveCount(0);
+  await expect(page.getByRole("status").filter({ hasText: /deleted/i }).first()).toBeAttached();
+
+  // N adds a sticky in the middle of the view, ready to type
+  await page.keyboard.press("n");
+  await page.getByLabel("Edit text").fill("Gamma");
+  await page.keyboard.press("Control+Enter");
+  await expect(page.getByRole("group", { name: "Sticky note: Gamma" })).toBeFocused();
+
+  // Escape leaves the board's items
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("group", { name: "Sticky note: Gamma" })).not.toBeFocused();
+  await saved(page);
+});
+
 test("the board toolbar is reachable at 1024px: Present, Export and Delete are on screen", async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 768 });
   await newBoard(page, "Narrow");

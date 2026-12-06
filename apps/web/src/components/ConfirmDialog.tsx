@@ -12,6 +12,7 @@ export function ConfirmDialog({
   confirmLabel = "Confirm",
   danger,
   busy,
+  confirmDisabled,
   onConfirm,
   onClose,
 }: {
@@ -21,6 +22,7 @@ export function ConfirmDialog({
   confirmLabel?: string;
   danger?: boolean;
   busy?: boolean;
+  confirmDisabled?: boolean;
   onConfirm: () => void | Promise<void>;
   onClose: () => void;
 }) {
@@ -34,7 +36,7 @@ export function ConfirmDialog({
             <button type="button" className="btn ghost" onClick={onClose}>
               Cancel
             </button>
-            <button type="button" className={cx("btn", danger ? "danger" : "primary")} disabled={busy} onClick={() => void onConfirm()}>
+            <button type="button" className={cx("btn", danger ? "danger" : "primary")} disabled={busy || confirmDisabled} onClick={() => void onConfirm()}>
               {!danger && <Check />} {confirmLabel}
             </button>
           </div>

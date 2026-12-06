@@ -55,6 +55,7 @@ export function MeetingRow({ m, compact }: { m: Meeting; compact?: boolean }) {
     }
   };
   const skipped = m.effective_status === "skipped";
+  const cancelled = !!m.source_cancelled;
   const [editing, setEditing] = useState(false);
   const [partly, setPartly] = useState(false);
   const remove = async () => {
@@ -62,16 +63,15 @@ export function MeetingRow({ m, compact }: { m: Meeting; compact?: boolean }) {
       await api.deleteMeeting(m.id);
       invalidateTime(qc);
       toast(`Removed “${m.title}”`, {
-        action: m.series_key
-          ? undefined
-          : {
-              label: "Undo",
-              onClick: () =>
-                void api
-                  .logCall({ title: m.title, people: m.people, topic: m.topic, start_at: m.start_at, minutes: m.duration_minutes, note: m.note, rating: m.rating, kind: m.kind })
-                  .then(() => invalidateTime(qc))
-                  .catch((e: Error) => toast.error(e.message)),
-            },
+        // the same record comes back, with its notes, people, rating and attendance
+        action: {
+          label: "Undo",
+          onClick: () =>
+            void api
+              .restoreMeeting(m.id)
+              .then(() => invalidateTime(qc))
+              .catch((e: Error) => toast.error(e.message)),
+        },
       });
     } catch (e) {
       toast.error((e as Error).message);
@@ -79,7 +79,7 @@ export function MeetingRow({ m, compact }: { m: Meeting; compact?: boolean }) {
   };
 
   return (
-    <div className={cx("meeting-row", skipped && "skipped", m.kind === "call" && "call")} data-meeting-id={m.id}>
+    <div className={cx("meeting-row", skipped && "skipped", cancelled && "cancelled", m.kind === "call" && "call")} data-meeting-id={m.id}>
       <div className="m-time tnum">
         {m.all_day ? "All day" : clockTime(m.start_at)}
         {!m.all_day && <span>{formatMinutes(m.duration_minutes)}</span>}
@@ -88,6 +88,7 @@ export function MeetingRow({ m, compact }: { m: Meeting; compact?: boolean }) {
         <div className="m-title">
           {m.kind === "call" ? <Phone size={13} /> : m.series_key ? <Repeat size={13} /> : null}
           <span>{m.title}</span>
+          {cancelled && <span className="chip warn">Cancelled in calendar</span>}
         </div>
         {!compact && (
           <div className="m-meta">

@@ -12,7 +12,7 @@ from ppos.application.daily import next_workday
 from ppos.application.meetings import MeetingService
 from ppos.application.ports import TaskQuery, UnitOfWork, UnitOfWorkFactory
 from ppos.application.settings import SettingsService
-from ppos.domain.daily import DailyPlan
+from ppos.domain.daily import DailyPlan, summarize_capacity
 from ppos.domain.meetings import DayTime, Meeting, MeetingSeries, day_time
 from ppos.domain.planning import (
     BurndownPoint,
@@ -393,6 +393,10 @@ class WeekService:
                     limit=2000,
                 )
             )
+            # The load counts subtasks too (a checklist is its steps), exactly as the day view does.
+            scheduled_all = uow.tasks.find(
+                TaskQuery(scheduled_from=week_start, scheduled_to=week_end, limit=5000)
+            )
             plans: dict[date, DailyPlan | None] = {
                 week_start + timedelta(days=i): uow.days.get(week_start + timedelta(days=i))
                 for i in range(7)
@@ -420,15 +424,11 @@ class WeekService:
                 else dt.capacity_minutes
             )
             day_tasks = [t for t in tasks if t.scheduled_date == d]
-            planned = sum(
-                (
-                    t.estimate_minutes
-                    if t.estimate_minutes is not None
-                    else settings.default_task_minutes
-                )
-                for t in day_tasks
-                if t.status != TaskStatus.DONE
-            )
+            planned = summarize_capacity(
+                cap,
+                [t for t in scheduled_all if t.scheduled_date == d],
+                settings.default_task_minutes,
+            ).planned_minutes
             day_meetings = [m for m in meetings if m.start_at.astimezone(tz).date() == d]
             days.append(
                 WeekDay(

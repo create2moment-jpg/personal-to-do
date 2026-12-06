@@ -155,7 +155,10 @@ export function PromptBookView({ pageId }: { pageId?: string }) {
   if (books.length === 0) return <FirstBook onCreated={(id) => { setBookId(id); void qc.invalidateQueries({ queryKey: ["books"] }); }} />;
 
   return (
-    <div className="book-layout">
+    <div className="book-layout" data-pane={pageId ? "detail" : "list"}>
+      <button className="notes-back btn sm ghost" aria-label="Back to the contents" onClick={() => ui.navigate("book")}>
+        <ChevronLeft /> Contents
+      </button>
       <aside className="book-toc">
         <div className="toc-head">
           <select
@@ -552,6 +555,7 @@ function PageEditor({ pageId, nodes, number, total, onChanged, onDeleted }: { pa
         <button className="btn ghost" onClick={() => setHistoryOpen(true)}>
           <History /> History
         </button>
+        <span className="sheet-actions-end">
         <span className="sheet-meta">
           {page.use_count > 0 ? `Used ${page.use_count}× · ${relativeTime(page.last_used_at!)}` : "Not used yet"}
           <span className="faint" aria-live="polite"> · {state === "saved" ? "Saved" : state === "saving" ? "Saving…" : state === "error" ? "Not saved — retrying" : "Editing"}</span>
@@ -575,6 +579,7 @@ function PageEditor({ pageId, nodes, number, total, onChanged, onDeleted }: { pa
         >
           <Trash2 />
         </button>
+        </span>
       </footer>
 
       <VariablesDialog vars={vars} onClose={() => setVars(null)} onSubmit={(v) => { setVars(null); void copy(v); }} />

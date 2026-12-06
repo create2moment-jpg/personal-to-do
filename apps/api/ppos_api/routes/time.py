@@ -7,6 +7,7 @@ from datetime import date, timedelta
 from fastapi import APIRouter, Query, Response, status
 from pydantic import BaseModel, ConfigDict
 
+from ppos.application.meetings import annotated
 from ppos.domain.meetings import Meeting, MeetingKind, Recurrence
 from ppos_api.deps import ContainerDep
 from ppos_api.schemas import (
@@ -107,6 +108,14 @@ def delete_meeting(meeting_id: str, c: ContainerDep) -> Response:
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
+@router.post("/api/meetings/{meeting_id}/restore", response_model=MeetingOut)
+def restore_meeting(meeting_id: str, c: ContainerDep) -> MeetingOut:
+    """Undo a delete: the same meeting comes back with its notes, people and status."""
+    c.meetings.restore(meeting_id)
+    m, series = c.meetings.get(meeting_id)
+    return MeetingSerializer(c)(m, series)
+
+
 @router.get("/api/meeting-series", response_model=list[SeriesOut])
 def list_series(c: ContainerDep) -> list[SeriesOut]:
     return [
@@ -155,7 +164,8 @@ def edit_series_plan(series_key: str, body: SeriesPlanPatch, c: ContainerDep) ->
 
 @router.delete("/api/meeting-series/{series_key}", status_code=status.HTTP_200_OK)
 def end_series(series_key: str, c: ContainerDep) -> dict[str, int]:
-    return {"removed": c.meetings.end_series(series_key)}
+    removed, kept = c.meetings.end_series(series_key)
+    return {"removed": removed, "kept": kept}
 
 
 @router.patch("/api/meeting-series/{series_key:path}", response_model=dict)
@@ -170,7 +180,10 @@ def import_calendar(body: IcsImportIn, c: ContainerDep) -> IcsImportOut:
     return IcsImportOut(
         **{k: v for k, v in r.__dict__.items() if k != "removable"},
         removable=[
-            RemovableMeetingOut(id=m.id, title=m.title, start_at=m.start_at) for m in r.removable
+            RemovableMeetingOut(
+                id=m.id, title=m.title, start_at=m.start_at, keeps_notes=annotated(m)
+            )
+            for m in r.removable
         ],
     )
 

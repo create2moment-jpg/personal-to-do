@@ -59,3 +59,35 @@ def test_unknown_at_tokens_are_flagged_and_kept() -> None:
     assert p.unparsed == ["@sometime", "due:later", "@dec"]
     assert p.title == "Call mom @sometime due:later @dec 40"
     assert not parse_capture("plain words", TUE).unparsed
+
+
+def test_dates_take_a_year_and_a_clock_time() -> None:
+    p = parse_capture("Taxes @dec 15 2027 !1", TUE)
+    assert p.scheduled_date == date(2027, 12, 15) and p.title == "Taxes" and not p.unparsed
+    assert parse_capture("x @15.12.2027", TUE).scheduled_date == date(2027, 12, 15)
+    p = parse_capture("Dentist @today 9am", TUE)
+    assert p.scheduled_date == TUE and p.start_time == "09:00" and p.title == "Dentist"
+    p = parse_capture("Call @tomorrow 14:00", TUE)
+    assert p.scheduled_date == date(2026, 11, 25) and p.start_time == "14:00"
+    assert parse_capture("x @dec 15th 9:30pm", TUE).start_time == "21:30"
+    assert parse_capture("Standup @9am", TUE).start_time == "09:00"
+    p = parse_capture("Lunch @in 3 days", TUE)
+    assert p.scheduled_date == date(2026, 11, 27) and p.title == "Lunch"
+    assert parse_capture("x @tmrw", TUE).scheduled_date == date(2026, 11, 25)
+
+
+def test_due_takes_the_same_dates_as_at() -> None:
+    assert parse_capture("x due:dec 20", TUE).due_date == date(2026, 12, 20)
+    assert parse_capture("x due:next week", TUE).due_date == date(2026, 11, 30)
+    assert parse_capture("x due:dec 20 2027", TUE).due_date == date(2027, 12, 20)
+    p = parse_capture("x due:fri", TUE)
+    assert p.due_date == date(2026, 11, 27) and p.scheduled_date is None
+
+
+def test_a_time_or_year_the_date_did_not_take_is_flagged_not_dropped() -> None:
+    p = parse_capture("Thing @dec 15 25:00", TUE)
+    assert p.unparsed == ["25:00"] and p.title == "Thing 25:00"
+    assert parse_capture("Thing due:fri 14:00", TUE).unparsed == ["14:00"]
+    # ordinary words and numbers after a date are just the title
+    q = parse_capture("Review 2027 budget @fri 2 meetings", TUE)
+    assert not q.unparsed and q.title == "Review 2027 budget 2 meetings"

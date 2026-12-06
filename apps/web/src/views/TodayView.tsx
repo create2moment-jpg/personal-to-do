@@ -39,15 +39,16 @@ import { SortableTaskCard, TaskCard } from "../components/TaskCard";
 import { api } from "../lib/api";
 import { bulkMove, restoreSnapshots, snapshot } from "../lib/bulk";
 import { celebrate } from "../lib/celebrate";
-import { columnCoordinates, inputAwareCollision } from "../lib/dnd";
+import { columnCoordinates, inputAwareCollision, refocusCard } from "../lib/dnd";
 import { dropOutsideBoard } from "../lib/drop";
-import { invalidateTasks, queryClient, useMoveTask, useProjects, useSettings, useTaskCount, useTasks, useToday } from "../lib/queries";
+import { invalidateTasks, queryClient, useMoveTask, useProjectLookup, useSettings, useTaskCount, useTasks, useToday } from "../lib/queries";
 import { useAutosave } from "../lib/autosave";
-import { type AddDefaults, quickAdd } from "../lib/quickAdd";
+import { type AddDefaults, quickAdd, whereItWent } from "../lib/quickAdd";
 import { STATUS_LABEL, type DailyReview, type Meeting, type Task, type TaskStatus } from "../lib/types";
 import { useUi } from "../lib/ui-store";
 import { addDays, cx, formatMinutes, greeting, greetingEmoji, isoDay, nextWorkday, positionBetween, prettyDay, splitEstimate } from "../lib/util";
 import "../styles/planning.css";
+import { errorText } from "../lib/errors";
 
 const COLUMNS: TaskStatus[] = ["planned", "in_progress", "blocked", "done"];
 const COLUMN_LABEL: Record<string, string> = { planned: "Planned", in_progress: "In progress", blocked: "Blocked", done: "Done" };
@@ -70,7 +71,6 @@ export function TodayView({ initialDay }: { initialDay?: string } = {}) {
   const { data, isLoading } = useToday(day);
   const { data: backlog = [] } = useTasks({ status: "backlog", top_level: true, order: "priority", limit: 80 });
   const { data: backlogTotal = backlog.length } = useTaskCount({ status: "backlog", top_level: true });
-  const { data: projects = [] } = useProjects();
   const { data: settings } = useSettings();
   const move = useMoveTask(day);
   const [activeTask, setActiveTask] = useState<Task | null>(null);
@@ -78,7 +78,7 @@ export function TodayView({ initialDay }: { initialDay?: string } = {}) {
   const [overContainer, setOverContainer] = useState<string | null>(null);
   const [showReview, setShowReview] = useState(false);
 
-  const projectById = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]);
+  const projectById = useProjectLookup();
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -179,6 +179,7 @@ export function TodayView({ initialDay }: { initialDay?: string } = {}) {
     }
     const position = positionBetween(list[index - 1]?.position, list[index]?.position);
     if (to === "overdue" || to === "due") return; // those lists fill themselves; nothing is dropped into them
+    if (collision.wasKeyboard()) refocusCard(String(active.id));
     if (to === "backlog") {
       if (from !== "backlog") move.mutate({ id: String(active.id), status: "backlog", position });
       return;
@@ -409,7 +410,7 @@ export function TodayView({ initialDay }: { initialDay?: string } = {}) {
                 },
               });
             } catch (e) {
-              toast.error((e as Error).message);
+              toast.error(errorText(e));
             }
           }}
         >
@@ -487,6 +488,7 @@ function CapacityInput({ day, value }: { day: string; value: number }) {
  * +project work here too; `defaults` (the day or project of the list it sits in) fill the rest.
  */
 export function AddRow({ defaults, onAdd, placeholder = "Add task" }: { defaults?: AddDefaults; placeholder?: string; onAdd?: (title: string, estimate: number | null) => Promise<unknown> }) {
+  const ui = useUi();
   const [value, setValue] = useState("");
   const busy = useRef(false);
   return (
@@ -508,8 +510,12 @@ export function AddRow({ defaults, onAdd, placeholder = "Add task" }: { defaults
               const { title, minutes } = splitEstimate(text);
               await onAdd(title, minutes);
             } else {
-              const task = await quickAdd(text, defaults);
+              const task = await quickAdd(text, defaults ?? {});
               if (!task) setValue((v) => v || text); // not saved: give the text back
+              else {
+                const went = whereItWent(task, defaults ?? {});
+                if (went) toast.success(went.label, { description: task.title, action: { label: "Open", onClick: () => ui.navigate(went.view) } });
+              }
             }
           } finally {
             busy.current = false;

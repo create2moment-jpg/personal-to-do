@@ -29,11 +29,12 @@ export function CalendarRemovalsHost() {
     return () => window.removeEventListener(EVENT, on);
   }, []);
   const n = pending?.removable.length ?? 0;
+  const keeps = pending?.removable.filter((m) => m.keeps_notes).length ?? 0;
   return (
     <ConfirmDialog
       open={pending !== null}
       title={`Remove ${n} meeting${n === 1 ? "" : "s"} that ${n === 1 ? "is" : "are"} no longer in the file?`}
-      confirmLabel={`Remove ${n}`}
+      confirmLabel={`Remove ${n - keeps}${keeps ? ` and mark ${keeps} cancelled` : ""}`}
       danger
       busy={busy}
       onClose={() => setPending(null)}
@@ -43,7 +44,7 @@ export function CalendarRemovalsHost() {
         try {
           const r = await api.importCalendar(pending.filename, pending.content, true);
           invalidateTime(qc);
-          toast.success(`Removed ${r.cancelled} meeting${r.cancelled === 1 ? "" : "s"}`, { description: "Only future meetings you hadn't rated, noted or added people to." });
+          toast.success(`Removed ${r.cancelled} meeting${r.cancelled === 1 ? "" : "s"}${r.marked_cancelled ? `, marked ${r.marked_cancelled} cancelled` : ""}`, { description: "Meetings you had rated, noted or added people to are kept (shown as cancelled), never deleted." });
           setPending(null);
         } catch (e) {
           toast.error((e as Error).message);
@@ -53,12 +54,13 @@ export function CalendarRemovalsHost() {
       }}
     >
       <p style={{ margin: 0 }}>
-        “{pending?.filename}” was imported before and these <b>future</b> meetings are missing from it now. Past meetings and anything you rated, noted or added people to are never removed. If this file is just a different date range, keep them.
+        “{pending?.filename}” was imported before and these <b>future</b> meetings are missing from it now. Past meetings are never touched. Anything you rated, noted or added people to is kept with your notes and shown as cancelled. If this file is just a different date range, keep them.
       </p>
       <ul className="wg-list">
         {pending?.removable.map((m) => (
           <li key={m.id}>
             {new Date(m.start_at).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })} — {m.title}
+            {m.keeps_notes && <span className="faint"> — has your notes: kept, marked cancelled</span>}
           </li>
         ))}
       </ul>

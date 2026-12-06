@@ -129,3 +129,205 @@ test("New puts the cursor in the title: typing names the note instead of re-pres
   await expect(title).toHaveValue(`Hello first note ${s}`);
   await expect.poll(async () => ((await (await request.get("/api/notes?limit=500")).json()) as { title: string }[]).filter((n) => n.title === `Hello first note ${s}`).length).toBe(1);
 });
+
+// ---------------------------------------------------------------- round 2
+
+test("a code fence that contains ``` is written with a longer fence and survives an edit", async ({ page, request }) => {
+  const s = stamp();
+  const body = "How to fence code in a prompt:\n\n````md\n```js\nconsole.log('inner')\n```\n````\n\nDone.";
+  const note = await make(request, `Fence ${s}`, body);
+  await page.goto(`/#/notes/${note.id}`);
+  await expect(page.locator(".ProseMirror pre")).toHaveCount(1);
+  await page.locator(".ProseMirror p", { hasText: "Done." }).click();
+  await page.keyboard.press("End");
+  await page.keyboard.type("!");
+  await expect.poll(async () => (await get(request, note.id)).body).toBe(body + "!");
+  await page.reload();
+  await expect(page.locator(".ProseMirror pre")).toHaveCount(1); // still one block, "Done." is not inside it
+  await expect(page.locator(".ProseMirror pre")).not.toContainText("Done.");
+});
+
+test("⌘S in a tab that has not caught up is refused, not an overwrite", async ({ page, context, request }) => {
+  const s = stamp();
+  const note = await make(request, `Stale save ${s}`, "Base line");
+  await page.goto(`/#/notes/${note.id}`);
+  await expect(page.locator(".ProseMirror")).toContainText("Base line");
+  // this tab's periodic refresh keeps answering with the old note (a slow or busy server), so it cannot catch up by itself
+  await page.route(`**/api/notes/${note.id}`, (route) => (route.request().method() === "GET" ? route.fulfill({ json: note }) : route.continue()));
+  const other = await context.newPage();
+  await other.goto(`/#/notes/${note.id}`);
+  await other.locator(".ProseMirror").click();
+  await other.keyboard.press("Control+End");
+  await other.keyboard.type(" second-from-tab2");
+  await expect.poll(async () => (await get(request, note.id)).body).toBe("Base line second-from-tab2");
+
+  await page.locator(".ProseMirror").click();
+  await page.keyboard.press("ControlOrMeta+s");
+  await expect(page.getByRole("alert").filter({ hasText: "changed somewhere else" })).toBeVisible();
+  await page.keyboard.type(" after-save");
+  expect((await get(request, note.id)).body).toBe("Base line second-from-tab2"); // nothing was overwritten
+  await other.close();
+});
+
+test("a stale answer from the periodic refresh does not put old text back or raise a false conflict", async ({ page, request }) => {
+  const s = stamp();
+  const note = await make(request, `Slow get ${s}`, "Start.");
+  await page.goto(`/#/notes/${note.id}`);
+  await expect(page.locator(".ProseMirror")).toContainText("Start.");
+  await page.route(`**/api/notes/${note.id}`, (route) => (route.request().method() === "GET" ? route.fulfill({ json: note }) : route.continue()));
+  await page.locator(".ProseMirror").click();
+  await page.keyboard.press("Control+End");
+  await page.keyboard.type(" typed-here");
+  await expect.poll(async () => (await get(request, note.id)).body).toBe("Start. typed-here");
+  await page.waitForTimeout(9000); // a refresh answers with the older note meanwhile
+  await expect(page.locator(".ProseMirror")).toContainText("Start. typed-here");
+  await page.keyboard.type(" more");
+  await expect.poll(async () => (await get(request, note.id)).body).toBe("Start. typed-here more");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("headings 4 to 6 survive an edit", async ({ page, request }) => {
+  const s = stamp();
+  const note = await make(request, `Deep ${s}`, "# Top\n\n#### Deep heading\n\ntext");
+  await page.goto(`/#/notes/${note.id}`);
+  await expect(page.locator(".ProseMirror h4")).toHaveText("Deep heading");
+  await page.locator(".ProseMirror p", { hasText: "text" }).click();
+  await page.keyboard.press("End");
+  await page.keyboard.type("Z");
+  await expect.poll(async () => (await get(request, note.id)).body).toContain("textZ");
+  expect((await get(request, note.id)).body).toBe("# Top\n\n#### Deep heading\n\ntextZ");
+});
+
+test("typing after a link does not extend the link", async ({ page, request }) => {
+  const s = stamp();
+  const note = await make(request, `Link end ${s}`, "Read [the guide](https://example.org/g)");
+  await page.goto(`/#/notes/${note.id}`);
+  await expect(page.locator(".ProseMirror a")).toHaveText("the guide");
+  await page.locator(".ProseMirror").click();
+  await page.keyboard.press("Control+End");
+  await page.keyboard.type(" before Friday.");
+  await expect.poll(async () => (await get(request, note.id)).body).toBe("Read [the guide](https://example.org/g) before Friday.");
+});
+
+test("display maths keeps its lines, % comments and leading - + #", async ({ page, request }) => {
+  const s = stamp();
+  const body = "Intro\n\n$$\na = b % comment\n+ c\n- d\n$$\n\nAfter.";
+  const note = await make(request, `Maths ${s}`, body);
+  await page.goto(`/#/notes/${note.id}`);
+  await page.locator(".ProseMirror p", { hasText: "After." }).click();
+  await page.keyboard.press("End");
+  await page.keyboard.type("!");
+  await expect.poll(async () => (await get(request, note.id)).body).toBe(body + "!");
+});
+
+test("Shift+Enter lines that start with # or - stay text after a reload", async ({ page, request }) => {
+  const s = stamp();
+  const note = await make(request, `Breaks ${s}`, "Start");
+  await page.goto(`/#/notes/${note.id}`);
+  await page.locator(".ProseMirror").click();
+  await page.keyboard.press("Control+End");
+  await page.keyboard.press("Shift+Enter");
+  await page.keyboard.type("# not a heading");
+  await page.keyboard.press("Shift+Enter");
+  await page.keyboard.type("- not a list");
+  await expect.poll(async () => (await get(request, note.id)).body).toBe("Start\n\\# not a heading\n\\- not a list");
+  await page.reload();
+  await expect(page.locator(".ProseMirror")).toContainText("# not a heading");
+  await expect(page.locator(".ProseMirror h1")).toHaveCount(0);
+  await expect(page.locator(".ProseMirror ul")).toHaveCount(0);
+});
+
+test("below 860px Notes is a list first, then a note with a Back button", async ({ page, request }) => {
+  const s = stamp();
+  const note = await make(request, `Phone ${s}`, "Body on a phone");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/#/notes");
+  await expect(page.locator(".notes-sidebar")).toBeVisible();
+  await expect(page.locator(".doc-title")).toHaveCount(0);
+  await page.locator(".note-item", { hasText: `Phone ${s}` }).click();
+  await expect(page.locator(".doc-title")).toHaveValue(`Phone ${s}`);
+  await expect(page.locator(".notes-sidebar")).toBeHidden();
+  await page.getByRole("button", { name: "Back to the notes list" }).click();
+  await expect(page.locator(".notes-sidebar")).toBeVisible();
+  await expect(page.locator(".note-item", { hasText: `Phone ${s}` })).toBeVisible();
+  expect(note.id).toBeTruthy();
+});
+
+test("below 860px Knowledge and the Prompt Book are list-then-detail too", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/#/knowledge");
+  await expect(page.locator(".knowledge-layout .notes-sidebar")).toBeVisible();
+  await page.goto("/#/book");
+  await expect(page.locator(".book-toc")).toBeVisible();
+});
+
+test("deleting a note goes to the trash: Undo and the Deleted notes list bring it back", async ({ page, request }) => {
+  const s = stamp();
+  const note = await make(request, `Trash ${s}`, "Keep me safe");
+  await page.goto(`/#/notes/${note.id}`);
+  await expect(page.locator(".ProseMirror")).toContainText("Keep me safe");
+  await page.getByRole("button", { name: "Delete note" }).click(); // no confirmation: the toast undoes it
+  const toast = page.locator("[data-sonner-toast]", { hasText: `Deleted “Trash ${s}”` });
+  await expect(toast).toBeVisible();
+  expect((await request.get(`/api/notes/${note.id}`)).status()).toBe(404);
+  await toast.getByRole("button", { name: "Undo" }).click();
+  await expect.poll(async () => (await request.get(`/api/notes/${note.id}`)).status()).toBe(200);
+  await expect(page.locator(".ProseMirror")).toContainText("Keep me safe");
+
+  // and from the Deleted notes list
+  await page.getByRole("button", { name: "Delete note" }).click();
+  await expect.poll(async () => (await request.get(`/api/notes/${note.id}`)).status()).toBe(404);
+  await page.getByRole("button", { name: "Deleted notes" }).click();
+  const sheet = page.getByRole("dialog", { name: "Deleted notes" });
+  await sheet.locator(".trash-row", { hasText: `Trash ${s}` }).getByRole("button", { name: "Restore" }).click();
+  await expect.poll(async () => (await request.get(`/api/notes/${note.id}`)).status()).toBe(200);
+  expect((await get(request, note.id)).body).toBe("Keep me safe");
+});
+
+test("a note deleted in another tab while you type: say so, keep the text, offer Save as new note / Restore", async ({ page, request }) => {
+  const s = stamp();
+  const note = await make(request, `Gone ${s}`, "First line");
+  await page.goto(`/#/notes/${note.id}`);
+  await expect(page.locator(".ProseMirror")).toContainText("First line");
+  await request.delete(`/api/notes/${note.id}`);
+  await page.locator(".ProseMirror").click();
+  await page.keyboard.press("Control+End");
+  await page.keyboard.type(` typed after the delete ${s}`);
+  const banner = page.getByRole("alert").filter({ hasText: "This note was deleted elsewhere" });
+  await expect(banner).toBeVisible({ timeout: 8000 });
+  await expect(page.locator(".save-indicator")).toContainText("deleted elsewhere");
+
+  // Restore: the note is back and the typed text is saved on top of it
+  await banner.getByRole("button", { name: "Restore" }).click();
+  await expect.poll(async () => (await get(request, note.id)).body).toBe(`First line typed after the delete ${s}`);
+  await expect(banner).toHaveCount(0);
+
+  // and "Save as new note" when it is gone again
+  await request.delete(`/api/notes/${note.id}`);
+  await page.keyboard.type(" and more");
+  await expect(banner).toBeVisible({ timeout: 8000 });
+  await banner.getByRole("button", { name: "Save as new note" }).click();
+  await expect(page.locator("[data-sonner-toast]", { hasText: "Your text is kept as" })).toBeVisible();
+  const all = (await (await request.get("/api/notes?limit=500")).json()) as { id: string; title: string }[];
+  const copy = all.find((n) => n.title === `Gone ${s}`);
+  expect(copy).toBeTruthy();
+  expect((await get(request, copy!.id)).body).toContain("and more");
+});
+
+test("a picture pasted into a note is stored as a file and linked, not embedded as text", async ({ page, request }) => {
+  const s = stamp();
+  const note = await make(request, `Picture ${s}`, "Before");
+  await page.goto(`/#/notes/${note.id}`);
+  await page.locator(".ProseMirror").click();
+  await page.keyboard.press("Control+End");
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+  await page.evaluate(async (b64) => {
+    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    const file = new File([bytes], "shot.png", { type: "image/png" });
+    const dt = new DataTransfer();
+    dt.items.add(file);
+    document.querySelector(".ProseMirror")!.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+  }, png.toString("base64"));
+  await expect.poll(async () => (await get(request, note.id)).body).toMatch(/!\[shot\]\(\/api\/notes\/files\/[0-9a-f]{64}\.png\)/);
+  expect((await get(request, note.id)).body.length).toBeLessThan(200); // not a data: URL
+});

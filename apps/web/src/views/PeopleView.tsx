@@ -269,7 +269,7 @@ function PersonPage({ id }: { id: string }) {
                     {n.title}
                   </button>
                   {n.linked && <span className="chip accent">linked</span>}
-                  {n.snippet && <div className="conn-snip">{n.snippet}</div>}
+                  {n.snippet && <div className="conn-snip">{plainSnippet(n.snippet)}</div>}
                 </li>
               ))}
             </ul>
@@ -278,6 +278,17 @@ function PersonPage({ id }: { id: string }) {
       </div>
     </div>
   );
+}
+
+/** A note excerpt without the Markdown marks (**bold**, # headings, - bullets, [[links]]). */
+function plainSnippet(s: string): string {
+  return s
+    .replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_m, a: string, b?: string) => b ?? a)
+    .replace(/[*_`]+/g, "")
+    .replace(/(^|\s)#{1,6}\s+/g, "$1")
+    .replace(/(^|\s)[-*]\s+(\[[ x]\]\s+)?/g, "$1")
+    .replace(/\s{2,}/g, " ")
+    .trim();
 }
 
 function Stat({ label, value, icon }: { label: string; value: string; icon?: React.ReactNode }) {

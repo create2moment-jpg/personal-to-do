@@ -432,6 +432,55 @@ class SqliteNoteRepository:
     def delete(self, note_id: str) -> None:
         self._c.execute("DELETE FROM notes WHERE id = ?", (note_id,))
 
+    # ---- trash: the stored rows, exactly as they are (a locked note stays ciphertext)
+    def trash(self, note_id: str, at: datetime) -> bool:
+        """Move a note (row + versions) into ``note_trash`` and delete it. False if it is not there."""
+        row = self._c.execute("SELECT * FROM notes WHERE id = ?", (note_id,)).fetchone()
+        if row is None:
+            return False
+        versions = self._c.execute(
+            "SELECT * FROM note_versions WHERE note_id = ?", (note_id,)
+        ).fetchall()
+        payload = json.dumps({"note": dict(row), "versions": [dict(v) for v in versions]})
+        self._c.execute(
+            "INSERT OR REPLACE INTO note_trash (id, title, deleted_at, payload) VALUES (?,?,?,?)",
+            (note_id, row["title"], _ts(at), payload),
+        )
+        self._c.execute("DELETE FROM notes WHERE id = ?", (note_id,))
+        return True
+
+    def trashed(self) -> list[tuple[str, str, str]]:
+        rows = self._c.execute(
+            "SELECT id, title, deleted_at FROM note_trash ORDER BY deleted_at DESC"
+        )
+        return [(r[0], r[1], r[2]) for r in rows]
+
+    def untrash(self, note_id: str) -> bool:
+        """Put a trashed note back under its id (False when it is not in the trash)."""
+        row = self._c.execute("SELECT payload FROM note_trash WHERE id = ?", (note_id,)).fetchone()
+        if row is None:
+            return False
+        data = json.loads(row[0])
+        for table, rec in [
+            ("notes", data["note"]),
+            *[("note_versions", v) for v in data["versions"]],
+        ]:
+            cols = list(rec)
+            self._c.execute(
+                f"INSERT OR REPLACE INTO {table} ({', '.join(cols)})"
+                f" VALUES ({', '.join('?' for _ in cols)})",
+                [rec[c] for c in cols],
+            )
+        self._c.execute("DELETE FROM note_trash WHERE id = ?", (note_id,))
+        return True
+
+    def purge_trash(self, older_than: datetime | None = None, note_id: str | None = None) -> int:
+        if note_id is not None:
+            return self._c.execute("DELETE FROM note_trash WHERE id = ?", (note_id,)).rowcount
+        return self._c.execute(
+            "DELETE FROM note_trash WHERE deleted_at < ?", (_ts(older_than) if older_than else "",)
+        ).rowcount
+
     def find(self, query: NoteQuery) -> list[Note]:
         where: list[str] = []
         args: list[Any] = []
@@ -599,16 +648,29 @@ class SqliteSearchIndex:
     def __init__(self, conn: sqlite3.Connection) -> None:
         self._c = conn
 
-    def search(self, query: str, limit: int = 20) -> list[SearchHit]:
+    def search(
+        self,
+        query: str,
+        limit: int = 20,
+        entity_types: tuple[str, ...] | None = None,
+        marks: tuple[str, str] = ("[", "]"),
+    ) -> list[SearchHit]:
+        """Best matches first. ``entity_types`` filters *before* the limit, so a rare kind
+        (documents) is found however many notes match; ``marks`` wrap the matched words."""
         fts = to_fts_query(query)
         if not fts:
             return []
+        types = ""
+        args: list[Any] = [fts]
+        if entity_types:
+            types = f" AND entity_type IN ({', '.join('?' for _ in entity_types)})"
+            args += entity_types
         rows = self._c.execute(
             "SELECT entity_type, entity_id, title,"
-            " snippet(search_index, -1, '[', ']', '…', 12) AS snip,"
+            " snippet(search_index, -1, ?, ?, '…', 12) AS snip,"
             " bm25(search_index, 0, 0, 5.0, 1.0) AS score"
-            " FROM search_index WHERE search_index MATCH ? ORDER BY score LIMIT ?",
-            (fts, limit),
+            f" FROM search_index WHERE search_index MATCH ?{types} ORDER BY score LIMIT ?",
+            (marks[0], marks[1], *args, limit),
         ).fetchall()
         return [
             SearchHit(

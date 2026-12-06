@@ -19,10 +19,20 @@ const KIND: Record<AssistantSource["kind"], { label: string; icon: typeof FileTe
   person: { label: "Person", icon: Users },
   goal: { label: "Goal", icon: Target },
   review: { label: "Review", icon: CalendarRange },
+  skill: { label: "Skill", icon: Target },
+  evidence: { label: "Career evidence", icon: FileText },
 };
 
-// Answers survive leaving the page and coming back (kept in memory for this session).
-let savedAnswers: AssistantAnswer[] = [];
+// Answers survive leaving the page and coming back, and a reload of this tab (session storage).
+function loadAnswers(): AssistantAnswer[] {
+  try {
+    const raw = sessionStorage.getItem("assistant-answers");
+    return raw ? (JSON.parse(raw) as AssistantAnswer[]) : [];
+  } catch {
+    return [];
+  }
+}
+let savedAnswers: AssistantAnswer[] = loadAnswers();
 
 function useOpenSource() {
   const ui = useUi();
@@ -46,6 +56,11 @@ export function AssistantView({ initialQuestion }: { initialQuestion?: string } 
   const setAnswers = (f: (xs: AssistantAnswer[]) => AssistantAnswer[]) =>
     setAnswersState((xs) => {
       savedAnswers = f(xs);
+      try {
+        sessionStorage.setItem("assistant-answers", JSON.stringify(savedAnswers));
+      } catch {
+        /* private window or full storage: answers just aren't kept across a reload */
+      }
       return savedAnswers;
     });
   const { data: aiStatus } = useQuery({ queryKey: ["ai-status"], queryFn: api.aiStatus, refetchInterval: 20_000 });
@@ -57,6 +72,7 @@ export function AssistantView({ initialQuestion }: { initialQuestion?: string } 
   const hints = [
     "What did I decide last week?",
     "Which tasks are blocked and why?",
+    "What skills am I weakest at?",
     "What are my goals?",
     ...(people[0] ? [`When did I last meet ${people[0].name}?`] : []),
     ...(health?.demo ? ["What did I decide about hybrid retrieval?", "Summarise my notes on the eval harness"] : []),
@@ -195,19 +211,21 @@ function AnswerCard({ a }: { a: AssistantAnswer }) {
       <div className="answer-q">{a.question}</div>
       <div className="answer-text">
         {answerSegments(a).map((seg, si) => (
-          <span key={si} className={cx(seg.status === "uncited" && "sent-uncited", seg.status === "unsupported" && "sent-unsupported")} title={seg.status === "uncited" ? "No source cited — not from your records" : seg.status === "unsupported" ? "The cited source doesn't say this" : undefined}>
-            {seg.text.split(/(\[\d{1,2}\])/).map((part, i) => {
-              const m = /^\[(\d{1,2})\]$/.exec(part);
-              if (!m) return <span key={i}>{part}</span>;
-              const n = Number(m[1]);
-              const ok = n >= 1 && n <= a.sources.length;
-              return (
-                <button key={i} className={cx("cite", !ok && "bad")} title={ok ? a.sources[n - 1]!.title : "This source does not exist"} onMouseEnter={() => ok && setFocus(n)} onMouseLeave={() => setFocus(null)} onClick={() => ok && open(a.sources[n - 1]!)}>
-                  {n}
-                </button>
-              );
+          <span key={si} className={cx(seg.status === "uncited" && "sent-uncited", seg.status === "unsupported" && "sent-unsupported")} title={seg.status === "uncited" ? "No source cited — not from your records" : seg.status === "unsupported" ? `The cited source doesn't back this up${seg.reason ? `: ${seg.reason}` : ""}` : seg.evidence?.length ? `Best matching source sentence [${seg.evidence[0]![0]}]: ${seg.evidence[0]![1]}` : undefined}>
+            {seg.text.split(/(\[\^?\d{1,2}(?:\s*[,;]\s*\^?\d{1,2})*\]|\(\s*sources?\s+\d{1,2}(?:\s*[,&]\s*\d{1,2})*\s*\))/i).flatMap((part, i) => {
+              const ms = /^[[(]/.test(part) && /\d/.test(part) ? part.match(/\d{1,2}/g) : null;
+              if (!ms) return [<span key={i}>{part}</span>];
+              return ms.map((d, j) => {
+                const n = Number(d);
+                const ok = n >= 1 && n <= a.sources.length;
+                return (
+                  <button key={`${i}-${j}`} className={cx("cite", !ok && "bad")} title={ok ? a.sources[n - 1]!.title : "This source does not exist"} onMouseEnter={() => ok && setFocus(n)} onMouseLeave={() => setFocus(null)} onClick={() => ok && open(a.sources[n - 1]!)}>
+                    {n}
+                  </button>
+                );
+              });
             })}
-            {seg.status !== "cited" && seg.status !== "note" && <span className="answer-flag">{seg.status === "uncited" ? "not from your records" : "source doesn't say this"}</span>}
+            {seg.status !== "cited" && seg.status !== "note" && <span className="answer-flag">{seg.status === "uncited" ? "not from your records" : "needs checking"}</span>}
           </span>
         ))}
       </div>
@@ -216,17 +234,38 @@ function AnswerCard({ a }: { a: AssistantAnswer }) {
         {a.sources.length === 0
           ? "Nothing in your records matched."
           : a.grounded
-            ? `Every claim cites your records (${a.cited.length} of ${a.sources.length} sources)`
+            ? `All sentences cite a source (${a.cited.length} of ${a.sources.length}) — check them against the sources; nothing here is verified`
             : a.invalid.length
               ? `Cites a source that doesn't exist ([${a.invalid.join("], [")}]) — check before relying on it`
               : a.cited.length === 0
                 ? "No citations — treat this answer with care"
-                : `Only partly grounded: ${a.uncited + a.unsupported} sentence${a.uncited + a.unsupported === 1 ? " is" : "s are"} not backed by a source (highlighted) — don't rely on ${a.uncited + a.unsupported === 1 ? "it" : "them"}`}
+                : `${a.uncited + a.unsupported} sentence${a.uncited + a.unsupported === 1 ? "" : "s"} need${a.uncited + a.unsupported === 1 ? "s" : ""} checking (highlighted) — no source, or the source doesn't back ${a.uncited + a.unsupported === 1 ? "it" : "them"} up`}
         <span className="faint">
           {a.model ? ` · ${a.model}` : ""}
           {a.sources.length > 0 ? (a.semantic ? " · keyword + meaning" : " · keyword search") : ""}
         </span>
       </div>
+      {answerSegments(a).some((s) => s.evidence?.length || s.status === "unsupported") && (
+        <details className="answer-evidence">
+          <summary>Show the source sentence behind each claim</summary>
+          <ul>
+            {answerSegments(a)
+              .filter((s) => s.status === "cited" || s.status === "unsupported")
+              .map((s, i) => (
+                <li key={i} className={cx(s.status === "unsupported" && "bad")}>
+                  <span className="ae-claim">{s.text.replace(/\[\^?\d[^\]]*\]/g, "").trim()}</span>
+                  {s.evidence?.map(([n, t]) => (
+                    <span key={n} className="ae-src">
+                      <span className="cite">{n}</span> {t}
+                    </span>
+                  ))}
+                  {s.status === "unsupported" && s.reason && <span className="ae-why">Check: {s.reason}</span>}
+                  {s.status === "cited" && <span className="faint ae-why">Matched by wording only — read the source to confirm.</span>}
+                </li>
+              ))}
+          </ul>
+        </details>
+      )}
       {a.sources.length > 0 && (
         <div className="source-list">
           {a.sources.map((s) => (

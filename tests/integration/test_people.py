@@ -2,6 +2,7 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi.testclient import TestClient
 
+from ppos.application.ports import NoteQuery
 from ppos.bootstrap import Container
 
 NOW = datetime(2026, 11, 24, 9, 0, tzinfo=timezone.utc)
@@ -59,3 +60,19 @@ def test_people_api(client: TestClient) -> None:
         .json()["title"]
         .startswith("1:1 Lee Chen")
     )
+
+
+def test_prep_1_1_updates_the_same_note_instead_of_duplicating(container: Container) -> None:
+    c = container
+    c.meetings.log_call(
+        "Chat", NOW - timedelta(days=2), 30, people=["Priya Sharma"], note="Went well."
+    )
+    pid = c.people.all()[0].person.id
+    first = c.people.prep_note(pid)
+    c.notes.update(first.id, {"body": c.notes.get(first.id).body + "my own line\n"})
+    second = c.people.prep_note(pid)
+    assert second.id == first.id
+    body = c.notes.get(first.id).body
+    assert "my own line" in body and body.count("## Notes") == 1
+    titles = [n.title for n in c.notes.find(NoteQuery(limit=50)) if n.title.startswith("1:1 ")]
+    assert len(titles) == 1

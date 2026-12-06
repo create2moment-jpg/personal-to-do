@@ -66,23 +66,74 @@ def export_vault(c: ContainerDep) -> Response:
 
 @router.post("/api/notes/import")
 async def import_vault(
-    request: Request, c: ContainerDep, filename: str = "notes.zip"
+    request: Request,
+    c: ContainerDep,
+    filename: str = "notes.zip",
+    dry_run: bool = False,
+    newer: str = "keep",
 ) -> dict[str, Any]:
     """Import an Obsidian vault (.zip) or a single .md file.
 
-    Notes that carry a ``ppos_id`` of an existing note update it (history kept); identical
-    notes are skipped; a title that is taken gets a numeric suffix.
+    Notes that carry a ``ppos_id`` of an existing note update it (history kept) unless they were
+    edited here after the file was exported (``newer``: keep / copy / overwrite); identical notes
+    are skipped; a title that is taken gets a numeric suffix. ``dry_run`` only reports.
     """
     data = await request.body()
-    r = await run_in_threadpool(c.vault.import_files, filename, data)  # keep the server responsive
+    r = await run_in_threadpool(
+        lambda: c.vault.import_files(filename, data, dry_run=dry_run, newer=newer)
+    )  # keep the server responsive
     return {
         "created": r.created,
         "updated": r.updated,
         "skipped": r.skipped,
         "renamed": r.renamed,
+        "kept_local": r.kept_local,
+        "conflicts": r.conflicts,
         "errors": r.errors,
         "attachments_skipped": r.attachments_skipped,
+        "attachments_imported": r.attachments_imported,
+        "dry_run": r.dry_run,
     }
+
+
+@router.post("/api/notes/attachments")
+async def upload_attachment(request: Request, c: ContainerDep) -> dict[str, str]:
+    """Store a picture pasted or dropped into a note (PNG, JPEG, GIF, WebP; type from the bytes)."""
+    data = await request.body()
+    name = await run_in_threadpool(c.notes.save_attachment, data)
+    return {"name": name, "url": f"/api/notes/files/{name}"}
+
+
+@router.get("/api/notes/files/{name}")
+def note_file(name: str, c: ContainerDep) -> Response:
+    """A picture in a note (content-addressed, served as an image only)."""
+    data, mime = c.notes.attachment(name)
+    return Response(
+        content=data,
+        media_type=mime,
+        headers={
+            "Cache-Control": "private, max-age=31536000, immutable",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "sandbox",
+        },
+    )
+
+
+@router.get("/api/notes/trash")
+def deleted_notes(c: ContainerDep) -> list[dict[str, str]]:
+    """Notes deleted in the last 30 days (restorable)."""
+    return c.notes.trashed()
+
+
+@router.post("/api/notes/trash/{note_id}/restore", response_model=NoteOut)
+def restore_deleted_note(note_id: str, c: ContainerDep) -> NoteOut:
+    return NoteOut.model_validate(c.notes.restore_deleted(note_id))
+
+
+@router.delete("/api/notes/trash/{note_id}", status_code=status.HTTP_204_NO_CONTENT)
+def purge_deleted_note(note_id: str, c: ContainerDep) -> Response:
+    c.notes.purge_deleted(note_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get("/api/notes/tags")
@@ -160,8 +211,9 @@ def update_note(note_id: str, body: NoteUpdate, c: ContainerDep) -> NoteOut:
 
 
 @router.delete("/api/notes/{note_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_note(note_id: str, c: ContainerDep) -> Response:
-    c.notes.delete(note_id)
+def delete_note(note_id: str, c: ContainerDep, if_empty: bool = False) -> Response:
+    """Move a note to the trash (``if_empty``: only while it is still empty and untitled)."""
+    c.notes.delete(note_id, only_if_empty=if_empty)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { type Changes, describeSaveError, NoteSaver, type SendOptions } from "./noteSaver";
+import { type Changes, describeSaveError, followServer, NoteSaver, type SendOptions } from "./noteSaver";
 
 class Err extends Error {
   constructor(
@@ -128,5 +128,62 @@ describe("NoteSaver", () => {
     expect(describeSaveError(new TypeError("Failed to fetch")).message).toMatch(/Couldn.t reach Personal OS/);
     expect(describeSaveError(new Err(422, "note body is too large")).message).toMatch(/2 MB/);
     expect(describeSaveError(new Err(409)).conflict).toBe(true);
+  });
+
+  it("a bare 'save a version' never moves the revision the next save is based on", async () => {
+    const calls: { changes: Changes; opts: SendOptions }[] = [];
+    const saver = new NoteSaver<{ rev: number }>("n1", {
+      send: async (changes, opts) => {
+        calls.push({ changes, opts });
+        return { rev: Object.keys(changes).length ? 5 : 99 }; // a snapshot answer that (wrongly) looks newer
+      },
+      onSaved: () => undefined,
+    });
+    saver.setRev(4);
+    saver.queue({ body: "mine" });
+    await saver.snapshot();
+    expect(saver.revision).toBe(5);
+    expect(calls.at(-1)!.opts).toMatchObject({ baseRev: 5, snapshot: true });
+  });
+
+  it("Cmd+S on a stale revision is a conflict, like any other save", async () => {
+    const { saver } = setup([undefined as never, () => new Err(409)]);
+    saver.queue({ body: "x" });
+    expect(await saver.snapshot()).toBe(false); // the bare snapshot was refused with a 409
+    expect(saver.state).toBe("conflict");
+  });
+
+  it("a note deleted elsewhere: the text is kept, nothing is retried, resume saves it on top of the restored note", async () => {
+    const { saver, calls } = setup([() => new Err(404, "note not found")]);
+    saver.queue({ body: "typed after deletion" });
+    await vi.advanceTimersByTimeAsync(700);
+    expect(saver.state).toBe("deleted");
+    expect(saver.message).toMatch(/deleted elsewhere/);
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(calls).toHaveLength(1); // no retry loop
+    saver.queue({ body: "typed after deletion, more" });
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(calls).toHaveLength(1); // typing on does not hammer the server either
+    expect(saver.unsaved).toEqual({ body: "typed after deletion, more" });
+    await saver.resume(7);
+    expect(saver.state).toBe("saved");
+    expect(calls.at(-1)).toMatchObject({ changes: { body: "typed after deletion, more" }, opts: { baseRev: 7 } });
+  });
+
+  it("describes a 404 as deleted elsewhere (not a developer string)", () => {
+    const why = describeSaveError(new Err(404, "note '8333…' not found"));
+    expect(why.deleted).toBe(true);
+    expect(why.retry).toBe(false);
+    expect(why.message).not.toMatch(/8333/);
+  });
+
+  it("follows the server only for a NEWER revision and when nothing is unsaved", () => {
+    const idle = { revision: 5, idle: true };
+    expect(followServer(6, idle, false)).toBe(true);
+    expect(followServer(5, idle, false)).toBe(false); // our own save coming back
+    expect(followServer(4, idle, false)).toBe(false); // a slow answer carrying older text
+    expect(followServer(6, { revision: 5, idle: false }, false)).toBe(false); // unsaved typing
+    expect(followServer(6, idle, true)).toBe(false); // a title being typed
+    expect(followServer(6, { revision: null, idle: true }, false)).toBe(false);
   });
 });

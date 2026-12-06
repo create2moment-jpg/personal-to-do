@@ -65,6 +65,7 @@ class Meeting:
     location: str | None = None
     organizer: str | None = None
     cancelled: bool = False
+    source_cancelled: bool = False  # the calendar file cancelled it; kept because you annotated it
     status: Attendance | None = None  # user override; None = default
     attended_minutes: int | None = None
     rating: int | None = None
@@ -90,6 +91,8 @@ class Meeting:
         return int((self.end_at - self.start_at).total_seconds() // 60)
 
     def effective_status(self, series: MeetingSeries | None) -> Attendance:
+        if self.source_cancelled:
+            return Attendance.SKIPPED
         if self.status is not None:
             return self.status
         if series is not None and series.default_status == "skipped":
@@ -98,7 +101,7 @@ class Meeting:
 
     def counted_minutes(self, series: MeetingSeries | None) -> int:
         """Minutes this meeting consumes (0 when skipped/cancelled/all-day)."""
-        if self.cancelled or self.all_day:
+        if self.cancelled or self.source_cancelled or self.all_day:
             return 0
         status = self.effective_status(series)
         if status == Attendance.SKIPPED:
@@ -120,6 +123,7 @@ class ImportedEvent:
     all_day: bool
     location: str | None
     organizer: str | None
+    cancelled: bool = False  # STATUS:CANCELLED in the file
 
 
 @dataclass(frozen=True)

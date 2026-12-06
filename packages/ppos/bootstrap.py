@@ -95,8 +95,14 @@ class Container:
     locks: LockService
 
     def search(self, query: str, limit: int = 20) -> list[SearchHit]:
+        """Best matches, plus a few documents / pages so many notes cannot crowd them out."""
         with self.uow() as uow:
-            return uow.search.search(query, limit)
+            hits = uow.search.search(query, limit)
+            have = {h.entity_type.value for h in hits}
+            for kind in ("chunk", "page"):
+                if kind not in have:
+                    hits += uow.search.search(query, 3, entity_types=(kind,))
+            return hits
 
 
 def init_database(settings: Settings) -> list[int]:
@@ -122,7 +128,11 @@ def build_container(
     tasks = TaskService(uow, clock)
     locks = LockService(uow, clock, AesGcmLockCrypto())
     notes = NoteService(
-        uow, clock, timedelta(seconds=settings.note_snapshot_interval_seconds), locks
+        uow,
+        clock,
+        timedelta(seconds=settings.note_snapshot_interval_seconds),
+        locks,
+        DocumentStore(settings.local_data_dir, "note-files"),
     )
     notes.ensure_link_index()  # once, for notes written before [[links]] were indexed
     meetings = MeetingService(uow, clock, workspace, parse_ics)
@@ -222,6 +232,7 @@ def build_container(
     )
     documents.resume_pending()
     meetings.top_up_series()  # open-ended series you created stay filled ahead
+    notes.purge_trash()  # deleted notes are kept 30 days too
     tasks.purge_trash()  # deleted tasks are kept 30 days, then removed for good
 
     goals = GoalService(uow, clock, tasks)

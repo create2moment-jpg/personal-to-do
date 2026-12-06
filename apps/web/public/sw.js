@@ -5,7 +5,10 @@
  * Requests to /api/ are never intercepted or stored, so your data stays in
  * your database and is always fresh.
  */
-const SHELL = "ppos-shell-v2";
+// One cache per release: the page registers this file as /sw.js?v=<build id>, so each release installs
+// a new worker with its own cache, and `activate` below deletes every older one (their hashed files
+// would otherwise pile up, a few MB per release).
+const SHELL = "ppos-shell-" + (new URL(self.location.href).searchParams.get("v") || "dev");
 const PRECACHE = ["/", "/favicon.svg", "/manifest.webmanifest", "/icon-192.png"];
 
 // Shown when the server is not running (instead of an app that can only say "Loading…").

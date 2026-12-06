@@ -39,7 +39,8 @@ export function AiSettings() {
       qc.setQueryData(["ai-config"], next);
       setForm(next.config);
       setApiKey("");
-      void qc.invalidateQueries({ queryKey: ["ai-status"] });
+      // the Assistant badge and Ask button must follow at once, not after their cache expires
+      for (const key of ["ai-status", "assistant-status", "ai-config"]) void qc.invalidateQueries({ queryKey: [key] });
       if (next.config.enabled && next.reachable === false) {
         toast.warning("Saved, but your local model isn't answering", { description: `Nothing is listening at ${next.config.base_url} — start the model server (llama.cpp, Ollama, …). The Assistant will show “unreachable” until it does.` });
       } else {
@@ -193,7 +194,7 @@ export function AiSettings() {
           {report.checks.map((c) => (
             <div key={c.name} className="ai-check">
               {c.ok ? <CheckCircle2 /> : <XCircle />} <b>{c.name}</b> <span className="mono">{c.ms} ms</span>
-              {c.detail && <span className="faint">{c.detail}</span>}
+              {c.detail && c.detail !== report.error && <span className="faint">{c.detail}</span>}
             </div>
           ))}
           {report.ok && !dirty && <div className="ai-help">These settings are already active.</div>}

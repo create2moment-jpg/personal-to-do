@@ -381,11 +381,20 @@ class ReviewService:
                 f"Meetings took {_fmt(ins.meeting_minutes)} of {_fmt(ins.work_minutes)}"
                 f" working time ({share}%)",
             )
-            item("M", f"{ins.meetings_count} meetings and {ins.calls_count} calls")
+            item(
+                "M",
+                f"{ins.meetings_count} meeting{'s' if ins.meetings_count != 1 else ''} and "
+                f"{ins.calls_count} call{'s' if ins.calls_count != 1 else ''}",
+            )
             for name, mins, n in ins.by_person[:3]:
                 item("M", f"Time with {name}: {_fmt(mins)} over {n} meetings or calls")
             for name, mins, _n in ins.by_topic[:3]:
-                item("M", f"Meeting time on {name}: {_fmt(mins)}")
+                item(
+                    "M",
+                    f"Meeting time on {name}: {_fmt(mins)}"
+                    if name != "Unassigned"
+                    else f"Meeting time with no topic set: {_fmt(mins)}",
+                )
 
         for row in sprint_rows:
             item(

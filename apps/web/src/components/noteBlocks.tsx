@@ -39,6 +39,7 @@ import {
 import { Markdown } from "tiptap-markdown";
 import { api } from "../lib/api";
 import { Diagrams } from "./noteDiagram";
+import { MATH_LANG } from "./mathScan";
 import { Maths } from "./noteMath";
 import { titleKey } from "./wikilink";
 
@@ -95,8 +96,19 @@ export interface SlashCommand {
 }
 
 const pad = (n: number) => String(n).padStart(2, "0");
+/** A callout with a title line and an empty body line under it: the cursor lands in the body, not in the title. */
 const callout = (kind: string) => (e: Editor) => {
-  e.chain().focus().toggleBlockquote().insertContent(`[!${kind}] `).run();
+  const title = kind[0]!.toUpperCase() + kind.slice(1);
+  e.chain()
+    .focus()
+    .insertContent({
+      type: "blockquote",
+      content: [
+        { type: "paragraph", content: [{ type: "text", text: `[!${kind}] ${title}` }] },
+        { type: "paragraph" },
+      ],
+    })
+    .run();
 };
 
 /** Insert maths delimiters and put the cursor `back` characters from the end, between them. */
@@ -125,7 +137,7 @@ export const SLASH_COMMANDS: SlashCommand[] = [
     icon: Workflow,
     run: (e) => e.chain().focus().insertContent({ type: "codeBlock", attrs: { language: "mermaid" }, content: [{ type: "text", text: "graph TD\n  A[Start] --> B[Done]" }] }).run(),
   },
-  { id: "math-block", label: "Maths block", hint: "$$ LaTeX $$", keywords: "math maths latex equation formula katex block", icon: Sigma, run: (e) => insertMath(e, "$$  $$", 3) },
+  { id: "math-block", label: "Maths block", hint: "$$ LaTeX $$", keywords: "math maths latex equation formula katex block", icon: Sigma, run: (e) => e.chain().focus().insertContent({ type: "codeBlock", attrs: { language: MATH_LANG } }).run() },
   { id: "math-inline", label: "Inline maths", hint: "$ LaTeX $", keywords: "math maths latex equation formula katex inline", icon: Variable, run: (e) => insertMath(e, "$$", 1) },
   { id: "table", label: "Table", hint: "3 × 3", keywords: "table grid", icon: TableIcon, run: (e) => e.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() },
   { id: "divider", label: "Divider", hint: "---", keywords: "divider line hr rule separator", icon: Minus, run: (e) => e.chain().focus().setHorizontalRule().run() },

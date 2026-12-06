@@ -149,6 +149,12 @@ def list_dependencies(task_id: str, c: ContainerDep) -> list[str]:
     return c.tasks.dependencies_of(task_id)
 
 
+@router.get("/{task_id}/dependents", response_model=list[str])
+def list_dependents(task_id: str, c: ContainerDep) -> list[str]:
+    """Tasks that wait on this one, directly or not (they cannot become its blockers)."""
+    return c.tasks.dependents_of(task_id)
+
+
 @router.put("/{task_id}/dependencies/{depends_on}", status_code=status.HTTP_204_NO_CONTENT)
 def add_dependency(task_id: str, depends_on: str, c: ContainerDep) -> Response:
     c.tasks.add_dependency(task_id, depends_on)

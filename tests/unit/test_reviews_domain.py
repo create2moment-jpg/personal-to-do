@@ -35,14 +35,14 @@ def test_grounding_rules() -> None:
         "<think>hmm</think>```json\n"
         '{"highlights": ["I completed 12 tasks [S1]", "I shipped the benchmark [W1]",'
         ' "I completed 40 tasks [S1]", "I was promoted", "Great month [X9]"],'
-        ' "learnings": ["Estimates were close [S1]"]}\n```'
+        ' "learnings": ["Estimated 9h [S1]"]}\n```'
     )
     checked = check_draft(raw, items)
     assert checked.sections["highlights"] == [
         "I completed 12 tasks [S1]",
         "I shipped the benchmark [W1]",
     ]
-    assert checked.sections["learnings"] == ["Estimates were close [S1]"]
+    assert checked.sections["learnings"] == ["Estimated 9h [S1]"]
     reasons = [r for _, r in checked.dropped]
     assert any("number 40" in r for r in reasons)
     assert any("cites nothing" in r for r in reasons)

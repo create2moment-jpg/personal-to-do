@@ -16,7 +16,9 @@ export function readableBullet(text: string, items: Record<string, string>, max 
     .filter((t): t is string => !!t)
     .map((t) => (t.length > max ? `${t.slice(0, max - 1)}…` : t));
   const plain = text.replace(CODE, "").replace(/\s+([.,;:!?])/g, "$1").replace(/\s{2,}/g, " ").trim();
-  if (!basis.length) return plain;
+  const norm = (t: string) => t.toLowerCase().replace(/[\s.]+/g, " ").trim();
+  // a bullet that just repeats its source needs no "(from: …)" tail
+  if (!basis.length || basis.every((b) => norm(plain).includes(norm(b)) || (plain.length >= 12 && norm(b).includes(norm(plain))))) return plain;
   const end = /[.!?]$/.exec(plain)?.[0] ?? "";
   return `${end ? plain.slice(0, -1) : plain} (from: ${basis.join("; ")})${end}`;
 }

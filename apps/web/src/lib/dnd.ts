@@ -28,20 +28,38 @@ export function columnCoordinates(columnIds: () => string[]): KeyboardCoordinate
  * Collision strategy chosen by input: pointer drags drop where the pointer is
  * (so a wide card lands on the narrow column under the cursor); keyboard drags
  * use geometry, because dnd-kit has no live pointer position for them.
- * Call `track(event.activatorEvent)` from onDragStart.
+ * Call `track(event.activatorEvent)` from onDragStart. `deadZone` names an element that accepts no
+ * drops (a drop there does nothing).
  */
-export function inputAwareCollision(): { detect: CollisionDetection; track: (e: Event) => void } {
+export function inputAwareCollision(deadZone?: () => Element | null): { detect: CollisionDetection; track: (e: Event) => void; wasKeyboard: () => boolean } {
   let keyboard = false;
   return {
+    wasKeyboard: () => keyboard,
     track: (e) => {
       keyboard = e instanceof KeyboardEvent;
     },
     detect: (args) => {
       if (!keyboard) {
+        // A pointer over a lane that takes no drops must not fall back to "nearest column".
+        const dead = deadZone?.()?.getBoundingClientRect();
+        const p = args.pointerCoordinates;
+        if (dead && p && p.x >= dead.left && p.x <= dead.right && p.y >= dead.top && p.y <= dead.bottom) return [];
         const hits = pointerWithin(args);
         if (hits.length > 0) return hits;
       }
       return closestCorners(args);
     },
   };
+}
+
+/**
+ * After a keyboard drag the card remounts in its new place (often after the server answered), so
+ * focus falls to <body>. Give it back to the moved card as soon as it exists again.
+ */
+export function refocusCard(id: string, tries = 30) {
+  const el = document.querySelector<HTMLElement>(`[data-task-id="${CSS.escape(id)}"]`);
+  const active = document.activeElement;
+  if (el && (!active || active === document.body || !active.isConnected)) el.focus({ preventScroll: false });
+  else if (!el && tries > 0) setTimeout(() => refocusCard(id, tries - 1), 50);
+  else if (el && tries > 0 && active === document.body) setTimeout(() => refocusCard(id, tries - 1), 50);
 }

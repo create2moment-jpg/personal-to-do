@@ -1,14 +1,15 @@
 import { keepPreviousData, QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { api, type TaskListParams } from "./api";
-import type { Note, NoteKind, Task, TaskStatus, Today } from "./types";
+import { errorText } from "./errors";
+import type { Note, NoteKind, Project, Task, TaskStatus, Today } from "./types";
 
 export const queryClient = new QueryClient({
   defaultOptions: {
     queries: { staleTime: 15_000, refetchOnWindowFocus: true, retry: 1 },
     mutations: {
-      onError: (e) => toast.error((e as Error).message),
+      onError: (e) => toast.error(errorText(e)),
     },
   },
 });
@@ -26,7 +27,7 @@ export const keys = {
 
 /** Anything that changes tasks invalidates every task-shaped view. */
 export function invalidateTasks(qc: QueryClient = queryClient) {
-  for (const k of ["today", "tasks", "task", "task-count", "blocked-ids", "task-deps", "project-stats", "week", "sprint", "sprints", "timeline"]) void qc.invalidateQueries({ queryKey: [k] });
+  for (const k of ["today", "tasks", "task", "task-count", "blocked-ids", "task-deps", "task-dependents", "project-stats", "week", "sprint", "sprints", "timeline"]) void qc.invalidateQueries({ queryKey: [k] });
 }
 
 /** Meetings affect capacity, so they refresh day/week views too. */
@@ -49,6 +50,13 @@ export const useTopics = () => useQuery({ queryKey: ["topics"], queryFn: api.top
 export const useToday = (day: string) => useQuery({ queryKey: keys.today(day), queryFn: () => api.today(day) });
 export const useHealth = () => useQuery({ queryKey: keys.health, queryFn: api.health, staleTime: 60_000 });
 export const useProjects = () => useQuery({ queryKey: keys.projects, queryFn: api.projects });
+/** Active and archived projects (tasks keep their project when it is archived). */
+export const useAllProjects = () => useQuery({ queryKey: [...keys.projects, "all"], queryFn: api.allProjects });
+/** Id -> project for naming a task's project: an archived one stays named and is marked as such. */
+export function useProjectLookup(): Map<string, Project> {
+  const { data = [] } = useAllProjects();
+  return useMemo(() => new Map(data.map((p) => [p.id, p.status === "archived" ? { ...p, name: `${p.name} (archived)` } : p])), [data]);
+}
 export const useTask = (id: string) => useQuery({ queryKey: keys.task(id), queryFn: () => api.task(id) });
 
 export function useTasks(params: TaskListParams) {

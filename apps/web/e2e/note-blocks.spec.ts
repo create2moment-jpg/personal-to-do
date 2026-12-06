@@ -31,10 +31,10 @@ test("notes: / menu inserts blocks, callouts render, ![[embeds]] show the other 
   await expect(embed).toContainText("Weekly check-in with the vendor");
   await expect(embed).not.toContainText("Vendor may slip");
 
-  // saved as Obsidian-style Markdown
+  // saved as Obsidian-style Markdown: the slash command writes a title line and the typed text lands in the body
   await expect
     .poll(async () => ((await (await request.get(`/api/notes/${note.id}`)).json()).body as string).replace(/\\/g, ""))
-    .toMatch(new RegExp(`> \\[!warning\\] Budget is tight[\\s\\S]*!\\[\\[Risks ${stamp}#Mitigation\\]\\]`));
+    .toMatch(new RegExp(`> \\[!warning\\] Warning[\\s\\S]*> Budget is tight[\\s\\S]*!\\[\\[Risks ${stamp}#Mitigation\\]\\]`));
 
   // the embed is live: change the source, it updates; clicking opens it
   await request.patch(`/api/notes/${source.id}`, { data: { body: "# Risks\n\n## Mitigation\n\nDaily check-in now\n" } });

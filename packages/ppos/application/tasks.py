@@ -10,7 +10,7 @@ from typing import Any
 from ppos.application.ports import TaskQuery, UnitOfWork, UnitOfWorkFactory
 from ppos.domain.notes import EntityType
 from ppos.domain.projects import Project, ProjectStatus
-from ppos.domain.repeat import next_after, normalize_rule
+from ppos.domain.repeat import next_after, normalize_rule, repeats_from_completion
 from ppos.domain.tasks import (
     Priority,
     Task,
@@ -76,6 +76,23 @@ class TaskService:
         with self._uow() as uow:
             _require_task(uow, task_id)
             return uow.tasks.dependencies_of(task_id)
+
+    def dependents_of(self, task_id: str) -> list[str]:
+        """Every task that waits (directly or through others) on this one: none of them can be
+        made a blocker of it without a cycle."""
+        with self._uow() as uow:
+            _require_task(uow, task_id)
+            edges = uow.tasks.dependencies()
+        found: set[str] = set()
+        stack = [task_id]
+        while stack:
+            current = stack.pop()
+            for waiter, needs in edges.items():
+                if current in needs and waiter not in found:
+                    found.add(waiter)
+                    stack.append(waiter)
+        found.discard(task_id)
+        return sorted(found)
 
     # -- commands --------------------------------------------------------
     def create(
@@ -255,8 +272,18 @@ class TaskService:
     ) -> Task:
         """A repeating task was completed: create its next occurrence and hand the rule over."""
         assert done.recurrence is not None
-        anchor = scheduled or done.due_date or self._clock.today()
-        nxt = next_after(done.recurrence, anchor)
+        today = self._clock.today()
+        anchor = scheduled or done.due_date or today
+        # "From completion" counts from today; otherwise from the task's own date. Either way the
+        # next occurrence is never in the past: a daily habit missed for a week does not leave a
+        # week of overdue copies to tick through.
+        nxt = next_after(
+            done.recurrence, today if repeats_from_completion(done.recurrence) else anchor
+        )
+        for _ in range(1000):
+            if nxt > today:
+                break
+            nxt = next_after(done.recurrence, nxt)
         shift = nxt - anchor
         status = TaskStatus.PLANNED if scheduled else TaskStatus.BACKLOG
         follow = Task(

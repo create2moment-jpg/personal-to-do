@@ -64,21 +64,33 @@
 /* Week: narrower screens keep every day usable instead of squeezing 7 columns + the lane */
 .week-grid { overflow-x: auto; scroll-snap-type: x proximity; padding-bottom: 0.2857rem; }
 .week-grid > .week-day { min-width: 0; }
-@media (max-width: 1280px) {
-  .week-layout { grid-template-columns: minmax(0, 1fr); }
-  .week-grid { grid-template-columns: repeat(7, minmax(9.5rem, 1fr)) !important; }
+/* Seven days keep a readable minimum width (the grid scrolls sideways when the room is short, the
+   page never does). Below 1600px the sprint lane moves under the grid instead of squeezing the days.
+   ":root" lifts these above the base rules in styles.css, which is bundled after this file. */
+:root .week-grid { grid-template-columns: repeat(7, minmax(8.5rem, 1fr)); }
+@media (max-width: 1599px) {
+  :root .week-layout { grid-template-columns: minmax(0, 1fr); }
 }
+.week-day .task-card .t-title { overflow-wrap: break-word; word-break: normal; hyphens: manual; }
+.week-day .wd-name, .week-day .wd-date { white-space: nowrap; }
+.week-day .wd-head { gap: 0.4286rem; }
 
 /* Add rows: keep the hint readable in narrow columns */
 .add-row input { text-overflow: ellipsis; min-width: 0; }
+
+/* Touch screens have no hover: row actions are always visible */
+@media (hover: none) {
+  :root .list-row .row-actions { opacity: 1; }
+}
 
 /* Phones: let headers and rows wrap instead of clipping */
 @media (max-width: 480px) {
   .page-head { flex-wrap: wrap; }
   .page-title { overflow-wrap: anywhere; }
   .tray-head { flex-wrap: wrap; gap: 0.2857rem; }
-  .list-row { grid-template-columns: 1fr; }
-  .list-row .row-actions { opacity: 1; flex-wrap: wrap; }
+  /* ":root" lifts these above the base rules in styles.css, which is bundled after this file */
+  :root .list-row { grid-template-columns: minmax(0, 1fr); }
+  :root .list-row .row-actions { opacity: 1; flex-wrap: wrap; }
   .stat-value small { white-space: normal; }
   .more-grid { grid-template-columns: 1fr; }
   .project-edit-actions { margin-left: 0; }
@@ -93,3 +105,21 @@
 }
 
 .dialog:focus, .sheet:focus { outline: none; }
+
+/* Quick capture: a Save button for touch, the syntax help folds on a phone */
+.capture-syntax > summary { padding: 0.4286rem 1.2857rem; font-size: 0.8571rem; color: var(--text-3); cursor: pointer; border-top: 1px solid var(--border); }
+.capture-save { flex: none; }
+@media (hover: none) { .capture-kbd { display: none; } }
+@media (max-width: 480px) {
+  :root .capture-input-row { gap: 0.5714rem; padding-left: 0.8571rem; padding-right: 0.8571rem; }
+  .capture-input-row .capture-input { min-width: 0; }
+  .capture-kbd { display: none; }
+}
+.dep-result:disabled { opacity: 0.5; cursor: not-allowed; }
+
+/* Backlog: select several tasks */
+.bulk-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5714rem; padding: 0.5714rem 0.7143rem; margin-bottom: 0.7143rem; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface-2); position: sticky; top: 0; z-index: 2; }
+.bulk-bar .select { width: auto; }
+.bulk-due { display: inline-flex; align-items: center; gap: 0.4286rem; font-size: 0.9286rem; color: var(--text-2); }
+.bulk-due svg { width: 1rem; height: 1rem; }
+.row-pick { display: flex; align-items: center; padding: 0 0.7143rem; cursor: pointer; }

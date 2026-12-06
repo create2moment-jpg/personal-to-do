@@ -37,6 +37,7 @@ class MeetingSerializer:
             people=[self.people[p] for p in m.people_ids if p in self.people],
             series_default_status=s.default_status if s else None,
             cadence=s.cadence if s else None,
+            source_cancelled=m.source_cancelled,
         )
 
 

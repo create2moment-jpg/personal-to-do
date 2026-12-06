@@ -206,3 +206,29 @@ def test_gap_task_and_evidence_note_are_not_duplicated(container: Container) -> 
     assert len(titles) == 1
     built = [t for t in c.tasks.find(TaskQuery(limit=500)) if t.title.startswith("Build evidence")]
     assert len(built) == 1
+
+
+def test_a_missed_sunday_slot_is_caught_up_the_next_week(container: Container) -> None:
+    from datetime import datetime as dt
+
+    w = container.workflows
+    container.tasks.create("Plan me", estimate_minutes=30, due_date=date(2026, 11, 27))
+    w.set_schedule("plan_week", True, 6, "18:00")  # Sundays 18:00; today is Tue 24 Nov
+    assert w.schedules()["plan_week"]["last_run_on"] == "2026-11-22"  # last Sunday: not owed
+    assert w.run_due(dt(2026, 11, 29, 17, 0)) == []  # Sunday before 18:00
+    # the app was closed on Sunday evening; Monday 30 Nov it is opened
+    [late] = w.run_due(dt(2026, 11, 30, 9, 0))
+    assert "late" in late.notes[0] and "Sun 29 Nov" in late.notes[0]
+    assert w.run_due(dt(2026, 11, 30, 10, 0)) == []  # once per missed slot
+    # two weeks closed: still only one catch-up, then back to normal
+    assert w.run_due(dt(2026, 12, 14, 9, 0))[0].notes[0].count("late") >= 1
+    assert w.run_due(dt(2026, 12, 14, 9, 30)) == []
+
+
+def test_enabling_a_schedule_does_not_run_a_slot_from_before(container: Container) -> None:
+    from datetime import datetime as dt
+
+    w = container.workflows
+    container.tasks.create("Plan me", estimate_minutes=30, due_date=date(2026, 11, 27))
+    w.set_schedule("plan_week", True, 6, "18:00")
+    assert w.run_due(dt(2026, 11, 25, 9, 0)) == []  # Wed after enabling: last Sunday was before

@@ -272,7 +272,8 @@ class SqliteTopicRepository(_NamedRepository):
 
 _MEETING_COLS = (
     "id, source, external_key, series_key, kind, title, start_at, end_at, all_day, location, organizer,"
-    " cancelled, status, attended_minutes, rating, note, topic_id, created_at, updated_at"
+    " cancelled, status, attended_minutes, rating, note, topic_id, created_at, updated_at,"
+    " source_cancelled"
 )
 
 
@@ -294,6 +295,7 @@ class SqliteMeetingRepository:
             location=r["location"],
             organizer=r["organizer"],
             cancelled=bool(r["cancelled"]),
+            source_cancelled=bool(r["source_cancelled"]),
             status=Attendance(r["status"]) if r["status"] else None,
             attended_minutes=r["attended_minutes"],
             rating=r["rating"],
@@ -315,7 +317,7 @@ class SqliteMeetingRepository:
 
     def add(self, m: Meeting) -> None:
         self._c.execute(
-            f"INSERT INTO meetings ({_MEETING_COLS}) VALUES ({','.join('?' * 19)})",
+            f"INSERT INTO meetings ({_MEETING_COLS}) VALUES ({','.join('?' * 20)})",
             (
                 m.id,
                 m.source,
@@ -336,6 +338,7 @@ class SqliteMeetingRepository:
                 m.topic_id,
                 _ts(m.created_at),
                 _ts(m.updated_at),
+                int(m.source_cancelled),
             ),
         )
         self.set_people(m.id, m.people_ids)
@@ -366,20 +369,35 @@ class SqliteMeetingRepository:
         )
         self.set_people(m.id, m.people_ids)
 
-    def upsert_imported(self, m: Meeting, import_source: str | None = None) -> bool:
-        """Insert, or refresh only the imported columns. Returns True if new."""
+    def upsert_imported(self, m: Meeting, import_source: str | None = None) -> str | None:
+        """Insert, or refresh only the imported columns.
+
+        Returns "created", "updated", or None when a cancelled event has nothing stored
+        to cancel. A cancelled event marks the stored meeting cancelled in the source and
+        leaves your notes, people and rating alone.
+        """
         r = self._c.execute(
             "SELECT id FROM meetings WHERE external_key = ?", (m.external_key,)
         ).fetchone()
+        if m.source_cancelled:
+            if r is None:
+                return None
+            self._c.execute(
+                "UPDATE meetings SET source_cancelled=1, cancelled=0, import_source=?,"
+                " updated_at=? WHERE id=?",
+                (import_source, _ts(m.updated_at), r["id"]),
+            )
+            return "updated"
         if r is None:
             self.add(m)
             self._c.execute(
                 "UPDATE meetings SET import_source = ? WHERE id = ?", (import_source, m.id)
             )
-            return True
+            return "created"
         self._c.execute(
             "UPDATE meetings SET title=?, start_at=?, end_at=?, all_day=?, location=?, organizer=?,"
-            " series_key=?, cancelled=0, updated_at=? WHERE id=?",
+            " series_key=?, cancelled=0, source_cancelled=0, import_source=?, updated_at=?"
+            " WHERE id=?",
             (
                 m.title,
                 _ts(m.start_at),
@@ -388,39 +406,45 @@ class SqliteMeetingRepository:
                 m.location,
                 m.organizer,
                 m.series_key,
+                import_source,
                 _ts(m.updated_at),
                 r["id"],
             ),
         )
-        self._c.execute(
-            "UPDATE meetings SET import_source = ? WHERE id = ?", (import_source, r["id"])
-        )
-        return False
+        return "updated"
 
     def missing_from_import(
         self, import_source: str, keep_keys: set[str], after: datetime, end: datetime
     ) -> list[Meeting]:
-        """Future, untouched meetings from this same source that a new file no longer lists.
+        """Future meetings from this same source that a new file no longer lists.
 
-        A meeting you rated, noted, gave people/a topic or an attendance choice is
-        never a candidate, and nothing that started before ``after`` is either.
+        Nothing that started before ``after`` is a candidate. Meetings you rated, noted
+        or gave people/a topic/an attendance choice are returned too; the caller marks
+        those cancelled (keeping what you wrote) instead of hiding them.
         """
         rows = self._c.execute(
             f"SELECT {_MEETING_COLS} FROM meetings WHERE source = 'ics' AND cancelled = 0"
-            " AND import_source = ? AND start_at >= ? AND start_at < ?"
-            " AND rating IS NULL AND note = '' AND status IS NULL AND attended_minutes IS NULL"
-            " AND topic_id IS NULL"
-            " AND NOT EXISTS (SELECT 1 FROM meeting_people mp WHERE mp.meeting_id = meetings.id)"
+            " AND source_cancelled = 0 AND import_source = ? AND start_at >= ? AND start_at < ?"
             " ORDER BY start_at",
             (import_source, _ts(after), _ts(end)),
         ).fetchall()
         gone = [r for r in rows if r["external_key"] not in keep_keys]
-        return [self._from(r, {}) for r in gone]
+        people = self._people_for([r["id"] for r in gone])
+        return [self._from(r, people) for r in gone]
 
     def cancel(self, meeting_ids: list[str]) -> int:
         for mid in meeting_ids:
             self._c.execute("UPDATE meetings SET cancelled = 1 WHERE id = ?", (mid,))
         return len(meeting_ids)
+
+    def mark_source_cancelled(self, meeting_ids: list[str]) -> int:
+        for mid in meeting_ids:
+            self._c.execute("UPDATE meetings SET source_cancelled = 1 WHERE id = ?", (mid,))
+        return len(meeting_ids)
+
+    def restore(self, meeting_id: str) -> bool:
+        cur = self._c.execute("UPDATE meetings SET cancelled = 0 WHERE id = ?", (meeting_id,))
+        return cur.rowcount > 0
 
     def get(self, meeting_id: str) -> Meeting | None:
         r = self._c.execute(

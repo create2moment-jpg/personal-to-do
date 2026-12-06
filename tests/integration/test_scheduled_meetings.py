@@ -83,7 +83,7 @@ def test_recurring_series_lifecycle(container: Container, clock: FixedClock) -> 
 
     # end the series a week later: history kept, future removed
     clock.advance(days=7)
-    removed = c.meetings.end_series(s.series_key)
+    removed, _kept = c.meetings.end_series(s.series_key)
     assert removed > 0
     left = c.meetings.between(TUE, TUE + timedelta(days=60))[0]
     keyed = [m for m in left if m.series_key == s.series_key]

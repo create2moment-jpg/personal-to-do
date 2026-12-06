@@ -7,7 +7,12 @@
   comes from a loopback peer (``request.client.host``, never the Host header).
   Everyone else (another machine, any request when the server is bound to 0.0.0.0,
   or any request when ``PPOS_REQUIRE_PAIRING=true``) must open the pairing URL
-  ``/?pair=<token>`` that ``ppos serve`` prints; it sets the cookie and redirects to a clean URL.
+  ``/?pair=<pairing secret>`` that ``ppos serve`` / ``ppos pair`` prints. The pairing secret
+  is separate from the API token; opening the link gives that browser its own device key as a
+  long-lived (about a year) HttpOnly, SameSite=Strict cookie and redirects to a clean URL.
+  ``ppos pair --reset`` replaces the secret and signs every paired browser out.
+- ``/healthz`` answers ``{"status": "ok"}`` without a token (container health checks); it
+  reveals nothing else.
 - The Host header must name this machine (loopback, a configured name or, on a
   network bind, an IP address): this defeats DNS-rebinding attacks.
 - State-changing requests from a foreign Origin are refused (CSRF).
@@ -19,6 +24,7 @@ from __future__ import annotations
 
 import hmac
 import ipaddress
+import socket
 from collections.abc import Awaitable, Callable
 from urllib.parse import urlencode, urlparse
 
@@ -27,17 +33,26 @@ from fastapi.responses import JSONResponse
 
 from ppos.infrastructure.api_token import load_or_create_token, token_path
 from ppos.infrastructure.config import Settings
+from ppos.infrastructure.pairing import (
+    DEVICE_COOKIE_MAX_AGE,
+    Devices,
+    pairing_secret,
+)
 
 __all__ = [
     "COOKIE",
+    "DEVICE_COOKIE",
     "install",
     "is_loopback",
+    "lan_addresses",
     "load_or_create_token",
     "pairing_url",
+    "pairing_urls",
     "token_path",
 ]
 
 COOKIE = "ppos_token"
+DEVICE_COOKIE = "ppos_device"
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 
@@ -69,9 +84,40 @@ def bound_to_loopback(settings: Settings, host: str | None = None) -> bool:
     return is_loopback(host or settings.host)
 
 
-def pairing_url(host: str, port: int, token: str) -> str:
-    shown = "127.0.0.1" if host in ("0.0.0.0", "::", "") else host  # noqa: S104
-    return f"http://{shown}:{port}/?{urlencode({'pair': token})}"
+def lan_addresses() -> list[str]:
+    """This machine's non-loopback IPv4 addresses (no traffic is sent)."""
+    found: list[str] = []
+
+    def add(addr: str) -> None:
+        if addr and not addr.startswith("127.") and addr not in found:
+            found.append(addr)
+
+    try:  # the address used to reach "the internet": the usual LAN address, first in the list
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("192.0.2.1", 9))  # TEST-NET-1: a UDP connect only picks a route
+            add(s.getsockname()[0])
+    except OSError:
+        pass
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            add(str(info[4][0]))
+    except OSError:
+        pass
+    return found
+
+
+def pairing_urls(host: str, port: int, secret: str, base_url: str | None = None) -> list[str]:
+    """Links that pair a browser: one per LAN address when bound to every interface."""
+    query = urlencode({"pair": secret})
+    if base_url:
+        return [f"{base_url.rstrip('/')}/?{query}"]
+    everywhere = host in ("0.0.0.0", "::", "")  # noqa: S104 - comparing, not binding
+    shown = (lan_addresses() or ["127.0.0.1"]) if everywhere else [host]
+    return [f"http://{h}:{port}/?{query}" for h in shown]
+
+
+def pairing_url(host: str, port: int, secret: str) -> str:
+    return pairing_urls(host, port, secret)[0]
 
 
 def _is_ip(host: str) -> bool:
@@ -104,6 +150,7 @@ def install(app: FastAPI, settings: Settings, token: str) -> None:
     hosts = allowed_hosts(settings)
     dev_origins = {o.rstrip("/") for o in settings.cors_origins}
     network_bind = not bound_to_loopback(settings)
+    devices = Devices(settings)
 
     def secure(response: Response, path: str) -> Response:
         if not path.startswith("/api/") and not path.startswith(PROTECTED_PAGES):
@@ -138,7 +185,8 @@ def install(app: FastAPI, settings: Settings, token: str) -> None:
             auth = request.headers.get("authorization", "")
             if auth.lower().startswith("bearer "):
                 supplied = auth[7:].strip()
-            if not supplied or not hmac.compare_digest(supplied, token):
+            paired = devices.check(request.cookies.get(DEVICE_COOKIE, ""))
+            if not paired and (not supplied or not hmac.compare_digest(supplied, token)):
                 return JSONResponse(
                     {
                         "detail": "not authorised — reload the app, or send the API token "
@@ -149,15 +197,24 @@ def install(app: FastAPI, settings: Settings, token: str) -> None:
             return secure(await call_next(request), path)
         if path.startswith("/assets/"):
             return secure(await call_next(request), path)
+        if path == "/healthz":  # liveness only: reveals nothing (container health checks)
+            return secure(JSONResponse({"status": "ok"}), path)
         # The app's own page. Pairing: the one way to get the cookie from another machine.
         pair = request.query_params.get("pair")
         if pair is not None and request.method == "GET":
-            if not hmac.compare_digest(pair, token):
+            if not hmac.compare_digest(pair, pairing_secret(settings)):
                 return secure(JSONResponse({"detail": "wrong pairing code"}, status_code=403), path)
             rest = [(k, v) for k, v in request.query_params.multi_items() if k != "pair"]
             target = path + (f"?{urlencode(rest)}" if rest else "")
             redirect = Response(status_code=303, headers={"Location": target})
-            redirect.set_cookie(COOKIE, token, httponly=True, samesite="strict", path="/")
+            redirect.set_cookie(
+                DEVICE_COOKIE,
+                devices.register(),
+                max_age=DEVICE_COOKIE_MAX_AGE,
+                httponly=True,
+                samesite="strict",
+                path="/",
+            )
             return secure(redirect, path)
         response = await call_next(request)
         peer = request.client.host if request.client else None

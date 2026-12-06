@@ -1,0 +1,83 @@
+#!/usr/bin/env python3
+"""WCAG AA (4.5:1) check of the text colour tokens in apps/web/src/styles.css.
+
+    python scripts/check_contrast.py
+
+Reads the token values from the stylesheet (so it fails when someone changes a colour badly) and
+prints the worst contrast of each text token over every surface of its theme. Exit code 1 on a
+failure. Does not need any dependencies.
+"""
+
+from __future__ import annotations
+
+import re
+import sys
+from pathlib import Path
+
+CSS = Path(__file__).resolve().parents[1] / "apps" / "web" / "src" / "styles.css"
+MIN = 4.5
+
+
+def lin(c: float) -> float:
+    c /= 255
+    return c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+
+
+def lum(h: str) -> float:
+    h = h.lstrip("#")
+    r, g, b = (int(h[i : i + 2], 16) for i in (0, 2, 4))
+    return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+
+
+def ratio(a: str, b: str) -> float:
+    la, lb = sorted((lum(a), lum(b)), reverse=True)
+    return (la + 0.05) / (lb + 0.05)
+
+
+def mix(a: str, b: str, share_a: float) -> str:
+    a, b = a.lstrip("#"), b.lstrip("#")
+    return "#" + "".join(
+        f"{round(int(a[i : i + 2], 16) * share_a + int(b[i : i + 2], 16) * (1 - share_a)):02x}"
+        for i in (0, 2, 4)
+    )
+
+
+def tokens(block: str) -> dict[str, str]:
+    return dict(re.findall(r"--([a-z0-9-]+):\s*(#[0-9a-fA-F]{6})\b", block))
+
+
+def main() -> int:
+    css = CSS.read_text(encoding="utf-8")
+    light = tokens(css[css.index("/* light */") : css.index(':root[data-theme="dark"] {')])
+    base_dark = tokens(css[css.index(':root[data-theme="dark"] {') :].split("}")[0])
+    themes = {"light": light, "dark": {**light, **base_dark}}
+    for m in re.finditer(r':root\[data-theme="dark"\]\[data-dark="(\w+)"\] \{(.*?)\}', css, re.S):
+        themes[m.group(1)] = {**themes["dark"], **tokens(m.group(2))}
+    accents = re.findall(r"--accent: (#[0-9a-fA-F]{6})", css)
+    failures = 0
+    print(f"{'theme':10} {'text on surfaces':34} {'value':24} ratio")
+    for name, t in themes.items():
+        surfaces = [t[k] for k in ("bg", "bg-sunken", "surface", "surface-2", "surface-hover")]
+        checks = [
+            (k, t[k], min(ratio(t[k], s) for s in surfaces)) for k in ("text", "text-2", "text-3")
+        ]
+        accent = min(
+            ratio(mix(a, t["text"], 0.62), s)
+            for a in accents
+            for s in (t["bg"], t["surface"], t["surface-hover"])
+        )
+        checks.append(("accent-text (worst accent)", "62% accent + text", accent))
+        orange = t["orange"]
+        tint = mix(orange, t["bg"], 0.10)
+        checks.append(
+            ("demo badge", "62% orange + text", ratio(mix(orange, t["text"], 0.62), tint))
+        )
+        for label, value, r in checks:
+            ok = r >= MIN
+            failures += not ok
+            print(f"{name:10} {label:34} {value:24} {r:5.2f} {'ok' if ok else 'FAIL'}")
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

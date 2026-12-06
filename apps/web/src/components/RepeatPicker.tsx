@@ -31,12 +31,16 @@ export function RepeatPicker({ value, anchorDay, onChange }: { value: string | n
       biweekly: { freq: "weekly", interval: 2, days: day },
       monthly: { freq: "monthly", interval: 1, days: [] },
     };
-    if (p !== "custom") onChange(toRule(rules[p]));
-    else onChange(toRule(custom));
+    const keep = current?.fromCompletion ? { fromCompletion: true } : {};
+    const base = p === "custom" ? custom : rules[p];
+    onChange(toRule(base && { ...base, ...keep }));
+  };
+  const setFrom = (on: boolean) => {
+    if (current) onChange(toRule({ ...current, fromCompletion: on }));
   };
   const setC = (next: Repeat) => {
     setCustom(next);
-    onChange(toRule(next));
+    onChange(toRule({ ...next, ...(current?.fromCompletion ? { fromCompletion: true } : {}) }));
   };
 
   return (
@@ -71,6 +75,11 @@ export function RepeatPicker({ value, anchorDay, onChange }: { value: string | n
             </div>
           )}
         </div>
+      )}
+      {value && (
+        <label className="check-label">
+          <input type="checkbox" checked={!!current?.fromCompletion} onChange={(e) => setFrom(e.target.checked)} /> Repeat from completion
+        </label>
       )}
       {value && <span className="faint repeat-help">{describeRepeat(value)} · completing it creates the next one</span>}
     </div>

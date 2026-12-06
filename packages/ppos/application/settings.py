@@ -27,6 +27,11 @@ class SettingsService:
             self._cache = WorkspaceSettings().merged(stored) if stored else WorkspaceSettings()
         return self._cache
 
+    def reload(self) -> None:
+        """Forget the cached settings (after the data was replaced by a restore)."""
+        self._cache = None
+        self.get()
+
     def update(self, changes: Mapping[str, Any]) -> WorkspaceSettings:
         updated = self.get().merged(dict(changes))  # validates
         with self._uow() as uow:

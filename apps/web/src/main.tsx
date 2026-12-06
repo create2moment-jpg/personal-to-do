@@ -36,7 +36,7 @@ createRoot(document.getElementById("root")!).render(
 // Installable app: register the shell-only service worker in production builds.
 if ("serviceWorker" in navigator && import.meta.env.PROD) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("/sw.js").catch(() => {
+    navigator.serviceWorker.register(`/sw.js?v=${encodeURIComponent(String(import.meta.env.VITE_BUILD_ID ?? "dev"))}`).catch(() => {
       /* not fatal: the app works without it */
     });
   });

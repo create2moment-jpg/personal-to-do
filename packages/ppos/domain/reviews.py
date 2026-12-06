@@ -9,7 +9,7 @@ from datetime import date, datetime, timedelta
 from typing import Any
 
 from ppos.domain.goals import period_bounds
-from ppos.domain.grounding import supported
+from ppos.domain.grounding import verify
 from ppos.shared.errors import ValidationError
 
 KINDS = ("month", "bimonth", "quarter", "year")
@@ -131,8 +131,13 @@ def strip_cites(text: str) -> str:
 
 
 def check_draft(raw: dict[str, list[str]], items: dict[str, str]) -> DraftCheck:
-    """Keep only bullets that cite known items, whose numbers appear in what they cite and
-    whose key words are found there too (a real ID is not enough)."""
+    """Keep only bullets that cite known items and that nothing in those items contradicts.
+
+    Each clause is compared with the best-matching sentence of what it cites (negation,
+    numbers, names, verdict words such as "accurate"/"most"/"promoted" — see
+    ``ppos.domain.grounding``). A bullet that passes is still only *checkable*, not
+    proven: the app shows what it cites so you can confirm it.
+    """
     kept: dict[str, list[str]] = {s: [] for s in SECTIONS}
     dropped: list[tuple[str, str]] = []
     for section, bullets in raw.items():
@@ -145,16 +150,9 @@ def check_draft(raw: dict[str, list[str]], items: dict[str, str]) -> DraftCheck:
             if unknown:
                 dropped.append((b, f"cites unknown item {unknown[0]}"))
                 continue
-            sources = " ".join(items[c] for c in cites)
-            src_numbers = {n.replace(",", ".") for n in _NUM.findall(sources)}
-            numbers = {n.replace(",", ".") for n in _NUM.findall(_CITE.sub("", b))}
-            if numbers - src_numbers:
-                dropped.append(
-                    (b, f"number {sorted(numbers - src_numbers)[0]} is not in the cited items")
-                )
-                continue
-            if not supported(b, [items[c] for c in cites]):
-                dropped.append((b, "what it says does not match the items it cites"))
+            verdict = verify(strip_cites(b), [items[c] for c in cites])
+            if not verdict.ok:
+                dropped.append((b, f"does not match what it cites: {verdict.reason}"))
                 continue
             kept[section].append(b)
     return DraftCheck(kept, dropped)

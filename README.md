@@ -1,8 +1,8 @@
 # Personal Productivity & AI OS
 
 A local-first personal work operating system: plan the day, run the week and
-sprint, capture notes and ideas, and — in later phases — use a **local** LLM
-over your own private data to write, review and track career evidence.
+sprint, capture notes and ideas, think on whiteboards, and (optionally) use a
+**local** LLM over your own private data to write, review and track career evidence.
 
 > **Status:** version 0.1.0. Tasks, Today, Week and Sprint, meetings and time, notes, boards,
 > the Prompt Book, documents and Knowledge, goals, skills, reviews, the assistant and local-AI
@@ -12,10 +12,9 @@ over your own private data to write, review and track career evidence.
 
 ## Show it to someone
 
-```bash
-make setup && make build
-make demo          # separate workspace with realistic, synthetic data
-```
+After [installing](#quick-start): `ppos demo` creates a separate workspace with realistic,
+synthetic data, and `ppos --data-dir ~/PersonalProductivityDemo serve --open` starts it.
+(From a development checkout: `make setup && make build && make demo`.)
 
 Open http://127.0.0.1:8765. A "Demo data" badge makes it clear nothing is real;
 your own workspace is never touched. Try: drag a backlog card onto the board,
@@ -325,7 +324,13 @@ Docker (loopback-only, data bind-mounted from the host):
 
 ```bash
 PPOS_LOCAL_DATA_DIR=~/PersonalProductivityData docker compose -f deploy/docker-compose.yml up -d --build
+# the container listens on every interface inside, so each browser must be paired once:
+docker compose -f deploy/docker-compose.yml exec app ppos pair --base-url http://127.0.0.1:8765
+# open the printed link in your browser; `ppos pair --reset` signs all browsers out again
 ```
+
+The container reports its health on `/healthz` (no credentials, no details), so
+`docker ps` shows "healthy" when it runs.
 
 ## Security
 
@@ -334,10 +339,14 @@ PPOS_LOCAL_DATA_DIR=~/PersonalProductivityData docker compose -f deploy/docker-c
   mode 0600). The app's own page receives it as an HttpOnly, SameSite=Strict cookie
   **only** when the server is bound to loopback and the request comes from the same
   machine (checked on the connection's peer address, not the `Host` header).
-- `ppos serve --host 0.0.0.0` (or `PPOS_REQUIRE_PAIRING=true`) never hands the
-  cookie out on its own: open the pairing link that `ppos serve` prints once per
-  browser (`http://<host>:8765/?pair=<token>`). There is no TLS, so use a network
-  you trust, and list the host name you use in `PPOS_ALLOWED_HOSTS`.
+- `ppos serve --host 0.0.0.0` (or `PPOS_REQUIRE_PAIRING=true`, or Docker) never hands the
+  cookie out on its own: **pair each browser once** by opening a pairing link
+  (`http://<this computer's address>:8765/?pair=<code>`). `ppos serve` prints one link per
+  network address of the computer; `ppos pair` prints them again. The pairing code is its own
+  secret, **not** the API token, and the browser then stays signed in for about a year. To
+  sign every paired browser out (a lost phone, a shared screen): `ppos pair --reset`. There
+  is no TLS, so use a network you trust; plain IP addresses are accepted, a host *name*
+  must be listed in `PPOS_ALLOWED_HOSTS`.
 - Requests naming an unknown host (DNS rebinding) are refused (421), state-changing
   requests from another site's origin are refused (403), and every page carries a
   strict Content-Security-Policy.
@@ -384,7 +393,26 @@ ppos restore <archive> --force  # current data is moved aside, never deleted
 ppos export                     # everything as portable JSON
 ```
 
+The same is in the app under **Settings → Backup & restore** (back up now, daily automatic
+backups). Backups on the same disk do not protect against a disk failure: set
+`PPOS_BACKUP_DIR` (for example a USB drive or a synced folder) to keep them elsewhere, and
+use `ppos backup --encrypt` for anything that leaves this computer.
+
 Details: [docs/data-and-backups.md](docs/data-and-backups.md).
+
+## Support and uninstall
+
+- **Asking for help:** run `ppos doctor --report`. It writes a text file with versions, your
+  operating system, settings (no secrets), the schema level and the number of rows per table.
+  It never contains note, task or board text, and your home folder is shown as `~`. Read it,
+  then attach it to your support request (see [SECURITY.md](SECURITY.md) for how to reach us).
+- **Uninstall:** `ppos uninstall` lists what the installer added (the `.venv` and `.env` of
+  this install); `ppos uninstall --yes` removes them. Your data folder is never removed:
+  delete it yourself only if you no longer want your notes and tasks (make a `ppos backup`
+  first). Then delete the program folder, and remove the installed app from your browser.
+- **Moving the program folder:** the installer links the app to the folder it was installed
+  from. After moving the folder, run `python3 scripts/install.py` again there; your data and
+  settings are not affected.
 
 ## Development
 
@@ -419,6 +447,8 @@ Conventions for contributors are in [CONTRIBUTING.md](CONTRIBUTING.md).
 - [Design system](docs/design-system.md)
 - [Decisions (ADRs)](docs/adr/)
 - [Threat model](docs/threat-model.md)
+- [Board saving: merge, outbox, deletes](docs/specs/board-sync.md)
+- [Licensing review notes](docs/licensing.md)
 - [Data, backups and upgrades](docs/data-and-backups.md)
 - [Roadmap, open questions, technical debt](docs/roadmap.md)
 - [Changelog](CHANGELOG.md) · [Security policy](SECURITY.md) · [Third-party notices](THIRD-PARTY-NOTICES.md)

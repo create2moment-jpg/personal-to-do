@@ -23,14 +23,17 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api } from "../lib/api";
-import { invalidateTasks, keys, useDebounced, useMoveTask, useProjects, useSprints, useTask, useTasks, useUpdateTask } from "../lib/queries";
+import { useAutosave } from "../lib/autosave";
+import { invalidateTasks, keys, useDebounced, useMoveTask, useSprints, useTask, useTasks, useUpdateTask } from "../lib/queries";
 import { STATUS_LABEL, type Task, type TaskStatus } from "../lib/types";
 import { relativeTime } from "../lib/util";
 import { periodLabel } from "../views/GoalsView";
 import { DurationInput } from "./DurationPicker";
+import { ProjectOptions } from "./ProjectOptions";
 import { RepeatPicker } from "./RepeatPicker";
 import { Sheet, StatusDot } from "./primitives";
 import "../styles/planning.css";
+import { errorText } from "../lib/errors";
 
 const STATUSES = Object.keys(STATUS_LABEL) as TaskStatus[];
 
@@ -46,7 +49,6 @@ function TaskSheetBody({ taskId, onClose, onOpenTask }: { taskId: string; onClos
   const qc = useQueryClient();
   const { data: task } = useTask(taskId);
   const { data: subtasks = [] } = useTasks({ parent_id: taskId });
-  const { data: projects = [] } = useProjects();
   const { data: goals = [] } = useQuery({ queryKey: ["goals", "flat"], queryFn: api.goalsFlat });
   const { data: sprints = [] } = useSprints();
   const update = useUpdateTask();
@@ -96,6 +98,7 @@ function TaskSheetBody({ taskId, onClose, onOpenTask }: { taskId: string; onClos
               onClose(); // close first: the panel must not re-fetch a task that is now in the trash
               qc.removeQueries({ queryKey: keys.task(task.id) });
               qc.removeQueries({ queryKey: ["task-deps", task.id] });
+              qc.removeQueries({ queryKey: ["task-dependents", task.id] });
               invalidateTasks(qc);
               void qc.invalidateQueries({ queryKey: ["trash"] });
               toast(`Moved “${task.title}”${subtasks.length ? " and its subtasks" : ""} to the trash`, {
@@ -128,7 +131,10 @@ function TaskSheetBody({ taskId, onClose, onOpenTask }: { taskId: string; onClos
           value={title}
           aria-label="Title"
           onChange={(e) => setTitle(e.target.value.replace(/\n/g, ""))}
-          onBlur={() => title.trim() && title !== task.title && save({ title })}
+          onBlur={() => {
+            if (!title.trim()) setTitle(task.title); // the server keeps the old title: show it, not a blank
+            else if (title !== task.title) save({ title });
+          }}
           onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), titleRef.current?.blur())}
         />
 
@@ -204,11 +210,7 @@ function TaskSheetBody({ taskId, onClose, onOpenTask }: { taskId: string; onClos
           <Label icon={FolderKanban} text="Project" />
           <select className="select" value={task.project_id ?? ""} onChange={(e) => save({ project_id: e.target.value || null })}>
             <option value="">No project</option>
-            {projects.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
+            <ProjectOptions only={task.project_id} />
           </select>
 
           <Label icon={Target} text="Goal" />
@@ -253,7 +255,7 @@ function TaskSheetBody({ taskId, onClose, onOpenTask }: { taskId: string; onClos
           </select>
 
           <Label icon={MapPin} text="Area" />
-          <input className="input" placeholder="e.g. Engineering" {...field("area")} onBlur={(e) => save({ area: e.target.value || null })} />
+          <input className="input" placeholder="e.g. Work, Home" {...field("area")} onBlur={(e) => save({ area: e.target.value || null })} />
 
           <Label icon={Hash} text="Tags" />
           <input
@@ -273,15 +275,7 @@ function TaskSheetBody({ taskId, onClose, onOpenTask }: { taskId: string; onClos
           />
         </div>
 
-        <div className="section-label" style={{ margin: "18px 0 8px" }}>
-          Description
-        </div>
-        <textarea className="textarea" rows={4} placeholder="Context, acceptance criteria, links…" {...field("description")} onBlur={(e) => save({ description: e.target.value })} />
-
-        <div className="section-label" style={{ margin: "18px 0 8px" }}>
-          Notes & evidence
-        </div>
-        <textarea className="textarea" rows={3} placeholder="What happened, outcomes, links to evidence…" {...field("notes")} onBlur={(e) => save({ notes: e.target.value })} />
+        <TaskTextFields key={task.id} task={task} />
 
         <Dependencies task={task} onOpenTask={onOpenTask} />
 
@@ -329,6 +323,55 @@ function TaskSheetBody({ taskId, onClose, onOpenTask }: { taskId: string; onClos
   );
 }
 
+/**
+ * Description and notes save a moment after you stop typing, when you leave the field, and when the
+ * panel closes or the page is hidden or unloaded, so typed text is never lost.
+ */
+function TaskTextFields({ task }: { task: Task }) {
+  const qc = useQueryClient();
+  const [text, setText] = useState({ description: task.description, notes: task.notes });
+  const onServer = useRef(text);
+  const autosave = useAutosave(text, async (t) => {
+    const changes: Partial<Task> = {};
+    if (t.description !== onServer.current.description) changes.description = t.description;
+    if (t.notes !== onServer.current.notes) changes.notes = t.notes;
+    if (!Object.keys(changes).length) return;
+    onServer.current = { ...onServer.current, ...t };
+    // keepalive lets the request finish when the page is being closed (the browser caps it at 64 KB)
+    const saved = await api.updateTask(task.id, changes, JSON.stringify(changes).length < 60_000);
+    qc.setQueryData<Task>(keys.task(task.id), saved);
+    invalidateTasks(qc);
+  });
+  return (
+    <>
+      <div className="section-label" style={{ margin: "18px 0 8px" }}>
+        Description
+      </div>
+      <textarea
+        className="textarea"
+        rows={4}
+        placeholder="Context, acceptance criteria, links…"
+        aria-label="Description"
+        value={text.description}
+        onChange={(e) => setText({ ...text, description: e.target.value })}
+        onBlur={autosave.flush}
+      />
+      <div className="section-label" style={{ margin: "18px 0 8px" }}>
+        Notes & evidence
+      </div>
+      <textarea
+        className="textarea"
+        rows={3}
+        placeholder="What happened, outcomes, links to evidence…"
+        aria-label="Notes"
+        value={text.notes}
+        onChange={(e) => setText({ ...text, notes: e.target.value })}
+        onBlur={autosave.flush}
+      />
+    </>
+  );
+}
+
 function Label({ icon: Icon, text }: { icon: typeof Flag; text: string }) {
   return (
     <div className="p-label">
@@ -351,12 +394,16 @@ function Dependencies({ task, onOpenTask }: { task: Task; onOpenTask: (id: strin
     queryFn: () => api.tasks({ q: term, status: OPEN_STATUSES, top_level: true, limit: 8 }),
     enabled: term.length > 0,
   });
-  const candidates = found.filter((t) => t.id !== task.id && !ids.includes(t.id));
+  const { data: waiting = [] } = useQuery({ queryKey: ["task-dependents", task.id], queryFn: () => api.dependents(task.id) });
+  // Tasks that already wait on this one would make a loop: offer them greyed out, not as a choice.
+  const candidates = found.filter((t) => t.id !== task.id && !ids.includes(t.id) && !waiting.includes(t.id));
+  const looped = found.filter((t) => waiting.includes(t.id));
   const loaded = deps.map((d) => d.data).filter((t): t is Task => !!t);
   const open = loaded.filter((t) => t.status !== "done" && !t.deleted_at);
 
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: ["task-deps", task.id] });
+    void qc.invalidateQueries({ queryKey: ["task-dependents"] });
     void qc.invalidateQueries({ queryKey: ["blocked-ids"] });
   };
   const add = async (other: Task) => {
@@ -365,7 +412,7 @@ function Dependencies({ task, onOpenTask }: { task: Task; onOpenTask: (id: strin
       setQ("");
       refresh();
     } catch (e) {
-      toast.error((e as Error).message);
+      toast.error(errorText(e));
     }
   };
   const remove = async (other: Task) => {
@@ -373,7 +420,7 @@ function Dependencies({ task, onOpenTask }: { task: Task; onOpenTask: (id: strin
       await api.removeDependency(task.id, other.id);
       refresh();
     } catch (e) {
-      toast.error((e as Error).message);
+      toast.error(errorText(e));
     }
   };
 
@@ -419,7 +466,14 @@ function Dependencies({ task, onOpenTask }: { task: Task; onOpenTask: (id: strin
               </button>
             </li>
           ))}
-          {candidates.length === 0 && <li className="faint dep-none">No other open task matches “{term}”.</li>}
+          {looped.map((t) => (
+            <li key={t.id}>
+              <button className="dep-result" disabled title="It already waits on this task" aria-label={`${t.title} (would create a loop)`}>
+                <StatusDot status={t.status} /> {t.title} <span className="faint">· would create a loop</span>
+              </button>
+            </li>
+          ))}
+          {candidates.length === 0 && looped.length === 0 && <li className="faint dep-none">No other open task matches “{term}”.</li>}
         </ul>
       )}
     </section>

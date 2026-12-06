@@ -81,6 +81,8 @@ export interface Note extends NoteSummary {
   sealed?: boolean;
   /** After a rename: how many other notes had their [[links]] updated. */
   links_updated?: number;
+  /** ... and how many locked notes may still link to the old title (they cannot be updated while sealed). */
+  links_locked?: number;
   /** Revision of the stored note: send it back as `base_rev` when saving. */
   rev: number;
   project_id: string | null;
@@ -266,6 +268,8 @@ export interface Meeting {
   people: string[];
   series_default_status: "attending" | "skipped" | null;
   cadence: string | null;
+  /** The calendar file cancelled it; kept (with your notes) and shown as cancelled. */
+  source_cancelled?: boolean;
 }
 
 export interface MeetingSeries {
@@ -397,7 +401,9 @@ export interface IcsImportResult {
   cancelled: number;
   series: number;
   /** Future, untouched meetings the file no longer lists — removed only after you confirm. */
-  removable: { id: string; title: string; start_at: string }[];
+  removable: { id: string; title: string; start_at: string; keeps_notes?: boolean }[];
+  /** Meetings with your notes that were marked cancelled instead of removed. */
+  marked_cancelled?: number;
 }
 
 export interface BackupFileInfo {
@@ -414,7 +420,14 @@ export interface BackupStatus {
   count: number;
   backups: BackupFileInfo[];
   auto: { enabled: boolean; keep: number };
+  auto_count: number;
   restore_command: string;
+}
+
+export interface RestoreResult {
+  restored_from: string | null;
+  safety_backup: string;
+  previous_data: string | null;
 }
 
 // ------------------------------------------------------------------ Prompt Book
@@ -793,7 +806,7 @@ export interface Trends {
 
 // ------------------------------------------------------------------ Assistant
 export interface AssistantSource {
-  kind: "note" | "page" | "chunk" | "task" | "meeting" | "person" | "goal" | "review";
+  kind: "note" | "page" | "chunk" | "task" | "meeting" | "person" | "goal" | "review" | "skill" | "evidence";
   id: string;
   title: string;
   text: string;
@@ -812,7 +825,7 @@ export interface AssistantAnswer {
   model: string;
   semantic: boolean;
   /** The answer sentence by sentence; "uncited"/"unsupported" ones are not backed by your records. */
-  sentences: { text: string; cites: number[]; status: "cited" | "uncited" | "unsupported" | "note" }[];
+  sentences: { text: string; cites: number[]; status: "cited" | "uncited" | "unsupported" | "note"; reason?: string; evidence?: [number, string][] }[];
   uncited: number;
   unsupported: number;
 }

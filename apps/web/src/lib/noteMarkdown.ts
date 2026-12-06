@@ -15,7 +15,7 @@ import { Markdown } from "tiptap-markdown";
 import { Callouts } from "../components/noteBlocks";
 import { Diagrams } from "../components/noteDiagram";
 import { Maths } from "../components/noteMath";
-import { inlineText, inMathAt } from "../components/mathScan";
+import { inlineText, inMathAt, MATH_LANG } from "../components/mathScan";
 import { escapePipes } from "../components/noteText";
 import { RawHtmlBlock, RawHtmlInline } from "../components/noteRawHtml";
 import { WikiLink } from "../components/wikilink";
@@ -34,6 +34,37 @@ export const SafeTypography = Typography.extend({
           },
         }),
     );
+  },
+});
+
+/**
+ * Typing after a link does not extend it (tiptap makes the mark "inclusive" when autolink is on, so
+ * `[the guide](…)` + " before Friday" became one link). Autolinking of typed URLs still works. A link keeps
+ * its `"title"` too.
+ */
+export const NoteLink = Link.extend({
+  inclusive: () => false,
+  addAttributes() {
+    return { ...this.parent?.(), title: { default: null, parseHTML: (el: HTMLElement) => el.getAttribute("title") } };
+  },
+});
+
+/** Column alignment (`|:--|:-:|--:|`) is kept: markdown-it gives the cell `style="text-align:…"`. */
+const alignAttr = {
+  align: {
+    default: null,
+    parseHTML: (el: HTMLElement) => el.style.textAlign || el.getAttribute("align") || null,
+    renderHTML: (a: { align?: string | null }) => (a.align ? { style: `text-align: ${a.align}` } : {}),
+  },
+};
+const AlignedHeader = TableHeader.extend({
+  addAttributes() {
+    return { ...this.parent?.(), ...alignAttr };
+  },
+});
+const AlignedCell = TableCell.extend({
+  addAttributes() {
+    return { ...this.parent?.(), ...alignAttr };
   },
 });
 
@@ -151,7 +182,11 @@ const serializeTable: Serialize = (state, node) => {
     state.write(" |");
     state.ensureNewLine();
     if (!i) {
-      state.write(`| ${Array.from({ length: cols }, () => "---").join(" | ")} |`);
+      const rule = (j: number) => {
+        const a = cells[j]?.attrs.align as string | null | undefined;
+        return a === "center" ? ":---:" : a === "left" ? ":---" : a === "right" ? "---:" : "---";
+      };
+      state.write(`| ${Array.from({ length: cols }, (_, j) => rule(j)).join(" | ")} |`);
       state.ensureNewLine();
     }
   });
@@ -180,6 +215,29 @@ const linkMark = {
     return `](${href}${mark.attrs.title ? ` "${(mark.attrs.title as string).replace(/"/g, '\\"')}"` : ""})`;
   },
   mixable: true,
+};
+
+/**
+ * A fenced code block: the fence is longer than any run of backticks in the code (CommonMark), so code that
+ * itself holds ``` (a prompt about Markdown, a README snippet) is stored and read back unchanged. A language
+ * with a backtick in it needs `~~~`. Maths blocks (`$$` language, see mathScan) are written as `$$ … $$`.
+ */
+export function fenceFor(code: string, lang: string): string {
+  const ch = lang.includes("`") ? "~" : "`";
+  const longest = Math.max(0, ...[...code.matchAll(ch === "~" ? /~+/g : /`+/g)].map((m) => m[0].length));
+  return ch.repeat(Math.max(3, longest + 1));
+}
+
+const serializeCode: Serialize = (state, node) => {
+  const code = node.textContent;
+  const lang = ((node.attrs.language as string | null) ?? "").trim();
+  const asMaths = lang === MATH_LANG && !/\$\$[ \t]*$/m.test(code); // a line ending in $$ would end the block early
+  const fence = asMaths ? "$$" : fenceFor(code, asMaths ? "" : lang === MATH_LANG ? "math" : lang);
+  state.write(asMaths ? "$$\n" : `${fence}${lang === MATH_LANG ? "math" : lang}\n`);
+  state.text(code, false);
+  state.ensureNewLine();
+  state.write(fence);
+  state.closeBlock(node);
 };
 
 /** A line break is a plain newline (Obsidian shows it as a break); in a table cell it is `<br>`. */
@@ -242,6 +300,7 @@ export const NoteMarkdownRules = Extension.create({
     };
     patch("table", serializeTable);
     patch("hardBreak", serializeBreak);
+    patch("codeBlock", serializeCode);
     patch("link", linkMark);
   },
 });
@@ -253,17 +312,17 @@ export interface NoteExtensionOptions {
 /** The editor's full extension list (shared by the app and the Markdown round-trip tests). */
 export function noteExtensions(opts: NoteExtensionOptions = {}): Extensions {
   return [
-    StarterKit.configure({ heading: { levels: [1, 2, 3] } }),
+    StarterKit.configure({ heading: { levels: [1, 2, 3, 4, 5, 6] } }),
     ...(opts.placeholder ? [Placeholder.configure({ placeholder: opts.placeholder })] : []),
     TaskList,
     TaskItem.configure({ nested: true }),
-    Link.configure({ openOnClick: false, autolink: true }),
+    NoteLink.configure({ openOnClick: false, autolink: true }),
     Image.configure({ inline: true, allowBase64: true }),
     SafeTypography,
     Table.configure({ resizable: false }),
     TableRow,
-    TableHeader,
-    TableCell,
+    AlignedHeader,
+    AlignedCell,
     Markdown.configure({ html: true, transformPastedText: true, linkify: true, breaks: true }),
     NoteMarkdownRules,
     RawHtmlBlock,

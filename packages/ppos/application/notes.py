@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import hashlib
+import re
 from collections.abc import Mapping
 from datetime import date, timedelta
-from typing import Any
+from typing import Any, Protocol
 
 from ppos.application.locking import LockService
 from ppos.application.ports import NoteQuery, UnitOfWork, UnitOfWorkFactory
+from ppos.domain.boards import MAX_IMAGE, image_ext
 from ppos.domain.notes import EntityType, Link, Note, NoteKind, NoteVersion
 from ppos.domain.tasks import normalize_tags
 from ppos.domain.wikilinks import (
@@ -25,6 +28,16 @@ from ppos.shared.errors import ConflictError, LockedError, NotFoundError, Valida
 
 BOARD_PREFIX = "board:"  # [[board:Title]] embeds a whiteboard in a note
 NOTE_EDITABLE_FIELDS = frozenset({"title", "body", "kind", "project_id", "note_date", "tags"})
+TRASH_DAYS = 30
+_FILE_NAME = re.compile(r"^[0-9a-f]{64}\.(png|jpg|gif|webp)$")
+_MIME = {"png": "image/png", "jpg": "image/jpeg", "gif": "image/gif", "webp": "image/webp"}
+
+
+class NoteFiles(Protocol):
+    folder: str
+
+    def save(self, sha256: str, ext: str, data: bytes) -> str: ...
+    def read(self, rel: str) -> bytes: ...
 
 
 class NoteService:
@@ -34,11 +47,13 @@ class NoteService:
         clock: Clock,
         snapshot_interval: timedelta,
         locks: LockService | None = None,
+        files: NoteFiles | None = None,
     ) -> None:
         self._uow = uow_factory
         self._clock = clock
         self._interval = snapshot_interval
         self._locks = locks
+        self._files = files
 
     # ---------------------------------------------------------------- locking
     def _lock_service(self) -> LockService:
@@ -186,7 +201,7 @@ class NoteService:
         now = self._clock.now()
         with self._uow() as uow:
             note = self._open(uow, _require_note(uow, note_id))
-            if changes and base_rev is not None and base_rev != note.rev:
+            if base_rev is not None and base_rev != note.rev:  # also for a bare "save a version"
                 raise ConflictError(
                     f"this note was changed elsewhere (revision {note.rev}, yours {base_rev}):"
                     " reload it before saving"
@@ -255,15 +270,74 @@ class NoteService:
         old = self.get_version(note_id, version)
         return self.update(note_id, {"title": old.title, "body": old.body}, force_snapshot=True)
 
-    def delete(self, note_id: str) -> None:
+    def delete(self, note_id: str, *, only_if_empty: bool = False) -> bool:
+        """Move a note to the trash (30 days, restorable). With ``only_if_empty`` a note that has
+        text, a title, tags or a star by now is left alone (the "New" note nobody used): False."""
+        now = self._clock.now()
         with self._uow() as uow:
             note = _require_note(uow, note_id)
+            if only_if_empty and (
+                note.body.strip() or note.title != "Untitled" or note.tags or note.starred
+                or note.locked or note.version > 1
+            ):  # fmt: skip
+                return False
             if note.locked:
                 self._lock_service().key()  # deleting locked content needs the password too
-            uow.notes.delete(note_id)
+            uow.notes.trash(note_id, now)
+            uow.notes.purge_trash(now - timedelta(days=TRASH_DAYS))
             uow.links.delete_for_entity(EntityType.NOTE, note_id)
             uow.audit.record("note", note_id, "delete", details={"title": note.title})
             uow.commit()
+            return True
+
+    def trashed(self) -> list[dict[str, str]]:
+        with self._uow() as uow:
+            return [{"id": i, "title": t, "deleted_at": d} for i, t, d in uow.notes.trashed()]
+
+    def restore_deleted(self, note_id: str) -> Note:
+        """Bring a deleted note back (same id, with its history and links)."""
+        with self._uow() as uow:
+            if not uow.notes.untrash(note_id):
+                raise NotFoundError("deleted note", note_id)
+            note = _require_note(uow, note_id)
+            if not note.locked:
+                _index_links(uow, note)
+            uow.audit.record("note", note_id, "restore", details={"title": note.title})
+            uow.commit()
+            return self._visible(uow, note)
+
+    def purge_deleted(self, note_id: str) -> None:
+        with self._uow() as uow:
+            if not uow.notes.purge_trash(note_id=note_id):
+                raise NotFoundError("deleted note", note_id)
+            uow.commit()
+
+    def purge_trash(self) -> int:
+        with self._uow() as uow:
+            n = uow.notes.purge_trash(self._clock.now() - timedelta(days=TRASH_DAYS))
+            uow.commit()
+            return n
+
+    # ---------------------------------------------------------------- pictures pasted into notes
+    def save_attachment(self, data: bytes) -> str:
+        """Store a picture for notes (content-addressed, type from the bytes); its file name."""
+        if self._files is None:
+            raise ValidationError("image storage is not available")
+        if not data or len(data) > MAX_IMAGE:
+            raise ValidationError("images up to 10 MB are supported")
+        ext = image_ext(data)
+        sha = hashlib.sha256(data).hexdigest()
+        self._files.save(sha, ext, data)
+        return f"{sha}{ext}"
+
+    def attachment(self, name: str) -> tuple[bytes, str]:
+        if self._files is None or not _FILE_NAME.match(name):
+            raise NotFoundError("image", name)
+        try:
+            data = self._files.read(f"{self._files.folder}/{name[:2]}/{name}")
+        except (FileNotFoundError, PermissionError) as exc:
+            raise NotFoundError("image", name) from exc
+        return data, _MIME[name.rsplit(".", 1)[1]]
 
     def journal_for(self, day: date, create: bool = False) -> Note | None:
         with self._uow() as uow:
@@ -304,6 +378,8 @@ class NoteService:
             uow.notes.add_version(_snapshot(src, now))
             _index_links(uow, src)
             changed += source_id != note.id
+        # locked notes keep no link index and cannot be rewritten: they may still link here
+        note.links_locked = sum(1 for n in uow.notes.find(NoteQuery(limit=100_000)) if n.locked)
         if changed:
             uow.audit.record(
                 "note", note.id, "rename_links", details={"from": old_title, "notes": changed}
@@ -450,6 +526,13 @@ class NoteService:
         today = self._clock.today()
         now = getattr(self._clock, "local_now", self._clock.now)()  # {{time}} is workspace time
         name = title.strip() or f"{tpl.title} {today.isoformat()}"
+        with (
+            self._uow() as uow
+        ):  # [[links]] resolve by title: a second "Standup 2026-11-24" gets a suffix
+            taken = {title_key(t) for _i, t, _k, _u in uow.notes.titles()}
+        base, n = name, 2
+        while title_key(name) in taken:
+            name, n = f"{base} ({n})", n + 1
         values = {
             "date": today.isoformat(),
             "time": now.strftime("%H:%M"),

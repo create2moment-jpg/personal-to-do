@@ -10,6 +10,7 @@ import { clockTime, formatMinutes, isoDay, relativeDay } from "../lib/util";
 import { MOD } from "../lib/platform";
 import { Dialog, Kbd } from "./primitives";
 import "../styles/planning.css";
+import { errorText } from "../lib/errors";
 
 export function QuickCapture({ open, initial, onClose }: { open: boolean; initial?: string; onClose: () => void }) {
   // Escape or a click outside must not throw typed text away: ask first (a second Escape or click discards).
@@ -37,15 +38,18 @@ export function QuickCapture({ open, initial, onClose }: { open: boolean; initia
 function CaptureBody({ initial, onClose, onDraft, asking, onKeep }: { initial?: string; onClose: () => void; onDraft: (text: string) => void; asking: boolean; onKeep: () => void }) {
   const qc = useQueryClient();
   const [text, setText] = useState(initial ?? "");
+  // The syntax help starts open on a desktop and folded on a phone, where it would fill the dialog.
+  const [syntaxOpen, setSyntaxOpen] = useState(() => !window.matchMedia?.("(max-width: 480px)")?.matches);
   const submitting = useRef(false); // a second Enter while the first is still saving must not create a duplicate
   useEffect(() => {
     onDraft(text);
   }, [text]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    if (asking) discardBtn.current?.focus();
+    // "Keep editing" is the default: a habitual Enter must not throw the draft away.
+    if (asking) keepBtn.current?.focus();
     else ref.current?.focus();
   }, [asking]);
-  const discardBtn = useRef<HTMLButtonElement>(null);
+  const keepBtn = useRef<HTMLButtonElement>(null);
   const [preview, setPreview] = useState<CapturePreview | null>(null);
   const [log, setLog] = useState<{ id: number; text: string }[]>([]);
   const ref = useRef<HTMLInputElement>(null);
@@ -62,7 +66,7 @@ function CaptureBody({ initial, onClose, onDraft, asking, onKeep }: { initial?: 
       setText(r.line);
       ref.current?.focus();
     } catch (e) {
-      toast.error((e as Error).message);
+      toast.error(errorText(e));
     } finally {
       setUnderstanding(false);
     }
@@ -108,7 +112,7 @@ function CaptureBody({ initial, onClose, onDraft, asking, onKeep }: { initial?: 
         onClose();
       }
     } catch (e) {
-      toast.error((e as Error).message);
+      toast.error(errorText(e));
     } finally {
       submitting.current = false;
     }
@@ -148,7 +152,10 @@ function CaptureBody({ initial, onClose, onDraft, asking, onKeep }: { initial?: 
             {understanding ? <Loader2 className="spin" /> : <Sparkles />} Understand
           </button>
         )}
-        <Kbd>↵</Kbd>
+        <span className="capture-kbd"><Kbd>↵</Kbd></span>
+        <button className="btn sm primary capture-save" onClick={() => void submit(false)} disabled={!text.trim()} aria-label="Save capture">
+          Save
+        </button>
       </div>
       {before !== null && (
         <div className="ai-line-note">
@@ -169,11 +176,11 @@ function CaptureBody({ initial, onClose, onDraft, asking, onKeep }: { initial?: 
       {asking && (
         <div className="capture-discard" role="alertdialog" aria-label="Discard this draft?">
           <span>Discard what you typed?</span>
-          <button ref={discardBtn} className="btn sm danger" onClick={onClose}>
-            Discard
-          </button>
-          <button className="btn sm" onClick={onKeep}>
+          <button ref={keepBtn} className="btn sm primary" onClick={onKeep}>
             Keep editing
+          </button>
+          <button className="btn sm danger" onClick={onClose}>
+            Discard
           </button>
         </div>
       )}
@@ -194,12 +201,14 @@ function CaptureBody({ initial, onClose, onDraft, asking, onKeep }: { initial?: 
         </ul>
       )}
 
+      <details className="capture-syntax" open={syntaxOpen} onToggle={(e) => setSyntaxOpen(e.currentTarget.open)}>
+        <summary>Syntax</summary>
       <div className="capture-help">
         <span><code>#tag</code> tag</span>
         <span><code>!1</code>–<code>!4</code> priority</span>
         <span><code>~45m</code> <code>~1h30m</code> estimate</span>
-        <span><code>@today</code> <code>@fri</code> <code>@dec 15</code> <code>@mon 14:00</code> schedule</span>
-        <span><code>due:fri</code> due date</span>
+        <span><code>@today</code> <code>@fri</code> <code>@dec 15</code> <code>@dec 15 2027</code> <code>@mon 14:00</code> <code>@tomorrow 9am</code> schedule</span>
+        <span><code>due:fri</code> <code>due:dec 20</code> due date</span>
         <span><code>every mon</code> <code>every weekday</code> repeat</span>
         <span><code>+project</code> project</span>
         <span><code>idea:</code> ideas inbox</span>
@@ -208,6 +217,7 @@ function CaptureBody({ initial, onClose, onDraft, asking, onKeep }: { initial?: 
         <span className="wide"><code>meeting: Planning @mon @10:00 ~1h every 2 weeks with Ana</code> add a meeting · repeats: <code>daily</code> <code>weekdays</code> <code>weekly</code> <code>monthly</code> <code>every tue,thu</code> <code>until 2027-03-01</code> <code>6 times</code></span>
         <span><Kbd>{MOD}</Kbd><Kbd>↵</Kbd> save &amp; keep open</span>
       </div>
+      </details>
     </div>
   );
 }

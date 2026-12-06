@@ -266,9 +266,9 @@ class DocumentService:
 
     def search(self, query: str, limit: int = 20) -> list[DocumentHit]:
         with self._uow() as uow:
-            hits = [
-                h for h in uow.search.search(query, limit * 3) if h.entity_type.value == "chunk"
-            ][:limit]
+            # only document chunks, filtered inside the index: however many notes match the words
+            # (the old "top N of everything, then keep chunks" found no document among 60 notes)
+            hits = uow.search.search(query, limit, entity_types=("chunk",), marks=_MARKS)
             ctx = uow.documents.chunk_context([h.entity_id for h in hits])
         out: list[DocumentHit] = []
         for h in hits:
@@ -295,6 +295,11 @@ class DocumentService:
         if d is None:
             raise NotFoundError("document", doc_id)
         return d
+
+
+# matched words in a snippet are wrapped in these (control characters: they cannot clash with the
+# text's own [brackets], so "[1]" in a reference is not highlighted by mistake)
+_MARKS = ("\x02", "\x03")
 
 
 def _opt_int(v: object) -> int | None:

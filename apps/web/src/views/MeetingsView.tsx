@@ -5,6 +5,7 @@ import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { DayTimeChart, RankBars } from "../components/charts";
 import { askToRemoveMissing, CalendarRemovalsHost } from "../components/CalendarRemovals";
+import { ConfirmDialog } from "../components/ConfirmDialog";
 import { MeetingRow, Stars } from "../components/meetings";
 import { EmptyState } from "../components/primitives";
 import { api } from "../lib/api";
@@ -43,7 +44,7 @@ export function MeetingsView() {
           <h1 className="page-title">Meetings & time</h1>
           <div className="page-sub">Where your hours go — and whether they were worth it.</div>
         </div>
-        <div style={{ display: "flex", gap: 8 }}>
+        <div className="page-head-actions" style={{ display: "flex", gap: 8 }}>
           <ImportButton />
           <button className="btn" onClick={() => ui.openLogCall()}>
             <Phone /> Log a call
@@ -196,6 +197,8 @@ function Recurring({ onEdit }: { onEdit: (s: MeetingSeries | null) => void }) {
 
 function SeriesRow({ s, onEdit }: { s: MeetingSeries; onEdit: () => void }) {
   const qc = useQueryClient();
+  const [ending, setEnding] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [topic, setTopic] = useState(s.topic ?? "");
   const update = (changes: Parameters<typeof api.updateSeries>[1]) =>
     api.updateSeries(s.series_key, changes).then(() => invalidateTime(qc)).catch((e: Error) => toast.error(e.message));
@@ -213,15 +216,33 @@ function SeriesRow({ s, onEdit }: { s: MeetingSeries; onEdit: () => void }) {
               <button
                 className="link-btn"
                 aria-label={`End ${s.title}`}
-                onClick={async () => {
-                  if (!confirm(`End “${s.title}”? Future meetings are removed; past ones stay in your history.`)) return;
-                  const r = await api.endSeries(s.series_key);
-                  invalidateTime(qc);
-                  toast.success("Series ended", { description: `${r.removed} upcoming meeting(s) removed` });
-                }}
+                onClick={() => setEnding(true)}
               >
                 End
               </button>
+              <ConfirmDialog
+                open={ending}
+                title={`End “${s.title}”?`}
+                confirmLabel="End series"
+                danger
+                busy={busy}
+                onClose={() => setEnding(false)}
+                onConfirm={async () => {
+                  setBusy(true);
+                  try {
+                    const r = await api.endSeries(s.series_key);
+                    invalidateTime(qc);
+                    toast.success("Series ended", { description: `${r.removed} upcoming meeting(s) removed${r.kept ? `; ${r.kept} with your notes kept as one-off meetings` : ""}` });
+                    setEnding(false);
+                  } catch (e) {
+                    toast.error((e as Error).message);
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+              >
+                Future meetings in this series are removed. Past ones stay in your history, and any future meeting where you wrote a note, added people or rated it is kept.
+              </ConfirmDialog>
             </span>
           )}
         </div>
@@ -318,7 +339,7 @@ export function useIcsImport() {
       const content = await file.text();
       const r = await api.importCalendar(file.name, content);
       invalidateTime(qc);
-      toast.success(`Imported ${r.events} meetings`, { description: `${r.series} recurring series · ${r.created} added · ${r.updated} updated · 0 removed${r.removable.length ? ` · ${r.removable.length} to confirm` : ""}` });
+      toast.success(`Imported ${r.events} meeting${r.events === 1 ? "" : "s"}`, { description: `${r.series} recurring series · ${r.created} added · ${r.updated} updated${r.removable.length ? ` · ${r.removable.length} no longer in the file (asking you next)` : ""}` });
       if (r.removable.length > 0) askToRemoveMissing({ filename: file.name, content, removable: r.removable });
     } catch (e) {
       toast.error((e as Error).message);
