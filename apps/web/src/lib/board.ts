@@ -12,7 +12,7 @@ export interface BoardItem {
   z: number;
   text: string;
   color: string | null;
-  style: { shape?: "rect" | "ellipse" | "diamond"; size?: "s" | "m" | "l"; end?: "arrow" | "none"; vw?: number; vh?: number; stroke?: number } & Record<string, unknown>;
+  style: { shape?: "rect" | "ellipse" | "diamond"; size?: "s" | "m" | "l"; end?: "arrow" | "none"; vw?: number; vh?: number; stroke?: number; pinned?: boolean } & Record<string, unknown>;
   ref_type: "task" | "note" | null;
   ref_id: string | null;
   from_id: string | null;
@@ -148,4 +148,83 @@ export function strokeToItem(points: { x: number; y: number }[]) {
   const h = Math.max(1, Math.max(...ys) - y);
   const r = (v: number) => Math.round(v * 10) / 10;
   return { x, y, w, h, text: points.map((p) => `${r(p.x - x)},${r(p.y - y)}`).join(" ") };
+}
+
+// ---- layout: align, distribute, tidy (B-044); pinned items never move (B-048)
+
+export type AlignEdge = "left" | "hcenter" | "right" | "top" | "vcenter" | "bottom";
+type Pos = { id: string; x: number; y: number };
+
+export const isPinned = (i: BoardItem) => i.style?.pinned === true;
+const movable = (items: BoardItem[]) => items.filter((i) => i.kind !== "connector" && !isPinned(i));
+
+/** New positions that line the items up on one edge or centre line of their bounding box. */
+export function align(items: BoardItem[], edge: AlignEdge): Pos[] {
+  const bb = bounds(items.filter((i) => i.kind !== "connector"));
+  if (!bb) return [];
+  return movable(items).map((i) => {
+    switch (edge) {
+      case "left":
+        return { id: i.id, x: bb.x, y: i.y };
+      case "hcenter":
+        return { id: i.id, x: bb.x + (bb.w - i.w) / 2, y: i.y };
+      case "right":
+        return { id: i.id, x: bb.x + bb.w - i.w, y: i.y };
+      case "top":
+        return { id: i.id, x: i.x, y: bb.y };
+      case "vcenter":
+        return { id: i.id, x: i.x, y: bb.y + (bb.h - i.h) / 2 };
+      case "bottom":
+        return { id: i.id, x: i.x, y: bb.y + bb.h - i.h };
+    }
+  });
+}
+
+/** Equal gaps between items along one axis; the first and last stay where they are. */
+export function distribute(items: BoardItem[], axis: "x" | "y"): Pos[] {
+  const boxes = items.filter((i) => i.kind !== "connector");
+  if (boxes.length < 3) return [];
+  const size = axis === "x" ? "w" : "h";
+  const sorted = [...boxes].sort((a, b) => a[axis] - b[axis]);
+  const first = sorted[0]!;
+  const last = sorted[sorted.length - 1]!;
+  const span = last[axis] + last[size] - first[axis];
+  const total = sorted.reduce((s, i) => s + i[size], 0);
+  const gap = (span - total) / (sorted.length - 1);
+  let at = first[axis];
+  const out: Pos[] = [];
+  for (const i of sorted) {
+    if (!isPinned(i)) out.push({ id: i.id, x: axis === "x" ? at : i.x, y: axis === "y" ? at : i.y });
+    at += i[size] + gap;
+  }
+  return out;
+}
+
+/** Arrange items in a tidy grid (reading order kept), starting at their top-left corner. */
+export function tidy(items: BoardItem[], gap = 20): Pos[] {
+  const boxes = movable(items);
+  if (!boxes.length) return [];
+  const bb = bounds(boxes)!;
+  const cols = Math.max(1, Math.ceil(Math.sqrt(boxes.length)));
+  const cellW = Math.max(...boxes.map((i) => i.w));
+  // reading order: rows of roughly the same height, then left to right
+  const rowH = Math.max(1, Math.min(...boxes.map((i) => i.h)) / 2);
+  const ordered = [...boxes].sort((a, b) => Math.round(a.y / rowH) - Math.round(b.y / rowH) || a.x - b.x);
+  const out: Pos[] = [];
+  let y = bb.y;
+  for (let r = 0; r * cols < ordered.length; r++) {
+    const row = ordered.slice(r * cols, r * cols + cols);
+    row.forEach((i, c) => out.push({ id: i.id, x: bb.x + c * (cellW + gap), y }));
+    y += Math.max(...row.map((i) => i.h)) + gap;
+  }
+  return out;
+}
+
+/** Apply positions to a list of items (unchanged ones keep their identity). */
+export function place(items: BoardItem[], pos: Pos[]): BoardItem[] {
+  const m = new Map(pos.map((p) => [p.id, p]));
+  return items.map((i) => {
+    const p = m.get(i.id);
+    return p && (p.x !== i.x || p.y !== i.y) ? { ...i, x: Math.round(p.x), y: Math.round(p.y) } : i;
+  });
 }

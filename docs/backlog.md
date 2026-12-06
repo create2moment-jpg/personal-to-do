@@ -85,11 +85,11 @@ with a reason).
 | B-041 | Obsidian: tag browser (all tags with counts, click to filter) and pinned / starred notes | 2026-11-28 | idea | Notes |
 | B-042 | Obsidian: diagrams (Mermaid) and maths in notes, rendered locally | 2026-11-28 | idea | Notes |
 | B-043 | Obsidian: open two notes side by side (split view / tabs) | 2026-11-28 | idea | Notes |
-| B-044 | Miro: align and distribute selected items; tidy stickies into a grid | 2026-11-28 | idea | Boards |
+| B-044 | Miro: align and distribute selected items; tidy stickies into a grid | 2026-11-28 | done (6 align buttons, distribute with equal gaps — the outer items stay, tidy into a grid in reading order; one undo step each) | Boards → selection toolbar |
 | B-045 | Miro: comments on board items (yourself, as review notes) and dot-voting for workshops | 2026-11-28 | idea | Boards |
 | B-046 | Miro: presentation mode (frames become slides) and export as PNG / PDF | 2026-11-28 | idea | Boards |
 | B-047 | Miro: minimap and search within a board | 2026-11-28 | idea | Boards |
-| B-048 | Miro: lock individual items in place (so they can't be moved by accident) | 2026-11-28 | idea | Boards |
+| B-048 | Miro: lock individual items in place (so they can't be moved by accident) | 2026-11-28 | done (Pin in place: not moved by dragging, arrow keys, align or tidy, no resize handle, not deleted until unpinned; still editable) | Boards → selection toolbar |
 | B-049 | Miro: mind-map with automatic layout, and kanban / table widgets on a board | 2026-11-28 | idea | Boards |
 | B-050 | Bug (found while building the lock): note autosave sent one save per keystroke; saves could land out of order and drop the last characters | 2026-11-28 | done — one save at a time, in order; regression test | Notes |
 | B-037 | Verify AI features (incl. vision OCR) against the owner's own llama.cpp server | 2026-11-28 | waiting on the owner's test | — |

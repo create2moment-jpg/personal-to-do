@@ -154,7 +154,9 @@ press `c` and type `Prep review #demo !1 ~45m @tomorrow`, press `⌘K`, open Not
   retrospective, SWOT, weekly planning, mind map. Freehand **pen** (P) and
   **images** (button, paste or drop — stored locally). Board text shows up in
   ⌘K search. Keys: V select, H pan, S sticky, T text, R shape, F frame, L arrow,
-  P pen. **Paste text** (a list from an email, a doc or Miro) and each line
+  P pen. **Arrange**: with several items selected, align edges or centres,
+  distribute with equal gaps, or tidy them into a grid. **Pin in place** keeps
+  an item from being moved, resized or deleted by accident. **Paste text** (a list from an email, a doc or Miro) and each line
   becomes a sticky.
   **Import from Miro** (Boards → Import from Miro): a Miro **CSV** export of
   stickies or cards (one sticky per row, tags kept), or Miro **board JSON**

@@ -1,5 +1,13 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  AlignCenterHorizontal,
+  AlignCenterVertical,
+  AlignEndHorizontal,
+  AlignEndVertical,
+  AlignHorizontalSpaceAround,
+  AlignStartHorizontal,
+  AlignStartVertical,
+  AlignVerticalSpaceAround,
   ArrowLeft,
   ArrowUpRight,
   BringToFront,
@@ -10,6 +18,7 @@ import {
   Frame,
   Hand,
   LayoutDashboard,
+  LayoutGrid,
   Link2,
   Lock,
   LockOpen,
@@ -17,6 +26,8 @@ import {
   ListTodo,
   Maximize,
   Minus,
+  Pin,
+  PinOff,
   MousePointer2,
   PenLine,
   ImagePlus,
@@ -35,7 +46,7 @@ import { toast } from "sonner";
 import { EmptyState } from "../components/primitives";
 import { ApiError, api } from "../lib/api";
 import { ensureUnlocked, onUnlocked, requestUnlock } from "../lib/lock";
-import { type BoardItem, type BoardMeta, type CardRef, DEFAULT_SIZE, PALETTE, bounds, center, edgePoint, fill, inside, newId, snap, strokeToItem, toSvg } from "../lib/board";
+import { type BoardItem, type BoardMeta, type CardRef, DEFAULT_SIZE, PALETTE, align, bounds, distribute, isPinned, place, tidy, center, edgePoint, fill, inside, newId, snap, strokeToItem, toSvg } from "../lib/board";
 import { invalidateTasks } from "../lib/queries";
 import { useUi } from "../lib/ui-store";
 import { cx, debounce, isTypingTarget, relativeTime } from "../lib/util";
@@ -277,6 +288,15 @@ function BoardCanvas({ boardId }: { boardId: string }) {
     const set = new Set(ids);
     commit(items.map((i) => (set.has(i.id) ? { ...i, ...(typeof patch === "function" ? patch(i) : patch) } : i)));
   };
+  /** Delete what is selected, except pinned items (unpin them first). */
+  const removeSelection = () => {
+    const keep = items.filter((i) => sel.has(i.id) && isPinned(i));
+    if (keep.length) toast("Pinned items stay", { description: "Unpin them first to delete them." });
+    if (keep.length === sel.size) return;
+    commit(items.filter((i) => !sel.has(i.id) || isPinned(i)));
+    setSel(new Set(keep.map((i) => i.id)));
+  };
+  const arrange = (pos: { id: string; x: number; y: number }[]) => pos.length && commit(place(items, pos));
   const undo = () => {
     const prev = history.current.undo.pop();
     if (!prev) return;
@@ -382,7 +402,8 @@ function BoardCanvas({ boardId }: { boardId: string }) {
         const f = items.find((i) => i.id === id2);
         if (f?.kind === "frame") for (const i of items) if (i.kind !== "frame" && i.kind !== "connector" && inside(f, i)) moving.add(i.id);
       }
-      const origin = new Map(items.filter((i) => moving.has(i.id) && i.kind !== "connector").map((i) => [i.id, { x: i.x, y: i.y }]));
+      // pinned items stay where they are
+      const origin = new Map(items.filter((i) => moving.has(i.id) && i.kind !== "connector" && !isPinned(i)).map((i) => [i.id, { x: i.x, y: i.y }]));
       setDrag({ mode: "move", start: w, origin, moved: false });
       return;
     }
@@ -501,8 +522,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
         duplicate(k === "d" ? items.filter((i) => sel.has(i.id)) : clipboard.current);
       } else if ((e.key === "Delete" || e.key === "Backspace") && sel.size) {
         e.preventDefault();
-        commit(items.filter((i) => !sel.has(i.id)));
-        setSel(new Set());
+        removeSelection();
       } else if (e.key === "Escape") {
         setSel(new Set());
         setTool("select");
@@ -511,7 +531,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
         const step = e.shiftKey ? 10 : 1;
         const dx = e.key === "ArrowLeft" ? -step : e.key === "ArrowRight" ? step : 0;
         const dy = e.key === "ArrowUp" ? -step : e.key === "ArrowDown" ? step : 0;
-        update(sel, (i) => ({ x: i.x + dx, y: i.y + dy }));
+        update(sel, (i) => (isPinned(i) ? {} : { x: i.x + dx, y: i.y + dy }));
       } else if (!mod && (k === "+" || k === "=")) zoomAt(1.2);
       else if (!mod && k === "-") zoomAt(1 / 1.2);
       else if (!mod && e.shiftKey && k === "1") fit();
@@ -760,7 +780,8 @@ function BoardCanvas({ boardId }: { boardId: string }) {
           {frames.map((f) => (
             <div key={f.id} data-item={f.id} className={cx("b-frame", sel.has(f.id) && "sel")} style={{ left: f.x, top: f.y, width: f.w, height: f.h, ["--tint" as string]: fill(f.color, "gray") }}>
               <div className="b-frame-title">{editing === f.id ? <Editor item={f} onDone={(t) => { setEditing(null); if (t !== f.text) update([f.id], { text: t }); }} single /> : f.text || "Frame"}</div>
-              {sel.has(f.id) && <span data-resize={f.id} className="b-resize" />}
+              {sel.has(f.id) && !isPinned(f) && <span data-resize={f.id} className="b-resize" />}
+              {isPinned(f) && <Pin size={12} className="b-pin" aria-label="Pinned" />}
             </div>
           ))}
           <svg className="b-links" aria-hidden>
@@ -829,7 +850,8 @@ function BoardCanvas({ boardId }: { boardId: string }) {
                 ) : (
                   <div className="b-text">{i.text || (i.kind === "text" ? "Text" : "")}</div>
                 )}
-                {sel.has(i.id) && selected.length === 1 && <span data-resize={i.id} className="b-resize" />}
+                {sel.has(i.id) && selected.length === 1 && !isPinned(i) && <span data-resize={i.id} className="b-resize" />}
+                {isPinned(i) && <Pin size={12} className="b-pin" aria-label="Pinned" />}
               </div>
             );
           })}
@@ -839,7 +861,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
         </div>
 
         {selBox && !drag && !editing && (
-          <div className="b-toolbar" style={{ left: Math.max(8, selBox.x * vp.zoom + vp.x), top: Math.max(8, selBox.y * vp.zoom + vp.y - 52) }} onPointerDown={(e) => e.stopPropagation()}>
+          <div className="b-toolbar" role="toolbar" aria-label="Selection" style={{ left: Math.max(8, selBox.x * vp.zoom + vp.x), top: Math.max(8, selBox.y * vp.zoom + vp.y - 52) }} onPointerDown={(e) => e.stopPropagation()}>
             {selected.some((i) => i.kind === "sticky" || i.kind === "shape" || i.kind === "frame") && !selected.some((i) => i.kind === "drawing") &&
               Object.entries(PALETTE).map(([name, hex]) => (
                 <button key={name} className="b-swatch" style={{ background: hex }} aria-label={`Colour ${name}`} onClick={() => update(sel, { color: name })} />
@@ -881,7 +903,50 @@ function BoardCanvas({ boardId }: { boardId: string }) {
                 </button>
               </>
             )}
+            {selected.filter((i) => i.kind !== "connector").length >= 2 && (
+              <>
+                <span className="b-sep" />
+                {(
+                  [
+                    ["left", "Align left", AlignStartVertical],
+                    ["hcenter", "Align centres horizontally", AlignCenterVertical],
+                    ["right", "Align right", AlignEndVertical],
+                    ["top", "Align top", AlignStartHorizontal],
+                    ["vcenter", "Align middles vertically", AlignCenterHorizontal],
+                    ["bottom", "Align bottom", AlignEndHorizontal],
+                  ] as const
+                ).map(([edge, label, Icon]) => (
+                  <button key={edge} className="btn icon sm ghost" aria-label={label} title={label} onClick={() => arrange(align(selected, edge))}>
+                    <Icon />
+                  </button>
+                ))}
+                {selected.filter((i) => i.kind !== "connector").length >= 3 && (
+                  <>
+                    <button className="btn icon sm ghost" aria-label="Distribute horizontally" title="Equal gaps, left to right" onClick={() => arrange(distribute(selected, "x"))}>
+                      <AlignHorizontalSpaceAround />
+                    </button>
+                    <button className="btn icon sm ghost" aria-label="Distribute vertically" title="Equal gaps, top to bottom" onClick={() => arrange(distribute(selected, "y"))}>
+                      <AlignVerticalSpaceAround />
+                    </button>
+                  </>
+                )}
+                <button className="btn icon sm ghost" aria-label="Tidy into a grid" title="Tidy into a grid" onClick={() => arrange(tidy(selected))}>
+                  <LayoutGrid />
+                </button>
+              </>
+            )}
             <span className="b-sep" />
+            <button
+              className="btn icon sm ghost"
+              aria-label={selected.every(isPinned) ? "Unpin" : "Pin in place"}
+              title={selected.every(isPinned) ? "Unpin: can be moved, resized and deleted again" : "Pin in place: can't be moved, resized or deleted by accident"}
+              onClick={() => {
+                const pin = !selected.every(isPinned);
+                update(sel, (i) => ({ style: { ...i.style, pinned: pin || undefined } }));
+              }}
+            >
+              {selected.every(isPinned) ? <PinOff /> : <Pin />}
+            </button>
             <button className="btn icon sm ghost" aria-label="Bring to front" onClick={() => update(sel, { z: topZ() })}>
               <BringToFront />
             </button>
@@ -891,7 +956,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
             <button className="btn icon sm ghost" aria-label="Duplicate" onClick={() => duplicate(selected)}>
               <Copy />
             </button>
-            <button className="btn icon sm ghost danger" aria-label="Delete selection" onClick={() => { commit(items.filter((i) => !sel.has(i.id))); setSel(new Set()); }}>
+            <button className="btn icon sm ghost danger" aria-label="Delete selection" onClick={removeSelection}>
               <Trash2 />
             </button>
           </div>

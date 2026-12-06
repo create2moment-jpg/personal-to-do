@@ -142,3 +142,40 @@ test("boards: import a Miro CSV, paste text as stickies, unreadable .rtb explain
   await page.getByLabel("Import a Miro file").setInputFiles({ name: "Old board.rtb", mimeType: "application/octet-stream", buffer: Buffer.from("not readable") });
   await expect(page.getByText(/Export to CSV/)).toBeVisible();
 });
+
+test("boards: align, distribute, tidy, and pinned items stay put", async ({ page, request }) => {
+  const board = await (await request.post("/api/boards", { data: { title: `Layout ${Date.now()}` } })).json();
+  const sticky = (id: string, x: number, y: number) => ({ id, kind: "sticky", x, y, w: 160, h: 120, text: id, color: "yellow" });
+  await request.post(`/api/boards/${board.id}/changes`, { data: { upserts: [sticky("one", 0, 0), sticky("two", 260, 90), sticky("three", 700, 30), sticky("pinme", 300, 500)], deletes: [] } });
+  const pos = async () =>
+    Object.fromEntries(((await (await request.get(`/api/boards/${board.id}`)).json()).items as { text: string; x: number; y: number }[]).map((i) => [i.text, [i.x, i.y]]));
+  await page.setViewportSize({ width: 1500, height: 950 });
+  await page.goto(`/#/boards/${board.id}`);
+  await expect(page.locator(".b-sticky")).toHaveCount(4);
+  const toolbar = page.getByRole("toolbar", { name: "Selection" });
+
+  // pin one sticky
+  await page.locator(".b-sticky", { hasText: "pinme" }).click();
+  await toolbar.getByRole("button", { name: "Pin in place" }).click();
+  await expect(page.locator(".b-sticky", { hasText: "pinme" }).getByLabel("Pinned")).toBeVisible();
+
+  // select all, align top: the pinned one doesn't move
+  await page.keyboard.press("Control+a");
+  await toolbar.getByRole("button", { name: "Align top" }).click();
+  await expect.poll(async () => (await pos())).toMatchObject({ one: [0, 0], two: [260, 0], three: [700, 0], pinme: [300, 500] });
+  // distribute one / two / three (pinned one taken out of the selection): equal gaps
+  await page.locator(".b-sticky", { hasText: "pinme" }).click({ modifiers: ["Shift"] });
+  await toolbar.getByRole("button", { name: "Distribute horizontally" }).click();
+  await expect.poll(async () => (await pos()).two).toEqual([350, 0]);
+  await page.keyboard.press("Control+a");
+  // delete with everything selected: the pinned one stays
+  await page.keyboard.press("Delete");
+  await expect(page.getByText("Pinned items stay")).toBeVisible();
+  await expect(page.locator(".b-sticky")).toHaveCount(1);
+  await page.keyboard.press("Control+z");
+  await expect(page.locator(".b-sticky")).toHaveCount(4);
+  // tidy into a grid
+  await page.keyboard.press("Control+a");
+  await toolbar.getByRole("button", { name: "Tidy into a grid" }).click();
+  await expect.poll(async () => await pos()).toMatchObject({ one: [0, 0], two: [180, 0], three: [0, 140], pinme: [300, 500] });
+});
