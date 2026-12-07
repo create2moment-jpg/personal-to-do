@@ -21,6 +21,11 @@ from ppos.infrastructure.db import connect
 from ppos.shared.errors import PposError
 
 
+def _interactive() -> bool:
+    """A terminal is attached (sys.stdin is None under pythonw / some services on Windows)."""
+    return sys.stdin is not None and sys.stdin.isatty()
+
+
 def _settings(args: argparse.Namespace) -> Settings:
     if getattr(args, "data_dir", None):
         return Settings(local_data_dir=Path(args.data_dir))
@@ -109,7 +114,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
         )
     # the browser opens by itself on a normal desktop start (a terminal, a loopback server);
     # --open / --no-open decide
-    want = args.open if args.open is not None else (is_loopback(host) and sys.stdin.isatty())
+    want = args.open if args.open is not None else (is_loopback(host) and _interactive())
     if want:
         import threading
         import webbrowser
@@ -181,7 +186,7 @@ def _passphrase(confirm: bool, file: str | None = None) -> str:
     env = os.environ.get("PPOS_BACKUP_PASSPHRASE")
     if env:
         return env
-    if not sys.stdin.isatty():
+    if not _interactive():
         raise SystemExit(
             "error: this backup needs a passphrase and there is no terminal to ask for it — "
             "pass --passphrase-file <file> or set PPOS_BACKUP_PASSPHRASE"
