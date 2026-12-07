@@ -63,6 +63,7 @@ test("board card dragged onto sidebar Backlog is unscheduled", async ({ page, re
   await open(page, "today");
   const card = page.locator('section.column[aria-label="Planned"] .task-card').first();
   const title = (await card.locator(".t-title").innerText()).trim();
+  await card.scrollIntoViewIfNeeded();
   const a = (await card.boundingBox())!;
   const b = (await nav(page, "Backlog").boundingBox())!;
   await page.mouse.move(a.x + 30, a.y + 12);
