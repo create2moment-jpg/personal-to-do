@@ -517,7 +517,8 @@ def test_stale_journal_tmp_is_removed_and_an_interrupted_put_back_is_called_that
     with _app(settings) as c:
         c.post("/api/backup/restore", json={"name": archive.name, "confirm": True})
         (copy,) = c.get("/api/backup").json()["previous_copies"]
-        assert oct((root / copy["name"]).stat().st_mode & 0o777) == "0o700"
+        if os.name == "posix":  # Windows has no POSIX permission bits
+            assert oct((root / copy["name"]).stat().st_mode & 0o777) == "0o700"
 
         def boom(at: str) -> None:
             if at == "aside":
