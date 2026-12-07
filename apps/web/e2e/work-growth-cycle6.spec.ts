@@ -46,8 +46,9 @@ test("settings: three restores in a row with keep 2 leave every safety backup, a
 test("assistant: 'today' and a past weekday retrieve that day's meetings", async ({ page, request }) => {
   const title = `C6 standup ${run}`;
   const now = new Date();
+  // the current minute is "today" in the server's time zone too; a fixed UTC hour can be tomorrow there (23:00 UTC = 00:00 Berlin)
   const startToday = new Date(now.getTime());
-  startToday.setUTCHours(now.getUTCHours() < 20 ? now.getUTCHours() + 1 : 23, 0, 0, 0);
+  startToday.setUTCSeconds(0, 0);
   const made = await request.post("/api/meetings", { data: { title, start_at: startToday.toISOString(), minutes: 20, kind: "meeting" } });
   expect(made.ok(), await made.text()).toBeTruthy();
   await open(page, "ai");
