@@ -18,7 +18,7 @@ import { EmojiPicker } from "../components/EmojiPicker";
 import { SortableTaskCard, TaskCard } from "../components/TaskCard";
 import { api } from "../lib/api";
 import { celebrate } from "../lib/celebrate";
-import { columnCoordinates, inputAwareCollision, refocusCard } from "../lib/dnd";
+import { columnCoordinates, dragAccessibility, inputAwareCollision, refocusCard } from "../lib/dnd";
 import { dropOutsideBoard } from "../lib/drop";
 import { invalidateTasks, queryClient, useMoveTask, useProjectLookup, useTaskCount, useTasks, useToggleDone, useWeek } from "../lib/queries";
 import { useAutosave } from "../lib/autosave";
@@ -26,6 +26,7 @@ import { useCurrentDay } from "../lib/dayClock";
 import { announceMove } from "../lib/bulk";
 import type { Task, Week, WeeklyObjective } from "../lib/types";
 import { useUi } from "../lib/ui-store";
+import { plural, undoRollOver } from "../lib/rollover";
 import { addDays, clockTime, cx, formatMinutes, friendlyDate, isoDay, mondayOf } from "../lib/util";
 import "../styles/planning.css";
 import { AddRow } from "./TodayView";
@@ -167,6 +168,9 @@ function WeekPlan({ week }: { week: Week }) {
   const move = useMoveTask();
   const projectById = useProjectLookup();
   const [active, setActive] = useState<Task | null>(null);
+  const [rolling, setRolling] = useState(false); // a roll-over is in flight: the button waits for it
+  // an old week rolls into the current one, never another past week
+  const rollTarget = week.week_start < mondayOf(isoDay()) ? "this week" : "next week";
   const laneRef = useRef<HTMLElement | null>(null);
   const [collision] = useState(() => inputAwareCollision(() => (laneRef.current?.classList.contains("disabled") ? laneRef.current : null)));
   const [over, setOver] = useState<string | null>(null);
@@ -264,6 +268,7 @@ function WeekPlan({ week }: { week: Week }) {
       <Objectives key={week.week_start} week={week} />
       <DndContext
         sensors={sensors}
+        accessibility={DRAG_A11Y}
         collisionDetection={collision.detect}
         onDragStart={(e) => {
           collision.track(e.activatorEvent);
@@ -411,18 +416,23 @@ function WeekPlan({ week }: { week: Week }) {
       <div className="day-actions">
         <button
           className="btn ghost"
-          title="Moves unfinished tasks to next week, each on the same weekday. Daily and weekly routines keep their own weekday; slower ones (monthly, every other week) stay on their date; overdue work is spread over the workdays; nothing moves past its due date"
+          disabled={rolling}
+          aria-busy={rolling}
+          title={`Moves unfinished tasks to ${rollTarget}, each on the same weekday. Daily and weekly routines keep their own weekday; slower ones (monthly, every other week) stay on their date; overdue work is spread over the workdays; nothing moves past its due date`}
           onClick={async () => {
+            if (rolling) return;
+            setRolling(true);
             try {
               const r = await api.rollOverWeek(week.week_start);
               invalidateTasks();
               const routines = r.kept_routines ?? [];
-              if (!r.moved && !r.past_due && !routines.length) {
+              const held = r.held ?? 0;
+              const undo = r.undo ?? [];
+              if (!r.moved && !held && !routines.length) {
+                // nothing changed (also on a second click): no Undo, no deadline warning
                 toast.success("Nothing to roll over");
                 return;
               }
-              const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-              const held = r.held ?? 0;
               const overdueLeft = r.past_due - held; // past_due counts the held ones too: say each task once
               const notes = [
                 r.spread ? `${plural(r.spread, "overdue task", "overdue tasks")} spread over the workdays.` : "",
@@ -430,32 +440,23 @@ function WeekPlan({ week }: { week: Week }) {
                 routines.length ? `${plural(routines.length, "slower routine", "slower routines")} ${routines.length === 1 ? "stays" : "stay"} on ${routines.length === 1 ? "its" : "their"} own date (${routines.slice(0, 3).join(", ")}${routines.length > 3 ? "…" : ""}).` : "",
                 r.cleared_times ? `${plural(r.cleared_times, "start time", "start times")} cleared${r.kept_times ? `; ${r.kept_times} repeating kept theirs` : ""}.` : "",
               ].filter(Boolean);
-              const toastFn = r.past_due ? toast.warning : toast.success;
-              const undo = r.undo ?? [];
+              const toastFn = r.past_due && undo.length ? toast.warning : toast.success;
               const where = r.target === "this_week" ? "this week" : "next week";
               // a week-wide change with the only Undo: it stays until dismissed, never a 4 s flash. The server
               // puts back only what is still as the roll-over left it (and each routine's own date)
-              toastFn(r.moved ? `Moved ${plural(r.moved, "task", "tasks")} to ${where}` : "Nothing moved", {
+              toastFn(r.moved ? `Moved ${plural(r.moved, "task", "tasks")} to ${where}` : held ? `Kept ${plural(held, "task", "tasks")} on the due day` : "Nothing moved", {
                 duration: Infinity,
                 description: notes.join(" ") || "Each keeps its weekday.",
-                action: {
-                  label: "Undo",
-                  onClick: () =>
-                    void api.undoRollOverWeek(undo).then(
-                      (u) => {
-                        invalidateTasks();
-                        if (u.skipped) toast.warning(`${plural(u.skipped, "task", "tasks")} changed since, left as ${u.skipped === 1 ? "it is" : "they are"}`, { description: u.restored ? `${plural(u.restored, "task", "tasks")} put back.` : undefined });
-                      },
-                      (e) => toast.error(errorText(e)),
-                    ),
-                },
+                ...(undo.length ? { action: { label: "Undo", onClick: () => undoRollOver(undo) } } : {}),
               });
             } catch (e) {
               toast.error(errorText(e));
+            } finally {
+              setRolling(false);
             }
           }}
         >
-          <CalendarCheck2 /> Roll unfinished to next week
+          <CalendarCheck2 /> Roll unfinished to {rollTarget}
         </button>
       </div>
     </>
@@ -476,8 +477,11 @@ const dayName = (iso: string) => {
   return `${DAY_NAMES[d.getUTCDay()]} ${d.getUTCDate()} ${MONTH_NAMES[d.getUTCMonth()]}`;
 };
 
+const columnLabel = (id: string) => (id === "sprint-backlog" ? "Sprint backlog" : id === "backlog" ? "Backlog" : dayName(id));
+const DRAG_A11Y = dragAccessibility(columnLabel);
+
 function DayColumn({ id, className, disabled, innerRef, children }: { id: string; className?: string; disabled?: boolean; innerRef?: React.RefObject<HTMLElement | null>; children: React.ReactNode }) {
-  const label = id === "sprint-backlog" ? "Sprint backlog" : id === "backlog" ? "Backlog" : dayName(id);
+  const label = columnLabel(id);
   if (disabled)
     return (
       <section ref={innerRef as React.RefObject<HTMLElement>} className={cx("week-day", className)} aria-label={label} aria-disabled>

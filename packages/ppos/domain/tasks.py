@@ -84,6 +84,13 @@ class Task:
     def schedule(self, day: date | None, at: datetime) -> None:
         if day != self.scheduled_date:
             self.timebox_start = None  # a start time belongs to its day
+        if (
+            day is not None
+            and self.scheduled_date is None
+            and self.recurrence
+            and self.repeat_anchor is None
+        ):
+            self.repeat_anchor = day  # the first day a routine gets is its phase
         self.scheduled_date = day
         if day is not None and self.status == TaskStatus.BACKLOG:
             self.status = TaskStatus.PLANNED

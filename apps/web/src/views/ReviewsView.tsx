@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarRange, Check, ClipboardCopy, FileText, Loader2, Lock, RefreshCw, Info, Sparkles, Trash2, Unlock, XCircle } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { RankBars } from "../components/charts";
 import { ConfirmDialog } from "../components/ConfirmDialog";
@@ -9,6 +9,7 @@ import { api } from "../lib/api";
 import { draftReadyToast } from "../lib/draftToast";
 import { readableBullet } from "../lib/citations";
 import type { DueReview, Review, ReviewDraft, ReviewKind, ReviewSection } from "../lib/types";
+import type { FieldSaver } from "../lib/fieldSaver";
 import { useFieldSaver } from "../lib/useFieldSaver";
 import { useUi } from "../lib/ui-store";
 import { cx, formatMinutes, relativeTime } from "../lib/util";
@@ -94,6 +95,8 @@ function ReviewDoc({ id }: { id: string }) {
   const { data: ai } = useQuery({ queryKey: ["ai-status"], queryFn: api.aiStatus, staleTime: 60_000 });
   const [draft, setDraft] = useState<ReviewDraft | null>(null);
   const [drafting, setDrafting] = useState(false);
+  const savers = useRef(new Map<string, { label: string; saver: FieldSaver }>()); // every section's field saver
+  const [finalizing, setFinalizing] = useState(false);
   if (isError && !r)
     return (
       <div className="page wg-notfound">
@@ -112,6 +115,28 @@ function ReviewDoc({ id }: { id: string }) {
     qc.setQueryData(["reviews", "one", id], next);
     void qc.invalidateQueries({ queryKey: ["reviews", "due"] });
     void qc.invalidateQueries({ queryKey: ["reviews", "all"] });
+  };
+  // Finalizing freezes the review (the server refuses later edits), so every section's pending text is saved first,
+  // and the review is not finalized while one of them cannot be saved.
+  const finalize = async () => {
+    if (finalizing) return;
+    setFinalizing(true);
+    try {
+      const entries = [...savers.current.values()];
+      await Promise.all(entries.map((e) => e.saver.flush()));
+      const stuck = entries.filter((e) => e.saver.dirty || e.saver.failing);
+      if (stuck.length) {
+        toast.error("The review was not finalized", {
+          description: `${stuck.map((e) => e.label).join(", ")} could not be saved yet. What you typed is kept; try again when it shows as saved.`,
+        });
+        return;
+      }
+      reload(await api.finalizeReview(id, true));
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setFinalizing(false);
+    }
   };
   const goalsAchieved = s.goals.filter((g) => g.achieved_in_period).length;
   const skillsUp = s.skills.filter((k) => k.from !== null && k.to > k.from).length;
@@ -172,7 +197,18 @@ function ReviewDoc({ id }: { id: string }) {
           >
             <ClipboardCopy /> Copy
           </button>
-          <button className={cx("btn sm", !final && "primary")} onClick={async () => reload(await api.finalizeReview(id, !final))}>
+          <button
+            className={cx("btn sm", !final && "primary")}
+            disabled={finalizing}
+            onClick={async () => {
+              if (!final) return finalize();
+              try {
+                reload(await api.finalizeReview(id, false));
+              } catch (e) {
+                toast.error((e as Error).message);
+              }
+            }}
+          >
             {final ? <Unlock /> : <Check />} {final ? "Reopen" : "Finalize"}
           </button>
           <button
@@ -291,7 +327,7 @@ function ReviewDoc({ id }: { id: string }) {
       )}
 
       {SECTIONS.map((sec) => (
-        <SectionEditor key={sec.key} review={r} section={sec} suggestions={draft?.sections[sec.key] ?? []} items={items} onSaved={reload} onUsed={(used) => setDraft((d) => (d ? { ...d, sections: { ...d.sections, [sec.key]: (d.sections[sec.key] ?? []).filter((b) => !used.includes(b)) } } : d))} draftMeta={draft} />
+        <SectionEditor key={sec.key} review={r} section={sec} suggestions={draft?.sections[sec.key] ?? []} items={items} onSaved={reload} register={(label, saver) => (saver ? savers.current.set(sec.key, { label, saver }) : savers.current.delete(sec.key))} onUsed={(used) => setDraft((d) => (d ? { ...d, sections: { ...d.sections, [sec.key]: (d.sections[sec.key] ?? []).filter((b) => !used.includes(b)) } } : d))} draftMeta={draft} />
       ))}
       <p className="faint review-foot">
         <FileText size={13} /> Numbers are computed from your own records only. AI suggestions must cite those records; ones that cite nothing valid are left out, and a number that isn't in what a suggestion cites is marked. The number check is approximate: it catches some invented numbers and misses many. Nothing is checked for meaning — read each suggestion against its sources before you use it.
@@ -308,6 +344,7 @@ function SectionEditor({
   onSaved,
   onUsed,
   draftMeta,
+  register,
 }: {
   review: Review;
   section: (typeof SECTIONS)[number];
@@ -316,6 +353,7 @@ function SectionEditor({
   onSaved: (r: Review) => void;
   onUsed: (used: string[]) => void;
   draftMeta: ReviewDraft | null;
+  register: (label: string, saver: FieldSaver | null) => void;
 }) {
   const final = review.status === "final";
   const carry = useRef<Partial<Review>>({}); // AI bookkeeping that goes with the next save (Use on a suggestion)
@@ -333,7 +371,14 @@ function SectionEditor({
       onSaved(next);
     },
     fetchServer: async () => (await api.review(review.id))[section.key],
+    reopen: async () => onSaved(await api.finalizeReview(review.id, false)),
   });
+  const registerRef = useRef(register);
+  registerRef.current = register;
+  useEffect(() => {
+    registerRef.current(section.label, field.saver);
+    return () => registerRef.current(section.label, null);
+  }, [field.saver, section.label]);
   const text = field.value;
   type Doubt = { text: string; why: string };
   const doubtKey = `ppos.review-doubt.${review.id}.${section.key}`;

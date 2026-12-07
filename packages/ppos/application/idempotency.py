@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import threading
 import time
+import unicodedata
 from collections.abc import Callable
 
 WINDOW_SECONDS = 15 * 60
@@ -16,11 +17,44 @@ MAX_KEYS = 2000
 MAX_TITLE = 300  # the longest title any page may have (the API refuses more)
 
 
+def _joins_previous(text: str, i: int) -> bool:
+    """True when ``text[i]`` belongs to the character before it (a combining mark, a joiner, a
+    skin tone, the second half of a flag): cutting there would leave half an emoji."""
+    c = text[i]
+    cp = ord(c)
+    if c in ("\u200d", "\ufe0f", "\ufe0e", "\u20e3") or 0x1F3FB <= cp <= 0x1F3FF:
+        return True
+    if unicodedata.category(c) in ("Mn", "Me", "Mc"):
+        return True
+    if i > 0 and text[i - 1] == "\u200d":
+        return True
+    if 0x1F1E6 <= cp <= 0x1F1FF:  # a flag is two regional indicators: do not cut between them
+        run = 0
+        j = i - 1
+        while j >= 0 and 0x1F1E6 <= ord(text[j]) <= 0x1F1FF:
+            run += 1
+            j -= 1
+        return run % 2 == 1
+    return False
+
+
+def cut_graphemes(text: str, limit: int) -> str:
+    """The first ``limit`` characters of ``text``, cut by character (never inside an emoji or an
+    accented letter)."""
+    if len(text) <= limit:
+        return text
+    cut = max(limit, 0)
+    while cut > 0 and cut < len(text) and _joins_previous(text, cut):
+        cut -= 1
+    return text[:cut]
+
+
 def fit_title(base: str, suffix: str, limit: int = MAX_TITLE) -> str:
-    """``base + suffix`` within ``limit`` characters: the base is cut, never the label."""
+    """``base + suffix`` within ``limit`` characters: the base is cut (by character, never inside an
+    emoji), never the label."""
     room = max(limit - len(suffix), 1)
     if len(base) > room:
-        base = base[: max(room - 1, 1)].rstrip() + "…"
+        base = cut_graphemes(base, max(room - 1, 1)).rstrip() + "…"
     return base + suffix
 
 

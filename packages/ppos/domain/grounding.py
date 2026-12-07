@@ -266,6 +266,19 @@ _DATE_DAY_MON = re.compile(
     rf"\b(?:{_DAY})(?:[ \t]+of)?[ \t]+({_MON})(?:,?[ \t]+(\d{{4}}))?(?!\d)", re.I
 )
 _DATE_MON_DAY = re.compile(rf"\b({_MON})[ \t]+(?:{_DAY})(?!\d)(?:,?[ \t]+(\d{{4}}))?(?!\d)", re.I)
+# "15 to 17 March 2027", "15-17 March", "March 15 to 17, 2027": both ends are dates. The month
+# (and year) is spelled out for the first end too, so neither is left as a loose number.
+_RANGE_SEP = r"[ \t]*(?:-|–|—|to|through|until)[ \t]*"
+_DATE_RANGE_DM = re.compile(
+    rf"\b(\d{{1,2}})(?:st|nd|rd|th)?{_RANGE_SEP}(?:the[ \t]+)?(\d{{1,2}})(?:st|nd|rd|th)?"
+    rf"(?:[ \t]+of)?[ \t]+({_MON})(?:,?[ \t]+(\d{{4}}))?(?!\d)",
+    re.I,
+)
+_DATE_RANGE_MD = re.compile(
+    rf"\b({_MON})[ \t]+(\d{{1,2}})(?:st|nd|rd|th)?{_RANGE_SEP}(\d{{1,2}})(?:st|nd|rd|th)?"
+    rf"(?![\d:])(?:,?[ \t]+(\d{{4}}))?(?!\d)",
+    re.I,
+)
 _MONTH_WORD = re.compile(rf"\b({_MON})\b(?:\s+(\d{{4}}))?", re.I)
 _PERCENT = re.compile(r"(\d+(?:\.\d+)?)\s*(?:%|percent|per cent)", re.I)
 _NUM = re.compile(r"(?<![A-Za-z\d.,@])\d+(?:,\d{3})*(?:[.,]\d+)?")
@@ -298,6 +311,30 @@ def _word_number(m: re.Match[str]) -> str:
     return str(m.group(0))
 
 
+# "fifty thousand dollars" / "4 thousand euros" / "2.5 million" / "a thousand": an amount
+# with a scale word, written out as a plain number so it equals the source's "$50,000".
+# ("two hundred and fifty thousand" arrives here as "200 and 50 thousand".)
+_SCALE = {"thousand": 1_000, "million": 1_000_000, "billion": 1_000_000_000}
+_SCALED = re.compile(
+    r"(?<![\w.,])(?:(?P<h>\d{3})\s+and\s+(?P<t>\d{1,2})|(?P<n>\d+(?:\.\d+)?|o_?ne|an?))[\s-]+"
+    r"(?P<w>thousand|million|billion)\b",
+    re.I,
+)
+
+
+def _scales(text: str) -> str:
+    def repl(m: re.Match[str]) -> str:
+        if m.group("h"):
+            base = float(int(m.group("h")) + int(m.group("t")))
+        else:
+            raw = m.group("n").lower()
+            base = 1.0 if raw[0] in "oa" else float(raw)
+        value = round(base * _SCALE[m.group("w").lower()], 3)
+        return str(int(value)) if value == int(value) else f"{value:g}"
+
+    return _SCALED.sub(repl, text)
+
+
 def _normalise_number_words(text: str) -> str:
     """Spelled-out numbers → digits ("fifty" 50, "twenty-one" 21, "two-hour" 2-hour)."""
     tens = "|".join(_TENS)
@@ -310,7 +347,7 @@ def _normalise_number_words(text: str) -> str:
             return str(_TENS[m.group(1).lower()] + (_ONES[m.group(2).lower()] if m.group(2) else 0))
         return str(_ONES[w])
 
-    return pattern.sub(repl, text)
+    return _scales(pattern.sub(repl, text))
 
 
 def _add_date(out: list[Date], year: int | None, month: int, day: int) -> None:
@@ -359,8 +396,18 @@ def parse_dates(text: str) -> tuple[list[Date], str]:
         )
         return " "
 
+    def range_dm(m: re.Match[str]) -> str:
+        year = f" {m.group(4)}" if m.group(4) else ""
+        return f"{m.group(1)} {m.group(3)}{year} {m.group(2)} {m.group(3)}{year}"
+
+    def range_md(m: re.Match[str]) -> str:
+        year = f" {m.group(4)}" if m.group(4) else ""
+        return f"{m.group(1)} {m.group(2)}{year} {m.group(1)} {m.group(3)}{year}"
+
     text = _DATE_ISO.sub(iso, text)
     text = _DATE_DMY.sub(dmy, text)
+    text = _DATE_RANGE_DM.sub(range_dm, text)
+    text = _DATE_RANGE_MD.sub(range_md, text)
     text = _DATE_DAY_MON.sub(day_mon, text)
     text = _DATE_MON_DAY.sub(mon_day, text)
     return [d for d in found if _valid(d)], text
@@ -387,7 +434,7 @@ def _date_matches(want: Date, have: list[Date]) -> bool:
 
 def number_values(text: str) -> set[str]:
     """Numbers by value ("03" = "3", "fifty" = "50", "11%" = "11 percent"), dates excluded."""
-    _, rest = parse_dates(_normalise_number_words(_kilos(strip_cites(text))))
+    _, rest = parse_dates(_normalise_number_words(_hundreds(_kilos(strip_cites(text)))))
     rest = _VERSION.sub(" ", rest)
     out: set[str] = set()
     for raw in _NUM.findall(rest):

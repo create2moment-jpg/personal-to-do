@@ -174,6 +174,12 @@ def parse_capture(text: str, today: date, last_workday: int = 4) -> ParsedCaptur
         for left in (_BY_EOD_RE, _AT_TIME_RE):
             if m := left.search(result.title):
                 result.unparsed.append(m.group(0))
+                break
+        else:
+            # a bare hour in the middle ("Lunch at 12 with Sam"): flagged when a connector follows
+            # it or an event word leads it, never "Look at 3 options" (a count)
+            if m := _AT_HOUR_MID_RE.search(result.title):
+                result.unparsed.append(f"at {m.group('hour') or m.group('hour2')}")
     if kind == CaptureKind.TASK and repeat is None and (m := _EVERY_LEFT_RE.search(result.title)):
         # "every last friday", "every year": a repeat we can't read is flagged, not left unmentioned
         result.unparsed.append(m.group(0))
@@ -189,6 +195,14 @@ _EVERY_LEFT_RE = re.compile(
 _BY_EOD_RE = re.compile(r"\bby\s+(?:eod|eow|end\s+of\s+(?:the\s+)?(?:day|week))\b", re.IGNORECASE)
 _AT_TIME_RE = re.compile(
     r"\bat\s+(?:\d{1,2}:\d{2}|\d{1,2}\s?(?:am|pm)|(?:[01]?\d|2[0-3])(?=\s*[.!?,;]?$))\b",
+    re.IGNORECASE,
+)
+_AT_HOUR_MID_RE = re.compile(
+    r"(?:\bat\s+(?P<hour>(?:[01]?\d|2[0-3]))(?=\s+(?:with|for|in|on|to|and|then|from|by|near|outside|"
+    r"before|after|until)\b)"
+    r"|\b(?:lunch|dinner|breakfast|brunch|call|meet|meeting|sync|standup|appointment|flight|train|bus|"
+    r"coffee|drinks|gate|leave|depart|arrive|class|lecture|session|visit)\w*(?:\s+\w+){0,2}?"
+    r"\s+at\s+(?P<hour2>(?:[01]?\d|2[0-3]))\b(?![:.]\d))",
     re.IGNORECASE,
 )
 _ON_NTH_RE = re.compile(r"\bon\s+the\s+\d{1,2}(?:st|nd|rd|th)\b", re.IGNORECASE)

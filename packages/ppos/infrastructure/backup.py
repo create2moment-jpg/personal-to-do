@@ -90,11 +90,16 @@ INNER_JOURNAL = ".restore-journal.json"
 STAGING_ENV = "PPOS_STAGING_DIR"  # optional: scratch for backups/decryption (not for the swap)
 
 
+RESTORE_EPOCH_FILE = (
+    "restore-epoch"  # the app's own counter of in-app restores (kept at the data root)
+)
 PREVIOUS_MARKER = ".ppos-previous.json"  # inside a kept previous-data folder: its safety backup
 
 
 def _internal_name(name: str) -> bool:
-    return name.startswith((STAGING_PREFIX, PREVIOUS_PREFIX, INNER_JOURNAL, PREVIOUS_MARKER))
+    return name.startswith(
+        (STAGING_PREFIX, PREVIOUS_PREFIX, INNER_JOURNAL, PREVIOUS_MARKER, RESTORE_EPOCH_FILE)
+    )
 
 
 def _parent_writable(parent: Path) -> bool:
@@ -242,9 +247,28 @@ def _data_files(root: Path) -> list[Path]:
             continue
         if top.is_symlink():
             continue
-        for path in [top] if top.is_file() else sorted(top.rglob("*")):
-            if path.is_file() and not path.is_symlink():
-                found.append(path)
+        if top.is_file():
+            found.append(top)
+            continue
+        if not top.is_dir():
+            continue
+
+        def unreadable(exc: OSError, top_name: str = top.name) -> None:
+            # os.walk (like rglob) skips a folder it cannot open without a word. A backup that
+            # silently leaves a folder out would later be restored over the live copy.
+            where = Path(exc.filename).relative_to(root).as_posix() if exc.filename else top_name
+            raise BackupError(
+                f"Personal OS could not read the folder “{where}” in your data folder "
+                f"({exc.strerror or exc}), so its files cannot be backed up. Check the folder's "
+                "permissions (was it created by another user, or by running as administrator?)."
+            ) from exc
+
+        for dirpath, dirnames, filenames in os.walk(top, onerror=unreadable):
+            dirnames.sort()
+            for name in sorted(filenames):
+                path = Path(dirpath) / name
+                if path.is_file() and not path.is_symlink():
+                    found.append(path)
     return found
 
 
@@ -700,7 +724,9 @@ def _swap_in(
         "started": datetime.now(timezone.utc).isoformat(),
     }
     if inner:
-        new_items = sorted(p.name for p in new_dir.iterdir() if p.name != "backups")
+        new_items = sorted(
+            p.name for p in new_dir.iterdir() if p.name != "backups"
+        )  # own items only
         # Only the app's own items swap: its folders, README.txt and whatever the archive brings.
         # A foreign entry (``lost+found`` on a volume root, a trash folder, someone's file) stays
         # where it is: it may not be ours to move, and it is not data this restore replaces.
@@ -989,6 +1015,7 @@ def _restore_backup(
             if not target.is_file() or _sha256(target) != expected:
                 raise BackupError(f"checksum mismatch for {rel}; backup is corrupt")
         (stage / MANIFEST).unlink()
+        _drop_foreign(stage)
         _keep_live_secrets(root, stage)
         if settings.db_path.exists() and not force:
             raise BackupError(
@@ -1029,6 +1056,26 @@ def _previous_path(settings: Settings, inner: bool) -> Path:
     if inner:
         return root / f"{PREVIOUS_PREFIX}{_stamp()}"
     return root.with_name(f"{root.name}.pre-restore-{_stamp()}")
+
+
+def foreign_in_manifest(manifest: dict[str, Any]) -> list[str]:
+    """Top-level names an archive carries that are not this app's (an older version swept up trash
+    folders and ``lost+found`` from a volume root). A restore leaves them out."""
+    names = {str(rel).split("/", 1)[0] for rel in manifest.get("files", {})}
+    return sorted(
+        n for n in names if n not in OWN_TOP_LEVEL and n != "backups" and not _internal_name(n)
+    )
+
+
+def _drop_foreign(stage: Path) -> None:
+    """Only the app's own items come out of an archive: a foreign entry on this volume is not ours
+    to replace or to move, and the live ``restore-epoch`` is this install's, not the backup's."""
+    for item in list(stage.iterdir()):
+        if item.name not in OWN_TOP_LEVEL and item.name != "backups":
+            if item.is_dir() and not item.is_symlink():
+                shutil.rmtree(item, ignore_errors=True)
+            else:
+                item.unlink(missing_ok=True)
 
 
 def _keep_live_secrets(root: Path, stage: Path) -> None:
@@ -1085,7 +1132,17 @@ def restore_into_running_app(
         raise BackupError("that file is not a usable Personal OS backup") from exc
     except (tarfile.TarError, EOFError, KeyError, ValueError) as exc:
         raise BackupError("that file is not a usable Personal OS backup") from exc
-    return _after_swap(settings, manifest.get("created_at"), safety[0].path, aside)
+    result = _after_swap(settings, manifest.get("created_at"), safety[0].path, aside)
+    left_out = foreign_in_manifest(manifest)
+    if left_out:
+        shown = ", ".join(left_out[:6]) + (" …" if len(left_out) > 6 else "")
+        result["skipped"] = left_out
+        result["note"] = (
+            f"The backup also held {len(left_out)} item(s) that are not Personal OS data "
+            f"({shown}); "
+            "they were left out and your own copies of them were not touched."
+        )
+    return result
 
 
 def _after_swap(

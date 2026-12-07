@@ -32,9 +32,9 @@ def test_a_bare_snapshot_labels_the_version_it_closes(container: Container) -> N
     note = n.create(title="Doc", body="one")
     n.update(note.id, {"body": "one two"})  # still the window of version 1
     n.update(note.id, {}, force_snapshot=True, reason="before raw delete")
-    assert _reasons(container, note.id) == {1: "before raw delete"}
-    n.update(note.id, {"body": "one two three"})  # a new window: version 2
-    assert n.get(note.id).version == 2
+    assert _reasons(container, note.id) == {1: "created", 2: "before raw delete"}
+    n.update(note.id, {"body": "one two three"})  # a new window: version 3
+    assert n.get(note.id).version == 3
 
 
 def test_save_always_adds_a_version(container: Container) -> None:

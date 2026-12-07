@@ -21,6 +21,11 @@ export interface KeepJob {
 }
 
 const STEPS = [2000, 5000, 10_000, 30_000];
+/** An answer that will not change by asking again (400–499; not "too early", "timeout" or "slow down"). */
+function isRefusal(e: unknown): boolean {
+  const s = (e as { status?: number } | null)?.status;
+  return s !== undefined && s >= 400 && s < 500 && s !== 408 && s !== 425 && s !== 429;
+}
 interface Running {
   scope: string;
   attempt: () => void;
@@ -84,9 +89,19 @@ export function keepUntilStored(job: KeepJob): Promise<boolean> {
     job
       .create()
       .then(() => end(true))
-      .catch(() => {
+      .catch((e: unknown) => {
         busy = false;
         failures++;
+        if (isRefusal(e)) {
+          // the server will say the same every time (a refused request, not a connection that is down): trying on its own again would never end
+          setFailing(job, true);
+          toast.error(`Couldn’t save your text as ${job.what ?? "a copy"}`, {
+            id: `keep:${job.id}`,
+            description: `${e instanceof Error && e.message ? `${e.message}. ` : ""}It is kept in this browser; use “Retry now” on the page, or open it again.`,
+            duration: 15_000,
+          });
+          return;
+        }
         if (failures === 1) {
           setFailing(job, true);
           toast.error(`Couldn’t save your text as ${job.what ?? "a copy"} yet`, {

@@ -547,3 +547,42 @@ def test_redo_of_text_that_clashes_is_a_conflict_not_a_drop(
     }
     r = b.save_changes(board.id, [moved], [])
     assert r.skipped == ["s1"]
+
+
+def test_delete_with_empty_bases_of_an_existing_item_is_refused(
+    container: Container, clock: FixedClock
+) -> None:
+    """NB8-2: a current client always sends ``delete_bases``. An existing item with no base there is
+    one the editor never saw as it is now (an undo re-created it, another device restored it):
+    it is kept and reported, never wiped."""
+    b = container.boards
+    board = b.create("empty bases")
+    b.save_changes(board.id, [_sticky("s1", "S1"), _sticky("s2", "S2")], [])
+    clock.advance(seconds=3)
+    first = _rev(container, board.id, "s1")
+    patch = {"id": "s1", "text": "S1 + restored elsewhere", "base": first}
+    b.save_changes(board.id, [patch | {"base_values": {"text": "S1"}}], [])
+    r = b.save_changes(board.id, [], ["s1"], {})
+    assert [k["id"] for k in r.kept] == ["s1"]
+    assert _item(container, board.id, "s1").text == "S1 + restored elsewhere"
+    # a base on an old revision is refused too, and the current one is accepted
+    old = _rev(container, board.id, "s2")
+    assert b.save_changes(board.id, [], ["s2"], {"s2": old}).kept == []
+    cur = _rev(container, board.id, "s1")
+    assert b.save_changes(board.id, [], ["s1"], {"s1": cur}).kept == []
+    assert b.get(board.id).items == []
+
+
+def test_api_delete_bases_key_decides_whether_deletes_are_guarded(client: TestClient) -> None:
+    bid = client.post("/api/boards", json={"title": "API bases"}).json()["id"]
+    client.post(
+        f"/api/boards/{bid}/changes", json={"upserts": [_sticky("s1"), _sticky("s2", "Two")]}
+    )
+    # the key present (even empty): guarded, the item stays and comes back in `kept`
+    r = client.post(f"/api/boards/{bid}/changes", json={"deletes": ["s1"], "delete_bases": {}})
+    assert r.status_code == 200 and [k["id"] for k in r.json()["kept"]] == ["s1"]
+    # no key at all (a script or an older client): unconditional, as before
+    r = client.post(f"/api/boards/{bid}/changes", json={"deletes": ["s2"]})
+    assert r.status_code == 200 and r.json()["kept"] == []
+    items = client.get(f"/api/boards/{bid}").json()["items"]
+    assert [i["id"] for i in items] == ["s1"]

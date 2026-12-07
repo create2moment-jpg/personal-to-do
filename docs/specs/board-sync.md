@@ -40,8 +40,11 @@ shows the real state.
     next to it;
   - a comment or arrow whose item is gone too: its text becomes a note in the middle of the view.
   The saved copy is cleared only for what the server has confirmed; a failed save keeps it, retries by itself, and a second
-  Restore reuses the items already made (no duplicates). Stashes of boards that no longer exist, or older than 30 days, are
-  swept when the boards list opens.
+  Restore reuses the items already made (no duplicates), also after a reload: before a copy or note is made, the board is
+  checked for one with exactly that text. After a failed save the choice is offered again (a moment after the dismissed toast
+  has left). Stashes of boards that no longer exist, or older than 30 days, are swept when the boards list opens, but only
+  against a list fetched at that moment: a board missing from it is swept only if `GET /api/boards/<id>` answers 404, never
+  for a board this page has had open, and never on a network error. The command menu refreshes `["boards"]` after making a board.
 - **Limits:** the view and every new or moved item stay within +/-1,000,000 (`MAX_COORD`); an item the server still refuses
   for that reason is moved to the edge and saved again.
 - **Board deleted elsewhere:** the board closes with a clear message; **Restore as a new board** re-uploads
@@ -81,6 +84,10 @@ shows the real state.
   cannot be made to match them.
 - **Deletes and what hangs on them.** Arrows and comments are deleted before what they hang on. The server
   (`_refuse_stale_deletes`) keeps an item (and returns it, with everything attached to it, in `kept`) when
+  0. the request has a `delete_bases` field (every current client sends one, possibly empty) and no entry for it: the editor
+     cannot have seen its current revision (undo re-created it locally, another device restored it). The browser keeps the
+     last revision it knew of what it deleted (`deletedRev`, also written to the outbox) so undo and redo of a delete carry it;
+     a request with no `delete_bases` field at all (scripts) deletes without a check;
   1. it was saved after the revision the editor saw (`delete_bases`), or
   2. an arrow or comment is attached to it that is not part of this delete (another tab added it: the editor never saw it), or
   3. an arrow or comment attached to it is kept (an edited one), and a kept arrow keeps both of its ends.
@@ -98,3 +105,9 @@ shows the real state.
   because another tab changed that field); the browser says "Part of that step was not applied".
 - The page-close (`keepalive`) save carries the undo guards (`expect`), like a normal save.
 - Messages and *Delete anyway* belong to their board: they are dismissed when another board is opened.
+
+## Cycle 8
+
+- A `#ppos-bind=` secret from the address replaces a stored one only after `/api/pair/status` (sent with the new secret)
+  says `bound: true`; the fragment is removed at once either way.
+- The minimap frame is computed from the items only (padded 10%), so a click maps to the same board position every time.

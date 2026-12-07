@@ -51,14 +51,28 @@ def _attendee_matcher(
     """
     full: dict[str, list[str]] = defaultdict(list)
     first: dict[str, list[str]] = defaultdict(list)
+    lone_first: set[str] = set()  # people stored by a first name alone ("Priya")
     for p in people:
         n = _norm_name(p.name)
         if n:
             full[n].append(p.id)
             first[n.split()[0]].append(p.id)
+            if " " not in n:
+                lone_first.add(p.id)
 
     def one(ids: list[str]) -> str | None:
         return ids[0] if len(set(ids)) == 1 else None
+
+    def by_first_name(n: str) -> str | None:
+        """A calendar writes full names: "Priya Sharma" is the person stored as "Priya" when
+        she is the only Priya in People (nobody else shares the first name, whole or not)."""
+        parts = n.split()
+        if len(parts) != 2:
+            return None
+        ids = set(first.get(parts[0], []))
+        if len(ids) == 1 and ids <= lone_first:
+            return next(iter(ids))
+        return None
 
     def find(name: str | None, email: str | None) -> str | None:
         if name:
@@ -72,11 +86,14 @@ def _attendee_matcher(
             if n and " " not in n and n in first:
                 return one(first[n])
             if n:
-                return None  # a name that is no one in People: do not guess from the email
+                return by_first_name(
+                    n
+                )  # else a name that is no one in People: do not guess from the email
         if email:
             local = _norm_name(email.split("@")[0].replace("_", " ").replace(".", " "))
             if local in full:
                 return one(full[local])
+            return by_first_name(local)
         return None
 
     def match(attendees: tuple[tuple[str | None, str | None], ...]) -> list[str]:

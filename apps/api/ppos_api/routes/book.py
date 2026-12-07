@@ -203,6 +203,13 @@ def get_node(node_id: str, c: ContainerDep) -> PageOut:
     return page_out(c.book.node(node_id))
 
 
+@router.get("/api/book-nodes/{node_id}/state")
+def node_state(node_id: str, c: ContainerDep) -> dict[str, str]:
+    """Is the page there, in the trash (itself or inside a deleted chapter), or gone? Always 200: a
+    quiet check for a page another tab may have deleted (no 404 in the console)."""
+    return c.book.where_is(node_id)
+
+
 @router.patch("/api/book-nodes/{node_id}", response_model=PageOut)
 def update_node(node_id: str, body: NodePatch, c: ContainerDep) -> PageOut:
     changes = body.model_dump(exclude_unset=True)

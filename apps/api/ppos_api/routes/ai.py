@@ -76,10 +76,12 @@ def test_config(body: TestIn, c: ContainerDep) -> dict[str, object]:
 @router.get("/status")
 def ai_status(c: ContainerDep) -> dict[str, object]:
     enabled = c.ai.name != "none"
+    reachable = c.ai.reachable() if enabled else False
     return {
         "enabled": enabled,
         "provider": c.ai.name,
-        "model": c.ai.model,
-        "reachable": c.ai.reachable() if enabled else False,
+        # the served model is found when it is asked for, not only after the first AI call
+        "model": (c.ai.detect_model() or c.ai.model) if reachable else c.ai.model,
+        "reachable": reachable,
         "local_only": not c.settings.llm_allow_remote,
     }

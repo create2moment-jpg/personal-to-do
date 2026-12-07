@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { apiFetch, forgetSigned, setBind, signStrayImages } from "../lib/bind";
+import { apiFetch, bindSettled, forgetSigned, setBind, signStrayImages } from "../lib/bind";
 
 interface Status {
   required: boolean;
@@ -21,6 +21,7 @@ export function BindGate({ children }: { children: ReactNode }) {
 
   const check = useCallback(async () => {
     try {
+      await bindSettled(); // a secret from the address is checked first
       const res = await apiFetch("/api/pair/status", { cache: "no-store" });
       if (!res.ok) return setView({ kind: "app" }); // the connection banner explains what is wrong
       const s = (await res.json()) as Status;
@@ -55,7 +56,12 @@ export function BindGate({ children }: { children: ReactNode }) {
   };
 
   if (view.kind === "app") return <>{children}</>;
-  if (view.kind === "loading") return null;
+  if (view.kind === "loading")
+    return (
+      <div className="fault-screen" role="status" aria-busy="true">
+        <p className="faint">Opening Personal OS…</p>
+      </div>
+    );
   return (
     <div className="fault-screen" role="alert">
       <div className="fault-card">

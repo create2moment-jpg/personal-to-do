@@ -23,10 +23,10 @@ import { SortableTaskCard, TaskCard } from "../components/TaskCard";
 import { StatusDot } from "../components/primitives";
 import { api } from "../lib/api";
 import { announceMove } from "../lib/bulk";
-import { columnCoordinates, inputAwareCollision, refocusCard } from "../lib/dnd";
+import { columnCoordinates, dragAccessibility, inputAwareCollision, refocusCard } from "../lib/dnd";
 import { dropOutsideBoard } from "../lib/drop";
 import { invalidateTasks, useDebounced, useProjectLookup, useSettings, useTaskCount, useTasks, useToggleDone } from "../lib/queries";
-import type { Task, TaskStatus } from "../lib/types";
+import { STATUS_LABEL, type Task, type TaskStatus } from "../lib/types";
 import { useUi } from "../lib/ui-store";
 import { cx, formatMinutes, friendlyDate, positionBetween } from "../lib/util";
 import { AddRow } from "./TodayView";
@@ -47,6 +47,8 @@ const DONE_RANGES: [string, number | null][] = [
 ];
 
 /** Every task by state — not only today's — with drag and drop between states. */
+const DRAG_A11Y = dragAccessibility((id) => STATUS_LABEL[id as TaskStatus] ?? id);
+
 export function BoardView() {
   const ui = useUi();
   const qc = useQueryClient();
@@ -181,7 +183,7 @@ export function BoardView() {
         </div>
       </header>
 
-      <DndContext sensors={sensors} collisionDetection={collision.detect} onDragStart={onDragStart} onDragOver={onDragOver} onDragEnd={(e) => void onDragEnd(e)} onDragCancel={() => setActive(null)}>
+      <DndContext sensors={sensors} accessibility={DRAG_A11Y} collisionDetection={collision.detect} onDragStart={onDragStart} onDragOver={onDragOver} onDragEnd={(e) => void onDragEnd(e)} onDragCancel={() => setActive(null)}>
         <div className="all-board">
           {COLUMNS.map(({ status, label, empty }) => {
             const tasks = columns[status];

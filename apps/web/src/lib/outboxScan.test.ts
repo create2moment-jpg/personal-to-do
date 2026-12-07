@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from "vitest";
+import { NoteSaver, releaseSaver, saverFor, tabId } from "./noteSaver";
 import { discardWaiting, dismissWaiting, waitingOutboxes } from "./outboxScan";
 
 const put = (key: string, pending: object) => localStorage.setItem(key, JSON.stringify({ pending, at: 1 }));
@@ -21,6 +22,18 @@ describe("text waiting from an earlier session", () => {
     put("ppos.note-outbox.n3.live", { body: "mine" });
     localStorage.setItem("ppos.tab-live.live", String(Date.now()));
     expect(waitingOutboxes().map((w) => w.id)).toEqual(["n1"]);
+  });
+});
+
+describe("this tab's own leftovers", () => {
+  it("names a page this tab has no saver on (a reload while it was deleted elsewhere), not one it is still holding", () => {
+    const me = tabId();
+    localStorage.setItem(`ppos.tab-live.${me}`, String(Date.now()));
+    put(`ppos.note-outbox.book:gone1.${me}`, { body: "typed before the reload" });
+    expect(waitingOutboxes().map((w) => w.id)).toEqual(["gone1"]);
+    saverFor("book:gone1", () => new NoteSaver("book:gone1", { send: async () => ({ rev: 1 }), onSaved: () => undefined }));
+    expect(waitingOutboxes()).toEqual([]);
+    releaseSaver("book:gone1");
   });
 });
 

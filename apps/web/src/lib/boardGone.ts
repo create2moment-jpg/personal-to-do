@@ -71,3 +71,41 @@ export function sweepGone(live: Set<string>, now = Date.now(), store: Storage = 
   }
   return removed;
 }
+
+/** Boards this page has had open (or just left): their stash is never swept, whatever a list says. */
+const opened = new Set<string>();
+export function markBoardOpen(boardId: string): void {
+  opened.add(boardId);
+}
+
+/** The ids of boards that have a stash. */
+export function stashedBoardIds(store: Storage = localStorage): string[] {
+  const ids: string[] = [];
+  try {
+    for (let n = 0; n < store.length; n++) {
+      const k = store.key(n);
+      if (k?.startsWith(PREFIX)) ids.push(k.slice(PREFIX.length));
+    }
+  } catch {
+    /* storage blocked */
+  }
+  return ids;
+}
+
+/** Sweep the stash of boards that are really gone. `freshIds` must come from a list fetched just now (never a cached one);
+ *  a stash whose board is missing from it is removed only when `isGone(id)` confirms it (the board answered 404), and
+ *  never for a board this page has opened. Anything uncertain is kept. */
+export async function sweepGoneConfirmed(freshIds: Set<string>, isGone: (id: string) => Promise<boolean>, extraLive: Iterable<string> = [], store: Storage = localStorage): Promise<number> {
+  const live = new Set<string>([...freshIds, ...extraLive, ...opened]);
+  for (const id of stashedBoardIds(store)) {
+    if (live.has(id)) continue;
+    let gone = false;
+    try {
+      gone = await isGone(id);
+    } catch {
+      gone = false;
+    }
+    if (!gone) live.add(id);
+  }
+  return sweepGone(live, Date.now(), store);
+}

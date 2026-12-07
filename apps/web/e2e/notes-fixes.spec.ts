@@ -2,7 +2,8 @@ import { expect, test, type APIRequestContext } from "@playwright/test";
 
 // QA fixes for notes: markdown fidelity (table pipes, images), edit conflicts, renames, versions, "New" focus.
 // The suite shares one server and demo data: every title carries a unique stamp.
-const stamp = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+// no "x": typed into the editor, "4x7" would become "4×7" (typography)
+const stamp = () => (Date.now().toString(36) + Math.random().toString(36).slice(2, 5)).replace(/x/g, "k");
 type Stored = { id: string; title: string; body: string; version: number; rev: number };
 const make = async (request: APIRequestContext, title: string, body: string) => (await (await request.post("/api/notes", { data: { title, body } })).json()) as Stored;
 const get = async (request: APIRequestContext, id: string) => (await (await request.get(`/api/notes/${id}`)).json()) as Stored;

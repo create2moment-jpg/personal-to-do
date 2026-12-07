@@ -21,8 +21,26 @@ const ATTENDANCE: { value: Attendance; label: string }[] = [
 export function Stars({ value, onChange, size = 15, label = "Value rating" }: { value: number | null; onChange: (v: number | null) => void; size?: number; label?: string }) {
   const [hover, setHover] = useState<number | null>(null);
   const shown = hover ?? value ?? 0;
+  const ref = useRef<HTMLSpanElement>(null);
+  // one Tab stop for the group (the chosen star, else the first); the arrow keys move and choose, like any radio group
+  const stop = value ?? 1;
+  const choose = (n: number) => {
+    onChange(n);
+    requestAnimationFrame(() => ref.current?.querySelectorAll<HTMLElement>('[role="radio"]')[n - 1]?.focus());
+  };
+  const onKey = (e: React.KeyboardEvent) => {
+    const at = value ?? 0;
+    if (e.key === "ArrowRight" || e.key === "ArrowUp") choose(Math.min(5, at + 1) || 1);
+    else if (e.key === "ArrowLeft" || e.key === "ArrowDown") choose(Math.max(1, at - 1) || 1);
+    else if (e.key === "Home") choose(1);
+    else if (e.key === "End") choose(5);
+    else if ((e.key === "Backspace" || e.key === "Delete") && value !== null) onChange(null);
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
   return (
-    <span className="stars" role="radiogroup" aria-label={label} onMouseLeave={() => setHover(null)}>
+    <span className="stars" ref={ref} role="radiogroup" aria-label={label} onMouseLeave={() => setHover(null)} onKeyDown={onKey}>
       {[1, 2, 3, 4, 5].map((n) => (
         <button
           key={n}
@@ -30,6 +48,7 @@ export function Stars({ value, onChange, size = 15, label = "Value rating" }: { 
           role="radio"
           aria-checked={value === n}
           aria-label={`${n} of 5 stars`}
+          tabIndex={n === stop ? 0 : -1}
           className={cx(n <= shown && "on")}
           onMouseEnter={() => setHover(n)}
           onClick={(e) => {

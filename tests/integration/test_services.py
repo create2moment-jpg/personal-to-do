@@ -96,18 +96,20 @@ def test_note_autosave_coalesces_versions(container: Container, clock: FixedCloc
     note = container.notes.create("Draft", "v1")
     container.notes.update(note.id, {"body": "v1 edit"})
     container.notes.update(note.id, {"body": "v1 edit 2"})
-    assert [v.version for v in container.notes.versions(note.id)] == [1]
-    assert container.notes.get_version(note.id, 1).body == "v1 edit 2"
+    # the creation text is a version of its own; the edits of the window share the next one
+    assert [v.version for v in container.notes.versions(note.id)] == [2, 1]
+    assert container.notes.get_version(note.id, 1).body == "v1"
+    assert container.notes.get_version(note.id, 2).body == "v1 edit 2"
 
     clock.advance(minutes=5)
     container.notes.update(note.id, {"body": "v2"})
     versions = container.notes.versions(note.id)
-    assert [v.version for v in versions] == [2, 1]
+    assert [v.version for v in versions] == [3, 2, 1]
     assert versions[1].body == "v1 edit 2"  # older window untouched
 
-    restored = container.notes.restore(note.id, 1)
+    restored = container.notes.restore(note.id, 2)
     assert restored.body == "v1 edit 2"
-    assert restored.version == 3  # restore appends, never rewrites history
+    assert restored.version == 4  # restore appends, never rewrites history
 
 
 def test_metadata_only_update_does_not_create_version(

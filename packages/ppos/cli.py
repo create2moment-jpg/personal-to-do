@@ -8,6 +8,7 @@ import gzip
 import logging
 import os
 import shlex
+import shutil
 import sys
 import tarfile
 from pathlib import Path
@@ -187,6 +188,13 @@ def cmd_serve(args: argparse.Namespace) -> int:
     return 0
 
 
+def _self_command() -> str:
+    """How to run this program again: `ppos` on the PATH, else the running interpreter (a venv)."""
+    if shutil.which("ppos"):
+        return "ppos"
+    return f"{shlex.quote(sys.executable)} -m ppos.cli"
+
+
 def cmd_migrate(args: argparse.Namespace) -> int:
     settings = _settings(args)
     ensure_data_dir(settings)
@@ -202,6 +210,9 @@ def cmd_migrate(args: argparse.Namespace) -> int:
                 state = "pending" if m in todo else "applied"
                 print(f"  {m.version:04d}_{m.name}: {state}")
             return 0
+        if args.action == "down" and not args.yes:
+            print("refusing to downgrade without --yes (downgrades can drop data)")
+            return 2  # before any backup is written
         needs_change = bool(todo) if args.action == "up" else current > 0
         if needs_change and not mig.is_empty_database(conn) and not args.no_backup:
             info = create_backup(settings, label=f"pre-migrate-{args.action}")
@@ -210,9 +221,6 @@ def cmd_migrate(args: argparse.Namespace) -> int:
             ran = mig.upgrade(conn, migrations, target=args.target)
             print(f"applied: {ran or 'nothing to do'}")
         else:
-            if not args.yes:
-                print("refusing to downgrade without --yes (downgrades can drop data)")
-                return 2
             ran = mig.downgrade(conn, migrations, steps=args.steps)
             print(f"reverted: {ran or 'nothing to do'}")
     finally:
@@ -329,7 +337,8 @@ def cmd_doctor(args: argparse.Namespace) -> int:
                 )
                 print(
                     "NEXT STEP:      this data is from an older version. "
-                    f"Run `ppos {where}migrate up` (it takes a backup first), then start "
+                    f"Run `{_self_command()} {where}migrate up` (it takes a backup first), "
+                    "then start "
                     "the app. `ppos serve` refuses to start until then."
                 )
             ok = conn.execute("PRAGMA integrity_check").fetchone()[0]

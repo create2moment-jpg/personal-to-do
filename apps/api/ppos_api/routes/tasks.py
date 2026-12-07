@@ -139,6 +139,14 @@ def update_task(task_id: str, body: TaskUpdate, c: ContainerDep) -> TaskOut:
         raise ValidationError(
             "scheduled_date cannot be null: send unschedule: true to clear the day"
         )
+    if plan.get("timebox_start") is not None and (
+        plan.get("unschedule") or plan.get("status") == TaskStatus.BACKLOG
+    ):
+        raise ValidationError(
+            "a start time needs a day: it cannot be sent together with unschedule or backlog"
+        )
+    if plan.get("unschedule") and plan.get("scheduled_date") is not None:
+        raise ValidationError("send either scheduled_date or unschedule, not both")
     if plan.get("timebox_start") is not None and not plan.get("unschedule"):
         task = c.tasks.get(task_id)
         plans_a_day = plan.get("scheduled_date") is not None or task.scheduled_date is not None

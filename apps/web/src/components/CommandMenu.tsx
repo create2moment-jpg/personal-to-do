@@ -141,6 +141,7 @@ function MenuBody({ onClose }: { onClose: () => void }) {
         toast.success(`“${t.title}” added`, { action: { label: "Open", onClick: () => ui.openTask(t.id) } });
       } else if (a.kind === "board") {
         const b = await api.createBoard({ title: a.title });
+        void qc.invalidateQueries({ queryKey: ["boards"] });
         ui.navigate("boards", b.id);
       } else {
         // capture-style lines are previewed in quick capture before anything is saved

@@ -118,7 +118,13 @@ def changes(board_id: str, body: ChangesIn, c: ContainerDep) -> Response:
     answers 409 with the current items; items deleted elsewhere are listed in ``gone``;
     orphaned or invalid items are reported (``dropped`` / ``rejected``), not fatal."""
     try:
-        r = c.boards.save_changes(board_id, body.upserts, body.deletes, body.delete_bases)
+        r = c.boards.save_changes(
+            board_id,
+            body.upserts,
+            body.deletes,
+            # sent at all (even empty): a current client, whose deletes are all guarded
+            body.delete_bases if "delete_bases" in body.model_fields_set else None,
+        )
     except BoardConflictError as exc:
         return JSONResponse(
             {"detail": str(exc), "error": "BoardConflictError", "conflicts": exc.conflicts},

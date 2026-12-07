@@ -25,6 +25,23 @@ describe("board save queue", () => {
     expect(patchOf(sticky("new"), undefined)).not.toHaveProperty("base");
   });
 
+  it("NB8-2: a delete of an item this tab deleted before, re-created by undo and deleted by redo, still carries the revision it knew", async () => {
+    const bases: Record<string, string>[] = [];
+    const { sync, state } = setup([sticky("a", "One")], async (_u, d, b) => (bases.push({ ...(b ?? {}), n: String(d.length) }), ok([])));
+    state.items = [];
+    sync.del.add("a");
+    await sync.settle(); // the delete is confirmed: the sync base is gone
+    expect(bases[0]).toEqual({ a: "r1", n: "1" });
+    state.items = [sticky("a", "One", { updated_at: undefined })]; // undo: back on screen, never saved
+    sync.up.add("a");
+    state.items = []; // redo: deleted again before anything was sent
+    sync.up.delete("a");
+    sync.del.add("a");
+    expect(sync.outbox([]).del).toEqual([{ id: "a", rev: "r1" }]); // also what the browser keeps for a reload
+    await sync.settle();
+    expect(bases[1]).toEqual({ a: "r1", n: "1" });
+  });
+
   it("a stale move after another tab edited the text sends no text", async () => {
     const sent: Record<string, unknown>[][] = [];
     const { sync, state } = setup([sticky("a", "One")], async (u) => (sent.push(u), ok(["a"])));

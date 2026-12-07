@@ -74,7 +74,7 @@ def test_save_version_closes_the_window_even_without_changes(
     note = n.create(title="Draft", body="original text")
     clock.advance(seconds=10)  # well inside the 2 minute window
     n.update(note.id, {"body": "typed a bit more"})
-    assert [v.version for v in n.versions(note.id)] == [1]
+    assert [v.version for v in n.versions(note.id)] == [2, 1]  # the creation text keeps version 1
     before = n.get(note.id)
     n.update(note.id, {}, force_snapshot=True)  # "save version" with nothing pending
     after = n.get(note.id)
@@ -82,7 +82,7 @@ def test_save_version_closes_the_window_even_without_changes(
     clock.advance(seconds=5)
     n.update(note.id, {"body": "Replaced."})  # e.g. an accepted AI rewrite
     versions = {v.version: v.body for v in n.versions(note.id)}
-    assert versions == {1: "typed a bit more", 2: "Replaced."}
+    assert versions == {1: "original text", 2: "typed a bit more", 3: "Replaced."}
 
 
 def test_snapshot_flag_over_http_creates_a_version(client: TestClient) -> None:
@@ -91,7 +91,11 @@ def test_snapshot_flag_over_http_creates_a_version(client: TestClient) -> None:
     assert client.patch(f"/api/notes/{note['id']}", json={"snapshot": True}).status_code == 200
     client.patch(f"/api/notes/{note['id']}", json={"body": "after"})
     versions = client.get(f"/api/notes/{note['id']}/versions").json()
-    assert [(v["version"], v["body"]) for v in versions] == [(2, "after"), (1, "before, edited")]
+    assert [(v["version"], v["body"]) for v in versions] == [
+        (3, "after"),
+        (2, "before, edited"),
+        (1, "before"),
+    ]
 
 
 # ------------------------------------------------------------ renames

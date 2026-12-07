@@ -39,9 +39,10 @@ import { Kbd, ProgressRing, StatusDot } from "../components/primitives";
 import { SortableTaskCard, TaskCard } from "../components/TaskCard";
 import { api } from "../lib/api";
 import { useCurrentDay } from "../lib/dayClock";
-import { announceMove, bulkMove, restoreSnapshots, snapshot } from "../lib/bulk";
+import { announceMove, bulkMove } from "../lib/bulk";
+import { plural, undoRollOver } from "../lib/rollover";
 import { celebrate } from "../lib/celebrate";
-import { columnCoordinates, inputAwareCollision, refocusCard } from "../lib/dnd";
+import { columnCoordinates, dragAccessibility, inputAwareCollision, refocusCard } from "../lib/dnd";
 import { dropOutsideBoard } from "../lib/drop";
 import { invalidateTasks, queryClient, useMoveTask, useProjectLookup, useSettings, useTaskCount, useTasks, useToday } from "../lib/queries";
 import { useAutosave } from "../lib/autosave";
@@ -62,6 +63,7 @@ const COLUMN_EMPTY: Record<string, string> = {
   done: "Finished work lands here",
 };
 
+const DRAG_A11Y = dragAccessibility((id) => (id === "overdue" ? "Overdue" : id === "due" ? "Due today" : id === "backlog" ? "Backlog" : (STATUS_LABEL[id as TaskStatus] ?? id)));
 const boardCoordinates = columnCoordinates(() => ["backlog", ...COLUMNS]);
 
 export function TodayView({ initialDay }: { initialDay?: string } = {}) {
@@ -124,6 +126,7 @@ export function TodayView({ initialDay }: { initialDay?: string } = {}) {
     return m;
   }, [data]);
 
+  const [rolling, setRolling] = useState(false); // a roll-over is in flight: the button waits for it
   if (isLoading || !data) return <div className="page faint">Loading…</div>;
 
   const emptyWorkspace = everyTask === 0 && data.meetings.length === 0;
@@ -318,7 +321,7 @@ export function TodayView({ initialDay }: { initialDay?: string } = {}) {
       {(data.meetings.length > 0 || isToday) && <TodayMeetings day={day} isToday={isToday} meetings={data.meetings} minutes={data.time?.meeting_minutes_total ?? 0} />}
       <DayTimeline day={day} />
 
-      <DndContext sensors={sensors} collisionDetection={collision.detect} onDragStart={onDragStart} onDragOver={onDragOver} onDragEnd={onDragEnd} onDragCancel={() => setActiveTask(null)}>
+      <DndContext sensors={sensors} accessibility={DRAG_A11Y} collisionDetection={collision.detect} onDragStart={onDragStart} onDragOver={onDragOver} onDragEnd={onDragEnd} onDragCancel={() => setActiveTask(null)}>
         <div className="today-layout">
           <aside className="tray">
             {data.overdue.length > 0 && (
@@ -421,26 +424,31 @@ export function TodayView({ initialDay }: { initialDay?: string } = {}) {
         <button
           className="btn ghost"
           title={`Move unfinished tasks to the next working day (${prettyDay(nextDay)}); their start times are dropped`}
+          disabled={rolling}
+          aria-busy={rolling}
           onClick={async () => {
-            const before = data.tasks.filter((t) => t.parent_id === null && t.status !== "done");
+            if (rolling) return;
+            setRolling(true);
             try {
-              const moved = await api.rollOver(day);
+              const r = await api.rollOver(day);
               invalidateTasks();
-              if (moved.length === 0) {
-                toast.success("Nothing to roll over");
+              const changed = r.moved + r.held;
+              if (changed === 0) {
+                toast.success(r.past_due ? `Nothing moved: ${plural(r.past_due, "task is", "tasks are")} due ${day === todayIso ? "today" : "that day"} or overdue` : "Nothing to roll over");
                 return;
               }
-              const target = moved[0]!.scheduled_date;
-              const ids = new Set(moved.map((t) => t.id));
-              toast.success(`Moved ${moved.length} ${moved.length === 1 ? "task" : "tasks"} to ${friendlyDate(target ?? nextDay)}`, {
-                action: {
-                  label: "Undo",
-                  onClick: () =>
-                    void restoreSnapshots(before.filter((t) => ids.has(t.id)).map(snapshot)).then((bad) => bad && toast.error(`${bad} could not be put back`)),
-                },
+              const note = r.past_due
+                ? `${plural(r.past_due, "task", "tasks")} would pass ${r.past_due === 1 ? "its" : "their"} deadline: ${[r.held ? `${r.held} moved to ${r.held === 1 ? "its" : "their"} due day` : "", r.past_due - r.held ? `${r.past_due - r.held} left where ${r.past_due - r.held === 1 ? "it is" : "they are"}` : ""].filter(Boolean).join(", ")}.`
+                : undefined;
+              const where = r.moved ? friendlyDate(r.target) : "its due day";
+              (r.past_due ? toast.warning : toast.success)(`Moved ${plural(changed, "task", "tasks")} to ${r.moved ? where : "their due days"}`, {
+                ...(note ? { description: note } : {}),
+                action: { label: "Undo", onClick: () => undoRollOver(r.undo) },
               });
             } catch (e) {
               toast.error(errorText(e));
+            } finally {
+              setRolling(false);
             }
           }}
         >

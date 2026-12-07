@@ -226,7 +226,14 @@ export class BoardSync {
     this.base = new Map(items.filter((i) => i.updated_at).map((i) => [i.id, { rev: i.updated_at!, item: i }]));
     for (const id of [...this.unconfirmed.keys()]) if (this.base.has(id)) this.unconfirmed.delete(id);
     this.prior.clear();
+    for (const id of [...this.deletedRev.keys()]) if (this.base.has(id)) this.deletedRev.delete(id);
     this.version = version;
+  }
+  /** The revision this tab last knew for an id it deleted (kept after the delete is confirmed): an undo that re-creates the item
+   *  and a redo that deletes it again must still say which revision they saw, or the server cannot tell a stale delete. */
+  private deletedRev = new Map<string, string>();
+  private revOf(id: string): string | null {
+    return this.base.get(id)?.rev ?? this.deletedRev.get(id) ?? null;
   }
   acceptServer(items: BoardItem[]) {
     for (const i of items) {
@@ -260,7 +267,7 @@ export class BoardSync {
       const sent = base ? undefined : this.unconfirmed.get(id);
       up.push(sent?.length ? { item, base, sent } : { item, base });
     }
-    const del = [...this.del].filter((id) => !byId.has(id)).map((id) => ({ id, rev: this.base.get(id)?.rev ?? null }));
+    const del = [...this.del].filter((id) => !byId.has(id)).map((id) => ({ id, rev: this.revOf(id) }));
     for (const [id, rev] of this.sendingDel) if (!byId.has(id) && !this.del.has(id)) del.push({ id, rev });
     return { v: 2, at: Date.now(), up, del };
   }
@@ -292,7 +299,7 @@ export class BoardSync {
     // What is being sent is known BEFORE "saving" is announced: the status handler writes the browser's copy of the unsaved
     // edits, and that copy must hold them (typed text and deletes) for as long as the request is out.
     this.sending = new Set([...ids, ...deletes]);
-    this.sendingDel = new Map(deletes.map((id) => [id, this.base.get(id)?.rev ?? null]));
+    this.sendingDel = new Map(deletes.map((id) => [id, this.revOf(id)]));
     this.ev.status("saving");
     const parts = chunked(ids, CHUNK).map((c) => ({ ids: c, deletes: [] as string[] }));
     chunked(deletes, CHUNK).forEach((d, n) => (parts[n] ? (parts[n]!.deletes = d) : parts.push({ ids: [], deletes: d })));
@@ -351,7 +358,7 @@ export class BoardSync {
   private payload(ids: string[], sent: Map<string, BoardItem>, deletes: string[]): [Record<string, unknown>[], string[], Record<string, string>] {
     const bases: Record<string, string> = {};
     for (const id of deletes) {
-      const rev = this.base.get(id)?.rev;
+      const rev = this.revOf(id);
       if (rev) bases[id] = rev;
     }
     return [ids.map((id) => withGuard(patchOf(sent.get(id)!, this.base.get(id)), sent.get(id)!, this.guards.get(id))), deletes, bases];
@@ -513,6 +520,8 @@ export class BoardSync {
     }
     for (const id of deletes) {
       if (kept.has(id)) continue; // the server refused: it has a newer copy of this item
+      const was = this.base.get(id)?.rev;
+      if (was) this.deletedRev.set(id, was);
       this.base.delete(id); // gone from the server: bringing it back (undo) sends it whole
       this.unconfirmed.delete(id);
       this.inflight.delete(id);

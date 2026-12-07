@@ -27,7 +27,7 @@ import { api } from "../lib/api";
 import { useAutosave } from "../lib/autosave";
 import { invalidateTasks, keys, useDebounced, useMoveTask, useSprints, useTask, useTasks, useUpdateTask } from "../lib/queries";
 import { STATUS_LABEL, type Task, type TaskStatus } from "../lib/types";
-import { friendlyDate, relativeTime } from "../lib/util";
+import { friendlyDate, isoDay, relativeTime, workspaceMinutes } from "../lib/util";
 import { periodLabel } from "../views/GoalsView";
 import { DurationInput } from "./DurationPicker";
 import { ProjectOptions } from "./ProjectOptions";
@@ -88,6 +88,29 @@ function TaskSheetContent({ task, onClose, onOpenTask }: { task: Task; onClose: 
   }, []);
 
   const save = (changes: Partial<Task>) => update.mutate({ id: task.id, changes });
+  /** Re-plan onto the deadline day (never a day that has gone); a start time stays when it still fits. */
+  const planOnDueDay = (t: Task) => {
+    const day = t.due_date!;
+    const prevDay = t.scheduled_date;
+    const prevStart = t.timebox_start;
+    const startFits = !!prevStart && (day > isoDay() || prevStart > `${String(Math.floor(workspaceMinutes() / 60)).padStart(2, "0")}:${String(workspaceMinutes() % 60).padStart(2, "0")}`);
+    const done = (moved: Task) => {
+      qc.setQueryData<Task>(keys.task(moved.id), moved);
+      invalidateTasks(qc);
+      toast.success(`Planned for ${friendlyDate(day)}`, {
+        description: prevStart && !startFits ? `Its ${prevStart} start was cleared.` : undefined,
+        action: {
+          label: "Undo",
+          onClick: () =>
+            void api
+              .updateTask(t.id, prevStart ? { scheduled_date: prevDay!, timebox_start: prevStart } : { scheduled_date: prevDay! })
+              .then((u) => (qc.setQueryData<Task>(keys.task(u.id), u), invalidateTasks(qc)), (err) => toast.error(errorText(err))),
+        },
+      });
+    };
+    const req = startFits ? api.timebox(t.id, day, prevStart) : api.moveTask(t.id, { scheduled_date: day });
+    void req.then(done, (err) => toast.error(errorText(err)));
+  };
 
   return (
     <>
@@ -213,12 +236,13 @@ function TaskSheetContent({ task, onClose, onOpenTask }: { task: Task; onClose: 
           {task.status !== "done" && task.scheduled_date && task.due_date && task.scheduled_date > task.due_date && (
             <div className="plan-warning" role="status" style={{ gridColumn: "1 / -1" }}>
               <AlertTriangle aria-hidden /> Planned after its deadline ({friendlyDate(task.due_date)}).{" "}
-              <button
-                className="btn sm ghost"
-                onClick={() => move.mutate({ id: task.id, scheduled_date: task.due_date! }, { onSuccess: (t) => qc.setQueryData<Task>(keys.task(t.id), t) })}
-              >
-                Plan {friendlyDate(task.due_date)} instead
-              </button>
+              {task.due_date < isoDay() ? (
+                <span>That day has passed: move the deadline, or keep the plan.</span>
+              ) : (
+                <button className="btn sm ghost" onClick={() => planOnDueDay(task)}>
+                  Plan {friendlyDate(task.due_date)} instead
+                </button>
+              )}
             </div>
           )}
 

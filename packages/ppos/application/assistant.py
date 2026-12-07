@@ -212,8 +212,11 @@ _CURRENCY_SIGN = {
     "pound": "£",
     "yen": "¥",
 }
+# A full name ("Wednesday", any case) or a CAPITALISED short form ("Wed", "Sat"): the
+# lowercase words "sat", "sun", "wed" and "mon" are ordinary words ("I sat with Marcus").
 _WEEKDAY = re.compile(
-    r"\b(mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:day)?s?\b(?!\.\w)", re.I
+    r"\b(?:((?i:mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)day)s?\b"
+    r"|(Mon|Tues?|Wed|Thu(?:rs?)?|Fri|Sat|Sun)\b(?!\.\w))"
 )
 _DIRECTION = re.compile(
     r"\b(before|after|earlier|later|until|till|since|prior to|following)\b", re.I
@@ -233,7 +236,10 @@ _HEDGE_BASE = {
     "suspects": "suspect",
     "knows": "know",
     "knew": "know",
-    "approx": "approximately",
+    "approx": "about",
+    "approximately": "about",  # these say the same thing: swapping one for another is not a change
+    "around": "about",
+    "roughly": "about",
 }
 
 
@@ -246,7 +252,7 @@ def _currencies(text: str) -> set[str]:
 
 
 def _weekdays(text: str) -> set[str]:
-    return {m.lower()[:3] for m in _WEEKDAY.findall(text)}
+    return {(m.group(1) or m.group(2)).lower()[:3] for m in _WEEKDAY.finditer(text)}
 
 
 def _changed(words_a: list[str], words_b: list[str]) -> list[str]:

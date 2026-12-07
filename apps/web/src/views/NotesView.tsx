@@ -888,7 +888,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
   /** Make a note of what is typed here and keep it up to date with anything typed while that goes on; resolves when the copy holds exactly what the editor holds (nothing awaited after the check). */
   const copyUntilSettled = async (title: string, then: (copy: Note, stored: Note | null) => void, fetchStored: boolean, copyLabel?: string) => {
     let sent = mineNow();
-    let copy = await api.createNote({ title, body: sent.body, kind: sent.kind as NoteKind, tags: sent.tags, ...(copyLabel ? { copy_label: copyLabel } : {}) }); // the server numbers a copy's title, so two copies never share one
+    let copy = await api.createNote({ title, body: sent.body, kind: sent.kind as NoteKind, tags: sent.tags, ...(copyLabel ? { copy_label: copyLabel, client_key: copyKey(`copy:${noteId}`, title, sent.body) } : {}) }); // the server numbers a copy's title, so two copies never share one
     void qc.invalidateQueries({ queryKey: ["notes"] });
     for (let round = 0; round < 25; round++) {
       const stored = fetchStored ? await api.note(noteId) : null;

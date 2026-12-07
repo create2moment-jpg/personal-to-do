@@ -75,6 +75,7 @@ import type { ChangesResult } from "./boardSync";
 import type { LockStatus } from "./lock";
 import { friendlyMessage } from "./errors";
 import { apiFetch } from "./bind";
+import { wellFormed } from "./titleFit";
 
 /** What a vault import did (or, for a preview, would do). */
 export interface ImportReport {
@@ -143,7 +144,7 @@ async function request<T>(method: string, path: string, body?: unknown, keepaliv
   const res = await apiFetch(path, {
     method,
     headers: body === undefined ? undefined : { "Content-Type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
+    body: body === undefined ? undefined : JSON.stringify(body, (_k, v) => (typeof v === "string" ? wellFormed(v) : v)), // a lone half of an emoji cannot be stored: it never goes out
     keepalive,
   });
   if (!res.ok) {
@@ -192,6 +193,16 @@ const qs = (params: Record<string, string | number | boolean | undefined | null>
 /** What the server needs to undo one task of a week roll-over (opaque to the page). */
 export type RollOverUndoItem = Record<string, unknown>;
 
+/** What a day roll-over did; its ``undo`` goes to ``undoRollOverWeek`` (same changed-since protection). */
+export interface DayRollOverResult {
+  target: string;
+  tasks: Task[];
+  moved: number;
+  held: number;
+  past_due: number;
+  undo: RollOverUndoItem[];
+}
+
 export const api = {
   today: (day?: string) => request<Today>("GET", `/api/today${qs({ day })}`),
   updateDay: (day: string, changes: Partial<Pick<DailyPlan, "objective" | "capacity_minutes" | "top_priority_ids" | "capacity_mode">>) =>
@@ -203,7 +214,7 @@ export const api = {
       "GET",
       `/api/days/${day}/review-draft`,
     ),
-  rollOver: (day: string) => request<Task[]>("POST", `/api/days/${day}/roll-over`, {}),
+  rollOver: (day: string) => request<DayRollOverResult>("POST", `/api/days/${day}/roll-over`, {}),
   journal: (day: string) => request<Note>("POST", `/api/days/${day}/journal`),
 
   tasks: (params: TaskListParams = {}) => request<Task[]>("GET", `/api/tasks${taskQs(params)}`),
@@ -319,6 +330,9 @@ export const api = {
   restoreDeletedNode: (id: string) => request<Page>("POST", `/api/book-trash/${id}/restore`),
   purgeDeletedNode: (id: string) => request<void>("DELETE", `/api/book-trash/${id}`),
   node: (id: string) => request<Page>("GET", `/api/book-nodes/${id}`),
+  /** Is the page there, in the trash (itself, or inside a deleted chapter: `root_*` is what brings it back) or gone? Always answers 200, so asking again and again leaves no 404 in the console. */
+  nodeState: (id: string) =>
+    request<{ state: "live" | "trashed" | "gone"; id: string; title?: string; kind?: string; book_id?: string; root_id?: string; root_kind?: string; root_title?: string }>("GET", `/api/book-nodes/${id}/state`),
   /** `base_rev` is the revision the edit is based on (a stale one is refused with 409); null/absent overwrites on purpose. */
   updateNode: (id: string, changes: Partial<Pick<Page, "title" | "emoji" | "body" | "tags" | "rating">> & { base_rev?: number | null }, keepalive = false) =>
     request<Page>("PATCH", `/api/book-nodes/${id}`, changes, keepalive),

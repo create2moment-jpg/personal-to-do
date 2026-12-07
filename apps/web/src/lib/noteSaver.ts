@@ -19,7 +19,7 @@ export interface Changes {
   kind?: string;
   tags?: string[];
   /** Prompt Book pages: the star rating is saved through the same revisioned path as the text. */
-  rating?: number;
+  rating?: number | null;
 }
 
 export interface SendOptions {
@@ -43,17 +43,18 @@ export interface SaverDeps<N extends { rev: number }> {
 }
 
 /** What a person should read when a save fails. */
-export function describeSaveError(e: unknown): { message: string; retry: boolean; conflict: boolean; locked: boolean; deleted?: boolean } {
+export function describeSaveError(e: unknown, noun: "note" | "page" = "note"): { message: string; retry: boolean; conflict: boolean; locked: boolean; deleted?: boolean } {
   const status = (e as { status?: number } | null)?.status;
   const text = e instanceof Error ? e.message : "";
-  if (status === 409) return { message: "This note was changed somewhere else (another tab, pane or a link rename).", retry: false, conflict: true, locked: false };
-  if (status === 404) return { message: "This note was deleted elsewhere. Your text is kept here.", retry: false, conflict: false, locked: false, deleted: true };
-  if (status === 423) return { message: "This note is locked — unlock it and your text will be saved.", retry: false, conflict: false, locked: true };
+  const This = noun === "page" ? "This page" : "This note";
+  if (status === 409) return { message: `${This} was changed somewhere else (another tab${noun === "page" ? "" : ", pane or a link rename"}).`, retry: false, conflict: true, locked: false };
+  if (status === 404) return { message: `${This} was deleted elsewhere. Your text is kept here.`, retry: false, conflict: false, locked: false, deleted: true };
+  if (status === 423) return { message: `${This} is locked — unlock it and your text will be saved.`, retry: false, conflict: false, locked: true };
   if (status === undefined) return { message: "Couldn’t reach Personal OS — your text is kept here and will be saved as soon as it is back.", retry: true, conflict: false, locked: false };
   if (status >= 500) return { message: "Personal OS had a problem saving — your text is kept and the save will be retried.", retry: true, conflict: false, locked: false };
-  if (/too large/i.test(text)) return { message: "This note is over the 2 MB limit, so it can’t be saved. Your text is kept here — cut something out.", retry: false, conflict: false, locked: false };
+  if (/too large/i.test(text)) return { message: `${This} is over the 2 MB limit, so it can’t be saved. Your text is kept here — cut something out.`, retry: false, conflict: false, locked: false };
   if (status === 422) return { message: `The save was refused (${text || "invalid text"}). Your text is kept here — fix that and it is saved.`, retry: false, conflict: false, locked: false };
-  return { message: text || "The note could not be saved.", retry: false, conflict: false, locked: false };
+  return { message: text || `The ${noun} could not be saved.`, retry: false, conflict: false, locked: false };
 }
 
 export class NoteSaver<N extends { rev: number }> {
@@ -290,7 +291,7 @@ export class NoteSaver<N extends { rev: number }> {
       this.pending = { ...changes, ...this.pending }; // what was typed meanwhile is newer
       this.sendingChanges = {};
       this.mirror();
-      const why = describeSaveError(e);
+      const why = describeSaveError(e, this.noteId.startsWith("book:") ? "page" : "note");
       this.failures++;
       if (why.conflict) this.set("conflict", why.message);
       else if (why.deleted) this.set("deleted", why.message);
@@ -457,6 +458,28 @@ export function clearOutbox(id: string) {
   }
 }
 
+/** Every outbox entry any tab (this one included) holds for a note or page, read only: nothing is claimed or removed. */
+export function peekOutboxes(id: string): { key: string; entry: OutboxEntry }[] {
+  const ls = store();
+  if (!ls) return [];
+  const prefix = `${OUTBOX}${id}.`;
+  const out: { key: string; entry: OutboxEntry }[] = [];
+  try {
+    for (let i = 0; i < ls.length; i++) {
+      const key = ls.key(i) ?? "";
+      if (!(key.startsWith(prefix) || key === OUTBOX + id)) continue;
+      try {
+        out.push({ key, entry: JSON.parse(ls.getItem(key) ?? "") as OutboxEntry });
+      } catch {
+        /* unreadable: left alone */
+      }
+    }
+  } catch {
+    return [];
+  }
+  return out.sort((a, b) => a.entry.at - b.entry.at);
+}
+
 export interface Recoverable {
   entry: OutboxEntry;
   /** The tab that wrote it. */
@@ -583,7 +606,7 @@ export function adopt<N extends { rev: number }>(saver: NoteSaver<N>, rescue: (u
       void keepUntilStored({
         id: `rescue:${saver.noteId}`,
         scope: saver.noteId,
-        what: why === "deleted" ? "a new note" : "a copy",
+        what: why === "deleted" ? (saver.noteId.startsWith("book:") ? "a new page" : "a new note") : "a copy",
         create: () => rescue(saver.unsaved, why), // read again each time: nothing typed since is left out
         cancelled: () => saver.listenerCount > 1,
       }).then((stored) => {

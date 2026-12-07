@@ -22,7 +22,7 @@ async function isEncryptedFile(f: File): Promise<boolean> {
   }
 }
 
-const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "medium" });
 const KIND_LABEL: Record<string, string> = { manual: "manual", automatic: "automatic", "before-restore": "safety · made before a restore", "before-put-back": "safety · made before a put back" };
 const kindOf = (b: BackupFileInfo) => KIND_LABEL[b.kind ?? (b.safety ? "before-restore" : b.automatic ? "automatic" : "manual")] ?? "manual";
 const SHOWN = 8;
@@ -176,7 +176,7 @@ export function BackupSettings() {
     setBusy(true);
     try {
       const r = restoreTarget.file ? await api.restoreUpload(restoreTarget.file, restorePass) : await api.restoreBackup(restoreTarget.name, restorePass);
-      toast.success("Restored — reloading", { description: `A safety backup of your previous data is ${r.safety_backup}.${r.previous_data ? ` A copy of the old data folder was kept at ${r.previous_data} — you can delete it in Settings.` : ""}` });
+      toast.success("Restored — reloading", { description: `A safety backup of your previous data is ${r.safety_backup}.${r.previous_data ? ` A copy of the old data folder was kept at ${r.previous_data} — you can delete it in Settings.` : ""}${r.note ? ` ${r.note}` : ""}`, duration: r.note ? 10_000 : undefined });
       setRestoreTarget(null);
       setTimeout(() => window.location.reload(), 1200);
     } catch (e) {

@@ -9,6 +9,7 @@ import {
   Clipboard,
   FilePlus2,
   FolderPlus,
+  FolderX,
   GripVertical,
   History,
   Loader2,
@@ -21,13 +22,16 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
+import { ConfirmDialog } from "../components/ConfirmDialog";
 import { Stars } from "../components/meetings";
 import { BookTrashButton } from "../components/bookTrash";
 import { Dialog, EmptyState, Sheet } from "../components/primitives";
 import { api, ApiError } from "../lib/api";
 import { planRecovery } from "../lib/noteRecover";
 import { copyKey, keepUntilStored, RECOVER_EVENT, retryKeeping, useKeepFailing } from "../lib/recoveryCopy";
-import { adopt, allSavers, claimOutboxes, describeSaveError, followServer, hookUnload, NoteSaver, saverFor, type SaveState, writeOutbox } from "../lib/noteSaver";
+import { adopt, allSavers, type Changes, claimOutboxes, clearOutbox, describeSaveError, followServer, hookUnload, NoteSaver, type OutboxEntry, peekOutboxes, saverFor, type SaveState, writeOutbox } from "../lib/noteSaver";
+import { discardWaiting } from "../lib/outboxScan";
+import { cutTitle, TITLE_LIMIT, titleLength } from "../lib/titleFit";
 import type { BookNode, Improvement, NodeKind, Page } from "../lib/types";
 import { useUi } from "../lib/ui-store";
 import { cx, isTypingTarget, relativeTime, wordDiff } from "../lib/util";
@@ -40,9 +44,12 @@ const STYLES: { id: string; label: string; hint: string }[] = [
   { id: "concise", label: "Concise", hint: "Shorter, nothing lost" },
 ];
 /** The longest title a page may have (the server refuses more): the field stops there, and a longer one from an old draft is cut when sent. */
-const MAX_TITLE = 300;
+const MAX_TITLE = TITLE_LIMIT;
 const LAST_BOOK = "ppos.lastBook";
 const SPREAD_KEY = "ppos.bookSpread";
+
+/** A deleted page answers 404 every time: asking again three times only fills the console. */
+const retryUnlessGone = (n: number, e: unknown) => !(e instanceof ApiError && e.status === 404) && n < 3;
 
 function useMediaQuery(q: string): boolean {
   const [m, setM] = useState(() => window.matchMedia(q).matches);
@@ -88,7 +95,8 @@ export function PromptBookView({ pageId }: { pageId?: string }) {
   const ui = useUi();
   const qc = useQueryClient();
   const { data: books = [], isLoading } = useQuery({ queryKey: ["books"], queryFn: api.books });
-  const { data: pageForRoute } = useQuery({ queryKey: ["page", pageId], queryFn: () => api.node(pageId!), enabled: !!pageId });
+  const { data: pageForRoute, error: routeError } = useQuery({ queryKey: ["page", pageId], queryFn: () => api.node(pageId!), enabled: !!pageId, retry: retryUnlessGone });
+  const routeGone = !!pageId && !pageForRoute && routeError instanceof ApiError && routeError.status === 404; // opened (or reloaded onto) a page that is deleted
   const [bookId, setBookId] = useState<string | null>(() => {
     try {
       return localStorage.getItem(LAST_BOOK);
@@ -237,7 +245,9 @@ export function PromptBookView({ pageId }: { pageId?: string }) {
       </aside>
 
       <main className="book-desk">
-        {currentId ? (
+        {routeGone ? (
+          <GonePage key={pageId} pageId={pageId!} bookId={activeBookId} onChanged={() => void refreshTree()} />
+        ) : currentId ? (
           <div className={cx("book-stage", spread && "spread")}>
             <button className="page-turn left" aria-label="Previous page" disabled={index <= 0} onClick={() => go(-1)}>
               <ChevronLeft />
@@ -322,6 +332,92 @@ function FirstBook({ onCreated }: { onCreated: (id: string) => void }) {
   );
 }
 
+/**
+ * A page that was opened (or reloaded onto) after it was deleted, here or elsewhere: say so, show the text this browser still
+ * holds for it, and offer to bring the page back (with its chapter or section when that was deleted too) or keep the text as a new page.
+ */
+function GonePage({ pageId, bookId, onChanged }: { pageId: string; bookId: string | null; onChanged: () => void }) {
+  const qc = useQueryClient();
+  const ui = useUi();
+  const key = `book:${pageId}`;
+  const { data: where } = useQuery({ queryKey: ["page-state", pageId], queryFn: () => api.nodeState(pageId), refetchInterval: 5000, retry: false });
+  const [busy, setBusy] = useState(false);
+  const [waiting, setWaiting] = useState(() => peekOutboxes(key));
+  const bodies = useMemo(() => [...new Set(waiting.map((w) => w.entry.pending.body).filter((b): b is string => b !== undefined))], [waiting]);
+  const title = waiting.map((w) => w.entry.pending.title ?? w.entry.label).find((t) => !!t) ?? where?.title ?? "Untitled page";
+  useEffect(() => {
+    if (where?.state === "live") void qc.invalidateQueries({ queryKey: ["page", pageId] }); // restored elsewhere: the page opens, and puts the text back
+  }, [where?.state, pageId, qc]);
+  const refresh = () => {
+    for (const k of ["book-trash", "book-tree", "books"]) void qc.invalidateQueries({ queryKey: [k] });
+    onChanged();
+  };
+  const restore = async () => {
+    setBusy(true);
+    try {
+      await api.restoreDeletedNode(pageId); // brings its chapter or section back with it
+      await qc.invalidateQueries({ queryKey: ["page", pageId] });
+      refresh();
+      toast.success("The page is back");
+    } catch (e) {
+      toast.error("Couldn’t restore the page", { description: e instanceof Error ? e.message : undefined });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const saveAsNew = async () => {
+    setBusy(true);
+    try {
+      const book = where?.book_id ?? bookId ?? (await api.books())[0]?.id;
+      if (!book) throw new Error("There is no Prompt Book to put it in.");
+      let made: Page | undefined;
+      for (const body of bodies.length ? bodies : [""]) {
+        made = await api.createNode({ book_id: book, kind: "page", title, copy_label: "recovered", body, client_key: copyKey(`gone:${key}`, title, body) });
+        discardWaiting({ keys: waiting.filter((w) => (w.entry.pending.body ?? "") === body).map((w) => w.key) }); // only once this text is stored
+      }
+      discardWaiting({ keys: waiting.map((w) => w.key) });
+      setWaiting([]);
+      refresh();
+      toast.success("Your text is kept as a new page", { description: made?.title });
+      if (made) ui.navigate("book", made.id);
+    } catch (e) {
+      toast.error("Couldn’t save the text as a new page", { description: e instanceof Error ? e.message : "It is still kept here." });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const trashed = where?.state === "trashed";
+  const inside = trashed && where?.root_id && where.root_id !== pageId;
+  return (
+    <article className="page-sheet" aria-label="Deleted page">
+      <div className="note-banner error" role="alert">
+        <span className="grow">
+          <strong>{trashed ? "This page was deleted" : where ? "This page no longer exists" : "Looking for this page…"}</strong>
+          {trashed ? (inside ? ` — it is in the trash with its ${where?.root_kind ?? "chapter"} “${where?.root_title ?? ""}”.` : " — it is in the trash.") : where ? " — it was removed for good." : ""}
+          {bodies.length > 0 ? " The text you typed is shown below and is not lost." : ""}
+        </span>
+        {trashed && (
+          <button className="btn sm primary" disabled={busy} onClick={() => void restore()}>
+            Restore page
+          </button>
+        )}
+        {(bodies.length > 0 || trashed) && where && (
+          <button className="btn sm" disabled={busy} onClick={() => void saveAsNew()}>
+            Save as new page
+          </button>
+        )}
+        <button className="btn sm ghost" onClick={() => ui.navigate("book")}>
+          Back to the contents
+        </button>
+      </div>
+      <h2 className="page-title" style={{ fontSize: "1.3rem" }}>{title}</h2>
+      {bodies.map((b, i) => (
+        <textarea key={i} className="page-body" readOnly aria-label={bodies.length > 1 ? `Unsaved text ${i + 1}` : "Unsaved text"} value={b} />
+      ))}
+    </article>
+  );
+}
+
 function Toc({
   nodes,
   currentId,
@@ -366,14 +462,21 @@ function Toc({
     }
   };
 
-  /** Delete a chapter or section with everything in it: it goes to the trash (30 days) and Undo brings the whole branch back. */
-  const removeBranch = async (n: BookNode) => {
+  const branchIds = (n: BookNode) => {
     const ids = new Set<string>([n.id]);
     for (let grew = true; grew; ) {
       grew = false;
       for (const x of nodes) if (x.parent_id && ids.has(x.parent_id) && !ids.has(x.id)) (ids.add(x.id), (grew = true));
     }
+    return ids;
+  };
+  const [ask, setAsk] = useState<BookNode | null>(null);
+
+  /** Delete a chapter or section with everything in it: it goes to the trash (30 days) and Undo brings the whole branch back. */
+  const removeBranch = async (n: BookNode) => {
+    const ids = branchIds(n);
     const label = n.title.trim() || (n.kind === "chapter" ? "Untitled chapter" : "Untitled section");
+    const openAt = currentId !== undefined && ids.has(currentId) ? currentId : undefined; // the page that was open: Undo goes back to it
     // what is typed in a page of the branch is stored first, so the trashed page (and Undo) holds it
     const open = allSavers().filter((s) => s.noteId.startsWith("book:") && ids.has(s.noteId.slice(5)));
     for (const s of open) {
@@ -384,22 +487,33 @@ function Toc({
     } catch (e) {
       return void toast.error(deleteFailure(label, e));
     }
-    for (const s of open) s.discard();
+    // typed while the delete was running (the stored pages are in the trash now): kept for Undo, and in this browser until then
+    const late: { id: string; key: string; entry: OutboxEntry }[] = [];
+    for (const s of open) {
+      const entry = s.outboxEntry();
+      if (hasText(entry.pending)) late.push({ id: s.noteId.slice(5), key: s.noteId, entry });
+      s.discard();
+      if (hasText(entry.pending)) writeOutbox(s.noteId, entry);
+    }
     for (const k of ["book-trash", "book-tree"]) void qc.invalidateQueries({ queryKey: [k] });
-    const inside = currentId !== undefined && ids.has(currentId);
-    if (inside) ui.navigate("book");
+    if (openAt) ui.navigate("book");
     const pagesIn = nodes.filter((x) => ids.has(x.id) && x.kind === "page").length;
     toast(`Deleted “${label}”`, {
-      description: n.kind === "page" ? undefined : pagesIn ? `${pagesIn} ${pagesIn === 1 ? "page" : "pages"} went with it.` : undefined,
+      description: pagesIn ? `${pagesIn} ${pagesIn === 1 ? "page" : "pages"} went with it.${late.length ? " Text typed meanwhile comes back with Undo." : ""}` : undefined,
       duration: 12_000,
       action: {
         label: "Undo",
         onClick: () =>
           void api
             .restoreDeletedNode(n.id)
-            .then(() => {
+            .then(async () => {
+              for (const l of late) {
+                await putBackLate(l.id, l.entry.pending);
+                clearOutbox(l.key);
+              }
               for (const k of ["book-trash", "book-tree"]) void qc.invalidateQueries({ queryKey: [k] });
               toast.success(`Restored “${label}”`);
+              if (openAt) ui.navigate("book", openAt); // back to the page that was open
             })
             .catch((e: Error) => toast.error(e.message)),
       },
@@ -449,8 +563,8 @@ function Toc({
                 <button className="btn icon sm ghost" title="Add section here" aria-label={`Add section to ${n.title}`} onClick={(e) => { e.stopPropagation(); void onCreate("section", n.id); }}>
                   <FolderPlus />
                 </button>
-                <button className="btn icon sm ghost danger" title={`Delete this ${n.kind} and its pages (kept for 30 days)`} aria-label={`Delete ${n.kind} ${n.title}`} onClick={(e) => { e.stopPropagation(); void removeBranch(n); }}>
-                  <Trash2 />
+                <button className="btn icon sm ghost danger" title={`Delete this ${n.kind} and its pages (kept for 30 days)`} aria-label={`Delete ${n.kind} ${n.title}`} onClick={(e) => { e.stopPropagation(); setAsk(n); }}>
+                  <FolderX />
                 </button>
               </span>
             )}
@@ -463,6 +577,24 @@ function Toc({
   return (
     <div className="toc" role="tree" aria-label="Table of contents">
       {render(null, 0)}
+      <ConfirmDialog
+        open={ask !== null}
+        title={ask ? `Delete ${ask.kind} “${ask.title.trim() || "Untitled"}”?` : "Delete?"}
+        confirmLabel={ask ? `Delete ${ask.kind}` : "Delete"}
+        danger
+        onClose={() => setAsk(null)}
+        onConfirm={() => {
+          const n = ask;
+          setAsk(null);
+          if (n) void removeBranch(n);
+        }}
+      >
+        {ask && (() => {
+          const ids = branchIds(ask);
+          const count = nodes.filter((x) => ids.has(x.id) && x.kind === "page").length;
+          return <p>{count === 0 ? "It has no pages." : `${count} ${count === 1 ? "page goes" : "pages go"} with it.`} Everything is kept in the trash for 30 days, and Undo brings it back right away.</p>;
+        })()}
+      </ConfirmDialog>
       <div
         className={cx("toc-root-drop", dragId && "visible", overId === "__root" && "drop")}
         onDragOver={(e) => {
@@ -480,17 +612,35 @@ function Toc({
   );
 }
 
-/** What a person sees of the page's saver. */
-/** Where a page was, for a copy of its text: the server, or (deleted elsewhere) the trash entry that remembers its book. */
-async function whereWas(pageId: string): Promise<{ book_id: string; parent_id: string | null; title: string; body?: string }> {
+/** Where a page was, for a copy of its text: the server, or (deleted elsewhere, with its chapter, or purged) the book it was in. A copy never needs the chapter: it goes to the book root. */
+async function whereWas(pageId: string, label?: string): Promise<{ book_id: string; parent_id: string | null; title: string; body?: string }> {
+  const found = await api.nodeState(pageId); // always answers: no 404 to retry on
+  if (found.state === "live") return api.node(pageId);
+  if (found.book_id) return { book_id: found.book_id, parent_id: null, title: found.title || label || "Untitled page" };
+  const book = (await api.books())[0]; // purged: its book is not known any more; the text goes to the first book
+  if (!book) throw new ApiError(404, "there is no Prompt Book to keep the text in");
+  return { book_id: book.id, parent_id: null, title: label || "Untitled page" };
+}
+
+/** Does this hold anything typed? */
+const hasText = (c: Changes) => c.body !== undefined || c.title !== undefined || c.rating !== undefined;
+
+/** Text typed while a delete was in flight, written back into the page that Undo brought back (never over newer text: a refused save keeps it as a copy). */
+async function putBackLate(id: string, late: Changes): Promise<void> {
+  if (!hasText(late)) return;
+  const back = await api.node(id);
+  const c: Changes = { ...late };
+  if (c.body !== undefined && c.body.trimEnd() === back.body.trimEnd()) delete c.body;
+  if (c.title !== undefined) c.title = cutTitle(c.title);
+  if (c.title !== undefined && c.title === back.title) delete c.title;
+  if (!hasText(c)) return;
   try {
-    return await api.node(pageId);
+    await api.updateNode(id, { ...(c as Partial<Page>), base_rev: back.rev });
   } catch (e) {
-    if (!(e instanceof ApiError && e.status === 404)) throw e; // offline or busy: try again later
+    if (c.body === undefined) throw e;
+    await api.createNode({ book_id: back.book_id, kind: "page", title: c.title ?? back.title, copy_label: "unsaved copy", body: c.body, client_key: copyKey(`late:${id}`, c.body) });
+    toast.warning(`“${back.title}” changed meanwhile; the text you typed while it was deleted was kept as a new page`);
   }
-  const gone = (await api.deletedNodes()).find((t) => t.id === pageId);
-  if (!gone) throw new Error("the page and its book could not be found");
-  return { book_id: gone.book_id, parent_id: null, title: gone.title };
 }
 
 /** What to say when a delete did not happen (the page is still there). */
@@ -507,13 +657,14 @@ const SAVE_LABEL: Record<SaveState, string> = { saved: "Saved", saving: "Saving�
 function PageEditor({ pageId, nodes, number, total, onChanged, onDeleted }: { pageId: string; nodes: BookNode[]; number: number; total: number; onChanged: () => void; onDeleted: () => void }) {
   const qc = useQueryClient();
   const ui = useUi();
-  const { data: page } = useQuery({ queryKey: ["page", pageId], queryFn: () => api.node(pageId), refetchInterval: 8000 }); // another tab may change it
+  const { data: page } = useQuery({ queryKey: ["page", pageId], queryFn: () => api.node(pageId), retry: retryUnlessGone, refetchInterval: (q) => (q.state.error instanceof ApiError && q.state.error.status === 404) || allSavers().some((s) => s.noteId === `book:${pageId}` && s.state === "deleted") ? false : 8000 }); // another tab may change it (a deleted page is not asked for again: the quiet check below watches it)
   const [title, setTitle] = useState<string | null>(null);
   const [body, setBody] = useState<string | null>(null);
   const [improveOpen, setImproveOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [vars, setVars] = useState<string[] | null>(null);
   const [resolving, setResolving] = useState(false);
+  const [titleCut, setTitleCut] = useState(false);
   const working = useRef(false);
   const changedRef = useRef(onChanged);
   changedRef.current = onChanged;
@@ -530,7 +681,7 @@ function PageEditor({ pageId, nodes, number, total, onChanged, onDeleted }: { pa
           new NoteSaver<Page>(saverKey, {
             send: (changes, o) => {
               // a title over the limit is cut, never the reason the text of the page cannot be saved
-              const c = typeof changes.title === "string" && changes.title.length > MAX_TITLE ? { ...changes, title: changes.title.slice(0, MAX_TITLE) } : changes;
+              const c = typeof changes.title === "string" && titleLength(changes.title) > MAX_TITLE ? { ...changes, title: cutTitle(changes.title, MAX_TITLE) } : changes;
               return api.updateNode(pageId, { ...(c as Partial<Page>), base_rev: o.baseRev }, o.unloading);
             },
             onSaved: (p) => {
@@ -619,7 +770,7 @@ function PageEditor({ pageId, nodes, number, total, onChanged, onDeleted }: { pa
       void saver.flush();
       adopt(saver, async (unsaved) => {
         // where the page was: the cache, else the server, else (deleted elsewhere) the trash entry that remembers its book
-        const was = qc.getQueryData<Page>(["page", pageId]) ?? (await whereWas(pageId));
+        const was = qc.getQueryData<Page>(["page", pageId]) ?? (await whereWas(pageId, saver.label));
         const copyBody = unsaved.body ?? was.body ?? "";
         const copyTitle = unsaved.title ?? was.title;
         await api.createNode({ book_id: was.book_id, kind: "page", title: copyTitle, copy_label: "unsaved copy", parent_id: was.parent_id, body: copyBody, client_key: copyKey(`rescue:${saverKey}`, copyTitle, copyBody) });
@@ -634,20 +785,31 @@ function PageEditor({ pageId, nodes, number, total, onChanged, onDeleted }: { pa
   useEffect(() => {
     if (state !== "deleted") return;
     let live = true;
-    const look = () =>
-      api
-        .node(pageId)
-        .then((back) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // a quiet check (it always answers 200, so no 404 fills the console); a page that is gone for good is asked less and less often
+    let wait = 4000;
+    const look = async () => {
+      try {
+        const where = await api.nodeState(pageId);
+        if (!live || saver.state !== "deleted") return;
+        if (where.state === "live") {
+          const back = await api.node(pageId);
           if (!live || saver.state !== "deleted") return;
           qc.setQueryData(["page", pageId], back);
           void qc.invalidateQueries({ queryKey: ["book-trash"] });
           void saver.resume();
-        })
-        .catch(() => undefined);
-    const t = setInterval(look, 4000);
+          return;
+        }
+        wait = where.state === "gone" ? Math.min(wait * 2, 60_000) : 4000;
+      } catch {
+        /* offline or busy: look again */
+      }
+      if (live) timer = setTimeout(() => void look(), wait);
+    };
+    timer = setTimeout(() => void look(), wait);
     return () => {
       live = false;
-      clearInterval(t);
+      clearTimeout(timer);
     };
   }, [state, pageId, saver, qc]);
 
@@ -662,7 +824,7 @@ function PageEditor({ pageId, nodes, number, total, onChanged, onDeleted }: { pa
     try {
       await run();
     } catch (e) {
-      toast.error(describeSaveError(e).message);
+      toast.error(describeSaveError(e, "page").message);
     } finally {
       working.current = false;
       setResolving(false);
@@ -679,7 +841,8 @@ function PageEditor({ pageId, nodes, number, total, onChanged, onDeleted }: { pa
     const shape = () => ({ body: latest.current.body, title: latest.current.title || page.title });
     let sent = shape();
     // the server numbers the copy's title ("(my copy)", "(my copy 2)"…) under a lock, so two copies never share one
-    let copy = await api.createNode({ book_id: page.book_id, kind: "page", title: sent.title, copy_label: "my copy", parent_id: page.parent_id, body: sent.body });
+    // (the same text asked for again, because the answer was lost, is the same copy)
+    let copy = await api.createNode({ book_id: page.book_id, kind: "page", title: sent.title, copy_label: "my copy", parent_id: page.parent_id, body: sent.body, client_key: copyKey(`copy:${saverKey}`, sent.title, sent.body) });
     changedRef.current();
     for (let round = 0; round < 25; round++) {
       const stored = withStored ? await api.node(pageId) : null;
@@ -727,7 +890,17 @@ function PageEditor({ pageId, nodes, number, total, onChanged, onDeleted }: { pa
   /** "Restore page": the page comes back from the trash under the same id; what was typed is saved on top of it. */
   const restoreDeleted = () =>
     exclusive(async () => {
-      const back = await api.restoreDeletedNode(pageId);
+      let back: Page;
+      try {
+        // a page inside a chapter or section that was deleted brings that chapter or section back with it
+        back = await api.restoreDeletedNode(pageId);
+      } catch (e) {
+        if (!(e instanceof ApiError && e.status === 404)) throw e;
+        // nothing to restore: look again before saying anything (it may be back already, or gone for good)
+        const where = await api.nodeState(pageId);
+        if (where.state !== "live") return void toast.error("This page was removed for good, so it can’t be restored.", { description: "Your text is kept here — use “Save as new page”." });
+        back = await api.node(pageId);
+      }
       saver.setRev(back.rev, back.body);
       qc.setQueryData(["page", pageId], back);
       for (const k of ["book-trash", "book-tree"]) void qc.invalidateQueries({ queryKey: [k] });
@@ -756,8 +929,10 @@ function PageEditor({ pageId, nodes, number, total, onChanged, onDeleted }: { pa
       working.current = false;
     }
     void qc.invalidateQueries({ queryKey: ["book-trash"] }); // the "Deleted pages" sheet shows it at once
-    const late = saver.unsaved; // typed while the delete ran: goes back into the page if it is brought back
+    const entry = saver.outboxEntry();
+    const late = { ...entry.pending }; // typed while the delete ran: goes back into the page if it is brought back
     saver.discard();
+    if (hasText(late)) writeOutbox(saverKey, entry); // and until then it waits in this browser (the start-up notice names it)
     toast(`Deleted “${page.title}”`, {
       duration: 12_000,
       action: {
@@ -766,7 +941,8 @@ function PageEditor({ pageId, nodes, number, total, onChanged, onDeleted }: { pa
           void api
             .restoreDeletedNode(pageId)
             .then(async (back) => {
-              if (late.body !== undefined && late.body.trimEnd() !== back.body.trimEnd()) await api.updateNode(back.id, { ...(late as Partial<Page>), base_rev: back.rev });
+              await putBackLate(back.id, late);
+              clearOutbox(saverKey);
               void qc.invalidateQueries({ queryKey: ["book-trash"] });
               changedRef.current();
               ui.navigate("book", back.id);
@@ -855,15 +1031,23 @@ function PageEditor({ pageId, nodes, number, total, onChanged, onDeleted }: { pa
       )}
       <input
         className="page-title"
-        maxLength={MAX_TITLE}
         value={title}
         placeholder="Untitled prompt"
         aria-label="Page title"
+        aria-describedby={titleCut ? "page-title-cut" : undefined}
         onChange={(e) => {
-          setTitle(e.target.value);
-          saver.queue({ title: e.target.value || "Untitled page" });
+          // counted and cut by character like the server does (an emoji is one), never inside one
+          const cut = titleLength(e.target.value) > MAX_TITLE ? cutTitle(e.target.value, MAX_TITLE) : e.target.value;
+          setTitleCut(cut !== e.target.value);
+          setTitle(cut);
+          saver.queue({ title: cut || "Untitled page" });
         }}
       />
+      {titleCut && (
+        <p id="page-title-cut" className="faint" role="status" style={{ margin: "2px 0 0", fontSize: "0.8571rem" }}>
+          The title was cut to {MAX_TITLE} characters, the longest a page title can be.
+        </p>
+      )}
       <textarea
         className="page-body"
         value={body}
@@ -903,7 +1087,7 @@ function PageEditor({ pageId, nodes, number, total, onChanged, onDeleted }: { pa
           )}
         </span>
         <span title="Did this prompt work well?">
-          <Stars label="Prompt rating" value={page.rating} onChange={(v) => void saver.commit(v === null ? {} : { rating: v })} />
+          <Stars label="Prompt rating" value={page.rating} onChange={(v) => void saver.commit({ rating: v })} />
         </span>
         <button
           className="btn icon ghost danger"
@@ -1003,7 +1187,7 @@ function ChangeSummary({ original, improved, notes, explaining, onExplain }: { o
 }
 
 function ImproveDialog({ open, pageId, body, onClose, onAccepted, beforeAccept }: { open: boolean; pageId: string; body: string; onClose: () => void; onAccepted: (p: Page) => void; beforeAccept: () => Promise<boolean> }) {
-  const { data: status } = useQuery({ queryKey: ["ai-status"], queryFn: api.aiStatus, enabled: open, staleTime: 30_000 });
+  const { data: status } = useQuery({ queryKey: ["ai-status"], queryFn: api.aiStatus, enabled: open, staleTime: 0 }); // asked each time the panel opens: the model name is found then
   const [style, setStyle] = useState("clearer");
   const [result, setResult] = useState<Improvement | null>(null);
   const [busy, setBusy] = useState(false);

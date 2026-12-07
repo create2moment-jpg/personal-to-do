@@ -1,4 +1,4 @@
-import { HEARTBEAT_MS, LEASE_MS } from "./noteSaver";
+import { allSavers, HEARTBEAT_MS, LEASE_MS, tabId } from "./noteSaver";
 
 /** One note or Prompt Book page that has text waiting in this browser's outbox. */
 export interface WaitingText {
@@ -76,7 +76,12 @@ export function waitingOutboxes(now = Date.now()): WaitingText[] {
       const id = dot < 0 ? rest : rest.slice(0, dot);
       const owner = dot < 0 ? "legacy" : rest.slice(dot + 1);
       const beat = Number(ls.getItem(LIVE + owner) ?? 0);
-      if (owner !== "legacy" && now - beat < Math.max(LEASE_MS, HEARTBEAT_MS * 2)) continue; // a live tab holds its text itself
+      if (owner !== "legacy" && now - beat < Math.max(LEASE_MS, HEARTBEAT_MS * 2)) {
+        // a live tab holds its text itself. This tab too, but only while a saver here is on it: what an earlier load of this
+        // tab left (a reload while the page was deleted elsewhere) has no saver, and nobody else will mention it
+        const mine = owner === tabId() && !allSavers().some((s) => s.noteId === id);
+        if (!mine) continue;
+      }
       let entry: { pending?: Record<string, unknown>; label?: unknown } | null = null;
       try {
         entry = JSON.parse(ls.getItem(key) ?? "null");

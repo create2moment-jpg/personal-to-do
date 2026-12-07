@@ -13,16 +13,45 @@ const KEY = "ppos.bind";
 const FRAGMENT = /^#ppos-bind=([A-Za-z0-9_-]{20,200})$/;
 let memory = ""; // when localStorage is blocked the secret lives as long as this page
 
-/** Take the secret out of the address bar (`/#ppos-bind=…`) and remove it from the URL. Runs once, first. */
+let capturing: Promise<void> = Promise.resolve();
+/** Resolves once a secret taken from the address has been checked and stored or dropped. */
+export function bindSettled(): Promise<void> {
+  return capturing;
+}
+
+/** Does the server accept this secret for this browser's device cookie? (`/api/pair/status` with the candidate header.) */
+async function secretWorks(secret: string): Promise<boolean> {
+  try {
+    const res = await fetch("/api/pair/status", { cache: "no-store", headers: { "X-PPOS-Bind": secret } });
+    if (!res.ok) return false;
+    return ((await res.json()) as { bound?: boolean }).bound === true;
+  } catch {
+    return false;
+  }
+}
+
+/** Take the secret out of the address bar (`/#ppos-bind=…`) and remove it from the URL. Runs once, first.
+ *  A secret that is already stored is replaced only after the server has confirmed the new one, so a link from any
+ *  web page with a junk fragment can never sign this browser out. */
 export function captureBindFromUrl(): void {
   const m = FRAGMENT.exec(window.location.hash);
   if (!m) return;
-  setBind(m[1]!);
+  const candidate = m[1]!;
   try {
     window.history.replaceState(null, "", window.location.pathname + window.location.search);
   } catch {
-    /* the secret is stored; only the clean-up failed */
+    /* only the clean-up failed */
   }
+  if (!getBind()) {
+    setBind(candidate); // nothing to lose: a first pairing
+    return;
+  }
+  capturing = secretWorks(candidate).then((ok) => {
+    if (ok) {
+      setBind(candidate);
+      forgetSigned();
+    }
+  });
 }
 
 export function getBind(): string {

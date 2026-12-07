@@ -20,6 +20,40 @@ beforeEach(() => {
 });
 afterEach(() => vi.useRealTimers());
 
+describe("a copy the server refuses", () => {
+  it("is not retried on its own forever (cycle 8, M8-1), and 'Retry now' still tries again", async () => {
+    let tries = 0;
+    void keepUntilStored({
+      id: "refused",
+      scope: "s",
+      create: async () => {
+        tries++;
+        throw new Err(422);
+      },
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(tries).toBe(1);
+    retryKeeping("s");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(tries).toBe(2);
+  });
+  it("a busy or unreachable server still is", async () => {
+    let tries = 0;
+    void keepUntilStored({
+      id: "busy",
+      scope: "s2",
+      create: async () => {
+        tries++;
+        throw new Err(503);
+      },
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(tries).toBe(2);
+  });
+});
+
 describe("a copy that has to be stored", () => {
   it("is tried again, with the text kept, until it is stored", async () => {
     let tries = 0;

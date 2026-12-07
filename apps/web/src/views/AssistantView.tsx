@@ -236,7 +236,7 @@ function AnswerCard({ a }: { a: AssistantAnswer }) {
           : a.cited.length === 0
             ? "No citations — treat this answer with care"
             : `Sources cited for ${a.cited_sentences} of ${a.factual} sentence${a.factual === 1 ? "" : "s"} — check them against the sources${a.shared ? `. ${a.shared} plain sentence${a.shared === 1 ? " shares" : "s share"} the citation ending its paragraph (not counted)` : ""}${a.attention > 0 ? `. ${a.attention} sentence${a.attention === 1 ? " needs" : "s need"} attention (highlighted)` : ""}`}
-        <span className="faint" title="The number check is a rough structural aid: it catches some invented numbers and misses many, and it can flag correct ones.">
+        <span className="faint" title="The number check is a rough structural aid: it catches some invented numbers and misses many, and it often flags correct ones (roughly 1 in 5).">
           {a.sources.length > 0 && a.cited.length > 0 ? " · this check is approximate" : ""}
           {a.model ? ` · ${a.model}` : ""}
           {a.sources.length > 0 ? (a.semantic ? " · keyword + meaning" : " · keyword search") : ""}

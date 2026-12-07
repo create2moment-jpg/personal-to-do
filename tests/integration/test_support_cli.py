@@ -175,7 +175,7 @@ def test_pair_label_has_no_control_characters(
 ) -> None:
     from ppos.infrastructure.pairing import clean_label
 
-    assert clean_label("  QA   <b>laptop</b> \x1b[31mred\x07\u202e!") == "QA <b>laptop</b> [31mred!"
+    assert clean_label("  QA   <b>laptop</b> \x1b[31mred\x07\u202e!") == "QA <b>laptop</b> red!"
     data = _data(tmp_path)
     from ppos.infrastructure.config import Settings
 
@@ -185,11 +185,11 @@ def test_pair_label_has_no_control_characters(
 
     settings = Settings(local_data_dir=Path(data))
     label = redeem_pairing(settings, code)
-    assert label == "work[2J laptop"
+    assert label == "work laptop"
     Devices(settings).register(label=label)
     assert main(["--data-dir", data, "pair", "--list"]) == 0
     listed = capsys.readouterr().out
-    assert "\x1b" not in listed and "work[2J laptop" in listed
+    assert "\x1b" not in listed and "work laptop" in listed
 
 
 def test_installer_quotes_the_paths_it_prints_and_spots_pending_migrations() -> None:
@@ -209,3 +209,13 @@ def test_installer_quotes_the_paths_it_prints_and_spots_pending_migrations() -> 
     assert install.has_pending_migrations("schema:         v34, 2 pending\n")
     assert not install.has_pending_migrations("schema:         v36, 0 pending\n")
     assert not install.has_pending_migrations("database:       not created yet")
+
+
+def test_migrate_down_without_yes_refuses_before_writing_a_backup(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    data = _data(tmp_path)
+    capsys.readouterr()
+    assert main(["--data-dir", data, "migrate", "down"]) == 2
+    out = capsys.readouterr().out
+    assert "refusing to downgrade" in out and "backup written" not in out

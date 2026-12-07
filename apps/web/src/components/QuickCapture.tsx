@@ -103,7 +103,11 @@ function CaptureBody({ initial, onClose, onDraft, asking, onKeep }: { initial?: 
           ? `${r.task.title} → ${r.task.scheduled_date ? relativeDay(r.task.scheduled_date) : "Backlog"}`
           : `${r.kind === "idea" ? "Idea" : "Note"} saved`;
       if (r.meeting || r.series) invalidateTime(qc);
-      r.warnings.forEach((w) => toast.warning(w));
+      // say which task a warning is about, and start it with a capital
+      r.warnings.forEach((w) => {
+        const sentence = w.charAt(0).toUpperCase() + w.slice(1);
+        toast.warning(r.task ? `“${r.task.title}”: ${sentence}` : sentence);
+      });
       invalidateTasks(qc);
       void qc.invalidateQueries({ queryKey: ["notes"] });
       setText("");

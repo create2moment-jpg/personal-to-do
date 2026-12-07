@@ -474,6 +474,8 @@ export interface RestoreResult {
   restored_from: string | null;
   safety_backup: string;
   previous_data: string | null;
+  note?: string;
+  skipped?: string[];
   restore_epoch?: number;
 }
 

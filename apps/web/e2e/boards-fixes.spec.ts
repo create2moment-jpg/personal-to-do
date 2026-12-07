@@ -1010,3 +1010,124 @@ test("N7-2: a sticky added after the view was pushed far away is placed on the b
   await page.reload();
   await expect(page.locator(".b-sticky", { hasText: "typed far away" })).toHaveCount(1);
 });
+
+// ---- cycle 8
+
+test("NB8-1: a board made from the command menu keeps the 'deleted elsewhere' text when you leave it", async ({ page }) => {
+  await page.setViewportSize({ width: 1500, height: 950 });
+  await page.goto("/#/boards"); // the boards list is now cached
+  await expect(page.locator(".board-templates")).toBeVisible();
+  const name = `Retro ${Date.now().toString(36)}`;
+  await page.keyboard.press("Control+k");
+  await page.keyboard.type(`board ${name}`);
+  await page.waitForTimeout(600);
+  await page.keyboard.press("Enter");
+  await expect(canvas(page)).toBeVisible();
+  const id = boardId(page);
+  await seed(page, [wholeItem("s1", "sticky", 200, 200, 220, 140, "Action items"), wholeItem("s2", "sticky", 600, 200, 220, 140, "Other")]);
+  await page.locator("[data-item=s1]").dblclick();
+  await page.getByLabel("Edit text").press("End");
+  await page.keyboard.type(" + owners typed here");
+  await page.request.post(`/api/boards/${id}/changes`, { data: { upserts: [], deletes: ["s1"] } }); // another device deletes it
+  await clickAway(page);
+  await expect(page.getByText("This item was deleted on another tab or device")).toBeVisible({ timeout: 10_000 });
+  const stash = () => page.evaluate((b) => localStorage.getItem(`ppos-board-gone:${b}`), id);
+  expect(await stash()).toContain("owners typed here");
+  await page.getByRole("button", { name: /All boards/ }).first().click();
+  await expect(page.locator(".board-templates")).toBeVisible();
+  await page.waitForTimeout(3500); // the sweep has run against a fresh list by now
+  expect(await stash()).toContain("owners typed here");
+  // and it is offered again on the board
+  await page.goto(`/#/boards/${id}`);
+  await expect(page.getByText("This item was deleted on another tab or device")).toBeVisible({ timeout: 10_000 });
+});
+
+test("NB8-1: the stash of a board that really is gone is still swept, and only that one", async ({ page }) => {
+  await page.goto("/#/boards");
+  const made = await page.request.post("/api/boards", { data: { title: "Sweep keep", template: "blank" } });
+  const keep = ((await made.json()) as { id: string }).id;
+  await page.evaluate(
+    ([k]) => {
+      const row = JSON.stringify([{ at: Date.now(), item: { id: "x", kind: "sticky", x: 0, y: 0, w: 1, h: 1, z: 1, text: "kept", color: null, style: {}, ref_type: null, ref_id: null, from_id: null, to_id: null } }]);
+      localStorage.setItem(`ppos-board-gone:${k}`, row);
+      localStorage.setItem("ppos-board-gone:no-such-board", row);
+    },
+    [keep],
+  );
+  await page.reload();
+  await expect(page.locator(".board-templates")).toBeVisible();
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("ppos-board-gone:no-such-board")), { timeout: 10_000 }).toBeNull();
+  expect(await page.evaluate((k) => localStorage.getItem(`ppos-board-gone:${k}`), keep)).toContain("kept");
+});
+
+test("NB8-2: undo then redo of a delete while offline never removes text another device restored", async ({ context, page }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 1500, height: 950 });
+  await newBoard(page, "Redo delete");
+  await seed(page, [wholeItem("s1", "sticky", 200, 200, 220, 140, "S1"), wholeItem("s2", "sticky", 600, 200, 220, 140, "S2")]);
+  const other = await second(context, page, "[data-item=s1]"); // the device that typed
+  await freezePoll(other);
+  await page.locator("[data-item=s1]").focus();
+  await page.keyboard.press("Delete");
+  await expect.poll(async () => (await serverItems(page)).some((i) => i.id === "s1")).toBe(false);
+  await other.locator("[data-item=s1]").dblclick();
+  await other.getByLabel("Edit text").fill("S1 + important");
+  await clickAway(other);
+  await expect(other.getByText("This item was deleted on another tab or device")).toBeVisible({ timeout: 10_000 });
+  // the deleting tab loses its connection, the other one restores
+  await page.route("**/api/**", (route) => route.abort("internetdisconnected"));
+  await other.getByRole("button", { name: "Restore" }).click();
+  await expect.poll(async () => (await other.request.get(`/api/boards/${boardId(page)}`).then((r) => r.json()) as { items: Item[] }).items.map((i) => i.text).sort()).toEqual(["S1 + important", "S2"]);
+  await page.locator("[data-item=s2]").focus();
+  await page.keyboard.press("Control+z"); // undo the delete: s1 is back here (with the old text)
+  await page.waitForTimeout(2500);
+  await page.keyboard.press("Control+Shift+z"); // redo: deleted again, with no connection
+  await page.waitForTimeout(1500);
+  await page.unroute("**/api/**");
+  await expect(page.getByText(/Not deleted: changed on another tab/)).toBeVisible({ timeout: 30_000 });
+  expect((await serverItems(page)).map((i) => i.text).sort()).toEqual(["S1 + important", "S2"]);
+  await expect(page.locator("[data-item=s1]")).toBeVisible();
+});
+
+test("N8-2: Restore after a failed save and a reload does not make a second copy", async ({ context, page }) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1500, height: 950 });
+  await newBoard(page, "Restore twice");
+  await seed(page, [wholeItem("s1", "sticky", 200, 200, 220, 140, "S1"), wholeItem("s2", "sticky", 600, 200, 220, 140, "S2")]);
+  const other = await second(context, page, "[data-item=s1]");
+  await editedAfterDelete(page, other, "S1 + typed here");
+  // another device undid its delete: the item is back with its old text, so Restore keeps the typed text in a copy
+  await page.request.post(`/api/boards/${boardId(page)}/changes`, { data: { upserts: [wholeItem("s1", "sticky", 200, 200, 220, 140, "S1")], deletes: [] } });
+  await other.route("**/api/boards/*/changes", (route) => route.abort("connectionreset"));
+  await other.getByRole("button", { name: "Restore" }).click();
+  await expect(other.getByText("Not saved yet")).toBeVisible({ timeout: 15_000 });
+  // the choice is offered again, as the message says
+  await expect(other.getByRole("button", { name: "Restore" })).toBeVisible({ timeout: 10_000 });
+  await other.unroute("**/api/boards/*/changes");
+  await other.reload();
+  await expect(other.locator("[data-item=s2]")).toBeVisible();
+  await expect.poll(async () => (await serverItems(page)).filter((i) => i.text === "S1 + typed here").length, { timeout: 25_000 }).toBe(1);
+  const again = other.getByRole("button", { name: "Restore" });
+  if (await again.isVisible({ timeout: 4000 }).catch(() => false)) await again.click();
+  await other.waitForTimeout(4000);
+  expect((await serverItems(page)).filter((i) => i.text === "S1 + typed here")).toHaveLength(1);
+});
+
+test("N8-4: clicking the same spot of the minimap twice gives the same view", async ({ page }) => {
+  await page.setViewportSize({ width: 1500, height: 950 });
+  await newBoard(page, "Minimap steady");
+  await seed(page, [wholeItem("s1", "sticky", 100, 100, 200, 140, "A"), wholeItem("s2", "sticky", 2400, 1500, 200, 140, "B")]);
+  await page.reload();
+  const map = page.locator(".b-minimap");
+  await expect(map).toBeVisible();
+  const frame = () => page.locator(".b-minimap-view").getAttribute("x");
+  const box = (await map.boundingBox())!;
+  const at = { x: box.x + 10, y: box.y + box.height - 10 };
+  const seen: (string | null)[] = [];
+  for (let n = 0; n < 4; n++) {
+    await page.mouse.click(at.x, at.y);
+    await page.waitForTimeout(400);
+    seen.push(await frame());
+  }
+  expect(new Set(seen).size).toBe(1);
+});

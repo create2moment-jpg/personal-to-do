@@ -76,6 +76,10 @@ ITEM_FIELDS = (
 # A delete may carry the revision the editor last saw (``delete_bases``). If the item was saved
 # after that, the delete is refused and the current item is returned in ``kept`` (with the arrows
 # and comments that would have gone with it); nothing is wiped without the editor knowing.
+# A current client always sends ``delete_bases`` (possibly with fewer ids than ``deletes``): an
+# existing item without a base there is kept too, because that editor cannot have seen its
+# current revision. Only a request with no ``delete_bases`` at all (API scripts, old clients)
+# deletes unconditionally.
 # A patch with ``base`` for an item that no longer exists is reported in ``gone`` (deleted in
 # another tab): it is never re-created behind the user's back; the client offers to restore it.
 CONTENT_FIELDS = frozenset({"kind", "text", "ref_type", "ref_id", "from_id", "to_id"})
@@ -524,7 +528,7 @@ class BoardService:
             base_version = board.version
             existing = {i.id: i for i in self._items(uow, board)}
             before = dict(existing)
-            if lenient and delete_bases:
+            if lenient and delete_bases is not None:
                 deletes = self._refuse_stale_deletes(before, deletes, delete_bases, result)
             gone = set(deletes)
             for d in gone:
@@ -636,7 +640,11 @@ class BoardService:
                 attached.setdefault(str(end), []).append(i)
         asked = {d for d in deletes if d in before}
         kept = {
-            d for d in asked if d in bases and not _same_instant(before[d].updated_at, bases[d])
+            # no base for an item that exists: this editor never saw its current revision (an undo
+            # re-created it locally, or another device restored it): kept, never wiped silently
+            d
+            for d in asked
+            if d not in bases or not _same_instant(before[d].updated_at, bases[d])
         }
         changed = True
         while changed:

@@ -23,6 +23,8 @@ export interface PendingCopy {
   value: string;
   base: string;
   at: string;
+  /** Texts this browser sent whose outcome it never saw (a save in flight when the page closed). The server may hold one. */
+  sent?: string[];
 }
 
 export interface FieldSaverDeps {
@@ -37,12 +39,15 @@ export interface FieldSaverDeps {
   /** The server has `value` now. */
   onSaved?: (value: string) => void;
   /** Tell the person: a failure (with a retry) or a conflict that was resolved by keeping both texts. */
-  notify: (event: { kind: "error"; message: string; retry: () => void } | { kind: "conflict" } | { kind: "restored" } | { kind: "ok" }) => void;
+  notify: (event: { kind: "error"; message: string; retry: () => void; status?: number } | { kind: "conflict" } | { kind: "restored" } | { kind: "ok" }) => void;
   store?: FieldStore | null;
   now?: () => Date;
   debounceMs?: number;
   retryMs?: number;
+  /** Optional cap on automatic retries. Left out, retrying never gives up (the wait grows to `maxRetryMs`). */
   maxAutoRetries?: number;
+  /** Longest wait between automatic retries. */
+  maxRetryMs?: number;
 }
 
 export function errorStatus(e: unknown): number | undefined {
@@ -60,7 +65,9 @@ export function readPending(store: FieldStore | null | undefined, key: string): 
     const raw = store?.getItem(key);
     if (!raw) return null;
     const p = JSON.parse(raw) as Partial<PendingCopy>;
-    return typeof p.value === "string" && typeof p.base === "string" ? { value: p.value, base: p.base, at: p.at ?? "" } : null;
+    if (typeof p.value !== "string" || typeof p.base !== "string") return null;
+    const sent = Array.isArray(p.sent) ? p.sent.filter((x): x is string => typeof x === "string") : [];
+    return { value: p.value, base: p.base, at: p.at ?? "", sent };
   } catch {
     return null;
   }
@@ -77,6 +84,8 @@ export class FieldSaver {
   private inflight: Promise<void> | null = null;
   private autoRetries = 0;
   private closed = false;
+  /** Texts sent whose outcome is unknown: the server may hold one of them already. Newest last. */
+  private maybeSent: string[] = [];
 
   constructor(
     private d: FieldSaverDeps,
@@ -120,8 +129,12 @@ export class FieldSaver {
       this.clear();
       return false;
     }
+    this.maybeSent = p.sent ?? [];
+    // The server holds text this browser itself sent just before the page went away (a save that was in flight):
+    // that is ours, not another writer's. Build on it instead of treating the next save as a conflict.
     this.value = p.value;
-    this.base = p.base; // the text it was typed over: when the server moved on since, the save conflicts and both are kept
+    this.base = this.maybeSent.includes(server) ? server : p.base;
+    // the text it was typed over: when the server moved on since, the save conflicts and both are kept
     this.d.onValue(p.value);
     this.d.notify({ kind: "restored" });
     void this.flush();
@@ -143,6 +156,7 @@ export class FieldSaver {
     }
     const sending = this.value;
     const base = this.base;
+    this.noteSent(sending);
     this.inflight = this.attempt(sending, base, unloading).finally(() => {
       this.inflight = null;
     });
@@ -170,11 +184,19 @@ export class FieldSaver {
       if (unloading) return; // the copy in storage is sent again when the page is back or reopened
       this.failing = true;
       this.shownError = true;
+      const status = errorStatus(e);
       const message = e instanceof Error ? e.message : "the save failed";
-      this.d.notify({ kind: "error", message, retry: () => void this.retry() });
-      if (!this.closed && !unloading && this.autoRetries < (this.d.maxAutoRetries ?? 4)) {
+      this.d.notify({ kind: "error", message, retry: () => void this.retry(), status });
+      // 404/422: the field cannot take the text at all (deleted, or finalized): retrying cannot help, the person decides
+      const hopeless = status === 404 || status === 422;
+      const cap = this.d.maxAutoRetries;
+      if (!this.closed && !hopeless && (cap === undefined || this.autoRetries < cap)) {
         this.autoRetries += 1;
-        this.retryTimer = setTimeout(() => void this.retry(), (this.d.retryMs ?? 4000) * this.autoRetries);
+        const wait = Math.min((this.d.retryMs ?? 4000) * this.autoRetries, this.d.maxRetryMs ?? 60_000);
+        this.retryTimer = setTimeout(() => {
+          this.failing = false;
+          void this.flush();
+        }, wait);
       }
       return;
     }
@@ -183,6 +205,7 @@ export class FieldSaver {
     this.failing = false;
     this.autoRetries = 0;
     this.base = value;
+    this.maybeSent = [];
     if (this.value === value) this.clear();
     else this.persist();
     this.d.onSaved?.(value);
@@ -199,6 +222,10 @@ export class FieldSaver {
       return;
     }
     this.failing = false;
+    if (server !== mine && this.maybeSent.includes(server)) {
+      this.base = server; // an earlier send of ours reached the server: not a conflict, build on it
+      return;
+    }
     if (server === mine) {
       this.base = server; // the other side saved the very same text
       if (this.value === mine) this.clear();
@@ -214,14 +241,26 @@ export class FieldSaver {
     // the merged text is saved right after (based on what the server has): flush() loops on `value !== base`
   }
 
-  private async retry(): Promise<void> {
+  /** Send again now (the Retry button, or the browser is back online). */
+  async retry(): Promise<void> {
     this.failing = false;
+    this.autoRetries = 0;
     await this.flush();
+  }
+
+  /** The browser came back online (or the tab came back): send what is waiting, if a save had failed. */
+  resume(): void {
+    if (this.failing && !this.closed && this.value !== this.base) void this.retry();
+  }
+
+  private noteSent(v: string): void {
+    this.maybeSent = [...this.maybeSent.filter((x) => x !== v), v].slice(-4);
+    this.persist();
   }
 
   private persist(): void {
     try {
-      this.d.store?.setItem(this.d.key, JSON.stringify({ value: this.value, base: this.base, at: (this.d.now ?? (() => new Date()))().toISOString() } satisfies PendingCopy));
+      this.d.store?.setItem(this.d.key, JSON.stringify({ value: this.value, base: this.base, at: (this.d.now ?? (() => new Date()))().toISOString(), sent: this.maybeSent } satisfies PendingCopy));
     } catch {
       /* storage blocked or full: the text is still on screen and the server gets it */
     }

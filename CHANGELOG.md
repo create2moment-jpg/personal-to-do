@@ -19,6 +19,30 @@ migrations (`ppos migrate up`); a backup is taken first.
   from the app's own origin and once per browser). Opening a new `ppos pair` link in a paired browser keeps its device and
   issues a fresh secret. `ppos pair --list` marks browsers that are not confirmed yet.
 
+### Fixed (cycle 8, boards and product)
+- **Leaving a board no longer erases the "deleted elsewhere" text kept for it.** The clean-up of kept text ran against the
+  boards list as the page had cached it, so a board made with the command menu ("board Retro") or opened from a link looked
+  "deleted" and its kept text was removed at once, right after the message said leaving keeps it. The clean-up now runs only
+  after a fresh list from the server, removes a board's text only when that board really answers "not found", and never
+  touches a board this page has had open. The command menu also refreshes the boards list after it makes a board.
+- **A delete the editor has not seen the item for is refused, not applied.** A delete sent with no revision for an item that
+  exists (undo, then redo of a delete while offline) removed text another device had just restored, with no message anywhere.
+  The server now keeps such an item and returns it in `kept` ("Not deleted: changed on another tab") whenever the request
+  has a `delete_bases` field and no entry for the id; the browser always sends one and remembers the revision of what it
+  deleted, so undo and redo of a delete, online or offline, are guarded. (A request with no `delete_bases` field at all,
+  such as a script, still deletes without a check.)
+- **A link with a made-up `#ppos-bind=` can no longer sign this browser out.** A secret in the address replaces a stored one
+  only after the server confirms it for this browser (`/api/pair/status`); otherwise the old one stays and the fragment is
+  dropped.
+- **Restore after a failed save, a reload and Restore again no longer makes a second copy** (it checks for a copy with the
+  same text already on the board), and after a failed save the Restore / Discard choice is shown again, as the message says.
+- **Minimap:** clicking or dragging goes to a fixed place on the board (the map is framed on the items only), so clicking the
+  same spot twice gives the same view; before, each click moved the view farther away.
+- **People, dark theme:** upcoming and skipped meeting rows have readable contrast.
+- `ppos pair --label` removes whole escape sequences (no "[31m" left over); `ppos doctor` names a command that works when
+  `ppos` is not on the PATH; `ppos migrate down` without `--yes` refuses before it writes a backup; the app shows
+  "Opening Personal OS..." instead of a blank page while it checks the pairing.
+
 ### Fixed (cycle 7, boards and product)
 - **Restore (the "deleted on another tab or device" choice) never does nothing and never throws your text away.**
   - If the item is back already (another device pressed Undo, or both devices pressed Restore), what you typed is kept in a
@@ -27,7 +51,8 @@ migrations (`ppos migrate up`); a backup is taken first.
     arrow's label) in the middle of the view, and the message says so.
   - What is "back" is decided from the server's current board, not from what this tab last saw.
   - The saved copy in this browser is cleared only after the server has the text. If the save fails it stays, a message says
-    so, the save is sent again by itself, and choosing Restore again never makes a second copy.
+    so, the save is sent again by itself. (Cycle 7 claimed that choosing Restore again never makes a second copy; that held only until the page was reloaded, and
+    the choice was not shown again until then. Both are fixed in cycle 8.)
   - The choice has no close (X) button: the only ways out are Restore, Discard, or leaving the board (it is offered again
     next time, and announced to screen readers each time it reappears).
 - **Redo and undo of text** that differs from what is stored, shorter or longer, goes through the three-way merge: a clash
@@ -47,6 +72,21 @@ migrations (`ppos migrate up`); a backup is taken first.
 - **The old unscoped `ppos_device` cookie is no longer accepted on API calls** (it is sent to every port on this host).
   Loading the app page still swaps it for this install's own cookie, so a browser paired long ago stays signed in.
 - **CI** runs with a read-only token (`permissions: contents: read`); People's "Role" input shows a visible focus ring.
+
+### Fixed (cycle 8, notes and Prompt Book)
+
+- A page whose chapter or section was deleted in another tab can save its text again. "Restore page" brings the page back together with its chapter or section; "Save as new page", the copy made when you leave, and the recovered copies go to the top of the book when their chapter is gone, instead of failing with "target does not exist" and trying again for ever. A copy that the server refuses is no longer retried on its own; the page says so and keeps the text, with "Retry now".
+- The start-up notice says "in the trash" (and names the chapter) for a page that was deleted with its chapter, instead of "no longer exists".
+- Text typed into an open page while its chapter or section was being deleted is kept: Undo puts it back, and it waits in this browser until then.
+- An emoji near the 300-character title limit no longer blocks every save of a page. Titles are counted and cut by character, never in the middle of an emoji, and a pasted title that is too long says it was cut. The server answers a clear "half an emoji" refusal instead of an internal error when text has a broken character.
+- Reloading a Prompt Book page that was deleted elsewhere shows "This page was deleted" with the text you typed and Restore page / Save as new page, instead of silently opening page 1.
+- Prompt Book messages say "page" instead of "note", and a failed Restore page tells you whether the page is back or gone for good.
+- "Keep mine as a copy" pressed twice after a lost connection makes one copy.
+- The "Improve with AI" panel shows the model name as soon as it opens.
+- Deleting a chapter or section asks first and says how many pages go with it; its button no longer looks like the "Deleted pages" button, and Undo returns you to the page you had open.
+- A page deleted elsewhere is checked quietly, with no stream of "not found" errors in the browser console.
+- A note keeps the text it was created with as a version in History, even when you edit it within the first two minutes.
+- The star rating of a page can be cleared by choosing the same star again (or Backspace), and the stars work as one group with the arrow keys.
 
 ### Fixed (cycle 7, notes and Prompt Book)
 - **A long Prompt Book title no longer blocks saving.** The title field stops at 300 characters, a longer one (from a paste or
@@ -69,6 +109,40 @@ migrations (`ppos migrate up`); a backup is taken first.
   "3 of 5 stars" in a "Prompt rating" group.
 - Not changed: HTML blocks still offer "Convert to rich text" (it explains what would be lost); the "created" version of a note
   can still be replaced by edits in the first two minutes.
+
+### Fixed (cycle 8, work and AI)
+
+- **Finalizing a review no longer drops the last words you typed.** Finalize first saves every section and waits for it. If a section cannot be saved (the server is busy, you are offline) the review is not finalized, and a message names the section. If another device finalized the review while you were typing, the text you typed stays on screen and in this browser, and the message says "reopen the review to save it" with a Reopen button instead of a Retry that could never work.
+- **No false "changed elsewhere" after a reload during a save.** If you reload while your own save is on its way, the text that save carried is recognised as yours; you do not get a duplicated "Conflict copy".
+- **Saving keeps trying.** A text that could not be saved is tried again for as long as it takes (the pauses grow to a minute), and sent at once when the browser is back online or you return to the tab. The toast says so.
+- **The "saved" message is clean.** After a failed save, the error message goes away and a short "saved" message replaces it, with no leftover "sent again" or Retry. Error messages say "you're offline, or Personal OS isn't running" instead of "Failed to fetch", and the "were changed elsewhere" wording is grammatical.
+- **Backups no longer silently leave out a folder they cannot open.** An unreadable sub-folder in Documents, Notes and the like now stops the backup with the folder's name, as an unreadable file already did, instead of producing a "verified" backup with files missing.
+- **Restoring an older backup on a drive or volume root works.** Backups made by an earlier version could contain things like `.Trash-0` or `lost+found`. A restore now brings back only Personal OS's own items, leaves those out, and tells you which ones. The app's own `restore-epoch` file is no longer listed as "not part of Personal OS".
+- **The AI number check understands more phrasings.** "Fifty thousand dollars", "4 thousand euros", "2.5 million" and "two hundred and fifty thousand" equal the figure in your records, and a date range such as "15 to 17 March 2027" or "March 15-17" is read as two dates. The check is still approximate: it misses some invented numbers and often flags correct ones (about 1 in 5), and the tooltip now says so.
+- **Calendar attendees with full names link to People.** "Priya Sharma" or `priya.sharma@...` links to the person you stored as "Priya", but only when she is the only Priya in People; anything ambiguous links nobody and nobody is created.
+- **Smaller:** Writing help no longer treats the ordinary words "sat", "sun", "wed" and "mon" as weekdays, and no longer warns when "about" becomes "around" or "roughly"; backup rows show seconds so backups made in the same minute can be told apart.
+
+### Fixed (cycle 8, planning)
+- **"Roll unfinished to next week" can no longer be run twice by accident.** The button (and Today's) waits while the roll
+  is in progress. A roll-over that would change nothing now writes nothing: no "Nothing moved" toast with a deadline warning
+  and an Undo, and the real Undo stays exact. The button says "this week" when you browse an old week, the "start times
+  cleared" count no longer includes tasks that kept theirs, and a successful Undo says "Put back N tasks".
+- **A late Undo never overwrites a start time or reorder made since.** Every change to a task (a reorder on the Board, a
+  start time, a position) now counts as "changed since", so Undo leaves it alone.
+- **A routine planned for the first time through a time slot** (for example ⌘K "move X to tue 10am") keeps its repeat date,
+  like every other way of planning it.
+- **Today's "Roll unfinished to …" respects deadlines like the week one:** a task due before the new day lands on its due day
+  when that is still ahead, or stays put when it is due today or overdue, and the toast says so. Its **Undo is now a server
+  action** with the same "changed since, left as it is" protection.
+- **Screen readers:** during a keyboard drag (Today, Week, Board) the announcements use the task's title and the day's name
+  ("Tuesday 8 December"), not ids and ISO dates.
+- Polish: **"Plan <deadline> instead"** keeps the start time when it still fits, offers Undo, and is not offered for a
+  deadline that has passed. The Undo endpoint refuses impossible states (a finished task, a planned task without a day)
+  and both roll-overs and their Undo are written to the activity log. A start time sent together with "unschedule" or
+  "backlog" is refused instead of silently dropped, and an empty planning PATCH no longer moves the task to the end of its
+  day. The late-plan warning after capture names the task and starts with a capital letter, and "Lunch at 12 with Sam" is
+  flagged as an unread time (while "Look at 3 options" is not).
+- Not changed: a deadline already in the past typed without a day (`due:yesterday`) is still not flagged in capture.
 
 ### Fixed (cycle 7, planning)
 - **Undo of "Roll unfinished to next week" is a server action** (`POST /api/weeks/roll-over/undo`; the roll-over answer

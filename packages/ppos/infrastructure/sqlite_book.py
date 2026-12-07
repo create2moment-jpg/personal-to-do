@@ -188,6 +188,32 @@ class SqliteBookRepository:
             for r in rows
         ]
 
+    def trash_holding(self, node_id: str) -> dict[str, str] | None:
+        """Where a deleted node is: in the trash itself, or inside a deleted chapter or section (the
+        outermost trashed one is its ``root``). None when no trash entry holds it."""
+        row = self._c.execute(
+            "SELECT id, book_id, kind, title FROM book_trash WHERE id = ?", (node_id,)
+        ).fetchone()
+        if row is not None:
+            return {
+                "id": row["id"], "book_id": row["book_id"], "kind": row["kind"], "title": row["title"],
+                "root_id": row["id"], "root_kind": row["kind"], "root_title": row["title"],
+            }  # fmt: skip
+        like = "%" + json.dumps(node_id).replace("%", "\\%").replace("_", "\\_") + "%"
+        for r in self._c.execute(
+            "SELECT id, book_id, kind, title, payload FROM book_trash"
+            " WHERE payload LIKE ? ESCAPE '\\' ORDER BY deleted_at DESC",
+            (like,),
+        ):
+            for rec in json.loads(r["payload"])["nodes"]:
+                if rec["id"] == node_id:
+                    return {
+                        "id": node_id, "book_id": r["book_id"], "kind": rec["kind"],
+                        "title": rec["title"], "root_id": r["id"], "root_kind": r["kind"],
+                        "root_title": r["title"],
+                    }  # fmt: skip
+        return None
+
     def untrash_node(self, node_id: str) -> str | None:
         """Put a trashed node (with its children and versions) back under its ids. Returns the book id,
         or None when it is not in the trash. A parent that no longer exists means the node comes back at the top."""

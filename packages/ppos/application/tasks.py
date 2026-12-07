@@ -231,6 +231,7 @@ class TaskService:
             before = {"status": task.status.value, "scheduled_date": str(task.scheduled_date)}
             was_unplanned = task.scheduled_date is None
             before_start = task.timebox_start
+            before_slot = (task.status, task.scheduled_date)
             if unschedule:
                 task.schedule(None, now)
             elif scheduled_date is not None:
@@ -260,8 +261,11 @@ class TaskService:
                 task.timebox_start = start if task.scheduled_date is not None else None
             if position is not None:
                 task.position = position
-            else:
+            elif (task.status, task.scheduled_date) != before_slot:
+                # only a task that changed column goes to the end of its new one; a write that
+                # leaves it where it is (a start time, a no-op) keeps its place
                 task.position = uow.tasks.max_position(task.status, task.scheduled_date) + 1
+            task.updated_at = now  # every write counts: a late roll-over Undo must see it
             start_before = before_start
             uow.tasks.update(task)
             if spawn:

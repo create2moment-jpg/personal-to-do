@@ -131,4 +131,71 @@ describe("FieldSaver", () => {
     expect(s.startsWith("server\n")).toBe(true);
     expect(s.endsWith("\nmine")).toBe(true);
   });
+
+  it("B8-2: a reload while our own save was in flight is not a conflict", async () => {
+    const t = setup("Ask");
+    // the save of "Ask" reached the server; the page went away before the answer, with " more" typed after it
+    t.store.setItem("k", JSON.stringify({ value: "Ask more", base: "", at: "", sent: ["Ask"] }));
+    expect(t.saver.recover("Ask")).toBe(true);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(t.server()).toBe("Ask more");
+    expect(t.events).toEqual(["restored"]);
+    expect(t.events).not.toContain("conflict");
+  });
+
+  it("B8-2: the same holds without a reload (an earlier send that looked failed had landed)", async () => {
+    const t = setup("", [() => { throw new Err(0, "Failed to fetch"); }]);
+    t.saver.change("one");
+    await vi.advanceTimersByTimeAsync(700);
+    expect(t.events).toEqual(["error"]);
+    t.setServer("one"); // the first send had in fact arrived
+    t.saver.change("one two");
+    await vi.advanceTimersByTimeAsync(700);
+    expect(t.server()).toBe("one two");
+    expect(t.events).not.toContain("conflict");
+  });
+
+  it("B8-4: retries never give up, with a capped wait, and resumes when the browser is back online", async () => {
+    let up = false;
+    const t = setup("", []);
+    const d = (t.saver as unknown as { d: { send: (...a: unknown[]) => Promise<unknown> } }).d;
+    const real = d.send;
+    d.send = async (...a) => {
+      if (!up) throw new Err(0, "Failed to fetch");
+      return real(...a);
+    };
+    t.saver.change("offline words");
+    await vi.advanceTimersByTimeAsync(700);
+    await vi.advanceTimersByTimeAsync(10 * 60_000); // ten minutes of failures, still trying
+    expect(t.events.filter((e) => e === "error").length).toBeGreaterThan(8);
+    up = true;
+    t.saver.resume(); // the `online` event
+    await vi.advanceTimersByTimeAsync(10);
+    expect(t.server()).toBe("offline words");
+    expect(t.events.at(-1)).toBe("ok");
+  });
+
+  it("B8-1/P8-f: a refused (422) or deleted (404) field is not retried; Retry sends it once reopened", async () => {
+    let final = true;
+    const t = setup("", []);
+    const d = (t.saver as unknown as { d: { send: (...a: unknown[]) => Promise<unknown> } }).d;
+    const real = d.send;
+    const statuses: (number | undefined)[] = [];
+    d.send = async (...a) => {
+      if (final) throw new Err(422, "reopen the review to edit it");
+      return real(...a);
+    };
+    (t.saver as unknown as { d: { notify: (e: { kind: string; status?: number }) => void } }).d.notify = (e) => {
+      t.events.push(e.kind);
+      statuses.push(e.status);
+    };
+    t.saver.change("late words");
+    await vi.advanceTimersByTimeAsync(700);
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(statuses).toEqual([422]); // one failure, no automatic retries
+    expect(t.saver.failing).toBe(true);
+    final = false;
+    await t.saver.retry();
+    expect(t.server()).toBe("late words");
+  });
 });

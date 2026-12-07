@@ -156,6 +156,17 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         code = next((c for t, c in _STATUS.items() if isinstance(exc, t)), 400)
         return JSONResponse({"detail": str(exc), "error": type(exc).__name__}, status_code=code)
 
+    @app.exception_handler(UnicodeEncodeError)
+    async def _broken_text(_: Request, exc: UnicodeEncodeError) -> JSONResponse:
+        # a lone half of an emoji (a surrogate) cannot be stored as text: a clear refusal, not a 500
+        return JSONResponse(
+            {
+                "detail": "The text has half an emoji: remove it and save again",
+                "error": "ValidationError",
+            },
+            status_code=422,
+        )
+
     @app.middleware("http")
     async def _timing(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]

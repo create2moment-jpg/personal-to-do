@@ -1023,3 +1023,179 @@ test("NEW7-8 Undo of a ⌘K deadline change keeps the task's place in its day", 
   expect((await getTask(page, a.id)).position).toBe(pos);
   expect((await page.request.patch(`/api/tasks/${a.id}`, { data: { scheduled_date: null } })).status()).toBe(422);
 });
+
+// ---------------------------------------------------------------------------------------------
+// Cycle 8
+// ---------------------------------------------------------------------------------------------
+const mondayOfIso = (iso: string) => addDaysIso(iso, -((new Date(`${iso}T12:00:00Z`).getUTCDay() + 6) % 7));
+
+test("NEW8-1/8 a roll-over in flight disables the button; a second one moves nothing and the first Undo stays exact", async ({ page }) => {
+  const today = await workspaceToday(page);
+  const weeks = 10 + Math.floor(Math.random() * 15); // a week nothing else lives in
+  const monday = addDaysIso(mondayOfIso(today), weeks * 7);
+  const held = await makeTask(page, `Held ${uid()}`, { scheduled_date: addDaysIso(monday, 4), due_date: addDaysIso(monday, 5) });
+  const plain = await makeTask(page, `Plain ${uid()}`, { scheduled_date: addDaysIso(monday, 4) });
+  await open(page, "week");
+  const next = page.getByRole("button", { name: "Next week", exact: true });
+  for (let i = 0; i < weeks; i++) await next.click();
+  await expect(taskCard(page, plain.id)).toBeVisible();
+  let calls = 0;
+  await page.route("**/api/weeks/*/roll-over", async (route) => {
+    calls++;
+    await new Promise((r) => setTimeout(r, 900));
+    await route.continue();
+  });
+  const roll = page.getByRole("button", { name: "Roll unfinished to next week" });
+  await roll.click();
+  await expect(roll).toBeDisabled();
+  await roll.click({ force: true, timeout: 500 }).catch(() => undefined);
+  const toast = page.locator("[data-sonner-toast]", { hasText: /Moved/ });
+  await expect(toast).toBeVisible();
+  expect(calls).toBe(1);
+  await expect(roll).toBeEnabled();
+  expect((await getTask(page, held.id)).scheduled_date).toBe(addDaysIso(monday, 5));
+  // asking again (a second tab, a late click) changes nothing and offers no Undo
+  const again = (await (await page.request.post(`/api/weeks/${monday}/roll-over`)).json()) as { moved: number; held: number; undo: unknown[] };
+  expect(again).toMatchObject({ moved: 0, held: 0, undo: [] });
+  await page.unroute("**/api/weeks/*/roll-over");
+  await roll.click();
+  await expect(page.locator("[data-sonner-toast]", { hasText: "Nothing to roll over" })).toBeVisible();
+  // the first Undo is exact and confirms
+  await toast.getByRole("button", { name: "Undo" }).click();
+  await expect(page.locator("[data-sonner-toast]", { hasText: /Put back \d+ tasks/ })).toBeVisible();
+  expect((await getTask(page, held.id)).scheduled_date).toBe(addDaysIso(monday, 4));
+  expect((await getTask(page, plain.id)).scheduled_date).toBe(addDaysIso(monday, 4));
+});
+
+test("NEW8-8 an old week's button says where it rolls to", async ({ page }) => {
+  await open(page, "week");
+  await expect(page.getByRole("button", { name: "Roll unfinished to next week" })).toBeVisible();
+  await page.getByRole("button", { name: "Previous week", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Roll unfinished to this week" })).toBeVisible();
+});
+
+test("NEW8-2 every task write bumps updated_at, so a late Undo skips it", async ({ page }) => {
+  const today = await workspaceToday(page);
+  const monday = addDaysIso(mondayOfIso(today), 7 * (60 + Math.floor(Math.random() * 40)));
+  const g = await makeTask(page, `Stamp ${uid()}`, { scheduled_date: addDaysIso(monday, 2) });
+  const roll = (await (await page.request.post(`/api/weeks/${monday}/roll-over`)).json()) as { undo: unknown[] };
+  await page.waitForTimeout(30);
+  const before = (await getTask(page, g.id)).updated_at;
+  await page.waitForTimeout(30);
+  expect((await page.request.patch(`/api/tasks/${g.id}`, { data: { timebox_start: "09:00" } })).ok()).toBeTruthy();
+  expect((await getTask(page, g.id)).updated_at).not.toBe(before);
+  const undo = (await (await page.request.post("/api/weeks/roll-over/undo", { data: { items: roll.undo } })).json()) as { restored: number; skipped: number };
+  expect(undo).toEqual({ restored: 0, skipped: 1 });
+  expect((await getTask(page, g.id)).timebox_start).toBe("09:00");
+});
+
+test("NEW8-3 a routine first planned by a time slot gets its repeat date", async ({ page }) => {
+  const today = await workspaceToday(page);
+  const day = addDaysIso(today, 3);
+  const r = await makeTask(page, `Biweekly ${uid()}`, { recurrence: "FREQ=WEEKLY;INTERVAL=2" });
+  expect((await getTask(page, r.id)).repeat_anchor).toBeNull();
+  expect((await page.request.put(`/api/tasks/${r.id}/timebox`, { data: { day, start: "10:00" } })).ok()).toBeTruthy();
+  expect((await getTask(page, r.id)).repeat_anchor).toBe(day);
+});
+
+test("NEW8-4/5 Today's roll-over keeps deadlines, and its Undo is the server one", async ({ page }) => {
+  const today = await workspaceToday(page);
+  const day = addDaysIso(today, 200 + Math.floor(Math.random() * 300)); // a day with nothing else on it
+  const late = await makeTask(page, `Due today ${uid()}`, { scheduled_date: day, due_date: day });
+  const moved = await makeTask(page, `Moves ${uid()}`, { scheduled_date: day });
+  const changed = await makeTask(page, `Changes ${uid()}`, { scheduled_date: day });
+  await open(page, `today/${day}`);
+  let calls = 0;
+  await page.route("**/api/days/*/roll-over", async (route) => {
+    calls++;
+    await new Promise((r) => setTimeout(r, 800));
+    await route.continue();
+  });
+  const roll = page.getByRole("button", { name: /Roll unfinished to/ });
+  await roll.click();
+  await expect(roll).toBeDisabled();
+  const toast = page.locator("[data-sonner-toast]", { hasText: /Moved 2 tasks/ });
+  await expect(toast).toBeVisible();
+  await expect(toast).toContainText("would pass its deadline");
+  expect(calls).toBe(1);
+  expect((await getTask(page, late.id)).scheduled_date).toBe(day);
+  expect((await getTask(page, moved.id)).scheduled_date).not.toBe(day);
+  // completed from elsewhere since: Undo leaves it done and puts the other back
+  await page.request.post(`/api/tasks/${changed.id}/move`, { data: { status: "done" } });
+  await toast.getByRole("button", { name: "Undo" }).click();
+  await expect(page.locator("[data-sonner-toast]", { hasText: "changed since" })).toContainText("1 task changed since, left as it is");
+  expect((await getTask(page, changed.id)).status).toBe("done");
+  expect((await getTask(page, moved.id)).scheduled_date).toBe(day);
+});
+
+test("NEW8-6 a keyboard drag is announced with the task's title and a day name", async ({ page }) => {
+  const today = await workspaceToday(page);
+  const t = await makeTask(page, `Announce ${uid()}`, { scheduled_date: today });
+  await open(page, "week");
+  await taskCard(page, t.id).focus();
+  await page.keyboard.press("Space");
+  await page.keyboard.press("ArrowRight");
+  const live = page.locator('[id^="DndLiveRegion"]');
+  await expect(live).toContainText(t.title);
+  const text = (await live.textContent()) ?? "";
+  expect(text).not.toMatch(/\d{4}-\d{2}-\d{2}/);
+  expect(text).not.toMatch(/[0-9a-f]{32}/);
+  expect(text).toMatch(/Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday|Backlog/);
+  await page.keyboard.press("Escape");
+});
+
+test("NEW8-7 Plan <due> instead keeps the start time, offers Undo and never plans into the past", async ({ page }) => {
+  const today = await workspaceToday(page);
+  const t = await makeTask(page, `Late ${uid()}`, { scheduled_date: addDaysIso(today, 3), due_date: addDaysIso(today, 1) });
+  await page.request.put(`/api/tasks/${t.id}/timebox`, { data: { day: addDaysIso(today, 3), start: "09:00" } });
+  await open(page, "upcoming");
+  await page.getByText(t.title).first().click();
+  const warn = page.locator(".plan-warning");
+  await warn.getByRole("button", { name: /Plan .* instead/ }).click();
+  await expect.poll(async () => (await getTask(page, t.id)).scheduled_date).toBe(addDaysIso(today, 1));
+  expect((await getTask(page, t.id)).timebox_start).toBe("09:00");
+  const toast = page.locator("[data-sonner-toast]", { hasText: /Planned for/ });
+  await toast.getByRole("button", { name: "Undo" }).click();
+  await expect.poll(async () => (await getTask(page, t.id)).scheduled_date).toBe(addDaysIso(today, 3));
+  expect((await getTask(page, t.id)).timebox_start).toBe("09:00");
+  // a deadline that has gone is not offered as a day to plan
+  const old = await makeTask(page, `Gone ${uid()}`, { scheduled_date: addDaysIso(today, 4), due_date: addDaysIso(today, -3) });
+  await page.keyboard.press("Escape");
+  await page.reload(); // the days seen a moment ago are cached: load them again with the new task
+  await open(page, "upcoming");
+  await page.getByText(old.title).first().click();
+  await expect(page.locator(".plan-warning")).toContainText("That day has passed");
+  await expect(page.locator(".plan-warning").getByRole("button")).toHaveCount(0);
+});
+
+test("NEW8-9 PATCH refuses a start time that would be dropped, and a no-op keeps the place", async ({ page }) => {
+  const today = await workspaceToday(page);
+  const a = await makeTask(page, `Edge ${uid()}`, { scheduled_date: today });
+  const bad = await page.request.patch(`/api/tasks/${a.id}`, { data: { timebox_start: "09:00", unschedule: true } });
+  expect(bad.status()).toBe(422);
+  const pos = (await getTask(page, a.id)).position;
+  expect((await page.request.patch(`/api/tasks/${a.id}`, { data: { unschedule: false } })).ok()).toBeTruthy();
+  expect((await getTask(page, a.id)).position).toBe(pos);
+  const undo = await page.request.post("/api/weeks/roll-over/undo", {
+    data: { items: [{ id: a.id, status: "done", scheduled_date: today, position: 1, stamp: new Date().toISOString() }] },
+  });
+  expect(undo.status()).toBe(422);
+});
+
+test("NEW8-10 the late-plan warning names the task and starts with a capital", async ({ page }) => {
+  await open(page, "backlog");
+  await page.keyboard.press("c");
+  const title = `Ship ${uid()}`;
+  await page.locator(".capture-input").fill(`${title} @tomorrow due:today`);
+  await page.keyboard.press("Enter");
+  const toast = page.locator("[data-sonner-toast]", { hasText: "Planned after its deadline" });
+  await expect(toast).toBeVisible();
+  await expect(toast).toContainText(`“${title}”`);
+  await open(page, "backlog");
+  await page.keyboard.press("c");
+  await page.locator(".capture-input").fill(`Lunch ${uid()} at 12 with Sam`);
+  await expect(page.locator(".capture-preview")).toContainText("didn’t understand “at 12”");
+  await page.locator(".capture-input").fill(`Look ${uid()} at 3 options`);
+  await expect(page.locator(".capture-preview")).not.toContainText("didn’t understand");
+  await page.keyboard.press("Escape");
+});

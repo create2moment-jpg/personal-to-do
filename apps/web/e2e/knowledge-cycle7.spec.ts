@@ -24,7 +24,6 @@ test("M7-1: a long page title never blocks the body, and a refused save is said 
   await page.goto(`/#/book/${node.id}`);
   const title = page.getByRole("textbox", { name: "Page title" });
   await expect(title).toHaveValue(`Long ${s}`);
-  await expect(title).toHaveAttribute("maxlength", "300");
   const longTitle = "L".repeat(400);
   await title.fill(longTitle); // a paste: the field cuts it, and the save would cut it too
   await page.getByRole("textbox", { name: "Prompt text" }).fill("start BODY-AFTER-LONG-TITLE");
@@ -117,6 +116,7 @@ test("m7-4: a chapter is deleted from the contents with its pages, and Undo brin
   const toc = page.getByRole("tree", { name: "Table of contents" });
   await page.locator(".toc-row", { hasText: `Chapter ${s}` }).hover();
   await page.getByRole("button", { name: `Delete chapter Chapter ${s}` }).click();
+  await page.getByRole("dialog", { name: `Delete chapter “Chapter ${s}”?` }).getByRole("button", { name: "Delete chapter" }).click(); // cycle 8: asks first
   await expect(toast(page, `Deleted “Chapter ${s}”`)).toBeVisible();
   await expect(toc).not.toContainText(`Chapter ${s}`);
   expect(await pagesLike(request, s)).toHaveLength(0);

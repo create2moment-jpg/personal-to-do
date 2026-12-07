@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
-from datetime import date, timedelta
+from datetime import date, timedelta, timezone
 from typing import Any
 
 from ppos.application.ports import TaskQuery, UnitOfWorkFactory
@@ -35,6 +35,16 @@ class TodayView:
     # Open tasks due this day (or, for today and earlier, already past due) that are planned for
     # another day: a deadline must show on its own day wherever the work was scheduled.
     due_elsewhere: list[Task] = field(default_factory=list)
+
+
+@dataclass
+class DayRollOver:
+    target: date
+    tasks: list[Task] = field(default_factory=list)  # the ones that changed day
+    moved: int = 0  # landed on ``target``
+    held: int = 0  # landed on their (earlier) due day instead of passing it
+    past_due: int = 0  # would have passed their deadline (held ones plus those left where they are)
+    undo: list[dict[str, Any]] = field(default_factory=list)
 
 
 def next_workday(day: date, workdays: list[int]) -> date:
@@ -184,32 +194,66 @@ class DayService:
         }
 
     def roll_over(self, day: date, to: date | None = None) -> list[Task]:
+        """The tasks ``roll_over_day`` changed (see there)."""
+        return self.roll_over_day(day, to).tasks
+
+    def roll_over_day(self, day: date, to: date | None = None) -> DayRollOver:
         """Move unfinished (non-done) tasks of ``day`` to ``to`` (default: the next workday).
 
-        Like any move to another day, this drops a task's timebox time."""
+        Like any move to another day, this drops a task's timebox time. Like the week roll-over,
+        nothing is moved past its due date: a task whose deadline is still ahead lands on its due
+        day (``held``), and one that is due on ``day`` or already overdue stays where it is
+        (``past_due``). ``undo`` is what ``WeekService.undo_roll_over`` needs to put it back."""
+        today = self._clock.today()
         if to is None:
             # never into a day that has already gone: rolling an old day lands on the next
             # workday from today on
-            start = max(day, self._clock.today() - timedelta(days=1))
+            start = max(day, today - timedelta(days=1))
             target = next_workday(start, self._workdays())
         else:
             target = to
         if target <= day:
             raise ValidationError("roll-over target must be after the source day")
         now = self._clock.now()
-        moved: list[Task] = []
+        out = DayRollOver(target=target)
         with self._uow() as uow:
             for task in uow.tasks.find(TaskQuery(scheduled_date=day, statuses=OPEN_STATUSES)):
-                task.schedule(target, now)
+                land = target
+                if task.due_date is not None and target > task.due_date:
+                    out.past_due += 1
+                    if task.due_date <= day or task.due_date < today:
+                        continue  # no later day keeps its deadline: it stays, visibly late
+                    land = task.due_date
+                    out.held += 1
+                else:
+                    out.moved += 1
+                record: dict[str, Any] = {
+                    "id": task.id,
+                    "status": task.status.value,
+                    "scheduled_date": task.scheduled_date.isoformat()
+                    if task.scheduled_date
+                    else None,
+                    "timebox_start": task.timebox_start,
+                    "repeat_anchor": task.repeat_anchor.isoformat() if task.repeat_anchor else None,
+                    "position": task.position,
+                }
+                task.schedule(land, now)
                 if task.status == TaskStatus.IN_PROGRESS:
                     task.status = TaskStatus.PLANNED
                 uow.tasks.update(task)
-                moved.append(task)
+                record["stamp"] = task.updated_at.astimezone(timezone.utc).isoformat()
+                out.undo.append(record)
+                out.tasks.append(task)
             uow.audit.record(
                 "day",
                 day.isoformat(),
                 "roll_over",
-                details={"to": target.isoformat(), "count": len(moved)},
+                details={
+                    "to": target.isoformat(),
+                    "count": len(out.tasks),
+                    "held": out.held,
+                    "past_due": out.past_due,
+                },
             )
             uow.commit()
-        return moved
+        return out

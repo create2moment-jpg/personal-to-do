@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -26,6 +27,7 @@ from ppos.domain.planning import (
 )
 from ppos.domain.repeat import is_short_routine, occurrence_on_or_after
 from ppos.domain.tasks import Task, TaskStatus
+from ppos.domain.timebox import parse_start
 from ppos.shared.clock import Clock, new_id
 from ppos.shared.errors import ConflictError, NotFoundError, ValidationError
 
@@ -380,6 +382,44 @@ class WeekRollOver:
     undo: list[dict[str, Any]] = field(default_factory=list)
 
 
+@dataclass
+class _UndoItem:
+    id: str
+    stamp: datetime
+    status: TaskStatus
+    day: date | None
+    start: str | None
+    anchor: date | None
+    position: float
+
+
+def _read_undo_item(item: Mapping[str, Any]) -> _UndoItem:
+    """One Undo record, checked: it can only describe a state a roll-over could have found
+    (an open task; a planned or active one has a day, a backlog one has none)."""
+    bad = ValidationError("this roll-over cannot be undone: unreadable record")
+    try:
+        status = TaskStatus(item["status"])
+        stamp = datetime.fromisoformat(str(item["stamp"]))
+        if stamp.tzinfo is None:
+            raise bad
+        day = date.fromisoformat(item["scheduled_date"]) if item.get("scheduled_date") else None
+        anchor = date.fromisoformat(item["repeat_anchor"]) if item.get("repeat_anchor") else None
+        position = float(item.get("position") or 0.0)
+        start = parse_start(item.get("timebox_start")) if item.get("timebox_start") else None
+        task_id = str(item["id"])
+    except ValidationError:
+        raise
+    except (KeyError, ValueError, TypeError):
+        raise bad from None
+    if status == TaskStatus.DONE or not math.isfinite(position):
+        raise bad
+    if (status == TaskStatus.BACKLOG) != (day is None):
+        raise bad  # planned work needs a day; the backlog has none
+    if start and day is None:
+        raise bad
+    return _UndoItem(task_id, stamp, status, day, start, anchor, position)
+
+
 class WeekService:
     def __init__(
         self,
@@ -633,18 +673,31 @@ class WeekService:
             def lands(t: Task, day: date) -> bool:
                 """Plan ``t`` for ``day`` (or its due day); True when it went to the new week."""
                 nonlocal moved, kept, cleared, past_due, held
+                clamped = False
                 if t.due_date is not None and day > t.due_date:
-                    past_due += 1
                     if t.due_date < today:
+                        past_due += 1
                         return False  # already past due: stays where it is, visibly overdue
                     day = t.due_date  # on its due day (it is still ahead), not after it
+                    clamped = True
+                new_status = TaskStatus.PLANNED if t.status == TaskStatus.IN_PROGRESS else t.status
+                was = before[t.id]
+                anchor = t.repeat_anchor.isoformat() if t.repeat_anchor else None
+                if (
+                    day == t.scheduled_date
+                    and new_status == t.status
+                    and anchor == was["repeat_anchor"]
+                ):
+                    return False  # nothing would change: no write, no Undo, no deadline warning
+                if clamped:
+                    past_due += 1
                 start = t.timebox_start
-                undo.append(dict(before[t.id]))
+                undo.append(dict(was))
                 t.schedule(day, now)
                 if start and t.recurrence:
                     t.timebox_start = start
                     kept += 1
-                elif start:
+                elif start and not t.timebox_start:
                     cleared += 1
                 if t.status == TaskStatus.IN_PROGRESS:
                     t.status = TaskStatus.PLANNED
@@ -684,6 +737,17 @@ class WeekService:
                 day = fits[0] if fits else min(workdays, key=lambda d: load[d], default=new_start)
                 if lands(t, day):
                     spread_n += 1
+            if undo:
+                uow.audit.record(
+                    "week",
+                    week_start.isoformat(),
+                    "roll_over",
+                    details={
+                        "to": new_start.isoformat(),
+                        "count": len(undo),
+                        "tasks": [u["id"] for u in undo],
+                    },
+                )
             uow.commit()
         return WeekRollOver(
             moved, kept, cleared, past_due, spread_n, held, kept_routines, target, undo
@@ -695,41 +759,32 @@ class WeekService:
         matches) is left alone, so a late Undo never reopens or re-plans later work.
         Returns ``(restored, skipped)``."""
         now = self._clock.now()
+        parsed = [_read_undo_item(item) for item in items]  # all readable before any is changed
         restored = skipped = 0
         with self._uow() as uow:
-            for item in items:
-                task = uow.tasks.get(str(item.get("id")))
+            for rec in parsed:
+                task = uow.tasks.get(rec.id)
                 if task is None or task.deleted_at is not None:
                     skipped += 1
                     continue
-                try:
-                    stamp = datetime.fromisoformat(str(item.get("stamp")))
-                    status = TaskStatus(item["status"])
-                    day = (
-                        date.fromisoformat(item["scheduled_date"])
-                        if item.get("scheduled_date")
-                        else None
-                    )
-                    anchor = (
-                        date.fromisoformat(item["repeat_anchor"])
-                        if item.get("repeat_anchor")
-                        else None
-                    )
-                except (KeyError, ValueError, TypeError):
-                    raise ValidationError(
-                        "this roll-over cannot be undone: unreadable record"
-                    ) from None
-                if task.updated_at.astimezone(timezone.utc) != stamp.astimezone(timezone.utc):
+                if task.updated_at.astimezone(timezone.utc) != rec.stamp.astimezone(timezone.utc):
                     skipped += 1
                     continue
-                task.status = status
-                task.scheduled_date = day
-                task.timebox_start = item.get("timebox_start") if day else None
-                task.repeat_anchor = anchor
-                task.position = float(item.get("position") or 0.0)
+                task.status = rec.status
+                task.scheduled_date = rec.day
+                task.timebox_start = rec.start if rec.day else None
+                task.repeat_anchor = rec.anchor
+                task.position = rec.position
                 task.updated_at = now
                 uow.tasks.update(task)
                 restored += 1
+            if parsed:
+                uow.audit.record(
+                    "week",
+                    "roll-over",
+                    "roll_over_undo",
+                    details={"restored": restored, "skipped": skipped},
+                )
             uow.commit()
         return restored, skipped
 

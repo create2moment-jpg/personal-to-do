@@ -59,7 +59,7 @@ import { MAX_TEXT, clampItem, clampPlace, clampView, refusedWhy, simplifyStroke,
 import { type CellMove, type CellPos, TableBody } from "../components/boardTable";
 import { CommentPin, CommentPopover, CommentsPanel, VoteBadge, VoteBanner } from "../components/boardComments";
 import { BoardSync, CHUNK, claimOutboxes, claimTabId, conflictCopy, patchOf, releaseOutboxes, replayAll, saveOutbox, takeLease, type ConflictPair, type SaveStatus, type SendError } from "../lib/boardSync";
-import { addGone, clearGone, loadGone, sweepGone } from "../lib/boardGone";
+import { addGone, clearGone, loadGone, markBoardOpen, sweepGoneConfirmed } from "../lib/boardGone";
 import { History, applyStep, diffStep, geometryStep } from "../lib/boardHistory";
 import { focusable, itemLabel, neighbour, stepStop, stopLabel, type Dir } from "../lib/boardKeys";
 import { registerUnsaved } from "../lib/unsaved";
@@ -100,9 +100,32 @@ function BoardList() {
   const { data: boardsData } = useQuery({ queryKey: ["boards"], queryFn: api.boards });
   const boards = boardsData ?? [];
   // what was kept for boards that are gone (and anything older than 30 days) is removed once the server's list is known
+  // Only a list fetched right now counts (the cached one may predate a board made elsewhere), and a board missing from it must also answer 404.
   useEffect(() => {
-    if (boardsData) sweepGone(new Set([...boardsData.map((b) => b.id), ...deleting.keys()]));
-  }, [boardsData]);
+    let alive = true;
+    void api
+      .boards()
+      .then((fresh) =>
+        alive
+          ? sweepGoneConfirmed(
+              new Set(fresh.map((b) => b.id)),
+              async (id) => {
+                try {
+                  await api.board(id);
+                  return false;
+                } catch (e) {
+                  return e instanceof ApiError && e.status === 404;
+                }
+              },
+              deleting.keys(),
+            )
+          : 0,
+      )
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
   const { data: templates = {} } = useQuery({ queryKey: ["board-templates"], queryFn: api.boardTemplates, staleTime: Infinity });
   const create = async (template: string) => {
     // a blank board gets a name that looks like a name ("Untitled board 3"), selected so typing replaces it
@@ -251,6 +274,7 @@ type Drag =
   | { mode: "pen"; points: { x: number; y: number }[] };
 
 function BoardCanvas({ boardId }: { boardId: string }) {
+  markBoardOpen(boardId);
   const ui = useUi();
   const qc = useQueryClient();
   const [meta, setMeta] = useState<BoardMeta | null>(null);
@@ -877,6 +901,8 @@ function BoardCanvas({ boardId }: { boardId: string }) {
       },
     });
   };
+  /** The toast that was just dismissed is still leaving: a new one with the same id made at once would be swallowed. */
+  const reofferSoon = () => void setTimeout(() => offerGoneRef.current(), 600);
   goneRef.current = (list) => offerGone(list, true);
   offerGoneRef.current = () => offerGone(loadGone(boardId), false);
   /** Restore what the "deleted elsewhere" toast offered. Nothing typed is lost: an item that is back already (another device undid the delete,
@@ -889,7 +915,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
       server = new Map((await api.board(boardId)).items.map((i) => [i.id, i]));
     } catch {
       toast.error("Could not check the board", { id: "board-restore-failed", description: "Your text is still kept in this browser. Choose Restore again when the connection is back.", duration: 15_000 });
-      offerGoneRef.current();
+      reofferSoon();
       return;
     }
     const stashIds = new Set(list.map((i) => i.id));
@@ -924,6 +950,12 @@ function BoardCanvas({ boardId }: { boardId: string }) {
           carried.set(mine.id, []); // the server holds it
           continue;
         }
+        // a copy of exactly this text already sits on the board (an earlier Restore whose save was replayed after a reload): no second one
+        if (typed && [...byId.values(), ...add].some((o) => o.id !== mine.id && o.id !== now.id && o.text === mine.text)) {
+          already++;
+          carried.set(mine.id, []);
+          continue;
+        }
         const keep = keepersOf({ mine: mine as BoardItem, theirs: now, fields: ["text"] }, new Map([...byId, ...add.map((a) => [a.id, a] as const)]), z++);
         if (!keep.length) {
           // an arrow whose ends are gone has nowhere to put a label: it becomes a note
@@ -943,6 +975,11 @@ function BoardCanvas({ boardId }: { boardId: string }) {
       if (orphan) {
         // the item it hung on is gone too: what was typed becomes a note of its own, in the middle of the view
         if (!typed) {
+          carried.set(mine.id, []);
+          continue;
+        }
+        if ([...byId.values(), ...add].some((o) => o.id !== mine.id && o.text === mine.text)) {
+          already++;
           carried.set(mine.id, []);
           continue;
         }
@@ -975,7 +1012,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
     for (const id of carried.keys()) if (!stillOpen.includes(id)) pendingGone.current.delete(id);
     if (stillOpen.length) {
       toast.error("Not saved yet", { id: "board-restore-failed", description: "What you typed is kept in this browser and is sent again automatically. It stays on offer until the board has saved it.", duration: 15_000 });
-      offerGoneRef.current();
+      reofferSoon();
       return;
     }
     say(title, { description: msg, duration: 12_000 });

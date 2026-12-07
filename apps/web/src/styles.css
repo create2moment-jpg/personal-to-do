@@ -1398,8 +1398,8 @@ h1, h2, h3, h4 { margin: 0; letter-spacing: -0.02em; }
 .person-meetings { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 0.88rem; }
 .person-meetings li { display: grid; grid-template-columns: 6.5rem 1fr auto; gap: 4px 10px; padding: 6px 8px; border-radius: 6px; }
 .person-meetings li:nth-child(odd) { background: var(--surface-2); }
-.person-meetings li.upcoming { color: var(--accent); }
-.person-meetings li.skipped { opacity: 0.55; }
+.person-meetings li.upcoming { color: var(--accent-text); }
+.person-meetings li.skipped { color: var(--text-2); }
 .person-meetings .chip { height: 1.1rem; font-size: 0.68rem; margin-left: 6px; }
 .person-meetings .pm-note { grid-column: 2 / -1; font-size: 0.82rem; color: var(--text-2); white-space: pre-wrap; }
 @media (max-width: 900px) { .people-layout { grid-template-columns: 1fr; } .people-list { max-height: 40vh; } .person-grid { grid-template-columns: 1fr; } }

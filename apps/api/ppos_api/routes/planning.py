@@ -92,9 +92,19 @@ def review_draft(day: date, c: ContainerDep) -> dict[str, Any]:
     return c.days.review_draft(day)
 
 
-@router.post("/api/days/{day}/roll-over", response_model=list[TaskOut])
-def roll_over(day: date, body: RollOverRequest, c: ContainerDep) -> list[TaskOut]:
-    return [TaskOut.model_validate(t) for t in c.days.roll_over(day, body.to)]
+@router.post("/api/days/{day}/roll-over")
+def roll_over(day: date, body: RollOverRequest, c: ContainerDep) -> dict[str, Any]:
+    """Move a day's unfinished tasks on. ``undo`` goes to ``POST /api/weeks/roll-over/undo``,
+    which leaves anything changed since as it is."""
+    r = c.days.roll_over_day(day, body.to)
+    return {
+        "target": r.target.isoformat(),
+        "tasks": [TaskOut.model_validate(t).model_dump(mode="json") for t in r.tasks],
+        "moved": r.moved,
+        "held": r.held,
+        "past_due": r.past_due,
+        "undo": r.undo,
+    }
 
 
 @router.post("/api/days/{day}/journal", response_model=NoteOut)

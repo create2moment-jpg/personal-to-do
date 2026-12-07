@@ -179,6 +179,12 @@ class BookService:
         now = self._clock.now()
         with self._uow() as uow:
             self._book(uow, book_id)
+            if copy_label and parent_id is not None:
+                parent = uow.books.get_node(parent_id)
+                if parent is None or parent.book_id != book_id or parent.kind == NodeKind.PAGE:
+                    parent_id = (
+                        None  # its chapter was deleted meanwhile: the copy goes to the book root
+                    )
             if copy_label:
                 taken = {" ".join(n.title.split()).lower() for n in uow.books.nodes(book_id)}
                 base = " ".join(title.split()) or "Untitled page"
@@ -276,11 +282,25 @@ class BookService:
         with self._uow() as uow:
             return uow.books.trashed()
 
+    def where_is(self, node_id: str) -> dict[str, str]:
+        """``live``, ``trashed`` (deleted itself, or inside a deleted chapter or section:
+        ``root_*`` name the trash entry that brings it back) or ``gone`` (purged). Never fails."""
+        with self._uow() as uow:
+            n = uow.books.get_node(node_id)
+            if n is not None:
+                return {"state": "live", "id": n.id, "title": n.title, "kind": n.kind.value,
+                        "book_id": n.book_id}  # fmt: skip
+            held = uow.books.trash_holding(node_id)
+            return {"state": "trashed", **held} if held else {"state": "gone", "id": node_id}
+
     def restore_deleted(self, node_id: str) -> BookNode:
-        """Bring a deleted page back (same id, children, history and revision)."""
+        """Bring a deleted page back (same id, children, history and revision). A page inside a
+        deleted chapter or section brings that chapter or section back with it."""
         with self._uow() as uow:
             if uow.books.untrash_node(node_id) is None:
-                raise NotFoundError("deleted page", node_id)
+                held = uow.books.trash_holding(node_id)
+                if held is None or uow.books.untrash_node(held["root_id"]) is None:
+                    raise NotFoundError("deleted page", node_id)
             n = self._node(uow, node_id)
             uow.audit.record("book_node", node_id, "restore", details={"title": n.title})
             uow.commit()

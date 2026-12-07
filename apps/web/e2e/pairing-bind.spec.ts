@@ -157,3 +157,21 @@ test("a browser paired before bind secrets existed confirms itself once", async 
   expect(again.status()).toBe(409);
   await ctx.close();
 });
+
+test("N8-1: a link with a junk #ppos-bind fragment never replaces a working secret", async ({ browser }) => {
+  const ctx = await browser.newContext();
+  const page = await ctx.newPage();
+  await page.goto(pairingLink());
+  await page.locator(".main").first().waitFor();
+  const good = (await page.evaluate(() => localStorage.getItem("ppos.bind")))!;
+  expect(good.length).toBeGreaterThan(30);
+  // any web page can link here with a made-up secret
+  await page.goto(`${BASE}/#ppos-bind=${"Z".repeat(43)}`);
+  await page.reload();
+  await page.locator(".main").first().waitFor();
+  await expect(page.getByRole("heading", { name: /Pair this browser again/ })).toHaveCount(0);
+  expect(await page.evaluate(() => localStorage.getItem("ppos.bind"))).toBe(good);
+  expect(page.url()).not.toContain("ppos-bind"); // the fragment is dropped
+  expect((await page.request.get(`${BASE}/api/notes`, { headers: { "X-PPOS-Bind": good } })).status()).toBe(200);
+  await ctx.close();
+});

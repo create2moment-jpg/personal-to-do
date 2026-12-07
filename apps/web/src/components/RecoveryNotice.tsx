@@ -14,6 +14,8 @@ interface Item extends WaitingText {
   busy?: boolean;
   /** For a page that is in the trash or gone: the book it was in (a copy of its text goes there). */
   bookId?: string;
+  /** A page that is in the trash inside a deleted chapter or section: which one (restoring the page brings it back too). */
+  inside?: string;
 }
 
 const what = (w: { kind: "note" | "page" }) => (w.kind === "page" ? "Prompt Book page" : "note");
@@ -23,7 +25,15 @@ async function resolve(w: WaitingText, trashed: Map<string, string> | null, tras
   const page = w.kind === "page" ? trashedPages?.get(w.id) : undefined;
   const fallback = w.title?.trim() || w.label?.trim() || (w.kind === "note" ? trashed?.get(w.id)?.trim() : page?.title.trim()) || (w.kind === "page" ? "an untitled page" : "an untitled note");
   try {
-    const found = w.kind === "page" ? await api.node(w.id) : await api.note(w.id);
+    if (w.kind === "page") {
+      // asked the quiet way (it always answers 200): a page deleted with its chapter is "in the trash", not "no longer exists"
+      const found = await api.nodeState(w.id);
+      if (found.state === "live") return { ...w, label: found.title?.trim() || fallback, where: "here" };
+      const label = w.title?.trim() || w.label?.trim() || found.title?.trim() || fallback;
+      if (found.state === "trashed") return { ...w, label, bookId: found.book_id, where: "trashed", inside: found.root_id && found.root_id !== w.id ? `${found.root_kind ?? "chapter"} “${found.root_title ?? ""}”` : undefined };
+      return { ...w, label, bookId: page?.book_id, where: "gone" };
+    }
+    const found = await api.note(w.id);
     return { ...w, label: found.title?.trim() || fallback, where: "here" };
   } catch (e) {
     if (e instanceof ApiError && e.status === 404) return { ...w, label: fallback, bookId: page?.book_id, where: (w.kind === "note" ? trashed?.has(w.id) : !!page) ? "trashed" : "gone" };
@@ -154,7 +164,7 @@ export function RecoveryNotice() {
         {items.map((w) => (
           <li key={`${w.kind}:${w.id}`}>
             <span className="recovery-what">
-              <strong>{w.label}</strong> <span className="faint">({what(w)}{w.where === "trashed" ? ", in the trash" : w.where === "gone" ? ", no longer exists" : ""})</span>
+              <strong>{w.label}</strong> <span className="faint">({what(w)}{w.where === "trashed" ? (w.inside ? `, in the trash with its ${w.inside}` : ", in the trash") : w.where === "gone" ? ", no longer exists" : ""})</span>
             </span>
             <span className="recovery-actions">
               {w.where === "trashed" && (

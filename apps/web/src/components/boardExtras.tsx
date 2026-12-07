@@ -1,6 +1,6 @@
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Search, X } from "lucide-react";
 import { useEffect, useRef } from "react";
-import { type Box, type BoardItem, type CardRef, bounds, fill, isBox, slides, toSvg, union, visibleBox } from "../lib/board";
+import { type Box, type BoardItem, type CardRef, bounds, fill, isBox, slides, toSvg, visibleBox } from "../lib/board";
 import { apiFetch } from "../lib/bind";
 
 // ---------------------------------------------------------------- export (B-046)
@@ -104,8 +104,10 @@ export function Minimap({ items, vp, screen, onCenter }: { items: BoardItem[]; v
   const seen = visibleBox(vp, screen.w, screen.h);
   const bb = bounds(items);
   if (!bb) return null;
-  const world: Box = union(bb, seen);
-  const pad = Math.max(world.w, world.h) * 0.04;
+  // The frame comes from the items only. Including the visible box made the frame move with every click, so clicking
+  // one spot again went somewhere else (and farther each time). Now one spot is always the same place on the board.
+  const world: Box = bb;
+  const pad = Math.max(world.w, world.h, 200) * 0.1;
   const w = { x: world.x - pad, y: world.y - pad, w: world.w + pad * 2, h: world.h + pad * 2 };
   const k = Math.min(MAP_W / w.w, MAP_H / w.h);
   const ox = (MAP_W - w.w * k) / 2;

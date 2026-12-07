@@ -1,4 +1,4 @@
-import { type CollisionDetection, closestCorners, type KeyboardCoordinateGetter, pointerWithin } from "@dnd-kit/core";
+import { type Announcements, type CollisionDetection, closestCorners, type KeyboardCoordinateGetter, type Over, pointerWithin, type ScreenReaderInstructions } from "@dnd-kit/core";
 import { sortableKeyboardCoordinates } from "@dnd-kit/sortable";
 
 /**
@@ -97,4 +97,28 @@ export function refocusCard(id: string, frames = 120) {
     if (given || left > 0) requestAnimationFrame(() => tick(left - 1));
   };
   requestAnimationFrame(() => tick(frames));
+}
+
+/**
+ * What a screen reader hears during a drag: the task's title and the column's name ("Moved “Draft
+ * ADR” over Tuesday 8 December"), never dnd-kit's default ids. ``columnName`` names a column id.
+ */
+export function dragAccessibility(columnName: (columnId: string) => string): { announcements: Announcements; screenReaderInstructions: ScreenReaderInstructions } {
+  const titleOf = (a: { data: { current?: Record<string, unknown> } }) => `“${(a.data.current?.task as { title?: string } | undefined)?.title ?? "task"}”`;
+  const columnOf = (o: Over | null | undefined): string | null => {
+    if (!o) return null;
+    const d = o.data.current as { container?: string; sortable?: { containerId?: string } } | undefined;
+    return columnName(String(d?.container ?? d?.sortable?.containerId ?? o.id));
+  };
+  return {
+    announcements: {
+      onDragStart: ({ active }) => `Picked up ${titleOf(active)}.`,
+      onDragOver: ({ active, over }) => (over ? `${titleOf(active)} is over ${columnOf(over)}.` : `${titleOf(active)} is not over a column.`),
+      onDragEnd: ({ active, over }) => (over ? `Dropped ${titleOf(active)} on ${columnOf(over)}.` : `Dropped ${titleOf(active)}; nothing changed.`),
+      onDragCancel: ({ active }) => `Cancelled; ${titleOf(active)} stays where it was.`,
+    },
+    screenReaderInstructions: {
+      draggable: "To move this task, press space or enter. Use the arrow keys to move it between columns or up and down, press space or enter to drop it, or escape to cancel.",
+    },
+  };
 }

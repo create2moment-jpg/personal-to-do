@@ -108,11 +108,15 @@ def _read_rows(path: Path) -> list[dict[str, Any]]:
     )
 
 
+_CSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b[@-Z\\-_]")
+
+
 def clean_label(label: str) -> str:
     """A browser's name as shown by ``pair --list``.
 
     Control and format characters (ANSI escapes included) are removed, whitespace is collapsed,
     and at most 80 characters are kept."""
+    label = _CSI.sub("", label)  # a whole escape sequence goes, not just its ESC byte
     kept = "".join(
         " " if ch.isspace() else ch
         for ch in label
