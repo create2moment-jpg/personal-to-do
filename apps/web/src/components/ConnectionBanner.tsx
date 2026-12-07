@@ -4,8 +4,9 @@ import { markRestored } from "../lib/restoreGuard";
 
 type State = "ok" | "down" | "expired" | "unpaired" | "restored";
 
-/** Remembered per browser: has this browser ever been signed in? (Tells "never paired" from "session ended".) */
-const PAIRED = "ppos-paired-once";
+/** Remembered per browser: has this browser ever been paired with this version? (Tells "never paired" from "pairing ended".
+ *  A new key: the browser of an upgrade has used the app before, but never through pairing.) */
+const PAIRED = "ppos-paired-v2";
 const wasPaired = () => {
   try {
     return localStorage.getItem(PAIRED) === "1";
@@ -21,6 +22,7 @@ export function ConnectionBanner() {
   const [state, setState] = useState<State>("ok");
   const [first, setFirst] = useState(true); // nothing has loaded yet: show a full screen
   const was = useRef<State>("ok");
+  const [notice, setNotice] = useState<string | null>(null); // an interrupted restore was resolved at start
   const epoch = useRef<number | null>(null); // the restore generation this tab loaded with
   useEffect(() => {
     let stop = false;
@@ -37,7 +39,8 @@ export function ConnectionBanner() {
             /* optional */
           }
           if (res.ok) {
-            const h = (await res.json().catch(() => null)) as { restore_epoch?: number; restoring?: boolean } | null;
+            const h = (await res.json().catch(() => null)) as { restore_epoch?: number; restoring?: boolean; restore_notice?: string | null } | null;
+            if (h) setNotice(h.restore_notice ?? null);
             if (h && typeof h.restore_epoch === "number" && !h.restoring) {
               if (epoch.current === null) epoch.current = h.restore_epoch;
               else if (h.restore_epoch !== epoch.current) {
@@ -71,6 +74,21 @@ export function ConnectionBanner() {
       document.removeEventListener("visibilitychange", on);
     };
   }, [qc]);
+  if (state === "ok" && notice)
+    return (
+      <div className="conn-banner" role="status" data-testid="restore-notice">
+        {notice}{" "}
+        <button
+          className="btn sm"
+          onClick={() => {
+            setNotice(null);
+            void fetch("/api/backup/notice", { method: "DELETE" }).catch(() => undefined);
+          }}
+        >
+          Dismiss
+        </button>
+      </div>
+    );
   if (state === "ok") return null;
   if (state === "restored")
     return (
@@ -83,16 +101,16 @@ export function ConnectionBanner() {
     );
   const text =
     state === "unpaired"
-      ? "This browser isn't paired yet. On the computer that runs Personal OS, run `ppos pair` and open the link it prints in this browser."
+      ? "This browser isn't paired yet (each browser is paired once). On the computer that runs Personal OS, run `ppos pair` and open the link it prints in this browser."
       : state === "expired"
-        ? "This browser's pairing is no longer valid (it may have been reset). Run `ppos pair` on the computer that runs Personal OS and open the new link."
+        ? "This browser was paired before, but the pairing no longer works (it was signed out or reset). Run `ppos pair` on the computer that runs Personal OS and open the new link in this browser."
         : "Personal OS is not reachable. Start it with `ppos serve`; this page reconnects by itself.";
   const auth = state === "expired" || state === "unpaired";
   if (first)
     return (
       <div className="fault-screen" role="alert">
         <div className="fault-card">
-          <h1>{state === "unpaired" ? "Pair this browser" : state === "expired" ? "Signed out" : "Personal OS isn't running"}</h1>
+          <h1>{state === "unpaired" ? "Pair this browser" : state === "expired" ? "Pair this browser again" : "Personal OS isn't running"}</h1>
           <p>{text}</p>
           <button className="btn primary" onClick={() => window.location.reload()}>
             Reload

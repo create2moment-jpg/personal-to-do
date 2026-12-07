@@ -130,6 +130,7 @@ function SprintDetail({ sprint, sprints, onSelect }: { sprint: Sprint; sprints: 
 
   return (
     <>
+      <h1 className="sr-only">Sprint</h1>
       <header className="sprint-head" style={{ marginBottom: 18 }}>
         <div style={{ flex: 1 }}>
           <div className="hero-greeting">

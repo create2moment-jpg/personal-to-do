@@ -150,12 +150,15 @@ class SkillService:
         return self._undo.put(snap)
 
     def undo_delete(self, token: str) -> Skill:
+        return self.undo_delete_report(token)[0]
+
+    def undo_delete_report(self, token: str) -> tuple[Skill, list[str]]:
         snap = self._undo.take(token)
         with self._uow() as uow:
-            uow.skills.reinstate(snap)
-            uow.audit.record("skill", snap["id"], "restore")
+            skipped = uow.skills.reinstate(snap)
+            uow.audit.record("skill", snap["id"], "restore", details={"skipped": len(skipped)})
             uow.commit()
-            return self._require(uow, snap["id"])
+            return self._require(uow, snap["id"]), skipped
 
     def rate(self, skill_id: str, level: int, note: str = "") -> Rating:
         """Record a self-assessment; earlier ratings stay as history."""

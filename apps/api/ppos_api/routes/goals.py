@@ -39,6 +39,7 @@ class GoalOut(BaseModel):
     created_at: datetime
     updated_at: datetime
     achieved_at: datetime | None
+    skipped: list[str] = []  # undo only: links left alone because they changed since
 
 
 class ProgressOut(BaseModel):
@@ -153,7 +154,8 @@ def delete(goal_id: str, c: ContainerDep) -> dict[str, str]:
 
 @router.post("/undo-delete/{token}", response_model=GoalOut)
 def undo_delete(token: str, c: ContainerDep) -> GoalOut:
-    return GoalOut.model_validate(c.goals.undo_delete(token))
+    entity, skipped = c.goals.undo_delete_report(token)
+    return GoalOut.model_validate(entity).model_copy(update={"skipped": skipped})
 
 
 @router.get("/{goal_id}/tasks", response_model=list[TaskOut])

@@ -373,3 +373,52 @@ def test_assistant_overdue_means_what_today_means(c: Container) -> None:
     assert future.id not in ids and fine.id not in ids
     text = next(s.text for s in sources if s.id == late.id)
     assert "Scheduled for" in text
+
+
+def test_decision_questions_retrieve_the_note_that_records_the_decision(c: Container) -> None:
+    """B4-8: "what did I decide about X" must find the sync note with the Decisions section even
+    when many tasks, goals and design notes mention X."""
+    for i in range(8):
+        c.tasks.create(f"Hybrid retrieval benchmark step {i}")
+    c.goals.create("Take hybrid retrieval to internal beta", "quarter")
+    c.notes.create(
+        title="Hybrid retrieval design",
+        body="Hybrid retrieval combines BM25 with dense vectors using RRF.",
+        kind=NoteKind.GENERAL,
+    )
+    sync = c.notes.create(
+        title="Weekly sync — Retrieval Platform",
+        body="## Decisions\n- Ship hybrid retrieval behind a flag\n- Keep BM25 as a fallback",
+        kind=NoteKind.GENERAL,
+    )
+    c.notes.create(title="Groceries", body="Weekly sync snacks: fruit", kind=NoteKind.GENERAL)
+    sources, _ = c.assistant.search("What did I decide about hybrid retrieval?")
+    assert sync.id in [s.id for s in sources]
+    assert "Groceries" not in [s.title for s in sources]  # no term of the question in it
+
+
+def test_last_met_prefers_past_meetings_and_next_prefers_future_ones(c: Container) -> None:
+    from datetime import datetime, timezone
+
+    now = datetime(2026, 11, 24, 9, tzinfo=timezone.utc)
+    c.meetings.log_call("Promotion evidence", now - timedelta(days=2), 30, people=["Priya"])
+    c.meetings.log_call("ADR scope", now - timedelta(days=9), 30, people=["Priya"])
+    for i in range(1, 7):
+        c.meetings.log_call(f"1:1 {i}", now + timedelta(days=7 * i), 30, people=["Priya"])
+    sources, _ = c.assistant.search("When did I last meet Priya?")
+    titles = [s.title for s in sources if s.kind == "meeting"]
+    assert titles[:2] == ["Promotion evidence", "ADR scope"]  # most recent past first
+    nxt, _ = c.assistant.search("What's my next 1:1 with Priya?")
+    first = next(s.title for s in nxt if s.kind == "meeting")
+    assert first == "1:1 1"
+
+
+def test_last_week_on_a_sunday_is_the_week_that_just_ended() -> None:
+    from datetime import date
+
+    from ppos.application.assistant import time_window
+
+    sunday = date(2026, 12, 6)
+    assert time_window("what did I do last week?", sunday)[:2] == (date(2026, 11, 30), sunday)
+    monday = date(2026, 12, 7)
+    assert time_window("last week", monday)[:2] == (date(2026, 11, 30), date(2026, 12, 6))

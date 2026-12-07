@@ -13,7 +13,7 @@ from typing import Any, ClassVar
 
 from ppos.application.ports import Actor, NoteQuery, SearchHit, TaskQuery
 from ppos.domain.daily import DailyPlan, DailyReview
-from ppos.domain.notes import EntityType, Link, Note, NoteKind, NoteVersion
+from ppos.domain.notes import EntityType, Link, Note, NoteKind, NoteVersion, inline_tags
 from ppos.domain.projects import Project, ProjectStatus
 from ppos.domain.tasks import Priority, Task, TaskStatus
 from ppos.infrastructure.db import connect
@@ -377,16 +377,23 @@ class SqliteNoteRepository:
             starred=bool(row["starred"]), rev=row["rev"],
             project_id=row["project_id"], note_date=_d(row["note_date"]),
             tags=json.loads(row["tags"]), version=row["version"],
+            inline_tags=json.loads(row["inline_tags"] or "[]"),
             last_snapshot_at=_dt(row["last_snapshot_at"]), created_at=created, updated_at=updated,
         )  # fmt: skip
+
+    @staticmethod
+    def _inline_json(note: Note) -> str:
+        """The #tags in the text (a locked note's body is ciphertext: none)."""
+        return json.dumps([] if note.locked else inline_tags(note.body))
 
     def add(self, note: Note) -> None:
         self._c.execute(
             "INSERT INTO notes (id, title, body, kind, project_id, note_date, tags, version,"
-            " last_snapshot_at, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            " last_snapshot_at, created_at, updated_at, inline_tags) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
             (note.id, note.title, note.body, note.kind.value, note.project_id,
              _ds(note.note_date), json.dumps(note.tags), note.version,
-             _ts(note.last_snapshot_at), _ts(note.created_at), _ts(note.updated_at)),
+             _ts(note.last_snapshot_at), _ts(note.created_at), _ts(note.updated_at),
+             self._inline_json(note)),
         )  # fmt: skip
 
     def get(self, note_id: str) -> Note | None:
@@ -395,11 +402,12 @@ class SqliteNoteRepository:
 
     def update(self, note: Note) -> None:
         # A locked note's body column holds ciphertext and changes only through set_body.
-        body = "" if note.locked else ", body=?"
+        body = "" if note.locked else ", body=?, inline_tags=?"
         self._c.execute(
             f"UPDATE notes SET title=?{body}, kind=?, project_id=?, note_date=?, tags=?,"
             " version=?, last_snapshot_at=?, updated_at=?, rev=? WHERE id=? AND locked = ?",
-            (note.title, *(() if note.locked else (note.body,)), note.kind.value,
+            (note.title, *(() if note.locked else (note.body, self._inline_json(note))),
+             note.kind.value,
              note.project_id, _ds(note.note_date), json.dumps(note.tags), note.version,
              _ts(note.last_snapshot_at), _ts(note.updated_at), note.rev, note.id,
              int(note.locked)),
@@ -410,9 +418,24 @@ class SqliteNoteRepository:
         return str(row[0]) if row else ""
 
     def set_body(self, note_id: str, body: str, locked: bool) -> None:
+        # a sealed body has no readable #tags; an opened one is read again
+        tags = "[]" if locked else json.dumps(inline_tags(body))
         self._c.execute(
-            "UPDATE notes SET body = ?, locked = ? WHERE id = ?", (body, int(locked), note_id)
+            "UPDATE notes SET body = ?, locked = ?, inline_tags = ? WHERE id = ?",
+            (body, int(locked), tags, note_id),
         )
+
+    def fill_inline_tags(self) -> int:
+        """Work out the #tags of notes saved before they were kept (once; later saves keep them up to date)."""
+        rows = self._c.execute(
+            "SELECT id, body, locked FROM notes WHERE inline_tags IS NULL"
+        ).fetchall()
+        for r in rows:
+            tags = [] if r["locked"] else inline_tags(r["body"])
+            self._c.execute(
+                "UPDATE notes SET inline_tags = ? WHERE id = ?", (json.dumps(tags), r["id"])
+            )
+        return len(rows)
 
     def set_version_body(self, note_id: str, version: int, body: str) -> None:
         self._c.execute(
@@ -426,9 +449,12 @@ class SqliteNoteRepository:
     def tag_counts(self) -> list[tuple[str, int]]:
         """Notes per tag; a nested tag ("work/1on1") also counts for its parents, once per note."""
         counts: dict[str, int] = {}
-        for (raw,) in self._c.execute("SELECT tags FROM notes WHERE tags != '[]'"):
+        for raw, inline in self._c.execute(
+            "SELECT tags, COALESCE(inline_tags, '[]') FROM notes"
+            " WHERE tags != '[]' OR COALESCE(inline_tags, '[]') != '[]'"
+        ):
             seen: set[str] = set()
-            for tag in json.loads(raw):
+            for tag in [*json.loads(raw), *json.loads(inline)]:
                 parts = str(tag).split("/")
                 seen.update("/".join(parts[:i]) for i in range(1, len(parts) + 1))
             for t in seen:
@@ -503,11 +529,13 @@ class SqliteNoteRepository:
         if query.tag is not None:
             # a tag also matches its children: "work" finds "work/1on1"
             where.append(
-                "EXISTS (SELECT 1 FROM json_each(notes.tags)"
+                "(EXISTS (SELECT 1 FROM json_each(notes.tags)"
                 " WHERE value = ? OR value LIKE ? ESCAPE '\\')"
+                " OR EXISTS (SELECT 1 FROM json_each(COALESCE(notes.inline_tags, '[]'))"
+                " WHERE value = ? OR value LIKE ? ESCAPE '\\'))"
             )
             escaped = query.tag.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-            args += [query.tag, escaped + "/%"]
+            args += [query.tag, escaped + "/%", query.tag, escaped + "/%"]
         if query.starred is not None:
             where.append("starred = ?")
             args.append(int(query.starred))
@@ -532,12 +560,18 @@ class SqliteNoteRepository:
 
     def add_version(self, version: NoteVersion) -> None:
         self._c.execute(
-            "INSERT INTO note_versions (note_id, version, title, body, created_at)"
-            " VALUES (?,?,?,?,?) ON CONFLICT (note_id, version) DO UPDATE SET"
+            "INSERT INTO note_versions (note_id, version, title, body, created_at, reason)"
+            " VALUES (?,?,?,?,?,?) ON CONFLICT (note_id, version) DO UPDATE SET"
             " title = excluded.title, body = excluded.body, created_at = excluded.created_at",
             (version.note_id, version.version, version.title, version.body,
-             _ts(version.created_at)),
+             _ts(version.created_at), version.reason),
         )  # fmt: skip
+
+    def set_version_reason(self, note_id: str, version: int, reason: str) -> None:
+        self._c.execute(
+            "UPDATE note_versions SET reason = ? WHERE note_id = ? AND version = ?",
+            (reason, note_id, version),
+        )
 
     def versions(self, note_id: str) -> list[NoteVersion]:
         rows = self._c.execute(
@@ -555,7 +589,9 @@ class SqliteNoteRepository:
     def _version_from(row: sqlite3.Row) -> NoteVersion:
         created = _dt(row["created_at"])
         assert created is not None
-        return NoteVersion(row["note_id"], row["version"], row["title"], row["body"], created)
+        return NoteVersion(
+            row["note_id"], row["version"], row["title"], row["body"], created, row["reason"]
+        )
 
     def find_daily_journal(self, day: date) -> Note | None:
         row = self._c.execute(

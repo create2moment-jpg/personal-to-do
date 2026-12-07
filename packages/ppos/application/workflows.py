@@ -159,7 +159,12 @@ class WorkflowService:
             if s["last_run_on"] and s["last_run_on"] >= slot.isoformat():
                 continue
             # a missed weekly review is the review of the week it was due, not the new one
-            run = self.run(wf, {"day": slot.isoformat()} if wf == "week_review" else None)
+            run = self.run(
+                wf,
+                {"day": slot.isoformat(), "today": today.isoformat()}
+                if wf == "week_review"
+                else None,
+            )
             late = today > slot
             run.notes.insert(
                 0,
@@ -282,6 +287,13 @@ class WorkflowService:
             free, rolled = free_days(week), True
         monday, sunday = week.week_start, week.week_start + timedelta(days=6)
         run = self._new("plan_week", f"Plan for the week of {_fmt_day(monday)}")
+        # words for the week being planned, not for today's week
+        if rolled:
+            when = "next week"
+        elif monday == monday_of(today):
+            when = "this week"
+        else:
+            when = f"the week of {_fmt_day(monday)}"
         if rolled:
             run.notes.append("No working days are left this week, so this plans next week.")
         if not free:
@@ -346,9 +358,9 @@ class WorkflowService:
         if unplaced:
             names = ", ".join(f"“{by_id[i][0].title}”" for i in unplaced[:6])
             run.notes.append(
-                f"Not enough free capacity this week for {len(unplaced)} task(s): {names}"
+                f"Not enough free capacity {when} for {len(unplaced)} task(s): {names}"
                 + ("…" if len(unplaced) > 6 else "")
-                + " — consider moving them to next week or dropping scope."
+                + " — consider moving them to a later week or dropping scope."
             )
 
         if not week.plan.objectives:
@@ -358,7 +370,7 @@ class WorkflowService:
                     Action(
                         id=f"a{len(run.actions) + 1}",
                         kind="set_objectives",
-                        label="Set this week's objectives: " + "; ".join(objectives),
+                        label=f"Set the objectives for {when}: " + "; ".join(objectives),
                         params={"week_start": monday.isoformat(), "objectives": objectives},
                         detail=f"from your {source} goals",
                     )
@@ -368,7 +380,7 @@ class WorkflowService:
                     "No weekly objectives set, and no active goals to suggest them from."
                 )
         run.summary = (
-            f"{len(placed)} task(s) fitted into this week's free capacity"
+            f"{len(placed)} task(s) fitted into the free capacity of {when}"
             + (f", {len(unplaced)} did not fit" if unplaced else "")
             + "."
         )
@@ -386,19 +398,37 @@ class WorkflowService:
 
     # ------------------------------------------------ 2. weekly review prep
     def _week_review(self, params: dict[str, Any]) -> WorkflowRun:
-        anchor = date.fromisoformat(params["day"]) if params.get("day") else self._clock.today()
+        today = date.fromisoformat(params["today"]) if params.get("today") else self._clock.today()
+        previous = False
+        if params.get("day"):
+            anchor = date.fromisoformat(params["day"])
+        else:
+            anchor = today
+            # the start of a week reviews the week that just ended, until the review day comes round
+            review_day = monday_of(today) + timedelta(
+                days=self.schedules()["week_review"]["weekday"]
+            )
+            if today.weekday() <= 1 and today < review_day:
+                anchor, previous = today - timedelta(days=7), True
         monday = monday_of(anchor)
         next_monday = monday + timedelta(days=7)
         review = self._weeks.review(anchor)
         plan = self._weeks.view(anchor).plan
         run = self._new("week_review", f"Weekly review for the week of {_fmt_day(monday)}")
+        if previous:
+            run.notes.append(
+                f"This week has only just started, so this reviews last week ({_fmt_day(monday)}). "
+                "To review another week, choose it first."
+            )
 
+        # only what was planned for a day that has passed is unfinished; later days are not
         unfinished = [
             t
             for t in self._tasks.find(
                 TaskQuery(scheduled_from=monday, scheduled_to=monday + timedelta(days=6), limit=500)
             )
             if t.status != TaskStatus.DONE
+            and (t.scheduled_date is None or t.scheduled_date < today)
         ]
         for t in unfinished:
             run.actions.append(
@@ -461,7 +491,7 @@ class WorkflowService:
                 )
             )
         run.summary = (
-            f"{review.done} done, {review.open} open this week; "
+            f"{review.done} done, {review.open} open {'last' if previous else 'this'} week; "
             f"{len(unfinished)} unfinished task(s) can move to next week."
         )
         return run

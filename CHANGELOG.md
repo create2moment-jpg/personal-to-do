@@ -81,6 +81,52 @@ migrations (`ppos migrate up`); a backup is taken first.
 - Knowledge search finds documents however many notes match; Notes, Knowledge and the Prompt Book use a
   list-then-detail layout below 860 px wide.
 
+### Boards and product (fourth review)
+- **Boards: a save that the server merged with another tab's change now shows the merged item in the tab that saved**, and the
+  next edit there is based on it. Before, that tab kept the old values on screen, and its next edit of the item (a table cell,
+  votes, a move, a colour, also an undo) sent them again and silently erased the other tab's change. An edit typed while the
+  save was running is put on top of the merged copy; the same text typed in both places is kept in a copy, as before.
+- **Boards: deleting an item that another tab saved after you last saw it no longer wipes that tab's text.** A delete carries the
+  revision you saw; if the item changed since, it is kept (with its arrows and comments), shown with a "Not deleted: changed on
+  another tab" message and a *Delete anyway* button. The same applies to deletes kept in the offline copy and replayed after a reload.
+- **Boards: undo and redo never revert another tab's move, colour, size or style, even in a tab that has not yet seen it**
+  (the server skips what no longer matches what the step expects), and a table cell can be undone when another tab changed a different cell.
+- **Offline copy of a board survives a killed browser:** it is mirrored into IndexedDB (durable) as well as localStorage,
+  which the browser writes to disk only after a few seconds.
+- **Security:** the Vite dev port (5173) is no longer trusted by default (a page or dev server on it could write into your data);
+  it is trusted only with `PPOS_DEV=true`, and `npm run dev` needs neither. With pairing on, the API token is accepted only in the
+  `Authorization` header (an old `ppos_token` cookie could not be revoked and is now ignored and cleared).
+- **Pairing:** `ppos serve` opens a new link on every start, and each used to add a new device, so after 50 starts other devices
+  were signed out. A browser that is already paired now keeps its device; the list never evicts silently (at 50 a new browser is
+  refused with an explanation until one is revoked). The wrong-code brake is per client address, so one noisy client can no longer
+  block everybody. An old, used or expired link shows a page (not raw JSON) and takes an already paired browser straight to the app.
+  A browser that never paired says "isn't paired yet" instead of "Signed out". The device cookie is `Secure` behind an HTTPS proxy.
+- **Backups no longer contain the API token or the list of paired browsers**, and a restore keeps this install's live ones, so
+  restoring cannot bring revoked browsers back (documented in docs/data-and-backups.md).
+- `ppos serve` on a port that is already in use stops with a clear message: it no longer opens a browser against the other process
+  or deletes the running server's `server.json`. Pairing links are made and printed only for someone looking at a terminal
+  (never in the log of a service or container, and not with `--no-open`).
+- The installer's check uses the data folder from the kept `.env` (an upgrade no longer shows "database: not created yet").
+- Contrast: four pairs that failed AA (the key hint in *New capture*, the "Overdue" label, the Meetings priority numbers, the
+  project initial on a mid-tone colour) are fixed and `scripts/check_contrast.py` covers them.
+- Docs: reverse-proxy Host requirements, an "Upgrading (Docker)" section, the threat model's CSRF/CORS text.
+
+### Notes and Prompt Book (fourth review)
+- **Prompt Book:** text typed offline and restored after a reload is shown in the page (it used to be saved but hidden, and the
+  next keystroke wrote the old text over it); History keeps a version of the recovered text.
+- **Raw blocks** (Markdown kept as written) show as a rendered preview with *Edit source* and *Convert to rich text* (which shows what
+  would change and keeps a version first). Backspace / Delete next to one select it, a second press deletes it after a History version
+  ("before raw delete"). A note that is a single raw block has a line to type in before and after it. Fewer blocks are raw: tab
+  indents, `>>` quotes, lazy lines, `**_x_**`, `<br>` and two-space or backslash hard breaks are kept as written or normalised.
+- History says why each version exists (autosave, ⌘S, before improve, before restore, before raw delete…); ⌘S always adds a version.
+  Migration 0034 adds the label and keeps `#tags` written in a note's text next to its tags, so lists and counts find them.
+- CRLF line endings and a byte-order mark are kept per note on import, edit and export; an untouched re-import changes nothing.
+- A note found in the unsaved-text outbox at start-up is announced ("Unsaved text from an earlier session is waiting"); copies get
+  numbered titles from a fresh server list; a click on a link to a missing note asks before creating it; embeds appear under the
+  paragraph that holds them; `#/notes/graph` opens the graph and `#/notes/trash|titles|tags` say "Not found"; the export says how
+  many locked notes were left out; SVG paste explains itself; "+ New" is no longer clipped; a blocked remote picture shows a clear
+  placeholder.
+
 ### Added
 - Restore a backup from Settings (a safety backup is made first); automatic daily backups are on by default (keep 7).
 - Paste or drop pictures into notes; a note Trash with Undo; vault re-import shows a preview and never overwrites newer edits.

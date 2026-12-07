@@ -14,5 +14,8 @@ export const contrastRatio = (a: string, b: string) => {
   const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x) as [number, number];
   return (hi + 0.05) / (lo + 0.05);
 };
-/** White or near-black text, whichever reads better on `background`. */
-export const readableOn = (background: string) => (contrastRatio("#ffffff", background) >= contrastRatio("#18181a", background) ? "#ffffff" : "#18181a");
+/** White, near-black or (for the mid-tones where neither reaches 4.5:1) black: always at least AA on `background`. */
+export const readableOn = (background: string) => {
+  if (contrastRatio("#ffffff", background) >= 4.5) return "#ffffff";
+  return contrastRatio("#18181a", background) >= 4.5 ? "#18181a" : "#000000";
+};

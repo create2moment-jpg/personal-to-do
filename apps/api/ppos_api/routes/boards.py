@@ -106,6 +106,8 @@ def delete(board_id: str, c: ContainerDep) -> Response:
 class ChangesIn(BaseModel):
     upserts: list[dict[str, Any]] = Field(default_factory=list, max_length=2000)
     deletes: list[str] = Field(default_factory=list, max_length=2000)
+    # id -> the revision the editor last saw: an item saved after that is kept, not deleted
+    delete_bases: dict[str, str] = Field(default_factory=dict, max_length=2000)
 
 
 @router.post("/{board_id}/changes")
@@ -116,7 +118,7 @@ def changes(board_id: str, body: ChangesIn, c: ContainerDep) -> Response:
     answers 409 with the current items; items deleted elsewhere are listed in ``gone``;
     orphaned or invalid items are reported (``dropped`` / ``rejected``), not fatal."""
     try:
-        r = c.boards.save_changes(board_id, body.upserts, body.deletes)
+        r = c.boards.save_changes(board_id, body.upserts, body.deletes, body.delete_bases)
     except BoardConflictError as exc:
         return JSONResponse(
             {"detail": str(exc), "error": "BoardConflictError", "conflicts": exc.conflicts},
@@ -131,6 +133,7 @@ def changes(board_id: str, body: ChangesIn, c: ContainerDep) -> Response:
             "rejected": r.rejected,
             "gone": r.gone,
             "merged": r.merged,
+            "kept": r.kept,
         }
     )
 

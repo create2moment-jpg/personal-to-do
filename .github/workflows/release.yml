@@ -46,6 +46,6 @@ jobs:
         run: |
           # the notes are this version's section of the changelog, not the whole file
           v="${GITHUB_REF_NAME#v}"
-          awk -v v="$v" '/^## /{p = index($0, "[" v "]") || index($0, " " v " ") || index($0, " " v)} p' CHANGELOG.md > notes.md
+          awk -v v="$v" '/^## /{p = (index($0, "## [" v "]") == 1) || (index($0, "## " v " ") == 1) || ($0 == "## " v)} p' CHANGELOG.md > notes.md
           test -s notes.md || cp CHANGELOG.md notes.md
           gh release create "${GITHUB_REF_NAME}" build/*.zip build/SHA256SUMS --title "Personal OS ${GITHUB_REF_NAME}" --notes-file notes.md

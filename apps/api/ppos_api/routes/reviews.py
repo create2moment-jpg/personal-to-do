@@ -67,6 +67,7 @@ class DraftOut(BaseModel):
     template: str
     sources: dict[str, str] = {}
     flags: dict[str, str] = {}
+    derived: dict[str, str] = {}  # bullet -> the arithmetic behind a derived number
 
 
 def _out(r: Any) -> ReviewOut:
@@ -120,6 +121,7 @@ def draft(review_id: str, c: ContainerDep) -> DraftOut:
         template=d.template,
         sources=d.sources,
         flags=d.flags,
+        derived=d.derived,
     )
 
 
@@ -145,6 +147,7 @@ def draft_week(monday: date, c: ContainerDep) -> DraftOut:
         template=d.template,
         sources=d.sources,
         flags=d.flags,
+        derived=d.derived,
     )
 
 
@@ -159,4 +162,5 @@ def draft_sprint(sprint_id: str, c: ContainerDep) -> DraftOut:
         template=d.template,
         sources=d.sources,
         flags=d.flags,
+        derived=d.derived,
     )

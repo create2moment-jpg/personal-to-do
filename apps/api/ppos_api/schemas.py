@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
@@ -164,6 +164,18 @@ class NoteCreate(BaseModel):
     tags: list[str] = []
 
 
+NoteVersionReason = Literal[
+    "autosave",
+    "saved",
+    "before improve",
+    "before restore",
+    "before raw delete",
+    "before raw convert",
+    "before rewrite",
+    "improved",
+]
+
+
 class NoteUpdate(BaseModel):
     title: str | None = None
     body: str | None = None
@@ -174,6 +186,7 @@ class NoteUpdate(BaseModel):
     snapshot: bool = False  # close the editing window: the next change starts a new version
     base_rev: int | None = None  # the revision this edit was based on; stale -> 409
     propagate_links: bool = True  # a rename rewrites [[links]] in other notes
+    reason: NoteVersionReason | None = None  # why a version is kept (History shows it)
 
 
 class NoteVersionOut(Out):
@@ -182,6 +195,7 @@ class NoteVersionOut(Out):
     title: str
     body: str
     created_at: datetime
+    reason: str = ""
 
 
 class LinkCreate(BaseModel):
@@ -273,6 +287,7 @@ class DatesParseRequest(BaseModel):
 class ParsedWhenOut(BaseModel):
     day: date | None
     start_time: str | None
+    deadline: bool = False  # eod / eow: due that day, not a time block
 
 
 class DatesParseOut(BaseModel):
@@ -321,6 +336,7 @@ class HealthOut(BaseModel):
     ai: dict[str, Any]
     restore_epoch: int = 0  # bumped by every in-app restore; other tabs compare and reload
     restoring: bool = False
+    restore_notice: str | None = None  # an interrupted restore was finished/undone at start
 
 
 # --------------------------------------------------------------------------- Phase 2/3
@@ -444,6 +460,7 @@ class MeetingOut(BaseModel):
     series_default_status: str | None
     cadence: str | None
     source_cancelled: bool = False  # cancelled in the calendar file; kept with your notes
+    upcoming: bool = False  # has not started: never shown as "attended" unless you said so
 
 
 class MeetingUpdate(BaseModel):

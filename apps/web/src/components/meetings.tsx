@@ -112,7 +112,7 @@ export function MeetingRow({ m, compact }: { m: Meeting; compact?: boolean }) {
             {ATTENDANCE.map((a) => (
               <button
                 key={a.value}
-                aria-pressed={m.effective_status === a.value}
+                aria-pressed={!m.upcoming && m.effective_status === a.value}
                 onClick={() => {
                   if (a.value === "partial") setPartly(true);
                   else void update({ status: a.value });

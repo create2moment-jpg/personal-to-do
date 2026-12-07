@@ -57,8 +57,8 @@ class SqliteCareerRepository:
     def snapshot_expectation(self, expectation_id: str) -> dict[str, Any] | None:
         return capture(self._c, "career_expectations", expectation_id)
 
-    def reinstate(self, snap: dict[str, Any]) -> None:
-        reinstate(self._c, snap)
+    def reinstate(self, snap: dict[str, Any]) -> list[str]:
+        return reinstate(self._c, snap)
 
     def get_expectation(self, expectation_id: str) -> Expectation | None:
         r = self._c.execute(

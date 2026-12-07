@@ -1,4 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import Table from "@tiptap/extension-table";
 import TableCell from "@tiptap/extension-table-cell";
 import TableHeader from "@tiptap/extension-table-header";
@@ -276,22 +278,103 @@ function NoteEmbed({ embed, titles, onOpen }: { embed: EmbedRef; titles: { id: s
   );
 }
 
-/** Live, read-only copies of the notes this note embeds with ![[…]]. */
-export function NoteEmbeds({ body, selfId, onOpen }: { body: string; selfId: string; onOpen: (id: string | null, title: string) => void }) {
-  const { data: titles = [] } = useQuery({ queryKey: ["note-titles"], queryFn: api.noteTitles, staleTime: 30_000 });
-  const embeds = findEmbeds(body).filter((e) => titles.find((t) => titleKey(t.title) === titleKey(e.title))?.id !== selfId);
-  const files = findAttachments(body);
-  if (!embeds.length && !files.length) return null;
+// Where each ![[embed]] is written: a slot right after its paragraph (a widget inside the editor) that the cards below are drawn into.
+export interface EmbedSlot {
+  key: string;
+  el: HTMLElement;
+  embeds: EmbedRef[];
+  files: string[];
+}
+interface SlotState {
+  set: DecorationSet;
+  slots: EmbedSlot[];
+}
+const slotKey = new PluginKey<SlotState>("embedSlots");
+
+export const EmbedSlots = Extension.create({
+  name: "embedSlots",
+  addProseMirrorPlugins() {
+    const els = new Map<string, HTMLElement>(); // a slot keeps its element while the text around it changes (the cards inside stay mounted)
+    const build = (doc: PMNode): SlotState => {
+      const decos: Decoration[] = [];
+      const slots: EmbedSlot[] = [];
+      const used = new Set<string>();
+      doc.descendants((node, pos) => {
+        if (!node.isTextblock) return true;
+        if (node.type.spec.code) return false;
+        const text = node.textContent;
+        if (!text.includes("![[")) return false;
+        const embeds = findEmbeds(text);
+        const files = findAttachments(text);
+        if (!embeds.length && !files.length) return false;
+        const base = [...embeds.map((e) => `${e.title}#${e.heading ?? ""}`), ...files].join("|");
+        let n = 0;
+        while (used.has(`${base}~${n}`)) n++;
+        const key = `${base}~${n}`;
+        used.add(key);
+        let el = els.get(key);
+        if (!el) {
+          el = document.createElement("div");
+          el.className = "note-embed-slot";
+          el.contentEditable = "false";
+          els.set(key, el);
+        }
+        const dom = el;
+        decos.push(Decoration.widget(pos + node.nodeSize, () => dom, { key, side: 1, ignoreSelection: true, stopEvent: () => true }));
+        slots.push({ key, el: dom, embeds, files });
+        return false;
+      });
+      for (const k of [...els.keys()]) if (!used.has(k)) els.delete(k);
+      return { set: DecorationSet.create(doc, decos), slots };
+    };
+    return [
+      new Plugin<SlotState>({
+        key: slotKey,
+        state: { init: (_c, { doc }) => build(doc), apply: (tr, value) => (tr.docChanged ? build(tr.doc) : value) },
+        props: { decorations: (state) => slotKey.getState(state)?.set },
+      }),
+    ];
+  },
+});
+
+/** Live, read-only copies of the notes this note embeds with ![[…]], drawn where each embed is written. */
+export function NoteEmbeds({ editor, selfId, onOpen }: { editor: Editor | null; selfId: string; onOpen: (id: string | null, title: string) => void }) {
+  const { data: titles = [] } = useQuery({ queryKey: ["note-titles"], queryFn: api.noteTitles, staleTime: 5_000 });
+  const [slots, setSlots] = useState<EmbedSlot[]>([]);
+  useEffect(() => {
+    if (!editor) return;
+    let last: SlotState | undefined;
+    const read = () => {
+      const st = slotKey.getState(editor.state);
+      if (st && st !== last) {
+        last = st;
+        setSlots(st.slots);
+      }
+    };
+    read();
+    editor.on("transaction", read);
+    return () => void editor.off("transaction", read);
+  }, [editor]);
   return (
-    <section className="note-embeds" aria-label="Embedded notes">
-      {files.map((f) => (
-        <div key={f} className="faint note-attachment">
-          Attachment “{f}” is not part of this note (imports bring Markdown only).
-        </div>
-      ))}
-      {embeds.map((e) => (
-        <NoteEmbed key={`${e.title}#${e.heading ?? ""}`} embed={e} titles={titles} onOpen={onOpen} />
-      ))}
-    </section>
+    <>
+      {slots.map((slot) => {
+        const embeds = slot.embeds.filter((e) => titles.find((t) => titleKey(t.title) === titleKey(e.title))?.id !== selfId);
+        if (!embeds.length && !slot.files.length) return null;
+        return createPortal(
+          <section className="note-embeds" aria-label="Embedded notes">
+            {slot.files.map((f) => (
+              <div key={f} className="faint note-attachment">
+                Attachment “{f}” is not part of this note (imports bring Markdown only).
+              </div>
+            ))}
+            {embeds.map((e) => (
+              <NoteEmbed key={`${e.title}#${e.heading ?? ""}`} embed={e} titles={titles} onOpen={onOpen} />
+            ))}
+          </section>,
+          slot.el,
+          slot.key,
+        );
+      })}
+    </>
   );
 }

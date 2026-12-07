@@ -7,7 +7,7 @@ import { startTaskDrag } from "../lib/drop";
 import { describeRepeat } from "../lib/repeat";
 import { DurationChip } from "./DurationPicker";
 import { useBlockedIds } from "../lib/queries";
-import { cx, formatMinutes, isoDay, relativeDay } from "../lib/util";
+import { addDays, cx, formatMinutes, friendlyDate, isoDay, relativeDay } from "../lib/util";
 
 export interface TaskCardProps {
   task: Task;
@@ -17,6 +17,8 @@ export interface TaskCardProps {
   onOpen: (id: string) => void;
   onToggleDone?: (task: Task) => void;
   onToggleStar?: (task: Task) => void;
+  /** Offers a "Plan for…" day menu (Today, Tomorrow, or a later day) on the card. */
+  onPlan?: (task: Task, day: string) => void;
   showSchedule?: boolean;
   overlay?: boolean;
   dragging?: boolean;
@@ -33,6 +35,7 @@ export function TaskCard({
   onOpen,
   onToggleDone,
   onToggleStar,
+  onPlan,
   showSchedule,
   overlay,
   dragging,
@@ -139,6 +142,25 @@ export function TaskCard({
           ))}
         </div>
       </div>
+      {onPlan && !done && !overlay && (
+        <select
+          className="plan-for"
+          aria-label={`Plan ${task.title} for…`}
+          value=""
+          {...{ onPointerDown: (e: React.PointerEvent) => e.stopPropagation(), onKeyDown: (e: KeyboardEvent<HTMLSelectElement>) => e.stopPropagation() }}
+          onClick={(e) => e.stopPropagation()}
+          onChange={(e) => e.target.value && onPlan(task, e.target.value)}
+        >
+          <option value="">Plan for…</option>
+          <option value={isoDay()}>Today</option>
+          <option value={addDays(isoDay(), 1)}>Tomorrow</option>
+          {Array.from({ length: 6 }, (_, i) => addDays(isoDay(), i + 2)).map((d) => (
+            <option key={d} value={d}>
+              {friendlyDate(d)}
+            </option>
+          ))}
+        </select>
+      )}
       {onToggleStar && !done && (
         <div className="t-actions">
           <button

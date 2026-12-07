@@ -4,9 +4,9 @@
 // difference shows up as a failing test).
 import { Editor } from "@tiptap/core";
 import { afterEach, describe, expect, it } from "vitest";
-import { CORPUS, CORPUS_QA3 } from "./noteCorpus";
+import { CORPUS, CORPUS_QA3, CORPUS_QA4 } from "./noteCorpus";
 import { guardMarkdown } from "./noteGuard";
-import { fenceFor, joinFrontMatter, noteExtensions, splitFrontMatter } from "./noteMarkdown";
+import { detectLayout, editorText, fenceFor, joinFrontMatter, noteExtensions, splitFrontMatter, withLayout } from "./noteMarkdown";
 
 const editors: Editor[] = [];
 afterEach(() => editors.splice(0).forEach((e) => e.destroy()));
@@ -46,7 +46,8 @@ const NORMALISED: Record<string, string> = {
   table_align: "| Left | Center | Right |\n| :--- | :---: | ---: |\n| a | b | c |\n| [[Note\\|alias]] | `x\\|y` | 3 |",
   hr_and_setext: "# Title\n\nPara\n\n---\n\nAfter rule",
   html_comment: "<!-- hidden comment -->\n\nVisible",
-  trailing_spaces_break: "line one\nline two",
+  blockquote_nested: "> quote\n>\n> > nested\n> > back", // the nested quote and its lazy line, written out
+  tab_indent: "Intro\n\n- a\n  - b\n    - c", // tabs become the editor's two-space indent (same nesting)
   star_bullets: "Intro\n\n- star one\n- star two",
   heading_trailing_hashes: "## Title\n\nbody",
 };
@@ -63,7 +64,7 @@ describe("the QA corpus", () => {
       // a character typed at the start, then removed: the rest of the note is untouched
       const edited = save(src, (e) => e.commands.insertContentAt(firstText(e), { type: "text", text: "Z" }));
       expect(edited).toContain("Z");
-      expect(edited.replace("Z", "").trimEnd()).toBe(want); // (a raw-only note takes the Z in its closing line)
+      expect(edited.replace("Z", "").replace(/^\n+/, "").trimEnd()).toBe(want); // (a note that starts with a raw block takes the Z in the paragraph before it)
     });
   }
 });
@@ -231,9 +232,9 @@ describe("the third review's corpus", () => {
     });
   }
 
-  it("keeps at least 34 of the 47 byte for byte (was 18)", () => {
+  it("keeps at least 28 of the 47 byte for byte (was 18; tab indents, `>>` quotes and hard breaks are normalised instead of kept as raw blocks)", () => {
     const exact = names.filter((n) => saveRaw(CORPUS_QA3[n]!, false).trimEnd() === CORPUS_QA3[n]!.replace(/\r\n/g, "\n").trimEnd());
-    expect(exact.length).toBeGreaterThanOrEqual(34);
+    expect(exact.length).toBeGreaterThanOrEqual(28);
   });
 });
 
@@ -276,5 +277,47 @@ describe("what the third review found", () => {
       expect(missing(src, save(src))).toEqual([]);
       expect(save(src)).toBe(src);
     }
+  });
+});
+
+// ---- the fourth review's 48 notes (Notion, Bear, Joplin, Jupyter, RFC, CRLF, BOM, 200 KB…): fewer raw blocks, nothing lost ----
+const rawBlocks = (e: Editor) => e.state.doc.children.filter((n) => n.type.name === "rawMarkdown").length;
+/** Open, optionally type at the end, save: as the app does, with the note's own front matter, line endings and byte-order mark. */
+const saveLayout = (src: string, type: boolean) => {
+  const layout = detectLayout(src);
+  const sp = splitFrontMatter(editorText(src));
+  const e = open(sp.text);
+  if (type) typeAtEnd(MK)(e);
+  return withLayout(joinFrontMatter(sp.front, md(e), sp.tail), layout);
+};
+
+describe("the fourth review's corpus", () => {
+  const names = Object.keys(CORPUS_QA4);
+  it("has the 48 notes", () => expect(names.length).toBe(48));
+
+  for (const name of names) {
+    const src = CORPUS_QA4[name]!;
+    it(`${name}: no word lost, and a second save changes nothing`, () => {
+      expect(missing(src, saveLayout(src, false))).toEqual([]);
+      const once = saveLayout(src, true);
+      expect(missing(src, once)).toEqual([]);
+      expect(once).toContain(MK);
+      const twice = saveLayout(once.replace(MK, ""), true);
+      expect(twice.replace(MK, "").trimEnd()).toBe(once.replace(MK, "").trimEnd());
+    });
+  }
+
+  it("keeps a note's line endings and byte-order mark", () => {
+    for (const name of names) {
+      const src = CORPUS_QA4[name]!;
+      const out = saveLayout(src, true);
+      expect(detectLayout(out)).toEqual(detectLayout(src));
+      if (detectLayout(src).crlf) expect(out.replace(/\r\n/g, "")).not.toContain("\n"); // no bare newline mixed in
+    }
+  });
+
+  it("fewer notes need a raw block (was 28 of 48 in the review)", () => {
+    const withRaw = names.filter((n) => rawBlocks(open(splitFrontMatter(editorText(CORPUS_QA4[n]!)).text))).length;
+    expect(withRaw).toBeLessThanOrEqual(17);
   });
 });

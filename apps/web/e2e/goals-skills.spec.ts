@@ -107,6 +107,8 @@ test("career: add evidence in your own words; week view adds a meeting on a day"
   const m = page.getByRole("dialog", { name: "New meeting" });
   await m.getByPlaceholder(/Team stand-up/).fill("E2E week meeting");
   await m.getByLabel("Duration").fill("40");
+  // a day lists its first five meetings by time (then "+N more"): start early so the new one is among them on a busy shared demo day
+  await m.getByLabel("Start time").fill("05:00");
   await m.getByRole("button", { name: "Add meeting" }).click();
   await expect(page.locator(".wd-meeting", { hasText: "E2E week meeting" })).toBeVisible();
 });

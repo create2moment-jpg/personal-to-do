@@ -11,6 +11,7 @@ export interface TaskRef {
 export type Action =
   | { kind: "done"; task: TaskRef; label: string }
   | { kind: "move"; task: TaskRef; day: string; label: string }
+  | { kind: "due"; task: TaskRef; day: string; label: string }
   | { kind: "timebox"; task: TaskRef; day: string; start: string; label: string }
   | { kind: "note"; title: string; label: string }
   | { kind: "board"; title: string; label: string }
@@ -22,6 +23,8 @@ export type Action =
 export interface When {
   day: string | null;
   start: string | null;
+  /** eod / eow: a deadline, not a day to move to. */
+  deadline?: boolean;
 }
 /** Looks a phrase up: undefined while the answer is still on its way, null when it is no date. */
 export type WhenResolver = (phrase: string) => When | null | undefined;
@@ -87,6 +90,7 @@ export function parseCommand(input: string, tasks: TaskRef[], today: string, che
     const t = findTask(m[1]!, tasks);
     const w = when(m[2]!.trim());
     if (!t || !w) return null;
+    if (w.deadline && w.day) return { kind: "due", task: t, day: w.day, label: `Due ${q(t)} ${friendlyDate(w.day, today)} (planned for today if not planned yet)` };
     if (w.start) return timeboxAction(t, w, today);
     return w.day ? { kind: "move", task: t, day: w.day, label: `Move ${q(t)} to ${friendlyDate(w.day, today)}` } : null;
   }

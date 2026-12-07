@@ -18,6 +18,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from ppos import __version__
 from ppos.ai.provider import AIOutputError, AIUnavailableError
 from ppos.bootstrap import Container, build_container
+from ppos.infrastructure.backup import recover_interrupted_restore, restore_notice
 from ppos.infrastructure.config import Settings
 from ppos.infrastructure.db import connect
 from ppos.infrastructure.migrations import current_version
@@ -100,6 +101,7 @@ class _ImmutableAssets(StaticFiles):
 
 def create_app(settings: Settings | None = None, clock: Clock | None = None) -> FastAPI:
     settings = settings or Settings()
+    recover_interrupted_restore(settings)  # before anything opens (or creates) the data folder
     container: Container = build_container(settings, clock)
 
     app = FastAPI(title="Personal Productivity & AI OS", version=__version__)
@@ -107,7 +109,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     app.state.api_token = load_or_create_token(settings)
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=settings.cors_origins,
+        allow_origins=settings.trusted_origins,
         allow_methods=["*"],
         allow_headers=["*"],
     )
@@ -124,10 +126,12 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         if not path.startswith("/api/") or path == "/api/health":
             return await call_next(request)
         if request.method in ("GET", "HEAD", "OPTIONS"):
-            if maintenance.restoring:  # never read a half-swapped data folder
-                await run_in_threadpool(maintenance.wait_until_idle)
-            return await call_next(request)
-        if path.startswith("/api/backup/restore"):
+            await run_in_threadpool(maintenance.begin_read)  # waits out a running restore
+            try:
+                return await call_next(request)
+            finally:
+                maintenance.end_read()
+        if path.startswith("/api/backup/restore") or path.endswith("/put-back"):
             return await call_next(request)  # the restore takes the exclusive hold itself
         if not maintenance.begin_write():
             return JSONResponse(
@@ -199,6 +203,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
                 "note": "configure a local model server in Settings → Local AI",
             },
             restore_epoch=maintenance.epoch,
+            restore_notice=(restore_notice(settings) or {}).get("message"),
         )
 
     app.include_router(tasks.router)

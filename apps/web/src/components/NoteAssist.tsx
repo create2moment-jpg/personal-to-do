@@ -69,7 +69,7 @@ export function droppedUrls(original: string, rewritten: string): string[] {
  * local model, shows a word-level diff, and applies it only when you accept.
  * Accepting first saves a version, so the previous text is always in History.
  */
-export function NoteAssist({ editor, enabled, saveVersion }: { editor: Editor; enabled: boolean; saveVersion: () => Promise<boolean> }) {
+export function NoteAssist({ editor, enabled, saveVersion }: { editor: Editor; enabled: boolean; saveVersion: (reason?: string) => Promise<boolean> }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [result, setResult] = useState<Result | null>(null);
@@ -117,7 +117,7 @@ export function NoteAssist({ editor, enabled, saveVersion }: { editor: Editor; e
 
   const accept = async () => {
     if (!result) return;
-    if (!(await saveVersion())) return void toast.error("Couldn’t save a version first, so nothing was changed. Try again in a moment.");
+    if (!(await saveVersion("before improve"))) return void toast.error("Couldn’t save a version first, so nothing was changed. Try again in a moment.");
     // checked after the wait above and applied right away: never splice into a place that moved or changed
     if (!unchanged(result)) {
       toast.error("The text you selected changed while the rewrite was working, so nothing was replaced.", { description: "Select the passage again and run Improve once more." });

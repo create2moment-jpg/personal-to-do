@@ -57,6 +57,23 @@ def aliases(block: str) -> dict[str, str]:
     return dict(re.findall(r"--([a-z0-9-]+):\s*var\(--([a-z0-9-]+)\)", block))
 
 
+def readable_on(background: str) -> str:
+    """The same rule as readableOn() in apps/web/src/lib/contrast.ts."""
+    if ratio("#ffffff", background) >= MIN:
+        return "#ffffff"
+    return "#18181a" if ratio("#18181a", background) >= MIN else "#000000"
+
+
+def project_icon_checks() -> list[tuple[str, str, float]]:
+    """The initial on a project's colour: the palette of the project form and the demo's colours."""
+    root = Path(__file__).resolve().parents[1]
+    found: set[str] = set()
+    for rel in ("apps/web/src/views/ProjectsView.tsx", "packages/ppos/demo.py"):
+        text = (root / rel).read_text(encoding="utf-8")
+        found.update(re.findall(r"[\"'](#[0-9a-fA-F]{6})[\"']", text))
+    return [("project icon initial", f"on {c}", ratio(readable_on(c), c)) for c in sorted(found)]
+
+
 def main() -> int:
     css = CSS.read_text(encoding="utf-8")
     light = tokens(css[css.index("/* light */") : css.index(':root[data-theme="dark"] {')])
@@ -103,6 +120,13 @@ def main() -> int:
         kbd_fg = t["text-2"]
         checks.append(("keyboard hint", "text-2 on surface-2", ratio(kbd_fg, t["surface-2"])))
         for a in accents:
+            # the key hint inside a primary button ("C" in New capture): white on 22% black
+            # over the accent
+            kbd_on_button = mix("#000000", a, 0.22)
+            checks.append(
+                ("keyboard hint on button", f"white on {a}", ratio("#ffffff", kbd_on_button))
+            )
+        for a in accents:
             avatar_bg = mix(a, t["surface"], 0.18)
             checks.append(
                 (
@@ -111,6 +135,7 @@ def main() -> int:
                     ratio(mix(a, t["text"], 0.62), avatar_bg),
                 )
             )
+        checks.extend(project_icon_checks())
         for label, value, r in checks:
             ok = r >= MIN
             failures += not ok

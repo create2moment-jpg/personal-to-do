@@ -10,11 +10,12 @@ import { BesidePicker, NotesSplit } from "../components/NotesSplit";
 import { effectiveBeside, loadBeside, saveBeside, wantsBeside } from "../components/notesSplit";
 import { refreshWikiLinks, titleKey, type WikiLinkStorage } from "../components/wikilink";
 import { toSvg } from "../lib/board";
+import { RAW_CHANGE_EVENT, type RawChangeDetail } from "../components/noteRawMarkdown";
 import { guardMarkdown } from "../lib/noteGuard";
-import { joinFrontMatter, noteExtensions, splitFrontMatter } from "../lib/noteMarkdown";
+import { detectLayout, editorText, joinFrontMatter, type Layout, noteExtensions, splitFrontMatter, withLayout } from "../lib/noteMarkdown";
 import { adopt, type Changes, claimOutboxes, describeSaveError, followServer, hookUnload, NoteSaver, saverFor, type SaveState, writeOutbox } from "../lib/noteSaver";
 import { planRecovery } from "../lib/noteRecover";
-import { imageFiles, insertImages } from "../lib/noteImages";
+import { explainUnsupported, imageFiles, insertImages, unsupportedImages } from "../lib/noteImages";
 import { ImportReview } from "../components/noteImport";
 import { NoteTrashButton } from "../components/noteTrash";
 import "../styles/notes-fixes.css";
@@ -93,9 +94,11 @@ function useOpenByTitle() {
       toast.error(`No board called “${name}”`, { description: "Create it in Boards, or fix the link." });
       return;
     }
-    const titles = qc.getQueryData<{ id: string; title: string }[]>(["note-titles"]) ?? (await api.noteTitles());
+    // asked of the server now: a note made a moment ago (here or in another tab) is not in an older list
+    const titles = await api.noteTitles().catch(() => qc.getQueryData<{ id: string; title: string }[]>(["note-titles"]) ?? []);
     const hit = titles.find((t) => titleKey(t.title) === titleKey(title));
     if (hit) return go(hit.id);
+    if (!window.confirm(`There is no note called “${title}” yet. Create it?`)) return; // a click on a link must not make notes by accident
     const n = await api.createNote({ title, kind: "general" });
     for (const k of ["notes", "note-titles", "note-graph", "note-connections"]) void qc.invalidateQueries({ queryKey: [k] });
     toast.success(`Created “${title}”`);
@@ -103,7 +106,12 @@ function useOpenByTitle() {
   };
 }
 
-export function NotesView({ noteId }: { noteId?: string }) {
+/** Words after `#/notes/` that are pages of the API, not notes: they show "Not found" instead of trying to open a note. */
+const NOT_NOTES = new Set(["titles", "tags", "trash", "export.zip", "import", "files", "search", "connections"]);
+
+export function NotesView({ noteId: routeId }: { noteId?: string }) {
+  const noteId = routeId === "graph" ? GRAPH : routeId; // `#/notes/graph` is the graph
+  const notFound = !!routeId && NOT_NOTES.has(routeId);
   const ui = useUi();
   const qc = useQueryClient();
   const [kind, setKind] = useState<NoteKind | undefined>();
@@ -166,18 +174,18 @@ export function NotesView({ noteId }: { noteId?: string }) {
       </button>
       <aside className="notes-sidebar">
         <div className="notes-sidebar-head">
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 6 }}>
             <h1 className="page-title" style={{ fontSize: "1.4286rem" }}>
               Notes
             </h1>
-            <div style={{ display: "flex", gap: 4 }}>
+            <div style={{ display: "flex", gap: 4, flexWrap: "wrap", justifyContent: "flex-end", marginLeft: "auto" }}>
               <button className={cx("btn sm", noteId === GRAPH ? "primary" : "ghost")} onClick={() => ui.navigate("notes", GRAPH)} title="Graph of linked notes">
                 <Network /> Graph
               </button>
               <TemplateMenu />
               <NoteTrashButton />
               <VaultMenu />
-              <button className="btn sm primary" onClick={create}>
+              <button className="btn sm primary" style={{ whiteSpace: "nowrap", flexShrink: 0 }} onClick={create}>
                 <Plus /> New
               </button>
             </div>
@@ -256,6 +264,13 @@ export function NotesView({ noteId }: { noteId?: string }) {
             <NoteGraph height={620} onOpen={(id, ghost) => (id ? ui.navigate("notes", id) : ghost && void openByTitle(ghost))} />
           </div>
         </div>
+      ) : notFound ? (
+        <div className="doc" role="alert">
+          <h1 className="page-title" style={{ fontSize: "1.4rem" }}>
+            Not found
+          </h1>
+          <p className="faint">There is no note called “{routeId}”. Pick a note from the list, or open the graph or the trash from the toolbar.</p>
+        </div>
       ) : noteId ? (
         <NotesSplit
           main={noteId}
@@ -315,8 +330,17 @@ interface PaneProps {
 /** A locked note shows a lock panel until the password is entered. */
 function NoteGate({ noteId, ...pane }: { noteId: string } & PaneProps) {
   const qc = useQueryClient();
-  const { data: note } = useQuery({ queryKey: keys.note(noteId), queryFn: () => api.note(noteId) });
-  if (!note) return <div className="doc faint">Loading…</div>;
+  const { data: note, isError } = useQuery({ queryKey: keys.note(noteId), queryFn: () => api.note(noteId), retry: false });
+  if (isError && !note)
+    return (
+      <div className="doc" role="alert">
+        <h1 className="page-title" style={{ fontSize: "1.4rem" }}>
+          Not found
+        </h1>
+        <p className="faint">This note doesn’t exist (any more). It may be in the trash, or the link is wrong.</p>
+      </div>
+    );
+  if (!note || !note.kind) return <div className="doc faint">Loading…</div>;
   if (note.sealed)
     return (
       <div className="locked-panel" role="region" aria-label="Locked note">
@@ -370,6 +394,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
   const [restoring, setRestoring] = useState(false);
   const frontRef = useRef(""); // the note's own `---` YAML block: kept verbatim, not shown as text
   const tailRef = useRef(""); // the closing newline(s) of the note, written back as they were
+  const layoutRef = useRef<Layout>({ bom: false, crlf: false }); // a byte-order mark and Windows line endings are written back as they were
   const [front, setFront] = useState("");
   const lossy = useRef(false);
 
@@ -379,7 +404,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
         noteId,
         () =>
           new NoteSaver<Note>(noteId, {
-            send: (changes, o) => api.updateNote(noteId, { ...(changes as Partial<Note>), snapshot: o.snapshot || undefined, base_rev: o.baseRev }, o.unloading),
+            send: (changes, o) => api.updateNote(noteId, { ...(changes as Partial<Note>), snapshot: o.snapshot || undefined, base_rev: o.baseRev, reason: o.reason }, o.unloading),
             onSaved: (n) => afterSave(qc, n),
           }),
       ),
@@ -393,7 +418,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
     if (saver.state === "error" || saver.hasPending) void saver.retryNow(); // text kept from an earlier visit that could not be stored
   }, [saver]);
 
-  const bodyOf = (ed: Editor) => joinFrontMatter(frontRef.current, markdownOf(ed), tailRef.current);
+  const bodyOf = (ed: Editor) => withLayout(joinFrontMatter(frontRef.current, markdownOf(ed), tailRef.current), layoutRef.current);
   // Text left in the outbox by another tab that closed or crashed, or by an earlier load of this one: put back into the
   // note when the note is still as it was typed on top of; otherwise kept as a note of its own. Never silently dropped.
   useMemo(() => {
@@ -422,7 +447,9 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [note?.id, saver]);
   const initial = useMemo(() => {
-    const sp = splitFrontMatter(saver.unsaved.body ?? note?.body ?? "");
+    const whole = saver.unconfirmedBody ?? note?.body ?? "";
+    layoutRef.current = detectLayout(whole);
+    const sp = splitFrontMatter(editorText(whole));
     frontRef.current = sp.front;
     tailRef.current = sp.tail;
     return guardMarkdown(sp.text); // blocks the editor cannot hold exactly stay as written
@@ -454,7 +481,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
   commitRef.current = commitTitle;
 
   const { data: aiStatus } = useQuery({ queryKey: ["ai-status"], queryFn: api.aiStatus, staleTime: 60_000 });
-  const { data: titlesData } = useQuery({ queryKey: ["note-titles"], queryFn: api.noteTitles, staleTime: 30_000 });
+  const { data: titlesData } = useQuery({ queryKey: ["note-titles"], queryFn: api.noteTitles, staleTime: 5_000, refetchOnWindowFocus: true });
   const { data: boardsData } = useQuery({ queryKey: ["boards"], queryFn: api.boards, staleTime: 60_000 });
   // boards take part in [[ ]] as "board:<title>" — autocomplete, colours and clicks all just work
   const titles = useMemo(
@@ -479,6 +506,12 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
         // a screenshot on the clipboard or a picture file dropped in: stored on the server, linked as ![](…)
         handlePaste: (_view, event) => {
           const files = imageFiles(event.clipboardData);
+          const odd = unsupportedImages(event.clipboardData);
+          if (!files.length && odd.length) {
+            event.preventDefault();
+            explainUnsupported(odd);
+            return true;
+          }
           if (!files.length || !editorRef.current) return false;
           event.preventDefault();
           void insertImages(editorRef.current, files);
@@ -486,6 +519,12 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
         },
         handleDrop: (view, event) => {
           const files = imageFiles((event as DragEvent).dataTransfer);
+          const odd = unsupportedImages((event as DragEvent).dataTransfer);
+          if (!files.length && odd.length) {
+            event.preventDefault();
+            explainUnsupported(odd);
+            return true;
+          }
           if (!files.length || !editorRef.current) return false;
           event.preventDefault();
           const at = view.posAtCoords({ left: (event as DragEvent).clientX, top: (event as DragEvent).clientY })?.pos;
@@ -525,7 +564,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
   // Was this note read back exactly as stored? If not, the first edit will rewrite it: arm the "keep the original in History" snapshot.
   useEffect(() => {
     if (!editor || !note || note.sealed) return;
-    lossy.current = bodyOf(editor).trimEnd() !== (saver.unsaved.body ?? note.body).trimEnd();
+    lossy.current = bodyOf(editor).trimEnd() !== (saver.unconfirmedBody ?? note.body).trimEnd();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editor, note?.id]);
 
@@ -546,9 +585,8 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
   useEffect(() => {
     if (!editor) return;
     const dom = editor.view.dom;
-    const broken = (e: Event) => {
-      const img = e.target;
-      if (!(img instanceof HTMLImageElement)) return;
+    const mark = (img: HTMLImageElement) => {
+      if (img.classList.contains("img-blocked")) return;
       let host = "";
       try {
         host = new URL(img.src, location.href).host;
@@ -556,18 +594,28 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
         /* a relative or odd address */
       }
       img.classList.add("img-blocked");
+      img.setAttribute("data-host", host && host !== location.host ? host : "this page");
       img.title = host && host !== location.host ? `Picture from ${host}: not loaded, to keep your notes private. Save the picture and drop it into the note to keep it here.` : "This picture could not be loaded.";
       if (!img.alt) img.alt = host ? `Picture from ${host} (not loaded)` : "Picture (not loaded)";
     };
+    const broken = (e: Event) => e.target instanceof HTMLImageElement && mark(e.target);
+    // a picture that failed before this listener was there (the note opened with it) is found by looking
+    const sweep = () => dom.querySelectorAll("img").forEach((img) => img.complete && img.naturalWidth === 0 && img.getAttribute("src") && mark(img));
     dom.addEventListener("error", broken, true); // error events do not bubble
-    return () => dom.removeEventListener("error", broken, true);
+    sweep();
+    const late = setTimeout(sweep, 800);
+    return () => {
+      clearTimeout(late);
+      dom.removeEventListener("error", broken, true);
+    };
   }, [editor]);
 
   /** Put the stored note into the editor (it changed elsewhere, or a version was restored). */
   const loadInto = useCallback(
     (n: Pick<Note, "title" | "body">) => {
       if (!editor) return;
-      const sp = splitFrontMatter(n.body);
+      layoutRef.current = detectLayout(n.body);
+      const sp = splitFrontMatter(editorText(n.body));
       frontRef.current = sp.front;
       tailRef.current = sp.tail;
       setFront(sp.front);
@@ -716,10 +764,30 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
   }, [note, noteId, title]);
 
   /** Save a version now: what is typed is stored first, then the editing window is closed, so the text so far is its own version. */
-  const saveVersion = useCallback(async () => {
-    await commitRef.current();
-    return saver.snapshot();
-  }, [saver]);
+  const saveVersion = useCallback(
+    async (reason = "saved") => {
+      await commitRef.current();
+      return saver.snapshot(reason);
+    },
+    [saver],
+  );
+
+  // A raw block is about to be deleted or converted: what is typed is stored and kept as a version first (History: "before raw delete").
+  useEffect(() => {
+    if (!editor) return;
+    const dom = editor.view.dom;
+    const on = (e: Event) => {
+      const d = (e as CustomEvent<RawChangeDetail>).detail;
+      d.handled = true;
+      void (async () => {
+        const kept = await saver.snapshot(d.reason).catch(() => false);
+        if (!kept) saver.armSnapshot(d.reason); // offline or conflicted: the next save that goes through keeps the text before it
+        d.proceed();
+      })();
+    };
+    dom.addEventListener(RAW_CHANGE_EVENT, on);
+    return () => dom.removeEventListener(RAW_CHANGE_EVENT, on);
+  }, [editor, saver]);
 
   // ⌘S saves a version.
   useEffect(() => {
@@ -786,8 +854,9 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
       }
     });
   /** The first free "Title (my copy)", "(my copy 2)"… so a copy never shares its title with another note. */
-  const copyTitle = (title: string) => {
-    const used = new Set(titles.map((t) => titleKey(t.title)));
+  const copyTitle = async (title: string) => {
+    const fresh = await api.noteTitles().catch(() => titles); // asked of the server now: another tab may have made a copy a moment ago
+    const used = new Set(fresh.map((t) => titleKey(t.title)));
     for (let i = 1; ; i++) {
       const t = `${title} (my copy${i > 1 ? ` ${i}` : ""})`;
       if (!used.has(titleKey(t))) return t;
@@ -849,7 +918,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
     exclusive("copy", async () => {
       if (!editor) return;
       try {
-        await copyUntilSettled(copyTitle(mineNow().title), (copy, stored) => {
+        await copyUntilSettled(await copyTitle(mineNow().title), (copy, stored) => {
           if (stored) showStored(stored);
           toast.success(`Your text is kept as “${copy.title}”`);
         }, true);
@@ -1088,7 +1157,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
           </div>
         )}
         <NoteEmbeds
-          body={note.body}
+          editor={editor}
           selfId={note.id}
           onOpen={(id, t) => {
             flushRef.current();
@@ -1115,7 +1184,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
         beforeRestore={async () => {
           // what is typed must be stored first, or the late autosave would overwrite the restored text
           await commitRef.current();
-          if (!(await saver.flush())) {
+          if (!(await saver.flush()) || !(await saver.snapshot("before restore"))) {
             toast.error("Your latest edits couldn’t be saved first, so nothing was restored. Try again in a moment.");
             return false;
           }
@@ -1179,6 +1248,24 @@ function FormatBar({ editor }: { editor: Editor }) {
 
 const unescapeMd = (t: string) => t.replace(/\\([\\`*_{}[\]()#+\-.!|<>~$])/g, "$1");
 
+/** What History says about why a version was kept. */
+const REASONS: Record<string, string> = {
+  autosave: "autosave",
+  saved: "saved (⌘S)",
+  created: "created",
+  "before improve": "before improve",
+  improved: "AI improvement",
+  "before restore": "before restore",
+  restored: "restored",
+  "before raw delete": "before raw delete",
+  "before raw convert": "before convert",
+  "before rewrite": "original, before first edit",
+  "link rename": "link rename",
+  "linked a mention": "linked a mention",
+  imported: "imported",
+};
+const reasonLabel = (r?: string) => (r ? (REASONS[r] ?? r) : "");
+
 function HistorySheet({
   open,
   note,
@@ -1224,7 +1311,10 @@ function HistorySheet({
                 Version {v.version}
                 {v.version === note.version && <span className="chip n-current">current</span>}
               </span>
-              <span className="n-meta">{relativeTime(v.created_at)}</span>
+              <span className="n-meta">
+                {relativeTime(v.created_at)}
+                {reasonLabel(v.reason) && ` · ${reasonLabel(v.reason)}`}
+              </span>
             </button>
           ))}
         </div>
@@ -1359,9 +1449,29 @@ function VaultMenu() {
       <ImportReview key={review ? `${review.file.name}|${review.file.size}|${review.file.lastModified}` : "none"} file={review?.file ?? null} report={review?.report ?? null} onClose={() => setReview(null)} />
       {open && (
         <div className="menu-pop" role="menu" aria-label="Markdown vault" onMouseLeave={() => setOpen(false)}>
-          <a role="menuitem" className="menu-link" href="/api/notes/export.zip" download onClick={() => setOpen(false)}>
+          <button
+            role="menuitem"
+            onClick={async () => {
+              setOpen(false);
+              try {
+                const r = await fetch("/api/notes/export.zip");
+                if (!r.ok) throw new Error(`The export failed (${r.status}).`);
+                const skipped = Number(r.headers.get("X-Locked-Notes-Skipped") ?? 0);
+                const url = URL.createObjectURL(await r.blob());
+                const a = document.createElement("a");
+                a.href = url;
+                a.download = "personal-os-notes.zip";
+                a.click();
+                setTimeout(() => URL.revokeObjectURL(url), 10_000);
+                if (skipped > 0)
+                  toast.warning(`${skipped} locked note${skipped === 1 ? " was" : "s were"} left out of the export`, { description: "Locked notes stay encrypted here. Remove their lock first to include them.", duration: 12_000 });
+              } catch (err) {
+                toast.error((err as Error).message);
+              }
+            }}
+          >
             Export all notes (.zip, opens in Obsidian)
-          </a>
+          </button>
           <button role="menuitem" onClick={() => { setOpen(false); file.current?.click(); }}>
             Import a vault (.zip) or .md file…
           </button>

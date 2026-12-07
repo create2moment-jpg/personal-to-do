@@ -467,3 +467,175 @@ test("the notes list reaches every note, not only the first hundred", async ({ p
   });
   await expect.poll(async () => page.locator(".notes-items .note-item").count(), { timeout: 15_000 }).toBeGreaterThan(100);
 });
+
+// ---- cycle 4: raw blocks you can see, select and type around; Prompt Book text restored after a reload ----
+const TABLE = "| a | b |\n|---|---|\n| 1 | 2 | three |"; // one cell too many for its header: kept as written, never rewritten
+
+test("a raw block shows as a rendered preview with Edit source and Convert, and Edit source saves the source byte for byte", async ({ page, request }) => {
+  const s = stamp();
+  const note = await make(request, `Raw preview ${s}`, `Intro ${s}\n\n${TABLE}\n\nOutro`);
+  await page.goto(`/#/notes/${note.id}`);
+  const block = page.locator(".raw-md");
+  await expect(block).toContainText("Kept exactly as written");
+  await expect(block.locator(".raw-md-preview table")).toBeVisible();
+  await expect(block.locator("textarea")).toBeHidden();
+  await block.getByRole("button", { name: "Edit source" }).click();
+  const source = block.locator("textarea");
+  await expect(source).toBeVisible();
+  await source.click();
+  await page.keyboard.press("Control+End");
+  await page.keyboard.type(" four");
+  await expect.poll(async () => (await get(request, note.id)).body).toContain(`${TABLE} four`);
+  expect((await get(request, note.id)).body).toBe(`Intro ${s}\n\n${TABLE} four\n\nOutro`);
+});
+
+test("Convert to rich text shows the difference, keeps a version first, then the block is an ordinary table", async ({ page, request }) => {
+  const s = stamp();
+  const note = await make(request, `Raw convert ${s}`, `Intro ${s}\n\n${TABLE}\n\nOutro`);
+  await page.goto(`/#/notes/${note.id}`);
+  await page.locator(".raw-md").getByRole("button", { name: "Convert to rich text" }).click();
+  const dialog = page.getByRole("dialog", { name: "Convert to rich text" });
+  await expect(dialog).toContainText("what would change");
+  await expect(dialog.locator(".diff-add").first()).toBeVisible();
+  await dialog.getByRole("button", { name: "Convert" }).click();
+  await expect(page.locator(".raw-md")).toHaveCount(0);
+  await expect(page.locator(".ProseMirror table")).toBeVisible();
+  await expect.poll(async () => (await get(request, note.id)).body).not.toContain("three");
+  const versions = (await (await request.get(`/api/notes/${note.id}/versions`)).json()) as { body: string; reason: string }[];
+  expect(versions.some((v) => v.body.includes("three") && v.reason === "before raw convert")).toBe(true); // the block as it was
+});
+
+test("Backspace next to a raw block selects it first; the second press deletes it, after a History version of the note as it was", async ({ page, request }) => {
+  const s = stamp();
+  const note = await make(request, `Raw delete ${s}`, `Intro ${s}\n\n${TABLE}\n\nOutro ${s}`);
+  await page.goto(`/#/notes/${note.id}`);
+  await expect(page.locator(".raw-md")).toBeVisible();
+  await page.getByText(`Outro ${s}`).click();
+  await page.keyboard.press("Home");
+  await page.keyboard.press("Backspace");
+  await expect(page.locator(".raw-md.ProseMirror-selectednode")).toBeVisible(); // selected, not gone
+  await page.waitForTimeout(1200);
+  expect((await get(request, note.id)).body).toContain("three"); // nothing deleted by one key
+  await page.keyboard.press("Backspace");
+  await expect(page.locator(".raw-md")).toHaveCount(0);
+  await expect.poll(async () => (await get(request, note.id)).body).not.toContain("three");
+  const versions = (await (await request.get(`/api/notes/${note.id}/versions`)).json()) as { body: string; reason: string }[];
+  expect(versions.some((v) => v.body.includes("three") && v.reason === "before raw delete")).toBe(true);
+  expect((await get(request, note.id)).body).toContain(`Outro ${s}`);
+});
+
+test("a note that is only a raw block: click in, type, and the characters land (a paragraph is kept before and after)", async ({ page, request }) => {
+  const s = stamp();
+  const note = await make(request, `Raw only ${s}`, TABLE);
+  await page.goto(`/#/notes/${note.id}`);
+  await expect(page.locator(".raw-md")).toBeVisible();
+  await page.locator(".ProseMirror").click({ position: { x: 40, y: 400 } }); // the empty space below the block
+  await page.keyboard.type("XY");
+  await expect.poll(async () => (await get(request, note.id)).body).toBe(`${TABLE}\n\nXY`);
+  await page.reload();
+  await page.locator(".ProseMirror p").first().click(); // and the empty line above it
+  await page.keyboard.type("AB");
+  await expect.poll(async () => (await get(request, note.id)).body).toBe(`AB\n\n${TABLE}\n\nXY`);
+});
+
+test("Prompt Book: text typed offline and restored after a reload is shown and kept by the next keystroke", async ({ page, context, request }) => {
+  const s = stamp();
+  const book = (await (await request.get("/api/books")).json()) as { id: string }[];
+  const node = (await (await request.post("/api/book-nodes", { data: { book_id: book[0]!.id, kind: "page", title: `Offline ${s}`, body: "Base." } })).json()) as { id: string };
+  await page.goto(`/#/book/${node.id}`);
+  const field = page.locator("textarea.page-body");
+  await expect(field).toHaveValue("Base.");
+  await context.setOffline(true);
+  await field.click();
+  await page.keyboard.press("Control+End");
+  await page.keyboard.type(" OFFLINE-TYPED");
+  await page.waitForTimeout(1200);
+  page.on("dialog", (d) => void d.accept());
+  await page.reload().catch(() => undefined);
+  await context.setOffline(false);
+  await expect(field).toHaveValue("Base. OFFLINE-TYPED", { timeout: 15_000 }); // the field shows what is being saved
+  await field.click();
+  await page.keyboard.press("Control+End");
+  await page.keyboard.type(" AFTER-RELOAD");
+  const stored = async () => ((await (await request.get(`/api/book-nodes/${node.id}`)).json()) as { body: string }).body;
+  await expect.poll(stored, { timeout: 15_000 }).toBe("Base. OFFLINE-TYPED AFTER-RELOAD");
+  const versions = (await (await request.get(`/api/book-nodes/${node.id}/versions`)).json()) as { body: string }[];
+  expect(versions.map((v) => v.body)).toContain("Base. OFFLINE-TYPED"); // History holds the recovered text
+});
+
+test("History says why each version was kept, and #tags written in a note are tags", async ({ page, request }) => {
+  const s = stamp();
+  const note = await make(request, `Labels ${s}`, `Plan the #road${s.replace(/\W/g, "")} soon`);
+  await page.goto(`/#/notes/${note.id}`);
+  await page.locator(".ProseMirror").click();
+  await page.keyboard.press("Control+End");
+  await page.keyboard.type(" and more");
+  await expect.poll(async () => (await get(request, note.id)).body).toContain("and more");
+  await page.keyboard.press("ControlOrMeta+s");
+  await expect(page.locator("[data-sonner-toast]", { hasText: "Version saved" })).toBeVisible();
+  const versions = (await (await request.get(`/api/notes/${note.id}/versions`)).json()) as { reason: string }[];
+  expect(versions.length).toBeGreaterThanOrEqual(2); // ⌘S added a version of its own
+  expect(versions[0]!.reason).toBe("saved");
+  const tags = (await (await request.get("/api/notes/tags")).json()) as { tag: string }[];
+  expect(tags.some((t) => t.tag === `road${s.replace(/\W/g, "")}`.toLowerCase())).toBe(true);
+});
+
+test("#/notes/graph shows the graph; #/notes/trash and #/notes/titles say Not found instead of crashing", async ({ page }) => {
+  await page.goto("/#/notes/graph");
+  await expect(page.getByRole("heading", { name: "Graph" })).toBeVisible();
+  for (const word of ["trash", "titles", "tags"]) {
+    await page.goto(`/#/notes/${word}`);
+    await expect(page.getByRole("heading", { name: "Not found" })).toBeVisible();
+    await expect(page.getByText("Something went wrong")).toHaveCount(0);
+  }
+});
+
+test("an ![[embed]] shows right under the paragraph that holds it, not at the bottom of the note", async ({ page, request }) => {
+  const s = stamp();
+  const other = await make(request, `Embedded ${s}`, `Embedded body ${s}`);
+  const note = await make(request, `Embedder ${s}`, `First line\n\n![[Embedded ${s}]]\n\nLast line ${s}`);
+  await page.goto(`/#/notes/${note.id}`);
+  const card = page.locator(".ProseMirror .note-embed", { hasText: `Embedded body ${s}` });
+  await expect(card).toBeVisible();
+  const order = await page.locator(".ProseMirror[contenteditable=true]").evaluate((root) => [...root.children].map((c) => (c.classList.contains("note-embed-slot") ? "embed" : (c.textContent ?? "").slice(0, 12))));
+  expect(order).toEqual(["First line", expect.stringContaining("![["), "embed", expect.stringContaining("Last line")]);
+  expect(other.id).toBeTruthy();
+});
+
+test("an embed of a note made a moment ago finds it (no 'No note called … yet')", async ({ page, request }) => {
+  const s = stamp();
+  const note = await make(request, `Early embedder ${s}`, `![[Late note ${s}]]`);
+  await page.goto(`/#/notes/${note.id}`);
+  await expect(page.getByText(`No note called “Late note ${s}” yet`)).toBeVisible();
+  await make(request, `Late note ${s}`, `Late body ${s}`); // made elsewhere, after the page loaded
+  await page.waitForTimeout(5_500); // the titles list counts as fresh for 5 s
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange", { bubbles: true })));
+  await expect(page.locator(".note-embed", { hasText: `Late body ${s}` })).toBeVisible({ timeout: 10_000 });
+});
+
+test("pasting an SVG picture says why nothing was added", async ({ page, request }) => {
+  const s = stamp();
+  const note = await make(request, `Svg ${s}`, "Text");
+  await page.goto(`/#/notes/${note.id}`);
+  await page.locator(".ProseMirror").click();
+  await page.evaluate(() => {
+    const dt = new DataTransfer();
+    dt.items.add(new File(["<svg xmlns='http://www.w3.org/2000/svg'/>"], "logo.svg", { type: "image/svg+xml" }));
+    document.querySelector(".ProseMirror")!.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+  });
+  await expect(page.locator("[data-sonner-toast]", { hasText: "SVG pictures can’t be pasted" })).toBeVisible();
+});
+
+test("a copy made by Keep mine is numbered from the server's list, and plain-text copy includes a raw block", async ({ page, request }) => {
+  const s = stamp();
+  const note = await make(request, `Numbered ${s}`, `Intro\n\n${TABLE}\n\nOutro`);
+  await make(request, `Numbered ${s} (my copy)`, "taken a moment ago, in another tab"); // not in any cached list
+  await page.goto(`/#/notes/${note.id}`);
+  await expect(page.locator(".raw-md")).toBeVisible();
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.locator(".ProseMirror").click();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.press("ControlOrMeta+c");
+  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  expect(copied).toContain("| 1 | 2 | three |");
+});

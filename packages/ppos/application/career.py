@@ -207,9 +207,12 @@ class CareerService:
         return self._undo.put({"snap": snap, "fact": rejected_fact})
 
     def undo_delete_expectation(self, token: str) -> Expectation:
+        return self.undo_delete_expectation_report(token)[0]
+
+    def undo_delete_expectation_report(self, token: str) -> tuple[Expectation, list[str]]:
         saved = self._undo.take(token)
         with self._uow() as uow:
-            uow.career.reinstate(saved["snap"])
+            skipped = uow.career.reinstate(saved["snap"])
             if saved["fact"]:
                 f = uow.facts.get(saved["fact"])
                 if f is not None and f.status == "rejected":
@@ -218,7 +221,7 @@ class CareerService:
                     uow.facts.update(f)
             uow.audit.record("expectation", saved["snap"]["id"], "restore")
             uow.commit()
-            return self._require(uow, saved["snap"]["id"])
+            return self._require(uow, saved["snap"]["id"]), skipped
 
     # -- evidence -----------------------------------------------------------
     def _evidence_facts(self, uow: UnitOfWork) -> list[Fact]:

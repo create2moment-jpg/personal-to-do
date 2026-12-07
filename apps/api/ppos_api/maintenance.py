@@ -26,6 +26,7 @@ class Maintenance:
         self._dir = data_dir
         self._cond = threading.Condition()
         self._writers = 0
+        self._readers = 0
         self._restoring = False
         self._epoch = self._read_epoch()
 
@@ -57,10 +58,17 @@ class Maintenance:
             self._writers -= 1
             self._cond.notify_all()
 
-    def wait_until_idle(self, timeout: float = 30.0) -> None:
-        """Reads wait for a running restore instead of touching a half-swapped folder."""
+    def begin_read(self, timeout: float = 30.0) -> None:
+        """Reads wait for a running restore instead of touching a half-swapped folder; the
+        restore in turn waits for reads in flight, so no connection is open during the swap."""
         with self._cond:
             self._cond.wait_for(lambda: not self._restoring, timeout)
+            self._readers += 1
+
+    def end_read(self) -> None:
+        with self._cond:
+            self._readers -= 1
+            self._cond.notify_all()
 
     # -- the restore ------------------------------------------------------------------
     @contextmanager
@@ -70,7 +78,9 @@ class Maintenance:
             if self._restoring:
                 raise ConflictError("another restore is already running")
             self._restoring = True  # from now on begin_write() refuses
-            drained = self._cond.wait_for(lambda: self._writers == 0, drain_timeout)
+            drained = self._cond.wait_for(
+                lambda: self._writers == 0 and self._readers == 0, drain_timeout
+            )
             if not drained:
                 self._restoring = False
                 self._cond.notify_all()

@@ -17,10 +17,11 @@ source sentence is returned so the person can read it next to the claim.
 
 from __future__ import annotations
 
+import contextlib
 import re
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 
 from ppos.domain.career import _STOP, stem
 
@@ -267,7 +268,7 @@ _DATE_DAY_MON = re.compile(
 _DATE_MON_DAY = re.compile(rf"\b({_MON})[ \t]+(?:{_DAY})(?!\d)(?:,?[ \t]+(\d{{4}}))?(?!\d)", re.I)
 _MONTH_WORD = re.compile(rf"\b({_MON})\b(?:\s+(\d{{4}}))?", re.I)
 _PERCENT = re.compile(r"(\d+(?:\.\d+)?)\s*(?:%|percent|per cent)", re.I)
-_NUM = re.compile(r"(?<![A-Za-z\d.,])\d+(?:,\d{3})*(?:[.,]\d+)?")
+_NUM = re.compile(r"(?<![A-Za-z\d.,@])\d+(?:,\d{3})*(?:[.,]\d+)?")
 
 # a date is a set of alternatives (year or None, month, day)
 Date = frozenset[tuple[int | None, int, int]]
@@ -646,15 +647,71 @@ def split_clauses(text: str) -> list[str]:
 
 
 # --------------------------------------------------------------------------- numbers check
+#
+# A number in a claim is "found" when a cited source states it, in the same unit. A *derived*
+# number (a difference, a sum, a percentage of two numbers) is accepted only when the sentence
+# itself signals arithmetic ("more than", "in total", "25% longer") and the units agree; the
+# arithmetic is then shown next to the sentence so the person checks a derivation, not a pass.
 
 _TIME = re.compile(
     r"(?<![\d:.])(\d{1,2}):(\d{2})(?!\d)(?:\s*([ap])\.?m\b\.?)?|(?<![\d:.])(\d{1,2})\s*([ap])\.?m\b\.?",
     re.I,
 )
 _RATIO_11 = re.compile(r"\b1:1\b")
-_HM = re.compile(r"(\d+(?:\.\d+)?)\s*h(?:ours?|rs?)?\s*(?:and\s*)?(\d+)\s*m", re.I)
 _YEAR_LIKE = re.compile(r"(?:19|20)\d\d")
-_ONE_WORD = re.compile(r"\bone\b", re.I)
+_N = r"(\d+(?:\.\d+)?)"
+_HM = re.compile(
+    rf"{_N}\s*h(\d{{2}})\b"  # 1h45
+    rf"|{_N}\s*(?:h|hrs?|hours?)\b\.?\s*(?:(?:and\s*)?(\d{{1,2}})\s*(?:m|mins?|minutes?)\b)?",
+    re.I,
+)
+_MIN = re.compile(rf"{_N}[\s-]*(?:m|mins?|minutes?)\b", re.I)
+_DAYS = re.compile(rf"{_N}[\s-]*(days?|weeks?)\b", re.I)
+_HALF_HOUR = re.compile(r"\bhalf[\s-]+(?:an?\s+)?hour\b", re.I)
+_HOUR_AND_HALF = re.compile(r"\b(?:an?|1)\s+hours?\s+and\s+(?:a\s+)?half\b", re.I)
+_AN_HOUR = re.compile(r"\b(?:an|a)\s+hour\b", re.I)
+_COUNT_NOUN = (
+    r"(?:meeting|call|task|goal|skill|team|note|person|people|project|review|item|source|step|"
+    r"point|session|time|hour|minute|day|week|month|year|document|page|decision)s?"
+)
+_ONE_COUNT = re.compile(rf"\b(?:a\s+single|one)\s+(?={_COUNT_NOUN}\b)", re.I)
+_ONE_ANY = re.compile(r"\bone\b", re.I)
+_RELATIVE = re.compile(
+    r"\b(\d+)\s+(day|week)s?\s+ago\b|\bin\s+(\d+)\s+(day|week)s?\b(?!\s+(?:of|from))", re.I
+)
+_UNIT_WORD = re.compile(r"\b(?:minutes?|mins?|hours?|hrs?)\b|\d\s*[hm]\b", re.I)
+
+# words that make a sentence arithmetic ("25% longer", "5h more than estimated", "17 in all")
+_MORE = re.compile(
+    r"\b(?:more|longer|higher|greater|larger|bigger|above|over|exceed\w*|overran|overrun|ahead|"
+    r"slower|better|beat|beats|increase\w*|grew|grown|rose|gain\w*|improv\w*|lift\w*|up by|"
+    r"too (?:long|high|many|much|big|low|short|small|few)|under-?estimat\w*)\b",
+    re.I,
+)
+_LESS = re.compile(
+    r"\b(?:less|fewer|shorter|lower|smaller|under|below|behind|short of|faster|worse|decreas\w*|"
+    r"dropp?\w*|fell|down by|left|remaining|remain|to go)\b",
+    re.I,
+)
+_DIFF = re.compile(
+    r"\b(?:differen\w*|gap|delta|margin|points? (?:of|more|less|higher|lower))\b", re.I
+)
+_SUM = re.compile(
+    r"\b(?:total\w*|in all|altogether|together|combined|sum|overall|across|both|plus|"
+    r"adding up|add up|all in)\b",
+    re.I,
+)
+_PCT_OF = re.compile(r"(?:%|percent)\s+of\b", re.I)
+_ALL = re.compile(r"\b(?:all|every|each|everything|none|entire|whole|of your|of the)\b", re.I)
+
+
+@dataclass(frozen=True)
+class Q:
+    """One quantity: a value and what it counts (percent, minutes, days, count, year)."""
+
+    value: float
+    kind: str
+    part: bool = False  # the "4" of "4h 30m": matches a claim, never feeds a derivation
 
 
 @dataclass(frozen=True)
@@ -662,8 +719,11 @@ class Figures:
     numbers: frozenset[float]
     dates: tuple[Date, ...]
     times: tuple[frozenset[int], ...]  # alternatives, in minutes since midnight
-    percents: frozenset[float] = frozenset()  # the numbers written as a percentage
-    groups: tuple[frozenset[float], ...] = ()  # numbers of each sentence (for derived values)
+    percents: frozenset[float] = frozenset()
+    quants: tuple[Q, ...] = ()
+    groups: tuple[tuple[Q, ...], ...] = ()  # the quantities of each source sentence
+    relative: tuple[int, ...] = ()  # "3 days ago" etc., as days back (claims only)
+    has_unit_word: bool = False  # the text names minutes/hours somewhere
 
 
 def _times(text: str) -> tuple[list[frozenset[int]], str]:
@@ -688,113 +748,307 @@ def _times(text: str) -> tuple[list[frozenset[int]], str]:
     return found, _TIME.sub(repl, text)
 
 
+def _num(raw: str) -> float | None:
+    s = raw.replace(",", "") if re.fullmatch(r"\d{1,3}(?:,\d{3})+", raw) else raw.replace(",", ".")
+    try:
+        return float(s)
+    except ValueError:
+        return None
+
+
+def _scan(text: str, *, is_claim: bool) -> tuple[list[Q], list[int]]:
+    """Quantities of ``text`` (dates and times already removed) and, for a claim, its
+    "N days ago" / "in N days" phrases as days back."""
+    t = _HALF_HOUR.sub("30 minutes", text)
+    t = _HOUR_AND_HALF.sub("90 minutes", t)
+    t = _AN_HOUR.sub("60 minutes", t)
+    rel: list[int] = []
+    out: list[Q] = []
+
+    def take(rx: re.Pattern[str], make: Callable[[re.Match[str]], list[Q]]) -> None:
+        nonlocal t
+
+        def repl(m: re.Match[str]) -> str:
+            out.extend(make(m))
+            return " "
+
+        t = rx.sub(repl, t)
+
+    if is_claim:
+
+        def back(m: re.Match[str]) -> str:
+            n, unit = (m.group(1), m.group(2)) if m.group(1) else (m.group(3), m.group(4))
+            days = int(n) * (7 if unit.lower() == "week" else 1)
+            rel.append(days if m.group(1) else -days)
+            return " "
+
+        t = _RELATIVE.sub(back, t)
+
+    def hm(m: re.Match[str]) -> list[Q]:
+        hours = float(m.group(1) or m.group(3))
+        mins = float(m.group(2) or m.group(4) or 0)
+        qs = [Q(round(hours * 60 + mins, 4), "minutes")]
+        if mins:
+            qs += [Q(round(hours * 60, 4), "minutes", True), Q(mins, "minutes", True)]
+        return qs
+
+    take(_HM, hm)
+    take(_MIN, lambda m: [Q(float(m.group(1)), "minutes")])
+    take(
+        _DAYS,
+        lambda m: [Q(float(m.group(1)) * (7 if m.group(2).lower().startswith("w") else 1), "days")],
+    )
+    take(_PERCENT, lambda m: [Q(float(m.group(1)), "percent")])
+    for raw in _NUM.findall(t):
+        v = _num(raw)
+        if v is None:
+            continue
+        year = float(v).is_integer() and _YEAR_LIKE.fullmatch(str(int(v))) and "," not in raw
+        out.append(Q(v, "year" if year else "count"))
+    return out, rel
+
+
 def figures(
     text: str, *, is_claim: bool = False, with_groups: bool = True, derive: bool = True
 ) -> Figures:
-    """Numbers (dates and times set apart) in ``text``, normalised by value."""
+    """Quantities (dates and times set apart) in ``text``, normalised by value and unit."""
     t = strip_cites(text)
+    if is_claim:  # "one meeting" is a quantity, "one of the teams" is not
+        t = _ONE_COUNT.sub("1 ", t)
+        t = _ONE_ANY.sub("o_ne", t)
     t = _RATIO_11.sub(" ", t)
-    if is_claim:
-        t = _ONE_WORD.sub(" ", t)  # "one of the teams" is not a quantity
     t = _normalise_number_words(t)
     dates, t = parse_dates(t)
     times, t = _times(t)
     t = _VERSION.sub(" ", t)
-    pct = {float(m.group(1)) for m in _PERCENT.finditer(t)}
-    nums: set[float] = set()
-    for raw in _NUM.findall(t):
-        s = (
-            raw.replace(",", "")
-            if re.fullmatch(r"\d{1,3}(?:,\d{3})+", raw)
-            else raw.replace(",", ".")
-        )
-        try:
-            nums.add(float(s))
-        except ValueError:
-            continue
-    if derive and not is_claim:
-        for m in _HM.finditer(t):
-            total = float(m.group(1)) * 60 + float(m.group(2))
-            nums |= {total, round(total / 60, 2)}
-    groups: tuple[frozenset[float], ...] = ()
+    quants, rel = _scan(t, is_claim=is_claim)
+    groups: tuple[tuple[Q, ...], ...] = ()
     if not is_claim and with_groups:
         sets = (
-            figures(sg.text, with_groups=False, derive=False).numbers for sg in split_segments(text)
+            figures(sg.text, with_groups=False, derive=False).quants for sg in split_segments(text)
         )
         groups = tuple(g for g in sets if len(g) > 1)
-    return Figures(frozenset(nums), tuple(dates), tuple(times), frozenset(pct), groups)
+    return Figures(
+        frozenset(q.value for q in quants),
+        tuple(dates),
+        tuple(times),
+        frozenset(q.value for q in quants if q.kind == "percent"),
+        tuple(quants),
+        groups,
+        tuple(rel),
+        bool(_UNIT_WORD.search(t)),
+    )
 
 
-def _close(a: float, b: float) -> bool:
-    return abs(a - b) < 0.005
+def _close(a: float, b: float, tol: float = 0.005) -> bool:
+    return abs(a - b) < tol
 
 
-def number_found(
-    n: float,
-    pool: frozenset[float],
-    groups: tuple[frozenset[float], ...] = (),
-    percent: bool = False,
-    source_percents: frozenset[float] = frozenset(),
-) -> bool:
-    """Is ``n`` a number of the sources, or simply derived from them?
+def _fmt(v: float, kind: str) -> str:
+    if kind == "percent":
+        return f"{v:g}%"
+    if kind == "minutes":
+        h, m = divmod(round(v), 60)
+        return f"{h}h {m}m" if h and m else (f"{h}h" if h else f"{m} min")
+    if kind == "days":
+        return f"{v:g} day{'' if v == 1 else 's'}"
+    return f"{v:g}"
 
-    Derived: 100 - X and X - 100 for a source percentage X, hours vs minutes, and
-    the sum, difference or ratio of two numbers of the *same source sentence* (28h 40m
-    against 23h gives 5h 40m and 125%). A percentage is compared as people round it.
-    """
-    if any(_close(n, s) for s in pool):
+
+@dataclass(frozen=True)
+class NumberCheck:
+    missing: list[str]
+    derived: list[str]  # the arithmetic of each accepted derived number, "125% − 100% = 25%"
+
+
+def _values(f: Figures, kind: str) -> list[float]:
+    return [x.value for x in f.quants if x.kind == kind and not x.part]
+
+
+def _derive(q: Q, have: list[Figures], claim: str, claim_q: list[Q]) -> str | None:
+    """The arithmetic that gives ``q`` from the cited sources, or None. Needs a cue."""
+    more, less = bool(_MORE.search(claim)), bool(_LESS.search(claim))
+    diff, summing = bool(_DIFF.search(claim)), bool(_SUM.search(claim))
+    cue = more or less or diff
+    v, kind = q.value, q.kind
+    tol = 0.5 if float(v).is_integer() else 0.051
+
+    if kind == "percent":
+        pcts = {x for f in have for x in _values(f, "percent")}
+        for x in sorted(pcts):
+            if (more or diff) and x > 100 and _close(v, x - 100):
+                return f"{_fmt(x, 'percent')} − 100% = {_fmt(v, 'percent')}"
+            if (less or diff) and x < 100 and _close(v, 100 - x):
+                return f"100% − {_fmt(x, 'percent')} = {_fmt(v, 'percent')}"
+        if cue:
+            for f in have:
+                for g in f.groups:
+                    ps = sorted({x.value for x in g if x.kind == "percent" and not x.part})
+                    for a in ps:
+                        for b in ps:
+                            if a > b and _close(v, a - b):
+                                return (
+                                    f"{_fmt(a, 'percent')} − {_fmt(b, 'percent')} = "
+                                    f"{_fmt(v, 'percent')}"
+                                )
+        for f in have:
+            for g in f.groups:
+                cs = sorted({x.value for x in g if x.kind == "count" and x.value > 0})
+                for a in cs:
+                    for b in cs:
+                        if a == b:
+                            continue
+                        if more and a > b and abs((a / b - 1) * 100 - v) <= tol:
+                            return f"{a:g} ÷ {b:g} − 1 ≈ {_fmt(v, 'percent')}"
+                        if less and a < b and abs((1 - a / b) * 100 - v) <= tol:
+                            return f"1 − {a:g} ÷ {b:g} ≈ {_fmt(v, 'percent')}"
+                        if _PCT_OF.search(claim) and abs(a / b * 100 - v) <= tol:
+                            return f"{a:g} ÷ {b:g} ≈ {_fmt(v, 'percent')}"
+        if v in (0.0, 100.0) and _ALL.search(claim):
+            return f"all or none of them = {_fmt(v, 'percent')}"
+        return None
+
+    if kind not in ("minutes", "days", "count"):
+        return None
+    per_source = [_values(f, kind) for f in have]
+    if cue:  # a difference of two quantities of the same unit in one source sentence
+        for f in have:
+            for g in f.groups:
+                vs = sorted({x.value for x in g if x.kind == kind and not x.part})
+                for a in vs:
+                    for b in vs:
+                        if a > b and _close(v, a - b):
+                            return f"{_fmt(a, kind)} − {_fmt(b, kind)} = {_fmt(v, kind)}"
+                        if (
+                            kind == "count"
+                            and 0 < b < a <= 1.0001
+                            and _close(v, (a - b) * 100, 0.51)
+                        ):
+                            return f"({a:g} − {b:g}) × 100 = {v:g} points"  # 0.73 − 0.62
+    # a sum of two quantities of two different cited sources; or of one source when the claim
+    # itself lists both addends
+    listed = {x.value for x in claim_q if x is not q and x.kind in (kind, "count")}
+    for i, xs in enumerate(per_source):
+        for j, ys in enumerate(per_source):
+            if j < i:
+                continue
+            for a in xs:
+                for b in ys:
+                    if j == i and not (a != b and a in listed and b in listed):
+                        continue
+                    if _close(v, a + b) and (j == i or summing or (a in listed and b in listed)):
+                        return f"{_fmt(a, kind)} + {_fmt(b, kind)} = {_fmt(v, kind)}"
+    return None
+
+
+def _direct(q: Q, have: list[Figures], claim_has_unit: bool) -> bool:
+    """Does a cited source state this quantity, in the same unit?"""
+    qs = [x for f in have for x in f.quants]
+    if any(x.kind == q.kind and _close(q.value, x.value) for x in qs):
         return True
-    for s in source_percents:  # 125% in the source: "25% longer", "a factor of 1.25"
-        if _close(n, 100 - s) or _close(n, s - 100) or _close(n, s / 100):
+    if q.kind == "percent":  # 73% from 0.73 is a change of unit, not arithmetic
+        return any(_close(q.value, x.value * 100) for x in qs if x.kind == "count")
+    if q.kind == "count":
+        if any(_close(q.value, x.value / 100) for x in qs if x.kind == "percent"):
+            return True  # "a factor of 1.25" from 125%
+        if any(_close(q.value, x.value) for x in qs if x.kind == "year"):
+            return True  # an id such as INFRA-2291 that looks like a year in the source
+        # "45 for Index sharding and 60 for ...": a bare number in a sentence about minutes
+        return claim_has_unit and any(_close(q.value, x.value) for x in qs if x.kind == "minutes")
+    if q.kind == "year":
+        if any(_close(q.value, x.value) for x in qs if x.kind == "count"):
             return True
-    for s in pool:
-        if _close(n, s * 60) or _close(n, s / 60):
-            return True
-    tol = 0.5 if float(n).is_integer() else 0.051
-    for g in groups:
-        for a in g:
-            for b in g - {a}:
-                if _close(n, a + b) or _close(n, abs(a - b)):
-                    return True
-                if not b:
-                    continue
-                if _close(n, a / b) or (
-                    percent
-                    and any(
-                        abs(v - n) <= tol
-                        for v in (a / b * 100, (a / b - 1) * 100, (1 - a / b) * 100)
-                    )
-                ):
-                    return True
+        return any(hy == q.value for f in have for d in f.dates for hy, _, _ in d)
     return False
 
 
-def missing_numbers(claim: str, cited_texts: list[str], extra: str = "") -> list[str]:
-    """Numbers, dates and times in the claim found in none of the cited sources."""
-    want = figures(claim, is_claim=True)
-    if not (want.numbers or want.dates or want.times):
-        return []
+def _weekday_mismatches(claim: str, have: list[Figures], today: date | None) -> list[str]:
+    """A weekday written beside a date must be that date's weekday."""
+    bad: list[str] = []
+    for m in re.finditer(r"\b(" + "|".join(_WEEKDAYS) + r")\b", claim, re.I):
+        want = _WEEKDAYS.index(m.group(1).lower())
+        after = claim[m.end() : m.end() + 26]
+        before = claim[max(0, m.start() - 26) : m.start()]
+        part = ""
+        if re.match(rf"[\s,.-]*(?:the\s+)?(?:\d|{_MON})", after, re.I):
+            part = after
+        elif re.search(rf"(?:\d{{4}}|\d{{1,2}}(?:st|nd|rd|th)?|{_MON})[\s,.-]*$", before, re.I):
+            part = before
+        if not part:
+            continue
+        dates, _ = parse_dates(_normalise_number_words(part))
+        if len(dates) != 1:
+            continue
+        ok = False
+        for y, mo, d in dates[0]:
+            years = (
+                {y}
+                if y
+                else {
+                    hy
+                    for f in have
+                    for h in f.dates
+                    for hy, hm, hd in h
+                    if hy and (hm, hd) == (mo, d)
+                }
+                or {(today or date.today()).year}
+            )
+            for yy in years:
+                with contextlib.suppress(ValueError):
+                    ok = ok or date(yy, mo, d).weekday() == want
+        if not ok:
+            shown = " ".join(part.split()[:2]).strip(",.")
+            bad.append(f"{m.group(1).capitalize()} {shown}".strip())
+    return bad
+
+
+def check_numbers(
+    claim: str, cited_texts: list[str], extra: str = "", today: date | None = None
+) -> NumberCheck:
+    """Numbers, dates and times of the claim found in none of the cited sources, and the
+    arithmetic behind each derived number that was accepted."""
+    plain = strip_cites(claim)
+    want = figures(plain, is_claim=True)
     have = [figures(t) for t in [*cited_texts, extra] if t]
-    pool = frozenset(n for f in have for n in f.numbers)
-    groups = tuple(g for f in have for g in f.groups)
-    pcts = frozenset(p for f in have for p in f.percents)
-    dates = [d for f in have for d in f.dates]
-    times = [x for f in have for x in f.times]
-    out: list[str] = []
+    missing: list[str] = []
+    derived: list[str] = []
+    have_dates = [d for f in have for d in f.dates]
     for d in want.dates:
-        if not _date_matches(d, dates):
+        if not _date_matches(d, have_dates):
             y, mo, dy = sorted(d, key=lambda x: (x[0] is None, x))[0]
-            out.append(f"{dy:02d}/{mo:02d}" + (f"/{y}" if y else ""))
+            missing.append(f"{dy:02d}/{mo:02d}" + (f"/{y}" if y else ""))
     for tm in want.times:
-        if not any(tm & h for h in times):
+        if not any(tm & h for f in have for h in f.times):
             m = min(tm)
-            out.append(f"{m // 60:02d}:{m % 60:02d}")
-    for n in sorted(want.numbers):
-        if float(n).is_integer() and _YEAR_LIKE.fullmatch(str(int(n))):
-            continue  # a bare year is not worth flagging
-        if not number_found(n, pool, groups, n in want.percents, pcts):
-            out.append(f"{n:g}")
-    return out
+            missing.append(f"{m // 60:02d}:{m % 60:02d}")
+    for back in want.relative:  # "3 days ago": resolve against today, compare with the dates
+        label = f"{abs(back)} days {'ago' if back > 0 else 'from now'}"
+        if today is None:
+            missing.append(label)
+            continue
+        target = today - timedelta(days=back)
+        key: Date = frozenset({(target.year, target.month, target.day)})
+        hit = _date_matches(key, list(want.dates) or have_dates)
+        if not hit:
+            missing.append(label)
+    missing += _weekday_mismatches(plain, have, today)
+    claim_q = [x for x in want.quants if not x.part]
+    for q in sorted(claim_q, key=lambda x: (x.kind, x.value)):
+        if _direct(q, have, want.has_unit_word):
+            continue
+        how = _derive(q, have, plain, claim_q)
+        if how:
+            derived.append(how)
+        else:
+            missing.append(_fmt(q.value, q.kind) if q.kind != "count" else f"{q.value:g}")
+    return NumberCheck(list(dict.fromkeys(missing)), list(dict.fromkeys(derived)))
+
+
+def missing_numbers(
+    claim: str, cited_texts: list[str], extra: str = "", today: date | None = None
+) -> list[str]:
+    """Numbers, dates and times in the claim found in none of the cited sources."""
+    return check_numbers(claim, cited_texts, extra, today).missing
 
 
 # --------------------------------------------------------------------------- best source sentence
@@ -812,6 +1066,7 @@ class Verdict:
     best: str = ""  # the best-matching source sentence overall
     source: int = -1  # index (into the cited texts) of the source it came from
     evidence: tuple[tuple[int, str], ...] = ()  # (index into cited texts, best sentence) each
+    derived: tuple[str, ...] = ()  # arithmetic behind accepted derived numbers
 
 
 def _stem(w: str) -> str:
@@ -872,6 +1127,7 @@ def verify(
     cited_texts: list[str],
     known: frozenset[str] = frozenset(),
     context: str = "",
+    today: date | None = None,
 ) -> Verdict:
     """Structural check of one sentence against the sources it cites (see the docstring).
 
@@ -881,13 +1137,19 @@ def verify(
     ranked = best_sentences(claim, cited_texts, known)
     evidence = tuple((i, t) for i, t, _ in ranked)
     best_i, best_t, _ = max(ranked, key=lambda x: x[2], default=(-1, "", 0.0))
-    gone = missing_numbers(claim, cited_texts, context)
-    if gone:
-        label = "Number" if len(gone) == 1 else "Numbers"
+    checked = check_numbers(claim, cited_texts, context, today)
+    derived = tuple(checked.derived)
+    if checked.missing:
+        label = "Number" if len(checked.missing) == 1 else "Numbers"
         return Verdict(
-            False, f"{label} not found in the source: {', '.join(gone)}", best_t, best_i, evidence
+            False,
+            f"{label} not found in the source: {', '.join(checked.missing)}",
+            best_t,
+            best_i,
+            evidence,
+            derived,
         )
-    return Verdict(True, "", best_t, best_i, evidence)
+    return Verdict(True, "", best_t, best_i, evidence, derived)
 
 
 @dataclass(frozen=True)
@@ -897,3 +1159,5 @@ class Sentence:
     status: str  # cited | uncited | invalid_citation | number_missing | note
     reason: str = ""  # why it was flagged
     evidence: tuple[tuple[int, str], ...] = ()  # (source number, best-matching source sentence)
+    derived: tuple[str, ...] = ()  # arithmetic behind a derived number, "125% − 100% = 25%"
+    shared: bool = False  # cited only by a citation that ends the paragraph (counted as uncited)

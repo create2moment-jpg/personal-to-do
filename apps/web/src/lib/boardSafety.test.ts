@@ -21,9 +21,9 @@ const memStore = () => {
     },
   };
 };
-function setup(items: BoardItem[], send: (u: Record<string, unknown>[], d: string[]) => Promise<ChangesResult>) {
+function setup(items: BoardItem[], send: (u: Record<string, unknown>[], d: string[], b?: Record<string, string>) => Promise<ChangesResult>) {
   const state = { items };
-  const events = { status: vi.fn(), conflict: vi.fn(), merged: vi.fn(), dropped: vi.fn(), gone: vi.fn(), rejected: vi.fn(), failed: vi.fn() } satisfies SyncEvents;
+  const events = { status: vi.fn(), conflict: vi.fn(), merged: vi.fn(), kept: vi.fn(), dropped: vi.fn(), gone: vi.fn(), rejected: vi.fn(), failed: vi.fn() } satisfies SyncEvents;
   const sync = new BoardSync(send, () => state.items, events);
   sync.reset(items, 1);
   return { sync, state, events };
@@ -216,6 +216,27 @@ describe("B2: undo only reverts this editor's own changes", () => {
     const r = applyStep(theirs, step, "undo");
     expect(r.items[0]).toMatchObject({ x: 300, y: 0 });
     expect(r.skipped).toBe(1);
+  });
+
+  it("m2: undoing a table cell works when another tab changed a different cell", () => {
+    const t0 = sticky("t", "a\tb\nc\td", { kind: "table" });
+    const mine = { ...t0, text: "a\tb\nc\td mine" };
+    const step = diffStep([t0], [mine])!;
+    const theirs = { ...mine, text: "a theirs\tb\nc\td mine" }; // the other tab typed into (0,0)
+    const r = applyStep([theirs], step, "undo");
+    expect(r.items[0]!.text).toBe("a theirs\tb\nc\td");
+    expect(r.changed).toBe(true);
+    const same = applyStep([{ ...mine, text: "a\tb\nc\td other" }], step, "undo"); // the same cell: theirs stays
+    expect(same.changed).toBe(false);
+    expect(same.skipped).toBe(1);
+  });
+
+  it("m1: undo says which values it expects, so a stale screen cannot revert another tab's move or colour", () => {
+    const base = [sticky("a", "t", { x: 330, color: "blue", style: { size: "m" } })];
+    const mine = edit(edit(base, "a", { x: 120, color: "yellow" }), "a", { style: { size: "s" } });
+    const step = diffStep(base, mine)!;
+    const r = applyStep(mine, step, "undo");
+    expect(r.guards.get("a")).toEqual({ x: { expect: 120, to: 330 }, color: { expect: "yellow", to: "blue" }, style: { expect: { size: "s" }, to: { size: "m" } } });
   });
 
   it("undoing the creation of an item deletes it only while nobody has typed into it", () => {

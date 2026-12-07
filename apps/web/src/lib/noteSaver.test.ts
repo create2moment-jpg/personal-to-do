@@ -187,3 +187,38 @@ describe("NoteSaver", () => {
     expect(followServer(6, { revision: null, idle: true }, false)).toBe(false);
   });
 });
+
+describe("what the editor must show", () => {
+  it("is the typed text, then the text being sent, then nothing once it is stored (the field shows what the saver holds)", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const { saver } = setup([() => void gate]);
+    saver.setRev(0, "Base.");
+    expect(saver.unconfirmedBody).toBeUndefined();
+    saver.queue({ body: "Base. restored" });
+    expect(saver.unconfirmedBody).toBe("Base. restored"); // typed, waiting
+    const run = saver.flush();
+    await Promise.resolve();
+    expect(saver.unsaved.body).toBeUndefined(); // already on its way: not "unsaved" any more…
+    expect(saver.unconfirmedBody).toBe("Base. restored"); // …but the field must still show it
+    expect(saver.knownBody).toBe("Base.");
+    release();
+    await run;
+    expect(saver.unconfirmedBody).toBeUndefined();
+    expect(saver.knownBody).toBe("Base. restored"); // what was stored
+  });
+});
+
+describe("why a version is kept", () => {
+  it("a deliberate save and the snapshot before a change go to the server with their reason", async () => {
+    const { saver, calls } = setup();
+    saver.queue({ body: "x" });
+    await saver.snapshot();
+    await saver.snapshot("before raw delete");
+    expect(calls.filter((c) => c.opts.snapshot).map((c) => c.opts.reason)).toEqual(["saved", "before raw delete"]);
+    saver.armSnapshot("before restore");
+    saver.queue({ body: "y" });
+    await saver.flush();
+    expect(calls.at(-2)!.opts).toMatchObject({ snapshot: true, reason: "before restore" });
+  });
+});

@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, Loader2, Quote, ShieldCheck, Sparkles, X } from "lucide-react";
+import { Check, Loader2, Quote, Sparkles, X } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "../lib/api";
 import type { DocumentInfo, Fact } from "../lib/types";
@@ -81,7 +81,7 @@ export function FactsPanel({ doc }: { doc: DocumentInfo }) {
             <span className="red-text">Extraction failed: {run.error}</span>
           ) : (
             <span>
-              <ShieldCheck size={13} /> {run.facts_found} grounded fact{run.facts_found === 1 ? "" : "s"} · {run.facts_dropped} dropped (no verbatim quote in the source) · {run.model} · {run.prompt_template}
+              <Quote size={13} /> {run.facts_found} fact{run.facts_found === 1 ? "" : "s"} from your documents, each with its quote and a link to it · {run.facts_dropped} dropped (the quote was not in the source word for word) · {run.model} · {run.prompt_template}
             </span>
           )}
         </div>

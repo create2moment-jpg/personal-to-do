@@ -142,9 +142,13 @@ def parse_capture(text: str, today: date) -> ParsedCapture:
             words.append(token)
     result.title = " ".join(words).strip()
     result.recurrence = repeat
+    if kind == CaptureKind.TASK and (m := _ON_NTH_RE.search(result.title)):
+        # "on the 5th" that no repeat rule used: say so rather than silently ignoring it.
+        result.unparsed.append(m.group(0))
     return result
 
 
+_ON_NTH_RE = re.compile(r"\bon\s+the\s+\d{1,2}(?:st|nd|rd|th)\b", re.IGNORECASE)
 _FROM_COMPLETION_RE = re.compile(r"\s*\b(?:from|after)\s+completion\b", re.IGNORECASE)
 
 
@@ -162,6 +166,14 @@ def _from_completion(text: str, has_repeat: bool) -> tuple[str, bool, list[str]]
 def _task_repeat(text: str) -> tuple[str, Recurrence | None]:
     """Explicit 'every …' phrases only, so a title like 'Write daily report' stays intact."""
     patterns: list[tuple[str, object]] = [
+        (
+            r"\b(?:every\s+(?:(\d{1,2})\s+months?|month)|monthly)\s+on\s+(?:the\s+)?(\d{1,2})(?:st|nd|rd|th)\b",
+            "monthday",
+        ),
+        (
+            r"\bon\s+(?:the\s+)?(\d{1,2})(?:st|nd|rd|th)\s+of\s+every\s+month\b",
+            "monthday2",
+        ),
         (r"\bevery\s+(\d{1,2})\s+(day|week|month)s?\b", "n"),
         (r"\bevery\s+weekday\b", Recurrence("weekly", 1, (0, 1, 2, 3, 4))),
         (rf"\bevery\s+({_DAYS})\b", "days"),
@@ -174,6 +186,12 @@ def _task_repeat(text: str) -> tuple[str, Recurrence | None]:
         if not m:
             continue
         rest = (text[: m.start()] + " " + text[m.end() :]).strip()
+        if what in ("monthday", "monthday2"):
+            interval = int(m.group(1)) if what == "monthday" and m.group(1) else 1
+            day = int(m.group(2) if what == "monthday" else m.group(1))
+            if 1 <= day <= 31 and 1 <= interval <= 52:
+                return rest, Recurrence("monthly", interval, month_day=day)
+            continue
         if what == "n":
             freq = {"day": "daily", "week": "weekly", "month": "monthly"}[m.group(2).lower()]
             return rest, Recurrence(freq, int(m.group(1)))

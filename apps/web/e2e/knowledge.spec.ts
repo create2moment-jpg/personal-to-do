@@ -67,7 +67,7 @@ test("extract facts with local AI: grounded only, accept, jump to source", async
   await open(page, "knowledge");
   await page.locator(".note-item", { hasText: "Mid-year review" }).click();
   await page.getByRole("button", { name: "Extract facts with AI" }).click();
-  await expect(page.locator(".facts-run")).toContainText("dropped (no verbatim quote", { timeout: 15_000 });
+  await expect(page.locator(".facts-run")).toContainText("dropped (the quote was not in the source word for word)", { timeout: 15_000 });
   // the demo already holds accepted facts for this review; pick a fresh proposal
   const proposal = page.locator(".fact").filter({ has: page.getByRole("button", { name: "Accept fact" }) }).first();
   await expect(proposal).toBeVisible();

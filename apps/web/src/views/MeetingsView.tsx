@@ -134,7 +134,7 @@ function Insights() {
                 <ul className="priority-list">
                   {r.reconsider.map((x) => (
                     <li key={x.series_key}>
-                      <span className="p-num" style={{ background: "color-mix(in srgb, var(--orange) 14%, transparent)", color: "var(--orange)" }}>
+                      <span className="p-num" style={{ background: "color-mix(in srgb, var(--orange) 14%, transparent)", color: "var(--orange-text)" }}>
                         !
                       </span>
                       <span className="p-title">

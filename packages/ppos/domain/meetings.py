@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from enum import Enum
+from typing import Any
 
 from ppos.domain.settings import WorkspaceSettings
 from ppos.shared.errors import ValidationError
@@ -207,6 +208,11 @@ WEEKDAY_NAMES = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 MAX_OCCURRENCES = 1000
 
 
+def _ordinal(n: int) -> str:
+    suffix = "th" if 10 <= n % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
+    return f"{n}{suffix}"
+
+
 @dataclass(frozen=True)
 class Recurrence:
     """When a meeting you created repeats. Weekdays use 0 = Monday."""
@@ -216,6 +222,9 @@ class Recurrence:
     weekdays: tuple[int, ...] = ()
     until: date | None = None
     count: int | None = None
+    month_day: int | None = (
+        None  # monthly on the Nth (task repeats; 29-31 clamp to the month's end)
+    )
 
     def __post_init__(self) -> None:
         if self.freq not in FREQS:
@@ -226,6 +235,8 @@ class Recurrence:
             raise ValidationError("weekdays must be 0 (Mon) to 6 (Sun)")
         if self.weekdays and self.freq != "weekly":
             raise ValidationError("weekdays apply to weekly meetings only")
+        if self.month_day is not None and (self.freq != "monthly" or not 1 <= self.month_day <= 31):
+            raise ValidationError("a day of the month (1-31) applies to monthly repeats only")
         if self.count is not None and not 1 <= self.count <= MAX_OCCURRENCES:
             raise ValidationError(f"number of occurrences must be 1–{MAX_OCCURRENCES}")
         if self.count is not None and self.until is not None:
@@ -239,6 +250,8 @@ class Recurrence:
             if self.interval == 1
             else f"Every {self.interval} {every}s"
         )
+        if self.month_day:
+            head += f" on the {_ordinal(self.month_day)}"
         if self.freq == "weekly" and self.weekdays:
             if self.weekdays == (0, 1, 2, 3, 4) and self.interval == 1:
                 head = "Every weekday"
@@ -255,11 +268,17 @@ class Recurrence:
         from dateutil.rrule import DAILY, MONTHLY, WEEKLY, rrule, weekday  # type: ignore[import-untyped]
 
         freq = {"daily": DAILY, "weekly": WEEKLY, "monthly": MONTHLY}[self.freq]
-        common = {
+        common: dict[str, Any] = {
             "dtstart": datetime(first.year, first.month, first.day),
             "interval": self.interval,
             "byweekday": [weekday(d) for d in self.weekdays] or None,
         }
+        if self.month_day:
+            if self.month_day <= 28:
+                common["bymonthday"] = self.month_day
+            else:  # the 31st in a 30-day month falls on the month's last day
+                common["bymonthday"] = [*range(self.month_day, 32), -1]
+                common["bysetpos"] = 1
         if self.count is not None:  # COUNT and UNTIL must not be combined in one rule
             days = [d.date() for d in rrule(freq, count=self.count, **common)]
             return [d for d in days if d <= window_end]

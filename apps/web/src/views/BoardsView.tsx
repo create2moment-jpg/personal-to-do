@@ -289,6 +289,8 @@ function BoardCanvas({ boardId }: { boardId: string }) {
   const restoreRef = useRef<(list: BoardItem[]) => void>(() => undefined);
   const keepBothRef = useRef<(pairs: ConflictPair[], why?: "live" | "replay") => void>(() => undefined);
   const goneRef = useRef<(list: BoardItem[]) => void>(() => undefined);
+  const keptRef = useRef<(list: BoardItem[]) => void>(() => undefined);
+  const editingRef = useRef<string | null>(null);
   /** The item the keyboard user is working on: focus comes back to it after editing. */
   const kbdEdit = useRef<string | null>(null);
   const stage = useRef<HTMLDivElement>(null);
@@ -502,7 +504,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
   const syncRef = useRef<BoardSync>(null as unknown as BoardSync);
   if (!syncRef.current || (syncRef.current as BoardSync & { board?: string }).board !== boardId) {
     const s = new BoardSync(
-      (upserts, deletes) => api.boardChanges(boardId, upserts, deletes),
+      (upserts, deletes, deleteBases) => api.boardChanges(boardId, upserts, deletes, deleteBases),
       () => itemsRef.current,
       {
         status: (st) => {
@@ -520,14 +522,14 @@ function BoardCanvas({ boardId }: { boardId: string }) {
         },
         conflict: (pairs) => keepBothRef.current(pairs),
         merged: (list) => {
-          // saved together with other editors' changes: show the merged state (not over what is being edited now)
-          const pending = new Set([...s.up, ...s.sending]);
-          const theirs = new Map(list.filter((i) => !pending.has(i.id)).map((i) => [i.id, i]));
+          // saved together with other editors' changes: show the merged copy (the sync has already put what was typed here since the save began on top of it)
+          const theirs = new Map(list.map((i) => [i.id, i]));
           if (!theirs.size) return;
           const next = itemsRef.current.map((i) => theirs.get(i.id) ?? i);
           itemsRef.current = next;
           setItems(next);
         },
+        kept: (list) => keptRef.current(list),
         dropped: (ids) => {
           const gone = new Set(ids);
           const next = itemsRef.current.filter((i) => !gone.has(i.id));
@@ -547,6 +549,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
       },
     );
     (s as BoardSync & { board?: string }).board = boardId;
+    s.isOpen = (id) => editingRef.current === id;
     syncRef.current = s;
     activeSyncs.set(boardId, s);
   }
@@ -595,7 +598,8 @@ function BoardCanvas({ boardId }: { boardId: string }) {
       if (!meta?.locked) saveOutbox(boardId, box);
       try {
         // a keepalive request may carry about 64 KB; a bigger save relies on the copy above
-        const body = JSON.stringify({ upserts: box.up.map((e) => patchOf(e.item, e.base ?? undefined)), deletes: box.del.map((d) => d.id) });
+        const delete_bases = Object.fromEntries(box.del.filter((d) => d.rev).map((d) => [d.id, d.rev]));
+        const body = JSON.stringify({ upserts: box.up.map((e) => patchOf(e.item, e.base ?? undefined)), deletes: box.del.map((d) => d.id), delete_bases });
         if (body.length < 60_000) void fetch(`/api/boards/${boardId}/changes`, { method: "POST", headers: { "Content-Type": "application/json" }, body, keepalive: true }).catch(() => undefined);
       } catch {
         /* the outbox copy restores it on the next visit */
@@ -620,6 +624,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
   // Another tab or window may have changed this board: look now and then, and when this tab is shown again.
   const busy = useRef(false);
   busy.current = !!drag || !!editing || !!cell || presenting !== null;
+  editingRef.current = editing;
   useEffect(() => {
     if (lockedOut || boardGone) return;
     let stop = false;
@@ -795,7 +800,25 @@ function BoardCanvas({ boardId }: { boardId: string }) {
     const back = list.filter((i) => !have.has(i.id)).map(({ updated_at: _rev, ...i }) => i as BoardItem);
     if (back.length) commit([...itemsRef.current, ...back]);
   };
+  keptRef.current = (list) => {
+    // deleted here, but another tab saved the item after this one last saw it: the item stays, as the other tab left it
+    const have = new Set(itemsRef.current.map((i) => i.id));
+    const back = list.filter((i) => !have.has(i.id));
+    if (back.length) {
+      const next = [...itemsRef.current, ...back];
+      itemsRef.current = next;
+      setItems(next);
+    }
+    const n = list.filter((i) => i.kind !== "connector" && i.kind !== "comment").length || list.length;
+    announce(`${n === 1 ? "An item" : `${n} items`} you deleted ${n === 1 ? "was" : "were"} changed on another tab or device and ${n === 1 ? "was" : "were"} kept.`);
+    toast(n === 1 ? "Not deleted: changed on another tab" : `${n} items not deleted: changed on another tab`, {
+      description: "Another tab or device saved changes to it after you last saw it, so it was kept with those changes.",
+      duration: 20_000,
+      action: { label: "Delete anyway", onClick: () => commit(itemsRef.current.filter((i) => !list.some((k) => k.id === i.id))) },
+    });
+  };
   announceRef.current = (r) => {
+    if (r.keptDeletes.length) keptRef.current(r.keptDeletes);
     if (r.changed) toast("Restored your last edits", { description: "They were not yet saved when the page closed." });
     if (r.conflicts.length) keepBothRef.current(r.conflicts, "replay");
     if (r.deletedElsewhere.length) goneRef.current(r.deletedElsewhere);
@@ -937,6 +960,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
       return;
     }
     (dir === "undo" ? history.current.redo : history.current.undo).push(step);
+    sync.guard(r.guards); // this screen may be older than the server: the server skips what another tab changed since
     commit(r.items, { record: false });
     if (r.skipped) toast(`Part of that step was not ${dir === "undo" ? "undone" : "redone"}`, { description: "Another tab or device changed it since, and its change was kept." });
   };

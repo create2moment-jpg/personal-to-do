@@ -54,8 +54,8 @@ class SqliteGoalRepository:
     def snapshot(self, goal_id: str) -> dict[str, Any] | None:
         return capture(self._c, "goals", goal_id)
 
-    def reinstate(self, snap: dict[str, Any]) -> None:
-        reinstate(self._c, snap)
+    def reinstate(self, snap: dict[str, Any]) -> list[str]:
+        return reinstate(self._c, snap)
 
     def find(self, year: int | None = None) -> list[Goal]:
         sql, args = "SELECT * FROM goals", []

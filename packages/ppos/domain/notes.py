@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from enum import Enum
@@ -10,6 +11,23 @@ from ppos.domain.tasks import normalize_tags
 from ppos.shared.errors import ValidationError
 
 MAX_NOTE_BYTES = 2_000_000
+
+_FRONT_BLOCK = re.compile(r"\A---\r?\n.*?\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|\Z)", re.DOTALL)
+_CODE = re.compile(r"^[ \t]*(```|~~~).*?^[ \t]*\1|`[^`\n]+`", re.MULTILINE | re.DOTALL)
+_LINKISH = re.compile(
+    r"\[\[.*?\]\]|\]\([^)\n]*\)|<?(?:https?|ftp)://[^\s<>)]+|\$\$.*?\$\$", re.DOTALL
+)
+_INLINE_TAG = re.compile(r"(?<![\w/#&\]\)\[(])#([\w][\w/-]{0,60})")
+
+
+def inline_tags(body: str) -> list[str]:
+    """``#tags`` written in the text, as Obsidian reads them: after a space or at a line start,
+    with a letter in them; not in code, front matter, links, addresses, headings (``# Title``)
+    or numbers."""
+    text = _FRONT_BLOCK.sub("", body, count=1)
+    text = _LINKISH.sub(" ", _CODE.sub(" ", text))
+    found = (m.group(1).rstrip("/-").lower() for m in _INLINE_TAG.finditer(text))
+    return list(dict.fromkeys(t for t in found if t and re.search(r"[^\W\d_]", t)))
 
 
 class NoteKind(str, Enum):
@@ -43,6 +61,9 @@ class Note:
     sealed: bool = False  # locked and not unlocked right now: body is hidden (not stored)
     starred: bool = False  # shown at the top of the notes list (B-041)
     rev: int = 0  # bumped by every save; saves based on an older revision are refused
+    inline_tags: list[str] = field(
+        default_factory=list
+    )  # #tags found in the text (not stored by the editor)
 
     def __post_init__(self) -> None:
         self.title = " ".join(self.title.split()) or "Untitled"
@@ -66,6 +87,7 @@ class NoteVersion:
     title: str
     body: str
     created_at: datetime
+    reason: str = ""  # why it was kept: autosave, saved, before improve, before restore…
 
 
 class EntityType(str, Enum):

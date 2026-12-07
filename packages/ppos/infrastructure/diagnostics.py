@@ -7,6 +7,7 @@ and the home folder in paths is replaced by ``~``.
 
 from __future__ import annotations
 
+import contextlib
 import platform
 import sqlite3
 import sys
@@ -104,4 +105,8 @@ def write_report(settings: Settings, dest: Path | None = None) -> Path:
         target.mkdir(parents=True, exist_ok=True)
         target = target / f"ppos-diagnostics-{stamp}.txt"
     target.write_text(build_report(settings), encoding="utf-8")
+    with contextlib.suppress(
+        OSError
+    ):  # a support file: owner only, like the rest of the data folder
+        target.chmod(0o600)
     return target

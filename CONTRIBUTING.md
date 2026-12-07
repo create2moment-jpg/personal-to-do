@@ -6,7 +6,7 @@
 make setup          # venv + Python/Node dependencies + git hooks
 make build          # build the web UI
 make api            # http://127.0.0.1:8765
-make web            # http://127.0.0.1:5173 with hot reload (proxies /api)
+make web            # http://127.0.0.1:5173 with hot reload (proxies /api; no extra setting needed)
 ```
 
 ## Checks (all must pass)

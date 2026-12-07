@@ -77,15 +77,17 @@ def build_web() -> None:
     run([npm, "run", "build", "--silent"], cwd=web)
 
 
-def write_env(data_dir: Path) -> None:
+def write_env(data_dir: Path) -> bool:
+    """Save the data folder in .env. False when .env already names one (it is kept as it is)."""
     env = ROOT / ".env"
     lines = env.read_text(encoding="utf-8").splitlines() if env.exists() else []
     if any(line.startswith("PPOS_LOCAL_DATA_DIR=") for line in lines):
         say("Keeping the data folder already set in .env")
-        return
+        return False
     with env.open("a", encoding="utf-8") as f:
         f.write(f"PPOS_LOCAL_DATA_DIR={data_dir}\n")
     say(f"Data folder: {data_dir} (saved in .env)")
+    return True
 
 
 def main() -> None:
@@ -142,10 +144,12 @@ def main() -> None:
         build_web()
 
     data_dir = a.data_dir.expanduser()
-    if not a.no_env:
-        write_env(data_dir)
+    # The folder .env names is the one in use (an upgrade copies its old .env in): the check
+    # must look there, not at the default this script was started with.
+    wrote_env = False if a.no_env else write_env(data_dir)
+    kept_env = not a.no_env and not wrote_env
     ppos = venv_bin(a.venv, "ppos")
-    run([str(ppos), "--data-dir", str(data_dir), "doctor"])
+    run([str(ppos), *([] if kept_env else ["--data-dir", str(data_dir)]), "doctor"])
     demo_dir = Path.home() / "PersonalProductivityDemo"
     if a.demo:
         say(f"Creating a demo workspace in {demo_dir}")

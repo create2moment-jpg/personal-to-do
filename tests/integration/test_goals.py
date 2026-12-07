@@ -3,6 +3,7 @@ from fastapi.testclient import TestClient
 
 from ppos.bootstrap import Container
 from ppos.domain.tasks import TaskStatus
+from ppos.infrastructure.config import Settings
 from ppos.shared.errors import NotFoundError, ValidationError
 
 
@@ -132,3 +133,38 @@ def test_delete_goal_skill_expectation_can_be_undone(client: TestClient) -> None
     assert (
         back_e["id"] == e["id"] and client.get("/api/career").json()["levels"][0]["level"] == "L5"
     )
+
+
+def test_undo_leaves_what_changed_since_alone_and_a_restore_voids_it(
+    client: TestClient, settings: Settings
+) -> None:
+    """B4-9: a sub-goal you moved elsewhere after the delete stays where you put it."""
+    from ppos.infrastructure.backup import create_backup
+
+    q = client.post("/api/goals", json={"title": "Grow", "horizon": "year"}).json()
+    other = client.post("/api/goals", json={"title": "Share", "horizon": "year"}).json()
+    kept = client.post(
+        "/api/goals", json={"title": "Stays", "horizon": "quarter", "parent_id": q["id"]}
+    ).json()
+    moved = client.post(
+        "/api/goals", json={"title": "Moved", "horizon": "quarter", "parent_id": q["id"]}
+    ).json()
+    token = client.delete(f"/api/goals/{q['id']}").json()["undo"]
+    assert (
+        client.patch(f"/api/goals/{moved['id']}", json={"parent_id": other["id"]}).status_code
+        == 200
+    )
+    back = client.post(f"/api/goals/undo-delete/{token}").json()
+    assert back["skipped"] == ["“Moved” was moved or changed since"]
+    flat = {g["id"]: g for g in client.get("/api/goals/flat").json()}
+    assert flat[kept["id"]]["parent_id"] == q["id"]
+    assert flat[moved["id"]]["parent_id"] == other["id"]
+
+    # a restore makes every pending undo void: it would write old rows into the new data
+    s = client.post("/api/skills", json={"name": "Systems", "category": "Eng"}).json()
+    skill_token = client.delete(f"/api/skills/{s['id']}").json()["undo"]
+    base = create_backup(settings, label="base").path.name
+    assert (
+        client.post("/api/backup/restore", json={"name": base, "confirm": True}).status_code == 200
+    )
+    assert client.post(f"/api/skills/undo-delete/{skill_token}").status_code == 404

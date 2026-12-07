@@ -28,6 +28,7 @@ class ExpectationOut(_Out):
     position: float
     created_at: datetime
     updated_at: datetime
+    skipped: list[str] = []  # undo only: links left alone because they changed since
 
 
 class EvidenceOut(_Out):
@@ -133,7 +134,8 @@ def delete_expectation(expectation_id: str, c: ContainerDep) -> dict[str, str]:
 
 @router.post("/expectations/undo-delete/{token}", response_model=ExpectationOut)
 def undo_delete_expectation(token: str, c: ContainerDep) -> ExpectationOut:
-    return ExpectationOut.model_validate(c.career.undo_delete_expectation(token))
+    entity, skipped = c.career.undo_delete_expectation_report(token)
+    return ExpectationOut.model_validate(entity).model_copy(update={"skipped": skipped})
 
 
 @router.get("/expectations/{expectation_id}/suggestions", response_model=list[SuggestionOut])

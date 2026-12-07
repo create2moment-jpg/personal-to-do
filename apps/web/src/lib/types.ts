@@ -95,6 +95,8 @@ export interface NoteVersion {
   title: string;
   body: string;
   created_at: string;
+  /** Why it was kept: autosave, saved, before improve, before restore… (empty on older versions). */
+  reason?: string;
 }
 
 export interface Project {
@@ -193,6 +195,8 @@ export interface Health {
   ai: { enabled: boolean; note: string };
   /** Bumped by every in-app restore; a tab that sees it change must reload. */
   restore_epoch?: number;
+  /** Set when an interrupted restore was finished or undone at start-up. */
+  restore_notice?: string | null;
 }
 
 // ------------------------------------------------------------------ Phase 2/3
@@ -263,6 +267,8 @@ export interface Meeting {
   series_key: string | null;
   status: Attendance | null;
   effective_status: Attendance;
+  /** Not started yet and no attendance set by you: shown without an attendance choice. */
+  upcoming?: boolean;
   counted_minutes: number;
   duration_minutes: number;
   attended_minutes: number | null;
@@ -434,6 +440,8 @@ export interface BackupStatus {
   restore_command: string;
   /** Plaintext copies of replaced data kept because the safety backup could not be verified. */
   previous_copies?: { name: string; path: string; size: number }[];
+  /** A restore a crash interrupted was finished or undone at start-up; says which. */
+  restore_notice?: { outcome: string; message: string; kept: string | null } | null;
 }
 
 export interface RestoreResult {
@@ -797,6 +805,8 @@ export interface ReviewDraft {
   sources?: Record<string, string>;
   /** Kept bullets whose numbers were not found in the cited items (bullet → reason). */
   flags?: Record<string, string>;
+  /** Bullets with a derived number: the arithmetic behind it, to check (bullet → "125% − 100% = 25%"). */
+  derived?: Record<string, string>;
 }
 
 // ------------------------------------------------------------------ Insights
@@ -841,7 +851,7 @@ export interface AssistantAnswer {
   model: string;
   semantic: boolean;
   /** The answer sentence by sentence. Only structural problems are flagged; "cited" never means verified. */
-  sentences: { text: string; cites: number[]; status: "cited" | "uncited" | "invalid_citation" | "number_missing" | "note"; reason?: string; evidence?: [number, string][] }[];
+  sentences: { text: string; cites: number[]; status: "cited" | "uncited" | "invalid_citation" | "number_missing" | "note"; reason?: string; evidence?: [number, string][]; derived?: string[]; shared?: boolean }[];
   factual: number;
   cited_sentences: number;
   uncited: number;
@@ -849,6 +859,8 @@ export interface AssistantAnswer {
   number_missing: number;
   /** Highlighted sentences: uncited + invalid citation + number not found. */
   attention: number;
+  /** Plain sentences covered only by the citation ending their paragraph (not counted as cited). */
+  shared?: number;
 }
 
 export interface AssistantStatus {

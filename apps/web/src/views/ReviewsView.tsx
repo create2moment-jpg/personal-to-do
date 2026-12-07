@@ -1,11 +1,12 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarRange, Check, ClipboardCopy, FileText, Loader2, Lock, RefreshCw, ShieldCheck, Sparkles, Trash2, Unlock, XCircle } from "lucide-react";
+import { CalendarRange, Check, ClipboardCopy, FileText, Loader2, Lock, RefreshCw, Info, Sparkles, Trash2, Unlock, XCircle } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { RankBars } from "../components/charts";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { EmptyState } from "../components/primitives";
 import { api } from "../lib/api";
+import { draftReadyToast } from "../lib/draftToast";
 import { readableBullet } from "../lib/citations";
 import type { DueReview, Review, ReviewDraft, ReviewKind, ReviewSection } from "../lib/types";
 import { useUi } from "../lib/ui-store";
@@ -150,8 +151,7 @@ function ReviewDoc({ id }: { id: string }) {
                 try {
                   const d = await api.draftReview(id);
                   setDraft(d);
-                  const kept = Object.values(d.sections).reduce((a, b) => a + (b?.length ?? 0), 0);
-                  toast.success(`Draft ready: ${kept} suggestion(s)`, { description: (d.dropped.length ? `${d.dropped.length} left out — no valid source cited. ` : "") + (Object.keys(d.flags ?? {}).length ? `${Object.keys(d.flags ?? {}).length} have a number not found in the source. ` : "") + "Each suggestion cites an item from your records — read each one against it before you use it." });
+                  draftReadyToast(d);
                 } catch (e) {
                   toast.error((e as Error).message);
                 } finally {
@@ -277,7 +277,7 @@ function ReviewDoc({ id }: { id: string }) {
       {draft && draft.dropped.length > 0 && (
         <details className="dropped-box">
           <summary>
-            <ShieldCheck size={14} /> {draft.dropped.length} AI suggestion(s) left out because they cite no valid item from your records
+            <Info size={14} /> {draft.dropped.length} AI suggestion(s) left out because they cite no valid item from your records
           </summary>
           <ul>
             {draft.dropped.map(([b, why]) => (
@@ -317,6 +317,7 @@ function SectionEditor({
   draftMeta: ReviewDraft | null;
 }) {
   const [text, setText] = useState(review[section.key]);
+  const [flaggedUsed, setFlaggedUsed] = useState<{ text: string; why: string }[]>([]); // the doubt stays visible after Use
   useEffect(() => setText(review[section.key]), [review, section.key]);
   const final = review.status === "final";
   const save = async (value: string, extra: Partial<Review> = {}) => {
@@ -328,6 +329,8 @@ function SectionEditor({
     const next = text.trim() ? `${text.trim()}\n${add}` : add;
     setText(next);
     await save(next, draftMeta ? { ai_model: draftMeta.model, ai_template: draftMeta.template } : {});
+    const carried = bullets.filter((b) => draftMeta?.flags?.[b]).map((b) => ({ text: readableBullet(b, draftMeta?.sources ?? items), why: draftMeta?.flags?.[b] ?? "" }));
+    if (carried.length) setFlaggedUsed((prev) => [...prev, ...carried]);
     onUsed(bullets);
   };
   return (
@@ -357,6 +360,11 @@ function SectionEditor({
                     Number not found in the source
                   </span>
                 )}
+                {draftMeta?.derived?.[b] && (
+                  <span className="chip" style={{ marginLeft: 6 }} title="A number worked out from the sources — check the arithmetic">
+                    Derived: {draftMeta.derived[b]}
+                  </span>
+                )}
               </span>
               <button className="btn sm ghost" onClick={() => void use([b])}>
                 Use
@@ -380,6 +388,21 @@ function SectionEditor({
         onChange={(e) => setText(e.target.value)}
         onBlur={() => void save(text)}
       />
+      {flaggedUsed.length > 0 && (
+        <div className="review-flag-note" role="note">
+          <span>Used from the AI draft with a number not found in the source — check {flaggedUsed.length === 1 ? "it" : "them"}:</span>
+          <ul>
+            {flaggedUsed.map((f, i) => (
+              <li key={i}>
+                “{f.text}” <span className="faint">({f.why})</span>
+              </li>
+            ))}
+          </ul>
+          <button type="button" className="btn sm ghost" onClick={() => setFlaggedUsed([])}>
+            Checked, dismiss
+          </button>
+        </div>
+      )}
     </section>
   );
 }

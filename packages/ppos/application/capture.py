@@ -14,7 +14,8 @@ from ppos.domain.capture import CaptureKind, ParsedCapture, parse_capture
 from ppos.domain.dategrammar import parse_when
 from ppos.domain.meetings import Meeting, MeetingSeries
 from ppos.domain.notes import Note, NoteKind
-from ppos.domain.repeat import to_rule
+from ppos.domain.repeat import first_on_or_after, to_rule
+from ppos.domain.settings import WorkspaceSettings
 from ppos.domain.tasks import Task
 from ppos.shared.clock import Clock
 from ppos.shared.errors import ValidationError
@@ -42,7 +43,9 @@ class CaptureService:
         notes: NoteService,
         meetings: MeetingService | None = None,
         tz: Callable[[], tzinfo] | None = None,
+        workspace: Callable[[], WorkspaceSettings] | None = None,
     ) -> None:
+        self._workspace = workspace
         self._uow = uow_factory
         self._clock = clock
         self._tasks = tasks
@@ -56,6 +59,8 @@ class CaptureService:
         Returns the parsed capture and the resolved project name, if any.
         """
         parsed = self.meeting_defaults(parse_capture(text, self._clock.today()))
+        if parsed.kind == CaptureKind.TASK:
+            parsed.scheduled_date = self.task_day(parsed)
         project_name = None
         if parsed.project_hint:
             with self._uow() as uow:
@@ -63,9 +68,47 @@ class CaptureService:
             project_name = project.name if project else None
         return parsed, project_name
 
+    def task_day(self, parsed: ParsedCapture) -> date | None:
+        """The day a captured task is planned for (the preview shows exactly this). A time, or a
+        repeat with no day, starts on the first day the repeat rule allows from today: a task
+        left in the backlog would never show up, and "every monday" must not start on a Saturday."""
+        if parsed.scheduled_date:
+            return parsed.scheduled_date
+        today = self._clock.today()
+        if parsed.recurrence:
+            return first_on_or_after(to_rule(parsed.recurrence), today)
+        return today if parsed.start_time else None
+
+    @staticmethod
+    def is_deadline_phrase(text: str) -> bool:
+        """ "eod" / "eow" name a deadline (due, not a time block)."""
+        return " ".join(text.lower().split()) in (
+            "eod", "end of day", "end of the day", "eow", "end of week", "end of the week",
+        )  # fmt: skip
+
     def parse_when(self, text: str) -> tuple[date | None, str | None] | None:
         """A day and/or start time written the way capture reads them (for the command menu)."""
-        return parse_when(text, self._clock.today())
+        today = self._clock.today()
+        phrase = " ".join(text.lower().split())
+        if phrase in (
+            "eod",
+            "end of day",
+            "end of the day",
+            "eow",
+            "end of week",
+            "end of the week",
+        ):
+            ws = self._workspace() if self._workspace else WorkspaceSettings()
+            if phrase.endswith("d") or phrase.endswith(
+                "day"
+            ):  # eod: today (a deadline, no start time)
+                return today, None
+            # eow: the last working day of this week (of next week once this week's are over)
+            workdays = sorted(ws.workdays)
+            monday = today - timedelta(days=today.weekday())
+            last = monday + timedelta(days=workdays[-1])
+            return (last if last >= today else last + timedelta(days=7)), None
+        return parse_when(text, today)
 
     def meeting_defaults(self, parsed: ParsedCapture) -> ParsedCapture:
         """Fill the day, start and duration a meeting capture left out (shown in the preview)."""
@@ -124,11 +167,7 @@ class CaptureService:
                 project_id = project.id
         for token in parsed.unparsed:
             warnings.append(f"didn't understand {token!r}; it stays in the title")
-        # A time, or a repeat with no day, starts today (a repeating task left in the backlog
-        # would never show up on any day).
-        day = parsed.scheduled_date or (
-            self._clock.today() if parsed.start_time or parsed.recurrence else None
-        )
+        day = self.task_day(parsed)
         task = self._tasks.create(
             parsed.title,
             scheduled_date=day,

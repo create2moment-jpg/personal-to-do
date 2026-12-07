@@ -12,7 +12,7 @@ import Typography from "@tiptap/extension-typography";
 import type { Mark as PMMark, Node as PMNode } from "@tiptap/pm/model";
 import StarterKit from "@tiptap/starter-kit";
 import { Markdown } from "tiptap-markdown";
-import { Callouts } from "../components/noteBlocks";
+import { Callouts, EmbedSlots } from "../components/noteBlocks";
 import { Diagrams } from "../components/noteDiagram";
 import { Maths } from "../components/noteMath";
 import { inlineText, inMathAt, MATH_LANG } from "../components/mathScan";
@@ -91,6 +91,20 @@ export function splitFrontMatter(body: string): { front: string; text: string; t
   return { front: m[0].replace(/\r?\n?$/, "\n") + blank, text: rest.slice(blank.length), tail };
 }
 
+/** How a note was written: a byte-order mark at the start, and Windows line endings. Kept as they were when the note is saved. */
+export interface Layout {
+  bom: boolean;
+  crlf: boolean;
+}
+export function detectLayout(body: string): Layout {
+  const crlf = (body.match(/\r\n/g) ?? []).length;
+  const lf = (body.match(/\n/g) ?? []).length - crlf;
+  return { bom: body.charCodeAt(0) === 0xfeff, crlf: crlf > 0 && crlf >= lf };
+}
+/** The text the editor works on: no byte-order mark, `\n` line endings. */
+export const editorText = (body: string) => body.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n");
+export const withLayout = (text: string, layout: Layout) => (layout.bom ? "\uFEFF" : "") + (layout.crlf ? text.replace(/\r?\n/g, "\r\n") : text);
+
 export const joinFrontMatter = (front: string, text: string, tail = "") => (text ? `${front}${text}${tail}` : front);
 
 // ---------------------------------------------------------------- markdown rules that keep a note as written
@@ -108,7 +122,15 @@ interface CoreState {
   tokens: Tok[];
   Token: new (type: string, tag: string, nesting: number) => Tok;
 }
+interface InlineState {
+  src: string;
+  pos: number;
+  tokens: Tok[];
+}
+type InlineRule = (state: InlineState, silent: boolean) => boolean;
 interface MdLike {
+  inline: { ruler: { __rules__: { name: string; fn: InlineRule }[]; at: (name: string, fn: InlineRule) => void } };
+  renderer: { rules: Record<string, unknown> };
   disable: (rules: string[], ignoreInvalid?: boolean) => unknown;
   linkify: { set: (options: { fuzzyLink?: boolean; fuzzyEmail?: boolean; fuzzyIP?: boolean }) => unknown };
   core: { ruler: { push: (name: string, fn: (state: CoreState) => void) => void } };
@@ -258,13 +280,46 @@ const serializeCode: Serialize = (state, node) => {
   state.closeBlock(node);
 };
 
-/** A line break is a plain newline (Obsidian shows it as a break); in a table cell it is `<br>`. */
+/**
+ * A line break is written as it was read: two spaces or a backslash before the newline when the source had them (other
+ * tools only show those as breaks), otherwise a plain newline (Obsidian shows it as a break). In a table cell it is `<br>`.
+ */
 const serializeBreak: Serialize = (state, node, parent, index) => {
   for (let i = index + 1; i < parent.childCount; i++)
     if (parent.child(i).type !== node.type) {
-      state.write(state.inTable ? "<br>" : "\n");
+      const style = node.attrs.hb as string | null | undefined;
+      if (!state.inTable) state.out = state.out.replace(/[ \t]+$/, ""); // blanks before a break are layout (a single one would not survive being read again)
+      state.write(state.inTable ? "<br>" : style?.startsWith("html:") ? style.slice(5) : style === "space" ? "  \n" : style === "backslash" ? "\\\n" : "\n");
       return;
     }
+};
+
+/** Mark the hard break an inline rule just made with how it was written (`hb`), so it is written back the same way. */
+function rememberBreak(md: MdLike) {
+  for (const [name, style] of [
+    ["newline", "space"],
+    ["escape", "backslash"],
+  ] as const) {
+    const rule = md.inline.ruler.__rules__.find((r) => r.name === name);
+    if (!rule) continue;
+    const orig = rule.fn;
+    md.inline.ruler.at(name, (state, silent) => {
+      const before = state.tokens.length;
+      const ok = orig(state, silent);
+      const t = state.tokens[state.tokens.length - 1];
+      if (ok && !silent && state.tokens.length > before && t?.type === "hardbreak") t.markup = style;
+      return ok;
+    });
+  }
+  md.renderer.rules.hardbreak = (tokens: Tok[], idx: number) => `<br data-hb="${tokens[idx]!.markup === "space" ? "space" : "backslash"}">\n`;
+}
+
+/** The empty paragraph that holds the cursor before a raw block at the start of a note is not written out. */
+const serializeParagraph: Serialize = (state, node, parent, index) => {
+  const next = parent.maybeChild(index + 1);
+  if (!node.childCount && parent.type.name === "doc" && index === 0 && next && (next.type.name === "rawMarkdown" || next.type.name === "rawHtmlBlock")) return;
+  state.renderInline(node);
+  state.closeBlock(node);
 };
 
 /** Markdown behaviour that keeps notes written by other tools intact (see the tests for the samples). */
@@ -287,6 +342,7 @@ export const NoteMarkdownRules = Extension.create({
             if (lite.has(md)) return;
             lite.add(md);
             md.disable(["reference"], true);
+            rememberBreak(md);
             // `config.py`, `README.md`, `setup.sh`, `main.rs` are file names that happen to be web domains: only an
             // address that says so (https://, www., mailto:, name@host) is a link, never a bare `word.tld`
             md.linkify.set({ fuzzyLink: false, fuzzyIP: false });
@@ -299,6 +355,16 @@ export const NoteMarkdownRules = Extension.create({
   addGlobalAttributes() {
     // task lists are tight unless the source had paragraphs in them (like bullet and numbered lists)
     return [
+      {
+        types: ["hardBreak"],
+        attributes: {
+          hb: {
+            default: null,
+            parseHTML: (el: HTMLElement) => el.getAttribute("data-hb"),
+            renderHTML: (a: { hb?: string | null }) => (a.hb ? { "data-hb": a.hb } : {}),
+          },
+        },
+      },
       {
         types: ["taskList"],
         attributes: {
@@ -320,6 +386,7 @@ export const NoteMarkdownRules = Extension.create({
       ext.storage = storage;
     };
     patch("table", serializeTable);
+    patch("paragraph", serializeParagraph);
     patch("hardBreak", serializeBreak);
     patch("codeBlock", serializeCode);
     patch("link", linkMark);
@@ -352,6 +419,7 @@ export function noteExtensions(opts: NoteExtensionOptions = {}): Extensions {
     AfterRawBlock,
     WikiLink,
     Callouts,
+    EmbedSlots,
     Diagrams,
     Maths,
   ];

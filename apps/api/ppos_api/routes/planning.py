@@ -133,7 +133,11 @@ def dates_parse(body: DatesParseRequest, c: ContainerDep) -> DatesParseOut:
     out: list[ParsedWhenOut | None] = []
     for text in body.texts:
         w = c.capture.parse_when(text)
-        out.append(ParsedWhenOut(day=w[0], start_time=w[1]) if w else None)
+        out.append(
+            ParsedWhenOut(day=w[0], start_time=w[1], deadline=c.capture.is_deadline_phrase(text))
+            if w
+            else None
+        )
     return DatesParseOut(results=out)
 
 

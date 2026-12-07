@@ -11,6 +11,7 @@ class MeetingSerializer:
     def __init__(self, c: Container) -> None:
         self.people = {p.id: p.name for p in c.meetings.people()}
         self.topics = {t.id: t.name for t in c.meetings.topics()}
+        self.now = c.clock.now()
 
     def __call__(self, m: Meeting, series: dict[str, MeetingSeries]) -> MeetingOut:
         s = series.get(m.series_key) if m.series_key else None
@@ -38,6 +39,7 @@ class MeetingSerializer:
             series_default_status=s.default_status if s else None,
             cadence=s.cadence if s else None,
             source_cancelled=m.source_cancelled,
+            upcoming=m.start_at > self.now and m.status is None,
         )
 
 

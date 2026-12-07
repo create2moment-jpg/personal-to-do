@@ -105,7 +105,7 @@ export function WorkflowsView({ runId }: { runId?: string } = {}) {
               <label className="wf-card-opts">
                 Level
                 <select className="select wg-select" value={level} onChange={(e) => setLevel(e.target.value)} aria-label="Level for the evidence pack">
-                  <option value="">Next one not fully covered</option>
+                  <option value="">First level not fully covered (named in the result)</option>
                   {career?.levels.map((l) => (
                     <option key={l.level} value={l.level}>
                       {l.level} — {l.covered} of {l.total} covered

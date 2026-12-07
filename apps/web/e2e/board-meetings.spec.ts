@@ -48,7 +48,7 @@ test("task board: all states, quick add with a custom time, drag between states"
 
   // completed filter
   const done = page.getByRole("region", { name: "Completed", exact: true });
-  await done.getByRole("button", { name: "All" }).click();
+  await done.getByRole("button", { name: "All", exact: true }).click();
   await expect(done.locator(".task-card").first()).toBeVisible();
 });
 

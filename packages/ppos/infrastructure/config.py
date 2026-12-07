@@ -64,7 +64,11 @@ class Settings(BaseSettings):
     auto_migrate: bool = False
     migrations_dir: Path = DEFAULT_MIGRATIONS_DIR
     web_dist_dir: Path = REPO_ROOT / "apps" / "web" / "dist"
-    cors_origins: list[str] = ["http://127.0.0.1:5173", "http://localhost:5173"]
+    # Extra web origins that may call the API from another origin (CORS) and send changes. Empty by
+    # default: another port on localhost (a dev server, any local web page) is a foreign site.
+    cors_origins: list[str] = []
+    # Development only (PPOS_DEV=true): also trust the Vite dev server (never for real use).
+    dev: bool = False
     # Local access protection (threat model T4/T5). Turn off only for debugging.
     auth: bool = True
     api_token: str = ""  # fixed token (automation, tests); else generated in config/api_token
@@ -101,6 +105,13 @@ class Settings(BaseSettings):
     @classmethod
     def _expand(cls, value: Path) -> Path:
         return value.expanduser().resolve()
+
+    @property
+    def trusted_origins(self) -> list[str]:
+        """Origins other than the server's own that may call it: the configured ones, plus the Vite
+        dev server's only when `PPOS_DEV` is on."""
+        dev = ["http://127.0.0.1:5173", "http://localhost:5173"] if self.dev else []
+        return [*self.cors_origins, *(o for o in dev if o not in self.cors_origins)]
 
     @property
     def db_path(self) -> Path:

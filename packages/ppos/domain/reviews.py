@@ -9,7 +9,7 @@ from datetime import date, datetime, timedelta
 from typing import Any
 
 from ppos.domain.goals import period_bounds
-from ppos.domain.grounding import missing_numbers
+from ppos.domain.grounding import check_numbers
 from ppos.shared.errors import ValidationError
 
 KINDS = ("month", "bimonth", "quarter", "year")
@@ -100,6 +100,7 @@ class DraftCheck:
     sections: dict[str, list[str]]
     dropped: list[tuple[str, str]]  # (bullet, reason) — only bullets with no valid citation
     flags: dict[str, str] = field(default_factory=dict)  # kept bullet -> "Number not found …"
+    derived: dict[str, str] = field(default_factory=dict)  # kept bullet -> its arithmetic
 
 
 def parse_draft(text: str) -> dict[str, list[str]]:
@@ -131,7 +132,12 @@ def strip_cites(text: str) -> str:
     return re.sub(r"\s+([.,;:!?])", r"\1", " ".join(_CITE.sub("", text).split()))
 
 
-def check_draft(raw: dict[str, list[str]], items: dict[str, str], context: str = "") -> DraftCheck:
+def check_draft(
+    raw: dict[str, list[str]],
+    items: dict[str, str],
+    context: str = "",
+    today: date | None = None,
+) -> DraftCheck:
     """Keep every bullet that cites known items; flag (never drop) numbers not in them.
 
     A bullet is dropped only when it cites nothing or cites an unknown item. Wording is
@@ -143,6 +149,7 @@ def check_draft(raw: dict[str, list[str]], items: dict[str, str], context: str =
     kept: dict[str, list[str]] = {s: [] for s in SECTIONS}
     dropped: list[tuple[str, str]] = []
     flags: dict[str, str] = {}
+    derived: dict[str, str] = {}
     for section, bullets in raw.items():
         for b in bullets:
             cites = _CITE.findall(b)
@@ -153,9 +160,12 @@ def check_draft(raw: dict[str, list[str]], items: dict[str, str], context: str =
             if unknown:
                 dropped.append((b, f"cites unknown item {unknown[0]}"))
                 continue
-            gone = missing_numbers(strip_cites(b), [items[c] for c in cites], context)
-            if gone:
+            checked = check_numbers(strip_cites(b), [items[c] for c in cites], context, today)
+            if checked.derived:
+                derived[b] = "; ".join(checked.derived)
+            if checked.missing:
+                gone = checked.missing
                 label = "Number" if len(gone) == 1 else "Numbers"
                 flags[b] = f"{label} not found in the source: {', '.join(gone)}"
             kept[section].append(b)
-    return DraftCheck(kept, dropped, flags)
+    return DraftCheck(kept, dropped, flags, derived)

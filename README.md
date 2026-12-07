@@ -307,7 +307,8 @@ make api            # http://127.0.0.1:8765
 ```
 
 Development with hot reload: `make api` in one terminal, `make web` in another
-(http://127.0.0.1:5173, proxies `/api`).
+(http://127.0.0.1:5173, proxies `/api` and forwards the token). The Vite port is a foreign
+origin for the server unless `PPOS_DEV=true` is set; the proxy needs no setting.
 
 Configuration is via environment variables or a git-ignored `.env`; see
 [.env.example](.env.example). The `.env` is read from the **install folder** (where
@@ -332,6 +333,23 @@ docker compose -f deploy/docker-compose.yml exec app ppos pair --base-url http:/
 
 The container reports its health on `/healthz` (no credentials, no details), so
 `docker ps` shows "healthy" when it runs.
+
+### Upgrading (Docker)
+
+The data stays in the bind-mounted folder, so rebuilding the image never touches it. The image
+runs with `PPOS_AUTO_MIGRATE=false`: a new image that needs a schema change **refuses to start**
+("pending migration") until you migrate. In this order:
+
+```bash
+docker compose -f deploy/docker-compose.yml exec app ppos backup            # 1. back up with the OLD image
+git pull                                                                     # 2. new code (or unzip the new bundle)
+docker compose -f deploy/docker-compose.yml build                           # 3. build the new image
+docker compose -f deploy/docker-compose.yml run --rm app ppos migrate up    # 4. backs up again, then migrates
+docker compose -f deploy/docker-compose.yml up -d                           # 5. start it
+```
+
+Paired browsers stay paired (their keys are in the data folder). If a start fails with "pending
+migration", run step 4. Roll back by restoring the backup from step 1 with the old image.
 
 ## Security
 
@@ -361,7 +379,20 @@ The container reports its health on `/healthz` (no credentials, no details), so
   scheme, host **and port**, so another local web page or dev server on a different port is
   a foreign site — and every page carries a strict Content-Security-Policy.
 - Scripts: `curl -H "Authorization: Bearer $(ppos token)" http://127.0.0.1:8765/api/tasks`.
+  With pairing on, the token works only in this header; a `ppos_token` cookie is ignored.
 - Dev server (`npm run dev`) forwards the token automatically.
+- **Behind a reverse proxy** (nginx, Caddy, Tailscale serve): the proxy must forward the
+  original `Host` header, and that name must be listed in `PPOS_ALLOWED_HOSTS`. nginx's default
+  `proxy_pass` sets `Host` to the upstream (`127.0.0.1:8765`), which makes every save fail with
+  "cross-site request refused" while reading still works, because the browser's `Origin`
+  (`https://box.example`) no longer matches. Use
+  `proxy_set_header Host $host; proxy_set_header X-Forwarded-Proto $scheme;` (Caddy
+  `reverse_proxy` already does this) and `PPOS_ALLOWED_HOSTS='["box.example"]'`. When the proxy
+  runs on this machine and sends `X-Forwarded-Proto: https`, the device cookie is marked
+  `Secure`. Pair each browser with `ppos pair --base-url https://box.example`.
+- `ppos serve` on a port that is already in use stops with a message (it opens no browser
+  and leaves the running server alone). A pairing link is shown only on a terminal; start it
+  from a service or with `--no-open` and use `ppos pair` when you need one.
 - Report vulnerabilities as described in [SECURITY.md](SECURITY.md); design and
   residual risks are in [docs/threat-model.md](docs/threat-model.md).
 

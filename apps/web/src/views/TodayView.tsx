@@ -309,7 +309,7 @@ export function TodayView({ initialDay }: { initialDay?: string } = {}) {
             {data.overdue.length > 0 && (
               <div className="tray-panel" style={{ borderColor: "color-mix(in srgb, var(--red) 30%, var(--border))" }}>
                 <div className="tray-head">
-                  <span className="section-label" style={{ color: "var(--red)" }}>
+                  <span className="section-label" style={{ color: "var(--red-text)" }}>
                     Overdue · {data.overdue.length}
                   </span>
                   <button

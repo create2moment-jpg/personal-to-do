@@ -66,7 +66,8 @@ textarea.doc-title { resize: none; overflow: hidden; display: block; font-family
 .ProseMirror pre.note-math-block::before { content: "Maths ($$)"; position: absolute; top: 0.2rem; right: 0.6rem; font-size: 0.7143rem; color: var(--text-3); font-family: var(--font, inherit); }
 
 /* Pictures: a picture the app is not allowed to load shows as a clear placeholder, not a broken icon. */
-.ProseMirror img.img-blocked { display: inline-block; min-width: 12rem; max-width: 100%; padding: 1rem; border: 1px dashed var(--border-strong); border-radius: var(--radius-sm); background: var(--surface); color: var(--text-3); font-size: 0.8571rem; }
+.ProseMirror img.img-blocked { display: inline-block; position: relative; min-width: 14rem; max-width: 100%; min-height: 3.4rem; vertical-align: middle; color: transparent; border-radius: var(--radius-sm); }
+.ProseMirror img.img-blocked::before { content: "Picture from " attr(data-host) " · not loaded, to keep your notes private"; position: absolute; inset: 0; display: flex; align-items: center; padding: 0.5rem 0.8rem; border: 1px dashed var(--border-strong); border-radius: var(--radius-sm); background: var(--surface); color: var(--text-3); font-size: 0.8571rem; line-height: 1.35; }
 
 /* Conflict banner: the comparison under the buttons. */
 .note-banner .note-compare { flex: 1 1 100%; max-height: 16rem; overflow: auto; margin: 0.4286rem 0 0; padding: 0.5714rem 0.7143rem; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); }
@@ -94,6 +95,29 @@ textarea.doc-title { resize: none; overflow: hidden; display: block; font-family
 .notes-count { padding: 0.5714rem 0.8571rem; font-size: 0.8571rem; text-align: center; }
 /* A note whose Markdown the editor cannot hold exactly: its source, kept as written, editable as text. */
 .raw-md { margin: 0.5714rem 0; border: 1px dashed var(--border); border-radius: var(--radius-sm); background: var(--surface); }
-.raw-md-label { display: block; padding: 0.2857rem 0.7143rem 0; font-size: 0.7857rem; color: var(--text-faint, var(--text-muted, inherit)); }
+.raw-md.ProseMirror-selectednode { outline: 2px solid var(--accent, currentColor); outline-offset: 2px; border-style: solid; }
+.raw-md-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.25rem 0.75rem; padding: 0.2857rem 0.7143rem 0; font-size: 0.7857rem; color: var(--text-faint, var(--text-muted, inherit)); }
+.raw-md-actions { display: inline-flex; gap: 0.25rem; }
+.raw-md-btn { all: unset; cursor: pointer; padding: 0.1429rem 0.5rem; border-radius: var(--radius-sm); color: var(--accent, inherit); font-size: 0.7857rem; font-weight: 550; }
+.raw-md-btn:hover { background: var(--surface-2, transparent); }
+.raw-md-btn:focus-visible { outline: 2px solid var(--accent, currentColor); outline-offset: 1px; }
+.raw-md-preview { padding: 0.2857rem 0.7143rem 0.5714rem; overflow-x: auto; cursor: default; }
+.raw-md-preview > :first-child { margin-top: 0; }
+.raw-md-preview > :last-child { margin-bottom: 0; }
+.raw-md-preview.empty { color: var(--text-faint, var(--text-muted, inherit)); font-style: italic; }
+.raw-md-preview table { border-collapse: collapse; }
+.raw-md-preview th, .raw-md-preview td { border: 1px solid var(--border); padding: 0.2rem 0.55rem; }
+.raw-md-preview pre { overflow-x: auto; }
+.raw-md-preview ul, .raw-md-preview ol { padding-left: 1.4rem; }
 .raw-md textarea { display: block; width: 100%; box-sizing: border-box; min-height: 2.4rem; padding: 0.4286rem 0.7143rem 0.5714rem; border: 0; background: transparent; color: inherit; font: 0.9em/1.5 var(--font-mono, ui-monospace, monospace); resize: none; overflow: hidden; white-space: pre-wrap; tab-size: 2; }
+.raw-md textarea[hidden], .raw-md-preview[hidden] { display: none; }
 .raw-md textarea:focus { outline: 2px solid var(--accent, currentColor); outline-offset: -2px; }
+.raw-convert-overlay { position: fixed; inset: 0; z-index: 80; display: flex; align-items: center; justify-content: center; padding: 1rem; background: rgb(0 0 0 / 0.4); }
+.raw-convert { width: min(40rem, 100%); max-height: 85vh; overflow: auto; padding: 1.1rem 1.2rem; border-radius: var(--radius-lg, 10px); border: 1px solid var(--border); background: var(--surface); color: var(--text); box-shadow: 0 12px 40px rgb(0 0 0 / 0.3); }
+.raw-convert h3 { margin: 0 0 0.4rem; font-size: 1.1rem; }
+.raw-convert-diff { margin: 0.6rem 0; padding: 0.5rem; max-height: 40vh; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2, var(--surface)); font: 0.8571rem/1.45 var(--font-mono, ui-monospace, monospace); white-space: pre-wrap; }
+.raw-convert-diff .diff-add { background: color-mix(in srgb, var(--green, #2a9d4a) 22%, transparent); }
+.raw-convert-diff .diff-del { background: color-mix(in srgb, var(--red, #d64545) 22%, transparent); }
+.raw-convert-actions { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 0.8rem; }
+.note-embed-slot { margin: 0.5rem 0; }
+.note-embed-slot .note-embeds { margin-top: 0; }

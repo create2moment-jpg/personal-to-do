@@ -41,7 +41,7 @@ export function setupRawHtml(md: MarkdownIt): void {
   md.renderer.rules.html_inline = (tokens, idx) => {
     const raw = tokens[idx]!.content ?? "";
     if (TASK_BOX.test(raw)) return raw; // the checkbox of a `- [ ]` item: tiptap-markdown reads it back
-    return BR.test(raw) ? "<br>" : `<span data-raw-html-inline="${attr(raw)}"></span>`;
+    return BR.test(raw) ? `<br data-hb="html:${attr(raw)}">` : `<span data-raw-html-inline="${attr(raw)}"></span>`;
   };
 }
 
@@ -50,6 +50,7 @@ const preview = (raw: string, cls: string, tag: "div" | "span") => {
   dom.className = cls;
   dom.contentEditable = "false";
   dom.title = "HTML kept as written";
+  dom.setAttribute(tag === "div" ? "data-raw-html" : "data-raw-html-inline", raw); // read back from here when the browser reports a change
   const safe = sanitizeHtml(raw);
   if (safe.trim() && !/^\s*<!--/.test(raw)) {
     dom.innerHTML = safe;
@@ -74,6 +75,9 @@ export const RawHtmlBlock = Node.create({
   },
   renderHTML({ node }) {
     return ["div", { "data-raw-html": node.attrs.raw as string }];
+  },
+  renderText({ node }) {
+    return node.attrs.raw as string;
   },
   addNodeView() {
     return ({ node }) => ({ dom: preview(node.attrs.raw as string, "raw-html", "div") });
@@ -106,6 +110,9 @@ export const RawHtmlInline = Node.create({
   },
   renderHTML({ node }) {
     return ["span", { "data-raw-html-inline": node.attrs.raw as string }];
+  },
+  renderText({ node }) {
+    return node.attrs.raw as string;
   },
   addNodeView() {
     return ({ node }) => {

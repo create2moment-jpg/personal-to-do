@@ -57,6 +57,9 @@ class Draft:
     template: str
     sources: dict[str, str] = field(default_factory=dict)  # code -> what it stands for
     flags: dict[str, str] = field(default_factory=dict)  # bullet -> why it needs a look
+    derived: dict[str, str] = field(
+        default_factory=dict
+    )  # bullet -> arithmetic of a derived number
 
 
 _KIND_WORD = {"month": "monthly", "bimonth": "bi-monthly", "quarter": "quarterly", "year": "annual"}
@@ -232,7 +235,7 @@ class ReviewService:
                 "items": "\n".join(f"[{k}] {v}" for k, v in items.items()),
             },
         )
-        checked = check_draft(parse_draft(text), items, label)
+        checked = check_draft(parse_draft(text), items, label, self._clock.today())
         with self._uow() as uow:
             uow.audit.record(
                 subject[0],
@@ -244,7 +247,15 @@ class ReviewService:
             uow.commit()
         cited = {c for bullets in checked.sections.values() for b in bullets for c in cite_codes(b)}
         sources = {k: v for k, v in items.items() if k in cited}
-        return Draft(checked.sections, checked.dropped, model, template, sources, checked.flags)
+        return Draft(
+            checked.sections,
+            checked.dropped,
+            model,
+            template,
+            sources,
+            checked.flags,
+            checked.derived,
+        )
 
     def markdown(self, review_id: str) -> str:
         r = self.get(review_id)

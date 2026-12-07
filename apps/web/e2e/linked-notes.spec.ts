@@ -36,11 +36,23 @@ test("linked notes: [[autocomplete]], click to open, backlinks, rename updates l
   await expect(page.locator(".g-node", { hasText: "Zeta search design" })).toBeVisible();
 });
 
-test("an unresolved [[link]] creates the note when clicked", async ({ page, request }) => {
+test("an unresolved [[link]] asks before it creates the note", async ({ page, request }) => {
   const n = await (await request.post("/api/notes", { data: { title: "Zeta ideas", body: "Next: [[Zeta brand new idea]]" } })).json();
   await page.goto(`/#/notes/${n.id}`);
   const ghost = page.locator(".ProseMirror .wikilink.ghost", { hasText: "Zeta brand new idea" });
   await expect(ghost).toBeVisible();
+  const asked: string[] = [];
+  page.once("dialog", (d) => {
+    asked.push(d.message());
+    void d.dismiss(); // "no": a click on a link must not make a note by accident
+  });
+  await ghost.click();
+  await expect.poll(() => asked.length).toBe(1);
+  expect(asked[0]).toContain("Zeta brand new idea");
+  await page.waitForTimeout(500);
+  await expect(page.locator("[data-sonner-toast]", { hasText: "Created" })).toHaveCount(0);
+  expect(((await (await request.get("/api/notes/titles")).json()) as { title: string }[]).some((t) => t.title === "Zeta brand new idea")).toBe(false);
+  page.once("dialog", (d) => void d.accept());
   await ghost.click();
   await expect(page.locator("[data-sonner-toast]", { hasText: "Created “Zeta brand new idea”" })).toBeVisible();
   await expect(page.locator(".doc-title")).toHaveValue("Zeta brand new idea");

@@ -1,5 +1,5 @@
 import { Editor } from "@tiptap/core";
-import { encodeRaw, END_LINE, RAW_PREFIX } from "../components/noteRawMarkdown";
+import { encodeRaw, END_LINE, RAW_PREFIX, START_LINE } from "../components/noteRawMarkdown";
 import { noteExtensions } from "./noteMarkdown";
 
 /**
@@ -32,7 +32,51 @@ const roundTrip = (e: Editor, src: string) => {
 
 // ---- what counts as "the same": rewrites that change layout, not meaning
 
-const trimLines = (s: string) => s.split("\n").map((l) => l.replace(/[ \t]+$/, "")).join("\n");
+/** Trailing blanks are layout, except two or more spaces before more text: that is a hard break, kept as two spaces. */
+const trimLines = (s: string) =>
+  s
+    .split("\n")
+    .map((l, i, all) => (/\S {2,}$/.test(l) && i + 1 < all.length && all[i + 1]!.trim() ? l.replace(/ +$/, "  ").replace(/\t+ *$/, "") : l.replace(/[ \t]+$/, "")))
+    .join("\n");
+
+const MARKER = /^([ \t]*)([-*+]|\d{1,9}[.)])[ \t]+/;
+const indentWidth = (ws: string) => ws.replace(/\t/g, "    ").length;
+
+/** A tight list written with 4-space or tab indents (Notion, Logseq, Bear), and lines continued without an indent, in the editor's two-space form. */
+function canonList(lines: string[]): string[] {
+  if (!lines.length || !MARKER.test(lines[0]!) || lines.some((l) => !l.trim() || /^\s*(```|~~~)/.test(l))) return lines;
+  const stack: number[] = [];
+  return lines.map((l) => {
+    const m = MARKER.exec(l);
+    if (!m) return l.trim();
+    const w = indentWidth(m[1]!);
+    while (stack.length && stack[stack.length - 1]! > w) stack.pop();
+    if (!stack.length || stack[stack.length - 1]! < w) stack.push(w);
+    return `${"  ".repeat(stack.length - 1)}${l.slice(m[1]!.length)}`;
+  });
+}
+
+/** `> a`, a nested `> > b`, a lazy line, and the blank `>` the editor puts between a paragraph and a list or a nested quote. */
+function canonQuote(lines: string[]): string[] {
+  if (!lines.length || !/^ {0,3}>/.test(lines[0]!)) return lines;
+  const parsed: { depth: number; text: string }[] = [];
+  for (const l of lines) {
+    const m = /^((?: {0,3}> ?)*)(.*)$/.exec(l)!;
+    const prev = parsed[parsed.length - 1];
+    let depth = (m[1]!.match(/>/g) ?? []).length;
+    const plain = m[2]!.trim() && !MARKER.test(m[2]!) && !/^(?:#|>|```|~~~|\||[-*_]{3})/.test(m[2]!.trim());
+    if (prev?.text.trim() && plain && depth < prev.depth) depth = prev.depth; // a line continuing the paragraph above belongs to the quote that paragraph is in
+    if (!depth) depth = prev?.depth ?? 0;
+    parsed.push({ depth, text: m[2]! });
+  }
+  const kept = parsed.filter((p, i) => {
+    if (p.text.trim()) return true;
+    const prev = parsed.slice(0, i).reverse().find((q) => q.text.trim());
+    const next = parsed.slice(i + 1).find((q) => q.text.trim());
+    return !(prev && next && (next.depth !== prev.depth || MARKER.test(next.text))); // only the blank line that merely separates a list or a nested quote
+  });
+  return kept.map((p) => `${"> ".repeat(p.depth)}${p.text}`.trimEnd());
+}
 
 /** One table row as its cells (unescaped pipes split; the outer pipes are optional), or null when it has no pipe. */
 function cells(line: string): string[] | null {
@@ -68,7 +112,11 @@ export function canon(src: string): string {
   let s = trimLines(src.replace(/\r\n/g, "\n"));
   const table = canonTable(s.split("\n"));
   if (table) return table.join("\n");
+  s = canonQuote(canonList(s.split("\n"))).join("\n");
+  if (!/```|~~~|^(?: {4}|\t)/m.test(s)) s = s.replace(/(?<=\S)[ \t]{2,}(?=\S)/g, " "); // runs of blanks inside text read as one
   s = s
+    .replace(/(<br\s*\/?>)[ \t]+/g, "$1") // the space after a break tag is not kept
+    .replace(/\*\*_(?=\S)([^_\n]+?)_\*\*|\*__(?=\S)([^_\n]+?)__\*|_\*\*(?=\S)([^*\n]+?)\*\*_|__\*(?=\S)([^*\n]+?)\*__/g, (_m, a, b, c, d) => `***${a ?? b ?? c ?? d}***`) // bold and italic together
     .replace(/^([^\n]+)\n={2,}$/, "# $1") // setext headings
     .replace(/^([^\n]+)\n-{2,}$/, "## $1")
     .replace(/^(#{1,6})([ \t]+.*?)(?:[ \t]+#+)?$/gm, "$1$2") // closing hashes
@@ -96,13 +144,13 @@ function parts(e: Editor, text: string): { kind: string; from: number; to: numbe
 
 /** Does this block come back from the editor as it is (or as an accepted, stable equivalent)? */
 function holds(e: Editor, src: string, kind: string, prevKind: string): boolean {
-  if (src.includes(RAW_PREFIX) || src.includes(END_LINE)) return false;
+  if (src.includes(RAW_PREFIX) || src.includes(END_LINE) || src.includes(START_LINE)) return false;
   if (kind === "code_block") return false; // indented code: kept as written
   if ((kind === "bullet_list" || kind === "ordered_list") && prevKind === kind) return false; // two lists in a row would merge into one
   const out = roundTrip(e, src);
   if (out === src.replace(/\s+$/, "")) return true;
   if (canon(out) !== canon(src)) return false;
-  return roundTrip(e, out) === out; // an equivalent rewrite is fine once, and the same every time after
+  return canon(roundTrip(e, out)) === canon(out); // an equivalent rewrite is fine once, and the same every time after
 }
 
 /**
@@ -127,7 +175,9 @@ export function guardMarkdown(text: string): string {
   // a block the cursor cannot enter (raw Markdown, raw HTML) that ends the note gets an empty paragraph after it
   const end = blocks[blocks.length - 1];
   const needsEnd = !!end && (end.kind === "html_block" || swaps.some((s) => s.to === end.to));
-  if (!swaps.length && !needsEnd) return text;
+  const start = blocks[0];
+  const needsStart = !!start && (start.kind === "html_block" || swaps.some((s) => s.from === start.from));
+  if (!swaps.length && !needsEnd && !needsStart) return text;
   // blocks with no blank line between them (`- a`, `+ b`, `* c`) stay one raw block, so the gap between them is kept too
   const merged: typeof swaps = [];
   for (const s of swaps) {
@@ -138,5 +188,7 @@ export function guardMarkdown(text: string): string {
   const out = [...lines];
   for (const s of [...merged].reverse()) out.splice(s.from, s.to - s.from, "", encodeRaw(s.raw), ""); // blank lines keep it a block of its own
   if (needsEnd) out.push(END_LINE, "");
+  if (needsStart) out.unshift(START_LINE, "");
   return out.join("\n");
 }
+

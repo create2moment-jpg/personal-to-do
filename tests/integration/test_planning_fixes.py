@@ -325,7 +325,7 @@ def test_capture_from_completion_and_a_repeat_without_a_day_starts_today(
 def test_dates_parse_endpoint_uses_the_capture_grammar(client: TestClient) -> None:
     r = client.post("/api/dates/parse", json={"texts": ["next mon", "2pm fri", "nonsense"]})
     assert r.json()["results"] == [
-        {"day": "2026-11-30", "start_time": None},
-        {"day": "2026-11-27", "start_time": "14:00"},
+        {"day": "2026-11-30", "start_time": None, "deadline": False},
+        {"day": "2026-11-27", "start_time": "14:00", "deadline": False},
         None,
     ]

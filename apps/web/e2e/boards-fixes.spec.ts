@@ -427,3 +427,174 @@ test("keyboard: Page Down reaches arrows and comments, and Delete leaves focus o
   await page.keyboard.press("Delete");
   await expect(page.locator("[data-item=s1]")).toBeFocused();
 });
+
+// ---- fourth QA round: what the server merged is shown, deletes and undo respect other tabs
+
+type Cell = { r: number; c: number };
+const typeCell = async (page: Page, id: string, { r, c }: Cell, text: string) => {
+  await page.locator(`[data-item=${id}] [data-r="${r}"][data-c="${c}"]`).dblclick();
+  await page.locator(".b-cell-input").press("End");
+  await page.keyboard.type(text);
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+};
+const serverText = async (page: Page, id: string) => (await serverItems(page)).find((i) => i.id === id)!.text;
+/** Hold this tab's change poll still, so it stays on the copy it has (a tab that has not looked yet). */
+const freezePoll = async (page: Page) => {
+  const r = (await (await page.request.get(`/api/boards/${boardId(page)}/revision`)).json()) as { version: number; updated_at: string };
+  await page.route("**/api/boards/*/revision", (route) => route.fulfill({ json: r }));
+};
+const TABLE = "a\tb\tc\nd\te\tf\ng\th\ti";
+
+test("B1: the table cell another tab typed is shown after this tab's save, and this tab's next cell does not erase it", async ({ context, page }) => {
+  await page.setViewportSize({ width: 1500, height: 950 });
+  await newBoard(page, "Merged shown");
+  await seed(page, [wholeItem("tb", "table", 100, 200, 330, 120, TABLE)]);
+  const other = await context.newPage();
+  await other.setViewportSize({ width: 1500, height: 950 });
+  await other.goto(page.url());
+  await expect(other.locator("[data-item=tb]")).toBeVisible();
+  await freezePoll(page); // tab A has not looked at the board since: this is the stale-save path
+
+  await typeCell(other, "tb", { r: 0, c: 0 }, " typed-in-B");
+  await saved(other);
+  await typeCell(page, "tb", { r: 1, c: 1 }, " A1");
+  await saved(page);
+  // the merge happened on the server: A shows B's cell right away, without waiting for a refresh
+  await expect(page.locator("[data-item=tb]")).toContainText("typed-in-B");
+  await typeCell(page, "tb", { r: 2, c: 2 }, " A2");
+  await saved(page);
+  await expect.poll(() => serverText(page, "tb")).toBe("a typed-in-B\tb\tc\nd\te A1\tf\ng\th\ti A2");
+  await expect(page.getByText(/edited in two places/i)).toHaveCount(0);
+});
+
+test("B1: a move another tab made is shown after this tab's save, and this tab's next edit keeps it", async ({ context, page }) => {
+  await page.setViewportSize({ width: 1500, height: 950 });
+  await newBoard(page, "Merged move");
+  await seed(page, [wholeItem("s1", "sticky", 200, 200, 200, 140, "S1")]);
+  const other = await context.newPage();
+  await other.setViewportSize({ width: 1500, height: 950 });
+  await other.goto(page.url());
+  await expect(other.locator("[data-item=s1]")).toBeVisible();
+  await freezePoll(page);
+  const sb = (await other.locator("[data-item=s1]").boundingBox())!;
+  await other.mouse.move(sb.x + sb.width / 2, sb.y + sb.height / 2);
+  await other.mouse.down();
+  await other.mouse.move(sb.x + sb.width / 2 + 300, sb.y + sb.height / 2, { steps: 6 });
+  await other.mouse.up();
+  await saved(other);
+  const movedTo = ((await serverItems(page)).find((i) => i.id === "s1") as unknown as { x: number }).x;
+  expect(movedTo).toBeGreaterThan(400);
+
+  await page.locator("[data-item=s1]").dblclick();
+  await page.getByLabel("Edit text").fill("S1 typed in A");
+  await clickAway(page);
+  await saved(page);
+  const here = (await page.locator("[data-item=s1]").boundingBox())!;
+  expect(Math.abs(here.x - (sb.x + 300))).toBeLessThan(6); // A shows B's move now
+  await page.locator("[data-item=s1]").dblclick();
+  await page.getByLabel("Edit text").fill("S1 typed in A again");
+  await clickAway(page);
+  await saved(page);
+  const after = (await serverItems(page)).find((i) => i.id === "s1") as unknown as { x: number; text: string };
+  expect(after.text).toBe("S1 typed in A again");
+  expect(after.x).toBe(movedTo); // never reverted to the old place
+});
+
+test("M3: deleting an item another tab saved after you last saw it keeps it, says so, and can still be deleted", async ({ context, page }) => {
+  await page.setViewportSize({ width: 1500, height: 950 });
+  await newBoard(page, "Stale delete");
+  await seed(page, [wholeItem("s1", "sticky", 200, 200, 200, 140, "S1"), wholeItem("s2", "sticky", 600, 200, 200, 140, "S2")]);
+  const other = await context.newPage();
+  await other.setViewportSize({ width: 1500, height: 950 });
+  await other.goto(page.url());
+  await other.locator("[data-item=s1]").dblclick();
+  await freezePoll(page);
+  await other.getByLabel("Edit text").fill("S1 typed in B");
+  await clickAway(other);
+  await saved(other);
+
+  await page.locator("[data-item=s1]").click();
+  await page.keyboard.press("Delete");
+  await expect(page.getByText("Not deleted: changed on another tab")).toBeVisible({ timeout: 10_000 });
+  await expect(page.locator("[data-item=s1]")).toContainText("S1 typed in B");
+  expect((await serverItems(page)).map((i) => i.text)).toContain("S1 typed in B");
+  // an item nobody else touched is deleted as usual
+  await page.locator("[data-item=s2]").click();
+  await page.keyboard.press("Delete");
+  await saved(page);
+  expect((await serverItems(page)).map((i) => i.id)).not.toContain("s2");
+  // and the message offers the way through
+  await page.getByRole("button", { name: "Delete anyway" }).click();
+  await saved(page);
+  await expect.poll(async () => (await serverItems(page)).map((i) => i.id)).not.toContain("s1");
+});
+
+test("m1: undo in a tab that has not seen another tab's move leaves that move alone", async ({ context, page }) => {
+  await page.setViewportSize({ width: 1500, height: 950 });
+  await newBoard(page, "Undo stale move");
+  await seed(page, [wholeItem("s1", "sticky", 200, 200, 200, 140, "S1")]);
+  const drag = async (p: Page, dx: number) => {
+    const b = (await p.locator("[data-item=s1]").boundingBox())!;
+    await p.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+    await p.mouse.down();
+    await p.mouse.move(b.x + b.width / 2 + dx, b.y + b.height / 2, { steps: 6 });
+    await p.mouse.up();
+  };
+  const xOf = async () => ((await serverItems(page)).find((i) => i.id === "s1") as unknown as { x: number }).x;
+  await drag(page, 150); // A moves it (undoable)
+  await saved(page);
+  await freezePoll(page);
+  const other = await context.newPage();
+  await other.setViewportSize({ width: 1500, height: 950 });
+  await other.goto(page.url());
+  await drag(other, 300); // B moves it further
+  await saved(other);
+  const theirs = await xOf();
+  expect(theirs).toBeGreaterThan(600);
+
+  await clickAway(page);
+  await page.keyboard.press("Control+z"); // A's screen still shows its own move: undo it
+  await saved(page);
+  expect(await xOf()).toBe(theirs); // B's move is still there
+  await expect(page.locator("[data-item=s1]")).toBeVisible();
+});
+
+test("m2: a table cell can be undone while another tab typed a different cell", async ({ context, page }) => {
+  await page.setViewportSize({ width: 1500, height: 950 });
+  await newBoard(page, "Undo cell");
+  await seed(page, [wholeItem("tb", "table", 100, 200, 330, 120, TABLE)]);
+  await typeCell(page, "tb", { r: 0, c: 0 }, " mine");
+  await saved(page);
+  const other = await context.newPage();
+  await other.setViewportSize({ width: 1500, height: 950 });
+  await other.goto(page.url());
+  await typeCell(other, "tb", { r: 2, c: 2 }, " theirs");
+  await saved(other);
+  await expect(page.locator("[data-item=tb]")).toContainText("theirs", { timeout: 20_000 }); // A picked it up
+  await clickAway(page);
+  await page.keyboard.press("Control+z");
+  await saved(page);
+  expect(await serverText(page, "tb")).toBe("a\tb\tc\nd\te\tf\ng\th\ti theirs");
+  await expect(page.getByText("Nothing to undo")).toHaveCount(0);
+});
+
+test("m2: the same undo works in a tab that has not yet seen the other cell", async ({ context, page }) => {
+  await page.setViewportSize({ width: 1500, height: 950 });
+  await newBoard(page, "Undo cell stale");
+  await seed(page, [wholeItem("tb", "table", 100, 200, 330, 120, TABLE)]);
+  await typeCell(page, "tb", { r: 0, c: 0 }, " mine");
+  await saved(page);
+  await freezePoll(page);
+  const other = await context.newPage();
+  await other.setViewportSize({ width: 1500, height: 950 });
+  await other.goto(page.url());
+  await typeCell(other, "tb", { r: 2, c: 2 }, " theirs");
+  await saved(other);
+  await clickAway(page);
+  await page.keyboard.press("Control+z");
+  await saved(page);
+  expect(await serverText(page, "tb")).toBe("a\tb\tc\nd\te\tf\ng\th\ti theirs");
+  await expect(page.locator("[data-item=tb]")).toContainText("theirs"); // the merged table is on screen
+});

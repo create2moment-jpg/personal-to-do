@@ -6,7 +6,7 @@ import json
 from collections.abc import Iterator
 from datetime import datetime
 
-from fastapi import APIRouter, Response, status
+from fastapi import APIRouter, Query, Response, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
@@ -214,8 +214,11 @@ def versions(node_id: str, c: ContainerDep) -> list[VersionOut]:
 
 
 @router.post("/api/book-nodes/{node_id}/snapshot", response_model=VersionOut)
-def snapshot(node_id: str, c: ContainerDep) -> VersionOut:
-    return version_out(c.book.snapshot(node_id))
+def snapshot(
+    node_id: str, c: ContainerDep, note: str = Query(default="", max_length=80)
+) -> VersionOut:
+    """Keep the page as it is now as a version (``note``: why, shown in History)."""
+    return version_out(c.book.snapshot(node_id, note=note))
 
 
 @router.post("/api/book-nodes/{node_id}/versions/{version}/restore", response_model=PageOut)

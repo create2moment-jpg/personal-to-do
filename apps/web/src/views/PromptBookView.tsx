@@ -478,6 +478,9 @@ function PageEditor({ pageId, nodes, number, total, onChanged, onDeleted }: { pa
         saver.setRev(page.rev, page.body);
         saver.queue(plan.changes);
         writeOutbox(saverKey, saver.outboxEntry());
+        // (the field is filled from the saver's own text below, so the next keystroke builds on the recovered text, not the old one)
+        // once it is stored it is also kept as a version, so History holds the recovered text
+        void saver.flush().then((ok) => (ok ? api.snapshotPage(pageId, "restored after the page closed").catch(() => undefined) : undefined));
         toast.success("Text you typed before the page closed was restored", { description: "It is being saved now." });
       } else {
         void api
@@ -497,7 +500,7 @@ function PageEditor({ pageId, nodes, number, total, onChanged, onDeleted }: { pa
     if (!page) return;
     if (body === null) {
       if (saver.revision === null || saver.idle) saver.setRev(page.rev, page.body);
-      setBody(saver.unsaved.body ?? page.body);
+      setBody(saver.unconfirmedBody ?? page.body); // typed or being sent: never an older text than the saver holds
       const t = saver.unsaved.title ?? page.title;
       setTitle(t === "Untitled page" ? "" : t);
       return;
@@ -507,6 +510,8 @@ function PageEditor({ pageId, nodes, number, total, onChanged, onDeleted }: { pa
       saver.setRev(page.rev, page.body);
       setBody(page.body);
       setTitle(page.title === "Untitled page" ? "" : page.title);
+    } else if (saver.idle && saver.knownBody !== undefined && saver.knownBody !== body) {
+      setBody(saver.knownBody); // the saver stored text the field does not show (a recovered edit): show what is stored
     }
   }, [page, body, saver, state]);
 
@@ -552,7 +557,10 @@ function PageEditor({ pageId, nodes, number, total, onChanged, onDeleted }: { pa
   const copyPage = async (then: (copy: Page, stored: Page | null) => void, withStored: boolean) => {
     const shape = () => ({ body: latest.current.body, title: latest.current.title || page.title });
     let sent = shape();
-    let copy = await api.createNode({ book_id: page.book_id, kind: "page", title: `${sent.title} (my copy)`, parent_id: page.parent_id, body: sent.body });
+    const used = new Set((await api.bookTree(page.book_id)).nodes.map((n) => n.title.trim().toLowerCase())); // the server's pages now, not an older list
+    let title = `${sent.title} (my copy)`;
+    for (let i = 2; used.has(title.trim().toLowerCase()); i++) title = `${sent.title} (my copy ${i})`;
+    let copy = await api.createNode({ book_id: page.book_id, kind: "page", title, parent_id: page.parent_id, body: sent.body });
     changedRef.current();
     for (let round = 0; round < 25; round++) {
       const stored = withStored ? await api.node(pageId) : null;

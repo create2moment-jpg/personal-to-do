@@ -2,23 +2,31 @@ import { type CollisionDetection, closestCorners, type KeyboardCoordinateGetter,
 import { sortableKeyboardCoordinates } from "@dnd-kit/sortable";
 
 /**
- * Keyboard drag across columns: ←/→ jump to the neighbouring droppable column
- * (any id in `columnIds`), ↑/↓ reorder within a column (dnd-kit default).
+ * Keyboard drag across columns: ←/→ go to the previous/next column in page (DOM) order, whatever
+ * its geometry (a tray under or beside the days is just another column), ↑/↓ reorder within a
+ * column (dnd-kit default). `columnIds` names the droppables that count as columns.
  */
 export function columnCoordinates(columnIds: () => string[]): KeyboardCoordinateGetter {
   return (event, args) => {
-    const { collisionRect, droppableRects, droppableContainers } = args.context;
-    if ((event.code === "ArrowRight" || event.code === "ArrowLeft") && collisionRect) {
+    const { droppableRects, droppableContainers, active, over } = args.context;
+    if (event.code === "ArrowRight" || event.code === "ArrowLeft") {
       event.preventDefault();
       const ids = columnIds();
-      const right = event.code === "ArrowRight";
-      const target = droppableContainers
+      const cols = droppableContainers
         .getEnabled()
-        .filter((c) => ids.includes(String(c.id)))
-        .map((c) => droppableRects.get(c.id))
-        .filter((r): r is NonNullable<typeof r> => !!r && (right ? r.left > collisionRect.left + 20 : r.left < collisionRect.left - 20))
-        .sort((a, b) => Math.abs(a.left - collisionRect.left) - Math.abs(b.left - collisionRect.left))[0];
-      return target ? { x: target.left + 8, y: target.top + 44 } : args.currentCoordinates;
+        .filter((c) => ids.includes(String(c.id)) && c.node.current && droppableRects.get(c.id))
+        .sort((a, b) => (a.node.current!.compareDocumentPosition(b.node.current!) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+      // The column the drag is over now (an item inside it counts), else the one it started in.
+      const within = (id: unknown) => {
+        const el = id == null ? null : droppableContainers.get(id as string)?.node.current;
+        return el ? cols.findIndex((c) => c.node.current === el || c.node.current!.contains(el)) : -1;
+      };
+      let idx = within(over?.id);
+      if (idx < 0) idx = within(active?.id);
+      if (idx < 0) idx = cols.findIndex((c) => c.id === active?.data.current?.sortable?.containerId);
+      const target = cols[idx + (event.code === "ArrowRight" ? 1 : -1)];
+      const rect = target && droppableRects.get(target.id);
+      return rect ? { x: rect.left + 8, y: rect.top + 44 } : args.currentCoordinates;
     }
     return sortableKeyboardCoordinates(event, args);
   };
@@ -40,7 +48,13 @@ export function inputAwareCollision(deadZone?: () => Element | null): { detect: 
       keyboard = e instanceof KeyboardEvent;
     },
     detect: (args) => {
-      if (keyboard) return closestCorners(args);
+      if (keyboard) {
+        // The keyboard moves the card's top-left corner into the target column; a wide card must land
+        // in the column that corner is in, not in a bigger neighbour whose corners happen to be closer.
+        const r = args.collisionRect;
+        const hits = r ? pointerWithin({ ...args, pointerCoordinates: { x: r.left + 4, y: r.top + 4 } }) : [];
+        return hits.length ? hits : closestCorners(args);
+      }
       const dead = deadZone?.()?.getBoundingClientRect();
       const p = args.pointerCoordinates;
       if (dead && p && p.x >= dead.left && p.x <= dead.right && p.y >= dead.top && p.y <= dead.bottom) return [];

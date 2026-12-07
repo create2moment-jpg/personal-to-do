@@ -54,6 +54,7 @@ class NoteService:
         self._interval = snapshot_interval
         self._locks = locks
         self._files = files
+        self._inline_ready = False
 
     # ---------------------------------------------------------------- locking
     def _lock_service(self) -> LockService:
@@ -78,13 +79,13 @@ class NoteService:
         if not note.locked:
             return v
         body = self._lock_service().open(f"note:{note.id}@{v.version}", v.body)
-        return NoteVersion(v.note_id, v.version, v.title, body, v.created_at)
+        return NoteVersion(v.note_id, v.version, v.title, body, v.created_at, v.reason)
 
-    def _save_locked(self, uow: UnitOfWork, note: Note, at: Any) -> None:
+    def _save_locked(self, uow: UnitOfWork, note: Note, at: Any, reason: str = "") -> None:
         locks = self._lock_service()
         uow.notes.set_body(note.id, locks.seal(f"note:{note.id}", note.body), True)
         sealed = locks.seal(f"note:{note.id}@{note.version}", note.body)
-        uow.notes.add_version(NoteVersion(note.id, note.version, note.title, sealed, at))
+        uow.notes.add_version(NoteVersion(note.id, note.version, note.title, sealed, at, reason))
 
     def lock(self, note_id: str) -> Note:
         """Encrypt this note's body and history; it leaves search, links, AI and exports."""
@@ -126,11 +127,22 @@ class NoteService:
         with self._uow() as uow:
             return self._visible(uow, _require_note(uow, note_id))
 
+    def _fill_inline_tags(self) -> None:
+        """Notes saved before #tags were kept get theirs worked out, once."""
+        if self._inline_ready:
+            return
+        with self._uow() as uow:
+            if uow.notes.fill_inline_tags():
+                uow.commit()
+        self._inline_ready = True
+
     def find(self, query: NoteQuery) -> list[Note]:
+        self._fill_inline_tags()
         with self._uow() as uow:
             return uow.notes.find(query)
 
     def count(self, query: NoteQuery) -> int:
+        self._fill_inline_tags()
         with self._uow() as uow:
             return uow.notes.count(query)
 
@@ -144,7 +156,8 @@ class NoteService:
             return note
 
     def tags(self) -> list[dict[str, Any]]:
-        """Every tag used on a note, with how many notes use it."""
+        """Every tag used on a note (its own, and #tags written in its text), with note counts."""
+        self._fill_inline_tags()
         with self._uow() as uow:
             return [{"tag": t, "count": n} for t, n in uow.notes.tag_counts()]
 
@@ -166,7 +179,7 @@ class NoteService:
                 **fields,
             )
             uow.notes.add(note)
-            uow.notes.add_version(_snapshot(note, now))
+            uow.notes.add_version(_snapshot(note, now, "created"))
             _index_links(uow, note)
             uow.audit.record("note", note.id, "create", details={"title": note.title})
             uow.commit()
@@ -180,6 +193,7 @@ class NoteService:
         force_snapshot: bool = False,
         base_rev: int | None = None,
         propagate_links: bool = True,
+        reason: str | None = None,
     ) -> Note:
         """Autosave entry point.
 
@@ -198,6 +212,11 @@ class NoteService:
         ``base_rev`` is optimistic concurrency: the revision the caller's text was
         based on. When the note moved on (another tab, a link rename), the save
         is refused with a ConflictError instead of overwriting newer text.
+
+        ``reason`` says why a version is kept (shown in History): a new version is labelled with it
+        (``autosave`` when none is given); a bare "save a version" labels the version it closes. A
+        deliberate save (``saved``) of text still in an open editing window starts a version of its
+        own, so it always shows up.
         """
         unknown = set(changes) - NOTE_EDITABLE_FIELDS
         if unknown:
@@ -211,11 +230,18 @@ class NoteService:
                     " reload it before saving"
                 )
             old_title = note.title
+            before_version = note.version
             content_changed = any(
                 k in changes and changes[k] != getattr(note, k) for k in ("title", "body")
             )
             if not changes:  # a bare "save a version": close the editing window
                 if force_snapshot and note.last_snapshot_at is not None:
+                    open_window = not note.needs_snapshot(now, self._interval)
+                    if reason == "saved" and open_window and not note.locked:
+                        note.version += 1  # the text as it is now, kept as a version of its own
+                        uow.notes.add_version(_snapshot(note, now, reason))
+                    elif reason and not note.locked:
+                        uow.notes.set_version_reason(note.id, note.version, reason)
                     note.last_snapshot_at = now - self._interval
                     uow.notes.update(note)
                     uow.commit()
@@ -235,11 +261,13 @@ class NoteService:
             note.rev += 1
             Note.__post_init__(note)  # re-validate size limits etc.
             uow.notes.update(note)
+            new_version = note.version != before_version
+            why = (reason or "autosave") if new_version else ""
             if note.locked:
                 if content_changed:
-                    self._save_locked(uow, note, now)
+                    self._save_locked(uow, note, now, why)
             elif content_changed:
-                uow.notes.add_version(_snapshot(note, now))  # upsert (note_id, version)
+                uow.notes.add_version(_snapshot(note, now, why))  # upsert (note_id, version)
                 _index_links(uow, note)
             if (
                 propagate_links
@@ -272,7 +300,9 @@ class NoteService:
     def restore(self, note_id: str, version: int) -> Note:
         """Restoring creates a *new* version; history is append-only."""
         old = self.get_version(note_id, version)
-        return self.update(note_id, {"title": old.title, "body": old.body}, force_snapshot=True)
+        return self.update(
+            note_id, {"title": old.title, "body": old.body}, force_snapshot=True, reason="restored"
+        )
 
     def delete(self, note_id: str, *, only_if_empty: bool = False) -> bool:
         """Move a note to the trash (30 days, restorable). With ``only_if_empty`` a note that has
@@ -379,7 +409,7 @@ class NoteService:
             src.updated_at = now
             src.rev += 1
             uow.notes.update(src)
-            uow.notes.add_version(_snapshot(src, now))
+            uow.notes.add_version(_snapshot(src, now, "link rename"))
             _index_links(uow, src)
             changed += source_id != note.id
         # locked notes keep no link index and cannot be rewritten: they may still link here
@@ -474,7 +504,9 @@ class NoteService:
         body = link_first_mention(source.body, target.title)
         if body is None:
             raise ValidationError(f"no unlinked mention of “{target.title}” in that note")
-        return self.update(source_id, {"body": body}, force_snapshot=True)
+        return self.update(
+            source_id, {"body": body}, force_snapshot=True, reason="linked a mention"
+        )
 
     def graph(self, note_id: str | None = None, depth: int = 1) -> dict[str, Any]:
         """Nodes and edges of the note graph — all notes, or ``depth`` steps around one."""
@@ -627,8 +659,8 @@ def _resolver(uow: UnitOfWork) -> dict[str, tuple[str, str]]:
     return out
 
 
-def _snapshot(note: Note, at: Any) -> NoteVersion:
-    return NoteVersion(note.id, note.version, note.title, note.body, at)
+def _snapshot(note: Note, at: Any, reason: str = "") -> NoteVersion:
+    return NoteVersion(note.id, note.version, note.title, note.body, at, reason)
 
 
 def _title_from_body(body: str) -> str:

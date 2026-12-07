@@ -76,3 +76,17 @@ def test_prep_1_1_updates_the_same_note_instead_of_duplicating(container: Contai
     assert "my own line" in body and body.count("## Notes") == 1
     titles = [n.title for n in c.notes.find(NoteQuery(limit=50)) if n.title.startswith("1:1 ")]
     assert len(titles) == 1
+
+
+def test_a_meeting_that_has_not_started_is_never_shown_as_attended(client: TestClient) -> None:
+    """Carry-over P8: attendance only applies once the meeting has begun (or you set it)."""
+    soon = client.post(
+        "/api/meetings", json={"title": "Later", "start_at": "2026-11-25T10:00:00Z", "minutes": 30}
+    ).json()
+    past = client.post(
+        "/api/meetings",
+        json={"title": "Earlier", "start_at": "2026-11-23T10:00:00Z", "minutes": 30},
+    ).json()
+    assert soon["upcoming"] is True and past["upcoming"] is False  # "today" is Tue 24 Nov
+    set_by_you = client.patch(f"/api/meetings/{soon['id']}", json={"status": "attended"}).json()
+    assert set_by_you["upcoming"] is False and set_by_you["effective_status"] == "attended"

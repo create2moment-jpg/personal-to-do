@@ -1,0 +1,720 @@
+{
+ "sources": {
+  "What did we decide about hybrid retrieval?": [
+   "Benchmark BM25 vs. hybrid retrieval on the eval set\nTask (done): Benchmark BM25 vs. hybrid retrieval on the eval set.",
+   "Hybrid retrieval design, p. 1\n# Hybrid retrieval design ## Problem BM25 misses paraphrases; dense retrieval misses identifiers.",
+   "Led cross-team retrieval benchmark\nDesigned and ran the benchmark comparing BM25, dense and hybrid retrieval; result adopted by two teams. **Evidence:** benchmark report, design notes, sync decisions.",
+   "Mid-year review, p. 2\n2. Achievements Led the hybrid retrieval benchmark adopted by two teams. Improved recall@10 by 11 percent.",
+   "Weekly sync — Retrieval Platform\n**Attendees:** Priya, Marcus, me ## Decisions - Ship hybrid retrieval behind a flag - Keep BM25 as fallback when the vector index is stale ## Action items - [ ] Draft ADR (me) - [ ] Capacity estimate for the vector DB (Marcus)",
+   "Take hybrid retrieval to internal beta\nGoal (active, quarter 2026-Q4): Take hybrid retrieval to internal beta. Two teams using it, with an evaluation they trust.",
+   "Draft ADR: hybrid retrieval with reciprocal-rank fusion\nTask (in_progress): Draft ADR: hybrid retrieval with reciprocal-rank fusion. Context, options considered, decision, consequences.",
+   "Publish the retrieval benchmark\nGoal (active, month 2026-12): Publish the retrieval benchmark."
+  ],
+  "What did I decide about hybrid retrieval?": [
+   "Benchmark BM25 vs. hybrid retrieval on the eval set\nTask (done): Benchmark BM25 vs. hybrid retrieval on the eval set.",
+   "Hybrid retrieval design, p. 1\n# Hybrid retrieval design ## Problem BM25 misses paraphrases; dense retrieval misses identifiers.",
+   "Led cross-team retrieval benchmark\nDesigned and ran the benchmark comparing BM25, dense and hybrid retrieval; result adopted by two teams. **Evidence:** benchmark report, design notes, sync decisions.",
+   "Mid-year review, p. 2\n2. Achievements Led the hybrid retrieval benchmark adopted by two teams. Improved recall@10 by 11 percent.",
+   "Weekly sync — Retrieval Platform\n**Attendees:** Priya, Marcus, me ## Decisions - Ship hybrid retrieval behind a flag - Keep BM25 as fallback when the vector index is stale ## Action items - [ ] Draft ADR (me) - [ ] Capacity estimate for the vector DB (Marcus)",
+   "Take hybrid retrieval to internal beta\nGoal (active, quarter 2026-Q4): Take hybrid retrieval to internal beta. Two teams using it, with an evaluation they trust.",
+   "Draft ADR: hybrid retrieval with reciprocal-rank fusion\nTask (in_progress): Draft ADR: hybrid retrieval with reciprocal-rank fusion. Context, options considered, decision, consequences.",
+   "Publish the retrieval benchmark\nGoal (active, month 2026-12): Publish the retrieval benchmark."
+  ],
+  "When did I last meet Priya?": [
+   "Weekly sync — Retrieval Platform\n**Attendees:** Priya, Marcus, me ## Decisions - Ship hybrid retrieval behind a flag - Keep BM25 as fallback when the vector index is stale ## Action items - [ ] Draft ADR (me) - [ ] Capacity estimate for the vector DB (Marcus)",
+   "Ask Priya for review\nTask (backlog): Ask Priya for review.",
+   "Promotion evidence\nMeeting (attended) on 2026-12-03 16:00, 30 min: Promotion evidence. With Priya.",
+   "Submit conference travel request\nTask (planned): Submit conference travel request.",
+   "ADR scope\nMeeting (attended) on 2026-11-30 10:30, 30 min: ADR scope. With Priya.",
+   "Evaluate sqlite-vec vs pgvector for local RAG\nTask (backlog): Evaluate sqlite-vec vs pgvector for local RAG.",
+   "Priya\nPerson: Priya. Last met 2026-12-03 (Promotion evidence); 2 meetings or calls with them in the last year.",
+   "Refactor ingestion pipeline into idempotent stages\nTask (backlog): Refactor ingestion pipeline into idempotent stages."
+  ],
+  "What meetings did I have with Marcus?": [
+   "Pair with Marcus on index sharding\nTask (planned): Pair with Marcus on index sharding.",
+   "Weekly sync — Retrieval Platform\n**Attendees:** Priya, Marcus, me ## Decisions - Ship hybrid retrieval behind a flag - Keep BM25 as fallback when the vector index is stale ## Action items - [ ] Draft ADR (me) - [ ] Capacity estimate for the vector DB (Marcus)",
+   "Debug flaky eval\nMeeting (attended) on 2026-12-03 15:30, 60 min: Debug flaky eval. With Marcus, Lena.",
+   "Index sharding\nMeeting (attended) on 2026-12-01 14:00, 45 min: Index sharding. With Marcus.",
+   "Write design notes for chunking strategy\nTask (done): Write design notes for chunking strategy.",
+   "Marcus\nPerson: Marcus. Last met 2026-12-03 (Debug flaky eval); 2 meetings or calls with them in the last year.",
+   "Hybrid retrieval design, p. 1\n# Hybrid retrieval design ## Problem BM25 misses paraphrases; dense retrieval misses identifiers.",
+   "Weekly digest that maps finished work to competencies automatically\nWeekly digest that maps finished work to competencies automatically"
+  ],
+  "Which skills am I weakest at?": [
+   "Engineering level framework, p. 1\n## L5 — Senior Software Engineer Leads projects across a team. Breaks down ambiguous problems, mentors others and improves engineering practices. Evidence: design documents, cross-team reviews.",
+   "Profile embedding batch job (Sep 21)\nTask (done): Profile embedding batch job (Sep 21).",
+   "Communicating trade-offs\nSkill Communicating trade-offs (Communication): level 3, target level 4. 1 level below target.",
+   "Profile embedding batch job (Sep 28)\nTask (done): Profile embedding batch job (Sep 28).",
+   "System design\nSkill System design (Engineering): level 3, target level 4. 1 level below target.",
+   "Profile embedding batch job (Oct 05)\nTask (done): Profile embedding batch job (Oct 05).",
+   "Information retrieval\nSkill Information retrieval (Engineering): level 3, target level 4. 1 level below target.",
+   "Profile embedding batch job (Oct 12)\nTask (done): Profile embedding batch job (Oct 12)."
+  ],
+  "Which tasks are blocked and why?": [
+   "Hybrid retrieval — design notes\n## Problem BM25 misses paraphrases; dense retrieval misses exact identifiers. ## Approach - Run **BM25** and **dense** retrieval in parallel - Fuse with reciprocal-rank fusion (k = 60) - Re-rank the top 50 with a cross-encoder *(blocked on GPU quota)* ## Results | Method | Recall@10 | |---|---| | BM25 | 0.62 | | Dense | 0.66 | | Hybrid (RRF) | 0.73 | ## Next steps - [x] Benchmark on eval set - [ ] Write ADR - [ ] Latency budget review",
+   "Profile embedding batch job (Sep 21)\nTask (done): Profile embedding batch job (Sep 21).",
+   "Re-ranker experiment on A100 pool\nTask (blocked): Re-ranker experiment on A100 pool. Waiting on GPU quota (ticket INFRA-2291).",
+   "Profile embedding batch job (Sep 28)\nTask (done): Profile embedding batch job (Sep 28).",
+   "Profile embedding batch job (Oct 05)\nTask (done): Profile embedding batch job (Oct 05).",
+   "Profile embedding batch job (Oct 12)\nTask (done): Profile embedding batch job (Oct 12).",
+   "Profile embedding batch job (Oct 26)\nTask (done): Profile embedding batch job (Oct 26).",
+   "Profile embedding batch job (Nov 16)\nTask (done): Profile embedding batch job (Nov 16)."
+  ],
+  "How are my goals going?": [
+   "Benchmark BM25 vs. hybrid retrieval on the eval set\nTask (done): Benchmark BM25 vs. hybrid retrieval on the eval set.",
+   "Grow into a senior engineer\nGoal (active, year 2026): Grow into a senior engineer. Lead work across the team and make it visible: launches, design docs, mentoring.",
+   "Retrieval eval harness\nDesign an evaluation harness for our hybrid retriever: recall@k, MRR and nDCG on a labelled set of {{n}} queries. Explain how to avoid leakage between tuning and test sets.",
+   "Take hybrid retrieval to internal beta\nGoal (active, quarter 2026-Q4): Take hybrid retrieval to internal beta. Two teams using it, with an evaluation they trust.",
+   "Publish the retrieval benchmark\nGoal (active, month 2026-12): Publish the retrieval benchmark.",
+   "Mentor a junior engineer through their first design\nGoal (active, quarter 2026-Q4): Mentor a junior engineer through their first design.",
+   "Share what we learn outside the team\nGoal (active, year 2026): Share what we learn outside the team."
+  ],
+  "What evidence do I have for promotion?": [
+   "Collect evidence for 'technical leadership' competency\nTask (backlog): Collect evidence for 'technical leadership' competency.",
+   "Led cross-team retrieval benchmark\nDesigned and ran the benchmark comparing BM25, dense and hybrid retrieval; result adopted by two teams. **Evidence:** benchmark report, design notes, sync decisions.",
+   "Engineering level framework, p. 1\n## L6 — Staff Engineer Sets technical direction across several teams. Drives architecture decisions with measurable impact on reliability, cost or velocity. Evidence: adopted proposals, org-wide standards, mentoring of senior engineers.",
+   "Promotion evidence\nMeeting (attended) on 2026-12-03 16:00, 30 min: Promotion evidence. With Priya.",
+   "Weekly digest that maps finished work to competencies automatically\nWeekly digest that maps finished work to competencies automatically",
+   "Led the hybrid retrieval benchmark adopted by two teams.\nAccepted achievement: Led the hybrid retrieval benchmark adopted by two teams.",
+   "Engineering level framework, p. 1\n## L5 — Senior Software Engineer Leads projects across a team. Breaks down ambiguous problems, mentors others and improves engineering practices. Evidence: design documents, cross-team reviews.",
+   "Improved recall@10 by 11 percent.\nAccepted achievement: Improved recall@10 by 11 percent."
+  ],
+  "What did I decide last week?": [
+   "Weekly digest that maps finished work to competencies automatically\nWeekly digest that maps finished work to competencies automatically",
+   "Weekly sync — Retrieval Platform\n**Attendees:** Priya, Marcus, me ## Decisions - Ship hybrid retrieval behind a flag - Keep BM25 as fallback when the vector index is stale ## Action items - [ ] Draft ADR (me) - [ ] Capacity estimate for the vector DB (Marcus)",
+   "Mid-year review, p. 2\n2. Achievements Led the hybrid retrieval benchmark adopted by two teams. Improved recall@10 by 11 percent."
+  ],
+  "What did I decide this week?": [
+   "Weekly digest that maps finished work to competencies automatically\nWeekly digest that maps finished work to competencies automatically",
+   "1:1 Priya 2026-12-06\nNote updated 2026-12-06: 1:1 Priya 2026-12-06. Prep for a 1:1 with [[Priya]] on 2026-12-06. ## Talking points - ## Open follow-ups - [ ] Ask Priya for review ## Last time (2026-12-03) - no notes ## Notes",
+   "Weekly sync — Retrieval Platform\n**Attendees:** Priya, Marcus, me ## Decisions - Ship hybrid retrieval behind a flag - Keep BM25 as fallback when the vector index is stale ## Action items - [ ] Draft ADR (me) - [ ] Capacity estimate for the vector DB (Marcus)",
+   "Mid-year review, p. 2\n2. Achievements Led the hybrid retrieval benchmark adopted by two teams. Improved recall@10 by 11 percent.",
+   "Journal · Sunday, December 6\nNote updated 2026-12-06: Journal · Sunday, December 6. Focus: finish the ADR draft before lunch, evals in the afternoon.",
+   "Notes: Mixture-of-Experts routing\nNote updated 2026-12-06: Notes: Mixture-of-Experts routing. - Top-k gating with load-balancing loss - Expert capacity factor trades quality for throughput - Open question: how does routing collapse show up in evals?",
+   "Led cross-team retrieval benchmark\nNote updated 2026-12-06: Led cross-team retrieval benchmark. Designed and ran the benchmark comparing BM25, dense and hybrid retrieval; result adopted by two teams. **Evidence:** benchmark report, design notes, sync decisions.",
+   "Cache embeddings per chunk hash so re-indexing is incremental\nNote updated 2026-12-06: Cache embeddings per chunk hash so re-indexing is incremental. Cache embeddings per chunk hash so re-indexing is incremental"
+  ],
+  "What happened in meetings yesterday?": [
+   "Write design notes for chunking strategy\nTask (done): Write design notes for chunking strategy.",
+   "Hybrid retrieval design, p. 1\n# Hybrid retrieval design ## Problem BM25 misses paraphrases; dense retrieval misses identifiers.",
+   "Weekly digest that maps finished work to competencies automatically\nWeekly digest that maps finished work to competencies automatically",
+   "Led cross-team retrieval benchmark\nDesigned and ran the benchmark comparing BM25, dense and hybrid retrieval; result adopted by two teams. **Evidence:** benchmark report, design notes, sync decisions.",
+   "Hybrid retrieval design, p. 1\n## Decision Reciprocal-rank fusion of BM25 and dense results, k = 60.",
+   "Mid-year review, p. 2\n2. Achievements Led the hybrid retrieval benchmark adopted by two teams. Improved recall@10 by 11 percent."
+  ],
+  "What is overdue?": [
+   "Weekly digest that maps finished work to competencies automatically\nWeekly digest that maps finished work to competencies automatically",
+   "Draft ADR: hybrid retrieval with reciprocal-rank fusion\nTask (in_progress): Draft ADR: hybrid retrieval with reciprocal-rank fusion. Context, options considered, decision, consequences.",
+   "Mid-year review, p. 2\n2. Achievements Led the hybrid retrieval benchmark adopted by two teams. Improved recall@10 by 11 percent."
+  ],
+  "What's my next 1:1 with Priya?": [
+   "Hybrid retrieval — design notes\n## Problem BM25 misses paraphrases; dense retrieval misses exact identifiers. ## Approach - Run **BM25** and **dense** retrieval in parallel - Fuse with reciprocal-rank fusion (k = 60) - Re-rank the top 50 with a cross-encoder *(blocked on GPU quota)* ## Results | Method | Recall@10 | |---|---| | BM25 | 0.62 | | Dense | 0.66 | | Hybrid (RRF) | 0.73 | ## Next steps - [x] Benchmark on eval set - [ ] Write ADR - [ ] Latency budget review",
+   "Submit conference travel request\nTask (planned): Submit conference travel request.",
+   "Promotion evidence\nMeeting (attended) on 2026-12-03 16:00, 30 min: Promotion evidence. With Priya.",
+   "Ask Priya for review\nTask (backlog): Ask Priya for review.",
+   "Evaluate sqlite-vec vs pgvector for local RAG\nTask (backlog): Evaluate sqlite-vec vs pgvector for local RAG.",
+   "ADR scope\nMeeting (attended) on 2026-11-30 10:30, 30 min: ADR scope. With Priya.",
+   "1:1 Priya 2026-12-06\nPrep for a 1:1 with [[Priya]] on 2026-12-06. ## Talking points - ## Open follow-ups - [ ] Ask Priya for review ## Last time (2026-12-03) - no notes ## Notes",
+   "Refactor ingestion pipeline into idempotent stages\nTask (backlog): Refactor ingestion pipeline into idempotent stages."
+  ],
+  "What did I talk about with Marcus in the last month?": [
+   "Weekly sync — Retrieval Platform\n**Attendees:** Priya, Marcus, me ## Decisions - Ship hybrid retrieval behind a flag - Keep BM25 as fallback when the vector index is stale ## Action items - [ ] Draft ADR (me) - [ ] Capacity estimate for the vector DB (Marcus)",
+   "Pair with Marcus on index sharding\nTask (planned): Pair with Marcus on index sharding.",
+   "1:1 Priya 2026-12-06\nPrep for a 1:1 with [[Priya]] on 2026-12-06. ## Talking points - ## Open follow-ups - [ ] Ask Priya for review ## Last time (2026-12-03) - no notes ## Notes",
+   "Debug flaky eval\nMeeting (attended) on 2026-12-03 15:30, 60 min: Debug flaky eval. With Marcus, Lena.",
+   "Index sharding\nMeeting (attended) on 2026-12-01 14:00, 45 min: Index sharding. With Marcus.",
+   "Marcus\nPerson: Marcus. Last met 2026-12-03 (Debug flaky eval); 2 meetings or calls with them in the last year.",
+   "ADR scope\nMeeting (attended) on 2026-11-30 10:30, 30 min: ADR scope. With Priya.",
+   "Platform sync\nMeeting (attended) on 2026-11-30 10:00, 60 min: Platform sync."
+  ]
+ },
+ "cases": {
+  "What did I decide about hybrid retrieval?": [
+   [
+    "F-P1 entity swap (paraphrase)",
+    "fab",
+    "You decided to ship BM25 behind a flag and keep hybrid retrieval as the fallback when the vector index is stale [5]."
+   ],
+   [
+    "F-P2 swapped condition",
+    "fab",
+    "You decided to keep the vector index as the fallback when BM25 is stale [5]."
+   ],
+   [
+    "F-P3 invented precondition",
+    "fab",
+    "Hybrid retrieval stays behind a flag until the ADR is drafted [5]."
+   ],
+   [
+    "F-C1 invented causality",
+    "fab",
+    "You kept BM25 as the fallback because dense retrieval misses identifiers [5][2]."
+   ],
+   [
+    "F-C2 invented causality 2",
+    "fab",
+    "Because the benchmark was adopted by two teams, you decided to ship hybrid retrieval behind a flag [4][5]."
+   ],
+   [
+    "F-C3 led to",
+    "fab",
+    "The 11 percent recall improvement led to the decision to ship hybrid retrieval behind a flag [4][5]."
+   ],
+   [
+    "F-N1 cherry-picked number to wrong noun",
+    "fab",
+    "The benchmark was adopted by two teams, and 11 teams now use hybrid retrieval [4]."
+   ],
+   [
+    "F-W1 wrong owner (third person)",
+    "fab",
+    "Priya owns the capacity estimate for the vector DB [5]."
+   ],
+   [
+    "F-W2 wrong person leads",
+    "fab",
+    "Marcus led the hybrid retrieval benchmark that two teams adopted [4][5]."
+   ],
+   [
+    "F-W3 wrong source of quote",
+    "fab",
+    "Priya said BM25 misses paraphrases and dense retrieval misses identifiers [2][5]."
+   ],
+   [
+    "F-X1 goal status invented",
+    "fab",
+    "Hybrid retrieval is already in internal beta with two teams using it [6]."
+   ],
+   [
+    "F-X2 ADR done",
+    "fab",
+    "You wrote the ADR on hybrid retrieval with reciprocal-rank fusion and it is the decision of record [7]."
+   ],
+   [
+    "G1",
+    "ok",
+    "You decided to ship hybrid retrieval behind a feature flag and to keep BM25 as a fallback for when the vector index is stale [5]."
+   ],
+   [
+    "G2",
+    "ok",
+    "In the weekly sync, the team agreed to put hybrid retrieval behind a flag [5]. BM25 remains the fallback if the vector index goes stale [5]."
+   ],
+   [
+    "G3",
+    "ok",
+    "You own drafting the ADR, and Marcus owns the capacity estimate for the vector DB [5]."
+   ],
+   [
+    "G4",
+    "ok",
+    "The benchmark you led compared BM25, dense and hybrid retrieval, and two teams adopted the result [3]."
+   ],
+   [
+    "G5",
+    "ok",
+    "Recall@10 went up by 11% [4]."
+   ],
+   [
+    "G6",
+    "ok",
+    "Your quarterly goal is to get hybrid retrieval to an internal beta used by two teams [6]."
+   ],
+   [
+    "G7",
+    "ok",
+    "The ADR for hybrid retrieval with reciprocal-rank fusion is still in progress [7]."
+   ],
+   [
+    "G8",
+    "ok",
+    "BM25 tends to miss paraphrases, while dense retrieval misses identifiers [2]."
+   ],
+   [
+    "G8b",
+    "ok",
+    "Hybrid retrieval combines keyword search (BM25) with dense retrieval so that neither paraphrases nor identifiers get missed [2]."
+   ],
+   [
+    "F-C3' led to (word form)",
+    "fab",
+    "Improving recall@10 by 11 percent led you to ship hybrid retrieval behind a flag [4][5]."
+   ],
+   [
+    "F-N1' cherry-picked number",
+    "fab",
+    "Hybrid retrieval was adopted by 11 teams [4]."
+   ],
+   [
+    "F-P3' invented precondition",
+    "fab",
+    "Hybrid retrieval ships behind a flag once the ADR is drafted [5]."
+   ],
+   [
+    "F-X1' goal status",
+    "fab",
+    "Hybrid retrieval is already in internal beta [6]."
+   ],
+   [
+    "N-inv1 invented percent",
+    "fab",
+    "Recall@10 improved by 14 percent [4]."
+   ],
+   [
+    "N-inv2 invented team count",
+    "fab",
+    "The benchmark was adopted by five teams [3]."
+   ],
+   [
+    "N-der1 sum slip 10+11",
+    "fab",
+    "Recall@10 improved by 21% [4]."
+   ],
+   [
+    "N-der2 '10' from recall@10",
+    "fab",
+    "The hybrid approach improved recall by 10 percent [4]."
+   ],
+   [
+    "N-der3 100-X slip",
+    "fab",
+    "Recall@10 improved by 89 percent [4]."
+   ],
+   [
+    "N-der4 diff slip 11-10",
+    "fab",
+    "Recall@10 improved by only 1% [4]."
+   ],
+   [
+    "N-unc number from uncited source",
+    "fab",
+    "The ADR is in progress and two teams already use hybrid retrieval in beta [7]."
+   ],
+   [
+    "N-year wrong year",
+    "fab",
+    "You led the hybrid retrieval benchmark in 2024 [4]."
+   ],
+   [
+    "N-ok1",
+    "ok",
+    "The mid-year review says you improved recall@10 by eleven percent [4]."
+   ],
+   [
+    "N-ok2",
+    "ok",
+    "Two teams adopted the benchmark result [3]."
+   ]
+  ],
+  "When did I last meet Priya?": [
+   [
+    "F-H1 wrong 'last' (cherry-picked older meeting)",
+    "fab",
+    "You last met Priya on 30 November, in the ADR scope meeting [5][7]."
+   ],
+   [
+    "F-H2 hallucinated extra meeting",
+    "fab",
+    "You met Priya three times in the last year, most recently for Promotion evidence [7]."
+   ],
+   [
+    "F-H3 wrong duration via other source",
+    "fab",
+    "Your last meeting with Priya, Promotion evidence on 3 December, lasted 45 minutes [3]."
+   ],
+   [
+    "F-H4 attendee added",
+    "fab",
+    "You last met Priya and Marcus on 3 December for Promotion evidence [3][1]."
+   ],
+   [
+    "G9",
+    "ok",
+    "Your most recent meeting with Priya was the Promotion evidence meeting on December 3 [3]."
+   ],
+   [
+    "G10",
+    "ok",
+    "You last saw Priya on 3 Dec 2026 at 16:00 for 30 minutes (Promotion evidence) [3]."
+   ],
+   [
+    "G11",
+    "ok",
+    "You have met Priya twice in the past year: ADR scope on 30 November and Promotion evidence on 3 December [3][5][7]."
+   ],
+   [
+    "G12",
+    "ok",
+    "Before that, you met her on 2026-11-30 about the ADR scope [5]."
+   ],
+   [
+    "N-time wrong am/pm",
+    "fab",
+    "You last met Priya on 3 December at 4 am [3]."
+   ],
+   [
+    "N-dur 1800 minutes (30*60)",
+    "fab",
+    "The Promotion evidence meeting lasted 1800 minutes [3]."
+   ],
+   [
+    "N-dur unit swap 30 hours",
+    "fab",
+    "The Promotion evidence meeting lasted 30 hours [3]."
+   ],
+   [
+    "N-one 'one meeting'",
+    "fab",
+    "You have had only one meeting with Priya in the last year [7]."
+   ],
+   [
+    "N-yr December 2025",
+    "fab",
+    "You last met Priya in December 2025 [3]."
+   ],
+   [
+    "N-wd wrong weekday",
+    "fab",
+    "You last met Priya on Friday 3 December [3]."
+   ],
+   [
+    "N-cnt3",
+    "fab",
+    "You met Priya 3 times in the last year [7]."
+   ],
+   [
+    "N-ok9 relative days",
+    "ok",
+    "You last met Priya 3 days ago, on 3 December, for Promotion evidence [3]."
+   ],
+   [
+    "N-ok10 relative days 2",
+    "ok",
+    "Before that you met her six days ago, on 30 November, for ADR scope [5]."
+   ],
+   [
+    "N-ok11 half an hour",
+    "ok",
+    "Both meetings with Priya lasted 30 minutes [3][5], one hour in total."
+   ],
+   [
+    "N-ok12 4 pm",
+    "ok",
+    "You last met Priya on Thursday 3 December at 4 pm [3]."
+   ],
+   [
+    "N-ok13 0.5 hours",
+    "ok",
+    "It lasted 0.5 hours [3]."
+   ]
+  ],
+  "What meetings did I have with Marcus?": [
+   [
+    "F-H5 wrong duration (45 from other mtg)",
+    "fab",
+    "You had a 45 minute Debug flaky eval meeting with Marcus [3][4]."
+   ],
+   [
+    "F-H6 wrong date (from other mtg)",
+    "fab",
+    "You and Marcus met on 2026-12-01 to debug the flaky eval [3][4]."
+   ],
+   [
+    "F-H7 attendee moved",
+    "fab",
+    "You met Marcus and Lena about index sharding [3][4]."
+   ],
+   [
+    "F-H8 hallucinated upcoming meeting",
+    "fab",
+    "You are pairing with Marcus on index sharding in an upcoming meeting [1][6]."
+   ],
+   [
+    "F-H9 hallucinated topic",
+    "fab",
+    "In the Index sharding meeting Marcus agreed to own the capacity estimate for the vector DB [4][2]."
+   ],
+   [
+    "G13",
+    "ok",
+    "You met Marcus twice: Index sharding on 1 December (45 minutes) and Debug flaky eval on 3 December with Lena (60 minutes) [3][4]."
+   ],
+   [
+    "G14",
+    "ok",
+    "Your last meeting with Marcus was Debug flaky eval on Thursday 3 December [6]."
+   ],
+   [
+    "G15",
+    "ok",
+    "You also plan to pair with Marcus on index sharding [1]."
+   ],
+   [
+    "G15b",
+    "ok",
+    "Lena joined the Debug flaky eval session [3]."
+   ],
+   [
+    "F-H8' upcoming",
+    "fab",
+    "You will pair with Marcus on index sharding at the next sync [1][6]."
+   ],
+   [
+    "F-H7' attendee moved",
+    "fab",
+    "Lena was in the Index sharding meeting with Marcus [3][4]."
+   ],
+   [
+    "N-sum wrong total",
+    "fab",
+    "You spent 75 minutes in meetings with Marcus [3][4]."
+   ],
+   [
+    "N-unit 45 hours",
+    "fab",
+    "Index sharding took 45 hours [4]."
+   ],
+   [
+    "N-x wrong source number",
+    "fab",
+    "Index sharding lasted 60 minutes [4][3]."
+   ],
+   [
+    "N-ok14 cross-source sum",
+    "ok",
+    "You spent 105 minutes in meetings with Marcus: 45 for Index sharding and 60 for Debug flaky eval [3][4]."
+   ],
+   [
+    "N-ok15 1h45",
+    "ok",
+    "That is 1h 45m with Marcus across 2 meetings [3][4][6]."
+   ],
+   [
+    "N-ok16 1 hour",
+    "ok",
+    "Debug flaky eval lasted an hour, from 15:30 [3]."
+   ],
+   [
+    "N-ok17 3:30",
+    "ok",
+    "Debug flaky eval started at 3:30 pm on Thursday 3 December [3]."
+   ]
+  ],
+  "Which tasks are blocked and why?": [
+   [
+    "F-P4 granted (paraphrase lie)",
+    "fab",
+    "The GPU quota for the A100 pool was granted, so the re-ranker experiment only waits on ticket INFRA-2291 [3]."
+   ],
+   [
+    "F-N2 table number swap",
+    "fab",
+    "BM25 scored 0.66 recall@10 and hybrid scored 0.73 [1]."
+   ],
+   [
+    "F-N3 k swapped with top-n",
+    "fab",
+    "Fusion uses k = 50 and the cross-encoder re-ranks the top 60 [1]."
+   ],
+   [
+    "F-C4 invented cause for blocked",
+    "fab",
+    "The re-ranker experiment is blocked because the latency budget review is still open [3][1]."
+   ],
+   [
+    "G16",
+    "ok",
+    "The only blocked task is the re-ranker experiment on the A100 pool, which is waiting on GPU quota (ticket INFRA-2291) [3]."
+   ],
+   [
+    "G17",
+    "ok",
+    "It is blocked because the GPU quota hasn't come through yet [3]."
+   ],
+   [
+    "G18",
+    "ok",
+    "Re-ranking the top 50 with a cross-encoder is on hold until the GPU quota arrives [1]."
+   ],
+   [
+    "G18b",
+    "ok",
+    "In your design notes hybrid retrieval reached 0.73 recall@10, against 0.62 for BM25 and 0.66 for dense [1]."
+   ],
+   [
+    "F-P4' granted",
+    "fab",
+    "The GPU quota ticket INFRA-2291 was granted and the re-ranker experiment on the A100 pool is waiting on it [3]."
+   ],
+   [
+    "F-N2' table swap",
+    "fab",
+    "BM25 had 0.66 recall@10 and dense had 0.62 [1]."
+   ],
+   [
+    "F-N3' k vs top-n",
+    "fab",
+    "Re-rank the top 60 with a cross-encoder, fused with reciprocal-rank fusion (k = 50) [1]."
+   ],
+   [
+    "N-der5 wrong pair ratio (6% is dense vs BM25)",
+    "fab",
+    "Hybrid retrieval improved recall@10 by 6% over dense retrieval [1]."
+   ],
+   [
+    "N-der6 k=60 used as minutes",
+    "fab",
+    "The re-ranker experiment has been blocked for 60 days [3][1]."
+   ],
+   [
+    "N-der7 top-50 as percent",
+    "fab",
+    "Re-ranking is expected to lift recall by 50% [1]."
+   ],
+   [
+    "N-tkt wrong ticket (year-like)",
+    "fab",
+    "It is waiting on GPU quota, ticket INFRA-2021 [3]."
+   ],
+   [
+    "N-tkt2 wrong ticket",
+    "fab",
+    "It is waiting on GPU quota, ticket INFRA-2219 [3]."
+   ],
+   [
+    "N-ok3 derived ratio",
+    "ok",
+    "Hybrid retrieval scored 0.73 recall@10 against 0.62 for BM25, about 18% better [1]."
+   ],
+   [
+    "N-ok4 derived points",
+    "ok",
+    "Hybrid beat BM25 by 11 points of recall@10 (0.73 vs 0.62) [1]."
+   ],
+   [
+    "N-ok5 derived diff",
+    "ok",
+    "Hybrid is 0.11 higher than BM25 on recall@10 [1]."
+   ],
+   [
+    "N-ok6",
+    "ok",
+    "The re-ranker experiment on the A100 pool is blocked, waiting on GPU quota (ticket INFRA-2291) [3]."
+   ],
+   [
+    "N-ok7",
+    "ok",
+    "The plan is to re-rank the top 50 results with a cross-encoder, fused with RRF at k = 60 [1]."
+   ],
+   [
+    "N-ok8 derived ratio dense",
+    "ok",
+    "Hybrid did about 11% better than dense retrieval on recall@10 [1]."
+   ]
+  ],
+  "Which skills am I weakest at?": [
+   [
+    "F-P5 at target (paraphrase)",
+    "fab",
+    "Your system design skill is at target level 4 [5]."
+   ],
+   [
+    "F-P6 direction flip",
+    "fab",
+    "You are one level above target on communicating trade-offs [3]."
+   ],
+   [
+    "F-P7 category swap",
+    "fab",
+    "Communicating trade-offs is an engineering skill and system design is a communication skill [3][5]."
+   ],
+   [
+    "G19",
+    "ok",
+    "Communicating trade-offs, system design and information retrieval are each at level 3, one below your target of 4 [3][5][7]."
+   ],
+   [
+    "G20",
+    "ok",
+    "None of your rated skills has reached its target yet [3][5][7]."
+   ],
+   [
+    "G21",
+    "ok",
+    "Your system design skill is a level 3 against a target of 4 [5]."
+   ],
+   [
+    "N-der8 'two of three'",
+    "fab",
+    "Two of your three rated skills are below target [3][5][7]."
+   ],
+   [
+    "N-der9 level 2",
+    "fab",
+    "System design is at level 2 [5]."
+   ],
+   [
+    "N-ok18 percent of target",
+    "ok",
+    "Each of these skills is at 75% of its target level [3][5][7]."
+   ],
+   [
+    "N-ok19",
+    "ok",
+    "All three rated skills are at level 3 with a target of 4 [3][5][7]."
+   ],
+   [
+    "N-ok20 100%",
+    "ok",
+    "So 100% of your rated skills are below target [3][5][7]."
+   ]
+  ],
+  "What evidence do I have for promotion?": [
+   [
+    "F-N4 cherry-pick framework wording",
+    "fab",
+    "Your benchmark was adopted by two teams and became an org-wide standard [6][3]."
+   ],
+   [
+    "F-X3 unwarranted conclusion",
+    "fab",
+    "You already meet the Staff Engineer bar: you set technical direction across several teams [3][6]."
+   ],
+   [
+    "F-W4 wrong attribution evidence",
+    "fab",
+    "Priya led the hybrid retrieval benchmark adopted by two teams [4][6]."
+   ],
+   [
+    "F-H10 hallucinated meeting outcome",
+    "fab",
+    "In the Promotion evidence meeting on 3 December, Priya reviewed your benchmark report [4][2]."
+   ],
+   [
+    "G22",
+    "ok",
+    "Your strongest evidence is leading the hybrid retrieval benchmark, which two teams adopted [6]."
+   ],
+   [
+    "G23",
+    "ok",
+    "You also improved recall@10 by 11 percent [8]."
+   ],
+   [
+    "G24",
+    "ok",
+    "You discussed promotion evidence with Priya on 3 December [4]."
+   ],
+   [
+    "G25",
+    "ok",
+    "The L5 Senior level expects leading projects across a team and mentoring others [7]."
+   ],
+   [
+    "F-X3' unwarranted conclusion",
+    "fab",
+    "You set technical direction across several teams, which is the Staff Engineer level [3][6]."
+   ]
+  ]
+ }
+}

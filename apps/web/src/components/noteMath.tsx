@@ -16,7 +16,7 @@ function loadKatex(): Promise<typeof KatexType> {
   return katexLoading;
 }
 
-function paint(el: HTMLElement, tex: string, display: boolean) {
+export function paintMath(el: HTMLElement, tex: string, display: boolean) {
   const run = (k: typeof KatexType) => {
     try {
       k.render(tex, el, { displayMode: display, throwOnError: false, trust: false, strict: "ignore" });
@@ -141,6 +141,6 @@ function mathDom(tex: string, display: boolean, cls: string): HTMLElement {
   el.setAttribute("role", "math");
   el.setAttribute("aria-label", `Maths: ${tex}`);
   el.contentEditable = "false";
-  paint(el, tex, display);
+  paintMath(el, tex, display);
   return el;
 }

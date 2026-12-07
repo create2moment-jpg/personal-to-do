@@ -28,6 +28,7 @@ class SkillOut(_Out):
     position: float
     created_at: datetime
     updated_at: datetime
+    skipped: list[str] = []  # undo only: links left alone because they changed since
 
 
 class RatingOut(_Out):
@@ -146,7 +147,8 @@ def delete(skill_id: str, c: ContainerDep) -> dict[str, str]:
 
 @router.post("/undo-delete/{token}", response_model=SkillOut)
 def undo_delete(token: str, c: ContainerDep) -> SkillOut:
-    return SkillOut.model_validate(c.skills.undo_delete(token))
+    entity, skipped = c.skills.undo_delete_report(token)
+    return SkillOut.model_validate(entity).model_copy(update={"skipped": skipped})
 
 
 @router.post("/{skill_id}/ratings", response_model=RatingOut, status_code=status.HTTP_201_CREATED)

@@ -68,6 +68,12 @@ ITEM_FIELDS = (
 #       * ``style`` is merged key by key (pinned, resolved, shape ...); the ``votes`` count is
 #         merged as a delta (current + (new - base)), so two people's votes add up.
 # Without ``base_values`` (older clients) a content edit on a stale revision is a conflict.
+# An undo/redo patch may carry ``expect``: the values the step started from. On a stale item a
+# field is applied only while the stored value still equals it (style: key by key), so undoing in
+# a tab that has not seen another tab's move or colour never reverts it.
+# A delete may carry the revision the editor last saw (``delete_bases``). If the item was saved
+# after that, the delete is refused and the current item is returned in ``kept`` (with the arrows
+# and comments that would have gone with it); nothing is wiped without the editor knowing.
 # A patch with ``base`` for an item that no longer exists is reported in ``gone`` (deleted in
 # another tab): it is never re-created behind the user's back; the client offers to restore it.
 CONTENT_FIELDS = frozenset({"kind", "text", "ref_type", "ref_id", "from_id", "to_id"})
@@ -124,6 +130,35 @@ def merge_table_text(base: str, current: str, new: str) -> str | None:
                 return None
         rows.append("\t".join(cells))
     return "\n".join(rows)
+
+
+def apply_expect(
+    current: BoardItem,
+    values: Mapping[str, Any],
+    base_values: Mapping[str, Any] | None,
+    expect: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Drop the changed fields whose stored value is no longer what an undo/redo step expected."""
+    out = dict(values)
+    for k, want in expect.items():
+        if k not in out:
+            continue
+        if k == "style":
+            if not isinstance(want, Mapping) or not isinstance(out[k], Mapping):
+                continue
+            new = dict(out[k])
+            base = base_values.get("style") if base_values else None
+            base = dict(base) if isinstance(base, Mapping) else {}
+            for key, expected in want.items():
+                if current.style.get(key) != expected:  # changed elsewhere since the step
+                    if key in base:
+                        new[key] = base[key]
+                    else:
+                        new.pop(key, None)
+            out[k] = new
+        elif getattr(current, k, None) != want:
+            out.pop(k)
+    return out
 
 
 def merge_fields(
@@ -185,6 +220,9 @@ class SaveResult:
     merged: list[dict[str, Any]] = field(
         default_factory=list
     )  # items whose stored state includes other edits
+    kept: list[dict[str, Any]] = field(
+        default_factory=list
+    )  # deletes refused: the item was saved elsewhere after the editor last saw it
 
 
 def _same_instant(a: datetime, b: Any) -> bool:
@@ -439,7 +477,11 @@ class BoardService:
         return self._apply(board_id, upserts, deletes, lenient=False).version
 
     def save_changes(
-        self, board_id: str, upserts: Sequence[Mapping[str, Any]], deletes: Sequence[str]
+        self,
+        board_id: str,
+        upserts: Sequence[Mapping[str, Any]],
+        deletes: Sequence[str],
+        delete_bases: Mapping[str, str] | None = None,
     ) -> SaveResult:
         """The editor's save: one bad or orphaned item never blocks the rest.
 
@@ -449,7 +491,7 @@ class BoardService:
         Items that no longer exist, arrows or comments whose target is gone and cards of
         deleted tasks are dropped; invalid items are reported in ``rejected``.
         """
-        return self._apply(board_id, upserts, deletes, lenient=True)
+        return self._apply(board_id, upserts, deletes, lenient=True, delete_bases=delete_bases)
 
     def revision(self, board_id: str) -> tuple[int, datetime]:
         with self._uow() as uow:
@@ -463,6 +505,7 @@ class BoardService:
         deletes: Sequence[str],
         *,
         lenient: bool,
+        delete_bases: Mapping[str, str] | None = None,
     ) -> SaveResult:
         now = self._clock.now()
         result = SaveResult(0)
@@ -471,6 +514,8 @@ class BoardService:
             base_version = board.version
             existing = {i.id: i for i in self._items(uow, board)}
             before = dict(existing)
+            if lenient and delete_bases:
+                deletes = self._refuse_stale_deletes(before, deletes, delete_bases, result)
             gone = set(deletes)
             for d in gone:
                 existing.pop(d, None)
@@ -491,9 +536,11 @@ class BoardService:
                         )
                         if stale:
                             bv = raw.get("base_values")
-                            values, clash = merge_fields(
-                                prev, values, bv if isinstance(bv, Mapping) else None
-                            )
+                            bv = bv if isinstance(bv, Mapping) else None
+                            expect = raw.get("expect")
+                            if isinstance(expect, Mapping):
+                                values = apply_expect(prev, values, bv, expect)
+                            values, clash = merge_fields(prev, values, bv)
                             if clash:
                                 conflicts.append(
                                     {"id": item_id, "fields": clash, "current": self._wire(prev)}
@@ -546,6 +593,32 @@ class BoardService:
             result.version = board.version
             result.base_version = base_version
             return result
+
+    def _refuse_stale_deletes(
+        self,
+        before: Mapping[str, BoardItem],
+        deletes: Sequence[str],
+        bases: Mapping[str, str],
+        result: SaveResult,
+    ) -> list[str]:
+        """Keep an item that was saved after the editor last saw it (and what hangs on it)."""
+        kept = {
+            d
+            for d in deletes
+            if (cur := before.get(d)) is not None
+            and d in bases
+            and not _same_instant(cur.updated_at, bases[d])
+        }
+        for _ in range(2):  # arrows and comments of a kept item stay too (arrows can end on arrows)
+            for d in deletes:
+                cur = before.get(d)
+                if cur is None or d in kept:
+                    continue
+                ends = {cur.from_id, cur.to_id} if cur.kind == "connector" else {cur.to_id}
+                if cur.kind in ("connector", "comment") and ends & kept:
+                    kept.add(d)
+        result.kept = [self._wire(before[d]) for d in deletes if d in kept]
+        return [d for d in deletes if d not in kept]
 
     @staticmethod
     def _wire(i: BoardItem) -> dict[str, Any]:

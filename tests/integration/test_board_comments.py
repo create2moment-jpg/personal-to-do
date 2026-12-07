@@ -78,7 +78,9 @@ def test_downgrade_refused_while_comments_exist(container: Container, settings: 
     container.boards.apply_changes(b.id, [], ["c1"])
     conn = sqlite3.connect(settings.db_path)
     try:
-        downgrade(conn, mig, len(mig) - 25)  # no comments left: reverts cleanly
+        downgrade(
+            conn, mig, 1
+        )  # the later ones are already reverted; with no comments left, 0026 reverts cleanly
         kinds = conn.execute("SELECT kind FROM board_items WHERE board_id = ?", (b.id,)).fetchall()
         assert kinds == [("sticky",)]
         with pytest.raises(sqlite3.IntegrityError):

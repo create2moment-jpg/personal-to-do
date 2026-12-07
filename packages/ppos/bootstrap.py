@@ -259,7 +259,7 @@ def build_container(
         notes=notes,
         links=LinkService(uow, clock),
         days=days,
-        capture=CaptureService(uow, clock, tasks, notes, meetings, workspace.tz),
+        capture=CaptureService(uow, clock, tasks, notes, meetings, workspace.tz, workspace.get),
         settings_service=workspace,
         timeline=TimelineService(
             clock, tasks, days, lambda d: meetings.between(d, d), workspace.get

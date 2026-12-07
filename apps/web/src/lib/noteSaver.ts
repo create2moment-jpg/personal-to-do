@@ -27,6 +27,8 @@ export interface SendOptions {
   snapshot: boolean;
   /** The page is closing: use a request that survives it. */
   unloading: boolean;
+  /** Why a version is kept (History shows it): sent with a snapshot. */
+  reason?: string;
 }
 
 export interface SaverDeps<N extends { rev: number }> {
@@ -64,6 +66,7 @@ export class NoteSaver<N extends { rev: number }> {
   private mirrorTimer: ReturnType<typeof setTimeout> | undefined;
   private overwrite = false;
   private snapFirst = false;
+  private snapReason: string | undefined;
   private chain: Promise<unknown> = Promise.resolve();
   private inflight = 0;
   private debounce: ReturnType<typeof setTimeout> | undefined;
@@ -102,6 +105,14 @@ export class NoteSaver<N extends { rev: number }> {
   /** Unsaved text, e.g. to keep it when the person leaves. */
   get unsaved(): Changes {
     return { ...this.pending };
+  }
+  /** Text the server has not confirmed: typed and waiting, or being sent right now (the editor must show it). */
+  get unconfirmedBody(): string | undefined {
+    return this.pending.body ?? this.sendingChanges.body;
+  }
+  /** The body the server is known to hold at the revision the saver writes on top of. */
+  get knownBody(): string | undefined {
+    return this.known;
   }
   get revision() {
     return this.rev;
@@ -147,11 +158,12 @@ export class NoteSaver<N extends { rev: number }> {
   }
 
   /** "Save a version": close the version window so the text saved so far stays as its own version. */
-  async snapshot(): Promise<boolean> {
+  async snapshot(reason = "saved"): Promise<boolean> {
     clearTimeout(this.debounce);
     clearTimeout(this.retryTimer);
     const first = await this.run(false);
     if (!first) return false;
+    this.snapReason = reason;
     return this.run(true);
   }
 
@@ -159,9 +171,11 @@ export class NoteSaver<N extends { rev: number }> {
    * The text now open was not read back exactly as stored (another tool's formatting): close the version window
    * right before the first edit is saved, so the original stays in History whatever the 2-minute window says.
    */
-  armSnapshot() {
+  armSnapshot(reason = "before rewrite") {
     this.snapFirst = true;
+    this.firstReason = reason;
   }
+  private firstReason = "before rewrite";
 
   retryNow() {
     return this.flush();
@@ -237,6 +251,8 @@ export class NoteSaver<N extends { rev: number }> {
     this.pending = {};
     const bare = Object.keys(changes).length === 0;
     if (!snapshot && bare) return true;
+    const reason = snapshot ? this.snapReason : undefined;
+    if (snapshot) this.snapReason = undefined;
     this.inflight++;
     this.sending = changes.body;
     this.sendingChanges = changes;
@@ -244,10 +260,10 @@ export class NoteSaver<N extends { rev: number }> {
     try {
       const baseRev = this.overwrite ? null : this.rev;
       if (this.snapFirst && !snapshot && !bare) {
-        await this.deps.send({}, { baseRev, snapshot: true, unloading });
+        await this.deps.send({}, { baseRev, snapshot: true, unloading, reason: this.firstReason });
         this.snapFirst = false;
       }
-      const note = await this.deps.send(changes, { baseRev, snapshot, unloading });
+      const note = await this.deps.send(changes, { baseRev, snapshot, unloading, reason });
       // A bare "save a version" says nothing new about the text: only a real save moves the revision we write on top of,
       // or a newer revision would be adopted without its text ever being loaded (and then overwritten).
       if (!bare) {

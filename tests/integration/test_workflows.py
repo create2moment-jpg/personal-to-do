@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 from ppos.application.ports import NoteQuery, TaskQuery
 from ppos.bootstrap import Container
 from ppos.domain.tasks import TaskStatus
+from ppos.shared.clock import FixedClock
 from ppos.shared.errors import ValidationError
 
 MON, TUE, THU = date(2026, 11, 23), date(2026, 11, 24), date(2026, 11, 26)
@@ -46,11 +47,14 @@ def test_plan_week_proposes_then_applies_only_what_you_keep(container: Container
         c.workflows.apply(again.id, ["nope"])  # only actions of this run
 
 
-def test_week_review_moves_unfinished_and_fills_wins_without_ai(container: Container) -> None:
+def test_week_review_moves_unfinished_and_fills_wins_without_ai(
+    container: Container, clock: FixedClock
+) -> None:
     c = container
     done = c.tasks.create("Ship eval harness", scheduled_date=TUE)
     c.tasks.move(done.id, status=TaskStatus.DONE)
     left = c.tasks.create("Write docs", scheduled_date=THU)
+    clock.advance(days=3)  # Friday 27 Nov: Thursday has passed
     run = c.workflows.run("week_review")
     [move] = [a for a in run.actions if a.kind == "schedule_task"]
     assert move.params == {"task_id": left.id, "day": "2026-11-30"}
@@ -248,3 +252,26 @@ def test_a_missed_weekly_review_covers_the_week_it_was_due(container: Container)
     assert move.params == {"task_id": left.id, "day": "2026-11-30"}  # last week's open task
     assert late.status == "proposed"
     assert w.run_due(dt(2026, 11, 30, 10, 0)) == []
+
+
+def test_a_review_run_at_the_start_of_the_week_covers_the_week_that_just_ended(
+    container: Container, clock: FixedClock
+) -> None:
+    """B4-7: the start of a week reviews the last one; later days are never "unfinished"."""
+    c = container
+    c.tasks.create("Last week, not finished", scheduled_date=date(2026, 11, 20))
+    later = c.tasks.create("Planned for Wednesday", scheduled_date=date(2026, 11, 25))
+    # today is Tuesday 24 Nov and the review day is Friday: the week of 16 Nov is reviewed
+    run = c.workflows.run("week_review")
+    assert "16 Nov" in run.title and any("reviews last week" in n for n in run.notes)
+    moved = [a.params["task_id"] for a in run.actions if a.kind == "schedule_task"]
+    assert later.id not in moved and len(moved) == 1
+    # on Friday the current week is reviewed, but still only days that have passed
+    clock.advance(days=3)
+    run = c.workflows.run("week_review")
+    assert "23 Nov" in run.title and not any("reviews last week" in n for n in run.notes)
+    clock.advance(days=-2)  # Wednesday morning: Tuesday's leftovers yes, Wednesday's own task no
+    c.tasks.create("Tuesday leftover", scheduled_date=date(2026, 11, 24))
+    run = c.workflows.run("week_review", {"day": "2026-11-25"})
+    ids = {a.params["task_id"] for a in run.actions if a.kind == "schedule_task"}
+    assert later.id not in ids and len(ids) == 1

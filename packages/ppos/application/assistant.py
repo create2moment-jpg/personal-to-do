@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, tzinfo
@@ -80,6 +81,11 @@ _GENERIC = (
     | _EVIDENCE_WORDS
     | {"last", "recent", "latest", "next", "week", "month", "today", "yesterday", "tasks", "task"}
 )
+# "what did I decide …": the question words themselves are dropped from the keyword query,
+# so the decision notes are fetched on purpose
+_DECISION_Q = re.compile(r"\bdecid\w*|\bdecision", re.I)
+_DECISION_BODY = re.compile(r"\bdecid\w*|^\s*#{0,6}\s*decisions?\b|\bagreed\b", re.I | re.M)
+_SYNC_TITLE = re.compile(r"\b(?:weekly|sync|stand-?up|retro\w*|1:1)\b", re.I)
 MEETING_LOOKBACK_DAYS = 365
 MEETING_LOOKAHEAD_DAYS = 60
 
@@ -89,6 +95,8 @@ def time_window(question: str, today: date) -> tuple[date, date, str] | None:
     q = question.lower()
     monday = today - timedelta(days=today.weekday())
     if "last week" in q or "past week" in q:
+        if today.weekday() == 6:  # on Sunday the week that just ended is this one
+            return monday, today, "last week"
         return monday - timedelta(days=7), monday - timedelta(days=1), "last week"
     if "this week" in q:
         return monday, monday + timedelta(days=6), "this week"
@@ -132,6 +140,7 @@ class Answer:
     invalid_citations: int = 0  # factual sentences citing a source that does not exist
     number_missing: int = 0  # a number or date is in none of the cited sources
     attention: int = 0  # sentences highlighted: uncited + invalid citation + number missing
+    shared: int = 0  # plain sentences covered only by the citation ending their paragraph
 
 
 @dataclass
@@ -173,8 +182,6 @@ def _record(kind: str, oid: str, title: str, text: str, link: str) -> _Record:
 
 
 def _word_set(text: str) -> set[str]:
-    import re
-
     return set(re.findall(r"[\w#@+-]{2,}", text.lower()))
 
 
@@ -316,6 +323,7 @@ class AssistantService:
         keyword = [kk for kk in keyword if kk.split(":")[0] in SEARCHABLE]
         records = self._records(terms, query)
         extra = [x.key for x in records]
+        decisions = self._decision_notes(terms) if _DECISION_Q.search(query) else []
         meaning: list[str] = []
         if vectors:
             try:
@@ -327,7 +335,7 @@ class AssistantService:
                 meaning = [key for key, score in top if score >= cutoff]
             except Exception as exc:  # fall back to keywords only
                 log.info("search by meaning unavailable: %s", exc)
-        fused = [key for key, _ in rrf([keyword, meaning, extra])][:k]
+        fused = [key for key, _ in rrf([decisions, decisions, keyword, meaning, extra])][:k]
         by_key = {x.key: x.source for x in records}
         loaded = {f"{x.kind}:{x.id}": x for x in self._load([f for f in fused if f not in by_key])}
         sources = [
@@ -341,6 +349,32 @@ class AssistantService:
                 if key in lst
             ]
         return sources, bool(meaning)
+
+    def _decision_notes(self, terms: list[str]) -> list[str]:
+        """Notes that record decisions, for "what did I decide …": a note with "decided" or a
+        Decisions heading in its body, or a recent weekly sync, ranked by how many of the
+        question's words it contains (then by how recently it changed)."""
+        words = [t for t in terms if t not in _GENERIC]
+        now = self._clock.now()
+        scored: list[tuple[float, str]] = []
+        with self._uow() as uow:
+            for n in uow.notes.find(NoteQuery(limit=2000)):
+                if n.locked or not n.body.strip():
+                    continue
+                body_words = _word_set(n.body) | _word_set(n.title)
+                hits = sum(1 for w in words if any(_same(w, x) for x in body_words))
+                records_decisions = bool(_DECISION_BODY.search(n.body))
+                recent_sync = bool(_SYNC_TITLE.search(n.title)) and (now - n.updated_at) <= (
+                    timedelta(days=60)
+                )
+                if not (records_decisions or recent_sync) or (words and hits == 0):
+                    continue
+                age_days = max(0.0, (now - n.updated_at).total_seconds() / 86400)
+                scored.append(
+                    (hits * 2.0 + (1.5 if records_decisions else 0.5) - min(age_days, 365) / 400,
+                     f"note:{n.id}")
+                )  # fmt: skip
+        return [key for _, key in sorted(scored, key=lambda x: -x[0])[:5]]
 
     # -- your meetings, people, goals and reviews ----------------------------------------
     def _records(self, terms: list[str], question: str = "") -> list[_Record]:
@@ -440,6 +474,8 @@ class AssistantService:
             if want_next:
                 sc += 1.0 if m.start_at > now and not m.source_cancelled else 0.0
                 tie = -tie if m.start_at > now else tie
+            elif m.start_at > now and not (window and in_window):
+                sc -= 1.5  # "last met", "what did we discuss": what happened, not what is booked
             found.append(
                 (
                     sc + tie,
@@ -669,7 +705,11 @@ class AssistantService:
                 w.lower() for p in uow.people.find() for w in p.name.replace("-", " ").split()
             )
         check = check_answer(
-            answer, len(sources), [f"{s.title}\n{s.text}" for s in sources], people
+            answer,
+            len(sources),
+            [f"{s.title}\n{s.text}" for s in sources],
+            people,
+            today=self._clock.today(),
         )
         with self._uow() as uow:
             uow.audit.record(
@@ -702,6 +742,7 @@ class AssistantService:
             check.invalid_citations,
             check.number_missing,
             check.attention,
+            check.shared,
         )
 
     # -- writing assistant ---------------------------------------------------------------

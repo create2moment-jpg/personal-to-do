@@ -15,7 +15,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { DayTimeChart } from "../components/charts";
 import { EmojiPicker } from "../components/EmojiPicker";
-import { EmptyState } from "../components/primitives";
 import { SortableTaskCard, TaskCard } from "../components/TaskCard";
 import { api } from "../lib/api";
 import { celebrate } from "../lib/celebrate";
@@ -159,7 +158,7 @@ function WeekPlan({ week }: { week: Week }) {
     const taken = new Set([...week.sprint_backlog, ...week.days.flatMap((d) => d.tasks)].map((t) => t.id));
     return backlogAll.filter((t) => !taken.has(t.id));
   }, [backlogAll, week]);
-  const columnIds = useMemo(() => [...week.days.map((d) => d.day), ...(hasSprint ? ["sprint-backlog"] : []), "backlog"], [week, hasSprint]);
+  const columnIds = useMemo(() => [...week.days.map((d) => d.day), "backlog", ...(hasSprint ? ["sprint-backlog"] : [])], [week, hasSprint]);
   const gridRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     // On narrow screens the grid scrolls sideways: bring today into view. Only the grid moves, and
@@ -176,6 +175,8 @@ function WeekPlan({ week }: { week: Week }) {
     columnIds.includes(id)
       ? id
       : (week.days.find((d) => d.tasks.some((t) => t.id === id))?.day ?? (week.sprint_backlog.some((t) => t.id === id) ? "sprint-backlog" : backlog.some((t) => t.id === id) ? "backlog" : undefined));
+
+  const planFor = (t: Task, day: string) => move.mutate({ id: t.id, scheduled_date: day }, { onSuccess: () => announceMove(t, `Planned for ${friendlyDate(day)}`) });
 
   const onDragEnd = (e: DragEndEvent) => {
     setActive(null);
@@ -296,36 +297,19 @@ function WeekPlan({ week }: { week: Week }) {
             })}
           </div>
           <div className="week-side">
-          <DayColumn id="sprint-backlog" disabled={!hasSprint} innerRef={laneRef} className={cx("lane", !hasSprint && "disabled", over === "sprint-backlog" && active && "drop-active")}>
-            <div className="tray-head">
-              <span className="section-label" style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                <Rocket size={13} /> Sprint backlog · {week.sprint_backlog.length}
-              </span>
-              <button className="btn sm ghost" onClick={() => ui.navigate("sprint")}>
-                Sprint <ArrowRight />
-              </button>
-            </div>
-            {week.sprint ? (
-              <>
-                <div className="faint" style={{ fontSize: "0.8571rem", padding: "0 4px" }}>
-                  Unscheduled sprint work — drag onto a day.
-                </div>
-                <SortableContext id="sprint-backlog" items={week.sprint_backlog.map((t) => t.id)} strategy={verticalListSortingStrategy}>
-                  {week.sprint_backlog.map((t) => (
-                    <SortableTaskCard key={t.id} containerId="sprint-backlog" task={t} onOpen={ui.openTask} onToggleDone={toggleDone} project={t.project_id ? projectById.get(t.project_id) : undefined} />
-                  ))}
-                </SortableContext>
-                {week.sprint_backlog.length === 0 && <div className="column-empty">Everything in the sprint is scheduled</div>}
-              </>
-            ) : (
-              <EmptyState icon={Rocket} title="No sprint this week">
-                <span className="lane-hint">Drops are off until a sprint covers this week.</span>
+          {!hasSprint && (
+            <DayColumn id="sprint-backlog" disabled innerRef={laneRef} className="lane disabled slim">
+              <div className="slim-lane">
+                <Rocket size={13} />
+                <span>
+                  <strong>No sprint this week</strong> <span className="faint">· drops are off</span>
+                </span>
                 <button className="btn sm" onClick={() => ui.navigate("sprint")}>
-                  Plan a sprint
+                  Start a sprint
                 </button>
-              </EmptyState>
-            )}
-          </DayColumn>
+              </div>
+            </DayColumn>
+          )}
           <DayColumn id="backlog" className={cx("lane", "backlog-lane", over === "backlog" && active && "drop-active")}>
             <div className="tray-head">
               <span className="section-label" style={{ display: "flex", alignItems: "center", gap: 6 }}>
@@ -340,11 +324,32 @@ function WeekPlan({ week }: { week: Week }) {
             </div>
             <SortableContext id="backlog" items={backlog.map((t) => t.id)} strategy={verticalListSortingStrategy}>
               {backlog.slice(0, 30).map((t) => (
-                <SortableTaskCard key={t.id} containerId="backlog" task={t} onOpen={ui.openTask} project={t.project_id ? projectById.get(t.project_id) : undefined} />
+                <SortableTaskCard key={t.id} containerId="backlog" task={t} onOpen={ui.openTask} onPlan={planFor} project={t.project_id ? projectById.get(t.project_id) : undefined} />
               ))}
             </SortableContext>
             {backlog.length === 0 && <div className="column-empty">Backlog is clear</div>}
           </DayColumn>
+          {hasSprint ? (
+          <DayColumn id="sprint-backlog" innerRef={laneRef} className={cx("lane", over === "sprint-backlog" && active && "drop-active")}>
+            <div className="tray-head">
+              <span className="section-label" style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <Rocket size={13} /> Sprint backlog · {week.sprint_backlog.length}
+              </span>
+              <button className="btn sm ghost" onClick={() => ui.navigate("sprint")}>
+                Sprint <ArrowRight />
+              </button>
+            </div>
+            <div className="faint" style={{ fontSize: "0.8571rem", padding: "0 4px" }}>
+              Unscheduled sprint work — drag onto a day.
+            </div>
+            <SortableContext id="sprint-backlog" items={week.sprint_backlog.map((t) => t.id)} strategy={verticalListSortingStrategy}>
+              {week.sprint_backlog.map((t) => (
+                <SortableTaskCard key={t.id} containerId="sprint-backlog" task={t} onOpen={ui.openTask} onToggleDone={toggleDone} project={t.project_id ? projectById.get(t.project_id) : undefined} />
+              ))}
+            </SortableContext>
+            {week.sprint_backlog.length === 0 && <div className="column-empty">Everything in the sprint is scheduled</div>}
+          </DayColumn>
+          ) : null}
           </div>
         </div>
         <DragOverlay dropAnimation={{ duration: 160 }}>{active && <TaskCard task={active} overlay onOpen={() => {}} />}</DragOverlay>
@@ -352,18 +357,24 @@ function WeekPlan({ week }: { week: Week }) {
       <div className="day-actions">
         <button
           className="btn ghost"
-          title="Moves unfinished tasks to next week, each on the same weekday. Repeating tasks keep their start time; other start times are cleared"
+          title="Moves unfinished tasks to next week, each on the same weekday. Repeating tasks go to their next occurrence; overdue work is spread over the workdays; nothing moves past its due date"
           onClick={async () => {
             const open = week.days.flatMap((d) => d.tasks).filter((t) => t.status !== "done");
             try {
               const r = await api.rollOverWeek(week.week_start);
               invalidateTasks();
-              if (!r.moved) {
+              if (!r.moved && !r.past_due) {
                 toast.success("Nothing to roll over");
                 return;
               }
-              toast.success(`Moved ${r.moved} unfinished ${r.moved === 1 ? "task" : "tasks"} to next week, each on the same weekday`, {
-                description: r.cleared_times ? `${r.cleared_times} start ${r.cleared_times === 1 ? "time was" : "times were"} cleared${r.kept_times ? `; ${r.kept_times} repeating ${r.kept_times === 1 ? "task keeps its" : "tasks keep their"} time` : ""}.` : undefined,
+              const notes = [
+                r.spread ? `${r.spread} overdue ${r.spread === 1 ? "task was" : "tasks were"} spread over next week's workdays.` : "",
+                r.cleared_times ? `${r.cleared_times} start ${r.cleared_times === 1 ? "time was" : "times were"} cleared${r.kept_times ? `; ${r.kept_times} repeating ${r.kept_times === 1 ? "task keeps its" : "tasks keep their"} time` : ""}.` : "",
+                r.past_due ? `${r.past_due} ${r.past_due === 1 ? "task would" : "tasks would"} pass ${r.past_due === 1 ? "its" : "their"} deadline: kept on ${r.past_due === 1 ? "its" : "their"} due day, or left overdue.` : "",
+              ].filter(Boolean);
+              const toastFn = r.past_due ? toast.warning : toast.success;
+              toastFn(r.moved ? `Moved ${r.moved} unfinished ${r.moved === 1 ? "task" : "tasks"} to next week` : "Nothing moved", {
+                description: notes.join(" ") || "Each keeps its weekday; repeating tasks go to their next occurrence.",
                 action: { label: "Undo", onClick: () => void restoreSnapshots(open.map(snapshot)).then((bad) => bad && toast.error(`${bad} could not be put back`)) },
               });
             } catch (e) {

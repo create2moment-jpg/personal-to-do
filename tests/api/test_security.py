@@ -61,11 +61,12 @@ def test_token_cookie_host_and_origin(tmp_path: Path, clock: FixedClock) -> None
         ).status_code
         == 201
     )
+    # the Vite dev server's port is another site too, unless development mode is on (M1)
     assert (
         c.post(
             "/api/tasks", json={"title": "dev"}, headers={"Origin": "http://localhost:5173"}
         ).status_code
-        == 201
+        == 403
     )
     # ... and so is ANOTHER PORT on localhost (any other local web page or dev server), and `null`
     for foreign in (
@@ -183,6 +184,27 @@ def test_cookie_only_for_a_loopback_host_name_never_for_a_proxied_remote_client(
     for host in ("127.0.0.1", "localhost", "[::1]"):
         local = TestClient(app, base_url=f"http://{host}:8765", client=("127.0.0.1", 40001))
         assert COOKIE in local.get("/").headers["set-cookie"], host
+
+
+def test_dev_origins_are_trusted_only_in_development_mode(
+    tmp_path: Path, clock: FixedClock
+) -> None:
+    dev_origin = {"Origin": "http://127.0.0.1:5173"}
+    for kw, expected in (
+        ({}, 403),
+        ({"dev": True}, 201),
+        ({"cors_origins": [dev_origin["Origin"]]}, 201),
+    ):
+        app, _ = _app(tmp_path / str(len(kw)) / str(expected), clock, require_pairing=False, **kw)
+        c = TestClient(app, base_url="http://127.0.0.1:8765", client=("127.0.0.1", 50000))
+        c.get("/")  # the page gives the cookie (opt-out of pairing)
+        r = c.post("/api/tasks", json={"title": "x"}, headers=dev_origin)
+        assert r.status_code == expected, kw
+    # `npm run dev`: the Vite proxy forwards the browser's Host (the dev port), so it needs neither
+    app, _ = _app(tmp_path / "proxy", clock, require_pairing=False)
+    c = TestClient(app, base_url="http://127.0.0.1:5173", client=("127.0.0.1", 50000))
+    c.get("/")
+    assert c.post("/api/tasks", json={"title": "x"}, headers=dev_origin).status_code == 201
 
 
 def test_token_is_not_handed_to_other_machines(tmp_path: Path, clock: FixedClock) -> None:
@@ -345,3 +367,92 @@ def test_require_pairing_and_security_headers(tmp_path: Path, clock: FixedClock)
     assert c.get("/api/tasks").status_code == 401  # another user of this computer gets nothing
     assert c.get(f"/?pair={new_pairing_code(settings)}", follow_redirects=False).status_code == 303
     assert c.get("/api/tasks").status_code == 200
+
+
+def _pair(app, settings, ip: str = "192.168.1.20", ua: str = "Mozilla/5.0 Firefox/130.0"):  # type: ignore[no-untyped-def]
+    c = TestClient(app, base_url="http://localhost:8765", client=(ip, 50000))
+    r = c.get(
+        f"/?pair={new_pairing_code(settings)}", follow_redirects=False, headers={"User-Agent": ua}
+    )
+    assert r.status_code == 303
+    return c
+
+
+def test_opening_another_link_in_a_paired_browser_keeps_its_device_and_signs_nobody_out(
+    tmp_path: Path, clock: FixedClock
+) -> None:
+    """M2: `ppos serve` opens a fresh link on every start; the same browser must stay one device."""
+    app, settings = _app(tmp_path, clock)
+    phone = _pair(app, settings, "192.168.1.21")
+    desktop = _pair(app, settings)
+    for _ in range(60):  # 60 `ppos serve` starts
+        r = desktop.get(f"/?pair={new_pairing_code(settings)}&x=1", follow_redirects=False)
+        assert r.status_code == 303 and r.headers["location"] == "/?x=1"
+        assert "set-cookie" not in r.headers  # no new device key
+    assert len(Devices(settings).entries()) == 2
+    assert phone.get("/api/tasks").status_code == 200  # still signed in
+    assert desktop.get("/api/tasks").status_code == 200
+    # a link that is old or used twice, opened in the paired browser, simply continues to the app
+    assert desktop.get("/?pair=old-link", follow_redirects=False).status_code == 303
+
+
+def test_a_full_device_list_refuses_instead_of_signing_somebody_out(
+    tmp_path: Path, clock: FixedClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import ppos.infrastructure.pairing as pairing
+    import ppos_api.security as security
+
+    monkeypatch.setattr(pairing, "MAX_DEVICES", 2)
+    monkeypatch.setattr(security, "MAX_DEVICES", 2)
+    app, settings = _app(tmp_path, clock)
+    first, second = _pair(app, settings, "192.168.1.21"), _pair(app, settings, "192.168.1.22")
+    third = TestClient(app, base_url="http://localhost:8765", client=("192.168.1.23", 50000))
+    code = new_pairing_code(settings)
+    r = third.get(f"/?pair={code}", follow_redirects=False, headers={"Accept": "text/html"})
+    assert r.status_code == 409 and "ppos pair --revoke" in r.text
+    assert redeem_pairing_code(settings, code)  # the code was not used up
+    assert (
+        first.get("/api/tasks").status_code == 200 and second.get("/api/tasks").status_code == 200
+    )
+
+
+def test_the_api_token_cookie_is_not_a_key_when_pairing_is_on(
+    tmp_path: Path, clock: FixedClock
+) -> None:
+    """m3: an old `ppos_token` cookie cannot be revoked, so only the header is accepted."""
+    app, _ = _app(tmp_path, clock)
+    token = app.state.api_token
+    old = TestClient(app, base_url="http://127.0.0.1:8765", client=("127.0.0.1", 50000))
+    old.cookies.set(COOKIE, token)
+    assert old.get("/api/tasks").status_code == 401
+    page = old.get("/")
+    assert "ppos_token=" in page.headers.get("set-cookie", "")  # and the stale cookie is cleared
+    bearer = TestClient(
+        app, base_url="http://127.0.0.1:8765", headers={"Authorization": f"Bearer {token}"}
+    )
+    assert bearer.get("/api/tasks").status_code == 200
+
+
+def test_pairing_brake_is_per_client_and_valid_codes_still_work_for_others(
+    tmp_path: Path, clock: FixedClock
+) -> None:
+    """m4: one noisy client cannot lock everybody else out."""
+    app, settings = _app(tmp_path, clock)
+    attacker = TestClient(app, base_url="http://localhost:8765", client=("192.168.1.66", 50000))
+    codes = [attacker.get(f"/?pair=w{n}", follow_redirects=False).status_code for n in range(22)]
+    assert codes[:20] == [403] * 20 and codes[20:] == [429, 429]
+    _pair(app, settings, "192.168.1.20")  # a real user on another address is fine
+
+
+def test_a_reused_link_shows_a_page_not_json(tmp_path: Path, clock: FixedClock) -> None:
+    """m9."""
+    app, settings = _app(tmp_path, clock)
+    code = new_pairing_code(settings)
+    a = TestClient(app, base_url="http://localhost:8765", client=("192.168.1.20", 50000))
+    assert a.get(f"/?pair={code}", follow_redirects=False).status_code == 303
+    b = TestClient(app, base_url="http://localhost:8765", client=("192.168.1.21", 50000))
+    r = b.get(f"/?pair={code}", follow_redirects=False, headers={"Accept": "text/html"})
+    assert r.status_code == 403 and r.headers["content-type"].startswith("text/html")
+    assert "ppos pair" in r.text and "{" not in r.text.split("</style>")[-1]
+    j = b.get(f"/?pair={code}", follow_redirects=False, headers={"Accept": "application/json"})
+    assert j.status_code == 403 and "detail" in j.json()

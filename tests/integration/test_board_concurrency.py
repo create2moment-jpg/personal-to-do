@@ -340,3 +340,105 @@ def test_three_thousand_items_save_in_chunks_quickly(container: Container) -> No
         b.save_changes(board.id, patch, [])
     assert time.perf_counter() - start < 10
     assert _item(container, board.id, "s2999").x == 3009
+
+
+def _rev(container: Container, board_id: str, item_id: str) -> str:
+    return _item(container, board_id, item_id).updated_at.isoformat()
+
+
+def test_stale_delete_keeps_the_item_and_what_hangs_on_it(
+    container: Container, clock: FixedClock
+) -> None:
+    """M3: a delete made on a revision that was saved over elsewhere is refused, with its arrows."""
+    b = container.boards
+    board = b.create("deletes")
+    b.apply_changes(
+        board.id,
+        [
+            _sticky("s1", "One"),
+            _sticky("s2", "Two"),
+            {"id": "a1", "kind": "connector", "from_id": "s1", "to_id": "s2", "text": "label"},
+            {"id": "c1", "kind": "comment", "to_id": "s1", "text": "note"},
+        ],
+        [],
+    )
+    seen = {i: _rev(container, board.id, i) for i in ("s1", "s2", "a1", "c1")}
+    clock.advance(seconds=5)
+    b.save_changes(
+        board.id, [{"id": "s1", "text": "One [typed elsewhere]", "base": seen["s1"]}], []
+    )
+    clock.advance(seconds=5)
+    r = b.save_changes(
+        board.id, [], ["s1", "a1", "c1", "s2"], {i: seen[i] for i in ("s1", "a1", "c1", "s2")}
+    )
+    assert {k["id"] for k in r.kept} == {"s1", "a1", "c1"}
+    assert next(k for k in r.kept if k["id"] == "s1")["text"] == "One [typed elsewhere]"
+    left = {i.id for i in b.get(board.id).items}
+    assert left == {
+        "s1",
+        "c1",
+    }  # s2, which nobody saved since, is gone (and the arrow to it with it)
+    # the editor sees the new revision and may delete again
+    again = b.save_changes(
+        board.id, [], ["s1"], {"s1": next(k for k in r.kept if k["id"] == "s1")["updated_at"]}
+    )
+    assert again.kept == []
+    assert "s1" not in {i.id for i in b.get(board.id).items}
+
+
+def test_delete_without_a_base_still_works(container: Container) -> None:
+    b = container.boards
+    board = b.create("deletes")
+    b.apply_changes(board.id, [_sticky("s1")], [])
+    assert b.save_changes(board.id, [], ["s1"]).kept == []
+    assert b.get(board.id).items == []
+
+
+def test_undo_patch_leaves_fields_changed_elsewhere_alone(
+    container: Container, clock: FixedClock
+) -> None:
+    """m1: an undo from a tab that has not seen another tab's move or colour reverts none of it."""
+    b = container.boards
+    board = b.create("undo")
+    b.apply_changes(board.id, [_sticky("s1", "T", x=330, color="blue", style={"size": "m"})], [])
+    seen = _rev(container, board.id, "s1")
+    clock.advance(seconds=5)
+    # the other tab moves it, recolours it and changes the size
+    b.save_changes(
+        board.id,
+        [{"id": "s1", "x": 700, "color": "green", "style": {"size": "l"}, "base": seen}],
+        [],
+    )
+    clock.advance(seconds=5)
+    r = b.save_changes(
+        board.id,
+        [
+            {
+                "id": "s1",
+                "x": 120,
+                "color": "yellow",
+                "style": {"size": "s", "pinned": True},
+                "base": seen,
+                "base_values": {"x": 330, "color": "blue", "style": {"size": "m"}},
+                "expect": {"x": 330, "color": "blue", "style": {"size": "m"}},
+            }
+        ],
+        [],
+    )
+    s1 = _item(container, board.id, "s1")
+    assert (s1.x, s1.color, s1.style.get("size")) == (700, "green", "l")
+    assert s1.style.get("pinned") is True  # a key nobody else changed is still applied
+    assert r.merged and r.merged[0]["x"] == 700
+
+
+def test_undo_patch_applies_when_nothing_changed_elsewhere(container: Container) -> None:
+    b = container.boards
+    board = b.create("undo")
+    b.apply_changes(board.id, [_sticky("s1", "T", x=330)], [])
+    seen = _rev(container, board.id, "s1")
+    b.save_changes(
+        board.id,
+        [{"id": "s1", "x": 120, "base": seen, "base_values": {"x": 330}, "expect": {"x": 330}}],
+        [],
+    )
+    assert _item(container, board.id, "s1").x == 120

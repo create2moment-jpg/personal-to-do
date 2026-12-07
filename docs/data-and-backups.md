@@ -35,7 +35,8 @@ ppos backup --encrypt                # passphrase-encrypted: ...tar.gz.enc
 ```
 
 The archive holds a consistent SQLite snapshot (online backup API — safe while
-the app runs), every file except `cache/`, `backups/`, `exports/`, and a
+the app runs), every file except `cache/`, `backups/`, `exports/` and this install's
+credentials (`config/api_token`, `config/devices.json`, `config/pairing_codes.json`), and a
 `manifest.json` with SHA-256 checksums, app version and schema version.
 Archives are `0600`. **Use `--encrypt` for anything that leaves this machine**
 (USB stick, cloud drive): the archive is encrypted with AES-256-GCM using a key
@@ -44,6 +45,13 @@ wrong passphrase, a changed byte, a cut-off file or reordered chunks are all
 detected. The unencrypted archive is never left on disk. The passphrase is
 asked twice, or read from `PPOS_BACKUP_PASSPHRASE` for scheduled jobs. There
 is no recovery without it — store it in your password manager.
+
+**Credentials are not in backups.** The API token and the list of paired browsers belong to this
+install, not to the data: if a backup carried them, restoring an old one would bring back browsers
+you had signed out (`ppos pair --revoke`), and a stolen backup would contain the key to the API.
+A restore therefore keeps this install's live token and paired browsers (and ignores the ones an
+older backup still holds). On a new machine, restore, then run `ppos serve`: it creates a token and
+asks you to pair the browser again.
 
 ## Restore
 

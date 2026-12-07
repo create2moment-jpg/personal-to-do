@@ -211,7 +211,7 @@ function AnswerCard({ a }: { a: AssistantAnswer }) {
       <div className="answer-q">{a.question}</div>
       <div className="answer-text">
         {answerSegments(a).map((seg, si) => (
-          <span key={si} className={cx(isFlagged(seg.status) && "sent-flag")} title={sentenceTitle(seg)}>
+          <span key={si} className={cx(isFlagged(seg.status) && "sent-flag", seg.shared && "sent-shared")} title={sentenceTitle(seg)}>
             {seg.text.split(/(\[\^?\d{1,2}(?:\s*[,;]\s*\^?\d{1,2})*\]|\(\s*sources?\s+\d{1,2}(?:\s*[,&]\s*\d{1,2})*\s*\))/i).flatMap((part, i) => {
               const ms = /^[[(]/.test(part) && /\d/.test(part) ? part.match(/\d{1,2}/g) : null;
               if (!ms) return [<span key={i}>{part}</span>];
@@ -235,18 +235,18 @@ function AnswerCard({ a }: { a: AssistantAnswer }) {
           ? "Nothing in your records matched."
           : a.cited.length === 0
             ? "No citations — treat this answer with care"
-            : `Sources cited for ${a.cited_sentences} of ${a.factual} sentence${a.factual === 1 ? "" : "s"} — check them against the sources${a.attention > 0 ? `. ${a.attention} sentence${a.attention === 1 ? " needs" : "s need"} attention (highlighted)` : ""}`}
+            : `Sources cited for ${a.cited_sentences} of ${a.factual} sentence${a.factual === 1 ? "" : "s"} — check them against the sources${a.shared ? `. ${a.shared} plain sentence${a.shared === 1 ? " shares" : "s share"} the citation ending its paragraph (not counted)` : ""}${a.attention > 0 ? `. ${a.attention} sentence${a.attention === 1 ? " needs" : "s need"} attention (highlighted)` : ""}`}
         <span className="faint">
           {a.model ? ` · ${a.model}` : ""}
           {a.sources.length > 0 ? (a.semantic ? " · keyword + meaning" : " · keyword search") : ""}
         </span>
       </div>
-      {answerSegments(a).some((s) => s.evidence?.length) && (
+      {answerSegments(a).some((s) => s.evidence?.length || s.derived?.length) && (
         <details className="answer-evidence">
           <summary>Show the source sentences next to each claim</summary>
           <ul>
             {answerSegments(a)
-              .filter((s) => s.evidence?.length)
+              .filter((s) => s.evidence?.length || s.derived?.length)
               .map((s, i) => (
                 <li key={i} className={cx(isFlagged(s.status) && "bad")}>
                   <span className="ae-claim">{s.text.replace(/\[\^?\d[^\]]*\]/g, "").trim()}</span>
@@ -256,6 +256,11 @@ function AnswerCard({ a }: { a: AssistantAnswer }) {
                     </span>
                   ))}
                   {isFlagged(s.status) && s.reason && <span className="ae-why">{s.reason}</span>}
+                  {s.derived?.map((d) => (
+                    <span key={d} className="ae-why">
+                      Worked out from the sources: {d} — check the arithmetic
+                    </span>
+                  ))}
                 </li>
               ))}
           </ul>
@@ -282,6 +287,8 @@ const FLAG_LABEL: Record<string, string> = {
 const isFlagged = (status: string) => status in FLAG_LABEL;
 function sentenceTitle(seg: AssistantAnswer["sentences"][number]): string | undefined {
   if (isFlagged(seg.status)) return seg.reason || FLAG_LABEL[seg.status];
+  if (seg.shared) return "No citation of its own: it shares the one at the end of the paragraph, so it is not counted as cited";
+  if (seg.derived?.length) return `Worked out from the sources: ${seg.derived.join("; ")}`;
   return seg.evidence?.length ? `Best matching source sentence [${seg.evidence[0]![0]}]: ${seg.evidence[0]![1]}` : undefined;
 }
 

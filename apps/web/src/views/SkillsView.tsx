@@ -6,6 +6,7 @@ import { ConfirmDialog } from "../components/ConfirmDialog";
 import { MatchWhy, OwnEvidenceForm } from "../components/OwnEvidence";
 import { Dialog, EmptyState } from "../components/primitives";
 import { api } from "../lib/api";
+import { skippedNote } from "../lib/undoNote";
 import type { Fact, SkillMatrix, SkillRow } from "../lib/types";
 import { useUi } from "../lib/ui-store";
 import { cx, relativeTime } from "../lib/util";
@@ -129,7 +130,7 @@ function SkillLine({ row, levels, categories, onLink }: { row: SkillRow; levels:
       setConfirmRemove(false);
       toast.success(`Removed “${s.name}”`, {
         description: "Its rating history was removed with it.",
-        action: { label: "Undo", onClick: () => void api.undoDeleteSkill(undo).then(() => refresh(qc)).catch((e: Error) => toast.error(e.message)) },
+        action: { label: "Undo", onClick: () => void api.undoDeleteSkill(undo).then((r) => { refresh(qc); skippedNote(r); }).catch((e: Error) => toast.error(e.message)) },
       });
     } catch (e) {
       toast.error((e as Error).message);

@@ -6,7 +6,6 @@ directory, never in the source repository. A passphrase is used once and never s
 
 from __future__ import annotations
 
-import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +13,7 @@ from fastapi import APIRouter, Header, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
+from ppos.application.undo import UndoBin
 from ppos.infrastructure.api_token import token_path
 from ppos.infrastructure.backup import (
     MAX_KEEP,
@@ -24,11 +24,15 @@ from ppos.infrastructure.backup import (
     backup_path,
     create_backup,
     delete_previous_copy,
+    dismiss_restore_notice,
     list_backups,
     previous_copies,
     prune_auto_backups,
+    put_back_previous_copy,
     restore_into_running_app,
+    restore_notice,
     set_auto_settings,
+    staging,
 )
 from ppos.infrastructure.backup_crypto import MIN_PASSPHRASE, BackupCryptoError
 from ppos.shared.errors import ConflictError, NotFoundError, ValidationError
@@ -47,6 +51,8 @@ def _out(c: ContainerDep) -> dict[str, Any]:
         "auto_count": sum(1 for b in files if b.automatic),
         "backups": [_file(b) for b in files[:20]],
         "auto": auto_settings(c.settings),
+        # a restore that a crash interrupted was finished or undone at start-up: say which
+        "restore_notice": restore_notice(c.settings),
         # plaintext copies of replaced data kept because the safety backup could not be proven
         "previous_copies": [
             {"name": p.name, "path": str(p), "size": size}
@@ -82,6 +88,10 @@ class AutoIn(BaseModel):
 class RestoreIn(BaseModel):
     name: str
     passphrase: str | None = Field(default=None, max_length=500)
+    confirm: bool = False
+
+
+class PutBackIn(BaseModel):
     confirm: bool = False
 
 
@@ -124,6 +134,27 @@ def delete_previous(name: str, c: ContainerDep) -> dict[str, Any]:
     return _out(c)
 
 
+@router.post("/previous/{name}/put-back")
+def put_back(name: str, body: PutBackIn, request: Request, c: ContainerDep) -> dict[str, Any]:
+    """Make a kept previous-data folder the current data again (with a safety backup first)."""
+    if not body.confirm:
+        raise ValidationError("confirm that this replaces all current data")
+    maintenance = request.app.state.maintenance
+    with maintenance.exclusive():
+        try:
+            result = put_back_previous_copy(c.settings, name)
+        except BackupError as exc:
+            raise NotFoundError("previous data", name) from exc
+        _reload(c)
+    return {**result, **_out(c), "restore_epoch": maintenance.epoch}
+
+
+@router.delete("/notice")
+def dismiss_notice(c: ContainerDep) -> dict[str, Any]:
+    dismiss_restore_notice(c.settings)
+    return _out(c)
+
+
 @router.get("/download/{name}")
 def download(name: str, c: ContainerDep) -> FileResponse:
     try:
@@ -153,9 +184,14 @@ def _swap(
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(str(token), encoding="utf-8")
         path.chmod(0o600)
+    _reload(c)
+    return result
+
+
+def _reload(c: ContainerDep) -> None:
+    UndoBin.forget_all()  # an Undo from before the restore would write old rows into the new data
     c.settings_service.reload()  # the app now reads the restored settings and lock state
     c.locks.reload()
-    return result
 
 
 @router.post("/restore")
@@ -185,8 +221,8 @@ async def restore_upload(
         raise ValidationError("confirm that this replaces all current data")
     if int(request.headers.get("content-length") or 0) > MAX_UPLOAD_BYTES:
         raise ValidationError("that file is too large to be a backup")
-    with tempfile.TemporaryDirectory(prefix="ppos-upload-") as tmp:
-        path = Path(tmp) / "upload.bin"
+    with staging(c.settings, "upload") as tmp:  # beside the data folder, not the shared temp dir
+        path = tmp / "upload.bin"
         size = 0
         with path.open("wb") as fh:
             async for chunk in request.stream():

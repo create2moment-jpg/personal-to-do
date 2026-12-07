@@ -67,8 +67,11 @@ def test_restore_under_concurrent_writes_loses_no_acknowledged_write(
 
     with tempfile.TemporaryDirectory() as tmp, tarfile.open(safety) as tar:
         tar.extract("db/ppos.sqlite3", tmp, filter="data")
-        rows = sqlite3.connect(Path(tmp) / "db" / "ppos.sqlite3").execute("select title from tasks")
-        in_safety = {row[0] for row in rows}
+        snap = sqlite3.connect(Path(tmp) / "db" / "ppos.sqlite3")
+        try:  # closed before the folder is removed: Windows cannot delete an open file
+            in_safety = {row[0] for row in snap.execute("select title from tasks")}
+        finally:
+            snap.close()
     lost = [t for t in acked if t not in in_safety and t not in live]
     assert lost == []
     # the pre-restore plaintext copy is gone once the safety backup is verified
@@ -94,3 +97,23 @@ def test_writes_get_503_while_restoring_and_epoch_is_bumped(
         raise RuntimeError("boom")
     assert client.get("/api/health").json()["restore_epoch"] == before + 1
     assert settings.local_data_dir.exists()
+
+
+def test_restore_closes_every_open_connection_before_the_swap(
+    app_and_settings: tuple[TestClient, Settings],
+) -> None:
+    """Windows cannot rename a folder holding an open SQLite file (WinError 32)."""
+    import sqlite3
+
+    from ppos.infrastructure.db import connect
+
+    client, settings = app_and_settings
+    client.post("/api/tasks", json={"title": "seed"})
+    base = create_backup(settings, label="base")
+    straggler = connect(settings.db_path)  # e.g. a reader or a job thread that never closed
+    straggler.execute("select count(*) from tasks").fetchone()
+    r = client.post("/api/backup/restore", json={"name": base.path.name, "confirm": True})
+    assert r.status_code == 200, r.text
+    with pytest.raises(sqlite3.ProgrammingError):  # closed by the restore
+        straggler.execute("select 1")
+    assert not list(settings.local_data_dir.glob("db/*-wal"))  # checkpointed, nothing left open

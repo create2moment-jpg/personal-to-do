@@ -102,3 +102,61 @@ def test_export_includes_every_feature(container: Container, settings: Settings)
     assert tables["goals"] and tables["skills"] and tables["facts"]
     assert "embeddings" not in tables and not any(t.startswith("search_index") for t in tables)
     assert "embeddings" in data["excluded"]
+
+
+def test_backups_carry_no_credentials_and_a_restore_keeps_the_live_ones(
+    container: Container, settings: Settings
+) -> None:
+    """m3: a restore must not bring revoked browsers back, and no backup holds the API token."""
+    from ppos.infrastructure.pairing import Devices
+
+    cfg = settings.local_data_dir / "config"
+    cfg.mkdir(parents=True, exist_ok=True)
+    (cfg / "api_token").write_text("OLD-TOKEN", encoding="utf-8")
+    devices = Devices(settings)
+    old_key = devices.register(label="Firefox on Linux")
+    (cfg / "other.json").write_text("{}", encoding="utf-8")  # other private settings still go along
+    info = create_backup(settings)
+    with tarfile.open(info.path) as tar:
+        names = tar.getnames()
+    assert "config/other.json" in names
+    assert not [n for n in names if n in ("config/api_token", "config/devices.json")]
+
+    # the browser is revoked and the token changed after the backup; restoring must keep both so
+    for row in devices.entries():
+        devices.revoke(row["id"])
+    (cfg / "api_token").write_text("NEW-TOKEN", encoding="utf-8")
+    restore_backup(settings, info.path, force=True)
+    assert (cfg / "api_token").read_text(encoding="utf-8") == "NEW-TOKEN"
+    assert not Devices(settings).check(old_key)
+
+
+def test_restoring_an_older_backup_that_carries_credentials_drops_them(
+    container: Container, settings: Settings, tmp_path: Path
+) -> None:
+    """Backups made by earlier versions held the token and the device list."""
+    import hashlib
+    import io
+
+    cfg = settings.local_data_dir / "config"
+    cfg.mkdir(parents=True, exist_ok=True)
+    info = create_backup(settings)
+    old = tmp_path / "old.tar.gz"
+    with tarfile.open(info.path) as src, tarfile.open(old, "w:gz") as dst:
+        manifest = json.loads(src.extractfile("manifest.json").read())  # type: ignore[union-attr]
+        extra = {"config/api_token": b"LEAKED-TOKEN", "config/devices.json": b'[{"hash": "x"}]'}
+        manifest["files"].update({k: hashlib.sha256(v).hexdigest() for k, v in extra.items()})
+        data = json.dumps(manifest).encode()
+        ti = tarfile.TarInfo("manifest.json")
+        ti.size = len(data)
+        dst.addfile(ti, io.BytesIO(data))
+        for m in src.getmembers():
+            if m.name != "manifest.json" and m.isfile():
+                dst.addfile(m, src.extractfile(m))
+        for name, blob in extra.items():
+            ti = tarfile.TarInfo(name)
+            ti.size = len(blob)
+            dst.addfile(ti, io.BytesIO(blob))
+    restore_backup(settings, old, force=True)
+    assert not (cfg / "devices.json").exists() or "x" not in (cfg / "devices.json").read_text()
+    assert not (cfg / "api_token").exists() or (cfg / "api_token").read_text() != "LEAKED-TOKEN"

@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { AlarmClock, ArrowRight, CalendarDays, CheckCheck, CheckSquare, Inbox, RotateCcw, Search, SunMedium, Trash2 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { ConfirmDialog } from "../components/ConfirmDialog";
@@ -44,15 +44,9 @@ export function BacklogView() {
   const chosen = tasks.filter((t) => picked.has(t.id));
   const lastPicked = useRef<string | null>(null);
   const stopSelecting = () => (setSelecting(false), setPicked(new Set()));
-  // A task that leaves the list (moved, deleted, filtered out) is no longer selected: the bar only
-  // counts, and acts on, what you can see.
-  useEffect(() => {
-    setPicked((p) => {
-      const shown = new Set(tasks.map((t) => t.id));
-      const kept = [...p].filter((id) => shown.has(id));
-      return kept.length === p.size ? p : new Set(kept);
-    });
-  }, [tasks]);
+  // Picks hidden by the filter are kept (shown as "N hidden selected"); bulk actions only touch what you can see.
+  const hidden = picked.size - chosen.length;
+  const unpick = (ids: string[]) => setPicked((p) => new Set([...p].filter((x) => !ids.includes(x))));
   /** Toggle a row; with Shift, select (or clear) everything between it and the last row clicked. */
   const pick = (id: string, range = false) => {
     setPicked((p) => {
@@ -69,7 +63,10 @@ export function BacklogView() {
     });
     lastPicked.current = id;
   };
-  const afterBulk = (job: Promise<unknown>) => void job.finally(() => setPicked(new Set()));
+  const afterBulk = (job: Promise<unknown>) => {
+    const ids = chosen.map((t) => t.id);
+    void job.finally(() => unpick(ids));
+  };
 
   /** Change one field on every chosen task; Undo puts the old values back. */
   const setField = async (changes: Partial<Task>, message: (n: number) => string) => {
@@ -92,7 +89,7 @@ export function BacklogView() {
     const ok = targets.filter((_, i) => res[i]!.status === "fulfilled");
     invalidateTasks(qc);
     void qc.invalidateQueries({ queryKey: ["trash"] });
-    setPicked(new Set());
+    unpick(targets.map((t) => t.id));
     if (!ok.length) return toast.error("Nothing could be deleted");
     toast(`Moved ${ok.length} ${ok.length === 1 ? "task" : "tasks"} to the trash`, {
       description: "Kept for 30 days — restore them below, under Recently deleted.",
@@ -162,11 +159,13 @@ export function BacklogView() {
 
       {selecting && (
         <div className="bulk-bar" role="toolbar" aria-label="Actions for selected tasks">
-          <strong aria-live="polite">{chosen.length} selected</strong>
-          <button className="btn sm ghost" onClick={() => setPicked(chosen.length === tasks.length ? new Set() : new Set(tasks.map((t) => t.id)))}>
+          <strong aria-live="polite">
+            {chosen.length} selected{hidden > 0 && <span className="faint"> · {hidden} hidden selected</span>}
+          </strong>
+          <button className="btn sm ghost" onClick={() => setPicked((p) => (chosen.length === tasks.length ? new Set([...p].filter((id) => !tasks.some((t) => t.id === id))) : new Set([...p, ...tasks.map((t) => t.id)])))}>
             {chosen.length === tasks.length && tasks.length > 0 ? "Clear" : `Select all ${tasks.length} shown`}
           </button>
-          <span className="faint" style={{ fontSize: "0.8571rem" }}>Shift-click selects a range</span>
+          <span className="faint shift-hint" style={{ fontSize: "0.8571rem" }}>Shift-click selects a range</span>
           <button className="btn sm" disabled={!chosen.length} onClick={() => afterBulk(bulkMove(chosen, (t) => api.moveTask(t.id, { scheduled_date: isoDay() }), (n) => `Planned ${n} for today`))}>
             <SunMedium /> Today
           </button>
@@ -220,6 +219,8 @@ export function BacklogView() {
                 // While selecting, a click anywhere on the row toggles it (Shift: a range) instead of opening the task.
                 onClickCapture={(e) => {
                   if (!selecting) return;
+                  // The checkbox handles its own click (a controlled box must not be preventDefault-ed).
+                  if ((e.target as HTMLElement).closest("input.pick-box")) return;
                   e.preventDefault();
                   e.stopPropagation();
                   pick(t.id, e.shiftKey);
@@ -227,7 +228,7 @@ export function BacklogView() {
               >
                 {selecting && (
                   <span className="row-pick">
-                    <input type="checkbox" className="pick-box" checked={picked.has(t.id)} onChange={() => undefined} aria-label={`Select ${t.title}`} />
+                    <input type="checkbox" className="pick-box" checked={picked.has(t.id)} onChange={() => undefined} onClick={(e) => (e.stopPropagation(), pick(t.id, e.shiftKey))} aria-label={`Select ${t.title}`} />
                   </span>
                 )}
                 <TaskCard task={t} project={t.project_id ? projectById.get(t.project_id) : undefined} onOpen={selecting ? (id) => pick(id) : ui.openTask} onToggleDone={selecting ? undefined : toggleDone} />

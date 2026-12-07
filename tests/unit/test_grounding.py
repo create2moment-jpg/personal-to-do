@@ -9,7 +9,7 @@ never judged, and nothing is ever called supported or verified.
 import pytest
 
 from ppos.domain.assistant import check_answer
-from ppos.domain.grounding import figures, missing_numbers, number_found, verify
+from ppos.domain.grounding import figures, missing_numbers, verify
 from ppos.domain.reviews import check_draft
 
 SRC = ["Benchmark BM25 vs. hybrid retrieval. Task (todo): Benchmark BM25 vs. hybrid retrieval"]
@@ -135,9 +135,9 @@ def test_questions_headings_and_gaps_are_not_claims() -> None:
 
 def test_figure_normalisation_and_derivations() -> None:
     f = figures("fifty tasks, 03 items, 11 percent, one of them, 1:1 with Ana, v2.1", is_claim=True)
-    assert f.numbers == {50.0, 3.0, 11.0}
+    assert f.numbers == {50.0, 3.0, 11.0}  # "one of them" is not a quantity
     assert missing_numbers("It took 2.5 h", ["150 min"]) == []
-    assert number_found(40.0, frozenset({125.0, 23.0, 28.0})) is False
+    assert missing_numbers("It took 40 tasks", ["125% of 23 tasks, 28 logged"]) == ["40"]
     assert verify("19 tasks", ["19 tasks done"]).ok
 
 

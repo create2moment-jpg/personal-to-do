@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { BoardItem } from "./board";
-import { BoardSync, CHUNK, conflictCopy, mergeFields, mergeStyle, patchOf, claimOutboxes, replayOutbox, saveOutbox, type ChangesResult, type SendError, type SyncEvents } from "./boardSync";
+import { BoardSync, CHUNK, conflictCopy, mergeFields, mergeStyle, patchOf, claimOutboxes, replayOutbox, saveOutbox, withGuard, type ChangesResult, type SendError, type SyncEvents } from "./boardSync";
 
 const sticky = (id: string, text = "", extra: Partial<BoardItem> = {}): BoardItem => ({
   id, kind: "sticky", x: 0, y: 0, w: 100, h: 80, z: 0, text, color: "yellow", style: {}, ref_type: null, ref_id: null, from_id: null, to_id: null, updated_at: "r1", ...extra,
@@ -8,9 +8,9 @@ const sticky = (id: string, text = "", extra: Partial<BoardItem> = {}): BoardIte
 const err = (status: number, message: string, conflicts?: SendError["conflicts"]): SendError => Object.assign(new Error(message), { status, conflicts });
 const ok = (ids: string[], extra: Partial<ChangesResult> = {}): ChangesResult => ({ version: 2, revisions: Object.fromEntries(ids.map((i) => [i, "r2"])), dropped: [], rejected: [], ...extra });
 
-function setup(items: BoardItem[], send: (u: Record<string, unknown>[], d: string[]) => Promise<ChangesResult>) {
+function setup(items: BoardItem[], send: (u: Record<string, unknown>[], d: string[], b?: Record<string, string>) => Promise<ChangesResult>) {
   const state = { items };
-  const events = { status: vi.fn(), conflict: vi.fn(), merged: vi.fn(), dropped: vi.fn(), gone: vi.fn(), rejected: vi.fn(), failed: vi.fn() } satisfies SyncEvents;
+  const events = { status: vi.fn(), conflict: vi.fn(), merged: vi.fn(), kept: vi.fn(), dropped: vi.fn(), gone: vi.fn(), rejected: vi.fn(), failed: vi.fn() } satisfies SyncEvents;
   const sync = new BoardSync(send, () => state.items, events);
   sync.reset(items, 1);
   return { sync, state, events };
@@ -188,6 +188,123 @@ describe("two tabs", () => {
     await sync.settle();
     expect(events.merged).toHaveBeenCalledWith([merged]);
     expect(sync.baseOf("a")?.item.x).toBe(300);
+  });
+});
+
+describe("B1: the merged result of a save is shown, and the next patch is based on it", () => {
+  const table = (text: string, extra: Partial<BoardItem> = {}) => sticky("t", text, { kind: "table", ...extra });
+  /** A screen that takes what the sync says to show, like the board view does. */
+  function screen(items: BoardItem[], send: (u: Record<string, unknown>[], d: string[], b?: Record<string, string>) => Promise<ChangesResult>) {
+    const r = setup(items, send);
+    r.events.merged.mockImplementation((list: BoardItem[]) => (r.state.items = r.state.items.map((i) => list.find((m) => m.id === i.id) ?? i)));
+    return r;
+  }
+
+  it("shows the other tab's cell after the save, and the next cell edit does not erase it", async () => {
+    const sent: Record<string, unknown>[][] = [];
+    const merged = table("a\tb\nc E1\tA-typed", { updated_at: "r5" }); // the server has the other tab's cell too
+    const { sync, state } = screen([table("a\tb\nc\td")], async (u) => (sent.push(u), sent.length === 1 ? ok(["t"], { merged: [merged] }) : ok(["t"])));
+    state.items = [table("a\tb\nc\tA-typed")];
+    sync.up.add("t");
+    await sync.settle();
+    expect(state.items[0]!.text).toBe("a\tb\nc E1\tA-typed"); // the screen shows the merged table
+    state.items = [{ ...state.items[0]!, text: "a X\tb\nc E1\tA-typed" }];
+    sync.up.add("t");
+    await sync.settle();
+    // based on the merged copy: it sends the merged text plus the new edit, so the other tab's cell stays
+    expect(sent[1]![0]).toMatchObject({ base: "r5", text: "a X\tb\nc E1\tA-typed", base_values: { text: "a\tb\nc E1\tA-typed" } });
+  });
+
+  it("an edit made while the save was running goes on top of the merged copy", async () => {
+    const sent: Record<string, unknown>[][] = [];
+    const merged = sticky("a", "x", { x: 300, updated_at: "r5" }); // the other tab moved it
+    let state!: { items: BoardItem[] };
+    const r = screen([sticky("a", "x")], async (u) => {
+      sent.push(u);
+      state.items = [{ ...state.items[0]!, y: 77 }]; // typed/dragged here while the request is out
+      return sent.length === 1 ? ok(["a"], { merged: [merged] }) : ok(["a"]);
+    });
+    state = r.state;
+    state.items = [{ ...state.items[0]!, text: "x!" }];
+    r.sync.up.add("a");
+    await r.sync.settle();
+    expect(state.items[0]).toMatchObject({ x: 300, y: 77, text: "x" }); // their move, my later move; the text sent is theirs/mine as saved
+    r.sync.up.add("a");
+    await r.sync.settle();
+    expect(sent[1]![0]).toEqual({ id: "a", base: "r5", y: 77, base_values: { y: 0 } }); // never x: 0 again
+  });
+
+  it("the same text typed here during the save and elsewhere is kept in both (a conflict), not overwritten", async () => {
+    const merged = sticky("a", "theirs", { updated_at: "r5" });
+    let state!: { items: BoardItem[] };
+    const r = screen([sticky("a", "x")], async () => {
+      state.items = [{ ...state.items[0]!, text: "mine, newer" }];
+      return ok(["a"], { merged: [merged] });
+    });
+    state = r.state;
+    state.items = [{ ...state.items[0]!, x: 1 }];
+    r.sync.up.add("a");
+    await r.sync.settle();
+    expect(r.events.conflict).toHaveBeenCalledWith([expect.objectContaining({ fields: ["text"], theirs: merged })]);
+  });
+
+  it("the text under an open editor is not replaced; typing there later is a conflict against the other tab", async () => {
+    const merged = sticky("a", "their text", { x: 9, updated_at: "r5" });
+    const r = screen([sticky("a", "old")], async () => ok(["a"], { merged: [merged] }));
+    r.sync.isOpen = (id) => id === "a";
+    r.state.items = [{ ...r.state.items[0]!, x: 9 }];
+    r.sync.up.add("a");
+    await r.sync.settle();
+    expect(r.state.items[0]!.text).toBe("old");
+    expect(r.sync.baseOf("a")?.item.text).toBe("old"); // nothing to send for the text unless the user types
+  });
+});
+
+describe("M3: deletes carry the revision they were made on", () => {
+  it("sends the revision of each deleted item", async () => {
+    const calls: Record<string, string>[] = [];
+    const { sync, state } = setup([sticky("a", "x", { updated_at: "r7" }), sticky("b", "y")], async (_u, _d, b) => (calls.push(b ?? {}), ok([])));
+    state.items = [];
+    sync.del = new Set(["a", "b"]);
+    await sync.settle();
+    expect(calls[0]).toEqual({ a: "r7", b: "r1" });
+  });
+  it("an item the server kept stays known, with the other tab's revision, and the screen is told", async () => {
+    const theirs = sticky("a", "newer text", { updated_at: "r9" });
+    const { sync, state, events } = setup([sticky("a", "old")], async () => ok([], { kept: [theirs] }));
+    state.items = [];
+    sync.del = new Set(["a"]);
+    await sync.settle();
+    expect(events.kept).toHaveBeenCalledWith([theirs]);
+    expect(sync.baseOf("a")).toEqual({ rev: "r9", item: theirs });
+  });
+  it("a replayed delete of an item saved elsewhere since keeps it and reports it", () => {
+    const cur = sticky("a", "newer", { updated_at: "r9" });
+    const r = replayOutbox([cur], { v: 2, at: 1, up: [], del: [{ id: "a", rev: "r1" }] });
+    expect(r.del.size).toBe(0);
+    expect(r.keptDeletes).toEqual([cur]);
+  });
+});
+
+describe("m1: an undo carries what it expects to find", () => {
+  it("adds expect for the fields the step set, only while they still hold the step's value", () => {
+    const item = sticky("a", "x", { x: 120 });
+    const patch = patchOf(item, { rev: "r1", item: sticky("a", "x", { x: 330 }) });
+    expect(withGuard(patch, item, { x: { expect: 330, to: 120 } })).toMatchObject({ expect: { x: 330 } });
+    expect(withGuard(patch, { ...item, x: 5 }, { x: { expect: 330, to: 120 } })).not.toHaveProperty("expect");
+  });
+  it("sends the guard with the save and drops it once saved", async () => {
+    const sent: Record<string, unknown>[][] = [];
+    const { sync, state } = setup([sticky("a", "x", { x: 330 })], async (u) => (sent.push(u), ok(["a"])));
+    sync.guard(new Map([["a", { x: { expect: 330, to: 120 } }]]));
+    state.items = [{ ...state.items[0]!, x: 120 }];
+    sync.up.add("a");
+    await sync.settle();
+    expect(sent[0]![0]).toMatchObject({ expect: { x: 330 } });
+    state.items = [{ ...state.items[0]!, x: 130 }];
+    sync.up.add("a");
+    await sync.settle();
+    expect(sent[1]![0]).not.toHaveProperty("expect");
   });
 });
 

@@ -20,6 +20,7 @@ import { CareerView } from "./views/CareerView";
 import { GoalsView } from "./views/GoalsView";
 import { InsightsView } from "./views/InsightsView";
 import { ScheduledWorkflowRunner, WorkflowsView } from "./views/WorkflowsView";
+import { RecoveryNotice } from "./components/RecoveryNotice";
 import { UnlockDialog } from "./components/Lock";
 import { BoardsView } from "./views/BoardsView";
 import { PeopleView } from "./views/PeopleView";
@@ -193,6 +194,7 @@ export function App() {
         <ReminderRunner />
         <ScheduledWorkflowRunner />
         <UnlockDialog />
+        <RecoveryNotice />
       </div>
 
       <nav className="mobile-bar" aria-label="Mobile navigation">

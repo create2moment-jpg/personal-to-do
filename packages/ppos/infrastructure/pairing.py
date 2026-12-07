@@ -25,12 +25,16 @@ from typing import Any
 
 from ppos.infrastructure.config import Settings
 
-MAX_DEVICES = 50  # the oldest pairings fall off beyond this
+MAX_DEVICES = 50  # more browsers than this are refused (never evicted): revoke one first
 MAX_OPEN_CODES = 20  # unused codes kept at once
 CODE_TTL_SECONDS = 10 * 60  # a pairing code works once, for ten minutes
 DEVICE_COOKIE_MAX_AGE = 400 * 24 * 3600  # about a year; browsers cap cookies near 400 days
 
 _FILE_LOCK = threading.Lock()
+
+
+class TooManyDevicesError(Exception):
+    """MAX_DEVICES browsers are paired already: pairing another would have to sign one out."""
 
 
 def codes_path(settings: Settings) -> Path:
@@ -143,8 +147,14 @@ class Devices:
             rows = self._load()
             return any(hmac.compare_digest(str(r["hash"]), digest) for r in rows)
 
+    def full(self) -> bool:
+        with self._lock:
+            return len(self._load()) >= MAX_DEVICES
+
     def register(self, now: datetime | None = None, label: str = "") -> str:
-        """Pair a new browser: returns its device key (shown to the browser once, as a cookie)."""
+        """Pair a new browser: returns its device key (shown to the browser once, as a cookie).
+
+        Never signs another browser out to make room: at the limit it raises TooManyDevicesError."""
         key = secrets.token_urlsafe(32)
         stamp = (now or datetime.now(timezone.utc)).isoformat(timespec="seconds")
         row = {
@@ -154,7 +164,10 @@ class Devices:
             "label": " ".join(label.split())[:80],
         }
         with self._lock:
-            rows = [*self._load(), row][-MAX_DEVICES:]
+            rows = self._load()
+            if len(rows) >= MAX_DEVICES:
+                raise TooManyDevicesError
+            rows = [*rows, row]
             _write_private(self._path, json.dumps(rows) + "\n")
             self._stamp = None
         return key

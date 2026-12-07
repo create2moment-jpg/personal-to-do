@@ -1,9 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
-import { Loader2, ShieldCheck, Sparkles, XCircle } from "lucide-react";
+import { Loader2, Info, Sparkles, XCircle } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { api } from "../lib/api";
 import { readableBullet } from "../lib/citations";
+import { draftReadyToast } from "../lib/draftToast";
 import type { ReviewDraft, ReviewSection } from "../lib/types";
 
 export interface DraftField<K extends string> {
@@ -22,6 +23,7 @@ export function GroundedDraft<K extends string>({ fetchDraft, fields, onUse }: {
   const [draft, setDraft] = useState<ReviewDraft | null>(null);
   const [used, setUsed] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
+  const [flaggedUsed, setFlaggedUsed] = useState<{ text: string; why: string }[]>([]); // the doubt stays visible after Use
 
   return (
     <div className="grounded-draft">
@@ -36,8 +38,7 @@ export function GroundedDraft<K extends string>({ fetchDraft, fields, onUse }: {
             const d = await fetchDraft();
             setDraft(d);
             setUsed(new Set());
-            const kept = Object.values(d.sections).reduce((a, b) => a + (b?.length ?? 0), 0);
-            toast.success(`Draft ready: ${kept} suggestion(s)`, { description: (d.dropped.length ? `${d.dropped.length} left out — no valid source cited. ` : "") + (Object.keys(d.flags ?? {}).length ? `${Object.keys(d.flags ?? {}).length} have a number not found in the source. ` : "") + "Each suggestion cites an item from your records — read each one against it before you use it." });
+            draftReadyToast(d);
           } catch (e) {
             toast.error((e as Error).message);
           } finally {
@@ -66,6 +67,11 @@ export function GroundedDraft<K extends string>({ fetchDraft, fields, onUse }: {
                           Number not found in the source
                         </span>
                       )}
+                      {draft.derived?.[b] && (
+                        <span className="chip" style={{ marginLeft: 6 }} title="A number worked out from the sources — check the arithmetic">
+                          Derived: {draft.derived[b]}
+                        </span>
+                      )}
                     </span>
                     <button
                       type="button"
@@ -73,6 +79,8 @@ export function GroundedDraft<K extends string>({ fetchDraft, fields, onUse }: {
                       onClick={() => {
                         onUse(f.key, [readableBullet(b, draft.sources ?? {})]);
                         setUsed(new Set([...used, b]));
+                        const why = draft.flags?.[b];
+                        if (why) setFlaggedUsed((prev) => [...prev, { text: readableBullet(b, draft.sources ?? {}), why }]);
                       }}
                     >
                       Use
@@ -82,10 +90,25 @@ export function GroundedDraft<K extends string>({ fetchDraft, fields, onUse }: {
               </div>
             );
           })}
+          {flaggedUsed.length > 0 && (
+            <div className="review-flag-note" role="note">
+              <span>Used with a number not found in the source — check {flaggedUsed.length === 1 ? "it" : "them"}:</span>
+              <ul>
+                {flaggedUsed.map((f, i) => (
+                  <li key={i}>
+                    “{f.text}” <span className="faint">({f.why})</span>
+                  </li>
+                ))}
+              </ul>
+              <button type="button" className="btn sm ghost" onClick={() => setFlaggedUsed([])}>
+                Checked, dismiss
+              </button>
+            </div>
+          )}
           {draft.dropped.length > 0 && (
             <details className="dropped-box">
               <summary>
-                <ShieldCheck size={14} /> {draft.dropped.length} suggestion(s) left out because they cite no valid item from your records
+                <Info size={14} /> {draft.dropped.length} suggestion(s) left out because they cite no valid item from your records
               </summary>
               <ul>
                 {draft.dropped.map(([b, why]) => (

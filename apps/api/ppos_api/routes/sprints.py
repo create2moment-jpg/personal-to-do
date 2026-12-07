@@ -169,4 +169,10 @@ def week_review(day: date, c: ContainerDep) -> WeekReviewOut:
 @router.post("/api/weeks/{day}/roll-over")
 def week_roll_over(day: date, c: ContainerDep) -> dict[str, int]:
     r = c.weeks.roll_over_week(day)
-    return {"moved": r.moved, "kept_times": r.kept_times, "cleared_times": r.cleared_times}
+    return {
+        "moved": r.moved,
+        "kept_times": r.kept_times,
+        "cleared_times": r.cleared_times,
+        "past_due": r.past_due,
+        "spread": r.spread,
+    }

@@ -63,7 +63,7 @@ const PREVIEWS: Partial<Record<ViewId, Preview>> = {
     description: "A local model (Ollama / vLLM) drafts plans, rewrites text and summarises your week — always as a proposal you review.",
     features: [
       { icon: Wand2, title: "Writing studio", text: "Rough notes → crisp email, update or technical note. Originals are never overwritten." },
-      { icon: MessageSquareText, title: "Grounded answers", text: "Answers cite the tasks, notes and documents they came from." },
+      { icon: MessageSquareText, title: "Answers with sources", text: "Answers cite the tasks, notes and documents they came from — you check them." },
       { icon: ShieldCheck, title: "You approve changes", text: "AI suggestions are audited and only applied with your consent." },
     ],
   },

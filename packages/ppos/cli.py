@@ -14,7 +14,13 @@ from pathlib import Path
 from ppos import __version__
 from ppos.infrastructure import migrations as mig
 from ppos.infrastructure.api_token import load_or_create_token, token_path
-from ppos.infrastructure.backup import create_backup, export_json, read_manifest, restore_backup
+from ppos.infrastructure.backup import (
+    create_backup,
+    export_json,
+    read_manifest,
+    recover_interrupted_restore,
+    restore_backup,
+)
 from ppos.infrastructure.backup_crypto import is_encrypted
 from ppos.infrastructure.config import REPO_ROOT, Settings, enforce_data_boundary, ensure_data_dir
 from ppos.infrastructure.db import connect
@@ -27,9 +33,17 @@ def _interactive() -> bool:
 
 
 def _settings(args: argparse.Namespace) -> Settings:
-    if getattr(args, "data_dir", None):
-        return Settings(local_data_dir=Path(args.data_dir))
-    return Settings()
+    settings = (
+        Settings(local_data_dir=Path(args.data_dir))
+        if getattr(args, "data_dir", None)
+        else Settings()
+    )
+    recovered = recover_interrupted_restore(settings)  # a crash mid-restore is finished or undone
+    if recovered:
+        print(
+            f"note: an interrupted restore was resolved ({recovered['outcome']})", file=sys.stderr
+        )
+    return settings
 
 
 def _other_data_dirs(settings: Settings) -> list[Path]:
@@ -70,6 +84,21 @@ def _running_server(settings: Settings) -> tuple[str, int] | None:
         return None
 
 
+def _port_free(host: str, port: int) -> bool:
+    """Could a server listen on host:port right now? (Checked before anything else starts.)"""
+    import socket
+
+    family = socket.AF_INET6 if ":" in host else socket.AF_INET
+    with socket.socket(family, socket.SOCK_STREAM) as s:
+        if os.name != "nt":  # as uvicorn does; on Windows this option would allow a second owner
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            s.bind((host, port))
+        except OSError:
+            return False
+    return True
+
+
 def cmd_serve(args: argparse.Namespace) -> int:
     import copy
     import json
@@ -84,37 +113,47 @@ def cmd_serve(args: argparse.Namespace) -> int:
     settings = _settings(args)
     announce_data_dir(settings)
     host, port = args.host or settings.host, args.port or settings.port
+    if not _port_free(host, port):
+        # Nothing was started, no browser is opened and the other server's files are left alone.
+        print(
+            f"error: port {port} is already in use (is Personal OS already running?).\n"
+            f"  Open http://127.0.0.1:{port}/ in your browser; `ppos pair` prints a sign-in link\n"
+            "  for a browser that is not paired yet. To run a second copy, pass --port <number>.",
+            file=sys.stderr,
+        )
+        return 1
     # the bound address, not the Host header, decides whether the page gets its cookie
     settings.host = host
     settings.port = port
     app = create_app(settings)
-    code = new_pairing_code(settings)  # one-time, valid for ten minutes
-    links = pairing_urls(host, port, code)
-    open_url = (
-        links[0]
-        if settings.require_pairing
-        else f"http://{host if is_loopback(host) else '127.0.0.1'}:{port}/"
-    )
+    # the browser opens by itself on a normal desktop start (a terminal, a loopback server);
+    # --open / --no-open decide
+    want = args.open if args.open is not None else (is_loopback(host) and _interactive())
+    # A live pairing code is shown only to someone who is looking (a terminal): never written to a
+    # service log or a container log, nor made for `--no-open`. `ppos pair` makes one on demand.
+    watched = sys.stderr is not None and sys.stderr.isatty()
+    links: list[str] = []
+    if settings.require_pairing and (want or (not is_loopback(host) and watched)):
+        links = pairing_urls(host, port, new_pairing_code(settings))  # one-time, ten minutes
+    open_url = links[0] if links else f"http://{host if is_loopback(host) else '127.0.0.1'}:{port}/"
     if not is_loopback(host):
-        shown = "\n".join(f"  {u}" for u in links)
+        shown = "\n".join(f"  {u}" for u in links) if links else "  (run `ppos pair` for a link)"
         print(
             f"WARNING: listening on {host}, so other machines can reach this port (no TLS).\n"
             "  Use it only on a network you trust. Open ONE of these one-time pairing links in\n"
             "  each browser that should use the app (each works once, for ten minutes;\n"
-            "  `ppos pair`\n"
-            "  makes a new one, `ppos pair --list` / `--revoke <id>` manage the paired browsers).\n"
-            "  Names\n"
-            f"  other than IP addresses must be listed in PPOS_ALLOWED_HOSTS:\n{shown}",
+            "  `ppos pair` makes a new one, `ppos pair --list` / `--revoke <id>` manage the\n"
+            "  paired browsers). Names other than IP addresses must be listed in\n"
+            f"  PPOS_ALLOWED_HOSTS:\n{shown}",
             file=sys.stderr,
         )
-    elif settings.require_pairing:
+    elif links and watched:
         print(
             f"opening your browser with a one-time pairing link:\n  {open_url}",
             file=sys.stderr,
         )
-    # the browser opens by itself on a normal desktop start (a terminal, a loopback server);
-    # --open / --no-open decide
-    want = args.open if args.open is not None else (is_loopback(host) and _interactive())
+    elif settings.require_pairing:
+        print("pair a browser with `ppos pair` (it prints a one-time link).", file=sys.stderr)
     if want:
         import threading
         import webbrowser
@@ -136,7 +175,12 @@ def cmd_serve(args: argparse.Namespace) -> int:
             app, host=host, port=port, log_level=settings.log_level.lower(), log_config=log_config
         )
     finally:
-        info.unlink(missing_ok=True)
+        # only the file this process wrote: a failed second start must not erase the running one's
+        try:
+            if json.loads(info.read_text(encoding="utf-8")).get("pid") == os.getpid():
+                info.unlink(missing_ok=True)
+        except (OSError, ValueError, AttributeError):
+            pass
     return 0
 
 
@@ -219,7 +263,7 @@ def cmd_restore(args: argparse.Namespace) -> int:
         passphrase = (
             _passphrase(confirm=False, file=args.passphrase_file) if is_encrypted(archive) else None
         )
-        manifest = read_manifest(archive, passphrase)
+        manifest = read_manifest(archive, passphrase, settings)
         print(
             f"restoring backup from {manifest['created_at']} (schema v{manifest['schema_version']})"
         )
@@ -324,6 +368,12 @@ def cmd_pair(args: argparse.Namespace) -> int:
     port = args.port or (running[1] if running else settings.port)
     code = new_pairing_code(settings)
     print(f"browsers paired so far: {devices.count()}")
+    if devices.full():
+        print(
+            "warning: the limit of paired browsers is reached, so a new browser cannot be paired "
+            "until you sign one out (`ppos pair --list`, then `--revoke <id>`)",
+            file=sys.stderr,
+        )
     print(
         "open this link once, in the browser you want to sign in (it works once, for 10 minutes):"
     )

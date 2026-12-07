@@ -7,6 +7,7 @@ import math
 import re
 from array import array
 from dataclasses import dataclass, field
+from datetime import date
 
 from ppos.domain.grounding import (
     _BULLET,
@@ -14,9 +15,11 @@ from ppos.domain.grounding import (
     cite_numbers,
     is_factual,
     is_gap,
+    name_candidates,
     source_names,
     split_clauses,
     split_sentences,
+    strip_cites,
     verify,
 )
 from ppos.domain.grounding import NO_ANSWER as _NO_ANSWER
@@ -106,6 +109,7 @@ class AnswerCheck:
     uncited: int = 0  # factual sentences with no valid citation
     invalid_citations: int = 0  # factual sentences citing a source that does not exist
     number_missing: int = 0  # a number/date in the sentence is in none of its cited sources
+    shared: int = 0  # plain sentences covered only by the citation ending their line (not counted)
 
     @property
     def attention(self) -> int:
@@ -113,8 +117,19 @@ class AnswerCheck:
         return self.uncited + self.invalid_citations + self.number_missing
 
 
+def _has_claim_detail(piece: str, known: frozenset[str]) -> bool:
+    """A name or a number: the parts of a sentence a citation elsewhere cannot vouch for."""
+    plain = strip_cites(piece)
+    return bool(re.search(r"\d", plain)) or bool(name_candidates(plain, known))
+
+
 def _inherit(pieces: list[str]) -> list[tuple[int, ...] | None]:
-    """A citation at the end of a line covers that line's earlier sentences too."""
+    """The citation ending a line, for that line's earlier bare sentences.
+
+    Only a sentence that names nobody and states no number may share it (see
+    ``check_answer``): "Priya approved it. You met on 3 December [2]." cites nothing for
+    the first sentence.
+    """
     cites = [tuple(cite_numbers(p)) for p in pieces]
     out: list[tuple[int, ...] | None] = [None] * len(pieces)
     i = 0
@@ -138,11 +153,13 @@ def check_answer(
     n_sources: int,
     source_texts: list[str] | None = None,
     names: frozenset[str] = frozenset(),
+    today: date | None = None,
 ) -> AnswerCheck:
     """Check the answer sentence by sentence — structure only, never "is it true".
 
     A factual sentence needs a valid citation ([5], [1, 5], [1][5], [^5], (source 5)); a
-    citation ending a line covers that line's sentences. When ``source_texts`` is given,
+    citation ending a line covers that line's earlier sentences only when they name nobody and
+    state no number (those are counted apart, never as "cited"). When ``source_texts`` is given,
     every number, date and time in a cited sentence must appear in one of the cited
     sources (see ``ppos.domain.grounding``), and the best-matching source sentence of
     each cited source is returned for the person to read. Nothing is called verified.
@@ -150,7 +167,7 @@ def check_answer(
     seen: list[int] = []
     bad: list[int] = []
     out: list[Sentence] = []
-    factual = cited_n = uncited = invalid_n = missing = 0
+    factual = cited_n = uncited = invalid_n = missing = shared_n = 0
     known = names | (source_names(source_texts) if source_texts else frozenset())
     pieces = split_sentences(text)
     inherited = _inherit(pieces)
@@ -162,8 +179,10 @@ def check_answer(
             target = seen if 1 <= n <= n_sources else bad
             if n not in target:
                 target.append(n)
-        if not valid and inherit:
+        shares = False
+        if not valid and inherit and not _has_claim_detail(piece, known):
             valid = tuple(n for n in inherit if 1 <= n <= n_sources)
+            shares = bool(valid)
         if not is_factual(piece, known):
             out.append(Sentence(piece, valid, "note"))
         elif all(is_gap(c) for c in split_clauses(piece)):
@@ -179,18 +198,21 @@ def check_answer(
             out.append(Sentence(piece, valid, "uncited", "No source cited"))
         else:
             factual += 1
-            cited_n += 1
+            if shares:
+                shared_n += 1  # not counted as cited: its own words carry no citation
+            else:
+                cited_n += 1
             if source_texts is None:
-                out.append(Sentence(piece, valid, "cited"))
+                out.append(Sentence(piece, valid, "cited", shared=shares))
                 continue
-            v = verify(piece, [source_texts[n - 1] for n in valid], known)
+            v = verify(piece, [source_texts[n - 1] for n in valid], known, today=today)
             ev = tuple((valid[i], t) for i, t in v.evidence)
             if v.ok:
-                out.append(Sentence(piece, valid, "cited", "", ev))
+                out.append(Sentence(piece, valid, "cited", "", ev, v.derived, shares))
             else:
                 missing += 1
-                out.append(Sentence(piece, valid, "number_missing", v.reason, ev))
-    return AnswerCheck(seen, bad, out, factual, cited_n, uncited, invalid_n, missing)
+                out.append(Sentence(piece, valid, "number_missing", v.reason, ev, v.derived))
+    return AnswerCheck(seen, bad, out, factual, cited_n, uncited, invalid_n, missing, shared_n)
 
 
 def strip_think(text: str) -> str:

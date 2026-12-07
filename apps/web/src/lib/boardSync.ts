@@ -14,6 +14,8 @@ export interface ChangesResult {
   gone?: string[];
   /** Items whose stored state now includes other editors' changes: show these. */
   merged?: BoardItem[];
+  /** Deletes the server refused because the item was saved elsewhere after this tab last saw it: their current copies. */
+  kept?: BoardItem[];
 }
 export interface Conflict {
   id: string;
@@ -25,7 +27,8 @@ export interface SendError extends Error {
   status?: number;
   conflicts?: Conflict[];
 }
-export type Send = (upserts: Record<string, unknown>[], deletes: string[]) => Promise<ChangesResult>;
+/** `deleteBases`: for each deleted id, the revision this tab last saw (the server keeps an item that was saved after that). */
+export type Send = (upserts: Record<string, unknown>[], deletes: string[], deleteBases?: Record<string, string>) => Promise<ChangesResult>;
 
 /** A text edit that collided with somebody else's edit of the same item. Nothing of `mine` is discarded. */
 export interface ConflictPair {
@@ -38,8 +41,11 @@ export interface SyncEvents {
   status: (s: SaveStatus) => void;
   /** The same item's text was changed here and elsewhere: keep both (see `conflictCopy`). */
   conflict: (list: ConflictPair[]) => void;
-  /** Items whose saved state includes edits from another tab (merged on the server). */
+  /** Items to show now: their saved state includes edits from another tab (merged on the server), already put under what
+   *  was typed here since the save began. */
   merged: (items: BoardItem[]) => void;
+  /** Items this tab deleted but the server kept, because another tab saved them after this tab last saw them. */
+  kept: (items: BoardItem[]) => void;
   /** Arrows/cards that no longer have a target and similar server clean-ups. */
   dropped: (ids: string[]) => void;
   /** Items edited here that were deleted elsewhere (kept in memory so they can be restored). */
@@ -137,6 +143,28 @@ export function patchOf(item: BoardItem, base: { rev: string; item: BoardItem } 
   return out;
 }
 
+/** What an undo or redo expects to find on the server for the fields it sets: if another tab changed one since, that field is
+ *  left alone (the server skips it). `expect` is the value the step started from, `to` the value it sets. */
+export type Guard = Partial<Record<Field, { expect: unknown; to: unknown }>>;
+
+/** Add the `expect` map of a guard to a patch, for the fields the patch still sets to what the step set. */
+export function withGuard(patch: Record<string, unknown>, item: BoardItem, guard: Guard | undefined): Record<string, unknown> {
+  if (!guard || patch.base === undefined) return patch;
+  const expect: Record<string, unknown> = {};
+  for (const k of Object.keys(guard) as Field[]) {
+    const g = guard[k]!;
+    if (!(k in patch)) continue;
+    if (k === "style") {
+      const want = (g.expect ?? {}) as Record<string, unknown>;
+      const to = (g.to ?? {}) as Record<string, unknown>;
+      const cur = (item.style ?? {}) as Record<string, unknown>;
+      const keys = Object.keys(want).filter((key) => same(cur[key], to[key]));
+      if (keys.length) expect.style = Object.fromEntries(keys.map((key) => [key, want[key] ?? null]));
+    } else if (same(item[k], g.to)) expect[k] = g.expect ?? null;
+  }
+  return Object.keys(expect).length ? { ...patch, expect } : patch;
+}
+
 /** Where a copy of the user's version goes when their text collides with someone else's: right of the original. */
 export function conflictCopy(mine: BoardItem, theirs: BoardItem, id: string, z: number): BoardItem {
   const { updated_at: _rev, ...rest } = mine;
@@ -170,6 +198,10 @@ export class BoardSync {
   /** Items sent whole (no revision yet) whose answer has not come back: the server may or may not have them. */
   private unconfirmed = new Map<string, BoardItem[]>();
   private chain: Promise<void> = Promise.resolve();
+  /** Undo/redo steps whose fields must not overwrite what another tab saved meanwhile (until the item is saved). */
+  private guards = new Map<string, Guard>();
+  /** Is a text box open on this item? Its text on screen is not replaced under the editor (see `reconcile`). */
+  isOpen: (id: string) => boolean = () => false;
 
   constructor(
     private send: Send,
@@ -192,6 +224,10 @@ export class BoardSync {
   /** Forget that the server has this item (it was deleted elsewhere): the next save sends it whole. */
   forget(id: string) {
     this.base.delete(id);
+  }
+  /** An undo/redo is about to save these items: the server applies only the fields still as the step found them. */
+  guard(guards: Map<string, Guard>) {
+    for (const [id, g] of guards) this.guards.set(id, { ...this.guards.get(id), ...g });
   }
   baseOf(id: string) {
     return this.base.get(id);
@@ -258,7 +294,7 @@ export class BoardSync {
       const sent = new Map(ids.map((id) => [id, byId.get(id)!]));
       this.noteWhole(sent);
       try {
-        const res = await this.send(ids.map((id) => patchOf(sent.get(id)!, this.base.get(id))), deletes);
+        const res = await this.send(...this.payload(ids, sent, deletes));
         this.confirm(sent, res, deletes);
         this.report(sent, res);
         return undefined;
@@ -281,6 +317,16 @@ export class BoardSync {
     return Object.assign(new Error("this board keeps changing elsewhere — try again in a moment"), { status: 0 }) as SendError;
   }
 
+  /** The arguments of one request: the patches (an undo's carry what they expect to find), the deletes and the revisions they were made on. */
+  private payload(ids: string[], sent: Map<string, BoardItem>, deletes: string[]): [Record<string, unknown>[], string[], Record<string, string>] {
+    const bases: Record<string, string> = {};
+    for (const id of deletes) {
+      const rev = this.base.get(id)?.rev;
+      if (rev) bases[id] = rev;
+    }
+    return [ids.map((id) => withGuard(patchOf(sent.get(id)!, this.base.get(id)), sent.get(id)!, this.guards.get(id))), deletes, bases];
+  }
+
   private report(sent: Map<string, BoardItem>, res: ChangesResult) {
     const gone = new Set(res.gone ?? []);
     const goneItems = [...gone].map((id) => sent.get(id)).filter((i): i is BoardItem => !!i);
@@ -289,7 +335,45 @@ export class BoardSync {
     if (goneItems.length) this.ev.gone(goneItems);
     if (dropped.length) this.ev.dropped(dropped);
     if (res.rejected?.length) this.ev.rejected(res.rejected);
-    if (res.merged?.length) this.ev.merged(res.merged);
+    if (res.kept?.length) this.ev.kept(res.kept);
+    this.reconcile(sent, res.merged ?? []);
+  }
+
+  /** The server saved these items together with other tabs' changes. Show the merged copy: the screen and the base must agree,
+   *  or the next patch would send the old values again on top of the new base and erase the other tab's work. What was typed
+   *  here after the save began goes back on top of the merged copy (the same field merge as the server's). */
+  private reconcile(sent: Map<string, BoardItem>, merged: BoardItem[]) {
+    if (!merged.length) return;
+    const live = new Map(this.items().map((i) => [i.id, i]));
+    const show: BoardItem[] = [];
+    const pairs: ConflictPair[] = [];
+    for (const m of merged) {
+      const l = live.get(m.id);
+      const s = sent.get(m.id);
+      if (!l || !s) continue; // deleted here meanwhile (the delete goes out next)
+      const values: Partial<Record<Field, unknown>> = {};
+      const baseValues: Partial<Record<Field, unknown>> = {};
+      for (const k of FIELDS)
+        if (!same(l[k], s[k])) {
+          values[k] = l[k];
+          baseValues[k] = s[k];
+        }
+      const { set, clash } = mergeFields(m, values, baseValues);
+      if (clash.length) {
+        pairs.push({ mine: l, theirs: m, fields: clash }); // the same text was typed here and elsewhere: keep both
+        continue;
+      }
+      let item: BoardItem = { ...m, ...set };
+      if (this.isOpen(m.id) && !same(item.text, l.text)) {
+        // a text box is open on it: the text under the editor stays. Typing there is saved against the other tab's text, so it
+        // is a conflict (kept in a copy), never an overwrite.
+        item = { ...item, text: l.text };
+        if (m.updated_at) this.base.set(m.id, { rev: m.updated_at, item: { ...m, text: l.text } });
+      }
+      show.push(item);
+    }
+    if (show.length) this.ev.merged(show);
+    if (pairs.length) this.ev.conflict(pairs);
   }
 
   private async oneByOne(sent: Map<string, BoardItem>, deletes: string[]): Promise<SendError | undefined> {
@@ -301,7 +385,7 @@ export class BoardSync {
       try {
         const one = new Map(ids.map((id) => [id, sent.get(id)!]));
         this.noteWhole(one);
-        const res = await this.send(ids.map((id) => patchOf(sent.get(id)!, this.base.get(id))), dels);
+        const res = await this.send(...this.payload(ids, sent, dels));
         this.confirm(one, res, dels);
         this.report(one, { ...res, rejected: [] });
         bad.push(...(res.rejected ?? []));
@@ -313,7 +397,7 @@ export class BoardSync {
           const again = ids.filter((id) => !left.has(id));
           if (again.length) {
             try {
-              const res = await this.send(again.map((id) => patchOf(sent.get(id)!, this.base.get(id))), []);
+              const res = await this.send(...this.payload(again, sent, []));
               this.confirm(new Map(again.map((id) => [id, sent.get(id)!])), res, []);
             } catch {
               for (const id of again) this.up.add(id);
@@ -357,6 +441,7 @@ export class BoardSync {
         continue;
       }
       settled.add(c.id);
+      this.guards.delete(c.id);
       theirsAll.push(c.current);
       const mine = live.get(c.id);
       if (mine) pairs.push({ mine, theirs: c.current, fields: c.fields ?? [] }); // deleted here meanwhile: the delete goes out next
@@ -373,13 +458,16 @@ export class BoardSync {
       if (rev) {
         this.base.set(id, { rev, item: { ...item, updated_at: rev } });
         this.unconfirmed.delete(id);
+        this.guards.delete(id);
       }
     }
+    const kept = new Set((res.kept ?? []).map((i) => i.id));
     for (const id of deletes) {
+      if (kept.has(id)) continue; // the server refused: it has a newer copy of this item
       this.base.delete(id); // gone from the server: bringing it back (undo) sends it whole
       this.unconfirmed.delete(id);
     }
-    for (const m of res.merged ?? []) if (m.updated_at) this.base.set(m.id, { rev: m.updated_at, item: m });
+    for (const m of [...(res.merged ?? []), ...(res.kept ?? [])]) if (m.updated_at) this.base.set(m.id, { rev: m.updated_at, item: m });
     // the poll compares with the last version this tab LOADED: our own save moves it on only when nobody else saved in between
     if (res.base_version === undefined || res.base_version === this.version) this.version = res.version;
   }
@@ -496,14 +584,87 @@ export async function tabAlive(tab: string, now: number = Date.now(), store: Sto
 
 export const outboxKey = (boardId: string, tab: string) => `${OUTBOX}${boardId}:${tab}`;
 
+// The browser writes localStorage to disk lazily (Chromium: a few seconds after the last change), so a killed browser could
+// lose the last few seconds of typing. Every outbox is therefore mirrored into IndexedDB, whose transactions are committed
+// durably, and put back into localStorage when a board opens and the key is missing.
+const IDB_NAME = "ppos-outbox";
+const IDB_STORE = "boxes";
+let idbOpen: Promise<IDBDatabase | null> | null = null;
+let idbChain: Promise<unknown> = Promise.resolve();
+const mirrorDb = (): Promise<IDBDatabase | null> =>
+  (idbOpen ??= new Promise((resolve) => {
+    try {
+      if (typeof indexedDB === "undefined") return resolve(null);
+      const req = indexedDB.open(IDB_NAME, 1);
+      req.onupgradeneeded = () => req.result.createObjectStore(IDB_STORE);
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+      req.onblocked = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  }));
+/** Run one durable transaction; the writes of one tab happen in the order they were asked for. */
+function mirrorRun<T>(mode: IDBTransactionMode, work: (st: IDBObjectStore) => IDBRequest<T> | void): Promise<T | undefined> {
+  const next = idbChain.then(async () => {
+    const db = await mirrorDb();
+    if (!db) return undefined;
+    return new Promise<T | undefined>((resolve) => {
+      try {
+        const tx = db.transaction(IDB_STORE, mode, { durability: "strict" });
+        const req = work(tx.objectStore(IDB_STORE));
+        tx.oncomplete = () => resolve(req ? req.result : undefined);
+        tx.onerror = tx.onabort = () => resolve(undefined);
+      } catch {
+        resolve(undefined);
+      }
+    });
+  });
+  idbChain = next.catch(() => undefined);
+  return next;
+}
+const mirrorPut = (key: string, raw: string) => void mirrorRun("readwrite", (st) => void st.put(raw, key));
+const mirrorDelete = (key: string) => void mirrorRun("readwrite", (st) => void st.delete(key));
+/** Wait until the mirror has everything written so far (tests, and leaving the page). */
+export const mirrorSettled = () => idbChain.then(() => undefined);
+/** Put outboxes of this board that exist only in IndexedDB (the browser died before localStorage reached the disk) back into `store`. */
+export async function restoreMirror(boardId: string, store: Store = localStorage): Promise<number> {
+  const prefix = `${OUTBOX}${boardId}:`;
+  let n = 0;
+  try {
+    const keys = (await mirrorRun("readonly", (st) => st.getAllKeys())) as IDBValidKey[] | undefined;
+    for (const k of keys ?? []) {
+      if (typeof k !== "string" || !k.startsWith(prefix) || store.getItem(k) !== null) continue;
+      const raw = (await mirrorRun("readonly", (st) => st.get(k))) as string | undefined;
+      if (typeof raw === "string") {
+        store.setItem(k, raw);
+        n++;
+      }
+    }
+  } catch {
+    /* no mirror: localStorage alone */
+  }
+  return n;
+}
+
 /** Write this tab's outbox, or remove it when there is nothing unsaved (or it is too big to keep: never leave an older one behind). */
 export function saveOutbox(boardId: string, box: Outbox | null, store: Store = localStorage, tab: string = tabId()) {
   const key = outboxKey(boardId, tab);
+  const mirrored = store === globalThis.localStorage;
   try {
-    if (!box || (!box.up.length && !box.del.length)) return store.removeItem(key);
+    if (!box || (!box.up.length && !box.del.length)) {
+      store.removeItem(key);
+      if (mirrored) mirrorDelete(key);
+      return;
+    }
     const raw = JSON.stringify(box);
-    if (raw.length > OUTBOX_MAX) store.removeItem(key);
-    else store.setItem(key, raw);
+    if (raw.length > OUTBOX_MAX) {
+      store.removeItem(key);
+      if (mirrored) mirrorDelete(key);
+    } else {
+      store.setItem(key, raw);
+      if (mirrored) mirrorPut(key, raw);
+    }
   } catch {
     /* storage unavailable or full: the network save is still tried */
   }
@@ -587,11 +748,13 @@ export async function claimOutboxes(boardId: string, me: string, opts: { store?:
   const store = opts.store ?? localStorage;
   const now = opts.now ?? Date.now();
   const alive = opts.alive ?? ((t: string) => tabAlive(t, now, store));
+  if (store === globalThis.localStorage) await restoreMirror(boardId, store);
   const got: Claimed[] = [];
   for (const f of listOutboxes(boardId, store)) {
     if (!f.box) {
       try {
-        store.removeItem(f.key); // unreadable or from an older format
+        store.removeItem(f.key);
+        if (store === globalThis.localStorage) mirrorDelete(f.key); // unreadable or from an older format
       } catch {
         /* storage unavailable */
       }
@@ -609,7 +772,10 @@ export async function claimOutboxes(boardId: string, me: string, opts: { store?:
 export function releaseOutboxes(boardId: string, me: string, claimed: { key: string; tab: string }[], store: Store = localStorage) {
   for (const c of claimed) {
     try {
-      if (c.tab !== me) store.removeItem(c.key);
+      if (c.tab !== me) {
+        store.removeItem(c.key);
+        if (store === globalThis.localStorage) mirrorDelete(c.key);
+      }
     } catch {
       /* storage unavailable */
     }
@@ -626,6 +792,8 @@ export interface Replay {
   conflicts: ConflictPair[];
   /** Edited before the page closed, but deleted elsewhere since. */
   deletedElsewhere: BoardItem[];
+  /** Deleted before the page closed, but saved elsewhere since: they stay (as the other tab left them). */
+  keptDeletes: BoardItem[];
   /** How many replayed edits actually differ from what the server has. */
   changed: number;
 }
@@ -634,7 +802,7 @@ export interface Replay {
  *  overwritten blindly and nothing deleted elsewhere is re-created. */
 export function replayOutbox(server: BoardItem[], box: Outbox): Replay {
   const byId = new Map(server.map((i) => [i.id, i]));
-  const r: Replay = { items: server, up: new Set(), del: new Set(), conflicts: [], deletedElsewhere: [], changed: 0 };
+  const r: Replay = { items: server, up: new Set(), del: new Set(), conflicts: [], deletedElsewhere: [], keptDeletes: [], changed: 0 };
   const out = new Map(byId);
   for (const { item: mine, base: saved, sent } of box.up) {
     const cur = byId.get(mine.id);
@@ -673,7 +841,10 @@ export function replayOutbox(server: BoardItem[], box: Outbox): Replay {
   for (const d of box.del) {
     const cur = byId.get(d.id);
     if (!cur) continue;
-    if (d.rev && cur.updated_at && d.rev !== cur.updated_at) continue; // somebody changed it since: keep their version
+    if (d.rev && cur.updated_at && d.rev !== cur.updated_at) {
+      r.keptDeletes.push(cur); // somebody changed it since: keep their version, and say so
+      continue;
+    }
     out.delete(d.id);
     r.del.add(d.id);
     r.changed++;
@@ -684,7 +855,7 @@ export function replayOutbox(server: BoardItem[], box: Outbox): Replay {
 
 /** Replay several outboxes one after the other (each on top of the result of the one before). */
 export function replayAll(server: BoardItem[], boxes: Outbox[]): Replay {
-  let acc: Replay = { items: server, up: new Set(), del: new Set(), conflicts: [], deletedElsewhere: [], changed: 0 };
+  let acc: Replay = { items: server, up: new Set(), del: new Set(), conflicts: [], deletedElsewhere: [], keptDeletes: [], changed: 0 };
   for (const box of boxes) {
     const r = replayOutbox(acc.items, box);
     acc = {
@@ -693,6 +864,7 @@ export function replayAll(server: BoardItem[], boxes: Outbox[]): Replay {
       del: new Set([...acc.del, ...r.del]),
       conflicts: [...acc.conflicts, ...r.conflicts],
       deletedElsewhere: [...acc.deletedElsewhere, ...r.deletedElsewhere],
+      keptDeletes: [...acc.keptDeletes, ...r.keptDeletes],
       changed: acc.changed + r.changed,
     };
   }

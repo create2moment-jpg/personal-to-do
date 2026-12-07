@@ -27,6 +27,7 @@ export function BackupSettings() {
   const qc = useQueryClient();
   const { data: st } = useQuery({ queryKey: ["backups"], queryFn: api.backups });
   const [passphrase, setPassphrase] = useState("");
+  const [putBack, setPutBack] = useState<string | null>(null);
   const [encrypt, setEncrypt] = useState(false);
   const [busy, setBusy] = useState(false);
   const [keepText, setKeepText] = useState<string | null>(null); // what is typed, until you press Enter or leave the field
@@ -80,6 +81,20 @@ export function BackupSettings() {
     setRestoreWord("");
     setRestoreTarget(t);
   };
+  const doPutBack = async () => {
+    if (!putBack) return;
+    setBusy(true);
+    try {
+      const r = await api.putBackPreviousCopy(putBack);
+      toast.success("Put back — reloading", { description: `A safety backup of the data you had is ${r.safety_backup}.` });
+      setPutBack(null);
+      setTimeout(() => window.location.reload(), 1200);
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
   const doRestore = async () => {
     if (!restoreTarget) return;
     setBusy(true);
@@ -126,7 +141,7 @@ export function BackupSettings() {
       <div className="setting-row">
         <div>
           <div className="s-label">Automatic daily backup</div>
-          <div className="s-help">Taken while the app is open, kept in the same folder, oldest removed beyond the number below. Automatic backups are not encrypted.</div>
+          <div className="s-help">Taken while the app is open, kept in the same folder, oldest removed beyond the number below. Automatic backups, and the safety backup made before every restore, are not encrypted.</div>
         </div>
         <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
           <label style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
@@ -203,11 +218,22 @@ export function BackupSettings() {
             }}
           />
         </div>
+        {st.restore_notice && (
+          <div className="s-help" role="status" style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+            <span>{st.restore_notice.message}</span>
+            <button className="btn sm ghost" onClick={() => void api.dismissRestoreNotice().then((r) => qc.setQueryData(["backups"], r))}>
+              Dismiss
+            </button>
+          </div>
+        )}
         {st.previous_copies?.map((p) => (
           <div key={p.name} className="s-help" style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
             <span>
-              A plaintext copy of data replaced by a restore is still at <code>{p.path}</code> ({size(p.size)}).
+              Data from before a restore (a plaintext copy, not encrypted) is still at <code>{p.path}</code> ({size(p.size)}). It may hold your real data — use <b>Put back</b> to make it your current data again.
             </span>
+            <button className="btn sm" aria-label={`Put back ${p.name}`} onClick={() => setPutBack(p.name)}>
+              Put back
+            </button>
             <button
               className="btn sm ghost"
               aria-label={`Delete ${p.name}`}
@@ -246,6 +272,19 @@ export function BackupSettings() {
       >
         <p style={{ margin: 0 }}>
           This will delete {Math.max(0, st.auto_count - (pruning ?? 0))} older automatic backup{st.auto_count - (pruning ?? 0) === 1 ? "" : "s"}. Backups you made yourself are never deleted.
+        </p>
+      </ConfirmDialog>
+      <ConfirmDialog
+        open={putBack !== null}
+        title="Put this data back?"
+        confirmLabel="Put back and replace current data"
+        danger
+        busy={busy}
+        onClose={() => setPutBack(null)}
+        onConfirm={doPutBack}
+      >
+        <p style={{ margin: 0 }}>
+          This makes the saved folder your current data again. What you have now is backed up first, and the app reloads when it is done.
         </p>
       </ConfirmDialog>
       <ConfirmDialog

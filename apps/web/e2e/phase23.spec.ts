@@ -31,11 +31,11 @@ test("week: drag sprint backlog work onto a day", async ({ page }) => {
   await open(page, "week");
   const card = page.locator('section[aria-label="Sprint backlog"] .task-card').first();
   const title = (await card.locator(".t-title").innerText()).trim();
-  const target = page.locator("section.week-day").nth(5); // Saturday (empty, short)
+  const target = page.locator("section.week-day").nth(5); // Saturday (a tall column: any visible point of it is a drop)
   await card.scrollIntoViewIfNeeded();
   const a = (await card.boundingBox())!;
   const b = (await target.boundingBox())!;
-  await drag(page, { x: a.x + 30, y: a.y + 12 }, { x: b.x + b.width / 2, y: b.y + 70 });
+  await drag(page, { x: a.x + 30, y: a.y + 12 }, { x: b.x + b.width / 2, y: Math.max(b.y + 70, 140) }); // the page may be scrolled so that the column head is above the screen
   await expect(target.getByText(title)).toBeVisible();
 });
 

@@ -377,6 +377,7 @@ test("NEW-2 a drop that lands on no column does nothing; a real drop says so and
   expect((await getTask(page, t.id)).status).toBe("planned");
 
   // a real drop onto "In progress" announces itself and Undo puts the task back
+  await taskCard(page, t.id).scrollIntoViewIfNeeded(); // the board can sit below the first screen on a busy day, and the mouse cannot grab a card below it
   await dragTo(page, taskCard(page, t.id), await centreOf(page.getByRole("region", { name: "In progress" })));
   await expect.poll(async () => (await getTask(page, t.id)).status).toBe("in_progress");
   const toast = page.locator("[data-sonner-toast]", { hasText: "Moved to In progress" });
@@ -451,7 +452,7 @@ test("Week backlog tray: drag backlog work onto a day", async ({ page }) => {
   const day = await workspaceToday(page);
   const t = await makeTask(page, `Tray task ${uid()}`, { priority: 1 });
   await open(page, "week");
-  const tray = page.getByRole("region", { name: "Backlog" });
+  const tray = page.getByRole("region", { name: "Backlog", exact: true });
   const card = tray.locator(`[data-task-id="${t.id}"]`);
   await expect(card).toBeVisible();
   await card.scrollIntoViewIfNeeded(); // the tray is long on a shared demo server
@@ -522,4 +523,139 @@ test("capture can create the project a +hint names, after a confirm", async ({ p
   expect(p).toBeTruthy();
   const found = (await (await page.request.get(`/api/tasks?q=${encodeURIComponent(title)}`)).json()) as { project_id: string }[];
   expect(found[0]!.project_id).toBe(p.id);
+});
+
+// ---------------------------------------------------------------------------------------------
+// Cycle 4
+// ---------------------------------------------------------------------------------------------
+test("NEW4-1 backlog select: the ticks always match the selection the bulk action uses", async ({ page }) => {
+  const tag = `tick${uid()}`;
+  const tasks = [await makeTask(page, `${tag} one`), await makeTask(page, `${tag} two`), await makeTask(page, `${tag} three`), await makeTask(page, `${tag} four`)];
+  await open(page, "backlog");
+  await page.getByLabel("Filter backlog").fill(tag);
+  await expect(page.locator(".list-row")).toHaveCount(4);
+  await page.getByRole("button", { name: "Select", exact: true }).click();
+  const bar = page.getByRole("toolbar", { name: "Actions for selected tasks" });
+  const box = (title: string) => page.getByRole("checkbox", { name: `Select ${tag} ${title}` });
+  // a direct click on the box ticks it, and the row is selected
+  await box("two").click();
+  await expect(box("two")).toBeChecked();
+  await expect(bar.getByText("1 selected")).toBeVisible();
+  await expect(page.locator(".list-row.picked")).toHaveCount(1);
+  // clicking the ticked box clears it again, in step with the count
+  await box("two").click();
+  await expect(box("two")).not.toBeChecked();
+  await expect(bar.getByText("0 selected")).toBeVisible();
+  // the keyboard: Space on a focused box
+  await box("one").focus();
+  await page.keyboard.press("Space");
+  await expect(box("one")).toBeChecked();
+  await expect(bar.getByText("1 selected")).toBeVisible();
+  // a row click toggles the same box; Shift-click on a box selects the range
+  await page.locator(".list-row", { hasText: `${tag} two` }).locator(".task-card").click();
+  await expect(box("two")).toBeChecked();
+  await page.locator(".list-row", { hasText: `${tag} four` }).locator(".pick-box").click({ modifiers: ["Shift"] });
+  const ticked = await page.locator(".list-row .pick-box:checked").count();
+  await expect(bar.getByText(`${ticked} selected`)).toBeVisible();
+  await expect(page.locator(".list-row.picked")).toHaveCount(ticked);
+  // the bulk action touches exactly the ticked rows
+  const tickedTitles = await page.locator(".list-row", { has: page.locator(".pick-box:checked") }).locator(".t-title").allTextContents();
+  await bar.getByRole("button", { name: "Complete" }).click();
+  for (const t of tasks) {
+    // the bulk action is asynchronous: wait for the server to settle on the expected state
+    await expect.poll(async () => (await getTask(page, t.id)).status === "done").toBe(tickedTitles.includes(t.title));
+  }
+});
+
+test("NEW4-1 typing in the filter keeps hidden picks and says so", async ({ page }) => {
+  const tag = `hid${uid()}`;
+  const a = await makeTask(page, `${tag} apple`);
+  await makeTask(page, `${tag} banana`);
+  await open(page, "backlog");
+  await page.getByLabel("Filter backlog").fill(tag);
+  await expect(page.locator(".list-row")).toHaveCount(2);
+  await page.getByRole("button", { name: "Select", exact: true }).click();
+  const bar = page.getByRole("toolbar", { name: "Actions for selected tasks" });
+  await page.getByRole("checkbox", { name: `Select ${tag} apple` }).click();
+  await page.getByLabel("Filter backlog").fill(`${tag} banana`);
+  await expect(page.locator(".list-row")).toHaveCount(1);
+  await expect(bar.getByText("0 selected")).toBeVisible();
+  await expect(bar.getByText("1 hidden selected")).toBeVisible();
+  await page.getByLabel("Filter backlog").fill(tag);
+  await expect(page.getByRole("checkbox", { name: `Select ${tag} apple` })).toBeChecked();
+  expect((await getTask(page, a.id)).status).toBe("backlog");
+});
+
+test.describe("wide screen", () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+
+  test("NEW4-5 the Week backlog tray sits beside the days, visible without scrolling", async ({ page }) => {
+    await open(page, "week");
+    const tray = page.getByRole("region", { name: "Backlog", exact: true });
+    await expect(tray).toBeVisible();
+    const t = (await tray.boundingBox())!;
+    const grid = (await page.locator(".week-grid").boundingBox())!;
+    expect(t.y).toBeLessThan(900 - 120); // its head is on screen at load, no scrolling
+    expect(t.x).toBeGreaterThanOrEqual(grid.x + grid.width - 4); // a rail to the right of the grid
+    // without a sprint the lane is a slim bar with a way to start one
+    const slim = page.locator(".week-day.lane.slim");
+    if (await slim.count()) {
+      await expect(slim.getByRole("button", { name: "Start a sprint" })).toBeVisible();
+      expect((await slim.boundingBox())!.height).toBeLessThan(90);
+    }
+  });
+
+  test("NEW4-6 keyboard drag moves between Week columns in page order, tray included", async ({ page }) => {
+    const day = await workspaceToday(page);
+    const sunday = addDaysIso(day, 6 - ((new Date(`${day}T12:00:00Z`).getUTCDay() + 6) % 7));
+    const t = await makeTask(page, `Tray kbd ${uid()}`, { priority: 1 });
+    await open(page, "week");
+    const tray = page.getByRole("region", { name: "Backlog", exact: true });
+    const card = tray.locator(`[data-task-id="${t.id}"]`);
+    await card.scrollIntoViewIfNeeded(); // the tray is long on a shared demo server
+    await card.focus();
+    await page.keyboard.press("Space");
+    await expect(page.locator(".task-card.overlay")).toBeVisible();
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    // ← from the tray is the last day of the week, and ← again the day before it
+    await page.keyboard.press("ArrowLeft");
+    await expect(page.getByRole("region", { name: `Day ${sunday}` })).toHaveClass(/drop-active/);
+    await page.keyboard.press("ArrowLeft");
+    await expect(page.getByRole("region", { name: `Day ${addDaysIso(sunday, -1)}` })).toHaveClass(/drop-active/);
+    // → goes back to Sunday, and → once more to the tray
+    await page.keyboard.press("ArrowRight");
+    await expect(page.getByRole("region", { name: `Day ${sunday}` })).toHaveClass(/drop-active/);
+    await page.keyboard.press("ArrowRight");
+    await expect(page.getByRole("region", { name: "Backlog", exact: true })).toHaveClass(/drop-active/);
+    await page.keyboard.press("Escape");
+    expect((await getTask(page, t.id)).scheduled_date).toBeNull();
+  });
+});
+
+test("NEW4-2/4 a repeat captured without a day shows, and gets, its first allowed day", async ({ page }) => {
+  const title = `Gym ${uid()}`;
+  await open(page, "backlog");
+  await page.keyboard.press("c");
+  await page.locator(".capture-input").fill(`${title} every monday`);
+  await expect(page.locator(".capture-preview")).not.toContainText("Backlog");
+  await page.locator(".capture-input").press("Enter");
+  await expect(page.locator(".capture-input")).toHaveCount(0);
+  const found = (await (await page.request.get(`/api/tasks?q=${encodeURIComponent(title)}`)).json()) as { scheduled_date: string }[];
+  const d = new Date(`${found[0]!.scheduled_date}T12:00:00Z`);
+  expect(d.getUTCDay()).toBe(1); // a Monday, never "today" when today is another day
+});
+
+test("NEW4-7 capture reads 'every month on the 1st'; the command menu reads 'eod'", async ({ page }) => {
+  await open(page, "backlog");
+  await page.keyboard.press("c");
+  await page.locator(".capture-input").fill(`Pay rent ${uid()} every month on the 1st`);
+  await expect(page.locator(".capture-preview")).toContainText("Monthly on the 1st");
+  await expect(page.locator(".capture-preview")).not.toContainText("didn’t understand");
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Discard", exact: true }).click();
+  const r = (await (await page.request.post("/api/dates/parse", { data: { texts: ["eod", "eow"] } })).json()) as { results: ({ day: string } | null)[] };
+  expect(r.results[0]?.day).toBe(await workspaceToday(page));
+  expect(r.results[0]?.start_time).toBeNull(); // a deadline, not a time block
+  expect(r.results[0]?.deadline).toBe(true);
+  expect(r.results[1]?.day).toBeTruthy();
 });

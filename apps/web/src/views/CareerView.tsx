@@ -6,6 +6,7 @@ import { ConfirmDialog } from "../components/ConfirmDialog";
 import { MatchWhy, OwnEvidenceForm } from "../components/OwnEvidence";
 import { Dialog, EmptyState } from "../components/primitives";
 import { api } from "../lib/api";
+import { skippedNote } from "../lib/undoNote";
 import type { CareerLevel, CareerRow, Fact } from "../lib/types";
 import { useUi } from "../lib/ui-store";
 import { cx } from "../lib/util";
@@ -135,9 +136,10 @@ function ExpectationCard({ row, onLink }: { row: CareerRow; onLink: () => void }
           onClick: () =>
             void api
               .undoDeleteExpectation(undo)
-              .then(() => {
+              .then((r) => {
                 void qc.invalidateQueries({ queryKey: ["facts"] });
                 refresh();
+                skippedNote(r);
               })
               .catch((err: Error) => toast.error(err.message)),
         },

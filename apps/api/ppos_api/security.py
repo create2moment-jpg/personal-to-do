@@ -7,7 +7,11 @@
   works once and for ten minutes; opening it gives that browser its own device key as a long-lived
   (about a year) HttpOnly, SameSite=Strict cookie and redirects to a clean URL, so other users of
   this computer, and anyone else who can reach the port, get nothing. ``ppos pair --list`` shows the
-  paired browsers, ``--revoke <id>`` signs one out, ``--reset`` signs all out.
+  paired browsers, ``--revoke <id>`` signs one out, ``--reset`` signs all out. A browser that is
+  already paired keeps its device when it opens another pairing link (``ppos serve`` opens one on
+  every start), so the list does not fill up with copies and no other browser is ever pushed out.
+  The API token is accepted only in the ``Authorization`` header (scripts), never as a cookie, so
+  revoking or resetting browsers really signs them out.
 - Only with the explicit opt-out ``PPOS_REQUIRE_PAIRING=false`` (tests, throw-away setups) is the
   API token handed to the page as a cookie, and then only when the server is bound to loopback AND
   the peer is loopback AND the Host header names a loopback address (``127.0.0.1``, ``localhost``,
@@ -17,7 +21,10 @@
 - The Host header must name this machine (loopback, a configured name or, on a
   network bind, an IP address): this defeats DNS-rebinding attacks.
 - State-changing requests from a foreign Origin are refused (CSRF): the Origin must be this
-  server's own origin, scheme, host AND port; another port on localhost is a foreign site.
+  server's own origin, scheme, host AND port; another port on localhost is a foreign site. The
+  Vite dev server's origins are trusted only with ``PPOS_DEV=true`` (or when listed in
+  ``PPOS_CORS_ORIGINS``); through the dev proxy the Host header carries the dev port, so
+  ``npm run dev`` works without either.
 - Every response carries a strict Content-Security-Policy, nosniff and
   frame-ancestors 'none'.
 """
@@ -34,13 +41,15 @@ from collections.abc import Awaitable, Callable
 from urllib.parse import urlencode, urlparse
 
 from fastapi import FastAPI, Request, Response
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 
 from ppos.infrastructure.api_token import load_or_create_token, token_path
 from ppos.infrastructure.config import Settings
 from ppos.infrastructure.pairing import (
     DEVICE_COOKIE_MAX_AGE,
+    MAX_DEVICES,
     Devices,
+    TooManyDevicesError,
     redeem_pairing_code,
 )
 
@@ -187,6 +196,36 @@ def _device_label(user_agent: str) -> str:
     return f"{browser} on {system}" if system else browser
 
 
+def _page(title: str, body: str, status: int) -> HTMLResponse:
+    """A small friendly page (for a person who opened a link), in the app's colours."""
+    html = (
+        "<!doctype html><html lang=en><meta charset=utf-8>"
+        "<meta name=viewport content='width=device-width,initial-scale=1'>"
+        f"<title>{title}</title>"
+        "<style>body{font:16px/1.5 system-ui,sans-serif;margin:0;min-height:100vh;display:grid;"
+        "place-items:center;background:#f6f5f2;color:#1d1d1b}main{max-width:32rem;margin:1rem;"
+        "padding:1.5rem;background:#fff;border:1px solid #d9d6cf;border-radius:12px}"
+        "h1{font-size:1.25rem;margin:0 0 .5rem}code{background:#eee;padding:.1rem .35rem;"
+        "border-radius:4px}a{color:#0b5cad}@media(prefers-color-scheme:dark){body{background:#161614;"
+        "color:#eceae4}main{background:#1f1f1c;border-color:#3a3a35}code{background:#2b2b27}"
+        f"a{{color:#7db4f0}}}}</style><main><h1>{title}</h1>{body}</main></html>"
+    )
+    return HTMLResponse(html, status_code=status)
+
+
+def _https(request: Request) -> bool:
+    """Reached over HTTPS: directly, or through a proxy on this machine that says so."""
+    if request.url.scheme == "https":
+        return True
+    peer = request.client.host if request.client else None
+    return is_loopback(peer) and request.headers.get("x-forwarded-proto", "").lower() == "https"
+
+
+def _wants_json(request: Request) -> bool:
+    accept = request.headers.get("accept", "")
+    return "application/json" in accept and "text/html" not in accept
+
+
 def _is_ip(host: str) -> bool:
     try:
         ipaddress.ip_address(host.strip("[]"))
@@ -215,10 +254,10 @@ def allowed_hosts(settings: Settings) -> set[str]:
 def install(app: FastAPI, settings: Settings, token: str) -> None:
     """Register the guard as an HTTP middleware on the app (see create_app)."""
     hosts = allowed_hosts(settings)
-    dev_origins = {o.rstrip("/") for o in settings.cors_origins}
+    dev_origins = {o.rstrip("/") for o in settings.trusted_origins}
     network_bind = not bound_to_loopback(settings)
     devices = Devices(settings)
-    bad_pairs: list[float] = []  # recent failed pairing attempts (a brute-force brake)
+    bad_pairs: dict[str, list[float]] = {}  # per client: recent wrong pairing codes (a brake)
 
     def secure(response: Response, path: str) -> Response:
         if not path.startswith("/api/") and not path.startswith(PROTECTED_PAGES):
@@ -246,6 +285,79 @@ def install(app: FastAPI, settings: Settings, token: str) -> None:
         own = {settings.port, _port_of(host_header, parsed.scheme)}
         return o_port in own
 
+    def pair_link(request: Request, path: str, code: str) -> Response:
+        """`/?pair=<code>`: pair this browser (or recognise it) and continue on the clean URL."""
+        wants_json = _wants_json(request)
+        rest = [(k, v) for k, v in request.query_params.multi_items() if k != "pair"]
+        target = path + (f"?{urlencode(rest)}" if rest else "")
+        client = request.client.host if request.client else "?"
+        already = devices.check(request.cookies.get(DEVICE_COOKIE, ""))
+        if already:
+            # This browser is paired: a (new or old) link just takes it to the app. A valid code is
+            # still used up, and no second device is created for the same browser.
+            redeem_pairing_code(settings, code)
+            return Response(status_code=303, headers={"Location": target})
+        now = time.monotonic()
+        recent = [t for t in bad_pairs.get(client, []) if now - t < 60]
+        if len(recent) >= 20:
+            bad_pairs[client] = recent
+            detail = "too many wrong pairing codes from this computer — wait a minute"
+            if wants_json:
+                return JSONResponse({"detail": detail}, status_code=429)
+            return _page("Too many tries", f"<p>{detail}.</p>", 429)
+        if devices.full():  # never sign another browser out to make room
+            detail = (
+                f"{MAX_DEVICES} browsers are paired already. Sign one out first: "
+                "`ppos pair --list`, then `ppos pair --revoke <id>`"
+            )
+            if wants_json:
+                return JSONResponse({"detail": detail}, status_code=409)
+            return _page(
+                "Too many paired browsers",
+                f"<p>{MAX_DEVICES} browsers are paired already. On the computer that runs "
+                "Personal OS, run <code>ppos pair --list</code>, sign one out with "
+                "<code>ppos pair --revoke ID</code>, then open a new link from "
+                "<code>ppos pair</code>.</p>",
+                409,
+            )
+        if not redeem_pairing_code(settings, code):
+            recent.append(now)
+            bad_pairs[client] = recent
+            if len(bad_pairs) > 500:  # a flood from many addresses cannot grow this without limit
+                for k in [k for k, v in bad_pairs.items() if not v or now - v[-1] >= 60]:
+                    del bad_pairs[k]
+            if wants_json:
+                return JSONResponse(
+                    {
+                        "detail": "this pairing link is wrong, used up or too old: "
+                        "run `ppos pair` for a new one (links last 10 minutes)"
+                    },
+                    status_code=403,
+                )
+            return _page(
+                "This pairing link no longer works",
+                "<p>Pairing links work once and only for 10 minutes. If this browser was paired "
+                "before, <a href=/>open Personal OS</a> directly.</p><p>Otherwise, on the computer "
+                "that runs Personal OS, run <code>ppos pair</code> and open the new link in this "
+                "browser.</p>",
+                403,
+            )
+        try:
+            key = devices.register(label=_device_label(request.headers.get("user-agent", "")))
+        except TooManyDevicesError:  # filled up between the check and now
+            return _page("Too many paired browsers", "<p>Try the new link again.</p>", 409)
+        redirect = Response(status_code=303, headers={"Location": target})
+        redirect.set_cookie(
+            DEVICE_COOKIE,
+            key,
+            max_age=DEVICE_COOKIE_MAX_AGE,
+            httponly=True,
+            samesite="strict",
+            secure=_https(request),
+            path="/",
+        )
+        return redirect
+
     async def guard(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
@@ -266,7 +378,9 @@ def install(app: FastAPI, settings: Settings, token: str) -> None:
                 and not origin_ok(origin, request.headers.get("host", ""))
             ):
                 return JSONResponse({"detail": "cross-site request refused"}, status_code=403)
-            supplied = request.cookies.get(COOKIE, "")
+            # The API token is a cookie only in the no-pairing opt-out. With pairing on it is for
+            # scripts (the Authorization header): a cookie could not be revoked by `--revoke`.
+            supplied = "" if settings.require_pairing else request.cookies.get(COOKIE, "")
             auth = request.headers.get("authorization", "")
             if auth.lower().startswith("bearer "):
                 supplied = auth[7:].strip()
@@ -287,40 +401,10 @@ def install(app: FastAPI, settings: Settings, token: str) -> None:
         # The app's own page. Pairing: the one way to get the cookie from another machine.
         pair = request.query_params.get("pair")
         if pair is not None and request.method == "GET":
-            now = time.monotonic()
-            bad_pairs[:] = [t for t in bad_pairs if now - t < 60]
-            if len(bad_pairs) >= 20:
-                return secure(
-                    JSONResponse(
-                        {"detail": "too many wrong pairing codes — wait a minute"}, status_code=429
-                    ),
-                    path,
-                )
-            if not redeem_pairing_code(settings, pair):
-                bad_pairs.append(now)
-                return secure(
-                    JSONResponse(
-                        {
-                            "detail": "this pairing link is wrong, used up or too old: "
-                            "run `ppos pair` for a new one (links last 10 minutes)"
-                        },
-                        status_code=403,
-                    ),
-                    path,
-                )
-            rest = [(k, v) for k, v in request.query_params.multi_items() if k != "pair"]
-            target = path + (f"?{urlencode(rest)}" if rest else "")
-            redirect = Response(status_code=303, headers={"Location": target})
-            redirect.set_cookie(
-                DEVICE_COOKIE,
-                devices.register(label=_device_label(request.headers.get("user-agent", ""))),
-                max_age=DEVICE_COOKIE_MAX_AGE,
-                httponly=True,
-                samesite="strict",
-                path="/",
-            )
-            return secure(redirect, path)
+            return secure(pair_link(request, path, pair), path)
         response = await call_next(request)
+        if settings.require_pairing and COOKIE in request.cookies:
+            response.delete_cookie(COOKIE, path="/")  # an older version's token cookie: no key
         peer = request.client.host if request.client else None
         if (
             not network_bind

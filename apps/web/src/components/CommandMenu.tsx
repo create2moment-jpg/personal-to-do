@@ -7,7 +7,7 @@ import { type Action, commandPhrases, parseCommand } from "../lib/commands";
 import { invalidateTasks } from "../lib/queries";
 import { api } from "../lib/api";
 import { ALL_NAV } from "../lib/nav";
-import { friendlyDate, isoDay } from "../lib/util";
+import { clockTime, friendlyDate, isoDay } from "../lib/util";
 import type { Task } from "../lib/types";
 import { DARK_PALETTES, type DarkPalette, loadAppearance, setAppearance } from "../lib/theme";
 import type { DocHit, SearchHit } from "../lib/types";
@@ -65,7 +65,7 @@ function MenuBody({ onClose }: { onClose: () => void }) {
   });
   const when = (phrase: string) => {
     const r = parsed?.[phrase];
-    return r === undefined ? undefined : r && { day: r.day, start: r.start_time };
+    return r === undefined ? undefined : r && { day: r.day, start: r.start_time, deadline: r.deadline };
   };
   const today = isoDay(); // "today" is the workspace's day
   const action = parseCommand(q, tasks, today, checklists, when);
@@ -93,10 +93,17 @@ function MenuBody({ onClose }: { onClose: () => void }) {
           ...undo("Undo"),
           description: before?.timebox_start && before.scheduled_date !== a.day ? `Its ${before.timebox_start} start time was cleared.` : undefined,
         });
+      } else if (a.kind === "due") {
+        // A deadline: due that day; work not planned yet is planned for today.
+        await api.updateTask(a.task.id, { due_date: a.day });
+        if (!before?.scheduled_date) await api.moveTask(a.task.id, { scheduled_date: today });
+        invalidateTasks(qc);
+        toast.success(`“${a.task.title}” is due ${friendlyDate(a.day, today)}`, undo("Undo"));
       } else if (a.kind === "timebox") {
         await api.timebox(a.task.id, a.day, a.start);
         invalidateTasks(qc);
-        toast.success(`“${a.task.title}” at ${a.start} on ${friendlyDate(a.day, today)}`, undo("Undo"));
+        const passed = a.day === today && a.start < clockTime(new Date());
+        toast.success(`“${a.task.title}” at ${a.start} on ${friendlyDate(a.day, today)}`, { ...undo("Undo"), description: passed ? "That time has already passed today." : undefined });
       } else if (a.kind === "note") {
         const n = await api.createNote({ title: a.title, kind: "general" });
         void qc.invalidateQueries({ queryKey: ["notes"] });

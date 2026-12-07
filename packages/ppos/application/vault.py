@@ -14,6 +14,7 @@ an import would do so the person can confirm first.
 
 from __future__ import annotations
 
+import codecs
 import io
 import posixpath
 import re
@@ -25,7 +26,7 @@ from urllib.parse import unquote
 from ppos.application.notes import NoteService
 from ppos.application.ports import NoteQuery
 from ppos.domain.boards import MAX_IMAGE, image_ext
-from ppos.domain.notes import Note, NoteKind
+from ppos.domain.notes import Note, NoteKind, inline_tags
 from ppos.domain.wikilinks import retarget_links, title_key
 from ppos.shared.errors import ValidationError
 from ppos.shared.text import decode_text
@@ -65,8 +66,6 @@ _FRONT = re.compile(r"^---\r?\n(.*?)\r?\n---\r?\n?", re.DOTALL)
 # what a file's front matter says about the note itself (the rest is the person's own: kept)
 _OWN_KEYS = frozenset({"title", "kind", "tags", "date", "created", "updated", "starred"})
 _KEY_LINE = re.compile(r"^([A-Za-z_][\w-]*)\s*:")
-_INLINE_TAG = re.compile(r"(?<![\w/#&\]\)])#([\w][\w/-]{0,60})")
-_CODE = re.compile(r"^(```|~~~).*?^\1|`[^`\n]+`", re.MULTILINE | re.DOTALL)
 _DUP_SUFFIX = re.compile(r" \(\d+\)$")
 
 
@@ -210,13 +209,6 @@ def _as_list(raw: object) -> list[str]:
     return [str(i).strip() for i in items if str(i).strip()]
 
 
-def inline_tags(body: str) -> list[str]:
-    """``#tags`` written in the text (not in code, not headings, URLs or plain numbers)."""
-    text = _CODE.sub(" ", split_front(body)[1])
-    found = [m.group(1).rstrip("/-") for m in _INLINE_TAG.finditer(text)]
-    return [t for t in found if t and re.search(r"[^\W\d_]", t)]
-
-
 def clean_tags(raw: list[str]) -> list[str]:
     out: dict[str, None] = {}
     for t in raw:
@@ -259,10 +251,27 @@ class _Entry:
     file_updated: datetime | None = None
     starred: bool = False
     note_date: date | None = None
+    bom: bool = False  # the file started with a byte-order mark: kept on the note
+    crlf: bool = False  # the file used Windows line endings: kept on the note
     # decided by the plan
     action: str = "create"  # create | update | skip | keep | conflict
     final_title: str = ""
     body_key: str = ""
+
+
+def layout_of(body: str) -> tuple[bool, bool]:
+    """(starts with a byte-order mark, uses Windows line endings) for a note body."""
+    crlf = body.count("\r\n")
+    return body.startswith("\ufeff"), crlf > 0 and crlf >= body.count("\n") - crlf
+
+
+def plain_text(body: str) -> str:
+    """A body without a byte-order mark and with ``\\n`` line endings."""
+    return body.removeprefix("\ufeff").replace("\r\n", "\n")
+
+
+def with_layout(text: str, bom: bool, crlf: bool) -> str:
+    return ("\ufeff" if bom else "") + (text.replace("\n", "\r\n") if crlf else text)
 
 
 def _when(value: object) -> datetime | None:
@@ -276,7 +285,7 @@ def _when(value: object) -> datetime | None:
 def _front_signature(body: str) -> tuple[dict[str, object], str]:
     """A body as its front-matter *data* (not its layout: order, quoting, list style) and its text.
     Tags are left out (they merge into the note's tags) and so are our own ``ppos_*`` keys."""
-    own, rest = split_front(obsidian_body(body))
+    own, rest = split_front(obsidian_body(plain_text(body)))
     meta = parse_markdown(own)[0] if own else {}
     return {
         k: v for k, v in meta.items() if k != "tags" and not k.startswith("ppos_")
@@ -305,6 +314,10 @@ class VaultService:
         self._notes = notes
 
     def export_zip(self) -> bytes:
+        return self.export_zip_counted()[0]
+
+    def export_zip_counted(self) -> tuple[bytes, int]:
+        """The vault zip, and how many locked notes were left out of it."""
         everything = self._notes.find(NoteQuery(limit=100_000))
         notes = [n for n in everything if not n.locked]  # locked notes stay encrypted here
         locked = len(everything) - len(notes)
@@ -330,10 +343,12 @@ class VaultService:
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
             for n in notes:
                 path, stem = paths[n.id]
-                body = retarget_links(n.body, lambda t: stem_for.get(title_key(t)))
+                bom, crlf = layout_of(n.body)  # a note keeps its byte-order mark and line endings
+                body = retarget_links(plain_text(n.body), lambda t: stem_for.get(title_key(t)))
                 body = self._pictures_out(body, pictures)
                 aliases = [n.title] if stem != n.title else None
-                z.writestr(path, to_markdown(n, obsidian_body(body), aliases))
+                text = to_markdown(n, obsidian_body(body), aliases)
+                z.writestr(path, with_layout(text, bom, crlf).encode("utf-8"))
             for name, data in pictures.items():
                 z.writestr(f"attachments/{name}", data)
             z.writestr(
@@ -348,7 +363,7 @@ class VaultService:
                     else ""
                 ),
             )
-        return buf.getvalue()
+        return buf.getvalue(), locked
 
     def _pictures_out(self, body: str, pictures: dict[str, bytes]) -> str:
         """Stored picture links become ``attachments/<hash>.png``; the files go in the zip."""
@@ -452,6 +467,9 @@ class VaultService:
             if text is None:
                 result.errors.append(f"{path}: not text")
                 continue
+            bom = raw.startswith(codecs.BOM_UTF8)
+            crlf = text.count("\r\n")
+            crlf_style = crlf > 0 and crlf >= text.count("\n") - crlf
             text = text.replace("\r\n", "\n")
             meta, body = parse_markdown(text)
             fm = _FRONT.match(text)
@@ -547,6 +565,8 @@ class VaultService:
                     else None,
                     starred=starred,
                     note_date=note_date,
+                    bom=bom,
+                    crlf=crlf_style,
                 )
             )
         return entries
@@ -722,7 +742,8 @@ class VaultService:
     def _apply(self, e: _Entry, by_id: dict[str, Note], result: ImportResult) -> None:
         if e.action == "update" and e.note_id:
             current = by_id[e.note_id]
-            changes: dict[str, object] = {"title": e.title, "body": e.body, "kind": e.kind}
+            body = with_layout(e.body, e.bom, e.crlf)
+            changes: dict[str, object] = {"title": e.title, "body": body, "kind": e.kind}
             if e.tags:
                 changes["tags"] = sorted({*current.tags, *e.tags})
             if (
@@ -741,7 +762,8 @@ class VaultService:
             fields["note_date"] = e.note_date
         elif e.kind == NoteKind.JOURNAL:
             fields["kind"] = NoteKind.GENERAL  # one journal per day: keep it as a note
-        created = self._notes.create(title=e.final_title, body=e.body, **fields)
+        body = with_layout(e.body, e.bom, e.crlf)
+        created = self._notes.create(title=e.final_title, body=body, **fields)
         if e.starred:
             self._notes.star(created.id, True)
         by_id[created.id] = created

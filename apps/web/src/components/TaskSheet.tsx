@@ -32,6 +32,7 @@ import { DurationInput } from "./DurationPicker";
 import { ProjectOptions } from "./ProjectOptions";
 import { RepeatPicker } from "./RepeatPicker";
 import { DateField } from "./DateField";
+import { TimeField } from "./TimeField";
 import { Sheet, StatusDot } from "./primitives";
 import "../styles/planning.css";
 import { errorText } from "../lib/errors";
@@ -86,10 +87,6 @@ function TaskSheetContent({ task, onClose, onOpenTask }: { task: Task; onClose: 
   }, []);
 
   const save = (changes: Partial<Task>) => update.mutate({ id: task.id, changes });
-  const field = <K extends keyof Task>(k: K) => ({
-    defaultValue: (task[k] ?? "") as string | number,
-    key: `${k}-${String(task[k])}`,
-  });
 
   return (
     <>
@@ -187,24 +184,26 @@ function TaskSheetContent({ task, onClose, onOpenTask }: { task: Task; onClose: 
           {task.scheduled_date && task.status !== "done" && (
             <>
               <Label icon={CalendarRange} text="Start time" />
-              <input
-                type="time"
-                step={300}
-                className="input"
-                aria-label="Start time (timebox)"
-                {...field("timebox_start")}
-                onBlur={async (e) => {
-                  const v = e.target.value || null;
-                  if (v === (task.timebox_start ?? null)) return;
-                  try {
-                    const t = await api.timebox(task.id, task.scheduled_date!, v);
-                    qc.setQueryData<Task>(keys.task(t.id), t);
-                    invalidateTasks(qc);
-                  } catch (err) {
-                    toast.error((err as Error).message);
-                  }
-                }}
-              />
+              <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                <TimeField
+                  label="Start time (timebox)"
+                  value={task.timebox_start ?? ""}
+                  onChange={async (v) => {
+                    try {
+                      const t = await api.timebox(task.id, task.scheduled_date!, v || null);
+                      qc.setQueryData<Task>(keys.task(t.id), t);
+                      invalidateTasks(qc);
+                    } catch (err) {
+                      toast.error(errorText(err));
+                    }
+                  }}
+                />
+                {task.timebox_start && (
+                  <button className="btn sm ghost" onClick={() => void api.timebox(task.id, task.scheduled_date!, null).then((t) => (qc.setQueryData<Task>(keys.task(t.id), t), invalidateTasks(qc)), (err) => toast.error(errorText(err)))}>
+                    Clear
+                  </button>
+                )}
+              </div>
             </>
           )}
 
@@ -270,7 +269,7 @@ function TaskSheetContent({ task, onClose, onOpenTask }: { task: Task; onClose: 
           <Label icon={Hash} text="Tags" />
           <input className="input" placeholder="space separated" aria-label="Tags" value={ident.tags} onChange={(e) => setIdent({ ...ident, tags: e.target.value })} onBlur={autosave.flush} />
 
-          <Label icon={Repeat} text="Repeats" />
+          <Label icon={Repeat} text="Repeats" top />
           <RepeatPicker
             key={`repeat-${task.id}`}
             value={task.recurrence}
@@ -376,9 +375,9 @@ function TaskTextFields({ task }: { task: Task }) {
   );
 }
 
-function Label({ icon: Icon, text }: { icon: typeof Flag; text: string }) {
+function Label({ icon: Icon, text, top }: { icon: typeof Flag; text: string; top?: boolean }) {
   return (
-    <div className="p-label">
+    <div className="p-label" style={top ? { alignSelf: "start" } : undefined}>
       <Icon /> {text}
     </div>
   );

@@ -62,10 +62,15 @@ def create_note(body: NoteCreate, c: ContainerDep) -> NoteOut:
 @router.get("/api/notes/export.zip")
 def export_vault(c: ContainerDep) -> Response:
     """All notes as an Obsidian-compatible Markdown vault (zip)."""
+    data, locked = c.vault.export_zip_counted()
     return Response(
-        content=c.vault.export_zip(),
+        content=data,
         media_type="application/zip",
-        headers={"Content-Disposition": 'attachment; filename="personal-os-notes.zip"'},
+        headers={
+            "Content-Disposition": 'attachment; filename="personal-os-notes.zip"',
+            "X-Locked-Notes-Skipped": str(locked),  # locked notes stay encrypted: not in the zip
+            "Access-Control-Expose-Headers": "X-Locked-Notes-Skipped",
+        },
     )
 
 
@@ -208,9 +213,15 @@ def update_note(note_id: str, body: NoteUpdate, c: ContainerDep) -> NoteOut:
     snapshot = bool(changes.pop("snapshot", False))
     base_rev = changes.pop("base_rev", None)
     propagate = bool(changes.pop("propagate_links", True))
+    reason = changes.pop("reason", None)
     return NoteOut.model_validate(
         c.notes.update(
-            note_id, changes, force_snapshot=snapshot, base_rev=base_rev, propagate_links=propagate
+            note_id,
+            changes,
+            force_snapshot=snapshot,
+            base_rev=base_rev,
+            propagate_links=propagate,
+            reason=reason,
         )
     )
 

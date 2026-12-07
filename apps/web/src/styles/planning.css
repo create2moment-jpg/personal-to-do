@@ -148,7 +148,9 @@
 .bulk-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5714rem; padding: 0.5714rem 0.7143rem; margin-bottom: 0.7143rem; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface-2); position: sticky; top: 0; z-index: 2; }
 .bulk-bar .select { width: auto; }
 .bulk-due { display: inline-flex; align-items: center; gap: 0.4286rem; font-size: 0.9286rem; color: var(--text-2); }
-.bulk-due svg { width: 1rem; height: 1rem; }
+.bulk-due svg { width: 1rem; height: 1rem; flex: none; }
+@media (hover: none) { .shift-hint { display: none; } }
+@media (max-width: 600px) { .toolbar .search-input { flex: 1 1 100%; max-width: none; min-width: 12rem; } }
 .row-pick { display: flex; align-items: center; padding: 0 0.7143rem; cursor: pointer; }
 /* A selected row is marked with a square box on the left, never the round check of a done task */
 .list-row.selecting { grid-template-columns: auto minmax(0, 1fr); gap: 0; }
@@ -161,3 +163,25 @@
 /* Quick capture: create the project a +hint names */
 .capture-newproject { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 0.5714rem; margin-top: 0.5714rem; font-size: 0.8929rem; }
 .capture-newproject svg { width: 0.9286rem; height: 0.9286rem; }
+
+/* Week: the Backlog tray is a side rail on wide screens (above the sprint lane otherwise) */
+.week-side .week-day.lane { min-height: 0; }
+.week-day.lane.slim { padding: 0.4286rem 0.7143rem; }
+.slim-lane { display: flex; align-items: center; gap: 0.5714rem; font-size: 0.8929rem; }
+.slim-lane > span { flex: 1; min-width: 0; }
+@media (min-width: 1280px) {
+  :root .week-layout { grid-template-columns: minmax(0, 1fr) 15.5rem; }
+  :root .week-grid { grid-template-columns: repeat(7, minmax(8.5rem, 1fr)); }
+  .week-side { position: sticky; top: 0.7143rem; max-height: calc(100vh - 1.4286rem); overflow-y: auto; }
+  .week-side .week-day.lane.backlog-lane { max-height: none; flex: 1 1 auto; min-height: 0; }
+}
+/* "Plan for…" day menu on a card */
+.task-card .plan-for { position: absolute; top: 0.4286rem; right: 0.4286rem; width: auto; max-width: 6.5rem; height: 1.7143rem; padding: 0 0.4286rem; font-size: 0.7857rem; opacity: 0; transition: opacity 0.12s; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text-2); }
+.task-card:hover .plan-for, .task-card:focus-within .plan-for { opacity: 1; }
+@media (hover: none) { .task-card .plan-for { position: static; opacity: 1; align-self: flex-start; } }
+
+/* Short screens: the sidebar footer (and the demo banner) must not sit on top of the nav items */
+@media (max-height: 820px) {
+  :root .sidebar-foot { position: static; }
+  .demo-badge { padding: 0.2857rem 0.5714rem; font-size: 0.7857rem; }
+}

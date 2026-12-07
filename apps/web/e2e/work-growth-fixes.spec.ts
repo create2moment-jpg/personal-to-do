@@ -329,3 +329,101 @@ test("the Assistant says what it checked: sources cited, never verified", async 
   await expect(answer.locator(".grounding")).not.toContainText(/verified|supported|All sentences/);
   await expect(answer.locator(".grounding svg.lucide-circle-check-big, .grounding svg.lucide-check-circle-2")).toHaveCount(0); // no green tick
 });
+
+test("the Assistant counts only the sentences that cite for themselves", async ({ page }) => {
+  // "Priya approved… Marcus resigned… You last met Priya on 3 December [2]." — one citation, three sentences
+  const sentences = [
+    { text: "Priya approved your promotion. ", cites: [], status: "uncited", reason: "No source cited", evidence: [] },
+    { text: "Marcus resigned last week. ", cites: [], status: "uncited", reason: "No source cited", evidence: [] },
+    { text: "You last met Priya on 3 December [2].", cites: [2], status: "cited", reason: "", evidence: [[2, "With Priya."]], derived: ["125% − 100% = 25%"] },
+  ];
+  await page.route("**/api/assistant/ask", (route) =>
+    route.fulfill({
+      json: {
+        question: "Did I meet Priya?",
+        text: sentences.map((s) => s.text).join(""),
+        sources: [1, 2].map((n) => ({ kind: "note", id: `n${n}`, title: `Source ${n}`, text: "With Priya.", link: "notes", n, via: ["keyword"] })),
+        cited: [2],
+        invalid: [],
+        model: "test",
+        semantic: false,
+        sentences,
+        factual: 3,
+        cited_sentences: 1,
+        uncited: 2,
+        invalid_citations: 0,
+        number_missing: 0,
+        attention: 2,
+        shared: 0,
+      },
+    }),
+  );
+  await open(page, "ai");
+  await page.getByLabel("Ask the assistant").fill("Did I meet Priya?");
+  await page.getByRole("button", { name: "Ask", exact: true }).click();
+  const answer = page.getByRole("article", { name: /Answer: Did I meet Priya/ });
+  await expect(answer.locator(".grounding")).toContainText("Sources cited for 1 of 3 sentences");
+  await expect(answer.locator(".grounding")).toContainText("2 sentences need attention");
+  await expect(answer.locator(".sent-flag")).toHaveCount(2); // both uncited claims are highlighted
+  await answer.locator(".answer-evidence summary").click();
+  await expect(answer.locator(".answer-evidence")).toContainText("Worked out from the sources: 125% − 100% = 25%");
+});
+
+test("an interrupted restore is announced, and the folder that holds real data offers Put back", async ({ page }) => {
+  const notice = "A restore was interrupted — your previous data was put back.";
+  await page.route("**/api/health", async (route) => {
+    const res = await route.fetch();
+    await route.fulfill({ response: res, json: { ...(await res.json()), restore_notice: notice } });
+  });
+  await page.route("**/api/backup", async (route) => {
+    if (route.request().method() !== "GET") return route.continue();
+    const res = await route.fetch();
+    const body = await res.json();
+    await route.fulfill({
+      response: res,
+      json: {
+        ...body,
+        restore_notice: { outcome: "rolled_back", message: notice, kept: null },
+        previous_copies: [{ name: "data.pre-restore-20261206T215632Z", path: "/tmp/data.pre-restore-20261206T215632Z", size: 5_000_000 }],
+      },
+    });
+  });
+  await open(page, "settings");
+  await expect(page.locator(".conn-banner")).toContainText(notice);
+  const section = page.getByRole("region", { name: "Backup and restore" });
+  await expect(section).toContainText("may hold your real data");
+  await expect(section.getByRole("button", { name: /^Put back / })).toBeVisible();
+  await expect(section.getByRole("button", { name: /^Delete / })).toBeVisible();
+  await section.getByRole("button", { name: /^Put back / }).click();
+  const dialog = page.getByRole("dialog", { name: "Put this data back?" });
+  await expect(dialog).toContainText("backed up first");
+  await dialog.getByRole("button", { name: "Cancel" }).click(); // the e2e workspace is shared: don't swap it
+  await page.locator(".conn-banner").getByRole("button", { name: "Dismiss" }).click();
+  await expect(page.locator(".conn-banner")).toHaveCount(0);
+});
+
+test("a draft with a flagged number gets a warning toast, and the doubt stays after Use", async ({ page }) => {
+  await page.route("**/api/reviews/*/draft", (route) =>
+    route.fulfill({
+      json: {
+        sections: { highlights: ["Meetings took 92% of working time [M1]", "Work took 25% longer [S1]"], challenges: [], learnings: [], next_focus: [] },
+        dropped: [],
+        model: "test",
+        template: "t",
+        sources: { M1: "14h 30m of 189h (8%)", S1: "125% of the estimate" },
+        flags: { "Meetings took 92% of working time [M1]": "Number not found in the source: 92%" },
+        derived: { "Work took 25% longer [S1]": "125% − 100% = 25%" },
+      },
+    }),
+  );
+  await open(page, "reviews");
+  const draft = page.getByRole("button", { name: /Draft with AI/ }).first();
+  if (!(await draft.isVisible().catch(() => false))) test.skip(true, "no review is open in this workspace");
+  await draft.click();
+  const toast = page.locator("[data-sonner-toast]", { hasText: "Draft ready" });
+  await expect(toast).toContainText("1 has a number not found in the source");
+  await expect(toast.locator("svg.lucide-circle-check, svg.lucide-circle-check-big")).toHaveCount(0); // not a success toast
+  await expect(page.getByText("Derived: 125% − 100% = 25%")).toBeVisible();
+  await page.getByRole("button", { name: "Use", exact: true }).first().click();
+  await expect(page.getByRole("note")).toContainText("a number not found in the source");
+});

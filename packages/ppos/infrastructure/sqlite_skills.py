@@ -74,8 +74,8 @@ class SqliteSkillRepository:
     def snapshot(self, skill_id: str) -> dict[str, Any] | None:
         return capture(self._c, "skills", skill_id)
 
-    def reinstate(self, snap: dict[str, Any]) -> None:
-        reinstate(self._c, snap)
+    def reinstate(self, snap: dict[str, Any]) -> list[str]:
+        return reinstate(self._c, snap)
 
     def max_position(self) -> float:
         return float(self._c.execute("SELECT COALESCE(MAX(position), 0) FROM skills").fetchone()[0])

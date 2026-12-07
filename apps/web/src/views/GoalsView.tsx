@@ -7,6 +7,7 @@ import { ConfirmDialog } from "../components/ConfirmDialog";
 import { TaskCard } from "../components/TaskCard";
 import { Dialog, EmptyState } from "../components/primitives";
 import { api } from "../lib/api";
+import { skippedNote } from "../lib/undoNote";
 import { celebrate } from "../lib/celebrate";
 import { dropProps } from "../lib/drop";
 import { invalidateTasks, useProjects } from "../lib/queries";
@@ -420,7 +421,7 @@ function GoalDialog({ state, year, all, onClose }: { state: { goal?: Goal; paren
         description: "Its tasks and sub-goals are kept.",
         action: {
           label: "Undo",
-          onClick: () => void api.undoDeleteGoal(undo).then(() => invalidate(qc)).catch((e: Error) => toast.error(e.message)),
+          onClick: () => void api.undoDeleteGoal(undo).then((r) => { invalidate(qc); skippedNote(r); }).catch((e: Error) => toast.error(e.message)),
         },
       });
     } catch (e) {

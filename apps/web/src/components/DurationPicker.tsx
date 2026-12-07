@@ -30,7 +30,7 @@ export function DurationChip({ task }: { task: Task }) {
         type="button"
         className={cx("duration-chip", est === null && "unset")}
         aria-label={est === null ? `Set time for ${task.title}` : `Time for ${task.title}: ${formatMinutes(est)} — change`}
-        title={est === null ? `No estimate — counts as ${formatMinutes(fallback)} in capacity. Click to set.` : "Estimate — click to change"}
+        title={est === null ? `No estimate — counts as ${formatMinutes(fallback)} (the default) in capacity. Click to set.` : "Estimate — click to change"}
         aria-expanded={open}
         {...stop}
         onClick={(e) => {
@@ -40,7 +40,7 @@ export function DurationChip({ task }: { task: Task }) {
         onKeyDown={(e) => e.stopPropagation()}
       >
         <Clock />
-        {est === null ? "+ time" : (
+        {est === null ? `~${formatMinutes(fallback)}` : (
           <>
             {task.actual_minutes > 0 ? `${formatMinutes(task.actual_minutes)} / ` : ""}
             {formatMinutes(est)}

@@ -71,6 +71,7 @@ import type {
   Today,
 } from "./types";
 import type { BoardItem, BoardMeta, CardRef } from "./board";
+import type { ChangesResult } from "./boardSync";
 import type { LockStatus } from "./lock";
 import { friendlyMessage } from "./errors";
 
@@ -236,7 +237,7 @@ export const api = {
   linkMention: (noteId: string, sourceId: string) => request<Note>("POST", `/api/notes/${noteId}/link-mention`, { source_id: sourceId }),
   noteFromTemplate: (templateId: string, title = "") => request<Note>("POST", "/api/notes/from-template", { template_id: templateId, title }),
   /** `base_rev` is the revision the edit is based on (a stale one is refused with 409); `snapshot` closes the version window. */
-  updateNote: (id: string, changes: Partial<Note> & { snapshot?: boolean; base_rev?: number | null }, keepalive = false) =>
+  updateNote: (id: string, changes: Partial<Note> & { snapshot?: boolean; base_rev?: number | null; reason?: string }, keepalive = false) =>
     request<Note>("PATCH", `/api/notes/${id}`, changes, keepalive),
   /** Moves the note to the trash (30 days). `ifEmpty`: only while it is still empty and untitled. */
   deleteNote: (id: string, ifEmpty = false) => request<void>("DELETE", `/api/notes/${id}${ifEmpty ? "?if_empty=true" : ""}`),
@@ -277,7 +278,7 @@ export const api = {
   updateWeek: (day: string, changes: Partial<WeeklyPlan> & { complete_review?: boolean }) =>
     request<WeeklyPlan>("PATCH", `/api/weeks/${day}`, changes),
   weekReview: (day: string) => request<WeekReview>("GET", `/api/weeks/${day}/review`),
-  rollOverWeek: (day: string) => request<{ moved: number; kept_times: number; cleared_times: number }>("POST", `/api/weeks/${day}/roll-over`),
+  rollOverWeek: (day: string) => request<{ moved: number; kept_times: number; cleared_times: number; past_due: number; spread: number }>("POST", `/api/weeks/${day}/roll-over`),
 
   meetings: (start: string, end: string) => request<Meeting[]>("GET", `/api/meetings${qs({ start, end })}`),
   logCall: (data: { title?: string; people: string[]; topic?: string | null; start_at: string; minutes: number; note?: string; rating?: number | null; kind?: "call" | "meeting" }) =>
@@ -316,7 +317,7 @@ export const api = {
     request<Page>("POST", `/api/book-nodes/${id}/move`, { parent_id, position }),
   deleteNode: (id: string) => request<void>("DELETE", `/api/book-nodes/${id}`),
   pageVersions: (id: string) => request<PromptVersion[]>("GET", `/api/book-nodes/${id}/versions`),
-  snapshotPage: (id: string) => request<PromptVersion>("POST", `/api/book-nodes/${id}/snapshot`),
+  snapshotPage: (id: string, note = "") => request<PromptVersion>("POST", `/api/book-nodes/${id}/snapshot${note ? `?note=${encodeURIComponent(note)}` : ""}`),
   restorePage: (id: string, v: number) => request<Page>("POST", `/api/book-nodes/${id}/versions/${v}/restore`),
   usePage: (id: string, values: Record<string, string>, body?: string) =>
     request<{ text: string }>("POST", `/api/book-nodes/${id}/use`, { values, body }),
@@ -334,6 +335,8 @@ export const api = {
   backUpNow: (passphrase?: string) => request<BackupStatus & { created: string }>("POST", "/api/backup", { passphrase: passphrase || null }),
   setAutoBackup: (enabled: boolean, keep: number, confirm_prune = false) => request<BackupStatus>("PUT", "/api/backup/auto", { enabled, keep, confirm_prune }),
   deletePreviousCopy: (name: string) => request<BackupStatus>("DELETE", `/api/backup/previous/${encodeURIComponent(name)}`),
+  putBackPreviousCopy: (name: string) => request<RestoreResult>("POST", `/api/backup/previous/${encodeURIComponent(name)}/put-back`, { confirm: true }),
+  dismissRestoreNotice: () => request<BackupStatus>("DELETE", "/api/backup/notice"),
   restoreBackup: (name: string, passphrase?: string) => request<RestoreResult>("POST", "/api/backup/restore", { name, passphrase: passphrase || null, confirm: true }),
   restoreUpload: async (file: File, passphrase?: string) => {
     const res = await fetch("/api/backup/restore-upload", { method: "POST", body: file, headers: { "X-Confirm-Restore": "yes", ...(passphrase ? { "X-Backup-Passphrase": passphrase } : {}) } });
@@ -356,8 +359,8 @@ export const api = {
   board: (id: string) => request<{ board: BoardMeta; items: BoardItem[]; refs: Record<string, CardRef> }>("GET", `/api/boards/${id}`),
   updateBoard: (id: string, changes: { title?: string; emoji?: string | null; viewport?: { x: number; y: number; zoom: number } }) => request<BoardMeta>("PATCH", `/api/boards/${id}`, changes),
   deleteBoard: (id: string) => request<void>("DELETE", `/api/boards/${id}`),
-  boardChanges: async (id: string, upserts: Record<string, unknown>[], deletes: string[]) => {
-    const res = await fetch(`/api/boards/${id}/changes`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ upserts, deletes }) });
+  boardChanges: async (id: string, upserts: Record<string, unknown>[], deletes: string[], deleteBases: Record<string, string> = {}) => {
+    const res = await fetch(`/api/boards/${id}/changes`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ upserts, deletes, delete_bases: deleteBases }) });
     if (res.status === 409) {
       const data = (await res.json().catch(() => ({}))) as { detail?: string; conflicts?: { id: string; current: BoardItem }[] };
       throw Object.assign(new ApiError(409, data.detail ?? "this board changed elsewhere"), { conflicts: data.conflicts });
@@ -367,7 +370,7 @@ export const api = {
       if (res.status === 423) window.dispatchEvent(new CustomEvent("ppos-unlock-ask", { detail: err.message }));
       throw err;
     }
-    return (await res.json()) as { version: number; revisions: Record<string, string>; dropped: string[]; rejected: { id: string; reason: string }[] };
+    return (await res.json()) as ChangesResult;
   },
   boardRevision: (id: string) => request<{ version: number; updated_at: string }>("GET", `/api/boards/${id}/revision`),
   importBoard: async (file: File) => {
@@ -464,7 +467,7 @@ export const api = {
     request<Skill>("POST", "/api/skills", body),
   updateSkill: (id: string, changes: Partial<Pick<Skill, "name" | "category" | "description" | "target_level">>) => request<Skill>("PATCH", `/api/skills/${id}`, changes),
   deleteSkill: (id: string) => request<{ undo: string }>("DELETE", `/api/skills/${id}`),
-  undoDeleteSkill: (token: string) => request<unknown>("POST", `/api/skills/undo-delete/${token}`),
+  undoDeleteSkill: (token: string) => request<{ skipped?: string[] }>("POST", `/api/skills/undo-delete/${token}`),
   rateSkill: (id: string, level: number, note = "") => request<unknown>("POST", `/api/skills/${id}/ratings`, { level, note }),
   skillSuggestions: (id: string) => request<EvidenceSuggestion[]>("GET", `/api/skills/${id}/suggestions`),
   linkSkillEvidence: (id: string, factId: string, on = true) =>
@@ -475,7 +478,7 @@ export const api = {
   createGoal: (body: Partial<Goal> & { title: string; horizon: GoalHorizon }) => request<Goal>("POST", "/api/goals", body),
   updateGoal: (id: string, changes: Partial<Goal>) => request<Goal>("PATCH", `/api/goals/${id}`, changes),
   deleteGoal: (id: string) => request<{ undo: string }>("DELETE", `/api/goals/${id}`),
-  undoDeleteGoal: (token: string) => request<unknown>("POST", `/api/goals/undo-delete/${token}`),
+  undoDeleteGoal: (token: string) => request<{ skipped?: string[] }>("POST", `/api/goals/undo-delete/${token}`),
   goalTasks: (id: string) => request<Task[]>("GET", `/api/goals/${id}/tasks`),
   addGoalTask: (id: string, title: string, estimate_minutes: number | null) => request<Task>("POST", `/api/goals/${id}/tasks`, { title, estimate_minutes }),
   linkGoal: (id: string, kind: "expectation" | "project", otherId: string, on = true) =>
@@ -483,7 +486,7 @@ export const api = {
   addExpectation: (body: { level: string; text: string; competency?: string | null }) => request<Expectation>("POST", "/api/career/expectations", body),
   updateExpectation: (id: string, changes: { level?: string; text?: string; competency?: string }) => request<Expectation>("PATCH", `/api/career/expectations/${id}`, changes),
   deleteExpectation: (id: string) => request<{ undo: string }>("DELETE", `/api/career/expectations/${id}`),
-  undoDeleteExpectation: (token: string) => request<unknown>("POST", `/api/career/expectations/undo-delete/${token}`),
+  undoDeleteExpectation: (token: string) => request<{ skipped?: string[] }>("POST", `/api/career/expectations/undo-delete/${token}`),
   evidenceSuggestions: (id: string) => request<EvidenceSuggestion[]>("GET", `/api/career/expectations/${id}/suggestions`),
   linkEvidence: (id: string, factId: string) => request<{ id: string; origin: string }>("POST", `/api/career/expectations/${id}/evidence`, { fact_id: factId }),
   unlinkEvidence: (id: string, factId: string) => request<void>("DELETE", `/api/career/expectations/${id}/evidence/${factId}`),
@@ -491,7 +494,7 @@ export const api = {
 
   capture: (text: string) => request<CaptureResult>("POST", "/api/capture", { text }),
   /** Read day/time phrases with the capture grammar: one answer per text (null: not a date). */
-  parseDates: (texts: string[]) => request<{ results: ({ day: string | null; start_time: string | null } | null)[] }>("POST", "/api/dates/parse", { texts }),
+  parseDates: (texts: string[]) => request<{ results: ({ day: string | null; start_time: string | null; deadline?: boolean } | null)[] }>("POST", "/api/dates/parse", { texts }),
   capturePreview: (text: string) => request<CapturePreview>("POST", "/api/capture/preview", { text }),
   health: () => request<Health>("GET", "/api/health"),
   updateProject: (id: string, changes: Partial<Project>) => request<Project>("PATCH", `/api/projects/${id}`, changes),

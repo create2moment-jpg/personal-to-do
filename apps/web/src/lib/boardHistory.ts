@@ -1,7 +1,7 @@
 /** Undo and redo for a board (no React): each step stores only the items this editor changed, as before/after copies.
  *  Applying a step works field by field and skips fields somebody else changed since, so undo never reverts other
  *  tabs' work and never deletes items another tab created. */
-import { FIELDS } from "./boardSync";
+import { FIELDS, mergeTableText, type Guard } from "./boardSync";
 import type { BoardItem } from "./board";
 
 /** `null` = the item did not exist (before: it was created by the step; after: it was deleted by it). */
@@ -75,6 +75,20 @@ export interface Applied {
   changed: boolean;
   /** Items the step wanted to change but somebody else had changed or removed since. */
   skipped: number;
+  /** For each item the step changed: what it expects to find on the server (this screen may be older than the server). */
+  guards: Map<string, Guard>;
+}
+
+/** The style keys a step changed, with the values on each side (votes are a difference, not a value to check). */
+function styleKeys(from: Record<string, unknown>, to: Record<string, unknown>) {
+  const expect: Record<string, unknown> = {};
+  const set: Record<string, unknown> = {};
+  for (const key of new Set([...Object.keys(from), ...Object.keys(to)])) {
+    if (key === "votes" || same(from[key], to[key])) continue;
+    expect[key] = from[key];
+    set[key] = to[key];
+  }
+  return { expect, to: set };
 }
 
 /** Undo (`dir` "undo": back to `before`) or redo a step on top of the current items. */
@@ -84,6 +98,7 @@ export function applyStep(current: BoardItem[], step: Step, dir: "undo" | "redo"
   const byId = new Map(current.map((i) => [i.id, i]));
   let changed = false;
   let skipped = 0;
+  const guards = new Map<string, Guard>();
   for (const id of Object.keys(to)) {
     const f = from[id] ?? null;
     const t = to[id] ?? null;
@@ -109,6 +124,7 @@ export function applyStep(current: BoardItem[], step: Step, dir: "undo" | "redo"
       const next: BoardItem = { ...cur };
       let hit = false;
       let miss = false;
+      const guard: Guard = {};
       for (const k of FIELDS) {
         if (same(f[k], t[k])) continue;
         if (k === "style") {
@@ -117,11 +133,22 @@ export function applyStep(current: BoardItem[], step: Step, dir: "undo" | "redo"
             next.style = style as BoardItem["style"];
             hit = true;
           }
+          const keys = styleKeys((f.style ?? {}) as Record<string, unknown>, (t.style ?? {}) as Record<string, unknown>);
+          if (Object.keys(keys.expect).length) guard.style = { expect: keys.expect, to: keys.to };
         } else if (same(cur[k], f[k])) {
           (next as unknown as Record<string, unknown>)[k] = t[k];
           hit = true;
+          if (!(k === "text" && cur.kind === "table")) guard[k] = { expect: f[k], to: t[k] }; // a table's cells are merged cell by cell
+        } else if (k === "text" && cur.kind === "table" && typeof f.text === "string" && typeof t.text === "string" && typeof cur.text === "string") {
+          // another cell of this table changed since: only the cells this step changed are set back
+          const merged = mergeTableText(f.text, cur.text, t.text);
+          if (merged !== null && merged !== cur.text) {
+            next.text = merged;
+            hit = true;
+          } else if (merged === null) miss = true;
         } else miss = true; // changed elsewhere since: that value stays
       }
+      if (hit && Object.keys(guard).length) guards.set(id, guard);
       if (miss) skipped++;
       if (hit) {
         byId.set(id, next);
@@ -133,5 +160,5 @@ export function applyStep(current: BoardItem[], step: Step, dir: "undo" | "redo"
   const kept = current.filter((i) => byId.has(i.id)).map((i) => byId.get(i.id)!);
   const added = [...byId.values()].filter((i) => !order.has(i.id));
   const items = [...kept, ...added];
-  return { items, changed, skipped };
+  return { items, changed, skipped, guards };
 }
