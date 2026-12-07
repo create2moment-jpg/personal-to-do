@@ -20,6 +20,9 @@ export function RepeatPicker({ value, anchorDay, onChange }: { value: string | n
   const [preset, setPreset] = useState<Preset>(presetOf(current));
   const [custom, setCustom] = useState<Repeat>(current ?? { freq: "weekly", interval: 1, days: anchorDay !== null ? [anchorDay] : [] });
 
+  const [dayDraft, setDayDraft] = useState(() => (current?.monthDay ? String(current.monthDay) : ""));
+  const dayBad = dayDraft !== "" && !(Number.isInteger(Number(dayDraft)) && Number(dayDraft) >= 1 && Number(dayDraft) <= 31);
+
   const pick = (p: Preset) => {
     setPreset(p);
     const day = anchorDay !== null ? [anchorDay] : [];
@@ -59,7 +62,7 @@ export function RepeatPicker({ value, anchorDay, onChange }: { value: string | n
           <label className="inline-field">
             Every
             <input className="input" type="number" min={1} max={52} value={custom.interval} aria-label="Repeat every" onChange={(e) => setC({ ...custom, interval: Math.max(1, Number(e.target.value) || 1) })} />
-            <select className="select" value={custom.freq} aria-label="Repeat unit" onChange={(e) => setC({ ...custom, freq: e.target.value as Repeat["freq"], days: e.target.value === "weekly" ? custom.days : [], monthDay: e.target.value === "monthly" ? custom.monthDay : undefined })}>
+            <select className="select" value={custom.freq} aria-label="Repeat unit" onChange={(e) => (e.target.value !== "monthly" && setDayDraft(""), setC({ ...custom, freq: e.target.value as Repeat["freq"], days: e.target.value === "weekly" ? custom.days : [], monthDay: e.target.value === "monthly" ? custom.monthDay : undefined }))}>
               <option value="daily">day(s)</option>
               <option value="weekly">week(s)</option>
               <option value="monthly">month(s)</option>
@@ -74,14 +77,24 @@ export function RepeatPicker({ value, anchorDay, onChange }: { value: string | n
                 min={1}
                 max={31}
                 placeholder="any"
-                value={custom.monthDay ?? ""}
+                value={dayDraft}
                 aria-label="Day of the month"
+                aria-invalid={dayBad || undefined}
                 title="Day of the month (29-31 fall on the last day of shorter months). Empty: the same date each month."
                 onChange={(e) => {
-                  const n = Math.round(Number(e.target.value));
-                  setC({ ...custom, monthDay: e.target.value && n >= 1 && n <= 31 ? n : undefined });
+                  const raw = e.target.value;
+                  setDayDraft(raw);
+                  const n = Number(raw);
+                  // 0, 32, 1.5 are not days: say so (below) and keep the last good day instead of silently dropping it
+                  if (raw === "") setC({ ...custom, monthDay: undefined });
+                  else if (Number.isInteger(n) && n >= 1 && n <= 31) setC({ ...custom, monthDay: n });
                 }}
               />
+              {dayBad && (
+                <span role="alert" className="field-error">
+                  Day 1–31
+                </span>
+              )}
             </label>
           )}
           {custom.freq === "weekly" && (

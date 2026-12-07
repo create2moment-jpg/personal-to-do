@@ -55,6 +55,9 @@ class Task:
     goal_id: str | None = None
     deleted_at: datetime | None = None  # in the trash since (restorable for 30 days)
     timebox_start: str | None = None  # "HH:MM" local start on scheduled_date (timeboxing)
+    # The occurrence date the repeat rule itself produced. Moving or re-planning the task never
+    # changes it, so the next occurrence keeps the rule's cadence and (bi)weekly phase.
+    repeat_anchor: date | None = None
 
     def __post_init__(self) -> None:
         self.title = normalize_title(self.title)

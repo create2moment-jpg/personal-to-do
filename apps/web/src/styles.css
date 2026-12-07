@@ -517,7 +517,7 @@ h1, h2, h3, h4 { margin: 0; letter-spacing: -0.02em; }
 .empty h4 { color: var(--text); font-size: 1.0357rem; font-weight: 600; }
 .empty p { margin: 0; font-size: 0.9286rem; max-width: 24.2857rem; }
 .soon-hero { position: relative; overflow: hidden; padding: 2.5714rem; border-radius: var(--radius-xl); border: 1px solid var(--border); background: radial-gradient(85.7143rem 21.4286rem at 0% 0%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 60%), var(--surface); }
-.soon-hero h2 { font-size: 2rem; font-weight: 700; letter-spacing: -0.035em; margin-top: 1rem; }
+.soon-hero h1, .soon-hero h2 { font-size: 2rem; font-weight: 700; letter-spacing: -0.035em; margin-top: 1rem; }
 .soon-hero p { color: var(--text-2); max-width: 44.2857rem; font-size: 1.0714rem; margin: 0.7143rem 0 0; }
 .soon-features { display: grid; grid-template-columns: repeat(auto-fill, minmax(17.1429rem, 1fr)); gap: 0.8571rem; margin-top: 1.2857rem; }
 .soon-feature { padding: 1.1429rem; }
@@ -1526,3 +1526,23 @@ svg.starred { color: var(--yellow, #e3a008); fill: currentColor; }
   .notes-layout[data-pane] .editor-top { padding-left: 0.8571rem; padding-right: 0.8571rem; }
   .notes-layout[data-pane] .doc { padding-left: 1.1429rem; padding-right: 1.1429rem; }
 }
+
+/* N3: borderless inputs that hide the browser outline must still show where the keyboard is (WCAG 2.4.7).
+   Each rule is more specific than the "outline: none" it overrides, and shows only for keyboard focus. */
+.add-row input:focus-visible,
+.dep-add input:focus-visible,
+.objective-input:focus-visible,
+.capacity-input:focus-visible,
+.page-sheet .page-title:focus-visible,
+.page-sheet textarea:focus-visible,
+.doc-title:focus-visible,
+.sheet-title:focus-visible,
+.capture-input:focus-visible,
+.people-input input:focus-visible,
+.ask-input:focus-visible,
+.b-find-input:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 70%, transparent);
+  outline-offset: 2px;
+  border-radius: var(--radius-xs);
+}
+.objective-input:focus-visible { border-bottom-color: var(--accent); }

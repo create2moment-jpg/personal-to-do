@@ -124,15 +124,50 @@ describe("Backspace and Delete next to a raw block", () => {
     expect(md(e).trimEnd()).toBe(TABLE);
   });
 
-  it("typing while the block is selected does nothing; Escape moves on to the next paragraph", () => {
+  it("typing over a selected block never replaces it and never drops the text: it goes into a new paragraph after it", () => {
     const e = open(SRC);
     e.commands.setTextSelection(outroStart(e));
     press(e, "Backspace");
+    expect(e.state.selection).toBeInstanceOf(NodeSelection);
     expect(press(e, "x")).toBe(true);
-    expect(e.view.someProp("handleTextInput", (f) => f(e.view, 0, 0, "x", () => null as never))).toBe(true);
-    expect(md(e)).toContain("three");
+    expect(e.state.selection).toBeInstanceOf(TextSelection);
+    e.commands.insertContent("yz"); // the cursor is after the typed letter, in the new paragraph
+    expect(md(e)).toContain("three |\n\nxyz\n\n");
+    expect(md(e)).toContain("| 1 | 2 | three |"); // the block is as it was
+  });
+
+  it("text input over a selected block (composition, mobile keyboards) takes the same way", () => {
+    const e = open(TABLE);
+    e.commands.focus("end");
+    press(e, "Backspace");
+    expect(e.view.someProp("handleTextInput", (f) => f(e.view, 0, 0, "héllo", () => null as never))).toBe(true);
+    expect(md(e).trimEnd()).toBe(`${TABLE}\n\nhéllo`);
+  });
+
+  it("Escape moves on to the next paragraph", () => {
+    const e = open(SRC);
+    e.commands.setTextSelection(outroStart(e));
+    press(e, "Backspace");
     press(e, "Escape");
     expect(e.state.selection).toBeInstanceOf(TextSelection);
+  });
+
+  it("Ctrl+End and Ctrl+Home go to the lines beside a note's first and last raw blocks, never select the block", () => {
+    const e = open(TABLE);
+    const key = (k: string) => e.view.someProp("handleKeyDown", (f) => f(e.view, new KeyboardEvent("keydown", { key: k, ctrlKey: true, bubbles: true, cancelable: true })));
+    e.commands.setTextSelection(1);
+    expect(key("End")).toBe(true);
+    expect(e.state.selection).toBeInstanceOf(TextSelection);
+    expect(e.state.selection.from).toBe(e.state.doc.content.size - 1);
+    expect(key("Home")).toBe(true);
+    expect(e.state.selection.from).toBe(1);
+  });
+
+  it("a paragraph that starts with a space is a paragraph, not a block kept as written", () => {
+    const e = open("Intro.\n\n B013 B014\n\n   three spaces\n\nOutro.");
+    expect(names(e)).toEqual(["paragraph", "paragraph", "paragraph", "paragraph"]);
+    expect(guardMarkdown(" B013").includes("ppos-raw")).toBe(false);
+    expect(guardMarkdown("a\n\n    four spaces is code").includes("ppos-raw")).toBe(true); // that one is indented code: still kept as written
   });
 });
 
@@ -347,15 +382,26 @@ describe("a selected raw block is never replaced or removed in one gesture", () 
     expect(e.state.doc.children.map((n) => n.type.name)).toEqual(["paragraph", "rawMarkdown", "paragraph"]);
   });
 
-  it("Enter opens the source; Shift+Enter and Escape give an editable line, between two raw blocks too", () => {
+  it("Enter gives a new line after the block (the source opens with F2); Shift+Enter and Escape too, between two raw blocks as well", () => {
     const two = `${TABLE}\n\n${TABLE.replace("three", "four")}`;
     const e = open(two);
     chooseBlock(e);
     const opened: string[] = [];
     e.view.dom.querySelector(".raw-md")!.addEventListener("ppos-raw-edit", () => opened.push("edit"));
-    expect(press(e, "Enter")).toBe(true);
+    expect(press(e, "F2")).toBe(true);
     expect(opened).toEqual(["edit"]);
     expect(e.view.dom.querySelector<HTMLTextAreaElement>(".raw-md textarea")!.hidden).toBe(false);
+    chooseBlock(e);
+    opened.length = 0;
+    expect(press(e, "Enter")).toBe(true);
+    expect(opened).toEqual([]); // Enter does not open the source
+    expect(e.state.selection).toBeInstanceOf(TextSelection);
+    e.commands.insertContent("typed");
+    expect(md(e)).toContain("three |\n\ntyped\n\n| a | b |"); // not in a table row
+  });
+
+  it("Shift+Enter gives an editable line between two raw blocks", () => {
+    const e = open(`${TABLE}\n\n${TABLE.replace("three", "four")}`);
     chooseBlock(e);
     const shift = new KeyboardEvent("keydown", { key: "Enter", shiftKey: true, bubbles: true, cancelable: true });
     e.view.someProp("handleKeyDown", (f) => f(e.view, shift));
@@ -371,6 +417,42 @@ describe("a selected raw block is never replaced or removed in one gesture", () 
     expect(dom.querySelector(".raw-md-why")?.textContent).toMatch(/because row 1 of its table has 3 cells and the header has 2/);
     dom.querySelector(".raw-md-preview")!.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true }));
     expect(dom.querySelector<HTMLTextAreaElement>(".raw-md textarea")!.hidden).toBe(false);
+  });
+
+  it("Escape in the source field leaves it: the field closes, the block is selected, and Enter then starts a new line", () => {
+    const e = open(SRC5);
+    const dom = e.view.dom;
+    dom.querySelector(".raw-md-preview")!.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true }));
+    const ta = dom.querySelector<HTMLTextAreaElement>(".raw-md textarea")!;
+    ta.focus();
+    ta.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    expect(ta.hidden).toBe(true);
+    expect(e.state.selection).toBeInstanceOf(NodeSelection);
+    expect(press(e, "Enter")).toBe(true);
+    e.commands.insertContent("after");
+    expect(md(e)).toContain("three |\n\nafter");
+  });
+
+  it("a change from elsewhere never overwrites the source field the cursor is in; what is typed there goes back into the note", async () => {
+    const e = open(SRC5);
+    const dom = e.view.dom;
+    dom.querySelector(".raw-md-preview")!.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true }));
+    const ta = dom.querySelector<HTMLTextAreaElement>(".raw-md textarea")!;
+    ta.focus();
+    ta.value = `${ta.value} mine `;
+    ta.dispatchEvent(new Event("input", { bubbles: true }));
+    const at = (() => {
+      let p = -1;
+      e.state.doc.descendants((n, pos) => {
+        if (n.type.name === "rawMarkdown") p = pos;
+      });
+      return p;
+    })();
+    e.view.dispatch(e.state.tr.setNodeMarkup(at, undefined, { raw: "| a | b |\n|---|---|\n| 1 | 2 | from the other tab |" }).setMeta("addToHistory", false));
+    expect(ta.value.endsWith(" mine ")).toBe(true); // the trailing space is still there
+    await new Promise((r) => setTimeout(r, 10));
+    expect(md(e)).toContain(" mine "); // and is the note's text again
+    expect(md(e)).not.toContain("from the other tab");
   });
 
   it("the preview marks the cell it would otherwise hide", () => {

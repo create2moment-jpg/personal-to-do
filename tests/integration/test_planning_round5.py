@@ -88,7 +88,7 @@ def test_a_day_of_month_repeat_counted_from_completion_waits_for_next_month(
 def test_eod_eow_noon_and_every_other_in_capture(container: Container) -> None:
     c = container
     p = parse_capture("Ship it @eod", TUE)
-    assert p.scheduled_date == TUE and p.unparsed == []
+    assert p.due_date == TUE and p.scheduled_date == TUE and p.unparsed == []
     assert parse_capture("Ship it due:eow", TUE).due_date == date(2026, 11, 27)
     assert parse_capture("Ship it due:eow", TUE, last_workday=3).due_date == date(
         2026, 11, 26

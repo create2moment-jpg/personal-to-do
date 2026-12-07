@@ -733,6 +733,9 @@ test("NM2: deleting an item keeps the comment and the arrow another tab added or
   expect(await serverText(page, "cm1")).toBe("note on s1 + B replied");
   await expect(page.locator("[data-item=cmB], [data-item=cB]").first()).toBeVisible(); // and A now shows what it had not seen
   await expect(page.locator("[data-item=s1]")).toBeFocused(); // keyboard users keep their place
+  // P2: Ctrl+Z on that refused delete says so, instead of "nothing to undo ... removed on another tab"
+  await page.keyboard.press("Control+z");
+  await expect(page.getByText("That delete did not happen")).toBeVisible();
 });
 
 test("m-D2: a move or a colour another tab made does not block a delete; the item is just deleted", async ({ context, page }) => {
@@ -787,4 +790,108 @@ test("NM1: while a save is in flight the browser's copy holds the typed text and
   expect(b).not.toBeNull();
   expect(b!.up.some((e) => e.item.text === "S1 typed while the server stalls")).toBe(true);
   expect(b!.del.map((d) => d.id)).toContain("s2");
+});
+
+test("NB6-1: a comment popover left open across a background check never overwrites another device's edit", async ({ page, request }) => {
+  test.setTimeout(60_000);
+  const board = await (await request.post("/api/boards", { data: { title: `Comment poll ${Date.now()}` } })).json();
+  await request.post(`/api/boards/${board.id}/changes`, {
+    data: {
+      upserts: [
+        { id: "s1", kind: "sticky", x: 100, y: 100, w: 220, h: 140, text: "S1", color: "yellow" },
+        { id: "cm1", kind: "comment", x: 300, y: 90, w: 24, h: 24, to_id: "s1", text: "Question: ship it?", style: {} },
+      ],
+      deletes: [],
+    },
+  });
+  const items = async () => (await (await request.get(`/api/boards/${board.id}`)).json()).items as { id: string; text: string; updated_at: string }[];
+  await page.setViewportSize({ width: 1500, height: 950 });
+  await page.goto(`/#/boards/${board.id}`);
+  await page.locator("[data-pin=cm1]").click();
+  const ta = page.getByLabel("Comment text");
+  await expect(ta).toBeVisible();
+  // another device replies to the same comment while this popover is open
+  const cur = (await items()).find((i) => i.id === "cm1")!;
+  await request.post(`/api/boards/${board.id}/changes`, {
+    data: { upserts: [{ id: "cm1", base: cur.updated_at, base_values: { text: cur.text }, text: `${cur.text}\nB: NO, legal says wait` }], deletes: [] },
+  });
+  await page.waitForTimeout(10_000); // the board's 8 s background check runs meanwhile
+  await ta.press("End");
+  await page.keyboard.type("\nA: yes, ship it");
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".board-save")).toHaveText("Saved", { timeout: 10_000 });
+  await expect.poll(async () => (await items()).map((i) => i.text).join("|")).toContain("A: yes, ship it");
+  const texts = (await items()).map((i) => i.text);
+  expect(texts.some((t) => t.includes("legal says wait"))).toBe(true);
+  expect(texts.some((t) => t.includes("A: yes, ship it"))).toBe(true);
+});
+
+test("deleted elsewhere: Restore brings the item back with the text typed here after the other tab deleted it", async ({ context, page }) => {
+  await page.setViewportSize({ width: 1500, height: 950 });
+  await newBoard(page, "Gone then restore");
+  await seed(page, [wholeItem("s1", "sticky", 200, 200, 200, 140, "New [b19]")]);
+  const other = await second(context, page, "[data-item=s1]");
+  await freezePoll(other); // B has not seen the delete
+  await page.locator("[data-item=s1]").focus();
+  await page.keyboard.press("Delete");
+  await expect.poll(async () => (await serverItems(page)).length).toBe(0);
+  await other.locator("[data-item=s1]").dblclick();
+  await other.getByLabel("Edit text").fill("New [b19] [b46]");
+  await clickAway(other);
+  await expect(other.getByText("This item was deleted on another tab or device")).toBeVisible({ timeout: 10_000 });
+  await other.getByRole("button", { name: "Restore" }).click();
+  await saved(other);
+  await expect.poll(async () => (await serverItems(page)).map((i) => i.text)).toEqual(["New [b19] [b46]"]);
+});
+
+test("deleted elsewhere: the Restore / Discard choice stays, and is offered again after a reload", async ({ context, page }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 1500, height: 950 });
+  await newBoard(page, "Gone stays");
+  await seed(page, [wholeItem("s1", "sticky", 200, 200, 200, 140, "New [b19]"), wholeItem("s2", "sticky", 600, 200, 200, 140, "Other")]);
+  const other = await second(context, page, "[data-item=s1]");
+  await freezePoll(other);
+  await page.locator("[data-item=s1]").focus();
+  await page.keyboard.press("Delete");
+  await expect.poll(async () => (await serverItems(page)).length).toBe(1);
+  await other.locator("[data-item=s1]").dblclick();
+  await other.getByLabel("Edit text").fill("New [b19] [b46]");
+  await clickAway(other);
+  const toast = other.getByText("This item was deleted on another tab or device");
+  await expect(toast).toBeVisible({ timeout: 10_000 });
+  await other.waitForTimeout(25_000); // no timeout: it waits for a choice
+  await expect(toast).toBeVisible();
+  // leave before choosing: the choice is offered again when the board is opened
+  await other.reload();
+  await expect(other.locator("[data-item=s2]")).toBeVisible();
+  await expect(toast).toBeVisible({ timeout: 10_000 });
+  await other.getByRole("button", { name: "Restore" }).click();
+  await saved(other);
+  await expect.poll(async () => (await serverItems(page)).map((i) => i.text).sort()).toEqual(["New [b19] [b46]", "Other"]);
+  // and a discarded one is not offered again
+  await other.reload();
+  await expect(other.locator("[data-item=s1]")).toBeVisible();
+  await expect(toast).toHaveCount(0);
+});
+
+test("deleted elsewhere: Discard drops the saved copy for good", async ({ context, page }) => {
+  await page.setViewportSize({ width: 1500, height: 950 });
+  await newBoard(page, "Gone discard");
+  await seed(page, [wholeItem("s1", "sticky", 200, 200, 200, 140, "T"), wholeItem("s2", "sticky", 600, 200, 200, 140, "Other")]);
+  const other = await second(context, page, "[data-item=s1]");
+  await freezePoll(other);
+  await page.locator("[data-item=s1]").focus();
+  await page.keyboard.press("Delete");
+  await expect.poll(async () => (await serverItems(page)).length).toBe(1);
+  await other.locator("[data-item=s1]").dblclick();
+  await other.getByLabel("Edit text").fill("T typed");
+  await clickAway(other);
+  const toast = other.getByText("This item was deleted on another tab or device");
+  await expect(toast).toBeVisible({ timeout: 10_000 });
+  await other.getByRole("button", { name: "Discard" }).click();
+  await other.reload();
+  await expect(other.locator("[data-item=s2]")).toBeVisible();
+  await other.waitForTimeout(1500);
+  await expect(toast).toHaveCount(0);
+  expect((await serverItems(page)).map((i) => i.id)).toEqual(["s2"]);
 });

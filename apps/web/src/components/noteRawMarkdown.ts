@@ -208,6 +208,8 @@ export interface RawViewOptions {
   reason: (source: string) => string;
   onInput: (v: string) => void;
   onConvert: () => void;
+  /** Esc in the source field: back to the editor with this block selected (so Enter starts a new line after it). */
+  onLeave: () => void;
 }
 
 /** The shared look of a kept-as-written block: a header, a preview, a source field, and the keys that work while it is selected. */
@@ -221,7 +223,7 @@ export function rawView(o: RawViewOptions) {
   const head = el("div", "raw-md-head");
   const label = el("span", "raw-md-label", "Kept exactly as written");
   const actions = el("span", "raw-md-actions");
-  const hint = el("span", "raw-md-hint", "Enter: edit source · Esc: move on · Backspace: delete");
+  const hint = el("span", "raw-md-hint", "Enter: new line · F2 or double-click: edit source · Esc: leave the source · Backspace: delete");
   const edit = el("button", "raw-md-btn", "Edit source");
   edit.type = "button";
   edit.setAttribute("aria-pressed", "false");
@@ -263,13 +265,27 @@ export function rawView(o: RawViewOptions) {
     show(ta.value);
     if (editing) ta.focus();
   };
-  edit.addEventListener("click", () => toggle(!editing));
+  // a mouse click on the header buttons does not move the keyboard focus onto them (a Space typed next would press the button
+  // again); closing the source puts the cursor back in the editor with this block selected, like Esc does
+  edit.addEventListener("mousedown", (e) => e.preventDefault());
+  edit.addEventListener("click", () => {
+    const closing = editing;
+    toggle(!editing);
+    if (closing) o.onLeave();
+  });
   preview.addEventListener("dblclick", (e) => {
     e.preventDefault();
     toggle(true);
   });
   dom.addEventListener(RAW_EDIT_EVENT, () => toggle(true));
   convert.addEventListener("click", o.onConvert);
+  ta.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || e.isComposing) return;
+    e.preventDefault();
+    e.stopPropagation();
+    toggle(false); // the source field is closed (what was typed is already in the note) and the editor has the focus again
+    o.onLeave();
+  });
   ta.addEventListener("input", () => {
     fit();
     dom.setAttribute(attrName, ta.value);
@@ -284,6 +300,12 @@ export function rawView(o: RawViewOptions) {
     ta,
     fit,
     sync: (source: string) => {
+      if (editing && ta.value !== source && document.activeElement === ta) {
+        // The cursor is in this source field: it is the person's open editor and a remote change never overwrites it. What is
+        // typed here goes back into the note (the save is then refused as a conflict if the note moved on, never overwritten).
+        queueMicrotask(() => ta.value !== source && o.onInput(ta.value));
+        return;
+      }
       dom.setAttribute(attrName, source);
       if (ta.value !== source) {
         ta.value = source;
@@ -351,6 +373,7 @@ export const RawMarkdownBlock = Node.create({
           const md = (editor.storage as unknown as { markdown: { parser: { parse: (s: string) => string } } }).markdown;
           convertRaw(editor, current.attrs.raw as string, getPos, (src) => md.parser.parse(src), () => current.attrs.raw as string);
         },
+        onLeave: () => selectBlock(editor, getPos),
       });
       return {
         dom: v.dom,
@@ -381,6 +404,14 @@ export const RawMarkdownBlock = Node.create({
   },
 });
 
+/** Put the cursor back in the editor with this raw block selected (Enter then starts a line after it, Backspace deletes it). */
+export function selectBlock(editor: Editor, getPos: () => number | undefined) {
+  const at = getPos();
+  editor.view.focus();
+  if (at === undefined) return;
+  editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, at)).scrollIntoView());
+}
+
 /** After a raw block: the start of the next line, or a new empty line when the next block is not a paragraph (another raw block, a table, a list). */
 function moveAfter(view: EditorView, always = false): boolean {
   const { state } = view;
@@ -393,12 +424,35 @@ function moveAfter(view: EditorView, always = false): boolean {
 }
 
 /**
+ * With a raw block selected: a line to type on, right after it. An empty paragraph that is already there is used (the
+ * end of a note), otherwise a new one is made. `text` (what was typed) goes into it, so typing over a selected block is
+ * never lost and never replaces the block.
+ */
+function lineAfter(view: EditorView, text = ""): boolean {
+  const { state } = view;
+  const to = state.selection.to;
+  const next = state.doc.resolve(to).nodeAfter;
+  const para = state.schema.nodes.paragraph!;
+  let tr = state.tr;
+  let at = to + 1;
+  if (next && next.type === para && next.content.size === 0) {
+    if (text) tr = tr.insertText(text, to + 1);
+  } else {
+    tr = tr.insert(to, para.create(null, text ? state.schema.text(text) : undefined));
+  }
+  at += text.length;
+  view.dispatch(tr.setSelection(TextSelection.create(tr.doc, at)).scrollIntoView());
+  return true;
+}
+
+/**
  * A raw block (Markdown or HTML) cannot hold the cursor, so one at the very start or end of a note gets an empty paragraph
  * beside it: that is where typing there goes (an empty paragraph next to a raw block at the edge is not written out).
  *
  * Backspace / Delete next to a raw block select it (visibly) instead of deleting it; a second press deletes it, after the
- * page has kept a version of the note (`beforeRawChange`). Typing while it is selected does nothing; Enter opens its source;
- * Escape or Shift/⌘/Ctrl+Enter move on to a line after it (a new one when the next block is not a paragraph); a paste goes after it.
+ * page has kept a version of the note (`beforeRawChange`). Typing while it is selected starts a new line after it (the block
+ * is never replaced and the text is never dropped); Enter does the same without text; F2 (or a double-click, or its "Edit
+ * source" button) opens the source; Escape moves on to a line after it, and in the source field leaves it; a paste goes after it.
  *
  * Whatever else would remove a raw block (cut, ⌘Enter, a selection across it, a typed replacement) is held back
  * until the page has kept a version of the note, then done. Nothing wraps a raw block in a quote or a list.
@@ -472,7 +526,10 @@ export const AfterRawBlock = Extension.create({
             if (rawSelected && !event.isComposing) {
               if (event.key === "Enter") {
                 event.preventDefault();
-                if (event.shiftKey || event.ctrlKey || event.metaKey) return moveAfter(view, true); // a line of its own after the block
+                return lineAfter(view); // a new line, as in any editor; the source opens with F2, a double-click or its button
+              }
+              if (event.key === "F2") {
+                event.preventDefault();
                 const dom = view.nodeDOM(sel.from) as HTMLElement | null;
                 dom?.dispatchEvent(new CustomEvent(RAW_EDIT_EVENT));
                 return true;
@@ -480,6 +537,15 @@ export const AfterRawBlock = Extension.create({
               if (event.key === "Escape") {
                 event.preventDefault();
                 return moveAfter(view);
+              }
+            }
+            if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && (event.key === "End" || event.key === "Home") && !event.isComposing) {
+              // the end (start) of the note is a line to type on, never a raw block the browser would select
+              const edge = event.key === "End" ? TextSelection.near(doc.resolve(doc.content.size), -1) : TextSelection.near(doc.resolve(0), 1);
+              if (edge instanceof TextSelection) {
+                event.preventDefault();
+                view.dispatch(view.state.tr.setSelection(edge).scrollIntoView());
+                return true;
               }
             }
             if (event.ctrlKey || event.metaKey || event.altKey) return false;
@@ -509,10 +575,17 @@ export const AfterRawBlock = Extension.create({
               }
               return false;
             }
-            if (rawSelected && event.key.length === 1) return true; // a letter would replace the whole block
+            if (rawSelected && event.key.length === 1 && !event.isComposing) {
+              // a letter would replace the whole block: it starts a new line after it instead
+              event.preventDefault();
+              return lineAfter(view, event.key);
+            }
             return false;
           },
-          handleTextInput: (view) => view.state.selection instanceof NodeSelection && isRaw(view.state.selection.node),
+          handleTextInput: (view, _from, _to, text) => {
+            if (!(view.state.selection instanceof NodeSelection && isRaw(view.state.selection.node))) return false;
+            return lineAfter(view, text); // composed or pasted-as-typed text: same as a typed letter
+          },
           // pasting with a block selected would replace it: the paste goes to a new line after it
           handlePaste: (view) => {
             const sel = view.state.selection;

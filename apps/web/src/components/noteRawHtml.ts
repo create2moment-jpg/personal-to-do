@@ -1,6 +1,6 @@
 import { Node } from "@tiptap/core";
 import DOMPurify from "dompurify";
-import { convertRaw, rawBlockHtml, rawView } from "./noteRawMarkdown";
+import { convertRaw, rawBlockHtml, rawView, selectBlock } from "./noteRawMarkdown";
 
 /**
  * Raw HTML inside Markdown (`<u>x</u>`, `<details>`, `<!-- comments -->`, `<img>` with sizes…) is kept verbatim.
@@ -91,6 +91,7 @@ export const RawHtmlBlock = Node.create({
           editor.view.dispatch(editor.state.tr.setNodeMarkup(at, undefined, { raw: value }));
         },
         onConvert: () => convertRaw(editor, current.attrs.raw as string, getPos, (src) => sanitizeHtml(src), () => current.attrs.raw as string),
+        onLeave: () => selectBlock(editor, getPos),
       });
       return {
         dom: v.dom,

@@ -566,15 +566,20 @@ class WeekService:
 
         A start time belongs to its day: repeating tasks keep theirs, every other task loses it."""
         week_start = monday_of(any_day)
-        new_start = monday_of(to_week_start) if to_week_start else week_start + timedelta(days=7)
+        today = self._clock.today()
+        if to_week_start:
+            new_start = monday_of(to_week_start)
+        else:
+            # "next week"; an old week rolls into the current one, never another past week
+            new_start = max(week_start + timedelta(days=7), monday_of(today))
         shift = new_start - week_start
         if shift <= timedelta(0):
             raise ValidationError("roll-over target must be a later week")
         settings = self._settings.get()
-        today = self._clock.today()
         now = self._clock.now()
         default_minutes = settings.default_task_minutes
         workdays = [new_start + timedelta(days=d) for d in sorted(settings.workdays)]
+        workdays = [d for d in workdays if d >= today] or workdays  # not into days already gone
         # the same capacity a day shows on Today: working hours less the buffer
         capacity = int(settings.work_minutes * (1 - settings.buffer_percent / 100))
         moved = kept = cleared = past_due = spread_n = held = 0
@@ -634,9 +639,11 @@ class WeekService:
                 if t.recurrence:
                     if t.scheduled_date is not None and is_short_routine(t.recurrence):
                         try:
-                            lands(
-                                t, occurrence_on_or_after(t.recurrence, t.scheduled_date, new_start)
+                            occ = occurrence_on_or_after(
+                                t.recurrence, t.repeat_anchor or t.scheduled_date, new_start
                             )
+                            t.repeat_anchor = occ  # the rule's own date for this copy
+                            lands(t, occ)
                         except ValidationError:
                             kept_routines.append(t.title)  # the rule has no later date
                     else:

@@ -184,7 +184,21 @@ def day_time(
     for m in meetings:
         if m.start_at.astimezone(tz).date() != day:
             continue
-        minutes = m.counted_minutes(series.get(m.series_key) if m.series_key else None)
+        this_series = series.get(m.series_key) if m.series_key else None
+        if m.all_day:
+            # An imported all-day event (free ones were left out) is a busy day: an offsite or a
+            # conference takes the whole working day, not nothing (skip it to say you will be away).
+            busy = (
+                window is not None
+                and not m.cancelled
+                and not m.source_cancelled
+                and m.effective_status(this_series) != Attendance.SKIPPED
+            )
+            if busy and window:
+                intervals_all.append(window)
+                intervals_work.append(window)
+            continue
+        minutes = m.counted_minutes(this_series)
         if minutes == 0:
             continue
         start = m.start_at

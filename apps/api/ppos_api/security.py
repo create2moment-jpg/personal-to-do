@@ -51,6 +51,7 @@ from ppos.infrastructure.pairing import (
     Devices,
     TooManyDevicesError,
     install_id,
+    redeem_pairing,
     redeem_pairing_code,
 )
 
@@ -345,7 +346,8 @@ def install(app: FastAPI, settings: Settings, token: str) -> None:
                 "<code>ppos pair</code>.</p>",
                 409,
             )
-        if not redeem_pairing_code(settings, code):
+        given = redeem_pairing(settings, code)
+        if given is None:
             recent.append(now)
             bad_pairs[client] = recent
             if len(bad_pairs) > 500:  # a flood from many addresses cannot grow this without limit
@@ -368,7 +370,9 @@ def install(app: FastAPI, settings: Settings, token: str) -> None:
                 403,
             )
         try:
-            key = devices.register(label=_device_label(request.headers.get("user-agent", "")))
+            key = devices.register(
+                label=given or _device_label(request.headers.get("user-agent", ""))
+            )
         except TooManyDevicesError:  # filled up between the check and now
             return _page(
                 "Too many paired browsers",
@@ -379,6 +383,9 @@ def install(app: FastAPI, settings: Settings, token: str) -> None:
             )
         redirect = Response(status_code=303, headers={"Location": target})
         give_cookie(redirect, request, key)
+        redirect.delete_cookie(
+            DEVICE_COOKIE, path="/"
+        )  # an older version's unscoped cookie, if this browser still has it
         return redirect
 
     async def guard(
@@ -434,6 +441,10 @@ def install(app: FastAPI, settings: Settings, token: str) -> None:
                 old
             ):  # paired by an earlier version: move to this install's own cookie
                 give_cookie(response, request, old)
+                # ... and drop the old one: it goes to every port on this host
+                response.delete_cookie(DEVICE_COOKIE, path="/")
+        elif settings.require_pairing and DEVICE_COOKIE in request.cookies:
+            response.delete_cookie(DEVICE_COOKIE, path="/")  # left over next to the new cookie
         peer = request.client.host if request.client else None
         if (
             not network_bind

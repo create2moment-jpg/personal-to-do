@@ -12,6 +12,7 @@ export type Action =
   | { kind: "done"; task: TaskRef; label: string }
   | { kind: "move"; task: TaskRef; day: string; label: string }
   | { kind: "due"; task: TaskRef; day: string; label: string }
+  | { kind: "cleardue"; task: TaskRef; label: string }
   | { kind: "timebox"; task: TaskRef; day: string; start: string; label: string }
   | { kind: "note"; title: string; label: string }
   | { kind: "board"; title: string; label: string }
@@ -31,6 +32,7 @@ export type WhenResolver = (phrase: string) => When | null | undefined;
 
 const MOVE_RE = /^(?:move|schedule|plan)\s+(.+)\s+(?:to|for|on)\s+(.+)$/i;
 const MAX_TAIL = 4;
+const CLEAR_DUE_RE = /^(?:clear|remove|drop)\s+(?:the\s+)?(?:due|deadline)(?:\s+date)?\s+(?:of\s+|on\s+|for\s+)?(.+)$/i;
 
 /** Words at the end of `rest` that could be the "when" (1 to 4 words), shortest first. */
 function tails(rest: string): { name: string; phrase: string }[] {
@@ -74,6 +76,12 @@ function timeboxAction(task: TaskRef, w: When, today: string): Action {
 
 const q = (t: TaskRef) => `“${t.title}”`;
 
+/** A deadline never plans work for today by itself, except when it is due today (or already late). */
+function dueAction(task: TaskRef, day: string, today: string): Action {
+  const note = day <= today ? "planned for today if not planned yet" : "brought forward to that day if planned later";
+  return { kind: "due", task, day, label: `Due ${q(task)} ${friendlyDate(day, today)} (${note})` };
+}
+
 export function parseCommand(input: string, tasks: TaskRef[], today: string, checklists: { id: string; name: string }[] = [], when: WhenResolver = () => undefined): Action | null {
   const s = input.trim();
   let m: RegExpExecArray | null;
@@ -90,15 +98,19 @@ export function parseCommand(input: string, tasks: TaskRef[], today: string, che
     const t = findTask(m[1]!, tasks);
     const w = when(m[2]!.trim());
     if (!t || !w) return null;
-    if (w.deadline && w.day) return { kind: "due", task: t, day: w.day, label: `Due ${q(t)} ${friendlyDate(w.day, today)} (planned on that day if it is planned later, for today if not planned yet)` };
+    if (w.deadline && w.day) return dueAction(t, w.day, today);
     if (w.start) return timeboxAction(t, w, today);
     return w.day ? { kind: "move", task: t, day: w.day, label: `Move ${q(t)} to ${friendlyDate(w.day, today)}` } : null;
+  }
+  if ((m = CLEAR_DUE_RE.exec(s))) {
+    const t = findTask(m[1]!, tasks);
+    return t ? { kind: "cleardue", task: t, label: `Clear the deadline of ${q(t)}` } : null;
   }
   if ((m = /^(?:due|deadline)\s+(.+)$/i.exec(s))) {
     for (const { name, phrase } of tails(m[1]!)) {
       const w = when(phrase);
       const t = w?.day && !w.start ? findTask(name, tasks) : null;
-      if (t && w?.day) return { kind: "due", task: t, day: w.day, label: `Due ${q(t)} ${friendlyDate(w.day, today)} (planned on that day if it is planned later, for today if not planned yet)` };
+      if (t && w?.day) return dueAction(t, w.day, today);
     }
     return null;
   }
@@ -118,20 +130,22 @@ export function parseCommand(input: string, tasks: TaskRef[], today: string, che
 }
 
 /** Why a command that looks like one found nothing to do (shown under "No results"), or null. */
-export function commandHint(input: string, tasks: TaskRef[], when: WhenResolver = () => undefined): string | null {
+export function commandHint(input: string, tasks: TaskRef[], when: WhenResolver = () => undefined, capped = false): string | null {
+  const noTask = (name: string) => (capped ? `No match for “${name}” among the newest 1000 open tasks. Open it from the search results instead.` : `No open task matches “${name}”.`);
   const s = input.trim();
   let m: RegExpExecArray | null;
+  if ((m = CLEAR_DUE_RE.exec(s))) return findTask(m[1]!, tasks) ? null : noTask(m[1]!.trim());
   if ((m = MOVE_RE.exec(s))) {
     const phrase = m[2]!.trim();
     const w = when(phrase);
-    if (!findTask(m[1]!, tasks)) return `No open task matches “${m[1]!.trim()}”.`;
+    if (!findTask(m[1]!, tasks)) return noTask(m[1]!.trim());
     if (w === null) return `“${phrase}” is not a day or time I know. Try tomorrow, fri, next week, dec 15, 2pm or eod.`;
     return null;
   }
   if ((m = /^(?:due|deadline)\s+(.+)$/i.exec(s))) {
     const cands = tails(m[1]!);
     if (cands.some((c) => when(c.phrase) === undefined)) return null; // still being read
-    if (!cands.some((c) => findTask(c.name, tasks))) return `No open task matches “${m[1]!.trim()}”. Try: due <task> fri.`;
+    if (!cands.some((c) => findTask(c.name, tasks))) return `${noTask(m[1]!.trim())} Try: due <task> fri.`;
     return "I could not read a day at the end. Try: due <task> fri, due <task> dec 15 or due <task> eow.";
   }
   return null;

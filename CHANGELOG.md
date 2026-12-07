@@ -6,6 +6,110 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Fixed (cycle 6, meetings / people / AI / backup)
+- **Safety backups are never deleted by keep-N** (they could hold the only copy of your real work after a few restores in
+  a row). The number only limits automatic backups; a safety backup is removed on its own only when it is older than 30
+  days and not among the newest three; you can always delete one yourself. The "Keep only N" dialog now counts exactly
+  what it deletes (automatic backups) and says safety backups are not touched.
+- **Restore and Put back on a volume root** swap only the app's own folders and files and what the backup brings, and leave
+  anything else (`lost+found`, a trash folder, your own files) where it is. Still journalled and crash-safe.
+- "Automatic backup failed" disappears after any backup that works or a backup you delete. A crash while the restore journal
+  was written no longer leaves `.restore-journal.json.tmp`. An interrupted Put back is announced as a put back. Previous-data
+  folders inside the data folder are created private (0700).
+- **Assistant:** "What meetings did I have today?" lists today's meetings (they outrank notes touched today), and a past-tense
+  weekday question ("did I have a meeting on Friday?") means the Friday that has passed.
+- **AI honesty checker** (structural; it flags or stays silent and never says "verified"): possessive comparisons ("Hybrid's
+  recall is 18% higher than BM25's") and "Compared with X, ..." are read correctly, and "the other way round" is said only when
+  the direction is certain. Also understood now: "last Wednesday", "a week ago", "a fortnight ago", "noon", "half past two",
+  "two and a half hours", "three quarters of an hour", "twice / half as long", "hundred", "hundreds of" (and dozens,
+  thousands), and a month named alone ("your goal for January"). Quarter idioms ("the fourth quarter of 2026", "a quarter to
+  three") are no longer false flags. A pronoun in the middle of a sentence ("... she approved it") no longer borrows the
+  citation that ends the paragraph.
+  **Honest figures:** on a sealed set of 77 answers the checker had never seen (written for the cycle-5 review, before these
+  fixes) it missed 34% of the lies (28% of the number lies) and falsely flagged 21% of the correct answers. The cases in the
+  repo's test suite score far better because the checker was tuned on them, so they are not a measure of accuracy. The sealed
+  set stays out of the repo and was run once, at the end, after this cycle's fixes (which were written from the review's list
+  of misses, not from the set): it missed 9% of the lies (4 of 44) and falsely flagged 0 of 33 correct answers. Treat those as
+  one small sample, not a guarantee: the checker is still structural and a flag is a prompt to look, never a verdict.
+- **People:** deleting a person no longer makes two failed requests. Buttons that repeat now have distinct names ("Run Plan my
+  week", "Achieved: <goal>", "Expand <goal>", "3 Competent for <skill>"). The AI capture warning quotes the words and says how to
+  write them ("@tomorrow 15:00"). An imported all-day event (an offsite) takes the working day out of the capacity Plan my
+  week uses.
+- Not changed: an upcoming meeting still carries `effective_status: "attended"` in the API (the `upcoming` flag is what the
+  screens use), and `GET /api/backup` still takes the daily automatic backup while it answers.
+
+### Fixed (cycle 6, planning)
+- **Routines keep their own cadence when moved.** Each repeating task now stores the date its rule produced
+  (`repeat_anchor`, migration 0035, reversible; existing open routines start from their planned or due day). Roll-over,
+  "Move all to today" and drags change where it is planned, never the anchor, so a monthly, `BYMONTHDAY`, biweekly or
+  every-2-weeks routine completed late still spawns its next copy on the rule's own date and phase. A new repeat rule
+  restarts the anchor.
+- **⌘K `due` and its Undo are one request** (`PATCH /api/tasks/{id}` also takes `status`, `scheduled_date`,
+  `unschedule` and `timebox_start` together with `due_date`), so nothing is half-applied and the e2e test that polled
+  between the two requests is no longer flaky (it polls both fields). `due X fri` on a backlog task no longer plans it
+  for today (only due today/late does); new `clear due X`; ⌘K searches the newest 1000 *open* tasks and says so when
+  that cap hides a match instead of "No open task matches".
+- **Roll-over toast** stays until dismissed, keeps Undo, is shorter, and no longer counts a held task twice. Rolling an
+  old week lands in the current week, not another past week; the button tooltip describes routines correctly.
+- **Week at 1280-1599 px:** the Backlog is a bar fixed to the bottom of the screen (Show/Hide opens a strip of cards to
+  drag up onto the days) instead of two screens down; the weekend stays visible.
+- **Phones:** checkboxes, duration chips, capacity, stars, attendance buttons and add rows are at least 24 px on touch screens.
+- **Capture:** `@eod` / `@eow` are deadlines like in ⌘K (`@eod` also plans today); a time after them is flagged instead of
+  becoming a time block; leftover "by eod" and "at 8am" are flagged. The "showing today" toast appears only when the page
+  actually moved. A start time of "0" and "On day 0" are rejected with a message. "Plan for…" is on cards in Backlog,
+  Upcoming and Projects; Restore buttons in Recently deleted name their task.
+
+### Boards and product (sixth review)
+
+- **Text typed into an item another tab just deleted is never thrown away silently.** The "deleted on another tab or
+  device" message now stays until you choose Restore or Discard, and if you leave the board or reload first, the
+  choice is offered again the next time the board opens. Restore brings the item back with what you typed.
+- **A comment you have open can no longer overwrite another device's edit.** An open comment popover pauses the
+  board's background check and counts as an open editor, like a sticky's text box, so what you type is merged with the
+  other device's reply (a clash becomes a copy) instead of replacing it.
+- **Redo or undo that puts text back no longer loses it.** If another tab changed that text meanwhile, the step's text is
+  kept in a conflict copy next to the other tab's, instead of being skipped with a "part of that step was not applied" note.
+- **The old unscoped `ppos_device` cookie is deleted** when a browser is moved to this install's own cookie (and whenever a
+  leftover one is seen next to it, or the browser is paired again).
+- **Keyboard focus is visible** on the borderless inputs (Upcoming's "Add to day", the Prompt Book title and page, Today's
+  objective, and the other inputs that hid the outline).
+- **The Prompt Book has a heading** (`h1`).
+- **Undo right after a refused delete** says "That delete did not happen" instead of "Nothing to undo".
+- **`ppos pair --label "work laptop"`** names the browser the link signs in (shown in `ppos pair --list`).
+- **`scripts/install.py --no-env`** prints the commands with `--data-dir`, because that option does not save the folder.
+- **CI:** every GitHub Action is pinned by full commit SHA (the version tag is in a comment), and the install smoke test pairs
+  a browser and calls an authenticated API (`/api/boards`), checking an unpaired client gets 401 and a pairing link works once.
+- Not changed: the installed app is still an editable install (it reads its migrations and web files from the folder);
+  the per-origin header secret for other local users (NM3) is a separate change.
+
+### Notes and knowledge (sixth review)
+
+- **A rescue or recovery copy that fails no longer loses text.** When a note or Prompt Book page is closed with unsaved
+  text and the note moved on meanwhile, the saver and its outbox entry are only let go once the "(unsaved copy)" is
+  stored. If the create fails (offline, aborted, 5xx) the entry stays, a toast says so, and the copy is retried with a
+  growing delay, at once when the browser is back online, and from a "Retry now" button. The same for the copy made when
+  a note or page is opened and its text could not be put back. Prompt Book rescue also works when the page is not in the cache
+  or was deleted elsewhere.
+- **A note or page never says "Saved" while text sits only in this browser:** the indicator reads "Not all saved —
+  earlier text is waiting" with a banner until the copy is stored. The recovery panel's **Open** works when the note or page
+  is already open (it runs the recovery again).
+- **"Save as a new note" in the recovery panel keeps every tab's text.** A note typed in two tabs used to keep only one of the
+  two texts and delete both entries; now each different text becomes its own "(recovered)" note and an entry is removed only
+  once its text is stored. Rows go away after Restore / Save as new, and a Prompt Book page that was deleted can be restored
+  from the panel or its text saved as a new page (the trash remembers its title and book).
+- **Raw blocks (kept-as-written):** a paragraph that starts with a space is a paragraph, not a raw block; Ctrl+End /
+  Ctrl+Home go to the line after / before a raw block; text typed over a selected raw block goes into a new paragraph after
+  it instead of being dropped; **Enter now starts a new line after the block** (it used to open the source, so typing landed in
+  the table's last row) while F2, a double-click or the button open the source, and **Esc leaves the source field**. A change
+  from another tab or pane never replaces the source field the cursor is in (it waits until you leave it, or your next save is a
+  conflict you decide on).
+- **Prompt Book:** copies ("my copy", "unsaved copy", "recovered") are numbered by the server under a lock (`copy_label` on
+  `POST /api/book-nodes`), like notes. **Deleting a page, section or chapter moves it to a trash for 30 days** with Undo and a
+  "Deleted pages" list (migration 0036, reversible; `GET /api/book-trash`, `POST /api/book-trash/{id}/restore`,
+  `DELETE /api/book-trash/{id}`). Every create has a catch.
+- Polish: History shows one row for two versions with the same text ("same text as v3"); deleting a raw block that began a
+  note leaves no blank first line; "The file is empty" starts with a capital.
+
 ### Fixed (cycle 5, meetings / people / AI / backup)
 - **Backups work when the data folder's parent is not writable** (Docker bind mount at `/data`). Scratch and restore
   files go inside the data folder (`.staging-*`; set `PPOS_STAGING_DIR` to use another folder for backup scratch). On a
@@ -21,7 +125,8 @@ migrations (`ppos migrate up`); a backup is taken first.
 - **AI honesty checker:** also understands number words (once, twice, a dozen, half), flags wrong operands and
   direction ("less" vs "more"), no longer lets a sentence starting with "it/they/this" inherit the paragraph's
   citation, and stays quiet on correct end times, differences, averages and days-apart. Still structural: it flags or
-  stays silent and never says "verified". Measured on held-out cases: miss rate 4-5%, false flags 0-5%.
+  stays silent and never says "verified". (A rate quoted here earlier was measured on cases that are now part of the
+  test suite, so it is withdrawn; see the cycle 6 entry for what a new held-out set showed.)
 - **AI capture** keeps your own words (task description, meeting note or note body) and warns when the line lost a
   time or date you wrote. Multi-day all-day events show on each day ("X (day 2 of 3)"). Deleting a person can be undone.
 

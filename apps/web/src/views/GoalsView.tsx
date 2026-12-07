@@ -146,7 +146,7 @@ function GoalItem({ node, depth, career, onEdit, onAddChild }: { node: GoalNode;
     <div className={cx("goal", `h-${g.horizon}`, g.status !== "active" && `is-${g.status}`)} style={{ marginLeft: depth ? `${depth * 1.6}rem` : 0 }}>
       <article className={cx("card goal-card", over && "drop-over-zone")} {...dropProps(`goal:${g.id}`, setOver, () => invalidate(qc))} aria-label={`Goal: ${g.title}`}>
         <div className="goal-top">
-          <button className="btn icon sm ghost" aria-label={open ? "Collapse" : "Expand"} aria-expanded={open} onClick={() => setOpen(!open)}>
+          <button className="btn icon sm ghost" aria-label={`${open ? "Collapse" : "Expand"} ${g.title}`} aria-expanded={open} onClick={() => setOpen(!open)}>
             <ChevronDown style={{ transform: open ? undefined : "rotate(-90deg)", transition: "transform .15s" }} />
           </button>
           {depth > 0 && <CornerDownRight className="faint" size={14} />}
@@ -162,11 +162,11 @@ function GoalItem({ node, depth, career, onEdit, onAddChild }: { node: GoalNode;
           </div>
           <div className="goal-actions">
             {g.status === "active" ? (
-              <button className="btn sm ghost" onClick={() => void setStatus("achieved")} title="Mark achieved">
+              <button className="btn sm ghost" onClick={() => void setStatus("achieved")} title="Mark achieved" aria-label={`Achieved: ${g.title}`}>
                 <CheckCircle2 /> Achieved
               </button>
             ) : (
-              <button className="btn sm ghost" onClick={() => void setStatus("active")}>
+              <button className="btn sm ghost" onClick={() => void setStatus("active")} aria-label={`Reopen ${g.title}`}>
                 Reopen
               </button>
             )}

@@ -381,7 +381,7 @@ def cmd_pair(args: argparse.Namespace) -> int:
     running = _running_server(settings)
     host = args.host or (running[0] if running else settings.host)
     port = args.port or (running[1] if running else settings.port)
-    code = new_pairing_code(settings)
+    code = new_pairing_code(settings, label=args.label or "")
     print(f"browsers paired so far: {devices.count()}")
     if devices.full():
         print(
@@ -526,6 +526,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--list", action="store_true", help="list the paired browsers")
     p.add_argument("--revoke", metavar="ID", help="sign one paired browser out (ids from --list)")
+    p.add_argument(
+        "--label", help='a name for the browser this link will sign in, e.g. "work laptop"'
+    )
     p.add_argument("--base-url", help="address the browser uses, e.g. http://192.168.1.20:8765")
     p.add_argument("--host", help="address the server listens on (default from settings)")
     p.add_argument("--port", type=int, help="port (default from settings)")

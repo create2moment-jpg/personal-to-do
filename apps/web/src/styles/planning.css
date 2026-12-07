@@ -193,3 +193,32 @@
   :root .sidebar-foot { position: static; }
   .demo-badge { padding: 0.2857rem 0.5714rem; font-size: 0.7857rem; }
 }
+
+/* 1280-1599px: the Backlog tray was 1.5 to 2 screens below the days. It is now a bar that sticks to the bottom of the
+   screen ("Backlog · 9", Show/Hide); open, it is a strip of cards (one row, scrolling sideways) above that bar, so work
+   is dragged straight up onto the days, which stay on screen with the weekend. */
+.tray-cards { display: contents; }
+.tray-toggle { display: none; }
+@media (min-width: 1280px) and (max-width: 1599px) {
+  :root .week-side { position: sticky; bottom: 0; z-index: 6; max-height: 46vh; overflow-y: auto; background: var(--bg); padding-top: 0.4286rem; box-shadow: 0 -0.4286rem 0.8571rem -0.5rem rgba(0, 0, 0, 0.18); }
+  .tray-toggle { display: inline-flex; }
+  .week-side .tray-cards { display: flex; flex-direction: row; gap: 0.4286rem; overflow-x: auto; padding-bottom: 0.2857rem; }
+  .week-side .tray-cards > * { flex: 0 0 13rem; min-width: 0; }
+  .week-side .week-day.lane { padding: 0.4286rem 0.5714rem; }
+  .week-side .column-empty { padding: 0.4286rem; }
+  .week-side:not(.tray-open) .tray-cards, .week-side:not(.tray-open) .tray-hint, .week-side:not(.tray-open) .column-empty, .week-side:not(.tray-open) .week-day.lane:not(.backlog-lane) { display: none; }
+}
+
+/* Touch screens: every control is at least 24px (WCAG 2.5.8; the round checkbox is the most-used one). The look stays
+   the same: the box is only taller or wider, and the ring/number inside keeps its size. */
+@media (pointer: coarse) {
+  :root .check { width: 1.7857rem; height: 1.7857rem; }
+  :root .check::after { width: 0.75rem; height: 0.4286rem; }
+  :root .duration-chip { min-height: 1.7857rem; padding: 0 0.5rem; margin: 0 -0.5rem; }
+  :root .capacity-input { min-width: 2.4rem; min-height: 1.7857rem; }
+  :root .stars button { min-width: 1.7857rem; min-height: 1.7857rem; }
+  :root .segmented.mini button { height: 1.7857rem; }
+  :root .add-row input { min-height: 1.7857rem; }
+  :root .wd-due { min-height: 1.7857rem; }
+  :root .tl-free { min-width: 1.7857rem; }
+}

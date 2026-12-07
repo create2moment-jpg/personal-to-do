@@ -71,7 +71,9 @@ def test_downgrade_refused_while_comments_exist(container: Container, settings: 
     try:
         mig = discover(settings.migrations_dir)
         with pytest.raises(sqlite3.IntegrityError):
-            downgrade(conn, mig, len(mig) - 25)  # back through 0026 (later migrations first)
+            downgrade(
+                conn, mig, sum(m.version >= 26 for m in mig)
+            )  # back through 0026, later ones first
     finally:
         conn.close()
 

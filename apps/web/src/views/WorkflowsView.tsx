@@ -115,7 +115,7 @@ export function WorkflowsView({ runId }: { runId?: string } = {}) {
               </label>
             )}
             <div className="wf-card-foot">
-              <button className="btn primary" disabled={busy !== null} onClick={() => void start(c.id)}>
+              <button className="btn primary" disabled={busy !== null} onClick={() => void start(c.id)} aria-label={`Run ${c.title}`}>
                 {busy === c.id ? <Loader2 className="spin" /> : <Play />} Run
               </button>
               {schedules?.[c.id] && <ScheduleControl workflow={c.id} value={schedules[c.id]!} onChange={() => void qc.invalidateQueries({ queryKey: ["workflow-schedules"] })} />}

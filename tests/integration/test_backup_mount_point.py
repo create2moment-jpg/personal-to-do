@@ -330,7 +330,7 @@ def test_get_backup_never_fails_and_shows_a_failing_automatic_backup(
     assert list_backups(settings)
 
 
-def test_delete_a_backup_and_keep_n_covers_safety_backups(
+def test_delete_a_backup_and_keep_n_never_prunes_safety_backups(
     seeded: tuple[Settings, Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     import time
@@ -344,17 +344,83 @@ def test_delete_a_backup_and_keep_n_covers_safety_backups(
         out = c.get("/api/backup").json()
         safety = [b for b in out["backups"] if b["safety"]]
         assert len(safety) == 3
-        # lowering "keep" asks first (it would delete safety backups too)
+        # lowering "keep" touches automatic backups only: no confirmation, safety backups stay
         r = c.put("/api/backup/auto", json={"enabled": True, "keep": 1})
-        assert r.status_code == 409 and "safety backup" in r.json()["detail"]
-        r = c.put("/api/backup/auto", json={"enabled": True, "keep": 1, "confirm_prune": True})
-        assert sum(1 for b in r.json()["backups"] if b["safety"]) == 1
+        assert r.status_code == 200, r.text
+        assert sum(1 for b in r.json()["backups"] if b["safety"]) == 3
         assert any(b["name"] == archive.name for b in r.json()["backups"])  # manual: untouched
         # one backup, by name
         assert c.delete(f"/api/backup/file/{archive.name}").status_code == 200
         assert not archive.exists()
         assert c.delete(f"/api/backup/file/{archive.name}").status_code == 404
         assert c.delete("/api/backup/file/..%2Fpasswd").status_code in (404, 422)
+        # an explicit delete of a safety backup still works
+        assert c.delete(f"/api/backup/file/{safety[0]['name']}").status_code == 200
+
+
+def test_the_prune_confirmation_counts_only_what_is_deleted(
+    seeded: tuple[Settings, Path],
+) -> None:
+    settings, _ = seeded
+    from datetime import datetime, timedelta, timezone
+
+    settings.backups_dir.mkdir(parents=True, exist_ok=True)
+    for i in range(3):
+        stamp = (datetime.now(timezone.utc) - timedelta(days=i + 1)).strftime("%Y%m%dT%H%M%SZ")
+        p = settings.backups_dir / f"ppos-{stamp}-auto.tar.gz"
+        p.write_bytes(b"x")
+    names = {b.name for b in list_backups(settings)}
+    assert sum(1 for b in list_backups(settings) if b.automatic) == 3, names
+    with _app(settings) as c:
+        r = c.put("/api/backup/auto", json={"enabled": True, "keep": 1})
+        assert r.status_code == 409
+        assert "2 older automatic backups" in r.json()["detail"]
+        assert "Safety backups" in r.json()["detail"]  # says safety backups are untouched
+        r = c.put("/api/backup/auto", json={"enabled": True, "keep": 1, "confirm_prune": True})
+        assert r.status_code == 200
+        assert r.json()["auto_count"] == 1
+
+
+def test_three_restores_in_a_row_with_keep_2_leave_the_real_work_recoverable(
+    seeded: tuple[Settings, Path],
+) -> None:
+    import time
+
+    settings, archive = seeded
+    with _app(settings) as c:
+        c.put("/api/backup/auto", json={"enabled": True, "keep": 2, "confirm_prune": True})
+        c.post("/api/tasks", json={"title": "REAL WORK AFTER BACKUPS"})
+        for _i in range(3):
+            r = c.post("/api/backup/restore", json={"name": archive.name, "confirm": True})
+            assert r.status_code == 200, r.text
+            time.sleep(0.02)
+        safety = sorted(b.name for b in list_backups(settings) if b.safety)
+        assert len(safety) == 3
+        # restoring the oldest safety backup brings the real work back
+        r = c.post("/api/backup/restore", json={"name": safety[0], "confirm": True})
+        assert r.status_code == 200, r.text
+    assert "REAL WORK AFTER BACKUPS" in _titles(settings)
+
+
+def test_old_safety_backups_are_pruned_only_by_age_and_never_the_newest(
+    seeded: tuple[Settings, Path],
+) -> None:
+    from datetime import datetime, timedelta, timezone
+
+    from ppos.infrastructure.backup import prune_safety_backups
+
+    settings, _ = seeded
+    settings.backups_dir.mkdir(parents=True, exist_ok=True)
+    now = datetime.now(timezone.utc)
+    for i in range(6):
+        t = now - timedelta(days=100 - i)  # all older than 30 days
+        p = settings.backups_dir / f"ppos-{t:%Y%m%dT%H%M%SZ}-before-restore.tar.gz"
+        p.write_bytes(b"x")
+        os.utime(p, (t.timestamp(), t.timestamp()))
+    assert prune_safety_backups(settings, now) == 3
+    left = sorted(b.name for b in list_backups(settings) if b.safety)
+    assert len(left) == 3
+    assert left[-1].startswith(f"ppos-{(now - timedelta(days=95)):%Y%m%d}")
 
 
 def test_a_previous_folder_says_whether_a_checked_backup_of_it_exists(
@@ -399,3 +465,87 @@ def test_a_kill_while_the_safety_backup_is_checked_leaves_a_notice(
         assert notice["outcome"] == "verify_interrupted"
         (copy,) = c.get("/api/backup").json()["previous_copies"]
         assert c.get(f"/api/backup/previous/{copy['name']}/check").json()["checked_backup"]
+
+
+def _foreign_root_owned(monkeypatch: pytest.MonkeyPatch, settings: Settings) -> Path:
+    """``lost+found`` on a volume root: a root-owned entry the app user cannot move."""
+    root = settings.local_data_dir
+    foreign = root / "lost+found"
+    foreign.mkdir()
+    (foreign / "orphan").write_text("fsck found this", encoding="utf-8")
+    real_rename = Path.rename
+
+    def rename(self: Path, target: str | Path) -> Path:
+        if self == foreign or Path(target).name == "lost+found":
+            raise PermissionError(errno.EACCES, "Permission denied", str(self))
+        return real_rename(self, target)
+
+    monkeypatch.setattr(Path, "rename", rename)
+    return foreign
+
+
+def test_restore_and_put_back_on_a_volume_root_leave_foreign_entries_alone(
+    seeded: tuple[Settings, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings, archive = seeded
+    _mount_point(monkeypatch, settings)
+    foreign = _foreign_root_owned(monkeypatch, settings)
+    (settings.local_data_dir / "somebody-elses.txt").write_text("hi", encoding="utf-8")
+    monkeypatch.setattr(backup_mod, "_safety_is_good", lambda *a, **k: False)  # keep the copy
+    with _app(settings) as c:
+        r = c.post("/api/backup/restore", json={"name": archive.name, "confirm": True})
+        assert r.status_code == 200, r.text
+        assert _titles(settings) == {"in the backup"}
+        assert (foreign / "orphan").read_text(encoding="utf-8") == "fsck found this"
+        assert (settings.local_data_dir / "somebody-elses.txt").exists()
+        (copy,) = c.get("/api/backup").json()["previous_copies"]
+        assert not (settings.local_data_dir / copy["name"] / "lost+found").exists()
+        r = c.post(f"/api/backup/previous/{copy['name']}/put-back", json={"confirm": True})
+        assert r.status_code == 200, r.text
+        assert "made after the backup" in _titles(settings)
+        assert (foreign / "orphan").exists()
+    assert not journal_path(settings).exists()
+
+
+def test_stale_journal_tmp_is_removed_and_an_interrupted_put_back_is_called_that(
+    seeded: tuple[Settings, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings, archive = seeded
+    root = settings.local_data_dir
+    _mount_point(monkeypatch, settings)
+    monkeypatch.setattr(backup_mod, "_safety_is_good", lambda *a, **k: False)
+    with _app(settings) as c:
+        c.post("/api/backup/restore", json={"name": archive.name, "confirm": True})
+        (copy,) = c.get("/api/backup").json()["previous_copies"]
+        assert oct((root / copy["name"]).stat().st_mode & 0o777) == "0o700"
+
+        def boom(at: str) -> None:
+            if at == "aside":
+                raise Crash(at)
+
+        monkeypatch.setattr(backup_mod, "_checkpoint", boom)
+        with pytest.raises(Crash):
+            backup_mod.put_back_previous_copy(settings, copy["name"])
+        monkeypatch.setattr(backup_mod, "_checkpoint", lambda at: None)
+    (root / ".restore-journal.json.tmp").write_text("{", encoding="utf-8")
+    close_all_connections()
+    with _app(settings) as c:
+        assert not (root / ".restore-journal.json.tmp").exists()
+        notice = c.get("/api/backup").json()["restore_notice"]
+        assert notice["outcome"] == "rolled_back"
+        assert notice["message"].startswith("A put back was interrupted")
+
+
+def test_the_automatic_backup_error_clears_after_a_backup_or_a_delete(
+    seeded: tuple[Settings, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings, archive = seeded
+    failure = {"message": "Automatic backup failed: disk full", "at": "2999-01-01T00:00:00+00:00"}
+    with _app(settings) as c:
+        monkeypatch.setattr(backup_mod, "_auto_failure", failure)
+        assert c.get("/api/backup").json()["auto_error"] is not None
+        assert c.post("/api/backup", json={}).status_code == 201
+        assert c.get("/api/backup").json()["auto_error"] is None
+        monkeypatch.setattr(backup_mod, "_auto_failure", failure)
+        assert c.delete(f"/api/backup/file/{archive.name}").status_code == 200
+        assert c.get("/api/health").json().get("backup_problem") in (None, "")

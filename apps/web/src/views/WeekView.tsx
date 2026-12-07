@@ -8,7 +8,7 @@ import {
   useSensor,
   useSensors,
 } from "@dnd-kit/core";
-import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
+import { horizontalListSortingStrategy, SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { useQuery } from "@tanstack/react-query";
 import { AlarmClock, CalendarPlus, ArrowRight, CalendarCheck2, Inbox, CalendarRange, ChevronLeft, ChevronRight, ClipboardCheck, Rocket, Sparkles, Target } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -33,6 +33,20 @@ import { appendBullets, GroundedDraft } from "../components/GroundedDraft";
 import { errorText } from "../lib/errors";
 
 type Tab = "plan" | "review";
+
+/** 1280-1599px: the Backlog tray is a strip above the days (see planning.css), so its cards sort sideways. */
+const TRAY_STRIP = "(min-width: 1280px) and (max-width: 1599px)";
+function useTrayStrategy() {
+  const [strip, setStrip] = useState(() => window.matchMedia?.(TRAY_STRIP)?.matches ?? false);
+  useEffect(() => {
+    const mq = window.matchMedia?.(TRAY_STRIP);
+    if (!mq) return;
+    const on = () => setStrip(mq.matches);
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
+  return strip ? horizontalListSortingStrategy : verticalListSortingStrategy;
+}
 
 export function WeekView({ initialTab = "plan" }: { initialTab?: Tab }) {
   const [anchor, setAnchor] = useState(isoDay());
@@ -147,6 +161,8 @@ function Objectives({ week }: { week: Week }) {
 }
 
 function WeekPlan({ week }: { week: Week }) {
+  const trayStrategy = useTrayStrategy();
+  const [trayOpen, setTrayOpen] = useState(false); // 1280-1599px only: the Backlog bar at the bottom, open or closed
   const ui = useUi();
   const move = useMoveTask();
   const projectById = useProjectLookup();
@@ -304,7 +320,7 @@ function WeekPlan({ week }: { week: Week }) {
               );
             })}
           </div>
-          <div className="week-side">
+          <div className={cx("week-side", trayOpen && "tray-open")}>
           {!hasSprint && (
             <DayColumn id="sprint-backlog" disabled innerRef={laneRef} className="lane disabled slim">
               <div className="slim-lane">
@@ -323,17 +339,24 @@ function WeekPlan({ week }: { week: Week }) {
               <span className="section-label" style={{ display: "flex", alignItems: "center", gap: 6 }}>
                 <Inbox size={13} /> Backlog · {backlogTotal}
               </span>
-              <button className="btn sm ghost" onClick={() => ui.navigate("backlog")}>
-                All <ArrowRight />
-              </button>
+              <span style={{ display: "flex", gap: 4 }}>
+                <button className="btn sm ghost tray-toggle" aria-expanded={trayOpen} aria-controls="week-tray" onClick={() => setTrayOpen((o) => !o)}>
+                  {trayOpen ? "Hide" : "Show"}
+                </button>
+                <button className="btn sm ghost" onClick={() => ui.navigate("backlog")}>
+                  All <ArrowRight />
+                </button>
+              </span>
             </div>
-            <div className="faint" style={{ fontSize: "0.8571rem", padding: "0 4px" }}>
+            <div className="faint tray-hint" style={{ fontSize: "0.8571rem", padding: "0 4px" }}>
               Drag work onto a day to plan it. No sprint needed.
             </div>
-            <SortableContext id="backlog" items={backlog.map((t) => t.id)} strategy={verticalListSortingStrategy}>
-              {backlog.slice(0, 30).map((t) => (
-                <SortableTaskCard key={t.id} containerId="backlog" task={t} onOpen={ui.openTask} onPlan={planFor} planDays={planDays} project={t.project_id ? projectById.get(t.project_id) : undefined} />
-              ))}
+            <SortableContext id="backlog" items={backlog.map((t) => t.id)} strategy={trayStrategy}>
+              <div className="tray-cards" id="week-tray">
+                {backlog.slice(0, 30).map((t) => (
+                  <SortableTaskCard key={t.id} containerId="backlog" task={t} onOpen={ui.openTask} onPlan={planFor} planDays={planDays} project={t.project_id ? projectById.get(t.project_id) : undefined} />
+                ))}
+              </div>
             </SortableContext>
             {backlog.length === 0 && <div className="column-empty">Backlog is clear</div>}
           </DayColumn>
@@ -350,10 +373,12 @@ function WeekPlan({ week }: { week: Week }) {
             <div className="faint" style={{ fontSize: "0.8571rem", padding: "0 4px" }}>
               Unscheduled sprint work — drag onto a day.
             </div>
-            <SortableContext id="sprint-backlog" items={week.sprint_backlog.map((t) => t.id)} strategy={verticalListSortingStrategy}>
-              {week.sprint_backlog.map((t) => (
-                <SortableTaskCard key={t.id} containerId="sprint-backlog" task={t} onOpen={ui.openTask} onToggleDone={toggleDone} project={t.project_id ? projectById.get(t.project_id) : undefined} />
-              ))}
+            <SortableContext id="sprint-backlog" items={week.sprint_backlog.map((t) => t.id)} strategy={trayStrategy}>
+              <div className="tray-cards">
+                {week.sprint_backlog.map((t) => (
+                  <SortableTaskCard key={t.id} containerId="sprint-backlog" task={t} onOpen={ui.openTask} onToggleDone={toggleDone} project={t.project_id ? projectById.get(t.project_id) : undefined} />
+                ))}
+              </div>
             </SortableContext>
             {week.sprint_backlog.length === 0 && <div className="column-empty">Everything in the sprint is scheduled</div>}
           </DayColumn>
@@ -365,7 +390,7 @@ function WeekPlan({ week }: { week: Week }) {
       <div className="day-actions">
         <button
           className="btn ghost"
-          title="Moves unfinished tasks to next week, each on the same weekday. Repeating tasks go to their next occurrence; overdue work is spread over the workdays; nothing moves past its due date"
+          title="Moves unfinished tasks to next week, each on the same weekday. Daily and weekly routines keep their own weekday; slower ones (monthly, every other week) stay on their date; overdue work is spread over the workdays; nothing moves past its due date"
           onClick={async () => {
             const open = week.days.flatMap((d) => d.tasks).filter((t) => t.status !== "done");
             try {
@@ -376,16 +401,20 @@ function WeekPlan({ week }: { week: Week }) {
                 toast.success("Nothing to roll over");
                 return;
               }
+              const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+              const held = r.held ?? 0;
+              const overdueLeft = r.past_due - held; // past_due counts the held ones too: say each task once
               const notes = [
-                r.spread ? `${r.spread} overdue ${r.spread === 1 ? "task was" : "tasks were"} spread over next week's workdays.` : "",
-                r.cleared_times ? `${r.cleared_times} start ${r.cleared_times === 1 ? "time was" : "times were"} cleared${r.kept_times ? `; ${r.kept_times} repeating ${r.kept_times === 1 ? "task keeps its" : "tasks keep their"} time` : ""}.` : "",
-                r.held ? `${r.held} ${r.held === 1 ? "task was" : "tasks were"} kept on ${r.held === 1 ? "its" : "their"} due day, this week.` : "",
-                routines.length ? `${routines.length} slower ${routines.length === 1 ? "routine" : "routines"} (${routines.slice(0, 3).join(", ")}${routines.length > 3 ? "…" : ""}) kept on ${routines.length === 1 ? "its" : "their"} own date so the cadence is not shifted.` : "",
-                r.past_due ? `${r.past_due} ${r.past_due === 1 ? "task would" : "tasks would"} pass ${r.past_due === 1 ? "its" : "their"} deadline, so ${r.past_due === 1 ? "it stays" : "they stay"} on the due day or overdue.` : "",
+                r.spread ? `${plural(r.spread, "overdue task", "overdue tasks")} spread over the workdays.` : "",
+                r.past_due ? `${r.past_due} would pass their deadline: ${[r.held ? `${r.held} kept on the due day this week` : "", overdueLeft ? `${overdueLeft} left overdue` : ""].filter(Boolean).join(", ")}.` : "",
+                routines.length ? `${plural(routines.length, "slower routine", "slower routines")} stay on their own date (${routines.slice(0, 3).join(", ")}${routines.length > 3 ? "…" : ""}).` : "",
+                r.cleared_times ? `${plural(r.cleared_times, "start time", "start times")} cleared${r.kept_times ? `; ${r.kept_times} repeating kept theirs` : ""}.` : "",
               ].filter(Boolean);
               const toastFn = r.past_due ? toast.warning : toast.success;
-              toastFn(r.moved ? `Moved ${r.moved} unfinished ${r.moved === 1 ? "task" : "tasks"} to next week` : "Nothing moved", {
-                description: notes.join(" ") || "Each keeps its weekday; repeating tasks go to their next occurrence.",
+              // a week-wide change with the only Undo: it stays until dismissed, never a 4 s flash
+              toastFn(r.moved ? `Moved ${plural(r.moved, "task", "tasks")} to next week` : "Nothing moved", {
+                duration: Infinity,
+                description: notes.join(" ") || "Each keeps its weekday.",
                 action: { label: "Undo", onClick: () => void restoreSnapshots(open.map(snapshot)).then((bad) => bad && toast.error(`${bad} could not be put back`)) },
               });
             } catch (e) {

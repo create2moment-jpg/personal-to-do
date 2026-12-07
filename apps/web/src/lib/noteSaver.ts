@@ -9,6 +9,8 @@
  *   title to the final one, never through the half-typed ones in between.
  */
 
+import { keepUntilStored } from "./recoveryCopy";
+
 export type SaveState = "saved" | "saving" | "dirty" | "error" | "conflict" | "deleted";
 
 export interface Changes {
@@ -552,15 +554,33 @@ export function flushAllForUnload(): boolean {
   return unsafe;
 }
 
-/** A saver whose editor was closed keeps going until its text is stored; if the note moved on meanwhile, the text is kept as a new note. */
-export function adopt<N extends { rev: number }>(saver: NoteSaver<N>, rescue: (unsaved: Changes, why: "conflict" | "deleted") => void) {
+/**
+ * A saver whose editor was closed keeps going until its text is stored; if the note moved on meanwhile, the text is kept
+ * as a new note. The saver (and the outbox entry) are only let go once that copy is stored: when it cannot be made
+ * (offline, a refused request) the text stays in the saver and in the outbox and the copy is retried.
+ */
+export function adopt<N extends { rev: number }>(saver: NoteSaver<N>, rescue: (unsaved: Changes, why: "conflict" | "deleted") => Promise<unknown>) {
+  let busy = false;
   const check = () => {
     if (saver.listenerCount > 1) return; // an editor has it again
     if (saver.state === "conflict" || saver.state === "deleted") {
-      off();
-      rescue(saver.unsaved, saver.state);
-      saver.discard();
-      releaseSaver(saver.noteId);
+      if (busy) return;
+      busy = true;
+      const why = saver.state;
+      writeOutbox(saver.noteId, saver.outboxEntry()); // safe in storage while the copy is being made
+      void keepUntilStored({
+        id: `rescue:${saver.noteId}`,
+        scope: saver.noteId,
+        what: why === "deleted" ? "a new note" : "a copy",
+        create: () => rescue(saver.unsaved, why), // read again each time: nothing typed since is left out
+        cancelled: () => saver.listenerCount > 1,
+      }).then((stored) => {
+        busy = false;
+        if (!stored) return; // an editor took the text back
+        off();
+        saver.discard();
+        releaseSaver(saver.noteId);
+      });
     } else if (saver.idle) {
       off();
       releaseSaver(saver.noteId);

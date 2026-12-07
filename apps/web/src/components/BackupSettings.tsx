@@ -92,7 +92,7 @@ export function BackupSettings() {
       return;
     }
     if (n === st.auto.keep) return;
-    const doomed = st.auto.enabled ? Math.max(0, st.auto_count - n) + Math.max(0, (st.safety_count ?? 0) - n) : 0;
+    const doomed = st.auto.enabled ? Math.max(0, st.auto_count - n) : 0; // only automatic backups: safety backups are never pruned by this number
     if (doomed > 0) setPruning(n);
     else await setAuto(st.auto.enabled, n);
   };
@@ -200,7 +200,7 @@ export function BackupSettings() {
       <div className="setting-row">
         <div>
           <div className="s-label">Automatic daily backup</div>
-          <div className="s-help">Taken while the app is open, kept in the same folder, oldest removed beyond the number below. The number also limits the safety backups made before a restore. Automatic backups, and the safety backup made before every restore, are not encrypted.</div>
+          <div className="s-help">Taken while the app is open, kept in the same folder, oldest removed beyond the number below. Safety backups made before a restore are not counted: they are the way back and are kept for at least 30 days (delete them yourself below). Automatic backups, and the safety backup made before every restore, are not encrypted.</div>
         </div>
         <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
           <label style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>

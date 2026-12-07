@@ -8,6 +8,7 @@ import { EmojiPicker } from "../components/EmojiPicker";
 import { EmptyState } from "../components/primitives";
 import { TaskCard } from "../components/TaskCard";
 import { api } from "../lib/api";
+import { planTaskFor } from "../lib/bulk";
 import { dropProps } from "../lib/drop";
 import { invalidateTasks, keys, useTaskCount, useTasks, useToggleDone } from "../lib/queries";
 import type { Project } from "../lib/types";
@@ -243,7 +244,7 @@ const ProjectDetail = forwardRef<HTMLElement, { project: Project; areas: string[
       </div>
       <div className="list">
         {sorted.map((t) => (
-          <TaskCard key={t.id} task={t} onOpen={ui.openTask} onToggleDone={toggleDone} showSchedule />
+          <TaskCard key={t.id} task={t} onOpen={ui.openTask} onToggleDone={toggleDone} onPlan={planTaskFor} showSchedule />
         ))}
         {sorted.length === 0 && <div className="faint">No tasks yet.</div>}
         {tasks.length < total && (

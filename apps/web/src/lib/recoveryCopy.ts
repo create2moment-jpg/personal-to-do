@@ -1,0 +1,116 @@
+import { useSyncExternalStore } from "react";
+import { toast } from "sonner";
+
+/**
+ * Putting text typed here somewhere safe on the server (a copy of a note or page) can fail: offline, a refused or
+ * aborted request. The text is never dropped then: the job keeps going with a growing delay (and at once when the
+ * browser says it is back online or the person asks), the outbox entry stays where it is until the copy is stored,
+ * and the note or page says so ("Saved" would be a lie while the text sits only in this browser).
+ */
+export interface KeepJob {
+  /** One job per outbox entry or saver: starting the same one again joins the running one. */
+  id: string;
+  /** The note or page (its saver key) the text belongs to: its view shows the warning. */
+  scope: string;
+  /** Store the copy. Rejects when it could not be stored. */
+  create: () => Promise<unknown>;
+  /** Stop trying (e.g. an editor took the text back): the text stays where it is. */
+  cancelled?: () => boolean;
+  /** What to tell the person, e.g. "a new note". */
+  what?: string;
+}
+
+const STEPS = [2000, 5000, 10_000, 30_000];
+interface Running {
+  scope: string;
+  attempt: () => void;
+  done: Promise<boolean>;
+}
+const running = new Map<string, Running>();
+const listeners = new Set<() => void>();
+let failing = new Map<string, number>(); // scope -> number of jobs that have failed at least once and are retrying
+const emit = () => listeners.forEach((f) => f());
+const subscribe = (f: () => void) => {
+  listeners.add(f);
+  return () => void listeners.delete(f);
+};
+const counts = new Map<string, Set<string>>();
+const setFailing = (job: KeepJob, on: boolean) => {
+  const set = counts.get(job.scope) ?? new Set<string>();
+  const before = set.size;
+  if (on) set.add(job.id);
+  else set.delete(job.id);
+  counts.set(job.scope, set);
+  if (set.size !== before) {
+    failing = new Map([...counts].map(([k, v]) => [k, v.size] as const));
+    emit();
+  }
+};
+
+let onlineHooked = false;
+function hookOnline() {
+  if (onlineHooked || typeof window === "undefined") return;
+  onlineHooked = true;
+  window.addEventListener("online", () => retryKeeping());
+}
+
+/** Retry every failing job now (or those of one note/page): the browser is back online, or the person asked. */
+export function retryKeeping(scope?: string) {
+  for (const r of [...running.values()]) if (!scope || r.scope === scope) r.attempt();
+}
+
+/** Resolves true once the copy is stored; false when the job was cancelled. Never gives up on its own. */
+export function keepUntilStored(job: KeepJob): Promise<boolean> {
+  const existing = running.get(job.id);
+  if (existing) return existing.done;
+  hookOnline();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let failures = 0;
+  let busy = false;
+  let finish: (ok: boolean) => void = () => undefined;
+  const done = new Promise<boolean>((res) => (finish = res));
+  const end = (ok: boolean) => {
+    clearTimeout(timer);
+    running.delete(job.id);
+    setFailing(job, false);
+    toast.dismiss(`keep:${job.id}`);
+    finish(ok);
+  };
+  const attempt = () => {
+    if (busy) return;
+    clearTimeout(timer);
+    if (job.cancelled?.()) return end(false);
+    busy = true;
+    job
+      .create()
+      .then(() => end(true))
+      .catch(() => {
+        busy = false;
+        failures++;
+        if (failures === 1) {
+          setFailing(job, true);
+          toast.error(`Couldn’t save your text as ${job.what ?? "a copy"} yet`, {
+            id: `keep:${job.id}`,
+            description: "It is kept in this browser and will be tried again — keep this page open, or reopen it when you are back online.",
+            duration: 15_000,
+          });
+        }
+        timer = setTimeout(attempt, STEPS[Math.min(failures - 1, STEPS.length - 1)]);
+      });
+  };
+  running.set(job.id, { scope: job.scope, attempt, done });
+  attempt();
+  return done;
+}
+
+/** True while text of this note or page waits only in this browser because its copy could not be stored yet. */
+export function useKeepFailing(scope: string): boolean {
+  return useSyncExternalStore(subscribe, () => (failing.get(scope) ?? 0) > 0);
+}
+
+/** Ask a note or page that is already open to look for text left for it again (the recovery panel's "Open"). */
+export const RECOVER_EVENT = "ppos:recover";
+export function requestRecovery(scope: string) {
+  retryKeeping(scope);
+  if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent(RECOVER_EVENT, { detail: { scope } }));
+}

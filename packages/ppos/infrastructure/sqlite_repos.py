@@ -60,7 +60,7 @@ _TASK_COLS = (
     "id, title, description, notes, status, priority, estimate_minutes, actual_minutes, "
     "project_id, area, parent_id, tags, due_date, scheduled_date, recurrence, position, "
     "created_at, updated_at, completed_at, sprint_id, commitment, goal_id, deleted_at, "
-    "timebox_start"
+    "timebox_start, repeat_anchor"
 )
 
 
@@ -71,6 +71,7 @@ def _task_row(t: Task) -> tuple[Any, ...]:
         json.dumps(t.tags), _ds(t.due_date), _ds(t.scheduled_date), t.recurrence,
         t.position, _ts(t.created_at), _ts(t.updated_at), _ts(t.completed_at),
         t.sprint_id, t.commitment, t.goal_id, _ts(t.deleted_at), t.timebox_start,
+        _ds(t.repeat_anchor),
     )  # fmt: skip
 
 
@@ -103,6 +104,7 @@ def _task_from(row: sqlite3.Row) -> Task:
         goal_id=row["goal_id"],
         deleted_at=_dt(row["deleted_at"]),
         timebox_start=row["timebox_start"],
+        repeat_anchor=_d(row["repeat_anchor"]),
     )
 
 

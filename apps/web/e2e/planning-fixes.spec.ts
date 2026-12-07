@@ -722,13 +722,16 @@ test("NEW5-2 ⌘K 'move X to eod' plans it on its due day, and Undo restores the
   await page.getByPlaceholder(/Search, or do/).fill(`move ${t.title} to eod`);
   await expect(page.locator(".cmd-do")).toContainText("Due");
   await page.keyboard.press("Enter");
-  await expect.poll(async () => (await getTask(page, t.id)).due_date).toBe(today);
-  expect((await getTask(page, t.id)).scheduled_date).toBe(today); // not left planned after its deadline
+  // both fields are read together: the app changes them in one request, and a poll never sees half of it
+  const both = async () => {
+    const x = await getTask(page, t.id);
+    return [x.due_date, x.scheduled_date];
+  };
+  await expect.poll(both).toEqual([today, today]); // not left planned after its deadline
   const toast = page.locator("[data-sonner-toast]", { hasText: "is due" });
   await expect(toast).toContainText("was due"); // says what it overwrote
   await toast.getByRole("button", { name: "Undo" }).click();
-  await expect.poll(async () => (await getTask(page, t.id)).due_date).toBe(due);
-  expect((await getTask(page, t.id)).scheduled_date).toBe(planned);
+  await expect.poll(both).toEqual([due, planned]);
 });
 
 test("NEW5-4 the week grid shows all seven days at 1280-1440 px, in readable columns", async ({ page }) => {
@@ -809,4 +812,113 @@ test("NEW5-P1 'Plan for…' on next week's tray offers next week's days", async 
   const monday = await page.locator(".week-grid .week-day").first().getAttribute("aria-label");
   expect(values).toHaveLength(7);
   expect(`Day ${values[0]}`).toBe(monday);
+});
+
+test("NEW6-2 ⌘K due + its Undo are one request each, and stay consistent when the server is slow", async ({ page }) => {
+  const today = await workspaceToday(page);
+  const planned = addDaysIso(today, 2);
+  const due = addDaysIso(today, 5);
+  const t = await makeTask(page, `Eod slow ${uid()}`, { scheduled_date: planned, due_date: due });
+  const patches: string[] = [];
+  let moves = 0;
+  await page.route(/\/api\/tasks\/[0-9a-f]+(\/move)?$/, async (route) => {
+    const req = route.request();
+    if (req.url().endsWith("/move") && req.method() === "POST") moves++;
+    if (req.method() === "PATCH") patches.push(req.postData() ?? "");
+    await new Promise((r) => setTimeout(r, 400));
+    await route.continue();
+  });
+  await open(page, "today");
+  await page.keyboard.press("Control+k");
+  await page.getByPlaceholder(/Search, or do/).fill(`move ${t.title} to eod`);
+  await expect(page.locator(".cmd-do")).toContainText("Due");
+  await page.keyboard.press("Enter");
+  const both = async () => {
+    const x = await getTask(page, t.id);
+    return [x.due_date, x.scheduled_date];
+  };
+  await expect.poll(both).toEqual([today, today]);
+  const toast = page.locator("[data-sonner-toast]", { hasText: "is due" });
+  await toast.getByRole("button", { name: "Undo" }).click();
+  await expect.poll(both).toEqual([due, planned]);
+  expect(patches).toHaveLength(2);
+  expect(JSON.parse(patches[0]!)).toMatchObject({ due_date: today, scheduled_date: today });
+  expect(JSON.parse(patches[1]!)).toMatchObject({ due_date: due, scheduled_date: planned });
+  expect(moves).toBe(0);
+});
+
+test("NEW6-6 ⌘K 'due X fri' on a backlog task sets the deadline and does not plan it for today; 'clear due' removes it", async ({ page }) => {
+  const today = await workspaceToday(page);
+  const t = await makeTask(page, `Backlog due ${uid()}`);
+  await open(page, "today");
+  await page.keyboard.press("Control+k");
+  await page.getByPlaceholder(/Search, or do/).fill(`due ${t.title} dec 28`);
+  await expect(page.locator(".cmd-do")).toContainText("Due");
+  await page.keyboard.press("Enter");
+  await expect.poll(async () => (await getTask(page, t.id)).due_date).not.toBeNull();
+  const x = await getTask(page, t.id);
+  expect(x.scheduled_date).toBeNull();
+  expect(x.status).toBe("backlog");
+  expect(String(x.due_date) > today).toBe(true);
+  await page.keyboard.press("Control+k");
+  await page.getByPlaceholder(/Search, or do/).fill(`clear due ${t.title}`);
+  await expect(page.locator(".cmd-do")).toContainText("Clear the deadline");
+  await page.keyboard.press("Enter");
+  await expect.poll(async () => (await getTask(page, t.id)).due_date).toBeNull();
+});
+
+test("NEW6-12 Plan for… is offered in Backlog, Upcoming and Projects, and Restore names its task", async ({ page }) => {
+  const title = `Planfor ${uid()}`;
+  const t = await makeTask(page, title);
+  await open(page, "backlog");
+  await page.getByLabel("Filter backlog").fill(title);
+  const sel = page.getByLabel(`Plan ${title} for…`);
+  await expect(sel).toHaveCount(1);
+  await sel.selectOption({ index: 2 });
+  await expect.poll(async () => (await getTask(page, t.id)).scheduled_date).not.toBeNull();
+  await open(page, "upcoming");
+  expect(await page.locator("select.plan-for").count()).toBeGreaterThan(0);
+  const gone = await makeTask(page, `Trashed ${uid()}`);
+  await page.request.delete(`/api/tasks/${gone.id}`);
+  await page.reload();
+  await open(page, "backlog");
+  await page.locator(".trash-panel summary").click();
+  await expect(page.getByRole("button", { name: `Restore ${gone.title}` })).toBeVisible();
+});
+
+test("NEW6-4 the roll-over toast stays past 6 s and keeps its Undo", async ({ page }) => {
+  await makeTask(page, `Roll me ${uid()}`, { scheduled_date: (await workspaceToday(page)) });
+  await open(page, "week");
+  await page.getByRole("button", { name: "Roll unfinished to next week" }).click();
+  const toast = page.locator("[data-sonner-toast]", { hasText: /Moved|Nothing/ });
+  await expect(toast).toBeVisible();
+  await page.waitForTimeout(6000);
+  await expect(toast).toBeVisible();
+  await expect(toast.getByRole("button", { name: "Undo" })).toBeVisible();
+});
+
+test("NEW6-3 at 1366 px the Backlog bar is on the first screen and the weekend is visible", async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await open(page, "week");
+  const lane = page.getByRole("region", { name: "Backlog", exact: true });
+  const box = (await lane.boundingBox())!;
+  expect(box.y + box.height).toBeLessThanOrEqual(768);
+  const last = (await page.locator(".week-grid > .week-day").nth(6).boundingBox())!;
+  expect(last.x + last.width).toBeLessThanOrEqual(1366);
+  await page.getByRole("button", { name: "Show", exact: true }).click();
+  await expect(lane.locator(".task-card").first()).toBeVisible();
+});
+
+test.describe("NEW6-5 touch targets", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+  test("checkboxes and duration chips are at least 24 px on a phone", async ({ page }) => {
+    await makeTask(page, `Touch ${uid()}`, { scheduled_date: await workspaceToday(page) });
+    await open(page, "today");
+    const small = await page.evaluate(() =>
+      [...document.querySelectorAll("input.check, .duration-chip, .capacity-input")]
+        .map((e) => e.getBoundingClientRect())
+        .filter((r) => r.width > 0 && (r.width < 24 || r.height < 24)).length,
+    );
+    expect(small).toBe(0);
+  });
 });

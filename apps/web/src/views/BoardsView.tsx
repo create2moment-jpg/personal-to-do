@@ -59,6 +59,7 @@ import { MAX_TEXT, clampItem, simplifyStroke, type BoardItem, type BoardMeta, ty
 import { type CellMove, type CellPos, TableBody } from "../components/boardTable";
 import { CommentPin, CommentPopover, CommentsPanel, VoteBadge, VoteBanner } from "../components/boardComments";
 import { BoardSync, CHUNK, claimOutboxes, claimTabId, conflictCopy, patchOf, releaseOutboxes, replayAll, saveOutbox, takeLease, type ConflictPair, type SaveStatus, type SendError } from "../lib/boardSync";
+import { addGone, clearGone, loadGone } from "../lib/boardGone";
 import { History, applyStep, diffStep, geometryStep } from "../lib/boardHistory";
 import { focusable, itemLabel, neighbour, stepStop, stopLabel, type Dir } from "../lib/boardKeys";
 import { registerUnsaved } from "../lib/unsaved";
@@ -303,8 +304,10 @@ function BoardCanvas({ boardId }: { boardId: string }) {
   const restoreRef = useRef<(list: BoardItem[]) => void>(() => undefined);
   const keepBothRef = useRef<(pairs: ConflictPair[], why?: "live" | "replay") => void>(() => undefined);
   const goneRef = useRef<(list: BoardItem[]) => void>(() => undefined);
+  const offerGoneRef = useRef<() => void>(() => undefined);
   const keptRef = useRef<(list: BoardItem[]) => void>(() => undefined);
   const editingRef = useRef<string | null>(null);
+  const openCommentRef = useRef<string | null>(null);
   /** The item the keyboard user is working on: focus comes back to it after editing. */
   const kbdEdit = useRef<string | null>(null);
   const stage = useRef<HTMLDivElement>(null);
@@ -477,6 +480,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
       }
       const v = r.board.viewport;
       if (!opts.keepView && v && v.zoom) setVp({ x: v.x ?? 0, y: v.y ?? 0, zoom: v.zoom });
+      if (!opts.keepView) offerGoneRef.current(); // items deleted elsewhere that were edited here before the board was closed
     },
     [boardId],
   );
@@ -564,7 +568,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
       },
     );
     (s as BoardSync & { board?: string }).board = boardId;
-    s.isOpen = (id) => editingRef.current === id || cellRef.current?.id === id;
+    s.isOpen = (id) => editingRef.current === id || cellRef.current?.id === id || openCommentRef.current === id;
     syncRef.current = s;
     activeSyncs.set(boardId, s);
   }
@@ -638,8 +642,9 @@ function BoardCanvas({ boardId }: { boardId: string }) {
   }, [boardId, sync, meta?.locked]);
   // Another tab or window may have changed this board: look now and then, and when this tab is shown again.
   const busy = useRef(false);
-  busy.current = !!drag || !!editing || !!cell || presenting !== null;
+  busy.current = !!drag || !!editing || !!cell || !!openComment || presenting !== null;
   editingRef.current = editing;
+  openCommentRef.current = openComment;
   useEffect(() => {
     if (lockedOut || boardGone) return;
     let stop = false;
@@ -794,22 +799,41 @@ function BoardCanvas({ boardId }: { boardId: string }) {
       },
     });
   };
-  goneRef.current = (list) => {
-    // edited here, deleted elsewhere: say so, and keep a way back
-    const ids = new Set(list.map((i) => i.id));
-    const next = itemsRef.current.filter((i) => !ids.has(i.id));
-    if (next.length !== itemsRef.current.length) {
-      itemsRef.current = next;
-      setItems(next);
+  /** Offer Restore / Discard for items another tab deleted while this tab had edited them. It stays until one is chosen, and is kept in
+   *  this browser (per board) so a closed board or a reload does not lose the typed text. */
+  const offerGone = (list: BoardItem[], fresh: boolean) => {
+    if (!list.length) return;
+    if (fresh) {
+      const ids = new Set(list.map((i) => i.id));
+      const next = itemsRef.current.filter((i) => !ids.has(i.id));
+      if (next.length !== itemsRef.current.length) {
+        itemsRef.current = next;
+        setItems(next);
+      }
+      setSel((p) => new Set([...p].filter((id) => !ids.has(id))));
+      addGone(boardId, list);
+      announce(`${list.length === 1 ? "An item" : `${list.length} items`} you edited ${list.length === 1 ? "was" : "were"} deleted elsewhere.`);
     }
-    setSel((p) => new Set([...p].filter((id) => !ids.has(id))));
-    announce(`${list.length === 1 ? "An item" : `${list.length} items`} you edited ${list.length === 1 ? "was" : "were"} deleted elsewhere.`);
-    say(list.length === 1 ? "This item was deleted on another tab or device" : `${list.length} items were deleted on another tab or device`, {
-      description: "Your last change to it was not kept. Restore it to bring it back as you had it.",
-      duration: 20_000,
-      action: { label: "Restore", onClick: () => restoreRef.current(list) },
+    const all = loadGone(boardId);
+    const shown = all.length ? all : list;
+    toast.dismiss(`board-gone-${boardId}`);
+    boardToasts.current.add(`board-gone-${boardId}`);
+    toast(shown.length === 1 ? "This item was deleted on another tab or device" : `${shown.length} items were deleted on another tab or device`, {
+      id: `board-gone-${boardId}`,
+      description: "Your last change to it was not kept. Restore it to bring it back as you had it, or discard it.",
+      duration: Infinity,
+      action: {
+        label: "Restore",
+        onClick: () => {
+          restoreRef.current(shown);
+          clearGone(boardId, shown.map((i) => i.id));
+        },
+      },
+      cancel: { label: "Discard", onClick: () => clearGone(boardId, shown.map((i) => i.id)) },
     });
   };
+  goneRef.current = (list) => offerGone(list, true);
+  offerGoneRef.current = () => offerGone(loadGone(boardId), false);
   restoreRef.current = (list) => {
     const have = new Set(itemsRef.current.map((i) => i.id));
     const back = list.filter((i) => !have.has(i.id)).map(({ updated_at: _rev, ...i }) => i as BoardItem);
@@ -978,6 +1002,12 @@ function BoardCanvas({ boardId }: { boardId: string }) {
     if (!step) return;
     const r = applyStep(itemsRef.current, step, dir);
     if (!r.changed) {
+      // undoing a delete that was refused (the item is back, as the other tab left it): there is nothing to bring back
+      const ids = dir === "undo" ? Object.keys(step.after).filter((id) => step.after[id] === null) : [];
+      if (ids.length && ids.every((id) => itemsRef.current.some((i) => i.id === id))) {
+        say("That delete did not happen", { description: "The item is still on the board: another tab or device had changed it, so it was kept." });
+        return;
+      }
       say(`Nothing to ${dir}`, { description: "Those items were changed or removed on another tab or device since." });
       return;
     }

@@ -9,7 +9,7 @@ import { EmptyState } from "../components/primitives";
 import { ProjectOptions } from "../components/ProjectOptions";
 import { TaskCard } from "../components/TaskCard";
 import { api } from "../lib/api";
-import { bulkMove } from "../lib/bulk";
+import { bulkMove, planTaskFor } from "../lib/bulk";
 import { invalidateTasks, keys, useDebounced, useMoveTask, useProjectLookup, useTaskCount, useTasks, useToggleDone } from "../lib/queries";
 import type { Task, Today } from "../lib/types";
 import { useUi } from "../lib/ui-store";
@@ -232,7 +232,7 @@ export function BacklogView() {
                     <input type="checkbox" className="pick-box" checked={picked.has(t.id)} onChange={() => undefined} onClick={(e) => (e.stopPropagation(), pick(t.id, e.shiftKey))} aria-label={`Select ${t.title}`} />
                   </span>
                 )}
-                <TaskCard task={t} project={t.project_id ? projectById.get(t.project_id) : undefined} onOpen={selecting ? (id) => pick(id) : ui.openTask} onToggleDone={selecting ? undefined : toggleDone} />
+                <TaskCard task={t} project={t.project_id ? projectById.get(t.project_id) : undefined} onOpen={selecting ? (id) => pick(id) : ui.openTask} onToggleDone={selecting ? undefined : toggleDone} onPlan={selecting ? undefined : planTaskFor} />
                 {selecting ? null : (
                 <div className="row-actions">
                   <button className="btn sm" onClick={() => move.mutate({ id: t.id, scheduled_date: isoDay() })}>
@@ -285,6 +285,7 @@ function RecentlyDeleted() {
           <span className="faint">{t.deleted_at ? relativeTime(t.deleted_at) : ""}</span>
           <button
             className="btn sm"
+            aria-label={`Restore ${t.title}`}
             onClick={async () => {
               await api.restoreTask(t.id);
               refresh();
@@ -400,16 +401,16 @@ export function UpcomingView() {
                 t.due_date === d && t.status !== "done" ? (
                   <div key={t.id} className="upcoming-due">
                     <span className="due-flag"><AlarmClock /> Due</span>
-                    <TaskCard task={t} project={t.project_id ? projectById.get(t.project_id) : undefined} onOpen={ui.openTask} onToggleDone={toggleDone} />
+                    <TaskCard task={t} project={t.project_id ? projectById.get(t.project_id) : undefined} onOpen={ui.openTask} onToggleDone={toggleDone} onPlan={planTaskFor} />
                   </div>
                 ) : (
-                  <TaskCard key={t.id} task={t} project={t.project_id ? projectById.get(t.project_id) : undefined} onOpen={ui.openTask} onToggleDone={toggleDone} />
+                  <TaskCard key={t.id} task={t} project={t.project_id ? projectById.get(t.project_id) : undefined} onOpen={ui.openTask} onToggleDone={toggleDone} onPlan={planTaskFor} />
                 ),
               )}
               {dueHere.map((t) => (
                 <div key={t.id} className="upcoming-due">
                   <span className="due-flag"><AlarmClock /> Due</span>
-                  <TaskCard task={t} project={t.project_id ? projectById.get(t.project_id) : undefined} onOpen={ui.openTask} onToggleDone={toggleDone} showSchedule />
+                  <TaskCard task={t} project={t.project_id ? projectById.get(t.project_id) : undefined} onOpen={ui.openTask} onToggleDone={toggleDone} onPlan={planTaskFor} showSchedule />
                 </div>
               ))}
               <AddRow placeholder={`Add to ${weekday}`} defaults={{ scheduled_date: d }} />

@@ -160,10 +160,20 @@ def capture_ai(body: CaptureRequest, c: ContainerDep) -> dict[str, object]:
         and preview.start_time is None
         and _NAMES_A_TIME.search(body.text)
     ):
-        out["warning"] = (
-            "Your words name a day or a time, but this line has none — it would go to the "
-            "Backlog. Add the day (for example “tomorrow” or “today 15:00”) or keep your words."
-        )
+        in_line = _TIME_PHRASE.search(line)
+        if in_line:  # the line has the words, just not as a date the app reads
+            phrase = in_line.group(0).strip()
+            out["warning"] = (
+                f"The line says “{phrase}” but not as a day or time the app reads, so it would go "
+                f"to the Backlog. Write it as @{phrase} (for example “@tomorrow 15:00”) or keep "
+                "your words."
+            )
+        else:
+            out["warning"] = (
+                "Your words name a day or a time, but the line lost it, so it would go to the "
+                "Backlog. Add the day (for example “@tomorrow” or “@today 15:00”) or keep your "
+                "words."
+            )
     return out
 
 
@@ -172,6 +182,11 @@ _NAMES_A_TIME = re.compile(
     r"sat(?:ur)?|sun)(?:day)?|\d{1,2}(?::\d{2})?\s*[ap]\.?m|at \d{1,2}(?::\d{2})?|"
     r"\d{1,2}[/.]\d{1,2}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? \d{1,2})\b",
     re.I,
+)
+
+
+_TIME_PHRASE = re.compile(
+    _NAMES_A_TIME.pattern + r"(?:\s+(?:at\s+)?\d{1,2}(?::\d{2})?(?:\s*[ap]\.?m)?)?", re.I
 )
 
 

@@ -50,6 +50,13 @@ PROJECT_EDITABLE_FIELDS = frozenset({"name", "description", "area", "status", "c
 TRASH_DAYS = 30
 
 
+class _Unset:
+    """Marks an argument that was not given (None means "clear it")."""
+
+
+UNSET = _Unset()
+
+
 class TaskService:
     def __init__(self, uow_factory: UnitOfWorkFactory, clock: Clock) -> None:
         self._uow = uow_factory
@@ -114,6 +121,8 @@ class TaskService:
                 raise NotFoundError("goal", fields["goal_id"])
             if "recurrence" in fields:
                 fields["recurrence"] = normalize_rule(fields["recurrence"])
+                if fields["recurrence"] and scheduled_date is not None:
+                    fields.setdefault("repeat_anchor", scheduled_date)
             if fields.get("parent_id"):
                 _require_task(uow, fields["parent_id"])
             if scheduled_date is not None and status == TaskStatus.BACKLOG:
@@ -158,6 +167,8 @@ class TaskService:
                     raise NotFoundError("goal", value)
                 elif key == "recurrence":
                     value = normalize_rule(value)
+                    if value != task.recurrence:  # a new rule starts from where the task is planned
+                        task.repeat_anchor = task.scheduled_date if value else None
                 elif key == "parent_id" and value:
                     _validate_parent(uow, task, value)
                 setattr(task, key, value)
@@ -206,8 +217,14 @@ class TaskService:
         scheduled_date: date | None = None,
         unschedule: bool = False,
         position: float | None = None,
+        due_date: date | _Unset | None = UNSET,
+        timebox_start: str | _Unset | None = UNSET,
     ) -> Task:
-        """Drag/drop: change state and/or day in one atomic step."""
+        """Drag/drop: change state and/or day in one atomic step.
+
+        ``due_date`` and ``timebox_start`` (None clears) ride along in the same transaction, so a
+        deadline change and the re-plan it causes (and their Undo) are never half-applied."""
+        start = parse_start(timebox_start) if not isinstance(timebox_start, _Unset) else None
         now = self._clock.now()
         with self._uow() as uow:
             task = _require_task(uow, task_id)
@@ -228,6 +245,10 @@ class TaskService:
                 if status != TaskStatus.BACKLOG and task.scheduled_date is None:
                     # Planned/active work without a day lands on today.
                     task.scheduled_date = self._clock.today()
+            if not isinstance(due_date, _Unset):
+                task.due_date = due_date
+            if not isinstance(timebox_start, _Unset):
+                task.timebox_start = start if task.scheduled_date is not None else None
             if position is not None:
                 task.position = position
             else:
@@ -273,7 +294,9 @@ class TaskService:
         """A repeating task was completed: create its next occurrence and hand the rule over."""
         assert done.recurrence is not None
         today = self._clock.today()
-        anchor = scheduled or done.due_date or today
+        # The occurrence the rule produced, not where the task happens to be planned now: a routine
+        # moved by roll-over, "Move all to today" or a drag keeps its cadence and biweekly phase.
+        anchor = done.repeat_anchor or scheduled or done.due_date or today
         # "From completion" counts from today; otherwise from the task's own date. Either way the
         # next occurrence is never in the past: a daily habit missed for a week does not leave a
         # week of overdue copies to tick through.
@@ -311,6 +334,7 @@ class TaskService:
             goal_id=done.goal_id,
             position=uow.tasks.max_position(status, nxt if scheduled else None) + 1,
             timebox_start=done.timebox_start if scheduled else None,  # same time next time
+            repeat_anchor=nxt,
         )
         uow.tasks.add(follow)
         done.recurrence = (

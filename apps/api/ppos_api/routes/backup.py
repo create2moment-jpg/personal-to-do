@@ -33,7 +33,6 @@ from ppos.infrastructure.backup import (
     put_back_previous_copy,
     restore_into_running_app,
     restore_notice,
-    safety_backups_beyond,
     set_auto_settings,
     staging,
     try_auto_backup,
@@ -128,14 +127,11 @@ def back_up_now(body: BackupIn, c: ContainerDep) -> dict[str, Any]:
 @router.put("/auto")
 def set_auto(body: AutoIn, c: ContainerDep) -> dict[str, Any]:
     auto = auto_backups_beyond(c.settings, body.keep) if body.enabled else 0
-    safety = safety_backups_beyond(c.settings, body.keep) if body.enabled else 0
-    if (auto or safety) and not body.confirm_prune:
-        parts = []
-        if auto:
-            parts.append(f"{auto} older automatic backup{'s' if auto != 1 else ''}")
-        if safety:
-            parts.append(f"{safety} older safety backup{'s' if safety != 1 else ''}")
-        raise ConflictError(f"This will delete {' and '.join(parts)}. Confirm to continue.")
+    if auto and not body.confirm_prune:
+        raise ConflictError(
+            f"This will delete {auto} older automatic backup{'s' if auto != 1 else ''}. "
+            "Safety backups made before a restore are not touched. Confirm to continue."
+        )
     set_auto_settings(c.settings, body.enabled, body.keep)
     if body.enabled:
         prune_backups(c.settings, body.keep)

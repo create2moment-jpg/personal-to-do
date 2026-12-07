@@ -31,6 +31,8 @@ const STATUS: Record<DocStatus, { label: string; tone: string }> = {
 
 const fmtSize = (b: number) => (b > 1_048_576 ? `${(b / 1_048_576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
 
+const sentence = (m: string) => (m ? m[0]!.toUpperCase() + m.slice(1) : m);
+
 export function KnowledgeView({ arg }: { arg?: string }) {
   const ui = useUi();
   const qc = useQueryClient();
@@ -55,7 +57,7 @@ export function KnowledgeView({ arg }: { arg?: string }) {
         toast[r.duplicate ? "info" : "success"](r.duplicate ? "Already in your library" : "Added — extracting text…", { description: f.name });
         ui.navigate("knowledge", r.document.id);
       } catch (e) {
-        toast.error((e as Error).message, { description: f.name });
+        toast.error(sentence((e as Error).message), { description: f.name }); // the server says "the file is empty"
       }
     }
     void qc.invalidateQueries({ queryKey: ["documents"] });

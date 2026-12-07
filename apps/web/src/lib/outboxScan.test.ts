@@ -43,4 +43,13 @@ describe("dismissing and discarding", () => {
     discardWaiting(w!);
     expect(waitingOutboxes()).toEqual([]);
   });
+  it("keeps every tab's text apart, so none can be saved or removed unseen", () => {
+    put("ppos.note-outbox.n1.a", { body: "from tab X" });
+    put("ppos.note-outbox.n1.b", { body: "from tab Y" });
+    const [w] = waitingOutboxes();
+    expect(w!.entries.map((e) => e.body).sort()).toEqual(["from tab X", "from tab Y"]);
+    discardWaiting({ keys: w!.entries.filter((e) => e.body === "from tab X").map((e) => e.key) });
+    const [left] = waitingOutboxes();
+    expect(left!.entries.map((e) => e.body)).toEqual(["from tab Y"]); // the other text is still waiting
+  });
 });

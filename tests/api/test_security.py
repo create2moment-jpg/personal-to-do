@@ -504,6 +504,17 @@ def test_a_cookie_of_another_install_is_refused_and_the_old_cookie_name_still_wo
     page = old.get("/")
     assert old.get("/api/tasks").status_code == 200
     assert f"{DEVICE_COOKIE}_{iid}=" in page.headers["set-cookie"]  # moved to this install's cookie
+    # N2: and the old, unscoped cookie is deleted in the same answer
+    cleared = [h for h in page.headers.get_list("set-cookie") if h.startswith(f"{DEVICE_COOKIE}=")]
+    assert cleared and "Max-Age=0" in cleared[0]
+    # a leftover next to the new cookie is cleared too, and the new cookie is not touched
+    old.cookies.set(DEVICE_COOKIE, key)
+    again = old.get("/")
+    assert any(
+        h.startswith(f"{DEVICE_COOKIE}=") and "Max-Age=0" in h
+        for h in again.headers.get_list("set-cookie")
+    )
+    assert old.get("/api/tasks").status_code == 200
 
 
 def test_last_seen_is_written_at_most_every_ten_minutes(tmp_path: Path, clock: FixedClock) -> None:
@@ -517,3 +528,22 @@ def test_last_seen_is_written_at_most_every_ten_minutes(tmp_path: Path, clock: F
     path = settings.local_data_dir / "config" / "devices.json"
     before = path.stat().st_mtime_ns
     assert devices.check(key) and path.stat().st_mtime_ns == before  # not written again at once
+
+
+def test_a_pairing_link_can_carry_the_name_of_the_browser(
+    tmp_path: Path, clock: FixedClock
+) -> None:
+    """P3: `ppos pair --label NAME` names the browser it signs in; else its own name is used."""
+    app, settings = _app(tmp_path, clock)
+    named = _browser(app)
+    r = named.get(
+        f"/?pair={new_pairing_code(settings, label='  work   laptop ')}", follow_redirects=False
+    )
+    assert r.status_code == 303
+    plain = _browser(app, "192.168.1.21")
+    plain.get(
+        f"/?pair={new_pairing_code(settings)}",
+        follow_redirects=False,
+        headers={"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) Firefox/130.0"},
+    )
+    assert [d["label"] for d in Devices(settings).entries()] == ["work laptop", "Firefox on Linux"]

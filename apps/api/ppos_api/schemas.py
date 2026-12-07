@@ -86,6 +86,12 @@ class TaskUpdate(BaseModel):
     due_date: PlanDate = None
     recurrence: str | None = None
     position: float | None = None
+    # Planning fields: sent together with ``due_date`` they change in the same transaction (⌘K "due"
+    # and its Undo). They cannot be combined with other fields.
+    status: TaskStatus | None = None
+    scheduled_date: PlanDate = None
+    unschedule: bool = False
+    timebox_start: str | None = None
 
 
 class TaskMove(BaseModel):

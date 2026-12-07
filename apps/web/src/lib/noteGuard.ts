@@ -146,6 +146,8 @@ function parts(e: Editor, text: string): { kind: string; from: number; to: numbe
 function holds(e: Editor, src: string, kind: string, prevKind: string): boolean {
   if (src.includes(RAW_PREFIX) || src.includes(END_LINE) || src.includes(START_LINE)) return false;
   if (kind === "code_block") return false; // indented code: kept as written
+  // up to three spaces before a paragraph are layout (Markdown ignores them): the paragraph is held, not kept as written
+  if (kind === "paragraph") src = src.replace(/^ {1,3}(?=\S)/gm, "");
   if ((kind === "bullet_list" || kind === "ordered_list") && prevKind === kind) return false; // two lists in a row would merge into one
   const out = roundTrip(e, src);
   if (out === src.replace(/\s+$/, "")) return true;

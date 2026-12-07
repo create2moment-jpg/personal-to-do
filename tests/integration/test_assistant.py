@@ -508,3 +508,48 @@ def test_rewrite_changes_flag_number_words_names_negation_and_dropped_sentences(
     assert "dropped" in notes
     shorter = " ".join(rewrite_changes(src, "Priya said two teams agreed.", "shorter"))
     assert "dropped" not in shorter  # a shorter text is expected to lose sentences
+
+
+def test_today_and_past_weekday_questions_retrieve_that_days_meetings(c: Container) -> None:
+    """B6-6: "today" beats the notes touched today; "did I have on Friday" is the last Friday."""
+    from datetime import date, datetime, timezone
+
+    from ppos.application.assistant import time_window
+
+    now = datetime(2026, 11, 24, 9, tzinfo=timezone.utc)  # Tuesday
+    for i in range(7):  # notes written today would crowd the meetings out
+        c.notes.create(title=f"Scratch {i}", body="today thoughts", kind=NoteKind.GENERAL)
+    c.meetings.log_call("Standup", now + timedelta(hours=1), 15)
+    c.meetings.log_call("Design review", now + timedelta(hours=5), 45)
+    c.meetings.log_call("Last Friday sync", now - timedelta(days=4), 30)
+    c.meetings.log_call("Next Friday sync", now + timedelta(days=3), 30)
+    today = [
+        s.title
+        for s in c.assistant.search("What meetings did I have today?")[0]
+        if s.kind == "meeting"
+    ]
+    assert {"Standup", "Design review"} <= set(today)
+    past = [s.title for s in c.assistant.search("Did I have a meeting on Friday?")[0]]
+    assert "Last Friday sync" in past and "Next Friday sync" not in past
+    ahead = [s.title for s in c.assistant.search("What meetings do I have on Friday?")[0]]
+    assert "Next Friday sync" in ahead and "Last Friday sync" not in ahead
+    mon = date(2026, 12, 7)
+    assert time_window("what did I have on friday", mon)[:2] == (date(2026, 12, 4),) * 2
+    assert time_window("what did I have on monday", mon)[:2] == (mon,) * 2
+    assert time_window("what do I have on friday", mon)[:2] == (date(2026, 12, 11),) * 2
+
+
+def test_ai_capture_warning_names_what_to_write(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """P6-f: the warning quotes the words and says how to write them, not "this line has none"."""
+    container = client.app.state.container  # type: ignore[attr-defined]
+    monkeypatch.setattr(
+        container.assistant, "capture_line", lambda text: ("Call Ana tomorrow 3pm", "fake")
+    )
+    out = client.post("/api/capture/ai", json={"text": "call Ana tomorrow at 3pm"}).json()
+    assert "tomorrow 3pm" in out["warning"] and "@tomorrow 3pm" in out["warning"]
+    assert "has none" not in out["warning"]
+    monkeypatch.setattr(container.assistant, "capture_line", lambda text: ("Call Ana", "fake"))
+    out = client.post("/api/capture/ai", json={"text": "call Ana tomorrow at 3pm"}).json()
+    assert "lost it" in out["warning"]

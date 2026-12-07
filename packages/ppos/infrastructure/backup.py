@@ -33,7 +33,7 @@ from ppos.infrastructure.backup_crypto import (
     encrypt_file,
     is_encrypted,
 )
-from ppos.infrastructure.config import Settings, ensure_data_dir
+from ppos.infrastructure.config import DATA_SUBDIRS, Settings, ensure_data_dir
 from ppos.infrastructure.db import close_all_connections, connect
 from ppos.infrastructure.migrations import current_version
 from ppos.shared.errors import PposError
@@ -164,6 +164,17 @@ def staging(settings: Settings, kind: str) -> Iterator[Path]:
 
 
 def create_backup(
+    settings: Settings,
+    label: str = "manual",
+    dest_dir: Path | None = None,
+    passphrase: str | None = None,
+) -> BackupInfo:
+    info = _create_backup_file(settings, label, dest_dir, passphrase)
+    clear_auto_failure()  # a backup worked: "Automatic backup failed" is out of date
+    return info
+
+
+def _create_backup_file(
     settings: Settings,
     label: str = "manual",
     dest_dir: Path | None = None,
@@ -322,6 +333,8 @@ class BackupFile:
 
 
 SAFETY_LABELS = ("before-restore", "before-put-back")
+SAFETY_KEEP_NEWEST = 3  # the newest safety backups are never pruned automatically
+SAFETY_KEEP_DAYS = 30  # ...and none younger than this, whatever the keep-N setting is
 
 
 def _is_safety_name(name: str) -> bool:
@@ -385,11 +398,6 @@ def auto_backups_beyond(settings: Settings, keep: int) -> int:
     return max(0, sum(1 for b in list_backups(settings) if b.automatic) - keep)
 
 
-def safety_backups_beyond(settings: Settings, keep: int) -> int:
-    """How many safety backups (made before a restore or put-back) keeping ``keep`` would delete."""
-    return max(0, sum(1 for b in list_backups(settings) if b.safety) - keep)
-
-
 def prune_auto_backups(settings: Settings, keep: int) -> int:
     """Delete the oldest automatic backups beyond ``keep``; manual ones are never touched."""
     old = [b for b in list_backups(settings) if b.automatic][keep:]
@@ -398,17 +406,30 @@ def prune_auto_backups(settings: Settings, keep: int) -> int:
     return len(old)
 
 
-def prune_safety_backups(settings: Settings, keep: int) -> int:
-    """Delete the oldest safety backups beyond ``keep`` (the newest ones are the way back)."""
-    old = [b for b in list_backups(settings) if b.safety][keep:]
+def prune_safety_backups(settings: Settings, now: datetime | None = None) -> int:
+    """Delete old safety backups, never the ones that may hold the only copy of someone's work.
+
+    A safety backup holds the data a restore replaced. After several restores in a row the
+    user's real work is in the *first* of them, not the newest, so keep-N must not apply here.
+    Only a safety backup older than ``SAFETY_KEEP_DAYS`` that is not among the newest
+    ``SAFETY_KEEP_NEWEST`` is removed automatically; anything else is deleted by hand.
+    """
+    now = now or datetime.now(timezone.utc)
+    safety = [b for b in list_backups(settings) if b.safety]
+    old = [
+        b
+        for b in safety[SAFETY_KEEP_NEWEST:]
+        if now - b.created_at > timedelta(days=SAFETY_KEEP_DAYS)
+    ]
     for b in old:
         (settings.backups_dir / b.name).unlink(missing_ok=True)
     return len(old)
 
 
 def prune_backups(settings: Settings, keep: int) -> int:
-    """The keep-N rule: automatic AND safety backups; your own manual ones are never deleted."""
-    return prune_auto_backups(settings, keep) + prune_safety_backups(settings, keep)
+    """Keep-N: automatic backups beyond ``keep``, plus safety backups only by the age rule.
+    Your own manual backups are never deleted."""
+    return prune_auto_backups(settings, keep) + prune_safety_backups(settings)
 
 
 def delete_backup(settings: Settings, name: str) -> None:
@@ -417,6 +438,7 @@ def delete_backup(settings: Settings, name: str) -> None:
         backup_path(settings, name).unlink()
     except OSError as exc:
         raise BackupError(explain_os_error(exc, "that backup")) from exc
+    clear_auto_failure()  # space was freed: the next look tries the automatic backup again
 
 
 def auto_backup_if_due(settings: Settings, now: datetime | None = None) -> BackupInfo | None:
@@ -437,6 +459,11 @@ def auto_backup_if_due(settings: Settings, now: datetime | None = None) -> Backu
 # Settings and through /api/health, so a backup that quietly stopped working is noticed.
 _auto_failure: dict[str, str] | None = None
 _AUTO_RETRY_AFTER = timedelta(minutes=15)
+
+
+def clear_auto_failure() -> None:
+    global _auto_failure
+    _auto_failure = None
 
 
 def auto_backup_problem() -> dict[str, str] | None:
@@ -601,7 +628,9 @@ def _finish_swap(settings: Settings, aside: Path, leftover: Path | None = None) 
     ensure_data_dir(settings)
 
 
-def _swap_in(settings: Settings, new_dir: Path, aside: Path, *, staged: bool) -> None:
+def _swap_in(
+    settings: Settings, new_dir: Path, aside: Path, *, staged: bool, kind: str = "restore"
+) -> None:
     """Make ``new_dir`` the data folder; the current one goes to ``aside``. Crash-safe.
 
     Normally two renames of whole folders. When ``new_dir`` sits inside the data folder (it is a
@@ -614,6 +643,7 @@ def _swap_in(settings: Settings, new_dir: Path, aside: Path, *, staged: bool) ->
         "version": 2,
         "mode": "contents" if inner else "folder",
         "phase": "staged",
+        "kind": kind,
         "root": str(root),
         "new": str(new_dir),
         "new_is_staging": staged,
@@ -621,16 +651,24 @@ def _swap_in(settings: Settings, new_dir: Path, aside: Path, *, staged: bool) ->
         "started": datetime.now(timezone.utc).isoformat(),
     }
     if inner:
+        new_items = sorted(p.name for p in new_dir.iterdir() if p.name != "backups")
+        # Only the app's own items swap: its folders, README.txt and whatever the archive brings.
+        # A foreign entry (``lost+found`` on a volume root, a trash folder, someone's file) stays
+        # where it is: it may not be ours to move, and it is not data this restore replaces.
+        own = {*DATA_SUBDIRS, "README.txt", *new_items}
         journal["live_items"] = sorted(
-            p.name for p in root.iterdir() if p.name != "backups" and not _internal_name(p.name)
+            p.name
+            for p in root.iterdir()
+            if p.name != "backups" and not _internal_name(p.name) and p.name in own
         )
-        journal["new_items"] = sorted(p.name for p in new_dir.iterdir() if p.name != "backups")
+        journal["new_items"] = new_items
     try:
         _write_journal(jpath, journal)
         _checkpoint("staged")
         close_all_connections(settings.db_path)  # Windows cannot rename a folder with open files
         if inner:
-            aside.mkdir()
+            aside.mkdir(mode=0o700)  # the replaced data stays private (a umask could widen it)
+            aside.chmod(0o700)
             for name in journal["live_items"]:
                 (root / name).rename(aside / name)
         else:
@@ -685,16 +723,21 @@ def recover_interrupted_restore(
             jp.rename(jp.with_name(jp.name + ".unreadable"))
             continue
         if contents:
-            result = (
-                _recover_contents(settings, j, new, aside, staged, live_items, new_items) or result
-            )
+            one = _recover_contents(settings, j, new, aside, staged, live_items, new_items)
         else:
-            result = _recover_folder(settings, j, new, aside, staged) or result
+            one = _recover_folder(settings, j, new, aside, staged)
+        one["kind"] = "put_back" if j.get("kind") == "put_back" else "restore"
+        result = one or result
         jp.unlink(missing_ok=True)
     if result is None:
         result = _resolve_pending(settings)
     else:
         _pending_path(settings).unlink(missing_ok=True)
+    for jp in (
+        _outer_journal(settings),
+        root / INNER_JOURNAL,
+    ):  # a kill while a journal was written
+        jp.with_name(jp.name + ".tmp").unlink(missing_ok=True)
     prefix = _tmp_prefix(settings)
     for leftover in root.parent.glob(f"{prefix}*") if root.parent.is_dir() else []:
         if leftover.is_dir():
@@ -821,6 +864,11 @@ _NOTICE_TEXT = {
         "is in place. The data you had before is kept, if it is still there (Settings: Put back)."
     ),
 }  # fmt: skip
+_PUT_BACK_NOTICE_TEXT = {
+    "unchanged": "A put back was interrupted before it changed anything — your data is as it was.",
+    "rolled_back": "A put back was interrupted — your data from before it is back in place.",
+    "completed": "A put back was interrupted — it was completed; the data you put back is in place.",  # noqa: E501
+}  # fmt: skip
 
 
 def _write_notice(settings: Settings, result: dict[str, Any]) -> None:
@@ -830,7 +878,13 @@ def _write_notice(settings: Settings, result: dict[str, Any]) -> None:
             json.dumps(
                 {
                     "outcome": result["outcome"],
-                    "message": _NOTICE_TEXT[result["outcome"]],
+                    "message": (
+                        _PUT_BACK_NOTICE_TEXT.get(
+                            result["outcome"], _NOTICE_TEXT[result["outcome"]]
+                        )
+                        if result.get("kind") == "put_back"
+                        else _NOTICE_TEXT[result["outcome"]]
+                    ),
                     "kept": result.get("kept"),
                     "at": datetime.now(timezone.utc).isoformat(),
                 }
@@ -988,11 +1042,10 @@ def restore_into_running_app(
 
 
 def _prune_after_restore(settings: Settings) -> None:
-    """Safety backups pile up (one per restore, as big as the data): keep-N applies to them too."""
+    """Safety backups pile up (one per restore, as big as the data): only old ones go."""
     try:
-        cfg = auto_settings(settings)
-        if cfg["enabled"]:
-            prune_safety_backups(settings, cfg["keep"])
+        if auto_settings(settings)["enabled"]:
+            prune_safety_backups(settings)
     except OSError:
         pass
 
@@ -1133,13 +1186,13 @@ def put_back_previous_copy(settings: Settings, name: str) -> dict[str, Any]:
         copy = stage_dir(settings, "put-back")
         try:
             shutil.copytree(match, copy, dirs_exist_ok=True)
-            _swap_in(settings, copy, aside, staged=True)
+            _swap_in(settings, copy, aside, staged=True, kind="put_back")
         except BaseException:
             shutil.rmtree(copy, ignore_errors=True)
             raise
         shutil.rmtree(match, ignore_errors=True)
     else:
-        _swap_in(settings, match, aside, staged=False)
+        _swap_in(settings, match, aside, staged=False, kind="put_back")
     result = _after_swap(settings, None, safety.path, aside)
     _prune_after_restore(settings)
     return result

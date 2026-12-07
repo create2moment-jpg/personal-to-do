@@ -71,6 +71,24 @@ describe("due command and hints", () => {
   });
 });
 
+describe("clear due and the 1000-task cap", () => {
+  it("clears a deadline", () => {
+    expect(parseCommand("clear due review", tasks, FRI)).toMatchObject({ kind: "cleardue", task: { id: "2" } });
+    expect(parseCommand("remove deadline of write the adr", tasks, FRI)).toMatchObject({ kind: "cleardue", task: { id: "1" } });
+    expect(parseCommand("clear due nothing here", tasks, FRI)).toBeNull();
+    expect(commandHint("clear due nothing here", tasks)).toMatch(/No open task matches/);
+  });
+  it("labels what a deadline does to the plan", () => {
+    const w = (p: string) => (p === "fri" ? { day: "2026-12-04", start: null } : p === "eod" ? { day: FRI, start: null, deadline: true } : null);
+    expect(parseCommand("due review fri", tasks, FRI, [], w)!.label).toMatch(/brought forward to that day if planned later/);
+    expect(parseCommand("move review to eod", tasks, FRI, [], w)!.label).toMatch(/planned for today if not planned yet/);
+  });
+  it("says so when the list was cut at the cap instead of claiming there is no such task", () => {
+    expect(commandHint("done zzz", tasks, () => null, true)).toBeNull(); // only due/move/clear hint
+    expect(commandHint("move zzz to fri", tasks, () => ({ day: "2026-12-04", start: null }), true)).toMatch(/newest 1000 open tasks/);
+  });
+});
+
 describe("checklist command", () => {
   it("finds a checklist by name", () => {
     const lists = [{ id: "c1", name: "Release checklist" }];

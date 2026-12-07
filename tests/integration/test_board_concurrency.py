@@ -500,3 +500,38 @@ def test_undo_patch_applies_when_nothing_changed_elsewhere(container: Container)
         [],
     )
     assert _item(container, board.id, "s1").x == 120
+
+
+def test_redo_of_text_that_clashes_is_a_conflict_not_a_drop(
+    container: Container, clock: FixedClock
+) -> None:
+    """N1: text a redo puts back, over another tab's change to it, is a conflict, never skipped."""
+    b = container.boards
+    board = b.create("redo")
+    b.apply_changes(board.id, [_sticky("s1", "S1")], [])
+    seen = _rev(container, board.id, "s1")
+    clock.advance(seconds=5)
+    b.save_changes(board.id, [{"id": "s1", "text": "S1 written by B", "base": seen}], [])
+    clock.advance(seconds=5)
+    redo = {
+        "id": "s1",
+        "text": "S1 typed by A",
+        "base": seen,
+        "base_values": {"text": "S1"},
+        "expect": {"text": "S1"},
+    }
+    with pytest.raises(BoardConflictError) as err:
+        b.save_changes(board.id, [redo], [])
+    assert err.value.conflicts[0]["fields"] == ["text"]
+    assert _item(container, board.id, "s1").text == "S1 written by B"
+    # an undo that takes text away from text another tab changed is still left alone
+    undo = {
+        "id": "s1",
+        "text": "S",
+        "base": seen,
+        "base_values": {"text": "S1 typed by A"},
+        "expect": {"text": "S1 typed by A"},
+    }
+    r = b.save_changes(board.id, [undo], [])
+    assert r.skipped == ["s1"]
+    assert _item(container, board.id, "s1").text == "S1 written by B"

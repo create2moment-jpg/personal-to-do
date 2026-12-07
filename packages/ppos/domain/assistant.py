@@ -122,6 +122,10 @@ _PRONOUN_START = re.compile(
 )
 
 
+# a pronoun for a person anywhere in the sentence ("During that meeting she approved it")
+_PRONOUN_ANY = re.compile(r"\b(?:he|she|they|him|her|them|his|hers|their|theirs)\b", re.I)
+
+
 def _has_claim_detail(piece: str, known: frozenset[str]) -> bool:
     """A name, a number or a pronoun standing for a person ("She vetoed it"): the parts of a
     sentence a citation elsewhere cannot vouch for."""
@@ -130,6 +134,7 @@ def _has_claim_detail(piece: str, known: frozenset[str]) -> bool:
         bool(re.search(r"\d", plain))
         or bool(name_candidates(plain, known))
         or bool(_PRONOUN_START.match(plain))
+        or bool(_PRONOUN_ANY.search(plain))
     )
 
 

@@ -1,7 +1,9 @@
 import { toast } from "sonner";
 import { api } from "./api";
 import { invalidateTasks } from "./queries";
+import { errorText } from "./errors";
 import type { Task, TaskStatus } from "./types";
+import { friendlyDate } from "./util";
 
 /** What a bulk action needs to remember to be undone. */
 export interface TaskSnapshot {
@@ -20,7 +22,11 @@ export const snapshotWithDue = (t: Task): TaskSnapshot => ({ ...snapshot(t), due
 export async function restoreSnapshots(items: TaskSnapshot[]): Promise<number> {
   const results = await Promise.allSettled(
     items.map(async (s) => {
-      if ("due_date" in s) await api.updateTask(s.id, { due_date: s.due_date ?? null });
+      if ("due_date" in s) {
+        // deadline, state, day and start time in one request (⌘K "due": never half-restored)
+        await api.updateTask(s.id, { due_date: s.due_date ?? null, status: s.status, ...(s.scheduled_date ? { scheduled_date: s.scheduled_date, timebox_start: s.timebox_start } : { unschedule: true }) });
+        return;
+      }
       if (s.scheduled_date) await api.moveTask(s.id, { status: s.status, scheduled_date: s.scheduled_date });
       else await api.moveTask(s.id, { status: s.status, unschedule: true });
       if (s.timebox_start && s.scheduled_date) await api.timebox(s.id, s.scheduled_date, s.timebox_start);
@@ -66,4 +72,15 @@ export async function bulkMove(tasks: Task[], move: (t: Task) => Promise<unknown
         }),
     },
   });
+}
+
+/** The "Plan for…" menu on a card outside the Week/Today boards: plan it for ``day``, with an Undo. */
+export async function planTaskFor(t: Task, day: string): Promise<void> {
+  try {
+    await api.moveTask(t.id, { scheduled_date: day });
+    invalidateTasks();
+    announceMove(t, `Planned for ${friendlyDate(day)}`);
+  } catch (e) {
+    toast.error(errorText(e));
+  }
 }

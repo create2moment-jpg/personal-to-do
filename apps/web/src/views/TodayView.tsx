@@ -72,10 +72,14 @@ export function TodayView({ initialDay }: { initialDay?: string } = {}) {
   }, [initialDay]);
   // the page follows the clock: a tab left open overnight (or a sleeping laptop) moves on to the new day, but only if
   // it was showing "today" (someone planning another day stays there). Nothing typed is lost: the inputs keep their text.
+  const shownDay = useRef(day);
+  shownDay.current = day;
   const clockDay = useCurrentDay((now, ended) => {
+    const followed = shownDay.current === ended;
     setDay((d) => (d === ended ? now : d));
     invalidateTasks();
-    toast(`It's ${prettyDay(now)} — showing today`);
+    // only say "showing today" when the page really moved; someone browsing another day is just told what day it is
+    toast(followed ? `It's ${prettyDay(now)} — showing today` : `It's now ${prettyDay(now)}`);
   });
   const isToday = day === clockDay;
   const { data, isLoading } = useToday(day, true);

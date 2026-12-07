@@ -22,9 +22,11 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import { Stars } from "../components/meetings";
+import { BookTrashButton } from "../components/bookTrash";
 import { Dialog, EmptyState, Sheet } from "../components/primitives";
-import { api } from "../lib/api";
+import { api, ApiError } from "../lib/api";
 import { planRecovery } from "../lib/noteRecover";
+import { keepUntilStored, RECOVER_EVENT, retryKeeping, useKeepFailing } from "../lib/recoveryCopy";
 import { adopt, claimOutboxes, describeSaveError, followServer, hookUnload, NoteSaver, saverFor, type SaveState, writeOutbox } from "../lib/noteSaver";
 import type { BookNode, Improvement, NodeKind, Page } from "../lib/types";
 import { useUi } from "../lib/ui-store";
@@ -144,12 +146,16 @@ export function PromptBookView({ pageId }: { pageId?: string }) {
   const create = async (kind: NodeKind, parentId: string | null) => {
     if (!activeBookId) return;
     const title = kind === "page" ? "" : kind === "chapter" ? "New chapter" : "New section";
-    const n = await api.createNode({ book_id: activeBookId, kind, title, parent_id: parentId });
-    qc.setQueryData(["page", n.id], n);
-    await refreshTree(); // tree contains the new page before we open it
-    if (kind === "page") {
-      setDirection(1);
-      ui.navigate("book", n.id);
+    try {
+      const n = await api.createNode({ book_id: activeBookId, kind, title, parent_id: parentId });
+      qc.setQueryData(["page", n.id], n);
+      await refreshTree(); // tree contains the new page before we open it
+      if (kind === "page") {
+        setDirection(1);
+        ui.navigate("book", n.id);
+      }
+    } catch (e) {
+      toast.error(`Couldn’t add the ${kind}`, { description: e instanceof Error ? e.message : undefined });
     }
   };
 
@@ -158,6 +164,7 @@ export function PromptBookView({ pageId }: { pageId?: string }) {
 
   return (
     <div className="book-layout" data-pane={pageId ? "detail" : "list"}>
+      <h1 className="sr-only">Prompt Book</h1>
       <button className="notes-back btn sm ghost" aria-label="Back to the contents" onClick={() => ui.navigate("book")}>
         <ChevronLeft /> Contents
       </button>
@@ -202,6 +209,7 @@ export function PromptBookView({ pageId }: { pageId?: string }) {
           <button className="btn sm ghost" onClick={() => void create("chapter", null)}>
             <FolderPlus /> Chapter
           </button>
+          <BookTrashButton bookId={activeBookId} />
           {wide && (
             <button
               className="btn sm ghost"
@@ -289,7 +297,7 @@ function FirstBook({ onCreated }: { onCreated: (id: string) => void }) {
         <div className="project-icon" style={{ background: "var(--accent)", width: "2.6rem", height: "2.6rem", borderRadius: 10 }}>
           <BookOpenText size={20} />
         </div>
-        <h2>Your Prompt Book</h2>
+        <h1>Your Prompt Book</h1>
         <p>
           A book for everything you ask AI assistants: write prompts page by page, organise them in chapters and sections, reuse them with
           <code> {"{{variables}}"}</code>, keep every version, and polish them with your local AI before copying to Copilot.
@@ -426,6 +434,18 @@ function Toc({
 }
 
 /** What a person sees of the page's saver. */
+/** Where a page was, for a copy of its text: the server, or (deleted elsewhere) the trash entry that remembers its book. */
+async function whereWas(pageId: string): Promise<{ book_id: string; parent_id: string | null; title: string; body?: string }> {
+  try {
+    return await api.node(pageId);
+  } catch (e) {
+    if (!(e instanceof ApiError && e.status === 404)) throw e; // offline or busy: try again later
+  }
+  const gone = (await api.deletedNodes()).find((t) => t.id === pageId);
+  if (!gone) throw new Error("the page and its book could not be found");
+  return { book_id: gone.book_id, parent_id: null, title: gone.title };
+}
+
 const SAVE_LABEL: Record<SaveState, string> = { saved: "Saved", saving: "Saving…", dirty: "Editing", error: "Not saved — retrying", conflict: "Not saved — changed elsewhere", deleted: "Not saved — deleted elsewhere" };
 
 function PageEditor({ pageId, nodes, number, total, onChanged, onDeleted }: { pageId: string; nodes: BookNode[]; number: number; total: number; onChanged: () => void; onDeleted: () => void }) {
@@ -467,7 +487,7 @@ function PageEditor({ pageId, nodes, number, total, onChanged, onDeleted }: { pa
 
   // Text another tab (closed or crashed) or an earlier load left in the outbox: back in when the page is still as it was
   // typed on top of, otherwise kept as a page of its own.
-  useMemo(() => {
+  const recover = () => {
     if (!page) return;
     const idle = !saver.hasPending && !saver.saving && saver.state === "saved";
     for (const r of claimOutboxes(saverKey, { ownIsLeftover: idle })) {
@@ -483,18 +503,33 @@ function PageEditor({ pageId, nodes, number, total, onChanged, onDeleted }: { pa
         void saver.flush().then((ok) => (ok ? api.snapshotPage(pageId, "restored after the page closed").catch(() => undefined) : undefined));
         toast.success("Text you typed before the page closed was restored", { description: "It is being saved now." });
       } else {
-        void api
-          .createNode({ book_id: page.book_id, kind: "page", title: `${page.title} (unsaved copy)`, parent_id: page.parent_id, body: plan.body })
-          .then(() => {
-            r.done();
-            changedRef.current();
-            toast.warning(`“${page.title}” changed after you left; the text you typed was kept as a new page`, { duration: 10_000 });
-          })
-          .catch(() => r.release());
+        // the entry is only removed once the copy is stored; until then it is retried (and the page says so instead of "Saved")
+        void keepUntilStored({
+          id: `recover:${r.key}`,
+          scope: saverKey,
+          what: "a new page",
+          create: () => api.createNode({ book_id: page.book_id, kind: "page", title: page.title, copy_label: "unsaved copy", parent_id: page.parent_id, body: plan.body }),
+        }).then((stored) => {
+          if (!stored) return r.release();
+          r.done();
+          changedRef.current();
+          toast.warning(`“${page.title}” changed after you left; the text you typed was kept as a new page`, { duration: 10_000 });
+        });
       }
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page?.id, saver]);
+  };
+  useMemo(recover, [page?.id, saver]); // eslint-disable-line react-hooks/exhaustive-deps
+  const recoverRef = useRef(recover);
+  recoverRef.current = recover;
+  useEffect(() => {
+    // the recovery panel's "Open" on a page that is already open: look for text left for it again
+    const on = (e: Event) => {
+      if ((e as CustomEvent<{ scope: string }>).detail?.scope === saverKey) recoverRef.current();
+    };
+    window.addEventListener(RECOVER_EVENT, on);
+    return () => window.removeEventListener(RECOVER_EVENT, on);
+  }, [saverKey]);
+  const keepFailing = useKeepFailing(saverKey);
 
   useEffect(() => {
     if (!page) return;
@@ -519,13 +554,12 @@ function PageEditor({ pageId, nodes, number, total, onChanged, onDeleted }: { pa
     if (saver.state === "error" || saver.hasPending) void saver.retryNow(); // text kept from an earlier visit
     return () => {
       void saver.flush();
-      adopt(saver, (unsaved) => {
-        const was = qc.getQueryData<Page>(["page", pageId]);
-        if (!was) return;
-        void api.createNode({ book_id: was.book_id, kind: "page", title: `${unsaved.title ?? was.title} (unsaved copy)`, parent_id: was.parent_id, body: unsaved.body ?? was.body }).then(() => {
-          changedRef.current();
-          toast.warning(`“${was.title}” was changed elsewhere; your latest text was kept as a new page`, { duration: 10_000 });
-        });
+      adopt(saver, async (unsaved) => {
+        // where the page was: the cache, else the server, else (deleted elsewhere) the trash entry that remembers its book
+        const was = qc.getQueryData<Page>(["page", pageId]) ?? (await whereWas(pageId));
+        await api.createNode({ book_id: was.book_id, kind: "page", title: unsaved.title ?? was.title, copy_label: "unsaved copy", parent_id: was.parent_id, body: unsaved.body ?? was.body ?? "" });
+        changedRef.current();
+        toast.warning(`“${was.title}” was changed elsewhere; your latest text was kept as a new page`, { duration: 10_000 });
       });
     };
   }, [saver, qc, pageId]);
@@ -557,10 +591,8 @@ function PageEditor({ pageId, nodes, number, total, onChanged, onDeleted }: { pa
   const copyPage = async (then: (copy: Page, stored: Page | null) => void, withStored: boolean) => {
     const shape = () => ({ body: latest.current.body, title: latest.current.title || page.title });
     let sent = shape();
-    const used = new Set((await api.bookTree(page.book_id)).nodes.map((n) => n.title.trim().toLowerCase())); // the server's pages now, not an older list
-    let title = `${sent.title} (my copy)`;
-    for (let i = 2; used.has(title.trim().toLowerCase()); i++) title = `${sent.title} (my copy ${i})`;
-    let copy = await api.createNode({ book_id: page.book_id, kind: "page", title, parent_id: page.parent_id, body: sent.body });
+    // the server numbers the copy's title ("(my copy)", "(my copy 2)"…) under a lock, so two copies never share one
+    let copy = await api.createNode({ book_id: page.book_id, kind: "page", title: sent.title, copy_label: "my copy", parent_id: page.parent_id, body: sent.body });
     changedRef.current();
     for (let round = 0; round < 25; round++) {
       const stored = withStored ? await api.node(pageId) : null;
@@ -603,6 +635,44 @@ function PageEditor({ pageId, nodes, number, total, onChanged, onDeleted }: { pa
   const adoptStored = (p: Page) => {
     showStored(p);
     changedRef.current();
+  };
+
+  /** Delete = move to the trash (30 days): the last typed text is stored first, so the trashed page (and Undo) holds it. */
+  const removePage = async () => {
+    if (working.current) return;
+    working.current = true;
+    try {
+      if (!(await saver.flush())) {
+        // offline, refused or in conflict: the latest text could not be stored, so it is kept as a page of its own
+        await api.createNode({ book_id: page.book_id, kind: "page", title: latest.current.title || page.title, copy_label: "unsaved copy", parent_id: page.parent_id, body: latest.current.body });
+        changedRef.current();
+        toast.warning("Your latest text could not be saved first, so it was kept as a new page");
+      }
+      await api.deleteNode(pageId);
+    } catch (e) {
+      toast.error(describeSaveError(e).message);
+      return;
+    } finally {
+      working.current = false;
+    }
+    const late = saver.unsaved; // typed while the delete ran: goes back into the page if it is brought back
+    saver.discard();
+    toast(`Deleted “${page.title}”`, {
+      duration: 12_000,
+      action: {
+        label: "Undo",
+        onClick: () =>
+          void api
+            .restoreDeletedNode(pageId)
+            .then(async (back) => {
+              if (late.body !== undefined && late.body.trimEnd() !== back.body.trimEnd()) await api.updateNode(back.id, { ...(late as Partial<Page>), base_rev: back.rev });
+              changedRef.current();
+              ui.navigate("book", back.id);
+            })
+            .catch((e: Error) => toast.error(e.message)),
+      },
+    });
+    onDeleted();
   };
 
   const crumbs = breadcrumb(nodes, pageId);
@@ -648,6 +718,16 @@ function PageEditor({ pageId, nodes, number, total, onChanged, onDeleted }: { pa
           </button>
           <button className="btn sm" disabled={resolving} onClick={() => void saver.overwriteWithMine()}>
             Overwrite with mine
+          </button>
+        </div>
+      )}
+      {keepFailing && (
+        <div className="note-banner error" role="alert">
+          <span className="grow">
+            <strong>Text you typed earlier is not saved on the server yet.</strong> It is kept in this browser and the copy is being retried.
+          </span>
+          <button className="btn sm primary" onClick={() => retryKeeping(saverKey)}>
+            Retry now
           </button>
         </div>
       )}
@@ -702,7 +782,7 @@ function PageEditor({ pageId, nodes, number, total, onChanged, onDeleted }: { pa
         <span className="sheet-actions-end">
         <span className="sheet-meta">
           {page.use_count > 0 ? `Used ${page.use_count}× · ${relativeTime(page.last_used_at!)}` : "Not used yet"}
-          <span className="faint" aria-live="polite"> · {SAVE_LABEL[state]}</span>
+          <span className="faint" style={keepFailing && state === "saved" ? { color: "var(--red)" } : undefined} aria-live="polite"> · {keepFailing && state === "saved" ? "Not all saved — earlier text is waiting" : SAVE_LABEL[state]}</span>
           {state === "error" && (
             <button className="btn sm" style={{ marginLeft: 6 }} onClick={() => void saver.retryNow()}>
               Retry
@@ -715,12 +795,7 @@ function PageEditor({ pageId, nodes, number, total, onChanged, onDeleted }: { pa
         <button
           className="btn icon ghost danger"
           aria-label="Delete page"
-          onClick={async () => {
-            if (!confirm("Delete this page and its history?")) return;
-            saver.discard();
-            await api.deleteNode(pageId);
-            onDeleted();
-          }}
+          onClick={() => void removePage()}
         >
           <Trash2 />
         </button>

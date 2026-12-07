@@ -211,7 +211,7 @@ export const api = {
   removeDependency: (id: string, dependsOn: string) => request<void>("DELETE", `/api/tasks/${id}/dependencies/${dependsOn}`),
   task: (id: string) => request<Task>("GET", `/api/tasks/${id}`),
   createTask: (data: Partial<Task> & { title: string }) => request<Task>("POST", "/api/tasks", data),
-  updateTask: (id: string, changes: Partial<Task>, keepalive = false) => request<Task>("PATCH", `/api/tasks/${id}`, changes, keepalive),
+  updateTask: (id: string, changes: Partial<Task> & { unschedule?: boolean }, keepalive = false) => request<Task>("PATCH", `/api/tasks/${id}`, changes, keepalive),
   moveTask: (id: string, move: { status?: TaskStatus; scheduled_date?: string; unschedule?: boolean; position?: number }) =>
     request<Task>("POST", `/api/tasks/${id}/move`, move),
   deleteTask: (id: string) => request<void>("DELETE", `/api/tasks/${id}`),
@@ -307,8 +307,12 @@ export const api = {
   updateBook: (id: string, changes: Partial<Book>) => request<Book>("PATCH", `/api/books/${id}`, changes),
   deleteBook: (id: string) => request<void>("DELETE", `/api/books/${id}`),
   bookTree: (id: string) => request<{ book: Book; nodes: BookNode[] }>("GET", `/api/books/${id}/tree`),
-  createNode: (data: { book_id: string; kind: NodeKind; title?: string; parent_id?: string | null; body?: string; emoji?: string | null }) =>
+  /** `copy_label`: the server numbers the title ("Title (label)", "Title (label 2)"…), so two copies never share one. */
+  createNode: (data: { book_id: string; kind: NodeKind; title?: string; parent_id?: string | null; body?: string; emoji?: string | null; copy_label?: string }) =>
     request<Page>("POST", "/api/book-nodes", data),
+  deletedNodes: () => request<{ id: string; book_id: string; kind: string; title: string; deleted_at: string }[]>("GET", "/api/book-trash"),
+  restoreDeletedNode: (id: string) => request<Page>("POST", `/api/book-trash/${id}/restore`),
+  purgeDeletedNode: (id: string) => request<void>("DELETE", `/api/book-trash/${id}`),
   node: (id: string) => request<Page>("GET", `/api/book-nodes/${id}`),
   /** `base_rev` is the revision the edit is based on (a stale one is refused with 409); null/absent overwrites on purpose. */
   updateNode: (id: string, changes: Partial<Pick<Page, "title" | "emoji" | "body" | "tags" | "rating">> & { base_rev?: number | null }, keepalive = false) =>

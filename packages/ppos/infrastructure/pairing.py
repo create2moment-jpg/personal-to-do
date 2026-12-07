@@ -99,13 +99,22 @@ def _read_rows(path: Path) -> list[dict[str, Any]]:
     )
 
 
-def new_pairing_code(settings: Settings, now: float | None = None) -> str:
-    """A fresh one-time code (valid 10 minutes). Older unused codes stay valid until they expire."""
+def new_pairing_code(settings: Settings, now: float | None = None, label: str = "") -> str:
+    """A fresh one-time code (valid 10 minutes). Older unused codes stay valid until they expire.
+
+    ``label`` is a name the user chose for the browser that will use it (see ``pair --list``)."""
     stamp = time.time() if now is None else now
     code = secrets.token_urlsafe(24)
     with _FILE_LOCK:
         rows = [r for r in _read_rows(codes_path(settings)) if float(r.get("expires", 0)) > stamp]
-        rows = [*rows, {"hash": _hash(code), "expires": stamp + CODE_TTL_SECONDS}][-MAX_OPEN_CODES:]
+        rows = [
+            *rows,
+            {
+                "hash": _hash(code),
+                "expires": stamp + CODE_TTL_SECONDS,
+                "label": " ".join(label.split())[:80],
+            },
+        ][-MAX_OPEN_CODES:]
         _write_private(codes_path(settings), json.dumps(rows) + "\n")
     stale = (
         settings.local_data_dir / "config" / "pairing_secret"
@@ -117,8 +126,13 @@ def new_pairing_code(settings: Settings, now: float | None = None) -> str:
 
 def redeem_pairing_code(settings: Settings, code: str, now: float | None = None) -> bool:
     """Use a pairing code up: true once for a valid, unexpired code, false for anything else."""
+    return redeem_pairing(settings, code, now) is not None
+
+
+def redeem_pairing(settings: Settings, code: str, now: float | None = None) -> str | None:
+    """Use a code up: the name given to it (maybe empty) once, ``None`` for anything else."""
     if not code or len(code) > 200:
-        return False
+        return None
     stamp = time.time() if now is None else now
     digest = _hash(code)
     with _FILE_LOCK:
@@ -129,7 +143,7 @@ def redeem_pairing_code(settings: Settings, code: str, now: float | None = None)
             _write_private(
                 codes_path(settings), json.dumps([r for r in live if r is not hit]) + "\n"
             )
-        return hit is not None
+        return None if hit is None else str(hit.get("label", ""))
 
 
 def open_codes(settings: Settings, now: float | None = None) -> int:

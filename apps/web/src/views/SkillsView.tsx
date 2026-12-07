@@ -160,7 +160,7 @@ function SkillLine({ row, levels, categories, onLink }: { row: SkillRow; levels:
               key={n}
               className={cx("dot", row.level !== null && n <= row.level && "on", s.target_level === n && "target")}
               title={`${n} · ${levels[n]?.[0]} — ${levels[n]?.[1]}${s.target_level === n ? " (your target)" : ""}`}
-              aria-label={`${n} ${levels[n]?.[0]}`}
+              aria-label={`${n} ${levels[n]?.[0]} for ${s.name}`}
               aria-pressed={row.level === n}
               onClick={() => void rate(n)}
             />

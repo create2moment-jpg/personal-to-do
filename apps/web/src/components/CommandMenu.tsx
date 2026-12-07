@@ -10,13 +10,17 @@ import { restoreSnapshots, snapshotWithDue } from "../lib/bulk";
 import { ALL_NAV } from "../lib/nav";
 import { snippetParts } from "../lib/highlight";
 import { clockTime, friendlyDate, isoDay } from "../lib/util";
-import type { Task } from "../lib/types";
+import type { Task, TaskStatus } from "../lib/types";
 import { DARK_PALETTES, type DarkPalette, loadAppearance, setAppearance } from "../lib/theme";
 import type { DocHit, SearchHit } from "../lib/types";
 import { useUi } from "../lib/ui-store";
 import { lockNow } from "./Lock";
 import { Dialog, Keys, Kbd } from "./primitives";
 import { errorText } from "../lib/errors";
+
+const OPEN: TaskStatus[] = ["backlog", "planned", "in_progress", "blocked"];
+/** How many open tasks ⌘K can match by name (the newest first); beyond that it says so instead of "no match". */
+const TASK_CAP = 1000;
 
 /** Put a task back the way it was: state, day, start time and deadline. */
 async function restoreTask(before: Task): Promise<void> {
@@ -57,7 +61,7 @@ function MenuBody({ onClose }: { onClose: () => void }) {
   }, [q]);
 
   const qc = useQueryClient();
-  const { data: tasks = [] } = useQuery({ queryKey: ["tasks", "command-menu"], queryFn: () => api.tasks({ top_level: true, limit: 1000 }), staleTime: 15_000 });
+  const { data: tasks = [] } = useQuery({ queryKey: ["tasks", "command-menu"], queryFn: () => api.tasks({ top_level: true, status: OPEN, order: "newest", limit: TASK_CAP }), staleTime: 15_000 });
   const { data: checklists = [] } = useQuery({ queryKey: ["checklists"], queryFn: api.checklists, staleTime: 60_000 });
   // Days and times are read by the same grammar as quick capture (on the server), not re-invented here.
   const phrases = commandPhrases(q);
@@ -75,7 +79,7 @@ function MenuBody({ onClose }: { onClose: () => void }) {
   };
   const today = isoDay(); // "today" is the workspace's day
   const action = parseCommand(q, tasks, today, checklists, when);
-  const hint = action ? null : commandHint(q, tasks, when);
+  const hint = action ? null : commandHint(q, tasks, when, tasks.length >= TASK_CAP);
   const doAction = async (a: Action) => {
     try {
       // Remember how the task looked, so every action offers a real Undo.
@@ -101,12 +105,12 @@ function MenuBody({ onClose }: { onClose: () => void }) {
           description: before?.timebox_start && before.scheduled_date !== a.day ? `Its ${before.timebox_start} start time was cleared.` : undefined,
         });
       } else if (a.kind === "due") {
-        // A deadline: due that day. Work not planned yet is planned for today, and work planned after the new deadline
-        // moves to it, so the task is never left planned past its own due day.
-        await api.updateTask(a.task.id, { due_date: a.day });
+        // A deadline: due that day. Work planned after the new deadline moves up to it, so the task is never left
+        // planned past its own due day. Unplanned work stays unplanned (a deadline is not "do it today"), unless it is
+        // due today or already late. The deadline and the re-plan go in ONE request: never half-applied.
         const planned = before?.scheduled_date ?? null;
-        const replan = !planned ? today : planned > a.day ? a.day : null;
-        if (replan) await api.moveTask(a.task.id, { scheduled_date: replan });
+        const replan = !planned ? (a.day <= today ? today : null) : planned > a.day ? a.day : null;
+        await api.updateTask(a.task.id, replan ? { due_date: a.day, scheduled_date: replan } : { due_date: a.day });
         invalidateTasks(qc);
         const notes = [
           before?.due_date && before.due_date !== a.day ? `It was due ${friendlyDate(before.due_date, today)}.` : "",
@@ -114,6 +118,14 @@ function MenuBody({ onClose }: { onClose: () => void }) {
           replan && planned && before?.timebox_start ? `Its ${before.timebox_start} start time was cleared.` : "",
         ].filter(Boolean);
         toast.success(`“${a.task.title}” is due ${friendlyDate(a.day, today)}`, { ...undo("Undo"), description: notes.join(" ") || undefined });
+      } else if (a.kind === "cleardue") {
+        if (!before?.due_date) {
+          toast.message(`“${a.task.title}” has no deadline`);
+        } else {
+          await api.updateTask(a.task.id, { due_date: null });
+          invalidateTasks(qc);
+          toast.success(`Deadline cleared on “${a.task.title}”`, { ...undo("Undo"), description: `It was due ${friendlyDate(before.due_date, today)}.` });
+        }
       } else if (a.kind === "timebox") {
         await api.timebox(a.task.id, a.day, a.start);
         invalidateTasks(qc);

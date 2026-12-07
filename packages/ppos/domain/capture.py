@@ -116,7 +116,17 @@ def parse_capture(text: str, today: date, last_workday: int = 4) -> ParsedCaptur
             )
         ):
             day, start, used = phrase
-            if is_due:
+            deadline_word = token[4:] if is_due else token[1:]
+            if deadline_word.lower() in ("eod", "eow") and not is_due:
+                # eod / eow are deadlines (as in the command menu), never a day block: due that day,
+                # planned for today when due today. A time after it is no time block: flagged.
+                result.due_date = day
+                if day <= today:
+                    result.scheduled_date = day
+                if start:
+                    result.unparsed.append(" ".join(tokens[i + 1 : i + used]))
+                    words.extend(tokens[i + 1 : i + used])
+            elif is_due:
                 result.due_date = day
             else:
                 result.scheduled_date = day
@@ -157,6 +167,11 @@ def parse_capture(text: str, today: date, last_workday: int = 4) -> ParsedCaptur
     if kind == CaptureKind.TASK and (m := _ON_NTH_RE.search(result.title)):
         # "on the 5th" that no repeat rule used: say so rather than silently ignoring it.
         result.unparsed.append(m.group(0))
+    if kind == CaptureKind.TASK:
+        # "by eod" / "at 8am" typed without the @ stay in the title: say so
+        for left in (_BY_EOD_RE, _AT_TIME_RE):
+            if m := left.search(result.title):
+                result.unparsed.append(m.group(0))
     if kind == CaptureKind.TASK and repeat is None and (m := _EVERY_LEFT_RE.search(result.title)):
         # "every last friday", "every year": a repeat we can't read is flagged, not left unmentioned
         result.unparsed.append(m.group(0))
@@ -169,6 +184,8 @@ _EVERY_LEFT_RE = re.compile(
     r"|quarter|hour|hours|morning|evening|night|weekend|weekday|(?:mon|tues?|wed|thu(?:rs?)?|fri|sat|sun)[a-z]*)\b(?:\s+\w+)?",
     re.IGNORECASE,
 )
+_BY_EOD_RE = re.compile(r"\bby\s+(?:eod|eow|end\s+of\s+(?:the\s+)?(?:day|week))\b", re.IGNORECASE)
+_AT_TIME_RE = re.compile(r"\bat\s+(?:\d{1,2}:\d{2}|\d{1,2}\s?(?:am|pm))\b", re.IGNORECASE)
 _ON_NTH_RE = re.compile(r"\bon\s+the\s+\d{1,2}(?:st|nd|rd|th)\b", re.IGNORECASE)
 _FROM_COMPLETION_RE = re.compile(r"\s*\b(?:from|after)\s+completion\b", re.IGNORECASE)
 

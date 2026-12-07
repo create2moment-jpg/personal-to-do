@@ -84,6 +84,9 @@ const initials = (n: string) =>
     .map((w) => w[0]?.toUpperCase() ?? "")
     .join("");
 
+// People deleted in this session: an old link shows "not found" at once, even while the cached page is still alive.
+const deletedPeople = new Set<string>();
+
 function PersonPage({ id }: { id: string }) {
   const ui = useUi();
   const qc = useQueryClient();
@@ -103,7 +106,7 @@ function PersonPage({ id }: { id: string }) {
   useEffect(() => {
     if (p && points === null) setPoints(p.talking_points);
   }, [p, points]);
-  if (isError && !p)
+  if ((isError && !p) || deletedPeople.has(id))
     return (
       <div className="wg-notfound">
         <h2 style={{ margin: 0 }}>Person not found</h2>
@@ -175,15 +178,16 @@ function PersonPage({ id }: { id: string }) {
           try {
             const { undo } = await api.deletePerson(id);
             setDeleting(false);
-            const refresh = () => {
+            const refresh = (withPerson: boolean) => {
               void qc.invalidateQueries({ queryKey: ["people-overview"] });
               void qc.invalidateQueries({ queryKey: ["people"] });
               void qc.invalidateQueries({ queryKey: ["insights"] });
               void qc.invalidateQueries({ queryKey: ["meetings"] });
               void qc.invalidateQueries({ queryKey: ["series"] });
-              void qc.invalidateQueries({ queryKey: ["person", id] });
+              // not right after the delete: this page is still mounted and would ask for a person who is gone (404)
+              if (withPerson) void qc.invalidateQueries({ queryKey: ["person", id] });
             };
-            refresh();
+            refresh(false);
             toast.success(`Deleted ${p.name}`, {
               description: "Their talking points and meeting links go with them.",
               action: {
@@ -192,14 +196,18 @@ function PersonPage({ id }: { id: string }) {
                   void api
                     .undoDeletePerson(undo)
                     .then(() => {
-                      refresh();
+                      deletedPeople.delete(id);
+                      refresh(true);
                       toast.success(`${p.name} is back`, { description: "With their talking points and meeting links." });
                     })
                     .catch((e: Error) => toast.error(e.message)),
               },
             });
+            deletedPeople.add(id);
             ui.navigate("people");
-            qc.removeQueries({ queryKey: ["person", id] }); // an old link must ask the server, not show the cached page
+            // an old link must ask the server, not show the cached page. After the page has left the screen:
+            // removing a query that is still on screen makes it ask for the person again (404)
+            setTimeout(() => qc.removeQueries({ queryKey: ["person", id] }), 300);
           } catch (e) {
             toast.error((e as Error).message);
           }

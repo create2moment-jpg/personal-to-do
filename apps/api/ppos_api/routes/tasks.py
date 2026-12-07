@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Query, Response, status
 
 from ppos.application.ports import TaskQuery
 from ppos.domain.tasks import Priority, TaskStatus
+from ppos.shared.errors import ValidationError
 from ppos_api.deps import ContainerDep
 from ppos_api.schemas import TaskCreate, TaskMove, TaskOut, TaskUpdate
 
@@ -120,9 +121,31 @@ def get_task(task_id: str, c: ContainerDep) -> TaskOut:
     return TaskOut.model_validate(c.tasks.get(task_id))
 
 
+_PLAN_KEYS = ("status", "scheduled_date", "unschedule", "timebox_start")
+
+
 @router.patch("/{task_id}", response_model=TaskOut)
 def update_task(task_id: str, body: TaskUpdate, c: ContainerDep) -> TaskOut:
-    return TaskOut.model_validate(c.tasks.update(task_id, body.model_dump(exclude_unset=True)))
+    changes = body.model_dump(exclude_unset=True)
+    plan = {k: changes.pop(k) for k in _PLAN_KEYS if k in changes}
+    if not plan:
+        return TaskOut.model_validate(c.tasks.update(task_id, changes))
+    if set(changes) - {"due_date"}:
+        raise ValidationError("status, day and start time change together with the deadline only")
+    extra: dict[str, Any] = {}
+    if "due_date" in changes:
+        extra["due_date"] = changes["due_date"]
+    if "timebox_start" in plan:
+        extra["timebox_start"] = plan["timebox_start"]
+    return TaskOut.model_validate(
+        c.tasks.move(
+            task_id,
+            status=plan.get("status"),
+            scheduled_date=plan.get("scheduled_date"),
+            unschedule=bool(plan.get("unschedule")),
+            **extra,
+        )
+    )
 
 
 @router.post("/{task_id}/move", response_model=TaskOut)

@@ -362,7 +362,7 @@ migration", run step 4. Roll back by restoring the backup from step 1 with the o
   your browser with it. Each link works **once** and for **ten minutes**; the browser then
   stays signed in for about a year. For a second browser or device run `ppos pair` (it prints
   a new link; behind Docker: `docker compose -f deploy/docker-compose.yml exec app ppos pair
-  --base-url http://127.0.0.1:8765`). `ppos pair --list` shows the paired browsers,
+  --base-url http://127.0.0.1:8765`). `ppos pair --list` shows the paired browsers (name one with `ppos pair --label "work laptop"`),
   `ppos pair --revoke <id>` signs one out and `ppos pair --reset` signs everybody out and
   cancels unused links (a lost phone, a shared screen). The links are not written to the
   access log.

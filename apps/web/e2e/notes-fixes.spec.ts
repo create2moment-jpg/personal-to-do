@@ -696,7 +696,7 @@ test("select-all and Delete over a raw block keeps a version first", async ({ pa
   expect((await versionsOf(request, note.id)).some((v) => v.body.includes("three") && v.reason === "before raw delete")).toBe(true);
 });
 
-test("a raw block says why it is kept, shows the cell it hides, and double-click or Enter opens its source", async ({ page, request }) => {
+test("a raw block says why it is kept, shows the cell it hides, and double-click or F2 opens its source", async ({ page, request }) => {
   const { s, note } = await rawNote(request, "Raw why");
   await page.goto(`/#/notes/${note.id}`);
   const block = page.locator(".raw-md");
@@ -711,7 +711,7 @@ test("a raw block says why it is kept, shows the cell it hides, and double-click
   await block.getByRole("button", { name: "Show preview" }).click();
   await block.locator(".raw-md-preview").click(); // selects the block: the key hint shows
   await expect(block.locator(".raw-md-hint")).toBeVisible();
-  await page.keyboard.press("Enter");
+  await page.keyboard.press("F2");
   await expect(block.locator("textarea")).toBeFocused();
 });
 

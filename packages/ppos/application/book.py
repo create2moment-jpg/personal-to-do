@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 import time
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
@@ -21,6 +22,7 @@ from ppos.domain.book import (
 from ppos.shared.clock import Clock, new_id
 from ppos.shared.errors import ConflictError, NotFoundError, ValidationError
 
+TRASH_DAYS = 30
 EDIT_WINDOW_MINUTES = 2  # edits within this long of the last version share it
 
 IMPROVE_STYLES: dict[str, str] = {
@@ -80,6 +82,7 @@ class BookService:
         self._improver_stream = improver_stream
         self._explainer = explainer
         self._clean = cleaner
+        self._copy_lock = threading.Lock()
 
     # books --------------------------------------------------------------
     def books(self) -> list[Book]:
@@ -132,10 +135,39 @@ class BookService:
         body: str = "",
         emoji: str | None = None,
         tags: list[str] | None = None,
+        copy_label: str | None = None,
+    ) -> BookNode:
+        """Add a node. With ``copy_label`` the title becomes "Title (label)", "Title (label 2)"…:
+        the first one no other page of the book has. The free number is found and the page stored
+        under one lock, so two copies made at the same moment (two tabs, two devices) never end up
+        with the same title."""
+        if copy_label:
+            with self._copy_lock:
+                return self._create_node(
+                    book_id, kind, title, parent_id, body, emoji, tags, copy_label
+                )
+        return self._create_node(book_id, kind, title, parent_id, body, emoji, tags, None)
+
+    def _create_node(
+        self,
+        book_id: str,
+        kind: NodeKind,
+        title: str,
+        parent_id: str | None,
+        body: str,
+        emoji: str | None,
+        tags: list[str] | None,
+        copy_label: str | None,
     ) -> BookNode:
         now = self._clock.now()
         with self._uow() as uow:
             self._book(uow, book_id)
+            if copy_label:
+                taken = {" ".join(n.title.split()).lower() for n in uow.books.nodes(book_id)}
+                base = " ".join(title.split()) or "Untitled page"
+                title, k = f"{base} ({copy_label})", 2
+                while " ".join(title.split()).lower() in taken:
+                    title, k = f"{base} ({copy_label} {k})", k + 1
             nodes = {n.id: n for n in uow.books.nodes(book_id)}
             check_move(nodes, "", parent_id)
             n = BookNode(
@@ -214,10 +246,33 @@ class BookService:
             return n
 
     def delete_node(self, node_id: str) -> None:
+        """Move a page (or a section or chapter with everything in it) to the trash (30 days)."""
+        now = self._clock.now()
         with self._uow() as uow:
             n = self._node(uow, node_id)
-            uow.books.delete_node(node_id)  # children cascade
+            uow.books.trash_node(node_id, now)  # children go with it
+            uow.books.purge_trash(now - timedelta(days=TRASH_DAYS))
             uow.audit.record("book_node", node_id, "delete", details={"title": n.title})
+            uow.commit()
+
+    def trashed(self) -> list[dict[str, str]]:
+        with self._uow() as uow:
+            return uow.books.trashed()
+
+    def restore_deleted(self, node_id: str) -> BookNode:
+        """Bring a deleted page back (same id, children, history and revision)."""
+        with self._uow() as uow:
+            if uow.books.untrash_node(node_id) is None:
+                raise NotFoundError("deleted page", node_id)
+            n = self._node(uow, node_id)
+            uow.audit.record("book_node", node_id, "restore", details={"title": n.title})
+            uow.commit()
+            return n
+
+    def purge_deleted(self, node_id: str) -> None:
+        with self._uow() as uow:
+            if not uow.books.purge_trash(node_id=node_id):
+                raise NotFoundError("deleted page", node_id)
             uow.commit()
 
     # versions -----------------------------------------------------------

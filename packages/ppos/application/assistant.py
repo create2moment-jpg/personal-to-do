@@ -97,6 +97,11 @@ MEETING_LOOKBACK_DAYS = 365
 MEETING_LOOKAHEAD_DAYS = 60
 
 
+_SCHEDULE_LABELS = ("tomorrow", "today", "next week", *_WEEKDAYS)
+_PAST_TENSE = re.compile(r"\b(?:did|had|was|were|attended|met|went|happened|discussed)\b")
+_FUTURE_TENSE = re.compile(r"\b(?:will|going to|upcoming|coming|planned|scheduled|do i have)\b")
+
+
 def time_window(question: str, today: date) -> tuple[date, date, str] | None:
     """ "last week", "this month", "yesterday" … → (first day, last day, label); None if absent."""
     q = question.lower()
@@ -120,8 +125,12 @@ def time_window(question: str, today: date) -> tuple[date, date, str] | None:
     named = re.search(r"\b(last\s+|next\s+|on\s+|this\s+)?(" + "|".join(_WEEKDAYS) + r")\b", q)
     if named:  # "on Friday" is the coming one (today counts), "last Friday" the one just gone
         wd = _WEEKDAYS.index(named.group(2))
-        if (named.group(1) or "").strip() == "last":
+        lead = (named.group(1) or "").strip()
+        if lead == "last":
             d = today - timedelta(days=(today.weekday() - wd) % 7 or 7)
+        elif lead != "next" and _PAST_TENSE.search(q) and not _FUTURE_TENSE.search(q):
+            # "did I have on Friday": the Friday that has gone by (today, if today is that day)
+            d = today - timedelta(days=(today.weekday() - wd) % 7)
         else:
             d = today + timedelta(days=(wd - today.weekday()) % 7)
         return d, d, named.group(2)
@@ -234,6 +243,7 @@ class PlanProposal:
 class _Record:
     key: str
     source: Source
+    pinned: bool = False  # a schedule question's own day: always among the sources
 
 
 def _record(kind: str, oid: str, title: str, text: str, link: str) -> _Record:
@@ -396,6 +406,11 @@ class AssistantService:
             except Exception as exc:  # fall back to keywords only
                 log.info("search by meaning unavailable: %s", exc)
         fused = [key for key, _ in rrf([decisions, decisions, keyword, meaning, extra])][:k]
+        pinned = [x.key for x in records if x.pinned][
+            :5
+        ]  # "today", "on Friday": that day's meetings
+        if pinned:
+            fused = pinned + [f for f in fused if f not in pinned][: max(0, k - len(pinned))]
         by_key = {x.key: x.source for x in records}
         loaded = {f"{x.kind}:{x.id}": x for x in self._load([f for f in fused if f not in by_key])}
         sources = [
@@ -520,12 +535,14 @@ class AssistantService:
             in_window = False
             if window is not None:
                 d = m.start_at.astimezone(tz).date()
-                schedule_q = window[2] in ("tomorrow", "today", "next week", *_WEEKDAYS)
+                schedule_q = window[2] in _SCHEDULE_LABELS
                 in_window = window[0] <= d <= window[1] and bool(
                     m.note.strip() or want_meetings or schedule_q
                 )
                 if in_window:
-                    sc += 1.5
+                    # a schedule question ("today", "on Friday") is about that day's meetings:
+                    # they outrank the notes that happen to have been touched that day
+                    sc += 4.0 if schedule_q else 1.5
             if sc <= 0 and not want_meetings and not in_window:
                 continue
             if sc <= 0 and window is not None and not in_window:
@@ -553,12 +570,9 @@ class AssistantService:
                 sc -= 4.0  # a booked meeting is not "the last one"
             if want_last and with_asked and m.start_at <= now and _attended(m, series):
                 last_with_asked.append((m.start_at, len(found)))
-            found.append(
-                (
-                    sc + tie,
-                    _record("meeting", m.id, m.title, text, "meetings"),
-                )
-            )
+            rec = _record("meeting", m.id, m.title, text, "meetings")
+            rec.pinned = in_window and window is not None and window[2] in _SCHEDULE_LABELS
+            found.append((sc + tie, rec))
         for rank, (_, idx) in enumerate(sorted(last_with_asked, reverse=True)[:5]):
             found[idx] = (found[idx][0] + 30.0 - rank, found[idx][1])  # newest first, above all
 

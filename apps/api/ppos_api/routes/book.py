@@ -70,6 +70,9 @@ class NodeIn(BaseModel):
     parent_id: str | None = None
     body: str = ""
     emoji: str | None = None
+    copy_label: str | None = Field(
+        default=None, min_length=1, max_length=40
+    )  # the server numbers the copy's title
 
 
 class NodePatch(BaseModel):
@@ -180,7 +183,13 @@ def tree(book_id: str, c: ContainerDep) -> TreeOut:
 @router.post("/api/book-nodes", response_model=PageOut, status_code=status.HTTP_201_CREATED)
 def create_node(body: NodeIn, c: ContainerDep) -> PageOut:
     n = c.book.create_node(
-        body.book_id, NodeKind(body.kind), body.title, body.parent_id, body.body, body.emoji
+        body.book_id,
+        NodeKind(body.kind),
+        body.title,
+        body.parent_id,
+        body.body,
+        body.emoji,
+        copy_label=body.copy_label,
     )
     return page_out(n)
 
@@ -205,6 +214,23 @@ def move_node(node_id: str, body: MoveIn, c: ContainerDep) -> PageOut:
 @router.delete("/api/book-nodes/{node_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_node(node_id: str, c: ContainerDep) -> Response:
     c.book.delete_node(node_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/api/book-trash")
+def deleted_nodes(c: ContainerDep) -> list[dict[str, str]]:
+    """Pages, sections and chapters deleted in the last 30 days (restorable)."""
+    return c.book.trashed()
+
+
+@router.post("/api/book-trash/{node_id}/restore", response_model=PageOut)
+def restore_deleted_node(node_id: str, c: ContainerDep) -> PageOut:
+    return page_out(c.book.restore_deleted(node_id))
+
+
+@router.delete("/api/book-trash/{node_id}", status_code=status.HTTP_204_NO_CONTENT)
+def purge_deleted_node(node_id: str, c: ContainerDep) -> Response:
+    c.book.purge_deleted(node_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

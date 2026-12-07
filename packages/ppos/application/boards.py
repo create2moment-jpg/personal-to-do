@@ -70,7 +70,9 @@ ITEM_FIELDS = (
 # Without ``base_values`` (older clients) a content edit on a stale revision is a conflict.
 # An undo/redo patch may carry ``expect``: the values the step started from. On a stale item a
 # field is applied only while the stored value still equals it (style: key by key), so undoing in
-# a tab that has not seen another tab's move or colour never reverts it.
+# a tab that has not seen another tab's move or colour never reverts it. The exception is text a
+# step puts back (longer than what it expected to find): that is merged like a normal edit, so a
+# clash with another tab's text becomes a conflict copy and never a silent drop.
 # A delete may carry the revision the editor last saw (``delete_bases``). If the item was saved
 # after that, the delete is refused and the current item is returned in ``kept`` (with the arrows
 # and comments that would have gone with it); nothing is wiped without the editor knowing.
@@ -157,6 +159,15 @@ def apply_expect(
                         new.pop(key, None)
             out[k] = new
         elif getattr(current, k, None) != want:
+            if (
+                k == "text"
+                and isinstance(out[k], str)
+                and isinstance(want, str)
+                and len(out[k]) > len(want)
+            ):
+                # a redo (or an undo) that puts text back: that text is the user's work. Keep it
+                # so the three-way merge turns a clash into a conflict copy, not a drop.
+                continue
             out.pop(k)
     return out
 

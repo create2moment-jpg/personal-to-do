@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { api, ApiError } from "../lib/api";
 import { discardWaiting, dismissWaiting, waitingOutboxes, type WaitingText } from "../lib/outboxScan";
+import { requestRecovery } from "../lib/recoveryCopy";
 import { useUi } from "../lib/ui-store";
 
 type Where = "here" | "trashed" | "gone" | "unknown";
@@ -9,21 +10,26 @@ interface Item extends WaitingText {
   label: string;
   where: Where;
   busy?: boolean;
+  /** For a page that is in the trash or gone: the book it was in (a copy of its text goes there). */
+  bookId?: string;
 }
 
 const what = (w: { kind: "note" | "page" }) => (w.kind === "page" ? "Prompt Book page" : "note");
 
 /** Find what each waiting text belongs to: its title, and whether the note is still there, in the trash, or gone. */
-async function resolve(w: WaitingText, trashed: Map<string, string> | null): Promise<Item> {
-  const fallback = w.title?.trim() || (w.kind === "note" ? trashed?.get(w.id)?.trim() : "") || (w.kind === "page" ? "an untitled page" : "an untitled note");
+async function resolve(w: WaitingText, trashed: Map<string, string> | null, trashedPages: Map<string, { title: string; book_id: string }> | null): Promise<Item> {
+  const page = w.kind === "page" ? trashedPages?.get(w.id) : undefined;
+  const fallback = w.title?.trim() || (w.kind === "note" ? trashed?.get(w.id)?.trim() : page?.title.trim()) || (w.kind === "page" ? "an untitled page" : "an untitled note");
   try {
     const found = w.kind === "page" ? await api.node(w.id) : await api.note(w.id);
     return { ...w, label: found.title?.trim() || fallback, where: "here" };
   } catch (e) {
-    if (e instanceof ApiError && e.status === 404) return { ...w, label: fallback, where: w.kind === "note" && trashed?.has(w.id) ? "trashed" : "gone" };
+    if (e instanceof ApiError && e.status === 404) return { ...w, label: fallback, bookId: page?.book_id, where: (w.kind === "note" ? trashed?.has(w.id) : !!page) ? "trashed" : "gone" };
     return { ...w, label: fallback, where: "unknown" }; // offline or busy: it opens like any other
   }
 }
+
+const sameKey = (a: { kind: string; id: string }, b: { kind: string; id: string }) => a.kind === b.kind && a.id === b.id;
 
 /**
  * At start-up: unsaved text from an earlier session is waiting in some notes or pages. Name them, open each one, and
@@ -38,12 +44,18 @@ export function RecoveryNotice() {
       const waiting = waitingOutboxes();
       if (!waiting.length) return;
       let trashed: Map<string, string> | null = null;
+      let trashedPages: Map<string, { title: string; book_id: string }> | null = null;
       try {
         trashed = new Map((await api.deletedNotes()).map((n) => [n.id, n.title] as const));
       } catch {
         /* offline: the notes are treated as present */
       }
-      const resolved = await Promise.all(waiting.map((w) => resolve(w, trashed)));
+      try {
+        trashedPages = new Map((await api.deletedNodes()).map((n) => [n.id, { title: n.title, book_id: n.book_id }] as const));
+      } catch {
+        /* offline: the pages are treated as present */
+      }
+      const resolved = await Promise.all(waiting.map((w) => resolve(w, trashed, trashedPages)));
       if (live) setItems(resolved);
     }, 1200); // after the app has opened the note it was on (that one recovers by itself)
     return () => {
@@ -53,33 +65,52 @@ export function RecoveryNotice() {
   }, []);
 
   if (!items.length) return null;
-  const drop = (w: Item) => setItems((all) => all.filter((x) => x !== w));
-  const busy = (w: Item, on: boolean) => setItems((all) => all.map((x) => (x === w ? { ...x, busy: on } : x)));
+  // rows are matched by what they are (a note or page), not by object: a row that is busy is a new object each time
+  const drop = (w: Item) => setItems((all) => all.filter((x) => !sameKey(x, w)));
+  const busy = (w: Item, on: boolean) => setItems((all) => all.map((x) => (sameKey(x, w) ? { ...x, busy: on } : x)));
   const open = (w: Item) => {
     ui.navigate(w.kind === "page" ? "book" : "notes", w.id);
-    drop(w); // it is put back and saved when it opens
+    // it is put back and saved when it opens; when it is already open (or its copy failed before) it looks again now
+    requestRecovery(w.kind === "page" ? `book:${w.id}` : w.id);
+    drop(w);
   };
   const restore = async (w: Item) => {
     busy(w, true);
     try {
-      await api.restoreDeletedNote(w.id);
+      if (w.kind === "page") await api.restoreDeletedNode(w.id);
+      else await api.restoreDeletedNote(w.id);
       open(w);
     } catch (e) {
       busy(w, false);
       toast.error(`Couldn’t restore “${w.label}”`, { description: e instanceof Error ? e.message : undefined });
     }
   };
+  /** Every different text is saved (one entry per tab: two tabs typed two texts); an entry is only removed once its text is stored. */
   const keepAsNew = async (w: Item) => {
     busy(w, true);
+    const bodies = [...new Set(w.entries.map((e) => e.body).filter((b): b is string => b !== undefined))];
+    let made: { id: string; title: string } | undefined;
     try {
-      const made = await api.createNote({ title: `${w.title?.trim() || w.label} (recovered)`, body: w.body ?? "" });
-      discardWaiting(w); // only now that the text is stored somewhere
+      let bookId = w.bookId;
+      if (w.kind === "page" && !bookId) bookId = (await api.books())[0]?.id;
+      if (w.kind === "page" && !bookId) throw new Error("There is no Prompt Book to put it in.");
+      for (const body of bodies) {
+        const title = w.title?.trim() || w.label;
+        made =
+          w.kind === "page"
+            ? await api.createNode({ book_id: bookId!, kind: "page", title, copy_label: "recovered", body })
+            : await api.createNote({ title, copy_label: "recovered", body });
+        discardWaiting({ keys: w.entries.filter((e) => e.body === body).map((e) => e.key) }); // only now that this text is stored
+      }
+      discardWaiting({ keys: w.entries.filter((e) => e.body === undefined).map((e) => e.key) }); // a title only
       drop(w);
-      toast.success("Saved as a new note", { description: made.title });
-      ui.navigate("notes", made.id);
+      toast.success(bodies.length > 1 ? `Saved as ${bodies.length} new ${what(w)}s` : `Saved as a new ${what(w)}`, { description: made?.title });
+      if (made) ui.navigate(w.kind === "page" ? "book" : "notes", made.id);
     } catch (e) {
-      busy(w, false);
-      toast.error("Couldn’t save the text as a note", { description: e instanceof Error ? e.message : "It is still kept here." });
+      // what was stored is gone from the list; what was not stays, with its entries
+      const left = w.entries.filter((en) => localStorage.getItem(en.key) !== null);
+      setItems((all) => all.map((x) => (sameKey(x, w) ? { ...x, busy: false, entries: left, keys: left.map((l) => l.key) } : x)));
+      toast.error(`Couldn’t save the text as a ${what(w)}`, { description: e instanceof Error ? e.message : "It is still kept here." });
     }
   };
   const dismiss = (w: Item) => {
@@ -104,12 +135,12 @@ export function RecoveryNotice() {
                   Restore from trash
                 </button>
               )}
-              {(w.where === "trashed" || w.where === "gone") && w.kind === "note" ? (
+              {w.where === "trashed" || w.where === "gone" ? (
                 <button type="button" className="btn" disabled={w.busy} onClick={() => void keepAsNew(w)}>
-                  Save as a new note
+                  Save as a new {what(w)}
                 </button>
               ) : (
-                <button type="button" className="btn" disabled={w.busy || w.where === "gone"} onClick={() => open(w)}>
+                <button type="button" className="btn" disabled={w.busy} onClick={() => open(w)}>
                   Open {what(w)}
                 </button>
               )}

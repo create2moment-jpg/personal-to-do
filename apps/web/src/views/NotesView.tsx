@@ -15,6 +15,7 @@ import { guardMarkdown } from "../lib/noteGuard";
 import { detectLayout, editorText, joinFrontMatter, type Layout, noteExtensions, splitFrontMatter, withLayout } from "../lib/noteMarkdown";
 import { adopt, type Changes, claimOutboxes, describeSaveError, followServer, hookUnload, NoteSaver, saverFor, type SaveState, writeOutbox } from "../lib/noteSaver";
 import { planRecovery } from "../lib/noteRecover";
+import { keepUntilStored, RECOVER_EVENT, retryKeeping, useKeepFailing } from "../lib/recoveryCopy";
 import { explainUnsupported, imageFiles, insertImages, unsupportedImages } from "../lib/noteImages";
 import { ImportReview } from "../components/noteImport";
 import { NoteTrashButton } from "../components/noteTrash";
@@ -99,7 +100,12 @@ function useOpenByTitle() {
     const hit = titles.find((t) => titleKey(t.title) === titleKey(title));
     if (hit) return go(hit.id);
     if (!window.confirm(`There is no note called “${title}” yet. Create it?`)) return; // a click on a link must not make notes by accident
-    const n = await api.createNote({ title, kind: "general" });
+    let n: Note;
+    try {
+      n = await api.createNote({ title, kind: "general" });
+    } catch (e) {
+      return void toast.error(`Couldn’t create “${title}”`, { description: e instanceof Error ? e.message : undefined });
+    }
     for (const k of ["notes", "note-titles", "note-graph", "note-connections"]) void qc.invalidateQueries({ queryKey: [k] });
     toast.success(`Created “${title}”`);
     go(n.id);
@@ -360,7 +366,8 @@ function NoteGate({ noteId, ...pane }: { noteId: string } & PaneProps) {
   return <NoteEditor noteId={noteId} {...pane} />;
 }
 
-const markdownOf = (ed: Editor) => (ed.storage as { markdown: { getMarkdown: () => string } }).markdown.getMarkdown();
+// no leading blank lines: deleting a raw block that began the note leaves its (empty) line before the next block, which reads back as nothing
+const markdownOf = (ed: Editor) => (ed.storage as { markdown: { getMarkdown: () => string } }).markdown.getMarkdown().replace(/^\n+/, "");
 
 /** Set by "New": the title field of that note takes focus when it opens (so typing never lands on the button). */
 let focusTitleFor: string | null = null;
@@ -421,7 +428,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
   const bodyOf = (ed: Editor) => withLayout(joinFrontMatter(frontRef.current, markdownOf(ed), tailRef.current), layoutRef.current);
   // Text left in the outbox by another tab that closed or crashed, or by an earlier load of this one: put back into the
   // note when the note is still as it was typed on top of; otherwise kept as a note of its own. Never silently dropped.
-  useMemo(() => {
+  const recover = () => {
     if (!note || note.sealed) return;
     const idle = !saver.hasPending && !saver.saving && saver.state === "saved";
     for (const r of claimOutboxes(noteId, { ownIsLeftover: idle })) {
@@ -434,18 +441,34 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
         writeOutbox(noteId, saver.outboxEntry()); // in this tab's own entry right away, in case this tab is killed too
         toast.success("Text you typed before the page closed was restored", { description: "It is being saved now." });
       } else {
-        void api
-          .createNote({ title: note.title, copy_label: "unsaved copy", body: plan.body })
-          .then(() => {
-            r.done();
-            void qc.invalidateQueries({ queryKey: ["notes"] });
-            toast.warning(`“${note.title}” changed after you left; the text you typed was kept as a new note`, { duration: 10_000 });
-          })
-          .catch(() => r.release());
+        // the entry is only removed once the copy is stored; until then it is retried (and the note says so instead of "Saved")
+        void keepUntilStored({
+          id: `recover:${r.key}`,
+          scope: noteId,
+          what: "a new note",
+          create: () => api.createNote({ title: note.title, copy_label: "unsaved copy", body: plan.body }),
+        }).then((stored) => {
+          if (!stored) return r.release();
+          r.done();
+          void qc.invalidateQueries({ queryKey: ["notes"] });
+          toast.warning(`“${note.title}” changed after you left; the text you typed was kept as a new note`, { duration: 10_000 });
+        });
       }
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [note?.id, saver]);
+  };
+  useMemo(recover, [note?.id, saver]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [leftSource, setLeftSource] = useState(0); // bumped when the cursor leaves a raw block's source field: a remote change that waited can be loaded now
+  const recoverRef = useRef(recover);
+  recoverRef.current = recover;
+  useEffect(() => {
+    // the recovery panel's "Open" on a note that is already open: look for text left for it again
+    const on = (e: Event) => {
+      if ((e as CustomEvent<{ scope: string }>).detail?.scope === noteId) recoverRef.current();
+    };
+    window.addEventListener(RECOVER_EVENT, on);
+    return () => window.removeEventListener(RECOVER_EVENT, on);
+  }, [noteId]);
+  const keepFailing = useKeepFailing(noteId);
   const initial = useMemo(() => {
     const whole = saver.unconfirmedBody ?? note?.body ?? "";
     layoutRef.current = detectLayout(whole);
@@ -635,11 +658,18 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
     if (saver.revision === null) return void saver.setRev(note.rev, note.body);
     // only a NEWER revision is news: a slow refetch that answers after our own save carries the older text
     if (followServer(note.rev, saver, titleDraft.current !== null)) {
+      // Never replace the text of a raw block's source field while the cursor is in it: the field is the person's open editor.
+      // The newer text waits until they leave it; if they type meanwhile their save is refused as a conflict, never an overwrite.
+      const active = document.activeElement;
+      if (active instanceof HTMLTextAreaElement && editor.view.dom.contains(active)) {
+        active.addEventListener("blur", () => setLeftSource((t) => t + 1), { once: true });
+        return;
+      }
       saver.setRev(note.rev, note.body);
       loadInto(note);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [note?.rev, editor, saver, state]);
+  }, [note?.rev, editor, saver, state, leftSource]);
 
   // Leaving this note (or the page): commit the title, save what is pending, keep going in the background until it is stored.
   useEffect(
@@ -649,7 +679,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
       void saver.flush();
       const rescue = (unsaved: Changes, why: "conflict" | "deleted") => {
         const was = qc.getQueryData<Note>(keys.note(noteId))?.title ?? "Note";
-        void api.createNote({ title: unsaved.title ?? was, copy_label: "unsaved copy", body: unsaved.body ?? "" }).then(() => {
+        return api.createNote({ title: unsaved.title ?? was, copy_label: "unsaved copy", body: unsaved.body ?? "" }).then(() => {
           void qc.invalidateQueries({ queryKey: ["notes"] });
           toast.warning(`“${was}” was ${why === "deleted" ? "deleted" : "changed"} elsewhere; your latest text was kept as a new note`, { duration: 10_000 });
         });
@@ -964,6 +994,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
   if (!note) return <div className="doc faint">Loading…</div>;
   const M = KIND_META[note.kind];
   const shownState: SaveState = state === "saved" && titleDraft.current !== null ? "dirty" : state;
+  const warnKept = shownState === "saved" && keepFailing; // text typed earlier is not stored anywhere but this browser: never say "Saved" then
 
   return (
     <>
@@ -976,8 +1007,8 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
         {editor && <NoteAssist editor={editor} enabled={!!aiStatus?.enabled} saveVersion={saveVersion} />}
         <span className="editor-actions">
           <span className="save-indicator" aria-live="polite">
-            <span className="dot" style={{ background: shownState === "saved" ? "var(--green)" : shownState === "error" || shownState === "conflict" || shownState === "deleted" ? "var(--red)" : "var(--orange)" }} />
-            {shownState === "saved" ? `Saved · v${note.version}` : shownState === "saving" ? "Saving…" : shownState === "dirty" ? "Editing" : shownState === "conflict" ? "Not saved — changed elsewhere" : shownState === "deleted" ? "Not saved — deleted elsewhere" : "Not saved — retrying"}
+            <span className="dot" style={{ background: warnKept ? "var(--red)" : shownState === "saved" ? "var(--green)" : shownState === "error" || shownState === "conflict" || shownState === "deleted" ? "var(--red)" : "var(--orange)" }} />
+            {warnKept ? "Not all saved — earlier text is waiting" : shownState === "saved" ? `Saved · v${note.version}` : shownState === "saving" ? "Saving…" : shownState === "dirty" ? "Editing" : shownState === "conflict" ? "Not saved — changed elsewhere" : shownState === "deleted" ? "Not saved — deleted elsewhere" : "Not saved — retrying"}
             {shownState === "error" && (
               <button className="btn sm" onClick={() => void saver.retryNow()}>
                 Retry
@@ -1068,6 +1099,16 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
           </button>
           <button className="btn sm" disabled={resolving !== null} onClick={() => void restoreDeleted()}>
             Restore
+          </button>
+        </div>
+      )}
+      {warnKept && (
+        <div className="note-banner error" role="alert">
+          <span className="grow">
+            <strong>Text you typed earlier is not saved on the server yet.</strong> It is kept in this browser and the copy is being retried.
+          </span>
+          <button className="btn sm primary" onClick={() => retryKeeping(noteId)}>
+            Retry now
           </button>
         </div>
       )}
@@ -1281,7 +1322,18 @@ function HistorySheet({
   onRestoreEnd: () => void;
 }) {
   const qc = useQueryClient();
-  const { data: versions = [] } = useQuery({ queryKey: keys.versions(note.id), queryFn: () => api.versions(note.id), enabled: open });
+  const { data: allVersions = [] } = useQuery({ queryKey: keys.versions(note.id), queryFn: () => api.versions(note.id), enabled: open });
+  // ⌘S inside an editing window keeps the same text under a second number: one row for both ("also kept as version 3"), the newest label wins
+  const alsoAs = new Map<number, number[]>();
+  let lastShown: NoteVersion | undefined;
+  const versions = allVersions.filter((v) => {
+    if (lastShown && lastShown.body === v.body && lastShown.title === v.title) {
+      alsoAs.set(lastShown.version, [...(alsoAs.get(lastShown.version) ?? []), v.version]);
+      return false;
+    }
+    lastShown = v;
+    return true;
+  });
   const [selected, setSelected] = useState<NoteVersion | null>(null);
   const [changes, setChanges] = useState(false);
   const current = selected ?? versions[0];
@@ -1310,6 +1362,7 @@ function HistorySheet({
               <span className="n-meta">
                 {relativeTime(v.created_at)}
                 {reasonLabel(v.reason) && ` · ${reasonLabel(v.reason)}`}
+                {alsoAs.has(v.version) && ` · same text as v${alsoAs.get(v.version)!.join(", v")}`}
               </span>
             </button>
           ))}

@@ -10,6 +10,8 @@ export interface WaitingText {
   body?: string;
   /** The storage keys that hold it (every tab's entry for this note or page). */
   keys: string[];
+  /** Each entry on its own (a note typed in two tabs has two different texts): none is saved or removed without the others being looked at. */
+  entries: { key: string; title?: string; body?: string }[];
   /** Changes when the waiting text does: a dismissal only holds for the text it was made for. */
   signature: string;
 }
@@ -37,8 +39,8 @@ export function dismissWaiting(w: Pick<WaitingText, "id" | "kind" | "signature">
     /* storage blocked: the notice may come back */
   }
 }
-/** Remove the waiting entries themselves, once their text has been put somewhere else. */
-export function discardWaiting(w: Pick<WaitingText, "keys">) {
+/** Remove the waiting entries themselves (by key), once their text has been put somewhere else. */
+export function discardWaiting(w: { keys: string[] }) {
   try {
     for (const k of w.keys) localStorage.removeItem(k);
   } catch {
@@ -91,6 +93,7 @@ export function waitingOutboxes(now = Date.now()): WaitingText[] {
         title: pending.title ?? prior?.title,
         body: pending.body ?? prior?.body,
         keys: [...(prior?.keys ?? []), key],
+        entries: [...(prior?.entries ?? []), { key, title: pending.title, body: pending.body }],
         signature: hash((prior?.signature ?? "") + raw),
       });
     }

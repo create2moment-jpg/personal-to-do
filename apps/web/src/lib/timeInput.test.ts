@@ -13,8 +13,10 @@ describe("parseTimeInput", () => {
     expect(parseTimeInput("12am")).toBe("00:00");
     expect(parseTimeInput("12pm")).toBe("12:00");
     expect(parseTimeInput("noon")).toBe("12:00");
+    expect(parseTimeInput("0:00")).toBe("00:00");
+    expect(parseTimeInput("00:30")).toBe("00:30");
   });
   it("rejects what is not a time", () => {
-    for (const bad of ["", "25", "13pm", "0pm", "9:75", "abc", "24:00", "1234567"]) expect(parseTimeInput(bad)).toBeNull();
+    for (const bad of ["", "25", "13pm", "0pm", "9:75", "abc", "24:00", "1234567", "0", "00"]) expect(parseTimeInput(bad)).toBeNull();
   });
 });

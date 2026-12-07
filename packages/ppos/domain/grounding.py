@@ -676,9 +676,14 @@ _COUNT_NOUN = (
 )
 _ONE_COUNT = re.compile(rf"\b(?:a\s+single|one)\s+(?={_COUNT_NOUN}\b)", re.I)
 _ONE_ANY = re.compile(r"\bone\b", re.I)
+_AGO_N = r"(\d+|an?|o_?ne)"
 _RELATIVE = re.compile(
-    r"\b(\d+)\s+(day|week)s?\s+ago\b|\bin\s+(\d+)\s+(day|week)s?\b(?!\s+(?:of|from))", re.I
+    rf"\b{_AGO_N}\s+(day|week|fortnight)s?\s+ago\b|"
+    rf"\bin\s+{_AGO_N}\s+(day|week|fortnight)s?\b(?!\s+(?:of|from))",
+    re.I,
 )
+_LAST_WEEKDAY = re.compile(r"\blast\s+(" + "|".join(_WEEKDAYS) + r")\b", re.I)
+_UNIT_DAYS = {"day": 1, "week": 7, "fortnight": 14}
 _UNIT_WORD = re.compile(r"\b(?:minutes?|mins?|hours?|hrs?)\b|\d\s*[hm]\b", re.I)
 
 # words that make a sentence arithmetic ("25% longer", "5h more than estimated", "17 in all")
@@ -734,6 +739,17 @@ class Q:
 
 
 @dataclass(frozen=True)
+class Rel:
+    """A day the claim names relative to today: ``back`` days ago (negative: ahead), give or take
+    ``slack`` days (a loose "a week ago"), or the last ``weekday`` (this one or the week before)."""
+
+    back: int
+    words: str
+    slack: int = 0
+    weekday: int | None = None
+
+
+@dataclass(frozen=True)
 class Figures:
     numbers: frozenset[float]
     dates: tuple[Date, ...]
@@ -741,8 +757,13 @@ class Figures:
     percents: frozenset[float] = frozenset()
     quants: tuple[Q, ...] = ()
     groups: tuple[tuple[Q, ...], ...] = ()  # the quantities of each source sentence
-    relative: tuple[tuple[int, str], ...] = ()  # "3 days ago", "yesterday": days back, words
+    relative: tuple[Rel, ...] = ()  # "3 days ago", "yesterday", "last Friday"
     has_unit_word: bool = False  # the text names minutes/hours somewhere
+
+
+_SPOKEN_TIME = re.compile(
+    r"\b(?:(half|(?:a\s+)?quarter)\s+(past|to)\s+(\d{1,2})\b|noon|midday|midnight)(?!\s*:)", re.I
+)
 
 
 def _times(text: str) -> tuple[list[frozenset[int]], str]:
@@ -764,7 +785,22 @@ def _times(text: str) -> tuple[list[frozenset[int]], str]:
             found.append(frozenset(alts))
         return " "
 
-    return found, _TIME.sub(repl, text)
+    def spoken(m: re.Match[str]) -> str:  # "noon", "a quarter to 3", "half past 2"
+        word = m.group(0).lower()
+        if m.group(1):
+            h = int(m.group(3))
+            if not 1 <= h <= 12:
+                return m.group(0)
+            mins = 30 if m.group(1).lower() == "half" else 15
+            total = h * 60 + mins if m.group(2).lower() == "past" else h * 60 - mins
+            found.append(frozenset({total % 1440, (total + 720) % 1440}))
+        elif word == "midnight":
+            found.append(frozenset({0}))
+        else:
+            found.append(frozenset({720}))
+        return " "
+
+    return found, _SPOKEN_TIME.sub(spoken, _TIME.sub(repl, text))
 
 
 def _num(raw: str) -> float | None:
@@ -786,12 +822,17 @@ _CONNECTIVES = frozenset(
 )  # between two quantities: they end a label
 
 
+_ROW_BREAK = re.compile(r"\|\s*\||-{3,}|\n")
+
+
 def _near(text: str, start: int, end: int) -> tuple[str, ...]:
     """Stems of the words that name the quantity at ``text[start:end]`` ("hybrid 0.73": hybrid),
     the closest first: up to two content words before it (across a table's "|" but never across
     punctuation or another number) and the one right after it."""
     out: list[str] = []
-    for m in reversed(list(_TOKEN.finditer(text[max(0, start - 48) : start]))):
+    before = text[max(0, start - 48) : start]
+    cut = max((m.end() for m in _ROW_BREAK.finditer(before)), default=0)  # not past a table row
+    for m in reversed(list(_TOKEN.finditer(before[cut:]))):
         tok = m.group(0)
         low = tok.lower()
         if not tok[0].isalpha() or low in _STOPWORDS or low in _CONNECTIVES:
@@ -819,20 +860,60 @@ _WORD_QUANT: tuple[tuple[re.Pattern[str], float, str, str], ...] = (
     (re.compile(r"\ba\s+couple\s+of\b", re.I), 2, "count", "a couple of"),
     (re.compile(r"\ba\s+pair\s+of\b", re.I), 2, "count", "a pair of"),
     (re.compile(rf"\bhalf\s+(?={_OF_THE})", re.I), 50, "percent", "half"),
-    (re.compile(rf"\b(?:a\s+)?quarter\s+(?={_OF_THE})", re.I), 25, "percent", "a quarter"),
+    (re.compile(rf"\b(?:a\s+|o_?ne\s+)?quarter\s+(?={_OF_THE})", re.I), 25, "percent", "a quarter"),
+    (re.compile(rf"\b(?:three|3)\s+quarters\s+(?={_OF_THE})", re.I), 75, "percent", "3 quarters"),
 )  # fmt: skip
+# "the fourth quarter of 2026", "last quarter": a period, not a fraction
+_PERIOD_QUARTER = re.compile(
+    r"\b(?:first|second|third|fourth|1st|2nd|3rd|4th|last|next|this|previous|current|each|every)"
+    r"\s+quarter\b",
+    re.I,
+)
+_AT_LEAST: tuple[tuple[re.Pattern[str], float, str], ...] = (
+    (re.compile(r"\bdozens\s+of\b", re.I), 24, "dozens of"),
+    (re.compile(r"\bhundreds\s+of\b", re.I), 200, "hundreds of"),
+    (re.compile(r"\bthousands\s+of\b", re.I), 2000, "thousands of"),
+)
+_AS = r"(?:long|much|many|big|large|high|often|fast|slow|short|tall|wide|heavy|good|bad)"
+_RATIO = re.compile(
+    rf"\b(twice|thrice|double|triple|half|(\d+(?:\.\d+)?)\s+times)\s+as\s+{_AS}\b"
+    r"|\b(\d+(?:\.\d+)?)\s+times\s+(?:longer|more|bigger|larger|higher|faster|slower|shorter)\b"
+    r"|\b(twice|double|triple)\s+the\s+(?:length|size|time|duration|amount|number)\b",
+    re.I,
+)
+_RATIO_WORD = {"twice": 2.0, "double": 2.0, "thrice": 3.0, "triple": 3.0, "half": 0.5}
 _DOZENS = re.compile(r"\b(\d+)\s+dozen\b", re.I)
 _YESTERDAY = re.compile(r"\byesterday\b", re.I)
 _TOMORROW = re.compile(r"\btomorrow\b", re.I)
 
 
-def _scan(text: str, *, is_claim: bool) -> tuple[list[Q], list[tuple[int, str]]]:
+_AND_A_HALF = re.compile(
+    r"\b(\d+(?:\.\d+)?|o_?ne|an?)(?:\s+and\s+a\s+half|-and-a-half)\s+(hours?|hrs?|days?|weeks?|minutes?)\b",
+    re.I,
+)
+_QUARTER_HOUR = re.compile(r"\b(?:(\d+|o_?ne|an?)\s+)?quarters?\s+of\s+an\s+hour\b", re.I)
+
+
+def _and_a_half(m: re.Match[str]) -> str:  # "2 and a half hours" -> "2.5 hours"
+    raw = m.group(1).lower()
+    n = float(raw) if raw[0].isdigit() else 1.0
+    return f"{n + 0.5:g} {m.group(2)}"
+
+
+def _quarter_hour(m: re.Match[str]) -> str:  # "three quarters of an hour" -> "45 minutes"
+    raw = (m.group(1) or "1").lower()
+    return f"{(int(raw) if raw.isdigit() else 1) * 15} minutes"
+
+
+def _scan(text: str, *, is_claim: bool) -> tuple[list[Q], list[Rel]]:
     """Quantities of ``text`` (dates and times already removed) and, for a claim, its
     "N days ago" / "in N days" / "yesterday" phrases as (days back, the claim's words)."""
-    t = _HALF_HOUR.sub("30 minutes", text)
+    t = _AND_A_HALF.sub(_and_a_half, text)
+    t = _QUARTER_HOUR.sub(_quarter_hour, t)
+    t = _HALF_HOUR.sub("30 minutes", t)
     t = _HOUR_AND_HALF.sub("90 minutes", t)
     t = _AN_HOUR.sub("60 minutes", t)
-    rel: list[tuple[int, str]] = []
+    rel: list[Rel] = []
     out: list[Q] = []
 
     def take(
@@ -850,15 +931,21 @@ def _scan(text: str, *, is_claim: bool) -> tuple[list[Q], list[tuple[int, str]]]
     if is_claim:
 
         def back(m: re.Match[str]) -> str:
-            n, unit = (m.group(1), m.group(2)) if m.group(1) else (m.group(3), m.group(4))
-            days = int(n) * (7 if unit.lower() == "week" else 1)
-            rel.append((days if m.group(1) else -days, m.group(0).strip()))
+            g = [x for x in m.groups() if x is not None]
+            n = int(g[0]) if g[0].isdigit() else 1
+            days = n * _UNIT_DAYS[g[1].lower()]
+            slack = 1 if g[1].lower() != "day" else 0  # "a week ago" is not meant to the day
+            ahead = m.group(0).lower().startswith("in ")
+            rel.append(Rel(-days if ahead else days, m.group(0).strip(), slack))
             return " "
 
         t = _RELATIVE.sub(back, t)
+        for m in _LAST_WEEKDAY.finditer(t):
+            rel.append(Rel(0, m.group(0).lower(), 0, _WEEKDAYS.index(m.group(1).lower())))
+        t = _LAST_WEEKDAY.sub(" ", t)
         for rx, back_days in ((_YESTERDAY, 1), (_TOMORROW, -1)):
             for m in rx.finditer(t):
-                rel.append((back_days, m.group(0).lower()))
+                rel.append(Rel(back_days, m.group(0).lower()))
             t = rx.sub(" ", t)
 
         def word_quant(m: re.Match[str], value: float, kind: str, label: str) -> str:
@@ -868,6 +955,25 @@ def _scan(text: str, *, is_claim: bool) -> tuple[list[Q], list[tuple[int, str]]]
         def dozens(m: re.Match[str]) -> str:
             return word_quant(m, int(m.group(1)) * 12.0, "count", m.group(0))
 
+        t = _PERIOD_QUARTER.sub(" ", t)
+
+        def ratio(m: re.Match[str]) -> str:
+            head = (m.group(1) or m.group(4) or "").lower()
+            if m.group(2) or m.group(3):  # "3 times as long", "3 times longer"
+                value = float(m.group(2) or m.group(3))
+            else:
+                value = _RATIO_WORD[head]
+            out.append(Q(value, "ratio", label=" ".join(m.group(0).split()).lower()))
+            return " "
+
+        t = _RATIO.sub(ratio, t)
+        for rx_al, floor, label_al in _AT_LEAST:
+
+            def at_least(m: re.Match[str], v: float = floor, lb: str = label_al) -> str:
+                out.append(Q(v, "atleast", label=lb))
+                return " "
+
+            t = rx_al.sub(at_least, t)
         t = _DOZENS.sub(dozens, t)
         for rx, value, kind, label in _WORD_QUANT:
 
@@ -903,6 +1009,27 @@ def _scan(text: str, *, is_claim: bool) -> tuple[list[Q], list[tuple[int, str]]]
     return out, rel
 
 
+_SMALL_WORDS = {w: v for w, v in _ONES.items() if 0 < v < 10}
+_HUNDRED = re.compile(
+    r"\b(?:(\d+)|(an?|one|" + "|".join(_SMALL_WORDS) + r"))\s+hundred\b(?:\s+and\s+(\d{1,2})\b)?"
+    r"|\b(top|first|last|next)\s+hundred\b",
+    re.I,
+)
+
+
+def _hundreds(text: str) -> str:
+    """ "two hundred" -> 200, "a hundred and 5" -> 105, "the top hundred" -> the top 100."""
+
+    def repl(m: re.Match[str]) -> str:
+        if m.group(4):
+            return f"{m.group(4)} 100"
+        word = (m.group(2) or "").lower()
+        n = int(m.group(1)) if m.group(1) else _SMALL_WORDS.get(word, 1)
+        return str(n * 100 + (int(m.group(3)) if m.group(3) else 0))
+
+    return _HUNDRED.sub(repl, text)
+
+
 def figures(
     text: str, *, is_claim: bool = False, with_groups: bool = True, derive: bool = True
 ) -> Figures:
@@ -912,6 +1039,7 @@ def figures(
         t = _ONE_COUNT.sub("1 ", t)
         t = _ONE_ANY.sub("o_ne", t)
     t = _RATIO_11.sub(" ", t)
+    t = _hundreds(t)
     t = _normalise_number_words(t)
     dates, t = parse_dates(t)
     times, t = _times(t)
@@ -988,16 +1116,36 @@ class Cand:
     shown: str = ""  # "hybrid and bm25", for the message
 
 
+_POSSESSIVE = re.compile(r"['’]s\b")
+_FAR = 100_000  # an offset after everything else in a sentence
+_COMPARED_LEAD = re.compile(
+    r"^\W*(?:as\s+)?(?:compared\s+(?:with|to)|in\s+comparison\s+(?:with|to)|relative\s+to|"
+    r"versus|vs\.?|against)\b[^,;:]*,",
+    re.I,
+)
+
+
+def _lead_end(text: str) -> int:
+    """Where a leading "Compared with X," ends (0 when the sentence does not start so)."""
+    m = _COMPARED_LEAD.match(text)
+    return m.end() if m else 0
+
+
 def _claim_positions(text: str, *, light: bool = True) -> tuple[tuple[str, int], ...]:
     """(stem, offset) of each word of ``text`` (single letters too: "k = 60")."""
     out: list[tuple[str, int]] = []
-    for m in re.finditer(r"[A-Za-z][A-Za-z0-9@+']*", text.replace("-", " ")):
+    # "Hybrid's recall" names hybrid: drop the possessive, keeping every offset where it was
+    plain = _POSSESSIVE.sub(lambda m: " " * len(m.group(0)), text.replace("-", " "))
+    lead_end = _lead_end(text)
+    for m in re.finditer(r"[A-Za-z][A-Za-z0-9@+']*", plain):
         lw = m.group(0).lower()
         if lw in _STOPWORDS or lw in _NEGATIONS or lw in _UNIT_TOKENS or lw in _MONTHS:
             continue
         st = _stem(lw)
         if st not in _LIGHT_STEMS or not light:
-            out.append((st, m.start()))
+            # "Compared with BM25, hybrid is higher": what follows "compared with" is the
+            # yardstick, said before the subject; count it as said after (as "than BM25" is)
+            out.append((st, m.start() + (_FAR if m.start() < lead_end else 0)))
     return tuple(out)
 
 
@@ -1025,6 +1173,12 @@ def _judge(c: Cand, ctx: Ctx, more: bool, less: bool) -> str:
     small_at = min((first[w] for w in hits_small if w in first), default=None)
     if big_at is not None and small_at is not None:
         subject_big = big_at < small_at
+        # Both are named: the direction is certain only when the cue stands between them
+        # ("hybrid is higher than BM25"). Anything else ("hybrid and BM25 are both higher") is
+        # not a claim about which is which: say nothing about direction.
+        lo, hi = sorted((big_at, small_at))
+        if not lo < ctx.cue_at < hi:
+            return "ok"
     else:  # one side named: before the cue it is the subject, after it ("under the estimate")
         named_at = big_at if big_at is not None else small_at
         before_cue = named_at is not None and named_at < ctx.cue_at
@@ -1145,6 +1299,26 @@ def _average(q: Q, have: list[Figures], claim: str, ctx: Ctx) -> str | None:
     return None
 
 
+def _ratio(q: Q, have: list[Figures]) -> str | None:
+    """ "Twice as long": two values of one unit in the sources whose ratio is that."""
+    want = q.value
+    wants = (
+        [want] if re.search(r"\bas\b", q.label) or want <= 1 else [want, want + 1]
+    )  # "3 times longer"
+    for kind in ("minutes", "days", "percent", "count"):
+        vals = sorted({v for f in have for v in _values(f, kind) if v > 0})
+        for hi in vals:
+            for lo in vals:
+                if hi <= lo and want >= 1:
+                    continue
+                if lo <= hi and want < 1:
+                    continue
+                for w in wants:
+                    if abs((hi / lo) - w) <= 0.02 * w:
+                        return f"{_fmt(hi, kind)} ÷ {_fmt(lo, kind)} = {w:g}"
+    return None
+
+
 def _days_apart(q: Q, have: list[Figures], claim: str) -> str | None:
     """ "Three days apart, 30 November and 3 December": the days between two dates."""
     if q.kind != "days" or not _APART.search(claim):
@@ -1222,8 +1396,18 @@ def _derive(
                         a, b = qa.value, qb.value
                         if a == b:
                             continue
-                        others = frozenset().union(
-                            *(frozenset(x.near[:1]) for x in cs if x not in (qa, qb))
+                        # the other rows' own names (words only one row has, not a column
+                        # header): naming one of them means the sentence is about another pair
+                        counts: dict[str, int] = {}
+                        for row in cs:
+                            for w in set(row.near):
+                                counts[w] = counts.get(w, 0) + 1
+                        others = frozenset(
+                            w
+                            for row in cs
+                            if row not in (qa, qb)
+                            for w in row.near[:2]
+                            if counts[w] == 1
                         )
                         how = ""
                         if qa.kind != qb.kind:
@@ -1245,6 +1429,8 @@ def _derive(
             return f"all or none of them = {_fmt(v, 'percent')}", None
         return None, None
 
+    if kind == "ratio":
+        return _ratio(q, have), None
     if kind not in ("minutes", "days", "count"):
         return None, None
     why: str | None = None
@@ -1282,6 +1468,10 @@ def _direct(q: Q, have: list[Figures], claim_has_unit: bool, approx: bool = Fals
     """Does a cited source state this quantity, in the same unit? With "about" in the claim,
     a value within 5% of one the source states counts."""
     qs = [x for f in have for x in f.quants]
+    if q.kind == "atleast":  # "hundreds of queries": some count in the sources is that large
+        return any(x.kind == "count" and not x.part and x.value >= q.value for x in qs)
+    if q.kind == "ratio":
+        return False  # a ratio is worked out between two values (see ``_ratio``)
     if any(x.kind == q.kind and _close(q.value, x.value) for x in qs):
         return True
     if approx and any(
@@ -1308,6 +1498,46 @@ def _direct(q: Q, have: list[Figures], claim_has_unit: bool, approx: bool = Fals
             return True
         return any(hy == q.value for f in have for d in f.dates for hy, _, _ in d)
     return False
+
+
+_FULL_MONTHS = {k: v for k, v in _MONTHS.items() if len(k) > 4 or k in ("june", "july", "may")}
+_MONTH_CAP = re.compile(
+    r"(?<![\w-])(" + "|".join(k.capitalize() for k in _FULL_MONTHS) + r")(?![\w-])(?!\s+\d)"
+)
+_MONTH_LEAD = re.compile(
+    r"\b(?:in|of|for|during|since|until|by|from|to|every|last|next|this|early|late|mid|end|"
+    r"before|after|through|throughout|and|or)\s+$",
+    re.I,
+)
+
+
+def _source_months(texts: list[str], dates: list[Date]) -> set[int] | None:
+    """The months the sources speak of; None when a source covers a whole year ("year 2026")."""
+    months = {mo for d in dates for _, mo, _ in d}
+    for t in texts:
+        if re.search(r"\byear\s+\d{4}\b|\bannual\w*\b|\bthis year\b", t, re.I):
+            return None
+        months |= {int(m) for m in re.findall(r"\b\d{4}-(0[1-9]|1[0-2])(?!\d|-\d)", t)}
+        for q in re.findall(r"\b\d{4}-?Q([1-4])\b", t, re.I):
+            months |= set(range(3 * int(q) - 2, 3 * int(q) + 1))
+        months |= {v for k, v in _MONTHS.items() if re.search(rf"\b{k}\b", t, re.I) and len(k) > 3}
+    return months
+
+
+def _month_mismatches(plain: str, texts: list[str], dates: list[Date]) -> list[str]:
+    """A month named alone ("your goal for January") that none of the cited sources is about."""
+    _, rest = parse_dates(_normalise_number_words(plain))
+    named = [
+        m
+        for m in _MONTH_CAP.finditer(rest)
+        if m.group(1) != "May" or _MONTH_LEAD.search(rest[: m.start()])
+    ]
+    if not named:
+        return []
+    have = _source_months(texts, dates)
+    if have is None:
+        return []
+    return [m.group(1) for m in named if _MONTHS[m.group(1).lower()] not in have]
 
 
 def _weekday_mismatches(claim: str, have: list[Figures], today: date | None) -> list[str]:
@@ -1426,17 +1656,29 @@ def check_numbers(
         else:
             m = min(tm)
             missing.append(f"{m // 60:02d}:{m % 60:02d}")
-    for back, words in want.relative:  # "3 days ago": resolve against today, compare with dates
+    for r in want.relative:  # "3 days ago": resolve against today, compare with dates
         if today is None:
-            if "ago" in words or "from now" in words or words[0].isdigit():
-                missing.append(words)  # "3 days ago" with no calendar to compare it to
+            if r.weekday is None and (
+                "ago" in r.words or "from now" in r.words or r.words[0].isdigit()
+            ):
+                missing.append(r.words)  # "3 days ago" with no calendar to compare it to
             continue  # "yesterday": without today's date there is nothing to check it against
-        target = today - timedelta(days=back)
-        key: Date = frozenset({(target.year, target.month, target.day)})
+        if r.weekday is not None:  # "last Wednesday": the latest one, or the week before's
+            first = (today.weekday() - r.weekday) % 7 or 7
+            backs = [first, first + 7]
+        else:
+            backs = [r.back]
+        key: Date = frozenset(
+            (t.year, t.month, t.day)
+            for b in backs
+            for k in range(-r.slack, r.slack + 1)
+            for t in (today - timedelta(days=b + k),)
+        )
         hit = _date_matches(key, list(want.dates) or have_dates)
         if not hit:
-            missing.append(words)
+            missing.append(r.words)
     missing += _weekday_mismatches(plain, have, today)
+    missing += _month_mismatches(plain, texts, have_dates)
     claim_q = [x for x in want.quants if not x.part]
     for q in sorted(claim_q, key=lambda x: (x.kind, x.value)):
         if _direct(q, have, want.has_unit_word, ctx.approx):

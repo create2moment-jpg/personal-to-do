@@ -113,3 +113,15 @@ def test_burndown_tracks_completion_and_scope() -> None:
     assert [p.remaining_minutes for p in pts[:3]] == [180, 120, 150]
     assert pts[3].remaining_minutes == -1  # future
     assert pts[0].ideal_minutes == pytest.approx(180 * 4 / 5)
+
+
+def test_an_all_day_event_takes_the_working_day() -> None:
+    """P6-g: an imported all-day event (an offsite) is a busy day, not zero minutes."""
+    offsite = mt(0, 24 * 60, id="off", all_day=True)
+    dt = day_time(TUE, [offsite], {}, S)
+    assert dt.meeting_minutes == S.work_minutes and dt.capacity_minutes == 0
+    # skipping it says you will not be there; a weekend has no working window to lose
+    skipped = mt(0, 24 * 60, id="off2", all_day=True, status=Attendance.SKIPPED)
+    assert day_time(TUE, [skipped], {}, S).meeting_minutes == 0
+    assert day_time(TUE, [offsite, mt(9, 60, id="a")], {}, S).meeting_minutes == S.work_minutes
+    assert day_time(date(2026, 11, 28), [offsite], {}, S).capacity_minutes == 0  # Saturday
