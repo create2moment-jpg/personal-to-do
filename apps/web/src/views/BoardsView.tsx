@@ -295,6 +295,10 @@ function BoardCanvas({ boardId }: { boardId: string }) {
   const [cell, setCell] = useState<CellPos | null>(null);
   const cellRef = useRef<CellPos | null>(null);
   const cellDraft = useRef<string | null>(null);
+  /** Text typed in an open text box or comment that has not been committed yet (it commits on blur or Esc). */
+  const editDraft = useRef<{ id: string; text: string } | null>(null);
+  const commentDraft = useRef<{ id: string; text: string } | null>(null);
+  const flushDraftsRef = useRef<() => boolean>(() => false);
   const setCellBoth = (c: CellPos | null) => {
     cellRef.current = c;
     cellDraft.current = null;
@@ -651,10 +655,14 @@ function BoardCanvas({ boardId }: { boardId: string }) {
   };
   const outboxDirty = useRef(false);
   // other screens (the error boundary) ask whether a reload would lose anything
-  useEffect(() => registerUnsaved(() => sync.dirty || sync.sending.size > 0 || saveStateRef.current === "error"), [sync]);
+  useEffect(
+    () => registerUnsaved(() => sync.dirty || sync.sending.size > 0 || saveStateRef.current === "error" || flushDraftsRef.current()),
+    [sync],
+  );
   // leaving this board (another screen, or an error screen): keep what is unsaved
   useEffect(
     () => () => {
+      flushDraftsRef.current(); // a text box still open when the board closes (no blur fires on unmount)
       if (!lockedRef.current && activeSyncs.get(boardId) === sync && (sync.dirty || sync.sending.size)) saveOutbox(boardId, sync.outbox(itemsRef.current));
     },
     [boardId, sync, persistThrottled],
@@ -662,7 +670,8 @@ function BoardCanvas({ boardId }: { boardId: string }) {
   // Leaving (reload, closing, switching away): keep a copy in this browser, then send with a request that outlives the page.
   useEffect(() => {
     const onLeave = () => {
-      if (!sync.dirty && saveStateRef.current !== "saving") return;
+      flushDraftsRef.current(); // typed text in an open editor counts as unsaved
+      if (!sync.dirty && !sync.sending.size && saveStateRef.current !== "saving") return;
       const box = sync.outbox(itemsRef.current);
       if (!meta?.locked) saveOutbox(boardId, box);
       try {
@@ -676,7 +685,8 @@ function BoardCanvas({ boardId }: { boardId: string }) {
     };
     const onHide = () => document.visibilityState === "hidden" && onLeave();
     const onBefore = (e: BeforeUnloadEvent) => {
-      if (saveStateRef.current === "saved") return;
+      const typed = flushDraftsRef.current();
+      if (saveStateRef.current === "saved" && !typed && !sync.dirty && !sync.sending.size) return;
       onLeave();
       e.preventDefault(); // the browser asks "leave site?" while changes are not yet on the server
       e.returnValue = "";
@@ -1094,13 +1104,17 @@ function BoardCanvas({ boardId }: { boardId: string }) {
   };
   /** A text box (item, frame title or arrow label) closes with `text`. If a conflict replaced the item while it was open, the
    *  text goes into the copy that was made for it; it never overwrites the other editor's version. */
-  const commitText = (id: string, text: string) => {
-    setEditing(null);
+  const commitText = (id: string, text: string, keepOpen = false) => {
+    if (!keepOpen) {
+      setEditing(null);
+      editDraft.current = null;
+    }
     const copyId = staleEdit.current.get(id);
     staleEdit.current.delete(id);
     const cur = itemsRef.current.find((i) => i.id === id);
     if (!cur) return;
     if (copyId && itemsRef.current.some((i) => i.id === copyId)) {
+      if (keepOpen) staleEdit.current.set(id, copyId);
       patchItem(copyId, (c) => (c.text === text ? c : { ...c, text }));
       return;
     }
@@ -1122,12 +1136,45 @@ function BoardCanvas({ boardId }: { boardId: string }) {
     setOpenComment(c.id);
   };
   const saveCommentText = (id: string, text: string) => patchItem(id, (c) => ({ ...c, text }));
+  /** Leaving the page (reload, close, Back, another screen, tab hidden): what is typed in an open text box, table cell or comment
+   *  goes into the board's sync now, so the outbox and the page-close request carry it. The boxes stay open. */
+  flushDraftsRef.current = () => {
+    let any = false;
+    const d = editDraft.current;
+    if (d && editingRef.current === d.id) {
+      const cur = itemsRef.current.find((i) => i.id === d.id);
+      if (cur && (d.text !== cur.text || staleEdit.current.has(d.id))) {
+        commitText(d.id, d.text, true);
+        any = true;
+      }
+    }
+    const cm = commentDraft.current;
+    if (cm && openCommentRef.current === cm.id) {
+      const cur = itemsRef.current.find((i) => i.id === cm.id);
+      if (cur && cm.text !== cur.text && cm.text.trim()) {
+        saveCommentText(cm.id, cm.text);
+        any = true;
+      }
+    }
+    const c = cellRef.current;
+    if (c && cellDraft.current !== null) {
+      const cur = itemsRef.current.find((i) => i.id === c.id);
+      const next = cur && withDraft(cur);
+      if (cur && next && next.text !== cur.text) {
+        patchItem(c.id, () => next);
+        any = true;
+      }
+    }
+    return any;
+  };
   const closeComment = (id: string, text: string) => {
+    commentDraft.current = null;
     setOpenComment(null);
     if (!text.trim()) commit(itemsRef.current.filter((i) => i.id !== id)); // an empty comment is not kept
     else saveCommentText(id, text);
   };
   const resolveComment = (id: string, text: string, resolved: boolean) => {
+    commentDraft.current = null;
     patchItem(id, (c) => ({ ...c, text, style: { ...c.style, resolved: resolved || undefined } }));
     setOpenComment(null);
   };
@@ -2031,7 +2078,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
         <div className="board-world" style={{ transform: `translate(${vp.x}px, ${vp.y}px) scale(${vp.zoom})` }}>
           {frames.map((f) => (
             <div key={f.id} data-item={f.id} {...itemA11y(f)} className={cx("b-frame", isKanbanColumn(f) && "kanban", sel.has(f.id) && "sel")} style={{ left: f.x, top: f.y, width: f.w, height: f.h, ["--tint" as string]: fill(f.color, "gray") }}>
-              <div className="b-frame-title">{editing === f.id ? <Editor item={f} onDone={(t) => commitText(f.id, t)} single /> : <>{f.text || "Frame"}{isKanbanColumn(f) && ` · ${cardsIn(f, items).length}`}</>}</div>
+              <div className="b-frame-title">{editing === f.id ? <Editor item={f} onDone={(t) => commitText(f.id, t)} onDraft={(t) => (editDraft.current = { id: f.id, text: t })} single /> : <>{f.text || "Frame"}{isKanbanColumn(f) && ` · ${cardsIn(f, items).length}`}</>}</div>
               {sel.has(f.id) && !isPinned(f) && <span data-resize={f.id} className="b-resize" />}
               {isPinned(f) && <Pin size={12} className="b-pin" aria-label="Pinned" />}
             </div>
@@ -2080,7 +2127,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
               const b = byId.get(c.to_id ?? "")!;
               return (
                 <div key={c.id} className="b-link-edit" style={{ left: (center(a).x + center(b).x) / 2 - 80, top: (center(a).y + center(b).y) / 2 - 18 }}>
-                  <Editor item={c} single onDone={(t) => commitText(c.id, t)} />
+                  <Editor item={c} single onDone={(t) => commitText(c.id, t)} onDraft={(t) => (editDraft.current = { id: c.id, text: t })} />
                 </div>
               );
             })}
@@ -2111,7 +2158,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
                 ) : i.kind === "table" ? (
                   <TableBody item={i} cell={cell} onDraft={(t) => (cellDraft.current = t)} onDone={(r, c, t, m) => endCell(i.id, r, c, t, m)} />
                 ) : editing === i.id ? (
-                  <Editor item={i} onDone={(t) => commitText(i.id, t)} />
+                  <Editor item={i} onDone={(t) => commitText(i.id, t)} onDraft={(t) => (editDraft.current = { id: i.id, text: t })} />
                 ) : (
                   <div className="b-text">{i.text || (i.kind === "text" ? "Text" : "")}</div>
                 )}
@@ -2327,6 +2374,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
             target={openTarget ? itemText(openTarget, refs).trim().split("\n")[0]!.slice(0, 40) || openTarget.kind : ""}
             left={Math.max(8, Math.min(screen.w - 296, (openAt.x + PIN + 6) * vp.zoom + vp.x))}
             top={Math.max(8, Math.min(screen.h - 200, openAt.y * vp.zoom + vp.y))}
+            onDraft={(t) => (commentDraft.current = { id: openItem.id, text: t })}
             onSave={(t) => saveCommentText(openItem.id, t)}
             onClose={(t) => closeComment(openItem.id, t)}
             onResolve={(t, r) => resolveComment(openItem.id, t, r)}
@@ -2398,7 +2446,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
 }
 
 /** In-place text editing: Enter for a new line (single-line: Enter saves), Esc or click away saves. */
-function Editor({ item, onDone, single }: { item: BoardItem; onDone: (text: string) => void; single?: boolean }) {
+function Editor({ item, onDone, onDraft, single }: { item: BoardItem; onDone: (text: string) => void; onDraft?: (text: string) => void; single?: boolean }) {
   const [v, setV] = useState(item.text);
   return (
     <>
@@ -2407,7 +2455,10 @@ function Editor({ item, onDone, single }: { item: BoardItem; onDone: (text: stri
       autoFocus
       value={v}
       aria-label="Edit text"
-      onChange={(e) => setV(e.target.value)}
+      onChange={(e) => {
+        setV(e.target.value);
+        onDraft?.(e.target.value);
+      }}
       onPointerDown={(e) => e.stopPropagation()}
       onFocus={(e) => e.currentTarget.select()}
       onBlur={() => onDone(v)}

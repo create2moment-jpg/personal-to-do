@@ -33,6 +33,7 @@ export function CommentPopover({
   left,
   top,
   onSave,
+  onDraft,
   onClose,
   onResolve,
   onDelete,
@@ -42,6 +43,7 @@ export function CommentPopover({
   left: number;
   top: number;
   onSave: (text: string) => void;
+  onDraft?: (text: string) => void;
   onClose: (text: string) => void;
   onResolve: (text: string, resolved: boolean) => void;
   onDelete: () => void;
@@ -86,7 +88,10 @@ export function CommentPopover({
         placeholder="Write a note to yourself…"
         value={text}
         rows={3}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => {
+          setText(e.target.value);
+          onDraft?.(e.target.value);
+        }}
         onBlur={() => onSave(text)}
       />
       <div className="b-comment-actions">

@@ -1131,3 +1131,37 @@ test("N8-4: clicking the same spot of the minimap twice gives the same view", as
   }
   expect(new Set(seen).size).toBe(1);
 });
+
+test("text typed in a sticky whose editor is still open survives a reload and leaving the board", async ({ page }) => {
+  await page.setViewportSize({ width: 1500, height: 950 });
+  await newBoard(page, "Open editor");
+  await addSticky(page, 300, 200, "S1");
+  await saved(page);
+
+  // reload with the editor open (no blur, no Esc)
+  const sticky = page.locator(".b-sticky", { hasText: "S1" });
+  await sticky.dblclick();
+  const editor = page.getByLabel("Edit text");
+  await editor.press("End");
+  await editor.pressSequentially(" OPEN-RELOAD");
+  await expect(editor).toHaveValue("S1 OPEN-RELOAD");
+  await page.waitForTimeout(2000);
+  await page.reload();
+  await expect(page.locator(".b-sticky", { hasText: "S1 OPEN-RELOAD" })).toHaveCount(1, { timeout: 10_000 });
+  await saved(page);
+
+  // go to another view and back with the editor open
+  const url = page.url();
+  await page.locator(".b-sticky", { hasText: "S1 OPEN-RELOAD" }).dblclick();
+  const editor2 = page.getByLabel("Edit text");
+  await editor2.press("End");
+  await editor2.pressSequentially(" OPEN-LEAVE");
+  await page.waitForTimeout(2000);
+  await page.goto("/#/today");
+  await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
+  await page.waitForTimeout(1000);
+  await page.goto(url);
+  await expect(page.locator(".b-sticky", { hasText: "S1 OPEN-RELOAD OPEN-LEAVE" })).toHaveCount(1, { timeout: 10_000 });
+  await page.reload();
+  await expect(page.locator(".b-sticky", { hasText: "S1 OPEN-RELOAD OPEN-LEAVE" })).toHaveCount(1, { timeout: 10_000 });
+});

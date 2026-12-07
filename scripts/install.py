@@ -111,8 +111,9 @@ def main() -> None:
     p.add_argument(
         "--data-dir",
         type=Path,
-        default=Path.home() / "PersonalProductivityData",
-        help="where your data lives (default: ~/PersonalProductivityData); saved in .env",
+        default=None,
+        help="where your data lives (default: ~/PersonalProductivityData); saved in .env."
+        " With --demo the demo workspace goes next to it (<folder>-demo), never into it",
     )
     p.add_argument("--demo", action="store_true", help="also create a demo workspace")
     p.add_argument("--no-env", action="store_true", help="do not write the data folder to .env")
@@ -159,7 +160,8 @@ def main() -> None:
     else:
         build_web()
 
-    data_dir = a.data_dir.expanduser()
+    given_dir = a.data_dir is not None
+    data_dir = (a.data_dir or Path.home() / "PersonalProductivityData").expanduser()
     # The folder .env names is the one in use (an upgrade copies its old .env in): the check
     # must look there, not at the default this script was started with.
     wrote_env = False if a.no_env else write_env(data_dir)
@@ -173,7 +175,12 @@ def main() -> None:
     if checked.returncode != 0:
         fail(f"command failed: {' '.join(doctor)}")
     behind = has_pending_migrations(checked.stdout)
-    demo_dir = Path.home() / "PersonalProductivityDemo"
+    # never seed the demo into the real data folder: demo records would mix with the user's own
+    demo_dir = (
+        data_dir.with_name(data_dir.name + "-demo")
+        if given_dir
+        else Path.home() / "PersonalProductivityDemo"
+    )
     if a.demo:
         say(f"Creating a demo workspace in {demo_dir}")
         subprocess.run([str(ppos), "--data-dir", str(demo_dir), "demo"], check=False)  # noqa: S603

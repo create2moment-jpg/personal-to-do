@@ -20,6 +20,10 @@ migrations (`ppos migrate up`); a backup is taken first.
   issues a fresh secret. `ppos pair --list` marks browsers that are not confirmed yet.
 
 ### Fixed (cycle 8, boards and product)
+- **Text typed in a board text box that is still open is no longer lost on reload, close or Back.** A sticky, table cell or
+  comment editor committed only when it lost focus; now the open text goes into the board's save and its browser copy when the
+  page is hidden, closed or reloaded, and when the board closes, and counts as unsaved in the "leave site?" check.
+- **`scripts/install.py --demo` follows `--data-dir`:** the demo workspace is created next to the folder you named (`<folder>-demo`), never inside your real data folder, instead of always in `~/PersonalProductivityDemo`.
 - **Leaving a board no longer erases the "deleted elsewhere" text kept for it.** The clean-up of kept text ran against the
   boards list as the page had cached it, so a board made with the command menu ("board Retro") or opened from a link looked
   "deleted" and its kept text was removed at once, right after the message said leaving keeps it. The clean-up now runs only
