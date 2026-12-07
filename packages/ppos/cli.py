@@ -356,7 +356,10 @@ def cmd_pair(args: argparse.Namespace) -> int:
     devices = Devices(settings)
     if args.reset:
         reset_pairing(settings)
-        print("pairing reset: every paired browser is signed out and unused links stop working.")
+        print(
+            "pairing reset: every paired browser (and its bind secret) is signed out and "
+            "unused links stop working."
+        )
     if args.revoke:
         if not devices.revoke(args.revoke):
             print(
@@ -372,9 +375,10 @@ def cmd_pair(args: argparse.Namespace) -> int:
             print("no browsers are paired")
         for r in rows:
             seen = r["last_seen"] or "never"
+            note = "" if r["bound"] == "yes" else "  [not confirmed: re-pair or confirm in the app]"
             print(
                 f"  {r['id']}  paired {r['paired_at']}  last seen {seen}  "
-                f"{r['label'] or '(unnamed browser)'}"
+                f"{r['label'] or '(unnamed browser)'}{note}"
             )
         print("sign one out with `ppos pair --revoke <id>`, all with `ppos pair --reset`")
         return 0

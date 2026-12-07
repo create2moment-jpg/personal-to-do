@@ -12,6 +12,16 @@
   every start), so the list does not fill up with copies and no other browser is ever pushed out.
   The API token is accepted only in the ``Authorization`` header (scripts), never as a cookie, so
   revoking or resetting browsers really signs them out.
+- **Bind secret (NM3).** Cookies go to every port of ``127.0.0.1``, so another local server could
+  capture the device cookie and replay it. Pairing therefore also makes a per-device *bind secret*,
+  handed to the page in the redirect's URL fragment (never sent to a server) and kept in the page's
+  ``localStorage`` (isolated per origin, port included). With pairing on, a device cookie is only
+  honoured together with ``X-PPOS-Bind: <secret>`` (401 ``bind_required`` / ``bind_invalid``
+  otherwise). Images and downloads, which cannot carry a header, use short-lived signed URLs
+  (``POST /api/pair/sign``): an HMAC over device id, path and expiry, keyed from the bind secret's
+  stored hash and valid only together with the device cookie. A browser paired before this existed
+  can bind itself once (``POST /api/pair/bind``, same-origin request only), or re-pair. The bearer
+  token path (scripts) is unchanged.
 - Only with the explicit opt-out ``PPOS_REQUIRE_PAIRING=false`` (tests, throw-away setups) is the
   API token handed to the page as a cookie, and then only when the server is bound to loopback AND
   the peer is loopback AND the Host header names a loopback address (``127.0.0.1``, ``localhost``,
@@ -38,9 +48,9 @@ import re
 import socket
 import time
 from collections.abc import Awaitable, Callable
-from urllib.parse import urlencode, urlparse
+from urllib.parse import unquote, urlencode, urlparse
 
-from fastapi import FastAPI, Request, Response
+from fastapi import APIRouter, FastAPI, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse
 
 from ppos.infrastructure.api_token import load_or_create_token, token_path
@@ -48,6 +58,7 @@ from ppos.infrastructure.config import Settings
 from ppos.infrastructure.pairing import (
     DEVICE_COOKIE_MAX_AGE,
     MAX_DEVICES,
+    SIGNED_URL_TTL,
     Devices,
     TooManyDevicesError,
     install_id,
@@ -56,6 +67,7 @@ from ppos.infrastructure.pairing import (
 )
 
 __all__ = [
+    "BIND_HEADER",
     "COOKIE",
     "DEVICE_COOKIE",
     "MaskPairingCodes",
@@ -69,6 +81,10 @@ __all__ = [
 ]
 
 COOKIE = "ppos_token"
+BIND_HEADER = "x-ppos-bind"  # sent by the page on every API call (the value is the bind secret)
+BIND_FRAGMENT = "ppos-bind"  # `/#ppos-bind=<secret>` in the pairing redirect
+# answered without a bind secret (the page needs them to get one)
+BIND_FREE = ("/api/pair/status", "/api/pair/bind")
 # the name of earlier versions; this install's cookie is `ppos_device_<install id>`
 DEVICE_COOKIE = "ppos_device"
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
@@ -311,6 +327,99 @@ def install(app: FastAPI, settings: Settings, token: str) -> None:
         own = {settings.port, _port_of(host_header, parsed.scheme)}
         return o_port in own
 
+    def _deny(code: str, detail: str) -> JSONResponse:
+        return JSONResponse({"detail": detail, "code": code}, status_code=401)
+
+    def signed_ok(request: Request, row: dict[str, object]) -> bool:
+        """A GET whose URL was signed for this device (and path) a moment ago: for pictures and
+        downloads, which a browser fetches without our header. Needs the device cookie as well."""
+        if request.method not in ("GET", "HEAD"):
+            return False
+        q = request.query_params
+        return devices.verify_signature(
+            q.get("_dev", ""), request.scope.get("path", ""), q.get("_exp", ""), q.get("_sig", "")
+        ) and q.get("_dev") == devices.row_id(row)
+
+    def strict_same_origin(request: Request) -> bool:
+        """The request comes from a page of THIS server: Origin == scheme://Host exactly."""
+        origin = request.headers.get("origin", "").rstrip("/").lower()
+        host_header = request.headers.get("host", "").strip().lower()
+        if not origin or not host_header or not host_ok(_hostname(host_header)):
+            return False
+        scheme = "https" if _https(request) else "http"
+        if request.headers.get("sec-fetch-site", "same-origin") not in ("same-origin", "none"):
+            return False
+        return origin == f"{scheme}://{host_header}"
+
+    router = APIRouter()
+
+    @router.get("/api/pair/status")
+    def pair_status(request: Request) -> dict[str, bool]:
+        """What this browser still needs (no secrets): the page decides what to show from it."""
+        if not settings.require_pairing:
+            return {"required": False, "paired": False, "bound": False, "can_confirm": False}
+        row = devices.lookup(device_key(request))
+        bound = bool(row) and devices.bind_ok(row or {}, request.headers.get(BIND_HEADER, ""))
+        return {
+            "required": True,
+            "paired": row is not None,
+            "bound": bound,
+            "can_confirm": row is not None and not (row or {}).get("bind_hash"),
+        }
+
+    @router.post("/api/pair/bind")
+    def pair_bind(request: Request) -> Response:
+        """One-time migration of a browser paired before bind secrets existed ("Confirm this
+        browser"). Only a same-origin browser request, and only for a device with no bind secret.
+        After that a new secret needs a new pairing link (`ppos pair`)."""
+        if not settings.require_pairing:
+            return JSONResponse({"detail": "pairing is off", "code": "not_needed"}, 409)
+        if not strict_same_origin(request):
+            return JSONResponse(
+                {"detail": "this request must come from the app's own page", "code": "bad_origin"},
+                status_code=403,
+            )
+        key = device_key(request)
+        if not devices.check(key):
+            return _deny("unauthorized", "this browser is not paired — run `ppos pair`")
+        secret = devices.set_bind(key, only_if_unbound=True)
+        if secret is None:
+            return JSONResponse(
+                {
+                    "detail": "this browser was confirmed already; to bind it again run "
+                    "`ppos pair` and open the new link in it",
+                    "code": "already_bound",
+                },
+                status_code=409,
+            )
+        return JSONResponse({"secret": secret}, headers={"Cache-Control": "no-store"})
+
+    @router.post("/api/pair/sign")
+    async def pair_sign(request: Request) -> Response:
+        """Signed, short-lived URLs for pictures and downloads (a header cannot be sent by them)."""
+        row = devices.lookup(device_key(request))
+        if row is None or not row.get("bind_hash"):
+            return _deny("bind_required", "no pairing secret: this call is for paired browsers")
+        try:
+            paths = (await request.json())["paths"]
+        except (ValueError, KeyError, TypeError):
+            return JSONResponse({"detail": 'send {"paths": [...]}'}, status_code=422)
+        if not isinstance(paths, list) or len(paths) > 100:
+            return JSONResponse({"detail": "send up to 100 paths"}, status_code=422)
+        out: list[str] = []
+        for raw in paths:
+            parsed = urlparse(str(raw)) if isinstance(raw, str) else None
+            if not parsed or parsed.scheme or parsed.netloc or not parsed.path.startswith("/api/"):
+                return JSONResponse({"detail": "only /api/ paths can be signed"}, 422)
+            signed = devices.sign(row, unquote(parsed.path))
+            assert signed is not None
+            mac, expires = signed
+            extra = urlencode({"_dev": devices.row_id(row), "_exp": expires, "_sig": mac})
+            out.append(f"{raw}{'&' if parsed.query else '?'}{extra}")
+        return JSONResponse({"urls": out, "ttl": SIGNED_URL_TTL})
+
+    app.include_router(router)
+
     def pair_link(request: Request, path: str, code: str) -> Response:
         """`/?pair=<code>`: pair this browser (or recognise it) and continue on the clean URL."""
         wants_json = _wants_json(request)
@@ -320,8 +429,16 @@ def install(app: FastAPI, settings: Settings, token: str) -> None:
         already = devices.check(device_key(request))
         if already:
             # This browser is paired: a (new or old) link just takes it to the app. A valid code is
-            # still used up, and no second device is created for the same browser.
-            redeem_pairing_code(settings, code)
+            # still used up, and no second device is created for the same browser. Whoever holds a
+            # valid code (the person at the terminal) also gets a NEW bind secret for this device:
+            # that is how a browser that lost its secret, or was paired before bind secrets
+            # existed, is bound again without a second device.
+            if redeem_pairing_code(settings, code):
+                bind = devices.set_bind(device_key(request))
+                if bind:
+                    return Response(
+                        status_code=303, headers={"Location": f"{target}#{BIND_FRAGMENT}={bind}"}
+                    )
             return Response(status_code=303, headers={"Location": target})
         now = time.monotonic()
         recent = [t for t in bad_pairs.get(client, []) if now - t < 60]
@@ -370,7 +487,7 @@ def install(app: FastAPI, settings: Settings, token: str) -> None:
                 403,
             )
         try:
-            key = devices.register(
+            key, bind = devices.register_bound(
                 label=given or _device_label(request.headers.get("user-agent", ""))
             )
         except TooManyDevicesError:  # filled up between the check and now
@@ -381,7 +498,10 @@ def install(app: FastAPI, settings: Settings, token: str) -> None:
                 "then open a new link from <code>ppos pair</code>.</p>",
                 409,
             )
-        redirect = Response(status_code=303, headers={"Location": target})
+        # the bind secret rides in the fragment: browsers never send a fragment to any server
+        redirect = Response(
+            status_code=303, headers={"Location": f"{target}#{BIND_FRAGMENT}={bind}"}
+        )
         give_cookie(redirect, request, key)
         redirect.delete_cookie(
             DEVICE_COOKIE, path="/"
@@ -414,15 +534,31 @@ def install(app: FastAPI, settings: Settings, token: str) -> None:
             auth = request.headers.get("authorization", "")
             if auth.lower().startswith("bearer "):
                 supplied = auth[7:].strip()
-            paired = devices.check(device_key(request))
-            if not paired and (not supplied or not hmac.compare_digest(supplied, token)):
-                return JSONResponse(
-                    {
-                        "detail": "not authorised — reload the app, or send the API token "
-                        "(opening the pairing URL printed by `ppos serve` sets it)"
-                    },
-                    status_code=401,
+            if supplied and hmac.compare_digest(supplied, token):
+                return secure(await call_next(request), path)
+            row = devices.lookup(device_key(request))
+            if row is None and path != "/api/pair/status":
+                return _deny(
+                    "unauthorized",
+                    "not authorised — reload the app, or send the API token "
+                    "(opening the pairing URL printed by `ppos serve` sets it)",
                 )
+            if row is not None and settings.require_pairing and path not in BIND_FREE:
+                # A device cookie alone is not enough: it is sent to every port of this host.
+                got = request.headers.get(BIND_HEADER, "")
+                if got:
+                    if not devices.bind_ok(row, got):
+                        return _deny(
+                            "bind_invalid",
+                            "this browser's pairing secret is wrong or out of date — "
+                            "run `ppos pair` and open the new link in this browser",
+                        )
+                elif not signed_ok(request, row):
+                    return _deny(
+                        "bind_required",
+                        "this browser has to confirm itself again — reload the app "
+                        "(or run `ppos pair` and open the new link)",
+                    )
             return secure(await call_next(request), path)
         if path.startswith("/assets/"):
             return secure(await call_next(request), path)

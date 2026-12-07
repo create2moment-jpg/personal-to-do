@@ -36,7 +36,7 @@ ppos backup --encrypt                # passphrase-encrypted: ...tar.gz.enc
 
 The archive holds a consistent SQLite snapshot (online backup API — safe while
 the app runs), every file except `cache/`, `backups/`, `exports/` and this install's
-credentials (`config/api_token`, `config/devices.json`, `config/pairing_codes.json`), and a
+credentials (`config/api_token`, `config/devices.json` (which also holds each browser's hashed bind secret), `config/pairing_codes.json`), and a
 `manifest.json` with SHA-256 checksums, app version and schema version.
 Archives are `0600`. **Use `--encrypt` for anything that leaves this machine**
 (USB stick, cloud drive): the archive is encrypted with AES-256-GCM using a key

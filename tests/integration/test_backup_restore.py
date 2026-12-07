@@ -114,13 +114,18 @@ def test_backups_carry_no_credentials_and_a_restore_keeps_the_live_ones(
     cfg.mkdir(parents=True, exist_ok=True)
     (cfg / "api_token").write_text("OLD-TOKEN", encoding="utf-8")
     devices = Devices(settings)
-    old_key = devices.register(label="Firefox on Linux")
+    old_key, old_bind = devices.register_bound(label="Firefox on Linux")
     (cfg / "other.json").write_text("{}", encoding="utf-8")  # other private settings still go along
     info = create_backup(settings)
     with tarfile.open(info.path) as tar:
         names = tar.getnames()
     assert "config/other.json" in names
     assert not [n for n in names if n in ("config/api_token", "config/devices.json")]
+    with tarfile.open(info.path) as tar:  # bind secrets live in devices.json: nowhere in a backup
+        assert not any(
+            old_bind.encode() in (tar.extractfile(m).read() if m.isfile() else b"")  # type: ignore[union-attr]
+            for m in tar.getmembers()
+        )
 
     # the browser is revoked and the token changed after the backup; restoring must keep both so
     for row in devices.entries():

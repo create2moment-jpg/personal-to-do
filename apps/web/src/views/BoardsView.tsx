@@ -68,6 +68,7 @@ import { invalidateTasks } from "../lib/queries";
 import { useUi } from "../lib/ui-store";
 import "../styles/board-layout.css";
 import { cx, debounce, isTypingTarget, relativeTime } from "../lib/util";
+import { apiFetch, useSignedUrl } from "../lib/bind";
 
 type Tool = "select" | "hand" | "sticky" | "text" | "shape" | "frame" | "connector" | "pen" | "table";
 const TOOLS: { id: Tool; label: string; key: string; icon: typeof Square }[] = [
@@ -232,7 +233,7 @@ function cancelBoardDelete(qc: QueryClient, id: string): boolean {
 if (typeof window !== "undefined")
   window.addEventListener("pagehide", () => {
     // leaving within the undo window: the delete was meant, so finish it
-    for (const id of deleting.keys()) void fetch(`/api/boards/${id}`, { method: "DELETE", keepalive: true }).catch(() => undefined);
+    for (const id of deleting.keys()) void apiFetch(`/api/boards/${id}`, { method: "DELETE", keepalive: true }).catch(() => undefined);
   });
 
 type Drag =
@@ -619,7 +620,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
         // a keepalive request may carry about 64 KB; a bigger save relies on the copy above
         const delete_bases = Object.fromEntries(box.del.filter((d) => d.rev).map((d) => [d.id, d.rev]));
         const body = JSON.stringify({ upserts: sync.keepalivePatches(box), deletes: box.del.map((d) => d.id), delete_bases });
-        if (body.length < 60_000) void fetch(`/api/boards/${boardId}/changes`, { method: "POST", headers: { "Content-Type": "application/json" }, body, keepalive: true }).catch(() => undefined);
+        if (body.length < 60_000) void apiFetch(`/api/boards/${boardId}/changes`, { method: "POST", headers: { "Content-Type": "application/json" }, body, keepalive: true }).catch(() => undefined);
       } catch {
         /* the outbox copy restores it on the next visit */
       }
@@ -1488,13 +1489,15 @@ function BoardCanvas({ boardId }: { boardId: string }) {
   /** Upload an image and place it (scaled to at most 480 px) centred on a point. */
   const placeImage = async (file: Blob, at?: { x: number; y: number }) => {
     try {
-      const { name, url } = await api.boardImage(boardId, file);
+      const { name } = await api.boardImage(boardId, file);
+      // measured from the file itself: the stored picture is behind the API and needs a header to fetch
+      const local = URL.createObjectURL(file);
       const dims = await new Promise<{ w: number; h: number }>((resolve) => {
         const img = new Image();
         img.onload = () => resolve({ w: img.naturalWidth || 320, h: img.naturalHeight || 240 });
         img.onerror = () => resolve({ w: 320, h: 240 });
-        img.src = url;
-      });
+        img.src = local;
+      }).finally(() => URL.revokeObjectURL(local));
       const k = Math.min(1, 480 / Math.max(dims.w, dims.h));
       const r = stage.current!.getBoundingClientRect();
       const c = at ?? toWorld(r.left + r.width / 2, r.top + r.height / 2);
@@ -1899,7 +1902,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
                     <polyline points={i.text.replace(/ /g, " ")} style={{ stroke: i.color ?? "#3b3b45", strokeWidth: i.style.stroke ?? 3 }} vectorEffect="non-scaling-stroke" />
                   </svg>
                 ) : i.kind === "image" ? (
-                  <img className="b-img" src={`/api/boards/files/${i.text}`} alt="" draggable={false} />
+                  <BoardImage name={i.text} />
                 ) : i.kind === "card" ? (
                   <div className="b-card-body">
                     <span className="b-card-kind">
@@ -2256,4 +2259,10 @@ function CardPicker({ onClose, onPick }: { onClose: () => void; onPick: (refType
       </div>
     </div>
   );
+}
+
+/** A picture on a board: behind the API, so its address is signed (see lib/bind.ts). */
+function BoardImage({ name }: { name: string }) {
+  const src = useSignedUrl(`/api/boards/files/${name}`);
+  return <img className="b-img" src={src} alt="" draggable={false} />;
 }

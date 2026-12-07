@@ -366,6 +366,23 @@ migration", run step 4. Roll back by restoring the backup from step 1 with the o
   `ppos pair --revoke <id>` signs one out and `ppos pair --reset` signs everybody out and
   cancels unused links (a lost phone, a shared screen). The links are not written to the
   access log.
+- **A second secret per browser (bind secret).** Browsers send cookies to *every* port of
+  `127.0.0.1`, so a server run by another program or another user on a different port could
+  capture your device cookie and replay it. Pairing therefore also gives the page a
+  per-browser **bind secret**, delivered in the `#fragment` of the pairing redirect (a
+  fragment is never sent to any server), stored in the page's own `localStorage` (isolated per
+  origin, port included) and sent with every API call as `X-PPOS-Bind`. A cookie without it
+  gets `401 bind_required`. Pictures and downloads, which cannot send a header, use
+  short-lived (5 minute) signed addresses. Scripts keep using the API token in the
+  `Authorization` header. `ppos pair --revoke` and `--reset` remove the secret with the
+  browser; it is never included in a backup.
+- **Upgrading from a version without bind secrets:** a browser that is already paired opens
+  to a one-time **Confirm this browser** screen. The server accepts it only from the app's
+  own page (the request's `Origin` must equal the server's own origin) and only once per
+  browser; later, a new secret needs a new link from `ppos pair` (opening it in the same
+  browser keeps its device and issues a new secret). Trade-off: a program that can forge
+  an `Origin` header and already holds your old cookie could confirm first; if you suspect
+  that, run `ppos pair --reset` and pair again.
 - `ppos serve --host 0.0.0.0` (or Docker) also prints one link per network address of the
   computer. There is no TLS, so use a network you trust; plain IP addresses are accepted, a
   host *name* must be listed in `PPOS_ALLOWED_HOSTS`.

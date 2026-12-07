@@ -5,8 +5,9 @@ test("checklists: starters, apply for today, edit, and ⌘K checklist", async ({
   await page.getByRole("button", { name: "Checklists" }).click();
   const dlg = page.getByRole("dialog", { name: "Checklists" });
   const starters = dlg.getByRole("button", { name: /Add starters/ });
-  if (await starters.isVisible()) await starters.click();
   const row = dlg.locator("li", { hasText: "Release checklist" });
+  await expect(starters.or(row).first()).toBeVisible(); // the list loads after the dialog opens
+  if (await starters.isVisible()) await starters.click();
   await expect(row).toBeVisible();
   await row.getByRole("button", { name: "Today" }).click();
   await expect(page.locator("[data-sonner-toast]", { hasText: /Release checklist — .* added with 6 steps/ })).toBeVisible();

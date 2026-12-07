@@ -1,5 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { hasUnsavedWork } from "../lib/unsaved";
+import { apiFetch } from "../lib/bind";
 
 /** Errors that mean "the app's files changed or the server is gone", not "a bug in this screen". */
 export const isChunkError = (e: unknown) => /dynamically imported module|Unable to preload|Importing a module script failed|Loading chunk|Failed to fetch/i.test(String((e as Error)?.message ?? e));
@@ -18,7 +19,7 @@ export function reloadOnceForChunkError(e: unknown): boolean {
   } catch {
     return false;
   }
-  fetch("/api/health", { cache: "no-store" })
+  apiFetch("/api/health", { cache: "no-store" })
     .then((res) => {
       if (res.ok && !hasUnsavedWork()) window.location.reload();
     })

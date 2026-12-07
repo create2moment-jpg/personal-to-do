@@ -66,6 +66,7 @@ import { keys, useNotes } from "../lib/queries";
 import type { Note, NoteKind, NoteVersion } from "../lib/types";
 import { useUi } from "../lib/ui-store";
 import { cx, relativeTime, wordDiff } from "../lib/util";
+import { apiFetch } from "../lib/bind";
 
 export const KIND_META: Record<NoteKind, { label: string; icon: LucideIcon }> = {
   general: { label: "Note", icon: FileText },
@@ -1503,7 +1504,7 @@ function VaultMenu() {
             onClick={async () => {
               setOpen(false);
               try {
-                const r = await fetch("/api/notes/export.zip");
+                const r = await apiFetch("/api/notes/export.zip");
                 if (!r.ok) throw new Error(`The export failed (${r.status}).`);
                 const skipped = Number(r.headers.get("X-Locked-Notes-Skipped") ?? 0);
                 const url = URL.createObjectURL(await r.blob());

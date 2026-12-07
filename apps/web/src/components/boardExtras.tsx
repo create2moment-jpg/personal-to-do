@@ -1,6 +1,7 @@
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Search, X } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { type Box, type BoardItem, type CardRef, bounds, fill, isBox, slides, toSvg, union, visibleBox } from "../lib/board";
+import { apiFetch } from "../lib/bind";
 
 // ---------------------------------------------------------------- export (B-046)
 
@@ -22,7 +23,7 @@ async function imageData(items: BoardItem[]): Promise<Record<string, string>> {
       .filter((i) => i.kind === "image" && i.text)
       .map(async (i) => {
         try {
-          const blob = await (await fetch(`/api/boards/files/${i.text}`)).blob();
+          const blob = await (await apiFetch(`/api/boards/files/${i.text}`)).blob();
           out[i.text] = await new Promise<string>((ok, bad) => {
             const r = new FileReader();
             r.onload = () => ok(String(r.result));

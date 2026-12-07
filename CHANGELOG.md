@@ -6,6 +6,19 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Security (NM3: the device cookie could be replayed from another local port)
+- **Bind secret.** The device cookie goes to every port on `127.0.0.1`, so another local server could capture it and replay
+  it. Pairing now also makes a per-browser **bind secret**: handed to the page in the URL fragment of the pairing redirect
+  (never sent to a server), kept in `localStorage` (per origin, port included) and sent as `X-PPOS-Bind` on every API call.
+  With pairing on, a cookie without a valid bind header gets `401` (`bind_required` / `bind_invalid`). Only a SHA-256 hash is
+  stored (in `devices.json`, which backups never contain); `ppos pair --revoke` / `--reset` remove it. The `Authorization:
+  Bearer` token path, `/healthz` and `PPOS_REQUIRE_PAIRING=false` are unchanged.
+- **Pictures and downloads** (note and board pictures, backup downloads, a document's original) use short-lived signed URLs
+  (`POST /api/pair/sign`; HMAC over device, path and expiry, valid only together with the device cookie, 5 minutes).
+- **Upgrade:** an already paired browser sees a one-time **Confirm this browser** step (`POST /api/pair/bind`, accepted only
+  from the app's own origin and once per browser). Opening a new `ppos pair` link in a paired browser keeps its device and
+  issues a fresh secret. `ppos pair --list` marks browsers that are not confirmed yet.
+
 ### Fixed (cycle 6, meetings / people / AI / backup)
 - **Safety backups are never deleted by keep-N** (they could hold the only copy of your real work after a few restores in
   a row). The number only limits automatic backups; a safety backup is removed on its own only when it is older than 30

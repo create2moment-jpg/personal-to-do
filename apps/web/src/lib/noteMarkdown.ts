@@ -1,4 +1,4 @@
-import { InputRule, Extension, type Extensions } from "@tiptap/core";
+import { InputRule, Extension, mergeAttributes, type Extensions } from "@tiptap/core";
 import Image from "@tiptap/extension-image";
 import Link from "@tiptap/extension-link";
 import Placeholder from "@tiptap/extension-placeholder";
@@ -13,6 +13,7 @@ import type { Mark as PMMark, Node as PMNode } from "@tiptap/pm/model";
 import StarterKit from "@tiptap/starter-kit";
 import { Markdown } from "tiptap-markdown";
 import { Callouts, EmbedSlots } from "../components/noteBlocks";
+import { setImgSrc } from "./bind";
 import { Diagrams } from "../components/noteDiagram";
 import { Maths } from "../components/noteMath";
 import { inlineText, inMathAt, MATH_LANG } from "../components/mathScan";
@@ -406,6 +407,49 @@ export interface NoteExtensionOptions {
   placeholder?: string;
 }
 
+/** Pictures of a note live behind the API: a plain <img src> cannot send the bind header, so the live editor gets a short-lived signed URL (the stored note keeps the plain /api/notes/files/… address). */
+export const NoteImage = Image.extend({
+  // The editor first draws the note with `renderHTML` and only then installs the node views. A picture behind the API must
+  // not get a plain `src` there (the browser would ask for it at once, without the header, and be refused), so its address
+  // is carried as `data-ppos-src` until the node view signs it. Copy and paste read it back.
+  renderHTML({ HTMLAttributes }) {
+    const { src, ...rest } = HTMLAttributes as Record<string, unknown>;
+    if (typeof src === "string" && src.startsWith("/api/")) return ["img", mergeAttributes(this.options.HTMLAttributes, rest, { "data-ppos-src": src })];
+    return ["img", mergeAttributes(this.options.HTMLAttributes, HTMLAttributes)];
+  },
+  parseHTML() {
+    return [
+      ...(this.parent?.() ?? []),
+      {
+        tag: "img[data-ppos-src]",
+        getAttrs: (el) => ({ src: (el as HTMLElement).getAttribute("data-ppos-src") }),
+      },
+    ];
+  },
+  addNodeView() {
+    return ({ node }) => {
+      const img = document.createElement("img");
+      const show = (n: PMNode) => {
+        const { alt, title } = n.attrs as { alt?: string | null; title?: string | null };
+        if (alt) img.setAttribute("alt", alt);
+        else img.removeAttribute("alt");
+        if (title) img.setAttribute("title", title);
+        else img.removeAttribute("title");
+        setImgSrc(img, (n.attrs as { src?: string }).src);
+      };
+      show(node);
+      return {
+        dom: img,
+        update: (n) => {
+          if (n.type !== node.type) return false;
+          show(n);
+          return true;
+        },
+      };
+    };
+  },
+});
+
 /** The editor's full extension list (shared by the app and the Markdown round-trip tests). */
 export function noteExtensions(opts: NoteExtensionOptions = {}): Extensions {
   return [
@@ -414,7 +458,7 @@ export function noteExtensions(opts: NoteExtensionOptions = {}): Extensions {
     TaskList,
     TaskItem.configure({ nested: true }),
     NoteLink.configure({ openOnClick: false, autolink: true }),
-    Image.configure({ inline: true, allowBase64: true }),
+    NoteImage.configure({ inline: true, allowBase64: true }),
     SafeTypography,
     Table.configure({ resizable: false }),
     TableRow,

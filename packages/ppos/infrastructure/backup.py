@@ -305,7 +305,10 @@ def clean_partial_backups(settings: Settings, older_than_seconds: float = 60.0) 
         now = datetime.now(timezone.utc).timestamp()
         for p in settings.backups_dir.glob(f"ppos-*{PARTIAL}"):
             try:
-                if p.is_file() and now - p.stat().st_mtime >= older_than_seconds:
+                # 0 means "any age": Windows' clock can read a fresh file's mtime as just after now
+                if p.is_file() and (
+                    older_than_seconds <= 0 or now - p.stat().st_mtime >= older_than_seconds
+                ):
                     p.unlink()
                     removed += 1
             except OSError:

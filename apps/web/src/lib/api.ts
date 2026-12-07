@@ -74,6 +74,7 @@ import type { BoardItem, BoardMeta, CardRef } from "./board";
 import type { ChangesResult } from "./boardSync";
 import type { LockStatus } from "./lock";
 import { friendlyMessage } from "./errors";
+import { apiFetch } from "./bind";
 
 /** What a vault import did (or, for a preview, would do). */
 export interface ImportReport {
@@ -117,7 +118,7 @@ async function apiError(res: Response): Promise<ApiError> {
 
 /** POST that answers newline-delimited JSON events; calls onEvent for each one. */
 async function streamEvents<E>(path: string, body: unknown, onEvent: (e: E) => void, signal?: AbortSignal): Promise<void> {
-  const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal });
+  const res = await apiFetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal });
   if (!res.ok) throw await apiError(res);
   if (!res.body) throw new ApiError(500, "the local app sent no answer");
   const reader = res.body.getReader();
@@ -139,7 +140,7 @@ async function streamEvents<E>(path: string, body: unknown, onEvent: (e: E) => v
 
 async function request<T>(method: string, path: string, body?: unknown, keepalive = false): Promise<T> {
   if (method !== "GET" && isRestored() && !path.startsWith("/api/backup")) throw new Error(RESTORED_MESSAGE);
-  const res = await fetch(path, {
+  const res = await apiFetch(path, {
     method,
     headers: body === undefined ? undefined : { "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -223,7 +224,7 @@ export const api = {
   notes: (params: { kind?: NoteKind; tag?: string; starred?: boolean } = {}) => request<NoteSummary[]>("GET", `/api/notes${qs(params)}`),
   /** One page of notes (starred first, then newest) with how many match in all: the list pages on from `offset`; `q` filters by title on the server. */
   notePage: async (params: { kind?: NoteKind; tag?: string; starred?: boolean; q?: string; limit?: number; offset?: number }) => {
-    const res = await fetch(`/api/notes${qs(params)}`);
+    const res = await apiFetch(`/api/notes${qs(params)}`);
     if (!res.ok) throw await apiError(res);
     return { items: (await res.json()) as NoteSummary[], total: Number(res.headers.get("X-Total-Count") ?? 0) };
   },
@@ -246,7 +247,7 @@ export const api = {
   purgeDeletedNote: (id: string) => request<void>("DELETE", `/api/notes/trash/${id}`),
   /** Store a picture pasted or dropped into a note; the url goes into the note as ![](url). */
   uploadNoteImage: async (file: Blob) => {
-    const res = await fetch("/api/notes/attachments", { method: "POST", body: file });
+    const res = await apiFetch("/api/notes/attachments", { method: "POST", body: file });
     if (!res.ok) throw await apiError(res);
     return (await res.json()) as { name: string; url: string };
   },
@@ -346,7 +347,7 @@ export const api = {
   dismissRestoreNotice: () => request<BackupStatus>("DELETE", "/api/backup/notice"),
   restoreBackup: (name: string, passphrase?: string) => request<RestoreResult>("POST", "/api/backup/restore", { name, passphrase: passphrase || null, confirm: true }),
   restoreUpload: async (file: File, passphrase?: string) => {
-    const res = await fetch("/api/backup/restore-upload", { method: "POST", body: file, headers: { "X-Confirm-Restore": "yes", ...(passphrase ? { "X-Backup-Passphrase": passphrase } : {}) } });
+    const res = await apiFetch("/api/backup/restore-upload", { method: "POST", body: file, headers: { "X-Confirm-Restore": "yes", ...(passphrase ? { "X-Backup-Passphrase": passphrase } : {}) } });
     if (!res.ok) throw await apiError(res);
     return (await res.json()) as RestoreResult;
   },
@@ -367,7 +368,7 @@ export const api = {
   updateBoard: (id: string, changes: { title?: string; emoji?: string | null; viewport?: { x: number; y: number; zoom: number } }) => request<BoardMeta>("PATCH", `/api/boards/${id}`, changes),
   deleteBoard: (id: string) => request<void>("DELETE", `/api/boards/${id}`),
   boardChanges: async (id: string, upserts: Record<string, unknown>[], deletes: string[], deleteBases: Record<string, string> = {}) => {
-    const res = await fetch(`/api/boards/${id}/changes`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ upserts, deletes, delete_bases: deleteBases }) });
+    const res = await apiFetch(`/api/boards/${id}/changes`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ upserts, deletes, delete_bases: deleteBases }) });
     if (res.status === 409) {
       const data = (await res.json().catch(() => ({}))) as { detail?: string; conflicts?: { id: string; current: BoardItem }[] };
       throw Object.assign(new ApiError(409, data.detail ?? "this board changed elsewhere"), { conflicts: data.conflicts });
@@ -381,7 +382,7 @@ export const api = {
   },
   boardRevision: (id: string) => request<{ version: number; updated_at: string }>("GET", `/api/boards/${id}/revision`),
   importBoard: async (file: File) => {
-    const res = await fetch(`/api/boards/import?filename=${encodeURIComponent(file.name)}`, { method: "POST", body: file });
+    const res = await apiFetch(`/api/boards/import?filename=${encodeURIComponent(file.name)}`, { method: "POST", body: file });
     const data = (await res.json()) as { board: BoardMeta; imported: number; skipped: number; source: string; detail?: unknown };
     if (!res.ok) throw new ApiError(res.status, typeof data.detail === "string" ? data.detail : res.statusText);
     return data;
@@ -397,7 +398,7 @@ export const api = {
   lockBoard: (id: string) => request<BoardMeta>("POST", `/api/boards/${id}/lock`),
   removeBoardLock: (id: string) => request<BoardMeta>("DELETE", `/api/boards/${id}/lock`),
   boardImage: async (id: string, file: Blob) => {
-    const res = await fetch(`/api/boards/${id}/images`, { method: "POST", body: file });
+    const res = await apiFetch(`/api/boards/${id}/images`, { method: "POST", body: file });
     const data = (await res.json()) as { name?: string; url?: string; detail?: string };
     if (!res.ok) throw new ApiError(res.status, typeof data.detail === "string" ? data.detail : res.statusText);
     return data as { name: string; url: string };
@@ -430,13 +431,13 @@ export const api = {
   searchDocuments: (q: string) => request<DocHit[]>("GET", `/api/documents/search${qs({ q })}`),
   /** Import a vault; with `dryRun` nothing is written and the result says what would happen. */
   importNotes: async (file: File, opts: { dryRun?: boolean; newer?: "keep" | "copy" | "overwrite" } = {}) => {
-    const res = await fetch(`/api/notes/import${qs({ filename: file.name, dry_run: opts.dryRun ? "true" : undefined, newer: opts.newer })}`, { method: "POST", body: file });
+    const res = await apiFetch(`/api/notes/import${qs({ filename: file.name, dry_run: opts.dryRun ? "true" : undefined, newer: opts.newer })}`, { method: "POST", body: file });
     const data = (await res.json()) as { detail?: string };
     if (!res.ok) throw new ApiError(res.status, typeof data.detail === "string" ? data.detail : res.statusText);
     return data as unknown as ImportReport;
   },
   uploadDocument: async (file: File, kind: string) => {
-    const res = await fetch(`/api/documents${qs({ filename: file.name, kind })}`, { method: "POST", body: file });
+    const res = await apiFetch(`/api/documents${qs({ filename: file.name, kind })}`, { method: "POST", body: file });
     const data = (await res.json()) as { document?: DocumentInfo; duplicate?: boolean; detail?: string };
     if (!res.ok) throw new ApiError(res.status, data.detail ?? res.statusText);
     return data as { document: DocumentInfo; duplicate: boolean };
@@ -467,7 +468,7 @@ export const api = {
   refreshReview: (id: string) => request<Review>("POST", `/api/reviews/${id}/refresh`),
   finalizeReview: (id: string, final = true) => request<Review>("POST", `/api/reviews/${id}/finalize?final=${final}`),
   draftReview: (id: string) => request<ReviewDraft>("POST", `/api/reviews/${id}/draft`),
-  reviewMarkdown: async (id: string) => (await fetch(`/api/reviews/${id}/markdown`)).text(),
+  reviewMarkdown: async (id: string) => (await apiFetch(`/api/reviews/${id}/markdown`)).text(),
   deleteReview: (id: string) => request<void>("DELETE", `/api/reviews/${id}`),
   skills: () => request<SkillMatrix>("GET", "/api/skills"),
   createSkill: (body: { name: string; category?: string; description?: string; target_level?: number | null; level?: number | null; from_fact_id?: string | null }) =>

@@ -27,6 +27,16 @@ def _app(tmp_path: Path, clock: FixedClock, **kw: object):  # type: ignore[no-un
     return create_app(settings, clock), settings
 
 
+def _take_bind(client: TestClient, response) -> str:  # type: ignore[no-untyped-def]
+    """What the page does with the pairing redirect: read the bind secret from the URL fragment
+    (the server never sees it again) and send it as X-PPOS-Bind from then on."""
+    location = response.headers["location"]
+    assert "#ppos-bind=" in location
+    secret = location.split("#ppos-bind=", 1)[1]
+    client.headers["X-PPOS-Bind"] = secret
+    return secret
+
+
 def test_token_cookie_host_and_origin(tmp_path: Path, clock: FixedClock) -> None:
     app, settings = _app(
         tmp_path, clock, require_pairing=False
@@ -230,7 +240,8 @@ def test_token_is_not_handed_to_other_machines(tmp_path: Path, clock: FixedClock
         follow_redirects=False,
         headers={"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) Firefox/130.0"},
     )
-    assert paired.status_code == 303 and paired.headers["location"] == "/?x=1"
+    assert paired.status_code == 303 and paired.headers["location"].startswith("/?x=1#ppos-bind=")
+    _take_bind(lan, paired)
     low = paired.headers["set-cookie"].lower()
     assert "httponly" in low and "samesite=strict" in low
     assert f"max-age={400 * 24 * 3600}" in low  # lasts: not a session cookie
@@ -285,9 +296,9 @@ def test_each_paired_browser_can_be_listed_and_revoked_and_reset_signs_everyone_
     a = TestClient(app, base_url="http://localhost:8765", client=("192.168.1.20", 50000))
     b = TestClient(app, base_url="http://localhost:8765", client=("192.168.1.21", 50000))
     for c in (a, b):
-        assert (
-            c.get(f"/?pair={new_pairing_code(settings)}", follow_redirects=False).status_code == 303
-        )
+        r = c.get(f"/?pair={new_pairing_code(settings)}", follow_redirects=False)
+        assert r.status_code == 303
+        _take_bind(c, r)
         assert c.get("/api/tasks").status_code == 200
     rows = Devices(settings).entries()
     assert len(rows) == 2 and rows[0]["id"] != rows[1]["id"]
@@ -351,7 +362,9 @@ def test_network_bind_never_sets_the_cookie_automatically(
     assert local.get("/api/tasks").status_code == 401
     # on a network bind, a plain IP in the Host header is fine (rebinding needs a name) ...
     lan = TestClient(app, base_url="http://192.168.1.5:8765", client=("192.168.1.20", 1))
-    assert lan.get(f"/?pair={secret}", follow_redirects=False).status_code == 303
+    r = lan.get(f"/?pair={secret}", follow_redirects=False)
+    assert r.status_code == 303
+    _take_bind(lan, r)
     assert lan.get("/api/tasks").status_code == 200
     secret = new_pairing_code(settings)
     # ... but an unlisted name is still refused (DNS rebinding)
@@ -370,7 +383,9 @@ def test_require_pairing_and_security_headers(tmp_path: Path, clock: FixedClock)
     assert page.headers["x-content-type-options"] == "nosniff"
     assert page.headers["x-frame-options"] == "DENY"
     assert c.get("/api/tasks").status_code == 401  # another user of this computer gets nothing
-    assert c.get(f"/?pair={new_pairing_code(settings)}", follow_redirects=False).status_code == 303
+    r = c.get(f"/?pair={new_pairing_code(settings)}", follow_redirects=False)
+    assert r.status_code == 303
+    _take_bind(c, r)
     assert c.get("/api/tasks").status_code == 200
 
 
@@ -380,6 +395,7 @@ def _pair(app, settings, ip: str = "192.168.1.20", ua: str = "Mozilla/5.0 Firefo
         f"/?pair={new_pairing_code(settings)}", follow_redirects=False, headers={"User-Agent": ua}
     )
     assert r.status_code == 303
+    _take_bind(c, r)
     return c
 
 
@@ -392,13 +408,16 @@ def test_opening_another_link_in_a_paired_browser_keeps_its_device_and_signs_nob
     desktop = _pair(app, settings)
     for _ in range(60):  # 60 `ppos serve` starts
         r = desktop.get(f"/?pair={new_pairing_code(settings)}&x=1", follow_redirects=False)
-        assert r.status_code == 303 and r.headers["location"] == "/?x=1"
+        assert r.status_code == 303 and r.headers["location"].startswith("/?x=1#ppos-bind=")
         assert "set-cookie" not in r.headers  # no new device key
+        _take_bind(desktop, r)  # ... but a fresh bind secret for the same device
     assert len(Devices(settings).entries()) == 2
     assert phone.get("/api/tasks").status_code == 200  # still signed in
     assert desktop.get("/api/tasks").status_code == 200
     # a link that is old or used twice, opened in the paired browser, simply continues to the app
-    assert desktop.get("/?pair=old-link", follow_redirects=False).status_code == 303
+    old = desktop.get("/?pair=old-link", follow_redirects=False)
+    assert old.status_code == 303 and "#" not in old.headers["location"]
+    assert desktop.get("/api/tasks").status_code == 200  # an old link does not touch the secret
 
 
 def test_a_full_device_list_refuses_instead_of_signing_somebody_out(
@@ -473,18 +492,23 @@ def test_two_installs_do_not_sign_each_other_out(tmp_path: Path, clock: FixedClo
     app2, s2 = _app(tmp_path / "two", clock)
     assert install_id(s1) != install_id(s2) and install_id(s1) == install_id(s1)
     one, two = _browser(app1), _browser(app2)
-    assert one.get(f"/?pair={new_pairing_code(s1)}", follow_redirects=False).status_code == 303
+    r1 = one.get(f"/?pair={new_pairing_code(s1)}", follow_redirects=False)
+    assert r1.status_code == 303
+    bind1 = _take_bind(one, r1)
     # the very same browser (one cookie jar) is paired with the second copy as well
     for name, value in list(one.cookies.items()):
         two.cookies.set(name, value)
     assert two.get("/api/tasks").status_code == 401  # the first copy's cookie is no key here
-    assert two.get(f"/?pair={new_pairing_code(s2)}", follow_redirects=False).status_code == 303
+    r2 = two.get(f"/?pair={new_pairing_code(s2)}", follow_redirects=False)
+    assert r2.status_code == 303
+    _take_bind(two, r2)
     for name, value in list(two.cookies.items()):
         one.cookies.set(name, value)
+    one.headers["X-PPOS-Bind"] = bind1
     assert one.get("/api/tasks").status_code == 200 and two.get("/api/tasks").status_code == 200
     # starting a copy again (it opens a fresh link) adds no device: each recognises its own cookie
-    assert one.get(f"/?pair={new_pairing_code(s1)}", follow_redirects=False).status_code == 303
-    assert two.get(f"/?pair={new_pairing_code(s2)}", follow_redirects=False).status_code == 303
+    _take_bind(one, one.get(f"/?pair={new_pairing_code(s1)}", follow_redirects=False))
+    _take_bind(two, two.get(f"/?pair={new_pairing_code(s2)}", follow_redirects=False))
     assert Devices(s1).count() == 1 and Devices(s2).count() == 1
 
 
@@ -502,6 +526,10 @@ def test_a_cookie_of_another_install_is_refused_and_the_old_cookie_name_still_wo
     old = _browser(app, "192.168.1.22")  # paired by an earlier version: the plain name
     old.cookies.set(DEVICE_COOKIE, key)
     page = old.get("/")
+    # a browser paired before bind secrets existed has to confirm itself first (below)
+    assert old.get("/api/tasks").status_code == 401
+    assert old.get("/api/tasks").json()["code"] == "bind_required"
+    old.headers["X-PPOS-Bind"] = Devices(settings).set_bind(key) or ""
     assert old.get("/api/tasks").status_code == 200
     assert f"{DEVICE_COOKIE}_{iid}=" in page.headers["set-cookie"]  # moved to this install's cookie
     # N2: and the old, unscoped cookie is deleted in the same answer
@@ -547,3 +575,252 @@ def test_a_pairing_link_can_carry_the_name_of_the_browser(
         headers={"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) Firefox/130.0"},
     )
     assert [d["label"] for d in Devices(settings).entries()] == ["work laptop", "Firefox on Linux"]
+
+
+# ---- NM3: the device cookie alone is not a credential (bind secret + signed URLs) ----
+
+
+def _bound(app, settings, ip: str = "192.168.1.20"):  # type: ignore[no-untyped-def]
+    """A paired browser with its bind secret: (client, secret)."""
+    c = _pair(app, settings, ip)
+    return c, c.headers["X-PPOS-Bind"]
+
+
+def test_a_cookie_without_the_bind_header_is_refused_a_wrong_one_too_and_the_right_one_works(
+    tmp_path: Path, clock: FixedClock
+) -> None:
+    app, settings = _app(tmp_path, clock)
+    c, secret = _bound(app, settings)
+    assert c.get("/api/tasks").status_code == 200  # cookie + header
+    del c.headers["X-PPOS-Bind"]
+    r = c.get("/api/tasks")  # the replayed cookie alone, as another local server would send it
+    assert r.status_code == 401 and r.json()["code"] == "bind_required"
+    assert c.post("/api/tasks", json={"title": "x"}).status_code == 401
+    r = c.get("/api/tasks", headers={"X-PPOS-Bind": "not-the-secret"})
+    assert r.status_code == 401 and r.json()["code"] == "bind_invalid"
+    r = c.get("/api/tasks", headers={"X-PPOS-Bind": secret[::-1]})
+    assert r.status_code == 401
+    assert c.get("/api/tasks", headers={"X-PPOS-Bind": secret}).status_code == 200
+    # the header without the cookie is no key either
+    bare = _browser(app, "192.168.1.30")
+    assert bare.get("/api/tasks", headers={"X-PPOS-Bind": secret}).status_code == 401
+    # docs and the schema are guarded the same way
+    assert c.get("/docs").status_code == 401
+    assert c.get("/docs", headers={"X-PPOS-Bind": secret}).status_code == 200
+    # the secret is stored hashed only, and is not in the cookie
+    text = (settings.local_data_dir / "config" / "devices.json").read_text(encoding="utf-8")
+    assert secret not in text and "bind_hash" in text
+    assert secret not in "".join(f"{k}={v}" for k, v in c.cookies.items())
+
+
+def test_the_bearer_token_path_and_the_open_endpoints_are_unchanged(
+    tmp_path: Path, clock: FixedClock
+) -> None:
+    app, settings = _app(tmp_path, clock)
+    token = app.state.api_token
+    bare = _browser(app, "127.0.0.1")
+    assert bare.get("/api/tasks", headers={"Authorization": f"Bearer {token}"}).status_code == 200
+    assert bare.get("/healthz").json() == {"status": "ok"}
+    assert bare.get("/api/pair/status").json()["paired"] is False
+    c, _ = _bound(app, settings)
+    # a cookie plus a bearer token still works without the header (a script that has both)
+    del c.headers["X-PPOS-Bind"]
+    assert c.get("/api/tasks", headers={"Authorization": f"Bearer {token}"}).status_code == 200
+
+
+def test_pairing_off_needs_no_bind_header(tmp_path: Path, clock: FixedClock) -> None:
+    app, _ = _app(tmp_path, clock, require_pairing=False)
+    c = TestClient(app, base_url="http://127.0.0.1:8765", client=("127.0.0.1", 50000))
+    c.get("/")  # the page gets the token cookie
+    assert c.get("/api/tasks").status_code == 200
+    assert c.get("/api/pair/status").json() == {
+        "required": False,
+        "paired": False,
+        "bound": False,
+        "can_confirm": False,
+    }
+
+
+def test_status_tells_the_page_what_it_needs(tmp_path: Path, clock: FixedClock) -> None:
+    app, settings = _app(tmp_path, clock)
+    c, _secret = _bound(app, settings)
+    ok = c.get("/api/pair/status").json()
+    assert ok == {"required": True, "paired": True, "bound": True, "can_confirm": False}
+    wrong = c.get("/api/pair/status", headers={"X-PPOS-Bind": "x"}).json()
+    assert wrong["paired"] and not wrong["bound"] and not wrong["can_confirm"]
+    legacy = _browser(app, "192.168.1.40")
+    legacy.cookies.set(f"{DEVICE_COOKIE}_{install_id(settings)}", f"{install_id(settings)}.k")
+    assert legacy.get("/api/pair/status").json()["paired"] is False
+
+
+def _signed(c: TestClient, path: str) -> str:
+    r = c.post("/api/pair/sign", json={"paths": [path]})
+    assert r.status_code == 200, r.text
+    return r.json()["urls"][0]
+
+
+def test_signed_urls_valid_expired_tampered_and_for_another_path(
+    tmp_path: Path, clock: FixedClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import time as _time
+
+    app, settings = _app(tmp_path, clock)
+    c, _secret = _bound(app, settings)
+    url = _signed(c, "/api/tasks")
+    with_q = _signed(c, "/api/tasks?limit=1")
+    del c.headers["X-PPOS-Bind"]  # what an <img> or a download link looks like: cookie only
+    assert c.get("/api/tasks").status_code == 401
+    assert c.get(url).status_code == 200  # valid
+    # a query string of the page's own survives; the path is what is signed
+    assert c.get(with_q).status_code == 200
+    # tampered: any changed part fails
+    path, _, q = url.partition("?")
+    sig = dict(p.split("=") for p in q.split("&"))
+    bad = {**sig, "_sig": sig["_sig"][:-1] + ("0" if sig["_sig"][-1] != "0" else "1")}
+    assert c.get(path + "?" + "&".join(f"{k}={v}" for k, v in bad.items())).status_code == 401
+    later = {**sig, "_exp": str(int(sig["_exp"]) + 600)}
+    assert c.get(path + "?" + "&".join(f"{k}={v}" for k, v in later.items())).status_code == 401
+    other_dev = {**sig, "_dev": "deadbeef"}
+    assert c.get(path + "?" + "&".join(f"{k}={v}" for k, v in other_dev.items())).status_code == 401
+    # the wrong path: a signature for /api/tasks does not open /api/projects
+    assert c.get("/api/projects?" + q).status_code == 401
+    # state changes cannot use a signed URL
+    assert c.post(url, json={"title": "x"}).status_code == 401
+    # a signed URL without the device cookie is useless too
+    stranger = _browser(app, "192.168.1.99")
+    assert stranger.get(url).status_code == 401
+    # expired
+    real = _time.time
+    monkeypatch.setattr(_time, "time", lambda: real() + 400)
+    assert c.get(url).status_code == 401
+
+
+def test_signing_needs_a_bind_secret_and_only_signs_api_paths(
+    tmp_path: Path, clock: FixedClock
+) -> None:
+    app, settings = _app(tmp_path, clock)
+    c, _ = _bound(app, settings)
+    assert c.post("/api/pair/sign", json={"paths": ["/etc/passwd"]}).status_code == 422
+    assert (
+        c.post("/api/pair/sign", json={"paths": ["http://evil.example/api/x"]}).status_code == 422
+    )
+    assert c.post("/api/pair/sign", json={"nope": 1}).status_code == 422
+    no_header = c.post(
+        "/api/pair/sign", json={"paths": ["/api/tasks"]}, headers={"X-PPOS-Bind": "x"}
+    )
+    assert no_header.status_code == 401
+    del c.headers["X-PPOS-Bind"]
+    assert c.post("/api/pair/sign", json={"paths": ["/api/tasks"]}).status_code == 401
+
+
+def test_a_new_bind_secret_or_a_revoke_kills_signed_urls(tmp_path: Path, clock: FixedClock) -> None:
+    app, settings = _app(tmp_path, clock)
+    c, _ = _bound(app, settings)
+    url = _signed(c, "/api/tasks")
+    del c.headers["X-PPOS-Bind"]
+    assert c.get(url).status_code == 200
+    key = c.cookies.get(f"{DEVICE_COOKIE}_{install_id(settings)}", "").split(".", 1)[1]
+    Devices(settings).set_bind(key)  # re-paired: a new secret
+    assert c.get(url).status_code == 401
+    Devices(settings).revoke(Devices(settings).entries()[0]["id"])
+    assert c.get(url).status_code == 401
+
+
+def _legacy(app, settings, ip: str = "192.168.1.50"):  # type: ignore[no-untyped-def]
+    """A browser paired by an earlier version: a valid cookie, no bind secret."""
+    key = Devices(settings).register(label="Old Chrome")
+    c = _browser(app, ip)
+    iid = install_id(settings)
+    c.cookies.set(f"{DEVICE_COOKIE}_{iid}", f"{iid}.{key}")
+    return c
+
+
+def test_bind_endpoint_origin_checks_and_one_time_use(tmp_path: Path, clock: FixedClock) -> None:
+    app, settings = _app(tmp_path, clock)
+    own = {"Origin": "http://localhost:8765"}
+    c = _legacy(app, settings)
+    assert c.get("/api/pair/status").json() == {
+        "required": True,
+        "paired": True,
+        "bound": False,
+        "can_confirm": True,
+    }
+    assert c.get("/api/tasks").json()["code"] == "bind_required"  # until it is confirmed
+    # no Origin, a foreign Origin, another port, another scheme: all refused (403)
+    assert c.post("/api/pair/bind").status_code == 403
+    for origin in (
+        "http://evil.example",
+        "http://localhost:9999",  # a page served by another local program
+        "http://127.0.0.1:8765",  # same server, but not this Host
+        "https://localhost:8765",
+        "null",
+    ):
+        assert c.post("/api/pair/bind", headers={"Origin": origin}).status_code in (403,), origin
+    # a browser says so when a request comes from another site
+    r = c.post("/api/pair/bind", headers={**own, "Sec-Fetch-Site": "cross-site"})
+    assert r.status_code == 403
+    # a device that is not paired at all gets nothing
+    assert _browser(app, "192.168.1.51").post("/api/pair/bind", headers=own).status_code == 401
+    # the page's own request: works once
+    ok = c.post("/api/pair/bind", headers=own)
+    assert ok.status_code == 200 and ok.headers["cache-control"] == "no-store"
+    secret = ok.json()["secret"]
+    assert c.get("/api/tasks", headers={"X-PPOS-Bind": secret}).status_code == 200
+    again = c.post("/api/pair/bind", headers=own)
+    assert again.status_code == 409 and again.json()["code"] == "already_bound"
+    assert c.get("/api/tasks", headers={"X-PPOS-Bind": secret}).status_code == 200  # still fine
+    # a freshly paired browser has a secret already, so it cannot "confirm" a second one
+    fresh, _ = _bound(app, settings, "192.168.1.52")
+    assert fresh.post("/api/pair/bind", headers=own).status_code == 409
+
+
+def test_a_bind_from_another_local_server_is_refused_by_a_browser(
+    tmp_path: Path, clock: FixedClock
+) -> None:
+    """A page on another localhost port cannot confirm the browser for itself: its Origin names
+    its own port. (A program that forges Origin can; see the threat model, T3.)"""
+    app, settings = _app(tmp_path, clock)
+    c = _legacy(app, settings)
+    r = c.post("/api/pair/bind", headers={"Origin": "http://localhost:6666"})
+    assert r.status_code == 403
+    assert Devices(settings).entries()[0]["bound"] == "no"
+
+
+def test_a_pairing_link_rebinds_a_legacy_browser_without_a_second_device(
+    tmp_path: Path, clock: FixedClock
+) -> None:
+    app, settings = _app(tmp_path, clock)
+    c = _legacy(app, settings)
+    r = c.get(f"/?pair={new_pairing_code(settings)}", follow_redirects=False)
+    assert r.status_code == 303 and "#ppos-bind=" in r.headers["location"]
+    _take_bind(c, r)
+    assert c.get("/api/tasks").status_code == 200
+    assert Devices(settings).count() == 1
+
+
+def test_revoke_and_reset_invalidate_bind_secrets(tmp_path: Path, clock: FixedClock) -> None:
+    app, settings = _app(tmp_path, clock)
+    a, secret_a = _bound(app, settings, "192.168.1.20")
+    b, _ = _bound(app, settings, "192.168.1.21")
+    rows = Devices(settings).entries()
+    assert [r["bound"] for r in rows] == ["yes", "yes"]
+    assert Devices(settings).revoke(rows[0]["id"])
+    assert a.get("/api/tasks").status_code == 401
+    # the revoked secret is gone for good: a new device never accepts it
+    assert b.get("/api/tasks", headers={"X-PPOS-Bind": secret_a}).status_code == 401
+    assert b.get("/api/tasks").status_code == 200
+    reset_pairing(settings)
+    assert b.get("/api/tasks").status_code == 401
+    assert "bind_hash" not in (settings.local_data_dir / "config" / "devices.json").read_text()
+
+
+def test_pairing_redirect_carries_the_secret_only_in_the_fragment(
+    tmp_path: Path, clock: FixedClock
+) -> None:
+    app, settings = _app(tmp_path, clock)
+    c = _browser(app)
+    r = c.get(f"/?pair={new_pairing_code(settings)}&x=1", follow_redirects=False)
+    path, _, frag = r.headers["location"].partition("#")
+    assert path == "/?x=1" and frag.startswith("ppos-bind=") and len(frag) > 30
+    assert frag.split("=", 1)[1] not in r.headers["set-cookie"]
+    assert frag.split("=", 1)[1] not in r.text

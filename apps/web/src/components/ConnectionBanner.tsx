@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { markRestored } from "../lib/restoreGuard";
+import { apiFetch } from "../lib/bind";
 
 type State = "ok" | "down" | "expired" | "unpaired" | "restored";
 
@@ -30,7 +31,7 @@ export function ConnectionBanner() {
     const check = async () => {
       let next: State = "ok";
       try {
-        const res = await fetch("/api/health", { cache: "no-store" });
+        const res = await apiFetch("/api/health", { cache: "no-store" });
         if (res.status === 401) next = wasPaired() ? "expired" : "unpaired";
         else if (!res.ok && res.status >= 500) next = "down";
         else {
@@ -92,7 +93,7 @@ export function ConnectionBanner() {
           className="btn sm"
           onClick={() => {
             setNotice(null);
-            void fetch("/api/backup/notice", { method: "DELETE" }).catch(() => undefined);
+            void apiFetch("/api/backup/notice", { method: "DELETE" }).catch(() => undefined);
           }}
         >
           Dismiss

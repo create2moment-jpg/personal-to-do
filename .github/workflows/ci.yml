@@ -130,11 +130,29 @@ jobs:
               raise SystemExit("an unpaired client was let in")
           except urllib.error.HTTPError as e:
               assert e.code == 401, e.code
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *a, **k):
+                  return None
           jar = http.cookiejar.CookieJar()
-          browser = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
-          browser.open(link, timeout=10)
+          browser = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar), NoRedirect)
+          try:  # the pairing redirect carries the bind secret in its URL fragment, as the page reads it
+              browser.open(link, timeout=10)
+              raise SystemExit("the pairing link did not redirect")
+          except urllib.error.HTTPError as e:
+              assert e.code == 303, e.code
+              location = e.headers["Location"]
           assert any(c.name.startswith("ppos_device") for c in jar), "pairing set no cookie"
-          boards = browser.open("http://127.0.0.1:8765/api/boards", timeout=10)
+          assert "#ppos-bind=" in location, location
+          bind = location.split("#ppos-bind=", 1)[1]
+          # the cookie alone (what another local server could replay) is refused ...
+          try:
+              browser.open("http://127.0.0.1:8765/api/boards", timeout=10)
+              raise SystemExit("a cookie without the bind header was accepted")
+          except urllib.error.HTTPError as e:
+              assert e.code == 401, e.code
+          # ... the cookie with the bind header (as the page sends it) works
+          req = urllib.request.Request("http://127.0.0.1:8765/api/boards", headers={"X-PPOS-Bind": bind})
+          boards = browser.open(req, timeout=10)
           assert boards.status == 200, boards.status
           print("paired, and /api/boards answered", boards.status)
           # the link is single use

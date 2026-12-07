@@ -3,6 +3,7 @@ import { Archive, Download, FileUp, Loader2, Lock, RotateCcw, ShieldCheck } from
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { api } from "../lib/api";
+import { openApiFile } from "../lib/bind";
 import type { BackupFileInfo } from "../lib/types";
 import { relativeTime } from "../lib/util";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -238,7 +239,17 @@ export function BackupSettings() {
           <ul className="backup-list">
             {st.backups.slice(0, 8).map((b) => (
               <li key={b.name}>
-                <a className="link-btn" href={`/api/backup/download/${encodeURIComponent(b.name)}`} download={b.name} aria-label={`Download ${b.name}`}>
+                <a
+                  className="link-btn"
+                  href={`/api/backup/download/${encodeURIComponent(b.name)}`}
+                  download={b.name}
+                  aria-label={`Download ${b.name}`}
+                  onClick={(e) => {
+                    // a plain link cannot send the pairing header: follow a short-lived signed address instead
+                    e.preventDefault();
+                    void openApiFile(`/api/backup/download/${encodeURIComponent(b.name)}`, { download: b.name }).catch((err: Error) => toast.error(err.message));
+                  }}
+                >
                   <Download size={13} /> {relativeTime(b.created_at)}
                 </a>
                 <span className="faint">

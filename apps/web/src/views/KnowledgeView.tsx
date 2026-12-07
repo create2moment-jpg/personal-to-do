@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { FactsPanel } from "../components/FactsPanel";
 import { EmptyState } from "../components/primitives";
 import { api } from "../lib/api";
+import { openApiFile } from "../lib/bind";
 import type { DocChunk, DocStatus, DocumentInfo } from "../lib/types";
 import { useUi } from "../lib/ui-store";
 import { cx, relativeTime } from "../lib/util";
@@ -187,7 +188,17 @@ function DocumentReader({ doc, chunkId }: { doc: DocumentInfo; chunkId?: string 
         <span className="save-indicator">
           <span className={`chip ${STATUS[doc.status].tone}`}>{STATUS[doc.status].label}</span>
         </span>
-        <a className="btn sm ghost" href={`/api/documents/${doc.id}/file`} target="_blank" rel="noreferrer">
+        <a
+          className="btn sm ghost"
+          href={`/api/documents/${doc.id}/file`}
+          target="_blank"
+          rel="noreferrer"
+          onClick={(e) => {
+            // a plain link cannot send the pairing header: open a short-lived signed address instead
+            e.preventDefault();
+            void openApiFile(`/api/documents/${doc.id}/file`, { newTab: true }).catch((err: Error) => toast.error(err.message));
+          }}
+        >
           <ExternalLink /> Original
         </a>
         <button
