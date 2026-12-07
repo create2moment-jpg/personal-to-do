@@ -317,6 +317,37 @@ export function simplifyStroke<P extends { x: number; y: number }>(points: P[], 
   return out;
 }
 
+/** The server refuses coordinates and a saved view beyond this (packages/ppos/domain/boards.py MAX_COORD). */
+export const MAX_COORD = 1_000_000;
+const lim = (v: number) => (Number.isFinite(v) ? Math.max(-MAX_COORD, Math.min(MAX_COORD, v)) : 0);
+
+/** The view kept where the server will take it: the middle of the screen stays within the board's limits, and so does the saved offset. */
+export function clampView(v: { x: number; y: number; zoom: number }, w: number, h: number): { x: number; y: number; zoom: number } {
+  const zoom = Number.isFinite(v.zoom) && v.zoom > 0 ? Math.max(0.05, Math.min(4, v.zoom)) : 1;
+  const cx = lim((w / 2 - (Number.isFinite(v.x) ? v.x : 0)) / zoom);
+  const cy = lim((h / 2 - (Number.isFinite(v.y) ? v.y : 0)) / zoom);
+  const x = lim(w / 2 - cx * zoom);
+  const y = lim(h / 2 - cy * zoom);
+  return x === v.x && y === v.y && zoom === v.zoom ? v : { x, y, zoom };
+}
+
+/** An item kept inside the board's limits (same object when it already is). */
+export function clampPlace(item: BoardItem): BoardItem {
+  const x = lim(item.x);
+  const y = lim(item.y);
+  const w = Math.max(0, lim(item.w));
+  const h = Math.max(0, lim(item.h));
+  const z = lim(item.z);
+  return x === item.x && y === item.y && w === item.w && h === item.h && z === item.z ? item : { ...item, x, y, w, h, z };
+}
+
+/** The server's reason for refusing an item, in words for people. */
+export function refusedWhy(reason: string): string {
+  if (/out of range/.test(reason)) return "It was too far from the rest of the board. It has been moved back onto the board and saved again.";
+  if (/too long/.test(reason)) return "Its text is longer than a board item can hold. Shorten it or split it across two items.";
+  return reason;
+}
+
 /** An item that the server will accept: over-long text is cut (a table cell by cell) and a drawing is thinned.
  *  Returns the same object when nothing needs to change; `cut` says whether something was lost. */
 export function clampItem(item: BoardItem): { item: BoardItem; cut: boolean } {

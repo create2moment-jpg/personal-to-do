@@ -132,8 +132,10 @@ export function TodayView({ initialDay }: { initialDay?: string } = {}) {
   const topLevel = data.tasks.filter((t) => t.parent_id === null);
   const doneCount = topLevel.filter((t) => t.status === "done").length;
   const progress = topLevel.length ? doneCount / topLevel.length : 0;
-  const nextDay = nextWorkday(day, settings?.workdays ?? [0, 1, 2, 3, 4]);
-  const nextLabel = nextDay === addDays(day, 1) ? "tomorrow" : new Date(`${nextDay}T12:00:00Z`).toLocaleDateString(undefined, { weekday: "long", timeZone: "UTC" });
+  // an old day rolls to the next workday from today on (the server does the same), never into the past
+  const todayIso = isoDay();
+  const nextDay = nextWorkday(day < todayIso ? addDays(todayIso, -1) : day, settings?.workdays ?? [0, 1, 2, 3, 4]);
+  const nextLabel = nextDay === todayIso ? "today" : nextDay === addDays(day < todayIso ? todayIso : day, 1) ? "tomorrow" : new Date(`${nextDay}T12:00:00Z`).toLocaleDateString(undefined, { weekday: "long", timeZone: "UTC" });
   const dayOff = !!data.time && data.time.work_minutes === 0 && plan.capacity_mode === "auto";
   const loadPct = cap.capacity_minutes ? Math.min(1, cap.planned_minutes / cap.capacity_minutes) : 1;
 

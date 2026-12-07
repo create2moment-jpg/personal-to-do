@@ -114,3 +114,18 @@ export function requestRecovery(scope: string) {
   retryKeeping(scope);
   if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent(RECOVER_EVENT, { detail: { scope } }));
 }
+
+/** A key that is the same for the same text: a copy request retried (its answer was lost) is not made twice, a later text is a new copy. */
+export function copyKey(scope: string, ...parts: string[]): string {
+  let a = 0xdeadbeef;
+  let b = 0x41c6ce57;
+  const text = [scope, ...parts].join("\u0000");
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    a = Math.imul(a ^ c, 2654435761);
+    b = Math.imul(b ^ c, 1597334677);
+  }
+  a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
+  b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+  return `ck-${text.length}-${(b >>> 0).toString(36)}${(a >>> 0).toString(36)}`;
+}

@@ -275,3 +275,36 @@ def test_a_review_run_at_the_start_of_the_week_covers_the_week_that_just_ended(
     run = c.workflows.run("week_review", {"day": "2026-11-25"})
     ids = {a.params["task_id"] for a in run.actions if a.kind == "schedule_task"}
     assert later.id not in ids and len(ids) == 1
+
+
+def test_plan_week_does_not_fill_the_hours_that_are_already_gone_today(
+    container: Container, clock: FixedClock
+) -> None:
+    c = container
+    clock.advance(hours=6, minutes=10)  # Tue 24 Nov 15:10 UTC = 16:10 Berlin, the day ends at 17:00
+    for i in range(4):
+        c.tasks.create(f"Afternoon job {i}", estimate_minutes=60, due_date=date(2026, 11, 27))
+    run = c.workflows.run("plan_week")
+    today = [
+        a
+        for a in run.actions
+        if a.kind == "schedule_task" and a.params["day"] == clock.today().isoformat()
+    ]
+    assert sum(60 for _ in today) <= 50  # at most the 50 minutes that are left (less the buffer)
+    assert len(today) == 0
+    assert any(
+        a.params["day"] > clock.today().isoformat()
+        for a in run.actions
+        if a.kind == "schedule_task"
+    )
+
+
+def test_plan_week_in_the_morning_still_uses_the_whole_day(
+    container: Container, clock: FixedClock
+) -> None:
+    c = container
+    clock.advance(minutes=-60)  # Tue 24 Nov 08:00 UTC = 09:00 Berlin
+    c.tasks.create("Morning job", estimate_minutes=120, due_date=date(2026, 11, 24))
+    run = c.workflows.run("plan_week")
+    [a] = [x for x in run.actions if x.kind == "schedule_task"]
+    assert a.params["day"] == clock.today().isoformat()

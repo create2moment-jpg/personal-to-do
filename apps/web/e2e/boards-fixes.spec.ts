@@ -895,3 +895,118 @@ test("deleted elsewhere: Discard drops the saved copy for good", async ({ contex
   await expect(toast).toHaveCount(0);
   expect((await serverItems(page)).map((i) => i.id)).toEqual(["s2"]);
 });
+
+// ---- cycle 7: Restore never does nothing and never clears the stash before the server has the text
+
+/** Tab `other` edits s1 after `page` deleted it; returns once `other` shows the "deleted elsewhere" choice. */
+async function editedAfterDelete(page: Page, other: Page, typed: string) {
+  await freezePoll(other);
+  await page.locator("[data-item=s1]").focus();
+  await page.keyboard.press("Delete");
+  await expect.poll(async () => (await serverItems(page)).some((i) => i.id === "s1")).toBe(false);
+  await other.locator("[data-item=s1]").dblclick();
+  await other.getByLabel("Edit text").fill(typed);
+  await clickAway(other);
+  await expect(other.getByText("This item was deleted on another tab or device")).toBeVisible({ timeout: 10_000 });
+}
+
+test("NB7-1: Restore when the item is back already (another device undid its delete) keeps the typed text in a copy", async ({ context, page }) => {
+  await page.setViewportSize({ width: 1500, height: 950 });
+  await newBoard(page, "Gone then back");
+  await seed(page, [wholeItem("s1", "sticky", 200, 200, 200, 140, "S1"), wholeItem("s2", "sticky", 600, 200, 200, 140, "S2")]);
+  const other = await second(context, page, "[data-item=s1]");
+  await editedAfterDelete(page, other, "S1 + typed here");
+  // the other device presses Undo: s1 is on the server again, with its old text
+  await page.request.post(`/api/boards/${boardId(page)}/changes`, { data: { upserts: [wholeItem("s1", "sticky", 200, 200, 200, 140, "S1")], deletes: [] } });
+  await other.getByRole("button", { name: "Restore" }).click();
+  await expect(other.getByText("Restored, with your text kept")).toBeVisible({ timeout: 10_000 });
+  await saved(other);
+  await expect.poll(async () => (await serverItems(page)).map((i) => i.text).sort()).toEqual(["S1", "S1 + typed here", "S2"]);
+  expect(await other.evaluate((id) => localStorage.getItem(`ppos-board-gone:${id}`), boardId(page))).toBeNull();
+});
+
+test("NB7-1: two devices both press Restore: the second one keeps its own text in a copy", async ({ context, page }) => {
+  await page.setViewportSize({ width: 1500, height: 950 });
+  await newBoard(page, "Gone twice");
+  await seed(page, [wholeItem("s1", "sticky", 200, 200, 200, 140, "S1"), wholeItem("s2", "sticky", 600, 200, 200, 140, "S2")]);
+  const other = await second(context, page, "[data-item=s1]");
+  const third = await second(context, page, "[data-item=s1]");
+  await freezePoll(third);
+  await editedAfterDelete(page, other, "S1 + from other");
+  await third.locator("[data-item=s1]").dblclick();
+  await third.getByLabel("Edit text").fill("S1 + from third");
+  await clickAway(third);
+  await expect(third.getByText("This item was deleted on another tab or device")).toBeVisible({ timeout: 10_000 });
+  await other.getByRole("button", { name: "Restore" }).click();
+  await saved(other);
+  await expect.poll(async () => (await serverItems(page)).map((i) => i.text).sort()).toEqual(["S1 + from other", "S2"]);
+  await third.getByRole("button", { name: "Restore" }).click();
+  await expect(third.getByText("Restored, with your text kept")).toBeVisible({ timeout: 10_000 });
+  await expect.poll(async () => (await serverItems(page)).map((i) => i.text).sort()).toEqual(["S1 + from other", "S1 + from third", "S2"]);
+});
+
+test("NB7-1: a comment whose item was deleted too is kept as a note when restored, and the stash stays until it is saved", async ({ context, page }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 1500, height: 950 });
+  await newBoard(page, "Gone comment");
+  await seed(page, [wholeItem("s1", "sticky", 200, 200, 200, 140, "S1"), wholeItem("s2", "sticky", 600, 200, 200, 140, "S2"), wholeItem("cm1", "comment", 0, 0, 0, 0, "Note", { to_id: "s1" })]);
+  const other = await second(context, page, "[data-pin=cm1]");
+  await freezePoll(other);
+  await other.locator("[data-pin=cm1]").click();
+  const ta = other.getByLabel("Comment text");
+  await ta.press("End");
+  await other.keyboard.type(" + my reply");
+  await page.locator("[data-item=s1]").focus();
+  await page.keyboard.press("Delete"); // the comment goes with its item
+  await expect.poll(async () => (await serverItems(page)).map((i) => i.id)).toEqual(["s2"]);
+  await other.keyboard.press("Escape");
+  await expect(other.getByText("This item was deleted on another tab or device")).toBeVisible({ timeout: 10_000 });
+  // a failing save must not clear the stash
+  await other.route("**/api/boards/*/changes", (route) => route.abort("connectionreset"));
+  await other.getByRole("button", { name: "Restore" }).click();
+  await expect(other.getByText("Not saved yet")).toBeVisible({ timeout: 15_000 });
+  expect(await other.evaluate((id) => localStorage.getItem(`ppos-board-gone:${id}`), boardId(page))).toContain("my reply");
+  // the connection is back: the save goes out again by itself, and only then is the stash released (no second note)
+  await other.unroute("**/api/boards/*/changes");
+  await expect(other.getByText("Restored, with your text kept")).toBeVisible({ timeout: 25_000 });
+  await expect.poll(async () => (await serverItems(page)).map((i) => i.text).sort()).toEqual(["Note + my reply", "S2"]);
+  expect(await other.evaluate((id) => localStorage.getItem(`ppos-board-gone:${id}`), boardId(page))).toBeNull();
+});
+
+test("N1: redoing a SHORTER text over another tab's change is kept as a copy, never dropped", async ({ page }) => {
+  await page.setViewportSize({ width: 1500, height: 950 });
+  await newBoard(page, "Redo shorter");
+  await seed(page, [wholeItem("s1", "sticky", 200, 200, 220, 140, "Draft: we will maybe possibly ship on Friday if QA is green")]);
+  await page.locator("[data-item=s1]").dblclick({ position: { x: 30, y: 30 } });
+  await page.getByLabel("Edit text").press("Control+a");
+  await page.keyboard.type("Ship Fri (A decided)");
+  await clickAway(page);
+  await saved(page);
+  await page.keyboard.press("Control+z");
+  await saved(page);
+  const cur = (await serverItems(page))[0]!;
+  await page.request.post(`/api/boards/${boardId(page)}/changes`, { data: { upserts: [{ id: "s1", base: cur.updated_at, base_values: { text: cur.text }, text: "S1 written by B" }], deletes: [] } });
+  await page.keyboard.press("Control+Shift+z");
+  await expect(page.getByText("Edited in two places at once")).toBeVisible({ timeout: 10_000 });
+  await saved(page);
+  await expect.poll(async () => (await serverItems(page)).map((i) => i.text).sort()).toEqual(["S1 written by B", "Ship Fri (A decided)"]);
+});
+
+test("N7-2: a sticky added after the view was pushed far away is placed on the board and keeps its text", async ({ page }) => {
+  await page.setViewportSize({ width: 1500, height: 950 });
+  await newBoard(page, "Far view");
+  // a saved view the server accepts, but whose middle is 1.78 million px from the origin (what a torture run reached)
+  await page.request.patch(`/api/boards/${boardId(page)}`, { data: { viewport: { x: 1_000_000, y: 0, zoom: 0.56 } } });
+  await page.reload();
+  await expect(canvas(page)).toBeVisible();
+  await page.keyboard.press("n");
+  await page.getByLabel("Edit text").fill("typed far away");
+  await page.keyboard.press("Escape");
+  await saved(page);
+  await expect(page.getByText(/not saved/i)).toHaveCount(0);
+  const mine = (await serverItems(page)).find((i) => i.text === "typed far away") as unknown as { x: number; y: number } | undefined;
+  expect(mine).toBeTruthy();
+  expect(Math.abs(mine!.x)).toBeLessThanOrEqual(1_000_000);
+  await page.reload();
+  await expect(page.locator(".b-sticky", { hasText: "typed far away" })).toHaveCount(1);
+});

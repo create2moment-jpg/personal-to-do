@@ -9,6 +9,7 @@ from collections.abc import Mapping
 from datetime import date, timedelta
 from typing import Any, Protocol
 
+from ppos.application.idempotency import RecentCreates, fit_title
 from ppos.application.locking import LockService
 from ppos.application.ports import NoteQuery, UnitOfWork, UnitOfWorkFactory
 from ppos.domain.boards import MAX_IMAGE, image_ext
@@ -55,6 +56,7 @@ class NoteService:
         self._interval = snapshot_interval
         self._locks = locks
         self._files = files
+        self._recent = RecentCreates()
         self._copy_lock = threading.Lock()  # numbering a copy's title and storing it is one step
         self._inline_ready = False
 
@@ -187,7 +189,15 @@ class NoteService:
             uow.commit()
             return note
 
-    def create_copy(self, title: str, label: str, body: str = "", **fields: Any) -> Note:
+    def create_copy(
+        self,
+        title: str,
+        label: str,
+        body: str = "",
+        *,
+        client_key: str | None = None,
+        **fields: Any,
+    ) -> Note:
         """A copy titled "Title (label)", "Title (label 2)"…: the first one no other note has.
 
         The free number is found and the note stored under one lock, so two copies made at the same
@@ -195,12 +205,22 @@ class NoteService:
         """
         base = " ".join(title.split()) or "Untitled"
         with self._copy_lock:
+            again = self._recent.get(client_key)
+            if again is not None:  # a retry of a request whose answer was lost: no second copy
+                try:
+                    first = self.get(again)
+                    if first.body == body:  # the same text: this is the retry, not a new copy
+                        return first
+                except NotFoundError:
+                    pass
             with self._uow() as uow:
                 taken = {title_key(t) for _i, t, _k, _u in uow.notes.titles()}
-            name, n = f"{base} ({label})", 2
+            name, n = fit_title(base, f" ({label})"), 2
             while title_key(name) in taken:
-                name, n = f"{base} ({label} {n})", n + 1
-            return self.create(name, body, **fields)
+                name, n = fit_title(base, f" ({label} {n})"), n + 1
+            made = self.create(name, body, **fields)
+            self._recent.remember(client_key, made.id)
+            return made
 
     def update(
         self,

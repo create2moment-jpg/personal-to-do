@@ -194,7 +194,7 @@ export function SettingsView({ section }: { section?: string } = {}) {
         <div className="setting-row" style={{ alignItems: "flex-start", flexDirection: "column", gap: 8 }}>
           <div>
             <div className="s-label">Backup & export</div>
-            <div className="s-help">Verified, checksummed archives. Restores never delete your current data.</div>
+            <div className="s-help">Verified, checksummed archives. A restore moves your current data aside and saves a safety backup first; nothing is deleted without you choosing it.</div>
           </div>
           <div className="code-line" style={{ width: "100%" }}>ppos backup · ppos restore &lt;archive&gt; · ppos export</div>
         </div>

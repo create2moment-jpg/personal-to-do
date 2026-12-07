@@ -154,13 +154,23 @@ class ReviewService:
         r.snapshot = self.snapshot(r.kind, r.period)
         return self._save(r, "refresh")
 
-    def update(self, review_id: str, changes: Mapping[str, Any]) -> Review:
+    def update(
+        self, review_id: str, changes: Mapping[str, Any], base: Mapping[str, str] | None = None
+    ) -> Review:
+        """``base``: for each section, the text the caller's edit was based on; a section that
+        changed meanwhile (another tab) refuses the save instead of overwriting it."""
         unknown = set(changes) - set(SECTIONS) - {"ai_model", "ai_template"}
         if unknown:
             raise ValidationError(f"fields not editable: {sorted(unknown)}")
         r = self.get(review_id)
         if r.status == "final":
             raise ValidationError("reopen the review to edit it")
+        for k in changes:
+            if base and k in SECTIONS and k in base and getattr(r, k) != base[k]:
+                raise ConflictError(
+                    "this review text was changed elsewhere (another tab or device):"
+                    " reload before saving"
+                )
         for k, v in changes.items():
             setattr(r, k, str(v) if k in SECTIONS else v)
         return self._save(r, "update")

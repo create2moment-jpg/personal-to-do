@@ -524,14 +524,26 @@ def test_redo_of_text_that_clashes_is_a_conflict_not_a_drop(
         b.save_changes(board.id, [redo], [])
     assert err.value.conflicts[0]["fields"] == ["text"]
     assert _item(container, board.id, "s1").text == "S1 written by B"
-    # an undo that takes text away from text another tab changed is still left alone
-    undo = {
+    # N1 residual: an undo or redo that makes the text SHORTER over text another tab changed is a
+    # conflict too (the client keeps it as a copy), never skipped
+    shorter = {
         "id": "s1",
         "text": "S",
         "base": seen,
         "base_values": {"text": "S1 typed by A"},
         "expect": {"text": "S1 typed by A"},
     }
-    r = b.save_changes(board.id, [undo], [])
-    assert r.skipped == ["s1"]
+    with pytest.raises(BoardConflictError) as err2:
+        b.save_changes(board.id, [shorter], [])
+    assert err2.value.conflicts[0]["fields"] == ["text"]
     assert _item(container, board.id, "s1").text == "S1 written by B"
+    # a move in the same undo step is still left alone when another tab moved the item
+    moved = {
+        "id": "s1",
+        "x": 5,
+        "base": seen,
+        "base_values": {"x": 0},
+        "expect": {"x": 999},
+    }
+    r = b.save_changes(board.id, [moved], [])
+    assert r.skipped == ["s1"]

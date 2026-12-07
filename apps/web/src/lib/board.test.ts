@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MAX_TEXT, addKanbanColumn, clampItem, parseDelimited, simplifyStroke, strokeToItem, wrapText, formatTable, itemText, parseTable, resizeTable, resizedTable, tableFromPaste, isVotable, addMindNode, align, bounds, kanbanDrop, mindMapLayout, mindRoot, newKanban, stackColumn, commentAnchor, commentsOf, distribute, findItems, fitBox, openComments, place, slides, tidy, toSvg, totalVotes, union, visibleBox, voteResults, type BoardItem } from "./board";
+import { MAX_TEXT, addKanbanColumn, clampItem, parseDelimited, simplifyStroke, strokeToItem, clampView, clampPlace, refusedWhy, MAX_COORD, wrapText, formatTable, itemText, parseTable, resizeTable, resizedTable, tableFromPaste, isVotable, addMindNode, align, bounds, kanbanDrop, mindMapLayout, mindRoot, newKanban, stackColumn, commentAnchor, commentsOf, distribute, findItems, fitBox, openComments, place, slides, tidy, toSvg, totalVotes, union, visibleBox, voteResults, type BoardItem } from "./board";
 
 const box = (id: string, x: number, y: number, w = 100, h = 80, style: BoardItem["style"] = {}): BoardItem => ({
   id, kind: "sticky", x, y, w, h, z: 0, text: id, color: null, style, ref_type: null, ref_id: null, from_id: null, to_id: null,
@@ -340,5 +340,29 @@ describe("tables (B-049)", () => {
     expect(svg).toContain("clip-path");
     expect(toSvg([{ ...t, style: { header: false } }], {}, "T")).not.toContain('font-weight="700"');
     expect(toSvg([table("<b>\t&")], {}, "T")).toContain("&lt;b&gt;");
+  });
+});
+
+describe("N7-2: nothing is placed beyond the server's limits", () => {
+  it("clampView keeps the middle of the screen and the saved offset within the board's limits", () => {
+    const ok = { x: 120, y: 120, zoom: 1 };
+    expect(clampView(ok, 800, 600)).toBe(ok);
+    const far = clampView({ x: 1_000_000, y: -5_000_000, zoom: 0.56 }, 1500, 900);
+    expect(Math.abs(far.x)).toBeLessThanOrEqual(MAX_COORD);
+    expect(Math.abs(far.y)).toBeLessThanOrEqual(MAX_COORD);
+    expect(Math.abs((1500 / 2 - far.x) / far.zoom)).toBeLessThanOrEqual(MAX_COORD);
+    expect(clampView({ x: NaN, y: Infinity, zoom: 0 }, 800, 600)).toEqual({ x: 0, y: 0, zoom: 1 });
+  });
+  it("clampPlace moves an item back onto the board and returns the same object when it is fine", () => {
+    const fine = box("a", 10, 10);
+    expect(clampPlace(fine)).toBe(fine);
+    const out = clampPlace(box("b", -1_785_950, 2_000_000));
+    expect(out.x).toBe(-MAX_COORD);
+    expect(out.y).toBe(MAX_COORD);
+    expect(out.text).toBe("b");
+  });
+  it("words the server's refusals for people", () => {
+    expect(refusedWhy("x is out of range")).toMatch(/too far from the rest of the board/);
+    expect(refusedWhy("something else")).toBe("something else");
   });
 });

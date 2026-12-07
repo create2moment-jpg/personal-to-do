@@ -375,7 +375,7 @@ def test_the_prune_confirmation_counts_only_what_is_deleted(
         r = c.put("/api/backup/auto", json={"enabled": True, "keep": 1})
         assert r.status_code == 409
         assert "2 older automatic backups" in r.json()["detail"]
-        assert "Safety backups" in r.json()["detail"]  # says safety backups are untouched
+        assert "safety backups" in r.json()["detail"]  # says safety backups are untouched
         r = c.put("/api/backup/auto", json={"enabled": True, "keep": 1, "confirm_prune": True})
         assert r.status_code == 200
         assert r.json()["auto_count"] == 1

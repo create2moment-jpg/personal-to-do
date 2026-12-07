@@ -343,7 +343,9 @@ def _seed_meetings(c: Container, today: date) -> None:
     ]  # fmt: skip
     c.meetings.import_ics("demo-calendar.ics", "\r\n".join(lines))
     c.meetings.update_series("demo-standup@demo.invalid", {"rating": 4, "topic": "Team"})
-    c.meetings.update_series("demo-1on1@demo.invalid", {"rating": 5, "topic": "Career"})
+    c.meetings.update_series(
+        "demo-1on1@demo.invalid", {"rating": 5, "topic": "Career", "people": ["Priya"]}
+    )
     c.meetings.update_series("demo-arch@demo.invalid", {"rating": 4, "topic": "Architecture"})
     c.meetings.update_series("demo-status@demo.invalid", {"rating": 2, "topic": "Status"})
     c.meetings.update_series(

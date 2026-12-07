@@ -57,9 +57,10 @@ def list_notes(
 def create_note(body: NoteCreate, c: ContainerDep) -> NoteOut:
     data = body.model_dump()
     label = data.pop("copy_label")
+    key = data.pop("client_key")
     if label:
         return NoteOut.model_validate(
-            c.notes.create_copy(data.pop("title"), label, data.pop("body"), **data)
+            c.notes.create_copy(data.pop("title"), label, data.pop("body"), client_key=key, **data)
         )
     return NoteOut.model_validate(c.notes.create(data.pop("title"), data.pop("body"), **data))
 

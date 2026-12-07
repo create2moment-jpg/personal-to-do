@@ -518,6 +518,20 @@ class SqliteMeetingRepository:
                 "INSERT INTO meeting_people (meeting_id, person_id) VALUES (?,?)", (meeting_id, pid)
             )
 
+    def link_attendees(self, external_key: str, people_ids: list[str]) -> None:
+        """Link people found among a calendar event's attendees to its stored meeting, but only when
+        the meeting has no people yet (a link you removed is never put back)."""
+        r = self._c.execute(
+            "SELECT id FROM meetings WHERE external_key = ?", (external_key,)
+        ).fetchone()
+        if r is None:
+            return
+        has = self._c.execute(
+            "SELECT 1 FROM meeting_people WHERE meeting_id = ? LIMIT 1", (r["id"],)
+        ).fetchone()
+        if has is None:
+            self.set_people(r["id"], people_ids)
+
     # --- series -----------------------------------------------------------
     @staticmethod
     def _series_from(r: sqlite3.Row) -> MeetingSeries:

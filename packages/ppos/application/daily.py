@@ -187,7 +187,13 @@ class DayService:
         """Move unfinished (non-done) tasks of ``day`` to ``to`` (default: the next workday).
 
         Like any move to another day, this drops a task's timebox time."""
-        target = to or next_workday(day, self._workdays())
+        if to is None:
+            # never into a day that has already gone: rolling an old day lands on the next
+            # workday from today on
+            start = max(day, self._clock.today() - timedelta(days=1))
+            target = next_workday(start, self._workdays())
+        else:
+            target = to
         if target <= day:
             raise ValidationError("roll-over target must be after the source day")
         now = self._clock.now()

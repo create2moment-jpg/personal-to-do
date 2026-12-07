@@ -63,6 +63,7 @@ class CaptureService:
         )
         if parsed.kind == CaptureKind.TASK:
             parsed.scheduled_date = self.task_day(parsed)
+            parsed.warnings.extend(self.deadline_warnings(parsed.scheduled_date, parsed.due_date))
         project_name = None
         if parsed.project_hint:
             with self._uow() as uow:
@@ -80,6 +81,13 @@ class CaptureService:
         if parsed.recurrence:
             return first_on_or_after(to_rule(parsed.recurrence), today)
         return today if parsed.start_time else None
+
+    @staticmethod
+    def deadline_warnings(day: date | None, due: date | None) -> list[str]:
+        """A task planned after its own deadline: allowed, but never silently."""
+        if day is not None and due is not None and day > due:
+            return [f"planned after its deadline ({due:%a} {due.day} {due:%b})"]
+        return []
 
     @staticmethod
     def is_deadline_phrase(text: str) -> bool:
@@ -160,6 +168,7 @@ class CaptureService:
         for token in parsed.unparsed:
             warnings.append(f"didn't understand {token!r}; it stays in the title")
         day = self.task_day(parsed)
+        warnings.extend(self.deadline_warnings(day, parsed.due_date))
         task = self._tasks.create(
             parsed.title,
             scheduled_date=day,

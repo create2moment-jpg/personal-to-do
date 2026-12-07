@@ -131,7 +131,7 @@ export function parseCommand(input: string, tasks: TaskRef[], today: string, che
 
 /** Why a command that looks like one found nothing to do (shown under "No results"), or null. */
 export function commandHint(input: string, tasks: TaskRef[], when: WhenResolver = () => undefined, capped = false): string | null {
-  const noTask = (name: string) => (capped ? `No match for “${name}” among the newest 1000 open tasks. Open it from the search results instead.` : `No open task matches “${name}”.`);
+  const noTask = (name: string) => (capped ? `No match for “${name}” among the newest 1000 open tasks. Search for its name on its own (without the command) and open it.` : `No open task matches “${name}”.`);
   const s = input.trim();
   let m: RegExpExecArray | null;
   if ((m = CLEAR_DUE_RE.exec(s))) return findTask(m[1]!, tasks) ? null : noTask(m[1]!.trim());

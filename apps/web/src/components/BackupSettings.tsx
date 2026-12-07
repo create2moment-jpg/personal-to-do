@@ -22,6 +22,11 @@ async function isEncryptedFile(f: File): Promise<boolean> {
   }
 }
 
+const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+const KIND_LABEL: Record<string, string> = { manual: "manual", automatic: "automatic", "before-restore": "safety · made before a restore", "before-put-back": "safety · made before a put back" };
+const kindOf = (b: BackupFileInfo) => KIND_LABEL[b.kind ?? (b.safety ? "before-restore" : b.automatic ? "automatic" : "manual")] ?? "manual";
+const SHOWN = 8;
+
 const size = (b: number) => (b > 1_048_576 ? `${(b / 1_048_576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
 
 /** Settings → Backup & restore: back up now (optionally encrypted), daily automatic backups, how to restore. */
@@ -37,6 +42,9 @@ export function BackupSettings() {
   const [busy, setBusy] = useState(false);
   const [keepText, setKeepText] = useState<string | null>(null); // what is typed, until you press Enter or leave the field
   const [pruning, setPruning] = useState<number | null>(null);
+  const [showAll, setShowAll] = useState(false);
+  const [showAllSafety, setShowAllSafety] = useState(false);
+  const [cleaning, setCleaning] = useState(false);
   const [restoreTarget, setRestoreTarget] = useState<RestoreTarget | null>(null);
   const [restorePass, setRestorePass] = useState("");
   const [restoreWord, setRestoreWord] = useState("");
@@ -96,6 +104,19 @@ export function BackupSettings() {
     const doomed = st.auto.enabled ? Math.max(0, st.auto_count - n) : 0; // only automatic backups: safety backups are never pruned by this number
     if (doomed > 0) setPruning(n);
     else await setAuto(st.auto.enabled, n);
+  };
+  const doCleanSafety = async () => {
+    setBusy(true);
+    try {
+      qc.setQueryData(["backups"], await api.cleanSafetyBackups((st.safety_old ?? []).map((b) => b.name)));
+      setCleaning(false);
+      toast.success("Old safety backups deleted");
+    } catch (e) {
+      toast.error((e as Error).message);
+      void qc.invalidateQueries({ queryKey: ["backups"] });
+    } finally {
+      setBusy(false);
+    }
   };
   const askRestore = (t: RestoreTarget) => {
     setRestorePass("");
@@ -165,6 +186,39 @@ export function BackupSettings() {
     }
   };
 
+  const backupRow = (b: BackupFileInfo) => {
+    const label = `${b.name} — ${kindOf(b)}, ${when(b.created_at)}`;
+    return (
+      <li key={b.name} data-testid="backup-row">
+        <a
+          className="link-btn"
+          href={`/api/backup/download/${encodeURIComponent(b.name)}`}
+          download={b.name}
+          aria-label={`Download ${label}`}
+          title={b.name}
+          onClick={(e) => {
+            // a plain link cannot send the pairing header: follow a short-lived signed address instead
+            e.preventDefault();
+            void openApiFile(`/api/backup/download/${encodeURIComponent(b.name)}`, { download: b.name }).catch((err: Error) => toast.error(err.message));
+          }}
+        >
+          <Download size={13} /> <span>{when(b.created_at)}</span> <span className="faint">({relativeTime(b.created_at)})</span>
+        </a>
+        <span className={`chip ${b.safety ? "orange" : ""}`}>{kindOf(b)}</span>
+        <span className="faint">
+          {size(b.size)}
+          {b.encrypted ? " · encrypted" : ""}
+        </span>
+        <button className="btn sm ghost" aria-label={`Restore ${label}`} onClick={() => askRestore({ name: b.name, encrypted: b.encrypted })}>
+          <RotateCcw size={13} /> Restore…
+        </button>
+        <button className="btn sm ghost" aria-label={`Delete ${label}`} onClick={() => setDeleteFile(b)}>
+          Delete…
+        </button>
+      </li>
+    );
+  };
+
   return (
     <section className="card settings-section backup-section" aria-label="Backup and restore">
       <h3 style={{ display: "flex", gap: 8, alignItems: "center" }}>
@@ -174,13 +228,18 @@ export function BackupSettings() {
         A backup is one verified file with all your notes, tasks, meetings, documents and settings.{" "}
         {st.last ? (
           <>
-            Last backup: <b>{relativeTime(st.last.created_at)}</b> ({st.last.automatic ? "automatic" : "manual"}
+            Last backup: <b>{relativeTime(st.last.created_at)}</b> ({when(st.last.created_at)}, {st.last.automatic ? "automatic" : "manual"}
             {st.last.encrypted ? ", encrypted" : ""}).
           </>
         ) : (
           <b>You haven't backed up yet.</b>
         )}
       </p>
+      {st.last_safety && (!st.last || st.last_safety.created_at > st.last.created_at) && (
+        <p className="s-help" data-testid="newest-is-safety">
+          The newest file below is a safety backup, made {when(st.last_safety.created_at)} before a restore. It holds the data you had <i>then</i>, not what you have now.
+        </p>
+      )}
       {st.auto_error && (
         <p role="alert" className="backup-problem" data-testid="auto-backup-error" style={{ color: "var(--danger, #b42318)" }}>
           {st.auto_error.message}
@@ -201,7 +260,7 @@ export function BackupSettings() {
       <div className="setting-row">
         <div>
           <div className="s-label">Automatic daily backup</div>
-          <div className="s-help">Taken while the app is open, kept in the same folder, oldest removed beyond the number below. Safety backups made before a restore are not counted: they are the way back and are kept for at least 30 days (delete them yourself below). Automatic backups, and the safety backup made before every restore, are not encrypted.</div>
+          <div className="s-help">Taken while the app is open, kept in the same folder, oldest automatic ones removed beyond the number below. Backups you made yourself and safety backups made before a restore are never deleted by this: nothing deletes a safety backup unless you choose to (below). Automatic backups, and the safety backup made before every restore, are not encrypted.</div>
         </div>
         <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
           <label style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
@@ -231,43 +290,57 @@ export function BackupSettings() {
         </div>
       </div>
 
-      {st.backups.length > 0 && (
+      {st.backups.some((b) => !b.safety) && (
         <>
           <div className="s-label" style={{ marginTop: 8 }}>
-            Recent backups ({st.count})
+            Backups of your data ({st.count - (st.safety_count ?? 0)})
           </div>
-          <ul className="backup-list">
-            {st.backups.slice(0, 8).map((b) => (
-              <li key={b.name}>
-                <a
-                  className="link-btn"
-                  href={`/api/backup/download/${encodeURIComponent(b.name)}`}
-                  download={b.name}
-                  aria-label={`Download ${b.name}`}
-                  onClick={(e) => {
-                    // a plain link cannot send the pairing header: follow a short-lived signed address instead
-                    e.preventDefault();
-                    void openApiFile(`/api/backup/download/${encodeURIComponent(b.name)}`, { download: b.name }).catch((err: Error) => toast.error(err.message));
-                  }}
-                >
-                  <Download size={13} /> {relativeTime(b.created_at)}
-                </a>
-                <span className="faint">
-                  {size(b.size)}
-                  {b.encrypted ? " · encrypted" : ""}
-                  {b.automatic ? " · automatic" : ""}
-                  {b.safety ? " · safety (made before a restore)" : ""}
-                </span>
-                <button className="btn sm ghost" aria-label={`Restore ${b.name}`} onClick={() => askRestore({ name: b.name, encrypted: b.encrypted })}>
-                  <RotateCcw size={13} /> Restore…
-                </button>
-                <button className="btn sm ghost" aria-label={`Delete ${b.name}`} onClick={() => setDeleteFile(b)}>
-                  Delete…
-                </button>
-              </li>
-            ))}
+          <ul className="backup-list" aria-label="Backups of your data">
+            {st.backups.filter((b) => !b.safety).slice(0, showAll ? undefined : SHOWN).map((b) => backupRow(b))}
           </ul>
+          {st.backups.filter((b) => !b.safety).length > SHOWN && (
+            <button className="btn sm ghost" onClick={() => setShowAll((v) => !v)}>
+              {showAll ? "Show fewer" : `Show all ${st.backups.filter((b) => !b.safety).length}`}
+            </button>
+          )}
         </>
+      )}
+      {st.backups.some((b) => b.safety) && (
+        <section aria-label="Safety backups" className="backup-safety" data-testid="safety-group">
+          <div className="s-label" style={{ marginTop: 10 }}>
+            Safety backups — the way back after a restore ({st.safety_count}
+            {st.safety_bytes ? `, ${size(st.safety_bytes)}` : ""})
+          </div>
+          <div className="s-help">Each restore and each put back first saves the data it replaces here. After several restores in a row, your earlier work may be in an older one: check the dates. Nothing deletes these by itself.</div>
+          {st.safety_big && (
+            <p role="status" className="s-help" data-testid="safety-big">
+              Safety backups take up {size(st.safety_bytes ?? 0)} together. Delete the ones you no longer need to free space.
+            </p>
+          )}
+          <ul className="backup-list" aria-label="Safety backups">
+            {st.backups.filter((b) => b.safety).slice(0, showAllSafety ? undefined : SHOWN).map((b) => backupRow(b))}
+          </ul>
+          {st.backups.filter((b) => b.safety).length > SHOWN && (
+            <button className="btn sm ghost" onClick={() => setShowAllSafety((v) => !v)}>
+              {showAllSafety ? "Show fewer" : `Show all ${st.backups.filter((b) => b.safety).length}`}
+            </button>
+          )}
+          {(st.safety_old?.length ?? 0) > 0 && (
+            <div className="s-help" style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+              <span>
+                {st.safety_old!.length} safety backup{st.safety_old!.length === 1 ? " is" : "s are"} older than {st.safety_keep_days ?? 30} days.
+              </span>
+              <button className="btn sm ghost" onClick={() => setCleaning(true)}>
+                Review and delete old safety backups…
+              </button>
+            </div>
+          )}
+        </section>
+      )}
+      {(st.foreign_entries?.length ?? 0) > 0 && (
+        <p className="s-help" data-testid="foreign-entries">
+          Not part of Personal OS and left out of backups: <code>{st.foreign_entries!.join(", ")}</code> (in your data folder).
+        </p>
       )}
 
       <div className="setting-row" style={{ alignItems: "flex-start", flexDirection: "column", gap: 6 }}>
@@ -339,9 +412,39 @@ export function BackupSettings() {
           if (n !== null) await setAuto(st.auto.enabled, n, true);
         }}
       >
-        <p style={{ margin: 0 }}>
-          This will delete {Math.max(0, st.auto_count - (pruning ?? 0))} older automatic backup{st.auto_count - (pruning ?? 0) === 1 ? "" : "s"}. Backups you made yourself are never deleted.
+        <p style={{ margin: "0 0 6px" }}>
+          This will delete {Math.max(0, st.auto_count - (pruning ?? 0))} older automatic backup{st.auto_count - (pruning ?? 0) === 1 ? "" : "s"}. Backups you made yourself and safety backups made before a restore are not deleted.
         </p>
+        <ul className="backup-list" aria-label="Backups that will be deleted">
+          {st.backups
+            .filter((b) => b.automatic)
+            .slice(pruning ?? 0)
+            .map((b) => (
+              <li key={b.name}>
+                {when(b.created_at)} <span className="faint">· {size(b.size)}</span>
+              </li>
+            ))}
+        </ul>
+      </ConfirmDialog>
+      <ConfirmDialog
+        open={cleaning}
+        title={`Delete ${st.safety_old?.length ?? 0} old safety backup${st.safety_old?.length === 1 ? "" : "s"}?`}
+        confirmLabel="Delete them for good"
+        danger
+        busy={busy}
+        onClose={() => setCleaning(false)}
+        onConfirm={doCleanSafety}
+      >
+        <p style={{ margin: "0 0 6px" }}>
+          These are the data your restores replaced, more than {st.safety_keep_days ?? 30} days ago. If your earlier work is only in one of them, deleting it removes that work for good. Check the dates first; the newest {st.safety_keep_newest ?? 3} are kept either way.
+        </p>
+        <ul className="backup-list" aria-label="Safety backups that will be deleted">
+          {(st.safety_old ?? []).map((b) => (
+            <li key={b.name}>
+              {when(b.created_at)} <span className="faint">· {size(b.size)} · {kindOf(b)}</span>
+            </li>
+          ))}
+        </ul>
       </ConfirmDialog>
       <ConfirmDialog
         open={deleteCopy !== null}

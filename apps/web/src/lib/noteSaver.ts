@@ -52,12 +52,17 @@ export function describeSaveError(e: unknown): { message: string; retry: boolean
   if (status === undefined) return { message: "Couldn’t reach Personal OS — your text is kept here and will be saved as soon as it is back.", retry: true, conflict: false, locked: false };
   if (status >= 500) return { message: "Personal OS had a problem saving — your text is kept and the save will be retried.", retry: true, conflict: false, locked: false };
   if (/too large/i.test(text)) return { message: "This note is over the 2 MB limit, so it can’t be saved. Your text is kept here — cut something out.", retry: false, conflict: false, locked: false };
+  if (status === 422) return { message: `The save was refused (${text || "invalid text"}). Your text is kept here — fix that and it is saved.`, retry: false, conflict: false, locked: false };
   return { message: text || "The note could not be saved.", retry: false, conflict: false, locked: false };
 }
 
 export class NoteSaver<N extends { rev: number }> {
   state: SaveState = "saved";
   message = "";
+  /** True while an automatic retry is scheduled (a refused save, e.g. a title that is too long, is not retried by itself). */
+  retrying = false;
+  /** The title of the note or page, so waiting text can be named after the page was purged (kept in the outbox entry). */
+  label: string | undefined;
   private pending: Changes = {};
   private rev: number | null = null;
   /** The body being sent right now, and the last one the server is known to hold (for the reload-time outbox). */
@@ -221,7 +226,7 @@ export class NoteSaver<N extends { rev: number }> {
   // ---------------------------------------------------------------- the outbox mirror
   /** Everything typed or sent that the server has not confirmed (later text wins), with what the server held. */
   outboxEntry(): OutboxEntry {
-    return { pending: { ...this.sendingChanges, ...this.pending }, ...this.stored, at: Date.now() };
+    return { pending: { ...this.sendingChanges, ...this.pending }, ...this.stored, ...(this.label ? { label: this.label } : {}), at: Date.now() };
   }
   /**
    * Keep this tab's outbox entry in step with the text that is not stored yet, a moment after each change: when the
@@ -274,6 +279,7 @@ export class NoteSaver<N extends { rev: number }> {
       }
       this.overwrite = false;
       this.failures = 0;
+      this.retrying = false;
       this.deps.onSaved(note);
       this.sendingChanges = {};
       this.set(this.hasPending ? "dirty" : "saved");
@@ -289,6 +295,7 @@ export class NoteSaver<N extends { rev: number }> {
       if (why.conflict) this.set("conflict", why.message);
       else if (why.deleted) this.set("deleted", why.message);
       else {
+        this.retrying = why.retry;
         this.set("error", why.message);
         if (why.retry) {
           const steps = this.deps.backoffMs ?? [1000, 2000, 5000, 10_000, 30_000];
@@ -345,6 +352,8 @@ export const MIRROR_MS = 300;
 const OUTBOX = "ppos.note-outbox."; // + note id + "." + tab id: one entry per note and tab, so a tab only ever clears its own
 const LIVE = "ppos.tab-live."; // + tab id: a heartbeat; a tab with a fresh one still holds its text in memory
 const CLAIM = "ppos.outbox-claim."; // + note id + "." + tab id: "someone is already recovering this entry"
+/** Fired when the text waiting for a note or page has been dealt with (put back, saved or copied); detail.id is the saver key. */
+export const OUTBOX_DONE_EVENT = "ppos:outbox-done";
 export const HEARTBEAT_MS = 2000;
 export const LEASE_MS = 7000;
 export const CLAIM_MS = 10_000;
@@ -355,6 +364,8 @@ export interface OutboxEntry {
   /** The body that was being sent when the page closed (it may have been stored), and the last one known to be stored. */
   sending?: string;
   known?: string;
+  /** The title the note or page had (so its waiting text can be named when it no longer exists). */
+  label?: string;
   at: number;
 }
 
@@ -525,6 +536,7 @@ export function claimOutboxes(id: string, opts: { ownIsLeftover: boolean }): Rec
         } catch {
           /* nothing to do */
         }
+        if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent(OUTBOX_DONE_EVENT, { detail: { id } })); // the start-up notice drops its row
       },
     });
   }

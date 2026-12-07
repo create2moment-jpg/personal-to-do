@@ -186,7 +186,7 @@
 .task-card .plan-for { position: absolute; top: 0.4286rem; right: 0.4286rem; width: auto; max-width: 4.6rem; height: 1.7143rem; padding: 0 0.4286rem; font-size: 0.7857rem; opacity: 0; transition: opacity 0.12s; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text-2); }
 .task-card:hover .plan-for, .task-card:focus-within .plan-for { opacity: 1; }
 @media (hover: hover) { .task-card:has(.plan-for) .t-title { padding-right: 4.9rem; } } /* the menu never sits over the title */
-@media (hover: none) { .task-card .plan-for { position: static; opacity: 1; align-self: flex-start; } }
+@media (hover: none) { .task-card .plan-for { position: static; opacity: 1; align-self: flex-start; max-width: 100%; } }
 
 /* Short screens: the sidebar footer (and the demo banner) must not sit on top of the nav items */
 @media (max-height: 820px) {
@@ -200,14 +200,28 @@
 .tray-cards { display: contents; }
 .tray-toggle { display: none; }
 @media (min-width: 1280px) and (max-width: 1599px) {
-  :root .week-side { position: sticky; bottom: 0; z-index: 6; max-height: 46vh; overflow-y: auto; background: var(--bg); padding-top: 0.4286rem; box-shadow: 0 -0.4286rem 0.8571rem -0.5rem rgba(0, 0, 0, 0.18); }
+  :root .week-side { position: sticky; bottom: 0; z-index: 6; max-height: 30vh; overflow: hidden; background: var(--bg); padding-top: 0.4286rem; box-shadow: 0 -0.4286rem 0.8571rem -0.5rem rgba(0, 0, 0, 0.18); }
   .tray-toggle { display: inline-flex; }
-  .week-side .tray-cards { display: flex; flex-direction: row; gap: 0.4286rem; overflow-x: auto; padding-bottom: 0.2857rem; }
-  .week-side .tray-cards > * { flex: 0 0 13rem; min-width: 0; }
-  .week-side .week-day.lane { padding: 0.4286rem 0.5714rem; }
+  /* open: one row. Backlog and Sprint backlog sit side by side, each a single row of fixed-height cards that scrolls
+     sideways, so the days stay on screen above it and no card is cut off */
+  .week-side.tray-open { display: flex; flex-direction: row; align-items: stretch; gap: 0.5714rem; }
+  .week-side.tray-open > .week-day.lane { flex: 1 1 0; min-width: 0; }
+  .week-side.tray-open > .week-day.lane.backlog-lane { flex: 3 1 0; }
+  .week-side.tray-open > .week-day.lane.slim { display: none; }
+  .week-side .tray-cards { display: flex; flex-direction: row; align-items: flex-start; gap: 0.4286rem; overflow-x: auto; overflow-y: hidden; padding-bottom: 0.2857rem; overscroll-behavior: contain; }
+  .week-side .tray-cards > * { flex: 0 0 13rem; min-width: 0; height: 5.2rem; overflow: hidden; }
+  .week-side .task-card .t-title { padding-right: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .week-side .task-card .t-meta { flex-wrap: nowrap; overflow: hidden; margin-top: 0.2857rem; }
+  .week-side .task-card .t-meta .project-pill { display: none; }
+  .week-side .task-card .plan-for { top: auto; bottom: 0.2857rem; }
+  .week-side .week-day.lane { padding: 0.4286rem 0.5714rem; min-height: 0; }
   .week-side .column-empty { padding: 0.4286rem; }
-  .week-side:not(.tray-open) .tray-cards, .week-side:not(.tray-open) .tray-hint, .week-side:not(.tray-open) .column-empty, .week-side:not(.tray-open) .week-day.lane:not(.backlog-lane) { display: none; }
+  .week-side .tray-hint, .week-side .week-day.lane > .faint { display: none; }
+  .week-side .task-card .t-meta span { white-space: nowrap; }
+  .week-side:not(.tray-open) .tray-cards, .week-side:not(.tray-open) .column-empty, .week-side:not(.tray-open) .week-day.lane:not(.backlog-lane) { display: none; }
 }
+/* the toast never covers the Backlog bar (WeekView measures it into --week-bar) */
+:root [data-sonner-toaster][data-y-position="bottom"] { bottom: calc(max(var(--offset, 20px), env(safe-area-inset-bottom)) + var(--week-bar, 0px)); }
 
 /* Touch screens: every control is at least 24px (WCAG 2.5.8; the round checkbox is the most-used one). The look stays
    the same: the box is only taller or wider, and the ring/number inside keeps its size. */
@@ -221,4 +235,14 @@
   :root .add-row input { min-height: 1.7857rem; }
   :root .wd-due { min-height: 1.7857rem; }
   :root .tl-free { min-width: 1.7857rem; }
+}
+
+.plan-warning { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4286rem; padding: 0.4286rem 0.5714rem; border-radius: var(--radius); font-size: 0.8929rem; color: var(--orange-text); background: color-mix(in srgb, var(--orange) 11%, transparent); }
+.plan-warning svg { width: 1rem; height: 1rem; flex: none; }
+.plan-anchor { font-size: 0.8571rem; color: var(--text-3); padding: 0 0.7143rem; }
+.dep-add input { align-self: stretch; min-height: 1.7143rem; }
+@media (pointer: coarse) {
+  :root .sprint-name { min-height: 1.7857rem; }
+  :root .check-label { min-height: 1.7857rem; }
+  :root .check-label input[type="checkbox"] { width: 1.2857rem; height: 1.2857rem; }
 }

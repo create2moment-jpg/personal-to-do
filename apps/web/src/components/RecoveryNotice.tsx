@@ -1,8 +1,10 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { api, ApiError } from "../lib/api";
+import { OUTBOX_DONE_EVENT } from "../lib/noteSaver";
 import { discardWaiting, dismissWaiting, waitingOutboxes, type WaitingText } from "../lib/outboxScan";
-import { requestRecovery } from "../lib/recoveryCopy";
+import { copyKey, requestRecovery } from "../lib/recoveryCopy";
 import { useUi } from "../lib/ui-store";
 
 type Where = "here" | "trashed" | "gone" | "unknown";
@@ -19,7 +21,7 @@ const what = (w: { kind: "note" | "page" }) => (w.kind === "page" ? "Prompt Book
 /** Find what each waiting text belongs to: its title, and whether the note is still there, in the trash, or gone. */
 async function resolve(w: WaitingText, trashed: Map<string, string> | null, trashedPages: Map<string, { title: string; book_id: string }> | null): Promise<Item> {
   const page = w.kind === "page" ? trashedPages?.get(w.id) : undefined;
-  const fallback = w.title?.trim() || (w.kind === "note" ? trashed?.get(w.id)?.trim() : page?.title.trim()) || (w.kind === "page" ? "an untitled page" : "an untitled note");
+  const fallback = w.title?.trim() || w.label?.trim() || (w.kind === "note" ? trashed?.get(w.id)?.trim() : page?.title.trim()) || (w.kind === "page" ? "an untitled page" : "an untitled note");
   try {
     const found = w.kind === "page" ? await api.node(w.id) : await api.note(w.id);
     return { ...w, label: found.title?.trim() || fallback, where: "here" };
@@ -37,6 +39,7 @@ const sameKey = (a: { kind: string; id: string }, b: { kind: string; id: string 
  */
 export function RecoveryNotice() {
   const ui = useUi();
+  const qc = useQueryClient();
   const [items, setItems] = useState<Item[]>([]);
   useEffect(() => {
     let live = true;
@@ -64,6 +67,25 @@ export function RecoveryNotice() {
     };
   }, []);
 
+  useEffect(() => {
+    // the text of a row was put back, saved or copied (the note or page opened and dealt with it): the row is stale
+    const on = (e: Event) => {
+      const id = (e as CustomEvent<{ id?: string }>).detail?.id;
+      setItems((all) =>
+        all.filter((w) => {
+          if ((w.kind === "page" ? `book:${w.id}` : w.id) !== id) return true;
+          try {
+            return w.entries.some((en) => localStorage.getItem(en.key) !== null); // another tab's entry is still waiting
+          } catch {
+            return true;
+          }
+        }),
+      );
+    };
+    window.addEventListener(OUTBOX_DONE_EVENT, on);
+    return () => window.removeEventListener(OUTBOX_DONE_EVENT, on);
+  }, []);
+
   if (!items.length) return null;
   // rows are matched by what they are (a note or page), not by object: a row that is busy is a new object each time
   const drop = (w: Item) => setItems((all) => all.filter((x) => !sameKey(x, w)));
@@ -77,7 +99,11 @@ export function RecoveryNotice() {
   const restore = async (w: Item) => {
     busy(w, true);
     try {
-      if (w.kind === "page") await api.restoreDeletedNode(w.id);
+      if (w.kind === "page") {
+        await api.restoreDeletedNode(w.id);
+        void qc.invalidateQueries({ queryKey: ["book-trash"] });
+        void qc.invalidateQueries({ queryKey: ["book-tree"] });
+      }
       else await api.restoreDeletedNote(w.id);
       open(w);
     } catch (e) {
@@ -96,10 +122,11 @@ export function RecoveryNotice() {
       if (w.kind === "page" && !bookId) throw new Error("There is no Prompt Book to put it in.");
       for (const body of bodies) {
         const title = w.title?.trim() || w.label;
+        const client_key = copyKey(`recovered:${w.kind}:${w.id}`, title, body); // a retry whose answer was lost is not stored twice
         made =
           w.kind === "page"
-            ? await api.createNode({ book_id: bookId!, kind: "page", title, copy_label: "recovered", body })
-            : await api.createNote({ title, copy_label: "recovered", body });
+            ? await api.createNode({ book_id: bookId!, kind: "page", title, copy_label: "recovered", body, client_key })
+            : await api.createNote({ title, copy_label: "recovered", body, client_key });
         discardWaiting({ keys: w.entries.filter((e) => e.body === body).map((e) => e.key) }); // only now that this text is stored
       }
       discardWaiting({ keys: w.entries.filter((e) => e.body === undefined).map((e) => e.key) }); // a title only

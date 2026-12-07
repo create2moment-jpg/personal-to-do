@@ -23,7 +23,7 @@ import { dropOutsideBoard } from "../lib/drop";
 import { invalidateTasks, queryClient, useMoveTask, useProjectLookup, useTaskCount, useTasks, useToggleDone, useWeek } from "../lib/queries";
 import { useAutosave } from "../lib/autosave";
 import { useCurrentDay } from "../lib/dayClock";
-import { announceMove, restoreSnapshots, snapshot } from "../lib/bulk";
+import { announceMove } from "../lib/bulk";
 import type { Task, Week, WeeklyObjective } from "../lib/types";
 import { useUi } from "../lib/ui-store";
 import { addDays, clockTime, cx, formatMinutes, friendlyDate, isoDay, mondayOf } from "../lib/util";
@@ -182,6 +182,23 @@ function WeekPlan({ week }: { week: Week }) {
   }, [backlogAll, week]);
   const columnIds = useMemo(() => [...week.days.map((d) => d.day), "backlog", ...(hasSprint ? ["sprint-backlog"] : [])], [week, hasSprint]);
   const gridRef = useRef<HTMLDivElement>(null);
+  const sideRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // 1280-1599px: the Backlog bar sticks to the bottom. Tell the toaster how tall it is so a toast sits above it.
+    const side = sideRef.current;
+    if (!side) return;
+    const mq = window.matchMedia("(min-width: 1280px) and (max-width: 1599px)");
+    const set = () => document.documentElement.style.setProperty("--week-bar", mq.matches ? `${side.offsetHeight}px` : "0px");
+    set();
+    const ro = new ResizeObserver(set);
+    ro.observe(side);
+    mq.addEventListener("change", set);
+    return () => {
+      ro.disconnect();
+      mq.removeEventListener("change", set);
+      document.documentElement.style.removeProperty("--week-bar");
+    };
+  }, []);
   useEffect(() => {
     // On narrow screens the grid scrolls sideways: bring today into view. Only the grid moves, and
     // only sideways: scrollIntoView would also scroll the page down to the tall day column.
@@ -320,7 +337,7 @@ function WeekPlan({ week }: { week: Week }) {
               );
             })}
           </div>
-          <div className={cx("week-side", trayOpen && "tray-open")}>
+          <div ref={sideRef} className={cx("week-side", trayOpen && "tray-open")}>
           {!hasSprint && (
             <DayColumn id="sprint-backlog" disabled innerRef={laneRef} className="lane disabled slim">
               <div className="slim-lane">
@@ -340,7 +357,11 @@ function WeekPlan({ week }: { week: Week }) {
                 <Inbox size={13} /> Backlog · {backlogTotal}
               </span>
               <span style={{ display: "flex", gap: 4 }}>
-                <button className="btn sm ghost tray-toggle" aria-expanded={trayOpen} aria-controls="week-tray" onClick={() => setTrayOpen((o) => !o)}>
+                <button className="btn sm ghost tray-toggle" aria-expanded={trayOpen} aria-controls="week-tray" onClick={() => {
+                    setTrayOpen((o) => !o);
+                    // opening: keep the day headers in view above the bar
+                    if (!trayOpen) requestAnimationFrame(() => gridRef.current?.querySelector(".wd-head")?.scrollIntoView({ block: "nearest" }));
+                  }}>
                   {trayOpen ? "Hide" : "Show"}
                 </button>
                 <button className="btn sm ghost" onClick={() => ui.navigate("backlog")}>
@@ -392,7 +413,6 @@ function WeekPlan({ week }: { week: Week }) {
           className="btn ghost"
           title="Moves unfinished tasks to next week, each on the same weekday. Daily and weekly routines keep their own weekday; slower ones (monthly, every other week) stay on their date; overdue work is spread over the workdays; nothing moves past its due date"
           onClick={async () => {
-            const open = week.days.flatMap((d) => d.tasks).filter((t) => t.status !== "done");
             try {
               const r = await api.rollOverWeek(week.week_start);
               invalidateTasks();
@@ -406,16 +426,29 @@ function WeekPlan({ week }: { week: Week }) {
               const overdueLeft = r.past_due - held; // past_due counts the held ones too: say each task once
               const notes = [
                 r.spread ? `${plural(r.spread, "overdue task", "overdue tasks")} spread over the workdays.` : "",
-                r.past_due ? `${r.past_due} would pass their deadline: ${[r.held ? `${r.held} kept on the due day this week` : "", overdueLeft ? `${overdueLeft} left overdue` : ""].filter(Boolean).join(", ")}.` : "",
-                routines.length ? `${plural(routines.length, "slower routine", "slower routines")} stay on their own date (${routines.slice(0, 3).join(", ")}${routines.length > 3 ? "…" : ""}).` : "",
+                r.past_due ? `${plural(r.past_due, "task", "tasks")} would pass ${r.past_due === 1 ? "its" : "their"} deadline: ${[held ? `${held} kept on the due day this week` : "", overdueLeft ? `${overdueLeft} left overdue` : ""].filter(Boolean).join(", ")}.` : "",
+                routines.length ? `${plural(routines.length, "slower routine", "slower routines")} ${routines.length === 1 ? "stays" : "stay"} on ${routines.length === 1 ? "its" : "their"} own date (${routines.slice(0, 3).join(", ")}${routines.length > 3 ? "…" : ""}).` : "",
                 r.cleared_times ? `${plural(r.cleared_times, "start time", "start times")} cleared${r.kept_times ? `; ${r.kept_times} repeating kept theirs` : ""}.` : "",
               ].filter(Boolean);
               const toastFn = r.past_due ? toast.warning : toast.success;
-              // a week-wide change with the only Undo: it stays until dismissed, never a 4 s flash
-              toastFn(r.moved ? `Moved ${plural(r.moved, "task", "tasks")} to next week` : "Nothing moved", {
+              const undo = r.undo ?? [];
+              const where = r.target === "this_week" ? "this week" : "next week";
+              // a week-wide change with the only Undo: it stays until dismissed, never a 4 s flash. The server
+              // puts back only what is still as the roll-over left it (and each routine's own date)
+              toastFn(r.moved ? `Moved ${plural(r.moved, "task", "tasks")} to ${where}` : "Nothing moved", {
                 duration: Infinity,
                 description: notes.join(" ") || "Each keeps its weekday.",
-                action: { label: "Undo", onClick: () => void restoreSnapshots(open.map(snapshot)).then((bad) => bad && toast.error(`${bad} could not be put back`)) },
+                action: {
+                  label: "Undo",
+                  onClick: () =>
+                    void api.undoRollOverWeek(undo).then(
+                      (u) => {
+                        invalidateTasks();
+                        if (u.skipped) toast.warning(`${plural(u.skipped, "task", "tasks")} changed since, left as ${u.skipped === 1 ? "it is" : "they are"}`, { description: u.restored ? `${plural(u.restored, "task", "tasks")} put back.` : undefined });
+                      },
+                      (e) => toast.error(errorText(e)),
+                    ),
+                },
               });
             } catch (e) {
               toast.error(errorText(e));
@@ -433,8 +466,18 @@ function WeekPlan({ week }: { week: Week }) {
  * A disabled column is not registered with dnd-kit at all: a disabled droppable can still be
  * "closest" to a drag, and the drop would then land on a neighbouring day.
  */
+/** "Monday 7 December": what a screen reader says for a day column (not the raw ISO date). */
+const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const dayName = (iso: string) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  if (!m) return `Day ${iso}`;
+  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+  return `${DAY_NAMES[d.getUTCDay()]} ${d.getUTCDate()} ${MONTH_NAMES[d.getUTCMonth()]}`;
+};
+
 function DayColumn({ id, className, disabled, innerRef, children }: { id: string; className?: string; disabled?: boolean; innerRef?: React.RefObject<HTMLElement | null>; children: React.ReactNode }) {
-  const label = id === "sprint-backlog" ? "Sprint backlog" : id === "backlog" ? "Backlog" : `Day ${id}`;
+  const label = id === "sprint-backlog" ? "Sprint backlog" : id === "backlog" ? "Backlog" : dayName(id);
   if (disabled)
     return (
       <section ref={innerRef as React.RefObject<HTMLElement>} className={cx("week-day", className)} aria-label={label} aria-disabled>

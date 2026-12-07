@@ -36,6 +36,8 @@ export interface Task {
   deleted_at?: string | null;
   /** "HH:MM" start on scheduled_date when timeboxed. */
   timebox_start?: string | null;
+  /** The day the repeat rule itself produced for this copy (the next one counts from it). */
+  repeat_anchor?: string | null;
 }
 
 export type NoteKind =
@@ -186,6 +188,8 @@ export interface CapturePreview {
   project_name: string | null;
   /** @tokens the parser did not understand (they stay in the title). */
   unparsed?: string[];
+  /** Understood but worth a look (planned after its deadline). */
+  warnings?: string[];
 }
 
 export interface Health {
@@ -434,6 +438,8 @@ export interface BackupFileInfo {
   automatic: boolean;
   /** Made before a restore or put-back: the way back. */
   safety?: boolean;
+  /** What the row is: made by hand, daily, or before a restore / put back. */
+  kind?: "manual" | "automatic" | "before-restore" | "before-put-back";
 }
 
 export interface BackupStatus {
@@ -444,6 +450,17 @@ export interface BackupStatus {
   auto: { enabled: boolean; keep: number };
   auto_count: number;
   safety_count?: number;
+  safety_bytes?: number;
+  /** Safety backups together are big (they are never deleted by themselves). */
+  safety_big?: boolean;
+  /** Old safety backups the person may choose to delete (never done automatically). */
+  safety_old?: BackupFileInfo[];
+  safety_keep_days?: number;
+  safety_keep_newest?: number;
+  /** The newest safety backup (the data a restore replaced). */
+  last_safety?: BackupFileInfo | null;
+  /** Entries in the data folder that are not this app's: left out of backups. */
+  foreign_entries?: string[];
   /** The last automatic backup failed (full disk, permissions): said in plain words. */
   auto_error?: { message: string; at: string } | null;
   restore_command: string;

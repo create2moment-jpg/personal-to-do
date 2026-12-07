@@ -66,13 +66,16 @@ class BookPatch(BaseModel):
 class NodeIn(BaseModel):
     book_id: str
     kind: str = Field(pattern="^(chapter|section|page)$")
-    title: str = Field(default="", max_length=300)
+    title: str = Field(default="", max_length=5000)  # cut to fit (300) by the server, never refused
     parent_id: str | None = None
     body: str = ""
     emoji: str | None = None
     copy_label: str | None = Field(
         default=None, min_length=1, max_length=40
     )  # the server numbers the copy's title
+    client_key: str | None = Field(
+        default=None, min_length=8, max_length=80
+    )  # a retry is not a 2nd copy
 
 
 class NodePatch(BaseModel):
@@ -190,6 +193,7 @@ def create_node(body: NodeIn, c: ContainerDep) -> PageOut:
         body.body,
         body.emoji,
         copy_label=body.copy_label,
+        client_key=body.client_key,
     )
     return page_out(n)
 

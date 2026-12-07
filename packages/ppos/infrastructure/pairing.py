@@ -29,6 +29,7 @@ import re
 import secrets
 import threading
 import time
+import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -107,6 +108,19 @@ def _read_rows(path: Path) -> list[dict[str, Any]]:
     )
 
 
+def clean_label(label: str) -> str:
+    """A browser's name as shown by ``pair --list``.
+
+    Control and format characters (ANSI escapes included) are removed, whitespace is collapsed,
+    and at most 80 characters are kept."""
+    kept = "".join(
+        " " if ch.isspace() else ch
+        for ch in label
+        if ch.isspace() or unicodedata.category(ch)[0] != "C"
+    )
+    return " ".join(kept.split())[:80]
+
+
 def new_pairing_code(settings: Settings, now: float | None = None, label: str = "") -> str:
     """A fresh one-time code (valid 10 minutes). Older unused codes stay valid until they expire.
 
@@ -120,7 +134,7 @@ def new_pairing_code(settings: Settings, now: float | None = None, label: str = 
             {
                 "hash": _hash(code),
                 "expires": stamp + CODE_TTL_SECONDS,
-                "label": " ".join(label.split())[:80],
+                "label": clean_label(label),
             },
         ][-MAX_OPEN_CODES:]
         _write_private(codes_path(settings), json.dumps(rows) + "\n")
@@ -334,7 +348,7 @@ class Devices:
             "id": secrets.token_hex(4),
             "hash": _hash(key),
             "paired_at": stamp,
-            "label": " ".join(label.split())[:80],
+            "label": clean_label(label),
         }
         if bind_hash:
             row["bind_hash"] = bind_hash

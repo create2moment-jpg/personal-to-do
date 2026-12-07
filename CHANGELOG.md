@@ -19,11 +19,126 @@ migrations (`ppos migrate up`); a backup is taken first.
   from the app's own origin and once per browser). Opening a new `ppos pair` link in a paired browser keeps its device and
   issues a fresh secret. `ppos pair --list` marks browsers that are not confirmed yet.
 
+### Fixed (cycle 7, boards and product)
+- **Restore (the "deleted on another tab or device" choice) never does nothing and never throws your text away.**
+  - If the item is back already (another device pressed Undo, or both devices pressed Restore), what you typed is kept in a
+    copy next to it, and the message says so. If it is back with the same text, the message says "Already restored".
+  - A comment or an arrow whose item was deleted too comes back as a note (a sticky for a comment, a text note for an
+    arrow's label) in the middle of the view, and the message says so.
+  - What is "back" is decided from the server's current board, not from what this tab last saw.
+  - The saved copy in this browser is cleared only after the server has the text. If the save fails it stays, a message says
+    so, the save is sent again by itself, and choosing Restore again never makes a second copy.
+  - The choice has no close (X) button: the only ways out are Restore, Discard, or leaving the board (it is offered again
+    next time, and announced to screen readers each time it reappears).
+- **Redo and undo of text** that differs from what is stored, shorter or longer, goes through the three-way merge: a clash
+  becomes a conflict copy and is never skipped.
+- **The view and new or moved items stay within +/-1,000,000** (the server's limit). A sticky made in a view that had been
+  pushed far away used to be refused and its text lost on reload; it is now placed at the edge of the board ("Moved back
+  onto the board"), and an item the server still refuses for being too far out is moved back and saved again, with a message
+  in plain words instead of "x is out of range". (The saved view that was about 1.78 million pixels out was never traced to
+  one action; the view can no longer leave the limits, whatever put it there.)
+- The saved "deleted elsewhere" text of boards that no longer exist, and of anything older than 30 days, is removed when
+  the boards list opens. (There is no sign-out in the app: text kept for a board stays in this browser until you choose
+  Restore or Discard, so it can be recovered after pairing again.)
+- **`ppos doctor`** says what to do when the data is from an older version ("NEXT STEP: run `ppos migrate up`"), and the
+  installer's final message puts that step before "Start it". The paths the installer prints are quoted (a home folder with a
+  space no longer breaks copy and paste).
+- **`ppos pair --label`** removes control characters and escape sequences from the name.
+- **The old unscoped `ppos_device` cookie is no longer accepted on API calls** (it is sent to every port on this host).
+  Loading the app page still swaps it for this install's own cookie, so a browser paired long ago stays signed in.
+- **CI** runs with a read-only token (`permissions: contents: read`); People's "Role" input shows a visible focus ring.
+
+### Fixed (cycle 7, notes and Prompt Book)
+- **A long Prompt Book title no longer blocks saving.** The title field stops at 300 characters, a longer one (from a paste or
+  an old draft) is cut when sent so the page text is always stored, and any other refused save (422) is shown with its reason
+  ("This page is not saved ...", status "Not saved") instead of "Not saved - retrying" forever. On the server a copy's base title
+  is cut to fit (300 characters in all) before "(my copy 2)" is added, for pages and notes, and a page created with a title
+  that is too long is cut, not refused.
+- **Copies are retry-safe.** `POST /api/book-nodes` and `POST /api/notes` take an optional `client_key`; the same key (with the
+  same text) within 15 minutes returns the first copy instead of a second one, so a lost answer never gives "(unsaved copy)" and
+  "(unsaved copy 2)". The page's own rescue and recovery copies and the start-up notice's "Save as a new ..." send one.
+- **Deleted pages:** the "Deleted pages" sheet is read fresh each time it opens (it missed a page deleted a moment before and
+  listed one that Undo had brought back); the Restore buttons name their page. A failed delete says "Couldn't delete ...
+  Nothing was deleted." instead of the saving message. The "deleted elsewhere" banner offers **Restore page**, and clears by
+  itself (saving what was typed on top of the page) when the page is restored in another tab; no second "(unsaved copy)".
+- **Chapters and sections can be deleted from the contents** (a button on the row). They go to the trash with their pages
+  and sections and Undo brings the whole branch back; text typed in an open page of the branch is stored first.
+- **Start-up notice:** waiting text of a page or note that was purged is still named after it (the outbox entry remembers the
+  title), and a row goes away as soon as the note or page has put its text back or stored its copy.
+- Accessibility: the raw block's "Edit source" button no longer says both "Show preview" and "pressed"; rating buttons read
+  "3 of 5 stars" in a "Prompt rating" group.
+- Not changed: HTML blocks still offer "Convert to rich text" (it explains what would be lost); the "created" version of a note
+  can still be replaced by edits in the first two minutes.
+
+### Fixed (cycle 7, planning)
+- **Undo of "Roll unfinished to next week" is a server action** (`POST /api/weeks/roll-over/undo`; the roll-over answer
+  carries what it needs). It puts back each task's day, state, start time and place in the day, **and a routine's own
+  repeat date** (`repeat_anchor`, now also in `TaskOut`), so an Undo no longer skips a routine's next occurrence.
+- **A late Undo never overwrites later work.** A task completed, re-planned or edited since the roll-over is left as it is,
+  and the toast says how many ("2 tasks changed since, left as they are").
+- **A routine planned out of the Backlog gets its date** (first planning of a routine with no date sets `repeat_anchor`),
+  so a biweekly or monthly rule given while unplanned no longer drifts.
+- **The open Backlog bar (1280-1599 px) no longer hides the days:** one compact row of fixed-height cards (at most 30% of the
+  screen; Backlog and Sprint backlog side by side), cards not clipped, no title padding for the hover menu, the day headers
+  scrolled into view on open, and toasts (including the roll-over one) sit above the bar.
+- **Planning after the deadline is flagged.** Quick capture shows "planned after its deadline (Wed 9 Dec)" (and saves with
+  the same warning), and the task sheet shows it with a "Plan <due day> instead" button (`Ship @fri due:wed`).
+- **Roll-overs never land in the past.** Rolling an old week on a weekend goes to the following week; a routine's
+  occurrence is on or after today; Today's roll-over of a past day goes to the next workday from today; the copy says
+  "this week" or "next week" correctly (the roll-over answer has `target`). Toast grammar: "1 slower routine stays on its own
+  date", "1 task would pass its deadline".
+- **PATCH planning fields:** `scheduled_date: null` is refused (422, "send `unschedule: true`"); a start time on an
+  unplanned task is refused; the message for mixing fields names `POST /api/tasks/{id}/move`; a start time set this way is
+  audited; PATCH also takes `position`, and Undo (⌘K due, bulk moves, drags) puts the task back **in its place in the day**.
+- **The task sheet shows the day a routine counts from** (read-only). ⌘K's cap hint says what to do ("Search for its name on
+  its own and open it").
+- **Grammar:** "Lunch at 12" (a bare hour at the end) is flagged; `due:eod` now means what `@eod` means (due today, planned
+  today).
+- **Touch targets and a11y:** the sprint name input, the "Show archived" checkbox, the blocker search input, and the Backlog
+  "Plan for…" select (no longer truncated on a phone); Week day columns are named "Monday 7 December" for screen readers
+  instead of the ISO date. Not changed: Board's "7 days / 30 days / All" buttons (the boards area) and a project add-task row.
+
+### Fixed (cycle 7, meetings / people / growth / AI / backup)
+- **Talking points (People) and the review sections can no longer lose what you type.** They get the protection notes have:
+  the text is saved when the page is hidden or closed (a request that outlives the page, with the pairing header), a copy is
+  kept on this device until the server confirms it (it comes back after a reload or crash), a failed save, including a 503
+  while a restore runs, shows a toast with **Retry** and is retried (no uncaught errors), and a save based on older text is
+  refused (409): the other tab's text stays and yours is added under a "Conflict copy" line, so neither is overwritten. The
+  Role box shares the same path (it used to be dropped when typed right before the talking points). A review's text is no
+  longer reset by an unrelated save.
+- **Settings shows every safety backup.** They have their own group (never hidden behind newer backups), the other backups
+  are paged with "Show all", and each row has its date and time, a kind badge (manual, automatic, safety before a restore,
+  safety before a put back), the file name as a tooltip and a descriptive accessible name. "Last backup" never names a safety
+  backup (it holds the data a restore replaced); a note says when the newest file is one.
+- **A safety backup is never deleted without you choosing it.** The daily backup, a restore, a put back and changing keep-N
+  no longer delete any of them (raising keep-N used to). Settings lists the ones older than 30 days (not the newest three)
+  and asks before deleting exactly those ("Review and delete old safety backups..."). The "Keep only N" dialog lists the
+  automatic backups it deletes, and the dialog and Settings text now say what is true. Safety backups together over 1 GB
+  show a note, since nothing removes them for you.
+- **Backups carry only the app's own top-level items** (its folders, `README.txt`, `note-files`, the demo marker). A foreign
+  entry in the data folder (`.Trash-0`, `lost+found`, your own file on a volume root) is left out, listed in Settings, and no
+  longer breaks backup or restore. A file the app cannot read now says "could not read <file>" instead of "not allowed to
+  write the backup".
+- **AI checker, small and generic:** amounts in thousands beside a currency ("€5.3k", "$9.6k", "12k euros") equal the written
+  figure, "the 14th" is accepted when a source date falls on the 14th, spoken times ("two in the morning", "3 o'clock",
+  "between 2 and 4 am", "a little after two") are read as clock times, and a weekday named without a date ("the review was on
+  Thursday") is compared with the weekdays the sources give (and left alone when they name none). The in-app wording says
+  the check is approximate. It does not claim verification anywhere.
+- **Plan my week no longer fills the hours that are gone.** Today's room is the working time left (less meetings still to
+  come and the buffer), so at 16:10 of a 17:00 day it plans almost nothing for today.
+- **The goal "Your estimate" slider saves after a touch drag** (it saved only on mouse up and key up).
+- **Calendar import links attendees to People** by name ("Priya Sharma", "Sharma, Priya", a lone first name) or email
+  (`first.last@...`) when exactly one person matches. Nobody is created, attendee data is not stored, and a meeting that
+  already has people keeps them. The demo's recurring 1:1 is linked to Priya.
+- **Polish:** the writing-help warning also covers currency, weekday, before/after and hedge ("thinks" to "knows", "about" to
+  "exactly") changes; "What was scheduled for Friday?" means the Friday that has passed.
+- Not changed: the checker's "first quarter of 2027" gap, sums and differences, ratio words ("roughly doubled") and
+  cross-sentence percentages; the checker remains approximate.
+
 ### Fixed (cycle 6, meetings / people / AI / backup)
 - **Safety backups are never deleted by keep-N** (they could hold the only copy of your real work after a few restores in
-  a row). The number only limits automatic backups; a safety backup is removed on its own only when it is older than 30
-  days and not among the newest three; you can always delete one yourself. The "Keep only N" dialog now counts exactly
-  what it deletes (automatic backups) and says safety backups are not touched.
+  a row). The number only limits automatic backups. (Cycle 7: they are no longer removed on their own at all; you delete them.) The
+  "Keep only N" dialog now counts exactly what it deletes (automatic backups) and says safety backups are not touched.
 - **Restore and Put back on a volume root** swap only the app's own folders and files and what the backup brings, and leave
   anything else (`lost+found`, a trash folder, your own files) where it is. Still journalled and crash-safe.
 - "Automatic backup failed" disappears after any backup that works or a backup you delete. A crash while the restore journal
@@ -38,12 +153,10 @@ migrations (`ppos migrate up`); a backup is taken first.
   thousands), and a month named alone ("your goal for January"). Quarter idioms ("the fourth quarter of 2026", "a quarter to
   three") are no longer false flags. A pronoun in the middle of a sentence ("... she approved it") no longer borrows the
   citation that ends the paragraph.
-  **Honest figures:** on a sealed set of 77 answers the checker had never seen (written for the cycle-5 review, before these
-  fixes) it missed 34% of the lies (28% of the number lies) and falsely flagged 21% of the correct answers. The cases in the
-  repo's test suite score far better because the checker was tuned on them, so they are not a measure of accuracy. The sealed
-  set stays out of the repo and was run once, at the end, after this cycle's fixes (which were written from the review's list
-  of misses, not from the set): it missed 9% of the lies (4 of 44) and falsely flagged 0 of 33 correct answers. Treat those as
-  one small sample, not a guarantee: the checker is still structural and a flag is a prompt to look, never a verdict.
+  The checker is a rough structural aid, not a verifier: it catches some invented numbers and misses many, and it also flags
+  some correct answers. (Earlier versions of this entry quoted accuracy figures measured on cases the checker had been tuned
+  on; they are withdrawn. On the latest sealed set it had never seen it missed about 38% of the wrong answers and flagged
+  about 21% of the correct ones.)
 - **People:** deleting a person no longer makes two failed requests. Buttons that repeat now have distinct names ("Run Plan my
   week", "Achieved: <goal>", "Expand <goal>", "3 Competent for <skill>"). The AI capture warning quotes the words and says how to
   write them ("@tomorrow 15:00"). An imported all-day event (an offsite) takes the working day out of the capacity Plan my
@@ -76,12 +189,16 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 - **Text typed into an item another tab just deleted is never thrown away silently.** The "deleted on another tab or
   device" message now stays until you choose Restore or Discard, and if you leave the board or reload first, the
-  choice is offered again the next time the board opens. Restore brings the item back with what you typed.
+  choice is offered again the next time the board opens. (Correction, cycle 7: this first version of Restore could do
+  nothing and still clear what you typed when the item was back already or its comment or arrow had lost its item; see
+  "cycle 7, boards and product" below.)
 - **A comment you have open can no longer overwrite another device's edit.** An open comment popover pauses the
   board's background check and counts as an open editor, like a sticky's text box, so what you type is merged with the
   other device's reply (a clash becomes a copy) instead of replacing it.
 - **Redo or undo that puts text back no longer loses it.** If another tab changed that text meanwhile, the step's text is
   kept in a conflict copy next to the other tab's, instead of being skipped with a "part of that step was not applied" note.
+  (Correction, cycle 7: this applied only to text longer than what the step found; a shorter or equal-length text was still
+  dropped. It now applies to any text that differs from the stored one.)
 - **The old unscoped `ppos_device` cookie is deleted** when a browser is moved to this install's own cookie (and whenever a
   leftover one is seen next to it, or the browser is paired again).
 - **Keyboard focus is visible** on the borderless inputs (Upcoming's "Add to day", the Prompt Book title and page, Today's

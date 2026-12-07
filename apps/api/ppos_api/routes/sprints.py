@@ -6,6 +6,7 @@ from datetime import date
 from typing import Any
 
 from fastapi import APIRouter, Response, status
+from pydantic import BaseModel, Field
 
 from ppos.domain.planning import Commitment, Sprint
 from ppos_api.deps import ContainerDep
@@ -178,4 +179,17 @@ def week_roll_over(day: date, c: ContainerDep) -> dict[str, Any]:
         "spread": r.spread,
         "held": r.held,
         "kept_routines": r.kept_routines,
+        "target": r.target,
+        "undo": r.undo,
     }
+
+
+class RollOverUndoRequest(BaseModel):
+    items: list[dict[str, Any]] = Field(max_length=5000)
+
+
+@router.post("/api/weeks/roll-over/undo")
+def week_roll_over_undo(body: RollOverUndoRequest, c: ContainerDep) -> dict[str, int]:
+    """Undo a week roll-over: tasks changed since are left as they are and counted as skipped."""
+    restored, skipped = c.weeks.undo_roll_over(body.items)
+    return {"restored": restored, "skipped": skipped}

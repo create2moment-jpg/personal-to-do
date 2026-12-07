@@ -4,6 +4,10 @@ on:
   pull_request:
   workflow_call: # the release workflow runs this whole suite before it builds anything
 
+# nothing here writes to the repository: read-only token for every job (release.yml grants more only where it publishes)
+permissions:
+  contents: read
+
 jobs:
   safety:
     runs-on: ubuntu-latest

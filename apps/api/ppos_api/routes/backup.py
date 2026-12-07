@@ -17,19 +17,26 @@ from ppos.application.undo import UndoBin
 from ppos.infrastructure.api_token import token_path
 from ppos.infrastructure.backup import (
     MAX_KEEP,
+    SAFETY_KEEP_DAYS,
+    SAFETY_KEEP_NEWEST,
+    SAFETY_WARN_BYTES,
     BackupError,
     auto_backup_problem,
     auto_backups_beyond,
     auto_settings,
+    backup_kind,
     backup_path,
     checked_backup_for,
     create_backup,
     delete_backup,
     delete_previous_copy,
     dismiss_restore_notice,
+    foreign_entries,
     list_backups,
+    old_safety_backups,
     previous_copies,
     prune_backups,
+    prune_safety_backups,
     put_back_previous_copy,
     restore_into_running_app,
     restore_notice,
@@ -42,6 +49,7 @@ from ppos.shared.errors import ConflictError, NotFoundError, ValidationError
 from ppos_api.deps import ContainerDep
 
 router = APIRouter(prefix="/api/backup", tags=["backup"])
+_LIST_CAP = 1000
 
 
 def _previous(c: ContainerDep) -> list[dict[str, Any]]:
@@ -56,14 +64,30 @@ def _previous(c: ContainerDep) -> list[dict[str, Any]]:
 
 def _out(c: ContainerDep) -> dict[str, Any]:
     files = list_backups(c.settings)
+    own = [b for b in files if not b.safety]
+    safety = [b for b in files if b.safety]
+    safety_bytes = sum(b.size for b in safety)
     newest = str(c.settings.backups_dir / files[0].name) if files else "<backup file>"
     return {
         "folder": str(c.settings.backups_dir),
-        "last": _file(files[0]) if files else None,
+        # the newest backup OF YOUR DATA: a safety backup made before a restore holds the data
+        # that was replaced, so it must not read as "your current data is backed up"
+        "last": _file(own[0]) if own else None,
+        "last_safety": _file(safety[0]) if safety else None,
         "count": len(files),
         "auto_count": sum(1 for b in files if b.automatic),
         "safety_count": sum(1 for b in files if b.safety),
-        "backups": [_file(b) for b in files[:20]],
+        "safety_bytes": safety_bytes,
+        # together bigger than SAFETY_WARN_BYTES: they are never deleted by themselves, so say it
+        "safety_big": safety_bytes > SAFETY_WARN_BYTES,
+        # old safety backups the person may choose to clean up (nothing deletes them automatically)
+        "safety_old": [_file(b) for b in old_safety_backups(c.settings)],
+        "safety_keep_days": SAFETY_KEEP_DAYS,
+        "safety_keep_newest": SAFETY_KEEP_NEWEST,
+        # every backup is listed (the page shows the newest and offers "Show all")
+        "backups": [_file(b) for b in files[:_LIST_CAP]],
+        # entries in the data folder that are not this app's: left out of backups on purpose
+        "foreign_entries": foreign_entries(c.settings.local_data_dir)[:20],
         "auto": auto_settings(c.settings),
         # a restore that a crash interrupted was finished or undone at start-up: say which
         "restore_notice": restore_notice(c.settings),
@@ -86,6 +110,7 @@ def _file(b: Any) -> dict[str, Any]:
         "encrypted": b.encrypted,
         "automatic": b.automatic,
         "safety": b.safety,
+        "kind": backup_kind(b.name),
     }
 
 
@@ -130,12 +155,34 @@ def set_auto(body: AutoIn, c: ContainerDep) -> dict[str, Any]:
     if auto and not body.confirm_prune:
         raise ConflictError(
             f"This will delete {auto} older automatic backup{'s' if auto != 1 else ''}. "
-            "Safety backups made before a restore are not touched. Confirm to continue."
+            "Backups you made yourself and safety backups made before a restore are not touched. "
+            "Confirm to continue."
         )
     set_auto_settings(c.settings, body.enabled, body.keep)
     if body.enabled:
         prune_backups(c.settings, body.keep)
         try_auto_backup(c.settings)
+    return _out(c)
+
+
+class CleanSafetyIn(BaseModel):
+    confirm: bool = False
+    # exactly the ones the person saw listed
+    names: list[str] = Field(default_factory=list, max_length=1000)
+
+
+@router.post("/safety/clean")
+def clean_safety(body: CleanSafetyIn, c: ContainerDep) -> dict[str, Any]:
+    """Delete the old safety backups listed in Settings: only when the person asked, only the ones
+    they were shown (a newer list than the one they saw is refused)."""
+    if not body.confirm:
+        raise ValidationError("confirm that these safety backups are deleted for good")
+    shown = {b.name for b in old_safety_backups(c.settings)}
+    if set(body.names) != shown:
+        raise ConflictError(
+            "the list of old safety backups changed — look at it again before deleting"
+        )
+    prune_safety_backups(c.settings)
     return _out(c)
 
 

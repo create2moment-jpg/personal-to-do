@@ -512,7 +512,7 @@ def test_two_installs_do_not_sign_each_other_out(tmp_path: Path, clock: FixedClo
     assert Devices(s1).count() == 1 and Devices(s2).count() == 1
 
 
-def test_a_cookie_of_another_install_is_refused_and_the_old_cookie_name_still_works(
+def test_a_cookie_of_another_install_is_refused_and_the_old_cookie_name_migrates_on_page_load(
     tmp_path: Path, clock: FixedClock
 ) -> None:
     app, settings = _app(tmp_path, clock)
@@ -525,7 +525,9 @@ def test_a_cookie_of_another_install_is_refused_and_the_old_cookie_name_still_wo
     assert c.get("/api/tasks").status_code == 401
     old = _browser(app, "192.168.1.22")  # paired by an earlier version: the plain name
     old.cookies.set(DEVICE_COOKIE, key)
-    page = old.get("/")
+    # the unscoped cookie goes to every port of this host: not accepted on an API call alone ...
+    assert old.get("/api/tasks").json()["code"] == "unauthorized"
+    page = old.get("/")  # ... loading the page swaps it for this install's own cookie
     # a browser paired before bind secrets existed has to confirm itself first (below)
     assert old.get("/api/tasks").status_code == 401
     assert old.get("/api/tasks").json()["code"] == "bind_required"

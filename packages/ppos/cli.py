@@ -7,6 +7,7 @@ import getpass
 import gzip
 import logging
 import os
+import shlex
 import sys
 import tarfile
 from pathlib import Path
@@ -320,6 +321,17 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         try:
             todo = mig.pending(conn, mig.discover(settings.migrations_dir))
             print(f"schema:         v{mig.current_version(conn)}, {len(todo)} pending")
+            if todo and not mig.is_empty_database(conn):
+                where = (
+                    f"--data-dir {shlex.quote(str(settings.local_data_dir))} "
+                    if args.data_dir
+                    else ""
+                )
+                print(
+                    "NEXT STEP:      this data is from an older version. "
+                    f"Run `ppos {where}migrate up` (it takes a backup first), then start "
+                    "the app. `ppos serve` refuses to start until then."
+                )
             ok = conn.execute("PRAGMA integrity_check").fetchone()[0]
             print(f"integrity:      {ok}")
         finally:

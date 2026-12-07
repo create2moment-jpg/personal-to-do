@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import re
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, tzinfo
@@ -100,6 +101,10 @@ MEETING_LOOKAHEAD_DAYS = 60
 _SCHEDULE_LABELS = ("tomorrow", "today", "next week", *_WEEKDAYS)
 _PAST_TENSE = re.compile(r"\b(?:did|had|was|were|attended|met|went|happened|discussed)\b")
 _FUTURE_TENSE = re.compile(r"\b(?:will|going to|upcoming|coming|planned|scheduled|do i have)\b")
+# "was scheduled for Friday", "were planned": the past of a plan, so not a future cue
+_WAS_PLANNED = re.compile(
+    r"\b(?:was|were|had been)\s+(?:\w+\s+)?(?:scheduled|planned|booked)\b|\bwhat\s+was\s+on\b"
+)
 
 
 def time_window(question: str, today: date) -> tuple[date, date, str] | None:
@@ -128,7 +133,11 @@ def time_window(question: str, today: date) -> tuple[date, date, str] | None:
         lead = (named.group(1) or "").strip()
         if lead == "last":
             d = today - timedelta(days=(today.weekday() - wd) % 7 or 7)
-        elif lead != "next" and _PAST_TENSE.search(q) and not _FUTURE_TENSE.search(q):
+        elif (
+            lead != "next"
+            and _PAST_TENSE.search(q)
+            and not _FUTURE_TENSE.search(_WAS_PLANNED.sub(" ", q))
+        ):
             # "did I have on Friday": the Friday that has gone by (today, if today is that day)
             d = today - timedelta(days=(today.weekday() - wd) % 7)
         else:
@@ -193,6 +202,56 @@ _NEGATION = re.compile(
     re.I,
 )
 _SENTENCE_END = re.compile(r"[.!?](?:\s|$)|\n\s*\n")
+_CURRENCY = re.compile(r"[€$£¥]|\b(?:eur|euros?|usd|dollars?|gbp|pounds?|yen)\b", re.I)
+_CURRENCY_SIGN = {
+    "eur": "€",
+    "euro": "€",
+    "usd": "$",
+    "dollar": "$",
+    "gbp": "£",
+    "pound": "£",
+    "yen": "¥",
+}
+_WEEKDAY = re.compile(
+    r"\b(mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:day)?s?\b(?!\.\w)", re.I
+)
+_DIRECTION = re.compile(
+    r"\b(before|after|earlier|later|until|till|since|prior to|following)\b", re.I
+)
+# words that say how sure or how exact a statement is: swapping one changes what is claimed
+_HEDGE = re.compile(
+    r"\b(about|around|roughly|approximately|approx|nearly|almost|exactly|precisely|maybe|perhaps|"
+    r"probably|possibly|likely|might|could|think|thinks|thought|believe|believes|suspect|suspects|"
+    r"know|knows|knew|certainly|definitely|always|usually|sometimes|must|should|only|at least|"
+    r"at most|up to)\b",
+    re.I,
+)
+_HEDGE_BASE = {
+    "thinks": "think",
+    "thought": "think",
+    "believes": "believe",
+    "suspects": "suspect",
+    "knows": "know",
+    "knew": "know",
+    "approx": "approximately",
+}
+
+
+def _currencies(text: str) -> set[str]:
+    out = set()
+    for m in _CURRENCY.findall(text):
+        w = m.lower().rstrip("s") if len(m) > 1 else m
+        out.add(_CURRENCY_SIGN.get(w, m))
+    return out
+
+
+def _weekdays(text: str) -> set[str]:
+    return {m.lower()[:3] for m in _WEEKDAY.findall(text)}
+
+
+def _changed(words_a: list[str], words_b: list[str]) -> list[str]:
+    a, b = Counter(words_a), Counter(words_b)
+    return sorted(((a - b) + (b - a)).keys())
 
 
 def rewrite_changes(original: str, out: str, style: str) -> list[str]:
@@ -210,6 +269,24 @@ def rewrite_changes(original: str, out: str, style: str) -> list[str]:
         notes.append("names changed (" + ", ".join(new_names + lost_names) + ")")
     if len(_NEGATION.findall(original)) != len(_NEGATION.findall(out)):
         notes.append("a negation (not, no, never) was added or removed")
+    cur_a, cur_b = _currencies(original), _currencies(out)
+    if cur_a != cur_b:
+        notes.append("a currency changed (" + ", ".join(sorted(cur_a ^ cur_b)) + ")")
+    day_a, day_b = _weekdays(original), _weekdays(out)
+    if day_a != day_b:
+        notes.append("a weekday changed (" + ", ".join(sorted(day_a ^ day_b)) + ")")
+    dir_diff = _changed(
+        [w.lower() for w in _DIRECTION.findall(original)],
+        [w.lower() for w in _DIRECTION.findall(out)],
+    )
+    if dir_diff:
+        notes.append("before / after wording changed (" + ", ".join(dir_diff) + ")")
+    hedge_diff = _changed(
+        [_HEDGE_BASE.get(w.lower(), w.lower()) for w in _HEDGE.findall(original)],
+        [_HEDGE_BASE.get(w.lower(), w.lower()) for w in _HEDGE.findall(out)],
+    )
+    if hedge_diff:
+        notes.append("how sure or exact it sounds changed (" + ", ".join(hedge_diff) + ")")
     before, after = len(_SENTENCE_END.findall(original)), len(_SENTENCE_END.findall(out))
     if after < before and style != "shorter":
         notes.append(f"{before - after} sentence(s) were dropped")

@@ -130,13 +130,29 @@ def update_task(task_id: str, body: TaskUpdate, c: ContainerDep) -> TaskOut:
     plan = {k: changes.pop(k) for k in _PLAN_KEYS if k in changes}
     if not plan:
         return TaskOut.model_validate(c.tasks.update(task_id, changes))
-    if set(changes) - {"due_date"}:
-        raise ValidationError("status, day and start time change together with the deadline only")
+    if set(changes) - {"due_date", "position"}:
+        raise ValidationError(
+            "status, day and start time change together with the deadline only; "
+            "use POST /api/tasks/{id}/move to move a task and PATCH for its other fields"
+        )
+    if "scheduled_date" in plan and plan["scheduled_date"] is None:
+        raise ValidationError(
+            "scheduled_date cannot be null: send unschedule: true to clear the day"
+        )
+    if plan.get("timebox_start") is not None and not plan.get("unschedule"):
+        task = c.tasks.get(task_id)
+        plans_a_day = plan.get("scheduled_date") is not None or task.scheduled_date is not None
+        if not plans_a_day and plan.get("status") in (None, TaskStatus.BACKLOG):
+            raise ValidationError(
+                "a start time needs a day: plan the task first or send scheduled_date"
+            )
     extra: dict[str, Any] = {}
     if "due_date" in changes:
         extra["due_date"] = changes["due_date"]
     if "timebox_start" in plan:
         extra["timebox_start"] = plan["timebox_start"]
+    if "position" in changes:
+        extra["position"] = changes["position"]
     return TaskOut.model_validate(
         c.tasks.move(
             task_id,

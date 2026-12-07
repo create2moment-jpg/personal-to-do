@@ -301,5 +301,6 @@ def build_container(
             career,
             notes,
             lambda: workspace.get().default_task_minutes,
+            workspace.get,
         ),
     )

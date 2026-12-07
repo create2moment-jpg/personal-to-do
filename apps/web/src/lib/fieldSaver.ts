@@ -1,0 +1,237 @@
+/**
+ * Saving one free-text field (People talking points, a Review section) without ever losing what was typed.
+ *
+ * - Every keystroke is kept in this browser (localStorage) until the server has confirmed it. After a reload,
+ *   a crash, or a failed save the text comes back and is sent again.
+ * - Saves go one at a time, each based on the text the server was last known to hold (`base`). The server refuses a
+ *   save based on older text (another tab or device changed it): the two texts are then KEPT, the other one first
+ *   and yours below it, clearly marked. Nothing is overwritten.
+ * - A failed save (offline, 503 while a restore runs, ...) says so with a toast and is retried; the text stays.
+ * - The page being hidden or closed sends the pending text with a request that survives the page (keepalive).
+ *
+ * The pieces that depend on the browser are injected, so this is testable without one. The notes keep their own
+ * saver (noteSaver.ts); this one is for plain fields.
+ */
+
+export interface FieldStore {
+  getItem(k: string): string | null;
+  setItem(k: string, v: string): void;
+  removeItem(k: string): void;
+}
+
+export interface PendingCopy {
+  value: string;
+  base: string;
+  at: string;
+}
+
+export interface FieldSaverDeps {
+  /** localStorage key of the unsaved copy. */
+  key: string;
+  /** Send `value`, based on `base`. Throw an error with `status` 409 when `base` is no longer what the server has. */
+  send: (value: string, base: string, keepalive: boolean) => Promise<unknown>;
+  /** The text the server has now (to merge after a conflict). */
+  fetchServer: () => Promise<string>;
+  /** The text shown in the field changed on its own (merged after a conflict, or restored after a reload). */
+  onValue: (value: string) => void;
+  /** The server has `value` now. */
+  onSaved?: (value: string) => void;
+  /** Tell the person: a failure (with a retry) or a conflict that was resolved by keeping both texts. */
+  notify: (event: { kind: "error"; message: string; retry: () => void } | { kind: "conflict" } | { kind: "restored" } | { kind: "ok" }) => void;
+  store?: FieldStore | null;
+  now?: () => Date;
+  debounceMs?: number;
+  retryMs?: number;
+  maxAutoRetries?: number;
+}
+
+export function errorStatus(e: unknown): number | undefined {
+  return typeof e === "object" && e !== null && "status" in e ? (e as { status?: number }).status : undefined;
+}
+
+/** The other writer's text, then yours under a clear marker. Neither is dropped. */
+export function conflictCopy(server: string, mine: string, at: Date): string {
+  const when = at.toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  return `${server.replace(/\s+$/, "")}\n\n--- Conflict copy: what you typed here at ${when}, kept because this was changed elsewhere ---\n${mine}`;
+}
+
+export function readPending(store: FieldStore | null | undefined, key: string): PendingCopy | null {
+  try {
+    const raw = store?.getItem(key);
+    if (!raw) return null;
+    const p = JSON.parse(raw) as Partial<PendingCopy>;
+    return typeof p.value === "string" && typeof p.base === "string" ? { value: p.value, base: p.base, at: p.at ?? "" } : null;
+  } catch {
+    return null;
+  }
+}
+
+export class FieldSaver {
+  value: string;
+  /** What the server last confirmed (or was last known to hold). */
+  base: string;
+  failing = false;
+  private shownError = false;
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  private retryTimer: ReturnType<typeof setTimeout> | undefined;
+  private inflight: Promise<void> | null = null;
+  private autoRetries = 0;
+  private closed = false;
+
+  constructor(
+    private d: FieldSaverDeps,
+    initial: string,
+  ) {
+    this.value = initial;
+    this.base = initial;
+  }
+
+  /** Unsaved text exists (typed, or being sent, or failed). */
+  get dirty(): boolean {
+    return this.value !== this.base || this.inflight !== null;
+  }
+
+  /** The text came from the person typing. */
+  change(value: string): void {
+    this.value = value;
+    this.autoRetries = 0;
+    this.persist();
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => void this.flush(), this.d.debounceMs ?? 600);
+  }
+
+  /**
+   * The server's text changed without us (a reload of the data). Taken over only when nothing of ours is waiting;
+   * otherwise ours is kept and the conflict path merges later.
+   */
+  adopt(server: string): void {
+    if (this.dirty) return;
+    this.value = server;
+    this.base = server;
+  }
+
+  /** On opening: a copy typed earlier that the server never confirmed comes back and is sent again. */
+  recover(server: string): boolean {
+    const p = readPending(this.d.store, this.d.key);
+    this.value = server;
+    this.base = server;
+    if (!p) return false;
+    if (p.value === server) {
+      this.clear();
+      return false;
+    }
+    this.value = p.value;
+    this.base = p.base; // the text it was typed over: when the server moved on since, the save conflicts and both are kept
+    this.d.onValue(p.value);
+    this.d.notify({ kind: "restored" });
+    void this.flush();
+    return true;
+  }
+
+  /** Save now (the person left the field, the page is hiding, or a retry). `unloading`: use a request that outlives the page. */
+  async flush(unloading = false): Promise<void> {
+    clearTimeout(this.timer);
+    clearTimeout(this.retryTimer);
+    if (this.inflight) {
+      await this.inflight;
+      if (this.value !== this.base && !this.failing) return this.flush(unloading);
+      return;
+    }
+    if (this.value === this.base) {
+      this.clear();
+      return;
+    }
+    const sending = this.value;
+    const base = this.base;
+    this.inflight = this.attempt(sending, base, unloading).finally(() => {
+      this.inflight = null;
+    });
+    await this.inflight;
+    if (this.value !== this.base && !this.failing && !this.closed) await this.flush(unloading);
+  }
+
+  /** The field is on screen (again). */
+  open(): void {
+    this.closed = false;
+  }
+
+  /** Stop timers (the field is gone). Pending text stays in storage. */
+  close(): void {
+    this.closed = true;
+    clearTimeout(this.timer);
+    clearTimeout(this.retryTimer);
+  }
+
+  private async attempt(value: string, base: string, unloading: boolean): Promise<void> {
+    try {
+      await this.d.send(value, base, unloading);
+    } catch (e) {
+      if (errorStatus(e) === 409 && !unloading) return this.conflict(value);
+      if (unloading) return; // the copy in storage is sent again when the page is back or reopened
+      this.failing = true;
+      this.shownError = true;
+      const message = e instanceof Error ? e.message : "the save failed";
+      this.d.notify({ kind: "error", message, retry: () => void this.retry() });
+      if (!this.closed && !unloading && this.autoRetries < (this.d.maxAutoRetries ?? 4)) {
+        this.autoRetries += 1;
+        this.retryTimer = setTimeout(() => void this.retry(), (this.d.retryMs ?? 4000) * this.autoRetries);
+      }
+      return;
+    }
+    const wasFailing = this.shownError;
+    this.shownError = false;
+    this.failing = false;
+    this.autoRetries = 0;
+    this.base = value;
+    if (this.value === value) this.clear();
+    else this.persist();
+    this.d.onSaved?.(value);
+    if (wasFailing) this.d.notify({ kind: "ok" });
+  }
+
+  private async conflict(mine: string): Promise<void> {
+    let server: string;
+    try {
+      server = await this.d.fetchServer();
+    } catch (e) {
+      this.failing = true;
+      this.d.notify({ kind: "error", message: e instanceof Error ? e.message : "the save failed", retry: () => void this.retry() });
+      return;
+    }
+    this.failing = false;
+    if (server === mine) {
+      this.base = server; // the other side saved the very same text
+      if (this.value === mine) this.clear();
+      return;
+    }
+    const typedSince = this.value !== mine ? this.value : mine;
+    const merged = conflictCopy(server, typedSince, (this.d.now ?? (() => new Date()))());
+    this.base = server;
+    this.value = merged;
+    this.persist();
+    this.d.onValue(merged);
+    this.d.notify({ kind: "conflict" });
+    // the merged text is saved right after (based on what the server has): flush() loops on `value !== base`
+  }
+
+  private async retry(): Promise<void> {
+    this.failing = false;
+    await this.flush();
+  }
+
+  private persist(): void {
+    try {
+      this.d.store?.setItem(this.d.key, JSON.stringify({ value: this.value, base: this.base, at: (this.d.now ?? (() => new Date()))().toISOString() } satisfies PendingCopy));
+    } catch {
+      /* storage blocked or full: the text is still on screen and the server gets it */
+    }
+  }
+
+  private clear(): void {
+    try {
+      this.d.store?.removeItem(this.d.key);
+    } catch {
+      /* ignore */
+    }
+  }
+}

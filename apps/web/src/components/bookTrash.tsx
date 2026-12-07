@@ -12,7 +12,7 @@ export function BookTrashButton({ bookId }: { bookId: string | null }) {
   const [open, setOpen] = useState(false);
   const qc = useQueryClient();
   const ui = useUi();
-  const { data: deleted = [] } = useQuery({ queryKey: ["book-trash"], queryFn: api.deletedNodes, enabled: open });
+  const { data: deleted = [] } = useQuery({ queryKey: ["book-trash"], queryFn: api.deletedNodes, enabled: open, staleTime: 0, refetchOnMount: "always" }); // always the list as it is now (a delete or Undo just changed it)
   const mine = deleted.filter((d) => !bookId || d.book_id === bookId);
   const refresh = () => {
     for (const k of ["book-trash", "book-tree"]) void qc.invalidateQueries({ queryKey: [k] });
@@ -45,6 +45,7 @@ export function BookTrashButton({ bookId }: { bookId: string | null }) {
               </span>
               <button
                 className="btn sm"
+                aria-label={`Restore “${n.title}”`}
                 onClick={async () => {
                   try {
                     const back = await api.restoreDeletedNode(n.id);

@@ -59,11 +59,15 @@ class PersonPatch(BaseModel):
     name: str | None = Field(default=None, max_length=120)
     role: str | None = Field(default=None, max_length=120)
     talking_points: str | None = Field(default=None, max_length=20_000)
+    # the talking points this save was based on: another tab may have changed them since (409)
+    base_talking_points: str | None = Field(default=None, max_length=20_000)
 
 
 @router.patch("/{person_id}", status_code=status.HTTP_204_NO_CONTENT)
 def update(person_id: str, body: PersonPatch, c: ContainerDep) -> None:
-    c.people.update(person_id, body.role, body.talking_points, body.name)
+    c.people.update(
+        person_id, body.role, body.talking_points, body.name, base_points=body.base_talking_points
+    )
 
 
 @router.post("/{person_id}/prep-note")

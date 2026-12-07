@@ -1,8 +1,9 @@
 """Read-only iCalendar (.ics) parsing with recurrence expansion.
 
 Works with Outlook exports ("Save calendar") and published calendars. Only
-reads; nothing is ever written back. Attendee lists are deliberately ignored
-(colleagues' personal data); only the organizer's display name is kept.
+reads; nothing is ever written back. Attendee lists are not stored (colleagues'
+personal data); only the organizer's display name is kept. Names and emails are
+handed on solely so an attendee who is already in People can be linked.
 """
 
 from __future__ import annotations
@@ -19,6 +20,21 @@ from ppos.shared.errors import ValidationError
 MAX_ICS_BYTES = 10 * 1024 * 1024
 _DAYS = {"MO": "Mon", "TU": "Tue", "WE": "Wed", "TH": "Thu", "FR": "Fri", "SA": "Sat", "SU": "Sun"}
 _FREE_STATUSES = {"FREE", "OOF", "WORKINGELSEWHERE"}
+
+
+def _attendees(occ: Any) -> tuple[tuple[str | None, str | None], ...]:
+    """(name, email) of the organizer and each attendee of an event, as the file gives them."""
+    out: list[tuple[str | None, str | None]] = []
+    for key in ("ORGANIZER", "ATTENDEE"):
+        raw = occ.get(key)
+        for item in raw if isinstance(raw, list) else [raw] if raw is not None else []:
+            params = getattr(item, "params", {}) or {}
+            cn = str(params.get("CN") or "").strip() or None
+            addr = str(item).strip()
+            email = addr[7:] if addr.lower().startswith("mailto:") else None
+            if cn or email:
+                out.append((cn, email.strip() or None if email else None))
+    return tuple(out[:200])
 
 
 def cadence_from_rrule(rrule: Any) -> str | None:
@@ -146,6 +162,7 @@ def parse_ics(
             else None
         )
         title = _text(occ, "SUMMARY") or "(no title)"
+        who = _attendees(occ)
         spans = _day_spans(start, end, default_tz) if long_event else [(start, end)]
         for n, (s_at, e_at) in enumerate(spans):
             events.append(
@@ -159,6 +176,7 @@ def parse_ics(
                     location=_text(occ, "LOCATION"),
                     organizer=str(org_name) if org_name else None,
                     cancelled=cancelled,
+                    attendees=who,
                 )
             )
     series = [ImportedSeries(uid, t, c) for uid, (t, c) in recurring_uids.items()]

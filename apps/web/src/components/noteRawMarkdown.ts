@@ -226,7 +226,6 @@ export function rawView(o: RawViewOptions) {
   const hint = el("span", "raw-md-hint", "Enter: new line · F2 or double-click: edit source · Esc: leave the source · Backspace: delete");
   const edit = el("button", "raw-md-btn", "Edit source");
   edit.type = "button";
-  edit.setAttribute("aria-pressed", "false");
   const convert = el("button", "raw-md-btn", "Convert to rich text");
   convert.type = "button";
   actions.append(edit, convert);
@@ -252,7 +251,6 @@ export function rawView(o: RawViewOptions) {
     ta.hidden = !editing;
     preview.hidden = editing;
     edit.textContent = editing ? "Show preview" : "Edit source";
-    edit.setAttribute("aria-pressed", String(editing));
     paintWhy(source);
     if (editing) {
       fit();

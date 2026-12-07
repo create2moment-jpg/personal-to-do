@@ -39,6 +39,11 @@ from ppos.infrastructure.migrations import current_version
 from ppos.shared.errors import PposError
 
 EXCLUDED_TOP_LEVEL = {"backups", "cache", "exports"}
+# The top-level entries of a data folder that are this app's own (what ``ensure_data_dir`` and the
+# stores create). A backup carries only these, and a restore swaps only these (and whatever an older
+# archive brings): anything else at the root (``lost+found``, ``.Trash-0``, someone's file on a
+# shared volume) is not ours to copy or to move.
+OWN_TOP_LEVEL = frozenset({*DATA_SUBDIRS, "README.txt", "note-files", "DEMO"})
 # Credentials of THIS install. A backup never carries them, and a restore keeps the live ones:
 # otherwise restoring (or losing) a backup would bring revoked browsers back and put the API
 # token on a disk copy.
@@ -213,12 +218,27 @@ def _sync(path: Path) -> None:
         os.close(fd)
 
 
+def foreign_entries(root: Path) -> list[str]:
+    """Top-level entries of the data folder that are not this app's (so a backup skips them)."""
+    try:
+        return sorted(
+            p.name
+            for p in root.iterdir()
+            if p.name not in OWN_TOP_LEVEL and not _internal_name(p.name)
+        )
+    except OSError:
+        return []
+
+
 def _data_files(root: Path) -> list[Path]:
-    """Files a backup carries: not caches, backups, exports, the database (snapshotted apart),
-    nor scratch and previous-data folders kept inside the data folder."""
+    """Files a backup carries: only the app's own top-level items (``OWN_TOP_LEVEL``), not caches,
+    backups, exports, the database (snapshotted apart), nor scratch and previous-data folders kept
+    inside the data folder. Foreign entries (``.Trash-0``, ``lost+found``) are skipped."""
     found: list[Path] = []
     for top in sorted(root.iterdir()):
         if top.name in EXCLUDED_TOP_LEVEL or top.name == "db" or _internal_name(top.name):
+            continue
+        if top.name not in OWN_TOP_LEVEL:
             continue
         if top.is_symlink():
             continue
@@ -265,7 +285,14 @@ def _create_backup(
             if rel.as_posix() in LIVE_SECRETS:
                 continue
             others.append((rel.as_posix(), path))
-            files[rel.as_posix()] = _sha256(path)
+            try:
+                files[rel.as_posix()] = _sha256(path)
+            except OSError as exc:  # reading OUR file failed: not a write problem, say which file
+                raise BackupError(
+                    f"Personal OS could not read “{rel.as_posix()}” in your data folder "
+                    f"({exc.strerror or exc}), so it cannot be backed up. Check that file's "
+                    "permissions (was it created by another user, or by running as administrator?)."
+                ) from exc
 
         manifest: dict[str, Any] = {
             "format": 1,
@@ -274,6 +301,7 @@ def _create_backup(
             "created_at": datetime.now(timezone.utc).isoformat(),
             "label": label,
             "files": files,
+            "skipped": foreign_entries(root),  # not this app's: left out on purpose
         }
         try:
             fd = os.open(
@@ -336,12 +364,23 @@ class BackupFile:
 
 
 SAFETY_LABELS = ("before-restore", "before-put-back")
-SAFETY_KEEP_NEWEST = 3  # the newest safety backups are never pruned automatically
-SAFETY_KEEP_DAYS = 30  # ...and none younger than this, whatever the keep-N setting is
+SAFETY_KEEP_NEWEST = 3  # the newest safety backups are never offered for clean-up
+SAFETY_KEEP_DAYS = 30  # ...and none younger than this
+SAFETY_WARN_BYTES = (
+    1024**3
+)  # together bigger than this: Settings says so (they are never deleted by themselves)
 
 
 def _is_safety_name(name: str) -> bool:
     return any(f"-{label}.tar.gz" in name for label in SAFETY_LABELS)
+
+
+def backup_kind(name: str) -> str:
+    """``automatic``, ``before-restore``, ``before-put-back`` or ``manual``."""
+    for label in SAFETY_LABELS:
+        if f"-{label}.tar.gz" in name:
+            return label
+    return "automatic" if f"-{AUTO_LABEL}.tar.gz" in name else "manual"
 
 
 def list_backups(settings: Settings) -> list[BackupFile]:
@@ -409,30 +448,37 @@ def prune_auto_backups(settings: Settings, keep: int) -> int:
     return len(old)
 
 
-def prune_safety_backups(settings: Settings, now: datetime | None = None) -> int:
-    """Delete old safety backups, never the ones that may hold the only copy of someone's work.
-
-    A safety backup holds the data a restore replaced. After several restores in a row the
-    user's real work is in the *first* of them, not the newest, so keep-N must not apply here.
-    Only a safety backup older than ``SAFETY_KEEP_DAYS`` that is not among the newest
-    ``SAFETY_KEEP_NEWEST`` is removed automatically; anything else is deleted by hand.
-    """
+def old_safety_backups(settings: Settings, now: datetime | None = None) -> list[BackupFile]:
+    """Safety backups the person MAY choose to clean up: older than ``SAFETY_KEEP_DAYS`` and not
+    among the newest ``SAFETY_KEEP_NEWEST``. Nothing deletes them by itself."""
     now = now or datetime.now(timezone.utc)
     safety = [b for b in list_backups(settings) if b.safety]
-    old = [
+    return [
         b
         for b in safety[SAFETY_KEEP_NEWEST:]
         if now - b.created_at > timedelta(days=SAFETY_KEEP_DAYS)
     ]
+
+
+def prune_safety_backups(settings: Settings, now: datetime | None = None) -> int:
+    """Delete the old safety backups of ``old_safety_backups`` - ONLY when the person asked for it.
+
+    A safety backup holds the data a restore replaced; after several restores in a row the real
+    work may be in the oldest one. So neither keep-N, the daily backup nor a restore calls this:
+    Settings lists them and asks first.
+    """
+    old = old_safety_backups(settings, now)
     for b in old:
         (settings.backups_dir / b.name).unlink(missing_ok=True)
+    if old:
+        clear_auto_failure()
     return len(old)
 
 
 def prune_backups(settings: Settings, keep: int) -> int:
-    """Keep-N: automatic backups beyond ``keep``, plus safety backups only by the age rule.
-    Your own manual backups are never deleted."""
-    return prune_auto_backups(settings, keep) + prune_safety_backups(settings)
+    """Keep-N: automatic backups beyond ``keep``. Your own manual backups and every safety backup
+    (made before a restore) are never deleted by this."""
+    return prune_auto_backups(settings, keep)
 
 
 def delete_backup(settings: Settings, name: str) -> None:
@@ -658,7 +704,7 @@ def _swap_in(
         # Only the app's own items swap: its folders, README.txt and whatever the archive brings.
         # A foreign entry (``lost+found`` on a volume root, a trash folder, someone's file) stays
         # where it is: it may not be ours to move, and it is not data this restore replaces.
-        own = {*DATA_SUBDIRS, "README.txt", *new_items}
+        own = {*OWN_TOP_LEVEL, *new_items}
         journal["live_items"] = sorted(
             p.name
             for p in root.iterdir()
@@ -1039,18 +1085,7 @@ def restore_into_running_app(
         raise BackupError("that file is not a usable Personal OS backup") from exc
     except (tarfile.TarError, EOFError, KeyError, ValueError) as exc:
         raise BackupError("that file is not a usable Personal OS backup") from exc
-    result = _after_swap(settings, manifest.get("created_at"), safety[0].path, aside)
-    _prune_after_restore(settings)
-    return result
-
-
-def _prune_after_restore(settings: Settings) -> None:
-    """Safety backups pile up (one per restore, as big as the data): only old ones go."""
-    try:
-        if auto_settings(settings)["enabled"]:
-            prune_safety_backups(settings)
-    except OSError:
-        pass
+    return _after_swap(settings, manifest.get("created_at"), safety[0].path, aside)
 
 
 def _after_swap(
@@ -1196,9 +1231,7 @@ def put_back_previous_copy(settings: Settings, name: str) -> dict[str, Any]:
         shutil.rmtree(match, ignore_errors=True)
     else:
         _swap_in(settings, match, aside, staged=False, kind="put_back")
-    result = _after_swap(settings, None, safety.path, aside)
-    _prune_after_restore(settings)
-    return result
+    return _after_swap(settings, None, safety.path, aside)
 
 
 # Derived data, rebuilt from the rest: never exported (and binary vectors aren't JSON).

@@ -15,7 +15,7 @@ from ppos.domain.notes import Note, NoteKind
 from ppos.domain.tasks import TaskStatus
 from ppos.domain.wikilinks import parse_links, snippet, title_key
 from ppos.shared.clock import Clock
-from ppos.shared.errors import NotFoundError, ValidationError
+from ppos.shared.errors import ConflictError, NotFoundError, ValidationError
 
 HISTORY_DAYS = 365
 UPCOMING_DAYS = 30
@@ -140,10 +140,22 @@ class PeopleService:
         role: str | None,
         talking_points: str | None,
         name: str | None = None,
+        base_points: str | None = None,
     ) -> None:
+        """``base_points`` is the optimistic-concurrency guard: the talking points the caller's
+        text was based on. When they changed meanwhile (another tab) the save is refused."""
         with self._uow() as uow:
             if uow.people.get(person_id) is None:
                 raise NotFoundError("person", person_id)
+            if (
+                base_points is not None
+                and talking_points is not None
+                and uow.people.profile(person_id)[1] != base_points
+            ):
+                raise ConflictError(
+                    "these talking points were changed elsewhere (another tab or device):"
+                    " reload before saving"
+                )
             if name is not None:
                 clean = " ".join(name.split())
                 if not clean or len(clean) > 120:

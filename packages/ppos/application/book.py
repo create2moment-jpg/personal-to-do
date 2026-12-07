@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
+from ppos.application.idempotency import RecentCreates, fit_title
 from ppos.application.ports import UnitOfWork, UnitOfWorkFactory
 from ppos.domain.book import (
     Book,
@@ -83,6 +84,7 @@ class BookService:
         self._explainer = explainer
         self._clean = cleaner
         self._copy_lock = threading.Lock()
+        self._recent = RecentCreates()
 
     # books --------------------------------------------------------------
     def books(self) -> list[Book]:
@@ -136,16 +138,31 @@ class BookService:
         emoji: str | None = None,
         tags: list[str] | None = None,
         copy_label: str | None = None,
+        client_key: str | None = None,
     ) -> BookNode:
         """Add a node. With ``copy_label`` the title becomes "Title (label)", "Title (label 2)"…:
         the first one no other page of the book has. The free number is found and the page stored
         under one lock, so two copies made at the same moment (two tabs, two devices) never end up
-        with the same title."""
+        with the same title. A title longer than a page may have is cut to fit, never refused (a
+        copy of a long title must not fail). ``client_key`` makes a retry safe: the same key within
+        a few minutes returns the page the first request made instead of a second copy."""
+        if not copy_label:
+            title = fit_title(" ".join(title.split()), "")
         if copy_label:
             with self._copy_lock:
-                return self._create_node(
+                again = self._recent.get(client_key)
+                if again is not None:
+                    try:
+                        first = self.node(again)
+                        if first.body == body:  # the same text: this is the retry, not a new copy
+                            return first
+                    except NotFoundError:
+                        pass  # deleted since: make it again
+                made = self._create_node(
                     book_id, kind, title, parent_id, body, emoji, tags, copy_label
                 )
+                self._recent.remember(client_key, made.id)
+                return made
         return self._create_node(book_id, kind, title, parent_id, body, emoji, tags, None)
 
     def _create_node(
@@ -165,9 +182,9 @@ class BookService:
             if copy_label:
                 taken = {" ".join(n.title.split()).lower() for n in uow.books.nodes(book_id)}
                 base = " ".join(title.split()) or "Untitled page"
-                title, k = f"{base} ({copy_label})", 2
+                title, k = fit_title(base, f" ({copy_label})"), 2
                 while " ".join(title.split()).lower() in taken:
-                    title, k = f"{base} ({copy_label} {k})", k + 1
+                    title, k = fit_title(base, f" ({copy_label} {k})"), k + 1
             nodes = {n.id: n for n in uow.books.nodes(book_id)}
             check_move(nodes, "", parent_id)
             n = BookNode(

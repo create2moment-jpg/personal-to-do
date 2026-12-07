@@ -322,6 +322,7 @@ function PreviewChips({ p }: { p: CapturePreview }) {
   if (p.start_time && p.kind === "task") chips.push({ icon: CalendarClock, text: `at ${p.start_time}`, tone: "green" });
   p.tags.forEach((t) => chips.push({ icon: Hash, text: t }));
   (p.unparsed ?? []).forEach((t) => chips.push({ icon: AlertTriangle, text: `didn’t understand “${t}”`, tone: "red" }));
+  (p.warnings ?? []).forEach((w) => chips.push({ icon: AlertTriangle, text: w, tone: "orange" }));
   return <ChipRow chips={chips} />;
 }
 

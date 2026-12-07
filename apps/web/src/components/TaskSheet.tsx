@@ -1,6 +1,7 @@
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlarmClock,
+  AlertTriangle,
   CalendarClock,
   CalendarRange,
   ChevronUp,
@@ -26,7 +27,7 @@ import { api } from "../lib/api";
 import { useAutosave } from "../lib/autosave";
 import { invalidateTasks, keys, useDebounced, useMoveTask, useSprints, useTask, useTasks, useUpdateTask } from "../lib/queries";
 import { STATUS_LABEL, type Task, type TaskStatus } from "../lib/types";
-import { relativeTime } from "../lib/util";
+import { friendlyDate, relativeTime } from "../lib/util";
 import { periodLabel } from "../views/GoalsView";
 import { DurationInput } from "./DurationPicker";
 import { ProjectOptions } from "./ProjectOptions";
@@ -209,6 +210,17 @@ function TaskSheetContent({ task, onClose, onOpenTask }: { task: Task; onClose: 
 
           <Label icon={AlarmClock} text="Due" />
           <DateField label="Due date" value={task.due_date} onCommit={(v) => save({ due_date: v })} />
+          {task.status !== "done" && task.scheduled_date && task.due_date && task.scheduled_date > task.due_date && (
+            <div className="plan-warning" role="status" style={{ gridColumn: "1 / -1" }}>
+              <AlertTriangle aria-hidden /> Planned after its deadline ({friendlyDate(task.due_date)}).{" "}
+              <button
+                className="btn sm ghost"
+                onClick={() => move.mutate({ id: task.id, scheduled_date: task.due_date! }, { onSuccess: (t) => qc.setQueryData<Task>(keys.task(t.id), t) })}
+              >
+                Plan {friendlyDate(task.due_date)} instead
+              </button>
+            </div>
+          )}
 
           <Label icon={Clock} text="Estimate" />
           <DurationInput label="Estimate" value={task.estimate_minutes} onSave={(m) => save({ estimate_minutes: m })} />
@@ -276,6 +288,11 @@ function TaskSheetContent({ task, onClose, onOpenTask }: { task: Task; onClose: 
             anchorDay={task.scheduled_date ? (new Date(`${task.scheduled_date}T12:00:00Z`).getUTCDay() + 6) % 7 : null}
             onChange={(rule) => save({ recurrence: rule })}
           />
+          {task.recurrence && task.repeat_anchor && task.status !== "done" && (
+            <div className="plan-anchor" style={{ gridColumn: "2" }}>
+              Counts from {friendlyDate(task.repeat_anchor)}: the next one follows the rule from that day, wherever you plan this one.
+            </div>
+          )}
         </div>
 
         <TaskTextFields key={task.id} task={task} />

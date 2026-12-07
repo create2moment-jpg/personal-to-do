@@ -24,8 +24,10 @@ from ppos.application.ports import NoteQuery, TaskQuery, UnitOfWorkFactory
 from ppos.application.reviews import ReviewService
 from ppos.application.tasks import TaskService
 from ppos.domain.goals import period_of
+from ppos.domain.meetings import union_minutes, working_window
 from ppos.domain.planning import monday_of
 from ppos.domain.reviews import strip_cites
+from ppos.domain.settings import WorkspaceSettings
 from ppos.domain.tasks import Task, TaskStatus
 from ppos.domain.workflows import WORKFLOWS, Action, Candidate, WorkflowRun, fit_week
 from ppos.shared.clock import Clock, new_id
@@ -59,7 +61,9 @@ class WorkflowService:
         career: CareerService,
         notes: NoteService,
         default_task_minutes: Callable[[], int],
+        workspace: Callable[[], WorkspaceSettings] | None = None,
     ) -> None:
+        self._workspace = workspace
         self._uow = uow
         self._clock = clock
         self._tasks = tasks
@@ -275,7 +279,9 @@ class WorkflowService:
 
         def free_days(w: Any) -> dict[date, int]:
             return {
-                d.day: max(0, d.capacity_minutes - d.planned_minutes)
+                d.day: max(0, self._room_today(d, today) - d.planned_minutes)
+                if d.day == today
+                else max(0, d.capacity_minutes - d.planned_minutes)
                 for d in w.days
                 if d.day >= today and d.time.work_minutes > 0
             }
@@ -385,6 +391,30 @@ class WorkflowService:
             + "."
         )
         return run
+
+    def _room_today(self, day: Any, today: date) -> int:
+        """Capacity still ahead today: the working hours left (minus meetings still to come and the
+        buffer), never more than the day's capacity. Time already gone cannot be planned."""
+        cap = int(day.capacity_minutes)
+        if self._workspace is None:
+            return cap
+        settings = self._workspace()
+        window = working_window(today, settings)
+        if window is None:
+            return cap
+        now = self._clock.now().astimezone(settings.tz)
+        start = max(now, window[0])
+        if start >= window[1]:
+            return 0
+        busy = [
+            (max(m.start_at, start), min(m.end_at, window[1]))
+            for m in day.meetings
+            if not (m.cancelled or m.source_cancelled)
+            and min(m.end_at, window[1]) > max(m.start_at, start)
+        ]
+        left = (window[1] - start).total_seconds() / 60 - union_minutes(busy)
+        ahead = int(max(0.0, left) * (1 - settings.buffer_percent / 100))
+        return min(cap, ahead)
 
     def _goal_objectives(self, monday: date) -> tuple[list[str], str]:
         with self._uow() as uow:

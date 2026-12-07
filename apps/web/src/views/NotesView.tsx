@@ -15,7 +15,7 @@ import { guardMarkdown } from "../lib/noteGuard";
 import { detectLayout, editorText, joinFrontMatter, type Layout, noteExtensions, splitFrontMatter, withLayout } from "../lib/noteMarkdown";
 import { adopt, type Changes, claimOutboxes, describeSaveError, followServer, hookUnload, NoteSaver, saverFor, type SaveState, writeOutbox } from "../lib/noteSaver";
 import { planRecovery } from "../lib/noteRecover";
-import { keepUntilStored, RECOVER_EVENT, retryKeeping, useKeepFailing } from "../lib/recoveryCopy";
+import { copyKey, keepUntilStored, RECOVER_EVENT, retryKeeping, useKeepFailing } from "../lib/recoveryCopy";
 import { explainUnsupported, imageFiles, insertImages, unsupportedImages } from "../lib/noteImages";
 import { ImportReview } from "../components/noteImport";
 import { NoteTrashButton } from "../components/noteTrash";
@@ -420,6 +420,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
   );
   const state: SaveState = useSyncExternalStore(saver.subscribe, () => saver.state);
   const saveMessage = useSyncExternalStore(saver.subscribe, () => saver.message);
+  if (note) saver.label = note.title; // the outbox entry remembers it, to name this note's waiting text after it is purged
   useEffect(() => hookUnload(), []);
   useEffect(() => onUnlocked(() => void saver.retryNow()), [saver]); // save what was typed while it locked
   useEffect(() => {
@@ -447,7 +448,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
           id: `recover:${r.key}`,
           scope: noteId,
           what: "a new note",
-          create: () => api.createNote({ title: note.title, copy_label: "unsaved copy", body: plan.body }),
+          create: () => api.createNote({ title: note.title, copy_label: "unsaved copy", body: plan.body, client_key: copyKey(`recover:${r.key}`, plan.body) }),
         }).then((stored) => {
           if (!stored) return r.release();
           r.done();
@@ -680,7 +681,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
       void saver.flush();
       const rescue = (unsaved: Changes, why: "conflict" | "deleted") => {
         const was = qc.getQueryData<Note>(keys.note(noteId))?.title ?? "Note";
-        return api.createNote({ title: unsaved.title ?? was, copy_label: "unsaved copy", body: unsaved.body ?? "" }).then(() => {
+        return api.createNote({ title: unsaved.title ?? was, copy_label: "unsaved copy", body: unsaved.body ?? "", client_key: copyKey(`rescue:${noteId}`, unsaved.title ?? was, unsaved.body ?? "") }).then(() => {
           void qc.invalidateQueries({ queryKey: ["notes"] });
           toast.warning(`“${was}” was ${why === "deleted" ? "deleted" : "changed"} elsewhere; your latest text was kept as a new note`, { duration: 10_000 });
         });

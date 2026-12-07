@@ -31,7 +31,19 @@ shows the real state.
 
 - **Conflict:** the other version is shown and the user's version is kept in a copy next to it, with a
   toast ("Use mine instead" swaps them). Undo history is kept.
-- **Deleted elsewhere:** "This item was deleted on another tab or device", with **Restore**.
+- **Deleted elsewhere:** "This item was deleted on another tab or device", with **Restore** and **Discard** (no close
+  button; it stays until one is chosen, is kept in this browser per board, and is offered and announced again when the
+  board opens). **Restore** checks the server's current board first and never does nothing silently:
+  - not on the board: it comes back as typed;
+  - back already with the same text: "Already restored";
+  - back with other text (another device undid the delete, or restored it first): this tab's text is kept in a conflict copy
+    next to it;
+  - a comment or arrow whose item is gone too: its text becomes a note in the middle of the view.
+  The saved copy is cleared only for what the server has confirmed; a failed save keeps it, retries by itself, and a second
+  Restore reuses the items already made (no duplicates). Stashes of boards that no longer exist, or older than 30 days, are
+  swept when the boards list opens.
+- **Limits:** the view and every new or moved item stay within +/-1,000,000 (`MAX_COORD`); an item the server still refuses
+  for that reason is moved to the edge and saved again.
 - **Board deleted elsewhere:** the board closes with a clear message; **Restore as a new board** re-uploads
   what is on screen. No retry loop. Opening a board during its 8 second delete window cancels the delete.
 - **Outbox:** while anything is unsaved, a copy (items plus their base copies) is kept in the browser's

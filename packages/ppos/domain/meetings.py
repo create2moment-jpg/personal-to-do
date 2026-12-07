@@ -126,6 +126,9 @@ class ImportedEvent:
     location: str | None
     organizer: str | None
     cancelled: bool = False  # STATUS:CANCELLED in the file
+    # (display name, email) of the organizer and attendees: only used to find people you already
+    # have in People; never stored
+    attendees: tuple[tuple[str | None, str | None], ...] = ()
 
 
 @dataclass(frozen=True)

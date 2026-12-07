@@ -58,6 +58,8 @@ class ReviewPatch(BaseModel):
     next_focus: str | None = Field(default=None, max_length=20_000)
     ai_model: str | None = Field(default=None, max_length=200)
     ai_template: str | None = Field(default=None, max_length=200)
+    # section -> the text this save was based on: another tab may have changed it since (409)
+    base: dict[str, str] | None = None
 
 
 class DraftOut(BaseModel):
@@ -98,7 +100,8 @@ def get(review_id: str, c: ContainerDep) -> ReviewOut:
 
 @router.patch("/{review_id}", response_model=ReviewOut)
 def update(review_id: str, body: ReviewPatch, c: ContainerDep) -> ReviewOut:
-    return _out(c.reviews.update(review_id, body.model_dump(exclude_unset=True)))
+    changes = body.model_dump(exclude_unset=True, exclude={"base"})
+    return _out(c.reviews.update(review_id, changes, base=body.base))
 
 
 @router.post("/{review_id}/refresh", response_model=ReviewOut)

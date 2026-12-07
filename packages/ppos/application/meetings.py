@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+import unicodedata
 from collections import defaultdict
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -31,6 +33,57 @@ from ppos.shared.errors import NotFoundError, ValidationError
 IcsParser = Callable[
     [str | bytes, datetime, datetime, tzinfo], tuple[list[ImportedEvent], list[ImportedSeries]]
 ]
+
+
+def _norm_name(text: str) -> str:
+    plain = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
+    return " ".join(re.findall(r"[a-z0-9]+", plain.casefold()))
+
+
+def _attendee_matcher(
+    people: list[Person],
+) -> Callable[[tuple[tuple[str | None, str | None], ...]], list[str]]:
+    """Find the people you already have among a calendar event's attendees, by name or email.
+
+    Only an UNAMBIGUOUS match links: a name (or an email's ``first.last``) that is exactly one
+    person's full name, or a lone first name that is exactly one person's first name. Two people
+    called Priya, or no one, link nobody. People are never created from a calendar file.
+    """
+    full: dict[str, list[str]] = defaultdict(list)
+    first: dict[str, list[str]] = defaultdict(list)
+    for p in people:
+        n = _norm_name(p.name)
+        if n:
+            full[n].append(p.id)
+            first[n.split()[0]].append(p.id)
+
+    def one(ids: list[str]) -> str | None:
+        return ids[0] if len(set(ids)) == 1 else None
+
+    def find(name: str | None, email: str | None) -> str | None:
+        if name:
+            raw = name.strip()
+            if "," in raw:  # "Sharma, Priya"
+                last, _, given = raw.partition(",")
+                raw = f"{given} {last}"
+            n = _norm_name(raw)
+            if n in full:
+                return one(full[n])
+            if n and " " not in n and n in first:
+                return one(first[n])
+            if n:
+                return None  # a name that is no one in People: do not guess from the email
+        if email:
+            local = _norm_name(email.split("@")[0].replace("_", " ").replace(".", " "))
+            if local in full:
+                return one(full[local])
+        return None
+
+    def match(attendees: tuple[tuple[str | None, str | None], ...]) -> list[str]:
+        return list(dict.fromkeys(i for n, e in attendees if (i := find(n, e))))
+
+    return match
+
 
 IMPORT_PAST_DAYS = 30
 IMPORT_FUTURE_DAYS = 120
@@ -165,7 +218,9 @@ class MeetingService:
             for s in series:
                 uow.meetings.upsert_series(s.series_key, s.title, s.cadence)
             linked = {k: v.people_ids for k, v in uow.meetings.series().items() if v.people_ids}
+            match = _attendee_matcher(uow.people.find())
             for ev in events:
+                attendees = match(ev.attendees)
                 outcome = uow.meetings.upsert_imported(
                     Meeting(
                         id=new_id(),
@@ -181,10 +236,14 @@ class MeetingService:
                         source_cancelled=ev.cancelled,
                         created_at=now,
                         updated_at=now,
-                        people_ids=list(linked.get(ev.series_key or "", [])),
+                        people_ids=list(
+                            dict.fromkeys([*linked.get(ev.series_key or "", []), *attendees])
+                        ),
                     ),
                     import_source=filename,
                 )
+                if outcome == "updated" and attendees and ev.external_key:
+                    uow.meetings.link_attendees(ev.external_key, attendees)
                 created += outcome == "created"
                 updated += outcome == "updated"
             gone = uow.meetings.missing_from_import(

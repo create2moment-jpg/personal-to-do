@@ -27,7 +27,7 @@ test("settings: three restores in a row with keep 2 leave every safety backup, a
   await open(page, "settings");
   const section = page.getByRole("region", { name: "Backup and restore" });
   await expect(section).toContainText(/safety backups?/i);
-  await expect(section).toContainText("kept for at least 30 days");
+  await expect(section).toContainText("nothing deletes a safety backup unless you choose to");
   // lowering "keep" never mentions or deletes safety backups
   const keep = section.getByLabel("Automatic backups to keep");
   await keep.fill("1");

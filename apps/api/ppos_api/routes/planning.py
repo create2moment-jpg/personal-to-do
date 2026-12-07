@@ -126,6 +126,7 @@ def capture_preview(body: CaptureRequest, c: ContainerDep) -> CapturePreviewOut:
             else None
         ),
         unparsed=parsed.unparsed,
+        warnings=parsed.warnings,
     )
 
 

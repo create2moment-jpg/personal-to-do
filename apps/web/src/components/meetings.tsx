@@ -18,18 +18,18 @@ const ATTENDANCE: { value: Attendance; label: string }[] = [
   { value: "skipped", label: "Skip" },
 ];
 
-export function Stars({ value, onChange, size = 15 }: { value: number | null; onChange: (v: number | null) => void; size?: number }) {
+export function Stars({ value, onChange, size = 15, label = "Value rating" }: { value: number | null; onChange: (v: number | null) => void; size?: number; label?: string }) {
   const [hover, setHover] = useState<number | null>(null);
   const shown = hover ?? value ?? 0;
   return (
-    <span className="stars" role="radiogroup" aria-label="Value rating" onMouseLeave={() => setHover(null)}>
+    <span className="stars" role="radiogroup" aria-label={label} onMouseLeave={() => setHover(null)}>
       {[1, 2, 3, 4, 5].map((n) => (
         <button
           key={n}
           type="button"
           role="radio"
           aria-checked={value === n}
-          aria-label={`${n} of 5`}
+          aria-label={`${n} of 5 stars`}
           className={cx(n <= shown && "on")}
           onMouseEnter={() => setHover(n)}
           onClick={(e) => {

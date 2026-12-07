@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { adopt, type Changes, NoteSaver, readOutbox, saverFor, tabId } from "./noteSaver";
-import { keepUntilStored, retryKeeping } from "./recoveryCopy";
+import { copyKey, keepUntilStored, retryKeeping } from "./recoveryCopy";
 
 vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), warning: vi.fn(), success: vi.fn(), dismiss: vi.fn() }) }));
 
@@ -101,5 +101,15 @@ describe("a note closed while it is in conflict", () => {
     expect(copies).toEqual([{ body: "base TYPED" }]);
     expect(readOutbox("closed-note")).toBeNull(); // only now is the entry let go
     expect(saver.unsaved).toEqual({});
+  });
+});
+
+describe("copyKey", () => {
+  it("is the same for the same text and differs for another scope or text", () => {
+    expect(copyKey("a", "t", "body")).toBe(copyKey("a", "t", "body"));
+    expect(copyKey("a", "t", "body")).not.toBe(copyKey("a", "t", "body2"));
+    expect(copyKey("a", "t", "body")).not.toBe(copyKey("b", "t", "body"));
+    expect(copyKey("a", "t", "body").length).toBeGreaterThanOrEqual(8);
+    expect(copyKey("a".repeat(500), "x".repeat(5000)).length).toBeLessThanOrEqual(80);
   });
 });

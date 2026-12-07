@@ -189,6 +189,9 @@ const qs = (params: Record<string, string | number | boolean | undefined | null>
   return s ? `?${s}` : "";
 };
 
+/** What the server needs to undo one task of a week roll-over (opaque to the page). */
+export type RollOverUndoItem = Record<string, unknown>;
+
 export const api = {
   today: (day?: string) => request<Today>("GET", `/api/today${qs({ day })}`),
   updateDay: (day: string, changes: Partial<Pick<DailyPlan, "objective" | "capacity_minutes" | "top_priority_ids" | "capacity_mode">>) =>
@@ -231,7 +234,7 @@ export const api = {
   noteTags: () => request<{ tag: string; count: number }[]>("GET", "/api/notes/tags"),
   starNote: (id: string, starred: boolean) => request<Note>(starred ? "PUT" : "DELETE", `/api/notes/${id}/star`),
   note: (id: string) => request<Note>("GET", `/api/notes/${id}`),
-  createNote: (data: Partial<Note> & { copy_label?: string }) => request<Note>("POST", "/api/notes", data),
+  createNote: (data: Partial<Note> & { copy_label?: string; client_key?: string }) => request<Note>("POST", "/api/notes", data),
   noteTitles: () => request<{ id: string; title: string; kind: string; updated_at: string }[]>("GET", "/api/notes/titles"),
   noteConnections: (id: string) => request<NoteConnections>("GET", `/api/notes/${id}/connections`),
   noteGraph: (focus?: string, depth = 1) => request<NoteGraphData>("GET", `/api/notes/graph${focus ? `?note=${encodeURIComponent(focus)}&depth=${depth}` : ""}`),
@@ -279,7 +282,8 @@ export const api = {
   updateWeek: (day: string, changes: Partial<WeeklyPlan> & { complete_review?: boolean }) =>
     request<WeeklyPlan>("PATCH", `/api/weeks/${day}`, changes),
   weekReview: (day: string) => request<WeekReview>("GET", `/api/weeks/${day}/review`),
-  rollOverWeek: (day: string) => request<{ moved: number; kept_times: number; cleared_times: number; past_due: number; spread: number; held?: number; kept_routines?: string[] }>("POST", `/api/weeks/${day}/roll-over`),
+  rollOverWeek: (day: string) => request<{ moved: number; kept_times: number; cleared_times: number; past_due: number; spread: number; held?: number; kept_routines?: string[]; target?: "this_week" | "next_week"; undo?: RollOverUndoItem[] }>("POST", `/api/weeks/${day}/roll-over`),
+  undoRollOverWeek: (items: RollOverUndoItem[]) => request<{ restored: number; skipped: number }>("POST", "/api/weeks/roll-over/undo", { items }),
 
   meetings: (start: string, end: string) => request<Meeting[]>("GET", `/api/meetings${qs({ start, end })}`),
   logCall: (data: { title?: string; people: string[]; topic?: string | null; start_at: string; minutes: number; note?: string; rating?: number | null; kind?: "call" | "meeting" }) =>
@@ -308,8 +312,8 @@ export const api = {
   updateBook: (id: string, changes: Partial<Book>) => request<Book>("PATCH", `/api/books/${id}`, changes),
   deleteBook: (id: string) => request<void>("DELETE", `/api/books/${id}`),
   bookTree: (id: string) => request<{ book: Book; nodes: BookNode[] }>("GET", `/api/books/${id}/tree`),
-  /** `copy_label`: the server numbers the title ("Title (label)", "Title (label 2)"…), so two copies never share one. */
-  createNode: (data: { book_id: string; kind: NodeKind; title?: string; parent_id?: string | null; body?: string; emoji?: string | null; copy_label?: string }) =>
+  /** `copy_label`: the server numbers the title ("Title (label)", "Title (label 2)"…), so two copies never share one. `client_key`: a retry of the same copy returns the first one instead of making another. */
+  createNode: (data: { book_id: string; kind: NodeKind; title?: string; parent_id?: string | null; body?: string; emoji?: string | null; copy_label?: string; client_key?: string }) =>
     request<Page>("POST", "/api/book-nodes", data),
   deletedNodes: () => request<{ id: string; book_id: string; kind: string; title: string; deleted_at: string }[]>("GET", "/api/book-trash"),
   restoreDeletedNode: (id: string) => request<Page>("POST", `/api/book-trash/${id}/restore`),
@@ -334,13 +338,15 @@ export const api = {
   peopleOverview: () => request<PersonRow[]>("GET", "/api/people-overview"),
   addPerson: (name: string, role = "") => request<PersonRow>("POST", "/api/people-overview", { name, role }),
   person: (id: string) => request<PersonDetail>("GET", `/api/people-overview/${id}`),
-  updatePerson: (id: string, changes: { name?: string; role?: string; talking_points?: string }) => request<void>("PATCH", `/api/people-overview/${id}`, changes),
+  updatePerson: (id: string, changes: { name?: string; role?: string; talking_points?: string; base_talking_points?: string }, keepalive = false) =>
+    request<void>("PATCH", `/api/people-overview/${id}`, changes, keepalive),
   deletePerson: (id: string) => request<{ undo: string }>("DELETE", `/api/people/${id}`),
   undoDeletePerson: (token: string) => request<{ id: string; name: string }>("POST", `/api/people/undo-delete/${token}`),
   backups: () => request<BackupStatus>("GET", "/api/backup"),
   backUpNow: (passphrase?: string) => request<BackupStatus & { created: string }>("POST", "/api/backup", { passphrase: passphrase || null }),
   setAutoBackup: (enabled: boolean, keep: number, confirm_prune = false) => request<BackupStatus>("PUT", "/api/backup/auto", { enabled, keep, confirm_prune }),
   deletePreviousCopy: (name: string) => request<BackupStatus>("DELETE", `/api/backup/previous/${encodeURIComponent(name)}`),
+  cleanSafetyBackups: (names: string[]) => request<BackupStatus>("POST", "/api/backup/safety/clean", { confirm: true, names }),
   deleteBackup: (name: string) => request<BackupStatus>("DELETE", `/api/backup/file/${encodeURIComponent(name)}`),
   checkPreviousCopy: (name: string) => request<{ checked_backup: string | null }>("GET", `/api/backup/previous/${encodeURIComponent(name)}/check`),
   putBackPreviousCopy: (name: string) => request<RestoreResult>("POST", `/api/backup/previous/${encodeURIComponent(name)}/put-back`, { confirm: true }),
@@ -464,7 +470,8 @@ export const api = {
   reviews: () => request<Review[]>("GET", "/api/reviews"),
   review: (id: string) => request<Review>("GET", `/api/reviews/${id}`),
   openReview: (kind: ReviewKind, period: string) => request<Review>("POST", "/api/reviews", { kind, period }),
-  updateReview: (id: string, changes: Partial<Pick<Review, ReviewSection | "ai_model" | "ai_template">>) => request<Review>("PATCH", `/api/reviews/${id}`, changes),
+  updateReview: (id: string, changes: Partial<Pick<Review, ReviewSection | "ai_model" | "ai_template">> & { base?: Partial<Record<ReviewSection, string>> }, keepalive = false) =>
+    request<Review>("PATCH", `/api/reviews/${id}`, changes, keepalive),
   refreshReview: (id: string) => request<Review>("POST", `/api/reviews/${id}/refresh`),
   finalizeReview: (id: string, final = true) => request<Review>("POST", `/api/reviews/${id}/finalize?final=${final}`),
   draftReview: (id: string) => request<ReviewDraft>("POST", `/api/reviews/${id}/draft`),

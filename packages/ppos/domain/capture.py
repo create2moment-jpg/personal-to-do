@@ -64,6 +64,7 @@ class ParsedCapture:
     recurrence: Recurrence | None = None  # meetings only
     unparsed: list[str] = field(default_factory=list)  # @tokens a task capture did not understand
     from_completion: bool = False  # a repeating task counted from the day it is finished
+    warnings: list[str] = field(default_factory=list)  # understood, but worth a second look
 
 
 _EST_RE = re.compile(r"^~(?:(\d+)h)?(?:(\d+)m)?$")
@@ -117,9 +118,10 @@ def parse_capture(text: str, today: date, last_workday: int = 4) -> ParsedCaptur
         ):
             day, start, used = phrase
             deadline_word = token[4:] if is_due else token[1:]
-            if deadline_word.lower() in ("eod", "eow") and not is_due:
-                # eod / eow are deadlines (as in the command menu), never a day block: due that day,
-                # planned for today when due today. A time after it is no time block: flagged.
+            if deadline_word.lower() in ("eod", "eow"):
+                # eod / eow (``@eod`` and ``due:eod`` alike) are deadlines, as in the command menu,
+                # never a day block: due that day, planned for today when due today.
+                # A time after it is no time block: flagged.
                 result.due_date = day
                 if day <= today:
                     result.scheduled_date = day
@@ -185,7 +187,10 @@ _EVERY_LEFT_RE = re.compile(
     re.IGNORECASE,
 )
 _BY_EOD_RE = re.compile(r"\bby\s+(?:eod|eow|end\s+of\s+(?:the\s+)?(?:day|week))\b", re.IGNORECASE)
-_AT_TIME_RE = re.compile(r"\bat\s+(?:\d{1,2}:\d{2}|\d{1,2}\s?(?:am|pm))\b", re.IGNORECASE)
+_AT_TIME_RE = re.compile(
+    r"\bat\s+(?:\d{1,2}:\d{2}|\d{1,2}\s?(?:am|pm)|(?:[01]?\d|2[0-3])(?=\s*[.!?,;]?$))\b",
+    re.IGNORECASE,
+)
 _ON_NTH_RE = re.compile(r"\bon\s+the\s+\d{1,2}(?:st|nd|rd|th)\b", re.IGNORECASE)
 _FROM_COMPLETION_RE = re.compile(r"\s*\b(?:from|after)\s+completion\b", re.IGNORECASE)
 

@@ -229,6 +229,8 @@ class TaskService:
         with self._uow() as uow:
             task = _require_task(uow, task_id)
             before = {"status": task.status.value, "scheduled_date": str(task.scheduled_date)}
+            was_unplanned = task.scheduled_date is None
+            before_start = task.timebox_start
             if unschedule:
                 task.schedule(None, now)
             elif scheduled_date is not None:
@@ -245,6 +247,13 @@ class TaskService:
                 if status != TaskStatus.BACKLOG and task.scheduled_date is None:
                     # Planned/active work without a day lands on today.
                     task.scheduled_date = self._clock.today()
+            if (
+                was_unplanned
+                and task.recurrence
+                and task.repeat_anchor is None
+                and task.scheduled_date
+            ):
+                task.repeat_anchor = task.scheduled_date  # first day a routine gets = its phase
             if not isinstance(due_date, _Unset):
                 task.due_date = due_date
             if not isinstance(timebox_start, _Unset):
@@ -253,9 +262,21 @@ class TaskService:
                 task.position = position
             else:
                 task.position = uow.tasks.max_position(task.status, task.scheduled_date) + 1
+            start_before = before_start
             uow.tasks.update(task)
             if spawn:
                 self._spawn_next(uow, task, now, was_scheduled)
+            if not isinstance(timebox_start, _Unset) and task.timebox_start != start_before:
+                uow.audit.record(
+                    "task",
+                    task.id,
+                    "timebox",
+                    details={
+                        "day": str(task.scheduled_date),
+                        "from": start_before,
+                        "to": task.timebox_start,
+                    },
+                )
             uow.audit.record(
                 "task",
                 task.id,

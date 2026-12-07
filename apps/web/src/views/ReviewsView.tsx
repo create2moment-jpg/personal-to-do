@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarRange, Check, ClipboardCopy, FileText, Loader2, Lock, RefreshCw, Info, Sparkles, Trash2, Unlock, XCircle } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { RankBars } from "../components/charts";
 import { ConfirmDialog } from "../components/ConfirmDialog";
@@ -9,6 +9,7 @@ import { api } from "../lib/api";
 import { draftReadyToast } from "../lib/draftToast";
 import { readableBullet } from "../lib/citations";
 import type { DueReview, Review, ReviewDraft, ReviewKind, ReviewSection } from "../lib/types";
+import { useFieldSaver } from "../lib/useFieldSaver";
 import { useUi } from "../lib/ui-store";
 import { cx, formatMinutes, relativeTime } from "../lib/util";
 import { Kpi } from "./WeekView";
@@ -293,7 +294,7 @@ function ReviewDoc({ id }: { id: string }) {
         <SectionEditor key={sec.key} review={r} section={sec} suggestions={draft?.sections[sec.key] ?? []} items={items} onSaved={reload} onUsed={(used) => setDraft((d) => (d ? { ...d, sections: { ...d.sections, [sec.key]: (d.sections[sec.key] ?? []).filter((b) => !used.includes(b)) } } : d))} draftMeta={draft} />
       ))}
       <p className="faint review-foot">
-        <FileText size={13} /> Numbers are computed from your own records only. AI suggestions must cite those records; ones that cite nothing valid are left out, and a number that isn't in what a suggestion cites is marked. Nothing is checked for meaning — read each suggestion against its sources before you use it.
+        <FileText size={13} /> Numbers are computed from your own records only. AI suggestions must cite those records; ones that cite nothing valid are left out, and a number that isn't in what a suggestion cites is marked. The number check is approximate: it catches some invented numbers and misses many. Nothing is checked for meaning — read each suggestion against its sources before you use it.
       </p>
     </div>
   );
@@ -316,7 +317,24 @@ function SectionEditor({
   onUsed: (used: string[]) => void;
   draftMeta: ReviewDraft | null;
 }) {
-  const [text, setText] = useState(review[section.key]);
+  const final = review.status === "final";
+  const carry = useRef<Partial<Review>>({}); // AI bookkeeping that goes with the next save (Use on a suggestion)
+  // Kept on this device until the server has it, sent when the page hides or closes, and never written over text
+  // another tab saved meanwhile (both are kept).
+  const field = useFieldSaver({
+    storageKey: `ppos.review.${review.id}.${section.key}`,
+    label: `${section.label} text`,
+    server: review[section.key],
+    readOnly: final,
+    send: async (v, base, keepalive) => {
+      const extra = carry.current;
+      const next = await api.updateReview(review.id, { [section.key]: v, base: { [section.key]: base }, ...extra }, keepalive);
+      carry.current = {};
+      onSaved(next);
+    },
+    fetchServer: async () => (await api.review(review.id))[section.key],
+  });
+  const text = field.value;
   type Doubt = { text: string; why: string };
   const doubtKey = `ppos.review-doubt.${review.id}.${section.key}`;
   // the doubt stays visible after Use, and after a reload (kept in this browser; dropped once the line is gone from the text)
@@ -339,17 +357,11 @@ function SectionEditor({
       }
       return value;
     });
-  useEffect(() => setText(review[section.key]), [review, section.key]);
-  const final = review.status === "final";
-  const save = async (value: string, extra: Partial<Review> = {}) => {
-    if (value === review[section.key] && !Object.keys(extra).length) return;
-    onSaved(await api.updateReview(review.id, { [section.key]: value, ...extra }));
-  };
   const use = async (bullets: string[]) => {
     const add = bullets.map((b) => `- ${readableBullet(b, draftMeta?.sources ?? items)}`).join("\n"); // codes go stale; keep what they stand for
     const next = text.trim() ? `${text.trim()}\n${add}` : add;
-    setText(next);
-    await save(next, draftMeta ? { ai_model: draftMeta.model, ai_template: draftMeta.template } : {});
+    if (draftMeta) carry.current = { ai_model: draftMeta.model, ai_template: draftMeta.template };
+    await field.setNow(next);
     const carried = bullets.filter((b) => draftMeta?.flags?.[b]).map((b) => ({ text: readableBullet(b, draftMeta?.sources ?? items), why: draftMeta?.flags?.[b] ?? "" }));
     if (carried.length) setFlaggedUsed((prev) => [...prev, ...carried]);
     onUsed(bullets);
@@ -406,8 +418,8 @@ function SectionEditor({
         placeholder={section.placeholder}
         value={text}
         readOnly={final}
-        onChange={(e) => setText(e.target.value)}
-        onBlur={() => void save(text)}
+        onChange={(e) => field.change(e.target.value)}
+        onBlur={() => void field.flush()}
       />
       {flaggedUsed.length > 0 && (
         <div className="review-flag-note" role="note">

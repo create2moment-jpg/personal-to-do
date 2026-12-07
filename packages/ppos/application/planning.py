@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 from ppos.application.meetings import MeetingService
@@ -375,6 +375,9 @@ class WeekRollOver:
     spread: int = 0  # overdue tasks spread over the new week's workdays
     held: int = 0  # kept on their due day (before the new week) instead of passing their deadline
     kept_routines: list[str] = field(default_factory=list)  # slow routines left on their own date
+    target: str = "next_week"  # "this_week" when an old week rolled into the current one
+    # what a server-side Undo needs, per changed task (see WeekService.undo_roll_over)
+    undo: list[dict[str, Any]] = field(default_factory=list)
 
 
 class WeekService:
@@ -572,18 +575,26 @@ class WeekService:
         else:
             # "next week"; an old week rolls into the current one, never another past week
             new_start = max(week_start + timedelta(days=7), monday_of(today))
-        shift = new_start - week_start
-        if shift <= timedelta(0):
+        if new_start <= week_start:
             raise ValidationError("roll-over target must be a later week")
         settings = self._settings.get()
         now = self._clock.now()
         default_minutes = settings.default_task_minutes
+        if to_week_start is None and settings.workdays:
+            # every workday of the target week is already gone (rolling an old week on a weekend):
+            # go to the following week rather than into the past
+            last_workday = max(new_start + timedelta(days=d) for d in settings.workdays)
+            if last_workday < today:
+                new_start += timedelta(days=7)
+        shift = new_start - week_start
+        target = "this_week" if new_start == monday_of(today) else "next_week"
         workdays = [new_start + timedelta(days=d) for d in sorted(settings.workdays)]
         workdays = [d for d in workdays if d >= today] or workdays  # not into days already gone
         # the same capacity a day shows on Today: working hours less the buffer
         capacity = int(settings.work_minutes * (1 - settings.buffer_percent / 100))
         moved = kept = cleared = past_due = spread_n = held = 0
         kept_routines: list[str] = []
+        undo: list[dict[str, Any]] = []
         with self._uow() as uow:
             open_tasks = [
                 t
@@ -597,6 +608,17 @@ class WeekService:
                 if t.status != TaskStatus.DONE
             ]
             ids = {t.id for t in open_tasks}
+            before = {
+                t.id: {
+                    "id": t.id,
+                    "status": t.status.value,
+                    "scheduled_date": t.scheduled_date.isoformat() if t.scheduled_date else None,
+                    "timebox_start": t.timebox_start,
+                    "repeat_anchor": t.repeat_anchor.isoformat() if t.repeat_anchor else None,
+                    "position": t.position,
+                }
+                for t in open_tasks
+            }
             load: dict[date, int] = {d: 0 for d in workdays}
             for t in uow.tasks.find(
                 TaskQuery(
@@ -617,6 +639,7 @@ class WeekService:
                         return False  # already past due: stays where it is, visibly overdue
                     day = t.due_date  # on its due day (it is still ahead), not after it
                 start = t.timebox_start
+                undo.append(dict(before[t.id]))
                 t.schedule(day, now)
                 if start and t.recurrence:
                     t.timebox_start = start
@@ -626,6 +649,7 @@ class WeekService:
                 if t.status == TaskStatus.IN_PROGRESS:
                     t.status = TaskStatus.PLANNED
                 uow.tasks.update(t)
+                undo[-1]["stamp"] = t.updated_at.astimezone(timezone.utc).isoformat()
                 if day in load:
                     load[day] += t.estimate_minutes or default_minutes
                 if day < new_start:
@@ -640,7 +664,9 @@ class WeekService:
                     if t.scheduled_date is not None and is_short_routine(t.recurrence):
                         try:
                             occ = occurrence_on_or_after(
-                                t.recurrence, t.repeat_anchor or t.scheduled_date, new_start
+                                t.recurrence,
+                                t.repeat_anchor or t.scheduled_date,
+                                max(new_start, today),
                             )
                             t.repeat_anchor = occ  # the rule's own date for this copy
                             lands(t, occ)
@@ -659,7 +685,53 @@ class WeekService:
                 if lands(t, day):
                     spread_n += 1
             uow.commit()
-        return WeekRollOver(moved, kept, cleared, past_due, spread_n, held, kept_routines)
+        return WeekRollOver(
+            moved, kept, cleared, past_due, spread_n, held, kept_routines, target, undo
+        )
+
+    def undo_roll_over(self, items: Sequence[Mapping[str, Any]]) -> tuple[int, int]:
+        """Put tasks back as ``roll_over_week`` found them (day, state, start time, position and a
+        routine's own repeat date). A task changed since the roll-over (its ``stamp`` no longer
+        matches) is left alone, so a late Undo never reopens or re-plans later work.
+        Returns ``(restored, skipped)``."""
+        now = self._clock.now()
+        restored = skipped = 0
+        with self._uow() as uow:
+            for item in items:
+                task = uow.tasks.get(str(item.get("id")))
+                if task is None or task.deleted_at is not None:
+                    skipped += 1
+                    continue
+                try:
+                    stamp = datetime.fromisoformat(str(item.get("stamp")))
+                    status = TaskStatus(item["status"])
+                    day = (
+                        date.fromisoformat(item["scheduled_date"])
+                        if item.get("scheduled_date")
+                        else None
+                    )
+                    anchor = (
+                        date.fromisoformat(item["repeat_anchor"])
+                        if item.get("repeat_anchor")
+                        else None
+                    )
+                except (KeyError, ValueError, TypeError):
+                    raise ValidationError(
+                        "this roll-over cannot be undone: unreadable record"
+                    ) from None
+                if task.updated_at.astimezone(timezone.utc) != stamp.astimezone(timezone.utc):
+                    skipped += 1
+                    continue
+                task.status = status
+                task.scheduled_date = day
+                task.timebox_start = item.get("timebox_start") if day else None
+                task.repeat_anchor = anchor
+                task.position = float(item.get("position") or 0.0)
+                task.updated_at = now
+                uow.tasks.update(task)
+                restored += 1
+            uow.commit()
+        return restored, skipped
 
     def _sprint_for(self, start: date, end: date) -> Sprint | None:
         sprints = [s for s in self._sprints.find() if s.status != SprintStatus.COMPLETED]

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addGone, clearGone, loadGone } from "./boardGone";
+import { addGone, clearGone, loadGone, sweepGone } from "./boardGone";
 import type { BoardItem } from "./board";
 
 const mem = (): Storage => {
@@ -26,5 +26,28 @@ describe("items deleted elsewhere but edited here", () => {
     expect(loadGone("b1", 1000 + 31 * 24 * 3600 * 1000, s)).toEqual([]);
     s.setItem("ppos-board-gone:b1", "{not json");
     expect(loadGone("b1", 1, s)).toEqual([]);
+  });
+});
+
+describe("stash housekeeping", () => {
+  const full = (): Storage => {
+    const m = new Map<string, string>();
+    return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => void m.set(k, v), removeItem: (k) => void m.delete(k), clear: () => m.clear(), key: (n) => [...m.keys()][n] ?? null, get length() { return m.size; } } as Storage;
+  };
+  it("removes the stash of boards that are gone and entries older than 30 days, and nothing else", () => {
+    const s = full();
+    const day = 24 * 3600 * 1000;
+    addGone("live", [item("a", "x")], 1000, s);
+    addGone("deleted", [item("b", "y")], 1000, s);
+    addGone("old", [item("c", "z")], 1000, s);
+    s.setItem("other", "keep");
+    expect(sweepGone(new Set(["live", "old"]), 1000 + 31 * day, s)).toBe(3);
+    expect(loadGone("deleted", 1000, s)).toEqual([]);
+    expect(s.getItem("ppos-board-gone:deleted")).toBeNull();
+    expect(s.getItem("ppos-board-gone:old")).toBeNull();
+    expect(s.getItem("other")).toBe("keep");
+    addGone("live", [item("a", "x")], 5000, s);
+    expect(sweepGone(new Set(["live"]), 6000, s)).toBe(0);
+    expect(loadGone("live", 6000, s).map((i) => i.id)).toEqual(["a"]);
   });
 });

@@ -127,6 +127,10 @@ describe("NoteSaver", () => {
   it("explains errors in plain words", () => {
     expect(describeSaveError(new TypeError("Failed to fetch")).message).toMatch(/Couldn.t reach Personal OS/);
     expect(describeSaveError(new Err(422, "note body is too large")).message).toMatch(/2 MB/);
+    // any other refusal is said out loud and never retried by itself (it would be refused again)
+    const refused = describeSaveError(new Err(422, "String should have at most 300 characters"));
+    expect(refused.retry).toBe(false);
+    expect(refused.message).toMatch(/refused.*at most 300 characters.*kept here/);
     expect(describeSaveError(new Err(409)).conflict).toBe(true);
   });
 

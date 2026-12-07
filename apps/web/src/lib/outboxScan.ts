@@ -6,6 +6,8 @@ export interface WaitingText {
   kind: "note" | "page";
   /** The title typed with the text, if any. */
   title?: string;
+  /** The title the note or page had when the text was kept (names it after it has been purged). */
+  label?: string;
   /** The text itself (what was typed and not stored). */
   body?: string;
   /** The storage keys that hold it (every tab's entry for this note or page). */
@@ -75,7 +77,7 @@ export function waitingOutboxes(now = Date.now()): WaitingText[] {
       const owner = dot < 0 ? "legacy" : rest.slice(dot + 1);
       const beat = Number(ls.getItem(LIVE + owner) ?? 0);
       if (owner !== "legacy" && now - beat < Math.max(LEASE_MS, HEARTBEAT_MS * 2)) continue; // a live tab holds its text itself
-      let entry: { pending?: Record<string, unknown> } | null = null;
+      let entry: { pending?: Record<string, unknown>; label?: unknown } | null = null;
       try {
         entry = JSON.parse(ls.getItem(key) ?? "null");
       } catch {
@@ -91,6 +93,7 @@ export function waitingOutboxes(now = Date.now()): WaitingText[] {
         id: bare,
         kind,
         title: pending.title ?? prior?.title,
+        label: typeof entry?.label === "string" && entry.label.trim() ? entry.label : prior?.label,
         body: pending.body ?? prior?.body,
         keys: [...(prior?.keys ?? []), key],
         entries: [...(prior?.entries ?? []), { key, title: pending.title, body: pending.body }],

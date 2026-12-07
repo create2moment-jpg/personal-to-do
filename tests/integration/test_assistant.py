@@ -537,6 +537,9 @@ def test_today_and_past_weekday_questions_retrieve_that_days_meetings(c: Contain
     assert time_window("what did I have on friday", mon)[:2] == (date(2026, 12, 4),) * 2
     assert time_window("what did I have on monday", mon)[:2] == (mon,) * 2
     assert time_window("what do I have on friday", mon)[:2] == (date(2026, 12, 11),) * 2
+    assert time_window("what was scheduled for friday", mon)[:2] == (date(2026, 12, 4),) * 2
+    assert time_window("which meetings were planned on friday", mon)[:2] == (date(2026, 12, 4),) * 2
+    assert time_window("what is scheduled for friday", mon)[:2] == (date(2026, 12, 11),) * 2
 
 
 def test_ai_capture_warning_names_what_to_write(
@@ -553,3 +556,31 @@ def test_ai_capture_warning_names_what_to_write(
     monkeypatch.setattr(container.assistant, "capture_line", lambda text: ("Call Ana", "fake"))
     out = client.post("/api/capture/ai", json={"text": "call Ana tomorrow at 3pm"}).json()
     assert "lost it" in out["warning"]
+
+
+def test_rewrite_changes_flag_currency_weekday_before_after_and_hedge_changes() -> None:
+    from ppos.application.assistant import rewrite_changes
+
+    src = (
+        "The plumber quoted €900. Ines thinks the tiles will cost about €640. "
+        "We must not order the worktop before Friday."
+    )
+    assert rewrite_changes(src, src, "grammar") == []
+    same = src.replace("thinks", "think").replace("€900", "900 euros")  # inflection and € -> euros
+    assert not any(
+        k in n for n in rewrite_changes(src, same, "grammar") for k in ("currency", "sure or exact")
+    )
+    assert any(
+        "currency" in n for n in rewrite_changes(src, src.replace("€900", "$900"), "grammar")
+    )
+    assert any(
+        "weekday" in n for n in rewrite_changes(src, src.replace("Friday", "Thursday"), "grammar")
+    )
+    assert any(
+        "before / after" in n
+        for n in rewrite_changes(src, src.replace("before", "after"), "grammar")
+    )
+    notes = rewrite_changes(
+        src, src.replace("about", "exactly").replace("thinks", "knows"), "grammar"
+    )
+    assert any("how sure or exact" in n for n in notes)

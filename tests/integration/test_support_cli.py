@@ -148,3 +148,64 @@ def test_pair_list_shows_when_a_browser_was_last_seen(
     assert devices.check(key)
     assert main(["--data-dir", data, "pair", "--list"]) == 0
     assert "last seen 20" in capsys.readouterr().out  # an ISO date
+
+
+def test_doctor_says_what_to_do_when_migrations_are_pending(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """After an upgrade the data is behind: doctor names the next step instead of just counting."""
+    data = _data(tmp_path)
+    from ppos.bootstrap import build_container
+    from ppos.infrastructure.config import Settings
+
+    build_container(Settings(local_data_dir=Path(data))).tasks.create("kept across the upgrade")
+    capsys.readouterr()
+    assert main(["--data-dir", data, "doctor"]) == 0
+    assert "NEXT STEP" not in capsys.readouterr().out  # up to date: nothing to do
+    assert main(["--data-dir", data, "migrate", "down", "--yes", "--steps", "1"]) == 0
+    capsys.readouterr()
+    assert main(["--data-dir", data, "doctor"]) == 0
+    out = capsys.readouterr().out
+    assert "1 pending" in out
+    assert "NEXT STEP" in out and "migrate up" in out and data in out
+
+
+def test_pair_label_has_no_control_characters(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from ppos.infrastructure.pairing import clean_label
+
+    assert clean_label("  QA   <b>laptop</b> \x1b[31mred\x07\u202e!") == "QA <b>laptop</b> [31mred!"
+    data = _data(tmp_path)
+    from ppos.infrastructure.config import Settings
+
+    assert main(["--data-dir", data, "pair", "--label", "work\x1b[2J\nlaptop"]) == 0
+    code = capsys.readouterr().out.split("?pair=")[1].split()[0]
+    from ppos.infrastructure.pairing import redeem_pairing
+
+    settings = Settings(local_data_dir=Path(data))
+    label = redeem_pairing(settings, code)
+    assert label == "work[2J laptop"
+    Devices(settings).register(label=label)
+    assert main(["--data-dir", data, "pair", "--list"]) == 0
+    listed = capsys.readouterr().out
+    assert "\x1b" not in listed and "work[2J laptop" in listed
+
+
+def test_installer_quotes_the_paths_it_prints_and_spots_pending_migrations() -> None:
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "ppos_install", Path(__file__).parents[2] / "scripts" / "install.py"
+    )
+    assert spec and spec.loader
+    install = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(install)
+    if install.WINDOWS:
+        assert install.quote(r"C:\Users\Jane Doe\data") == r'"C:\Users\Jane Doe\data"'
+    else:
+        assert install.quote("/home/Jane Doe/data") == "'/home/Jane Doe/data'"
+        assert install.quote("/home/jane/data") == "/home/jane/data"
+    assert install.has_pending_migrations("schema:         v34, 2 pending\n")
+    assert not install.has_pending_migrations("schema:         v36, 0 pending\n")
+    assert not install.has_pending_migrations("database:       not created yet")

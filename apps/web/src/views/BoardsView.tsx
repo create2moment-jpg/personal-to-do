@@ -55,11 +55,11 @@ import { toast } from "sonner";
 import { EmptyState } from "../components/primitives";
 import { ApiError, api } from "../lib/api";
 import { ensureUnlocked, onUnlocked, requestUnlock } from "../lib/lock";
-import { MAX_TEXT, clampItem, simplifyStroke, type BoardItem, type BoardMeta, type CardRef, DEFAULT_SIZE, PALETTE, align, bounds, distribute, isPinned, place, tidy, center, edgePoint, fill, inside, newId, snap, strokeToItem, findItems, fitBox, slideArea, slides, PIN, commentAnchor, addKanbanColumn, addMindNode, cardsIn, isKanbanColumn, kanbanDrop, mindMapLayout, newKanban, visibleBox, commentsOf, isBox, isVotable, itemText, formatTable, parseTable, resizedTable, tableFromPaste, openComments, totalVotes, votesOf } from "../lib/board";
+import { MAX_TEXT, clampItem, clampPlace, clampView, refusedWhy, simplifyStroke, type BoardItem, type BoardMeta, type CardRef, DEFAULT_SIZE, PALETTE, align, bounds, distribute, isPinned, place, tidy, center, edgePoint, fill, inside, newId, snap, strokeToItem, findItems, fitBox, slideArea, slides, PIN, commentAnchor, addKanbanColumn, addMindNode, cardsIn, isKanbanColumn, kanbanDrop, mindMapLayout, newKanban, visibleBox, commentsOf, isBox, isVotable, itemText, formatTable, parseTable, resizedTable, tableFromPaste, openComments, totalVotes, votesOf } from "../lib/board";
 import { type CellMove, type CellPos, TableBody } from "../components/boardTable";
 import { CommentPin, CommentPopover, CommentsPanel, VoteBadge, VoteBanner } from "../components/boardComments";
 import { BoardSync, CHUNK, claimOutboxes, claimTabId, conflictCopy, patchOf, releaseOutboxes, replayAll, saveOutbox, takeLease, type ConflictPair, type SaveStatus, type SendError } from "../lib/boardSync";
-import { addGone, clearGone, loadGone } from "../lib/boardGone";
+import { addGone, clearGone, loadGone, sweepGone } from "../lib/boardGone";
 import { History, applyStep, diffStep, geometryStep } from "../lib/boardHistory";
 import { focusable, itemLabel, neighbour, stepStop, stopLabel, type Dir } from "../lib/boardKeys";
 import { registerUnsaved } from "../lib/unsaved";
@@ -97,7 +97,12 @@ export function BoardsView({ boardId }: { boardId?: string }) {
 function BoardList() {
   const ui = useUi();
   const qc = useQueryClient();
-  const { data: boards = [] } = useQuery({ queryKey: ["boards"], queryFn: api.boards });
+  const { data: boardsData } = useQuery({ queryKey: ["boards"], queryFn: api.boards });
+  const boards = boardsData ?? [];
+  // what was kept for boards that are gone (and anything older than 30 days) is removed once the server's list is known
+  useEffect(() => {
+    if (boardsData) sweepGone(new Set([...boardsData.map((b) => b.id), ...deleting.keys()]));
+  }, [boardsData]);
   const { data: templates = {} } = useQuery({ queryKey: ["board-templates"], queryFn: api.boardTemplates, staleTime: Infinity });
   const create = async (template: string) => {
     // a blank board gets a name that looks like a name ("Untitled board 3"), selected so typing replaces it
@@ -203,6 +208,7 @@ function deleteBoardWithUndo(qc: QueryClient, id: string, title: string) {
     setTimeout(() => {
       api
         .deleteBoard(id)
+        .then(() => clearGone(id)) // what was kept for it ("deleted elsewhere") has nowhere to go
         .catch((e: Error) => toast.error(`Could not delete the board: ${e.message}`))
         .finally(() => {
           deleting.delete(id);
@@ -250,7 +256,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
   const [meta, setMeta] = useState<BoardMeta | null>(null);
   const [items, setItems] = useState<BoardItem[]>([]);
   const [refs, setRefs] = useState<Record<string, CardRef>>({});
-  const [vp, setVp] = useState({ x: 120, y: 120, zoom: 1 });
+  const [vp, setVpRaw] = useState({ x: 120, y: 120, zoom: 1 });
   const [tool, setTool] = useState<Tool>("select");
   const [sel, setSelState] = useState<Set<string>>(new Set());
   /** The selection as of this very moment: a key pressed before the next paint (Delete right after a click) must see it. */
@@ -302,7 +308,11 @@ function BoardCanvas({ boardId }: { boardId: string }) {
       toast.dismiss("board-save-failed");
     };
   }, []);
-  const restoreRef = useRef<(list: BoardItem[]) => void>(() => undefined);
+  const restoreRef = useRef<(list: BoardItem[]) => Promise<void>>(async () => undefined);
+  const commitRef = useRef<(next: BoardItem[]) => void>(() => undefined);
+  /** Restored text whose save the server has not confirmed yet: stashed id -> the items that carry it. The stash is cleared when they are saved. */
+  const pendingGone = useRef(new Map<string, { ids: string[]; title: string; msg: string }>());
+  const confirmGoneRef = useRef<() => void>(() => undefined);
   const keepBothRef = useRef<(pairs: ConflictPair[], why?: "live" | "replay") => void>(() => undefined);
   const goneRef = useRef<(list: BoardItem[]) => void>(() => undefined);
   const offerGoneRef = useRef<() => void>(() => undefined);
@@ -350,6 +360,8 @@ function BoardCanvas({ boardId }: { boardId: string }) {
   const [exportOpen, setExportOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [screen, setScreen] = useState({ w: 800, h: 600 });
+  /** The view never leaves the board's limits (±1,000,000): what is placed in the middle of it must be something the server accepts. */
+  const setVp = (v: { x: number; y: number; zoom: number }) => setVpRaw(clampView(v, screen.w, screen.h));
   const savedVp = useRef<{ x: number; y: number; zoom: number } | null>(null);
   const presentingRef = useRef(presenting);
   presentingRef.current = presenting;
@@ -529,6 +541,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
         status: (st) => {
           setSaveState(st);
           if (st === "saved") {
+            confirmGoneRef.current();
             // only the screen that currently owns this board may clear its outbox (an older one may finish late)
             if (activeSyncs.get(boardId) === s) {
               saveOutbox(boardId, null);
@@ -557,7 +570,19 @@ function BoardCanvas({ boardId }: { boardId: string }) {
           setItems(next);
         },
         gone: (list) => goneRef.current(list),
-        rejected: (list) => toast.error(`${list.length} item${list.length === 1 ? " was" : "s were"} not saved`, { description: list[0]!.reason, duration: 15_000 }),
+        rejected: (list) => {
+          // an item beyond the board's limits keeps its text: it is placed at the edge and saved again
+          const far = new Set(list.filter((r) => /out of range/.test(r.reason)).map((r) => r.id));
+          const cur = itemsRef.current;
+          const fixed = cur.map((i) => (far.has(i.id) ? clampPlace(i) : i));
+          if (fixed.some((i, n) => i !== cur[n])) {
+            commitRef.current(fixed);
+            const rest = list.filter((r) => !far.has(r.id));
+            if (!rest.length) return;
+            list = rest;
+          }
+          toast.error(`${list.length} item${list.length === 1 ? " was" : "s were"} not saved`, { description: refusedWhy(list[0]!.reason), duration: 15_000 });
+        },
         failed: (e: SendError) => {
           if (e.status === 423) return; // the unlock dialog is already open
           if (e.status === 404) return setBoardGone(true); // deleted elsewhere: nothing to retry
@@ -710,6 +735,15 @@ function BoardCanvas({ boardId }: { boardId: string }) {
         cut++;
         return clampItem(i).item;
       });
+      // the server refuses a position beyond the board's limits: an item put there (a very far view, a long drag) is placed at the edge
+      let moved = 0;
+      next = next.map((i) => {
+        if (prevById.get(i.id) === i) return i;
+        const c = clampPlace(i);
+        if (c !== i) moved++;
+        return c;
+      });
+      if (moved) toast("Moved back onto the board", { id: "board-far", description: `${moved === 1 ? "That item was" : `${moved} items were`} too far from the rest of the board, so ${moved === 1 ? "it was" : "they were"} placed at its edge.` });
       if (cut) toast.warning("Text shortened", { description: `Items can hold ${MAX_TEXT.toLocaleString()} characters; the rest was cut off.` });
       const nextIds = new Set(next.map((i) => i.id));
       for (const i of next) if (prevById.get(i.id) !== i) sync.up.add(i.id);
@@ -727,6 +761,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
     },
     [flush, sync],
   );
+  commitRef.current = (next) => commit(next);
   const update = (ids: Set<string> | string[], patch: Partial<BoardItem> | ((i: BoardItem) => Partial<BoardItem>)) => {
     const set = new Set(ids);
     commit(itemsRef.current.map((i) => (set.has(i.id) ? { ...i, ...(typeof patch === "function" ? patch(i) : patch) } : i)));
@@ -817,28 +852,153 @@ function BoardCanvas({ boardId }: { boardId: string }) {
     }
     const all = loadGone(boardId);
     const shown = all.length ? all : list;
+    if (!fresh) announce(`${shown.length === 1 ? "An item" : `${shown.length} items`} you edited here before ${shown.length === 1 ? "was" : "were"} deleted on another tab or device. Choose Restore or Discard. Leaving the board keeps ${shown.length === 1 ? "it" : "them"} for later.`);
     toast.dismiss(`board-gone-${boardId}`);
     boardToasts.current.add(`board-gone-${boardId}`);
     toast(shown.length === 1 ? "This item was deleted on another tab or device" : `${shown.length} items were deleted on another tab or device`, {
       id: `board-gone-${boardId}`,
-      description: "Your last change to it was not kept. Restore it to bring it back as you had it, or discard it.",
+      description: "Your last change to it was not kept. Restore it to bring it back as you had it, or discard it. Leaving the board keeps it for later.",
       duration: Infinity,
+      closeButton: false, // no way to dismiss it without choosing
       action: {
         label: "Restore",
         onClick: () => {
-          restoreRef.current(shown);
-          clearGone(boardId, shown.map((i) => i.id));
+          toast.dismiss(`board-gone-${boardId}`);
+          void restoreRef.current(shown);
         },
       },
-      cancel: { label: "Discard", onClick: () => clearGone(boardId, shown.map((i) => i.id)) },
+      cancel: {
+        label: "Discard",
+        onClick: () => {
+          toast.dismiss(`board-gone-${boardId}`);
+          clearGone(boardId, shown.map((i) => i.id));
+          for (const i of shown) pendingGone.current.delete(i.id);
+        },
+      },
     });
   };
   goneRef.current = (list) => offerGone(list, true);
   offerGoneRef.current = () => offerGone(loadGone(boardId), false);
-  restoreRef.current = (list) => {
-    const have = new Set(itemsRef.current.map((i) => i.id));
-    const back = list.filter((i) => !have.has(i.id)).map(({ updated_at: _rev, ...i }) => i as BoardItem);
-    if (back.length) commit([...itemsRef.current, ...back]);
+  /** Restore what the "deleted elsewhere" toast offered. Nothing typed is lost: an item that is back already (another device undid the delete,
+   *  or restored it first) keeps this tab's text in a copy next to it; a comment or arrow whose item is gone too becomes a note of its own.
+   *  The stash is cleared only for what the server has confirmed. */
+  restoreRef.current = async (list) => {
+    // what the server holds right now decides what is "back already" and which anchors still exist (this tab may not have polled yet)
+    let server: Map<string, BoardItem>;
+    try {
+      server = new Map((await api.board(boardId)).items.map((i) => [i.id, i]));
+    } catch {
+      toast.error("Could not check the board", { id: "board-restore-failed", description: "Your text is still kept in this browser. Choose Restore again when the connection is back.", duration: 15_000 });
+      offerGoneRef.current();
+      return;
+    }
+    const stashIds = new Set(list.map((i) => i.id));
+    // an item still on this screen that the server no longer holds is a stale copy: the stashed one replaces it
+    const cur = itemsRef.current.filter((i) => !stashIds.has(i.id) || server.has(i.id));
+    const byId = new Map(cur.map((i) => [i.id, i]));
+    for (const [id, i] of server) if (!byId.has(id)) byId.set(id, i);
+    // an anchor counts only if the server holds it, or it is new here and still to be saved (an older copy on this screen was deleted elsewhere)
+    const present = new Set([...byId.keys()].filter((id) => server.has(id) || !sync.baseOf(id)));
+    const rank = (i: BoardItem) => (i.kind === "connector" ? 1 : i.kind === "comment" ? 2 : 0);
+    let z = Math.max(0, ...cur.map((i) => i.z)) + 1;
+    const view = { x: (screen.w / 2 - vp.x) / vp.zoom, y: (screen.h / 2 - vp.y) / vp.zoom };
+    const add: BoardItem[] = [];
+    const carried = new Map<string, string[]>(); // stashed id -> the ids on the board that now hold its text
+    let back = 0;
+    let already = 0;
+    let copies = 0;
+    let notes = 0;
+    for (const stashed of [...list].sort((a, b) => rank(a) - rank(b))) {
+      const { updated_at: _rev, ...mine } = stashed;
+      const typed = mine.text.trim().length > 0;
+      const earlier = pendingGone.current.get(mine.id);
+      if (earlier && earlier.ids.every((id) => itemsRef.current.some((i) => i.id === id))) {
+        carried.set(mine.id, earlier.ids); // restored a moment ago and still being saved: never a second copy
+        continue;
+      }
+      const now = server.get(mine.id) ?? add.find((a) => a.id === mine.id);
+      if (now) {
+        // it is back already (an undo elsewhere, or another Restore): this tab's words must not be thrown away
+        if (!typed || now.text === mine.text) {
+          already++;
+          carried.set(mine.id, []); // the server holds it
+          continue;
+        }
+        const keep = keepersOf({ mine: mine as BoardItem, theirs: now, fields: ["text"] }, new Map([...byId, ...add.map((a) => [a.id, a] as const)]), z++);
+        if (!keep.length) {
+          // an arrow whose ends are gone has nowhere to put a label: it becomes a note
+          notes++;
+          const [w, h] = DEFAULT_SIZE.text;
+          const note: BoardItem = { ...(mine as BoardItem), id: newId(), kind: "text", x: snap(view.x - w / 2 + 24 * notes, true), y: snap(view.y - h / 2 + 24 * notes, true), w, h, z: z++, color: null, style: {}, from_id: null, to_id: null };
+          add.push(note);
+          carried.set(mine.id, [note.id]);
+          continue;
+        }
+        add.push(...keep);
+        copies++;
+        carried.set(mine.id, keep.map((k) => k.id));
+        continue;
+      }
+      const orphan = (mine.kind === "comment" && !!mine.to_id && !present.has(mine.to_id)) || (mine.kind === "connector" && !(present.has(mine.from_id ?? "") && present.has(mine.to_id ?? "")));
+      if (orphan) {
+        // the item it hung on is gone too: what was typed becomes a note of its own, in the middle of the view
+        if (!typed) {
+          carried.set(mine.id, []);
+          continue;
+        }
+        notes++;
+        const kind = mine.kind === "comment" ? "sticky" : "text";
+        const [w, h] = DEFAULT_SIZE[kind];
+        const note: BoardItem = { ...(mine as BoardItem), id: newId(), kind, x: snap(view.x - w / 2 + 24 * notes, true), y: snap(view.y - h / 2 + 24 * notes, true), w, h, z: z++, color: kind === "sticky" ? "yellow" : null, style: {}, from_id: null, to_id: null };
+        add.push(note);
+        carried.set(mine.id, [note.id]);
+        continue;
+      }
+      add.push(mine as BoardItem);
+      present.add(mine.id);
+      carried.set(mine.id, [mine.id]);
+      back++;
+    }
+    if (add.length || cur.length !== itemsRef.current.length) commitRef.current([...cur, ...add]);
+    await settle();
+    const parts: string[] = [];
+    if (back) parts.push(back === 1 ? "It is back as you had it." : `${back} items are back as you had them.`);
+    if (already) parts.push(already === 1 ? "It had already been brought back elsewhere, with the same text." : `${already} had already been brought back elsewhere.`);
+    if (copies) parts.push(`It was already back with other text, so what you typed is kept in ${copies === 1 ? "a copy" : "copies"} next to it.`);
+    if (notes) parts.push(`${notes === 1 ? "The item it was attached to is gone too, so your text is now a note" : `${notes} items were attached to something that is gone too, so your text is now in notes`} in the middle of the view.`);
+    const title = copies || notes ? "Restored, with your text kept" : already && !back ? "Already restored" : back === 1 ? "Item restored" : "Items restored";
+    const msg = parts.join(" ") || "Nothing needed restoring.";
+    // only what the server now holds may leave the stash; the rest stays until a later save confirms it
+    for (const [id, ids] of carried) if (ids.length) pendingGone.current.set(id, { ids, title, msg });
+    const stillOpen = carriedStillPending(carried);
+    clearGone(boardId, [...carried.keys()].filter((id) => !stillOpen.includes(id)));
+    for (const id of carried.keys()) if (!stillOpen.includes(id)) pendingGone.current.delete(id);
+    if (stillOpen.length) {
+      toast.error("Not saved yet", { id: "board-restore-failed", description: "What you typed is kept in this browser and is sent again automatically. It stays on offer until the board has saved it.", duration: 15_000 });
+      offerGoneRef.current();
+      return;
+    }
+    say(title, { description: msg, duration: 12_000 });
+    announce(msg);
+  };
+  /** Stashed ids whose carrying items the server does not hold yet. */
+  const carriedStillPending = (carried: Map<string, string[]>) => {
+    const held = (id: string) => itemsRef.current.some((i) => i.id === id) && !!sync.baseOf(id);
+    return [...carried].filter(([, ids]) => !ids.every(held)).map(([id]) => id);
+  };
+  confirmGoneRef.current = () => {
+    // a restore whose save had failed: now that the board has saved, release what the server holds
+    const pend = pendingGone.current;
+    if (!pend.size) return;
+    const open = new Set(carriedStillPending(new Map([...pend].map(([id, v]) => [id, v.ids]))));
+    const done = [...pend].filter(([id]) => !open.has(id));
+    if (!done.length) return;
+    clearGone(boardId, done.map(([id]) => id));
+    for (const [id] of done) pend.delete(id);
+    if (!pend.size) toast.dismiss(`board-gone-${boardId}`);
+    toast.dismiss("board-restore-failed");
+    say(done[0]![1].title, { description: done[0]![1].msg, duration: 12_000 });
+    announce(done[0]![1].msg);
   };
   keptRef.current = (list) => {
     // deleted here, but another tab saved the item after this one last saw it (or put an arrow or comment on it): it stays, as the other tab left it

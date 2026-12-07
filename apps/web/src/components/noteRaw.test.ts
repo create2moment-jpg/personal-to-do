@@ -193,6 +193,7 @@ describe("the preview, Edit source and Convert", () => {
     expect(dom.querySelector(".raw-md-preview table")).not.toBeNull();
     const [edit, convert] = [...dom.querySelectorAll<HTMLButtonElement>(".raw-md-btn")];
     expect(edit!.textContent).toBe("Edit source");
+    expect(edit!.hasAttribute("aria-pressed")).toBe(false); // the label says the state: not also "pressed"
     expect(convert!.textContent).toBe("Convert to rich text");
     edit!.click();
     expect(ta.hidden).toBe(false);

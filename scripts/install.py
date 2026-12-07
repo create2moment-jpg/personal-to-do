@@ -20,6 +20,8 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -46,6 +48,20 @@ def run(args: list[str], cwd: Path = ROOT) -> None:
     result = subprocess.run(args, cwd=cwd, check=False)  # noqa: S603 - fixed commands
     if result.returncode != 0:
         fail(f"command failed: {' '.join(args)}")
+
+
+def quote(path: object) -> str:
+    """A path as it must be typed in a shell: quoted when it holds spaces or special characters."""
+    text = str(path)
+    if WINDOWS:
+        return f'"{text}"' if re.search(r'[\s&()^%!;,=\'"]', text) else text
+    return shlex.quote(text)
+
+
+def has_pending_migrations(output: str) -> bool:
+    """`ppos doctor` of an older database prints "schema: v34, 2 pending"."""
+    m = re.search(r"schema:\s+v(\d+), (\d+) pending", output)
+    return bool(m and int(m.group(1)) > 0 and int(m.group(2)) > 0)
 
 
 def venv_bin(venv_dir: Path, name: str) -> Path:
@@ -149,17 +165,30 @@ def main() -> None:
     wrote_env = False if a.no_env else write_env(data_dir)
     kept_env = not a.no_env and not wrote_env
     ppos = venv_bin(a.venv, "ppos")
-    run([str(ppos), *([] if kept_env else ["--data-dir", str(data_dir)]), "doctor"])
+    doctor = [str(ppos), *([] if kept_env else ["--data-dir", str(data_dir)]), "doctor"]
+    checked = subprocess.run(  # noqa: S603 - fixed command
+        doctor, cwd=ROOT, check=False, stdout=subprocess.PIPE, text=True, errors="replace"
+    )
+    print(checked.stdout, end="", flush=True)
+    if checked.returncode != 0:
+        fail(f"command failed: {' '.join(doctor)}")
+    behind = has_pending_migrations(checked.stdout)
     demo_dir = Path.home() / "PersonalProductivityDemo"
     if a.demo:
         say(f"Creating a demo workspace in {demo_dir}")
         subprocess.run([str(ppos), "--data-dir", str(demo_dir), "demo"], check=False)  # noqa: S603
 
     # --no-env does not save the data folder, so every command it prints must name it
-    cmd = f"{ppos} --data-dir {data_dir}" if a.no_env else str(ppos)
+    cmd = f"{quote(ppos)} --data-dir {quote(data_dir)}" if a.no_env else quote(ppos)
+    first = (
+        f"\n  First:             {cmd} migrate up"
+        "    (your data is from an older version; this updates it, after a backup)"
+        if behind
+        else ""
+    )
     print(f"""
 ✓ Personal OS is installed.
-
+{first}
   Start it:          {cmd} serve
   It opens your browser by itself, already signed in through a one-time pairing link
   (`{cmd} pair` makes another link for a second browser or device).
@@ -169,7 +198,7 @@ def main() -> None:
   Local AI (optional): Settings → Local AI, e.g. http://127.0.0.1:8080/v1
   Encrypted backup:    {cmd} backup --encrypt""")
     if a.demo:
-        print(f"  Demo workspace:      {ppos} --data-dir {demo_dir} serve")
+        print(f"  Demo workspace:      {quote(ppos)} --data-dir {quote(demo_dir)} serve")
 
 
 if __name__ == "__main__":

@@ -1,6 +1,17 @@
 import { expect, type Page, test } from "@playwright/test";
 
+// The app's service worker would take over this page's requests, and page.route cannot see those: keep it out of these tests.
+test.use({ serviceWorkers: "block" });
+
 // Planning/tasks fixes (review A). Titles are unique per run: the specs share one demo server.
+
+const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+/** The accessible name of a Week day column: "Monday 7 December". */
+const dayLabel = (iso: string) => {
+  const d = new Date(`${iso}T12:00:00Z`);
+  return `${DAY_NAMES[d.getUTCDay()]} ${d.getUTCDate()} ${MONTH_NAMES[d.getUTCMonth()]}`;
+};
 
 const uid = () => Math.random().toString(36).slice(2, 8);
 
@@ -427,7 +438,7 @@ test("NEW-3 Week shows due markers per day, and the weekly review lists missed d
   const day = await workspaceToday(page);
   const t = await makeTask(page, `Contract sign-off ${uid()}`, { due_date: day, priority: 1 });
   await open(page, "week");
-  const col = page.getByRole("region", { name: `Day ${day}` });
+  const col = page.getByRole("region", { name: dayLabel(day) });
   await expect(col.locator(".wd-due", { hasText: t.title })).toBeVisible();
   await page.getByRole("tab", { name: "Weekly review" }).click();
   const missed = page.getByRole("region", { name: "Missed deadlines" });
@@ -456,7 +467,7 @@ test("Week backlog tray: drag backlog work onto a day", async ({ page }) => {
   const card = tray.locator(`[data-task-id="${t.id}"]`);
   await expect(card).toBeVisible();
   await card.scrollIntoViewIfNeeded(); // the tray is long on a shared demo server
-  await dragTo(page, card, await centreOf(page.getByRole("region", { name: `Day ${day}` })));
+  await dragTo(page, card, await centreOf(page.getByRole("region", { name: dayLabel(day) })));
   await expect.poll(async () => (await getTask(page, t.id)).scheduled_date).toBe(day);
   const toast = page.locator("[data-sonner-toast]", { hasText: "Planned for" });
   await expect(toast.getByRole("button", { name: "Undo" })).toBeVisible();
@@ -620,12 +631,12 @@ test.describe("wide screen", () => {
     await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
     // ← from the tray is the last day of the week, and ← again the day before it
     await page.keyboard.press("ArrowLeft");
-    await expect(page.getByRole("region", { name: `Day ${sunday}` })).toHaveClass(/drop-active/);
+    await expect(page.getByRole("region", { name: dayLabel(sunday) })).toHaveClass(/drop-active/);
     await page.keyboard.press("ArrowLeft");
-    await expect(page.getByRole("region", { name: `Day ${addDaysIso(sunday, -1)}` })).toHaveClass(/drop-active/);
+    await expect(page.getByRole("region", { name: dayLabel(addDaysIso(sunday, -1)) })).toHaveClass(/drop-active/);
     // → goes back to Sunday, and → once more to the tray
     await page.keyboard.press("ArrowRight");
-    await expect(page.getByRole("region", { name: `Day ${sunday}` })).toHaveClass(/drop-active/);
+    await expect(page.getByRole("region", { name: dayLabel(sunday) })).toHaveClass(/drop-active/);
     await page.keyboard.press("ArrowRight");
     await expect(page.getByRole("region", { name: "Backlog", exact: true })).toHaveClass(/drop-active/);
     await page.keyboard.press("Escape");
@@ -809,9 +820,9 @@ test("NEW5-P1 'Plan for…' on next week's tray offers next week's days", async 
   const select = page.getByRole("region", { name: "Backlog", exact: true }).locator("select.plan-for").first();
   await select.scrollIntoViewIfNeeded();
   const values = await select.locator("option").evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value).filter(Boolean));
-  const monday = await page.locator(".week-grid .week-day").first().getAttribute("aria-label");
   expect(values).toHaveLength(7);
-  expect(`Day ${values[0]}`).toBe(monday);
+  // the grid follows the tray's week a moment later: wait for it rather than read it once
+  await expect(page.locator(".week-grid .week-day").first()).toHaveAttribute("aria-label", dayLabel(values[0]!));
 });
 
 test("NEW6-2 ⌘K due + its Undo are one request each, and stay consistent when the server is slow", async ({ page }) => {
@@ -877,7 +888,7 @@ test("NEW6-12 Plan for… is offered in Backlog, Upcoming and Projects, and Rest
   await sel.selectOption({ index: 2 });
   await expect.poll(async () => (await getTask(page, t.id)).scheduled_date).not.toBeNull();
   await open(page, "upcoming");
-  expect(await page.locator("select.plan-for").count()).toBeGreaterThan(0);
+  await expect.poll(() => page.locator("select.plan-for").count()).toBeGreaterThan(0);
   const gone = await makeTask(page, `Trashed ${uid()}`);
   await page.request.delete(`/api/tasks/${gone.id}`);
   await page.reload();
@@ -921,4 +932,94 @@ test.describe("NEW6-5 touch targets", () => {
     );
     expect(small).toBe(0);
   });
+});
+
+test("NEW7-1/3 roll-over Undo restores a routine's own date, and leaves tasks changed since as they are", async ({ page }) => {
+  const today = await workspaceToday(page);
+  const monday = addDaysIso(today, -((new Date(`${today}T12:00:00Z`).getUTCDay() + 6) % 7) + 35); // five weeks ahead
+  const routine = await makeTask(page, `Weekly ${uid()}`, { scheduled_date: addDaysIso(monday, 2), recurrence: "FREQ=WEEKLY" });
+  const done = await makeTask(page, `Finish later ${uid()}`, { scheduled_date: addDaysIso(monday, 1) });
+  const replanned = await makeTask(page, `Replan later ${uid()}`, { scheduled_date: addDaysIso(monday, 3) });
+  const plain = await makeTask(page, `Plain ${uid()}`, { scheduled_date: addDaysIso(monday, 4) });
+  expect(((await getTask(page, routine.id)).repeat_anchor as string)).toBe(addDaysIso(monday, 2));
+  await open(page, "week");
+  const next = page.getByRole("button", { name: "Next week", exact: true });
+  for (let i = 0; i < 5; i++) await next.click();
+  await expect(taskCard(page, plain.id)).toBeVisible();
+  await page.getByRole("button", { name: "Roll unfinished to next week" }).click();
+  const toast = page.locator("[data-sonner-toast]", { hasText: /Moved/ });
+  await expect(toast).toContainText("next week");
+  expect((await getTask(page, routine.id)).repeat_anchor).toBe(addDaysIso(monday, 9));
+  // work done meanwhile: one task completed, one re-planned elsewhere
+  await page.request.post(`/api/tasks/${done.id}/move`, { data: { status: "done" } });
+  await page.request.post(`/api/tasks/${replanned.id}/move`, { data: { scheduled_date: addDaysIso(monday, 20) } });
+  await toast.getByRole("button", { name: "Undo" }).click();
+  await expect(page.locator("[data-sonner-toast]", { hasText: "changed since" })).toContainText("2 tasks changed since, left as they are");
+  expect((await getTask(page, routine.id)).repeat_anchor).toBe(addDaysIso(monday, 2));
+  expect((await getTask(page, routine.id)).scheduled_date).toBe(addDaysIso(monday, 2));
+  expect((await getTask(page, plain.id)).scheduled_date).toBe(addDaysIso(monday, 4));
+  expect((await getTask(page, done.id)).status).toBe("done");
+  expect((await getTask(page, replanned.id)).scheduled_date).toBe(addDaysIso(monday, 20));
+});
+
+test("NEW7-4 at 1280x720 the open Backlog bar is one short row and the days stay visible", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  for (let i = 0; i < 6; i++) await makeTask(page, `Bar card ${uid()} with a long title that wraps over two lines`);
+  await open(page, "week");
+  await page.getByRole("button", { name: "Show", exact: true }).click();
+  await page.waitForTimeout(300);
+  const lane = (await page.getByRole("region", { name: "Backlog", exact: true }).boundingBox())!;
+  const bar = (await page.locator(".week-side").boundingBox())!;
+  expect(bar.height).toBeLessThanOrEqual(720 * 0.31);
+  const head = (await page.locator(".week-grid .wd-head").first().boundingBox())!;
+  expect(head.y).toBeGreaterThanOrEqual(0);
+  expect(head.y + head.height).toBeLessThanOrEqual(bar.y);
+  const cards = await page.getByRole("region", { name: "Backlog", exact: true }).locator(".task-card").evaluateAll((els) =>
+    els.slice(0, 4).map((e) => {
+      const r = e.getBoundingClientRect();
+      const t = e.querySelector(".t-title")!.getBoundingClientRect();
+      return { clipped: r.bottom < t.bottom - 1 || e.scrollHeight > e.clientHeight + 1 };
+    }),
+  );
+  expect(cards.every((c) => !c.clipped)).toBe(true);
+  expect(lane.y).toBeGreaterThanOrEqual(bar.y - 1);
+});
+
+test("NEW7-5 capture and the task sheet warn when a task is planned after its deadline", async ({ page }) => {
+  await open(page, "backlog");
+  await page.keyboard.press("c");
+  const input = page.locator(".capture-input");
+  const preview = page.locator(".capture-preview");
+  await input.fill(`Ship ${uid()} @tomorrow due:today`);
+  await expect(preview).toContainText("planned after its deadline");
+  await input.fill(`Ship ${uid()} @today due:eow`);
+  await expect(preview).not.toContainText("planned after its deadline");
+  await input.fill(`Lunch ${uid()} at 12`);
+  await expect(preview).toContainText("didn’t understand “at 12”");
+  await page.keyboard.press("Escape");
+  const discard = page.getByRole("button", { name: "Discard", exact: true });
+  if (await discard.isVisible().catch(() => false)) await discard.click();
+  const today = await workspaceToday(page);
+  const t = await makeTask(page, `Late plan ${uid()}`, { scheduled_date: addDaysIso(today, 2), due_date: today });
+  await open(page, "upcoming");
+  await page.getByText(t.title).first().click();
+  const warn = page.locator(".plan-warning");
+  await expect(warn).toContainText("Planned after its deadline");
+  await warn.getByRole("button", { name: /Plan .* instead/ }).click();
+  await expect.poll(async () => (await getTask(page, t.id)).scheduled_date).toBe(today);
+  await expect(warn).toHaveCount(0);
+});
+
+test("NEW7-8 Undo of a ⌘K deadline change keeps the task's place in its day", async ({ page }) => {
+  const today = await workspaceToday(page);
+  const a = await makeTask(page, `Place A ${uid()}`, { scheduled_date: today });
+  await makeTask(page, `Place B ${uid()}`, { scheduled_date: today });
+  await makeTask(page, `Place C ${uid()}`, { scheduled_date: today });
+  const pos = (await getTask(page, a.id)).position;
+  const r = await page.request.patch(`/api/tasks/${a.id}`, { data: { scheduled_date: addDaysIso(today, 1), due_date: addDaysIso(today, 1) } });
+  expect(r.ok()).toBeTruthy();
+  const back = await page.request.patch(`/api/tasks/${a.id}`, { data: { scheduled_date: today, due_date: null, position: pos } });
+  expect(back.ok()).toBeTruthy();
+  expect((await getTask(page, a.id)).position).toBe(pos);
+  expect((await page.request.patch(`/api/tasks/${a.id}`, { data: { scheduled_date: null } })).status()).toBe(422);
 });

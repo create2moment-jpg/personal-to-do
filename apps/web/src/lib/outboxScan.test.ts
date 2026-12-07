@@ -24,6 +24,13 @@ describe("text waiting from an earlier session", () => {
   });
 });
 
+describe("naming waiting text", () => {
+  it("carries the title the page had, for when the page no longer exists", () => {
+    localStorage.setItem("ppos.note-outbox.book:p1.deadtab", JSON.stringify({ pending: { body: "x" }, label: "Weekly review prompt", at: 1 }));
+    expect(waitingOutboxes()).toMatchObject([{ id: "p1", kind: "page", label: "Weekly review prompt" }]);
+  });
+});
+
 describe("dismissing and discarding", () => {
   it("a dismissed entry stays quiet until its text changes, and keeps its text", () => {
     put("ppos.note-outbox.n1.deadtab", { body: "typed", title: "My note" });

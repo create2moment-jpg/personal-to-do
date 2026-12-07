@@ -274,6 +274,26 @@ _NUM = re.compile(r"(?<![A-Za-z\d.,@])\d+(?:,\d{3})*(?:[.,]\d+)?")
 Date = frozenset[tuple[int | None, int, int]]
 
 
+# "€5.3k", "$12k", "9.6k USD", "12k euros": an amount in thousands. Written out as a plain
+# number so the source's "€5,300" and the claim's "€5.3k" are the same figure. Only beside a
+# currency: a bare "5k" may be a distance or a count.
+_CUR_AFTER = r"(?=\s*(?:€|\$|£|eur\b|euros?\b|usd\b|dollars?\b|gbp\b|pounds?\b))"
+_KILO = re.compile(
+    rf"(?P<pre>[€$£]\s?)(?P<a>\d+(?:\.\d+)?)\s?k\b|(?<![\w.,])(?P<b>\d+(?:\.\d+)?)\s?k\b{_CUR_AFTER}",
+    re.I,
+)
+
+
+def _kilos(text: str) -> str:
+    def repl(m: re.Match[str]) -> str:
+        raw = m.group("a") or m.group("b")
+        value = round(float(raw) * 1000, 3)
+        shown = str(int(value)) if value == int(value) else f"{value:g}"
+        return f"{m.group('pre') or ''}{shown}"
+
+    return _KILO.sub(repl, text)
+
+
 def _word_number(m: re.Match[str]) -> str:
     return str(m.group(0))
 
@@ -367,7 +387,7 @@ def _date_matches(want: Date, have: list[Date]) -> bool:
 
 def number_values(text: str) -> set[str]:
     """Numbers by value ("03" = "3", "fifty" = "50", "11%" = "11 percent"), dates excluded."""
-    _, rest = parse_dates(_normalise_number_words(strip_cites(text)))
+    _, rest = parse_dates(_normalise_number_words(_kilos(strip_cites(text))))
     rest = _VERSION.sub(" ", rest)
     out: set[str] = set()
     for raw in _NUM.findall(rest):
@@ -759,6 +779,43 @@ class Figures:
     groups: tuple[tuple[Q, ...], ...] = ()  # the quantities of each source sentence
     relative: tuple[Rel, ...] = ()  # "3 days ago", "yesterday", "last Friday"
     has_unit_word: bool = False  # the text names minutes/hours somewhere
+    month_days: frozenset[int] = frozenset()  # "the 14th": a day of some month, no month named
+
+
+_ORD_DAY = re.compile(r"\b(\d{1,2})(?:st|nd|rd|th)\b", re.I)
+# "2 in the morning", "10 at night", "3 o'clock": the clock time, as digits the rest understands
+_IN_THE = re.compile(
+    r"(?<![\d:.])(\d{1,2})(?::(\d{2}))?\s*(?:o['’]?clock\s*)?(?:in\s+the|at)\s+"
+    r"(morning|afternoon|evening|night)\b",
+    re.I,
+)
+_OCLOCK = re.compile(r"(?<![\d:.])(\d{1,2})\s*o['’]?clock\b", re.I)
+# "between 2 and 4 am", "3 to 5 pm": the meridiem belongs to both ends
+_AM_RANGE = re.compile(
+    r"(?<![\d:.])(\d{1,2})\s*(?:and|to|–|-)\s*(\d{1,2})\s*([ap])\.?m\b\.?(?!\w)", re.I
+)
+# a hedge before a time: "after 2", "just before 9", "around 4"
+_AFTER_HEDGE = re.compile(r"\b(?:after|past)\s*$", re.I)
+_BEFORE_HEDGE = re.compile(r"\b(?:before|nearly|almost|just\s+under|until|by)\s*$", re.I)
+_ABOUT_HEDGE = re.compile(
+    r"\b(?:about|around|roughly|approximately|approx|circa)\s*$|[≈~]\s*$", re.I
+)
+_HEDGE_WINDOW = 45  # minutes: "a little after two" is 02:14, not 02:00
+
+
+def _clock_words(text: str) -> str:
+    def part(m: re.Match[str]) -> str:
+        h, mi, word = int(m.group(1)), m.group(2) or "00", m.group(3).lower()
+        if h > 12:
+            return m.group(0)
+        pm = word in ("afternoon", "evening") or (word == "night" and h >= 6)
+        return f"{h}:{mi} {'pm' if pm else 'am'}"
+
+    text = _IN_THE.sub(part, text)
+    text = _AM_RANGE.sub(
+        lambda m: f"{m.group(1)} {m.group(3)}m and {m.group(2)} {m.group(3)}m", text
+    )
+    return _OCLOCK.sub(lambda m: f"{m.group(1)}:00", text)
 
 
 _SPOKEN_TIME = re.compile(
@@ -768,6 +825,19 @@ _SPOKEN_TIME = re.compile(
 
 def _times(text: str) -> tuple[list[frozenset[int]], str]:
     found: list[frozenset[int]] = []
+    text = _clock_words(text)
+
+    def hedged(alts: set[int], before: str) -> frozenset[int]:
+        """A time with a hedge ("a little after two") stands for the stretch around it."""
+        if _AFTER_HEDGE.search(before):
+            span = range(0, _HEDGE_WINDOW + 1)
+        elif _BEFORE_HEDGE.search(before):
+            span = range(-_HEDGE_WINDOW, 1)
+        elif _ABOUT_HEDGE.search(before):
+            span = range(-_HEDGE_WINDOW // 2, _HEDGE_WINDOW // 2 + 1)
+        else:
+            return frozenset(alts)
+        return frozenset((a + d) % 1440 for a in alts for d in span)
 
     def repl(m: re.Match[str]) -> str:
         h = int(m.group(1) or m.group(4))
@@ -775,14 +845,15 @@ def _times(text: str) -> tuple[list[frozenset[int]], str]:
         ap = (m.group(3) or m.group(5) or "").lower()
         if h > 24 or mi > 59:
             return m.group(0)
+        before = text[max(0, m.start() - 24) : m.start()]
         if ap:
             h = h % 12 + (12 if ap == "p" else 0)
-            found.append(frozenset({h * 60 + mi}))
+            found.append(hedged({h * 60 + mi}, before))
         else:
             alts = {h * 60 + mi}
             if h < 12:
                 alts.add((h + 12) * 60 + mi)  # "4:00" may be 16:00
-            found.append(frozenset(alts))
+            found.append(hedged(alts, before))
         return " "
 
     def spoken(m: re.Match[str]) -> str:  # "noon", "a quarter to 3", "half past 2"
@@ -1039,9 +1110,10 @@ def figures(
         t = _ONE_COUNT.sub("1 ", t)
         t = _ONE_ANY.sub("o_ne", t)
     t = _RATIO_11.sub(" ", t)
-    t = _hundreds(t)
+    t = _hundreds(_kilos(t))
     t = _normalise_number_words(t)
     dates, t = parse_dates(t)
+    month_days = frozenset(int(d) for d in _ORD_DAY.findall(t))
     times, t = _times(t)
     t = _VERSION.sub(" ", t)
     quants, rel = _scan(t, is_claim=is_claim)
@@ -1060,6 +1132,7 @@ def figures(
         groups,
         tuple(rel),
         bool(_UNIT_WORD.search(t)),
+        month_days,
     )
 
 
@@ -1580,6 +1653,54 @@ def _weekday_mismatches(claim: str, have: list[Figures], today: date | None) -> 
     return bad
 
 
+_WEEKDAY_ABBR = re.compile(
+    r"\b(mon|tues?|wed|thu(?:rs?)?|fri|sat|sun)(?:day|sday|nesday|rsday|urday)?s?\b", re.I
+)
+_WEEKDAY_ANY = re.compile(r"\b(" + "|".join(_WEEKDAYS) + r")s?\b", re.I)
+# repetition, or a day counted from today: not checked against the sources' weekdays
+_WEEKDAY_SKIP = re.compile(
+    r"\b(?:yesterday|today|tomorrow|tonight|ago|from now|every|each|weekly|usually|typically|"
+    r"always|"
+    r"normally|generally|mostly|often|used to)\b|\blast\s+(?:" + "|".join(_WEEKDAYS) + r")\b",
+    re.I,
+)
+
+
+def _bare_weekday_mismatches(
+    claim: str, texts: list[str], have: list[Figures], today: date | None
+) -> list[str]:
+    """A weekday named with no date ("the review was on Thursday") must be a weekday the sources
+    give: the weekday of one of their dates, or a weekday they name. Silent when the sources have
+    no weekday at all (nothing to compare with) and for repeating or relative phrasing."""
+    if _WEEKDAY_SKIP.search(claim):
+        return []
+    allowed: set[int] = set()
+    for t in texts:
+        for m in _WEEKDAY_ANY.finditer(t):
+            allowed.add(_WEEKDAYS.index(m.group(1).lower()))
+        for m in _WEEKDAY_ABBR.finditer(t):
+            allowed.add([w[:3] for w in _WEEKDAYS].index(m.group(1).lower()[:3]))
+    year = (today or date.today()).year
+    for f in have:
+        for d in f.dates:
+            for y, mo, dy in d:
+                with contextlib.suppress(ValueError):
+                    allowed.add(date(y or year, mo, dy).weekday())
+    if not allowed:
+        return []
+    bad: list[str] = []
+    for m in _WEEKDAY_ANY.finditer(claim):
+        after = claim[m.end() : m.end() + 26]
+        before = claim[max(0, m.start() - 26) : m.start()]
+        if re.match(rf"[\s,.-]*(?:the\s+)?(?:\d|{_MON})", after, re.I) or re.search(
+            rf"(?:\d{{4}}|\d{{1,2}}(?:st|nd|rd|th)?|{_MON})[\s,.-]*$", before, re.I
+        ):
+            continue  # a dated weekday: see _weekday_mismatches
+        if _WEEKDAYS.index(m.group(1).lower()) not in allowed:
+            bad.append(m.group(1).capitalize())
+    return bad
+
+
 def _section_counts(texts: list[str]) -> tuple[tuple[frozenset[str], int], ...]:
     """Lists the sources hold under a heading: ("decisions", 2) for "## Decisions - A - B"."""
     out: list[tuple[frozenset[str], int]] = []
@@ -1678,8 +1799,16 @@ def check_numbers(
         if not hit:
             missing.append(r.words)
     missing += _weekday_mismatches(plain, have, today)
+    missing += _bare_weekday_mismatches(plain, texts, have, today)
     missing += _month_mismatches(plain, texts, have_dates)
-    claim_q = [x for x in want.quants if not x.part]
+    source_days = {hd for d in have_dates for _, _, hd in d}
+    claim_q = [
+        x
+        for x in want.quants
+        # "the 14th": a day of some date in the sources (never stricter than a plain 14)
+        if not x.part
+        and not (x.kind == "count" and x.value in want.month_days and int(x.value) in source_days)
+    ]
     for q in sorted(claim_q, key=lambda x: (x.kind, x.value)):
         if _direct(q, have, want.has_unit_word, ctx.approx):
             continue

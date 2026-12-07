@@ -1,13 +1,14 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarClock, ClipboardList, NotebookPen, Pencil, Phone, Plus, Search, Star, Trash2, Users } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
 import { ConfirmDialog, TextPromptDialog } from "../components/ConfirmDialog";
 import { EditMeetingDialog } from "../components/MeetingDialogs";
 import { EmptyState } from "../components/primitives";
-import { api } from "../lib/api";
+import { api, type PersonDetail } from "../lib/api";
 import { useUi } from "../lib/ui-store";
-import { cx, debounce, formatMinutes, relativeTime } from "../lib/util";
+import { useFieldSaver } from "../lib/useFieldSaver";
+import { cx, formatMinutes, relativeTime } from "../lib/util";
 import "../styles/work-growth.css";
 
 /** People: a page per person — time together, meetings and calls, follow-ups, notes, 1:1 prep. */
@@ -91,21 +92,31 @@ function PersonPage({ id }: { id: string }) {
   const ui = useUi();
   const qc = useQueryClient();
   const { data: p, isError } = useQuery({ queryKey: ["person", id], queryFn: () => api.person(id), retry: false });
-  const [points, setPoints] = useState<string | null>(null);
   const [renaming, setRenaming] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [editMeeting, setEditMeeting] = useState<string | null>(null);
-  const save = useMemo(
-    () =>
-      debounce((changes: { role?: string; talking_points?: string }) => {
-        void api.updatePerson(id, changes).then(() => qc.invalidateQueries({ queryKey: ["people-overview"] }));
-      }, 600),
-    [id, qc],
-  );
-  useEffect(() => () => save.flush(), [save]);
-  useEffect(() => {
-    if (p && points === null) setPoints(p.talking_points);
-  }, [p, points]);
+  // Talking points and role: kept on this device until the server has them, sent when the page hides or closes,
+  // refused (and both texts kept) when another tab changed them meanwhile.
+  const remember = (field: "talking_points" | "role") => (v: string) => {
+    qc.setQueryData<PersonDetail>(["person", id], (old) => (old ? { ...old, [field]: v } : old));
+    void qc.invalidateQueries({ queryKey: ["people-overview"] });
+  };
+  const points = useFieldSaver({
+    storageKey: `ppos.person-points.${id}`,
+    label: "Talking points",
+    server: p?.talking_points,
+    send: (v, base, keepalive) => api.updatePerson(id, { talking_points: v, base_talking_points: base }, keepalive),
+    fetchServer: async () => (await api.person(id)).talking_points,
+    onSaved: remember("talking_points"),
+  });
+  const role = useFieldSaver({
+    storageKey: `ppos.person-role.${id}`,
+    label: "Role",
+    server: p?.role,
+    send: (v, _base, keepalive) => api.updatePerson(id, { role: v }, keepalive),
+    fetchServer: async () => (await api.person(id)).role,
+    onSaved: remember("role"),
+  });
   if ((isError && !p) || deletedPeople.has(id))
     return (
       <div className="wg-notfound">
@@ -125,7 +136,7 @@ function PersonPage({ id }: { id: string }) {
         </span>
         <div style={{ flex: 1, minWidth: 0 }}>
           <h2>{p.name}</h2>
-          <input className="person-role" defaultValue={p.role} placeholder="Role (e.g. Staff engineer, my manager)" aria-label="Role" onChange={(e) => save({ role: e.target.value })} />
+          <input className="person-role" value={role.value} placeholder="Role (e.g. Staff engineer, my manager)" aria-label="Role" onChange={(e) => role.change(e.target.value)} onBlur={() => void role.flush()} />
         </div>
         <div className="person-actions">
           <button className="btn sm" onClick={() => ui.openLogCall({ people: [p.name] })}>
@@ -140,8 +151,8 @@ function PersonPage({ id }: { id: string }) {
           <button
             className="btn sm primary"
             onClick={async () => {
-              save.flush();
-              if (points !== null) await api.updatePerson(id, { talking_points: points }); // latest text first
+              await Promise.all([points.flush(), role.flush()]); // the latest text first
+              if (points.saver.dirty) return toast.error("Talking points are not saved yet — try again in a moment");
               const n = await api.prepNote(id);
               void qc.invalidateQueries({ queryKey: ["notes"] });
               toast.success("1:1 prep note created", { action: { label: "Open", onClick: () => ui.navigate("notes", n.id) } });
@@ -228,13 +239,11 @@ function PersonPage({ id }: { id: string }) {
           <h3>Talking points for next time</h3>
           <textarea
             className="input person-points"
-            value={points ?? ""}
+            value={points.value}
             placeholder={"- Feedback on the ADR\n- Ask about the reorg"}
             aria-label="Talking points"
-            onChange={(e) => {
-              setPoints(e.target.value);
-              save({ talking_points: e.target.value });
-            }}
+            onChange={(e) => points.change(e.target.value)}
+            onBlur={() => void points.flush()}
           />
         </section>
         <section className="card person-card">

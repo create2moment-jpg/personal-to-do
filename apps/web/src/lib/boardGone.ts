@@ -38,3 +38,36 @@ export function clearGone(boardId: string, ids?: string[], store: Storage = loca
     /* nothing to clear */
   }
 }
+
+const PREFIX = "ppos-board-gone:";
+
+/** Housekeeping: drop the stash of boards that no longer exist (`live` is the server's list of boards) and entries older than 30 days.
+ *  Returns how many keys were removed. Call it only with a list the server really answered. */
+export function sweepGone(live: Set<string>, now = Date.now(), store: Storage = localStorage): number {
+  let removed = 0;
+  try {
+    const keys: string[] = [];
+    for (let n = 0; n < store.length; n++) {
+      const k = store.key(n);
+      if (k?.startsWith(PREFIX)) keys.push(k);
+    }
+    for (const k of keys) {
+      const id = k.slice(PREFIX.length);
+      if (!live.has(id)) {
+        store.removeItem(k);
+        removed++;
+        continue;
+      }
+      // a live board: keep only entries that are still fresh (the rest could never be offered again)
+      const rows = JSON.parse(store.getItem(k) ?? "[]") as GoneEntry[];
+      const fresh = rows.filter((r) => r && r.item && now - r.at < MAX_AGE);
+      if (fresh.length === rows.length) continue;
+      if (fresh.length) store.setItem(k, JSON.stringify(fresh));
+      else store.removeItem(k);
+      removed++;
+    }
+  } catch {
+    /* storage blocked: nothing to sweep */
+  }
+  return removed;
+}

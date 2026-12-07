@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { motion } from "framer-motion";
 import { CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CornerDownRight, FolderKanban, Pencil, Plus, Sprout, Target, Trash2, TrendingUp } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { TaskCard } from "../components/TaskCard";
@@ -283,16 +283,7 @@ function GoalDetails({ node, career }: { node: GoalNode; career?: CareerMatrix }
       {g.progress_mode === "manual" && (
         <label className="inline-field">
           Your estimate
-          <input
-            type="range"
-            min={0}
-            max={100}
-            step={5}
-            defaultValue={g.manual_progress ?? 0}
-            aria-label={`Progress estimate for ${g.title}`}
-            onMouseUp={(e) => void api.updateGoal(g.id, { manual_progress: Number((e.target as HTMLInputElement).value) }).then(() => invalidate(qc))}
-            onKeyUp={(e) => void api.updateGoal(g.id, { manual_progress: Number((e.target as HTMLInputElement).value) }).then(() => invalidate(qc))}
-          />
+          <ProgressSlider goalId={g.id} title={g.title} value={g.manual_progress ?? 0} onSaved={() => invalidate(qc)} />
         </label>
       )}
 
@@ -563,3 +554,42 @@ function GoalDialog({ state, year, all, onClose }: { state: { goal?: Goal; paren
   );
 }
 
+
+/** The "Your estimate" slider: saved when the drag ends (mouse, finger or pen) or a key moves it, and once per value. */
+function ProgressSlider({ goalId, title, value, onSaved }: { goalId: string; title: string; value: number; onSaved: () => void }) {
+  const ref = useRef<HTMLInputElement>(null);
+  const saved = useRef(value);
+  const save = (el: HTMLInputElement) => {
+    const v = Number(el.value);
+    if (v === saved.current) return;
+    saved.current = v;
+    void api
+      .updateGoal(goalId, { manual_progress: v })
+      .then(onSaved)
+      .catch((e: Error) => {
+        saved.current = -1; // not saved: the next release tries again
+        toast.error(`Progress not saved: ${e.message}`);
+      });
+  };
+  // "change" fires when a touch drag, a mouse drag or a key press settles on a value (a touch drag sends no mouse events)
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const on = () => save(el);
+    el.addEventListener("change", on);
+    return () => el.removeEventListener("change", on);
+  });
+  return (
+    <input
+      ref={ref}
+      type="range"
+      min={0}
+      max={100}
+      step={5}
+      defaultValue={value}
+      aria-label={`Progress estimate for ${title}`}
+      onPointerUp={(e) => save(e.currentTarget)}
+      onKeyUp={(e) => save(e.currentTarget)}
+    />
+  );
+}

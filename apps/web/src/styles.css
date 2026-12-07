@@ -1385,6 +1385,7 @@ h1, h2, h3, h4 { margin: 0; letter-spacing: -0.02em; }
 .person-top h2 { margin: 0; font-size: 1.5rem; }
 .person-role { all: unset; font-size: 0.9rem; color: var(--text-2); padding: 2px 4px; border-radius: 4px; width: 100%; max-width: 26rem; }
 .person-role:hover, .person-role:focus { background: var(--surface-2); }
+.person-role:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; background: var(--surface-2); }
 .person-stats { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 16px; }
 .person-stat { display: grid; gap: 2px; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); min-width: 7.5rem; font-size: 0.82rem; }
 .person-stat strong { font-size: 1rem; display: inline-flex; gap: 4px; align-items: center; }

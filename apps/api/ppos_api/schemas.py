@@ -52,6 +52,7 @@ class TaskOut(Out):
     goal_id: str | None = None
     deleted_at: datetime | None = None
     timebox_start: str | None = None
+    repeat_anchor: date | None = None
 
 
 class TaskCreate(BaseModel):
@@ -171,6 +172,7 @@ class NoteCreate(BaseModel):
     tags: list[str] = []
     # "my copy": the title is a base; the server numbers it ("Title (my copy 2)")
     copy_label: str | None = Field(default=None, min_length=1, max_length=40)
+    client_key: str | None = Field(default=None, min_length=8, max_length=80)  # retry-safe copy
 
 
 NoteVersionReason = Literal[
@@ -320,6 +322,7 @@ class CapturePreviewOut(BaseModel):
     start_time: str | None = None
     repeat: str | None = None  # human-readable, meetings only
     unparsed: list[str] = []  # @tokens a task capture did not understand
+    warnings: list[str] = []  # understood, but worth a second look (planned after its deadline)
 
 
 class CaptureOut(BaseModel):

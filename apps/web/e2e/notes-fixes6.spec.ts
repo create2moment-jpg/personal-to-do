@@ -1,5 +1,8 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 
+// The app's service worker would take over this page's requests, and page.route cannot see those: keep it out of these tests.
+test.use({ serviceWorkers: "block" });
+
 // QA cycle 6, notes and knowledge: a failed rescue or recovery copy never loses text, one recovery item per outbox
 // entry, raw blocks never swallow or glue typed text, the Prompt Book numbers copies on the server and has a trash.
 const stamp = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 5);

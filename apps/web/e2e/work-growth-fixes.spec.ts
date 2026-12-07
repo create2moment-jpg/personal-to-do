@@ -1,5 +1,8 @@
 import { expect, type Page, test } from "@playwright/test";
 
+// The app's service worker would take over this page's requests, and page.route cannot see those: keep it out of these tests.
+test.use({ serviceWorkers: "block" });
+
 // Meetings, people and backup fixes (QA review B). All names are unique: the e2e server is shared.
 const run = Date.now().toString(36);
 

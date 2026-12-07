@@ -291,12 +291,12 @@ def install(app: FastAPI, settings: Settings, token: str) -> None:
     def device_key(request: Request) -> str:
         """This install's device key from the request: only a cookie made by THIS install counts
         (``ppos_device_<id>=<id>.<key>``); a cookie of another copy on another port is ignored.
-        The pre-install-id cookie of earlier versions is still read, so nobody is signed out."""
+        The unscoped ``ppos_device`` cookie of earlier versions is NOT accepted on API calls (it
+        goes to every port of this host); loading the app page swaps it for this install's own
+        cookie (see ``guard``), so a browser paired long ago stays signed in."""
         raw = request.cookies.get(cookie_name, "")
-        if raw:
-            prefix, _, key = raw.partition(".")
-            return key if prefix == iid else ""
-        return request.cookies.get(DEVICE_COOKIE, "")
+        prefix, _, key = raw.partition(".")
+        return key if raw and prefix == iid else ""
 
     def give_cookie(response: Response, request: Request, key: str) -> None:
         response.set_cookie(
