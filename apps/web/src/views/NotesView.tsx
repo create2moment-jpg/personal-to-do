@@ -435,7 +435,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
         toast.success("Text you typed before the page closed was restored", { description: "It is being saved now." });
       } else {
         void api
-          .createNote({ title: `${note.title} (unsaved copy)`, body: plan.body })
+          .createNote({ title: note.title, copy_label: "unsaved copy", body: plan.body })
           .then(() => {
             r.done();
             void qc.invalidateQueries({ queryKey: ["notes"] });
@@ -649,7 +649,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
       void saver.flush();
       const rescue = (unsaved: Changes, why: "conflict" | "deleted") => {
         const was = qc.getQueryData<Note>(keys.note(noteId))?.title ?? "Note";
-        void api.createNote({ title: `${unsaved.title ?? was} (unsaved copy)`, body: unsaved.body ?? "" }).then(() => {
+        void api.createNote({ title: unsaved.title ?? was, copy_label: "unsaved copy", body: unsaved.body ?? "" }).then(() => {
           void qc.invalidateQueries({ queryKey: ["notes"] });
           toast.warning(`“${was}” was ${why === "deleted" ? "deleted" : "changed"} elsewhere; your latest text was kept as a new note`, { duration: 10_000 });
         });
@@ -853,19 +853,10 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
         failure(e);
       }
     });
-  /** The first free "Title (my copy)", "(my copy 2)"… so a copy never shares its title with another note. */
-  const copyTitle = async (title: string) => {
-    const fresh = await api.noteTitles().catch(() => titles); // asked of the server now: another tab may have made a copy a moment ago
-    const used = new Set(fresh.map((t) => titleKey(t.title)));
-    for (let i = 1; ; i++) {
-      const t = `${title} (my copy${i > 1 ? ` ${i}` : ""})`;
-      if (!used.has(titleKey(t))) return t;
-    }
-  };
   /** Make a note of what is typed here and keep it up to date with anything typed while that goes on; resolves when the copy holds exactly what the editor holds (nothing awaited after the check). */
-  const copyUntilSettled = async (title: string, then: (copy: Note, stored: Note | null) => void, fetchStored: boolean) => {
+  const copyUntilSettled = async (title: string, then: (copy: Note, stored: Note | null) => void, fetchStored: boolean, copyLabel?: string) => {
     let sent = mineNow();
-    let copy = await api.createNote({ title, body: sent.body, kind: sent.kind as NoteKind, tags: sent.tags });
+    let copy = await api.createNote({ title, body: sent.body, kind: sent.kind as NoteKind, tags: sent.tags, ...(copyLabel ? { copy_label: copyLabel } : {}) }); // the server numbers a copy's title, so two copies never share one
     void qc.invalidateQueries({ queryKey: ["notes"] });
     for (let round = 0; round < 25; round++) {
       const stored = fetchStored ? await api.note(noteId) : null;
@@ -918,10 +909,15 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
     exclusive("copy", async () => {
       if (!editor) return;
       try {
-        await copyUntilSettled(await copyTitle(mineNow().title), (copy, stored) => {
-          if (stored) showStored(stored);
-          toast.success(`Your text is kept as “${copy.title}”`);
-        }, true);
+        await copyUntilSettled(
+          mineNow().title,
+          (copy, stored) => {
+            if (stored) showStored(stored);
+            toast.success(`Your text is kept as “${copy.title}”`);
+          },
+          true,
+          "my copy",
+        );
       } catch (e) {
         failure(e);
       }
@@ -934,7 +930,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
         await commitRef.current({ confirmDup: false });
         if (!(await saver.flush()) && editor) {
           // offline, refused or in conflict: the latest text could not be stored, so it is kept as a note of its own
-          await api.createNote({ title: `${note.title} (unsaved copy)`, body: bodyOf(editor), kind: note.kind });
+          await api.createNote({ title: note.title, copy_label: "unsaved copy", body: bodyOf(editor), kind: note.kind });
           void qc.invalidateQueries({ queryKey: ["notes"] });
           toast.warning("Your latest text could not be saved first, so it was kept as a new note");
         }
@@ -1118,7 +1114,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
               </option>
             ))}
           </select>
-          <NoteTagEditor tags={note.tags} onChange={(tags) => void saver.commit({ tags })} />
+          <NoteTagEditor tags={note.tags} inline={note.inline_tags ?? []} onChange={(tags) => void saver.commit({ tags })} />
           <span className="faint" style={{ fontSize: "0.8571rem" }}>
             Edited {relativeTime(note.updated_at)}
           </span>

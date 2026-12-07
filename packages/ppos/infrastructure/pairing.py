@@ -12,10 +12,12 @@ signs every browser out and cancels every unused code.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import hmac
 import json
 import os
+import re
 import secrets
 import threading
 import time
@@ -31,6 +33,8 @@ CODE_TTL_SECONDS = 10 * 60  # a pairing code works once, for ten minutes
 DEVICE_COOKIE_MAX_AGE = 400 * 24 * 3600  # about a year; browsers cap cookies near 400 days
 
 _FILE_LOCK = threading.Lock()
+_INSTALL_IDS: dict[Path, str] = {}
+LAST_SEEN_EVERY = 600  # seconds: how often a browser's "last seen" is written
 
 
 class TooManyDevicesError(Exception):
@@ -52,6 +56,33 @@ def _write_private(path: Path, text: str) -> None:
     with os.fdopen(fd, "w", encoding="utf-8") as fh:
         fh.write(text)
     tmp.replace(path)
+
+
+def install_id_path(settings: Settings) -> Path:
+    return settings.local_data_dir / "config" / "install_id"
+
+
+def install_id(settings: Settings) -> str:
+    """This install's own short id (made once, kept in the data folder, the same on every port).
+
+    It names the device cookie (``ppos_device_<id>``) and is part of its value, so two copies of
+    the app on one computer (another data folder, another port) never overwrite or sign out each
+    other's browsers, and a cookie made by one install is not even looked up by another."""
+    path = install_id_path(settings)
+    with _FILE_LOCK:
+        if path in _INSTALL_IDS:
+            return _INSTALL_IDS[path]
+        value = ""
+        with contextlib.suppress(OSError):
+            value = path.read_text(encoding="utf-8").strip()
+        if not re.fullmatch(r"[0-9a-f]{12}", value):
+            value = secrets.token_hex(6)
+            with contextlib.suppress(
+                OSError
+            ):  # read-only data folder: the id lives as long as this process
+                _write_private(path, value + "\n")
+        _INSTALL_IDS[path] = value
+        return value
 
 
 def _hash(key: str) -> str:
@@ -139,13 +170,38 @@ class Devices:
         return self._rows
 
     def check(self, key: str) -> bool:
-        """True when ``key`` is the device key of a paired browser."""
+        """True when ``key`` is the device key of a paired browser (and note that it was seen)."""
         if not key or len(key) > 200:
             return False
         digest = _hash(key)
         with self._lock:
             rows = self._load()
-            return any(hmac.compare_digest(str(r["hash"]), digest) for r in rows)
+            hit = next((r for r in rows if hmac.compare_digest(str(r["hash"]), digest)), None)
+            if hit is None:
+                return False
+            self._touch(hit)
+            return True
+
+    def _touch(self, row: dict[str, Any], now: float | None = None) -> None:
+        """Remember when this browser was last here (written at most every ten minutes)."""
+        stamp = time.time() if now is None else now
+        try:
+            seen = datetime.fromisoformat(str(row.get("last_seen", ""))).timestamp()
+        except ValueError:
+            seen = 0.0
+        if stamp - seen < LAST_SEEN_EVERY:
+            return
+        when = datetime.fromtimestamp(stamp, timezone.utc).isoformat(timespec="seconds")
+        row["last_seen"] = when
+        try:  # re-read first: a `ppos pair --revoke` made a moment ago must not be undone
+            fresh = [r for r in json.loads(self._path.read_text(encoding="utf-8")) if "hash" in r]
+            for r in fresh:
+                if r["hash"] == row["hash"]:
+                    r["last_seen"] = when
+            _write_private(self._path, json.dumps(fresh) + "\n")
+            self._stamp = None
+        except (OSError, ValueError, TypeError):
+            pass  # "last seen" is only a convenience
 
     def full(self) -> bool:
         with self._lock:
@@ -180,6 +236,7 @@ class Devices:
                     "id": str(r.get("id") or _hash(str(r["hash"]))[:8]),
                     "paired_at": str(r.get("paired_at", "")),
                     "label": str(r.get("label", "")),
+                    "last_seen": str(r.get("last_seen", "")),
                 }
                 for r in self._load()
             ]

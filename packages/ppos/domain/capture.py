@@ -9,6 +9,7 @@ Grammar (tokens may appear anywhere, order-independent):
     Dates and times use the one shared grammar in ``dategrammar`` (also read by the command menu).
     every 2 weeks from completion   count the next repeat from the day it is finished
     @next week · @next mon · @in 3 days · @dec 15 · @dec 15 2027 · @15.12 · @15.12.2027
+    @eod · @eow · due:eod · due:eow · @noon · every other week · every other fri
     @mon 14:00 · @tomorrow 9am · @tomorrow at 3pm · @9:30pm      (a time also timeboxes the task)
     due:2026-12-01  due date; takes the same dates as @ (due:fri, due:dec 20, due:next week)
     +project-name   project hint (resolved by the application layer)
@@ -71,7 +72,7 @@ _HHMM_RE = re.compile(r"^@([01]?\d|2[0-3]):([0-5]\d)$")
 _WEEKDAYS = WEEKDAYS
 
 
-def parse_capture(text: str, today: date) -> ParsedCapture:
+def parse_capture(text: str, today: date, last_workday: int = 4) -> ParsedCapture:
     kind = CaptureKind.TASK
     prefix = _PREFIX_RE.match(text)
     if prefix:
@@ -111,7 +112,7 @@ def parse_capture(text: str, today: date) -> ParsedCapture:
         is_due = lower.startswith("due:")
         if (is_due or lower.startswith("@")) and (
             phrase := date_phrase(
-                token[4:] if is_due else token[1:], tokens[i + 1 :], today, not is_due
+                token[4:] if is_due else token[1:], tokens[i + 1 :], today, not is_due, last_workday
             )
         ):
             day, start, used = phrase
@@ -134,6 +135,17 @@ def parse_capture(text: str, today: date) -> ParsedCapture:
             result.project_hint = token[1:].replace("-", " ").replace("_", " ")
         else:
             if (lower.startswith("@") and len(token) > 1) or lower.startswith("due:"):
+                nxt_tok = tokens[i + 1] if i + 1 < len(tokens) else ""
+                if (
+                    re.fullmatch(r"@[a-z]{3,9}", lower)
+                    and lower[1:4] in _MONTH_ABBR
+                    and re.fullmatch(r"\d{1,2}(?:st|nd|rd|th)?", nxt_tok.lower())
+                ):
+                    # "@feb 30": an impossible date is flagged whole, not "@feb" plus a stray "30"
+                    result.unparsed.append(f"{token} {nxt_tok}")
+                    words.extend([token, nxt_tok])
+                    skip = 1
+                    continue
                 result.unparsed.append(token)  # left in the title, and flagged to the user
             elif i == after_date and TIMEISH_RE.match(lower):
                 # A time or year right after a date that the date did not take (``@dec 15 25:00``):
@@ -145,9 +157,18 @@ def parse_capture(text: str, today: date) -> ParsedCapture:
     if kind == CaptureKind.TASK and (m := _ON_NTH_RE.search(result.title)):
         # "on the 5th" that no repeat rule used: say so rather than silently ignoring it.
         result.unparsed.append(m.group(0))
+    if kind == CaptureKind.TASK and repeat is None and (m := _EVERY_LEFT_RE.search(result.title)):
+        # "every last friday", "every year": a repeat we can't read is flagged, not left unmentioned
+        result.unparsed.append(m.group(0))
     return result
 
 
+_MONTH_ABBR = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+_EVERY_LEFT_RE = re.compile(
+    r"\bevery\s+(?:other|last|first|second|third|fourth|fifth|\d+(?:st|nd|rd|th)?|day|days|week|weeks|month|months|year|years"
+    r"|quarter|hour|hours|morning|evening|night|weekend|weekday|(?:mon|tues?|wed|thu(?:rs?)?|fri|sat|sun)[a-z]*)\b(?:\s+\w+)?",
+    re.IGNORECASE,
+)
 _ON_NTH_RE = re.compile(r"\bon\s+the\s+\d{1,2}(?:st|nd|rd|th)\b", re.IGNORECASE)
 _FROM_COMPLETION_RE = re.compile(r"\s*\b(?:from|after)\s+completion\b", re.IGNORECASE)
 
@@ -174,6 +195,8 @@ def _task_repeat(text: str) -> tuple[str, Recurrence | None]:
             r"\bon\s+(?:the\s+)?(\d{1,2})(?:st|nd|rd|th)\s+of\s+every\s+month\b",
             "monthday2",
         ),
+        (r"\bevery\s+other\s+(day|week|month)\b", "other"),
+        (rf"\bevery\s+other\s+({_DAY})\b", "other_day"),
         (r"\bevery\s+(\d{1,2})\s+(day|week|month)s?\b", "n"),
         (r"\bevery\s+weekday\b", Recurrence("weekly", 1, (0, 1, 2, 3, 4))),
         (rf"\bevery\s+({_DAYS})\b", "days"),
@@ -192,6 +215,12 @@ def _task_repeat(text: str) -> tuple[str, Recurrence | None]:
             if 1 <= day <= 31 and 1 <= interval <= 52:
                 return rest, Recurrence("monthly", interval, month_day=day)
             continue
+        if what == "other":
+            return rest, Recurrence(
+                {"day": "daily", "week": "weekly", "month": "monthly"}[m.group(1).lower()], 2
+            )
+        if what == "other_day":
+            return rest, Recurrence("weekly", 2, _weekdays(m.group(1)))
         if what == "n":
             freq = {"day": "daily", "week": "weekly", "month": "monthly"}[m.group(2).lower()]
             return rest, Recurrence(freq, int(m.group(1)))

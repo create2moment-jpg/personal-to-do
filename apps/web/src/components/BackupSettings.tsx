@@ -3,6 +3,7 @@ import { Archive, Download, FileUp, Loader2, Lock, RotateCcw, ShieldCheck } from
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { api } from "../lib/api";
+import type { BackupFileInfo } from "../lib/types";
 import { relativeTime } from "../lib/util";
 import { ConfirmDialog } from "./ConfirmDialog";
 import "../styles/work-growth.css";
@@ -25,7 +26,10 @@ const size = (b: number) => (b > 1_048_576 ? `${(b / 1_048_576).toFixed(1)} MB` 
 /** Settings → Backup & restore: back up now (optionally encrypted), daily automatic backups, how to restore. */
 export function BackupSettings() {
   const qc = useQueryClient();
-  const { data: st } = useQuery({ queryKey: ["backups"], queryFn: api.backups });
+  const { data: st, error, refetch, isFetching } = useQuery({ queryKey: ["backups"], queryFn: api.backups, retry: false });
+  const [deleteCopy, setDeleteCopy] = useState<{ name: string; path: string; checked: string | null | undefined } | null>(null);
+  const [deleteFile, setDeleteFile] = useState<BackupFileInfo | null>(null);
+  const [deleteWord, setDeleteWord] = useState("");
   const [passphrase, setPassphrase] = useState("");
   const [putBack, setPutBack] = useState<string | null>(null);
   const [encrypt, setEncrypt] = useState(false);
@@ -36,7 +40,23 @@ export function BackupSettings() {
   const [restorePass, setRestorePass] = useState("");
   const [restoreWord, setRestoreWord] = useState("");
   const fileInput = useRef<HTMLInputElement>(null);
-  if (!st) return null;
+  if (!st) {
+    // never vanish: when the backup list cannot be read, say so (and why) and offer to try again
+    if (!error) return null;
+    return (
+      <section className="card settings-section backup-section" aria-label="Backup and restore">
+        <h3 style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <Archive size={16} /> Backup & restore
+        </h3>
+        <p role="alert" data-testid="backup-error">
+          Backups could not be read: {(error as Error).message}
+        </p>
+        <button className="btn" disabled={isFetching} onClick={() => void refetch()}>
+          Try again
+        </button>
+      </section>
+    );
+  }
   const tooShort = encrypt && passphrase.length < 12;
 
   const backUp = async () => {
@@ -72,7 +92,7 @@ export function BackupSettings() {
       return;
     }
     if (n === st.auto.keep) return;
-    const doomed = st.auto.enabled ? Math.max(0, st.auto_count - n) : 0;
+    const doomed = st.auto.enabled ? Math.max(0, st.auto_count - n) + Math.max(0, (st.safety_count ?? 0) - n) : 0;
     if (doomed > 0) setPruning(n);
     else await setAuto(st.auto.enabled, n);
   };
@@ -80,6 +100,40 @@ export function BackupSettings() {
     setRestorePass("");
     setRestoreWord("");
     setRestoreTarget(t);
+  };
+  const askDeleteCopy = (name: string, path: string) => {
+    setDeleteWord("");
+    setDeleteCopy({ name, path, checked: undefined }); // undefined: still checking the backup
+    api
+      .checkPreviousCopy(name)
+      .then((r) => setDeleteCopy((d) => (d && d.name === name ? { ...d, checked: r.checked_backup } : d)))
+      .catch(() => setDeleteCopy((d) => (d && d.name === name ? { ...d, checked: null } : d)));
+  };
+  const doDeleteCopy = async () => {
+    if (!deleteCopy) return;
+    setBusy(true);
+    try {
+      qc.setQueryData(["backups"], await api.deletePreviousCopy(deleteCopy.name));
+      setDeleteCopy(null);
+      toast.success("Deleted the previous data");
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const doDeleteFile = async () => {
+    if (!deleteFile) return;
+    setBusy(true);
+    try {
+      qc.setQueryData(["backups"], await api.deleteBackup(deleteFile.name));
+      setDeleteFile(null);
+      toast.success("Backup deleted");
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
   };
   const doPutBack = async () => {
     if (!putBack) return;
@@ -126,6 +180,11 @@ export function BackupSettings() {
           <b>You haven't backed up yet.</b>
         )}
       </p>
+      {st.auto_error && (
+        <p role="alert" className="backup-problem" data-testid="auto-backup-error" style={{ color: "var(--danger, #b42318)" }}>
+          {st.auto_error.message}
+        </p>
+      )}
       <div className="backup-actions">
         <button className="btn primary" disabled={busy || tooShort} onClick={() => void backUp()}>
           {busy ? <Loader2 className="spin" /> : <Archive />} Back up now
@@ -141,7 +200,7 @@ export function BackupSettings() {
       <div className="setting-row">
         <div>
           <div className="s-label">Automatic daily backup</div>
-          <div className="s-help">Taken while the app is open, kept in the same folder, oldest removed beyond the number below. Automatic backups, and the safety backup made before every restore, are not encrypted.</div>
+          <div className="s-help">Taken while the app is open, kept in the same folder, oldest removed beyond the number below. The number also limits the safety backups made before a restore. Automatic backups, and the safety backup made before every restore, are not encrypted.</div>
         </div>
         <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
           <label style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
@@ -186,9 +245,13 @@ export function BackupSettings() {
                   {size(b.size)}
                   {b.encrypted ? " · encrypted" : ""}
                   {b.automatic ? " · automatic" : ""}
+                  {b.safety ? " · safety (made before a restore)" : ""}
                 </span>
                 <button className="btn sm ghost" aria-label={`Restore ${b.name}`} onClick={() => askRestore({ name: b.name, encrypted: b.encrypted })}>
                   <RotateCcw size={13} /> Restore…
+                </button>
+                <button className="btn sm ghost" aria-label={`Delete ${b.name}`} onClick={() => setDeleteFile(b)}>
+                  Delete…
                 </button>
               </li>
             ))}
@@ -237,12 +300,7 @@ export function BackupSettings() {
             <button
               className="btn sm ghost"
               aria-label={`Delete ${p.name}`}
-              onClick={() =>
-                void api
-                  .deletePreviousCopy(p.name)
-                  .then((r) => qc.setQueryData(["backups"], r))
-                  .catch((e: Error) => toast.error(e.message))
-              }
+              onClick={() => askDeleteCopy(p.name, p.path)}
             >
               Delete
             </button>
@@ -272,6 +330,51 @@ export function BackupSettings() {
       >
         <p style={{ margin: 0 }}>
           This will delete {Math.max(0, st.auto_count - (pruning ?? 0))} older automatic backup{st.auto_count - (pruning ?? 0) === 1 ? "" : "s"}. Backups you made yourself are never deleted.
+        </p>
+      </ConfirmDialog>
+      <ConfirmDialog
+        open={deleteCopy !== null}
+        title="Delete this previous data?"
+        confirmLabel="Delete it for good"
+        danger
+        busy={busy}
+        confirmDisabled={deleteCopy?.checked === undefined || (deleteCopy?.checked === null && deleteWord.trim().toLowerCase() !== "delete")}
+        onClose={() => setDeleteCopy(null)}
+        onConfirm={doDeleteCopy}
+      >
+        <p style={{ margin: "0 0 8px" }}>
+          This permanently deletes <code>{deleteCopy?.path}</code>. It cannot be undone.
+        </p>
+        {deleteCopy?.checked === undefined && <p className="s-help">Checking whether a backup of this data exists…</p>}
+        {typeof deleteCopy?.checked === "string" && (
+          <p data-testid="delete-checked" style={{ margin: 0 }}>
+            A backup of this data exists and was checked just now: <b>{deleteCopy.checked}</b>. You can restore it from the list above.
+          </p>
+        )}
+        {deleteCopy?.checked === null && (
+          <>
+            <p data-testid="delete-unchecked" style={{ margin: "0 0 8px" }}>
+              <b>No checked backup of this data was found.</b> This folder may be the only copy of it. Use <b>Put back</b> instead, or be sure you do not need it.
+            </p>
+            <label className="s-help" style={{ display: "grid", gap: 4 }}>
+              Type “delete” to confirm
+              <input className="input" aria-label="Type delete to confirm" value={deleteWord} onChange={(e) => setDeleteWord(e.target.value)} autoComplete="off" />
+            </label>
+          </>
+        )}
+      </ConfirmDialog>
+      <ConfirmDialog
+        open={deleteFile !== null}
+        title="Delete this backup?"
+        confirmLabel="Delete backup"
+        danger
+        busy={busy}
+        onClose={() => setDeleteFile(null)}
+        onConfirm={doDeleteFile}
+      >
+        <p style={{ margin: 0 }}>
+          “{deleteFile?.name}” ({deleteFile ? size(deleteFile.size) : ""}) will be deleted for good.
+          {deleteFile?.safety ? " It is the safety backup made before a restore — the way back to what you had then." : ""}
         </p>
       </ConfirmDialog>
       <ConfirmDialog

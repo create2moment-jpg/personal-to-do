@@ -59,7 +59,7 @@ import { MAX_TEXT, clampItem, simplifyStroke, type BoardItem, type BoardMeta, ty
 import { type CellMove, type CellPos, TableBody } from "../components/boardTable";
 import { CommentPin, CommentPopover, CommentsPanel, VoteBadge, VoteBanner } from "../components/boardComments";
 import { BoardSync, CHUNK, claimOutboxes, claimTabId, conflictCopy, patchOf, releaseOutboxes, replayAll, saveOutbox, takeLease, type ConflictPair, type SaveStatus, type SendError } from "../lib/boardSync";
-import { History, applyStep, diffStep } from "../lib/boardHistory";
+import { History, applyStep, diffStep, geometryStep } from "../lib/boardHistory";
 import { focusable, itemLabel, neighbour, stepStop, stopLabel, type Dir } from "../lib/boardKeys";
 import { registerUnsaved } from "../lib/unsaved";
 import { exportPdf, exportPng, exportSvg, FindBar, Minimap, PresentBar } from "../components/boardExtras";
@@ -286,6 +286,20 @@ function BoardCanvas({ boardId }: { boardId: string }) {
     liveFlip.current = !liveFlip.current;
     setLive(message + (liveFlip.current ? "" : "\u00a0")); // a changed string is announced even when the words repeat
   };
+  /** Toasts this board raised (conflicts, kept deletes, undo notes): they go when the board is closed, so their buttons never act on another board. */
+  const boardToasts = useRef(new Set<string | number>());
+  const say = (message: string, data?: Parameters<typeof toast>[1]) => {
+    const id = toast(message, data);
+    boardToasts.current.add(id);
+    return id;
+  };
+  useEffect(() => {
+    const mine = boardToasts.current;
+    return () => {
+      for (const id of mine) toast.dismiss(id);
+      toast.dismiss("board-save-failed");
+    };
+  }, []);
   const restoreRef = useRef<(list: BoardItem[]) => void>(() => undefined);
   const keepBothRef = useRef<(pairs: ConflictPair[], why?: "live" | "replay") => void>(() => undefined);
   const goneRef = useRef<(list: BoardItem[]) => void>(() => undefined);
@@ -530,6 +544,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
           setItems(next);
         },
         kept: (list) => keptRef.current(list),
+        skipped: () => say("Part of that step was not applied", { id: "undo-skipped", description: "Another tab or device changed it since, and its change was kept." }),
         dropped: (ids) => {
           const gone = new Set(ids);
           const next = itemsRef.current.filter((i) => !gone.has(i.id));
@@ -549,7 +564,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
       },
     );
     (s as BoardSync & { board?: string }).board = boardId;
-    s.isOpen = (id) => editingRef.current === id;
+    s.isOpen = (id) => editingRef.current === id || cellRef.current?.id === id;
     syncRef.current = s;
     activeSyncs.set(boardId, s);
   }
@@ -599,7 +614,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
       try {
         // a keepalive request may carry about 64 KB; a bigger save relies on the copy above
         const delete_bases = Object.fromEntries(box.del.filter((d) => d.rev).map((d) => [d.id, d.rev]));
-        const body = JSON.stringify({ upserts: box.up.map((e) => patchOf(e.item, e.base ?? undefined)), deletes: box.del.map((d) => d.id), delete_bases });
+        const body = JSON.stringify({ upserts: sync.keepalivePatches(box), deletes: box.del.map((d) => d.id), delete_bases });
         if (body.length < 60_000) void fetch(`/api/boards/${boardId}/changes`, { method: "POST", headers: { "Content-Type": "application/json" }, body, keepalive: true }).catch(() => undefined);
       } catch {
         /* the outbox copy restores it on the next visit */
@@ -756,7 +771,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
     const what = pairs.every((p) => p.mine.kind === "connector") ? "label" : "text";
     const n = pairs.length;
     announce(`${n === 1 ? "An item was" : `${n} items were`} ${why === "replay" ? "changed elsewhere since you last saw it" : "edited elsewhere at the same time"}. Your ${what} is kept in a copy next to it.`);
-    toast(why === "replay" ? (n === 1 ? "Unsaved text kept in a copy" : `${n} items have unsaved text kept in copies`) : n === 1 ? "Edited in two places at once" : `${n} items were edited in two places at once`, {
+    say(why === "replay" ? (n === 1 ? "Unsaved text kept in a copy" : `${n} items have unsaved text kept in copies`) : n === 1 ? "Edited in two places at once" : `${n} items were edited in two places at once`, {
       description: `The other version is shown. What you typed is kept ${what === "label" ? "in a note next to the arrow" : "in a copy next to it"}.`,
       duration: 20_000,
       action: {
@@ -789,7 +804,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
     }
     setSel((p) => new Set([...p].filter((id) => !ids.has(id))));
     announce(`${list.length === 1 ? "An item" : `${list.length} items`} you edited ${list.length === 1 ? "was" : "were"} deleted elsewhere.`);
-    toast(list.length === 1 ? "This item was deleted on another tab or device" : `${list.length} items were deleted on another tab or device`, {
+    say(list.length === 1 ? "This item was deleted on another tab or device" : `${list.length} items were deleted on another tab or device`, {
       description: "Your last change to it was not kept. Restore it to bring it back as you had it.",
       duration: 20_000,
       action: { label: "Restore", onClick: () => restoreRef.current(list) },
@@ -801,7 +816,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
     if (back.length) commit([...itemsRef.current, ...back]);
   };
   keptRef.current = (list) => {
-    // deleted here, but another tab saved the item after this one last saw it: the item stays, as the other tab left it
+    // deleted here, but another tab saved the item after this one last saw it (or put an arrow or comment on it): it stays, as the other tab left it
     const have = new Set(itemsRef.current.map((i) => i.id));
     const back = list.filter((i) => !have.has(i.id));
     if (back.length) {
@@ -809,13 +824,20 @@ function BoardCanvas({ boardId }: { boardId: string }) {
       itemsRef.current = next;
       setItems(next);
     }
-    const n = list.filter((i) => i.kind !== "connector" && i.kind !== "comment").length || list.length;
+    const main = list.filter((i) => i.kind !== "connector" && i.kind !== "comment");
+    const n = main.length || list.length;
+    const extra = list.length - main.length; // arrows and comments that stayed with them
     announce(`${n === 1 ? "An item" : `${n} items`} you deleted ${n === 1 ? "was" : "were"} changed on another tab or device and ${n === 1 ? "was" : "were"} kept.`);
-    toast(n === 1 ? "Not deleted: changed on another tab" : `${n} items not deleted: changed on another tab`, {
-      description: "Another tab or device saved changes to it after you last saw it, so it was kept with those changes.",
+    say(n === 1 ? "Not deleted: changed on another tab" : `${n} items not deleted: changed on another tab`, {
+      description: `Another tab or device changed ${n === 1 ? "it" : "them"}, or added an arrow or comment to ${n === 1 ? "it" : "them"}, after you last saw ${n === 1 ? "it" : "them"}, so ${n === 1 ? "it was" : "they were"} kept${extra ? ` with ${extra === 1 ? "that arrow or comment" : `${extra} arrows and comments`}` : ""}.`,
       duration: 20_000,
       action: { label: "Delete anyway", onClick: () => commit(itemsRef.current.filter((i) => !list.some((k) => k.id === i.id))) },
     });
+    // keyboard and screen-reader users must not lose their place: focus goes to the item that stayed
+    const first = main[0] ?? list[0];
+    const active = document.activeElement as HTMLElement | null;
+    const typing = !!active?.closest?.(".b-editor, input, textarea, [contenteditable=true]");
+    if (first && !typing && (!active || active === document.body || !!stage.current?.contains(active))) requestAnimationFrame(() => focusItem(first.id));
   };
   announceRef.current = (r) => {
     if (r.keptDeletes.length) keptRef.current(r.keptDeletes);
@@ -956,13 +978,13 @@ function BoardCanvas({ boardId }: { boardId: string }) {
     if (!step) return;
     const r = applyStep(itemsRef.current, step, dir);
     if (!r.changed) {
-      toast(`Nothing to ${dir}`, { description: "Those items were changed or removed on another tab or device since." });
+      say(`Nothing to ${dir}`, { description: "Those items were changed or removed on another tab or device since." });
       return;
     }
     (dir === "undo" ? history.current.redo : history.current.undo).push(step);
     sync.guard(r.guards); // this screen may be older than the server: the server skips what another tab changed since
     commit(r.items, { record: false });
-    if (r.skipped) toast(`Part of that step was not ${dir === "undo" ? "undone" : "redone"}`, { description: "Another tab or device changed it since, and its change was kept." });
+    if (r.skipped) say(`Part of that step was not ${dir === "undo" ? "undone" : "redone"}`, { description: "Another tab or device changed it since, and its change was kept." });
   };
   const undo = () => travel("undo");
   const redo = () => travel("redo");
@@ -1236,11 +1258,11 @@ function BoardCanvas({ boardId }: { boardId: string }) {
       // a card dropped in a kanban column snaps into its stack (part of the same undo step as the move)
       const snapped = kanbanDrop(itemsRef.current, d.origin);
       if (snapped.length) commit(place(itemsRef.current, snapped), { record: false });
-      history.current.record(diffStep(dragStart.current ?? itemsRef.current, itemsRef.current));
+      history.current.record(geometryStep(dragStart.current ?? itemsRef.current, itemsRef.current, new Set([...d.origin.keys(), ...snapped.map((p) => p.id)])));
       dragStart.current = null;
       flush();
     } else if (d.mode === "resize") {
-      history.current.record(diffStep(itemsRef.current.map((i) => (i.id === d.id ? { ...i, w: d.box.w, h: d.box.h } : i)), itemsRef.current));
+      history.current.record(geometryStep(itemsRef.current.map((i) => (i.id === d.id ? { ...i, w: d.box.w, h: d.box.h } : i)), itemsRef.current, new Set([d.id])));
       sync.up.add(d.id);
       setSaveState("dirty");
       flush();

@@ -31,4 +31,12 @@ describe("dueReminders", () => {
     expect(out.map((r) => r.title)).toEqual(["Time for “Write ADR”", "1 due today"]);
     expect(dueReminders({ ...base, now, localMinutes: 7 * 60, tasks, prefs: on })).toEqual([]); // before work
   });
+
+  it("still announces work due today when the app is opened later in the day, and counts work planned for another day", () => {
+    const planned = task({ id: "t3", title: "Planned Wed", scheduled_date: "2026-12-02", due_date: "2026-11-28" });
+    const out = dueReminders({ ...base, now: new Date("2026-11-28T10:30:00Z"), localMinutes: 10 * 60 + 30, dueToday: [planned], prefs: on });
+    expect(out.map((r) => r.title)).toEqual(["1 due today"]);
+    const fired = new Set(out.map((r) => r.key));
+    expect(dueReminders({ ...base, now: new Date("2026-11-28T11:30:00Z"), localMinutes: 11 * 60 + 30, dueToday: [planned], prefs: on, fired })).toEqual([]); // once a day
+  });
 });

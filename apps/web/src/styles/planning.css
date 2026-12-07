@@ -65,7 +65,7 @@
 .week-grid { overflow-x: auto; scroll-snap-type: x proximity; padding-bottom: 0.2857rem; }
 .week-grid > .week-day { min-width: 0; }
 /* Seven days keep a readable minimum width (the grid scrolls sideways when the room is short, the
-   page never does). Below 1600px the sprint lane moves under the grid instead of squeezing the days.
+   page never does). Below 1600px the Backlog and sprint lanes move under the grid instead of squeezing the days.
    ":root" lifts these above the base rules in styles.css, which is bundled after this file. */
 :root .week-grid { grid-template-columns: repeat(7, minmax(10rem, 1fr)); }
 @media (max-width: 1279px) {
@@ -169,15 +169,23 @@
 .week-day.lane.slim { padding: 0.4286rem 0.7143rem; }
 .slim-lane { display: flex; align-items: center; gap: 0.5714rem; font-size: 0.8929rem; }
 .slim-lane > span { flex: 1; min-width: 0; }
-@media (min-width: 1280px) {
+/* 1280-1599px: all seven days share the full width (the Backlog tray sits under them) rather than hiding the weekend
+   behind a rail; the columns stay readable (about 9rem) and a word is never hyphenated mid-way. */
+@media (min-width: 1280px) and (max-width: 1599px) {
+  :root .week-grid { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0.4286rem; overflow-x: visible; }
+  .week-day .task-card .t-title { hyphens: manual; }
+  .week-day { padding: 0.4286rem; }
+}
+@media (min-width: 1600px) {
   :root .week-layout { grid-template-columns: minmax(0, 1fr) 15.5rem; }
   :root .week-grid { grid-template-columns: repeat(7, minmax(8.5rem, 1fr)); }
   .week-side { position: sticky; top: 0.7143rem; max-height: calc(100vh - 1.4286rem); overflow-y: auto; }
   .week-side .week-day.lane.backlog-lane { max-height: none; flex: 1 1 auto; min-height: 0; }
 }
 /* "Plan for…" day menu on a card */
-.task-card .plan-for { position: absolute; top: 0.4286rem; right: 0.4286rem; width: auto; max-width: 6.5rem; height: 1.7143rem; padding: 0 0.4286rem; font-size: 0.7857rem; opacity: 0; transition: opacity 0.12s; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text-2); }
+.task-card .plan-for { position: absolute; top: 0.4286rem; right: 0.4286rem; width: auto; max-width: 4.6rem; height: 1.7143rem; padding: 0 0.4286rem; font-size: 0.7857rem; opacity: 0; transition: opacity 0.12s; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text-2); }
 .task-card:hover .plan-for, .task-card:focus-within .plan-for { opacity: 1; }
+@media (hover: hover) { .task-card:has(.plan-for) .t-title { padding-right: 4.9rem; } } /* the menu never sits over the title */
 @media (hover: none) { .task-card .plan-for { position: static; opacity: 1; align-self: flex-start; } }
 
 /* Short screens: the sidebar footer (and the demo banner) must not sit on top of the nav items */

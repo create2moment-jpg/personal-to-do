@@ -72,20 +72,29 @@ export function inputAwareCollision(deadZone?: () => Element | null): { detect: 
 export function refocusCard(id: string, frames = 120) {
   const find = () => document.querySelector<HTMLElement>(`[data-task-id="${CSS.escape(id)}"]`);
   const before = find();
+  let given: HTMLElement | null = null; // the card we gave focus to: watched for a short while (it can remount once more)
+  let settled = 0;
   const tick = (left: number) => {
     const el = find();
     const active = document.activeElement;
     const lost = !active || active === document.body || !active.isConnected;
+    if (given) {
+      // The list re-renders when the server answers (moving out of a tray remounts the card): focus follows it.
+      if (lost && el) {
+        el.focus({ preventScroll: false });
+        given = el;
+      } else if (!lost && active !== given && active !== el) return; // the user went elsewhere
+      if (++settled < 45) requestAnimationFrame(() => tick(left - 1));
+      return;
+    }
     if (el && el !== before && lost) {
       el.focus({ preventScroll: false });
-      return;
-    }
-    if (el && el === before && lost && frames - left > 3) {
+      given = el;
+    } else if (el && el === before && lost && frames - left > 3) {
       el.focus({ preventScroll: false }); // it never remounted: focus fell to <body> all the same
-      return;
-    }
-    if (!lost && active !== before) return; // the user went elsewhere
-    if (left > 0) requestAnimationFrame(() => tick(left - 1));
+      given = el;
+    } else if (!lost && active !== before) return; // the user went elsewhere
+    if (given || left > 0) requestAnimationFrame(() => tick(left - 1));
   };
   requestAnimationFrame(() => tick(frames));
 }

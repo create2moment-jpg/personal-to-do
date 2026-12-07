@@ -422,3 +422,89 @@ def test_last_week_on_a_sunday_is_the_week_that_just_ended() -> None:
     assert time_window("what did I do last week?", sunday)[:2] == (date(2026, 11, 30), sunday)
     monday = date(2026, 12, 7)
     assert time_window("last week", monday)[:2] == (date(2026, 11, 30), date(2026, 12, 6))
+
+
+def test_last_met_ranks_by_date_even_when_a_series_has_the_name_in_its_title(
+    c: Container,
+) -> None:
+    """B5-3: weekly "1:1 with Priya" meetings must not crowd out the real last meeting."""
+    from datetime import datetime, timezone
+
+    now = datetime(2026, 11, 24, 9, tzinfo=timezone.utc)  # the fixture clock
+    for i in range(1, 5):
+        c.meetings.log_call("1:1 with Priya", now - timedelta(days=7 * i), 30, people=["Priya"])
+    c.meetings.log_call("Promotion evidence", now - timedelta(days=3), 30, people=["Priya"])
+    c.meetings.log_call("ADR scope", now - timedelta(days=5), 30, people=["Priya"])
+    for q in (
+        "When did I last meet Priya?",
+        "When did I last see Priya?",
+        "last time I talked to Priya",
+    ):
+        sources, _ = c.assistant.search(q)
+        assert sources[0].kind == "person" and "Last met 2026-11-21" in sources[0].text, q
+        titles = [s.title for s in sources if s.kind == "meeting"]
+        assert titles[:2] == ["Promotion evidence", "ADR scope"], (q, titles)
+
+
+def test_schedule_questions_without_a_name_retrieve_meetings(c: Container) -> None:
+    """B5-7: "tomorrow", a weekday, "who did I meet most recently" list the right meetings."""
+    from datetime import date, datetime, timezone
+
+    from ppos.application.assistant import time_window
+
+    now = datetime(2026, 11, 24, 9, tzinfo=timezone.utc)  # Tuesday
+    c.meetings.log_call("Standup", now + timedelta(days=1, hours=1), 15, people=["Ana"])
+    c.meetings.log_call("Design review", now + timedelta(days=1, hours=5), 45)
+    c.meetings.log_call("Roadmap", now + timedelta(days=2), 30)
+    c.meetings.log_call("Lunch", now - timedelta(days=2), 30, people=["Ana"])
+    titles = [s.title for s in c.assistant.search("What meetings do I have tomorrow?")[0]]
+    assert {"Standup", "Design review"} <= set(titles) and "Roadmap" not in titles
+    assert "Roadmap" in [s.title for s in c.assistant.search("what is on on Thursday?")[0]]
+    recent = [
+        s for s in c.assistant.search("Who did I meet most recently?")[0] if s.kind == "meeting"
+    ]
+    assert recent and recent[0].title == "Lunch"
+    mon = date(2026, 12, 7)
+    assert time_window("tomorrow", mon)[:2] == (date(2026, 12, 8),) * 2
+    assert time_window("what is on friday", mon)[:2] == (date(2026, 12, 11),) * 2
+    assert time_window("last friday", mon)[:2] == (date(2026, 12, 4),) * 2
+    assert time_window("next week", mon)[:2] == (date(2026, 12, 14), date(2026, 12, 20))
+
+
+def test_ai_capture_keeps_the_words_you_typed(client: TestClient) -> None:
+    """B5-8: the AI line becomes the task; your own words become its description / note."""
+    mine = "Tomorrow at 3pm I meet Priya about the promotion packet; bring the benchmark report"
+    task = client.post(
+        "/api/capture", json={"text": "Prepare promotion packet #promo", "original": mine}
+    ).json()
+    assert task["kind"] == "task" and task["task"]["description"] == mine
+    note = client.post("/api/capture", json={"text": "note: packet ideas", "original": mine}).json()
+    assert mine in note["note"]["body"] and note["note"]["body"].startswith("packet ideas")
+    meeting = client.post(
+        "/api/capture", json={"text": "meeting: Packet review tomorrow 15:00", "original": mine}
+    ).json()
+    assert meeting["meeting"]["note"] == mine
+    # no AI rewrite (same text): nothing is added
+    same = client.post("/api/capture", json={"text": "Plain task", "original": "Plain task"}).json()
+    assert same["task"]["description"] == ""
+
+
+def test_ai_capture_warns_when_your_words_name_a_time_the_line_lost() -> None:
+    from ppos_api.routes.planning import _NAMES_A_TIME
+
+    assert _NAMES_A_TIME.search("Tomorrow at 3pm I meet Priya")
+    assert _NAMES_A_TIME.search("review on Friday")
+    assert not _NAMES_A_TIME.search("Write the design notes for chunking")
+
+
+def test_rewrite_changes_flag_number_words_names_negation_and_dropped_sentences() -> None:
+    from ppos.application.assistant import rewrite_changes
+
+    src = "Priya said two teams agreed. We will not ship Friday. Budget is fine."
+    assert rewrite_changes(src, src, "clearer") == []
+    out = "Dana said three teams agreed. We will ship Friday."
+    notes = " | ".join(rewrite_changes(src, out, "clearer"))
+    assert "number words" in notes and "names" in notes and "negation" in notes
+    assert "dropped" in notes
+    shorter = " ".join(rewrite_changes(src, "Priya said two teams agreed.", "shorter"))
+    assert "dropped" not in shorter  # a shorter text is expected to lose sentences

@@ -1,3 +1,4 @@
+import { snippetParts } from "../lib/highlight";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, ChevronLeft, ExternalLink, FileText, Library, Loader2, RefreshCw, ScanText, Search, ShieldCheck, Trash2, Upload } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -113,7 +114,7 @@ export function KnowledgeView({ arg }: { arg?: string }) {
                     p. {h.page_start ?? "–"}
                     {h.section && ` · ${h.section}`}
                   </span>
-                  <span className="hit-snippet" dangerouslySetInnerHTML={{ __html: highlight(h.snippet) }} />
+                  <span className="hit-snippet">{snippetParts(h.snippet).map((p, i) => (p.hit ? <mark key={i}>{p.text}</mark> : p.text))}</span>
                 </button>
               ))
             : docs.map((d) => <DocRow key={d.id} d={d} active={d.id === selected?.id} onOpen={() => ui.navigate("knowledge", d.id)} />)}
@@ -141,12 +142,6 @@ export function KnowledgeView({ arg }: { arg?: string }) {
       </div>
     </div>
   );
-}
-
-function highlight(snippet: string): string {
-  const esc = snippet.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-  // the server wraps matched words in control characters, so a "[1]" in the text is not mistaken for a match
-  return esc.replace(/\u0002/g, "<mark>").replace(/\u0003/g, "</mark>");
 }
 
 function DocRow({ d, active, onOpen }: { d: DocumentInfo; active: boolean; onOpen: () => void }) {

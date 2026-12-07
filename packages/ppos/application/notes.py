@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+import threading
 from collections.abc import Mapping
 from datetime import date, timedelta
 from typing import Any, Protocol
@@ -54,6 +55,7 @@ class NoteService:
         self._interval = snapshot_interval
         self._locks = locks
         self._files = files
+        self._copy_lock = threading.Lock()  # numbering a copy's title and storing it is one step
         self._inline_ready = False
 
     # ---------------------------------------------------------------- locking
@@ -184,6 +186,21 @@ class NoteService:
             uow.audit.record("note", note.id, "create", details={"title": note.title})
             uow.commit()
             return note
+
+    def create_copy(self, title: str, label: str, body: str = "", **fields: Any) -> Note:
+        """A copy titled "Title (label)", "Title (label 2)"…: the first one no other note has.
+
+        The free number is found and the note stored under one lock, so two copies made at the same
+        moment (two tabs, two devices) never end up with the same title, which [[links]] resolve by.
+        """
+        base = " ".join(title.split()) or "Untitled"
+        with self._copy_lock:
+            with self._uow() as uow:
+                taken = {title_key(t) for _i, t, _k, _u in uow.notes.titles()}
+            name, n = f"{base} ({label})", 2
+            while title_key(name) in taken:
+                name, n = f"{base} ({label} {n})", n + 1
+            return self.create(name, body, **fields)
 
     def update(
         self,

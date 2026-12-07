@@ -22,6 +22,7 @@ import { columnCoordinates, inputAwareCollision, refocusCard } from "../lib/dnd"
 import { dropOutsideBoard } from "../lib/drop";
 import { invalidateTasks, queryClient, useMoveTask, useProjectLookup, useTaskCount, useTasks, useToggleDone, useWeek } from "../lib/queries";
 import { useAutosave } from "../lib/autosave";
+import { useCurrentDay } from "../lib/dayClock";
 import { announceMove, restoreSnapshots, snapshot } from "../lib/bulk";
 import type { Task, Week, WeeklyObjective } from "../lib/types";
 import { useUi } from "../lib/ui-store";
@@ -35,11 +36,16 @@ type Tab = "plan" | "review";
 
 export function WeekView({ initialTab = "plan" }: { initialTab?: Tab }) {
   const [anchor, setAnchor] = useState(isoDay());
+  // follows the clock like Today: a week left open over the weekend moves to the new week, unless you had browsed elsewhere
+  const clockDay = useCurrentDay((now, ended) => {
+    setAnchor((a) => (mondayOf(a) === mondayOf(ended) ? now : a));
+    invalidateTasks();
+  });
   const [tab, setTab] = useState<Tab>(initialTab);
   useEffect(() => setTab(initialTab), [initialTab]); // the sidebar's "Week" link, from the review tab, shows the plan
   const monday = mondayOf(anchor);
-  const { data: week } = useWeek(monday);
-  const thisWeek = monday === mondayOf(isoDay());
+  const { data: week } = useWeek(monday, true);
+  const thisWeek = monday === mondayOf(clockDay);
   const range = `${fmt(monday)} – ${fmt(addDays(monday, 6))}`;
 
   return (
@@ -47,14 +53,14 @@ export function WeekView({ initialTab = "plan" }: { initialTab?: Tab }) {
       <header className="page-head">
         <div>
           <div className="hero-greeting">
-            {thisWeek ? "This week" : monday > mondayOf(isoDay()) ? "Upcoming week" : "Past week"}
+            {thisWeek ? "This week" : monday > mondayOf(clockDay) ? "Upcoming week" : "Past week"}
             <span className="faint">·</span>
             <div style={{ display: "inline-flex", gap: 2 }}>
               <button className="btn icon sm ghost" aria-label="Previous week" onClick={() => setAnchor(addDays(monday, -7))}>
                 <ChevronLeft />
               </button>
               {!thisWeek && (
-                <button className="btn sm ghost" onClick={() => setAnchor(isoDay())}>
+                <button className="btn sm ghost" onClick={() => setAnchor(clockDay)}>
                   This week
                 </button>
               )}
@@ -176,6 +182,8 @@ function WeekPlan({ week }: { week: Week }) {
       ? id
       : (week.days.find((d) => d.tasks.some((t) => t.id === id))?.day ?? (week.sprint_backlog.some((t) => t.id === id) ? "sprint-backlog" : backlog.some((t) => t.id === id) ? "backlog" : undefined));
 
+  // "Plan for…" offers the days of the week on screen (not the real next eight days), past days left out
+  const planDays = week.days.map((d) => d.day).filter((d) => d >= today);
   const planFor = (t: Task, day: string) => move.mutate({ id: t.id, scheduled_date: day }, { onSuccess: () => announceMove(t, `Planned for ${friendlyDate(day)}`) });
 
   const onDragEnd = (e: DragEndEvent) => {
@@ -324,7 +332,7 @@ function WeekPlan({ week }: { week: Week }) {
             </div>
             <SortableContext id="backlog" items={backlog.map((t) => t.id)} strategy={verticalListSortingStrategy}>
               {backlog.slice(0, 30).map((t) => (
-                <SortableTaskCard key={t.id} containerId="backlog" task={t} onOpen={ui.openTask} onPlan={planFor} project={t.project_id ? projectById.get(t.project_id) : undefined} />
+                <SortableTaskCard key={t.id} containerId="backlog" task={t} onOpen={ui.openTask} onPlan={planFor} planDays={planDays} project={t.project_id ? projectById.get(t.project_id) : undefined} />
               ))}
             </SortableContext>
             {backlog.length === 0 && <div className="column-empty">Backlog is clear</div>}
@@ -363,14 +371,17 @@ function WeekPlan({ week }: { week: Week }) {
             try {
               const r = await api.rollOverWeek(week.week_start);
               invalidateTasks();
-              if (!r.moved && !r.past_due) {
+              const routines = r.kept_routines ?? [];
+              if (!r.moved && !r.past_due && !routines.length) {
                 toast.success("Nothing to roll over");
                 return;
               }
               const notes = [
                 r.spread ? `${r.spread} overdue ${r.spread === 1 ? "task was" : "tasks were"} spread over next week's workdays.` : "",
                 r.cleared_times ? `${r.cleared_times} start ${r.cleared_times === 1 ? "time was" : "times were"} cleared${r.kept_times ? `; ${r.kept_times} repeating ${r.kept_times === 1 ? "task keeps its" : "tasks keep their"} time` : ""}.` : "",
-                r.past_due ? `${r.past_due} ${r.past_due === 1 ? "task would" : "tasks would"} pass ${r.past_due === 1 ? "its" : "their"} deadline: kept on ${r.past_due === 1 ? "its" : "their"} due day, or left overdue.` : "",
+                r.held ? `${r.held} ${r.held === 1 ? "task was" : "tasks were"} kept on ${r.held === 1 ? "its" : "their"} due day, this week.` : "",
+                routines.length ? `${routines.length} slower ${routines.length === 1 ? "routine" : "routines"} (${routines.slice(0, 3).join(", ")}${routines.length > 3 ? "…" : ""}) kept on ${routines.length === 1 ? "its" : "their"} own date so the cadence is not shifted.` : "",
+                r.past_due ? `${r.past_due} ${r.past_due === 1 ? "task would" : "tasks would"} pass ${r.past_due === 1 ? "its" : "their"} deadline, so ${r.past_due === 1 ? "it stays" : "they stay"} on the due day or overdue.` : "",
               ].filter(Boolean);
               const toastFn = r.past_due ? toast.warning : toast.success;
               toastFn(r.moved ? `Moved ${r.moved} unfinished ${r.moved === 1 ? "task" : "tasks"} to next week` : "Nothing moved", {

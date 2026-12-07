@@ -6,7 +6,7 @@ export interface ReminderPrefs {
   meetings: boolean;
   meetingLead: number; // minutes before
   timeboxes: boolean;
-  dueToday: boolean; // once, at the start of the workday
+  dueToday: boolean; // once a day, on the first check after the workday starts (also when the app is opened later)
 }
 
 export const DEFAULT_PREFS: ReminderPrefs = { enabled: false, meetings: true, meetingLead: 5, timeboxes: true, dueToday: true };
@@ -68,7 +68,7 @@ export function dueReminders(args: {
     const key = `due:${day}`;
     const due = [...args.dueToday, ...args.tasks.filter((x) => x.due_date === day && x.status !== "done")];
     const unique = [...new Map(due.map((x) => [x.id, x])).values()];
-    if (unique.length && localMinutes >= workStart && localMinutes <= workStart + 120 && !fired.has(key)) {
+    if (unique.length && localMinutes >= workStart && !fired.has(key)) {
       const names = unique.slice(0, 3).map((x) => x.title).join(", ");
       out.push({ key, title: `${unique.length} due today`, body: names + (unique.length > 3 ? "…" : ""), target: { kind: "today" } });
     }

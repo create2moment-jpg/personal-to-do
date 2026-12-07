@@ -10,7 +10,7 @@ from typing import Any
 from ppos.application.ports import TaskQuery, UnitOfWork, UnitOfWorkFactory
 from ppos.domain.notes import EntityType
 from ppos.domain.projects import Project, ProjectStatus
-from ppos.domain.repeat import next_after, normalize_rule, repeats_from_completion
+from ppos.domain.repeat import next_after, normalize_rule, parse_rule, repeats_from_completion
 from ppos.domain.tasks import (
     Priority,
     Task,
@@ -277,9 +277,15 @@ class TaskService:
         # "From completion" counts from today; otherwise from the task's own date. Either way the
         # next occurrence is never in the past: a daily habit missed for a week does not leave a
         # week of overdue copies to tick through.
-        nxt = next_after(
-            done.recurrence, today if repeats_from_completion(done.recurrence) else anchor
-        )
+        count_from = anchor
+        if repeats_from_completion(done.recurrence):
+            count_from = today
+            rule = parse_rule(done.recurrence)
+            if rule is not None and rule.month_day and anchor > today:
+                # "on the 15th", finished early: the occurrence just done was this month's,
+                # so the next is the following one, not the next day
+                count_from = anchor
+        nxt = next_after(done.recurrence, count_from)
         for _ in range(1000):
             if nxt > today:
                 break

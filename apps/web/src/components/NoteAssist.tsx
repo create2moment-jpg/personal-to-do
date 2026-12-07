@@ -21,6 +21,7 @@ interface Result {
   style: string;
   model: string;
   new_numbers: string[];
+  changes?: string[];
   range: { from: number; to: number } | null; // null = whole note
   /** The selection is inside one paragraph or heading: the rewrite goes in as inline content, not as a new block. */
   inline: boolean;
@@ -160,6 +161,11 @@ export function NoteAssist({ editor, enabled, saveVersion }: { editor: Editor; e
             {result.new_numbers.length > 0 && (
               <div className="alert-strip" style={{ margin: "0 0 10px" }}>
                 <AlertTriangle /> The rewrite contains numbers that weren’t in your text ({result.new_numbers.join(", ")}). Check before accepting.
+              </div>
+            )}
+            {(result.changes ?? []).length > 0 && (
+              <div className="alert-strip" style={{ margin: "0 0 10px" }}>
+                <AlertTriangle /> Check before accepting: {(result.changes ?? []).join("; ")}.
               </div>
             )}
             <div className="compare">

@@ -113,3 +113,29 @@ def next_after(text: str, anchor: date) -> date:
         if d > anchor:
             return d
     raise ValidationError("this repeat rule has no next date")
+
+
+def is_short_routine(text: str) -> bool:
+    """A routine that comes round at least weekly: daily, or weekly with no interval.
+
+    Missing one occurrence just means waiting for the next; anything slower (monthly, every
+    other week) is real work to keep."""
+    r = parse_rule(text)
+    if r is None:
+        return False
+    return (r.freq == "daily" and r.interval <= 7) or (r.freq == "weekly" and r.interval == 1)
+
+
+def occurrence_on_or_after(text: str, anchor: date, day: date) -> date:
+    """The first occurrence on or after ``day``, counted from the occurrence on ``anchor``.
+
+    The rule's own phase (the weekday, every-other-week) is kept."""
+    r = parse_rule(text)
+    if r is None:
+        raise ValidationError("not a repeating task")
+    if anchor >= day:
+        return anchor
+    for d in r.days(anchor, day + timedelta(days=400 * r.interval)):
+        if d >= day:
+            return d
+    raise ValidationError("this repeat rule has no later date")

@@ -23,6 +23,7 @@ export function ConnectionBanner() {
   const [first, setFirst] = useState(true); // nothing has loaded yet: show a full screen
   const was = useRef<State>("ok");
   const [notice, setNotice] = useState<string | null>(null); // an interrupted restore was resolved at start
+  const [backupProblem, setBackupProblem] = useState<string | null>(null); // the automatic backup is failing
   const epoch = useRef<number | null>(null); // the restore generation this tab loaded with
   useEffect(() => {
     let stop = false;
@@ -39,8 +40,11 @@ export function ConnectionBanner() {
             /* optional */
           }
           if (res.ok) {
-            const h = (await res.json().catch(() => null)) as { restore_epoch?: number; restoring?: boolean; restore_notice?: string | null } | null;
-            if (h) setNotice(h.restore_notice ?? null);
+            const h = (await res.json().catch(() => null)) as { restore_epoch?: number; restoring?: boolean; restore_notice?: string | null; backup_problem?: string | null } | null;
+            if (h) {
+              setNotice(h.restore_notice ?? null);
+              setBackupProblem(h.backup_problem ?? null);
+            }
             if (h && typeof h.restore_epoch === "number" && !h.restoring) {
               if (epoch.current === null) epoch.current = h.restore_epoch;
               else if (h.restore_epoch !== epoch.current) {
@@ -74,6 +78,12 @@ export function ConnectionBanner() {
       document.removeEventListener("visibilitychange", on);
     };
   }, [qc]);
+  if (state === "ok" && backupProblem && !notice)
+    return (
+      <div className="conn-banner" role="alert" data-testid="backup-problem">
+        {backupProblem} Open Settings → Backup & restore.
+      </div>
+    );
   if (state === "ok" && notice)
     return (
       <div className="conn-banner" role="status" data-testid="restore-notice">

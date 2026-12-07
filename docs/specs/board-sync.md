@@ -55,3 +55,34 @@ shows the real state.
 - **Poll vs save version:** the save response carries `base_version`; the client advances its poll version only when
   that equals its current one, so changes saved elsewhere are still fetched.
 - **Tables merge per cell**; a lenient save without a base never overwrites an existing item's newer content.
+
+## Fifth-round additions
+
+- **An open text box never advances the base.** When a merged answer arrives while a sticky's text box or a table cell is
+  open, the text under the editor stays as it is, and the item's base stays on the revision (and text) the editor started
+  from, with the merged copy for every other field. What is typed there is then saved as a stale edit: the server three-way
+  merges it (a table cell by cell) or answers 409, and the browser keeps the typed text in a copy next to the other tab's.
+  It can never overwrite the other tab's text. (`BoardSync.reconcile`, `prior`.)
+- **A drag or resize is undone alone.** Its undo step is built for the dragged ids and only their x, y, w and h
+  (`geometryStep`), from where they were when the gesture began. Changes from other tabs that arrive during the gesture
+  (merged saves, kept or restored items) are never part of it, so undoing the drag cannot revert them and the server's guard
+  cannot be made to match them.
+- **Deletes and what hangs on them.** Arrows and comments are deleted before what they hang on. The server
+  (`_refuse_stale_deletes`) keeps an item (and returns it, with everything attached to it, in `kept`) when
+  1. it was saved after the revision the editor saw (`delete_bases`), or
+  2. an arrow or comment is attached to it that is not part of this delete (another tab added it: the editor never saw it), or
+  3. an arrow or comment attached to it is kept (an edited one), and a kept arrow keeps both of its ends.
+  Nothing in `kept` is ever deleted (the store's cascade only reaches ids that really are deleted). The browser shows the
+  kept items, including the unseen arrows and comments, moves keyboard focus to the item, and says what happened;
+  *Delete anyway* deletes them with the revisions it now has.
+- **What blocks a delete.** Only a change to what an item *says*: text, kind, card reference, arrow ends, or something new
+  attached to it. A move, a vote or a colour change made elsewhere does not: the browser sees that the kept copy has the same
+  content as the copy it last saw (or as what this tab itself sent last, when an answer was lost) and sends the delete again
+  at once with the new revision, with no message (at most twice in a row).
+- **The browser's copy during a save.** `sending` (items and deletes, with the revision of each deleted item) is filled
+  before "saving" is announced, so the copy written at that moment holds what is in flight; it is never written empty while a
+  save is out. In-flight deletes are in it too.
+- **Undo skipped by the server.** The save answer lists `skipped` (items of which an undo/redo patch was partly left alone
+  because another tab changed that field); the browser says "Part of that step was not applied".
+- The page-close (`keepalive`) save carries the undo guards (`expect`), like a normal save.
+- Messages and *Delete anyway* belong to their board: they are dismissed when another board is opened.

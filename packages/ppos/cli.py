@@ -136,6 +136,8 @@ def cmd_serve(args: argparse.Namespace) -> int:
     if settings.require_pairing and (want or (not is_loopback(host) and watched)):
         links = pairing_urls(host, port, new_pairing_code(settings))  # one-time, ten minutes
     open_url = links[0] if links else f"http://{host if is_loopback(host) else '127.0.0.1'}:{port}/"
+    for warning in settings.trust_warnings():
+        print(f"WARNING: {warning}", file=sys.stderr)
     if not is_loopback(host):
         shown = "\n".join(f"  {u}" for u in links) if links else "  (run `ppos pair` for a link)"
         print(
@@ -332,7 +334,16 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         path = token_path(settings)
         mode = oct(path.stat().st_mode & 0o777) if path.exists() else "not created yet"
         print(f"API access:     token file {path} ({mode})")
+    print(f"paired browsers: {_paired_count(settings)}")
+    for warning in settings.trust_warnings():
+        print(f"WARNING:        {warning}")
     return 0
+
+
+def _paired_count(settings: Settings) -> int:
+    from ppos.infrastructure.pairing import Devices
+
+    return Devices(settings).count()
 
 
 def cmd_pair(args: argparse.Namespace) -> int:
@@ -360,7 +371,11 @@ def cmd_pair(args: argparse.Namespace) -> int:
         if not rows:
             print("no browsers are paired")
         for r in rows:
-            print(f"  {r['id']}  paired {r['paired_at']}  {r['label'] or '(unnamed browser)'}")
+            seen = r["last_seen"] or "never"
+            print(
+                f"  {r['id']}  paired {r['paired_at']}  last seen {seen}  "
+                f"{r['label'] or '(unnamed browser)'}"
+            )
         print("sign one out with `ppos pair --revoke <id>`, all with `ppos pair --reset`")
         return 0
     running = _running_server(settings)

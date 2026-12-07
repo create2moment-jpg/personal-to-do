@@ -14,6 +14,8 @@ export interface ChangesResult {
   gone?: string[];
   /** Items whose stored state now includes other editors' changes: show these. */
   merged?: BoardItem[];
+  /** Undo/redo patches of which the server left a part alone: another tab changed that field since (their change was kept). */
+  skipped?: string[];
   /** Deletes the server refused because the item was saved elsewhere after this tab last saw it: their current copies. */
   kept?: BoardItem[];
 }
@@ -52,6 +54,8 @@ export interface SyncEvents {
   gone: (items: BoardItem[]) => void;
   /** Items the server refused; they stay on screen but were not saved. */
   rejected: (list: { id: string; reason: string }[]) => void;
+  /** Part of an undo or redo was not applied by the server because another tab changed that field since. */
+  skipped?: (ids: string[]) => void;
   /** A save could not be made at all (offline, locked, server error): changes are kept to retry. */
   failed: (e: SendError) => void;
 }
@@ -191,12 +195,20 @@ export class BoardSync {
   del = new Set<string>();
   /** Ids in the save that is running right now (also worth keeping if the page closes mid-save). */
   sending = new Set<string>();
+  /** The deletes in that save, with the revision this tab last saw of each (they are part of the browser's copy until answered). */
+  private sendingDel = new Map<string, string | null>();
   /** The last board version this tab has loaded (what the poll compares): a save of ours advances it only when nobody else saved in between. */
   version = 0;
   /** The last copy of each item the server confirmed, with its revision. */
   private base = new Map<string, BaseEntry>();
   /** Items sent whole (no revision yet) whose answer has not come back: the server may or may not have them. */
   private unconfirmed = new Map<string, BoardItem[]>();
+  /** The base an item had before the answer of its latest save replaced it: what an open text box was started from. */
+  private prior = new Map<string, BaseEntry>();
+  /** What this tab last sent for an item whose answer has not been seen: the server may already hold exactly that. */
+  private inflight = new Map<string, BoardItem>();
+  /** How many times in a row a refused delete was sent again because only a move, vote or colour had changed. */
+  private keptRetries = 0;
   private chain: Promise<void> = Promise.resolve();
   /** Undo/redo steps whose fields must not overwrite what another tab saved meanwhile (until the item is saved). */
   private guards = new Map<string, Guard>();
@@ -213,6 +225,7 @@ export class BoardSync {
   reset(items: BoardItem[], version: number) {
     this.base = new Map(items.filter((i) => i.updated_at).map((i) => [i.id, { rev: i.updated_at!, item: i }]));
     for (const id of [...this.unconfirmed.keys()]) if (this.base.has(id)) this.unconfirmed.delete(id);
+    this.prior.clear();
     this.version = version;
   }
   acceptServer(items: BoardItem[]) {
@@ -248,7 +261,16 @@ export class BoardSync {
       up.push(sent?.length ? { item, base, sent } : { item, base });
     }
     const del = [...this.del].filter((id) => !byId.has(id)).map((id) => ({ id, rev: this.base.get(id)?.rev ?? null }));
+    for (const [id, rev] of this.sendingDel) if (!byId.has(id) && !this.del.has(id)) del.push({ id, rev });
     return { v: 2, at: Date.now(), up, del };
+  }
+  /** The patches of an outbox as the page-close request sends them: an undo's patches keep what they expect to find. */
+  keepalivePatches(box: Outbox): Record<string, unknown>[] {
+    return box.up.map((e) => withGuard(patchOf(e.item, e.base ?? undefined), e.item, this.guards.get(e.item.id)));
+  }
+  /** Arrows and comments rank above the rest (a deleted item is no longer on screen: its kind is the one last saved). */
+  private kindRankOf(id: string) {
+    return kindRank(this.base.get(id)?.item);
   }
   /** Run the next save after the ones already running (they never overlap, and keep their order). */
   settle(): Promise<void> {
@@ -256,7 +278,7 @@ export class BoardSync {
     return this.chain;
   }
 
-  private async run() {
+  private async run(): Promise<void> {
     const up = this.up;
     const del = this.del;
     if (!up.size && !del.size) return;
@@ -265,9 +287,13 @@ export class BoardSync {
     const byId = new Map(this.items().map((i) => [i.id, i]));
     // arrows and comments last: their ends must already be on the server when they arrive
     const ids = [...up].filter((id) => byId.has(id)).sort((a, b) => kindRank(byId.get(a)) - kindRank(byId.get(b)));
-    const deletes = [...del].filter((id) => !byId.has(id));
+    // arrows and comments go before what they hang on, so the server never finds an unseen one under an item it is asked to delete
+    const deletes = [...del].filter((id) => !byId.has(id)).sort((a, b) => this.kindRankOf(b) - this.kindRankOf(a));
+    // What is being sent is known BEFORE "saving" is announced: the status handler writes the browser's copy of the unsaved
+    // edits, and that copy must hold them (typed text and deletes) for as long as the request is out.
+    this.sending = new Set([...ids, ...deletes]);
+    this.sendingDel = new Map(deletes.map((id) => [id, this.base.get(id)?.rev ?? null]));
     this.ev.status("saving");
-    this.sending = new Set(ids);
     const parts = chunked(ids, CHUNK).map((c) => ({ ids: c, deletes: [] as string[] }));
     chunked(deletes, CHUNK).forEach((d, n) => (parts[n] ? (parts[n]!.deletes = d) : parts.push({ ids: [], deletes: d })));
     for (let n = 0; n < parts.length; n++) {
@@ -275,15 +301,19 @@ export class BoardSync {
       if (failed) {
         // keep this and every later part for the next try
         this.sending = new Set();
+        this.sendingDel = new Map();
         for (const p of parts.slice(n)) {
           for (const id of p.ids) this.up.add(id);
           for (const id of p.deletes) this.del.add(id);
         }
+        this.keptRetries = 0;
         this.ev.status("error");
         this.ev.failed(failed);
         return;
       }
     }
+    if (this.keptRetries && this.del.size) return this.run(); // refused only over a move, vote or colour: send the delete again
+    this.keptRetries = 0;
     this.done();
   }
 
@@ -336,6 +366,7 @@ export class BoardSync {
     if (dropped.length) this.ev.dropped(dropped);
     if (res.rejected?.length) this.ev.rejected(res.rejected);
     if (res.kept?.length) this.ev.kept(res.kept);
+    if (res.skipped?.length) this.ev.skipped?.(res.skipped);
     this.reconcile(sent, res.merged ?? []);
   }
 
@@ -364,11 +395,14 @@ export class BoardSync {
         continue;
       }
       let item: BoardItem = { ...m, ...set };
-      if (this.isOpen(m.id) && !same(item.text, l.text)) {
-        // a text box is open on it: the text under the editor stays. Typing there is saved against the other tab's text, so it
-        // is a conflict (kept in a copy), never an overwrite.
+      const prior = this.prior.get(m.id);
+      if (this.isOpen(m.id) && !same(item.text, l.text) && prior) {
+        // A text box (a sticky's, or a table cell's) is open on it: the text under the editor stays. The base must NOT move on to
+        // the merged revision, or the next save would look current to the server and overwrite the other tab's text. It stays on
+        // the revision and text the editor started from (the merged copy for every other field), so what is typed there is a
+        // three-way merge on the server: the other text is kept, a clash becomes a copy.
         item = { ...item, text: l.text };
-        if (m.updated_at) this.base.set(m.id, { rev: m.updated_at, item: { ...m, text: l.text } });
+        this.base.set(m.id, { rev: prior.rev, item: { ...m, text: prior.item.text } });
       }
       show.push(item);
     }
@@ -418,6 +452,7 @@ export class BoardSync {
 
   /** Remember what was sent without a revision: if the answer is lost, the next try can tell our own send from somebody else's edit. */
   private noteWhole(sent: Map<string, BoardItem>) {
+    for (const [id, item] of sent) this.inflight.set(id, item);
     for (const [id, item] of sent)
       if (!this.base.has(id)) {
         const was = this.unconfirmed.get(id) ?? [];
@@ -455,25 +490,47 @@ export class BoardSync {
   private confirm(sent: Map<string, BoardItem>, res: ChangesResult, deletes: string[] = []) {
     for (const [id, item] of sent) {
       const rev = res.revisions?.[id];
+      const was = this.base.get(id);
+      if (was) this.prior.set(id, was);
+      else this.prior.delete(id);
       if (rev) {
         this.base.set(id, { rev, item: { ...item, updated_at: rev } });
         this.unconfirmed.delete(id);
         this.guards.delete(id);
+        this.inflight.delete(id);
       }
     }
     const kept = new Set((res.kept ?? []).map((i) => i.id));
+    // A delete is refused only when the other tab changed what the item SAYS (text, kind, card, arrow ends) or put something new on
+    // it. A move, a vote or a colour change is not worth stopping for: the delete is sent again at once with the new revision.
+    if (res.kept?.length && this.keptRetries < 2 && res.kept.every((k) => deletes.includes(k.id) && this.onlyOurs(k))) {
+      this.keptRetries++;
+      for (const k of res.kept) {
+        this.base.set(k.id, { rev: k.updated_at ?? "", item: k });
+        this.del.add(k.id);
+      }
+      res.kept = []; // (the ids stay in `kept` below: they are not gone from the server yet)
+    }
     for (const id of deletes) {
       if (kept.has(id)) continue; // the server refused: it has a newer copy of this item
       this.base.delete(id); // gone from the server: bringing it back (undo) sends it whole
       this.unconfirmed.delete(id);
+      this.inflight.delete(id);
     }
     for (const m of [...(res.merged ?? []), ...(res.kept ?? [])]) if (m.updated_at) this.base.set(m.id, { rev: m.updated_at, item: m });
     // the poll compares with the last version this tab LOADED: our own save moves it on only when nobody else saved in between
     if (res.base_version === undefined || res.base_version === this.version) this.version = res.version;
   }
 
+  /** Does the server's copy say what this tab last saw there (text, kind, card, arrow ends), or what this tab itself sent last? */
+  private onlyOurs(now: BoardItem) {
+    const likeNow = (o: BoardItem | undefined) => !!o && CONTENT_ONLY.every((k) => same(o[k], now[k]));
+    return likeNow(this.base.get(now.id)?.item) || likeNow(this.inflight.get(now.id));
+  }
+
   private done() {
     this.sending = new Set();
+    this.sendingDel = new Map();
     this.ev.status(this.dirty ? "dirty" : "saved");
   }
 }

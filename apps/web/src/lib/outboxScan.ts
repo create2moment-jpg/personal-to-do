@@ -4,6 +4,46 @@ import { HEARTBEAT_MS, LEASE_MS } from "./noteSaver";
 export interface WaitingText {
   id: string;
   kind: "note" | "page";
+  /** The title typed with the text, if any. */
+  title?: string;
+  /** The text itself (what was typed and not stored). */
+  body?: string;
+  /** The storage keys that hold it (every tab's entry for this note or page). */
+  keys: string[];
+  /** Changes when the waiting text does: a dismissal only holds for the text it was made for. */
+  signature: string;
+}
+
+const hash = (text: string) => {
+  let h = 5381;
+  for (let i = 0; i < text.length; i++) h = ((h << 5) + h + text.charCodeAt(i)) | 0;
+  return (h >>> 0).toString(36) + ":" + text.length;
+};
+const DISMISSED = "ppos.recovery-dismissed";
+const readDismissed = (): Record<string, string> => {
+  try {
+    return JSON.parse(localStorage.getItem(DISMISSED) ?? "{}") as Record<string, string>;
+  } catch {
+    return {};
+  }
+};
+/** Stop mentioning this waiting text (it stays where it is, and is still put back when the note or page is opened). */
+export function dismissWaiting(w: Pick<WaitingText, "id" | "kind" | "signature">) {
+  try {
+    const all = readDismissed();
+    all[`${w.kind}:${w.id}`] = w.signature;
+    localStorage.setItem(DISMISSED, JSON.stringify(all));
+  } catch {
+    /* storage blocked: the notice may come back */
+  }
+}
+/** Remove the waiting entries themselves, once their text has been put somewhere else. */
+export function discardWaiting(w: Pick<WaitingText, "keys">) {
+  try {
+    for (const k of w.keys) localStorage.removeItem(k);
+  } catch {
+    /* nothing to do */
+  }
 }
 
 const OUTBOX = "ppos.note-outbox.";
@@ -22,6 +62,7 @@ export function waitingOutboxes(now = Date.now()): WaitingText[] {
     return [];
   }
   const out = new Map<string, WaitingText>();
+  const dismissed = readDismissed();
   try {
     for (let i = 0; i < ls.length; i++) {
       const key = ls.key(i) ?? "";
@@ -38,13 +79,23 @@ export function waitingOutboxes(now = Date.now()): WaitingText[] {
       } catch {
         continue;
       }
-      const pending = entry?.pending ?? {};
+      const pending = (entry?.pending ?? {}) as { title?: string; body?: string };
       if (!Object.values(pending).some((v) => v !== undefined)) continue;
       const bare = id.startsWith("book:") ? id.slice(5) : id;
-      out.set(id, { id: bare, kind: id.startsWith("book:") ? "page" : "note" });
+      const kind = id.startsWith("book:") ? "page" : "note";
+      const prior = out.get(id);
+      const raw = ls.getItem(key) ?? "";
+      out.set(id, {
+        id: bare,
+        kind,
+        title: pending.title ?? prior?.title,
+        body: pending.body ?? prior?.body,
+        keys: [...(prior?.keys ?? []), key],
+        signature: hash((prior?.signature ?? "") + raw),
+      });
     }
   } catch {
     /* storage unreadable: nothing to say */
   }
-  return [...out.values()];
+  return [...out.values()].filter((w) => dismissed[`${w.kind}:${w.id}`] !== w.signature);
 }

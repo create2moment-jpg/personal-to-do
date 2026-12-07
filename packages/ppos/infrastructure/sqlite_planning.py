@@ -10,6 +10,7 @@ from typing import Any
 
 from ppos.domain.meetings import Attendance, Meeting, MeetingKind, MeetingSeries, Person, Topic
 from ppos.domain.planning import ScopeEvent, Sprint, SprintStatus, WeeklyObjective, WeeklyPlan
+from ppos.infrastructure.row_snapshot import capture, reinstate
 from ppos.shared.clock import new_id
 
 
@@ -231,6 +232,13 @@ class SqlitePeopleRepository(_NamedRepository):
 
     def delete(self, person_id: str) -> None:
         self._c.execute("DELETE FROM people WHERE id = ?", (person_id,))
+
+    def snapshot(self, person_id: str) -> dict[str, Any] | None:
+        """The person with their profile and meeting links, for Undo (series keep the id)."""
+        return capture(self._c, "people", person_id)
+
+    def reinstate(self, snap: dict[str, Any]) -> list[str]:
+        return reinstate(self._c, snap)
 
     def rename(self, person_id: str, name: str) -> bool:
         """Rename; False when another person already has that name (case-insensitive)."""

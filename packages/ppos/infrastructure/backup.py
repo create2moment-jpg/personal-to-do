@@ -8,9 +8,11 @@ restore verifies before touching anything.
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import io
 import json
+import logging
 import os
 import re
 import shutil
@@ -18,7 +20,7 @@ import sqlite3
 import tarfile
 import tempfile
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath
@@ -43,6 +45,7 @@ EXCLUDED_TOP_LEVEL = {"backups", "cache", "exports"}
 LIVE_SECRETS = (
     "config/api_token",
     "config/devices.json",
+    "config/install_id",  # names the device cookie: it goes with the device list
     "config/pairing_codes.json",
     "config/server.json",
 )
@@ -71,15 +74,80 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+# Scratch and swap folders normally sit beside the data folder (same filesystem, so a swap is a
+# rename). Where the data folder is a mount point (a Docker bind mount, an external disk) or its
+# parent is not writable (the container's "/"), they sit INSIDE it instead, under these names.
+# Backups never include them, start-up removes what a crash left, and the swap moves the
+# folder's CONTENTS (still renames, still journalled) because a mount point cannot be renamed.
+STAGING_PREFIX = ".staging-"
+PREVIOUS_PREFIX = ".pre-restore-"
+INNER_JOURNAL = ".restore-journal.json"
+STAGING_ENV = "PPOS_STAGING_DIR"  # optional: scratch for backups/decryption (not for the swap)
+
+
+PREVIOUS_MARKER = ".ppos-previous.json"  # inside a kept previous-data folder: its safety backup
+
+
+def _internal_name(name: str) -> bool:
+    return name.startswith((STAGING_PREFIX, PREVIOUS_PREFIX, INNER_JOURNAL, PREVIOUS_MARKER))
+
+
+def _parent_writable(parent: Path) -> bool:
+    return os.access(parent, os.W_OK | os.X_OK)
+
+
+def swaps_contents(settings: Settings) -> bool:
+    """True when the data folder cannot be renamed: a mount point, or its parent is read-only."""
+    root = settings.local_data_dir
+    if not root.is_dir():
+        return False
+    return os.path.ismount(root) or not _parent_writable(root.parent)
+
+
+def explain_os_error(exc: OSError, what: str = "the backup") -> str:
+    """A readable sentence for the errors people actually meet (a full disk, no permission)."""
+    code = exc.errno
+    where = f" ({exc.filename})" if exc.filename else ""
+    if code == errno.ENOSPC:
+        return (
+            f"There is not enough free disk space for {what}. Free some space, or delete old "
+            "backups in Settings, then try again."
+        )
+    if code in (errno.EACCES, errno.EPERM, errno.EROFS):
+        return (
+            f"Personal OS is not allowed to write {what}{where}: permission denied or a "
+            "read-only folder. Check the permissions of the data folder (or its volume)."
+        )
+    if code in (errno.EBUSY, errno.EXDEV):
+        return (
+            f"The data folder could not be swapped{where} ({exc.strerror}); "
+            "your data was left as it was."
+        )
+    return f"Could not write {what}{where}: {exc.strerror or exc}."
+
+
 def stage_dir(settings: Settings, kind: str) -> Path:
-    """A private (0700) scratch folder beside the data folder, on the same filesystem.
+    """A private (0700) scratch folder: beside the data folder (same filesystem) or, when that is
+    impossible (see ``swaps_contents``), inside it. ``PPOS_STAGING_DIR`` can move the scratch of
+    backups and decryption elsewhere; a restore's staging must stay on the data's filesystem.
 
     Plaintext copies of your data never go to the system temp folder (often tmpfs, shared and
     not cleaned after a crash); ``recover_interrupted_restore`` removes what a crash left.
     """
-    parent = settings.local_data_dir.parent
-    parent.mkdir(parents=True, exist_ok=True)
-    return Path(tempfile.mkdtemp(prefix=f"{_tmp_prefix(settings)}{kind}-", dir=parent))
+    root = settings.local_data_dir
+    try:
+        configured = os.environ.get(STAGING_ENV)
+        if configured and kind != "restore-new":
+            base = Path(configured)
+            base.mkdir(parents=True, exist_ok=True)
+            return Path(tempfile.mkdtemp(prefix=f"{_tmp_prefix(settings)}{kind}-", dir=base))
+        if swaps_contents(settings):
+            return Path(tempfile.mkdtemp(prefix=f"{STAGING_PREFIX}{kind}-", dir=root))
+        parent = root.parent
+        parent.mkdir(parents=True, exist_ok=True)
+        return Path(tempfile.mkdtemp(prefix=f"{_tmp_prefix(settings)}{kind}-", dir=parent))
+    except OSError as exc:
+        raise BackupError(explain_os_error(exc, "temporary files for the backup")) from exc
 
 
 def _tmp_prefix(settings: Settings) -> str:
@@ -106,19 +174,22 @@ def create_backup(
     The archive is written to a ``.partial`` file (0600) and renamed only when complete, so a
     crash never leaves something that looks like a backup but is cut short.
     """
-    if passphrase is None:
-        return _create_backup(settings, label, dest_dir)
-    plain = _create_backup(settings, label, dest_dir, keep_partial=True)
-    final = plain.path.with_name(plain.path.name[: -len(PARTIAL)] + ".enc")
-    partial = final.with_name(final.name + PARTIAL)
     try:
-        encrypt_file(plain.path, partial, passphrase)
-        _sync(partial)
-        partial.replace(final)
-    finally:
-        plain.path.unlink(missing_ok=True)  # never leave the unencrypted archive behind
-        partial.unlink(missing_ok=True)
-    return BackupInfo(final, plain.files, plain.schema_version, plain.created_at)
+        if passphrase is None:
+            return _create_backup(settings, label, dest_dir)
+        plain = _create_backup(settings, label, dest_dir, keep_partial=True)
+        final = plain.path.with_name(plain.path.name[: -len(PARTIAL)] + ".enc")
+        partial = final.with_name(final.name + PARTIAL)
+        try:
+            encrypt_file(plain.path, partial, passphrase)
+            _sync(partial)
+            partial.replace(final)
+        finally:
+            plain.path.unlink(missing_ok=True)  # never leave the unencrypted archive behind
+            partial.unlink(missing_ok=True)
+        return BackupInfo(final, plain.files, plain.schema_version, plain.created_at)
+    except OSError as exc:  # a full disk or a read-only folder: say so, never a bare 500
+        raise BackupError(explain_os_error(exc)) from exc
 
 
 def _sync(path: Path) -> None:
@@ -129,6 +200,21 @@ def _sync(path: Path) -> None:
         os.fsync(fd)
     finally:
         os.close(fd)
+
+
+def _data_files(root: Path) -> list[Path]:
+    """Files a backup carries: not caches, backups, exports, the database (snapshotted apart),
+    nor scratch and previous-data folders kept inside the data folder."""
+    found: list[Path] = []
+    for top in sorted(root.iterdir()):
+        if top.name in EXCLUDED_TOP_LEVEL or top.name == "db" or _internal_name(top.name):
+            continue
+        if top.is_symlink():
+            continue
+        for path in [top] if top.is_file() else sorted(top.rglob("*")):
+            if path.is_file() and not path.is_symlink():
+                found.append(path)
+    return found
 
 
 def _create_backup(
@@ -163,12 +249,8 @@ def _create_backup(
             files[DB_REL] = _sha256(snap)
 
         others: list[tuple[str, Path]] = []
-        for path in sorted(root.rglob("*")):
+        for path in _data_files(root):
             rel = path.relative_to(root)
-            if not path.is_file() or path.is_symlink():
-                continue
-            if rel.parts[0] in EXCLUDED_TOP_LEVEL or rel.parts[0] == "db":
-                continue
             if rel.as_posix() in LIVE_SECRETS:
                 continue
             others.append((rel.as_posix(), path))
@@ -236,6 +318,14 @@ class BackupFile:
     size: int
     encrypted: bool
     automatic: bool
+    safety: bool = False  # made before a restore or put-back (the way back)
+
+
+SAFETY_LABELS = ("before-restore", "before-put-back")
+
+
+def _is_safety_name(name: str) -> bool:
+    return any(f"-{label}.tar.gz" in name for label in SAFETY_LABELS)
 
 
 def list_backups(settings: Settings) -> list[BackupFile]:
@@ -252,6 +342,7 @@ def list_backups(settings: Settings) -> list[BackupFile]:
                         st.st_size,
                         p.name.endswith(".enc"),
                         f"-{AUTO_LABEL}.tar.gz" in p.name,
+                        _is_safety_name(p.name),
                     )
                 )
     return sorted(out, key=lambda b: b.created_at, reverse=True)
@@ -294,12 +385,38 @@ def auto_backups_beyond(settings: Settings, keep: int) -> int:
     return max(0, sum(1 for b in list_backups(settings) if b.automatic) - keep)
 
 
+def safety_backups_beyond(settings: Settings, keep: int) -> int:
+    """How many safety backups (made before a restore or put-back) keeping ``keep`` would delete."""
+    return max(0, sum(1 for b in list_backups(settings) if b.safety) - keep)
+
+
 def prune_auto_backups(settings: Settings, keep: int) -> int:
     """Delete the oldest automatic backups beyond ``keep``; manual ones are never touched."""
     old = [b for b in list_backups(settings) if b.automatic][keep:]
     for b in old:
         (settings.backups_dir / b.name).unlink(missing_ok=True)
     return len(old)
+
+
+def prune_safety_backups(settings: Settings, keep: int) -> int:
+    """Delete the oldest safety backups beyond ``keep`` (the newest ones are the way back)."""
+    old = [b for b in list_backups(settings) if b.safety][keep:]
+    for b in old:
+        (settings.backups_dir / b.name).unlink(missing_ok=True)
+    return len(old)
+
+
+def prune_backups(settings: Settings, keep: int) -> int:
+    """The keep-N rule: automatic AND safety backups; your own manual ones are never deleted."""
+    return prune_auto_backups(settings, keep) + prune_safety_backups(settings, keep)
+
+
+def delete_backup(settings: Settings, name: str) -> None:
+    """Delete one listed backup file (any kind: the person asked for exactly this one)."""
+    try:
+        backup_path(settings, name).unlink()
+    except OSError as exc:
+        raise BackupError(explain_os_error(exc, "that backup")) from exc
 
 
 def auto_backup_if_due(settings: Settings, now: datetime | None = None) -> BackupInfo | None:
@@ -312,8 +429,39 @@ def auto_backup_if_due(settings: Settings, now: datetime | None = None) -> Backu
     if last and now - last.created_at < timedelta(hours=AUTO_EVERY_HOURS):
         return None
     info = create_backup(settings, label=AUTO_LABEL)
-    prune_auto_backups(settings, cfg["keep"])
+    prune_backups(settings, cfg["keep"])
     return info
+
+
+# The last automatic backup that failed, kept in memory (a restart tries again at once). Shown in
+# Settings and through /api/health, so a backup that quietly stopped working is noticed.
+_auto_failure: dict[str, str] | None = None
+_AUTO_RETRY_AFTER = timedelta(minutes=15)
+
+
+def auto_backup_problem() -> dict[str, str] | None:
+    return _auto_failure
+
+
+def try_auto_backup(settings: Settings) -> dict[str, str] | None:
+    """``auto_backup_if_due`` that never raises: a failure is remembered (and returned) instead,
+    and retried at most every 15 minutes so a full disk is not hammered on every page load."""
+    global _auto_failure
+    now = datetime.now(timezone.utc)
+    if _auto_failure and now - datetime.fromisoformat(_auto_failure["at"]) < _AUTO_RETRY_AFTER:
+        return _auto_failure
+    try:
+        auto_backup_if_due(settings)
+        _auto_failure = None
+    except Exception as exc:
+        message = str(exc) if isinstance(exc, BackupError) else explain_os_error_any(exc)
+        _auto_failure = {"message": f"Automatic backup failed: {message}", "at": now.isoformat()}
+        logging.getLogger("ppos.backup").warning("automatic backup failed", exc_info=True)
+    return _auto_failure
+
+
+def explain_os_error_any(exc: Exception) -> str:
+    return explain_os_error(exc) if isinstance(exc, OSError) else f"{type(exc).__name__}: {exc}"
 
 
 def _safe_members(tar: tarfile.TarFile) -> list[tarfile.TarInfo]:
@@ -387,9 +535,17 @@ def restore_backup(
 NOTICE_FILE = "restore-notice.json"
 
 
-def journal_path(settings: Settings) -> Path:
+def _outer_journal(settings: Settings) -> Path:
     root = settings.local_data_dir
     return root.parent / f".{root.name}.restore-journal.json"
+
+
+def journal_path(settings: Settings) -> Path:
+    """Where the swap journal is written: beside the data folder, or inside it when the folder
+    cannot be renamed (then the journal is one of the items the swap leaves in place)."""
+    if swaps_contents(settings):
+        return settings.local_data_dir / INNER_JOURNAL
+    return _outer_journal(settings)
 
 
 def _sync_dir(path: Path) -> None:
@@ -405,8 +561,7 @@ def _sync_dir(path: Path) -> None:
         pass
 
 
-def _write_journal(settings: Settings, data: dict[str, Any]) -> None:
-    path = journal_path(settings)
+def _write_journal(path: Path, data: dict[str, Any]) -> None:
     tmp = path.with_name(path.name + ".tmp")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_BINARY", 0), 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as fh:
@@ -435,19 +590,29 @@ def _carry_backups(aside: Path, root: Path) -> None:
             item.rename(new / item.name)
 
 
-def _finish_swap(settings: Settings, aside: Path) -> None:
+def _finish_swap(settings: Settings, aside: Path, leftover: Path | None = None) -> None:
     root = settings.local_data_dir
     _carry_backups(aside, root)
+    if leftover is not None and leftover.exists():  # contents swap: what the new folder still holds
+        _carry_backups(leftover, root)
+        shutil.rmtree(leftover, ignore_errors=True)
     for stale in ("ppos.sqlite3-wal", "ppos.sqlite3-shm"):
         (root / "db" / stale).unlink(missing_ok=True)
     ensure_data_dir(settings)
 
 
 def _swap_in(settings: Settings, new_dir: Path, aside: Path, *, staged: bool) -> None:
-    """Make ``new_dir`` the data folder; the current one goes to ``aside``. Crash-safe."""
+    """Make ``new_dir`` the data folder; the current one goes to ``aside``. Crash-safe.
+
+    Normally two renames of whole folders. When ``new_dir`` sits inside the data folder (it is a
+    mount point or its parent is read-only) the CONTENTS are swapped instead, item by item.
+    """
     root = settings.local_data_dir
-    journal = {
-        "version": 1,
+    inner = new_dir.parent == root
+    jpath = root / INNER_JOURNAL if inner else _outer_journal(settings)
+    journal: dict[str, Any] = {
+        "version": 2,
+        "mode": "contents" if inner else "folder",
         "phase": "staged",
         "root": str(root),
         "new": str(new_dir),
@@ -455,20 +620,34 @@ def _swap_in(settings: Settings, new_dir: Path, aside: Path, *, staged: bool) ->
         "aside": str(aside),
         "started": datetime.now(timezone.utc).isoformat(),
     }
+    if inner:
+        journal["live_items"] = sorted(
+            p.name for p in root.iterdir() if p.name != "backups" and not _internal_name(p.name)
+        )
+        journal["new_items"] = sorted(p.name for p in new_dir.iterdir() if p.name != "backups")
     try:
-        _write_journal(settings, journal)
+        _write_journal(jpath, journal)
         _checkpoint("staged")
         close_all_connections(settings.db_path)  # Windows cannot rename a folder with open files
-        root.rename(aside)
-        _write_journal(settings, {**journal, "phase": "aside"})
+        if inner:
+            aside.mkdir()
+            for name in journal["live_items"]:
+                (root / name).rename(aside / name)
+        else:
+            root.rename(aside)
+        _write_journal(jpath, {**journal, "phase": "aside"})
         _checkpoint("aside")
-        new_dir.rename(root)
-        _sync_dir(root.parent)
-        _write_journal(settings, {**journal, "phase": "live"})
+        if inner:
+            for name in journal["new_items"]:
+                (new_dir / name).rename(root / name)
+        else:
+            new_dir.rename(root)
+        _sync_dir(root if inner else root.parent)
+        _write_journal(jpath, {**journal, "phase": "live"})
         _checkpoint("live")
-        _finish_swap(settings, aside)
+        _finish_swap(settings, aside, new_dir if inner else None)
         _checkpoint("finished")
-        journal_path(settings).unlink(missing_ok=True)
+        jpath.unlink(missing_ok=True)
     except Exception as exc:
         recover_interrupted_restore(settings, notify=False)  # put things back before reporting
         if isinstance(exc, OSError):
@@ -491,38 +670,36 @@ def recover_interrupted_restore(
     was nothing to do. With ``notify`` the result is kept for Settings and the banner.
     """
     root = settings.local_data_dir
-    jp = journal_path(settings)
     result: dict[str, Any] | None = None
-    if jp.exists():
+    for jp in (_outer_journal(settings), root / INNER_JOURNAL):
+        if not jp.exists():
+            continue
         try:
             j = json.loads(jp.read_text(encoding="utf-8"))
             new, aside = Path(j["new"]), Path(j["aside"])
             staged = bool(j.get("new_is_staging", True))
+            contents = j.get("mode") == "contents"
+            if contents:
+                live_items, new_items = list(j["live_items"]), list(j["new_items"])
         except (OSError, ValueError, KeyError, TypeError):
             jp.rename(jp.with_name(jp.name + ".unreadable"))
-            j = None
-        if j is not None:
-            kept: Path | None = None
-            if not aside.exists():  # nothing had moved yet: the data is as it was
-                outcome = "unchanged"
-                if staged:
-                    shutil.rmtree(new, ignore_errors=True)
-            elif new.exists() or not root.exists():  # the new folder never went live: put back
-                outcome = "rolled_back"
-                if root.exists():  # something created an empty workspace meanwhile: keep it aside
-                    kept = root.with_name(f"{root.name}.pre-restore-stray-{_stamp()}")
-                    root.rename(kept)
-                aside.rename(root)
-                if staged:
-                    shutil.rmtree(new, ignore_errors=True)
-            else:  # both renames happened: finish the job
-                outcome = "completed"
-                _finish_swap(settings, aside)
-                kept = aside if aside.exists() else None
-            jp.unlink(missing_ok=True)
-            result = {"outcome": outcome, "kept": str(kept) if kept else None}
+            continue
+        if contents:
+            result = (
+                _recover_contents(settings, j, new, aside, staged, live_items, new_items) or result
+            )
+        else:
+            result = _recover_folder(settings, j, new, aside, staged) or result
+        jp.unlink(missing_ok=True)
+    if result is None:
+        result = _resolve_pending(settings)
+    else:
+        _pending_path(settings).unlink(missing_ok=True)
     prefix = _tmp_prefix(settings)
     for leftover in root.parent.glob(f"{prefix}*") if root.parent.is_dir() else []:
+        if leftover.is_dir():
+            shutil.rmtree(leftover, ignore_errors=True)
+    for leftover in root.glob(f"{STAGING_PREFIX}*") if root.is_dir() else []:
         if leftover.is_dir():
             shutil.rmtree(leftover, ignore_errors=True)
     clean_partial_backups(settings, older_than_seconds=0)
@@ -531,10 +708,118 @@ def recover_interrupted_restore(
     return result
 
 
+def _pending_path(settings: Settings) -> Path:
+    return settings.local_data_dir / "cache" / "restore-pending.json"
+
+
+def _resolve_pending(settings: Settings) -> dict[str, Any] | None:
+    """A restore was killed while its safety backup was being checked: the restored data is
+    live, and the old folder (if still there) is kept with the name of its safety backup."""
+    path = _pending_path(settings)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        path.unlink(missing_ok=True)
+        previous = Path(data["previous"]) if data.get("previous") else None
+    except (OSError, ValueError, KeyError, TypeError):
+        path.unlink(missing_ok=True)
+        return None
+    kept = previous if previous is not None and previous.is_dir() else None
+    if kept is not None:
+        _mark_previous(kept, str(data.get("safety_backup", "")))
+    return {"outcome": "verify_interrupted", "kept": str(kept) if kept else None}
+
+
+def _mark_from_journal(settings: Settings, kept: Path | None, j: dict[str, Any]) -> None:
+    """A completed-after-crash restore: its safety backup is the newest one made before it began."""
+    if kept is None:
+        return
+    try:
+        started = datetime.fromisoformat(str(j["started"])).timestamp()
+    except (KeyError, ValueError):
+        return
+    for b in list_backups(settings):  # newest first
+        if b.safety and b.created_at.timestamp() <= started + 1:
+            _mark_previous(kept, b.name)
+            return
+
+
+def _recover_folder(
+    settings: Settings, j: dict[str, Any], new: Path, aside: Path, staged: bool
+) -> dict[str, Any]:
+    root = settings.local_data_dir
+    kept: Path | None = None
+    if not aside.exists():  # nothing had moved yet: the data is as it was
+        outcome = "unchanged"
+        if staged:
+            shutil.rmtree(new, ignore_errors=True)
+    elif new.exists() or not root.exists():  # the new folder never went live: put back
+        outcome = "rolled_back"
+        if root.exists():  # something created an empty workspace meanwhile: keep it aside
+            kept = root.with_name(f"{root.name}.pre-restore-stray-{_stamp()}")
+            root.rename(kept)
+        aside.rename(root)
+        if staged:
+            shutil.rmtree(new, ignore_errors=True)
+    else:  # both renames happened: finish the job
+        outcome = "completed"
+        _finish_swap(settings, aside)
+        kept = aside if aside.exists() else None
+        _mark_from_journal(settings, kept, j)
+    return {"outcome": outcome, "kept": str(kept) if kept else None}
+
+
+def _recover_contents(
+    settings: Settings,
+    j: dict[str, Any],
+    new: Path,
+    aside: Path,
+    staged: bool,
+    live_items: list[str],
+    new_items: list[str],
+) -> dict[str, Any]:
+    """The same three outcomes for a swap of the folder's contents (see ``_swap_in``)."""
+    root = settings.local_data_dir
+    moved = [n for n in live_items if os.path.lexists(aside / n)]
+    kept: Path | None = None
+    if j.get("phase") == "live":  # every new item is in place: finish the job
+        outcome = "completed"
+        _finish_swap(settings, aside, new)
+        kept = aside if aside.exists() else None
+        _mark_from_journal(settings, kept, j)
+    elif not moved:  # nothing had moved yet: the data is as it was
+        outcome = "unchanged"
+        if aside.is_dir() and not any(aside.iterdir()):
+            aside.rmdir()
+        if staged:
+            shutil.rmtree(new, ignore_errors=True)
+    else:  # put every item back where it was
+        outcome = "rolled_back"
+        for name in new_items:  # new items that already moved in go back to their folder
+            if os.path.lexists(root / name) and not os.path.lexists(new / name):
+                (root / name).rename(new / name)
+        stray: Path | None = None
+        for name in moved:
+            if os.path.lexists(root / name):  # created meanwhile: keep it, never overwrite
+                stray = stray or root / f"{PREVIOUS_PREFIX}stray-{_stamp()}"
+                stray.mkdir(exist_ok=True)
+                (root / name).rename(stray / name)
+            (aside / name).rename(root / name)
+        kept = stray
+        if aside.is_dir() and not any(aside.iterdir()):
+            aside.rmdir()
+        if staged:
+            shutil.rmtree(new, ignore_errors=True)
+    return {"outcome": outcome, "kept": str(kept) if kept else None}
+
+
 _NOTICE_TEXT = {
     "unchanged": "A restore was interrupted before it changed anything — your data is as it was.",
     "rolled_back": "A restore was interrupted — your previous data was put back.",
     "completed": "A restore was interrupted — it was completed; your restored data is in place.",
+    "verify_interrupted": (
+        "A restore was interrupted while its safety backup was being checked — your restored data "
+        "is in place. The data you had before is kept, if it is still there (Settings: Put back)."
+    ),
 }  # fmt: skip
 
 
@@ -630,9 +915,17 @@ def _restore_backup(
         ensure_data_dir(settings)
         return None
 
-    aside = _free_name(root.with_name(f"{root.name}.pre-restore-{_stamp()}"))
+    aside = _free_name(_previous_path(settings, stage.parent == root))
     _swap_in(settings, stage, aside, staged=True)
     return aside
+
+
+def _previous_path(settings: Settings, inner: bool) -> Path:
+    """Where the replaced data is kept: beside the data folder, or inside it (``inner``)."""
+    root = settings.local_data_dir
+    if inner:
+        return root / f"{PREVIOUS_PREFIX}{_stamp()}"
+    return root.with_name(f"{root.name}.pre-restore-{_stamp()}")
 
 
 def _keep_live_secrets(root: Path, stage: Path) -> None:
@@ -683,9 +976,25 @@ def restore_into_running_app(
         aside = restore_backup(
             settings, archive, force=True, passphrase=passphrase, before_swap=take_safety_backup
         )
-    except (tarfile.TarError, EOFError, OSError, KeyError, ValueError) as exc:
+    except OSError as exc:
+        if exc.errno in (errno.ENOSPC, errno.EACCES, errno.EPERM, errno.EROFS):
+            raise BackupError(explain_os_error(exc, "the restored data")) from exc
         raise BackupError("that file is not a usable Personal OS backup") from exc
-    return _after_swap(settings, manifest.get("created_at"), safety[0].path, aside)
+    except (tarfile.TarError, EOFError, KeyError, ValueError) as exc:
+        raise BackupError("that file is not a usable Personal OS backup") from exc
+    result = _after_swap(settings, manifest.get("created_at"), safety[0].path, aside)
+    _prune_after_restore(settings)
+    return result
+
+
+def _prune_after_restore(settings: Settings) -> None:
+    """Safety backups pile up (one per restore, as big as the data): keep-N applies to them too."""
+    try:
+        cfg = auto_settings(settings)
+        if cfg["enabled"]:
+            prune_safety_backups(settings, cfg["keep"])
+    except OSError:
+        pass
 
 
 def _after_swap(
@@ -693,6 +1002,14 @@ def _after_swap(
 ) -> dict[str, Any]:
     from ppos.infrastructure.migrations import discover, upgrade
 
+    # On record while the safety backup is checked: a kill in here is noticed at the next start
+    # (the journal is already gone, so nothing else would say that the restore did not finish).
+    pending = _pending_path(settings)
+    with suppress(OSError):
+        pending.write_text(
+            json.dumps({"previous": str(aside) if aside else None, "safety_backup": safety.name}),
+            encoding="utf-8",
+        )
     conn = connect(settings.db_path)
     try:
         upgrade(conn, discover(settings.migrations_dir))
@@ -705,6 +1022,9 @@ def _after_swap(
     if aside is not None and _safety_is_good(safety, settings):
         shutil.rmtree(aside, ignore_errors=True)
         kept = aside if aside.exists() else None
+    if kept is not None:
+        _mark_previous(kept, safety.name)
+    pending.unlink(missing_ok=True)
     return {
         "restored_from": restored_from,
         "safety_backup": safety.name,
@@ -742,11 +1062,15 @@ def _scratch(settings: Settings | None) -> Iterator[str]:
 
 
 def previous_copies(settings: Settings) -> list[tuple[Path, int]]:
-    """Folders ``<data_dir>.pre-restore-*`` left beside the data folder, with their size."""
+    """Folders of replaced data kept beside (``<data_dir>.pre-restore-*``) or inside
+    (``.pre-restore-*``) the data folder, with their size."""
     root = settings.local_data_dir
+    found = list(root.parent.glob(f"{root.name}.pre-restore-*"))
+    if root.is_dir():
+        found += root.glob(f"{PREVIOUS_PREFIX}*")
     out = []
-    for p in sorted(root.parent.glob(f"{root.name}.pre-restore-*")):
-        if p.is_dir():
+    for p in sorted(found):
+        if p.is_dir() and not p.is_symlink():
             size = sum(f.stat().st_size for f in p.rglob("*") if f.is_file())
             out.append((p, size))
     return out
@@ -758,6 +1082,34 @@ def delete_previous_copy(settings: Settings, name: str) -> None:
             shutil.rmtree(p)
             return
     raise BackupError("no such previous-data folder")
+
+
+def _mark_previous(folder: Path, safety_name: str) -> None:
+    """Remember which safety backup was made of the data in ``folder`` (best effort)."""
+    with suppress(OSError):
+        (folder / PREVIOUS_MARKER).write_text(
+            json.dumps({"safety_backup": safety_name}), encoding="utf-8"
+        )
+
+
+def checked_backup_for(settings: Settings, name: str) -> str | None:
+    """The name of a backup that holds the data in a previous-data folder AND passes its
+    checksums right now; None when there is none (then deleting the folder loses that data).
+
+    The folder remembers its safety backup (made just before the data was replaced); the file
+    is read and every checksum compared, so "checked" is true at the moment you are asked.
+    """
+    match = next((p for p, _ in previous_copies(settings) if p.name == name), None)
+    if match is None:
+        raise BackupError("no such previous-data folder")
+    try:
+        want = json.loads((match / PREVIOUS_MARKER).read_text(encoding="utf-8"))["safety_backup"]
+        path = backup_path(settings, str(want))
+    except (OSError, ValueError, KeyError, TypeError, BackupError):
+        return None
+    if is_encrypted(path) or not _safety_is_good(path, settings):
+        return None
+    return path.name
 
 
 def put_back_previous_copy(settings: Settings, name: str) -> dict[str, Any]:
@@ -772,11 +1124,25 @@ def put_back_previous_copy(settings: Settings, name: str) -> dict[str, Any]:
     if not (match / DB_REL).is_file():
         raise BackupError("that folder holds no Personal OS database")
     safety = create_backup(settings, label="before-put-back")
-    aside = _free_name(
-        settings.local_data_dir.with_name(f"{settings.local_data_dir.name}.pre-restore-{_stamp()}")
-    )
-    _swap_in(settings, match, aside, staged=False)
-    return _after_swap(settings, None, safety.path, aside)
+    root = settings.local_data_dir
+    (match / PREVIOUS_MARKER).unlink(missing_ok=True)  # it is about to become live data
+    inner = swaps_contents(settings) or match.parent == root
+    aside = _free_name(_previous_path(settings, inner))
+    if inner and match.parent != root:
+        # a folder beside a mount point cannot be renamed into it: copy it in, then drop it
+        copy = stage_dir(settings, "put-back")
+        try:
+            shutil.copytree(match, copy, dirs_exist_ok=True)
+            _swap_in(settings, copy, aside, staged=True)
+        except BaseException:
+            shutil.rmtree(copy, ignore_errors=True)
+            raise
+        shutil.rmtree(match, ignore_errors=True)
+    else:
+        _swap_in(settings, match, aside, staged=False)
+    result = _after_swap(settings, None, safety.path, aside)
+    _prune_after_restore(settings)
+    return result
 
 
 # Derived data, rebuilt from the rest: never exported (and binary vectors aren't JSON).

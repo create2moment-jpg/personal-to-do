@@ -49,10 +49,12 @@ export function BacklogView() {
   const unpick = (ids: string[]) => setPicked((p) => new Set([...p].filter((x) => !ids.includes(x))));
   /** Toggle a row; with Shift, select (or clear) everything between it and the last row clicked. */
   const pick = (id: string, range = false) => {
+    const anchor = lastPicked.current; // read now: React may run the updater later, after the anchor has moved on
+    lastPicked.current = id;
     setPicked((p) => {
       const next = new Set(p);
       const ids = tasks.map((t) => t.id);
-      const from = range && lastPicked.current ? ids.indexOf(lastPicked.current) : -1;
+      const from = range && anchor ? ids.indexOf(anchor) : -1;
       if (from >= 0) {
         const [a, b] = [Math.min(from, ids.indexOf(id)), Math.max(from, ids.indexOf(id))];
         const on = !p.has(id);
@@ -61,7 +63,6 @@ export function BacklogView() {
       else next.add(id);
       return next;
     });
-    lastPicked.current = id;
   };
   const afterBulk = (job: Promise<unknown>) => {
     const ids = chosen.map((t) => t.id);

@@ -371,19 +371,77 @@ def test_stale_delete_keeps_the_item_and_what_hangs_on_it(
     r = b.save_changes(
         board.id, [], ["s1", "a1", "c1", "s2"], {i: seen[i] for i in ("s1", "a1", "c1", "s2")}
     )
-    assert {k["id"] for k in r.kept} == {"s1", "a1", "c1"}
+    # s2 is kept as well: the kept arrow joins s1 and s2, and an arrow never loses an end
+    assert {k["id"] for k in r.kept} == {"s1", "a1", "c1", "s2"}
     assert next(k for k in r.kept if k["id"] == "s1")["text"] == "One [typed elsewhere]"
-    left = {i.id for i in b.get(board.id).items}
-    assert left == {
-        "s1",
-        "c1",
-    }  # s2, which nobody saved since, is gone (and the arrow to it with it)
-    # the editor sees the new revision and may delete again
-    again = b.save_changes(
-        board.id, [], ["s1"], {"s1": next(k for k in r.kept if k["id"] == "s1")["updated_at"]}
-    )
+    assert {i.id for i in b.get(board.id).items} == {"s1", "s2", "a1", "c1"}
+    # the editor sees the kept items with their new revisions and may delete them all again
+    fresh = {k["id"]: k["updated_at"] for k in r.kept}
+    again = b.save_changes(board.id, [], ["s1", "a1", "c1"], fresh)
     assert again.kept == []
-    assert "s1" not in {i.id for i in b.get(board.id).items}
+    assert {i.id for i in b.get(board.id).items} == {"s2"}
+
+
+def _two_with_children(container: Container) -> tuple[str, dict[str, str]]:
+    b = container.boards
+    board = b.create("children")
+    b.apply_changes(
+        board.id,
+        [
+            _sticky("s1", "One"),
+            _sticky("s2", "Two", x=400),
+            {"id": "a1", "kind": "connector", "from_id": "s1", "to_id": "s2", "text": "L"},
+            {"id": "c1", "kind": "comment", "to_id": "s1", "text": "note"},
+        ],
+        [],
+    )
+    return board.id, {i: _rev(container, board.id, i) for i in ("s1", "s2", "a1", "c1")}
+
+
+def test_delete_never_wipes_a_comment_another_tab_added(
+    container: Container, clock: FixedClock
+) -> None:
+    """NM2: a comment or arrow made elsewhere on the deleted item was never seen: it stays."""
+    b = container.boards
+    bid, seen = _two_with_children(container)
+    clock.advance(seconds=5)
+    b.save_changes(
+        bid,
+        [
+            {"id": "cmB", "kind": "comment", "to_id": "s2", "text": "B: keep this"},
+            {"id": "aB", "kind": "connector", "from_id": "s2", "to_id": "s1", "text": "B arrow"},
+        ],
+        [],
+    )
+    clock.advance(seconds=5)
+    r = b.save_changes(bid, [], ["s2", "a1"], {i: seen[i] for i in ("s2", "a1")})
+    assert {k["id"] for k in r.kept} >= {"s2", "cmB", "aB", "a1"}
+    assert {i.id for i in b.get(bid).items} == {"s1", "s2", "a1", "c1", "cmB", "aB"}
+
+
+def test_delete_keeps_the_parent_of_an_edited_child(
+    container: Container, clock: FixedClock
+) -> None:
+    """NM2: the edited comment is kept, so its item is kept too; nothing in `kept` is deleted."""
+    b = container.boards
+    bid, seen = _two_with_children(container)
+    clock.advance(seconds=5)
+    b.save_changes(bid, [{"id": "c1", "text": "note + B replied", "base": seen["c1"]}], [])
+    clock.advance(seconds=5)
+    r = b.save_changes(bid, [], ["s1", "a1", "c1"], {i: seen[i] for i in ("s1", "a1", "c1")})
+    kept = {k["id"] for k in r.kept}
+    assert {"s1", "c1", "a1"} <= kept
+    left = {i.id for i in b.get(bid).items}
+    assert kept <= left
+    assert next(i for i in b.get(bid).items if i.id == "c1").text == "note + B replied"
+
+
+def test_delete_of_what_the_editor_saw_still_cascades(container: Container) -> None:
+    b = container.boards
+    bid, seen = _two_with_children(container)
+    r = b.save_changes(bid, [], ["s1", "a1", "c1"], {i: seen[i] for i in ("s1", "a1", "c1")})
+    assert r.kept == []
+    assert {i.id for i in b.get(bid).items} == {"s2"}
 
 
 def test_delete_without_a_base_still_works(container: Container) -> None:

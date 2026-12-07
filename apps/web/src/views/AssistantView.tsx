@@ -383,7 +383,7 @@ function PlanDayCard({ enabled }: { enabled: boolean }) {
           )}
           {p.dropped.length > 0 && (
             <div className="faint" style={{ fontSize: "0.8rem" }}>
-              <ShieldCheck size={12} /> {p.dropped.length} suggestion(s) ignored — not in your task list
+              <AlertTriangle size={12} /> {p.dropped.length} suggestion(s) ignored — not in your task list
             </div>
           )}
           {p.current_top.length > 0 && (

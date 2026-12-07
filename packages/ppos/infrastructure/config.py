@@ -113,6 +113,27 @@ class Settings(BaseSettings):
         dev = ["http://127.0.0.1:5173", "http://localhost:5173"] if self.dev else []
         return [*self.cors_origins, *(o for o in dev if o not in self.cors_origins)]
 
+    def trust_warnings(self) -> list[str]:
+        """Settings that open the app up beyond a normal install (start-up and doctor show them)."""
+        out: list[str] = []
+        if self.dev:
+            out.append(
+                "PPOS_DEV is on: pages served from http://localhost:5173 and 127.0.0.1:5173 (the "
+                "Vite dev server) may change your data. Turn it off (remove it from .env) unless "
+                "you are developing Personal OS."
+            )
+        if self.cors_origins:
+            out.append(
+                "PPOS_CORS_ORIGINS lists other sites that may change your data: "
+                + ", ".join(self.cors_origins)
+            )
+        if self.auth and not self.require_pairing:
+            out.append(
+                "PPOS_REQUIRE_PAIRING is off: every page this server serves to this computer "
+                "signs in without pairing. Meant for tests and throw-away setups only."
+            )
+        return out
+
     @property
     def db_path(self) -> Path:
         return self.local_data_dir / "db" / "ppos.sqlite3"

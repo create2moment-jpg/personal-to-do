@@ -51,7 +51,12 @@ export const NoteLink = Link.extend({
     return { ...this.parent?.(), validate: (url: string) => EXPLICIT_LINK.test(url), shouldAutoLink: (url: string) => EXPLICIT_LINK.test(url) };
   },
   addAttributes() {
-    return { ...this.parent?.(), title: { default: null, parseHTML: (el: HTMLElement) => el.getAttribute("title") } };
+    return {
+      ...this.parent?.(),
+      title: { default: null, parseHTML: (el: HTMLElement) => el.getAttribute("title") },
+      // `<https://…>` is written back with its angle brackets (marked by the "note_angle_autolinks" rule below)
+      angle: { default: false, parseHTML: (el: HTMLElement) => el.hasAttribute("data-angle"), renderHTML: () => ({}) },
+    };
   },
 });
 
@@ -245,12 +250,13 @@ const isPlainUrl = (mark: PMMark, parent: PMNode, index: number) => {
 const linkMark = {
   open(this: unknown, state: SerializerState, mark: PMMark, parent: PMNode, index: number) {
     state.inAutolink = isPlainUrl(mark, parent, index);
+    if (state.inAutolink && mark.attrs.angle) return "<"; // written as `<https://…>`, as it was
     return state.inAutolink ? "" : "[";
   },
   close(this: unknown, state: SerializerState, mark: PMMark) {
     const bare = state.inAutolink;
     state.inAutolink = undefined;
-    if (bare) return "";
+    if (bare) return mark.attrs.angle ? ">" : "";
     const href = (mark.attrs.href as string).replace(/[()"]/g, "\\$&");
     return `](${href}${mark.attrs.title ? ` "${(mark.attrs.title as string).replace(/"/g, '\\"')}"` : ""})`;
   },
@@ -347,6 +353,9 @@ export const NoteMarkdownRules = Extension.create({
             // address that says so (https://, www., mailto:, name@host) is a link, never a bare `word.tld`
             md.linkify.set({ fuzzyLink: false, fuzzyIP: false });
             md.core.ruler.push("note_split_mixed_lists", splitMixedLists);
+            md.core.ruler.push("note_angle_autolinks", (state: { tokens: { type: string; children?: { type: string; markup: string; attrSet: (k: string, v: string) => void }[] }[] }) => {
+              for (const t of state.tokens) for (const c of t.children ?? []) if (c.type === "link_open" && c.markup === "autolink") c.attrSet("data-angle", "1");
+            });
           },
         },
       },

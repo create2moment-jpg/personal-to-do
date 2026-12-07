@@ -1,8 +1,10 @@
 import { Extension, Node, type Editor } from "@tiptap/core";
 import { DOMParser as PMDOMParser } from "@tiptap/pm/model";
-import { NodeSelection, Plugin, PluginKey, TextSelection } from "@tiptap/pm/state";
+import { type EditorState, NodeSelection, Plugin, PluginKey, Selection, TextSelection, type Transaction } from "@tiptap/pm/state";
+import type { Node as PMNode } from "@tiptap/pm/model";
 import type { EditorView } from "@tiptap/pm/view";
-import { lineDiff, paintRawPreview } from "./noteRawPreview";
+import { guardMarkdown } from "../lib/noteGuard"; // a cycle that is only used when a block is converted, long after both modules loaded
+import { convertWarnings, lineDiff, paintRawPreview, rawReason } from "./noteRawPreview";
 
 /**
  * A block of Markdown the editor cannot hold exactly (a table with more cells than its header, `- [-]` task
@@ -52,6 +54,30 @@ export function rawBlockHtml(content: string): string | null {
 const RAW_TYPES = ["rawMarkdown", "rawHtmlBlock"];
 const isRaw = (n: { type: { name: string } } | null | undefined) => !!n && RAW_TYPES.includes(n.type.name);
 
+/** Set on a transaction that removes a raw block on purpose, once the page has kept a version of the note as it was. */
+const RAW_CONFIRMED = "ppos-raw-confirmed";
+/** Asks a raw block's view to show its source field (Enter, or a double-click on the preview). */
+export const RAW_EDIT_EVENT = "ppos-raw-edit";
+
+const counted = new WeakMap<PMNode, { total: number; nested: number }>();
+/** How many raw blocks a document holds, and how many of them sit inside another block (a quote, a list). */
+function countRaw(doc: PMNode) {
+  let c = counted.get(doc);
+  if (!c) {
+    const found = { total: 0, nested: 0 };
+    doc.descendants((n, _pos, parent) => {
+      if (isRaw(n)) {
+        found.total++;
+        if (parent && parent.type.name !== "doc") found.nested++;
+        return false;
+      }
+      return !n.isAtom;
+    });
+    counted.set(doc, (c = found));
+  }
+  return c;
+}
+
 /**
  * A change to a raw block that cannot be undone from History alone (deleting it, converting it): the page that hosts
  * the editor first stores what is there and keeps it as a version, then calls `proceed`. With no host listening, it runs at once.
@@ -85,17 +111,31 @@ function askToConvert(before: string, after: string, onConvert: () => void) {
   box.setAttribute("aria-label", "Convert to rich text");
   const parts = lineDiff(before, after);
   const changed = parts.filter((p) => p.kind !== "same").length;
+  const staysRaw = guardMarkdown(after).includes(RAW_PREFIX); // the editor would keep it as a raw block again: converting does nothing
+  const warnings = staysRaw ? [] : convertWarnings(before, after);
   box.append(el("h3", undefined, "Convert to rich text?"));
-  box.append(
-    el(
-      "p",
-      "faint",
-      changed
-        ? "The editor writes this block in its own way. Here is what would change; a version of the note is saved first, so you can go back from History."
-        : "Nothing in the text changes: it only becomes editable in place. A version of the note is saved first.",
-    ),
-  );
-  if (changed) {
+  if (staysRaw) {
+    const w = el("p", "raw-convert-warn", "This block can’t be held by the editor: converted, it would come back as a kept-as-written block, so nothing would change. Edit its source instead.");
+    w.setAttribute("role", "alert");
+    box.append(w);
+  } else {
+    box.append(
+      el(
+        "p",
+        "faint",
+        changed
+          ? "The editor writes this block in its own way. Here is what would change; a version of the note is saved first, so you can go back from History."
+          : "Nothing in the text changes: it only becomes editable in place. A version of the note is saved first.",
+      ),
+    );
+  }
+  if (warnings.length) {
+    const w = el("div", "raw-convert-warn");
+    w.setAttribute("role", "alert");
+    w.append(el("strong", undefined, "Text would be lost. "), ...warnings.map((x) => el("span", undefined, `${x} `)));
+    box.append(w);
+  }
+  if (changed && !staysRaw) {
     const pre = el("pre", "raw-convert-diff");
     pre.setAttribute("aria-label", "Changes");
     for (const p of parts) {
@@ -105,25 +145,49 @@ function askToConvert(before: string, after: string, onConvert: () => void) {
     box.append(pre);
   }
   const row = el("div", "raw-convert-actions");
-  const cancel = el("button", "btn", "Cancel");
+  const cancel = el("button", "btn", staysRaw ? "Close" : "Cancel");
   cancel.type = "button";
-  const ok = el("button", "btn primary", "Convert");
+  const ok = el("button", "btn primary", warnings.length ? "Convert anyway" : "Convert");
   ok.type = "button";
-  row.append(cancel, ok);
+  row.append(cancel);
+  if (!staysRaw) row.append(ok);
   box.append(row);
   overlay.append(box);
   const close = () => {
     overlay.remove();
     document.removeEventListener("keydown", onKey, true);
+    document.removeEventListener("focusin", onFocus, true);
     prior?.focus?.();
   };
+  const focusables = () => [...box.querySelectorAll<HTMLElement>("button, [href], input, textarea, select, [tabindex]:not([tabindex='-1'])")].filter((n) => !n.hasAttribute("disabled"));
   const onKey = (e: KeyboardEvent) => {
     if (e.key === "Escape") {
       e.stopPropagation();
       close();
+    } else if (e.key === "Tab") {
+      // keep Tab inside the dialog: the page behind it is not reachable until it is closed
+      const items = focusables();
+      if (!items.length) return;
+      const first = items[0]!;
+      const last = items[items.length - 1]!;
+      const at = document.activeElement;
+      if (!box.contains(at)) {
+        e.preventDefault();
+        first.focus();
+      } else if (e.shiftKey && at === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && at === last) {
+        e.preventDefault();
+        first.focus();
+      }
     }
   };
+  const onFocus = (e: FocusEvent) => {
+    if (!(e.target instanceof HTMLElement) || !box.contains(e.target)) focusables()[0]?.focus();
+  };
   document.addEventListener("keydown", onKey, true);
+  document.addEventListener("focusin", onFocus, true);
   cancel.addEventListener("click", close);
   ok.addEventListener("click", () => {
     close();
@@ -131,57 +195,88 @@ function askToConvert(before: string, after: string, onConvert: () => void) {
   });
   overlay.addEventListener("mousedown", (e) => e.target === overlay && close());
   document.body.append(overlay);
-  ok.focus();
+  (staysRaw ? cancel : warnings.length ? cancel : ok).focus(); // with text at stake, the safe button has the focus
 }
 
-function view(editor: Editor, raw: string, onInput: (v: string) => void, onConvert: () => void) {
-  const dom = el("div", "raw-md");
+export interface RawViewOptions {
+  editor: Editor;
+  raw: string;
+  /** The attribute that carries the source in the block's DOM (the node's parse rule reads it back when the browser reports a change). */
+  attrName: string;
+  cls: string;
+  paint: (preview: HTMLElement, source: string) => void;
+  reason: (source: string) => string;
+  onInput: (v: string) => void;
+  onConvert: () => void;
+}
+
+/** The shared look of a kept-as-written block: a header, a preview, a source field, and the keys that work while it is selected. */
+export function rawView(o: RawViewOptions) {
+  const { raw, attrName, paint } = o;
+  const dom = el("div", o.cls);
   dom.contentEditable = "false";
-  dom.setAttribute("data-raw-md", raw); // the node's own parse rule reads the source back from here when the browser reports a change
+  dom.setAttribute(attrName, raw);
+  dom.setAttribute("role", "group");
+  dom.setAttribute("aria-label", "Block kept exactly as written");
   const head = el("div", "raw-md-head");
   const label = el("span", "raw-md-label", "Kept exactly as written");
   const actions = el("span", "raw-md-actions");
+  const hint = el("span", "raw-md-hint", "Enter: edit source · Esc: move on · Backspace: delete");
   const edit = el("button", "raw-md-btn", "Edit source");
   edit.type = "button";
   edit.setAttribute("aria-pressed", "false");
   const convert = el("button", "raw-md-btn", "Convert to rich text");
   convert.type = "button";
   actions.append(edit, convert);
-  head.append(label, actions);
+  head.append(label, hint, actions);
+  const why = el("div", "raw-md-why");
   const preview = el("div", "raw-md-preview");
   preview.setAttribute("aria-label", "Preview of this block");
+  preview.title = "Double-click to edit the source";
   const ta = el("textarea");
   ta.value = raw;
   ta.spellcheck = false;
   ta.hidden = true;
-  ta.setAttribute("aria-label", "Markdown source of this block");
+  ta.setAttribute("aria-label", "Source of this block");
   const fit = () => {
     ta.style.height = "auto";
     ta.style.height = `${ta.scrollHeight}px`;
   };
   let editing = false;
+  const paintWhy = (source: string) => {
+    why.textContent = `Kept exactly as written because ${o.reason(source)}.`;
+  };
   const show = (source: string) => {
     ta.hidden = !editing;
     preview.hidden = editing;
     edit.textContent = editing ? "Show preview" : "Edit source";
     edit.setAttribute("aria-pressed", String(editing));
+    paintWhy(source);
     if (editing) {
       fit();
-    } else paintRawPreview(editor, preview, source);
+    } else paint(preview, source);
   };
   show(raw);
-  edit.addEventListener("click", () => {
-    editing = !editing;
+  const toggle = (on: boolean) => {
+    if (editing === on) return;
+    editing = on;
     show(ta.value);
     if (editing) ta.focus();
+  };
+  edit.addEventListener("click", () => toggle(!editing));
+  preview.addEventListener("dblclick", (e) => {
+    e.preventDefault();
+    toggle(true);
   });
-  convert.addEventListener("click", onConvert);
+  dom.addEventListener(RAW_EDIT_EVENT, () => toggle(true));
+  convert.addEventListener("click", o.onConvert);
   ta.addEventListener("input", () => {
     fit();
-    dom.setAttribute("data-raw-md", ta.value);
-    onInput(ta.value);
+    dom.setAttribute(attrName, ta.value);
+    paintWhy(ta.value);
+    o.onInput(ta.value);
   });
-  dom.append(head, preview, ta);
+  dom.append(head, why, preview, ta);
   queueMicrotask(fit);
   if (typeof requestAnimationFrame === "function") requestAnimationFrame(fit);
   return {
@@ -189,29 +284,31 @@ function view(editor: Editor, raw: string, onInput: (v: string) => void, onConve
     ta,
     fit,
     sync: (source: string) => {
-      dom.setAttribute("data-raw-md", source);
+      dom.setAttribute(attrName, source);
       if (ta.value !== source) {
         ta.value = source;
         fit();
       }
-      if (!editing) paintRawPreview(editor, preview, source);
+      paintWhy(source);
+      if (!editing) paint(preview, source);
     },
   };
 }
 
 /** Turn one raw block into ordinary nodes (after the page has stored a version and the person has seen the difference). */
-function convertBlock(editor: Editor, node: { attrs: { raw: string } }, getPos: () => number | undefined) {
-  const source = node.attrs.raw;
-  const md = (editor.storage as unknown as { markdown: { parser: { parse: (s: string) => string }; serializer: { serialize: (d: unknown) => string } } }).markdown;
+export function convertRaw(editor: Editor, source: string, getPos: () => number | undefined, toHtml: (source: string) => string, current: () => string) {
+  const md = (editor.storage as unknown as { markdown: { serializer: { serialize: (d: unknown) => string } } }).markdown;
   const holder = document.createElement("div");
-  holder.innerHTML = md.parser.parse(source);
+  holder.innerHTML = toHtml(source);
   const doc = DOMParserFor(editor).parse(holder);
   const after = md.serializer.serialize(doc).replace(/\s+$/, "");
   askToConvert(source.replace(/\s+$/, ""), after, () =>
     beforeRawChange(editor.view.dom, "before raw convert", () => {
       const at = getPos();
-      if (at === undefined || editor.state.doc.nodeAt(at)?.attrs.raw !== source) return; // changed meanwhile
-      editor.chain().focus().insertContentAt({ from: at, to: at + 1 }, source).run();
+      if (at === undefined || current() !== source) return; // changed meanwhile
+      const { state } = editor.view;
+      editor.view.dispatch(state.tr.replaceWith(at, at + 1, doc.content).setMeta(RAW_CONFIRMED, true).scrollIntoView());
+      editor.view.focus();
     }),
   );
 }
@@ -238,16 +335,23 @@ export const RawMarkdownBlock = Node.create({
   addNodeView() {
     return ({ node, editor, getPos }) => {
       let current = node;
-      const v = view(
+      const v = rawView({
         editor,
-        node.attrs.raw as string,
-        (value) => {
+        raw: node.attrs.raw as string,
+        attrName: "data-raw-md",
+        cls: "raw-md",
+        paint: (preview, source) => paintRawPreview(editor, preview, source),
+        reason: rawReason,
+        onInput: (value) => {
           const at = getPos();
           if (at === undefined) return;
           editor.view.dispatch(editor.state.tr.setNodeMarkup(at, undefined, { raw: value }));
         },
-        () => convertBlock(editor, current as unknown as { attrs: { raw: string } }, getPos),
-      );
+        onConvert: () => {
+          const md = (editor.storage as unknown as { markdown: { parser: { parse: (s: string) => string } } }).markdown;
+          convertRaw(editor, current.attrs.raw as string, getPos, (src) => md.parser.parse(src), () => current.attrs.raw as string);
+        },
+      });
       return {
         dom: v.dom,
         update: (next) => {
@@ -277,12 +381,27 @@ export const RawMarkdownBlock = Node.create({
   },
 });
 
+/** After a raw block: the start of the next line, or a new empty line when the next block is not a paragraph (another raw block, a table, a list). */
+function moveAfter(view: EditorView, always = false): boolean {
+  const { state } = view;
+  const to = state.selection.to;
+  const next = state.doc.resolve(to).nodeAfter;
+  let tr = state.tr;
+  if (always || !next || !next.isTextblock) tr = tr.insert(to, state.schema.nodes.paragraph!.create());
+  view.dispatch(tr.setSelection(TextSelection.create(tr.doc, to + 1)).scrollIntoView());
+  return true;
+}
+
 /**
  * A raw block (Markdown or HTML) cannot hold the cursor, so one at the very start or end of a note gets an empty paragraph
  * beside it: that is where typing there goes (an empty paragraph next to a raw block at the edge is not written out).
  *
  * Backspace / Delete next to a raw block select it (visibly) instead of deleting it; a second press deletes it, after the
- * page has kept a version of the note (`beforeRawChange`). Typing while it is selected does nothing.
+ * page has kept a version of the note (`beforeRawChange`). Typing while it is selected does nothing; Enter opens its source;
+ * Escape or Shift/⌘/Ctrl+Enter move on to a line after it (a new one when the next block is not a paragraph); a paste goes after it.
+ *
+ * Whatever else would remove a raw block (cut, ⌘Enter, a selection across it, a typed replacement) is held back
+ * until the page has kept a version of the note, then done. Nothing wraps a raw block in a quote or a list.
  */
 export const AfterRawBlock = Extension.create({
   name: "afterRawBlock",
@@ -292,9 +411,18 @@ export const AfterRawBlock = Extension.create({
       view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, pos)).scrollIntoView());
       return true;
     };
+    let current: EditorView | null = null;
     return [
       new Plugin({
         key: new PluginKey("afterRawBlock"),
+        view: (v) => {
+          current = v;
+          return {
+            destroy: () => {
+              if (current === v) current = null;
+            },
+          };
+        },
         appendTransaction: (_trs, _old, state) => {
           const { doc } = state;
           const first = doc.firstChild;
@@ -305,10 +433,56 @@ export const AfterRawBlock = Extension.create({
           if (first && isRaw(first)) tr = tr.insert(0, p.create());
           return tr.docChanged ? tr : null;
         },
+        filterTransaction: (tr: Transaction, state: EditorState) => {
+          if (!tr.docChanged || tr.getMeta(RAW_CONFIRMED) || tr.getMeta("preventUpdate") !== undefined || tr.getMeta("history$") !== undefined) return true; // loading a note, undo and redo, or already confirmed
+          const before = countRaw(state.doc);
+          const after = countRaw(tr.doc);
+          if (after.nested > before.nested) return false; // a quote or list command would wrap the block: it is left as it is
+          if (after.total >= before.total) return true;
+          const view = current;
+          if (!view) return true;
+          // a raw block would go: keep a version of the note first, then do exactly this (if nothing else changed meanwhile)
+          const steps = tr.steps.slice();
+          const base = state.doc;
+          const selection = tr.selection.toJSON();
+          const ui = tr.getMeta("uiEvent");
+          const scroll = tr.scrolledIntoView;
+          void Promise.resolve().then(() =>
+            beforeRawChange(view.dom, "before raw delete", () => {
+              if (view.isDestroyed || !view.state.doc.eq(base)) return; // the person moved on while the version was saved
+              const next = view.state.tr;
+              for (const step of steps) if (next.maybeStep(step).failed) return;
+              try {
+                next.setSelection(Selection.fromJSON(next.doc, selection));
+              } catch {
+                /* the selection after the change is wherever the steps left it */
+              }
+              next.setMeta(RAW_CONFIRMED, true);
+              if (ui !== undefined) next.setMeta("uiEvent", ui);
+              if (scroll) next.scrollIntoView();
+              view.dispatch(next);
+            }),
+          );
+          return false;
+        },
         props: {
           handleKeyDown: (view, event) => {
-            if (event.ctrlKey || event.metaKey || event.altKey) return false;
             const { selection: sel, doc } = view.state;
+            const rawSelected = sel instanceof NodeSelection && isRaw(sel.node);
+            if (rawSelected && !event.isComposing) {
+              if (event.key === "Enter") {
+                event.preventDefault();
+                if (event.shiftKey || event.ctrlKey || event.metaKey) return moveAfter(view, true); // a line of its own after the block
+                const dom = view.nodeDOM(sel.from) as HTMLElement | null;
+                dom?.dispatchEvent(new CustomEvent(RAW_EDIT_EVENT));
+                return true;
+              }
+              if (event.key === "Escape") {
+                event.preventDefault();
+                return moveAfter(view);
+              }
+            }
+            if (event.ctrlKey || event.metaKey || event.altKey) return false;
             if (event.key === "Backspace" || event.key === "Delete") {
               if (sel instanceof NodeSelection && isRaw(sel.node)) {
                 const at = sel.from;
@@ -317,7 +491,7 @@ export const AfterRawBlock = Extension.create({
                 beforeRawChange(view.dom, "before raw delete", () => {
                   const now = view.state.selection;
                   if (!(now instanceof NodeSelection) || now.from !== at || now.node !== node) return; // the person moved on while the version was saved
-                  view.dispatch(view.state.tr.deleteSelection().scrollIntoView());
+                  view.dispatch(view.state.tr.deleteSelection().setMeta(RAW_CONFIRMED, true).scrollIntoView());
                 });
                 return true;
               }
@@ -335,17 +509,17 @@ export const AfterRawBlock = Extension.create({
               }
               return false;
             }
-            if (sel instanceof NodeSelection && isRaw(sel.node)) {
-              if (event.key === "Enter" || event.key === "Escape") {
-                event.preventDefault();
-                view.dispatch(view.state.tr.setSelection(TextSelection.near(doc.resolve(sel.to), 1)).scrollIntoView());
-                return true;
-              }
-              if (event.key.length === 1) return true; // a letter would replace the whole block
-            }
+            if (rawSelected && event.key.length === 1) return true; // a letter would replace the whole block
             return false;
           },
           handleTextInput: (view) => view.state.selection instanceof NodeSelection && isRaw(view.state.selection.node),
+          // pasting with a block selected would replace it: the paste goes to a new line after it
+          handlePaste: (view) => {
+            const sel = view.state.selection;
+            if (!(sel instanceof NodeSelection) || !isRaw(sel.node)) return false;
+            moveAfter(view, true);
+            return false;
+          },
         },
       }),
     ];

@@ -81,7 +81,7 @@ describe("images", () => {
     const src = "![alt](https://example.com/a.png) and https://example.com autolink";
     expect(rt(src)).toBe(src);
     expect(typed(src)).toBe(`${src}Z`);
-    expect(rt("an <https://example.com> link")).toBe("an https://example.com link"); // the same link, written bare
+    expect(rt("an <https://example.com> link")).toBe("an <https://example.com> link"); // angle brackets are kept as written
     expect(typed("![screenshot](attachments/shot.png)")).toContain("![screenshot](attachments/shot.png)");
     expect(rt('![a title](x.png "Title")')).toBe('![a title](x.png "Title")');
   });

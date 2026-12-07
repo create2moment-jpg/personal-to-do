@@ -598,3 +598,193 @@ test("m2: the same undo works in a tab that has not yet seen the other cell", as
   expect(await serverText(page, "tb")).toBe("a\tb\tc\nd\te\tf\ng\th\ti theirs");
   await expect(page.locator("[data-item=tb]")).toContainText("theirs"); // the merged table is on screen
 });
+
+// ---- fifth QA round: an open editor, drag undo, children of a deleted item, the copy kept during a save
+
+const second = async (context: import("@playwright/test").BrowserContext, page: Page, wait: string) => {
+  const other = await context.newPage();
+  await other.setViewportSize({ width: 1500, height: 950 });
+  await other.goto(page.url());
+  await expect(other.locator(wait)).toBeVisible();
+  return other;
+};
+/** Tab B saves new text for an item (its own save, not seen by tab A). */
+const typeIn = async (other: Page, id: string, text: string) => {
+  await other.locator(`[data-item=${id}]`).dblclick();
+  await other.getByLabel("Edit text").fill(text);
+  await clickAway(other);
+  await saved(other);
+};
+
+test("NB1: text typed in a box that was open when a merged answer arrived never overwrites the other tab's text", async ({ context, page }) => {
+  await page.setViewportSize({ width: 1500, height: 950 });
+  await newBoard(page, "Open editor");
+  await seed(page, [wholeItem("s1", "sticky", 200, 200, 200, 140, "S1")]);
+  const other = await second(context, page, "[data-item=s1]");
+  await freezePoll(page); // A has not seen B's text
+  await typeIn(other, "s1", "S1 written by B");
+  await page.route("**/api/boards/*/changes", async (route) => {
+    await new Promise((r) => setTimeout(r, 1200));
+    await route.continue();
+  });
+  // A nudges the sticky and opens its text box before that save answers; the merged copy (with B's text) arrives under the open box
+  await page.locator("[data-item=s1]").click({ position: { x: 8, y: 8 } });
+  await page.keyboard.press("Shift+ArrowRight");
+  await page.waitForTimeout(600);
+  await page.locator("[data-item=s1]").dblclick({ position: { x: 30, y: 30 } });
+  const box = page.getByLabel("Edit text");
+  await expect(box).toBeVisible();
+  await page.waitForTimeout(2200);
+  await box.press("End");
+  await page.keyboard.type(" + A typed");
+  await clickAway(page);
+  await expect(page.getByText(/edited in two places/i)).toBeVisible({ timeout: 10_000 });
+  await saved(page);
+  const texts = (await serverItems(page)).map((i) => i.text);
+  expect(texts).toContain("S1 written by B");
+  expect(texts.some((t) => t.includes("+ A typed"))).toBe(true);
+});
+
+test("NB1: the same for a table cell that is open when the merged answer arrives", async ({ context, page }) => {
+  await page.setViewportSize({ width: 1500, height: 950 });
+  await newBoard(page, "Open cell");
+  await seed(page, [wholeItem("tb", "table", 100, 200, 330, 120, TABLE)]);
+  const other = await second(context, page, "[data-item=tb]");
+  await freezePoll(page);
+  await typeCell(other, "tb", { r: 0, c: 0 }, " by-B");
+  await saved(other);
+  await page.route("**/api/boards/*/changes", async (route) => {
+    await new Promise((r) => setTimeout(r, 1200));
+    await route.continue();
+  });
+  await page.locator("[data-item=tb]").click({ position: { x: 4, y: 4 } });
+  await page.keyboard.press("Shift+ArrowRight");
+  await page.waitForTimeout(600);
+  await page.locator(`[data-item=tb] [data-r="0"][data-c="0"]`).dblclick();
+  await page.waitForTimeout(2200);
+  await page.locator(".b-cell-input").press("End");
+  await page.keyboard.type(" by-A");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await saved(page);
+  const all = (await serverItems(page)).map((i) => i.text).join(" | ");
+  expect(all).toContain("a by-B"); // B's cell is never overwritten
+  expect(all).toContain("by-A"); // A's is kept in a copy
+});
+
+test("NB2: undoing a drag moves only the dragged item back, never another tab's text or colour", async ({ context, page }) => {
+  await page.setViewportSize({ width: 1500, height: 950 });
+  await newBoard(page, "Drag step");
+  await seed(page, [wholeItem("s1", "sticky", 200, 200, 180, 120, "S1"), wholeItem("s2", "sticky", 600, 200, 180, 120, "S2")]);
+  const other = await second(context, page, "[data-item=s2]");
+  await freezePoll(page);
+  await typeIn(other, "s2", "S2 written in tab B");
+  await page.route("**/api/boards/*/changes", async (route) => {
+    await new Promise((r) => setTimeout(r, 1500));
+    await route.continue();
+  });
+  await page.locator("[data-item=s2]").click({ position: { x: 8, y: 8 } });
+  await page.locator(".b-toolbar .b-swatch").nth(3).click(); // A recolours s2: that save merges with B's text
+  await page.keyboard.press("Escape");
+  const bb = (await page.locator("[data-item=s1]").boundingBox())!;
+  await page.mouse.move(bb.x + 10, bb.y + bb.height - 10);
+  await page.mouse.down(); // A drags s1 while that save is under way
+  for (let k = 1; k <= 3; k++) {
+    await page.mouse.move(bb.x + 10 + k * 20, bb.y + bb.height - 10 + k * 10);
+    await page.waitForTimeout(150);
+  }
+  await page.waitForTimeout(2400); // the merged answer arrives during the drag
+  await page.mouse.move(bb.x + 90, bb.y + bb.height + 30);
+  await page.mouse.up();
+  await saved(page);
+  await clickAway(page);
+  await page.keyboard.press("Control+z"); // undo the drag
+  await saved(page);
+  const s1 = (await serverItems(page)).find((i) => i.id === "s1") as unknown as { x: number };
+  expect(s1.x).toBe(200); // the drag was undone ...
+  expect(await serverText(page, "s2")).toBe("S2 written in tab B"); // ... and nothing else
+});
+
+test("NM2: deleting an item keeps the comment and the arrow another tab added or edited on it", async ({ context, page }) => {
+  await page.setViewportSize({ width: 1500, height: 950 });
+  await newBoard(page, "Child items");
+  await seed(page, [
+    wholeItem("s1", "sticky", 200, 200, 180, 120, "S1"),
+    wholeItem("s2", "sticky", 600, 200, 180, 120, "S2"),
+    wholeItem("c1", "connector", 0, 0, 0, 0, "L", { z: 3, from_id: "s1", to_id: "s2", style: { end: "arrow" } }),
+    wholeItem("cm1", "comment", 0, 0, 0, 0, "note on s1", { z: 4, to_id: "s1" }),
+  ]);
+  await expect(page.locator("[data-item=s1]")).toBeVisible();
+  await freezePoll(page);
+  const rev = async (id: string) => ((await serverItems(page)).find((i) => i.id === id) as unknown as { updated_at: string }).updated_at;
+  const save = async (u: object) => expect((await page.request.post(`/api/boards/${boardId(page)}/changes`, { data: { upserts: [u], deletes: [] } })).ok()).toBe(true);
+  // B edits the comment and adds a new comment and a new arrow
+  await save({ id: "cm1", base: await rev("cm1"), base_values: { text: "note on s1" }, text: "note on s1 + B replied" });
+  await save(wholeItem("cmB", "comment", 0, 0, 0, 0, "B: keep this", { z: 9, to_id: "s1" }));
+  await save(wholeItem("cB", "connector", 0, 0, 0, 0, "B arrow", { z: 9, from_id: "s2", to_id: "s1", style: { end: "arrow" } }));
+
+  await page.locator("[data-item=s1]").focus();
+  await page.keyboard.press("Delete");
+  await expect(page.getByText("Not deleted: changed on another tab")).toBeVisible({ timeout: 10_000 });
+  await saved(page);
+  const ids = (await serverItems(page)).map((i) => i.id).sort();
+  expect(ids).toEqual(["c1", "cB", "cm1", "cmB", "s1", "s2"]); // nothing was wiped
+  expect(await serverText(page, "cm1")).toBe("note on s1 + B replied");
+  await expect(page.locator("[data-item=cmB], [data-item=cB]").first()).toBeVisible(); // and A now shows what it had not seen
+  await expect(page.locator("[data-item=s1]")).toBeFocused(); // keyboard users keep their place
+});
+
+test("m-D2: a move or a colour another tab made does not block a delete; the item is just deleted", async ({ context, page }) => {
+  await page.setViewportSize({ width: 1500, height: 950 });
+  await newBoard(page, "After a move");
+  await seed(page, [wholeItem("s1", "sticky", 200, 200, 180, 120, "S1"), wholeItem("s2", "sticky", 600, 200, 180, 120, "S2")]);
+  await expect(page.locator("[data-item=s1]")).toBeVisible();
+  await freezePoll(page);
+  const cur = ((await serverItems(page)).find((i) => i.id === "s1") as unknown as { updated_at: string }).updated_at;
+  await page.request.post(`/api/boards/${boardId(page)}/changes`, { data: { upserts: [{ id: "s1", base: cur, base_values: { x: 200, color: "yellow" }, x: 260, color: "pink" }], deletes: [] } });
+  await page.locator("[data-item=s1]").click({ position: { x: 8, y: 8 } });
+  await page.keyboard.press("Delete");
+  await saved(page);
+  await expect.poll(async () => (await serverItems(page)).map((i) => i.id)).toEqual(["s2"]);
+  await expect(page.getByText("Not deleted")).toHaveCount(0);
+});
+
+test("m-D4: a Not deleted message is gone when you open another board", async ({ page }) => {
+  await page.setViewportSize({ width: 1500, height: 950 });
+  await newBoard(page, "Toast board");
+  await seed(page, [wholeItem("s1", "sticky", 200, 200, 180, 120, "S1")]);
+  await expect(page.locator("[data-item=s1]")).toBeVisible();
+  await freezePoll(page);
+  const cur = ((await serverItems(page)).find((i) => i.id === "s1") as unknown as { updated_at: string }).updated_at;
+  await page.request.post(`/api/boards/${boardId(page)}/changes`, { data: { upserts: [{ id: "s1", base: cur, base_values: { text: "S1" }, text: "S1 by B" }], deletes: [] } });
+  await page.locator("[data-item=s1]").click({ position: { x: 8, y: 8 } });
+  await page.keyboard.press("Delete");
+  await expect(page.getByText("Not deleted: changed on another tab")).toBeVisible({ timeout: 10_000 });
+  await page.goto("/#/boards");
+  await expect(page.getByText("Not deleted: changed on another tab")).toHaveCount(0);
+});
+
+test("NM1: while a save is in flight the browser's copy holds the typed text and the deleted items", async ({ page }) => {
+  await page.setViewportSize({ width: 1500, height: 950 });
+  await newBoard(page, "Copy in flight");
+  await seed(page, [wholeItem("s1", "sticky", 200, 200, 180, 120, "S1"), wholeItem("s2", "sticky", 600, 200, 180, 120, "S2")]);
+  await expect(page.locator("[data-item=s1]")).toBeVisible();
+  await page.route("**/api/boards/*/changes", () => undefined); // the request hangs (a stalled server or network)
+  await page.locator("[data-item=s1]").dblclick();
+  await page.getByLabel("Edit text").fill("S1 typed while the server stalls");
+  await clickAway(page);
+  await page.locator("[data-item=s2]").click({ position: { x: 8, y: 8 } });
+  await page.keyboard.press("Delete");
+  await expect(page.locator(".board-save")).toHaveText(/Saving/, { timeout: 5000 });
+  await page.waitForTimeout(1200);
+  const box = async () =>
+    page.evaluate(() => {
+      const k = Object.keys(localStorage).find((x) => x.startsWith("ppos-board-outbox:"));
+      return k ? (JSON.parse(localStorage.getItem(k)!) as { up: { item: { id: string; text: string } }[]; del: { id: string }[] }) : null;
+    });
+  const b = await box();
+  expect(b).not.toBeNull();
+  expect(b!.up.some((e) => e.item.text === "S1 typed while the server stalls")).toBe(true);
+  expect(b!.del.map((d) => d.id)).toContain("s2");
+});

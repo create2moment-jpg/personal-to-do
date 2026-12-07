@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
+import { toast } from "sonner";
 import { cx } from "../lib/util";
+import { parseTimeInput } from "../lib/timeInput";
 
 const VALID = /^([01]\d|2[0-3]):[0-5]\d$/;
 
@@ -22,7 +24,7 @@ export function TimeField({
 }) {
   const [draft, setDraft] = useState(value);
   useEffect(() => setDraft(value), [value]);
-  const bad = draft !== "" && !VALID.test(draft);
+  const bad = draft !== "" && !VALID.test(draft) && !parseTimeInput(draft); // "9am" is fine: it is read on blur
   return (
     <input
       className={cx("input", bad && "invalid", className)}
@@ -31,23 +33,25 @@ export function TimeField({
       inputMode="numeric"
       autoComplete="off"
       placeholder="HH:MM"
-      maxLength={5}
+      maxLength={8}
       value={draft}
       disabled={disabled}
       aria-label={label}
       aria-invalid={bad || undefined}
       onChange={(e) => {
-        const v = e.target.value.replace(/[^\d:]/g, "");
+        const v = e.target.value.replace(/[^\d:.apmnoAPMNO ]/g, "");
         setDraft(v);
         if (VALID.test(v)) onChange(v);
       }}
       onBlur={() => {
-        const m = /^(\d{1,2})[:.]?(\d{2})$/.exec(draft.trim());
-        const v = m ? `${m[1]!.padStart(2, "0")}:${m[2]}` : "";
+        const v = parseTimeInput(draft) ?? "";
         if (VALID.test(v)) {
           setDraft(v);
           if (v !== value) onChange(v);
-        } else setDraft(value);
+        } else {
+          if (draft.trim()) toast.error(`“${draft.trim()}” is not a time`, { description: "Use 14:30, 9am or 930." });
+          setDraft(value);
+        }
       }}
     />
   );

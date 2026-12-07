@@ -317,7 +317,28 @@ function SectionEditor({
   draftMeta: ReviewDraft | null;
 }) {
   const [text, setText] = useState(review[section.key]);
-  const [flaggedUsed, setFlaggedUsed] = useState<{ text: string; why: string }[]>([]); // the doubt stays visible after Use
+  type Doubt = { text: string; why: string };
+  const doubtKey = `ppos.review-doubt.${review.id}.${section.key}`;
+  // the doubt stays visible after Use, and after a reload (kept in this browser; dropped once the line is gone from the text)
+  const [flaggedUsed, setFlaggedUsedRaw] = useState<Doubt[]>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(doubtKey) ?? "[]") as Doubt[];
+      return saved.filter((d) => review[section.key].includes(d.text));
+    } catch {
+      return [];
+    }
+  });
+  const setFlaggedUsed = (next: Doubt[] | ((prev: Doubt[]) => Doubt[])) =>
+    setFlaggedUsedRaw((prev) => {
+      const value = typeof next === "function" ? next(prev) : next;
+      try {
+        if (value.length) localStorage.setItem(doubtKey, JSON.stringify(value));
+        else localStorage.removeItem(doubtKey);
+      } catch {
+        /* storage may be blocked; the note still shows for this visit */
+      }
+      return value;
+    });
   useEffect(() => setText(review[section.key]), [review, section.key]);
   const final = review.status === "final";
   const save = async (value: string, extra: Partial<Review> = {}) => {

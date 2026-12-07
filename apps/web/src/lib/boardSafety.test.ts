@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { BoardItem } from "./board";
 import { BoardSync, claimOutboxes, conflictCopy, mergeFields, mergeTableText, releaseOutboxes, replayAll, saveOutbox, takeLease, type ChangesResult, type Outbox, type SendError, type SyncEvents } from "./boardSync";
-import { History, applyStep, diffStep } from "./boardHistory";
+import { History, applyStep, diffStep, geometryStep } from "./boardHistory";
 
 const sticky = (id: string, text = "", extra: Partial<BoardItem> = {}): BoardItem => ({
   id, kind: "sticky", x: 0, y: 0, w: 100, h: 80, z: 0, text, color: "yellow", style: {}, ref_type: null, ref_id: null, from_id: null, to_id: null, updated_at: "r1", ...extra,
@@ -258,5 +258,26 @@ describe("B2: undo only reverts this editor's own changes", () => {
     const voted = diffStep([sticky("v", "", { style: {} })], [sticky("v", "", { style: { votes: 1 } })])!;
     const others = sticky("v", "", { style: { votes: 3 } }); // two more dots from another tab
     expect(applyStep([others], voted, "undo").items[0]!.style.votes).toBe(2);
+  });
+});
+
+
+describe("NB2: a drag step holds only what was dragged", () => {
+  const it0 = (id: string, extra: Partial<BoardItem> = {}): BoardItem => ({ id, kind: "sticky", x: 0, y: 0, w: 100, h: 80, z: 0, text: id, color: "yellow", style: {}, ref_type: null, ref_id: null, from_id: null, to_id: null, ...extra });
+  it("leaves out another tab's text and colour that arrived during the gesture, and keeps only x and y", () => {
+    const start = [it0("s1"), it0("s2")];
+    // during the drag: s1 was moved by us, s2 was replaced by a merged copy (other tab's text), s1 also got a remote colour
+    const now = [it0("s1", { x: 40, y: 10, color: "pink" }), it0("s2", { text: "B wrote this", color: "blue" })];
+    const step = geometryStep(start, now, new Set(["s1"]))!;
+    expect(Object.keys(step.after)).toEqual(["s1"]);
+    expect(step.before.s1).toMatchObject({ x: 0, y: 0, color: "pink" }); // only the geometry goes back
+    const undone = applyStep(now, step, "undo");
+    expect(undone.items.find((i) => i.id === "s1")).toMatchObject({ x: 0, y: 0, color: "pink" });
+    expect(undone.items.find((i) => i.id === "s2")).toMatchObject({ text: "B wrote this", color: "blue" });
+    expect(undone.guards.has("s2")).toBe(false); // so no guard that would match the server's other-tab text
+  });
+  it("is empty when nothing moved", () => {
+    const a = [it0("s1")];
+    expect(geometryStep(a, [it0("s1", { text: "remote" })], new Set(["s1"]))).toBeNull();
   });
 });

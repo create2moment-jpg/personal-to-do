@@ -18,27 +18,41 @@ from ppos.infrastructure.api_token import token_path
 from ppos.infrastructure.backup import (
     MAX_KEEP,
     BackupError,
-    auto_backup_if_due,
+    auto_backup_problem,
     auto_backups_beyond,
     auto_settings,
     backup_path,
+    checked_backup_for,
     create_backup,
+    delete_backup,
     delete_previous_copy,
     dismiss_restore_notice,
     list_backups,
     previous_copies,
-    prune_auto_backups,
+    prune_backups,
     put_back_previous_copy,
     restore_into_running_app,
     restore_notice,
+    safety_backups_beyond,
     set_auto_settings,
     staging,
+    try_auto_backup,
 )
 from ppos.infrastructure.backup_crypto import MIN_PASSPHRASE, BackupCryptoError
 from ppos.shared.errors import ConflictError, NotFoundError, ValidationError
 from ppos_api.deps import ContainerDep
 
 router = APIRouter(prefix="/api/backup", tags=["backup"])
+
+
+def _previous(c: ContainerDep) -> list[dict[str, Any]]:
+    try:
+        return [
+            {"name": p.name, "path": str(p), "size": size}
+            for p, size in previous_copies(c.settings)
+        ]
+    except OSError:  # a folder vanished while it was measured: the next look is right
+        return []
 
 
 def _out(c: ContainerDep) -> dict[str, Any]:
@@ -49,15 +63,15 @@ def _out(c: ContainerDep) -> dict[str, Any]:
         "last": _file(files[0]) if files else None,
         "count": len(files),
         "auto_count": sum(1 for b in files if b.automatic),
+        "safety_count": sum(1 for b in files if b.safety),
         "backups": [_file(b) for b in files[:20]],
         "auto": auto_settings(c.settings),
         # a restore that a crash interrupted was finished or undone at start-up: say which
         "restore_notice": restore_notice(c.settings),
         # plaintext copies of replaced data kept because the safety backup could not be proven
-        "previous_copies": [
-            {"name": p.name, "path": str(p), "size": size}
-            for p, size in previous_copies(c.settings)
-        ],
+        "previous_copies": _previous(c),
+        # the last automatic backup failed (full disk, no permission): said plainly, not hidden
+        "auto_error": auto_backup_problem(),
         # the data folder this app really uses, so the command restores into the same one
         "restore_command": (
             f'ppos --data-dir "{c.settings.local_data_dir}" restore "{newest}" --force'
@@ -72,6 +86,7 @@ def _file(b: Any) -> dict[str, Any]:
         "size": b.size,
         "encrypted": b.encrypted,
         "automatic": b.automatic,
+        "safety": b.safety,
     }
 
 
@@ -97,7 +112,7 @@ class PutBackIn(BaseModel):
 
 @router.get("")
 def status(c: ContainerDep) -> dict[str, Any]:
-    auto_backup_if_due(c.settings)  # a due daily backup is taken when you look
+    try_auto_backup(c.settings)  # a due daily backup is taken when you look; a failure is shown
     return _out(c)
 
 
@@ -112,17 +127,40 @@ def back_up_now(body: BackupIn, c: ContainerDep) -> dict[str, Any]:
 
 @router.put("/auto")
 def set_auto(body: AutoIn, c: ContainerDep) -> dict[str, Any]:
-    doomed = auto_backups_beyond(c.settings, body.keep) if body.enabled else 0
-    if doomed and not body.confirm_prune:
-        raise ConflictError(
-            f"This will delete {doomed} older automatic backup{'s' if doomed != 1 else ''}. "
-            "Confirm to continue."
-        )
+    auto = auto_backups_beyond(c.settings, body.keep) if body.enabled else 0
+    safety = safety_backups_beyond(c.settings, body.keep) if body.enabled else 0
+    if (auto or safety) and not body.confirm_prune:
+        parts = []
+        if auto:
+            parts.append(f"{auto} older automatic backup{'s' if auto != 1 else ''}")
+        if safety:
+            parts.append(f"{safety} older safety backup{'s' if safety != 1 else ''}")
+        raise ConflictError(f"This will delete {' and '.join(parts)}. Confirm to continue.")
     set_auto_settings(c.settings, body.enabled, body.keep)
     if body.enabled:
-        prune_auto_backups(c.settings, body.keep)
-        auto_backup_if_due(c.settings)
+        prune_backups(c.settings, body.keep)
+        try_auto_backup(c.settings)
     return _out(c)
+
+
+@router.delete("/file/{name}")
+def delete_one(name: str, c: ContainerDep) -> dict[str, Any]:
+    """Delete one backup (old ones, safety backups, your own): the person chose this file."""
+    try:
+        backup_path(c.settings, name)
+    except BackupError as exc:
+        raise NotFoundError("backup", name) from exc
+    delete_backup(c.settings, name)
+    return _out(c)
+
+
+@router.get("/previous/{name}/check")
+def check_previous(name: str, c: ContainerDep) -> dict[str, Any]:
+    """Is there a backup, checked just now, of what this previous-data folder holds?"""
+    try:
+        return {"checked_backup": checked_backup_for(c.settings, name)}
+    except BackupError as exc:
+        raise NotFoundError("previous data", name) from exc
 
 
 @router.delete("/previous/{name}")
@@ -144,7 +182,9 @@ def put_back(name: str, body: PutBackIn, request: Request, c: ContainerDep) -> d
         try:
             result = put_back_previous_copy(c.settings, name)
         except BackupError as exc:
-            raise NotFoundError("previous data", name) from exc
+            if "no such previous-data" in str(exc):
+                raise NotFoundError("previous data", name) from exc
+            raise  # a real reason (the folder could not be swapped, a full disk): say it as it is
         _reload(c)
     return {**result, **_out(c), "restore_epoch": maintenance.epoch}
 

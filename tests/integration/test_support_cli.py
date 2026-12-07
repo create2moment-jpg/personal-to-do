@@ -114,3 +114,37 @@ def test_uninstall_lists_by_default_and_never_touches_data(
     out = capsys.readouterr().out
     assert "your data stays where it is" in out and "--yes" in out
     assert (Path(data) / "db").exists()
+
+
+def test_doctor_warns_about_dev_mode_and_extra_origins(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """m-R2: a dev setting copied into a real install is not silent."""
+    data = _data(tmp_path)
+    capsys.readouterr()
+    assert main(["--data-dir", data, "doctor"]) == 0
+    assert "WARNING" not in capsys.readouterr().out
+    monkeypatch.setenv("PPOS_DEV", "true")
+    monkeypatch.setenv("PPOS_CORS_ORIGINS", '["http://localhost:9000"]')
+    assert main(["--data-dir", data, "doctor"]) == 0
+    out = capsys.readouterr().out
+    assert "PPOS_DEV is on" in out and "http://localhost:9000" in out
+    report = tmp_path / "r.txt"
+    assert main(["--data-dir", data, "doctor", "--report", "--out", str(report)]) == 0
+    assert "WARNING: PPOS_DEV is on" in report.read_text(encoding="utf-8")
+
+
+def test_pair_list_shows_when_a_browser_was_last_seen(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from ppos.infrastructure.config import Settings
+
+    data = _data(tmp_path)
+    devices = Devices(Settings(local_data_dir=Path(data)))
+    key = devices.register(label="Chrome on Linux")
+    capsys.readouterr()
+    assert main(["--data-dir", data, "pair", "--list"]) == 0
+    assert "last seen never" in capsys.readouterr().out
+    assert devices.check(key)
+    assert main(["--data-dir", data, "pair", "--list"]) == 0
+    assert "last seen 20" in capsys.readouterr().out  # an ISO date

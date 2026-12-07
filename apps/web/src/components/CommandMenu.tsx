@@ -3,10 +3,12 @@ import { BookOpenText, CalendarPlus, FileText, Library, Keyboard, Monitor, Moon,
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { type Action, commandPhrases, parseCommand } from "../lib/commands";
+import { type Action, commandHint, commandPhrases, parseCommand } from "../lib/commands";
 import { invalidateTasks } from "../lib/queries";
 import { api } from "../lib/api";
+import { restoreSnapshots, snapshotWithDue } from "../lib/bulk";
 import { ALL_NAV } from "../lib/nav";
+import { snippetParts } from "../lib/highlight";
 import { clockTime, friendlyDate, isoDay } from "../lib/util";
 import type { Task } from "../lib/types";
 import { DARK_PALETTES, type DarkPalette, loadAppearance, setAppearance } from "../lib/theme";
@@ -16,11 +18,15 @@ import { lockNow } from "./Lock";
 import { Dialog, Keys, Kbd } from "./primitives";
 import { errorText } from "../lib/errors";
 
-/** Put a task back the way it was: state, day and start time. */
+/** Put a task back the way it was: state, day, start time and deadline. */
 async function restoreTask(before: Task): Promise<void> {
-  if (before.scheduled_date) await api.moveTask(before.id, { status: before.status, scheduled_date: before.scheduled_date });
-  else await api.moveTask(before.id, { status: before.status, unschedule: true });
-  if (before.timebox_start && before.scheduled_date) await api.timebox(before.id, before.scheduled_date, before.timebox_start);
+  const bad = await restoreSnapshots([snapshotWithDue(before)]);
+  if (bad) throw new Error("could not put it back");
+}
+
+/** A search snippet with its matches highlighted. */
+function Marked({ snippet }: { snippet: string }) {
+  return <>{snippetParts(snippet).map((p, i) => (p.hit ? <mark key={i}>{p.text}</mark> : p.text))}</>;
 }
 
 export function CommandMenu({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -69,6 +75,7 @@ function MenuBody({ onClose }: { onClose: () => void }) {
   };
   const today = isoDay(); // "today" is the workspace's day
   const action = parseCommand(q, tasks, today, checklists, when);
+  const hint = action ? null : commandHint(q, tasks, when);
   const doAction = async (a: Action) => {
     try {
       // Remember how the task looked, so every action offers a real Undo.
@@ -94,11 +101,19 @@ function MenuBody({ onClose }: { onClose: () => void }) {
           description: before?.timebox_start && before.scheduled_date !== a.day ? `Its ${before.timebox_start} start time was cleared.` : undefined,
         });
       } else if (a.kind === "due") {
-        // A deadline: due that day; work not planned yet is planned for today.
+        // A deadline: due that day. Work not planned yet is planned for today, and work planned after the new deadline
+        // moves to it, so the task is never left planned past its own due day.
         await api.updateTask(a.task.id, { due_date: a.day });
-        if (!before?.scheduled_date) await api.moveTask(a.task.id, { scheduled_date: today });
+        const planned = before?.scheduled_date ?? null;
+        const replan = !planned ? today : planned > a.day ? a.day : null;
+        if (replan) await api.moveTask(a.task.id, { scheduled_date: replan });
         invalidateTasks(qc);
-        toast.success(`“${a.task.title}” is due ${friendlyDate(a.day, today)}`, undo("Undo"));
+        const notes = [
+          before?.due_date && before.due_date !== a.day ? `It was due ${friendlyDate(before.due_date, today)}.` : "",
+          replan && planned ? `Planned for ${friendlyDate(replan, today)} (was ${friendlyDate(planned, today)}).` : "",
+          replan && planned && before?.timebox_start ? `Its ${before.timebox_start} start time was cleared.` : "",
+        ].filter(Boolean);
+        toast.success(`“${a.task.title}” is due ${friendlyDate(a.day, today)}`, { ...undo("Undo"), description: notes.join(" ") || undefined });
       } else if (a.kind === "timebox") {
         await api.timebox(a.task.id, a.day, a.start);
         invalidateTasks(qc);
@@ -134,10 +149,13 @@ function MenuBody({ onClose }: { onClose: () => void }) {
     <Command label="Command menu" shouldFilter loop>
       <div style={{ position: "relative" }}>
         <Search className="cmdk-search-icon" />
-        <Command.Input value={q} onValueChange={setQ} placeholder="Search, or do: done …, move … to tomorrow, timebox … 2pm, note …, board …, call …" autoFocus />
+        <Command.Input value={q} onValueChange={setQ} placeholder="Search, or do: done …, move … to tomorrow, due … fri, timebox … 2pm, note …, board …, call …" autoFocus />
       </div>
       <Command.List>
-        <Command.Empty>No results for “{q}”.</Command.Empty>
+        <Command.Empty>
+          No results for “{q}”.
+          {hint && <div className="faint" style={{ marginTop: 4 }}>{hint}</div>}
+        </Command.Empty>
 
         {action && (
           <Command.Group heading="Do">
@@ -160,7 +178,7 @@ function MenuBody({ onClose }: { onClose: () => void }) {
               >
                 {h.entity_type === "task" ? <SquareCheck /> : h.entity_type === "page" ? <BookOpenText /> : h.entity_type === "board" ? <LayoutDashboard /> : <FileText />}
                 <span>{h.title}</span>
-                {(h.entity_type === "note" || h.entity_type === "board") && h.snippet.trim() && <span className="cmd-snippet">{h.snippet.replace(/[[\]]/g, "")}</span>}
+                {(h.entity_type === "note" || h.entity_type === "board") && h.snippet.trim() && <span className="cmd-snippet"><Marked snippet={h.snippet} /></span>}
                 <span className="cmd-hint">{h.entity_type}</span>
               </Command.Item>
             ))}
@@ -173,7 +191,7 @@ function MenuBody({ onClose }: { onClose: () => void }) {
               <Command.Item key={h.chunk_id} value={`${h.document_title} ${h.chunk_id} ${q}`} onSelect={run(() => ui.navigate("knowledge", `${h.document_id}~${h.chunk_id}`))}>
                 <Library />
                 <span>{h.document_title}</span>
-                <span className="cmd-snippet">{h.snippet.replace(/[[\]]/g, "")}</span>
+                <span className="cmd-snippet"><Marked snippet={h.snippet} /></span>
                 <span className="cmd-hint">p. {h.page_start ?? "–"}</span>
               </Command.Item>
             ))}

@@ -10,6 +10,7 @@ from typing import Any
 
 from ppos.application.ports import UnitOfWork, UnitOfWorkFactory
 from ppos.application.settings import SettingsService
+from ppos.application.undo import UndoBin
 from ppos.domain.meetings import (
     Attendance,
     DayTime,
@@ -107,6 +108,7 @@ class MeetingService:
         self._clock = clock
         self._settings = settings
         self._parse = parser
+        self._undo = UndoBin()
 
     # ---------------------------------------------------------------- queries
     def day_bounds(self, start: date, end_inclusive: date) -> tuple[datetime, datetime]:
@@ -628,11 +630,28 @@ class MeetingService:
             uow.commit()
             return s
 
-    def forget_person(self, person_id: str) -> None:
+    def forget_person(self, person_id: str) -> str:
+        """Delete a person (their profile and meeting links with them). The token undoes it:
+        the same person, talking points and meeting/series links come back."""
         with self._uow() as uow:
+            snap = uow.people.snapshot(person_id)
+            if snap is None:
+                raise NotFoundError("person", person_id)
             uow.people.delete(person_id)
             uow.audit.record("person", person_id, "forget")
             uow.commit()
+        return self._undo.put(snap)
+
+    def undo_forget_person(self, token: str) -> tuple[Person, list[str]]:
+        snap = self._undo.take(token)
+        with self._uow() as uow:
+            skipped = uow.people.reinstate(snap)
+            uow.audit.record("person", snap["id"], "restore")
+            person = uow.people.get(snap["id"])
+            uow.commit()
+        if person is None:
+            raise NotFoundError("person", snap["id"])
+        return person, skipped
 
     # ---------------------------------------------------------------- overviews
     def series_overview(self) -> list[SeriesOverview]:

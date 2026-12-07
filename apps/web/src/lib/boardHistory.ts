@@ -50,6 +50,21 @@ export function diffStep(prev: BoardItem[], next: BoardItem[]): Step | null {
   return Object.keys(after).length ? { before, after } : null;
 }
 
+/** A drag or resize step: only the position and size of the items this editor moved (`ids`), from where they were when the gesture
+ *  began. Other tabs' changes that arrive during the gesture (merged saves, kept or restored items) are never part of it. */
+export function geometryStep(start: BoardItem[], now: BoardItem[], ids: ReadonlySet<string>): Step | null {
+  const was = new Map(start.map((i) => [i.id, i]));
+  const prev: BoardItem[] = [];
+  const next: BoardItem[] = [];
+  for (const i of now) {
+    const s = was.get(i.id);
+    if (!ids.has(i.id) || !s) continue;
+    prev.push({ ...i, x: s.x, y: s.y, w: s.w, h: s.h });
+    next.push(i);
+  }
+  return diffStep(prev, next);
+}
+
 const strip = ({ updated_at: _rev, ...rest }: BoardItem): BoardItem => rest;
 
 /** Style keys this step changed are set back only where nobody changed them since (votes: the change is added as a difference). */

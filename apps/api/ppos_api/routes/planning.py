@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import re
 from datetime import date
 from typing import Any
 
 from fastapi import APIRouter, Query, Response, status
 
+from ppos.application.capture import CaptureResult
 from ppos.domain.daily import CapacitySummary
 from ppos_api.deps import ContainerDep
 from ppos_api.schemas import (
@@ -146,12 +148,52 @@ def capture_ai(body: CaptureRequest, c: ContainerDep) -> dict[str, object]:
     """AI capture: free text -> a capture line plus its deterministic preview. Nothing is saved."""
     line, model = c.assistant.capture_line(body.text)
     preview = capture_preview(CaptureRequest(text=line), c)
-    return {"line": line, "model": model, "preview": preview.model_dump(mode="json")}
+    out: dict[str, object] = {
+        "line": line,
+        "model": model,
+        "preview": preview.model_dump(mode="json"),
+    }
+    if (
+        preview.kind == "task"
+        and preview.scheduled_date is None
+        and preview.due_date is None
+        and preview.start_time is None
+        and _NAMES_A_TIME.search(body.text)
+    ):
+        out["warning"] = (
+            "Your words name a day or a time, but this line has none — it would go to the "
+            "Backlog. Add the day (for example “tomorrow” or “today 15:00”) or keep your words."
+        )
+    return out
+
+
+_NAMES_A_TIME = re.compile(
+    r"\b(?:today|tonight|tomorrow|next (?:week|month)|(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|"
+    r"sat(?:ur)?|sun)(?:day)?|\d{1,2}(?::\d{2})?\s*[ap]\.?m|at \d{1,2}(?::\d{2})?|"
+    r"\d{1,2}[/.]\d{1,2}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? \d{1,2})\b",
+    re.I,
+)
+
+
+def _keep_words(c: ContainerDep, result: CaptureResult, original: str) -> None:
+    """The words you typed before AI rewrote them stay with what was created from them."""
+    if result.task is not None and not result.task.description.strip():
+        c.tasks.update(result.task.id, {"description": original})
+        result.task = c.tasks.get(result.task.id)
+    elif result.meeting is not None:
+        note = f"{result.meeting.note}\n\n{original}".strip()
+        result.meeting = c.meetings.update(result.meeting.id, {"note": note})
+    elif result.note is not None:
+        body = f"{result.note.body}\n\nMy words: {original}".strip()
+        result.note = c.notes.update(result.note.id, {"body": body})
 
 
 @router.post("/api/capture", response_model=CaptureOut, status_code=status.HTTP_201_CREATED)
 def capture(body: CaptureRequest, c: ContainerDep) -> CaptureOut:
     result = c.capture.capture(body.text)
+    original = (body.original or "").strip()
+    if original and " ".join(original.split()) != " ".join(body.text.split()):
+        _keep_words(c, result, original)
     return CaptureOut(
         kind=result.parsed.kind.value,
         task=TaskOut.model_validate(result.task) if result.task else None,

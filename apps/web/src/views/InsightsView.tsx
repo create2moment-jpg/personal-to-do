@@ -120,6 +120,7 @@ export function InsightsView() {
             <summary style={{ cursor: "pointer", display: "flex", gap: 6, alignItems: "center" }}>
               <Table2 size={15} /> All numbers as a table
             </summary>
+            <div style={{ overflowX: "auto", maxWidth: "100%", marginTop: 8 }} tabIndex={0} role="region" aria-label="Weekly numbers table, scrolls sideways on narrow screens">
             <table className="insights-table">
               <thead>
                 <tr>
@@ -148,6 +149,8 @@ export function InsightsView() {
                 ))}
               </tbody>
             </table>
+            </div>
+            <p className="faint" style={{ fontSize: "0.78rem", margin: "6px 0 0" }}>Scroll sideways to see every column.</p>
           </details>
         </>
       )}

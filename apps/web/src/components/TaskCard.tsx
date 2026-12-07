@@ -19,6 +19,8 @@ export interface TaskCardProps {
   onToggleStar?: (task: Task) => void;
   /** Offers a "Plan for…" day menu (Today, Tomorrow, or a later day) on the card. */
   onPlan?: (task: Task, day: string) => void;
+  /** The days "Plan for…" offers (the week on screen); by default the next eight days from today. */
+  planDays?: string[];
   showSchedule?: boolean;
   overlay?: boolean;
   dragging?: boolean;
@@ -36,6 +38,7 @@ export function TaskCard({
   onToggleDone,
   onToggleStar,
   onPlan,
+  planDays,
   showSchedule,
   overlay,
   dragging,
@@ -152,11 +155,9 @@ export function TaskCard({
           onChange={(e) => e.target.value && onPlan(task, e.target.value)}
         >
           <option value="">Plan for…</option>
-          <option value={isoDay()}>Today</option>
-          <option value={addDays(isoDay(), 1)}>Tomorrow</option>
-          {Array.from({ length: 6 }, (_, i) => addDays(isoDay(), i + 2)).map((d) => (
+          {(planDays?.length ? planDays : Array.from({ length: 8 }, (_, i) => addDays(isoDay(), i))).map((d) => (
             <option key={d} value={d}>
-              {friendlyDate(d)}
+              {d === isoDay() ? "Today" : d === addDays(isoDay(), 1) ? "Tomorrow" : friendlyDate(d)}
             </option>
           ))}
         </select>

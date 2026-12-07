@@ -230,7 +230,7 @@ export const api = {
   noteTags: () => request<{ tag: string; count: number }[]>("GET", "/api/notes/tags"),
   starNote: (id: string, starred: boolean) => request<Note>(starred ? "PUT" : "DELETE", `/api/notes/${id}/star`),
   note: (id: string) => request<Note>("GET", `/api/notes/${id}`),
-  createNote: (data: Partial<Note>) => request<Note>("POST", "/api/notes", data),
+  createNote: (data: Partial<Note> & { copy_label?: string }) => request<Note>("POST", "/api/notes", data),
   noteTitles: () => request<{ id: string; title: string; kind: string; updated_at: string }[]>("GET", "/api/notes/titles"),
   noteConnections: (id: string) => request<NoteConnections>("GET", `/api/notes/${id}/connections`),
   noteGraph: (focus?: string, depth = 1) => request<NoteGraphData>("GET", `/api/notes/graph${focus ? `?note=${encodeURIComponent(focus)}&depth=${depth}` : ""}`),
@@ -278,7 +278,7 @@ export const api = {
   updateWeek: (day: string, changes: Partial<WeeklyPlan> & { complete_review?: boolean }) =>
     request<WeeklyPlan>("PATCH", `/api/weeks/${day}`, changes),
   weekReview: (day: string) => request<WeekReview>("GET", `/api/weeks/${day}/review`),
-  rollOverWeek: (day: string) => request<{ moved: number; kept_times: number; cleared_times: number; past_due: number; spread: number }>("POST", `/api/weeks/${day}/roll-over`),
+  rollOverWeek: (day: string) => request<{ moved: number; kept_times: number; cleared_times: number; past_due: number; spread: number; held?: number; kept_routines?: string[] }>("POST", `/api/weeks/${day}/roll-over`),
 
   meetings: (start: string, end: string) => request<Meeting[]>("GET", `/api/meetings${qs({ start, end })}`),
   logCall: (data: { title?: string; people: string[]; topic?: string | null; start_at: string; minutes: number; note?: string; rating?: number | null; kind?: "call" | "meeting" }) =>
@@ -330,11 +330,14 @@ export const api = {
   addPerson: (name: string, role = "") => request<PersonRow>("POST", "/api/people-overview", { name, role }),
   person: (id: string) => request<PersonDetail>("GET", `/api/people-overview/${id}`),
   updatePerson: (id: string, changes: { name?: string; role?: string; talking_points?: string }) => request<void>("PATCH", `/api/people-overview/${id}`, changes),
-  deletePerson: (id: string) => request<void>("DELETE", `/api/people/${id}`),
+  deletePerson: (id: string) => request<{ undo: string }>("DELETE", `/api/people/${id}`),
+  undoDeletePerson: (token: string) => request<{ id: string; name: string }>("POST", `/api/people/undo-delete/${token}`),
   backups: () => request<BackupStatus>("GET", "/api/backup"),
   backUpNow: (passphrase?: string) => request<BackupStatus & { created: string }>("POST", "/api/backup", { passphrase: passphrase || null }),
   setAutoBackup: (enabled: boolean, keep: number, confirm_prune = false) => request<BackupStatus>("PUT", "/api/backup/auto", { enabled, keep, confirm_prune }),
   deletePreviousCopy: (name: string) => request<BackupStatus>("DELETE", `/api/backup/previous/${encodeURIComponent(name)}`),
+  deleteBackup: (name: string) => request<BackupStatus>("DELETE", `/api/backup/file/${encodeURIComponent(name)}`),
+  checkPreviousCopy: (name: string) => request<{ checked_backup: string | null }>("GET", `/api/backup/previous/${encodeURIComponent(name)}/check`),
   putBackPreviousCopy: (name: string) => request<RestoreResult>("POST", `/api/backup/previous/${encodeURIComponent(name)}/put-back`, { confirm: true }),
   dismissRestoreNotice: () => request<BackupStatus>("DELETE", "/api/backup/notice"),
   restoreBackup: (name: string, passphrase?: string) => request<RestoreResult>("POST", "/api/backup/restore", { name, passphrase: passphrase || null, confirm: true }),
@@ -444,8 +447,8 @@ export const api = {
   assistantStatus: () => request<AssistantStatus>("GET", "/api/assistant/status"),
   assistantIndex: () => request<AssistantStatus>("POST", "/api/assistant/index"),
   assistantSearch: (q: string) => request<{ sources: AssistantSource[]; semantic: boolean }>("GET", `/api/assistant/search?q=${encodeURIComponent(q)}`),
-  captureAi: (text: string) => request<{ line: string; model: string; preview: CapturePreview }>("POST", "/api/capture/ai", { text }),
-  rewriteNote: (text: string, style: string) => request<{ original: string; text: string; style: string; model: string; new_numbers: string[] }>("POST", "/api/assistant/rewrite", { text, style }),
+  captureAi: (text: string) => request<{ line: string; model: string; preview: CapturePreview; warning?: string }>("POST", "/api/capture/ai", { text }),
+  rewriteNote: (text: string, style: string) => request<{ original: string; text: string; style: string; model: string; new_numbers: string[]; changes?: string[] }>("POST", "/api/assistant/rewrite", { text, style }),
   ask: (question: string) => request<AssistantAnswer>("POST", "/api/assistant/ask", { question }),
   planDay: (day?: string) => request<DayPlanProposal>("POST", "/api/assistant/plan-day", { day: day ?? null }),
   applyDayPlan: (day: string, top: string[]) => request<{ top: string[] }>("POST", "/api/assistant/plan-day/apply", { day, top }),
@@ -492,7 +495,7 @@ export const api = {
   unlinkEvidence: (id: string, factId: string) => request<void>("DELETE", `/api/career/expectations/${id}/evidence/${factId}`),
   gapTask: (id: string) => request<Task>("POST", `/api/career/expectations/${id}/gap-task`),
 
-  capture: (text: string) => request<CaptureResult>("POST", "/api/capture", { text }),
+  capture: (text: string, original?: string) => request<CaptureResult>("POST", "/api/capture", { text, original: original ?? null }),
   /** Read day/time phrases with the capture grammar: one answer per text (null: not a date). */
   parseDates: (texts: string[]) => request<{ results: ({ day: string | null; start_time: string | null; deadline?: boolean } | null)[] }>("POST", "/api/dates/parse", { texts }),
   capturePreview: (text: string) => request<CapturePreview>("POST", "/api/capture/preview", { text }),

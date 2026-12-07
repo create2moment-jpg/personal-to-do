@@ -9,14 +9,18 @@ export interface TaskSnapshot {
   status: TaskStatus;
   scheduled_date: string | null;
   timebox_start: string | null;
+  /** Only present when the action also changes the deadline (⌘K "due"): restored too. */
+  due_date?: string | null;
 }
 
 export const snapshot = (t: Task): TaskSnapshot => ({ id: t.id, status: t.status, scheduled_date: t.scheduled_date, timebox_start: t.timebox_start ?? null });
+export const snapshotWithDue = (t: Task): TaskSnapshot => ({ ...snapshot(t), due_date: t.due_date ?? null });
 
-/** Put tasks back as they were: state, day and start time. Resolves with how many could not be restored. */
+/** Put tasks back as they were: state, day, start time (and the deadline, when the snapshot has it). Resolves with how many could not be restored. */
 export async function restoreSnapshots(items: TaskSnapshot[]): Promise<number> {
   const results = await Promise.allSettled(
     items.map(async (s) => {
+      if ("due_date" in s) await api.updateTask(s.id, { due_date: s.due_date ?? null });
       if (s.scheduled_date) await api.moveTask(s.id, { status: s.status, scheduled_date: s.scheduled_date });
       else await api.moveTask(s.id, { status: s.status, unschedule: true });
       if (s.timebox_start && s.scheduled_date) await api.timebox(s.id, s.scheduled_date, s.timebox_start);

@@ -65,6 +65,7 @@ def build_report(settings: Settings, now: datetime | None = None) -> str:
         f"api token source: {'environment' if settings.api_token else 'file in the data folder'}",
         f"allowed extra hosts: {len(settings.allowed_hosts)}",
         f"paired browsers: {Devices(settings).count()}",
+        *(f"WARNING: {w}" for w in settings.trust_warnings()),
         f"local AI provider: {settings.llm_provider}  (address set: {bool(settings.llm_base_url)})",
         f"remote AI allowed: {settings.llm_allow_remote}  ocr: {settings.ocr_enabled}",
         f"web app built: {(settings.web_dist_dir / 'index.html').exists()}",

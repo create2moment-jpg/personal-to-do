@@ -71,6 +71,11 @@ _SKILL_WORDS = frozenset(
     {"skill", "skills", "weakest", "strongest", "gap", "gaps", "level", "levels"}
 )
 _EVIDENCE_WORDS = frozenset({"evidence", "achievement", "achievements", "strength", "strengths"})
+_WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+# "when did I last …", "most recently": rank by date, not by how often a name appears
+_LAST_Q = re.compile(
+    r"\b(?:last|latest|most\s+recent(?:ly)?|recently|when\s+did\s+(?:i|we))\b", re.I
+)
 _GENERIC = (
     _GOAL_WORDS
     | _MEETING_WORDS
@@ -80,6 +85,8 @@ _GENERIC = (
     | _SKILL_WORDS
     | _EVIDENCE_WORDS
     | {"last", "recent", "latest", "next", "week", "month", "today", "yesterday", "tasks", "task"}
+    | {"tomorrow", "recently", "most", "earliest", "upcoming", "coming"}
+    | frozenset(_WEEKDAYS)
 )
 # "what did I decide …": the question words themselves are dropped from the keyword query,
 # so the decision notes are fetched on purpose
@@ -100,11 +107,24 @@ def time_window(question: str, today: date) -> tuple[date, date, str] | None:
         return monday - timedelta(days=7), monday - timedelta(days=1), "last week"
     if "this week" in q:
         return monday, monday + timedelta(days=6), "this week"
+    if "next week" in q:
+        return monday + timedelta(days=7), monday + timedelta(days=13), "next week"
     if "yesterday" in q:
         y = today - timedelta(days=1)
         return y, y, "yesterday"
+    if "tomorrow" in q:
+        t = today + timedelta(days=1)
+        return t, t, "tomorrow"
     if "today" in q:
         return today, today, "today"
+    named = re.search(r"\b(last\s+|next\s+|on\s+|this\s+)?(" + "|".join(_WEEKDAYS) + r")\b", q)
+    if named:  # "on Friday" is the coming one (today counts), "last Friday" the one just gone
+        wd = _WEEKDAYS.index(named.group(2))
+        if (named.group(1) or "").strip() == "last":
+            d = today - timedelta(days=(today.weekday() - wd) % 7 or 7)
+        else:
+            d = today + timedelta(days=(wd - today.weekday()) % 7)
+        return d, d, named.group(2)
     first = today.replace(day=1)
     if "last month" in q or "past month" in q:
         end = first - timedelta(days=1)
@@ -150,6 +170,46 @@ class Rewrite:
     style: str
     model: str
     new_numbers: list[str]  # numbers in the rewrite that the original didn't contain
+    changes: list[str] = field(default_factory=list)  # other risky changes, in plain words
+
+
+_NUM_WORDS = re.compile(
+    r"\b(zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|thirty|forty|"
+    r"fifty|hundred|thousand|million|once|twice|thrice|half|dozen|double|triple)\b",
+    re.I,
+)
+_NEGATION = re.compile(
+    r"\b(not|no|never|none|nothing|nobody|cannot|without|n't|isn't|aren't|wasn't|weren't|don't|"
+    r"doesn't|didn't|won't|can't|couldn't|shouldn't|wouldn't|haven't|hasn't|hadn't)\b|n't\b",
+    re.I,
+)
+_SENTENCE_END = re.compile(r"[.!?](?:\s|$)|\n\s*\n")
+
+
+def rewrite_changes(original: str, out: str, style: str) -> list[str]:
+    """Risky changes a rewrite made that are easy to miss; structural, never a judgement."""
+    from ppos.domain.grounding import name_candidates
+
+    notes: list[str] = []
+    a = {w.lower() for w in _NUM_WORDS.findall(original)}
+    b = {w.lower() for w in _NUM_WORDS.findall(out)}
+    if a != b:
+        notes.append("number words changed (" + ", ".join(sorted(a ^ b)) + ")")
+    new_names = sorted(name_candidates(out, mid=True) - name_candidates(original, mid=True))
+    lost_names = sorted(name_candidates(original, mid=True) - name_candidates(out, mid=True))
+    if new_names or lost_names:
+        notes.append("names changed (" + ", ".join(new_names + lost_names) + ")")
+    if len(_NEGATION.findall(original)) != len(_NEGATION.findall(out)):
+        notes.append("a negation (not, no, never) was added or removed")
+    before, after = len(_SENTENCE_END.findall(original)), len(_SENTENCE_END.findall(out))
+    if after < before and style != "shorter":
+        notes.append(f"{before - after} sentence(s) were dropped")
+    if style == "grammar":
+        ow, nw = original.lower().split(), out.lower().split()
+        kept = sum(1 for w in nw if w in set(ow))
+        if nw and (len(nw) - kept) / len(nw) > 0.1:
+            notes.append("more than a tenth of the words changed")
+    return notes
 
 
 def _numbers(text: str) -> list[str]:
@@ -418,7 +478,8 @@ class AssistantService:
             return d.astimezone(tz).strftime("%Y-%m-%d %H:%M")
 
         # people (and what they imply for meetings)
-        asked = set()
+        want_last = bool(_LAST_Q.search(question))
+        asked: set[str] = set()
         for pid, p in people.items():
             role, points = profiles[pid]
             mine = sorted((m for m in meetings if pid in m.people_ids), key=lambda m: m.start_at)
@@ -442,11 +503,14 @@ class AssistantService:
                 bits.append(f"Next: {day(ahead[0].start_at)[:10]} ({ahead[0].title}).")
             if points.strip():
                 bits.append(f"Talking points: {points.strip()}")
+            # a named person's own record always comes along: it says "Last met …" in one line
+            boost = (40.0 if want_last else 4.0) if pid in asked else 1.0
             found.append(
-                (sc + 1.0, _record("person", p.id, p.name, " ".join(bits), f"people/{p.id}"))
+                (sc + boost, _record("person", p.id, p.name, " ".join(bits), f"people/{p.id}"))
             )
 
         # meetings
+        last_with_asked: list[tuple[datetime, int]] = []  # "when did I last meet X": by date
         for m in meetings:
             names = [people[i].name for i in m.people_ids if i in people]
             body = f"{m.note} {' '.join(names)}"
@@ -456,13 +520,22 @@ class AssistantService:
             in_window = False
             if window is not None:
                 d = m.start_at.astimezone(tz).date()
-                in_window = window[0] <= d <= window[1] and bool(m.note.strip() or want_meetings)
+                schedule_q = window[2] in ("tomorrow", "today", "next week", *_WEEKDAYS)
+                in_window = window[0] <= d <= window[1] and bool(
+                    m.note.strip() or want_meetings or schedule_q
+                )
                 if in_window:
                     sc += 1.5
             if sc <= 0 and not want_meetings and not in_window:
                 continue
+            if sc <= 0 and window is not None and not in_window:
+                continue  # "tomorrow", "on Friday": that day's meetings, not all of them
             if sc <= 0 and words and not in_window:
                 continue  # a specific name/topic was asked for; don't list unrelated meetings
+            with_asked = bool(asked) and (
+                any(i in asked for i in m.people_ids)
+                or any(_name_asked(people[a].name, list(_word_set(m.title))) for a in asked)
+            )
             when = "upcoming" if m.start_at > now else _attended_word(m, series)
             text = f"Meeting ({when}) on {day(m.start_at)}, {m.duration_minutes} min: {m.title}."
             if names:
@@ -476,12 +549,18 @@ class AssistantService:
                 tie = -tie if m.start_at > now else tie
             elif m.start_at > now and not (window and in_window):
                 sc -= 1.5  # "last met", "what did we discuss": what happened, not what is booked
+            if want_last and m.start_at > now and not in_window:
+                sc -= 4.0  # a booked meeting is not "the last one"
+            if want_last and with_asked and m.start_at <= now and _attended(m, series):
+                last_with_asked.append((m.start_at, len(found)))
             found.append(
                 (
                     sc + tie,
                     _record("meeting", m.id, m.title, text, "meetings"),
                 )
             )
+        for rank, (_, idx) in enumerate(sorted(last_with_asked, reverse=True)[:5]):
+            found[idx] = (found[idx][0] + 30.0 - rank, found[idx][1])  # newest first, above all
 
         # goals
         for g in goals:
@@ -774,7 +853,7 @@ class AssistantService:
                 details={"model": model, "template": template, "new_numbers": len(new_numbers)},
             )
             uow.commit()
-        return Rewrite(text, out, style, model, new_numbers)
+        return Rewrite(text, out, style, model, new_numbers, rewrite_changes(text, out, style))
 
     # -- AI capture ------------------------------------------------------------------------
     def capture_line(self, text: str) -> tuple[str, str]:

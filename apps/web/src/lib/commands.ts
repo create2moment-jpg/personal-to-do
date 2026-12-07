@@ -37,7 +37,7 @@ function tails(rest: string): { name: string; phrase: string }[] {
   const words = rest.trim().split(/\s+/);
   const out: { name: string; phrase: string }[] = [];
   for (let k = 1; k <= Math.min(MAX_TAIL, words.length - 1); k++) {
-    out.push({ name: words.slice(0, words.length - k).join(" ").replace(/\s+at$/i, ""), phrase: words.slice(-k).join(" ") });
+    out.push({ name: words.slice(0, words.length - k).join(" ").replace(/\s+(?:at|on|by|to|for)$/i, ""), phrase: words.slice(-k).join(" ") });
   }
   return out;
 }
@@ -50,7 +50,7 @@ export function commandPhrases(input: string): string[] {
   const s = input.trim();
   let m: RegExpExecArray | null;
   if ((m = MOVE_RE.exec(s))) return [m[2]!.trim()];
-  if ((m = /^timebox\s+(.+)$/i.exec(s))) return tails(m[1]!).map((t) => t.phrase);
+  if ((m = /^(?:timebox|due|deadline)\s+(.+)$/i.exec(s))) return tails(m[1]!).map((t) => t.phrase);
   return [];
 }
 
@@ -90,9 +90,17 @@ export function parseCommand(input: string, tasks: TaskRef[], today: string, che
     const t = findTask(m[1]!, tasks);
     const w = when(m[2]!.trim());
     if (!t || !w) return null;
-    if (w.deadline && w.day) return { kind: "due", task: t, day: w.day, label: `Due ${q(t)} ${friendlyDate(w.day, today)} (planned for today if not planned yet)` };
+    if (w.deadline && w.day) return { kind: "due", task: t, day: w.day, label: `Due ${q(t)} ${friendlyDate(w.day, today)} (planned on that day if it is planned later, for today if not planned yet)` };
     if (w.start) return timeboxAction(t, w, today);
     return w.day ? { kind: "move", task: t, day: w.day, label: `Move ${q(t)} to ${friendlyDate(w.day, today)}` } : null;
+  }
+  if ((m = /^(?:due|deadline)\s+(.+)$/i.exec(s))) {
+    for (const { name, phrase } of tails(m[1]!)) {
+      const w = when(phrase);
+      const t = w?.day && !w.start ? findTask(name, tasks) : null;
+      if (t && w?.day) return { kind: "due", task: t, day: w.day, label: `Due ${q(t)} ${friendlyDate(w.day, today)} (planned on that day if it is planned later, for today if not planned yet)` };
+    }
+    return null;
   }
   if ((m = /^timebox\s+(.+)$/i.exec(s))) {
     for (const { name, phrase } of tails(m[1]!)) {
@@ -106,5 +114,25 @@ export function parseCommand(input: string, tasks: TaskRef[], today: string, che
   if ((m = /^(?:new\s+)?board\s+(.+)$/i.exec(s))) return { kind: "board", title: m[1]!.trim(), label: `New board “${m[1]!.trim()}”` };
   if ((m = /^(?:log\s+)?call\s+(?:with\s+)?(.+)$/i.exec(s))) return { kind: "call", line: `call: ${m[1]!.trim()}`, label: `Log a call: ${m[1]!.trim()}` };
   if ((m = /^(?:add|task|todo)\s+(.+)$/i.exec(s))) return { kind: "capture", line: m[1]!.trim(), label: `Add task “${m[1]!.trim()}”` };
+  return null;
+}
+
+/** Why a command that looks like one found nothing to do (shown under "No results"), or null. */
+export function commandHint(input: string, tasks: TaskRef[], when: WhenResolver = () => undefined): string | null {
+  const s = input.trim();
+  let m: RegExpExecArray | null;
+  if ((m = MOVE_RE.exec(s))) {
+    const phrase = m[2]!.trim();
+    const w = when(phrase);
+    if (!findTask(m[1]!, tasks)) return `No open task matches “${m[1]!.trim()}”.`;
+    if (w === null) return `“${phrase}” is not a day or time I know. Try tomorrow, fri, next week, dec 15, 2pm or eod.`;
+    return null;
+  }
+  if ((m = /^(?:due|deadline)\s+(.+)$/i.exec(s))) {
+    const cands = tails(m[1]!);
+    if (cands.some((c) => when(c.phrase) === undefined)) return null; // still being read
+    if (!cands.some((c) => findTask(c.name, tasks))) return `No open task matches “${m[1]!.trim()}”. Try: due <task> fri.`;
+    return "I could not read a day at the end. Try: due <task> fri, due <task> dec 15 or due <task> eow.";
+  }
   return null;
 }

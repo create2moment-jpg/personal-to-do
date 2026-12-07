@@ -55,6 +55,7 @@ function CaptureBody({ initial, onClose, onDraft, asking, onKeep }: { initial?: 
   const ref = useRef<HTMLInputElement>(null);
   const { data: ai } = useQuery({ queryKey: ["ai-status"], queryFn: api.aiStatus, staleTime: 60_000 });
   const [before, setBefore] = useState<string | null>(null); // your words, kept while an AI line is shown
+  const [aiWarning, setAiWarning] = useState<string | null>(null);
   const [understanding, setUnderstanding] = useState(false);
 
   const understand = async () => {
@@ -63,6 +64,7 @@ function CaptureBody({ initial, onClose, onDraft, asking, onKeep }: { initial?: 
     try {
       const r = await api.captureAi(text);
       setBefore(text);
+      setAiWarning(r.warning ?? null);
       setText(r.line);
       ref.current?.focus();
     } catch (e) {
@@ -90,7 +92,7 @@ function CaptureBody({ initial, onClose, onDraft, asking, onKeep }: { initial?: 
     if (!text.trim() || submitting.current) return;
     submitting.current = true;
     try {
-      const r = await api.capture(text);
+      const r = await api.capture(text, before ?? undefined); // your own words are kept with what is created
       const label = r.series
         ? `Recurring meeting added · ${r.series.title} · ${r.series.cadence}`
         : r.meeting && r.kind === "meeting"
@@ -106,6 +108,7 @@ function CaptureBody({ initial, onClose, onDraft, asking, onKeep }: { initial?: 
       void qc.invalidateQueries({ queryKey: ["notes"] });
       setText("");
       setBefore(null);
+      setAiWarning(null);
       if (keepOpen) setLog((l) => [{ id: Date.now(), text: label }, ...l].slice(0, 4));
       else {
         toast.success(r.task ? "Task captured" : r.series || r.kind === "meeting" ? "Meeting added 📅" : "Captured", { description: label });
@@ -159,7 +162,12 @@ function CaptureBody({ initial, onClose, onDraft, asking, onKeep }: { initial?: 
       </div>
       {before !== null && (
         <div className="ai-line-note">
-          <Sparkles size={13} /> Rewritten by your local AI — check the preview, edit if needed, then press Enter.
+          <Sparkles size={13} /> Rewritten by your local AI — check the preview, edit if needed, then press Enter. Your own words are kept as the description or note.
+          {aiWarning && (
+            <span role="alert" className="ai-line-warning" style={{ display: "block", color: "var(--warning, #b54708)" }}>
+              {aiWarning}
+            </span>
+          )}
           <button
             className="link-btn"
             onClick={() => {

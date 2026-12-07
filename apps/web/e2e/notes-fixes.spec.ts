@@ -639,3 +639,197 @@ test("a copy made by Keep mine is numbered from the server's list, and plain-tex
   const copied = await page.evaluate(() => navigator.clipboard.readText());
   expect(copied).toContain("| 1 | 2 | three |");
 });
+
+// ---- cycle 5: a selected raw block is never replaced or removed by one gesture; the keys and reasons are shown ----
+type Version = { body: string; reason: string };
+const versionsOf = async (request: APIRequestContext, id: string) => (await (await request.get(`/api/notes/${id}/versions`)).json()) as Version[];
+const rawNote = async (request: APIRequestContext, label: string) => {
+  const s = stamp();
+  const note = await make(request, `${label} ${s}`, `Intro ${s}\n\n${TABLE}\n\nOutro ${s}`);
+  return { s, note };
+};
+const selectBlock = async (page: import("@playwright/test").Page, id: string) => {
+  await page.goto(`/#/notes/${id}`);
+  await expect(page.locator(".raw-md")).toBeVisible();
+  await page.locator(".raw-md-preview").click();
+  await expect(page.locator(".raw-md.ProseMirror-selectednode")).toBeVisible();
+};
+
+test("paste over a selected raw block goes after the block; the block stays", async ({ page, context, request }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const { s, note } = await rawNote(request, "Raw paste");
+  await selectBlock(page, note.id);
+  await page.evaluate(() => navigator.clipboard.writeText("extra row text"));
+  await page.keyboard.press("Control+v");
+  await expect.poll(async () => (await get(request, note.id)).body).toContain("extra row text");
+  expect((await get(request, note.id)).body).toBe(`Intro ${s}\n\n${TABLE}\n\nextra row text\n\nOutro ${s}`);
+});
+
+test("cut of a selected raw block keeps a 'before raw delete' version first", async ({ page, context, request }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const { s, note } = await rawNote(request, "Raw cut");
+  await selectBlock(page, note.id);
+  await page.keyboard.press("Control+x");
+  await expect(page.locator(".raw-md")).toHaveCount(0);
+  await expect.poll(async () => (await get(request, note.id)).body).not.toContain("three");
+  expect((await get(request, note.id)).body).toBe(`Intro ${s}\n\nOutro ${s}`);
+  expect((await versionsOf(request, note.id)).some((v) => v.body.includes("three") && v.reason === "before raw delete")).toBe(true);
+});
+
+test("Ctrl+Enter on a selected raw block does not replace it", async ({ page, request }) => {
+  const { s, note } = await rawNote(request, "Raw modenter");
+  await selectBlock(page, note.id);
+  await page.keyboard.press("Control+Enter");
+  await page.waitForTimeout(1800);
+  await expect(page.locator(".raw-md")).toBeVisible();
+  expect((await get(request, note.id)).body).toBe(`Intro ${s}\n\n${TABLE}\n\nOutro ${s}`);
+});
+
+test("select-all and Delete over a raw block keeps a version first", async ({ page, request }) => {
+  const { note } = await rawNote(request, "Raw selall");
+  await page.goto(`/#/notes/${note.id}`);
+  await expect(page.locator(".raw-md")).toBeVisible();
+  await page.locator(".ProseMirror p").first().click();
+  await page.keyboard.press("Control+a");
+  await page.keyboard.press("Delete");
+  await expect.poll(async () => (await get(request, note.id)).body.includes("three")).toBe(false);
+  expect((await versionsOf(request, note.id)).some((v) => v.body.includes("three") && v.reason === "before raw delete")).toBe(true);
+});
+
+test("a raw block says why it is kept, shows the cell it hides, and double-click or Enter opens its source", async ({ page, request }) => {
+  const { s, note } = await rawNote(request, "Raw why");
+  await page.goto(`/#/notes/${note.id}`);
+  const block = page.locator(".raw-md");
+  await expect(block.locator(".raw-md-why")).toContainText("Kept exactly as written because row 1 of its table has 3 cells and the header has 2");
+  await expect(block.locator(".raw-md-preview td.raw-md-extra")).toHaveText("three");
+  await block.locator(".raw-md-preview").dblclick();
+  await expect(block.locator("textarea")).toBeVisible();
+  await expect(block.locator("textarea")).toBeFocused();
+  await page.keyboard.press("Control+End");
+  await page.keyboard.type(" four");
+  await expect.poll(async () => (await get(request, note.id)).body).toBe(`Intro ${s}\n\n${TABLE} four\n\nOutro ${s}`);
+  await block.getByRole("button", { name: "Show preview" }).click();
+  await block.locator(".raw-md-preview").click(); // selects the block: the key hint shows
+  await expect(block.locator(".raw-md-hint")).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(block.locator("textarea")).toBeFocused();
+});
+
+test("Convert warns when text would be lost, refuses when the block would come back raw, and keeps Tab inside the dialog", async ({ page, request }) => {
+  const { note } = await rawNote(request, "Raw convert warn");
+  await page.goto(`/#/notes/${note.id}`);
+  await page.locator(".raw-md").getByRole("button", { name: "Convert to rich text" }).click();
+  const dialog = page.getByRole("dialog", { name: "Convert to rich text" });
+  await expect(dialog).toContainText("These words would disappear: three");
+  await expect(dialog.getByRole("button", { name: "Convert anyway" })).toBeVisible();
+  for (let i = 0; i < 5; i++) {
+    await page.keyboard.press("Tab");
+    expect(await page.evaluate(() => !!document.activeElement?.closest('[role="dialog"]'))).toBe(true);
+  }
+  for (let i = 0; i < 3; i++) {
+    await page.keyboard.press("Shift+Tab");
+    expect(await page.evaluate(() => !!document.activeElement?.closest('[role="dialog"]'))).toBe(true);
+  }
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  expect((await get(request, note.id)).body).toContain("three"); // nothing happened
+
+  const statuses = await make(request, `Raw statuses ${stamp()}`, "- [-] cancelled\n- [>] deferred\n- [x] done");
+  await page.goto(`/#/notes/${statuses.id}`);
+  await page.locator(".raw-md").getByRole("button", { name: "Convert to rich text" }).click();
+  const refusal = page.getByRole("dialog", { name: "Convert to rich text" });
+  await expect(refusal).toContainText("would come back");
+  await expect(refusal.getByRole("button")).toHaveCount(1);
+});
+
+test("Shift+Enter or Escape on a raw block next to another gives an editable line; the Quote button leaves a raw block alone", async ({ page, request }) => {
+  const s = stamp();
+  const html = `<div class="x">box ${s}</div>`;
+  const note = await make(request, `Raw adjacent ${s}`, `Intro\n\n${TABLE}\n\n${html}\n\nOutro`);
+  await page.goto(`/#/notes/${note.id}`);
+  await expect(page.locator(".raw-md")).toHaveCount(2);
+  await page.locator(".raw-md-preview").first().click();
+  await page.getByRole("button", { name: "Quote", exact: true }).click(); // wrapping a raw block would change what it means
+  await page.waitForTimeout(1500);
+  await expect(page.locator(".ProseMirror blockquote")).toHaveCount(0);
+  await page.keyboard.press("Shift+Enter");
+  await page.keyboard.type("between");
+  await expect.poll(async () => (await get(request, note.id)).body).toBe(`Intro\n\n${TABLE}\n\nbetween\n\n${html}\n\nOutro`);
+});
+
+test("raw HTML blocks have Edit source and Convert; #tags written in the text show on the note", async ({ page, request }) => {
+  const s = stamp();
+  const html = `<div class="x">box ${s}</div>`;
+  const note = await make(request, `Raw html ${s}`, `Intro #inl${s.replace(/[^a-z]/g, "")}tag\n\n${html}\n\nOutro`);
+  await page.goto(`/#/notes/${note.id}`);
+  await expect(page.locator(".note-tag-inline")).toContainText(`#inl${s.replace(/[^a-z]/g, "")}tag`);
+  const block = page.locator(".raw-html-block");
+  await block.getByRole("button", { name: "Edit source" }).click();
+  await block.locator("textarea").click();
+  await page.keyboard.press("Control+End");
+  await page.keyboard.type("<!-- end -->");
+  await expect.poll(async () => (await get(request, note.id)).body).toContain(`${html}<!-- end -->`);
+  await block.getByRole("button", { name: "Show preview" }).click();
+  await block.getByRole("button", { name: "Convert to rich text" }).click();
+  await expect(page.getByRole("dialog", { name: "Convert to rich text" })).toBeVisible();
+});
+
+test("copies made at the same moment get their numbers from the server and never share a title", async ({ request }) => {
+  const s = stamp();
+  const made = await Promise.all(Array.from({ length: 6 }, () => request.post("/api/notes", { data: { title: `Race ${s}`, body: "x", copy_label: "my copy" } }).then((r) => r.json() as Promise<Stored>)));
+  const titles = made.map((n) => n.title);
+  expect(new Set(titles).size).toBe(6);
+  expect(titles).toContain(`Race ${s} (my copy)`);
+  expect(titles).toContain(`Race ${s} (my copy 6)`);
+});
+
+test("the start-up notice names what is waiting, restores a trashed note or saves its text as a new one, and can be dismissed", async ({ page, request }) => {
+  const s = stamp();
+  const here = await make(request, `Waiting here ${s}`, "Base.");
+  const trashed = await make(request, `Waiting trashed ${s}`, "Base.");
+  await request.delete(`/api/notes/${trashed.id}`);
+  const gone = await make(request, `Waiting dismissed ${s}`, "Base.");
+  const planted = (id: string, body: string) => ({ key: `ppos.note-outbox.${id}.deadtab`, value: JSON.stringify({ pending: { body }, known: "Base.", at: Date.now() - 60_000 }) });
+  const rows = [planted(here.id, `Base. typed here ${s}`), planted(trashed.id, `Base. typed in trash ${s}`), planted(gone.id, `Base. dismissed ${s}`)];
+  await page.goto("/#/today");
+  await page.evaluate((r) => r.forEach((x) => localStorage.setItem(x.key, x.value)), rows);
+  await page.reload();
+  const notice = page.getByRole("region", { name: "Unsaved text from an earlier session" });
+  await expect(notice).toContainText("waiting in 3 places");
+  await expect(notice).toContainText(`Waiting here ${s}`);
+  await expect(notice).toContainText(`Waiting trashed ${s}`);
+  await expect(notice).toContainText("in the trash");
+  await notice.getByRole("button", { name: `Dismiss the notice about Waiting dismissed ${s}` }).click();
+  await expect(notice).not.toContainText(`Waiting dismissed ${s}`);
+  await notice.locator("li", { hasText: `Waiting trashed ${s}` }).getByRole("button", { name: "Save as a new note" }).click();
+  await expect.poll(async () => ((await (await request.get("/api/notes?limit=500")).json()) as Stored[]).some((n) => n.title === `Waiting trashed ${s} (recovered)`)).toBe(true);
+  const copy = ((await (await request.get("/api/notes?limit=500")).json()) as Stored[]).find((n) => n.title === `Waiting trashed ${s} (recovered)`)!;
+  expect((await get(request, copy.id)).body).toBe(`Base. typed in trash ${s}`);
+  await page.goto("/#/today");
+  await page.reload();
+  await expect(page.getByRole("region", { name: "Unsaved text from an earlier session" })).toContainText(`Waiting here ${s}`);
+  await expect(page.getByRole("region", { name: "Unsaved text from an earlier session" })).not.toContainText("Waiting trashed"); // dealt with
+  await expect(page.getByRole("region", { name: "Unsaved text from an earlier session" })).not.toContainText("Waiting dismissed"); // dismissed
+  await page.getByRole("region", { name: "Unsaved text from an earlier session" }).getByRole("button", { name: "Open note" }).click();
+  await expect.poll(async () => (await get(request, here.id)).body).toBe(`Base. typed here ${s}`);
+});
+
+test("⌘K shows a document match highlighted, with no control characters and the real brackets kept", async ({ page }) => {
+  const s = stamp().replace(/[^a-z]/g, "x");
+  await page.goto("/#/knowledge");
+  await page.waitForLoadState("networkidle");
+  await page.waitForTimeout(250);
+  const text = `Handbook ${s}\n\nSee [1] for the zebrafish${s} keyword and more words.\n`;
+  await page.locator('input[type="file"]').setInputFiles({ name: `handbook-${s}.txt`, mimeType: "text/plain", buffer: Buffer.from(text) });
+  await expect(page.locator(".editor-top .chip", { hasText: "Ready" })).toBeVisible({ timeout: 15_000 });
+  await page.goto("/#/today");
+  await page.waitForLoadState("networkidle");
+  await page.keyboard.press("Control+k");
+  await page.getByPlaceholder(/Search, or do/).fill(`zebrafish${s}`);
+  const snippet = page.locator('[cmdk-group] .cmd-snippet', { hasText: "keyword" });
+  await expect(snippet).toBeVisible();
+  await expect(snippet.locator("mark")).toContainText(`zebrafish${s}`);
+  const shown = (await snippet.innerText()) ?? "";
+  expect(shown).not.toMatch(/[\u0002\u0003]/);
+  expect(shown).toContain("[1]");
+});

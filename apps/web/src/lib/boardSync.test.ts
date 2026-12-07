@@ -258,6 +258,22 @@ describe("B1: the merged result of a save is shown, and the next patch is based 
     expect(r.state.items[0]!.text).toBe("old");
     expect(r.sync.baseOf("a")?.item.text).toBe("old"); // nothing to send for the text unless the user types
   });
+
+  it("NB1: under an open editor the base stays on the revision the editor started from, so the typing is stale on the server", async () => {
+    const sent: Record<string, unknown>[][] = [];
+    const merged = sticky("a", "their text", { x: 9, updated_at: "r5" });
+    const r = screen([sticky("a", "old")], async (u) => (sent.push(u), sent.length === 1 ? ok(["a"], { merged: [merged] }) : ok(["a"])));
+    r.sync.isOpen = (id) => id === "a";
+    r.state.items = [{ ...r.state.items[0]!, x: 9 }];
+    r.sync.up.add("a");
+    await r.sync.settle();
+    expect(r.sync.baseOf("a")).toMatchObject({ rev: "r1", item: { text: "old", x: 9 } }); // NOT revision r5 with the old text
+    r.state.items = [{ ...r.state.items[0]!, text: "old + typed" }]; // the editor closes
+    r.sync.up.add("a");
+    await r.sync.settle();
+    // the server sees a revision that is no longer current, and the old text as the base: a text clash, never an overwrite
+    expect(sent[1]![0]).toEqual({ id: "a", base: "r1", text: "old + typed", base_values: { text: "old" } });
+  });
 });
 
 describe("M3: deletes carry the revision they were made on", () => {
@@ -277,6 +293,64 @@ describe("M3: deletes carry the revision they were made on", () => {
     await sync.settle();
     expect(events.kept).toHaveBeenCalledWith([theirs]);
     expect(sync.baseOf("a")).toEqual({ rev: "r9", item: theirs });
+  });
+  it("NM2: the screen is told about every kept item, arrows and comments it had not seen included", async () => {
+    const parent = sticky("a", "newer", { updated_at: "r9" });
+    const comment = sticky("cm", "B's comment", { kind: "comment", to_id: "a", updated_at: "r8" });
+    const { sync, state, events } = setup([sticky("a", "old")], async () => ok([], { kept: [parent, comment] }));
+    state.items = [];
+    sync.del = new Set(["a"]);
+    await sync.settle();
+    expect(events.kept).toHaveBeenCalledWith([parent, comment]);
+    expect(sync.baseOf("cm")?.rev).toBe("r8");
+  });
+  it("deletes go out arrows and comments first, so the server never meets an unseen one under its parent", async () => {
+    const calls: string[][] = [];
+    const items = [sticky("s"), sticky("c", "", { kind: "connector", from_id: "s", to_id: "s" }), sticky("m", "", { kind: "comment", to_id: "s" })];
+    const { sync, state } = setup(items, async (_u, d) => (calls.push(d), ok([])));
+    state.items = [];
+    sync.del = new Set(["s", "c", "m"]);
+    await sync.settle();
+    expect(calls[0]![calls[0]!.length - 1]).toBe("s");
+  });
+  it("m-D2: a delete refused only because of a move, a vote or a colour is sent again at once, without a message", async () => {
+    const moved = sticky("a", "same text", { x: 50, color: "pink", updated_at: "r9" });
+    const calls: Record<string, string>[] = [];
+    const { sync, state, events } = setup([sticky("a", "same text")], async (_u, _d, b) => (calls.push(b ?? {}), calls.length === 1 ? ok([], { kept: [moved] }) : ok([])));
+    state.items = [];
+    sync.del = new Set(["a"]);
+    await sync.settle();
+    expect(calls).toEqual([{ a: "r1" }, { a: "r9" }]); // the second try carries the new revision
+    expect(events.kept).not.toHaveBeenCalled();
+    expect(events.status).toHaveBeenLastCalledWith("saved");
+    expect(sync.dirty).toBe(false);
+  });
+  it("m-D2: a delete of an item whose text changed is kept and reported (and a retry loop is impossible)", async () => {
+    const edited = sticky("a", "other text", { updated_at: "r9" });
+    const { sync, state, events } = setup([sticky("a", "same text")], async () => ok([], { kept: [edited] }));
+    state.items = [];
+    sync.del = new Set(["a"]);
+    await sync.settle();
+    expect(events.kept).toHaveBeenCalledWith([edited]);
+    expect(sync.dirty).toBe(false);
+  });
+  it("m-D1: our own earlier save, whose answer was lost, does not make our delete look like somebody else's edit", async () => {
+    let n = 0;
+    const mine = sticky("a", "typed here", { updated_at: "r3" }); // what the server holds after our lost save
+    const calls: Record<string, string>[] = [];
+    const { sync, state, events } = setup([sticky("a", "old")], async (u, _d, b) => {
+      n++;
+      if (n === 1) throw err(0, "connection reset"); // the save reached the server, the answer did not
+      calls.push(b ?? {});
+      return u.length ? ok(["a"]) : calls.length === 1 ? ok([], { kept: [mine] }) : ok([]);
+    });
+    state.items = [{ ...state.items[0]!, text: "typed here" }];
+    sync.up.add("a");
+    await sync.settle(); // fails, kept for a retry
+    state.items = []; // ... and the user deletes it meanwhile
+    sync.del.add("a");
+    await sync.settle();
+    expect(events.kept).not.toHaveBeenCalled();
   });
   it("a replayed delete of an item saved elsewhere since keeps it and reports it", () => {
     const cur = sticky("a", "newer", { updated_at: "r9" });
@@ -366,6 +440,27 @@ describe("the browser outbox", () => {
     expect(mem.store.size).toBe(1);
     saveOutbox("b", sync.outbox([]), mem, "t1"); // nothing left to keep: the key goes away
     expect(mem.store.size).toBe(0);
+  });
+  it("NM1: the unsaved edits and the deletes are in the browser's copy BEFORE \"saving\" is announced, and for as long as the request is out", async () => {
+    let during: ReturnType<BoardSync["outbox"]> | null = null;
+    let atSaving: ReturnType<BoardSync["outbox"]> | null = null;
+    const r = setup([sticky("a", "one"), sticky("b", "two")], async () => {
+      during = r.sync.outbox(r.state.items);
+      return ok(["a"]);
+    });
+    r.events.status.mockImplementation((s: string) => {
+      if (s === "saving") atSaving = r.sync.outbox(r.state.items);
+    });
+    r.state.items = [{ ...r.state.items[0]!, text: "typed" }]; // b was deleted
+    r.sync.up.add("a");
+    r.sync.del.add("b");
+    await r.sync.settle();
+    for (const ob of [atSaving, during] as (ReturnType<BoardSync["outbox"]> | null)[]) {
+      expect(ob!.up.map((e) => e.item.text)).toEqual(["typed"]);
+      expect(ob!.del).toEqual([{ id: "b", rev: "r1" }]);
+    }
+    expect(r.sync.outbox(r.state.items).up).toEqual([]); // nothing left once answered
+    expect(r.sync.outbox(r.state.items).del).toEqual([]);
   });
   it("an outbox too big for storage never leaves an older one behind", () => {
     const mem = memStore();

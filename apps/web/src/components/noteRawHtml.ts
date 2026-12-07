@@ -1,6 +1,6 @@
 import { Node } from "@tiptap/core";
 import DOMPurify from "dompurify";
-import { rawBlockHtml } from "./noteRawMarkdown";
+import { convertRaw, rawBlockHtml, rawView } from "./noteRawMarkdown";
 
 /**
  * Raw HTML inside Markdown (`<u>x</u>`, `<details>`, `<!-- comments -->`, `<img>` with sizes…) is kept verbatim.
@@ -45,21 +45,17 @@ export function setupRawHtml(md: MarkdownIt): void {
   };
 }
 
-const preview = (raw: string, cls: string, tag: "div" | "span") => {
-  const dom = document.createElement(tag);
-  dom.className = cls;
-  dom.contentEditable = "false";
-  dom.title = "HTML kept as written";
-  dom.setAttribute(tag === "div" ? "data-raw-html" : "data-raw-html-inline", raw); // read back from here when the browser reports a change
+/** Fill `dom` with the sanitised HTML of `raw`, or with its source when it shows nothing (a comment). */
+function paintHtml(dom: HTMLElement, raw: string) {
   const safe = sanitizeHtml(raw);
+  dom.classList.remove("raw-html-source");
   if (safe.trim() && !/^\s*<!--/.test(raw)) {
     dom.innerHTML = safe;
   } else {
     dom.classList.add("raw-html-source");
-    dom.textContent = raw.length > 80 ? `${raw.slice(0, 77)}…` : raw;
+    dom.textContent = raw.length > 400 ? `${raw.slice(0, 397)}…` : raw;
   }
-  return dom;
-};
+}
 
 /** A block of HTML (`<details>…`, `<div>…`, comments). */
 export const RawHtmlBlock = Node.create({
@@ -80,7 +76,36 @@ export const RawHtmlBlock = Node.create({
     return node.attrs.raw as string;
   },
   addNodeView() {
-    return ({ node }) => ({ dom: preview(node.attrs.raw as string, "raw-html", "div") });
+    return ({ node, editor, getPos }) => {
+      let current = node;
+      const v = rawView({
+        editor,
+        raw: node.attrs.raw as string,
+        attrName: "data-raw-html",
+        cls: "raw-md raw-html-block",
+        paint: (el, source) => paintHtml(el, source),
+        reason: () => "it holds HTML, which the editor shows but cannot edit in place",
+        onInput: (value) => {
+          const at = getPos();
+          if (at === undefined) return;
+          editor.view.dispatch(editor.state.tr.setNodeMarkup(at, undefined, { raw: value }));
+        },
+        onConvert: () => convertRaw(editor, current.attrs.raw as string, getPos, (src) => sanitizeHtml(src), () => current.attrs.raw as string),
+      });
+      return {
+        dom: v.dom,
+        update: (next) => {
+          if (next.type !== current.type) return false;
+          current = next;
+          v.sync(next.attrs.raw as string);
+          return true;
+        },
+        selectNode: () => v.dom.classList.add("ProseMirror-selectednode"),
+        deselectNode: () => v.dom.classList.remove("ProseMirror-selectednode"),
+        stopEvent: (event) => !!(event.target as HTMLElement | null)?.closest?.("textarea, button"),
+        ignoreMutation: () => true,
+      };
+    };
   },
   addStorage() {
     return {

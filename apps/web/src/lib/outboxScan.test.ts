@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from "vitest";
-import { waitingOutboxes } from "./outboxScan";
+import { discardWaiting, dismissWaiting, waitingOutboxes } from "./outboxScan";
 
 const put = (key: string, pending: object) => localStorage.setItem(key, JSON.stringify({ pending, at: 1 }));
 beforeEach(() => localStorage.clear());
@@ -9,9 +9,9 @@ describe("text waiting from an earlier session", () => {
   it("finds notes and pages with unsaved text in the outbox of a tab that is gone", () => {
     put("ppos.note-outbox.n1.deadtab", { body: "typed" });
     put("ppos.note-outbox.book:p1.deadtab", { body: "a prompt" });
-    expect(waitingOutboxes()).toEqual([
-      { id: "n1", kind: "note" },
-      { id: "p1", kind: "page" },
+    expect(waitingOutboxes()).toMatchObject([
+      { id: "n1", kind: "note", body: "typed", keys: ["ppos.note-outbox.n1.deadtab"] },
+      { id: "p1", kind: "page", body: "a prompt" },
     ]);
   });
   it("counts a note once, ignores empty entries, and leaves a live tab's text alone", () => {
@@ -21,5 +21,26 @@ describe("text waiting from an earlier session", () => {
     put("ppos.note-outbox.n3.live", { body: "mine" });
     localStorage.setItem("ppos.tab-live.live", String(Date.now()));
     expect(waitingOutboxes().map((w) => w.id)).toEqual(["n1"]);
+  });
+});
+
+describe("dismissing and discarding", () => {
+  it("a dismissed entry stays quiet until its text changes, and keeps its text", () => {
+    put("ppos.note-outbox.n1.deadtab", { body: "typed", title: "My note" });
+    const [w] = waitingOutboxes();
+    expect(w).toMatchObject({ title: "My note", body: "typed" });
+    dismissWaiting(w!);
+    expect(waitingOutboxes()).toEqual([]);
+    expect(localStorage.getItem("ppos.note-outbox.n1.deadtab")).not.toBeNull();
+    put("ppos.note-outbox.n1.deadtab", { body: "typed more", title: "My note" });
+    expect(waitingOutboxes().map((x) => x.id)).toEqual(["n1"]);
+  });
+  it("a note's entries from several tabs are one item, and discarding removes all of them", () => {
+    put("ppos.note-outbox.n1.a", { body: "x" });
+    put("ppos.note-outbox.n1.b", { body: "y" });
+    const [w] = waitingOutboxes();
+    expect(w!.keys).toHaveLength(2);
+    discardWaiting(w!);
+    expect(waitingOutboxes()).toEqual([]);
   });
 });

@@ -36,7 +36,8 @@ export function invalidateTime(qc: QueryClient = queryClient) {
 }
 
 export const useSettings = () => useQuery({ queryKey: ["settings"], queryFn: api.settings, staleTime: 5 * 60_000 });
-export const useWeek = (day: string) => useQuery({ queryKey: ["week", day], queryFn: () => api.week(day) });
+/** `keep`: while another week loads, keep showing the one on screen (the page stays mounted, so nothing typed is lost). */
+export const useWeek = (day: string, keep = false) => useQuery({ queryKey: ["week", day], queryFn: () => api.week(day), ...(keep ? { placeholderData: keepPreviousData } : {}) });
 export const useSprints = () => useQuery({ queryKey: ["sprints"], queryFn: api.sprints });
 export const useSprintSummary = (id: string | undefined) =>
   useQuery({ queryKey: ["sprint", id], queryFn: () => api.sprintSummary(id!), enabled: !!id });
@@ -47,7 +48,8 @@ export const useInsights = (days: number) => useQuery({ queryKey: ["insights", d
 export const usePeople = () => useQuery({ queryKey: ["people"], queryFn: api.people });
 export const useTopics = () => useQuery({ queryKey: ["topics"], queryFn: api.topics });
 
-export const useToday = (day: string) => useQuery({ queryKey: keys.today(day), queryFn: () => api.today(day) });
+/** `keep`: while another day loads, keep showing the one on screen (the page stays mounted, so nothing typed is lost). */
+export const useToday = (day: string, keep = false) => useQuery({ queryKey: keys.today(day), queryFn: () => api.today(day), ...(keep ? { placeholderData: keepPreviousData } : {}) });
 export const useHealth = () => useQuery({ queryKey: keys.health, queryFn: api.health, staleTime: 60_000 });
 export const useProjects = () => useQuery({ queryKey: keys.projects, queryFn: api.projects });
 /** Active and archived projects (tasks keep their project when it is archived). */

@@ -393,7 +393,7 @@ test("an interrupted restore is announced, and the folder that holds real data o
   const section = page.getByRole("region", { name: "Backup and restore" });
   await expect(section).toContainText("may hold your real data");
   await expect(section.getByRole("button", { name: /^Put back / })).toBeVisible();
-  await expect(section.getByRole("button", { name: /^Delete / })).toBeVisible();
+  await expect(section.getByRole("button", { name: "Delete data.pre-restore-20261206T215632Z" })).toBeVisible();
   await section.getByRole("button", { name: /^Put back / }).click();
   const dialog = page.getByRole("dialog", { name: "Put this data back?" });
   await expect(dialog).toContainText("backed up first");

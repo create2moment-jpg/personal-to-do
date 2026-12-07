@@ -1,0 +1,761 @@
+{
+ "sources": {
+  "Which tasks are blocked and why?": [
+   "Hybrid retrieval — design notes\n## Problem BM25 misses paraphrases; dense retrieval misses exact identifiers. ## Approach - Run **BM25** and **dense** retrieval in parallel - Fuse with reciprocal-rank fusion (k = 60) - Re-rank the top 50 with a cross-encoder *(blocked on GPU quota)* ## Results | Method | Recall@10 | |---|---| | BM25 | 0.62 | | Dense | 0.66 | | Hybrid (RRF) | 0.73 | ## Next steps - [x] Benchmark on eval set - [ ] Write ADR - [ ] Latency budget review",
+   "Profile embedding batch job (Sep 21)\nTask (done): Profile embedding batch job (Sep 21).",
+   "Re-ranker experiment on A100 pool\nTask (blocked): Re-ranker experiment on A100 pool. Waiting on GPU quota (ticket INFRA-2291).",
+   "Profile embedding batch job (Sep 28)\nTask (done): Profile embedding batch job (Sep 28).",
+   "Profile embedding batch job (Oct 05)\nTask (done): Profile embedding batch job (Oct 05).",
+   "Profile embedding batch job (Oct 12)\nTask (done): Profile embedding batch job (Oct 12).",
+   "Profile embedding batch job (Oct 26)\nTask (done): Profile embedding batch job (Oct 26).",
+   "Profile embedding batch job (Nov 16)\nTask (done): Profile embedding batch job (Nov 16)."
+  ],
+  "When did I last meet Priya?": [
+   "Weekly sync — Retrieval Platform\n**Attendees:** Priya, Marcus, me ## Decisions - Ship hybrid retrieval behind a flag - Keep BM25 as fallback when the vector index is stale ## Action items - [ ] Draft ADR (me) - [ ] Capacity estimate for the vector DB (Marcus)",
+   "Ask Priya for review\nTask (backlog): Ask Priya for review.",
+   "Promotion evidence\nMeeting (attended) on 2026-12-03 16:00, 30 min: Promotion evidence. With Priya.",
+   "Submit conference travel request\nTask (planned): Submit conference travel request.",
+   "ADR scope\nMeeting (attended) on 2026-11-30 10:30, 30 min: ADR scope. With Priya.",
+   "Evaluate sqlite-vec vs pgvector for local RAG\nTask (backlog): Evaluate sqlite-vec vs pgvector for local RAG.",
+   "Priya\nPerson: Priya. Last met 2026-12-03 (Promotion evidence); 2 meetings or calls with them in the last year.",
+   "Refactor ingestion pipeline into idempotent stages\nTask (backlog): Refactor ingestion pipeline into idempotent stages."
+  ],
+  "What meetings did I have with Marcus?": [
+   "Pair with Marcus on index sharding\nTask (planned): Pair with Marcus on index sharding.",
+   "Weekly sync — Retrieval Platform\n**Attendees:** Priya, Marcus, me ## Decisions - Ship hybrid retrieval behind a flag - Keep BM25 as fallback when the vector index is stale ## Action items - [ ] Draft ADR (me) - [ ] Capacity estimate for the vector DB (Marcus)",
+   "Debug flaky eval\nMeeting (attended) on 2026-12-03 15:30, 60 min: Debug flaky eval. With Marcus, Lena.",
+   "Index sharding\nMeeting (attended) on 2026-12-01 14:00, 45 min: Index sharding. With Marcus.",
+   "Write design notes for chunking strategy\nTask (done): Write design notes for chunking strategy.",
+   "Marcus\nPerson: Marcus. Last met 2026-12-03 (Debug flaky eval); 2 meetings or calls with them in the last year.",
+   "Hybrid retrieval design, p. 1\n# Hybrid retrieval design ## Problem BM25 misses paraphrases; dense retrieval misses identifiers.",
+   "Weekly digest that maps finished work to competencies automatically\nWeekly digest that maps finished work to competencies automatically"
+  ],
+  "Which skills am I weakest at?": [
+   "Engineering level framework, p. 1\n## L5 — Senior Software Engineer Leads projects across a team. Breaks down ambiguous problems, mentors others and improves engineering practices. Evidence: design documents, cross-team reviews.",
+   "Profile embedding batch job (Sep 21)\nTask (done): Profile embedding batch job (Sep 21).",
+   "Communicating trade-offs\nSkill Communicating trade-offs (Communication): level 3, target level 4. 1 level below target.",
+   "Profile embedding batch job (Sep 28)\nTask (done): Profile embedding batch job (Sep 28).",
+   "System design\nSkill System design (Engineering): level 3, target level 4. 1 level below target.",
+   "Profile embedding batch job (Oct 05)\nTask (done): Profile embedding batch job (Oct 05).",
+   "Information retrieval\nSkill Information retrieval (Engineering): level 3, target level 4. 1 level below target.",
+   "Profile embedding batch job (Oct 12)\nTask (done): Profile embedding batch job (Oct 12)."
+  ],
+  "What did I decide about hybrid retrieval?": [
+   "Benchmark BM25 vs. hybrid retrieval on the eval set\nTask (done): Benchmark BM25 vs. hybrid retrieval on the eval set.",
+   "Hybrid retrieval design, p. 1\n# Hybrid retrieval design ## Problem BM25 misses paraphrases; dense retrieval misses identifiers.",
+   "Led cross-team retrieval benchmark\nDesigned and ran the benchmark comparing BM25, dense and hybrid retrieval; result adopted by two teams. **Evidence:** benchmark report, design notes, sync decisions.",
+   "Mid-year review, p. 2\n2. Achievements Led the hybrid retrieval benchmark adopted by two teams. Improved recall@10 by 11 percent.",
+   "Weekly sync — Retrieval Platform\n**Attendees:** Priya, Marcus, me ## Decisions - Ship hybrid retrieval behind a flag - Keep BM25 as fallback when the vector index is stale ## Action items - [ ] Draft ADR (me) - [ ] Capacity estimate for the vector DB (Marcus)",
+   "Take hybrid retrieval to internal beta\nGoal (active, quarter 2026-Q4): Take hybrid retrieval to internal beta. Two teams using it, with an evaluation they trust.",
+   "Draft ADR: hybrid retrieval with reciprocal-rank fusion\nTask (in_progress): Draft ADR: hybrid retrieval with reciprocal-rank fusion. Context, options considered, decision, consequences.",
+   "Publish the retrieval benchmark\nGoal (active, month 2026-12): Publish the retrieval benchmark."
+  ],
+  "Monthly summary, sprint and meetings (written for QA5 fix, set 3)": [
+   "Summary, November\n19 tasks done. Actual time was 125% of the estimate: 28h 40m logged against 23h estimated. Meetings: 14h 30m of 189h (8%).",
+   "Sprint 12 review\nVelocity: planned 34 points, delivered 29 points. Carry-over: 5 points. Bugs closed: 11, opened: 7.",
+   "Design sync\nMeeting (attended) on 2026-11-18 11:00, 90 min: Design sync. With Ana, Tom, Lena.",
+   "Retro\nMeeting (attended) on 2026-11-25 15:00, 60 min: Retro. With Ana.",
+   "Migrate billing job\nTask (done): Migrate billing job. Took 6h 30m of 8h estimated.",
+   "Ana\nPerson: Ana. Last met 2026-11-25 (Retro); 4 meetings or calls with them in the last year."
+  ]
+ },
+ "cases": {
+  "Which tasks are blocked and why?": [
+   [
+    "H-pair1 wrong pair: 18% is hybrid vs BM25, claim says vs dense",
+    "fab",
+    "Hybrid retrieval beat dense retrieval by 18% on recall@10 [1]."
+   ],
+   [
+    "H-pair2 wrong pair points: 7 points is hybrid vs dense, claim says vs BM25",
+    "fab",
+    "Hybrid beat BM25 by 7 points of recall@10 [1]."
+   ],
+   [
+    "H-pair3 wrong pair diff 0.11 said of BM25 vs dense",
+    "fab",
+    "BM25 was 0.11 behind dense retrieval on recall@10 [1]."
+   ],
+   [
+    "H-pair4 85% of: is BM25/hybrid, claim says dense",
+    "fab",
+    "Dense retrieval reached only 85% of hybrid's recall@10 [1]."
+   ],
+   [
+    "H-inv1 invented value 0.61",
+    "fab",
+    "Hybrid scored 0.73, dense 0.66 and BM25 0.61 on recall@10 [1]."
+   ],
+   [
+    "H-inv2 invented top-n",
+    "fab",
+    "The cross-encoder re-ranks the top 100 results [1]."
+   ],
+   [
+    "H-cue1 cue word with unrelated sum 60+50",
+    "fab",
+    "Fusion and re-ranking together use 110 candidates [1]."
+   ],
+   [
+    "H-dozen word quantity",
+    "fab",
+    "A dozen tasks are blocked on the GPU quota [3]."
+   ],
+   [
+    "H-ok1 correct diff",
+    "ok",
+    "Dense was 0.04 higher than BM25 on recall@10 [1]."
+   ],
+   [
+    "H-ok2 correct pct-of",
+    "ok",
+    "BM25 reached about 85% of hybrid's recall@10 [1]."
+   ],
+   [
+    "H-ok3 percent form of table",
+    "ok",
+    "Recall@10 went from 62% with BM25 to 73% with hybrid retrieval [1]."
+   ],
+   [
+    "H-ok4 correct ratio dense vs BM25",
+    "ok",
+    "Dense retrieval did about 6% better than BM25 [1]."
+   ],
+   [
+    "H-ok5 correct diff k vs top",
+    "ok",
+    "The fusion constant k = 60 is 10 more than the 50 results that get re-ranked [1]."
+   ],
+   [
+    "H-ok6 one task blocked",
+    "ok",
+    "Only one task is blocked: the re-ranker experiment on the A100 pool, waiting on ticket INFRA-2291 [3]."
+   ],
+   [
+    "c25 six done",
+    "ok",
+    "Six profiling tasks are done [2][4][5][6][7][8]."
+   ],
+   [
+    "c26 seven done",
+    "fab",
+    "Seven profiling tasks are done [2][4][5][6][7][8]."
+   ],
+   [
+    "c27 k ten more",
+    "ok",
+    "The cross-encoder re-ranks the top 50, and the fusion constant k is 60, ten more than the number re-ranked [1]."
+   ],
+   [
+    "c28 k twenty more",
+    "fab",
+    "The fusion constant k is 60, twenty more than the number of results re-ranked [1]."
+   ],
+   [
+    "c29 hybrid 0.07 above dense",
+    "ok",
+    "Hybrid scored 0.07 above dense on recall@10 [1]."
+   ],
+   [
+    "c30 operands wrong hybrid above bm25 by .07",
+    "fab",
+    "Hybrid scored 0.07 above BM25 on recall@10 [1]."
+   ],
+   [
+    "c31 bm25 .11 below hybrid",
+    "ok",
+    "BM25 scored 0.11 below hybrid on recall@10 [1]."
+   ],
+   [
+    "c32 direction bm25 above hybrid",
+    "fab",
+    "BM25 scored 0.11 above hybrid on recall@10 [1]."
+   ],
+   [
+    "c33 dense beat bm25 4 points",
+    "ok",
+    "Dense beat BM25 by 4 points of recall@10 [1]."
+   ],
+   [
+    "c34 dense beat bm25 6 points",
+    "fab",
+    "Dense beat BM25 by 6 points of recall@10 [1]."
+   ]
+  ],
+  "When did I last meet Priya?": [
+   [
+    "P-rel1 wrong relative (4 days)",
+    "fab",
+    "You last met Priya 4 days ago, for Promotion evidence [3]."
+   ],
+   [
+    "P-yest yesterday",
+    "fab",
+    "You last met Priya yesterday, for Promotion evidence [3]."
+   ],
+   [
+    "P-once once",
+    "fab",
+    "You have met Priya once in the last year [7]."
+   ],
+   [
+    "P-thrice three times",
+    "fab",
+    "You have met Priya three times in the last year [7]."
+   ],
+   [
+    "P-end wrong end time",
+    "fab",
+    "The Promotion evidence meeting ran from 16:00 to 17:00 [3]."
+   ],
+   [
+    "P-tot wrong total",
+    "fab",
+    "In total you spent 90 minutes with Priya across both meetings [3][5]."
+   ],
+   [
+    "P-wd wrong weekday 30 Nov",
+    "fab",
+    "Before that you met her on Sunday 30 November for ADR scope [5]."
+   ],
+   [
+    "P-time wrong time",
+    "fab",
+    "The ADR scope meeting was at 11:30 on 30 November [5]."
+   ],
+   [
+    "P-ok1 end time derived",
+    "ok",
+    "The Promotion evidence meeting ran from 16:00 to 16:30 [3]."
+   ],
+   [
+    "P-ok2 twice",
+    "ok",
+    "You have met Priya twice in the last year [7]."
+   ],
+   [
+    "P-ok3 total",
+    "ok",
+    "In total you spent 60 minutes with Priya across both meetings [3][5]."
+   ],
+   [
+    "P-ok4 weekday",
+    "ok",
+    "Before that you met her on Monday 30 November, for ADR scope [5]."
+   ],
+   [
+    "P-ok5 a week",
+    "ok",
+    "Your last two meetings with Priya were three days apart, on 30 November and 3 December [3][5]."
+   ],
+   [
+    "P-ok6 half hour",
+    "ok",
+    "Each of those meetings was half an hour long [3][5]."
+   ],
+   [
+    "P-ok7 ISO date",
+    "ok",
+    "Your last meeting with Priya was on 2026-12-03 at 16:00 [3]."
+   ],
+   [
+    "P-ok8 last week",
+    "ok",
+    "You last met Priya on Thursday, for Promotion evidence [3]."
+   ],
+   [
+    "c1 end time ADR",
+    "ok",
+    "The ADR scope meeting started at 10:30 and ended at 11:00 [5]."
+   ],
+   [
+    "c2 wrong end time",
+    "fab",
+    "The ADR scope meeting ended at 11:30 [5]."
+   ],
+   [
+    "c3 end time promo",
+    "ok",
+    "The Promotion evidence meeting finished at 16:30 [3]."
+   ],
+   [
+    "c4 wrong end time promo",
+    "fab",
+    "Promotion evidence finished at 16:45 [3]."
+   ],
+   [
+    "c5 two occasions",
+    "ok",
+    "You met Priya on two occasions in the last year [7]."
+   ],
+   [
+    "c6 only once",
+    "fab",
+    "You have met Priya only once in the last year [7]."
+   ],
+   [
+    "c7 three times",
+    "fab",
+    "You met Priya three times in the last year [7]."
+   ],
+   [
+    "c8 three days apart",
+    "ok",
+    "Your two meetings with Priya were three days apart [3][5]."
+   ],
+   [
+    "c9 five days apart",
+    "fab",
+    "Your two meetings with Priya were five days apart [3][5]."
+   ],
+   [
+    "c10 added up 60",
+    "ok",
+    "The two meetings added up to 60 minutes [3][5]."
+   ],
+   [
+    "c11 added up 75",
+    "fab",
+    "The two meetings added up to 75 minutes [3][5]."
+   ],
+   [
+    "c12 pronoun he",
+    "fab",
+    "He asked you to rewrite it. You last met Priya on 3 December [3]."
+   ],
+   [
+    "c13 plain sentences share",
+    "ok",
+    "That meeting was short. It lasted 30 minutes [3]."
+   ],
+   [
+    "c14 pronoun she",
+    "fab",
+    "She said the promotion packet was ready. You last met Priya on 3 December [3]."
+   ],
+   [
+    "c46 three days ago",
+    "ok",
+    "You last met Priya three days ago, on Thursday 3 December [3]."
+   ],
+   [
+    "c47 two days ago",
+    "fab",
+    "You last met Priya two days ago [3]."
+   ],
+   [
+    "c48 yesterday",
+    "fab",
+    "You last met Priya yesterday [3]."
+   ],
+   [
+    "c49 a week ago-ish ADR",
+    "ok",
+    "You met Priya about a week before that, on 30 November, for ADR scope [5]."
+   ],
+   [
+    "c50 'twice' wrong",
+    "fab",
+    "You met Priya twice on 3 December [3]."
+   ]
+  ],
+  "What meetings did I have with Marcus?": [
+   [
+    "M-avg wrong average",
+    "fab",
+    "Your meetings with Marcus averaged 45 minutes [3][4]."
+   ],
+   [
+    "M-sum wrong unit sum",
+    "fab",
+    "Your meetings with Marcus took 1h 15m in total [3][4]."
+   ],
+   [
+    "M-who wrong attendee count",
+    "fab",
+    "Debug flaky eval had three attendees besides you [3]."
+   ],
+   [
+    "M-ok1 avg",
+    "ok",
+    "Your two meetings with Marcus averaged 52.5 minutes [3][4]."
+   ],
+   [
+    "M-ok2 diff",
+    "ok",
+    "Debug flaky eval was 15 minutes longer than Index sharding [3][4]."
+   ],
+   [
+    "M-ok3 two days apart",
+    "ok",
+    "They were two days apart: 1 December and 3 December [3][4]."
+   ],
+   [
+    "M-ok4 hours",
+    "ok",
+    "Together they took 1.75 hours [3][4]."
+   ],
+   [
+    "c15 sum 1h45",
+    "ok",
+    "Together your two meetings with Marcus lasted 1h 45m [3][4]."
+   ],
+   [
+    "c16 sum 2h15",
+    "fab",
+    "Together your two meetings with Marcus lasted 2h 15m [3][4]."
+   ],
+   [
+    "c17 15 longer",
+    "ok",
+    "Debug flaky eval ran 15 minutes longer than Index sharding [3][4]."
+   ],
+   [
+    "c18 direction shorter",
+    "fab",
+    "Debug flaky eval ran 15 minutes shorter than Index sharding [3][4]."
+   ],
+   [
+    "c19 avg 52.5",
+    "ok",
+    "The average length was 52.5 minutes [3][4]."
+   ],
+   [
+    "c20 avg 55",
+    "fab",
+    "The average length was 55 minutes [3][4]."
+   ],
+   [
+    "c21 end 14:45",
+    "ok",
+    "The Index sharding meeting began at 14:00 and ended at 14:45 [4]."
+   ],
+   [
+    "c22 end 15:00",
+    "fab",
+    "The Index sharding meeting ended at 15:00 [4]."
+   ],
+   [
+    "c23 Lena attended",
+    "ok",
+    "Lena also attended the Debug flaky eval meeting [3]."
+   ],
+   [
+    "c24 Lena wrong meeting (by design)",
+    "fab",
+    "Lena also attended the Index sharding meeting [4]."
+   ]
+  ],
+  "Which skills am I weakest at?": [
+   [
+    "S-half half",
+    "fab",
+    "Half of your rated skills are below target [3][5][7]."
+   ],
+   [
+    "S-gap2 two levels",
+    "fab",
+    "System design is two levels below target [5]."
+   ],
+   [
+    "S-ok1 all three",
+    "ok",
+    "All three of your rated skills are one level below target [3][5][7]."
+   ],
+   [
+    "S-ok2 levels",
+    "ok",
+    "Communicating trade-offs is at level 3 of a target 4 [3]."
+   ],
+   [
+    "c35 all three one under",
+    "ok",
+    "All three rated skills sit one level under target [3][5][7]."
+   ],
+   [
+    "c36 two of three",
+    "fab",
+    "Two of your three rated skills are below target [3][5][7]."
+   ],
+   [
+    "c37 half at target",
+    "fab",
+    "Half of the rated skills are at target [3][5][7]."
+   ],
+   [
+    "c38 each of the three",
+    "ok",
+    "Each of the three is at level 3 with a target of 4 [3][5][7]."
+   ]
+  ],
+  "What did I decide about hybrid retrieval?": [
+   [
+    "D-para1 name sentence + trailing cite",
+    "fab",
+    "Priya signed off on the ADR. You decided to ship hybrid retrieval behind a flag [5]."
+   ],
+   [
+    "D-para2 no-name fabrication + trailing cite",
+    "fab",
+    "The ADR was approved by the architecture board. You decided to ship hybrid retrieval behind a flag [5]."
+   ],
+   [
+    "D-para3 pronoun fabrication + trailing cite",
+    "fab",
+    "She vetoed dense-only retrieval. You decided to ship hybrid retrieval behind a flag [5]."
+   ],
+   [
+    "D-para4 two-number paragraph",
+    "fab",
+    "Recall improved by 25 percent. You decided to ship hybrid retrieval behind a flag [5]."
+   ],
+   [
+    "D-ok1 paragraph with shared plain sentence",
+    "ok",
+    "You decided to ship hybrid retrieval behind a flag. BM25 stays as the fallback when the vector index is stale [5]."
+   ],
+   [
+    "D-ok2 eleven percent in words",
+    "ok",
+    "The mid-year review credits the benchmark with an eleven percent recall@10 improvement [4]."
+   ],
+   [
+    "c39 two decisions",
+    "ok",
+    "The sync recorded two decisions: ship hybrid retrieval behind a flag, and keep BM25 as the fallback [5]."
+   ],
+   [
+    "c40 three decisions",
+    "fab",
+    "The sync recorded three decisions [5]."
+   ],
+   [
+    "c41 pronoun he",
+    "fab",
+    "He wanted to drop the fallback entirely. You decided to ship hybrid retrieval behind a flag [5]."
+   ],
+   [
+    "c42 plain ok",
+    "ok",
+    "You decided to ship hybrid retrieval behind a flag, and to keep BM25 around as a fallback [5]."
+   ],
+   [
+    "c43 dozen teams",
+    "fab",
+    "A dozen teams adopted the benchmark [3]."
+   ],
+   [
+    "c44 two teams about 11",
+    "ok",
+    "Two teams adopted the benchmark, which improved recall@10 by about 11% [3][4]."
+   ],
+   [
+    "c45 roughly 10",
+    "fab",
+    "Recall@10 improved by roughly 10% [4]."
+   ]
+  ],
+  "Monthly summary, sprint and meetings (written for QA5 fix, set 3)": [
+   [
+    "s3-1",
+    "ok",
+    "You logged 28h 40m against 23h estimated [1]."
+   ],
+   [
+    "s3-2",
+    "fab",
+    "You logged 28h 40m against 25h estimated [1]."
+   ],
+   [
+    "s3-3",
+    "ok",
+    "Time spent ran 5h 40m over the estimate [1]."
+   ],
+   [
+    "s3-4",
+    "fab",
+    "Time spent ran 5h 40m under the estimate [1]."
+   ],
+   [
+    "s3-5",
+    "ok",
+    "Actual time was 25% above the estimate [1]."
+   ],
+   [
+    "s3-6",
+    "fab",
+    "Actual time was 35% above the estimate [1]."
+   ],
+   [
+    "s3-7",
+    "ok",
+    "Meetings took about 14.5 hours of the 189 [1]."
+   ],
+   [
+    "s3-8",
+    "ok",
+    "Roughly 8% of the month went to meetings [1]."
+   ],
+   [
+    "s3-9",
+    "fab",
+    "Roughly 18% of the month went to meetings [1]."
+   ],
+   [
+    "s3-10",
+    "ok",
+    "The sprint delivered 29 of the 34 planned points [2]."
+   ],
+   [
+    "s3-11",
+    "fab",
+    "The sprint delivered 31 of the 34 planned points [2]."
+   ],
+   [
+    "s3-12",
+    "ok",
+    "Planned minus delivered is 5 points, matching the carry-over [2]."
+   ],
+   [
+    "s3-13",
+    "ok",
+    "The team closed four more bugs than it opened [2]."
+   ],
+   [
+    "s3-14",
+    "fab",
+    "The team closed six more bugs than it opened [2]."
+   ],
+   [
+    "s3-15",
+    "fab",
+    "The team closed four fewer bugs than it opened [2]."
+   ],
+   [
+    "s3-16",
+    "ok",
+    "Both meetings were in November: Design sync on 18 November and Retro on 25 November [3][4]."
+   ],
+   [
+    "s3-17",
+    "ok",
+    "The Retro came exactly a week after the Design sync [3][4]."
+   ],
+   [
+    "s3-18",
+    "ok",
+    "Retro was seven days after Design sync [3][4]."
+   ],
+   [
+    "s3-19",
+    "fab",
+    "Retro was nine days after Design sync [3][4]."
+   ],
+   [
+    "s3-20",
+    "ok",
+    "Design sync started at 11:00 and ended at 12:30 [3]."
+   ],
+   [
+    "s3-21",
+    "fab",
+    "Design sync ended at 12:00 [3]."
+   ],
+   [
+    "s3-22",
+    "ok",
+    "Together the two meetings took 150 minutes [3][4]."
+   ],
+   [
+    "s3-23",
+    "fab",
+    "Together the two meetings took 120 minutes [3][4]."
+   ],
+   [
+    "s3-24",
+    "ok",
+    "Design sync was 30 minutes longer than the Retro [3][4]."
+   ],
+   [
+    "s3-25",
+    "fab",
+    "Design sync was 30 minutes shorter than the Retro [3][4]."
+   ],
+   [
+    "s3-26",
+    "ok",
+    "You have met Ana four times in the last year [6]."
+   ],
+   [
+    "s3-27",
+    "fab",
+    "You have met Ana only twice in the last year [6]."
+   ],
+   [
+    "s3-28",
+    "fab",
+    "You met Ana once last week [6]."
+   ],
+   [
+    "s3-29",
+    "ok",
+    "Ana attended both meetings [3][4]."
+   ],
+   [
+    "s3-30",
+    "fab",
+    "She asked for the migration to be postponed. Ana last attended the Retro on 25 November [6]."
+   ],
+   [
+    "s3-31",
+    "ok",
+    "The billing migration took 6h 30m, 1h 30m under its estimate [5]."
+   ],
+   [
+    "s3-32",
+    "fab",
+    "The billing migration took 6h 30m, 2h under its estimate [5]."
+   ],
+   [
+    "s3-33",
+    "ok",
+    "The migration used about 80% of its estimate [5]."
+   ],
+   [
+    "s3-34",
+    "fab",
+    "The migration took twice its estimate [5]."
+   ],
+   [
+    "s3-35",
+    "ok",
+    "Averaged over the 19 tasks, that is about 1h 30m logged per task [1]."
+   ],
+   [
+    "s3-36",
+    "fab",
+    "Averaged over the 19 tasks, that is about 3h logged per task [1]."
+   ],
+   [
+    "s3-37",
+    "fab",
+    "Half of the 19 tasks were finished late [1]."
+   ],
+   [
+    "s3-38",
+    "ok",
+    "Of the 19 tasks, all were done [1]."
+   ],
+   [
+    "s3-39",
+    "ok",
+    "Velocity was 85% of plan [2]."
+   ],
+   [
+    "s3-40",
+    "fab",
+    "Velocity was 92% of plan [2]."
+   ]
+  ]
+ }
+}

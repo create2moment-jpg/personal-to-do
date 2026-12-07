@@ -38,6 +38,7 @@ import { MeetingRow } from "../components/meetings";
 import { Kbd, ProgressRing, StatusDot } from "../components/primitives";
 import { SortableTaskCard, TaskCard } from "../components/TaskCard";
 import { api } from "../lib/api";
+import { useCurrentDay } from "../lib/dayClock";
 import { announceMove, bulkMove, restoreSnapshots, snapshot } from "../lib/bulk";
 import { celebrate } from "../lib/celebrate";
 import { columnCoordinates, inputAwareCollision, refocusCard } from "../lib/dnd";
@@ -69,8 +70,15 @@ export function TodayView({ initialDay }: { initialDay?: string } = {}) {
   useEffect(() => {
     if (initialDay && /^\d{4}-\d{2}-\d{2}$/.test(initialDay)) setDay(initialDay); // opened from the calendar
   }, [initialDay]);
-  const isToday = day === isoDay();
-  const { data, isLoading } = useToday(day);
+  // the page follows the clock: a tab left open overnight (or a sleeping laptop) moves on to the new day, but only if
+  // it was showing "today" (someone planning another day stays there). Nothing typed is lost: the inputs keep their text.
+  const clockDay = useCurrentDay((now, ended) => {
+    setDay((d) => (d === ended ? now : d));
+    invalidateTasks();
+    toast(`It's ${prettyDay(now)} — showing today`);
+  });
+  const isToday = day === clockDay;
+  const { data, isLoading } = useToday(day, true);
   const { data: backlog = [] } = useTasks({ status: "backlog", top_level: true, order: "priority", limit: 80 });
   const { data: backlogTotal = backlog.length } = useTaskCount({ status: "backlog", top_level: true });
   const { data: settings } = useSettings();
@@ -208,6 +216,7 @@ export function TodayView({ initialDay }: { initialDay?: string } = {}) {
       subtasks={subtaskCounts.get(t.id)}
       starred={plan.top_priority_ids.includes(t.id)}
       onOpen={ui.openTask}
+      onPlan={containerId === "backlog" ? (t, d) => move.mutate({ id: t.id, scheduled_date: d }, { onSuccess: () => announceMove(t, `Planned for ${friendlyDate(d)}`) }) : undefined}
       onToggleDone={containerId === "backlog" ? undefined : toggleDone}
       onToggleStar={containerId === "backlog" || containerId === "overdue" || containerId === "due" ? undefined : setStar}
       showSchedule={containerId === "backlog" || containerId === "overdue" || containerId === "due"}
@@ -226,7 +235,7 @@ export function TodayView({ initialDay }: { initialDay?: string } = {}) {
                 <ChevronLeft />
               </button>
               {!isToday && (
-                <button className="btn sm ghost" onClick={() => setDay(isoDay())}>
+                <button className="btn sm ghost" onClick={() => setDay(clockDay)}>
                   Back to today
                 </button>
               )}
@@ -314,7 +323,10 @@ export function TodayView({ initialDay }: { initialDay?: string } = {}) {
                   </span>
                   <button
                     className="btn sm ghost"
-                    onClick={() => void bulkMove(data.overdue, (t) => api.moveTask(t.id, { scheduled_date: day }), (n) => `Moved ${n} overdue ${n === 1 ? "task" : "tasks"} to ${isToday ? "today" : friendlyDate(day)}`)}
+                    onClick={() => void bulkMove(data.overdue, (t) => api.moveTask(t.id, { scheduled_date: day }), (n) => {
+                      const timed = data.overdue.filter((t) => t.timebox_start).length; // a start time belongs to its day
+                      return `Moved ${n} overdue ${n === 1 ? "task" : "tasks"} to ${isToday ? "today" : friendlyDate(day)}${timed ? ` · ${timed} start ${timed === 1 ? "time was" : "times were"} cleared` : ""}`;
+                    })}
                   >
                     Move all to {isToday ? "today" : prettyDay(day)} <ArrowRight />
                   </button>
@@ -515,6 +527,16 @@ function DroppablePanel({ id, active, children }: { id: string; active: boolean;
 
 function ObjectiveInput({ day, value }: { day: string; value: string }) {
   const [v, setV] = useState(value);
+  // the day can change under a half-typed objective (midnight): the remount saves it to the day it was typed for
+  const pending = useRef({ v, value, day });
+  pending.current = { v, value, day };
+  useEffect(
+    () => () => {
+      const p = pending.current;
+      if (p.v !== p.value) void api.updateDay(p.day, { objective: p.v }).then(() => queryClient.invalidateQueries({ queryKey: ["today"] }));
+    },
+    [],
+  );
   return (
     <input
       className="objective-input"
@@ -522,7 +544,11 @@ function ObjectiveInput({ day, value }: { day: string; value: string }) {
       placeholder="Set today’s objective — what would make today a win?"
       aria-label="Daily objective"
       onChange={(e) => setV(e.target.value)}
-      onBlur={() => v !== value && api.updateDay(day, { objective: v }).then(() => queryClient.invalidateQueries({ queryKey: ["today"] }))}
+      onBlur={() => {
+        if (v === value) return;
+        pending.current = { v, value: v, day }; // saved: the unmount flush has nothing left to do
+        void api.updateDay(day, { objective: v }).then(() => queryClient.invalidateQueries({ queryKey: ["today"] }));
+      }}
       onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
     />
   );

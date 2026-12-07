@@ -117,7 +117,7 @@ def test_call_people_deduped_and_person_rename(client: TestClient) -> None:
         client.patch(f"/api/people-overview/{other}", json={"name": "priya s"}).status_code == 422
     )
     assert client.patch(f"/api/people-overview/{other}", json={"name": " "}).status_code == 422
-    assert client.delete(f"/api/people/{other}").status_code == 204
+    assert client.delete(f"/api/people/{other}").status_code == 200
 
 
 def test_edit_meeting_notes_people_title_time(client: TestClient) -> None:
@@ -275,3 +275,23 @@ def test_old_style_keys_are_adopted_on_the_next_import(container: Container) -> 
     assert r.created == 0 and [m[0] for m in _series(c)] == before
     again = c.meetings.import_ics("cal.ics", _weekly("14"))
     assert again.created == 0 and len(_series(c)) == 10
+
+
+def test_a_multi_day_all_day_event_shows_on_every_day(container: Container) -> None:
+    """B5-9: "Offsite" 14-16 Dec (DTEND is exclusive) is one band per day, and re-importing it
+    updates those bands in place."""
+    c = container
+    ics = (
+        "BEGIN:VCALENDAR\nVERSION:2.0\nPRODID:-//t//EN\nBEGIN:VEVENT\nUID:off@t\n"
+        "SUMMARY:Offsite\nDTSTART;VALUE=DATE:20261214\nDTEND;VALUE=DATE:20261217\n"
+        "END:VEVENT\nEND:VCALENDAR\n"
+    )
+    c.meetings.import_ics("cal.ics", ics)
+    c.meetings.import_ics("cal.ics", ics)
+    days = {}
+    for day in (14, 15, 16, 17):
+        ms, _ = c.meetings.between(datetime(2026, 12, day).date(), datetime(2026, 12, day).date())
+        days[day] = [m.title for m in ms if "Offsite" in m.title]
+    assert days[14] == ["Offsite (day 1 of 3)"]
+    assert days[15] == ["Offsite (day 2 of 3)"] and days[16] == ["Offsite (day 3 of 3)"]
+    assert days[17] == []  # the end date is exclusive

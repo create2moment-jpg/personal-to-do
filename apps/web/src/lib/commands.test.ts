@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { commandPhrases, findTask, parseCommand, type When } from "./commands";
+import { commandHint, commandPhrases, findTask, parseCommand, type When } from "./commands";
 
 const FRI = "2026-11-27"; // Friday 27 Nov 2026
 // The server answers these (see tests/unit/test_dategrammar.py); here a stub stands in for it.
@@ -49,6 +49,25 @@ describe("commands", () => {
     expect(parseCommand("add Book flights @fri", tasks, FRI)).toMatchObject({ kind: "capture", line: "Book flights @fri" });
     expect(parseCommand("done nothing like this", tasks, FRI)).toBeNull();
     expect(parseCommand("hybrid retrieval", tasks, FRI)).toBeNull(); // plain search
+  });
+});
+
+describe("due command and hints", () => {
+  const eod: Record<string, When> = { ...answers, fri: { day: "2026-12-04", start: null }, eod: { day: FRI, start: null, deadline: true } };
+  const w = (p: string) => eod[p] ?? null;
+  it("has an explicit due verb that takes any day from the shared grammar", () => {
+    expect(commandPhrases("due review fri")).toEqual(["fri"]);
+    expect(parseCommand("due review fri", tasks, FRI, [], w)).toMatchObject({ kind: "due", task: { id: "2" }, day: "2026-12-04" });
+    expect(parseCommand("deadline write the adr by dec 15", tasks, FRI, [], w)).toMatchObject({ kind: "due", day: "2026-12-15" });
+    expect(parseCommand("move review to eod", tasks, FRI, [], w)).toMatchObject({ kind: "due", day: FRI });
+    expect(parseCommand("due review 9:30 tomorrow", tasks, FRI, [], w)).toBeNull(); // a time is not a deadline day
+  });
+  it("says why a command did nothing", () => {
+    expect(commandHint("move review to tonight", tasks, w)).toMatch(/“tonight” is not a day/);
+    expect(commandHint("move nothing here to fri", tasks, w)).toMatch(/No open task matches/);
+    expect(commandHint("due review someday", tasks, w)).toMatch(/could not read a day/);
+    expect(commandHint("move review to fri", tasks, w)).toBeNull();
+    expect(commandHint("hybrid retrieval", tasks, w)).toBeNull();
   });
 });
 

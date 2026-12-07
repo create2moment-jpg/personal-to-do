@@ -19,7 +19,7 @@ TODAY = date(2026, 12, 6)  # the Sunday of the review
 FLAGGED = ("uncited", "invalid_citation", "number_missing")
 # wrong but unflaggable without understanding the sentence: the value exists in a cited
 # source, in the right unit (6% is dense vs BM25 there; hybrid vs dense is 11%)
-BY_DESIGN = {"N-der5 wrong pair ratio (6% is dense vs BM25)", "N-x wrong source number"}
+BY_DESIGN = {"N-x wrong source number"}
 
 
 def _cases(kind: str) -> list[tuple[str, str, str]]:

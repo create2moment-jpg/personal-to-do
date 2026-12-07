@@ -199,10 +199,16 @@ def people(c: ContainerDep) -> list[NamedOut]:
     return [NamedOut.model_validate(p) for p in c.meetings.people()]
 
 
-@router.delete("/api/people/{person_id}", status_code=status.HTTP_204_NO_CONTENT)
-def forget_person(person_id: str, c: ContainerDep) -> Response:
-    c.meetings.forget_person(person_id)
-    return Response(status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/api/people/{person_id}")
+def forget_person(person_id: str, c: ContainerDep) -> dict[str, str]:
+    """Delete a person; the token undoes it (same person, talking points and links)."""
+    return {"undo": c.meetings.forget_person(person_id)}
+
+
+@router.post("/api/people/undo-delete/{token}", response_model=NamedOut)
+def undo_forget_person(token: str, c: ContainerDep) -> NamedOut:
+    person, _skipped = c.meetings.undo_forget_person(token)
+    return NamedOut.model_validate(person)
 
 
 @router.get("/api/topics", response_model=list[NamedOut])

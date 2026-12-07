@@ -50,6 +50,7 @@ from ppos.infrastructure.pairing import (
     MAX_DEVICES,
     Devices,
     TooManyDevicesError,
+    install_id,
     redeem_pairing_code,
 )
 
@@ -67,6 +68,7 @@ __all__ = [
 ]
 
 COOKIE = "ppos_token"
+# the name of earlier versions; this install's cookie is `ppos_device_<install id>`
 DEVICE_COOKIE = "ppos_device"
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
@@ -257,6 +259,8 @@ def install(app: FastAPI, settings: Settings, token: str) -> None:
     dev_origins = {o.rstrip("/") for o in settings.trusted_origins}
     network_bind = not bound_to_loopback(settings)
     devices = Devices(settings)
+    iid = install_id(settings)
+    cookie_name = f"{DEVICE_COOKIE}_{iid}"
     bad_pairs: dict[str, list[float]] = {}  # per client: recent wrong pairing codes (a brake)
 
     def secure(response: Response, path: str) -> Response:
@@ -266,6 +270,27 @@ def install(app: FastAPI, settings: Settings, token: str) -> None:
         response.headers.setdefault("X-Frame-Options", "DENY")
         response.headers.setdefault("Referrer-Policy", "no-referrer")
         return response
+
+    def device_key(request: Request) -> str:
+        """This install's device key from the request: only a cookie made by THIS install counts
+        (``ppos_device_<id>=<id>.<key>``); a cookie of another copy on another port is ignored.
+        The pre-install-id cookie of earlier versions is still read, so nobody is signed out."""
+        raw = request.cookies.get(cookie_name, "")
+        if raw:
+            prefix, _, key = raw.partition(".")
+            return key if prefix == iid else ""
+        return request.cookies.get(DEVICE_COOKIE, "")
+
+    def give_cookie(response: Response, request: Request, key: str) -> None:
+        response.set_cookie(
+            cookie_name,
+            f"{iid}.{key}",
+            max_age=DEVICE_COOKIE_MAX_AGE,
+            httponly=True,
+            samesite="strict",
+            secure=_https(request),
+            path="/",
+        )
 
     def host_ok(host: str) -> bool:
         return host in hosts or (network_bind and _is_ip(host))
@@ -291,7 +316,7 @@ def install(app: FastAPI, settings: Settings, token: str) -> None:
         rest = [(k, v) for k, v in request.query_params.multi_items() if k != "pair"]
         target = path + (f"?{urlencode(rest)}" if rest else "")
         client = request.client.host if request.client else "?"
-        already = devices.check(request.cookies.get(DEVICE_COOKIE, ""))
+        already = devices.check(device_key(request))
         if already:
             # This browser is paired: a (new or old) link just takes it to the app. A valid code is
             # still used up, and no second device is created for the same browser.
@@ -345,17 +370,15 @@ def install(app: FastAPI, settings: Settings, token: str) -> None:
         try:
             key = devices.register(label=_device_label(request.headers.get("user-agent", "")))
         except TooManyDevicesError:  # filled up between the check and now
-            return _page("Too many paired browsers", "<p>Try the new link again.</p>", 409)
+            return _page(
+                "Too many paired browsers",
+                f"<p>{MAX_DEVICES} browsers are paired now. Sign one out with "
+                "<code>ppos pair --list</code> and <code>ppos pair --revoke ID</code>, "
+                "then open a new link from <code>ppos pair</code>.</p>",
+                409,
+            )
         redirect = Response(status_code=303, headers={"Location": target})
-        redirect.set_cookie(
-            DEVICE_COOKIE,
-            key,
-            max_age=DEVICE_COOKIE_MAX_AGE,
-            httponly=True,
-            samesite="strict",
-            secure=_https(request),
-            path="/",
-        )
+        give_cookie(redirect, request, key)
         return redirect
 
     async def guard(
@@ -384,7 +407,7 @@ def install(app: FastAPI, settings: Settings, token: str) -> None:
             auth = request.headers.get("authorization", "")
             if auth.lower().startswith("bearer "):
                 supplied = auth[7:].strip()
-            paired = devices.check(request.cookies.get(DEVICE_COOKIE, ""))
+            paired = devices.check(device_key(request))
             if not paired and (not supplied or not hmac.compare_digest(supplied, token)):
                 return JSONResponse(
                     {
@@ -405,6 +428,12 @@ def install(app: FastAPI, settings: Settings, token: str) -> None:
         response = await call_next(request)
         if settings.require_pairing and COOKIE in request.cookies:
             response.delete_cookie(COOKIE, path="/")  # an older version's token cookie: no key
+        if settings.require_pairing and cookie_name not in request.cookies:
+            old = request.cookies.get(DEVICE_COOKIE, "")
+            if old and devices.check(
+                old
+            ):  # paired by an earlier version: move to this install's own cookie
+                give_cookie(response, request, old)
         peer = request.client.host if request.client else None
         if (
             not network_bind

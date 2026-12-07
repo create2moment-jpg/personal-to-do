@@ -56,6 +56,11 @@ def list_notes(
 @router.post("/api/notes", response_model=NoteOut, status_code=status.HTTP_201_CREATED)
 def create_note(body: NoteCreate, c: ContainerDep) -> NoteOut:
     data = body.model_dump()
+    label = data.pop("copy_label")
+    if label:
+        return NoteOut.model_validate(
+            c.notes.create_copy(data.pop("title"), label, data.pop("body"), **data)
+        )
     return NoteOut.model_validate(c.notes.create(data.pop("title"), data.pop("body"), **data))
 
 

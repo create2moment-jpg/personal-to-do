@@ -24,7 +24,7 @@ from ppos.domain.planning import (
     burndown,
     monday_of,
 )
-from ppos.domain.repeat import first_on_or_after
+from ppos.domain.repeat import is_short_routine, occurrence_on_or_after
 from ppos.domain.tasks import Task, TaskStatus
 from ppos.shared.clock import Clock, new_id
 from ppos.shared.errors import ConflictError, NotFoundError, ValidationError
@@ -373,6 +373,8 @@ class WeekRollOver:
     cleared_times: int  # every other task loses it (a start time belongs to its day)
     past_due: int = 0  # tasks whose due date is before the day they would land on
     spread: int = 0  # overdue tasks spread over the new week's workdays
+    held: int = 0  # kept on their due day (before the new week) instead of passing their deadline
+    kept_routines: list[str] = field(default_factory=list)  # slow routines left on their own date
 
 
 class WeekService:
@@ -551,7 +553,10 @@ class WeekService:
     def roll_over_week(self, any_day: date, to_week_start: date | None = None) -> WeekRollOver:
         """Move unfinished tasks of a week to the next one.
 
-        - A repeating task goes to its next occurrence on or after the new week (never a blind +7).
+        - A routine that comes round at least weekly goes to its next occurrence on or after the
+          new week, counted from its own date (so every-other-day or BYDAY phase is kept). A
+          slower one (monthly, every other week) is left on its own date: moving it would shift
+          its cadence, skipping it would lose it. They are listed in ``kept_routines``.
         - A task planned for a day still ahead keeps its weekday (Thursday stays Thursday).
         - A task that is already overdue is spread over the new week's workdays by free capacity,
           so the stale weekday does not just move the pile.
@@ -570,8 +575,10 @@ class WeekService:
         now = self._clock.now()
         default_minutes = settings.default_task_minutes
         workdays = [new_start + timedelta(days=d) for d in sorted(settings.workdays)]
-        capacity = settings.work_minutes
-        moved = kept = cleared = past_due = spread_n = 0
+        # the same capacity a day shows on Today: working hours less the buffer
+        capacity = int(settings.work_minutes * (1 - settings.buffer_percent / 100))
+        moved = kept = cleared = past_due = spread_n = held = 0
+        kept_routines: list[str] = []
         with self._uow() as uow:
             open_tasks = [
                 t
@@ -596,12 +603,13 @@ class WeekService:
                 if t.status != TaskStatus.DONE and t.id not in ids and t.scheduled_date in load:
                     load[t.scheduled_date] += t.estimate_minutes or default_minutes
 
-            def lands(t: Task, day: date) -> None:
-                nonlocal moved, kept, cleared, past_due
+            def lands(t: Task, day: date) -> bool:
+                """Plan ``t`` for ``day`` (or its due day); True when it went to the new week."""
+                nonlocal moved, kept, cleared, past_due, held
                 if t.due_date is not None and day > t.due_date:
                     past_due += 1
                     if t.due_date < today:
-                        return  # already past due: stays where it is, visibly overdue
+                        return False  # already past due: stays where it is, visibly overdue
                     day = t.due_date  # on its due day (it is still ahead), not after it
                 start = t.timebox_start
                 t.schedule(day, now)
@@ -613,14 +621,26 @@ class WeekService:
                 if t.status == TaskStatus.IN_PROGRESS:
                     t.status = TaskStatus.PLANNED
                 uow.tasks.update(t)
-                moved += 1
                 if day in load:
                     load[day] += t.estimate_minutes or default_minutes
+                if day < new_start:
+                    held += 1  # on its due day, still this week
+                    return False
+                moved += 1
+                return True
 
             overdue: list[Task] = []
             for t in open_tasks:
                 if t.recurrence:
-                    lands(t, first_on_or_after(t.recurrence, new_start))
+                    if t.scheduled_date is not None and is_short_routine(t.recurrence):
+                        try:
+                            lands(
+                                t, occurrence_on_or_after(t.recurrence, t.scheduled_date, new_start)
+                            )
+                        except ValidationError:
+                            kept_routines.append(t.title)  # the rule has no later date
+                    else:
+                        kept_routines.append(t.title)
                 elif t.scheduled_date is not None and t.scheduled_date < today:
                     overdue.append(t)
                 else:
@@ -629,10 +649,10 @@ class WeekService:
                 need = t.estimate_minutes or default_minutes
                 fits = [d for d in workdays if load[d] + need <= capacity]
                 day = fits[0] if fits else min(workdays, key=lambda d: load[d], default=new_start)
-                spread_n += 1
-                lands(t, day)
+                if lands(t, day):
+                    spread_n += 1
             uow.commit()
-        return WeekRollOver(moved, kept, cleared, past_due, spread_n)
+        return WeekRollOver(moved, kept, cleared, past_due, spread_n, held, kept_routines)
 
     def _sprint_for(self, start: date, end: date) -> Sprint | None:
         sprints = [s for s in self._sprints.find() if s.status != SprintStatus.COMPLETED]

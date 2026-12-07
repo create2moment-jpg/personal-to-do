@@ -74,7 +74,8 @@ export function ReminderRunner() {
       workStart: toMin(settings?.work_start ?? "08:00"),
       meetings: today.meetings,
       tasks: today.tasks,
-      dueToday: today.due_today_unscheduled,
+      // work due today that is planned for another day counts too (the list has older deadlines as well: those are not "today")
+      dueToday: [...today.due_today_unscheduled, ...(today.due_elsewhere ?? []).filter((t) => t.due_date === day)],
       prefs,
       fired,
     });

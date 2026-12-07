@@ -321,3 +321,30 @@ describe("the fourth review's corpus", () => {
     expect(withRaw).toBeLessThanOrEqual(17);
   });
 });
+
+// ---- a second save changes nothing, for every sample of every review (no typing needed to show it) ----
+describe("every corpus is stable: saving what was saved changes nothing", () => {
+  const all: [string, string][] = [...Object.entries(CORPUS), ...Object.entries(CORPUS_QA3), ...Object.entries(CORPUS_QA4)];
+  it("has the samples of all reviews", () => expect(all.length).toBeGreaterThanOrEqual(48 + Object.keys(CORPUS).length));
+
+  for (const [name, src] of all) {
+    it(`${name}: save, save again, and again with typing: the same text`, () => {
+      const once = saveLayout(src, false);
+      expect(missing(src, once)).toEqual([]);
+      const twice = saveLayout(once, false);
+      expect(twice.trimEnd()).toBe(once.trimEnd());
+      const typed = saveLayout(once, true);
+      expect(saveLayout(typed.replace(MK, ""), true).replace(MK, "").trimEnd()).toBe(typed.replace(MK, "").trimEnd());
+    });
+  }
+});
+
+describe("<https://…> and <me@x.org> keep their angle brackets", () => {
+  for (const src of ["See <https://example.com/a?b=1> now.", "Mail <me@example.com> ok", "- <https://x.org>\n- two", "A [t](https://a.com) and https://b.com bare and <https://c.com>"]) {
+    it(JSON.stringify(src), () => expect(save(src)).toBe(src));
+  }
+  it("a link typed after one is not an angle link", () => {
+    const out = save("See <https://example.com> now.", typeAtEnd(" https://other.org"));
+    expect(out).toBe("See <https://example.com> now. https://other.org");
+  });
+});

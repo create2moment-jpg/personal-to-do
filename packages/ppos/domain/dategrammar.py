@@ -6,7 +6,8 @@ works in one place works in all of them:
 
     today · tomorrow · mon..sun · 2026-12-01 · dec 15 · dec 15th · dec 15 2027 · 15.12 · 15.12.2027
     next week (the Monday) · next mon (that weekday of next week) · in 3 days · in 2 weeks
-    9am · 14:00 · 9:30pm · at 3pm   (a start time, after or before the day)
+    9am · 14:00 · 9:30pm · at 3pm · noon   (a start time, after or before the day)
+    eod (today) · eow (the last working day of the week; next week's once this week's are over)
 """
 
 from __future__ import annotations
@@ -43,8 +44,23 @@ def resolve_day(word: str, today: date) -> date | None:
         return None
 
 
+def deadline_day(word: str, today: date, last_workday: int = 4) -> date | None:
+    """eod / eow (and "end of day" / "end of the week"): the day a deadline phrase means.
+
+    ``last_workday`` is the weekday index (0 = Monday) of the workspace's last working day."""
+    w = " ".join(word.lower().split())
+    if w in ("eod", "end of day", "end of the day"):
+        return today
+    if w in ("eow", "end of week", "end of the week"):
+        last = today - timedelta(days=today.weekday()) + timedelta(days=last_workday)
+        return last if last >= today else last + timedelta(days=7)
+    return None
+
+
 def clock_time(word: str) -> str | None:
-    """'14:00', '9:30', '9am', '2pm', '9:30pm' -> 'HH:MM'. A bare number is not a time."""
+    """'14:00', '9:30', '9am', '2pm', '9:30pm', 'noon' -> 'HH:MM'. A bare number is not a time."""
+    if word.lower() == "noon":
+        return "12:00"
     m = _CLOCK_RE.match(word.lower())
     if not m or not (m.group(2) or m.group(3)):
         return None
@@ -75,7 +91,7 @@ def _weekday_index(word: str) -> int | None:
 
 
 def date_phrase(
-    word: str, rest: list[str], today: date, allow_time: bool = True
+    word: str, rest: list[str], today: date, allow_time: bool = True, last_workday: int = 4
 ) -> tuple[date, str | None, int] | None:
     """A date written with one or more words: ``word`` is the first (without its ``@`` / ``due:``)
     and ``rest`` the tokens after it.
@@ -89,7 +105,9 @@ def date_phrase(
     nxt = [r.lower() for r in rest]
     day: date | None = None
     used = 1
-    if word == "next" and nxt[:1] == ["week"]:
+    if word in ("eod", "eow"):
+        day = deadline_day(word, today, last_workday)
+    elif word == "next" and nxt[:1] == ["week"]:
         day, used = today + timedelta(days=7 - today.weekday()), 2
     elif word == "next" and nxt and (idx := _weekday_index(nxt[0])) is not None:
         day, used = today - timedelta(days=today.weekday()) + timedelta(days=7 + idx), 2
@@ -138,7 +156,9 @@ def date_phrase(
     return day, start, used
 
 
-def parse_when(text: str, today: date) -> tuple[date | None, str | None] | None:
+def parse_when(
+    text: str, today: date, last_workday: int = 4
+) -> tuple[date | None, str | None] | None:
     """A whole phrase that is only a day and/or a start time (``dec 15``, ``next mon``, ``9am``,
     ``2pm fri``, ``at 3pm tomorrow``). Returns (day, start) or None when anything is left over."""
     tokens = [t for t in text.replace(",", " ").split() if t]
@@ -153,7 +173,11 @@ def parse_when(text: str, today: date) -> tuple[date | None, str | None] | None:
         if (t := clock_time(low)) and start is None:
             start = t
             i += 1
-        elif day is None and (p := date_phrase(low, tokens[i + 1 :], today, allow_time=False)):
+        elif day is None and (
+            p := date_phrase(
+                low, tokens[i + 1 :], today, allow_time=False, last_workday=last_workday
+            )
+        ):
             day = p[0]
             i += p[2]
         else:

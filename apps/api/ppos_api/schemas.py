@@ -141,6 +141,7 @@ class NoteOut(Out):
     locked: bool = False  # encrypted with the lock password
     sealed: bool = False  # locked and not unlocked now: body is not sent
     starred: bool = False
+    inline_tags: list[str] = []  # #tags written in the text (the explicit ones are in ``tags``)
 
 
 class NoteSummaryOut(Out):
@@ -162,6 +163,8 @@ class NoteCreate(BaseModel):
     project_id: str | None = None
     note_date: date | None = None
     tags: list[str] = []
+    # "my copy": the title is a base; the server numbers it ("Title (my copy 2)")
+    copy_label: str | None = Field(default=None, min_length=1, max_length=40)
 
 
 NoteVersionReason = Literal[
@@ -278,6 +281,9 @@ class RollOverRequest(BaseModel):
 
 class CaptureRequest(BaseModel):
     text: str = Field(min_length=1, max_length=10_000)
+    # what you typed before AI rewrote it into ``text``: kept as the task's description, the
+    # meeting's note or the note's text, so the words you wrote are never thrown away
+    original: str | None = Field(default=None, max_length=10_000)
 
 
 class DatesParseRequest(BaseModel):
@@ -337,6 +343,7 @@ class HealthOut(BaseModel):
     restore_epoch: int = 0  # bumped by every in-app restore; other tabs compare and reload
     restoring: bool = False
     restore_notice: str | None = None  # an interrupted restore was finished/undone at start
+    backup_problem: str | None = None  # the last automatic backup failed (full disk, permissions)
 
 
 # --------------------------------------------------------------------------- Phase 2/3

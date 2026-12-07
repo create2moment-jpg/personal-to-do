@@ -53,6 +53,12 @@ A restore therefore keeps this install's live token and paired browsers (and ign
 older backup still holds). On a new machine, restore, then run `ppos serve`: it creates a token and
 asks you to pair the browser again.
 
+**Backups made by an older version still contain them.** Before this version, an archive held `config/api_token` and
+`config/devices.json` (the key to your API and the list of paired browsers). Restoring such an archive ignores both, but
+the archive on your USB stick or cloud drive still carries them. If it is somewhere other people could read it, delete it
+(a new backup replaces it), or at least make the old token useless: set a new one (`PPOS_API_TOKEN`, or delete
+`config/api_token` and restart) and sign every browser out with `ppos pair --reset`.
+
 ## Restore
 
 ```bash

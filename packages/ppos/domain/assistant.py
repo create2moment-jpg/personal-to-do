@@ -117,10 +117,20 @@ class AnswerCheck:
         return self.uncited + self.invalid_citations + self.number_missing
 
 
+_PRONOUN_START = re.compile(
+    r"^[\s#>*_`\-•]*(?:he|she|they|him|her|them|his|hers|their|theirs)\b", re.I
+)
+
+
 def _has_claim_detail(piece: str, known: frozenset[str]) -> bool:
-    """A name or a number: the parts of a sentence a citation elsewhere cannot vouch for."""
+    """A name, a number or a pronoun standing for a person ("She vetoed it"): the parts of a
+    sentence a citation elsewhere cannot vouch for."""
     plain = strip_cites(piece)
-    return bool(re.search(r"\d", plain)) or bool(name_candidates(plain, known))
+    return (
+        bool(re.search(r"\d", plain))
+        or bool(name_candidates(plain, known))
+        or bool(_PRONOUN_START.match(plain))
+    )
 
 
 def _inherit(pieces: list[str]) -> list[tuple[int, ...] | None]:

@@ -82,9 +82,10 @@ def test_roll_over_spreads_overdue_work_and_flags_past_due(
     out = c.weeks.roll_over_week(TUE)
     days = sorted(c.tasks.get(t.id).scheduled_date for t in stale)  # type: ignore[type-var]
     assert len(set(days)) >= 2 and days[0] == date(2026, 11, 30)
-    assert out.spread == 5
+    assert out.spread == 4  # the deadline task stays on its due day, it is not spread
     # due today (still ahead): it is placed on its due day, not next week
-    assert out.past_due == 1 and c.tasks.get(due.id).scheduled_date == TUE
+    assert out.past_due == 1 and out.held == 1 and c.tasks.get(due.id).scheduled_date == TUE
+    assert out.moved == 4
 
 
 def test_roll_over_leaves_a_task_that_is_already_past_due_where_it_is(

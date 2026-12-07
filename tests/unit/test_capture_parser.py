@@ -56,7 +56,8 @@ def test_a_day_with_a_time_sets_the_start() -> None:
 
 def test_unknown_at_tokens_are_flagged_and_kept() -> None:
     p = parse_capture("Call mom @sometime due:later @dec 40", TUE)
-    assert p.unparsed == ["@sometime", "due:later", "@dec"]
+    # an impossible date is flagged whole
+    assert p.unparsed == ["@sometime", "due:later", "@dec 40"]
     assert p.title == "Call mom @sometime due:later @dec 40"
     assert not parse_capture("plain words", TUE).unparsed
 

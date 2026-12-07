@@ -77,6 +77,94 @@ export function paintRawPreview(editor: Pick<Editor, "storage">, el: HTMLElement
   el.innerHTML = renderRawHtml(editor, source);
   el.querySelectorAll("a").forEach((a) => a.setAttribute("tabindex", "-1"));
   paintMaths(el);
+  markHiddenCells(el, source);
+}
+
+// ---------------------------------------------------------------- why a block is kept as written, and what its preview hides
+
+const DELIM = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
+const FENCE = /^\s*(```|~~~)/;
+const splitCells = (line: string) => {
+  const t = line.trim().replace(/^\|/, "").replace(/(?<!\\)\|$/, "");
+  return t.split(/(?<!\\)\|/).map((c) => c.trim());
+};
+
+/** The pipe tables in a Markdown source: header cell count and the cells of every body row (outside code fences). */
+export function sourceTables(source: string): { header: string[]; rows: string[][]; firstRow: number }[] {
+  const lines = source.split("\n");
+  const out: { header: string[]; rows: string[][]; firstRow: number }[] = [];
+  let fenced = false;
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i]!;
+    if (FENCE.test(l)) fenced = !fenced;
+    if (fenced || !l.includes("|") || i + 1 >= lines.length || !lines[i + 1]!.includes("-") || !DELIM.test(lines[i + 1]!)) continue;
+    const header = splitCells(l);
+    const rows: string[][] = [];
+    let j = i + 2;
+    while (j < lines.length && lines[j]!.trim() && lines[j]!.includes("|")) rows.push(splitCells(lines[j++]!));
+    out.push({ header, rows, firstRow: i + 2 });
+    i = j - 1;
+  }
+  return out;
+}
+
+/** Table cells beyond the header are not drawn by the Markdown reader: show them, marked, so the preview is not missing text. */
+function markHiddenCells(root: HTMLElement, source: string) {
+  const tables = sourceTables(source);
+  const drawn = [...root.querySelectorAll("table")];
+  if (!tables.length || tables.length !== drawn.length) return;
+  tables.forEach((t, i) => {
+    const bodyRows = [...drawn[i]!.querySelectorAll("tbody tr")];
+    t.rows.forEach((cells, r) => {
+      const tr = bodyRows[r];
+      if (!tr || cells.length <= t.header.length) return;
+      cells.slice(t.header.length).forEach((text) => {
+        const td = document.createElement("td");
+        td.className = "raw-md-extra";
+        td.textContent = text;
+        td.title = `Beyond the ${t.header.length} columns of the header: kept in the source, not part of the table`;
+        tr.append(td);
+      });
+    });
+  });
+}
+
+/** Why the editor would not hold this block as it is, in one phrase (follows "kept exactly as written because"). */
+export function rawReason(source: string): string {
+  for (const t of sourceTables(source)) {
+    const at = t.rows.findIndex((r) => r.length > t.header.length);
+    if (at >= 0) return `row ${at + 1} of its table has ${t.rows[at]!.length} cells and the header has ${t.header.length}; the editor would drop the extra cell${t.rows[at]!.length - t.header.length > 1 ? "s" : ""}`;
+  }
+  if (/^\s*(?:[-*+]|\d+[.)])\s+\[[^\sxX]\]/m.test(source)) return "it uses task statuses such as [-] or [>], which a checkbox cannot hold";
+  if (/\\\(|\\\[/.test(source)) return "it has maths written \\( … \\) or \\[ … \\], which the editor would turn into plain text";
+  if (/^\[\^[^\]]+\]:/m.test(source)) return "it has footnotes whose text the editor would rewrite";
+  if (/^\t+\S/m.test(source)) return "its lines are indented with tabs, which the editor writes as spaces";
+  if (/<\/?[a-zA-Z][^>]*>|<!--/.test(source)) return "it holds HTML the editor cannot edit in place";
+  return "the editor would write it in a different form";
+}
+
+const WORD = /[\p{L}\p{N}_]+/gu;
+const countWords = (s: string) => {
+  const m = new Map<string, number>();
+  for (const w of s.toLowerCase().match(WORD) ?? []) m.set(w, (m.get(w) ?? 0) + 1);
+  return m;
+};
+/** Words that are in the source and would not be in the converted text. */
+export function lostWords(before: string, after: string): string[] {
+  const a = countWords(after);
+  const lost: string[] = [];
+  for (const [w, n] of countWords(before)) if (n > (a.get(w) ?? 0)) lost.push(w);
+  return lost;
+}
+
+const MATHS = /\\\([\s\S]*?\\\)|\\\[[\s\S]*?\\\]/;
+/** What would be lost by converting `before` into `after` (empty when nothing). */
+export function convertWarnings(before: string, after: string): string[] {
+  const out: string[] = [];
+  if (MATHS.test(before) && !MATHS.test(after)) out.push("Maths written \\( … \\) would become plain text.");
+  const lost = lostWords(before, after);
+  if (lost.length) out.push(`These words would disappear: ${lost.slice(0, 8).join(", ")}${lost.length > 8 ? ` and ${lost.length - 8} more` : ""}.`);
+  return out;
 }
 
 // ---------------------------------------------------------------- what "Convert to rich text" would change

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date
+from typing import Any
 
 from fastapi import APIRouter, Response, status
 
@@ -167,7 +168,7 @@ def week_review(day: date, c: ContainerDep) -> WeekReviewOut:
 
 
 @router.post("/api/weeks/{day}/roll-over")
-def week_roll_over(day: date, c: ContainerDep) -> dict[str, int]:
+def week_roll_over(day: date, c: ContainerDep) -> dict[str, Any]:
     r = c.weeks.roll_over_week(day)
     return {
         "moved": r.moved,
@@ -175,4 +176,6 @@ def week_roll_over(day: date, c: ContainerDep) -> dict[str, int]:
         "cleared_times": r.cleared_times,
         "past_due": r.past_due,
         "spread": r.spread,
+        "held": r.held,
+        "kept_routines": r.kept_routines,
     }

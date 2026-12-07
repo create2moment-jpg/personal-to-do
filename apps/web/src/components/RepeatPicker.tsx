@@ -7,7 +7,7 @@ type Preset = "none" | "daily" | "weekdays" | "weekly" | "biweekly" | "monthly" 
 function presetOf(r: Repeat | null): Preset {
   if (!r) return "none";
   if (r.freq === "daily" && r.interval === 1) return "daily";
-  if (r.freq === "monthly" && r.interval === 1) return "monthly";
+  if (r.freq === "monthly" && r.interval === 1 && !r.monthDay) return "monthly"; // "on the 15th" is a custom rule
   if (r.freq === "weekly" && r.interval === 1 && r.days.join() === "0,1,2,3,4") return "weekdays";
   if (r.freq === "weekly" && r.days.length <= 1 && r.interval === 1) return "weekly";
   if (r.freq === "weekly" && r.days.length <= 1 && r.interval === 2) return "biweekly";
@@ -59,12 +59,31 @@ export function RepeatPicker({ value, anchorDay, onChange }: { value: string | n
           <label className="inline-field">
             Every
             <input className="input" type="number" min={1} max={52} value={custom.interval} aria-label="Repeat every" onChange={(e) => setC({ ...custom, interval: Math.max(1, Number(e.target.value) || 1) })} />
-            <select className="select" value={custom.freq} aria-label="Repeat unit" onChange={(e) => setC({ ...custom, freq: e.target.value as Repeat["freq"], days: e.target.value === "weekly" ? custom.days : [] })}>
+            <select className="select" value={custom.freq} aria-label="Repeat unit" onChange={(e) => setC({ ...custom, freq: e.target.value as Repeat["freq"], days: e.target.value === "weekly" ? custom.days : [], monthDay: e.target.value === "monthly" ? custom.monthDay : undefined })}>
               <option value="daily">day(s)</option>
               <option value="weekly">week(s)</option>
               <option value="monthly">month(s)</option>
             </select>
           </label>
+          {custom.freq === "monthly" && (
+            <label className="inline-field">
+              On day
+              <input
+                className="input"
+                type="number"
+                min={1}
+                max={31}
+                placeholder="any"
+                value={custom.monthDay ?? ""}
+                aria-label="Day of the month"
+                title="Day of the month (29-31 fall on the last day of shorter months). Empty: the same date each month."
+                onChange={(e) => {
+                  const n = Math.round(Number(e.target.value));
+                  setC({ ...custom, monthDay: e.target.value && n >= 1 && n <= 31 ? n : undefined });
+                }}
+              />
+            </label>
+          )}
           {custom.freq === "weekly" && (
             <div className="weekday-picker" role="group" aria-label="Repeat on">
               {WEEKDAY_SHORT.map((d, i) => (

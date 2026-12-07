@@ -50,7 +50,7 @@ export function TagBrowser({ value, onChange }: { value: string | undefined; onC
 }
 
 /** A note's tags: click to filter, × to remove, + to add. */
-export function NoteTagEditor({ tags, onChange }: { tags: string[]; onChange: (tags: string[]) => void }) {
+export function NoteTagEditor({ tags, inline = [], onChange }: { tags: string[]; inline?: string[]; onChange: (tags: string[]) => void }) {
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState("");
   const add = () => {
@@ -71,6 +71,15 @@ export function NoteTagEditor({ tags, onChange }: { tags: string[]; onChange: (t
           </button>
         </span>
       ))}
+      {inline
+        .filter((t) => !tags.includes(t))
+        .map((t) => (
+          <span key={`in-${t}`} className="chip note-tag note-tag-inline">
+            <button className="note-tag-name" onClick={() => showTag(t)} title="Written in the text of this note: click to show notes with this tag">
+              #{t}
+            </button>
+          </span>
+        ))}
       {adding ? (
         <input
           className="tag-input"

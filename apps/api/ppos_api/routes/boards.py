@@ -133,6 +133,7 @@ def changes(board_id: str, body: ChangesIn, c: ContainerDep) -> Response:
             "rejected": r.rejected,
             "gone": r.gone,
             "merged": r.merged,
+            "skipped": r.skipped,
             "kept": r.kept,
         }
     )

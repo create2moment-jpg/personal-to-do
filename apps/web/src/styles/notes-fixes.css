@@ -121,3 +121,21 @@ textarea.doc-title { resize: none; overflow: hidden; display: block; font-family
 .raw-convert-actions { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 0.8rem; }
 .note-embed-slot { margin: 0.5rem 0; }
 .note-embed-slot .note-embeds { margin-top: 0; }
+
+/* cycle 5: raw blocks say why, show what they hide, and tell what the keys do */
+.raw-md-hint { display: none; flex: 1 1 auto; color: var(--text-muted, inherit); }
+.raw-md.ProseMirror-selectednode .raw-md-hint { display: inline; }
+.raw-md-why { padding: 0.1429rem 0.7143rem 0; font-size: 0.7857rem; color: var(--text-faint, var(--text-muted, inherit)); }
+.raw-md-preview td.raw-md-extra { border-style: dashed; color: var(--text-muted, inherit); background: color-mix(in srgb, var(--warning, #b8860b) 14%, transparent); }
+.raw-convert-warn { margin: 0.5rem 0; padding: 0.4286rem 0.7143rem; border-left: 3px solid var(--danger, #b3261e); background: color-mix(in srgb, var(--danger, #b3261e) 10%, transparent); border-radius: 0 var(--radius-sm) var(--radius-sm) 0; font-size: 0.9286rem; }
+
+/* cycle 5: the start-up notice about text waiting from an earlier session */
+.recovery-notice { position: fixed; right: 1rem; bottom: 1rem; z-index: 70; width: min(30rem, calc(100vw - 2rem)); max-height: 70vh; overflow: auto; padding: 0.8rem 1rem; border: 1px solid var(--border); border-left: 4px solid var(--warning, #b8860b); border-radius: var(--radius-lg, 10px); background: var(--surface); color: var(--text); box-shadow: 0 8px 30px rgb(0 0 0 / 0.25); }
+.recovery-notice h3 { margin: 0 0 0.2rem; font-size: 0.95rem; }
+.recovery-notice p { margin: 0 0 0.5rem; font-size: 0.8571rem; }
+.recovery-notice ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.55rem; }
+.recovery-notice li { display: grid; gap: 0.25rem; }
+.recovery-actions { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+@media (max-width: 760px) { .recovery-notice { bottom: 4.5rem; } }
+.cmd-snippet mark { background: color-mix(in srgb, var(--accent, #3b6) 25%, transparent); color: inherit; border-radius: 2px; padding: 0 1px; }
+.note-embed .embed-body .ProseMirror { min-height: 0; padding: 0; } /* a two-line embed is two lines tall, not a page */

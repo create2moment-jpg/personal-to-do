@@ -8,6 +8,7 @@ from ppos.infrastructure.config import Settings
 from ppos.infrastructure.pairing import (
     CODE_TTL_SECONDS,
     Devices,
+    install_id,
     new_pairing_code,
     redeem_pairing_code,
     reset_pairing,
@@ -235,7 +236,10 @@ def test_token_is_not_handed_to_other_machines(tmp_path: Path, clock: FixedClock
     assert f"max-age={400 * 24 * 3600}" in low  # lasts: not a session cookie
     assert token not in paired.headers["set-cookie"] and secret not in paired.headers["set-cookie"]
     assert lan.get("/api/tasks").status_code == 200
-    assert lan.cookies.get(DEVICE_COOKIE) and lan.cookies.get(COOKIE) is None
+    assert (
+        lan.cookies.get(f"{DEVICE_COOKIE}_{install_id(settings)}")
+        and lan.cookies.get(COOKIE) is None
+    )
     assert Devices(settings).entries()[0]["label"] == "Firefox on Linux"
     # the code was used up: the same link does not pair a second browser
     other = TestClient(app, base_url="http://localhost:8765", client=("192.168.1.21", 50000))
@@ -297,7 +301,8 @@ def test_each_paired_browser_can_be_listed_and_revoked_and_reset_signs_everyone_
     )  # unused codes are cancelled
     # the device list holds hashes only
     text = (settings.local_data_dir / "config" / "devices.json").read_text(encoding="utf-8")
-    assert b.cookies.get(DEVICE_COOKIE) not in text
+    key = b.cookies.get(f"{DEVICE_COOKIE}_{install_id(settings)}") or ""
+    assert key and key.split(".")[-1] not in text
 
 
 def test_access_log_never_shows_a_pairing_code() -> None:
@@ -456,3 +461,59 @@ def test_a_reused_link_shows_a_page_not_json(tmp_path: Path, clock: FixedClock) 
     assert "ppos pair" in r.text and "{" not in r.text.split("</style>")[-1]
     j = b.get(f"/?pair={code}", follow_redirects=False, headers={"Accept": "application/json"})
     assert j.status_code == 403 and "detail" in j.json()
+
+
+def _browser(app, ip: str = "192.168.1.20"):  # type: ignore[no-untyped-def]
+    return TestClient(app, base_url="http://localhost:8765", client=(ip, 50000))
+
+
+def test_two_installs_do_not_sign_each_other_out(tmp_path: Path, clock: FixedClock) -> None:
+    """NM3: cookies are shared by every port on 127.0.0.1; each install has its own cookie name."""
+    app1, s1 = _app(tmp_path / "one", clock)
+    app2, s2 = _app(tmp_path / "two", clock)
+    assert install_id(s1) != install_id(s2) and install_id(s1) == install_id(s1)
+    one, two = _browser(app1), _browser(app2)
+    assert one.get(f"/?pair={new_pairing_code(s1)}", follow_redirects=False).status_code == 303
+    # the very same browser (one cookie jar) is paired with the second copy as well
+    for name, value in list(one.cookies.items()):
+        two.cookies.set(name, value)
+    assert two.get("/api/tasks").status_code == 401  # the first copy's cookie is no key here
+    assert two.get(f"/?pair={new_pairing_code(s2)}", follow_redirects=False).status_code == 303
+    for name, value in list(two.cookies.items()):
+        one.cookies.set(name, value)
+    assert one.get("/api/tasks").status_code == 200 and two.get("/api/tasks").status_code == 200
+    # starting a copy again (it opens a fresh link) adds no device: each recognises its own cookie
+    assert one.get(f"/?pair={new_pairing_code(s1)}", follow_redirects=False).status_code == 303
+    assert two.get(f"/?pair={new_pairing_code(s2)}", follow_redirects=False).status_code == 303
+    assert Devices(s1).count() == 1 and Devices(s2).count() == 1
+
+
+def test_a_cookie_of_another_install_is_refused_and_the_old_cookie_name_still_works(
+    tmp_path: Path, clock: FixedClock
+) -> None:
+    app, settings = _app(tmp_path, clock)
+    iid = install_id(settings)
+    key = Devices(settings).register(label="Firefox")
+    c = _browser(app)
+    c.cookies.set(
+        f"{DEVICE_COOKIE}_{iid}", f"ffffffffffff.{key}"
+    )  # made by (or for) another install
+    assert c.get("/api/tasks").status_code == 401
+    old = _browser(app, "192.168.1.22")  # paired by an earlier version: the plain name
+    old.cookies.set(DEVICE_COOKIE, key)
+    page = old.get("/")
+    assert old.get("/api/tasks").status_code == 200
+    assert f"{DEVICE_COOKIE}_{iid}=" in page.headers["set-cookie"]  # moved to this install's cookie
+
+
+def test_last_seen_is_written_at_most_every_ten_minutes(tmp_path: Path, clock: FixedClock) -> None:
+    _, settings = _app(tmp_path, clock)
+    devices = Devices(settings)
+    key = devices.register()
+    assert devices.entries()[0]["last_seen"] == ""
+    assert devices.check(key)
+    first = devices.entries()[0]["last_seen"]
+    assert first
+    path = settings.local_data_dir / "config" / "devices.json"
+    before = path.stat().st_mtime_ns
+    assert devices.check(key) and path.stat().st_mtime_ns == before  # not written again at once

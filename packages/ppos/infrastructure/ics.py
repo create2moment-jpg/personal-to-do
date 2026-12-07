@@ -61,6 +61,23 @@ def occurrence_key(uid: str, original: datetime, tz: tzinfo) -> str:
     return f"{uid}|{original.astimezone(tz).date().isoformat()}"
 
 
+MAX_EVENT_DAYS = 31
+
+
+def _day_spans(start: datetime, end: datetime, tz: tzinfo) -> list[tuple[datetime, datetime]]:
+    """One all-day band per local day a multi-day event covers (so every day shows it)."""
+    first = start.astimezone(tz).date()
+    last = (end - timedelta(seconds=1)).astimezone(tz).date()
+    days = min((last - first).days + 1, MAX_EVENT_DAYS)
+    out = []
+    for i in range(max(days, 1)):
+        day = first + timedelta(days=i)
+        lo = datetime.combine(day, time(0), tzinfo=tz)
+        hi = datetime.combine(day + timedelta(days=1), time(0), tzinfo=tz)
+        out.append((lo.astimezone(timezone.utc), hi.astimezone(timezone.utc)))
+    return out
+
+
 def parse_ics(
     content: str | bytes, window_start: datetime, window_end: datetime, default_tz: tzinfo
 ) -> tuple[list[ImportedEvent], list[ImportedSeries]]:
@@ -106,9 +123,9 @@ def parse_ics(
             end = start + occ.decoded("DURATION")
         else:
             end = start + (timedelta(days=1) if all_day else timedelta(0))
-        if end - start > timedelta(hours=24):
+        long_event = end - start > timedelta(hours=24)
+        if long_event:
             all_day = True
-            end = start + timedelta(hours=24)
         uid = _text(occ, "UID") or f"no-uid-{_text(occ, 'SUMMARY')}-{start.isoformat()}"
         # a single event is its UID (so moving it updates it); an occurrence of a recurring
         # event is UID + the date it originally fell on (RECURRENCE-ID), which neither moving
@@ -128,18 +145,21 @@ def parse_ics(
             if organizer is not None and hasattr(organizer, "params")
             else None
         )
-        events.append(
-            ImportedEvent(
-                external_key=key,
-                series_key=uid if uid in recurring_uids else None,
-                title=_text(occ, "SUMMARY") or "(no title)",
-                start_at=start,
-                end_at=end,
-                all_day=all_day,
-                location=_text(occ, "LOCATION"),
-                organizer=str(org_name) if org_name else None,
-                cancelled=cancelled,
+        title = _text(occ, "SUMMARY") or "(no title)"
+        spans = _day_spans(start, end, default_tz) if long_event else [(start, end)]
+        for n, (s_at, e_at) in enumerate(spans):
+            events.append(
+                ImportedEvent(
+                    external_key=key if n == 0 else f"{key}#day{n + 1}",
+                    series_key=uid if uid in recurring_uids else None,
+                    title=title if len(spans) == 1 else f"{title} (day {n + 1} of {len(spans)})",
+                    start_at=s_at,
+                    end_at=e_at,
+                    all_day=all_day,
+                    location=_text(occ, "LOCATION"),
+                    organizer=str(org_name) if org_name else None,
+                    cancelled=cancelled,
+                )
             )
-        )
     series = [ImportedSeries(uid, t, c) for uid, (t, c) in recurring_uids.items()]
     return events, series

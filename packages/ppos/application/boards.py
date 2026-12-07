@@ -217,6 +217,9 @@ class SaveResult:
     gone: list[str] = field(
         default_factory=list
     )  # edited here but deleted elsewhere (not re-created)
+    skipped: list[str] = field(
+        default_factory=list
+    )  # undo/redo patches of which a part was left alone (another tab changed that field since)
     merged: list[dict[str, Any]] = field(
         default_factory=list
     )  # items whose stored state includes other edits
@@ -539,7 +542,10 @@ class BoardService:
                             bv = bv if isinstance(bv, Mapping) else None
                             expect = raw.get("expect")
                             if isinstance(expect, Mapping):
+                                asked = values
                                 values = apply_expect(prev, values, bv, expect)
+                                if values != asked:
+                                    result.skipped.append(item_id)  # an undo/redo part left alone
                             values, clash = merge_fields(prev, values, bv)
                             if clash:
                                 conflicts.append(
@@ -601,23 +607,65 @@ class BoardService:
         bases: Mapping[str, str],
         result: SaveResult,
     ) -> list[str]:
-        """Keep an item that was saved after the editor last saw it (and what hangs on it)."""
+        """Keep what the editor has not seen or that was saved after the editor last saw it.
+
+        * an item saved after the revision the editor last saw (``bases``) is kept;
+        * so is an item with an arrow or comment attached that is not in this delete: the editor
+          never saw it (another tab added it), and deleting its target would wipe it;
+        * a kept arrow or comment keeps what it hangs on, and a kept item keeps the arrows and
+          comments that hang on it (arrows can end on arrows, comments on comments).
+        Everything kept is returned in ``kept`` (with the unseen arrows and comments), and none of
+        it is deleted: the cascade in the store only reaches ids that are really being deleted."""
+        attached: dict[str, list[BoardItem]] = {}
+        for i in before.values():
+            ends = (
+                {i.from_id, i.to_id}
+                if i.kind == "connector"
+                else {i.to_id}
+                if i.kind == "comment"
+                else set()
+            )
+            for end in ends - {None}:
+                attached.setdefault(str(end), []).append(i)
+        asked = {d for d in deletes if d in before}
         kept = {
-            d
-            for d in deletes
-            if (cur := before.get(d)) is not None
-            and d in bases
-            and not _same_instant(cur.updated_at, bases[d])
+            d for d in asked if d in bases and not _same_instant(before[d].updated_at, bases[d])
         }
-        for _ in range(2):  # arrows and comments of a kept item stay too (arrows can end on arrows)
-            for d in deletes:
-                cur = before.get(d)
-                if cur is None or d in kept:
-                    continue
-                ends = {cur.from_id, cur.to_id} if cur.kind == "connector" else {cur.to_id}
-                if cur.kind in ("connector", "comment") and ends & kept:
+        changed = True
+        while changed:
+            changed = False
+            for d in asked - kept:
+                kids = attached.get(d, [])
+                if any(k.id not in asked or k.id in kept for k in kids):
+                    # something hangs on it that this editor did not see, or that is kept
                     kept.add(d)
-        result.kept = [self._wire(before[d]) for d in deletes if d in kept]
+                    changed = True
+            for d in kept & asked:
+                for k in attached.get(d, []):
+                    if k.id in asked and k.id not in kept:
+                        kept.add(k.id)
+                        changed = True
+            for d in list(kept):
+                cur = before[d]
+                ends = (
+                    {cur.from_id, cur.to_id}
+                    if cur.kind == "connector"
+                    else {cur.to_id}
+                    if cur.kind == "comment"
+                    else set()
+                )
+                for end in ends & asked:
+                    if end not in kept:
+                        kept.add(str(end))
+                        changed = True
+        shown = set(kept)
+        stack = list(kept)
+        while stack:  # the unseen arrows and comments of a kept item are shown too
+            for k in attached.get(stack.pop(), []):
+                if k.id not in shown:
+                    shown.add(k.id)
+                    stack.append(k.id)
+        result.kept = [self._wire(before[d]) for d in before if d in shown]
         return [d for d in deletes if d not in kept]
 
     @staticmethod

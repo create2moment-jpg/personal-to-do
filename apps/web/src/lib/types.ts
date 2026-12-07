@@ -85,6 +85,8 @@ export interface Note extends NoteSummary {
   links_locked?: number;
   /** Revision of the stored note: send it back as `base_rev` when saving. */
   rev: number;
+  /** `#tags` written in the text (the ones added by hand are in `tags`). */
+  inline_tags?: string[] | null;
   project_id: string | null;
   created_at: string;
 }
@@ -197,6 +199,8 @@ export interface Health {
   restore_epoch?: number;
   /** Set when an interrupted restore was finished or undone at start-up. */
   restore_notice?: string | null;
+  /** The last automatic backup failed. */
+  backup_problem?: string | null;
 }
 
 // ------------------------------------------------------------------ Phase 2/3
@@ -428,6 +432,8 @@ export interface BackupFileInfo {
   size: number;
   encrypted: boolean;
   automatic: boolean;
+  /** Made before a restore or put-back: the way back. */
+  safety?: boolean;
 }
 
 export interface BackupStatus {
@@ -437,6 +443,9 @@ export interface BackupStatus {
   backups: BackupFileInfo[];
   auto: { enabled: boolean; keep: number };
   auto_count: number;
+  safety_count?: number;
+  /** The last automatic backup failed (full disk, permissions): said in plain words. */
+  auto_error?: { message: string; at: string } | null;
   restore_command: string;
   /** Plaintext copies of replaced data kept because the safety backup could not be verified. */
   previous_copies?: { name: string; path: string; size: number }[];

@@ -587,7 +587,8 @@ test("NEW4-1 typing in the filter keeps hidden picks and says so", async ({ page
 });
 
 test.describe("wide screen", () => {
-  test.use({ viewport: { width: 1440, height: 900 } });
+  // the side rail is for 1600 px and up: below that, seven readable day columns need the whole width (NEW5-4)
+  test.use({ viewport: { width: 1680, height: 900 } });
 
   test("NEW4-5 the Week backlog tray sits beside the days, visible without scrolling", async ({ page }) => {
     await open(page, "week");
@@ -658,4 +659,154 @@ test("NEW4-7 capture reads 'every month on the 1st'; the command menu reads 'eod
   expect(r.results[0]?.start_time).toBeNull(); // a deadline, not a time block
   expect(r.results[0]?.deadline).toBe(true);
   expect(r.results[1]?.day).toBeTruthy();
+});
+
+// ---------------------------------------------------------------------------------------------
+// Cycle 5
+// ---------------------------------------------------------------------------------------------
+/** The instant (ms) the workspace's calendar turns from `day` to the next day. */
+function midnightAfter(tz: string, day: string): number {
+  const g = Date.parse(`${addDaysIso(day, 1)}T00:00:00Z`);
+  const offset = (t: number) => {
+    const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric" }).formatToParts(new Date(t)).map((x) => [x.type, Number(x.value)]));
+    return Date.UTC(p.year!, p.month! - 1, p.day!, p.hour!, p.minute!, p.second!) - t;
+  };
+  return g - offset(g - offset(g));
+}
+const workspaceTz = async (page: Page) => ((await (await page.request.get("/api/settings")).json()) as { timezone: string }).timezone;
+const prettyHeading = (page: Page) => page.locator("h1.hero-title");
+
+test("NEW5-1 Today follows midnight, keeps what is being typed, and files new work on the new day", async ({ page }) => {
+  const today = await workspaceToday(page);
+  const tz = await workspaceTz(page);
+  const flip = midnightAfter(tz, today);
+  const tomorrow = addDaysIso(today, 1);
+  await page.clock.install({ time: flip - 90_000 });
+  await open(page, "today");
+  const title = `Just after midnight ${uid()}`;
+  const before = await prettyHeading(page).textContent();
+  await page.getByLabel("Add task").first().fill(title);
+  await page.clock.runFor(150_000); // midnight passes while the tab stays open
+  await expect.poll(async () => prettyHeading(page).textContent()).not.toBe(before);
+  await expect(page.getByLabel("Add task").first()).toHaveValue(title); // nothing typed is lost
+  await expect(page.getByRole("button", { name: "Back to today" })).toHaveCount(0);
+  await page.getByLabel("Add task").first().press("Enter");
+  await expect.poll(async () => ((await (await page.request.get(`/api/tasks?q=${encodeURIComponent(title)}`)).json()) as { scheduled_date: string }[])[0]?.scheduled_date).toBe(tomorrow);
+});
+
+test("NEW5-1 a tab that wakes up after midnight catches up at once (visibilitychange)", async ({ page }) => {
+  const today = await workspaceToday(page);
+  const flip = midnightAfter(await workspaceTz(page), today);
+  await page.clock.install({ time: flip - 60_000 });
+  await open(page, "today");
+  const before = await prettyHeading(page).textContent();
+  await page.clock.setSystemTime(flip + 8 * 3600_000); // asleep until 08:00; no timer ran
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect.poll(async () => prettyHeading(page).textContent()).not.toBe(before);
+  // someone who had moved to another day is left there
+  await page.getByRole("button", { name: "Next day" }).click();
+  const planning = await prettyHeading(page).textContent();
+  await page.clock.setSystemTime(flip + 33 * 3600_000);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await page.waitForTimeout(300);
+  expect(await prettyHeading(page).textContent()).toBe(planning);
+});
+
+test("NEW5-2 ⌘K 'move X to eod' plans it on its due day, and Undo restores the old deadline", async ({ page }) => {
+  const today = await workspaceToday(page);
+  const planned = addDaysIso(today, 2);
+  const due = addDaysIso(today, 5);
+  const t = await makeTask(page, `Eod undo ${uid()}`, { scheduled_date: planned, due_date: due });
+  await open(page, "today");
+  await page.keyboard.press("Control+k");
+  await page.getByPlaceholder(/Search, or do/).fill(`move ${t.title} to eod`);
+  await expect(page.locator(".cmd-do")).toContainText("Due");
+  await page.keyboard.press("Enter");
+  await expect.poll(async () => (await getTask(page, t.id)).due_date).toBe(today);
+  expect((await getTask(page, t.id)).scheduled_date).toBe(today); // not left planned after its deadline
+  const toast = page.locator("[data-sonner-toast]", { hasText: "is due" });
+  await expect(toast).toContainText("was due"); // says what it overwrote
+  await toast.getByRole("button", { name: "Undo" }).click();
+  await expect.poll(async () => (await getTask(page, t.id)).due_date).toBe(due);
+  expect((await getTask(page, t.id)).scheduled_date).toBe(planned);
+});
+
+test("NEW5-4 the week grid shows all seven days at 1280-1440 px, in readable columns", async ({ page }) => {
+  for (const width of [1280, 1366, 1440]) {
+    await page.setViewportSize({ width, height: 800 });
+    await open(page, "week");
+    const days = page.locator(".week-grid > .week-day");
+    await expect(days).toHaveCount(7);
+    const first = (await days.nth(0).boundingBox())!;
+    const last = (await days.nth(6).boundingBox())!;
+    expect(first.x).toBeGreaterThanOrEqual(0);
+    expect(last.x + last.width).toBeLessThanOrEqual(width); // Sunday is on screen, not behind a rail
+    expect(last.width).toBeGreaterThan(115);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    // the Backlog tray sits under the days there, still reachable
+    const tray = (await page.getByRole("region", { name: "Backlog", exact: true }).boundingBox())!;
+    expect(tray.y).toBeGreaterThan(first.y);
+  }
+});
+
+test("NEW5-5 a second Shift-click selects everything between, not only the row clicked", async ({ page }) => {
+  const tag = `rng${uid()}`;
+  for (let i = 1; i <= 6; i++) await makeTask(page, `${tag} row ${i}`);
+  await open(page, "backlog");
+  await page.getByLabel("Filter backlog").fill(tag);
+  await expect(page.locator(".list-row")).toHaveCount(6);
+  await page.getByRole("button", { name: "Select", exact: true }).click();
+  const bar = page.getByRole("toolbar", { name: "Actions for selected tasks" });
+  const row = (n: number) => page.locator(".list-row", { hasText: `${tag} row ${n}` }).locator(".task-card");
+  await row(1).click();
+  await row(3).click({ modifiers: ["Shift"] });
+  await expect(bar.getByText("3 selected")).toBeVisible();
+  await row(6).click({ modifiers: ["Shift"] });
+  await expect(bar.getByText("6 selected")).toBeVisible();
+});
+
+test("NEW5-6 keyboard drop from the Week tray onto a day keeps focus on the card", async ({ page }) => {
+  for (const n of ["a", "b", "c"]) await makeTask(page, `Tray focus ${n} ${uid()}`, { priority: 1 });
+  await open(page, "week");
+  const card = page.getByRole("region", { name: "Backlog", exact: true }).locator("[data-task-id]").nth(2); // not the first card: that one always worked
+  const t = { id: (await card.getAttribute("data-task-id"))! };
+  await card.scrollIntoViewIfNeeded();
+  await card.focus();
+  await page.keyboard.press("Space");
+  await expect(page.locator(".task-card.overlay")).toBeVisible();
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  await page.keyboard.press("ArrowLeft");
+  await expect(page.locator(".week-grid .week-day.drop-active")).toHaveCount(1); // the keyboard move landed on a day
+  await page.keyboard.press("Space");
+  await expect.poll(async () => (await getTask(page, t.id)).scheduled_date).toBeTruthy();
+  await expect(taskCard(page, t.id)).toBeFocused({ timeout: 4000 });
+});
+
+test("NEW5-10 capture reads eod/eow/noon, 'every other', and flags a repeat it cannot read", async ({ page }) => {
+  await open(page, "backlog");
+  await page.keyboard.press("c");
+  const input = page.locator(".capture-input");
+  const preview = page.locator(".capture-preview");
+  await input.fill(`Ship ${uid()} due:eow @noon`);
+  await expect(preview).not.toContainText("didn’t understand");
+  await expect(preview).toContainText("12:00");
+  await input.fill(`Stretch ${uid()} every other day`);
+  await expect(preview).toContainText("Every 2 days");
+  await expect(preview).not.toContainText("didn’t understand");
+  await input.fill(`Run ${uid()} every last friday`);
+  await expect(preview).toContainText("didn’t understand “every last friday”");
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Discard", exact: true }).click();
+});
+
+test("NEW5-P1 'Plan for…' on next week's tray offers next week's days", async ({ page }) => {
+  await makeTask(page, `Plan menu ${uid()}`, { priority: 1 });
+  await open(page, "week");
+  await page.getByRole("button", { name: "Next week", exact: true }).click();
+  const select = page.getByRole("region", { name: "Backlog", exact: true }).locator("select.plan-for").first();
+  await select.scrollIntoViewIfNeeded();
+  const values = await select.locator("option").evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value).filter(Boolean));
+  const monday = await page.locator(".week-grid .week-day").first().getAttribute("aria-label");
+  expect(values).toHaveLength(7);
+  expect(`Day ${values[0]}`).toBe(monday);
 });

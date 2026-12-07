@@ -11,7 +11,7 @@ from ppos.application.notes import NoteService
 from ppos.application.ports import UnitOfWorkFactory
 from ppos.application.tasks import TaskService
 from ppos.domain.capture import CaptureKind, ParsedCapture, parse_capture
-from ppos.domain.dategrammar import parse_when
+from ppos.domain.dategrammar import deadline_day, parse_when
 from ppos.domain.meetings import Meeting, MeetingSeries
 from ppos.domain.notes import Note, NoteKind
 from ppos.domain.repeat import first_on_or_after, to_rule
@@ -58,7 +58,9 @@ class CaptureService:
 
         Returns the parsed capture and the resolved project name, if any.
         """
-        parsed = self.meeting_defaults(parse_capture(text, self._clock.today()))
+        parsed = self.meeting_defaults(
+            parse_capture(text, self._clock.today(), self._last_workday())
+        )
         if parsed.kind == CaptureKind.TASK:
             parsed.scheduled_date = self.task_day(parsed)
         project_name = None
@@ -86,29 +88,19 @@ class CaptureService:
             "eod", "end of day", "end of the day", "eow", "end of week", "end of the week",
         )  # fmt: skip
 
+    def _last_workday(self) -> int:
+        ws = self._workspace() if self._workspace else WorkspaceSettings()
+        return max(ws.workdays) if ws.workdays else 4
+
     def parse_when(self, text: str) -> tuple[date | None, str | None] | None:
-        """A day and/or start time written the way capture reads them (for the command menu)."""
+        """A day and/or start time written the way capture reads them (for the command menu).
+
+        eod / eow are read by the same grammar (a deadline, never a time block)."""
         today = self._clock.today()
         phrase = " ".join(text.lower().split())
-        if phrase in (
-            "eod",
-            "end of day",
-            "end of the day",
-            "eow",
-            "end of week",
-            "end of the week",
-        ):
-            ws = self._workspace() if self._workspace else WorkspaceSettings()
-            if phrase.endswith("d") or phrase.endswith(
-                "day"
-            ):  # eod: today (a deadline, no start time)
-                return today, None
-            # eow: the last working day of this week (of next week once this week's are over)
-            workdays = sorted(ws.workdays)
-            monday = today - timedelta(days=today.weekday())
-            last = monday + timedelta(days=workdays[-1])
-            return (last if last >= today else last + timedelta(days=7)), None
-        return parse_when(text, today)
+        if (day := deadline_day(phrase, today, self._last_workday())) is not None:
+            return day, None
+        return parse_when(text, today, self._last_workday())
 
     def meeting_defaults(self, parsed: ParsedCapture) -> ParsedCapture:
         """Fill the day, start and duration a meeting capture left out (shown in the preview)."""
@@ -144,7 +136,7 @@ class CaptureService:
     def capture(self, text: str) -> CaptureResult:
         if not text.strip():
             raise ValidationError("nothing to capture")
-        parsed = parse_capture(text, self._clock.today())
+        parsed = parse_capture(text, self._clock.today(), self._last_workday())
         warnings: list[str] = []
         if parsed.kind == CaptureKind.CALL:
             return self._capture_call(parsed)

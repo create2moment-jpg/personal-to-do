@@ -20,7 +20,7 @@ from __future__ import annotations
 import contextlib
 import re
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, timedelta
 
 from ppos.domain.career import _STOP, stem
@@ -257,7 +257,7 @@ _MONTHS = {
     "oct": 10, "nov": 11, "dec": 12,
 }  # fmt: skip
 _WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
-_MON = "(?:" + "|".join(sorted(_MONTHS, key=len, reverse=True)) + r")\.?"
+_MON = "(?:" + "|".join(sorted(_MONTHS, key=len, reverse=True)) + r")(?![A-Za-z])\.?"
 _ORDW = "|".join(sorted([*_ORD_COMPOUND, *_ORD], key=len, reverse=True))
 _DAY = rf"(\d{{1,2}})(?:st|nd|rd|th)?|({_ORDW})"
 _DATE_ISO = re.compile(r"(?<!\d)(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?!\d)")
@@ -690,7 +690,7 @@ _MORE = re.compile(
 )
 _LESS = re.compile(
     r"\b(?:less|fewer|shorter|lower|smaller|under|below|behind|short of|faster|worse|decreas\w*|"
-    r"dropp?\w*|fell|down by|left|remaining|remain|to go)\b",
+    r"dropp?\w*|fell|down by|left|remaining|remain|to go|trail\w*|lagg?\w*)\b",
     re.I,
 )
 _DIFF = re.compile(
@@ -698,10 +698,27 @@ _DIFF = re.compile(
 )
 _SUM = re.compile(
     r"\b(?:total\w*|in all|altogether|together|combined|sum|overall|across|both|plus|"
-    r"adding up|add up|all in)\b",
+    r"adding up|add up|added up|adds up|amounts? to|came to|comes to|all in)\b",
     re.I,
 )
-_PCT_OF = re.compile(r"(?:%|percent)\s+of\b", re.I)
+_PCT_OF = re.compile(r"(?:%|percent)\s+of\b|\b(?:half|quarter)\s+of\b", re.I)
+_APPROX = re.compile(
+    r"\b(?:about|around|roughly|approximately|approx|nearly|almost|circa)\b|[≈~]", re.I
+)
+_AVG = re.compile(r"\b(?:averag\w*|mean|per|each|apiece)\b", re.I)
+_MINUS = re.compile(
+    r"\b(?:outside|excluding|except|without|minus|net of|not counting|apart from|other than|"
+    r"after (?:removing|subtracting)|not in)\b",
+    re.I,
+)
+_APART = re.compile(
+    r"\b(?:apart|between|later|earlier|before|after|since|gap|separat\w+|passed|elapsed|interval)\b",
+    re.I,
+)
+_END_CUE = re.compile(
+    r"\b(?:end\w*|finish\w*|until|till|wrap\w*|over by|done by|through)\b|\d\s*(?:to|–|-|—)\s*\d",
+    re.I,
+)
 _ALL = re.compile(r"\b(?:all|every|each|everything|none|entire|whole|of your|of the)\b", re.I)
 
 
@@ -712,6 +729,8 @@ class Q:
     value: float
     kind: str
     part: bool = False  # the "4" of "4h 30m": matches a claim, never feeds a derivation
+    label: str = ""  # a claim's own words for it ("half", "once"), quoted when it is not found
+    near: tuple[str, ...] = ()  # stems of the words beside it in the source, closest first
 
 
 @dataclass(frozen=True)
@@ -722,7 +741,7 @@ class Figures:
     percents: frozenset[float] = frozenset()
     quants: tuple[Q, ...] = ()
     groups: tuple[tuple[Q, ...], ...] = ()  # the quantities of each source sentence
-    relative: tuple[int, ...] = ()  # "3 days ago" etc., as days back (claims only)
+    relative: tuple[tuple[int, str], ...] = ()  # "3 days ago", "yesterday": days back, words
     has_unit_word: bool = False  # the text names minutes/hours somewhere
 
 
@@ -756,21 +775,75 @@ def _num(raw: str) -> float | None:
         return None
 
 
-def _scan(text: str, *, is_claim: bool) -> tuple[list[Q], list[int]]:
+_TOKEN = re.compile(r"\d+(?:[.,]\d+)?[A-Za-z%]*|[A-Za-z][A-Za-z0-9@+']*|[.,;:!?\x00]")
+_UNIT_TOKENS = frozenset(
+    {"min", "mins", "minute", "minutes", "h", "hr", "hrs", "hour", "hours", "day", "days",
+     "week", "weeks", "percent", "points", "point", "pts", "m", "x"}
+)  # fmt: skip
+_BOUNDARY = "\x00"
+_CONNECTIVES = frozenset(
+    {"against", "versus", "vs", "than", "over", "under", "from", "into", "between", "and", "or"}
+)  # between two quantities: they end a label
+
+
+def _near(text: str, start: int, end: int) -> tuple[str, ...]:
+    """Stems of the words that name the quantity at ``text[start:end]`` ("hybrid 0.73": hybrid),
+    the closest first: up to two content words before it (across a table's "|" but never across
+    punctuation or another number) and the one right after it."""
+    out: list[str] = []
+    for m in reversed(list(_TOKEN.finditer(text[max(0, start - 48) : start]))):
+        tok = m.group(0)
+        low = tok.lower()
+        if not tok[0].isalpha() or low in _STOPWORDS or low in _CONNECTIVES:
+            break
+        if low in _UNIT_TOKENS:
+            continue
+        out.append(_stem(low))
+        if len(out) == 2:
+            break
+    after = re.match(r"\s*([A-Za-z][A-Za-z0-9@+']*)", text[end : end + 40])
+    if after:
+        low = after.group(1).lower()
+        if low not in _STOPWORDS and low not in _UNIT_TOKENS:
+            out.append(_stem(low))
+    return tuple(x for x in dict.fromkeys(out) if x not in _LIGHT_STEMS)
+
+
+_ONCE_CONJ = r"(?!\s+(?:the|a|an|it|they|you|we|he|she|this|that|your|there|all|i|every)\b)"
+_OF_THE = r"(?:of|the|your|these|those|my|our)\b"
+_WORD_QUANT: tuple[tuple[re.Pattern[str], float, str, str], ...] = (
+    (re.compile(r"\btwice\b", re.I), 2, "count", "twice"),
+    (re.compile(r"\bthrice\b", re.I), 3, "count", "three times"),
+    (re.compile(rf"(?<!\bat )\bonce\b{_ONCE_CONJ}", re.I), 1, "count", "once"),
+    (re.compile(r"\b(?:a|one)\s+dozen\b", re.I), 12, "count", "a dozen"),
+    (re.compile(r"\ba\s+couple\s+of\b", re.I), 2, "count", "a couple of"),
+    (re.compile(r"\ba\s+pair\s+of\b", re.I), 2, "count", "a pair of"),
+    (re.compile(rf"\bhalf\s+(?={_OF_THE})", re.I), 50, "percent", "half"),
+    (re.compile(rf"\b(?:a\s+)?quarter\s+(?={_OF_THE})", re.I), 25, "percent", "a quarter"),
+)  # fmt: skip
+_DOZENS = re.compile(r"\b(\d+)\s+dozen\b", re.I)
+_YESTERDAY = re.compile(r"\byesterday\b", re.I)
+_TOMORROW = re.compile(r"\btomorrow\b", re.I)
+
+
+def _scan(text: str, *, is_claim: bool) -> tuple[list[Q], list[tuple[int, str]]]:
     """Quantities of ``text`` (dates and times already removed) and, for a claim, its
-    "N days ago" / "in N days" phrases as days back."""
+    "N days ago" / "in N days" / "yesterday" phrases as (days back, the claim's words)."""
     t = _HALF_HOUR.sub("30 minutes", text)
     t = _HOUR_AND_HALF.sub("90 minutes", t)
     t = _AN_HOUR.sub("60 minutes", t)
-    rel: list[int] = []
+    rel: list[tuple[int, str]] = []
     out: list[Q] = []
 
-    def take(rx: re.Pattern[str], make: Callable[[re.Match[str]], list[Q]]) -> None:
+    def take(
+        rx: re.Pattern[str], make: Callable[[re.Match[str], tuple[str, ...]], list[Q]]
+    ) -> None:
         nonlocal t
+        cur = t
 
         def repl(m: re.Match[str]) -> str:
-            out.extend(make(m))
-            return " "
+            out.extend(make(m, _near(cur, m.start(), m.end())))
+            return f" {_BOUNDARY} "
 
         t = rx.sub(repl, t)
 
@@ -779,32 +852,54 @@ def _scan(text: str, *, is_claim: bool) -> tuple[list[Q], list[int]]:
         def back(m: re.Match[str]) -> str:
             n, unit = (m.group(1), m.group(2)) if m.group(1) else (m.group(3), m.group(4))
             days = int(n) * (7 if unit.lower() == "week" else 1)
-            rel.append(days if m.group(1) else -days)
+            rel.append((days if m.group(1) else -days, m.group(0).strip()))
             return " "
 
         t = _RELATIVE.sub(back, t)
+        for rx, back_days in ((_YESTERDAY, 1), (_TOMORROW, -1)):
+            for m in rx.finditer(t):
+                rel.append((back_days, m.group(0).lower()))
+            t = rx.sub(" ", t)
 
-    def hm(m: re.Match[str]) -> list[Q]:
+        def word_quant(m: re.Match[str], value: float, kind: str, label: str) -> str:
+            out.append(Q(value, kind, label=label))
+            return " "
+
+        def dozens(m: re.Match[str]) -> str:
+            return word_quant(m, int(m.group(1)) * 12.0, "count", m.group(0))
+
+        t = _DOZENS.sub(dozens, t)
+        for rx, value, kind, label in _WORD_QUANT:
+
+            def sub(m: re.Match[str], v: float = value, k: str = kind, lb: str = label) -> str:
+                return word_quant(m, v, k, lb)
+
+            t = rx.sub(sub, t)
+
+    def hm(m: re.Match[str], near: tuple[str, ...]) -> list[Q]:
         hours = float(m.group(1) or m.group(3))
         mins = float(m.group(2) or m.group(4) or 0)
-        qs = [Q(round(hours * 60 + mins, 4), "minutes")]
+        qs = [Q(round(hours * 60 + mins, 4), "minutes", near=near)]
         if mins:
             qs += [Q(round(hours * 60, 4), "minutes", True), Q(mins, "minutes", True)]
         return qs
 
     take(_HM, hm)
-    take(_MIN, lambda m: [Q(float(m.group(1)), "minutes")])
+    take(_MIN, lambda m, nr: [Q(float(m.group(1)), "minutes", near=nr)])
     take(
         _DAYS,
-        lambda m: [Q(float(m.group(1)) * (7 if m.group(2).lower().startswith("w") else 1), "days")],
+        lambda m, nr: [
+            Q(float(m.group(1)) * (7 if m.group(2).lower().startswith("w") else 1), "days", near=nr)
+        ],
     )
-    take(_PERCENT, lambda m: [Q(float(m.group(1)), "percent")])
-    for raw in _NUM.findall(t):
+    take(_PERCENT, lambda m, nr: [Q(float(m.group(1)), "percent", near=nr)])
+    for m in _NUM.finditer(t):
+        raw = m.group(0)
         v = _num(raw)
         if v is None:
             continue
         year = float(v).is_integer() and _YEAR_LIKE.fullmatch(str(int(v))) and "," not in raw
-        out.append(Q(v, "year" if year else "count"))
+        out.append(Q(v, "year" if year else "count", near=_near(t, m.start(), m.end())))
     return out, rel
 
 
@@ -859,17 +954,241 @@ def _fmt(v: float, kind: str) -> str:
 class NumberCheck:
     missing: list[str]
     derived: list[str]  # the arithmetic of each accepted derived number, "125% − 100% = 25%"
+    problems: list[str] = field(default_factory=list)  # derived from other values than compared
 
 
 def _values(f: Figures, kind: str) -> list[float]:
     return [x.value for x in f.quants if x.kind == kind and not x.part]
 
 
-def _derive(q: Q, have: list[Figures], claim: str, claim_q: list[Q]) -> str | None:
-    """The arithmetic that gives ``q`` from the cited sources, or None. Needs a cue."""
+@dataclass(frozen=True)
+class Ctx:
+    """What a derivation may use besides the numbers: the claim's words in order, the cited
+    sources' titles, how many sources are cited, and whether the claim says "about"."""
+
+    order: tuple[str, ...]  # stems of the claim's words, in order
+    titles: tuple[frozenset[str], ...]  # stems of each cited source's title line
+    n_cited: int
+    approx: bool
+    sections: tuple[tuple[frozenset[str], int], ...] = ()  # (heading stems, items) of the sources
+    words: frozenset[str] = frozenset()  # every stem of the claim, filler words too
+    counted: frozenset[str] = frozenset()  # what the sources count ("2 meetings": meeting)
+    at: tuple[tuple[str, int], ...] = ()  # (stem, offset) of the claim's words
+    cue_at: int = -1  # offset of the first "more"/"less" word of the claim
+
+
+@dataclass(frozen=True)
+class Cand:
+    """One way a number could have been worked out: the larger operand and the smaller one."""
+
+    how: str
+    big: frozenset[str]  # stems naming the larger operand in its source
+    small: frozenset[str]
+    others: frozenset[str]  # stems naming the other numbers beside them
+    shown: str = ""  # "hybrid and bm25", for the message
+
+
+def _claim_positions(text: str, *, light: bool = True) -> tuple[tuple[str, int], ...]:
+    """(stem, offset) of each word of ``text`` (single letters too: "k = 60")."""
+    out: list[tuple[str, int]] = []
+    for m in re.finditer(r"[A-Za-z][A-Za-z0-9@+']*", text.replace("-", " ")):
+        lw = m.group(0).lower()
+        if lw in _STOPWORDS or lw in _NEGATIONS or lw in _UNIT_TOKENS or lw in _MONTHS:
+            continue
+        st = _stem(lw)
+        if st not in _LIGHT_STEMS or not light:
+            out.append((st, m.start()))
+    return tuple(out)
+
+
+def _claim_order(text: str, *, light: bool = True) -> tuple[str, ...]:
+    """Stems of the words of ``text`` in order."""
+    return tuple(st for st, _ in _claim_positions(text, light=light))
+
+
+def _title_stems(source: str) -> frozenset[str]:
+    lines = [ln.strip() for ln in source.splitlines() if ln.strip()]
+    return frozenset(_claim_order(lines[0])) if len(lines) > 1 else frozenset()
+
+
+def _judge(c: Cand, ctx: Ctx, more: bool, less: bool) -> str:
+    """ "ok", "operands" (the sentence names another value of the same table or sentence) or
+    "direction" (the larger one is said to be less, or the smaller one more)."""
+    words = set(ctx.order)
+    hits_big, hits_small = words & c.big, words & c.small
+    if words & (c.others - c.big - c.small):
+        return "operands"
+    if more == less or not (hits_big or hits_small):
+        return "ok"
+    first = {st: pos for st, pos in reversed(ctx.at)}  # first offset of each stem
+    big_at = min((first[w] for w in hits_big if w in first), default=None)
+    small_at = min((first[w] for w in hits_small if w in first), default=None)
+    if big_at is not None and small_at is not None:
+        subject_big = big_at < small_at
+    else:  # one side named: before the cue it is the subject, after it ("under the estimate")
+        named_at = big_at if big_at is not None else small_at
+        before_cue = named_at is not None and named_at < ctx.cue_at
+        subject_big = (big_at is not None) == before_cue
+    if (subject_big and less) or (not subject_big and more):
+        return "direction"
+    return "ok"
+
+
+def _near_ok(v: float, x: float, tol: float, ctx: Ctx) -> bool:
+    """Equal within ``tol``; with "about" in the claim, within 5% of the source's value."""
+    return abs(v - x) <= tol or (ctx.approx and abs(v - x) <= 0.05 * abs(x))
+
+
+def _sum_or_diff(
+    q: Q, have: list[Figures], claim: str, claim_q: list[Q], ctx: Ctx, cue: bool, summing: bool
+) -> list[Cand]:
+    """Sums and differences of two quantities of the same unit (``q``'s own)."""
+    v, kind = q.value, q.kind
+    tol = 0.5 if float(v).is_integer() else 0.0051
+    out: list[Cand] = []
+    listed = {x.value for x in claim_q if x is not q and x.kind in (kind, "count")}
+    if cue:  # a difference inside one source sentence ...
+        for f in have:
+            for g in f.groups:
+                vs = sorted({x.value for x in g if x.kind == kind and not x.part})
+                for a in vs:
+                    for b in vs:
+                        qa = next(x for x in g if x.value == a and x.kind == kind)
+                        qb = next(x for x in g if x.value == b and x.kind == kind)
+                        others = frozenset().union(
+                            *(
+                                frozenset(x.near[:1])
+                                for x in g
+                                if x not in (qa, qb) and x.value not in (a, b)
+                            )
+                        )
+                        if a > b and _near_ok(v, a - b, tol, ctx):
+                            how = f"{_fmt(a, kind)} − {_fmt(b, kind)} = {_fmt(v, kind)}"
+                            out.append(Cand(how, frozenset(qa.near), frozenset(qb.near), others))
+                        elif (
+                            kind == "count"
+                            and 0 < b < a <= 1.0001
+                            and _close(v, (a - b) * 100, 0.51)
+                        ):
+                            how = f"({a:g} − {b:g}) × 100 = {v:g} points"  # 0.73 − 0.62
+                            out.append(Cand(how, frozenset(qa.near), frozenset(qb.near), others))
+        # ... or between two sources: the claim names both (their titles, or the two numbers)
+        per = [[x for x in f.quants if x.kind == kind and not x.part] for f in have]
+        for i, qs_i in enumerate(per):
+            for j, qs_j in enumerate(per):
+                if i == j:
+                    continue
+                for qa in qs_i:
+                    for qb in qs_j:
+                        if qa.value > qb.value and _near_ok(v, qa.value - qb.value, tol, ctx):
+                            named = (qa.value in listed and qb.value in listed) or bool(
+                                ctx.titles[i] & set(ctx.order) and ctx.titles[j] & set(ctx.order)
+                            )
+                            if named:
+                                a_, b_ = _fmt(qa.value, kind), _fmt(qb.value, kind)
+                                how = f"{a_} − {b_} = {_fmt(v, kind)}"
+                                out.append(Cand(how, ctx.titles[i], ctx.titles[j], frozenset()))
+        # the same source, two segments, both numbers written in the claim
+        for f in have:
+            vals = sorted(set(_values(f, kind)))
+            for hi in vals:
+                for lo in vals:
+                    if hi > lo and hi in listed and lo in listed and _near_ok(v, hi - lo, tol, ctx):
+                        how = f"{_fmt(hi, kind)} − {_fmt(lo, kind)} = {_fmt(v, kind)}"
+                        out.append(Cand(how, frozenset(), frozenset(), frozenset()))
+    # a sum of two quantities of two different cited sources; or of one source when the claim
+    # itself lists both addends
+    per_source = [_values(f, kind) for f in have]
+    for i, vals_i in enumerate(per_source):
+        for j, vals_j in enumerate(per_source):
+            if j < i:
+                continue
+            for x_a in vals_i:
+                for x_b in vals_j:
+                    if j == i and not (x_a != x_b and x_a in listed and x_b in listed):
+                        continue
+                    if _near_ok(v, x_a + x_b, tol, ctx) and (
+                        j == i or summing or (x_a in listed and x_b in listed)
+                    ):
+                        how = f"{_fmt(x_a, kind)} + {_fmt(x_b, kind)} = {_fmt(x_a + x_b, kind)}"
+                        out.append(Cand(how, frozenset(), frozenset(), frozenset()))
+    return out
+
+
+def _average(q: Q, have: list[Figures], claim: str, ctx: Ctx) -> str | None:
+    """A mean of the sources' values ("averaged 52.5 minutes") or a total per item."""
+    if not _AVG.search(claim):
+        return None
+    v, kind = q.value, q.kind
+    tol = 0.5 if float(v).is_integer() else 0.0051
+    per = [sorted(set(_values(f, kind))) for f in have]
+    singles = [xs[0] for xs in per if len(xs) == 1]
+    if len(singles) == len(per) and len(per) >= 2:
+        mean = sum(singles) / len(singles)
+        if _near_ok(v, mean, tol, ctx):
+            parts = " + ".join(_fmt(x, kind) for x in singles)
+            return f"({parts}) ÷ {len(singles)} = {_fmt(mean, kind)}"
+    for i, xs in enumerate(per):
+        for j, ys in enumerate(per):
+            if j <= i:
+                continue
+            for a in xs:
+                for b in ys:
+                    if _near_ok(v, (a + b) / 2, tol, ctx):
+                        return f"({_fmt(a, kind)} + {_fmt(b, kind)}) ÷ 2 = {_fmt(v, kind)}"
+    counts = sorted({x for f in have for x in _values(f, "count") if x >= 2})
+    totals = sorted({x for f in have for x in _values(f, kind)})
+    for tot in totals:
+        for n in counts:
+            if _near_ok(v, tot / n, tol, ctx):
+                return f"{_fmt(tot, kind)} ÷ {n:g} = {_fmt(tot / n, kind)}"
+    return None
+
+
+def _days_apart(q: Q, have: list[Figures], claim: str) -> str | None:
+    """ "Three days apart, 30 November and 3 December": the days between two dates."""
+    if q.kind != "days" or not _APART.search(claim):
+        return None
+    found = sorted({(y, mo, d) for f in have for dt in f.dates for y, mo, d in dt if y})
+    for i, (y1, m1, d1) in enumerate(found):
+        for y2, m2, d2 in found[i + 1 :]:
+            try:
+                gap = abs((date(y2, m2, d2) - date(y1, m1, d1)).days)
+            except ValueError:
+                continue
+            if gap == round(q.value):
+                return f"{d1:02d}/{m1:02d} → {d2:02d}/{m2:02d} = {gap} days"
+    return None
+
+
+def _counted(q: Q, ctx: Ctx, claim: str) -> str | None:
+    """ "Only one task is blocked [3]", "both meetings": a count that equals what is cited, or
+    the items of a list the sources hold under a heading the claim names."""
+    if q.kind != "count" or not float(q.value).is_integer() or q.value < 1:
+        return None
+    n = int(q.value)
+    if ctx.counted & ctx.words:
+        return None  # the sources state a count of this very thing: it must match that
+    if n == ctx.n_cited:
+        return f"counted {n} cited source{'s' if n != 1 else ''}"
+    for heading, items in ctx.sections:
+        if items == n and heading & ctx.words:
+            return f"counted {n} listed items"
+    return None
+
+
+def _derive(
+    q: Q, have: list[Figures], claim: str, claim_q: list[Q], ctx: Ctx
+) -> tuple[str | None, str | None]:
+    """(the arithmetic that gives ``q`` from the cited sources, why it was refused).
+
+    Needs a cue in the sentence ("more than", "in total", "per"); then the operands must be
+    the values the sentence compares: if it names another value of the same table or sentence,
+    or says it the other way round ("less" for the larger one), the number is refused.
+    """
     more, less = bool(_MORE.search(claim)), bool(_LESS.search(claim))
     diff, summing = bool(_DIFF.search(claim)), bool(_SUM.search(claim))
-    cue = more or less or diff
+    cue = more or less or diff or bool(_MINUS.search(claim))
     v, kind = q.value, q.kind
     tol = 0.5 if float(v).is_integer() else 0.051
 
@@ -877,9 +1196,10 @@ def _derive(q: Q, have: list[Figures], claim: str, claim_q: list[Q]) -> str | No
         pcts = {x for f in have for x in _values(f, "percent")}
         for x in sorted(pcts):
             if (more or diff) and x > 100 and _close(v, x - 100):
-                return f"{_fmt(x, 'percent')} − 100% = {_fmt(v, 'percent')}"
+                return f"{_fmt(x, 'percent')} − 100% = {_fmt(v, 'percent')}", None
             if (less or diff) and x < 100 and _close(v, 100 - x):
-                return f"100% − {_fmt(x, 'percent')} = {_fmt(v, 'percent')}"
+                return f"100% − {_fmt(x, 'percent')} = {_fmt(v, 'percent')}", None
+        cands: list[Cand] = []
         if cue:
             for f in have:
                 for g in f.groups:
@@ -887,64 +1207,87 @@ def _derive(q: Q, have: list[Figures], claim: str, claim_q: list[Q]) -> str | No
                     for a in ps:
                         for b in ps:
                             if a > b and _close(v, a - b):
-                                return (
-                                    f"{_fmt(a, 'percent')} − {_fmt(b, 'percent')} = "
-                                    f"{_fmt(v, 'percent')}"
+                                pa, pb, pv = (
+                                    _fmt(a, "percent"),
+                                    _fmt(b, "percent"),
+                                    _fmt(v, "percent"),
                                 )
+                                how = f"{pa} − {pb} = {pv}"
+                                cands.append(Cand(how, frozenset(), frozenset(), frozenset()))
         for f in have:
             for g in f.groups:
-                cs = sorted({x.value for x in g if x.kind == "count" and x.value > 0})
-                for a in cs:
-                    for b in cs:
+                cs = [x for x in g if x.kind in ("count", "minutes") and x.value > 0 and not x.part]
+                for qa in cs:
+                    for qb in cs:
+                        a, b = qa.value, qb.value
                         if a == b:
                             continue
-                        if more and a > b and abs((a / b - 1) * 100 - v) <= tol:
-                            return f"{a:g} ÷ {b:g} − 1 ≈ {_fmt(v, 'percent')}"
-                        if less and a < b and abs((1 - a / b) * 100 - v) <= tol:
-                            return f"1 − {a:g} ÷ {b:g} ≈ {_fmt(v, 'percent')}"
-                        if _PCT_OF.search(claim) and abs(a / b * 100 - v) <= tol:
-                            return f"{a:g} ÷ {b:g} ≈ {_fmt(v, 'percent')}"
+                        others = frozenset().union(
+                            *(frozenset(x.near[:1]) for x in cs if x not in (qa, qb))
+                        )
+                        how = ""
+                        if qa.kind != qb.kind:
+                            continue
+                        if more and a > b and _near_ok(v, (a / b - 1) * 100, tol, ctx):
+                            how = f"{a:g} ÷ {b:g} − 1 ≈ {_fmt(v, 'percent')}"
+                        elif less and a < b and _near_ok(v, (1 - a / b) * 100, tol, ctx):
+                            how = f"1 − {a:g} ÷ {b:g} ≈ {_fmt(v, 'percent')}"
+                        elif _PCT_OF.search(claim) and _near_ok(v, a / b * 100, tol, ctx):
+                            how = f"{a:g} ÷ {b:g} ≈ {_fmt(v, 'percent')}"
+                        if how:
+                            big, small = (qa, qb) if qa.value > qb.value else (qb, qa)
+                            cands.append(
+                                Cand(how, frozenset(big.near), frozenset(small.near), others)
+                            )
+        if cands:
+            return _pick(cands, ctx, more, less)
         if v in (0.0, 100.0) and _ALL.search(claim):
-            return f"all or none of them = {_fmt(v, 'percent')}"
-        return None
+            return f"all or none of them = {_fmt(v, 'percent')}", None
+        return None, None
 
     if kind not in ("minutes", "days", "count"):
-        return None
-    per_source = [_values(f, kind) for f in have]
-    if cue:  # a difference of two quantities of the same unit in one source sentence
-        for f in have:
-            for g in f.groups:
-                vs = sorted({x.value for x in g if x.kind == kind and not x.part})
-                for a in vs:
-                    for b in vs:
-                        if a > b and _close(v, a - b):
-                            return f"{_fmt(a, kind)} − {_fmt(b, kind)} = {_fmt(v, kind)}"
-                        if (
-                            kind == "count"
-                            and 0 < b < a <= 1.0001
-                            and _close(v, (a - b) * 100, 0.51)
-                        ):
-                            return f"({a:g} − {b:g}) × 100 = {v:g} points"  # 0.73 − 0.62
-    # a sum of two quantities of two different cited sources; or of one source when the claim
-    # itself lists both addends
-    listed = {x.value for x in claim_q if x is not q and x.kind in (kind, "count")}
-    for i, xs in enumerate(per_source):
-        for j, ys in enumerate(per_source):
-            if j < i:
-                continue
-            for a in xs:
-                for b in ys:
-                    if j == i and not (a != b and a in listed and b in listed):
-                        continue
-                    if _close(v, a + b) and (j == i or summing or (a in listed and b in listed)):
-                        return f"{_fmt(a, kind)} + {_fmt(b, kind)} = {_fmt(v, kind)}"
-    return None
+        return None, None
+    why: str | None = None
+    cands = _sum_or_diff(q, have, claim, claim_q, ctx, cue, summing)
+    if cands:
+        picked, why = _pick(cands, ctx, more, less)
+        if picked:
+            return picked, None
+    avg = _average(q, have, claim, ctx)
+    if avg:
+        return avg, None
+    gap = _days_apart(q, have, claim)
+    if gap:
+        return gap, None
+    counted = _counted(q, ctx, claim)
+    if counted:
+        return counted, None
+    return None, why
 
 
-def _direct(q: Q, have: list[Figures], claim_has_unit: bool) -> bool:
-    """Does a cited source state this quantity, in the same unit?"""
+def _pick(cands: list[Cand], ctx: Ctx, more: bool, less: bool) -> tuple[str | None, str | None]:
+    refused: list[str] = []
+    for c in cands:
+        verdict = _judge(c, ctx, more, less)
+        if verdict == "ok":
+            return c.how, None
+        refused.append(f"{c.how} ({verdict})")
+    first = cands[0]
+    if _judge(first, ctx, more, less) == "direction":
+        return None, f"{first.how} — the sentence says it the other way round"
+    return None, f"{first.how} compares other values than the sentence names"
+
+
+def _direct(q: Q, have: list[Figures], claim_has_unit: bool, approx: bool = False) -> bool:
+    """Does a cited source state this quantity, in the same unit? With "about" in the claim,
+    a value within 5% of one the source states counts."""
     qs = [x for f in have for x in f.quants]
     if any(x.kind == q.kind and _close(q.value, x.value) for x in qs):
+        return True
+    if approx and any(
+        x.kind == q.kind and not x.part and abs(q.value - x.value) <= 0.05 * abs(x.value)
+        for x in qs
+    ):
         return True
     if q.kind == "percent":  # 73% from 0.73 is a change of unit, not arithmetic
         return any(_close(q.value, x.value * 100) for x in qs if x.kind == "count")
@@ -954,7 +1297,12 @@ def _direct(q: Q, have: list[Figures], claim_has_unit: bool) -> bool:
         if any(_close(q.value, x.value) for x in qs if x.kind == "year"):
             return True  # an id such as INFRA-2291 that looks like a year in the source
         # "45 for Index sharding and 60 for ...": a bare number in a sentence about minutes
-        return claim_has_unit and any(_close(q.value, x.value) for x in qs if x.kind == "minutes")
+        # ("14.5 hours of the 189": the second is hours too)
+        return claim_has_unit and any(
+            _close(q.value, x.value) or _close(q.value, x.value / 60)
+            for x in qs
+            if x.kind == "minutes" and not x.part
+        )
     if q.kind == "year":
         if any(_close(q.value, x.value) for x in qs if x.kind == "count"):
             return True
@@ -1002,6 +1350,39 @@ def _weekday_mismatches(claim: str, have: list[Figures], today: date | None) -> 
     return bad
 
 
+def _section_counts(texts: list[str]) -> tuple[tuple[frozenset[str], int], ...]:
+    """Lists the sources hold under a heading: ("decisions", 2) for "## Decisions - A - B"."""
+    out: list[tuple[frozenset[str], int]] = []
+    for text in texts:
+        for part in re.split(r"(?:^|\s)#{1,6}\s+", text):
+            m = re.match(r"([A-Za-z][A-Za-z ]{1,30}?)\s+-\s+(.*)", part.strip(), re.S)
+            if m:
+                items = [i for i in re.split(r"\s+-\s+", m.group(2)) if i.strip()]
+                out.append((frozenset(_claim_order(m.group(1), light=False)), len(items)))
+    return tuple(out)
+
+
+def _end_times(tm: frozenset[int], cited_texts: list[str], plain: str) -> str | None:
+    """A time that is a start plus a length in the same source sentence ("16:00, 30 min": 16:30)
+    — accepted only where the sentence is about when something ended."""
+    if not _END_CUE.search(plain):
+        return None
+    for text in cited_texts:
+        for seg in split_segments(text):
+            f = figures(seg.text, with_groups=False, derive=False)
+            mins = sorted({x.value for x in f.quants if x.kind == "minutes" and not x.part})
+            for start in f.times:
+                for st in start:
+                    for length in mins:
+                        end = (st + int(length)) % (24 * 60)
+                        if end in tm:
+                            return (
+                                f"{st // 60:02d}:{st % 60:02d} + {_fmt(length, 'minutes')} = "
+                                f"{end // 60:02d}:{end % 60:02d}"
+                            )
+    return None
+
+
 def check_numbers(
     claim: str, cited_texts: list[str], extra: str = "", today: date | None = None
 ) -> NumberCheck:
@@ -1009,39 +1390,69 @@ def check_numbers(
     arithmetic behind each derived number that was accepted."""
     plain = strip_cites(claim)
     want = figures(plain, is_claim=True)
-    have = [figures(t) for t in [*cited_texts, extra] if t]
+    texts = [t for t in [*cited_texts, extra] if t]
+    have = [figures(t) for t in texts]
+    cue_m = _MORE.search(plain) or _LESS.search(plain)
+    ctx = Ctx(
+        _claim_order(plain),
+        tuple(_title_stems(t) for t in texts),
+        len([t for t in cited_texts if t]),
+        bool(_APPROX.search(plain)),
+        _section_counts(texts),
+        frozenset(_claim_order(plain, light=False)),
+        frozenset(
+            _stem(_stem(w.lower()))
+            for t in texts
+            for _, w in re.findall(r"\b(\d{1,3})\s+([A-Za-z]{3,})", t)
+            if w.lower() not in _UNIT_TOKENS and w.lower() not in _MONTHS
+        ),
+        _claim_positions(plain),
+        cue_m.start() if cue_m else -1,
+    )
     missing: list[str] = []
     derived: list[str] = []
+    problems: list[str] = []
     have_dates = [d for f in have for d in f.dates]
     for d in want.dates:
         if not _date_matches(d, have_dates):
             y, mo, dy = sorted(d, key=lambda x: (x[0] is None, x))[0]
             missing.append(f"{dy:02d}/{mo:02d}" + (f"/{y}" if y else ""))
     for tm in want.times:
-        if not any(tm & h for f in have for h in f.times):
+        if any(tm & h for f in have for h in f.times):
+            continue
+        ended = _end_times(tm, texts, plain)
+        if ended:
+            derived.append(ended)
+        else:
             m = min(tm)
             missing.append(f"{m // 60:02d}:{m % 60:02d}")
-    for back in want.relative:  # "3 days ago": resolve against today, compare with the dates
-        label = f"{abs(back)} days {'ago' if back > 0 else 'from now'}"
+    for back, words in want.relative:  # "3 days ago": resolve against today, compare with dates
         if today is None:
-            missing.append(label)
-            continue
+            if "ago" in words or "from now" in words or words[0].isdigit():
+                missing.append(words)  # "3 days ago" with no calendar to compare it to
+            continue  # "yesterday": without today's date there is nothing to check it against
         target = today - timedelta(days=back)
         key: Date = frozenset({(target.year, target.month, target.day)})
         hit = _date_matches(key, list(want.dates) or have_dates)
         if not hit:
-            missing.append(label)
+            missing.append(words)
     missing += _weekday_mismatches(plain, have, today)
     claim_q = [x for x in want.quants if not x.part]
     for q in sorted(claim_q, key=lambda x: (x.kind, x.value)):
-        if _direct(q, have, want.has_unit_word):
+        if _direct(q, have, want.has_unit_word, ctx.approx):
             continue
-        how = _derive(q, have, plain, claim_q)
+        how, why = _derive(q, have, plain, claim_q, ctx)
         if how:
             derived.append(how)
+        elif why:
+            problems.append(f"{q.label or _fmt(q.value, q.kind)}: {why}")
         else:
-            missing.append(_fmt(q.value, q.kind) if q.kind != "count" else f"{q.value:g}")
-    return NumberCheck(list(dict.fromkeys(missing)), list(dict.fromkeys(derived)))
+            missing.append(
+                q.label or (_fmt(q.value, q.kind) if q.kind != "count" else f"{q.value:g}")
+            )
+    return NumberCheck(
+        list(dict.fromkeys(missing)), list(dict.fromkeys(derived)), list(dict.fromkeys(problems))
+    )
 
 
 def missing_numbers(
@@ -1139,16 +1550,14 @@ def verify(
     best_i, best_t, _ = max(ranked, key=lambda x: x[2], default=(-1, "", 0.0))
     checked = check_numbers(claim, cited_texts, context, today)
     derived = tuple(checked.derived)
-    if checked.missing:
-        label = "Number" if len(checked.missing) == 1 else "Numbers"
-        return Verdict(
-            False,
-            f"{label} not found in the source: {', '.join(checked.missing)}",
-            best_t,
-            best_i,
-            evidence,
-            derived,
-        )
+    if checked.missing or checked.problems:
+        reasons: list[str] = []
+        if checked.missing:
+            label = "Number" if len(checked.missing) == 1 else "Numbers"
+            reasons.append(f"{label} not found in the source: {', '.join(checked.missing)}")
+        if checked.problems:
+            reasons.append("Worked out from other values — check: " + "; ".join(checked.problems))
+        return Verdict(False, ". ".join(reasons), best_t, best_i, evidence, derived)
     return Verdict(True, "", best_t, best_i, evidence, derived)
 
 

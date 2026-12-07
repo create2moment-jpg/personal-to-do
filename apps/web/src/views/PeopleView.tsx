@@ -173,12 +173,31 @@ function PersonPage({ id }: { id: string }) {
         onClose={() => setDeleting(false)}
         onConfirm={async () => {
           try {
-            await api.deletePerson(id);
+            const { undo } = await api.deletePerson(id);
             setDeleting(false);
-            void qc.invalidateQueries({ queryKey: ["people-overview"] });
-            void qc.invalidateQueries({ queryKey: ["people"] });
-            void qc.invalidateQueries({ queryKey: ["insights"] });
-            toast.success(`Deleted ${p.name}`);
+            const refresh = () => {
+              void qc.invalidateQueries({ queryKey: ["people-overview"] });
+              void qc.invalidateQueries({ queryKey: ["people"] });
+              void qc.invalidateQueries({ queryKey: ["insights"] });
+              void qc.invalidateQueries({ queryKey: ["meetings"] });
+              void qc.invalidateQueries({ queryKey: ["series"] });
+              void qc.invalidateQueries({ queryKey: ["person", id] });
+            };
+            refresh();
+            toast.success(`Deleted ${p.name}`, {
+              description: "Their talking points and meeting links go with them.",
+              action: {
+                label: "Undo",
+                onClick: () =>
+                  void api
+                    .undoDeletePerson(undo)
+                    .then(() => {
+                      refresh();
+                      toast.success(`${p.name} is back`, { description: "With their talking points and meeting links." });
+                    })
+                    .catch((e: Error) => toast.error(e.message)),
+              },
+            });
             ui.navigate("people");
             qc.removeQueries({ queryKey: ["person", id] }); // an old link must ask the server, not show the cached page
           } catch (e) {

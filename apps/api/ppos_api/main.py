@@ -18,7 +18,11 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from ppos import __version__
 from ppos.ai.provider import AIOutputError, AIUnavailableError
 from ppos.bootstrap import Container, build_container
-from ppos.infrastructure.backup import recover_interrupted_restore, restore_notice
+from ppos.infrastructure.backup import (
+    auto_backup_problem,
+    recover_interrupted_restore,
+    restore_notice,
+)
 from ppos.infrastructure.config import Settings
 from ppos.infrastructure.db import connect
 from ppos.infrastructure.migrations import current_version
@@ -204,6 +208,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             },
             restore_epoch=maintenance.epoch,
             restore_notice=(restore_notice(settings) or {}).get("message"),
+            backup_problem=(auto_backup_problem() or {}).get("message"),
         )
 
     app.include_router(tasks.router)
