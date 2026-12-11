@@ -1,0 +1,7 @@
+#context: source=meeting-log today=2026-12-11 weekday=Friday tz_offset=+01:00 first_row=1
+12 Nov, 14:00-14:45 - Design review (Priya Sharma, Sam Lee)
+- API shape agreed
+- [ ] Priya to send the draft by Friday
+
+20 Nov 10:00, 1h - Quarterly planning (Sam Lee)
+Decided to move the launch to January.

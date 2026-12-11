@@ -17,6 +17,7 @@ COPY packages/ packages/
 COPY apps/api/ apps/api/
 COPY migrations/ migrations/
 COPY prompts/ prompts/
+COPY schemas/ schemas/
 # Locked, hash-checked dependencies first; then the app itself without resolving anything.
 RUN pip install --no-cache-dir --require-hashes -r requirements.lock \
  && pip install --no-cache-dir --no-deps -e .

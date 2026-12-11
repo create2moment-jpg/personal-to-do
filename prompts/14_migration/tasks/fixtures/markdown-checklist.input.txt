@@ -1,0 +1,8 @@
+#context: source=markdown today=2026-12-11 weekday=Friday first_row=1 (every line of the file is numbered)
+## Garden
+- [ ] Order seeds
+- [x] Buy gloves
+  - [ ] Size M
+- [ ] Prune roses (due 2026-12-24)
+## Errands
+- [ ] Post parcel @tomorrow

@@ -1,0 +1,6 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://personal-os.local/prompts/14_migration/output.schema.json",
+  "description": "The output of this prompt is a ppos-import document; the one schema for all of them is schemas/import.v1.json (check a file with `ppos import FILE`).",
+  "$ref": "../../../schemas/import.v1.json"
+}

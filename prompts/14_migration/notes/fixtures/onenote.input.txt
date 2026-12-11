@@ -1,0 +1,18 @@
+#context: source=onenote today=2026-12-11 weekday=Friday first_row=1
+Notebook: Work   Section: Ideas
+Title: Faster onboarding
+Created: Tuesday, 3 November 2026 9:41
+
+Idea: a checklist for the first week.
+ - laptop ready on day 1
+ - buddy assigned
+ - 30 minute intro with each team
+
+Open question: who owns the checklist?
+==========
+Notebook: Work   Section: Ideas
+Title: Reading list
+Created: Monday, 9 November 2026 20:05
+
+Designing Data-Intensive Applications (started)
+Team Topologies

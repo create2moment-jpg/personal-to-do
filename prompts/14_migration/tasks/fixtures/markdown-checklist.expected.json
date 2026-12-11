@@ -1,0 +1,46 @@
+{
+  "format": "ppos-import",
+  "version": 1,
+  "source": "markdown",
+  "projects": [
+    {
+      "ref": "Garden",
+      "name": "Garden"
+    },
+    {
+      "ref": "Errands",
+      "name": "Errands"
+    }
+  ],
+  "tasks": [
+    {
+      "ref": "2",
+      "title": "Order seeds",
+      "project": "Garden"
+    },
+    {
+      "ref": "3",
+      "title": "Buy gloves",
+      "project": "Garden",
+      "status": "done",
+      "subtasks": [
+        {
+          "title": "Size M"
+        }
+      ]
+    },
+    {
+      "ref": "5",
+      "title": "Prune roses",
+      "project": "Garden",
+      "due_date": "2026-12-24"
+    },
+    {
+      "ref": "7",
+      "title": "Post parcel",
+      "project": "Errands",
+      "status": "planned",
+      "scheduled_date": "2026-12-12"
+    }
+  ]
+}

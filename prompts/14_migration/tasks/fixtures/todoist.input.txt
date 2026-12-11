@@ -1,0 +1,7 @@
+#context: source=todoist today=2026-12-11 weekday=Friday first_row=1 file=Home.csv (project name = file name)
+TYPE,CONTENT,DESCRIPTION,PRIORITY,INDENT,AUTHOR,RESPONSIBLE,DATE,DATE_LANG,TIMEZONE,DURATION,DURATION_UNIT,DEADLINE,DEADLINE_LANG
+section,Kitchen,,4,1,,,,,,,,,
+task,Buy descaler,For the kettle,1,1,Pat (1),,2026-12-14,en,,30,minute,,
+task,Check the fridge seal,,4,2,Pat (1),,,,,,,,
+task,Water the herbs,,3,1,Pat (1),,every monday,en,,,,,
+task,Renew car insurance,Policy is in the drawer,2,1,Pat (1),,,,,,,2026-12-31,en

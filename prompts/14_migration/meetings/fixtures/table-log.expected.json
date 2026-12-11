@@ -1,0 +1,38 @@
+{
+  "format": "ppos-import",
+  "version": 1,
+  "source": "teams-notes",
+  "people": [
+    {
+      "ref": "Alex Example",
+      "name": "Alex Example"
+    },
+    {
+      "ref": "Dana Fox",
+      "name": "Dana Fox"
+    }
+  ],
+  "meetings": [
+    {
+      "ref": "1",
+      "title": "1:1 with Alex",
+      "start": "2026-12-02T09:00:00+01:00",
+      "minutes": 30,
+      "attendees": [
+        "Alex Example"
+      ],
+      "notes": "Start time not in the source (09:00 assumed)\nTalked about the move."
+    },
+    {
+      "ref": "2",
+      "title": "Call with the bank",
+      "start": "2026-12-04T09:00:00+01:00",
+      "minutes": 30,
+      "kind": "call",
+      "attendees": [
+        "Dana Fox"
+      ],
+      "notes": "Start time not in the source (09:00 assumed)\nLength not in the source (30 minutes assumed)\nRate is fixed until 2028."
+    }
+  ]
+}

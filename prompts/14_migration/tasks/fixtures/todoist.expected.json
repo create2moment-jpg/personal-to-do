@@ -1,0 +1,46 @@
+{
+  "format": "ppos-import",
+  "version": 1,
+  "source": "todoist",
+  "projects": [
+    {
+      "ref": "Home",
+      "name": "Home"
+    }
+  ],
+  "tasks": [
+    {
+      "ref": "2",
+      "title": "Buy descaler",
+      "project": "Home",
+      "status": "planned",
+      "scheduled_date": "2026-12-14",
+      "priority": 1,
+      "estimate_minutes": 30,
+      "notes": "For the kettle\nSection: Kitchen",
+      "subtasks": [
+        {
+          "title": "Check the fridge seal"
+        }
+      ]
+    },
+    {
+      "ref": "4",
+      "title": "Water the herbs",
+      "project": "Home",
+      "status": "planned",
+      "scheduled_date": "2026-12-14",
+      "priority": 3,
+      "repeat": "every mon",
+      "notes": "Section: Kitchen"
+    },
+    {
+      "ref": "5",
+      "title": "Renew car insurance",
+      "project": "Home",
+      "priority": 2,
+      "due_date": "2026-12-31",
+      "notes": "Policy is in the drawer\nSection: Kitchen"
+    }
+  ]
+}

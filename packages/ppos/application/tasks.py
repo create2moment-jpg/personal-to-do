@@ -108,8 +108,11 @@ class TaskService:
         *,
         status: TaskStatus = TaskStatus.BACKLOG,
         scheduled_date: date | None = None,
+        completed_at: datetime | None = None,
         **fields: Any,
     ) -> Task:
+        """``completed_at`` only matters for a task created as done (an import keeps the day it
+        was really finished); otherwise a done task counts as finished now."""
         unknown = set(fields) - TASK_EDITABLE_FIELDS
         if unknown:
             raise ValidationError(f"unknown task fields: {sorted(unknown)}")
@@ -135,7 +138,7 @@ class TaskService:
                 updated_at=now,
                 status=status,
                 scheduled_date=scheduled_date,
-                completed_at=now if status == TaskStatus.DONE else None,
+                completed_at=(completed_at or now) if status == TaskStatus.DONE else None,
                 **fields,
             )
             uow.tasks.add(task)

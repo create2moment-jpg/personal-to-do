@@ -1,0 +1,5 @@
+#context: source=teams-notes today=2026-12-11 weekday=Friday tz_offset=+01:00 first_row=1
+| Date | Meeting | With | Length | Notes |
+|------|---------|------|--------|-------|
+| 2026-12-02 | 1:1 with Alex | Alex Example | 30 min | Talked about the move. |
+| 2026-12-04 | Call with the bank | Dana Fox | | Rate is fixed until 2028. |

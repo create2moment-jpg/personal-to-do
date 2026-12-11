@@ -1,0 +1,77 @@
+#context: source=trello today=2026-12-11 weekday=Friday first_row=1
+{
+ "id": "b1",
+ "name": "Home board",
+ "lists": [
+  {
+   "id": "l1",
+   "name": "To Do"
+  },
+  {
+   "id": "l2",
+   "name": "Doing"
+  },
+  {
+   "id": "l3",
+   "name": "Waiting"
+  },
+  {
+   "id": "l4",
+   "name": "Done"
+  }
+ ],
+ "cards": [
+  {
+   "id": "c1",
+   "name": "Paint the fence",
+   "desc": "Two coats.",
+   "idList": "l2",
+   "due": "2026-12-19T12:00:00.000Z",
+   "dueComplete": false,
+   "labels": [
+    {
+     "name": "outdoor",
+     "color": "green"
+    }
+   ],
+   "idChecklists": [
+    "k1"
+   ],
+   "url": "https://trello.example/c/aaa"
+  },
+  {
+   "id": "c2",
+   "name": "Call the plumber",
+   "desc": "",
+   "idList": "l3",
+   "due": null,
+   "labels": []
+  },
+  {
+   "id": "c3",
+   "name": "Order paint",
+   "desc": "",
+   "idList": "l4",
+   "due": null,
+   "labels": [],
+   "dateLastActivity": "2026-12-03T10:00:00.000Z"
+  }
+ ],
+ "checklists": [
+  {
+   "id": "k1",
+   "idCard": "c1",
+   "name": "Steps",
+   "checkItems": [
+    {
+     "name": "Sand it",
+     "state": "complete"
+    },
+    {
+     "name": "Prime it",
+     "state": "incomplete"
+    }
+   ]
+  }
+ ]
+}

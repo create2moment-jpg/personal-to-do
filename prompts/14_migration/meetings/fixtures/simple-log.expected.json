@@ -1,0 +1,38 @@
+{
+  "format": "ppos-import",
+  "version": 1,
+  "source": "meeting-log",
+  "people": [
+    {
+      "ref": "Priya Sharma",
+      "name": "Priya Sharma"
+    },
+    {
+      "ref": "Sam Lee",
+      "name": "Sam Lee"
+    }
+  ],
+  "meetings": [
+    {
+      "ref": "1",
+      "title": "Design review",
+      "start": "2026-11-12T14:00:00+01:00",
+      "minutes": 45,
+      "attendees": [
+        "Priya Sharma",
+        "Sam Lee"
+      ],
+      "notes": "- API shape agreed\n- [ ] Priya to send the draft by Friday"
+    },
+    {
+      "ref": "2",
+      "title": "Quarterly planning",
+      "start": "2026-11-20T10:00:00+01:00",
+      "minutes": 60,
+      "attendees": [
+        "Sam Lee"
+      ],
+      "notes": "Decided to move the launch to January."
+    }
+  ]
+}

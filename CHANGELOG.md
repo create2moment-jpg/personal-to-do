@@ -6,6 +6,18 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added
+- **Import from other tools.** `ppos import FILE… [--apply]` reads files in the new `ppos-import` format
+  (`schemas/import.v1.json`; `--schema`, `--example`): projects, people, tasks (status, dates, start time, priority,
+  estimate, tags, repeat, subtasks, dependencies, completion day), notes and meetings. The default is a dry run that
+  validates the files and prints counts, matched vs created projects and people, items already imported, and every
+  problem with its path. `--apply` refuses on problems or pending migrations, writes a verified backup, creates everything
+  through the application services (audited, never changing or deleting existing items) and records `source + section +
+  ref` in `<data dir>/import/ledger.json` so reruns and overlapping files import nothing twice. `TaskService.create`
+  takes an optional `completed_at` for tasks created as done. Prompts for a coding agent (primary path) and for a local
+  LLM (tasks, notes, meetings; small-model variant; synthetic fixtures) are in `prompts/14_migration/`; guide in
+  `docs/importing.md`. No migration.
+
 ### Security (NM3: the device cookie could be replayed from another local port)
 - **Bind secret.** The device cookie goes to every port on `127.0.0.1`, so another local server could capture it and replay
   it. Pairing now also makes a per-browser **bind secret**: handed to the page in the URL fragment of the pairing redirect

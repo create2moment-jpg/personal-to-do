@@ -465,6 +465,12 @@ def cmd_uninstall(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_import(args: argparse.Namespace) -> int:
+    from ppos.cli_import import cmd_import as run
+
+    return run(args)
+
+
 def cmd_token(args: argparse.Namespace) -> int:
     """Print the API token for scripts: curl -H "Authorization: Bearer $(ppos token)" …"""
     settings = _settings(args)
@@ -558,6 +564,16 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--host", help="address the server listens on (default from settings)")
     p.add_argument("--port", type=int, help="port (default from settings)")
     p.set_defaults(func=cmd_pair)
+
+    p = sub.add_parser(
+        "import",
+        help="check (dry run) or --apply files in the ppos-import format from another tool",
+    )
+    p.add_argument("files", nargs="*", metavar="FILE", help="import-01.json ... (one batch)")
+    p.add_argument("--apply", action="store_true", help="really import (default: only check)")
+    p.add_argument("--schema", action="store_true", help="print the JSON Schema of the format")
+    p.add_argument("--example", action="store_true", help="print a small example file")
+    p.set_defaults(func=cmd_import)
     return parser
 
 

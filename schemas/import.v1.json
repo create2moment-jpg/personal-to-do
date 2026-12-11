@@ -1,0 +1,146 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://personal-os.local/schemas/import.v1.json",
+  "title": "Personal OS import file, version 1",
+  "description": "What `ppos import` reads: projects, people, tasks, notes and meetings moved over from another tool. `ref` is the item's id in the old tool (any string); other items point at it by ref.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "version", "source"],
+  "properties": {
+    "format": { "const": "ppos-import" },
+    "version": { "const": 1 },
+    "source": {
+      "description": "Free text: which tool this came from (e.g. todoist). Refs are only unique within one source.",
+      "type": "string", "minLength": 1, "maxLength": 80, "pattern": "\\S",
+      "x-error": "must be a short, non-empty name of the old tool"
+    },
+    "projects": { "type": "array", "items": { "$ref": "#/$defs/project" } },
+    "people": { "type": "array", "items": { "$ref": "#/$defs/person" } },
+    "tasks": { "type": "array", "items": { "$ref": "#/$defs/task" } },
+    "notes": { "type": "array", "items": { "$ref": "#/$defs/note" } },
+    "meetings": { "type": "array", "items": { "$ref": "#/$defs/meeting" } }
+  },
+  "$defs": {
+    "ref": {
+      "description": "The item's id in the old tool, or its row number when there is none.",
+      "type": "string", "minLength": 1, "maxLength": 200, "pattern": "\\S",
+      "x-error": "must be a non-empty string (the id in the old tool)"
+    },
+    "day": {
+      "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+      "x-error": "is not a YYYY-MM-DD date"
+    },
+    "time": {
+      "type": "string", "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+      "x-error": "is not an HH:MM time (24-hour)"
+    },
+    "datetime": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2}(\\.\\d+)?)?(Z|[+-]\\d{2}:\\d{2})$",
+      "x-error": "is not an ISO date-time with a time zone offset (2026-03-02T14:00:00+01:00)"
+    },
+    "tag": {
+      "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^\\S+$",
+      "x-error": "is not a tag (1-64 characters, no spaces)"
+    },
+    "text": { "type": "string", "maxLength": 100000 },
+    "project": {
+      "description": "Becomes a Personal OS project. An old tool's 'area' or parent folder goes into `area` (a free-text label).",
+      "type": "object", "additionalProperties": false, "required": ["ref", "name"],
+      "properties": {
+        "ref": { "$ref": "#/$defs/ref" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120, "pattern": "\\S" },
+        "emoji": { "type": "string", "minLength": 1, "maxLength": 8, "x-error": "must be a single emoji" },
+        "area": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "notes": { "$ref": "#/$defs/text", "description": "Stored as the project description." }
+      }
+    },
+    "person": {
+      "type": "object", "additionalProperties": false, "required": ["ref", "name"],
+      "properties": {
+        "ref": { "$ref": "#/$defs/ref" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120, "pattern": "\\S" },
+        "role": { "type": "string", "maxLength": 120 },
+        "talking_points": { "$ref": "#/$defs/text" }
+      }
+    },
+    "subtask": {
+      "type": "object", "additionalProperties": false, "required": ["title"],
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 500, "pattern": "\\S" },
+        "done": { "type": "boolean" }
+      }
+    },
+    "task": {
+      "type": "object", "additionalProperties": false, "required": ["ref", "title"],
+      "properties": {
+        "ref": { "$ref": "#/$defs/ref" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 500, "pattern": "\\S" },
+        "project": {
+          "description": "A project ref from this import (or an earlier one), or the exact name of a project that exists.",
+          "type": "string", "minLength": 1, "maxLength": 200
+        },
+        "status": {
+          "enum": ["backlog", "planned", "in_progress", "blocked", "done"],
+          "description": "Default backlog. `planned` needs scheduled_date."
+        },
+        "scheduled_date": { "$ref": "#/$defs/day", "description": "The day to do it (not the deadline)." },
+        "due_date": { "$ref": "#/$defs/day", "description": "The deadline." },
+        "start_time": { "$ref": "#/$defs/time", "description": "Start time on scheduled_date." },
+        "priority": {
+          "type": "integer", "minimum": 1, "maximum": 4,
+          "x-error": "is not a priority (a whole number from 1 = most important to 4 = default)"
+        },
+        "estimate_minutes": {
+          "type": "integer", "minimum": 0, "maximum": 525600,
+          "x-error": "is not a number of minutes"
+        },
+        "tags": { "type": "array", "items": { "$ref": "#/$defs/tag" } },
+        "notes": { "$ref": "#/$defs/text" },
+        "repeat": {
+          "description": "Capture-style rule: every mon, every weekday, every 2 weeks, every month, every month on the 15th ... (add 'from completion' to count from the day it is finished).",
+          "type": "string", "minLength": 1, "maxLength": 80
+        },
+        "subtasks": { "type": "array", "items": { "$ref": "#/$defs/subtask" } },
+        "depends_on": {
+          "description": "Refs of tasks that must be finished first.",
+          "type": "array", "items": { "$ref": "#/$defs/ref" }
+        },
+        "completed_on": { "$ref": "#/$defs/day", "description": "Only for status done." }
+      }
+    },
+    "note": {
+      "type": "object", "additionalProperties": false, "required": ["ref", "title", "body"],
+      "properties": {
+        "ref": { "$ref": "#/$defs/ref" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 300, "pattern": "\\S" },
+        "body": { "type": "string", "maxLength": 1000000, "description": "Markdown, the original text." },
+        "kind": {
+          "enum": ["general", "journal", "meeting", "technical", "project", "idea", "learning", "career_evidence", "template"],
+          "description": "Default general."
+        },
+        "tags": { "type": "array", "items": { "$ref": "#/$defs/tag" } },
+        "note_date": { "$ref": "#/$defs/day", "description": "The day the note is about or was written (shown on journal notes)." },
+        "project": { "type": "string", "minLength": 1, "maxLength": 200 }
+      }
+    },
+    "meeting": {
+      "type": "object", "additionalProperties": false, "required": ["ref", "title", "start", "minutes"],
+      "properties": {
+        "ref": { "$ref": "#/$defs/ref" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 300, "pattern": "\\S" },
+        "start": { "$ref": "#/$defs/datetime" },
+        "minutes": {
+          "type": "integer", "minimum": 1, "maximum": 720,
+          "x-error": "is not a duration (whole minutes, 1 to 720)"
+        },
+        "kind": { "enum": ["meeting", "call"], "description": "Default meeting." },
+        "attendees": {
+          "description": "Names (or refs from `people`). People that do not exist yet are created.",
+          "type": "array", "items": { "type": "string", "minLength": 1, "maxLength": 120, "pattern": "\\S" }
+        },
+        "notes": { "$ref": "#/$defs/text" }
+      }
+    }
+  }
+}

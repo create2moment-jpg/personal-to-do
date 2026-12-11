@@ -1,0 +1,17 @@
+{
+  "format": "ppos-import",
+  "version": 1,
+  "source": "evernote",
+  "notes": [
+    {
+      "ref": "1",
+      "title": "Soup recipe",
+      "tags": [
+        "cooking",
+        "winter-soups"
+      ],
+      "note_date": "2026-10-20",
+      "body": "Ingredients\n\n- 2 carrots\n- 1 onion\n- 1 l stock\n\nSimmer for 25 minutes, then blend."
+    }
+  ]
+}

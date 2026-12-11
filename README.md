@@ -250,7 +250,16 @@ press `c` and type `Prep review #demo !1 ~45m @tomorrow`, press `Ctrl/⌘ K`, op
   day** proposes three priorities that only apply when you approve.
 - **Scales to your monitor**: comfortable text on 24″ and 32″ screens
   (Display size: Auto / S / M / L / XL), optional celebration moments.
-- **CLI**: `ppos serve | migrate | backup [--encrypt] | restore | export | demo | doctor | token`, and `ppos --version`.
+- **CLI**: `ppos serve | migrate | backup [--encrypt] | restore | export | import | demo | doctor | token`, and `ppos --version`.
+
+### Moving from another tool
+
+Bring tasks, projects, people, notes and meetings over from Todoist, Trello, Notion, Jira,
+Microsoft To Do / Planner, spreadsheets, Markdown checklists, OneNote / Evernote or your own app:
+a coding agent (or your local model) converts the old data into one JSON format, `ppos import FILE…`
+checks it (a dry run that changes nothing), and `ppos import FILE… --apply` brings it in after a
+backup, never touching what you have and never importing twice. See
+[docs/importing.md](docs/importing.md) and [prompts/14_migration](prompts/14_migration/README.md).
 
 ### Importing your Outlook calendar
 
@@ -511,5 +520,6 @@ Conventions for contributors are in [CONTRIBUTING.md](CONTRIBUTING.md).
 - [Board saving: merge, outbox, deletes](docs/specs/board-sync.md)
 - [Licensing review notes](docs/licensing.md)
 - [Data, backups and upgrades](docs/data-and-backups.md)
+- [Moving from another tool (import)](docs/importing.md)
 - [Roadmap, open questions, technical debt](docs/roadmap.md)
 - [Changelog](CHANGELOG.md) · [Security policy](SECURITY.md) · [Third-party notices](THIRD-PARTY-NOTICES.md)

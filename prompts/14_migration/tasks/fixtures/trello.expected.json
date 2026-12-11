@@ -1,0 +1,46 @@
+{
+  "format": "ppos-import",
+  "version": 1,
+  "source": "trello",
+  "projects": [
+    {
+      "ref": "b1",
+      "name": "Home board"
+    }
+  ],
+  "tasks": [
+    {
+      "ref": "c1",
+      "title": "Paint the fence",
+      "project": "b1",
+      "status": "in_progress",
+      "due_date": "2026-12-19",
+      "tags": [
+        "outdoor"
+      ],
+      "notes": "Two coats.\nLink: https://trello.example/c/aaa",
+      "subtasks": [
+        {
+          "title": "Sand it",
+          "done": true
+        },
+        {
+          "title": "Prime it",
+          "done": false
+        }
+      ]
+    },
+    {
+      "ref": "c2",
+      "title": "Call the plumber",
+      "project": "b1",
+      "status": "blocked"
+    },
+    {
+      "ref": "c3",
+      "title": "Order paint",
+      "project": "b1",
+      "status": "done"
+    }
+  ]
+}

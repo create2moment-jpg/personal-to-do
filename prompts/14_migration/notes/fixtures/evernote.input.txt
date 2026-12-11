@@ -1,0 +1,11 @@
+#context: source=evernote today=2026-12-11 weekday=Friday first_row=1
+Title: Soup recipe
+Tags: cooking, winter soups
+Created: 2026-10-20
+
+Ingredients
+* 2 carrots
+* 1 onion
+* 1 l stock
+
+Simmer for 25 minutes, then blend.
