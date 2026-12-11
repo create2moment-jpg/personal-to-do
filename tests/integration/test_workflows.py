@@ -277,6 +277,32 @@ def test_a_review_run_at_the_start_of_the_week_covers_the_week_that_just_ended(
     assert later.id not in ids and len(ids) == 1
 
 
+def test_plan_week_on_friday_evening_plans_next_week(
+    container: Container, clock: FixedClock
+) -> None:
+    c = container
+    clock.advance(days=3, hours=9)  # Fri 27 Nov 18:00 UTC = 19:00 Berlin: the last workday is over
+    assert clock.today() == date(2026, 11, 27)
+    t = c.tasks.create("Friday evening thought", estimate_minutes=30, due_date=date(2026, 12, 2))
+    run = c.workflows.run("plan_week")
+    assert run.title == "Plan for the week of Mon 30 Nov"
+    assert any("plans next week" in n for n in run.notes)
+    placed = [a for a in run.actions if a.kind == "schedule_task"]
+    assert placed and placed[0].params["task_id"] == t.id
+    assert date.fromisoformat(placed[0].params["day"]) >= date(2026, 11, 30)
+
+
+def test_plan_week_on_friday_afternoon_still_plans_this_week(
+    container: Container, clock: FixedClock
+) -> None:
+    c = container
+    clock.advance(days=3)  # Fri 27 Nov 09:00 UTC = 10:00 Berlin: Friday still has working hours
+    c.tasks.create("Friday job", estimate_minutes=30, due_date=date(2026, 11, 27))
+    run = c.workflows.run("plan_week")
+    assert run.title == "Plan for the week of Mon 23 Nov"
+    assert not any("plans next week" in n for n in run.notes)
+
+
 def test_plan_week_does_not_fill_the_hours_that_are_already_gone_today(
     container: Container, clock: FixedClock
 ) -> None:

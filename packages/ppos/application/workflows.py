@@ -278,13 +278,17 @@ class WorkflowService:
         rolled = False
 
         def free_days(w: Any) -> dict[date, int]:
-            return {
+            days = {
                 d.day: max(0, self._room_today(d, today) - d.planned_minutes)
                 if d.day == today
                 else max(0, d.capacity_minutes - d.planned_minutes)
                 for d in w.days
                 if d.day >= today and d.time.work_minutes > 0
             }
+            # today is no day "left" once its working hours are over: Friday evening plans next week
+            if days.get(today) == 0 and self._workday_over(today):
+                del days[today]
+            return days
 
         free = free_days(week)
         if not free and not params.get("day"):
@@ -391,6 +395,14 @@ class WorkflowService:
             + "."
         )
         return run
+
+    def _workday_over(self, today: date) -> bool:
+        """True once today's working hours have ended (so today is no longer a day to plan)."""
+        if self._workspace is None:
+            return False
+        settings = self._workspace()
+        window = working_window(today, settings)
+        return window is not None and self._clock.now().astimezone(settings.tz) >= window[1]
 
     def _room_today(self, day: Any, today: date) -> int:
         """Capacity still ahead today: the working hours left (minus meetings still to come and the

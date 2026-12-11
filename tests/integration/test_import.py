@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -368,7 +369,8 @@ def test_ledger_is_private_and_keyed_by_source_section_and_ref(tmp_path: Path, d
     entries = json.loads(ledger.read_text(encoding="utf-8"))["entries"]
     assert set(entries["todoist"]) >= {"projects", "people", "tasks", "notes", "meetings"}
     assert set(entries["todoist"]["tasks"]) == {"t1", "t2", "t3"}
-    assert ledger.stat().st_mode & 0o777 == 0o600
+    if os.name == "posix":  # Windows has no POSIX permission bits
+        assert ledger.stat().st_mode & 0o777 == 0o600
     # the same ref from another tool is a different item
     other = full_doc()
     other["source"] = "Trello"

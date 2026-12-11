@@ -6,6 +6,10 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+
+### Fixed (after the eighth review)
+
+- **Plan my week on a Friday evening plans next week:** once the last workday's hours are over, it no longer treats that day as time left and proposes nothing; it plans the coming week, as it already did on the weekend.
 ### Added
 - **Import from other tools.** `ppos import FILE… [--apply]` reads files in the new `ppos-import` format
   (`schemas/import.v1.json`; `--schema`, `--example`): projects, people, tasks (status, dates, start time, priority,
