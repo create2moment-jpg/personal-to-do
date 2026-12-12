@@ -29,6 +29,7 @@ test.afterEach(async ({ page }) => {
 
 test("week: drag sprint backlog work onto a day", async ({ page }) => {
   await open(page, "week");
+  await page.getByRole("button", { name: /^Sprint \d/ }).click(); // the Topics panel's Sprint segment
   const card = page.locator('section[aria-label="Sprint backlog"] .task-card').first();
   const title = (await card.locator(".t-title").innerText()).trim();
   const target = page.locator("section.week-day").nth(5); // Saturday (a tall column: any visible point of it is a drop)
@@ -41,6 +42,8 @@ test("week: drag sprint backlog work onto a day", async ({ page }) => {
 
 test("week: objectives and weekly review", async ({ page }) => {
   await open(page, "week");
+  await expect(page.getByRole("group", { name: "Weekly objectives" })).toContainText("Retrieval ADR approved"); // the pill row
+  await page.getByRole("button", { name: "Edit objectives" }).click();
   await expect(page.getByLabel("Objective 1", { exact: true })).toHaveValue(/ADR/);
   await page.getByRole("tab", { name: "Weekly review" }).click();
   await expect(page.getByText("Meetings vs. focus")).toBeVisible();

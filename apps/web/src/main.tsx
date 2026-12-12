@@ -11,11 +11,14 @@ import { ConnectionBanner } from "./components/ConnectionBanner";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { queryClient } from "./lib/queries";
 import { applyAppearance, loadAppearance, useAppearance } from "./lib/theme";
+import { applyZoom, loadZoom } from "./lib/zoom";
 import "./styles.css";
 import "./styles/boards-fixes.css";
+import "./styles/themes.css";
 
 captureBindFromUrl(); // first: before anything reads the address (the pairing secret rides in its fragment)
 applyAppearance(loadAppearance());
+applyZoom(loadZoom());
 
 function ThemedToaster() {
   const [a] = useAppearance();

@@ -8,6 +8,10 @@ const GLOBAL: [string, string][] = [
   ["Quick capture", "C"],
   ["Understand plain language in capture", `${MOD} I`],
   ["Keyboard shortcuts", "?"],
+  ["Zoom in", `${MOD} Alt =`],
+  ["Zoom out", `${MOD} Alt -`],
+  ["Reset zoom to 100%", `${MOD} Alt 0`],
+  ["Week: focus mode (hide sidebar, gadgets, Topics)", "\\"],
 ];
 
 const TASKS: [string, string][] = [

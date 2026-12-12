@@ -188,6 +188,7 @@ test("N3 a drop on the sprint lane of a week without a sprint does nothing", asy
     await page.getByRole("button", { name: "Next week", exact: true }).click();
     await page.waitForTimeout(120);
   }
+  await page.getByRole("button", { name: /^Sprint \d/ }).click(); // the Topics panel's Sprint segment
   const lane = page.locator('section[aria-label="Sprint backlog"]');
   await expect(lane).toHaveAttribute("aria-disabled", "true");
   const card = page.locator(".week-day .task-card", { hasText: t.title });
@@ -610,10 +611,11 @@ test.describe("wide screen", () => {
     expect(t.y).toBeLessThan(900 - 120); // its head is on screen at load, no scrolling
     expect(t.x).toBeGreaterThanOrEqual(grid.x + grid.width - 4); // a rail to the right of the grid
     // without a sprint the lane is a slim bar with a way to start one
+    await page.getByRole("button", { name: /^Sprint \d/ }).click();
     const slim = page.locator(".week-day.lane.slim");
     if (await slim.count()) {
       await expect(slim.getByRole("button", { name: "Start a sprint" })).toBeVisible();
-      expect((await slim.boundingBox())!.height).toBeLessThan(90);
+      expect((await slim.locator(".slim-lane").boundingBox())!.height).toBeLessThan(90);
     }
   });
 
@@ -745,19 +747,23 @@ test("NEW5-2 ⌘K 'move X to eod' plans it on its due day, and Undo restores the
   await expect.poll(both).toEqual([due, planned]);
 });
 
-test("NEW5-4 the week grid shows all seven days at 1280-1440 px, in readable columns", async ({ page }) => {
+test("NEW5-4 the week grid keeps seven day columns readable at 1280-1440 px, and the page never scrolls sideways", async ({ page }) => {
   for (const width of [1280, 1366, 1440]) {
     await page.setViewportSize({ width, height: 800 });
     await open(page, "week");
     const days = page.locator(".week-grid > .week-day");
     await expect(days).toHaveCount(7);
     const first = (await days.nth(0).boundingBox())!;
-    const last = (await days.nth(6).boundingBox())!;
     expect(first.x).toBeGreaterThanOrEqual(0);
-    expect(last.x + last.width).toBeLessThanOrEqual(width); // Sunday is on screen, not behind a rail
-    expect(last.width).toBeGreaterThan(115);
+    // every unfolded column is at least ~130 px; a folded weekend day is a narrow rail. Below that the grid scrolls inside itself.
+    const widths = await days.evaluateAll((els) => els.map((e) => ({ w: e.getBoundingClientRect().width, folded: e.classList.contains("folded") })));
+    for (const c of widths) expect(c.folded ? c.w >= 40 : c.w >= 130).toBe(true);
+    if (width >= 1366) {
+      const last = (await days.nth(6).boundingBox())!;
+      expect(last.x + last.width).toBeLessThanOrEqual(width); // Sunday is on screen
+    }
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-    // the Backlog tray sits under the days there, still reachable
+    // the Topics bar sits under the days there, still reachable
     const tray = (await page.getByRole("region", { name: "Backlog", exact: true }).boundingBox())!;
     expect(tray.y).toBeGreaterThan(first.y);
   }

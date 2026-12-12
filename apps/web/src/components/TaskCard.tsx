@@ -1,12 +1,13 @@
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { AlarmClock, CalendarClock, Clock, Flag, ListChecks, Lock, Repeat, Star } from "lucide-react";
-import type { CSSProperties, KeyboardEvent } from "react";
-import type { Project, Task } from "../lib/types";
+import type { CSSProperties, KeyboardEvent, ReactNode } from "react";
+import type { Project, Task, TaskStatus } from "../lib/types";
 import { startTaskDrag } from "../lib/drop";
 import { describeRepeat } from "../lib/repeat";
 import { DurationChip } from "./DurationPicker";
 import { useBlockedIds } from "../lib/queries";
+import { WeekCard } from "./WeekCard";
 import { addDays, cx, formatMinutes, friendlyDate, isoDay, relativeDay } from "../lib/util";
 
 export interface TaskCardProps {
@@ -27,9 +28,23 @@ export interface TaskCardProps {
   style?: CSSProperties;
   dragProps?: Record<string, unknown>;
   innerRef?: (el: HTMLElement | null) => void;
+  /** "week": the Week view's state-aware card (see WeekCard). Everything below applies to it only. */
+  look?: "week";
+  density?: "comfortable" | "compact";
+  /** Planned for a day before today and not done: tinted, with "overdue" in the meta line. */
+  overdue?: boolean;
+  /** Adds the small status menu (Planned / In progress / Blocked / Done) and the I / B keys. */
+  onSetStatus?: (task: Task, status: TaskStatus) => void;
+  /** A dot for work created this week. */
+  newDot?: boolean;
+  /** Extra line under the meta (a day, what blocks it). */
+  foot?: ReactNode;
+  /** Show every tag and the whole meta line (wide screens). */
+  fullMeta?: boolean;
 }
 
-export function TaskCard({
+export function TaskCard(props: TaskCardProps) {
+  const {
   task,
   project,
   subtasks,
@@ -45,10 +60,11 @@ export function TaskCard({
   style,
   dragProps,
   innerRef,
-}: TaskCardProps) {
+  } = props;
   const done = task.status === "done";
   const blocked = useBlockedIds().has(task.id);
   const today = isoDay();
+  if (props.look === "week") return <WeekCard {...props} dependencyBlocked={blocked && !done} />;
   const { onKeyDown: dragKeyDown, ...restDrag } = (dragProps ?? {}) as { onKeyDown?: (e: KeyboardEvent<HTMLDivElement>) => void };
   const late = !done && task.due_date !== null && task.due_date < today;
   const dueSoon = !done && task.due_date !== null && task.due_date >= today;

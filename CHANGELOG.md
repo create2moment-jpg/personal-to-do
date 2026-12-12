@@ -6,6 +6,25 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: zoom, more themes, seasonal themes
+
+- **App zoom** (80, 90, 100, 110, 125, 150 %) in Settings → Appearance, with a live preview, and on the keyboard: Ctrl/⌘+Alt+= / - / 0 (the browser's own Ctrl+= is left alone; listed in the `?` help). It scales the root font size, so the board canvas keeps its own zoom. Remembered per device.
+- **More themes:** light palettes Paper, Mist and Sage; dark palettes Harbor and Ember. Text is at least 4.5:1 and button/field outlines at least 3:1 (`scripts/check_contrast.py` now covers them).
+- **Seasonal themes** (Winter festive, Winter, Spring, Summer, Autumn, each light and dark) and "Seasonal (auto)", which picks by date and hemisphere (default from the time zone, can be overridden). Decoration level Off / Subtle / Full (Full by default): falling snow in both winters (3 depth layers, snow settled on the window top, a frost vignette or a starry sky with a faint aurora), petals in spring, leaves in autumn, a sun glow and dusk fireflies in summer; the festive theme adds twinkling fairy lights, a small tree by the logo and a snowflake burst from the checkbox when you complete a task (own toggle). Winter snow at Full falls in front of the cards as small faint flakes (own toggle; pauses while typing or dragging; below menus and dialogs), the rest sits behind the cards, never over controls, transform/opacity only, off under reduced motion.
+- The theme picker shows swatches grouped Light / Dark / Seasonal and works with the arrow keys.
+
+### Changed
+
+- **Changed: the Week view is rebuilt as the main working view.** A status strip shows what is New, In progress, Blocked, Planned, Done and overdue
+  (click a chip to focus it, the rest dims; Esc clears). Cards read at a glance: a status icon and label, project colour on the edge, priority and
+  estimate on one line, titles of at most two lines; done work is one small struck-through line under a "Done · n" divider (foldable, or hidden with
+  "Hide done"); in-progress and blocked work has its own colour, icon and accessible name; I and B set the state from the keyboard and a small menu
+  on the card does too. Today's column is wider, past days are muted with an overdue tint, the weekend folds to a rail (setting: auto / show / fold / hide,
+  with a note when a hidden weekend still holds work), meetings collapse to "3 meetings · 2h", weekly objectives are one row of pills, and
+  Comfortable / Compact density is a toggle. The side panel is now **Topics** (New, Sprint, In progress, Blocked, Done). Every day has a "+ Meeting" button
+  with one-click repeats (every day, weekday, week, 2 weeks, month) and the next free half-hour. **Focus mode** (`\`) hides the sidebar, gadgets and
+  Topics for the widest week; the page has no width cap, and 4K screens get open meetings, an open weekend and a wider panel. Preferences are remembered per browser.
+
 
 ### Fixed (after the eighth review)
 

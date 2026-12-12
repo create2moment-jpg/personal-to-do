@@ -1,0 +1,230 @@
+import { ChevronRight, Maximize2, Minimize2, Pencil, Plus, Target } from "lucide-react";
+import { useEffect, useState } from "react";
+import { api } from "../lib/api";
+import { queryClient } from "../lib/queries";
+import type { Meeting, WeeklyObjective, Week } from "../lib/types";
+import { clockTime, cx, formatMinutes } from "../lib/util";
+import { meetingsSummary, type StatusCounts, type StripKey } from "../lib/weekModel";
+import type { WeekPrefs } from "../lib/weekPrefs";
+import { EmojiPicker } from "./EmojiPicker";
+import { StateGlyph } from "./WeekCard";
+
+/* ------------------------------------------------------------------ status strip */
+
+const CHIPS: { key: StripKey; label: string; glyph: "new" | "in_progress" | "blocked" | "planned" | "done" }[] = [
+  { key: "new", label: "New", glyph: "new" },
+  { key: "in_progress", label: "In progress", glyph: "in_progress" },
+  { key: "blocked", label: "Blocked", glyph: "blocked" },
+  { key: "planned", label: "Planned", glyph: "planned" },
+  { key: "done", label: "Done", glyph: "done" },
+];
+
+/** Clickable counts for the week. Click focuses a state (the rest dims); click again or Esc clears it. "New" opens the Topics panel. */
+export function StatusStrip({ counts, focus, onFocus, onOpenNew }: { counts: StatusCounts; focus: StripKey | null; onFocus: (k: StripKey | null) => void; onOpenNew: () => void }) {
+  const label = (k: StripKey) => (k === "overdue" ? "overdue" : CHIPS.find((c) => c.key === k)!.label);
+  const announce = focus ? `Focusing on ${label(focus)}: ${counts[focus]} ${counts[focus] === 1 ? "task" : "tasks"}. Other tasks are dimmed. Press Escape to clear.` : "";
+  return (
+    <div className="wk-strip" role="group" aria-label="Status of this week">
+      {CHIPS.map((c) => (
+        <button
+          key={c.key}
+          type="button"
+          className={cx("wk-chip", `k-${c.key}`, focus === c.key && "on")}
+          aria-pressed={c.key === "new" ? undefined : focus === c.key}
+          title={c.key === "new" ? "Topics not planned yet: open them in the Topics panel" : focus === c.key ? "Click to clear the focus" : `Focus ${c.label.toLowerCase()} tasks; the others dim`}
+          onClick={() => (c.key === "new" ? onOpenNew() : onFocus(focus === c.key ? null : c.key))}
+        >
+          <StateGlyph state={c.glyph} size={13} />
+          <b>{counts[c.key]}</b> {c.label}
+        </button>
+      ))}
+      {counts.overdue > 0 && (
+        <button type="button" className={cx("wk-chip", "k-overdue", focus === "overdue" && "on")} aria-pressed={focus === "overdue"} title="Open tasks planned for a day that has passed" onClick={() => onFocus(focus === "overdue" ? null : "overdue")}>
+          <b>{counts.overdue}</b> overdue
+        </button>
+      )}
+      <span role="status" aria-live="polite" className="sr-only">
+        {announce}
+      </span>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ view controls */
+
+export function WeekControls({ prefs, set, focusMode, onFocus, anyOff }: { prefs: WeekPrefs; set: (p: Partial<WeekPrefs>) => void; focusMode: boolean; onFocus: () => void; anyOff: boolean }) {
+  return (
+    <div className="wk-controls" role="group" aria-label="View options">
+      <div className="segmented mini" role="group" aria-label="Density">
+        {(["comfortable", "compact"] as const).map((d) => (
+          <button key={d} type="button" aria-pressed={prefs.density === d} onClick={() => set({ density: d })}>
+            {d === "comfortable" ? "Comfortable" : "Compact"}
+          </button>
+        ))}
+      </div>
+      <button type="button" className="btn sm" aria-pressed={prefs.hideDone} onClick={() => set({ hideDone: !prefs.hideDone })} title="Hide finished tasks from the days (the Done chip keeps counting)">
+        Hide done
+      </button>
+      {anyOff && (
+        <label className="wk-weekend">
+          <span>Weekend</span>
+          <select className="select" aria-label="Weekend" value={prefs.weekend} onChange={(e) => set({ weekend: e.target.value as WeekPrefs["weekend"] })}>
+            <option value="auto">auto</option>
+            <option value="show">show</option>
+            <option value="fold">fold</option>
+            <option value="hide">hide</option>
+          </select>
+        </label>
+      )}
+      <button type="button" className="btn sm" aria-pressed={focusMode} onClick={onFocus} title="Hide the sidebar, the gadgets and the Topics panel for the widest week (shortcut: \)">
+        {focusMode ? <Minimize2 /> : <Maximize2 />} Focus
+      </button>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ objectives */
+
+/** Three outcomes as one row of pills; "Edit" opens the inline editor. */
+export function ObjectivesRow({ week }: { week: Week }) {
+  const [items, setItems] = useState<WeeklyObjective[]>(() => {
+    const o = [...week.plan.objectives];
+    while (o.length < 3) o.push({ text: "", done: false });
+    return o;
+  });
+  const [editing, setEditing] = useState(false);
+  const save = (next: WeeklyObjective[]) => api.updateWeek(week.week_start, { objectives: next.filter((o) => o.text.trim()) }).then(() => queryClient.invalidateQueries({ queryKey: ["week"] }));
+  const filled = items.map((o, i) => ({ o, i })).filter(({ o }) => o.text.trim());
+
+  if (editing)
+    return (
+      <section className="card panel wk-obj-edit" aria-label="Weekly objectives">
+        <h3>
+          <Target size={16} /> Weekly objectives <span className="faint" style={{ fontWeight: 400, fontSize: "0.8929rem" }}>three outcomes that make this week a success</span>
+          <button type="button" className="btn sm" style={{ marginLeft: "auto" }} onClick={() => setEditing(false)}>
+            Done editing
+          </button>
+        </h3>
+        <div className="objectives">
+          {items.map((o, i) => (
+            <div key={i} className="objective-row">
+              <input
+                type="checkbox"
+                className="check"
+                checked={o.done}
+                disabled={!o.text.trim()}
+                aria-label={`Objective ${i + 1} done`}
+                onChange={() => {
+                  const next = items.map((x, j) => (j === i ? { ...x, done: !x.done } : x));
+                  setItems(next);
+                  void save(next);
+                }}
+              />
+              <EmojiPicker
+                value={o.emoji}
+                label={`Objective ${i + 1} emoji`}
+                onChange={(e) => {
+                  const next = items.map((x, j) => (j === i ? { ...x, emoji: e } : x));
+                  setItems(next);
+                  void save(next);
+                }}
+              />
+              <input
+                className="input"
+                value={o.text}
+                placeholder={["e.g. Proposal sent to the client", "e.g. Budget draft reviewed", "e.g. Quarterly goals written down"][i]}
+                aria-label={`Objective ${i + 1}`}
+                onChange={(e) => setItems(items.map((x, j) => (j === i ? { ...x, text: e.target.value } : x)))}
+                onBlur={() => void save(items)}
+                onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+              />
+            </div>
+          ))}
+        </div>
+      </section>
+    );
+
+  return (
+    <div className="wk-objectives" role="group" aria-label="Weekly objectives">
+      <Target size={14} aria-hidden className="wk-obj-icon" />
+      {filled.length === 0 ? (
+        <button type="button" className="link-btn wk-obj-empty" onClick={() => setEditing(true)}>
+          Set this week's objectives
+        </button>
+      ) : (
+        <>
+          {filled.slice(0, 3).map(({ o, i }) => (
+            <span key={i} className={cx("wk-pill", o.done && "done")} title={o.text}>
+              <button
+                type="button"
+                role="checkbox"
+                aria-checked={o.done}
+                aria-label={`${o.text}: ${o.done ? "done, mark as not done" : "mark as done"}`}
+                className="wk-pill-tick"
+                onClick={() => {
+                  const next = items.map((x, j) => (j === i ? { ...x, done: !x.done } : x));
+                  setItems(next);
+                  void save(next);
+                }}
+              >
+                <StateGlyph state={o.done ? "done" : "planned"} size={15} />
+              </button>
+              {o.emoji && <span aria-hidden>{o.emoji}</span>}
+              <span className="wk-pill-text">{o.text}</span>
+            </span>
+          ))}
+          <button type="button" className="btn sm ghost wk-obj-edit-btn" aria-label="Edit objectives" onClick={() => setEditing(true)}>
+            <Pencil /> Edit
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ meetings line */
+
+/**
+ * A day's meetings as one line ("3 meetings · 2h") that opens into the list. One meeting is shown as itself; a meeting that
+ * is on right now stays visible inline. An empty spot on the line adds a meeting.
+ */
+export function MeetingsLine({ meetings, expandedByDefault, now, onAdd }: { meetings: Meeting[]; expandedByDefault: boolean; now: number; onAdd: () => void }) {
+  const [toggled, setToggled] = useState(false);
+  const expanded = expandedByDefault !== toggled;
+  const [, force] = useState(0);
+  useEffect(() => force((n) => n + 1), [now]);
+  if (meetings.length === 0) return null;
+  const row = (m: Meeting, live = false) => (
+    <div key={m.id} className={cx("wd-meeting", m.effective_status === "skipped" && "skipped", live && "live")} title={`${m.title} · ${formatMinutes(m.duration_minutes)}`}>
+      {live && <span className="wd-now">Now</span>} {m.all_day ? "All day" : clockTime(m.start_at)} {m.title}
+    </div>
+  );
+  const isLive = (m: Meeting) => !m.all_day && new Date(m.start_at).getTime() <= now && now < new Date(m.end_at).getTime() && m.effective_status !== "skipped";
+  const minutes = meetings.filter((m) => m.effective_status !== "skipped").reduce((a, m) => a + m.counted_minutes, 0);
+  if (meetings.length === 1)
+    return (
+      <div className="wd-meetings" onClick={(e) => e.target === e.currentTarget && onAdd()}>
+        {row(meetings[0]!, isLive(meetings[0]!))}
+      </div>
+    );
+  const live = meetings.filter(isLive);
+  return (
+    <div className="wd-meetings">
+      <div className="wd-meet-line">
+        <button type="button" className="wd-meet-toggle" aria-expanded={expanded} onClick={() => setToggled((t) => !t)}>
+          <ChevronRight className={cx(expanded && "open")} /> {meetingsSummary(meetings.length, minutes, formatMinutes)}
+        </button>
+        <span className="wd-meet-empty" onClick={onAdd} title="Add a meeting on this day" aria-hidden />
+      </div>
+      {expanded ? meetings.map((m) => row(m, isLive(m))) : live.map((m) => row(m, true))}
+    </div>
+  );
+}
+
+export function AddMeetingButton({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    <button type="button" className="btn sm ghost wd-add-meeting" aria-label={label} title={label} onClick={onClick}>
+      <Plus /> <span>Meeting</span>
+    </button>
+  );
+}

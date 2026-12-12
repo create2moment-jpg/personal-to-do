@@ -16,6 +16,7 @@ test("projects and weekly objectives take an optional emoji", async ({ page, req
   await expect(card.locator(".project-icon")).toHaveText("E");
 
   await page.goto("/#/week");
+  await page.getByRole("button", { name: "Edit objectives" }).click();
   await page.getByRole("button", { name: "Add objective 3 emoji" }).click();
   await page.getByLabel("Type or paste any emoji").fill("🦄");
   await page.keyboard.press("Enter");

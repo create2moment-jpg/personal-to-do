@@ -10,7 +10,8 @@ import { BackupSettings } from "../components/BackupSettings";
 import { DurationInput } from "../components/DurationPicker";
 import { Keys } from "../components/primitives";
 import { useHealth, useSettings } from "../lib/queries";
-import { ACCENTS, type Accent, DARK_PALETTES, type DarkPalette, useAppearance } from "../lib/theme";
+import { ACCENTS, type Accent, useAppearance } from "../lib/theme";
+import { SeasonalOptions, ThemePicker, ZoomSetting } from "../components/ThemePicker";
 import { GadgetSettings } from "../components/GadgetSettings";
 import { ReminderSettings } from "../components/Reminders";
 import { LockSettings } from "../components/Lock";
@@ -56,34 +57,12 @@ export function SettingsView({ section }: { section?: string } = {}) {
         </div>
         <div className="setting-row" style={{ alignItems: "flex-start", flexDirection: "column", gap: 10 }}>
           <div>
-            <div className="s-label">Dark palette</div>
-            <div className="s-help">Used whenever the dark theme is active. Picking one switches to dark.</div>
+            <div className="s-label">Palette</div>
+            <div className="s-help">Light palettes are used in light mode, dark ones in dark mode; a seasonal theme follows your Light / Dark / System choice. Picking a palette switches to its mode. Seasonal themes bring their own accent colour.</div>
           </div>
-          <div className="palette-grid" role="group" aria-label="Dark palette">
-            {(Object.keys(DARK_PALETTES) as DarkPalette[]).map((d) => {
-              const p = DARK_PALETTES[d];
-              return (
-                <button
-                  key={d}
-                  className="palette-tile"
-                  aria-pressed={appearance.dark === d}
-                  aria-label={`${p.label} dark palette`}
-                  onClick={() => set({ dark: d, theme: appearance.theme === "light" ? "dark" : appearance.theme })}
-                >
-                  <span className="palette-preview" style={{ background: p.bg }}>
-                    <span style={{ background: p.surface }} />
-                    <span style={{ background: p.surface, width: "60%" }} />
-                    <i style={{ background: "var(--accent)" }} />
-                  </span>
-                  <span className="palette-name">
-                    {p.label} {appearance.dark === d && <Check size={13} strokeWidth={3} />}
-                  </span>
-                  <span className="palette-hint">{p.hint}</span>
-                </button>
-              );
-            })}
-          </div>
+          <ThemePicker />
         </div>
+        <SeasonalOptions />
         <div className="setting-row">
           <div>
             <div className="s-label">Accent</div>
@@ -126,6 +105,7 @@ export function SettingsView({ section }: { section?: string } = {}) {
             ))}
           </div>
         </div>
+        <ZoomSetting />
         <div className="setting-row">
           <div>
             <div className="s-label">Celebrations</div>

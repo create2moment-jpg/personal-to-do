@@ -61,27 +61,6 @@
 .week-day.lane.disabled { opacity: 0.7; background: var(--bg-sunken); border-style: dashed; }
 .lane-hint { display: block; margin-bottom: 0.5714rem; }
 
-/* Week: narrower screens keep every day usable instead of squeezing 7 columns + the lane */
-.week-grid { overflow-x: auto; scroll-snap-type: x proximity; padding-bottom: 0.2857rem; }
-.week-grid > .week-day { min-width: 0; }
-/* Seven days keep a readable minimum width (the grid scrolls sideways when the room is short, the
-   page never does). Below 1600px the Backlog and sprint lanes move under the grid instead of squeezing the days.
-   ":root" lifts these above the base rules in styles.css, which is bundled after this file. */
-:root .week-grid { grid-template-columns: repeat(7, minmax(10rem, 1fr)); }
-@media (max-width: 1279px) {
-  :root .week-grid { grid-template-columns: repeat(7, minmax(11.5rem, 1fr)); }
-}
-@media (max-width: 480px) {
-  /* A phone shows about one and a half days at a time; the grid scrolls sideways, titles stay whole. */
-  :root .week-grid { grid-template-columns: repeat(7, minmax(72vw, 1fr)); }
-}
-@media (max-width: 1599px) {
-  :root .week-layout { grid-template-columns: minmax(0, 1fr); }
-}
-/* Titles wrap between words; a word longer than the card is the last resort for a break. */
-.week-day .task-card .t-title { overflow-wrap: break-word; word-break: normal; hyphens: auto; }
-.week-side { display: flex; flex-direction: column; gap: 0.7143rem; min-width: 0; }
-.week-day.lane.backlog-lane { min-height: 0; max-height: 28rem; overflow-y: auto; }
 /* Deadlines show on their day, wherever the work is planned */
 .wd-dues { display: flex; flex-direction: column; gap: 0.2143rem; }
 .wd-due { display: flex; align-items: baseline; gap: 0.2857rem; width: 100%; padding: 0.2143rem 0.4286rem; border: 0; border-left: 2px solid var(--orange); border-radius: 0.3571rem; background: color-mix(in srgb, var(--orange) 12%, transparent); color: var(--text); font: inherit; font-size: 0.7857rem; text-align: left; cursor: pointer; }
@@ -164,24 +143,6 @@
 .capture-newproject { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 0.5714rem; margin-top: 0.5714rem; font-size: 0.8929rem; }
 .capture-newproject svg { width: 0.9286rem; height: 0.9286rem; }
 
-/* Week: the Backlog tray is a side rail on wide screens (above the sprint lane otherwise) */
-.week-side .week-day.lane { min-height: 0; }
-.week-day.lane.slim { padding: 0.4286rem 0.7143rem; }
-.slim-lane { display: flex; align-items: center; gap: 0.5714rem; font-size: 0.8929rem; }
-.slim-lane > span { flex: 1; min-width: 0; }
-/* 1280-1599px: all seven days share the full width (the Backlog tray sits under them) rather than hiding the weekend
-   behind a rail; the columns stay readable (about 9rem) and a word is never hyphenated mid-way. */
-@media (min-width: 1280px) and (max-width: 1599px) {
-  :root .week-grid { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0.4286rem; overflow-x: visible; }
-  .week-day .task-card .t-title { hyphens: manual; }
-  .week-day { padding: 0.4286rem; }
-}
-@media (min-width: 1600px) {
-  :root .week-layout { grid-template-columns: minmax(0, 1fr) 15.5rem; }
-  :root .week-grid { grid-template-columns: repeat(7, minmax(8.5rem, 1fr)); }
-  .week-side { position: sticky; top: 0.7143rem; max-height: calc(100vh - 1.4286rem); overflow-y: auto; }
-  .week-side .week-day.lane.backlog-lane { max-height: none; flex: 1 1 auto; min-height: 0; }
-}
 /* "Plan for…" day menu on a card */
 .task-card .plan-for { position: absolute; top: 0.4286rem; right: 0.4286rem; width: auto; max-width: 4.6rem; height: 1.7143rem; padding: 0 0.4286rem; font-size: 0.7857rem; opacity: 0; transition: opacity 0.12s; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text-2); }
 .task-card:hover .plan-for, .task-card:focus-within .plan-for { opacity: 1; }
@@ -194,32 +155,6 @@
   .demo-badge { padding: 0.2857rem 0.5714rem; font-size: 0.7857rem; }
 }
 
-/* 1280-1599px: the Backlog tray was 1.5 to 2 screens below the days. It is now a bar that sticks to the bottom of the
-   screen ("Backlog · 9", Show/Hide); open, it is a strip of cards (one row, scrolling sideways) above that bar, so work
-   is dragged straight up onto the days, which stay on screen with the weekend. */
-.tray-cards { display: contents; }
-.tray-toggle { display: none; }
-@media (min-width: 1280px) and (max-width: 1599px) {
-  :root .week-side { position: sticky; bottom: 0; z-index: 6; max-height: 30vh; overflow: hidden; background: var(--bg); padding-top: 0.4286rem; box-shadow: 0 -0.4286rem 0.8571rem -0.5rem rgba(0, 0, 0, 0.18); }
-  .tray-toggle { display: inline-flex; }
-  /* open: one row. Backlog and Sprint backlog sit side by side, each a single row of fixed-height cards that scrolls
-     sideways, so the days stay on screen above it and no card is cut off */
-  .week-side.tray-open { display: flex; flex-direction: row; align-items: stretch; gap: 0.5714rem; }
-  .week-side.tray-open > .week-day.lane { flex: 1 1 0; min-width: 0; }
-  .week-side.tray-open > .week-day.lane.backlog-lane { flex: 3 1 0; }
-  .week-side.tray-open > .week-day.lane.slim { display: none; }
-  .week-side .tray-cards { display: flex; flex-direction: row; align-items: flex-start; gap: 0.4286rem; overflow-x: auto; overflow-y: hidden; padding-bottom: 0.2857rem; overscroll-behavior: contain; }
-  .week-side .tray-cards > * { flex: 0 0 13rem; min-width: 0; height: 5.2rem; overflow: hidden; }
-  .week-side .task-card .t-title { padding-right: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-  .week-side .task-card .t-meta { flex-wrap: nowrap; overflow: hidden; margin-top: 0.2857rem; }
-  .week-side .task-card .t-meta .project-pill { display: none; }
-  .week-side .task-card .plan-for { top: auto; bottom: 0.2857rem; }
-  .week-side .week-day.lane { padding: 0.4286rem 0.5714rem; min-height: 0; }
-  .week-side .column-empty { padding: 0.4286rem; }
-  .week-side .tray-hint, .week-side .week-day.lane > .faint { display: none; }
-  .week-side .task-card .t-meta span { white-space: nowrap; }
-  .week-side:not(.tray-open) .tray-cards, .week-side:not(.tray-open) .column-empty, .week-side:not(.tray-open) .week-day.lane:not(.backlog-lane) { display: none; }
-}
 /* the toast never covers the Backlog bar (WeekView measures it into --week-bar) */
 :root [data-sonner-toaster][data-y-position="bottom"] { bottom: calc(max(var(--offset, 20px), env(safe-area-inset-bottom)) + var(--week-bar, 0px)); }
 

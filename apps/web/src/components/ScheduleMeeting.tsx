@@ -15,15 +15,28 @@ type Ends = "never" | "on" | "after";
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const QUICK = [15, 25, 30, 45, 60, 90];
 
+/** One-click repeat choices for a new meeting: what each sets in the form below. */
+const QUICK_REPEATS: { id: string; repeat: Repeat; interval: number; label: (weekday: string) => string; match: (r: Repeat, n: number, wd: number[], day: number) => boolean }[] = [
+  { id: "once", repeat: "never", interval: 1, label: () => "Only this day", match: (r) => r === "never" },
+  { id: "daily", repeat: "daily", interval: 1, label: () => "Every day", match: (r, n) => r === "daily" && n === 1 },
+  { id: "weekdays", repeat: "weekdays", interval: 1, label: () => "Every weekday", match: (r) => r === "weekdays" },
+  { id: "weekly", repeat: "weekly", interval: 1, label: (d) => `Every week on ${d}`, match: (r, n, wd, day) => r === "weekly" && n === 1 && wd.length === 1 && wd[0] === day },
+  { id: "biweekly", repeat: "weekly", interval: 2, label: () => "Every 2 weeks", match: (r, n) => r === "weekly" && n === 2 },
+  { id: "monthly", repeat: "monthly", interval: 1, label: () => "Every month", match: (r, n) => r === "monthly" && n === 1 },
+];
+
 /** Add a meeting yourself — once or recurring — or edit a series you created. */
 export function ScheduleMeetingDialog({ open, options, onClose }: { open: boolean; options: ScheduleOptions; onClose: () => void }) {
   const series = options.series ?? null;
   return (
     <Dialog open={open} onClose={onClose} label={series ? "Edit recurring meeting" : "New meeting"} width={600}>
-      {open && <Body series={series} initialDay={options.day} recurring={!!options.recurring} onClose={onClose} />}
+      {open && <Body series={series} initialDay={options.day} initialTime={options.time} recurring={!!options.recurring} onClose={onClose} />}
     </Dialog>
   );
 }
+
+/** Monday = 0 ... Sunday = 6 for a YYYY-MM-DD day. */
+const weekdayOf = (iso: string) => (new Date(`${iso}T12:00:00Z`).getUTCDay() + 6) % 7;
 
 function repeatOf(r: RecurrenceRule | undefined): Repeat {
   if (!r) return "never";
@@ -31,7 +44,7 @@ function repeatOf(r: RecurrenceRule | undefined): Repeat {
   return r.freq;
 }
 
-function Body({ series, initialDay, recurring, onClose }: { series: MeetingSeries | null; initialDay?: string; recurring: boolean; onClose: () => void }) {
+function Body({ series, initialDay, initialTime, recurring, onClose }: { series: MeetingSeries | null; initialDay?: string; initialTime?: string; recurring: boolean; onClose: () => void }) {
   const qc = useQueryClient();
   const { data: people = [] } = usePeople();
   const { data: topics = [] } = useTopics();
@@ -40,7 +53,7 @@ function Body({ series, initialDay, recurring, onClose }: { series: MeetingSerie
   const [title, setTitle] = useState(series?.title ?? "");
   const [kind, setKind] = useState<"meeting" | "call">(plan?.kind ?? "meeting");
   const [day, setDay] = useState(initialDay ?? today);
-  const [time, setTime] = useState(plan?.start_time ?? "10:00");
+  const [time, setTime] = useState(plan?.start_time ?? initialTime ?? "10:00");
   const [duration, setDuration] = useState(plan ? formatMinutes(plan.minutes) : "30m");
   const [who, setWho] = useState((plan?.people ?? []).join(", "));
   const [topic, setTopic] = useState(plan?.topic ?? "");
@@ -48,7 +61,7 @@ function Body({ series, initialDay, recurring, onClose }: { series: MeetingSerie
   const [note, setNote] = useState("");
   const [repeat, setRepeat] = useState<Repeat>(series ? repeatOf(plan?.recurrence) : recurring ? "weekly" : "never");
   const [interval, setInterval] = useState(plan?.recurrence.interval ?? 1);
-  const [weekdays, setWeekdays] = useState<number[]>(plan?.recurrence.weekdays.length ? plan.recurrence.weekdays : [new Date().getDay() === 0 ? 6 : new Date().getDay() - 1]);
+  const [weekdays, setWeekdays] = useState<number[]>(plan?.recurrence.weekdays.length ? plan.recurrence.weekdays : [weekdayOf(initialDay ?? isoDay())]);
   const [ends, setEnds] = useState<Ends>(plan?.recurrence.until ? "on" : plan?.recurrence.count ? "after" : "never");
   const [until, setUntil] = useState(plan?.recurrence.until ?? "");
   const [count, setCount] = useState(plan?.recurrence.count ?? 10);
@@ -154,6 +167,29 @@ function Body({ series, initialDay, recurring, onClose }: { series: MeetingSerie
         {minutes && !QUICK.includes(minutes) && <span className="chip accent">{formatMinutes(minutes)}</span>}
       </div>
 
+      {!series && (
+        <div className="lc-quick" role="group" aria-label="Quick repeat">
+          {QUICK_REPEATS.map((q) => {
+            const label = q.label(DAYS[weekdayOf(day)]!);
+            const on = q.match(repeat, interval, weekdays, weekdayOf(day));
+            return (
+              <button
+                type="button"
+                key={q.id}
+                className="filter-chip"
+                aria-pressed={on}
+                onClick={() => {
+                  setRepeat(q.repeat);
+                  setInterval(q.interval);
+                  if (q.repeat === "weekly") setWeekdays([weekdayOf(day)]);
+                }}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
+      )}
       <div className="lc-field">
         <span>
           <Repeat size={14} /> Repeat

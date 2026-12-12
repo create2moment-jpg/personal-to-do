@@ -4,50 +4,50 @@ import {
   DragOverlay,
   KeyboardSensor,
   PointerSensor,
-  useDroppable,
   useSensor,
   useSensors,
 } from "@dnd-kit/core";
 import { horizontalListSortingStrategy, SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { useQuery } from "@tanstack/react-query";
-import { AlarmClock, CalendarPlus, ArrowRight, CalendarCheck2, Inbox, CalendarRange, ChevronLeft, ChevronRight, ClipboardCheck, Rocket, Sparkles, Target } from "lucide-react";
+import { AlarmClock, CalendarCheck2, ChevronDown, ChevronLeft, ChevronRight, ClipboardCheck, CalendarRange, Minimize2, Rocket, Sparkles, Target } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { DayTimeChart } from "../components/charts";
-import { EmojiPicker } from "../components/EmojiPicker";
 import { SortableTaskCard, TaskCard } from "../components/TaskCard";
+import { DayColumn, DRAG_A11Y } from "../components/WeekColumn";
+import { AddMeetingButton, MeetingsLine, ObjectivesRow, StatusStrip, WeekControls } from "../components/WeekParts";
+import { TopicsPanel } from "../components/WeekTopics";
 import { api } from "../lib/api";
 import { celebrate } from "../lib/celebrate";
-import { columnCoordinates, dragAccessibility, inputAwareCollision, refocusCard } from "../lib/dnd";
+import { columnCoordinates, inputAwareCollision, refocusCard } from "../lib/dnd";
 import { dropOutsideBoard } from "../lib/drop";
-import { invalidateTasks, queryClient, useMoveTask, useProjectLookup, useTaskCount, useTasks, useToggleDone, useWeek } from "../lib/queries";
+import { invalidateTasks, queryClient, useDebounced, useMoveTask, useProjectLookup, useSettings, useTaskCount, useTasks, useToggleDone, useWeek } from "../lib/queries";
 import { useAutosave } from "../lib/autosave";
 import { useCurrentDay } from "../lib/dayClock";
 import { announceMove } from "../lib/bulk";
-import type { Task, Week, WeeklyObjective } from "../lib/types";
+import { STATUS_LABEL, type Task, type TaskStatus, type Week } from "../lib/types";
 import { useUi } from "../lib/ui-store";
 import { plural, undoRollOver } from "../lib/rollover";
-import { addDays, clockTime, cx, formatMinutes, friendlyDate, isoDay, mondayOf } from "../lib/util";
+import { addDays, clockTime, cx, formatMinutes, friendlyDate, isoDay, mondayOf, zonedInstant } from "../lib/util";
+import { columnTemplate, dayKind, groupDayTasks, hiddenSummary, isFolded, isHidden, weekdayIndex, nextFreeHalfHour, statusCounts, type StripKey } from "../lib/weekModel";
+import { setFocusMode, toggleFocusMode, useFocusMode, useMedia, useWeekPrefs } from "../lib/weekPrefs";
 import "../styles/planning.css";
+import "../styles/week.css";
 import { AddRow } from "./TodayView";
 import { appendBullets, GroundedDraft } from "../components/GroundedDraft";
 import { errorText } from "../lib/errors";
+import { dayName } from "../components/WeekColumn";
 
 type Tab = "plan" | "review";
 
-/** 1280-1599px: the Backlog tray is a strip above the days (see planning.css), so its cards sort sideways. */
+/** 1280-1599px: the Topics panel is a bar under the days (see week.css), so its cards sort sideways. */
 const TRAY_STRIP = "(min-width: 1280px) and (max-width: 1599px)";
-function useTrayStrategy() {
-  const [strip, setStrip] = useState(() => window.matchMedia?.(TRAY_STRIP)?.matches ?? false);
-  useEffect(() => {
-    const mq = window.matchMedia?.(TRAY_STRIP);
-    if (!mq) return;
-    const on = () => setStrip(mq.matches);
-    mq.addEventListener("change", on);
-    return () => mq.removeEventListener("change", on);
-  }, []);
-  return strip ? horizontalListSortingStrategy : verticalListSortingStrategy;
-}
+/** 2200 CSS px and wider (a 4K monitor at 150%, a 32" at 100%): meetings open, weekend unfolded, full card meta. */
+const WIDE = "(min-width: 2200px)";
+/** Below this, "auto" folds even a busy weekend day (not today) so the workdays keep readable widths. */
+const NARROW = "(max-width: 1599px)";
+/** 3000 CSS px and wider: the Topics segments sit side by side. */
+const ULTRA = "(min-width: 3000px)";
 
 export function WeekView({ initialTab = "plan" }: { initialTab?: Tab }) {
   const [anchor, setAnchor] = useState(isoDay());
@@ -60,113 +60,115 @@ export function WeekView({ initialTab = "plan" }: { initialTab?: Tab }) {
   useEffect(() => setTab(initialTab), [initialTab]); // the sidebar's "Week" link, from the review tab, shows the plan
   const monday = mondayOf(anchor);
   const { data: week } = useWeek(monday, true);
+  const { data: settings } = useSettings();
+  const workdays = settings?.workdays ?? [0, 1, 2, 3, 4];
   const thisWeek = monday === mondayOf(clockDay);
   const range = `${fmt(monday)} – ${fmt(addDays(monday, 6))}`;
+  const [prefs, setPrefs] = useWeekPrefs();
+  const focusMode = useFocusMode();
+  const [strip, setStrip] = useState<StripKey | null>(null);
+  const { data: backlogTotal = 0 } = useTaskCount({ status: "backlog", top_level: true });
+  const counts = useMemo(() => statusCounts(week?.days ?? [], clockDay, backlogTotal), [week, clockDay, backlogTotal]);
+  useEffect(() => setStrip(null), [monday, tab]);
+
+  // Esc clears the strip focus, then leaves Focus mode (a dialog, a menu or a drag in progress keeps its own Escape)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (document.querySelector('[role="dialog"], [role="menu"], .task-card.overlay')) return;
+      if (strip) {
+        setStrip(null);
+        e.preventDefault();
+      } else if (focusMode) {
+        setFocusMode(false);
+        e.preventDefault();
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [strip, focusMode]);
 
   return (
-    <div className="page wide">
-      <header className="page-head">
-        <div>
-          <div className="hero-greeting">
-            {thisWeek ? "This week" : monday > mondayOf(clockDay) ? "Upcoming week" : "Past week"}
-            <span className="faint">·</span>
-            <div style={{ display: "inline-flex", gap: 2 }}>
-              <button className="btn icon sm ghost" aria-label="Previous week" onClick={() => setAnchor(addDays(monday, -7))}>
-                <ChevronLeft />
-              </button>
-              {!thisWeek && (
-                <button className="btn sm ghost" onClick={() => setAnchor(clockDay)}>
-                  This week
-                </button>
-              )}
-              <button className="btn icon sm ghost" aria-label="Next week" onClick={() => setAnchor(addDays(monday, 7))}>
-                <ChevronRight />
-              </button>
-            </div>
-          </div>
-          <h1 className="page-title">{range}</h1>
+    <div className={cx("page wide week-v2", prefs.density === "compact" && "wk-compact", focusMode && "wk-focus")}>
+      <header className="wk-head">
+        <div className="wk-title-row">
+          <button className="btn icon sm ghost" aria-label="Previous week" onClick={() => setAnchor(addDays(monday, -7))}>
+            <ChevronLeft />
+          </button>
+          <h1 className="page-title wk-title">{range}</h1>
+          <button className="btn icon sm ghost" aria-label="Next week" onClick={() => setAnchor(addDays(monday, 7))}>
+            <ChevronRight />
+          </button>
+          {thisWeek ? (
+            <span className="chip accent wk-when">This week</span>
+          ) : (
+            <button className="btn sm" onClick={() => setAnchor(clockDay)}>
+              This week
+            </button>
+          )}
+          {!thisWeek && <span className="faint wk-when-note">{monday > mondayOf(clockDay) ? "Upcoming week" : "Past week"}</span>}
           {week?.sprint && (
-            <div className="page-sub" style={{ display: "flex", gap: 6, alignItems: "center" }}>
-              <Rocket size={14} /> {week.sprint.name}
-              {week.sprint.goal && <span className="faint">— {week.sprint.goal}</span>}
-            </div>
+            <span className="wk-sprint" title={week.sprint.goal ? `${week.sprint.name}: ${week.sprint.goal}` : week.sprint.name}>
+              <Rocket size={14} /> <b>{week.sprint.name}</b>
+              {week.sprint.goal && <span className="faint"> {week.sprint.goal}</span>}
+            </span>
+          )}
+          {tab === "plan" && <WeekControls prefs={prefs} set={setPrefs} focusMode={focusMode} onFocus={toggleFocusMode} anyOff={workdays.length < 7} />}
+        </div>
+        <div className="wk-sub-row">
+          <div className="tabs" role="tablist">
+            <button role="tab" aria-selected={tab === "plan"} onClick={() => setTab("plan")}>
+              <CalendarRange /> Plan
+            </button>
+            <button role="tab" aria-selected={tab === "review"} onClick={() => setTab("review")}>
+              <ClipboardCheck /> Weekly review
+            </button>
+          </div>
+          {tab === "plan" && week && (
+            <StatusStrip
+              counts={counts}
+              focus={strip}
+              onFocus={setStrip}
+              onOpenNew={() => {
+                setPrefs({ segment: "new", panelCollapsed: false });
+                if (focusMode) setFocusMode(false);
+              }}
+            />
           )}
         </div>
       </header>
-      <div className="tabs" role="tablist">
-        <button role="tab" aria-selected={tab === "plan"} onClick={() => setTab("plan")}>
-          <CalendarRange /> Plan
+      {focusMode && (
+        <button type="button" className="btn wk-exit-focus" onClick={() => setFocusMode(false)}>
+          <Minimize2 /> Exit focus <kbd className="kbd">Esc</kbd>
         </button>
-        <button role="tab" aria-selected={tab === "review"} onClick={() => setTab("review")}>
-          <ClipboardCheck /> Weekly review
-        </button>
-      </div>
-      {!week ? <div className="faint">Loading…</div> : tab === "plan" ? <WeekPlan week={week} /> : <WeekReviewPanel key={week.week_start} week={week} onPlanNext={() => { setAnchor(addDays(monday, 7)); setTab("plan"); }} />}
+      )}
+      {!week ? (
+        <div className="faint">Loading…</div>
+      ) : tab === "plan" ? (
+        <>
+          <ObjectivesRow key={week.week_start} week={week} />
+          <WeekPlan week={week} today={clockDay} prefs={prefs} setPrefs={setPrefs} focusMode={focusMode} strip={strip} workdays={workdays} />
+        </>
+      ) : (
+        <WeekReviewPanel key={week.week_start} week={week} onPlanNext={() => { setAnchor(addDays(monday, 7)); setTab("plan"); }} />
+      )}
     </div>
   );
 }
 
 const fmt = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
 
-function Objectives({ week }: { week: Week }) {
-  const [items, setItems] = useState<WeeklyObjective[]>(() => {
-    const o = [...week.plan.objectives];
-    while (o.length < 3) o.push({ text: "", done: false });
-    return o;
-  });
-  const save = (next: WeeklyObjective[]) =>
-    api.updateWeek(week.week_start, { objectives: next.filter((o) => o.text.trim()) }).then(() => queryClient.invalidateQueries({ queryKey: ["week"] }));
-  return (
-    <section className="card panel" style={{ marginBottom: 14 }}>
-      <h3>
-        <Target size={16} /> Weekly objectives <span className="faint" style={{ fontWeight: 400, fontSize: "0.8929rem" }}>three outcomes that make this week a success</span>
-      </h3>
-      <div className="objectives">
-        {items.map((o, i) => (
-          <div key={i} className="objective-row">
-            <input
-              type="checkbox"
-              className="check"
-              checked={o.done}
-              disabled={!o.text.trim()}
-              aria-label={`Objective ${i + 1} done`}
-              onChange={() => {
-                const next = items.map((x, j) => (j === i ? { ...x, done: !x.done } : x));
-                setItems(next);
-                void save(next);
-              }}
-            />
-            <EmojiPicker
-              value={o.emoji}
-              label={`Objective ${i + 1} emoji`}
-              onChange={(e) => {
-                const next = items.map((x, j) => (j === i ? { ...x, emoji: e } : x));
-                setItems(next);
-                void save(next);
-              }}
-            />
-            <input
-              className="input"
-              value={o.text}
-              placeholder={["e.g. Proposal sent to the client", "e.g. Budget draft reviewed", "e.g. Quarterly goals written down"][i]}
-              aria-label={`Objective ${i + 1}`}
-              onChange={(e) => setItems(items.map((x, j) => (j === i ? { ...x, text: e.target.value } : x)))}
-              onBlur={() => void save(items)}
-              onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
-            />
-          </div>
-        ))}
-      </div>
-    </section>
-  );
-}
-
-function WeekPlan({ week }: { week: Week }) {
-  const trayStrategy = useTrayStrategy();
-  const [trayOpen, setTrayOpen] = useState(false); // 1280-1599px only: the Backlog bar at the bottom, open or closed
+function WeekPlan({ week, today, prefs, setPrefs, focusMode, strip, workdays }: { week: Week; today: string; prefs: ReturnType<typeof useWeekPrefs>[0]; setPrefs: ReturnType<typeof useWeekPrefs>[1]; focusMode: boolean; strip: StripKey | null; workdays: number[] }) {
+  const barMode = useMedia(TRAY_STRIP);
+  const trayStrategy = barMode ? horizontalListSortingStrategy : verticalListSortingStrategy;
+  const wide = useMedia(WIDE);
+  const narrow = useMedia(NARROW) && !focusMode;
+  const ultra = useMedia(ULTRA);
+  const [trayOpen, setTrayOpen] = useState(false); // 1280-1599px only: the Topics bar at the bottom, open or closed
   const ui = useUi();
   const move = useMoveTask();
   const projectById = useProjectLookup();
+  const { data: settings } = useSettings();
   const [active, setActive] = useState<Task | null>(null);
   const [rolling, setRolling] = useState(false); // a roll-over is in flight: the button waits for it
   // an old week rolls into the current one, never another past week
@@ -174,12 +176,29 @@ function WeekPlan({ week }: { week: Week }) {
   const laneRef = useRef<HTMLElement | null>(null);
   const [collision] = useState(() => inputAwareCollision(() => (laneRef.current?.classList.contains("disabled") ? laneRef.current : null)));
   const [over, setOver] = useState<string | null>(null);
-  const today = isoDay();
+  const [peek, setPeek] = useState<string[]>([]); // folded days the user opened on their rail
+  useEffect(() => setPeek([]), [week.week_start]);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(t);
+  }, []);
   const toggleDone = useToggleDone();
+  const setStatus = (t: Task, s: TaskStatus) => {
+    if (s === "done") return toggleDone(t);
+    move.mutate({ id: t.id, status: s }, { onSuccess: () => announceMove(t, s === "planned" ? "Back to planned" : `Marked ${STATUS_LABEL[s].toLowerCase()}`) });
+  };
   const hasSprint = !!week.sprint;
-  // Backlog work can be dragged onto any day, with or without a sprint.
-  const { data: backlogAll = [] } = useTasks({ status: "backlog", top_level: true, order: "priority", limit: 60 });
-  const { data: backlogTotal = backlogAll.length } = useTaskCount({ status: "backlog", top_level: true });
+  const density = prefs.density;
+
+  // Topics: every list the panel shows (the grid itself comes from the week)
+  const [q, setQ] = useState("");
+  const dq = useDebounced(q.trim());
+  const { data: backlogAll = [] } = useTasks({ status: "backlog", top_level: true, order: "newest", limit: 60, ...(dq ? { q: dq } : {}) });
+  const { data: backlogTotal = 0 } = useTaskCount({ status: "backlog", top_level: true });
+  const { data: inProgress = [] } = useTasks({ status: "in_progress", top_level: true, order: "due", limit: 100 });
+  const { data: blocked = [] } = useTasks({ status: "blocked", top_level: true, order: "due", limit: 100 });
+  const { data: done = [] } = useTasks({ status: "done", top_level: true, completed_since: zonedInstant(week.week_start, "00:00"), limit: 300 });
   const backlog = useMemo(() => {
     const taken = new Set([...week.sprint_backlog, ...week.days.flatMap((d) => d.tasks)].map((t) => t.id));
     return backlogAll.filter((t) => !taken.has(t.id));
@@ -188,12 +207,12 @@ function WeekPlan({ week }: { week: Week }) {
   const gridRef = useRef<HTMLDivElement>(null);
   const sideRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    // 1280-1599px: the Backlog bar sticks to the bottom. Tell the toaster how tall it is so a toast sits above it.
+    // 1280-1599px: the Topics bar sticks to the bottom. Tell the toaster how tall it is so a toast sits above it.
     const side = sideRef.current;
-    if (!side) return;
     const mq = window.matchMedia("(min-width: 1280px) and (max-width: 1599px)");
-    const set = () => document.documentElement.style.setProperty("--week-bar", mq.matches ? `${side.offsetHeight}px` : "0px");
+    const set = () => document.documentElement.style.setProperty("--week-bar", side && mq.matches ? `${side.offsetHeight}px` : "0px");
     set();
+    if (!side) return () => document.documentElement.style.removeProperty("--week-bar");
     const ro = new ResizeObserver(set);
     ro.observe(side);
     mq.addEventListener("change", set);
@@ -202,7 +221,7 @@ function WeekPlan({ week }: { week: Week }) {
       mq.removeEventListener("change", set);
       document.documentElement.style.removeProperty("--week-bar");
     };
-  }, []);
+  }, [focusMode, prefs.panelCollapsed]);
   useEffect(() => {
     // On narrow screens the grid scrolls sideways: bring today into view. Only the grid moves, and
     // only sideways: scrollIntoView would also scroll the page down to the tall day column.
@@ -222,6 +241,13 @@ function WeekPlan({ week }: { week: Week }) {
   // "Plan for…" offers the days of the week on screen (not the real next eight days), past days left out
   const planDays = week.days.map((d) => d.day).filter((d) => d >= today);
   const planFor = (t: Task, day: string) => move.mutate({ id: t.id, scheduled_date: day }, { onSuccess: () => announceMove(t, `Planned for ${friendlyDate(day)}`) });
+
+  const addMeeting = (day: string) => {
+    const dayData = week.days.find((d) => d.day === day);
+    const nowMin = day === today ? Number(clockTime(new Date(now)).slice(0, 2)) * 60 + Number(clockTime(new Date(now)).slice(3, 5)) : null;
+    const time = nextFreeHalfHour(dayData?.meetings ?? [], settings?.work_start ?? "09:00", settings?.work_end ?? "17:00", nowMin, clockTime);
+    ui.openScheduleMeeting({ day, time });
+  };
 
   const onDragEnd = (e: DragEndEvent) => {
     setActive(null);
@@ -263,12 +289,23 @@ function WeekPlan({ week }: { week: Week }) {
     } else move.mutate({ id, scheduled_date: to }, { onSuccess: () => (before ? announceMove(before, `Planned for ${friendlyDate(to)}`) : toast.success(`Planned for ${friendlyDate(to)}`)) });
   };
 
+  // columns: workdays share the width (today 1.25x, past 0.85x); weekend days fold into a rail
+  const peeked = (day: string) => peek.includes(day);
+  const hiddenDays = week.days.filter((d) => isHidden({ day: d.day, workdays, mode: prefs.weekend, peek: peeked(d.day) }));
+  const hiddenNote = hiddenSummary(hiddenDays);
+  const cols = week.days.filter((d) => !hiddenDays.includes(d)).map((d) => {
+    const open = d.tasks.some((t) => t.status !== "done") || d.meetings.length > 0;
+    const folded = isFolded({ day: d.day, today, workdays, mode: prefs.weekend, busy: open, wide, narrow, peek: peek.includes(d.day) || (over === d.day && !!active) });
+    return { d, folded, kind: dayKind(d.day, today), light: !workdays.includes(weekdayIndex(d.day)) && d.day !== today };
+  });
+  const gridStyle = { "--wk-cols": columnTemplate(cols) } as React.CSSProperties;
+  const showPanel = !focusMode;
+
   return (
     <>
-      <Objectives key={week.week_start} week={week} />
       <DndContext
         sensors={sensors}
-        accessibility={DRAG_A11Y}
+        accessibility={{ ...DRAG_A11Y }}
         collisionDetection={collision.detect}
         onDragStart={(e) => {
           collision.track(e.activatorEvent);
@@ -278,26 +315,66 @@ function WeekPlan({ week }: { week: Week }) {
         onDragEnd={onDragEnd}
         onDragCancel={() => setActive(null)}
       >
-        <div className="week-layout">
-          <div className="week-grid" ref={gridRef}>
-            {week.days.map((d) => {
+        {hiddenDays.length > 0 && hiddenNote && (
+          <button type="button" className="wk-hidden-note" onClick={() => setPeek((p) => [...p, ...hiddenDays.map((d) => d.day)])} title="The weekend is hidden. Click to show it for now; change Weekend in the view options to keep it.">
+            <CalendarRange /> {hiddenNote} · show
+          </button>
+        )}
+        <div className={cx("week-layout", !showPanel && "no-panel", showPanel && prefs.panelCollapsed && "panel-collapsed", ultra && "ultra")}>
+          <div className="week-grid" ref={gridRef} style={gridStyle} data-focus={strip ?? undefined}>
+            {cols.map(({ d, folded, kind }) => {
               const off = d.time.work_minutes === 0;
+              const label = dayName(d.day);
+              const open = d.tasks.filter((t) => t.status !== "done");
+              const cls = cx("wk-day", d.day === today && "today", kind === "past" && "past", off && "off", folded && "folded", over === d.day && active && "drop-active");
+              const wk = new Date(`${d.day}T12:00:00Z`).toLocaleDateString(undefined, { weekday: "short", timeZone: "UTC" });
+              if (folded)
+                return (
+                  <DayColumn key={d.day} id={d.day} className={cls}>
+                    <button
+                      type="button"
+                      className="wk-rail"
+                      onClick={() => setPeek((p) => [...p, d.day])}
+                      aria-label={`Show ${label}: ${plural(open.length, "open task", "open tasks")}${d.meetings.length ? `, ${plural(d.meetings.length, "meeting", "meetings")}` : ""}`}
+                      title={`${label}: folded. Click to open; drop a task here to plan it for this day.`}
+                    >
+                      <span className="wd-name">{wk}</span>
+                      <span className="wd-date">{Number(d.day.slice(8))}</span>
+                      <span className={cx("wk-badge", open.length === 0 && "zero")}>{open.length}</span>
+                    </button>
+                    <SortableContext id={d.day} items={[]} strategy={verticalListSortingStrategy}>
+                      <span />
+                    </SortableContext>
+                  </DayColumn>
+                );
               const meetShare = d.time.work_minutes ? Math.min(1, d.time.meeting_minutes / d.time.work_minutes) : 0;
               const planShare = d.time.work_minutes ? Math.min(1 - meetShare, d.planned_minutes / d.time.work_minutes) : 0;
               const over_ = d.planned_minutes > d.capacity_minutes;
+              const g = groupDayTasks(d.tasks);
+              const doneCollapsed = prefs.collapsedDone.includes(d.day);
+              const showDone = !prefs.hideDone && g.done.length > 0;
+              const shown = [...g.active, ...(showDone && !doneCollapsed ? g.done : [])];
+              const card = (t: Task) => (
+                <SortableTaskCard
+                  key={t.id}
+                  containerId={d.day}
+                  task={t}
+                  look="week"
+                  density={density}
+                  fullMeta={wide && density === "comfortable"}
+                  overdue={kind === "past" && t.status !== "done"}
+                  onOpen={ui.openTask}
+                  onToggleDone={toggleDone}
+                  onSetStatus={setStatus}
+                  project={t.project_id ? projectById.get(t.project_id) : undefined}
+                />
+              );
               return (
-                <DayColumn key={d.day} id={d.day} className={cx(d.day === today && "today", off && "off", over === d.day && active && "drop-active")}>
+                <DayColumn key={d.day} id={d.day} className={cls}>
                   <div className="wd-head">
-                    <span className="wd-name">{new Date(`${d.day}T12:00:00Z`).toLocaleDateString(undefined, { weekday: "short", timeZone: "UTC" })}</span>
+                    <span className="wd-name">{wk}</span>
                     <span className="wd-date">{Number(d.day.slice(8))}</span>
-                    <button
-                      className="btn icon sm ghost wd-add-meeting"
-                      aria-label={`Add meeting on ${d.day}`}
-                      title="Add a meeting on this day"
-                      onClick={() => ui.openScheduleMeeting({ day: d.day })}
-                    >
-                      <CalendarPlus />
-                    </button>
+                    <AddMeetingButton label={`Add a meeting on ${label}`} onClick={() => addMeeting(d.day)} />
                   </div>
                   {!off && (
                     <>
@@ -305,11 +382,11 @@ function WeekPlan({ week }: { week: Week }) {
                         <i style={{ width: `${meetShare * 100}%`, background: "var(--series-2)" }} />
                         <i style={{ width: `${planShare * 100}%`, background: over_ ? "var(--red)" : "var(--series-1)", marginLeft: meetShare && planShare ? 2 : 0 }} />
                       </div>
-                      <div className="wd-stats" title="Planned work / capacity after meetings and buffer">
-                        <span style={over_ ? { color: "var(--red)", fontWeight: 600 } : undefined}>
+                      <div className="wd-stats" title={`Planned work / capacity after meetings and buffer. Meetings: ${formatMinutes(d.time.meeting_minutes)}`}>
+                        <span style={over_ ? { color: "var(--red-text)", fontWeight: 600 } : undefined}>
                           {formatMinutes(d.planned_minutes)} / {formatMinutes(d.capacity_minutes)}
                         </span>
-                        {d.time.meeting_minutes > 0 && <span>{formatMinutes(d.time.meeting_minutes)} mtg</span>}
+                        {d.meetings.length > 0 && <span> · {d.meetings.length} mtg</span>}
                       </div>
                     </>
                   )}
@@ -322,96 +399,58 @@ function WeekPlan({ week }: { week: Week }) {
                       ))}
                     </div>
                   )}
-                  {d.meetings.length > 0 && (
-                    <div className="wd-meetings">
-                      {d.meetings.slice(0, 5).map((m) => (
-                        <div key={m.id} className={cx("wd-meeting", m.effective_status === "skipped" && "skipped")} title={`${m.title} · ${formatMinutes(m.duration_minutes)}`}>
-                          {m.all_day ? "All day" : clockTime(m.start_at)} {m.title}
-                        </div>
-                      ))}
-                      {d.meetings.length > 5 && <div className="faint" style={{ fontSize: "0.7857rem" }}>+{d.meetings.length - 5} more</div>}
-                    </div>
-                  )}
-                  <SortableContext id={d.day} items={d.tasks.map((t) => t.id)} strategy={verticalListSortingStrategy}>
-                    {d.tasks.map((t) => (
-                      <SortableTaskCard key={t.id} containerId={d.day} task={t} onOpen={ui.openTask} onToggleDone={toggleDone} project={t.project_id ? projectById.get(t.project_id) : undefined} />
-                    ))}
+                  <MeetingsLine meetings={d.meetings} expandedByDefault={wide} now={now} onAdd={() => addMeeting(d.day)} />
+                  <SortableContext id={d.day} items={shown.map((t) => t.id)} strategy={verticalListSortingStrategy}>
+                    {g.active.map(card)}
+                    {showDone && (
+                      <div className="wk-done-group">
+                        <button
+                          type="button"
+                          className="wk-done-head"
+                          aria-expanded={!doneCollapsed}
+                          onClick={() => setPrefs({ collapsedDone: doneCollapsed ? prefs.collapsedDone.filter((x) => x !== d.day) : [...prefs.collapsedDone, d.day] })}
+                        >
+                          <ChevronDown className={cx(doneCollapsed && "closed")} /> Done · {g.done.length}
+                        </button>
+                        {!doneCollapsed && g.done.map(card)}
+                      </div>
+                    )}
                   </SortableContext>
                   <AddRow placeholder="Add" defaults={{ scheduled_date: d.day }} />
                 </DayColumn>
               );
             })}
           </div>
-          <div ref={sideRef} className={cx("week-side", trayOpen && "tray-open")}>
-          {!hasSprint && (
-            <DayColumn id="sprint-backlog" disabled innerRef={laneRef} className="lane disabled slim">
-              <div className="slim-lane">
-                <Rocket size={13} />
-                <span>
-                  <strong>No sprint this week</strong> <span className="faint">· drops are off</span>
-                </span>
-                <button className="btn sm" onClick={() => ui.navigate("sprint")}>
-                  Start a sprint
-                </button>
-              </div>
-            </DayColumn>
+          {showPanel && (
+            <TopicsPanel
+              week={week}
+              data={{ backlog, backlogTotal, inProgress, blocked, done }}
+              q={q}
+              setQ={setQ}
+              segment={prefs.segment}
+              setSegment={(s) => setPrefs({ segment: s })}
+              columns={ultra}
+              collapsed={prefs.panelCollapsed && !barMode}
+              setCollapsed={(c) => setPrefs({ panelCollapsed: c })}
+              trayOpen={trayOpen}
+              setTrayOpen={setTrayOpen}
+              gridRef={gridRef}
+              laneRef={laneRef}
+              sideRef={sideRef}
+              over={over}
+              dragging={!!active}
+              strategy={trayStrategy}
+              planDays={planDays}
+              onPlan={planFor}
+              onToggleDone={toggleDone}
+              onSetStatus={setStatus}
+              projectOf={(t) => (t.project_id ? projectById.get(t.project_id) : undefined)}
+              density={density}
+              fullMeta={wide && density === "comfortable"}
+            />
           )}
-          <DayColumn id="backlog" className={cx("lane", "backlog-lane", over === "backlog" && active && "drop-active")}>
-            <div className="tray-head">
-              <span className="section-label" style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                <Inbox size={13} /> Backlog · {backlogTotal}
-              </span>
-              <span style={{ display: "flex", gap: 4 }}>
-                <button className="btn sm ghost tray-toggle" aria-expanded={trayOpen} aria-controls="week-tray" onClick={() => {
-                    setTrayOpen((o) => !o);
-                    // opening: keep the day headers in view above the bar
-                    if (!trayOpen) requestAnimationFrame(() => gridRef.current?.querySelector(".wd-head")?.scrollIntoView({ block: "nearest" }));
-                  }}>
-                  {trayOpen ? "Hide" : "Show"}
-                </button>
-                <button className="btn sm ghost" onClick={() => ui.navigate("backlog")}>
-                  All <ArrowRight />
-                </button>
-              </span>
-            </div>
-            <div className="faint tray-hint" style={{ fontSize: "0.8571rem", padding: "0 4px" }}>
-              Drag work onto a day to plan it. No sprint needed.
-            </div>
-            <SortableContext id="backlog" items={backlog.map((t) => t.id)} strategy={trayStrategy}>
-              <div className="tray-cards" id="week-tray">
-                {backlog.slice(0, 30).map((t) => (
-                  <SortableTaskCard key={t.id} containerId="backlog" task={t} onOpen={ui.openTask} onPlan={planFor} planDays={planDays} project={t.project_id ? projectById.get(t.project_id) : undefined} />
-                ))}
-              </div>
-            </SortableContext>
-            {backlog.length === 0 && <div className="column-empty">Backlog is clear</div>}
-          </DayColumn>
-          {hasSprint ? (
-          <DayColumn id="sprint-backlog" innerRef={laneRef} className={cx("lane", over === "sprint-backlog" && active && "drop-active")}>
-            <div className="tray-head">
-              <span className="section-label" style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                <Rocket size={13} /> Sprint backlog · {week.sprint_backlog.length}
-              </span>
-              <button className="btn sm ghost" onClick={() => ui.navigate("sprint")}>
-                Sprint <ArrowRight />
-              </button>
-            </div>
-            <div className="faint" style={{ fontSize: "0.8571rem", padding: "0 4px" }}>
-              Unscheduled sprint work — drag onto a day.
-            </div>
-            <SortableContext id="sprint-backlog" items={week.sprint_backlog.map((t) => t.id)} strategy={trayStrategy}>
-              <div className="tray-cards">
-                {week.sprint_backlog.map((t) => (
-                  <SortableTaskCard key={t.id} containerId="sprint-backlog" task={t} onOpen={ui.openTask} onToggleDone={toggleDone} project={t.project_id ? projectById.get(t.project_id) : undefined} />
-                ))}
-              </div>
-            </SortableContext>
-            {week.sprint_backlog.length === 0 && <div className="column-empty">Everything in the sprint is scheduled</div>}
-          </DayColumn>
-          ) : null}
-          </div>
         </div>
-        <DragOverlay dropAnimation={{ duration: 160 }}>{active && <TaskCard task={active} overlay onOpen={() => {}} />}</DragOverlay>
+        <DragOverlay dropAnimation={{ duration: 160 }}>{active && <TaskCard task={active} overlay look="week" density={density} onOpen={() => {}} />}</DragOverlay>
       </DndContext>
       <div className="day-actions">
         <button
@@ -460,43 +499,6 @@ function WeekPlan({ week }: { week: Week }) {
         </button>
       </div>
     </>
-  );
-}
-
-/**
- * A disabled column is not registered with dnd-kit at all: a disabled droppable can still be
- * "closest" to a drag, and the drop would then land on a neighbouring day.
- */
-/** "Monday 7 December": what a screen reader says for a day column (not the raw ISO date). */
-const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-const dayName = (iso: string) => {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
-  if (!m) return `Day ${iso}`;
-  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
-  return `${DAY_NAMES[d.getUTCDay()]} ${d.getUTCDate()} ${MONTH_NAMES[d.getUTCMonth()]}`;
-};
-
-const columnLabel = (id: string) => (id === "sprint-backlog" ? "Sprint backlog" : id === "backlog" ? "Backlog" : dayName(id));
-const DRAG_A11Y = dragAccessibility(columnLabel);
-
-function DayColumn({ id, className, disabled, innerRef, children }: { id: string; className?: string; disabled?: boolean; innerRef?: React.RefObject<HTMLElement | null>; children: React.ReactNode }) {
-  const label = columnLabel(id);
-  if (disabled)
-    return (
-      <section ref={innerRef as React.RefObject<HTMLElement>} className={cx("week-day", className)} aria-label={label} aria-disabled>
-        {children}
-      </section>
-    );
-  return <DroppableColumn id={id} className={className} label={label}>{children}</DroppableColumn>;
-}
-
-function DroppableColumn({ id, className, label, children }: { id: string; className?: string; label: string; children: React.ReactNode }) {
-  const { setNodeRef } = useDroppable({ id });
-  return (
-    <section ref={setNodeRef} className={cx("week-day", className)} aria-label={label}>
-      {children}
-    </section>
   );
 }
 

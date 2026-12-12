@@ -40,6 +40,8 @@ export interface UiActions {
 export interface ScheduleOptions {
   recurring?: boolean;
   day?: string;
+  /** HH:MM the dialog starts with (the Week view offers the day's next free half-hour). */
+  time?: string;
   series?: MeetingSeries;
 }
 

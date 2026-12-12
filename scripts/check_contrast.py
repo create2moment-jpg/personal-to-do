@@ -11,6 +11,12 @@ prints the worst contrast of each over every surface of its theme:
   surfaces AND over the tinted background each chip draws them on (colour mixed into the surface);
 - the colour pairs the chips, the demo badge and the avatars actually render.
 
+The themes of styles/themes.css (light palettes, two more dark palettes and the seasonal themes,
+each in a light and a dark variant) get the same checks plus the 3:1 ones: the control outline
+(--control-border) over every surface, and for the seasonal themes (which set their own accent)
+white on the accent (the primary button, 4.5:1) and the accent over the page and card
+surfaces (3:1).
+
 Exit code 1 on a failure. Does not need any dependencies.
 """
 
@@ -21,7 +27,9 @@ import sys
 from pathlib import Path
 
 CSS = Path(__file__).resolve().parents[1] / "apps" / "web" / "src" / "styles.css"
+THEMES_CSS = Path(__file__).resolve().parents[1] / "apps" / "web" / "src" / "styles" / "themes.css"
 MIN = 4.5
+MIN_UI = 3.0  # WCAG 1.4.11: control outlines, icons and the accent as a UI colour
 
 
 def lin(c: float) -> float:
@@ -89,16 +97,34 @@ def main() -> int:
             if ref in themes[m.group(1)]:
                 themes[m.group(1)][name] = themes[m.group(1)][ref]
     accents = re.findall(r"--accent: (#[0-9a-fA-F]{6})", css)
+    # seasonal themes bring their own accent: the six user accents do not apply
+    own_accent: dict[str, str] = {}
+    strict: set[str] = set()  # the themes of themes.css: also the 3:1 checks
+    tcss = THEMES_CSS.read_text(encoding="utf-8")
+    light_re = r':root\[data-theme="light"\]\[data-light="(\w+)"\] \{(.*?)\}'
+    season_re = r':root\[data-season="([a-z-]+)"\]\[data-theme="(light|dark)"\] \{(.*?)\}'
+    for m in re.finditer(light_re, tcss, re.S):
+        themes[m.group(1)] = {**light, **tokens(m.group(2))}
+        strict.add(m.group(1))
+    for m in re.finditer(r':root\[data-theme="dark"\]\[data-dark="(\w+)"\] \{(.*?)\}', tcss, re.S):
+        themes[m.group(1)] = {**themes["dark"], **tokens(m.group(2))}
+        strict.add(m.group(1))
+    for m in re.finditer(season_re, tcss, re.S):
+        name = f"{m.group(1)}-{m.group(2)}"
+        themes[name] = {**themes[m.group(2)], **tokens(m.group(3))}
+        own_accent[name] = themes[name]["accent"]
+        strict.add(name)
     failures = 0
-    print(f"{'theme':10} {'text on surfaces':34} {'value':24} ratio")
+    print(f"{'theme':18} {'text on surfaces':34} {'value':24} ratio")
     for name, t in themes.items():
+        accents_here = [own_accent[name]] if name in own_accent else accents
         surfaces = [t[k] for k in ("bg", "bg-sunken", "surface", "surface-2", "surface-hover")]
-        checks = [
+        checks: list[tuple] = [  # (what, value, ratio[, minimum: 4.5 unless given])
             (k, t[k], min(ratio(t[k], s) for s in surfaces)) for k in ("text", "text-2", "text-3")
         ]
         accent = min(
             ratio(mix(a, t["text"], 0.62), s)
-            for a in accents
+            for a in accents_here
             for s in (t["bg"], t["surface"], t["surface-hover"])
         )
         checks.append(("accent-text (worst accent)", "62% accent + text", accent))
@@ -119,14 +145,23 @@ def main() -> int:
             checks.append((f"{hue}-text (chips, flags, icons)", fg, worst))
         kbd_fg = t["text-2"]
         checks.append(("keyboard hint", "text-2 on surface-2", ratio(kbd_fg, t["surface-2"])))
-        for a in accents:
+        if name in strict:
+            cb = t["control-border"]
+            worst_cb = min(ratio(cb, s) for s in surfaces)
+            checks.append(("control outline (3:1)", cb, worst_cb, MIN_UI))
+        if name in own_accent:
+            acc = own_accent[name]
+            checks.append(("primary button text", f"white on {acc}", ratio("#ffffff", acc)))
+            worst_acc = min(ratio(acc, t[k]) for k in ("bg", "surface", "surface-2"))
+            checks.append(("accent as UI colour (3:1)", acc, worst_acc, MIN_UI))
+        for a in accents_here:
             # the key hint inside a primary button ("C" in New capture): white on 22% black
             # over the accent
             kbd_on_button = mix("#000000", a, 0.22)
             checks.append(
                 ("keyboard hint on button", f"white on {a}", ratio("#ffffff", kbd_on_button))
             )
-        for a in accents:
+        for a in accents_here:
             avatar_bg = mix(a, t["surface"], 0.18)
             checks.append(
                 (
@@ -136,10 +171,10 @@ def main() -> int:
                 )
             )
         checks.extend(project_icon_checks())
-        for label, value, r in checks:
-            ok = r >= MIN
+        for label, value, r, *need in checks:
+            ok = r >= (need[0] if need else MIN)
             failures += not ok
-            print(f"{name:10} {label:34} {value:24} {r:5.2f} {'ok' if ok else 'FAIL'}")
+            print(f"{name:18} {label:34} {value:24} {r:5.2f} {'ok' if ok else 'FAIL'}")
     return 1 if failures else 0
 
 

@@ -1,0 +1,273 @@
+/* Week view (docs/specs/week-view.md). Everything is scoped to .week-v2 so the shared task card and the other views keep their look. */
+
+/* ---------- page and header ---------- */
+.page.week-v2 { padding: 1rem 1.4286rem 3.5rem; }
+.week-v2 .wk-head { display: flex; flex-direction: column; gap: 0.2857rem; margin-bottom: 0.5714rem; }
+.week-v2 .wk-title-row { display: flex; align-items: center; gap: 0.2857rem; flex-wrap: wrap; min-width: 0; }
+.week-v2 .wk-title { font-size: 1.5rem; margin: 0 0.1429rem; white-space: nowrap; }
+.week-v2 .wk-when { margin-left: 0.2857rem; }
+.week-v2 .wk-when-note { font-size: 0.8571rem; margin-left: 0.2857rem; }
+.week-v2 .wk-sprint { display: inline-flex; align-items: center; gap: 0.3571rem; margin-left: 0.7143rem; min-width: 0; max-width: 42rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.9286rem; color: var(--text-2); }
+.week-v2 .wk-sprint svg { flex: none; }
+.week-v2 .wk-controls { margin-left: auto; display: flex; align-items: center; gap: 0.5714rem; flex-wrap: wrap; }
+.week-v2 .wk-controls .btn[aria-pressed="true"] { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 40%, transparent); color: var(--accent-text); }
+.week-v2 .wk-weekend { display: inline-flex; align-items: center; gap: 0.4286rem; font-size: 0.8571rem; color: var(--text-2); }
+.week-v2 .wk-weekend .select { width: auto; height: 1.8571rem; padding-top: 0; padding-bottom: 0; }
+.week-v2 .wk-sub-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 0.5714rem 1rem; flex-wrap: wrap; border-bottom: 1px solid var(--border); }
+.week-v2 .wk-sub-row .tabs { border-bottom: 0; margin-bottom: 0; }
+.week-v2 .wk-sub-row .tabs button { padding: 0.5rem 0.9rem; }
+.week-v2 .wk-exit-focus { position: fixed; bottom: 1rem; right: 1.2857rem; z-index: 45; box-shadow: var(--shadow); }
+.week-v2 .wk-exit-focus kbd { margin-left: 0.2857rem; }
+
+/* status strip */
+.wk-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3571rem; padding-bottom: 0.4286rem; }
+.wk-chip { display: inline-flex; align-items: center; gap: 0.3571rem; height: 1.8571rem; padding: 0 0.7857rem; border-radius: 71.3571rem; border: 1px solid var(--border); background: var(--surface); color: var(--text-2); font-size: 0.8571rem; font-weight: 500; cursor: pointer; white-space: nowrap; }
+.wk-chip b { color: var(--text); font-weight: 650; font-variant-numeric: tabular-nums; }
+.wk-chip:hover { border-color: var(--border-strong); }
+.wk-chip.on { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 50%, transparent); color: var(--text); }
+.wk-chip.k-new svg, .wk-chip.k-in_progress svg { color: var(--accent); }
+.wk-chip.k-blocked svg { color: var(--orange-text); }
+.wk-chip.k-done svg { color: var(--green-text); }
+.wk-chip.k-overdue { color: var(--red-text); background: color-mix(in srgb, var(--red) 8%, var(--surface)); border-color: color-mix(in srgb, var(--red) 30%, var(--border)); }
+.wk-chip.k-overdue b { color: var(--red-text); }
+.wk-chip.k-overdue.on { background: color-mix(in srgb, var(--red) 16%, var(--surface)); }
+
+/* objectives */
+.wk-objectives { display: flex; align-items: center; gap: 0.5714rem; flex-wrap: wrap; margin: 0.1429rem 0 0.7143rem; min-width: 0; }
+.wk-obj-icon { color: var(--text-3); flex: none; }
+.wk-pill { display: inline-flex; align-items: center; gap: 0.4286rem; min-width: 0; max-width: 28rem; padding: 0.2143rem 0.8571rem 0.2143rem 0.3571rem; border-radius: 71.3571rem; border: 1px solid var(--border); background: var(--surface); font-size: 0.9286rem; color: var(--text); }
+.wk-pill-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.wk-pill.done { background: color-mix(in srgb, var(--green) 9%, var(--surface)); }
+.wk-pill.done .wk-pill-text { text-decoration: line-through; color: var(--text-2); }
+.wk-pill-tick { border: 0; background: none; padding: 0; display: grid; place-items: center; cursor: pointer; color: var(--text-3); border-radius: 50%; }
+.wk-pill.done .wk-pill-tick { color: var(--green-text); }
+.wk-obj-empty { font-size: 0.9286rem; }
+.wk-obj-edit-btn svg { width: 0.9286rem; height: 0.9286rem; }
+.wk-obj-edit { padding: 0.8571rem 1.1429rem; margin-bottom: 0.7143rem; }
+.wk-obj-edit h3 { margin-bottom: 0.5714rem; }
+
+/* ---------- layout: the grid, and the Topics panel beside it (>= 1600px) or under it ---------- */
+.week-v2 .week-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.8571rem; align-items: start; --wk-panel-w: 17.5rem; }
+.week-v2 .week-grid { display: grid; grid-template-columns: var(--wk-cols); gap: 0.3571rem; overflow-x: auto; overflow-y: visible; padding-bottom: 0.2857rem; scroll-snap-type: none; align-items: stretch; }
+.week-v2 .week-grid > .week-day { min-width: 0; }
+@media (min-width: 1600px) {
+  .week-v2 .week-layout { grid-template-columns: minmax(0, 1fr) var(--wk-panel-w); }
+  .week-v2 .week-layout.no-panel { grid-template-columns: minmax(0, 1fr); }
+  .week-v2 .week-layout.panel-collapsed { grid-template-columns: minmax(0, 1fr) 3rem; }
+}
+@media (min-width: 2200px) {
+  .week-v2 .week-layout { --wk-panel-w: 25rem; }
+}
+@media (min-width: 3000px) {
+  .week-v2 .week-layout.ultra { --wk-panel-w: 70rem; }
+}
+
+/* a day */
+.week-v2 .wk-day { min-height: 20rem; padding: 0.5rem; gap: 0.3571rem; container-type: inline-size; }
+.week-v2 .wk-day.today { background: color-mix(in srgb, var(--accent) 4%, var(--surface-2)); }
+.week-v2 .wk-day.past .wd-name, .week-v2 .wk-day.past .wd-date { color: var(--text-3); }
+.week-v2 .wk-day .wd-head { display: flex; align-items: center; gap: 0.4286rem; padding: 0 0.1429rem; }
+.week-v2 .wk-day .wd-name { font-size: 0.8571rem; }
+.week-v2 .wk-day .wd-date { font-size: 1.2143rem; }
+.week-v2 .wd-add-meeting { width: auto; min-width: 1.6429rem; opacity: 1; justify-content: center; margin-left: auto; height: 1.6429rem; padding: 0 0.5rem; gap: 0.2143rem; font-size: 0.8214rem; color: var(--text-2); }
+.week-v2 .wd-add-meeting svg { width: 0.9286rem; height: 0.9286rem; }
+@container (max-width: 12.5rem) { .wd-add-meeting span { display: none; } }
+.week-v2 .wd-stats { flex-direction: row; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 0.8214rem; color: var(--text-2); }
+.week-v2 .wd-due { font-size: 0.8214rem; }
+
+/* meetings: one line that opens */
+.week-v2 .wd-meetings { gap: 0.1786rem; }
+.wd-meet-line { display: flex; align-items: center; gap: 0.2143rem; }
+.wd-meet-toggle { display: inline-flex; align-items: center; gap: 0.2143rem; border: 0; background: none; color: var(--text-2); font-size: 0.8571rem; font-weight: 500; padding: 0.1429rem 0.2857rem 0.1429rem 0; border-radius: 0.3571rem; cursor: pointer; white-space: nowrap; }
+.wd-meet-toggle:hover { color: var(--text); }
+.wd-meet-toggle svg { width: 0.9286rem; height: 0.9286rem; transition: transform 0.12s; }
+.wd-meet-toggle svg.open { transform: rotate(90deg); }
+.wd-meet-empty { flex: 1; align-self: stretch; min-height: 1.5rem; cursor: pointer; border-radius: 0.3571rem; }
+.wd-meet-empty:hover { background: var(--accent-soft); }
+.week-v2 .wd-meeting { font-size: 0.8214rem; color: var(--text-2); }
+.week-v2 .wd-meeting.live { border-left-color: var(--accent); background: var(--accent-soft); color: var(--text); }
+.wd-now { font-weight: 700; font-size: 0.7143rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--accent-text); }
+
+/* a weekend day folded into a rail */
+.week-v2 .wk-day.folded { min-height: 12rem; padding: 0.4286rem 0.1429rem; align-items: center; background: var(--bg-sunken); }
+.wk-rail { display: flex; flex-direction: column; align-items: center; gap: 0.3571rem; width: 100%; padding: 0.2857rem 0; border: 0; background: none; color: var(--text-2); cursor: pointer; border-radius: var(--radius); }
+.wk-rail:hover .wd-date { color: var(--accent-text); }
+.wk-rail .wd-name { font-size: 0.7857rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
+.wk-rail .wd-date { font-size: 1.1429rem; font-weight: 650; color: var(--text); }
+.wk-badge { min-width: 1.4286rem; height: 1.4286rem; padding: 0 0.3571rem; border-radius: 71.3571rem; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent-text); font-size: 0.8214rem; font-weight: 650; font-variant-numeric: tabular-nums; }
+.wk-badge.zero { background: transparent; color: var(--text-3); font-weight: 500; }
+
+/* ---------- the card ---------- */
+.week-v2 .task-card.wk-card { padding: 0.5rem 0.6429rem 0.5rem 0.7857rem; gap: 0.5714rem; border-radius: 0.7143rem; cursor: grab; }
+.week-v2 .task-card.wk-card::before { content: ""; position: absolute; left: 0; top: 0.4286rem; bottom: 0.4286rem; width: 3px; border-radius: 3px; background: var(--edge, transparent); }
+.week-v2 .task-card.wk-card .check { margin-top: 0.1429rem; }
+.week-v2 .task-card.wk-card .wk-glyph { margin-top: 0.1429rem; color: var(--text-3); display: grid; place-items: center; flex: none; }
+.week-v2 .task-card.wk-card .t-title { font-size: 1rem; font-weight: 500; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: break-word; hyphens: manual; padding-right: 0; }
+.week-v2 .task-card.wk-card .wk-meta { display: flex; flex-wrap: nowrap; align-items: center; gap: 0.2143rem 0.6429rem; margin-top: 0.2857rem; font-size: 0.8571rem; line-height: 1.35; color: var(--text-2); overflow: hidden; white-space: nowrap; }
+.week-v2 .task-card.wk-card .wk-meta > * { flex: none; }
+.week-v2 .task-card.wk-card .wk-meta .wk-project { flex: 0 1 auto; min-width: 0; }
+.week-v2 .task-card.wk-card .wk-meta .wk-tag { flex: 0 1 auto; min-width: 0; color: var(--accent-text); overflow: hidden; text-overflow: ellipsis; }
+.wk-ellipsis { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.week-v2 .task-card.wk-card .t-meta .duration-chip { color: var(--text-2); }
+.wk-prio { font-weight: 650; font-size: 0.7857rem; line-height: 1.3; padding: 0 0.3571rem; border-radius: 0.2857rem; }
+.wk-prio.p1 { color: var(--p1); background: color-mix(in srgb, var(--red) 12%, transparent); }
+.wk-prio.p2 { color: var(--p2); background: color-mix(in srgb, var(--orange) 13%, transparent); }
+.wk-prio.p3 { color: var(--p3); background: color-mix(in srgb, var(--blue) 12%, transparent); }
+.wk-state { font-weight: 650; font-size: 0.7857rem; line-height: 1.3; letter-spacing: 0.02em; text-transform: uppercase; padding: 0 0.4286rem; border-radius: 0.2857rem; }
+.wk-state.st-in_progress { color: var(--accent-text); background: var(--accent-soft); }
+.wk-state.st-blocked { color: var(--orange-text); background: color-mix(in srgb, var(--orange) 14%, transparent); }
+.week-v2 .wk-card .wk-overdue { color: var(--red-text); font-weight: 600; }
+.wk-newdot { display: inline-flex; align-items: center; }
+.wk-newdot i { width: 0.5714rem; height: 0.5714rem; border-radius: 50%; background: var(--accent); display: block; }
+.wk-foot { margin-top: 0.2143rem; font-size: 0.8214rem; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wk-foot b { font-weight: 600; color: var(--text); }
+
+/* states: planned is the plain card; the others say so with an icon, a label and a colour */
+.week-v2 .task-card.wk-card.st-in_progress { background: color-mix(in srgb, var(--accent) 9%, var(--surface)); border-color: color-mix(in srgb, var(--accent) 38%, var(--border)); }
+.week-v2 .task-card.wk-card.st-in_progress::before { background: var(--edge, var(--accent)); }
+.week-v2 .task-card.wk-card.st-blocked { background: color-mix(in srgb, var(--orange) 6%, var(--surface)); border-color: color-mix(in srgb, var(--orange) 40%, var(--border)); }
+.week-v2 .task-card.wk-card.st-blocked::before { background: var(--orange); width: 4px; }
+.week-v2 .task-card.wk-card.overdue:not(.st-blocked):not(.st-in_progress) { background: color-mix(in srgb, var(--red) 5%, var(--surface)); border-color: color-mix(in srgb, var(--red) 22%, var(--border)); }
+.week-v2 .wk-card .check.st-in_progress { border-color: var(--accent); background: linear-gradient(90deg, var(--accent) 50%, var(--surface) 50%); }
+.week-v2 .wk-card .check.st-blocked { border: 2px solid var(--orange-text); background: var(--surface); }
+.week-v2 .wk-card .check.st-blocked::before { content: ""; grid-area: 1 / 1; width: 62%; height: 2px; background: var(--orange-text); transform: rotate(-45deg); }
+.week-v2 .wk-card .check::after { grid-area: 1 / 1; }
+.week-v2 .wk-card .check:checked { background: var(--green); border-color: var(--green); }
+.week-v2 .wk-card .wk-glyph.st-in_progress { color: var(--accent); }
+.week-v2 .wk-card .wk-glyph.st-blocked { color: var(--orange-text); }
+.week-v2 .wk-card .wk-glyph.st-done { color: var(--green-text); }
+
+/* done: a single small line */
+.week-v2 .task-card.wk-card.wk-line { padding: 0.1786rem 0.5rem 0.1786rem 0.6429rem; gap: 0.4286rem; align-items: center; background: transparent; border-color: transparent; box-shadow: none; border-radius: 0.4286rem; }
+.week-v2 .task-card.wk-card.wk-line::before { display: none; }
+.week-v2 .task-card.wk-card.wk-line:hover { background: var(--surface-hover); }
+.week-v2 .task-card.wk-card.wk-line .check, .week-v2 .task-card.wk-card.wk-line .wk-glyph { width: 1rem; height: 1rem; margin-top: 0; }
+.week-v2 .task-card.wk-card.wk-line .t-title { font-size: 0.8571rem; font-weight: 400; -webkit-line-clamp: 1; color: var(--text-3); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--text-3) 55%, transparent); }
+.week-v2 .wk-done-group { display: flex; flex-direction: column; gap: 0.0714rem; margin-top: 0.2857rem; }
+.wk-done-head { display: flex; align-items: center; gap: 0.2857rem; width: 100%; border: 0; border-top: 1px solid var(--border); background: none; padding: 0.4286rem 0.1429rem 0.2143rem; font-size: 0.7857rem; font-weight: 650; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-3); cursor: pointer; }
+.wk-done-head svg { width: 0.9286rem; height: 0.9286rem; transition: transform 0.12s; }
+.wk-done-head svg.closed { transform: rotate(-90deg); }
+
+/* compact density */
+.week-v2.wk-compact .week-day.wk-day { gap: 0.2857rem; padding: 0.4286rem; }
+.week-v2.wk-compact .task-card.wk-card { padding: 0.2857rem 0.5rem 0.2857rem 0.6429rem; gap: 0.4286rem; border-radius: 0.5714rem; }
+.week-v2.wk-compact .task-card.wk-card .t-title { font-size: 0.9286rem; -webkit-line-clamp: 1; }
+.week-v2.wk-compact .task-card.wk-card .wk-meta { margin-top: 0.1429rem; font-size: 0.8214rem; gap: 0.1429rem 0.5rem; }
+.week-v2.wk-compact .task-card.wk-card.wk-line { padding: 0.1429rem 0.4286rem 0.1429rem 0.5714rem; }
+
+/* focus from the status strip: the rest dims, it is not hidden */
+.week-grid[data-focus] .wk-card { transition: opacity 0.15s; }
+.week-grid[data-focus="in_progress"] .wk-card:not([data-state="in_progress"]),
+.week-grid[data-focus="blocked"] .wk-card:not([data-state="blocked"]),
+.week-grid[data-focus="planned"] .wk-card:not([data-state="planned"]),
+.week-grid[data-focus="done"] .wk-card:not([data-state="done"]),
+.week-grid[data-focus="overdue"] .wk-card:not([data-overdue]) { opacity: 0.35; }
+.week-grid[data-focus] .wk-card:hover, .week-grid[data-focus] .wk-card:focus-visible { opacity: 1; }
+
+/* status menu on a card */
+.wk-status-btn { position: absolute; top: 0.3571rem; right: 0.3571rem; width: 1.5714rem; height: 1.5714rem; display: grid; place-items: center; padding: 0; border: 1px solid var(--border); border-radius: 0.4286rem; background: var(--surface); color: var(--text-2); cursor: pointer; opacity: 0; transition: opacity 0.12s; }
+.wk-status-btn svg { width: 1rem; height: 1rem; }
+.task-card:hover .wk-status-btn, .task-card:focus-within .wk-status-btn, .wk-status-btn[aria-expanded="true"] { opacity: 1; }
+.wk-card.wk-line .wk-status-btn { display: none; }
+@media (hover: none) { .wk-status-btn { position: static; opacity: 1; flex: none; align-self: flex-start; } }
+.wk-status-menu { position: fixed; z-index: 60; width: 10.5rem; padding: 0.2857rem; display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius); box-shadow: var(--shadow-lg); cursor: default; }
+.wk-status-item { display: flex; align-items: center; gap: 0.5714rem; width: 100%; height: 2.1429rem; padding: 0 0.5714rem; border: 0; border-radius: 0.4286rem; background: none; color: var(--text); font-size: 0.9286rem; text-align: left; cursor: pointer; }
+.wk-status-item:hover, .wk-status-item:focus-visible { background: var(--accent-soft); }
+.wk-status-item[aria-checked="true"] { font-weight: 650; }
+.wk-status-item.st-in_progress svg { color: var(--accent-text); }
+.wk-status-item.st-blocked svg { color: var(--orange-text); }
+.wk-status-item.st-done svg { color: var(--green-text); }
+.week-v2 .task-card.wk-card .plan-for { top: auto; bottom: 0.3571rem; right: 0.3571rem; }
+@media (hover: hover) { .week-v2 .task-card.wk-card:has(.plan-for) .t-title { padding-right: 0; } }
+
+/* ---------- Topics panel ---------- */
+.week-v2 .week-side { display: flex; flex-direction: column; gap: 0.5714rem; min-width: 0; }
+.week-v2 .week-side .week-day.lane { min-height: 0; padding: 0.5714rem; gap: 0.4286rem; display: flex; flex-direction: column; }
+.week-v2 .week-side .week-day.lane.disabled { opacity: 0.85; }
+.week-v2 .tray-cards { display: flex; flex-direction: column; gap: 0.3571rem; min-height: 0; }
+.week-v2 .tray-toggle { display: none; }
+.topics-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.2857rem; }
+.topics-seg { display: flex; flex-wrap: wrap; gap: 0.2857rem; min-width: 0; }
+.topics-seg .seg { display: inline-flex; align-items: center; gap: 0.3571rem; height: 1.8571rem; padding: 0 0.6429rem; border-radius: 71.3571rem; border: 1px solid var(--border); background: var(--surface); color: var(--text-2); font-size: 0.8214rem; font-weight: 500; cursor: pointer; white-space: nowrap; }
+.topics-seg .seg .count { font-weight: 650; color: var(--text); font-variant-numeric: tabular-nums; }
+.topics-seg .seg[aria-pressed="true"] { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 45%, transparent); color: var(--text); }
+.topics-tools { display: flex; flex: none; gap: 0.1429rem; }
+.topics-tools .btn.icon, .topics-collapse { width: 1.7143rem; padding: 0; justify-content: center; }
+.topics-find { display: flex; align-items: center; gap: 0.2857rem; }
+.topics-find .search-input { flex: 1; min-width: 0; }
+.topics-find .search-input .input { height: 1.9286rem; padding-left: 2rem; }
+.topics-hint { font-size: 0.8214rem; padding: 0 0.2857rem; }
+.topics-day-head { font-size: 0.7857rem; font-weight: 650; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-3); padding: 0.4286rem 0.1429rem 0.1429rem; }
+.topics-day { display: flex; flex-direction: column; gap: 0.1429rem; }
+.week-v2 .week-day.lane.slim { padding: 0.5714rem; }
+.slim-lane { display: flex; align-items: center; gap: 0.5714rem; font-size: 0.8929rem; flex-wrap: wrap; }
+.slim-lane > span { flex: 1; min-width: 0; }
+.topics-rail { display: flex; flex-direction: column; align-items: center; gap: 0.5714rem; width: 100%; padding: 0.7143rem 0; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface-2); color: var(--text-2); cursor: pointer; font-size: 0.8571rem; font-weight: 600; }
+.topics-rail:hover { border-color: var(--border-strong); color: var(--text); }
+.topics-rail-label { writing-mode: vertical-rl; letter-spacing: 0.06em; text-transform: uppercase; }
+.topics-rail .count { background: var(--accent-soft); color: var(--accent-text); border-radius: 71.3571rem; min-width: 1.4286rem; height: 1.4286rem; display: grid; place-items: center; }
+
+/* side panel (>= 1600px): sticky, its list scrolls */
+@media (min-width: 1600px) {
+  .week-v2 .week-side { position: sticky; top: 0.7143rem; max-height: calc(100vh - 1.4286rem); }
+  .week-v2 .week-side > .week-day.lane { flex: 1 1 auto; min-height: 0; overflow: hidden; }
+  .week-v2 .week-side .tray-cards { overflow-y: auto; flex: 1 1 auto; padding-right: 0.1429rem; }
+  .week-v2 .week-side.as-columns { flex-direction: row; }
+  .week-v2 .week-side.as-columns > .week-day.lane { flex: 1 1 0; min-width: 0; }
+  .week-v2 .week-side.collapsed { max-height: none; }
+}
+@media (max-width: 1599px) {
+  .topics-collapse { display: none; }
+  .topics-rail { flex-direction: row; justify-content: center; padding: 0.5714rem; }
+  .topics-rail-label { writing-mode: horizontal-tb; }
+}
+
+/* 1280-1599px: the panel is a bar that sticks to the bottom; open, it is one row of cards that scrolls sideways, so work is
+   dragged straight up onto the days, which stay on screen. */
+@media (min-width: 1280px) and (max-width: 1599px) {
+  .week-v2 .week-side { position: sticky; bottom: 0; z-index: 6; max-height: 30vh; overflow: hidden; background: var(--bg); padding-top: 0.4286rem; box-shadow: 0 -0.4286rem 0.8571rem -0.5rem rgba(0, 0, 0, 0.18); }
+  .week-v2 .tray-toggle { display: inline-flex; }
+  .week-v2 .week-side > .week-day.lane { padding: 0.4286rem 0.5714rem; }
+  .week-v2 .week-side .tray-cards { flex-direction: row; align-items: flex-start; overflow-x: auto; overflow-y: hidden; padding-bottom: 0.2857rem; overscroll-behavior: contain; }
+  .week-v2 .week-side .tray-cards > * { flex: 0 0 14.5rem; min-width: 0; }
+  .week-v2 .week-side .topics-day { display: contents; }
+  .week-v2 .week-side .topics-day-head { display: none; }
+  .week-v2 .week-side .task-card.wk-card .t-title { -webkit-line-clamp: 2; }
+  .week-v2 .week-side .column-empty { padding: 0.4286rem; }
+  .week-v2 .week-side .topics-hint, .week-v2 .week-side .topics-find { display: none; }
+  .week-v2 .week-side:not(.tray-open) .tray-cards, .week-v2 .week-side:not(.tray-open) .column-empty, .week-v2 .week-side:not(.tray-open) .slim-lane { display: none; }
+  .week-v2 .week-grid { overflow-x: auto; }
+}
+
+/* below 1280px the panel sits under the days, its cards in a grid */
+@media (max-width: 1279px) {
+  .week-v2 .week-side .tray-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); gap: 0.4286rem; max-height: 30rem; overflow-y: auto; align-content: start; }
+  .week-v2 .week-side .topics-day { display: contents; }
+  .week-v2 .week-side .topics-day-head { grid-column: 1 / -1; }
+}
+
+/* a very wide screen shows everything a card has */
+@media (min-width: 2200px) {
+  .week-v2 .task-card.wk-card .wk-meta { flex-wrap: wrap; white-space: normal; }
+}
+
+/* ---------- phone: days stack, nothing scrolls sideways ---------- */
+@media (max-width: 640px) {
+  .page.week-v2 { padding: 0.7143rem 0.7143rem 5.7143rem; }
+  .week-v2 .wk-title { font-size: 1.3571rem; }
+  .week-v2 .wk-controls { margin-left: 0; width: 100%; }
+  .week-v2 .wk-sprint .faint { display: none; }
+  .week-v2 .week-grid { display: flex; flex-direction: column; overflow: visible; }
+  .week-v2 .wk-day { min-height: 0; }
+  .week-v2 .wk-day.folded { flex-direction: row; align-items: center; padding: 0.2857rem 0.7143rem; min-height: 2.8571rem; }
+  .wk-rail { flex-direction: row; justify-content: flex-start; gap: 0.7143rem; padding: 0.2857rem 0; }
+  .week-v2 .wk-status-btn { width: 1.7857rem; height: 1.7857rem; }
+}
+
+/* a hidden weekend that still holds open work says so */
+.wk-hidden-note { display: inline-flex; align-items: center; gap: 0.4286rem; margin: 0 0 0.5rem; padding: 0.2857rem 0.7857rem; border-radius: 71.3571rem; border: 1px solid color-mix(in srgb, var(--orange) 40%, var(--border)); background: color-mix(in srgb, var(--orange) 9%, var(--surface)); color: var(--text); font-size: 0.8571rem; font-weight: 500; cursor: pointer; }
+.wk-hidden-note svg { width: 0.9286rem; height: 0.9286rem; color: var(--orange-text); }
+
+@media (pointer: coarse) {
+  .week-v2 .task-card.wk-card.wk-line .check { width: 1.7857rem; height: 1.7857rem; }
+}

@@ -33,6 +33,9 @@ import { SprintView } from "./views/SprintView";
 import { WeekView } from "./views/WeekView";
 import { LogCallDialog, type CallDraft } from "./components/meetings";
 import { ScheduleMeetingDialog } from "./components/ScheduleMeeting";
+import { toggleFocusMode, useFocusMode } from "./lib/weekPrefs";
+import { useZoomShortcuts } from "./lib/zoom";
+import { SeasonDecor } from "./components/SeasonDecor";
 import { ChecklistsDialog } from "./components/Checklists";
 import { MoreMenu } from "./components/MoreMenu";
 import { ErrorBoundary } from "./components/ErrorBoundary";
@@ -68,6 +71,7 @@ export function App() {
   const [schedule, setSchedule] = useState<ScheduleOptions | null>(null);
   const [checklistsOpen, setChecklistsOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  useZoomShortcuts(); // Ctrl/Cmd+Alt+= / - / 0
   const { data: settings } = useSettings();
   if (settings) setWorkspaceTimeZone(settings.timezone);
   const confirmedZone = settings?.timezone_confirmed;
@@ -140,11 +144,14 @@ export function App() {
       } else if (e.key === "/") {
         e.preventDefault();
         setPaletteOpen(true);
+      } else if (e.key === "\\" && view === "week") {
+        e.preventDefault();
+        toggleFocusMode(); // Week focus mode: hides the sidebar, the dock and the Topics panel
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [navigate, moreOpen, capture.open, paletteOpen, shortcutsOpen, taskId, callDraft, schedule]);
+  }, [navigate, view, moreOpen, capture.open, paletteOpen, shortcutsOpen, taskId, callDraft, schedule]);
 
   const gadgets = useGadgetPrefs();
   const current = ALL_NAV.find((n) => n.id === view)!;
@@ -173,13 +180,14 @@ export function App() {
   else page = <SettingsView section={arg} />;
 
   const slimRail = gadgets.isCollapsed(view);
+  const focusMode = useFocusMode();
 
   return (
     <UiContext.Provider value={ui}>
       <a className="skip-link" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById("main")?.focus(); }}>
         Skip to content
       </a>
-      <div className={cx("shell", slimRail && "slim-rail")}>
+      <div className={cx("shell", slimRail && "slim-rail")} data-focus={view === "week" && focusMode ? "true" : undefined}>
         <Sidebar view={view} />
         <main className="main" id="main" tabIndex={-1}>
           <AnimatePresence mode="wait" initial={false}>
@@ -196,6 +204,7 @@ export function App() {
         <UnlockDialog />
         <RecoveryNotice />
       </div>
+      <SeasonDecor />
 
       <nav className="mobile-bar" aria-label="Mobile navigation">
         {(

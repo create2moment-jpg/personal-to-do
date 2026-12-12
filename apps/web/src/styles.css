@@ -1547,3 +1547,7 @@ svg.starred { color: var(--yellow, #e3a008); fill: currentColor; }
   border-radius: var(--radius-xs);
 }
 .objective-input:focus-visible { border-bottom-color: var(--accent); }
+
+/* ---------- Week focus mode: the shell drops the sidebar and the gadget dock (data-focus is set by App on the Week view) ---------- */
+:root .shell[data-focus] { grid-template-columns: minmax(0, 1fr); }
+.shell[data-focus] > .sidebar, .shell[data-focus] > .rail { display: none; }

@@ -1,0 +1,256 @@
+/* ==========================================================================
+   Themes, seasonal themes and app zoom (imported after styles.css).
+   - Light palettes:   :root[data-theme="light"][data-light="paper|mist|sage"]
+   - Dark palettes:    :root[data-theme="dark"][data-dark="harbor|ember"]
+   - Seasonal themes:  :root[data-season="winter-festive|winter|spring|summer|autumn"] + data-theme
+     (lib/theme.ts sets data-light/data-dark to "season" then, so no palette rule competes)
+   - --control-border: a 3:1 outline for buttons and fields; every theme here sets it and
+     scripts/check_contrast.py checks it, together with text (4.5:1) and the accent.
+   ========================================================================== */
+
+/* ---------- app zoom: the whole UI is rem-based, so scaling the root size scales it. The board canvas is drawn in
+   px inside its own zoomed world, so it is not touched and its pointer maths (client rects) stays exact. ---------- */
+html { font-size: calc(var(--base-size) * var(--app-zoom, 1)); }
+
+/* ---------- light palettes ---------- */
+:root[data-theme="light"][data-light="paper"] {
+  --bg: #f6f1e7; --bg-sunken: #eee6d6; --surface: #fffdf8; --surface-2: #fbf7ee; --surface-hover: #f0e8d8;
+  --border: rgb(70 50 20 / 11%); --border-strong: rgb(70 50 20 / 18%); --control-border: #8a7f6e;
+  --text: #231f19; --text-2: #585044; --text-3: #6c6354; --overlay: rgb(246 241 231 / 60%);
+}
+:root[data-theme="light"][data-light="mist"] {
+  --bg: #eef2f6; --bg-sunken: #e5ebf1; --surface: #fcfdfe; --surface-2: #f6f8fb; --surface-hover: #e8edf3;
+  --border: rgb(30 55 90 / 10%); --border-strong: rgb(30 55 90 / 17%); --control-border: #768393;
+  --text: #17202b; --text-2: #465363; --text-3: #5a6677; --overlay: rgb(238 242 246 / 60%);
+}
+:root[data-theme="light"][data-light="sage"] {
+  --bg: #eff3ec; --bg-sunken: #e4ebdf; --surface: #fbfdf9; --surface-2: #f5f8f2; --surface-hover: #e7ede2;
+  --border: rgb(30 60 35 / 10%); --border-strong: rgb(30 60 35 / 17%); --control-border: #748677;
+  --text: #172019; --text-2: #485a4d; --text-3: #596a5e; --overlay: rgb(239 243 236 / 60%);
+}
+
+/* ---------- dark palettes ---------- */
+:root[data-theme="dark"][data-dark="harbor"] {
+  --red-text: #ff8883; --blue-text: #86b6ff;
+  --bg: #08141f; --bg-sunken: #050e17; --surface: #0e1e2d; --surface-2: #122638; --surface-hover: #19324a;
+  --border: rgb(140 190 240 / 10%); --border-strong: rgb(140 190 240 / 17%); --control-border: #67809a;
+  --text: #e6eef6; --text-2: #a2b6c9; --text-3: #859cb2; --overlay: rgb(3 9 15 / 65%);
+}
+:root[data-theme="dark"][data-dark="ember"] {
+  --bg: #14110f; --bg-sunken: #0f0d0b; --surface: #1d1916; --surface-2: #231e1a; --surface-hover: #2c2621;
+  --border: rgb(255 225 190 / 8%); --border-strong: rgb(255 225 190 / 15%); --control-border: #7e7164;
+  --text: #f2ebe3; --text-2: #b8aca0; --text-3: #9a8d80; --overlay: rgb(10 8 6 / 65%);
+}
+
+/* ---------- seasonal themes (each has a light and a dark variant and sets its own accent) ---------- */
+/* winter, festive: snow-white / night blue with evergreen, red and gold */
+:root[data-season="winter-festive"][data-theme="light"] {
+  --bg: #f2f6f8; --bg-sunken: #e7eef1; --surface: #ffffff; --surface-2: #f7fafb; --surface-hover: #e8eff2;
+  --border: rgb(20 60 45 / 10%); --border-strong: rgb(20 60 45 / 17%); --control-border: #788a83;
+  --text: #13231b; --text-2: #42544b; --text-3: #566860; --overlay: rgb(242 246 248 / 60%);
+  --accent: #1f6b4a; --accent-2: #175339; --snow: #86a9cc; --snow-o: 0.85;
+}
+:root[data-season="winter-festive"][data-theme="dark"] {
+  --red-text: #ff8883; --blue-text: #86b6ff;
+  --bg: #0a1226; --bg-sunken: #070d1c; --surface: #101a33; --surface-2: #15213f; --surface-hover: #1c2b50;
+  --border: rgb(160 185 255 / 10%); --border-strong: rgb(160 185 255 / 17%); --control-border: #6a7aa0;
+  --text: #eaf0fb; --text-2: #a9b6d3; --text-3: #8b99ba; --overlay: rgb(4 7 18 / 65%);
+  --accent: #c7383e; --accent-2: #a82d33; --snow: #ffffff; --snow-o: 0.5;
+}
+/* winter: icy blues */
+:root[data-season="winter"][data-theme="light"] {
+  --bg: #edf4f9; --bg-sunken: #e2edf5; --surface: #fbfdff; --surface-2: #f4f9fc; --surface-hover: #e3eef6;
+  --border: rgb(20 70 110 / 10%); --border-strong: rgb(20 70 110 / 17%); --control-border: #6f8799;
+  --text: #10222f; --text-2: #3f586a; --text-3: #53697a; --overlay: rgb(237 244 249 / 60%);
+  --accent: #1f6fa8; --accent-2: #195a89; --snow: #86a9cc; --snow-o: 0.85;
+}
+:root[data-season="winter"][data-theme="dark"] {
+  --red-text: #ff8883; --blue-text: #86b6ff;
+  --bg: #0b1721; --bg-sunken: #07111a; --surface: #112230; --surface-2: #162b3b; --surface-hover: #1e3a4f;
+  --border: rgb(150 200 235 / 10%); --border-strong: rgb(150 200 235 / 17%); --control-border: #6b889f;
+  --text: #e7f1f8; --text-2: #a3b9c9; --text-3: #8fa4b7; --overlay: rgb(4 10 16 / 65%);
+  --accent: #2d78b3; --accent-2: #25649a; --snow: #ffffff; --snow-o: 0.5;
+}
+/* spring: fresh greens and blossom pink */
+:root[data-season="spring"][data-theme="light"] {
+  --bg: #f3f8ee; --bg-sunken: #e8f1e1; --surface: #fcfef9; --surface-2: #f7fbf3; --surface-hover: #e9f1e3;
+  --border: rgb(30 70 35 / 10%); --border-strong: rgb(30 70 35 / 17%); --control-border: #758a78;
+  --text: #1b2a1d; --text-2: #475b4a; --text-3: #5a6d5d; --overlay: rgb(243 248 238 / 60%);
+  --accent: #b23a6a; --accent-2: #982f58;
+}
+:root[data-season="spring"][data-theme="dark"] {
+  --red-text: #ff8883; --blue-text: #86b6ff;
+  --bg: #0d1a12; --bg-sunken: #08130c; --surface: #13241a; --surface-2: #182c20; --surface-hover: #20392a;
+  --border: rgb(170 235 190 / 9%); --border-strong: rgb(170 235 190 / 16%); --control-border: #63876b;
+  --text: #e9f3ea; --text-2: #a6bfab; --text-3: #8ca491; --overlay: rgb(4 12 7 / 65%);
+  --accent: #c14476; --accent-2: #a73a65;
+}
+/* summer: warm sand and sea blue */
+:root[data-season="summer"][data-theme="light"] {
+  --bg: #f8f0e1; --bg-sunken: #f0e5cf; --surface: #fffcf4; --surface-2: #fcf7ea; --surface-hover: #f1e7d2;
+  --border: rgb(90 60 10 / 11%); --border-strong: rgb(90 60 10 / 18%); --control-border: #8c7f62;
+  --text: #221c10; --text-2: #5a4f3b; --text-3: #6e6350; --overlay: rgb(248 240 225 / 60%);
+  --accent: #0c6c8a; --accent-2: #0a5a73;
+}
+:root[data-season="summer"][data-theme="dark"] {
+  --red-text: #ff8883; --blue-text: #86b6ff;
+  --bg: #0a171d; --bg-sunken: #061015; --surface: #0f222b; --surface-2: #132a33; --surface-hover: #1a3640;
+  --border: rgb(180 225 235 / 10%); --border-strong: rgb(180 225 235 / 17%); --control-border: #648d98;
+  --text: #f2e9d6; --text-2: #bfb6a0; --text-3: #a5a997; --overlay: rgb(3 10 14 / 65%);
+  --accent: #1d78a5; --accent-2: #17648a;
+}
+/* autumn: amber, rust and deep red */
+:root[data-season="autumn"][data-theme="light"] {
+  --bg: #f8efe4; --bg-sunken: #f0e3d2; --surface: #fffaf2; --surface-2: #fcf5ea; --surface-hover: #f1e4d2;
+  --border: rgb(100 50 15 / 11%); --border-strong: rgb(100 50 15 / 18%); --control-border: #927a64;
+  --text: #2b1c13; --text-2: #5d4638; --text-3: #705a4b; --overlay: rgb(248 239 228 / 60%);
+  --accent: #a8411e; --accent-2: #8e3517;
+}
+:root[data-season="autumn"][data-theme="dark"] {
+  --bg: #1a1210; --bg-sunken: #130c0a; --surface: #241915; --surface-2: #2c1f1a; --surface-hover: #382822;
+  --border: rgb(255 210 170 / 9%); --border-strong: rgb(255 210 170 / 16%); --control-border: #8b7262;
+  --text: #f6e9dd; --text-2: #c3ad9c; --text-3: #a69180; --overlay: rgb(12 6 4 / 65%);
+  --accent: #bb4c20; --accent-2: #a1411a;
+}
+
+/* buttons and fields get a 3:1 outline (WCAG non-text contrast) in every theme of this file;
+   the quieter --border still draws dividers and cards. */
+:root[data-themed] :is(.btn:not(.ghost):not(.primary), .input:not(.bare):not(:focus), .select:not(:focus), .textarea:not(:focus), .segmented) {
+  border-color: var(--control-border);
+}
+
+/* ---------- theme picker and zoom setting (Settings → Appearance) ---------- */
+.theme-picker { display: flex; flex-direction: column; gap: 1.1429rem; width: 100%; }
+.theme-group-title { font-size: 0.7857rem; font-weight: 650; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-3); margin-bottom: 0.5rem; }
+.theme-tile .palette-preview span { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--pv-text) 16%, transparent); }
+.theme-tile .palette-preview em { position: absolute; left: 0.7143rem; bottom: 0.7143rem; width: 2.4rem; height: 0.3571rem; border-radius: 0.2rem; opacity: 0.8; }
+.theme-tile .palette-preview { border-color: color-mix(in srgb, var(--pv-text) 18%, transparent); }
+.segmented button { white-space: nowrap; }
+.zoom-current { margin-left: 0.5rem; font-variant-numeric: tabular-nums; font-weight: 650; color: var(--accent-text); }
+.zoom-controls { display: flex; gap: 0.5714rem; align-items: center; flex-wrap: wrap; }
+.zoom-preview { display: flex; flex-direction: column; align-items: flex-start; gap: 0.4286rem; padding: 0.8571rem 1rem; min-width: 15rem; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface-2); }
+.zoom-preview-title { font-weight: 600; display: flex; gap: 0.5rem; align-items: center; }
+.zoom-preview-meta { font-size: 0.8929rem; color: var(--text-2); }
+
+/* ---------- seasonal decorations (components/SeasonDecor.tsx) ----------
+   All of it is pointer-events: none. The ambient layers and the falling particles sit BEHIND the page (z-index -1), so
+   the opaque cards and the sidebar always cover them: text never has anything moving under it. The moving parts
+   animate transform and opacity only. Reduced motion switches the moving parts off; the still touches stay. */
+.season-ambient, .season-aurora, .season-fall { position: fixed; pointer-events: none; z-index: -1; }
+.season-ambient { inset: 0; }
+.season-fall { inset: 0; overflow: hidden; }
+.season-fall i { position: absolute; top: 0; opacity: 0; animation: season-fall infinite; will-change: transform, opacity; }
+.season-fall .d1 { --o: calc(var(--snow-o, 0.55) * 0.55); }
+.season-fall .d2 { --o: calc(var(--snow-o, 0.55) * 0.8); }
+.season-fall .d3 { --o: var(--snow-o, 0.55); }
+/* ~30 updates a second instead of 60: steps() per keyframe interval (--sa / --sb are set per flake: its duration x 30 x the
+   interval's share), so a 4K screen has half the frames to draw and the far, slow flakes still move smoothly */
+@keyframes season-fall {
+  0% { transform: translate3d(0, -6vh, 0) rotate(0deg); opacity: 0; animation-timing-function: steps(var(--sa, 40)); }
+  8% { opacity: var(--o, 0.5); animation-timing-function: steps(var(--sb, 200)); }
+  50% { transform: translate3d(calc(var(--drift, 20px) * -0.45), 50vh, 0) rotate(calc(var(--spin, 0deg) * 0.5)); animation-timing-function: steps(var(--sb, 200)); }
+  92% { opacity: var(--o, 0.5); animation-timing-function: steps(var(--sa, 40)); }
+  100% { transform: translate3d(var(--drift, 20px), 106vh, 0) rotate(var(--spin, 0deg)); opacity: 0; }
+}
+/* Snow in front of the content (Full + "Snow in front of content"): a fixed overlay above the cards (z-index 45) and below the
+   sidebar-level overlays, dialogs (50 and up), the command menu and the toasts. Small, faint flakes, no backdrop-filter and no
+   blend mode; a click goes straight through (pointer-events: none). Menus that live inside the page (their z-index is local
+   to the page, so the overlay would cover them) hide it while they are open. */
+.season-fall.front { z-index: 45; }
+.season-fall.front .d1 { --o: 0.3; }
+.season-fall.front .d2 { --o: 0.45; }
+.season-fall.front .d3 { --o: 0.7; }
+.season-fall.front[data-kind="snow"] i { background: #dce8f5; box-shadow: 0 0 0 1px rgb(90 120 160 / 35%); will-change: transform; }
+:root[data-theme="dark"] .season-fall.front[data-kind="snow"] i { background: #ffffff; box-shadow: none; }
+.season-fall.front { transition: opacity 0.3s, visibility 0s; }
+.season-fall.front[data-snow-paused] { opacity: 0; visibility: hidden; transition: opacity 0.3s, visibility 0s 0.3s; }
+:root:has(.menu-pop, .emoji-pop, .note-assist-menu, .duration-pop, [role="menu"], [role="listbox"], [role="tooltip"]) .season-fall.front { opacity: 0; visibility: hidden; transition: opacity 0.2s, visibility 0s 0.2s; }
+
+/* snow: soft round flakes */
+.season-fall[data-kind="snow"] i { border-radius: 50%; background: radial-gradient(circle, var(--snow, #fff) 0 52%, transparent 74%); }
+/* spring: blossom petals */
+.season-fall[data-kind="petal"] { --snow-o: 0.8; }
+.season-fall[data-kind="petal"] i { border-radius: 85% 0 85% 0; background: linear-gradient(135deg, #f9c4d8, #e58cb0); }
+.season-fall[data-kind="petal"] i[data-h="1"] { background: linear-gradient(135deg, #ffd9e6, #f0a3c0); }
+.season-fall[data-kind="petal"] i[data-h="2"] { background: linear-gradient(135deg, #fff0f4, #f4b6cc); }
+.season-fall[data-kind="petal"] i[data-h="3"] { background: linear-gradient(135deg, #cfe9b8, #9ccf86); }
+/* autumn: falling leaves */
+.season-fall[data-kind="leaf"] { --snow-o: 0.85; }
+.season-fall[data-kind="leaf"] i { border-radius: 0 90% 0 90%; background: #c9622a; }
+.season-fall[data-kind="leaf"] i[data-h="1"] { background: #e0a030; }
+.season-fall[data-kind="leaf"] i[data-h="2"] { background: #a8341f; }
+.season-fall[data-kind="leaf"] i[data-h="3"] { background: #b8741f; }
+/* summer dusk: a few fireflies that drift and pulse */
+.season-fall[data-kind="firefly"] i { border-radius: 50%; background: #ffe98a; box-shadow: 0 0 7px 2px rgb(255 224 110 / 65%); animation: ff-float 12s ease-in-out infinite, ff-glow 3.4s ease-in-out infinite; }
+@keyframes ff-float { 0%, 100% { transform: translate3d(0, 0, 0); } 33% { transform: translate3d(var(--drift, 30px), -4vh, 0); } 66% { transform: translate3d(calc(var(--drift, 30px) * -0.6), 3vh, 0); } }
+@keyframes ff-glow { 0%, 100% { opacity: 0.08; } 50% { opacity: 0.95; } }
+
+/* still touches (ambient layer) */
+:root[data-season="winter"][data-theme="light"] .season-ambient,
+:root[data-season="winter-festive"][data-theme="light"] .season-ambient { /* a faint frost in the page corners */
+  background:
+    radial-gradient(ellipse 34% 30% at 0% 0%, rgb(196 220 240 / 55%), transparent 70%),
+    radial-gradient(ellipse 30% 28% at 100% 0%, rgb(196 220 240 / 45%), transparent 70%),
+    radial-gradient(ellipse 32% 30% at 0% 100%, rgb(196 220 240 / 45%), transparent 70%),
+    radial-gradient(ellipse 36% 32% at 100% 100%, rgb(196 220 240 / 60%), transparent 70%);
+}
+:root[data-season="winter"][data-theme="dark"] .season-ambient,
+:root[data-season="winter-festive"][data-theme="dark"] .season-ambient { /* a starry night sky fading out below the top */
+  height: 52vh; bottom: auto;
+  background:
+    radial-gradient(1.2px 1.2px at 8% 12%, #fff, transparent 100%), radial-gradient(1px 1px at 17% 31%, rgb(255 255 255 / 80%), transparent 100%),
+    radial-gradient(1.4px 1.4px at 26% 8%, #fff, transparent 100%), radial-gradient(1px 1px at 33% 22%, rgb(255 255 255 / 70%), transparent 100%),
+    radial-gradient(1.2px 1.2px at 41% 40%, rgb(255 255 255 / 80%), transparent 100%), radial-gradient(1px 1px at 48% 14%, #fff, transparent 100%),
+    radial-gradient(1.4px 1.4px at 57% 27%, #fff, transparent 100%), radial-gradient(1px 1px at 63% 6%, rgb(255 255 255 / 75%), transparent 100%),
+    radial-gradient(1.2px 1.2px at 71% 36%, rgb(255 255 255 / 80%), transparent 100%), radial-gradient(1px 1px at 78% 18%, #fff, transparent 100%),
+    radial-gradient(1.4px 1.4px at 86% 9%, #fff, transparent 100%), radial-gradient(1px 1px at 92% 29%, rgb(255 255 255 / 70%), transparent 100%),
+    radial-gradient(1px 1px at 96% 44%, rgb(255 255 255 / 70%), transparent 100%), radial-gradient(1.2px 1.2px at 3% 46%, rgb(255 255 255 / 70%), transparent 100%),
+    radial-gradient(1px 1px at 52% 47%, rgb(255 255 255 / 60%), transparent 100%), radial-gradient(1.2px 1.2px at 22% 50%, rgb(255 255 255 / 60%), transparent 100%);
+  -webkit-mask-image: linear-gradient(#000 40%, transparent); mask-image: linear-gradient(#000 40%, transparent);
+}
+.season-aurora { top: 0; left: 0; right: 0; height: 34vh; opacity: 0.5;
+  background: radial-gradient(ellipse 45% 70% at 30% 0%, rgb(60 220 170 / 30%), transparent 70%), radial-gradient(ellipse 40% 60% at 72% 0%, rgb(120 110 255 / 26%), transparent 70%);
+  -webkit-mask-image: linear-gradient(#000, transparent); mask-image: linear-gradient(#000, transparent);
+  animation: aurora 20s steps(40) infinite alternate; will-change: opacity; }
+@keyframes aurora { from { opacity: 0.3; } to { opacity: 0.75; } }
+.season-decor[data-level="subtle"] .season-aurora { animation: none; }
+:root[data-season="spring"] .season-ambient {
+  background: radial-gradient(ellipse 36% 30% at 100% 100%, rgb(232 130 170 / 16%), transparent 70%), radial-gradient(ellipse 34% 30% at 0% 0%, rgb(140 200 130 / 18%), transparent 70%);
+}
+:root[data-season="autumn"] .season-ambient {
+  background: radial-gradient(ellipse 36% 30% at 100% 0%, rgb(230 150 50 / 16%), transparent 70%), radial-gradient(ellipse 34% 30% at 0% 100%, rgb(190 80 40 / 14%), transparent 70%);
+}
+:root[data-season="summer"][data-theme="light"] .season-ambient { /* a soft sun glow from the top right corner */
+  background: radial-gradient(circle 38vmax at 100% 0%, rgb(255 205 100 / 34%), transparent 70%);
+}
+:root[data-season="summer"][data-theme="dark"] .season-ambient { /* the last light at the horizon */
+  background: radial-gradient(ellipse 60% 26% at 50% 100%, rgb(255 150 80 / 13%), transparent 75%);
+}
+
+/* snow settling on the top edge of the window (the sidebar and the page header start there) */
+.season-cap {
+  position: fixed; top: 0; left: 0; right: 0; height: 0.6rem; z-index: 4; pointer-events: none;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 60 10' preserveAspectRatio='none'%3E%3Cpath d='M0 0H60V3Q55 8 49 4Q45 7 40 3Q34 9 27 4Q21 8 15 3Q8 7 0 3Z' fill='%23ffffff'/%3E%3C/svg%3E") repeat-x left top / 4.2rem 0.6rem;
+  filter: drop-shadow(0 1px 1px rgb(60 90 130 / 28%)); opacity: 0.96;
+}
+:root[data-theme="dark"] .season-cap { opacity: 0.88; }
+
+/* festive: fairy lights tucked into the snow along the top, and a small tree by the logo */
+.season-lights { position: fixed; top: 0; left: 0; right: 0; height: 1rem; z-index: 5; pointer-events: none; }
+.season-lights b { position: absolute; width: 0.9rem; height: 0.9rem; margin: -0.45rem 0 0 -0.45rem; border-radius: 50%; background: radial-gradient(circle, var(--c, #ffd45e) 0 24%, color-mix(in srgb, var(--c, #ffd45e) 40%, transparent) 42%, transparent 70%); }
+.season-lights span { position: absolute; inset: 0; animation: twinkle 2.6s ease-in-out infinite; will-change: opacity; }
+.season-lights b[data-c="0"] { --c: #ffd45e; } .season-lights b[data-c="1"] { --c: #ff6b6b; }
+.season-lights b[data-c="2"] { --c: #5fd39a; } .season-lights b[data-c="3"] { --c: #7fb4ff; }
+@keyframes twinkle { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; } }
+.season-decor[data-level="subtle"] .season-lights span { animation: none; opacity: 0.85; will-change: auto; }
+.season-tree {
+  position: fixed; top: 0.95rem; left: calc(var(--sidebar-w) - 2.7rem); width: 1.5rem; height: 1.8rem; z-index: 5; pointer-events: none;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 36'%3E%3Cpath d='M15 4l9 10H6z' fill='%232f7d4f'/%3E%3Cpath d='M15 11l11 11H4z' fill='%23277044'/%3E%3Cpath d='M15 18l13 12H2z' fill='%231f6b4a'/%3E%3Crect x='13' y='30' width='4' height='5' fill='%238a5a33'/%3E%3Cpath d='M15 4l3 3.4q-3 1.3-6 0zM15 11l4 4.2q-4 1.6-8 0zM15 18l5 5q-5 2-10 0z' fill='%23ffffff'/%3E%3Cpath d='M15 0l1.2 2.6 2.8.3-2.1 1.9.6 2.8L15 6.2 12.5 7.6l.6-2.8-2.1-1.9 2.8-.3z' fill='%23f2c94c'/%3E%3C/svg%3E") no-repeat center / contain;
+}
+.shell[data-focus] ~ .season-decor .season-tree { display: none; }
+@media (max-width: 860px) { .season-tree { display: none; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .season-fall, .season-aurora { display: none; }
+  .season-lights span { animation: none; opacity: 0.85; }
+}

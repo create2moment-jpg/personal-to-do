@@ -260,7 +260,7 @@ function MenuBody({ onClose }: { onClose: () => void }) {
             </Command.Item>
           ))}
           {(Object.keys(DARK_PALETTES) as DarkPalette[]).map((d) => (
-            <Command.Item key={d} value={`theme dark palette ${DARK_PALETTES[d].label}`} onSelect={run(() => setAppearance({ ...loadAppearance(), theme: "dark", dark: d }))}>
+            <Command.Item key={d} value={`theme dark palette ${DARK_PALETTES[d].label}`} onSelect={run(() => setAppearance({ ...loadAppearance(), theme: "dark", dark: d, season: "off" }))}>
               <Moon /> Dark · {DARK_PALETTES[d].label}
               <span className="cmd-hint">{DARK_PALETTES[d].hint}</span>
             </Command.Item>
