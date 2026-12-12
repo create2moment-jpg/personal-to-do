@@ -1,0 +1,140 @@
+#!/usr/bin/env bash
+# Shared helpers for the scripts in commands/. Sourced, not run.
+#
+# Every command works from any directory and only touches this checkout
+# (.venv, apps/web/node_modules, apps/web/dist) and your data folder.
+# Data folder: --data-dir DIR, else $PPOS_LOCAL_DATA_DIR, else ~/PersonalProductivityData.
+
+set -euo pipefail
+
+PPOS_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+PPOS_BIN="$PPOS_ROOT/.venv/bin/ppos"
+PPOS_PY="$PPOS_ROOT/.venv/bin/python"
+PPOS_WEB="$PPOS_ROOT/apps/web"
+PPOS_PORT="${PPOS_PORT:-8765}"
+
+say()  { printf '\033[1;34m›\033[0m %s\n' "$*" >&2; }
+ok()   { printf '\033[1;32m✓\033[0m %s\n' "$*" >&2; }
+warn() { printf '\033[1;33m!\033[0m %s\n' "$*" >&2; }
+die()  { printf '\033[1;31m✗\033[0m %s\n' "$*" >&2; exit 1; }
+
+# Pull "--data-dir DIR" / "--data-dir=DIR" out of the arguments into PPOS_LOCAL_DATA_DIR.
+# The remaining arguments are left in PPOS_ARGS.
+parse_data_dir() {
+  PPOS_ARGS=()
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --data-dir) [ $# -ge 2 ] || die "--data-dir needs a folder"; export PPOS_LOCAL_DATA_DIR="$2"; shift 2 ;;
+      --data-dir=*) export PPOS_LOCAL_DATA_DIR="${1#--data-dir=}"; shift ;;
+      *) PPOS_ARGS+=("$1"); shift ;;
+    esac
+  done
+  if [ -n "${PPOS_LOCAL_DATA_DIR:-}" ]; then
+    case "$PPOS_LOCAL_DATA_DIR" in "~"*) PPOS_LOCAL_DATA_DIR="$HOME${PPOS_LOCAL_DATA_DIR#\~}" ;; esac
+    export PPOS_LOCAL_DATA_DIR
+  fi
+}
+
+pick_python() {
+  for candidate in python3.13 python3.12 python3.11 python3.10 python3; do
+    if command -v "$candidate" >/dev/null 2>&1 && "$candidate" -c 'import sys; sys.exit(sys.version_info < (3, 10))' 2>/dev/null; then
+      echo "$candidate"; return 0
+    fi
+  done
+  die "Python 3.10 or newer is required (https://www.python.org/downloads/)"
+}
+
+# true when $1 is missing or any of the following paths holds a file newer than it
+stale() {
+  local target="$1"; shift
+  [ -e "$target" ] || return 0
+  local p
+  for p in "$@"; do
+    [ -e "$p" ] || continue
+    if [ -n "$(find "$p" -newer "$target" -type f -not -path '*/node_modules/*' 2>/dev/null | head -n 1)" ]; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+# Python environment: create .venv and install the locked dependencies when missing or changed.
+ensure_python() {
+  local stamp="$PPOS_ROOT/.venv/.ppos-deps-stamp"
+  if [ ! -x "$PPOS_PY" ]; then
+    say "creating the Python environment (.venv)"
+    "$(pick_python)" -m venv "$PPOS_ROOT/.venv"
+  fi
+  if stale "$stamp" "$PPOS_ROOT/requirements-dev.lock" "$PPOS_ROOT/pyproject.toml" || [ ! -x "$PPOS_BIN" ]; then
+    say "installing Python dependencies"
+    local log="$PPOS_ROOT/.venv/ppos-install.log"
+    if ! { "$PPOS_PY" -m pip install --upgrade pip &&
+           "$PPOS_PY" -m pip install --require-hashes -r "$PPOS_ROOT/requirements-dev.lock" &&
+           "$PPOS_PY" -m pip install --no-deps -e "$PPOS_ROOT"; } >"$log" 2>&1; then
+      tail -n 30 "$log" >&2
+      die "installing Python dependencies failed (full log: $log)"
+    fi
+    touch "$stamp"
+    ok "Python dependencies installed"
+  fi
+}
+
+# Web dependencies: npm ci when node_modules is missing or the lock file changed.
+ensure_node_modules() {
+  command -v npm >/dev/null 2>&1 || die "Node.js (npm) is needed to build the web app: https://nodejs.org"
+  if stale "$PPOS_WEB/node_modules/.package-lock.json" "$PPOS_WEB/package-lock.json" "$PPOS_WEB/package.json"; then
+    say "installing web dependencies (npm ci)"
+    (cd "$PPOS_WEB" && npm ci --no-audit --no-fund --loglevel=error)
+    ok "web dependencies installed"
+  fi
+}
+
+web_is_stale() {
+  stale "$PPOS_WEB/dist/index.html" \
+    "$PPOS_WEB/src" "$PPOS_WEB/public" "$PPOS_WEB/index.html" \
+    "$PPOS_WEB/package.json" "$PPOS_WEB/package-lock.json" "$PPOS_WEB"/vite.config.* "$PPOS_WEB"/tsconfig*.json
+}
+
+# Build the web app. "force" rebuilds even when it looks up to date.
+build_web() {
+  if [ "${1:-}" = "force" ] || web_is_stale; then
+    ensure_node_modules
+    say "building the web app"
+    local log="${TMPDIR:-/tmp}/ppos-web-build.log"
+    if ! (cd "$PPOS_WEB" && npm run build) >"$log" 2>&1; then
+      tail -n 30 "$log" >&2
+      die "web build failed (full log: $log)"
+    fi
+    rm -f "$log"
+    ok "web app built"
+  fi
+}
+
+# Apply pending database migrations. `ppos migrate up` writes a backup first.
+migrate_if_needed() {
+  local status
+  status="$("$PPOS_BIN" migrate status 2>&1)" || true
+  if printf '%s\n' "$status" | grep -q ': pending'; then
+    local n
+    n="$(printf '%s\n' "$status" | grep -c ': pending')"
+    if [ "${PPOS_NO_AUTO_MIGRATE:-0}" = "1" ]; then
+      die "$n pending migration(s). Run: $PPOS_ROOT/commands/migrate.sh"
+    fi
+    say "upgrading the database ($n migration(s)); a backup is written first"
+    "$PPOS_BIN" migrate up
+    ok "database upgraded"
+  fi
+}
+
+server_running() {
+  command -v curl >/dev/null 2>&1 || return 1
+  curl -fsS --max-time 1 "http://127.0.0.1:$PPOS_PORT/healthz" 2>/dev/null | grep -q '"status":"ok"'
+}
+
+open_browser() {
+  local url="http://127.0.0.1:$PPOS_PORT/"
+  if command -v open >/dev/null 2>&1; then open "$url"
+  elif command -v xdg-open >/dev/null 2>&1; then xdg-open "$url" >/dev/null 2>&1 &
+  else echo "$url"
+  fi
+}

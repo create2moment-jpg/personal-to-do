@@ -6,6 +6,18 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: `commands/` — one-step shell scripts
+
+- `commands/serve.sh` sets up what is missing (Python environment, web dependencies), rebuilds the web app
+  only when its source changed, upgrades the database when needed (a backup is written first; set
+  `PPOS_NO_AUTO_MIGRATE=1` to stop instead) and starts the app; if it is already running it opens the browser.
+- `commands/install-shell.sh` adds a `ppos` command to `~/.zshrc` / `~/.bashrc` in one marked, replaceable
+  block: `ppos` serves, `ppos update | build | stop | demo | migrate` run the scripts, anything else goes to the
+  program (`ppos backup`, `ppos import` …). It calls the program by its full path, so it cannot recurse, and
+  points out older `ppos` functions or aliases in the file.
+- Also `update.sh` (git pull + build + upgrade), `build.sh`, `setup.sh`, `stop.sh` (stops only a Personal OS
+  process), `migrate.sh`, `backup.sh`, `doctor.sh`, `import.sh` and `demo.sh` (demo data on port 8766).
+
 ### Added: a System Settings–style Settings screen, and a sidebar that can hide
 
 - **Settings is rebuilt** as two panes, like macOS System Settings: a category list with a search field and coloured icon tiles (General, Appearance, Sidebar & Layout, Week view, Work & Calendar, Notifications, Gadgets, AI, Privacy & Lock, Backup & Data, Keyboard, About), and grouped inset lists on the right with iOS-style switches (`role="switch"`), segmented controls, steppers, popup menus and colour swatches. Every device-local change applies at once (no Save button); the workspace settings (time zone, hours, backups, AI, lock) save as before. Search matches labels, help text and keywords across all categories, groups the results by category and, on a click, opens the category and flashes the row; `/` or Ctrl/⌘+F focuses it. Each category has an address (`#/settings/<category>`; the old `gadgets` and `lock` sections still work). Below 900 px the category list is the first screen and a category pushes in with a "‹ Settings" button. Each device-local category ends with "Reset this section to defaults" and an Undo toast.

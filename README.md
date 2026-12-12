@@ -310,6 +310,12 @@ py scripts\install.py              # add --demo for a sample workspace
 .venv\Scripts\ppos serve
 ```
 
+**From a git checkout on macOS / Linux**, the scripts in [`commands/`](commands/README.md) do every
+step for you: `commands/serve.sh` installs what is missing, rebuilds the web app when the source
+changed, upgrades the database (after a backup) and starts the app. Run
+`commands/install-shell.sh --data-dir ~/PersonalProductivityData` once and from then on typing
+`ppos` in a new terminal does all of that; `ppos update` pulls the latest version.
+
 `ppos serve` opens your browser by itself, already signed in through a **one-time pairing
 link** (see [Security](#security)); you do nothing. Then choose "Install Personal OS" from Chrome/Edge's address bar to get it as
 an app window. The installer creates `.venv`, installs the pinned,
