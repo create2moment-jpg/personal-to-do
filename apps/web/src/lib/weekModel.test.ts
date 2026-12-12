@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Task } from "./types";
 import { clampTray, DEFAULT_ROWS, dropOnCell, groupLanes, laneOf, laneStatus, laneTotals, parseCellId, cellId, resizeRows, sanitizeRows } from "./weekModel";
-import { hiddenSummary, isHidden, cardState, columnTemplate, dueChip, estimateText, groupDayTasks, groupDoneByDay, isFolded, nextFreeHalfHour, statusCounts, tagSummary, weekdayIndex } from "./weekModel";
+import { clampGridRem, resizeDayPair, sanitizeDayWeights, hiddenSummary, isHidden, cardState, columnTemplate, dueChip, estimateText, groupDayTasks, groupDoneByDay, isFolded, nextFreeHalfHour, statusCounts, tagSummary, weekdayIndex } from "./weekModel";
 
 const task = (id: string, status: Task["status"], extra: Partial<Task> = {}): Task => ({ id, title: id, status, completed_at: null, ...extra }) as Task;
 
@@ -188,5 +188,25 @@ describe("Lanes: row heights", () => {
     expect(clampTray(500)).toBe(40);
     expect(clampTray(12.2)).toBe(12);
     expect(clampTray("x")).toBe(9);
+  });
+});
+
+describe("adjustable day widths", () => {
+  it("sanitises to seven multipliers inside the range", () => {
+    expect(sanitizeDayWeights(undefined)).toEqual([1, 1, 1, 1, 1, 1, 1]);
+    expect(sanitizeDayWeights([2, "x", 99, 0, null, 0.5])).toEqual([2, 1, 4, 0.35, 1, 0.5, 1]);
+  });
+  it("trades width between two neighbours and keeps a minimum", () => {
+    const w = resizeDayPair([1, 1, 1, 1, 1, 1, 1], 0, 1, 400, 400, 100);
+    expect(w[0]).toBeCloseTo(1.25, 2);
+    expect(w[1]).toBeCloseTo(0.75, 2);
+    const hard = resizeDayPair([1, 1, 1, 1, 1, 1, 1], 0, 1, 400, 400, 9999);
+    expect(hard[1]).toBe(0.35);
+    expect(hard[2]).toBe(1);
+  });
+  it("feeds the column template and clamps the grid height", () => {
+    expect(columnTemplate([{ folded: false, kind: "future", w: 2 }])).toBe("minmax(12rem, 2fr)");
+    expect(clampGridRem(3)).toBe(18);
+    expect(clampGridRem("x")).toBeNull();
   });
 });

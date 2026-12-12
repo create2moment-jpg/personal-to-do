@@ -38,3 +38,16 @@ describe("week prefs store", () => {
     vi.unstubAllGlobals();
   });
 });
+
+describe("panel and size prefs", () => {
+  it("defaults to shown panel, automatic sizes and no forced columns", () => {
+    expect(DEFAULT_PREFS).toMatchObject({ panelHidden: false, segmentsOff: [], segmentColumns: false, gridRem: null });
+  });
+  it("sanitises hidden segments, widths and height", () => {
+    const p = parsePrefs(JSON.stringify({ segmentsOff: ["done", "x", "blocked"], panelHidden: true, dayWeights: [2, 9], gridRem: 40, segmentColumns: true }));
+    expect(p.segmentsOff).toEqual(["blocked", "done"]);
+    expect(p).toMatchObject({ panelHidden: true, gridRem: 40, segmentColumns: true });
+    expect(p.dayWeights).toEqual([2, 4, 1, 1, 1, 1, 1]);
+    expect(parsePrefs(JSON.stringify({ segmentsOff: ["new", "sprint", "in_progress", "blocked", "done"] })).segmentsOff.length).toBe(4);
+  });
+});

@@ -116,6 +116,7 @@ test("dragging a card to another day and row changes its date and status; Undo p
   await expect.poll(async () => (await getTask(page, t.id)).scheduled_date).toBe(tue);
   expect((await getTask(page, t.id)).status).toBe("planned");
   // onto the Done row: completed
+  await expect(cell(page, tue, "planned").locator(`[data-task-id="${t.id}"]`)).toBeVisible();
   await dragTo(page, card(page, t.id), cell(page, tue, "done"));
   await expect.poll(async () => (await getTask(page, t.id)).status).toBe("done");
 });
@@ -273,4 +274,69 @@ test("a day's + adds a task on that day, and the day header offers a meeting", a
   await page.keyboard.press("Enter");
   await expect(page.locator(".wkl-grid .task-card", { hasText: title })).toBeVisible();
   await expect(page.locator(`.wkl-dayhead[data-day="${monday}"]`).getByRole("button", { name: /Add a meeting on/ })).toBeVisible();
+});
+
+test("Show menu hides the Topics panel and single segments; Reset layout restores the sizes", async ({ page }) => {
+  await page.goto("/#/week");
+  await page.waitForLoadState("networkidle");
+  await expect(page.getByRole("region", { name: "Unscheduled work" })).toBeVisible();
+  await page.getByRole("button", { name: "Show", exact: false }).first().click();
+  const pop = page.getByRole("group", { name: "Show", exact: true });
+  await pop.getByRole("checkbox", { name: "Blocked" }).uncheck();
+  await expect(page.getByRole("group", { name: "Topics" }).getByRole("button", { name: /^Blocked/ })).toHaveCount(0);
+  await pop.getByRole("checkbox", { name: "Topics panel" }).uncheck();
+  await expect(page.getByRole("region", { name: "Unscheduled work" })).toHaveCount(0);
+  await expect(page.locator(".wkl-grid")).toBeVisible();
+  await page.reload();
+  await page.waitForLoadState("networkidle");
+  await expect(page.getByRole("region", { name: "Unscheduled work" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Show", exact: false }).first().click();
+  await page.getByRole("group", { name: "Show", exact: true }).getByRole("checkbox", { name: "Topics panel" }).check();
+  await expect(page.getByRole("region", { name: "Unscheduled work" })).toBeVisible();
+});
+
+test("day widths: a handle between days resizes them, double-click resets, Reset layout clears it", async ({ page }) => {
+  await page.setViewportSize({ width: 2560, height: 1440 });
+  await page.goto("/#/week");
+  await page.waitForLoadState("networkidle");
+  const heads = page.locator(".wkl-dayhead");
+  const handle = page.getByRole("separator", { name: /Resize Monday and Tuesday/ });
+  const before = (await heads.nth(0).boundingBox())!.width;
+  const hb = (await handle.boundingBox())!;
+  await page.mouse.move(hb.x + hb.width / 2, hb.y + 40);
+  await page.mouse.down();
+  await page.mouse.move(hb.x + hb.width / 2 + 120, hb.y + 40, { steps: 8 });
+  await page.mouse.up();
+  const after = (await heads.nth(0).boundingBox())!.width;
+  expect(after).toBeGreaterThan(before + 60);
+  await page.reload();
+  await page.waitForLoadState("networkidle");
+  expect((await heads.nth(0).boundingBox())!.width).toBeGreaterThan(before + 60);
+  await handle.dblclick();
+  await expect.poll(async () => Math.abs((await heads.nth(0).boundingBox())!.width - before)).toBeLessThan(4);
+  // keyboard
+  await handle.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(async () => (await heads.nth(0).boundingBox())!.width).toBeGreaterThan(before + 10);
+  await page.getByRole("button", { name: "Show" }).first().click();
+  await page.getByRole("button", { name: "Reset layout" }).click();
+  await expect.poll(async () => Math.abs((await heads.nth(0).boundingBox())!.width - before)).toBeLessThan(4);
+});
+
+test("Cards fill the window height at 3840x2160 with the weekend hidden; the height handle shortens the days", async ({ page }) => {
+  await page.addInitScript(() => { try { if (!localStorage.getItem("ppos.week.prefs.v1")) localStorage.setItem("ppos.week.prefs.v1", JSON.stringify({ layout: "cards", weekend: "hide" })); } catch { /* */ } });
+  await page.setViewportSize({ width: 3840, height: 2160 });
+  await page.goto("/#/week");
+  await page.waitForLoadState("networkidle");
+  const days = page.locator(".week-grid > .week-day");
+  await expect(days).toHaveCount(5);
+  const h = (await days.first().boundingBox())!;
+  expect(h.y + h.height).toBeGreaterThan(2160 * 0.8);
+  expect(await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight + 2)).toBe(true);
+  const handle = page.getByRole("separator", { name: "Resize the height of the days" });
+  await handle.focus();
+  for (let i = 0; i < 6; i++) await page.keyboard.press("ArrowUp");
+  await expect.poll(async () => (await days.first().boundingBox())!.height).toBeLessThan(h.height - 100);
+  await handle.dblclick();
+  await expect.poll(async () => (await days.first().boundingBox())!.height).toBeGreaterThan(h.height - 10);
 });

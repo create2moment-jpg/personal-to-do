@@ -74,7 +74,8 @@ export function WeekView({ initialTab = "plan" }: { initialTab?: Tab }) {
   const focusMode = useFocusMode();
   const lanesWide = useMedia(LANES_MIN);
   const lanesOn = tab === "plan" && prefs.layout === "lanes" && lanesWide;
-  const cardsFill = tab === "plan" && prefs.layout === "cards" && useMedia(CARDS_FILL);
+  const cardsWide = useMedia(CARDS_FILL);
+  const cardsFill = tab === "plan" && prefs.layout === "cards" && cardsWide;
   const [strip, setStrip] = useState<StripKey | null>(null);
   const { data: backlogTotal = 0 } = useTaskCount({ status: "backlog", top_level: true });
   const counts = useMemo(() => statusCounts(week?.days ?? [], clockDay, backlogTotal), [week, clockDay, backlogTotal]);
