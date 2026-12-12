@@ -236,18 +236,20 @@ test("deleting a board can be undone", async ({ page }) => {
   await page.getByRole("button", { name: "Delete board" }).click();
   await expect(page.getByText(`Deleted “${name}”`)).toBeVisible();
   await expect(page.getByRole("button", { name: new RegExp(name) })).toHaveCount(0);
-  await page.getByRole("button", { name: "Undo" }).click();
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
   await expect(page.getByRole("button", { name: new RegExp(name) })).toBeVisible();
 });
 
 test("a screen whose app file cannot load shows a message with Reload instead of a blank page", async ({ page }) => {
+  // the one automatic reload counts as already spent: a late reload would interrupt the navigation below
+  await page.addInitScript(() => sessionStorage.setItem("ppos-chunk-reload", String(Date.now())));
   await page.route("**/assets/NotesView-*", (route) => route.abort());
   await page.goto("/#/notes");
   const alert = page.getByRole("alert").filter({ hasText: "Couldn't load this screen" });
   await expect(alert).toBeVisible({ timeout: 20_000 });
   await expect(alert.getByRole("button", { name: "Reload" })).toBeVisible();
   // the rest of the app still works
-  await page.unroute("**/assets/NotesView-*");
+  await page.unrouteAll({ behavior: "ignoreErrors" });
   await page.goto("/#/today");
   await expect(page.getByRole("link", { name: "Skip to content" })).toBeAttached();
 });
