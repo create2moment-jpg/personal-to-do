@@ -47,7 +47,23 @@ press `c` and type `Prep review #demo !1 ~45m @tomorrow`, press `Ctrl/⌘ K`, op
   timer and recent calls, focus timer, and a quick Ask box. Collapse it to a slim
   strip (each page remembers); on laptop-width screens it opens as a drawer.
   Choose and order gadgets in Settings → Gadgets.
-- **Reminders** (Settings → Reminders, off by default): a nudge before meetings
+- **Settings** (a System Settings–style screen: categories and a search field on the
+  left, grouped lists with switches, segmented controls and swatches on the right;
+  every change applies at once; `/` or Ctrl/⌘+F searches, narrow screens push a
+  category in): General (open at launch, export / import your preferences),
+  Appearance (theme, palettes, seasonal themes, accent incl. a custom colour,
+  zoom, display size, base font size, font, corner roundness, motion,
+  translucency), Sidebar & Layout, Week view, Work & Calendar, Notifications,
+  Gadgets, AI, Privacy & Lock, Backup & Data, Keyboard and About. Each
+  device-local category has "Reset this section to defaults" with an Undo.
+- **Sidebar behaviour** (Settings → Sidebar & Layout; this device only): *Always
+  shown* (default), *Show on hover* (the page takes the full width; move the pointer
+  to the left edge, or Tab into it, to slide the sidebar in; Esc hides it, `[` pins
+  it; touch screens get a button) or *Icons only* (a 56 px rail with tooltips and
+  count badges). The right dock has the same choice plus Hidden. Show, hide and
+  reorder the sidebar items there too; hidden items stay reachable from ⌘K and
+  the `g` shortcuts.
+- **Reminders** (Settings → Notifications, off by default): a nudge before meetings
   you attend, when a timebox starts, and what is due today at the start of your
   workday — desktop notifications while the app is open.
 - **Checklists** (Task board → Checklists, or Ctrl/⌘ K `checklist release`): reusable
@@ -72,7 +88,7 @@ press `c` and type `Prep review #demo !1 ~45m @tomorrow`, press `Ctrl/⌘ K`, op
   project selector.
 - **Any duration**: click the time on a card for presets or type `50`,
   `1h20`, `1.5h`; quick add takes `Write spec ~50m`. Tasks without an
-  estimate count as a default you choose (Settings → Work & time).
+  estimate count as a default you choose (Settings → Work & Calendar).
 - **Upcoming**: the next seven days with per-day load.
 - **Week**: seven-day board with load vs. capacity and meetings per day,
   weekly objectives (with an optional emoji), sprint backlog to drag from, and a guided weekly review.
@@ -146,7 +162,7 @@ press `c` and type `Prep review #demo !1 ~45m @tomorrow`, press `Ctrl/⌘ K`, op
   The suggestion streams in as the model writes (Stop any time); **Explain the
   changes** lists what changed, keeping only notes grounded in the two texts.
   The original is never overwritten.
-- **Local AI settings** (Settings → Local AI): point the app at any
+- **Local AI settings** (Settings → AI): point the app at any
   OpenAI-compatible server on your machine — llama.cpp (`http://127.0.0.1:8080/v1`),
   vLLM, Ollama, LM Studio. Model is optional (the served model is detected),
   optional API key (kept in memory only, or read from an environment variable),
@@ -204,7 +220,7 @@ press `c` and type `Prep review #demo !1 ~45m @tomorrow`, press `Ctrl/⌘ K`, op
   move (Tab on the last cell adds a row), add or remove rows and columns,
   header row on or off; pasting cells from Excel / Sheets or a Markdown table
   onto the board makes a table. Cell text is encrypted on a locked board.
-- **Lock** (Settings → Lock, or **Lock** in a note or board): protect private
+- **Lock** (Settings → Privacy & Lock, or **Lock** in a note or board): protect private
   notes and boards with a password. Their content (a note's text and its whole
   history, a board's text) is **encrypted** on this computer and left out of
   search, links, the AI and exports; titles stay visible. Once unlocked it
@@ -460,7 +476,7 @@ ppos restore <archive> --force  # current data is moved aside, never deleted
 ppos export                     # everything as portable JSON
 ```
 
-The same is in the app under **Settings → Backup & restore** (back up now, restore a backup,
+The same is in the app under **Settings → Backup & Data** (back up now, restore a backup,
 daily automatic backups; automatic backups are on and keep the last 7).
 For an encrypted backup (`--encrypt`) the passphrase is asked on the terminal; in a script or
 a service without a terminal pass `--passphrase-file <file>` (to `backup` and to `restore`) or

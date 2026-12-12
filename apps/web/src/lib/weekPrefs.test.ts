@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { DEFAULT_PREFS, parsePrefs } from "./weekPrefs";
 
 describe("parsePrefs", () => {
@@ -10,5 +10,20 @@ describe("parsePrefs", () => {
   it("keeps valid values and drops bad day keys", () => {
     const p = parsePrefs(JSON.stringify({ density: "compact", hideDone: true, weekend: "fold", segment: "blocked", panelCollapsed: true, collapsedDone: ["2026-12-09", "x", 3] }));
     expect(p).toEqual({ density: "compact", hideDone: true, weekend: "fold", segment: "blocked", panelCollapsed: true, collapsedDone: ["2026-12-09"] });
+  });
+});
+
+describe("week prefs store", () => {
+  it("writes to storage synchronously (not inside a React updater) and merges patches", async () => {
+    const mem = new Map<string, string>();
+    vi.stubGlobal("localStorage", { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v), removeItem: (k: string) => void mem.delete(k) });
+    const { updateWeekPrefs } = await import("./weekPrefs");
+    updateWeekPrefs({ density: "compact" });
+    expect(JSON.parse(localStorage.getItem("ppos.week.prefs.v1")!).density).toBe("compact");
+    updateWeekPrefs({ weekend: "hide" });
+    expect(JSON.parse(localStorage.getItem("ppos.week.prefs.v1")!)).toMatchObject({ density: "compact", weekend: "hide" });
+    updateWeekPrefs({ density: "comfortable", weekend: "auto" });
+    expect(JSON.parse(localStorage.getItem("ppos.week.prefs.v1")!)).toMatchObject({ density: "comfortable", weekend: "auto" });
+    vi.unstubAllGlobals();
   });
 });

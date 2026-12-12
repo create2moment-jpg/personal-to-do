@@ -1,9 +1,17 @@
 import { useEffect, useState } from "react";
 import type { DecorLevel } from "./seasonFx";
+import { safeAccent } from "./contrast";
+import { ALL_NAV } from "./nav";
 import { dayOf, deviceZone, type HemisphereChoice, type Hemisphere, resolveHemisphere, resolveSeason, SEASON_LABELS, type SeasonChoice, type SeasonalTheme, isSeasonalTheme } from "./season";
 
 export type ThemeMode = "system" | "light" | "dark";
-export type Accent = "indigo" | "violet" | "blue" | "teal" | "amber" | "rose";
+export type Accent = "indigo" | "violet" | "blue" | "teal" | "amber" | "rose" | "green" | "pink" | "orange" | "graphite" | "custom";
+export type FontChoice = "system" | "inter" | "serif" | "mono";
+export type Roundness = "sharp" | "default" | "round";
+export type MotionPref = "system" | "reduced" | "full";
+export type SidebarMode = "always" | "hover" | "icons";
+export type DockMode = "shown" | "hover" | "hidden";
+export type SidebarWidth = "narrow" | "default" | "wide";
 export type Density = "comfortable" | "compact";
 export type DisplaySize = "auto" | "compact" | "comfortable" | "large" | "xl";
 export type Celebrations = "on" | "subtle" | "off";
@@ -77,7 +85,29 @@ export interface Appearance {
   burst: boolean;
   display: DisplaySize;
   celebrations: Celebrations;
+  /** Colour used when `accent` is "custom"; made contrast-safe when applied (see safeAccent). */
+  customAccent: string;
+  font: FontChoice;
+  /** Base font size in px; 0 follows "Display size". */
+  fontSize: number;
+  radius: Roundness;
+  motion: MotionPref;
+  /** Blur behind dialogs, the hover sidebar and sticky headers. */
+  translucent: boolean;
+  /** The left navigation: always shown, only on hover (hidden off-canvas), or a narrow icon rail. */
+  sidebar: SidebarMode;
+  sidebarWidth: SidebarWidth;
+  /** The right-hand gadget dock. */
+  dock: DockMode;
+  /** Count badges (Today, Backlog) in the sidebar. */
+  navCounts: boolean;
+  /** The view that opens when the app is started without a route in the address. */
+  startView: string;
 }
+
+/** The view ids that can be a start view (everything that is built, plus Settings is left out). */
+export const START_VIEWS = ALL_NAV.filter((n) => !n.phase && n.id !== "settings");
+export const FONT_SIZE_RANGE = { min: 12, max: 20 } as const;
 
 export const ACCENTS: Record<Accent, { label: string; swatch: string }> = {
   indigo: { label: "Indigo", swatch: "#5b5bd6" },
@@ -86,33 +116,68 @@ export const ACCENTS: Record<Accent, { label: string; swatch: string }> = {
   teal: { label: "Teal", swatch: "#12a594" },
   amber: { label: "Amber", swatch: "#d9822b" },
   rose: { label: "Rose", swatch: "#d6407a" },
+  green: { label: "Green", swatch: "#1e7d4a" },
+  pink: { label: "Pink", swatch: "#c0398a" },
+  orange: { label: "Orange", swatch: "#cf4a1c" },
+  graphite: { label: "Graphite", swatch: "#5b6472" },
+  custom: { label: "Custom", swatch: "#5b5bd6" },
+};
+
+export const FONTS: Record<FontChoice, { label: string; stack: string }> = {
+  system: { label: "System", stack: `-apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, "Helvetica Neue", Arial, sans-serif` },
+  inter: { label: "Inter", stack: `"Inter Variable", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif` },
+  serif: { label: "Serif", stack: `ui-serif, "New York", "Iowan Old Style", Charter, Georgia, serif` },
+  mono: { label: "Mono", stack: `ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace` },
 };
 
 const KEY = "ppos.appearance";
-const DEFAULTS: Appearance = { theme: "system", accent: "indigo", density: "comfortable", dark: "graphite", light: "classic", season: "off", hemisphere: "auto", decor: "full", snowFront: true, burst: true, display: "auto", celebrations: "on" };
+export const DEFAULTS: Appearance = {
+  theme: "system", accent: "indigo", density: "comfortable", dark: "graphite", light: "classic", season: "off", hemisphere: "auto", decor: "full", snowFront: true, burst: true, display: "auto", celebrations: "on",
+  customAccent: "#5b5bd6", font: "inter", fontSize: 0, radius: "default", motion: "system", translucent: true, sidebar: "always", sidebarWidth: "default", dock: "shown", navCounts: true, startView: "today",
+};
 
 // UI preferences only (per browser). Never personal content.
 export function loadAppearance(): Appearance {
   try {
     const raw = localStorage.getItem(KEY);
-    return raw ? sanitize({ ...DEFAULTS, ...(JSON.parse(raw) as Partial<Appearance>) }) : DEFAULTS;
+    return raw ? sanitizeAppearance(JSON.parse(raw)) : DEFAULTS;
   } catch {
     return DEFAULTS;
   }
 }
 
-/** Stored values from an older or hand-edited version: anything unknown falls back to the default. */
-function sanitize(a: Appearance): Appearance {
+const oneOf = <T extends string>(v: unknown, allowed: readonly T[], fallback: T): T => (allowed.includes(v as T) ? (v as T) : fallback);
+
+/** Stored values from an older or hand-edited version (or an imported file): anything unknown falls back to the default. */
+export function sanitizeAppearance(input: unknown): Appearance {
+  const o = (input && typeof input === "object" && !Array.isArray(input) ? input : {}) as Record<string, unknown>;
+  const d = DEFAULTS;
+  const size = typeof o.fontSize === "number" && Number.isFinite(o.fontSize) ? Math.round(o.fontSize) : 0;
   return {
-    ...a,
-    dark: a.dark in DARK_PALETTES ? a.dark : DEFAULTS.dark,
-    light: a.light in LIGHT_PALETTES ? a.light : DEFAULTS.light,
-    season: a.season === "off" || a.season === "auto" || isSeasonalTheme(a.season) ? a.season : "off",
-    hemisphere: a.hemisphere === "north" || a.hemisphere === "south" ? a.hemisphere : "auto",
+    theme: oneOf(o.theme, ["system", "light", "dark"], d.theme),
+    accent: oneOf(o.accent, Object.keys(ACCENTS) as Accent[], d.accent),
+    density: oneOf(o.density, ["comfortable", "compact"], d.density),
+    dark: typeof o.dark === "string" && o.dark in DARK_PALETTES ? (o.dark as DarkPalette) : d.dark,
+    light: typeof o.light === "string" && o.light in LIGHT_PALETTES ? (o.light as LightPalette) : d.light,
+    season: o.season === "off" || o.season === "auto" || isSeasonalTheme(o.season as string) ? (o.season as SeasonChoice) : "off",
+    hemisphere: o.hemisphere === "north" || o.hemisphere === "south" ? o.hemisphere : "auto",
     // `decorations: false` was the earlier on/off switch
-    decor: a.decor === "off" || a.decor === "subtle" || a.decor === "full" ? a.decor : (a as unknown as { decorations?: boolean }).decorations === false ? "off" : "full",
-    snowFront: a.snowFront !== false,
-    burst: a.burst !== false,
+    decor: o.decor === "off" || o.decor === "subtle" || o.decor === "full" ? o.decor : o.decorations === false ? "off" : "full",
+    snowFront: o.snowFront !== false,
+    burst: o.burst !== false,
+    display: oneOf(o.display, ["auto", "compact", "comfortable", "large", "xl"], d.display),
+    celebrations: oneOf(o.celebrations, ["on", "subtle", "off"], d.celebrations),
+    customAccent: typeof o.customAccent === "string" && /^#[0-9a-f]{6}$/i.test(o.customAccent) ? o.customAccent.toLowerCase() : d.customAccent,
+    font: oneOf(o.font, ["system", "inter", "serif", "mono"], d.font),
+    fontSize: size >= FONT_SIZE_RANGE.min && size <= FONT_SIZE_RANGE.max ? size : 0,
+    radius: oneOf(o.radius, ["sharp", "default", "round"], d.radius),
+    motion: oneOf(o.motion, ["system", "reduced", "full"], d.motion),
+    translucent: o.translucent !== false,
+    sidebar: oneOf(o.sidebar, ["always", "hover", "icons"], d.sidebar),
+    sidebarWidth: oneOf(o.sidebarWidth, ["narrow", "default", "wide"], d.sidebarWidth),
+    dock: oneOf(o.dock, ["shown", "hover", "hidden"], d.dock),
+    navCounts: o.navCounts !== false,
+    startView: typeof o.startView === "string" && START_VIEWS.some((n) => n.id === o.startView) ? o.startView : d.startView,
   };
 }
 
@@ -147,6 +212,21 @@ export function applyAppearance(a: Appearance) {
   if (season || (!dark && a.light !== "classic") || (dark && (a.dark === "harbor" || a.dark === "ember"))) root.dataset.themed = "";
   else delete root.dataset.themed;
   root.dataset.display = a.display;
+  root.dataset.font = a.font;
+  root.dataset.radius = a.radius;
+  root.dataset.motion = a.motion;
+  root.dataset.translucent = a.translucent ? "on" : "off";
+  if (a.fontSize) root.style.setProperty("--base-size", `${a.fontSize}px`);
+  else root.style.removeProperty("--base-size");
+  // a custom accent is nudged until white text on it, and the accent as a UI colour, are readable (a seasonal theme keeps its own)
+  if (a.accent === "custom" && !season) {
+    const c = safeAccent(a.customAccent, dark);
+    root.style.setProperty("--accent", c.accent);
+    root.style.setProperty("--accent-2", c.accent2);
+  } else {
+    root.style.removeProperty("--accent");
+    root.style.removeProperty("--accent-2");
+  }
   const bg = season ? SEASONAL_PALETTES[season][dark ? "dark" : "light"].bg : dark ? DARK_PALETTES[a.dark].bg : LIGHT_PALETTES[a.light].bg;
   document.querySelector('meta[name="theme-color"]')?.setAttribute("content", bg);
 }
@@ -178,4 +258,13 @@ export function useAppearance(): [Appearance, (patch: Partial<Appearance>) => vo
     };
   }, []);
   return [value, (patch) => setAppearance({ ...value, ...patch })];
+}
+
+/** The root font size (px) the Display size choice gives at a viewport width: what "Auto" for Base font size means. */
+export function displayBasePx(display: DisplaySize, viewportWidth: number): number {
+  if (display === "compact") return 13;
+  if (display === "comfortable") return 14;
+  if (display === "large") return 16;
+  if (display === "xl") return 18;
+  return Math.round(Math.min(18, Math.max(14, 14 + (viewportWidth - 2200) * 0.0056)));
 }

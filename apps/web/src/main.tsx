@@ -2,6 +2,7 @@ import "@fontsource-variable/inter";
 import { captureBindFromUrl } from "./lib/bind";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { MotionConfig } from "framer-motion";
+import type { ReactNode } from "react";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { Toaster } from "sonner";
@@ -15,10 +16,22 @@ import { applyZoom, loadZoom } from "./lib/zoom";
 import "./styles.css";
 import "./styles/boards-fixes.css";
 import "./styles/themes.css";
+import "./styles/settings.css";
 
 captureBindFromUrl(); // first: before anything reads the address (the pairing secret rides in its fragment)
 applyAppearance(loadAppearance());
 applyZoom(loadZoom());
+// "Open at launch": an address with no route yet (the app was just started) goes to the chosen view; any real link is left alone
+if (!/^#\/?[a-z]/.test(window.location.hash)) {
+  const start = loadAppearance().startView;
+  if (start !== "today") window.history.replaceState(null, "", `#/${start}`);
+}
+
+/** Framer Motion's reduced-motion switch follows the Motion setting (System = the operating system's). */
+function Motion({ children }: { children: ReactNode }) {
+  const [a] = useAppearance();
+  return <MotionConfig reducedMotion={a.motion === "reduced" ? "always" : a.motion === "full" ? "never" : "user"}>{children}</MotionConfig>;
+}
 
 function ThemedToaster() {
   const [a] = useAppearance();
@@ -28,7 +41,7 @@ function ThemedToaster() {
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
-      <MotionConfig reducedMotion="user">
+      <Motion>
         <BindGate>
           <ErrorBoundary>
             <App />
@@ -36,7 +49,7 @@ createRoot(document.getElementById("root")!).render(
           <ConnectionBanner />
         </BindGate>
         <ThemedToaster />
-      </MotionConfig>
+      </Motion>
     </QueryClientProvider>
   </StrictMode>,
 );

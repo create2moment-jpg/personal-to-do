@@ -198,7 +198,19 @@ test("the weekend folds to a rail, unfolds on open work, and a folded day still 
   await reloadAt(page, 6);
   await expect(satCol).toHaveClass(/folded/);
   // drop on the folded Sunday: the day unfolds, the task is planned there
-  await dragTo(page, card(page, mon.id), await centre(sunCol));
+  // hovering a folded day opens it and the columns shift: aim again at the opened day before the drop
+  {
+    const from = (await card(page, mon.id).boundingBox())!;
+    const target = await centre(sunCol);
+    await page.mouse.move(from.x + Math.min(30, from.width / 2), from.y + from.height / 2);
+    await page.mouse.down();
+    for (let i = 1; i <= 14; i++) await page.mouse.move(from.x + 30 + ((target.x - from.x - 30) * i) / 14, from.y + from.height / 2 + ((target.y - from.y - from.height / 2) * i) / 14);
+    await expect(sunCol).not.toHaveClass(/folded/);
+    const opened = await centre(sunCol);
+    await page.mouse.move(opened.x, opened.y, { steps: 5 });
+    await page.waitForTimeout(250);
+    await page.mouse.up();
+  }
   await expect.poll(async () => (await getTask(page, mon.id)).scheduled_date).toBe(sun);
   await expect(sunCol).not.toHaveClass(/folded/); // it holds open work now
   await expect(card(page, mon.id)).toBeVisible();

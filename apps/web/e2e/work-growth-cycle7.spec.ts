@@ -138,7 +138,7 @@ test("settings: safety backups have their own always-visible group with dates an
   const st = (await (await request.get("/api/backup")).json()) as Backups;
   const safety = st.backups.find((b) => b.safety)!;
   expect(safety.kind).toMatch(/^before-/);
-  await open(page, "settings");
+  await open(page, "settings/backup");
   const section = page.getByRole("region", { name: "Backup and restore" });
   const group = section.getByTestId("safety-group");
   await expect(group).toBeVisible();
@@ -163,7 +163,7 @@ test("settings: the keep-N dialog lists what it deletes and the text no longer p
     // automatic backups are made by the daily rule; fabricate the situation through the API only when they exist
     await request.post("/api/backup", { data: {} });
   }
-  await open(page, "settings");
+  await open(page, "settings/backup");
   const section = page.getByRole("region", { name: "Backup and restore" });
   await expect(section).toContainText("Backups you made yourself and safety backups made before a restore are never deleted by this");
   const st = (await (await request.get("/api/backup")).json()) as { auto_count: number };

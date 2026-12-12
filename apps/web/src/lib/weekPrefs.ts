@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import type { WeekendMode } from "./weekModel";
 
 /** Per-viewer conveniences of the Week view. They live in localStorage only; every read and write is guarded. */
@@ -38,28 +38,50 @@ export function parsePrefs(raw: string | null): WeekPrefs {
   }
 }
 
+/* The preferences are one module-level store: a write lands in localStorage at once (not inside a React updater), and
+   the Week view and Settings both subscribe, so neither can lose or overwrite the other's change. */
+const prefListeners = new Set<() => void>();
+let prefCache: { raw: string | null; value: WeekPrefs } | null = null;
+
 function read(): WeekPrefs {
+  let raw: string | null = null;
   try {
-    return parsePrefs(localStorage.getItem(KEY));
+    raw = localStorage.getItem(KEY);
   } catch {
-    return DEFAULT_PREFS;
+    /* storage blocked: the last value written in this page */
+    if (prefCache) return prefCache.value;
   }
+  if (prefCache && prefCache.raw === raw) return prefCache.value;
+  prefCache = { raw, value: parsePrefs(raw) };
+  return prefCache.value;
+}
+
+export function updateWeekPrefs(patch: Partial<WeekPrefs>) {
+  const next = { ...read(), ...patch };
+  let raw: string | null = JSON.stringify(next);
+  try {
+    localStorage.setItem(KEY, raw);
+  } catch {
+    raw = null; // private window or blocked storage: the choice lasts until the page closes
+  }
+  prefCache = { raw, value: next };
+  prefListeners.forEach((l) => l());
 }
 
 export function useWeekPrefs(): [WeekPrefs, (patch: Partial<WeekPrefs>) => void] {
-  const [prefs, setPrefs] = useState<WeekPrefs>(read);
-  const update = useCallback((patch: Partial<WeekPrefs>) => {
-    setPrefs((p) => {
-      const next = { ...p, ...patch };
-      try {
-        localStorage.setItem(KEY, JSON.stringify(next));
-      } catch {
-        /* private window or blocked storage: the choice lasts until the page closes */
-      }
-      return next;
-    });
-  }, []);
-  return [prefs, update];
+  const prefs = useSyncExternalStore(
+    (l) => {
+      prefListeners.add(l);
+      window.addEventListener("storage", l);
+      return () => {
+        prefListeners.delete(l);
+        window.removeEventListener("storage", l);
+      };
+    },
+    read,
+    () => DEFAULT_PREFS,
+  );
+  return [prefs, updateWeekPrefs];
 }
 
 /* ---- Focus mode: one flag shared by the app shell (hides the chrome) and the Week view (its toggle) ---- */

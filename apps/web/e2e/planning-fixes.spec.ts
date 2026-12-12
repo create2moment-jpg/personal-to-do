@@ -1143,6 +1143,8 @@ test("NEW8-6 a keyboard drag is announced with the task's title and a day name",
   await page.keyboard.press("ArrowRight");
   const live = page.locator('[id^="DndLiveRegion"]');
   await expect(live).toContainText(t.title);
+  // "Picked up …" already holds the title; the move announcement with the day name follows it
+  await expect(live).toContainText(/Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday|Backlog/);
   const text = (await live.textContent()) ?? "";
   expect(text).not.toMatch(/\d{4}-\d{2}-\d{2}/);
   expect(text).not.toMatch(/[0-9a-f]{32}/);

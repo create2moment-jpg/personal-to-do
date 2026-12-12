@@ -1,10 +1,7 @@
 import { Check } from "lucide-react";
 import { type KeyboardEvent, useRef, useState } from "react";
 import { type Appearance, DARK_PALETTES, type DarkPalette, hemisphereOf, LIGHT_PALETTES, type LightPalette, prefersDark, SEASONAL_PALETTES, useAppearance } from "../lib/theme";
-import { dayOf, deviceZone, hemisphereFromZone, SEASONAL_THEMES, seasonInfo, type SeasonalTheme } from "../lib/season";
-import { MOD } from "../lib/platform";
-import { DEFAULT_ZOOM, useZoom, ZOOM_STEPS } from "../lib/zoom";
-import { Keys } from "./primitives";
+import { dayOf, SEASONAL_THEMES, seasonInfo, type SeasonalTheme } from "../lib/season";
 
 interface Tile {
   id: string;
@@ -123,95 +120,6 @@ export function ThemePicker() {
           </div>
         </div>
       ))}
-    </div>
-  );
-}
-
-/** Hemisphere, decoration level and the completion burst: the settings of the seasonal themes. */
-export function SeasonalOptions() {
-  const [a, set] = useAppearance();
-  const zoneSouth = hemisphereFromZone(deviceZone()) === "south";
-  const festive = a.season === "winter-festive" || a.season === "auto";
-  return (
-    <>
-      <div className="setting-row">
-        <div>
-          <div className="s-label">Hemisphere</div>
-          <div className="s-help">
-            Decides which season it is. Auto reads this device&apos;s time zone ({zoneSouth ? "southern" : "northern"} here).
-          </div>
-        </div>
-        <div className="segmented" role="group" aria-label="Hemisphere">
-          {([["auto", "Auto"], ["north", "Northern"], ["south", "Southern"]] as const).map(([v, label]) => (
-            <button key={v} aria-pressed={a.hemisphere === v} onClick={() => set({ hemisphere: v })}>{label}</button>
-          ))}
-        </div>
-      </div>
-      <div className="setting-row">
-        <div>
-          <div className="s-label">Decoration level</div>
-          <div className="s-help">
-            Full: falling snow, petals, leaves or fireflies, glows and, in the festive theme, fairy lights. Subtle: the still touches and a light fall. Off: none.
-            Always off when your system asks for reduced motion (the moving parts), and never over text or controls.
-          </div>
-        </div>
-        <div className="segmented" role="group" aria-label="Decoration level">
-          {([["off", "Off"], ["subtle", "Subtle"], ["full", "Full"]] as const).map(([v, label]) => (
-            <button key={v} aria-pressed={a.decor === v} onClick={() => set({ decor: v })}>{label}</button>
-          ))}
-        </div>
-      </div>
-      <div className="setting-row">
-        <div>
-          <div className="s-label">Snow in front of content</div>
-          <div className="s-help">At Full, winter snow falls over the page as small, faint flakes (never over menus, dialogs or toasts, and it pauses while you type or drag). Off keeps it behind the cards.</div>
-        </div>
-        <div className="segmented" role="group" aria-label="Snow in front of content">
-          {([[true, "On"], [false, "Off"]] as const).map(([v, label]) => (
-            <button key={label} aria-pressed={a.snowFront === v} onClick={() => set({ snowFront: v })}>{label}</button>
-          ))}
-        </div>
-      </div>
-      <div className="setting-row">
-        <div>
-          <div className="s-label">Seasonal celebration</div>
-          <div className="s-help">A half-second burst of snowflakes from the checkbox when you complete a task, in the festive theme.{!festive && " Not used by the theme you picked."}</div>
-        </div>
-        <div className="segmented" role="group" aria-label="Seasonal celebration">
-          {([[true, "On"], [false, "Off"]] as const).map(([v, label]) => (
-            <button key={label} aria-pressed={a.burst === v} onClick={() => set({ burst: v })}>{label}</button>
-          ))}
-        </div>
-      </div>
-    </>
-  );
-}
-
-/** App zoom: the steps, the current value, a live preview and the shortcuts. */
-export function ZoomSetting() {
-  const [zoom, setZoom] = useZoom();
-  return (
-    <div className="setting-row zoom-row" style={{ alignItems: "flex-start", flexDirection: "column", gap: 10 }}>
-      <div>
-        <div className="s-label">App zoom <span className="zoom-current" aria-live="polite">{zoom}%</span></div>
-        <div className="s-help">
-          Scales text and layout, remembered on this device only. Shortcuts: <span style={{ whiteSpace: "nowrap" }}><Keys combo={`${MOD} Alt =`} /></span> bigger, <span style={{ whiteSpace: "nowrap" }}><Keys combo={`${MOD} Alt -`} /></span> smaller,{" "}
-          <span style={{ whiteSpace: "nowrap" }}><Keys combo={`${MOD} Alt 0`} /></span> reset.
-        </div>
-      </div>
-      <div className="zoom-controls">
-        <div className="segmented" role="group" aria-label="App zoom">
-          {ZOOM_STEPS.map((z) => (
-            <button key={z} aria-pressed={zoom === z} onClick={() => setZoom(z)}>{z}%</button>
-          ))}
-        </div>
-        <button className="btn sm ghost" onClick={() => setZoom(DEFAULT_ZOOM)} disabled={zoom === DEFAULT_ZOOM}>Reset</button>
-      </div>
-      <div className="zoom-preview" aria-hidden>
-        <div className="zoom-preview-title">Sample task <span className="chip blue">P2</span></div>
-        <div className="zoom-preview-meta">Today · 45m · Design review</div>
-        <span className="btn primary sm">Done</span>
-      </div>
     </div>
   );
 }

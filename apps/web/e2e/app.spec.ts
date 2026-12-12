@@ -111,7 +111,7 @@ test("notes autosave as markdown", async ({ page, request }) => {
 });
 
 test("theme and accent switch from settings", async ({ page }) => {
-  await open(page, "settings");
+  await open(page, "settings/appearance");
   await page.getByRole("button", { name: "Dark", exact: true }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await page.getByRole("button", { name: "Teal" }).click();

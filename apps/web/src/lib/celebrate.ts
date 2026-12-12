@@ -1,4 +1,5 @@
 import { loadAppearance } from "./theme";
+import { reducedMotion } from "./motion";
 
 export type Celebration = "top3" | "sprint" | "week" | "day" | "goal";
 
@@ -17,7 +18,7 @@ export function celebrate(kind: Celebration): boolean {
   } catch {
     /* storage unavailable: still celebrate once for this view */
   }
-  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const reduced = reducedMotion();
   if (mode === "on" && !reduced) confetti();
   return true;
 }

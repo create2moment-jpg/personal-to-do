@@ -118,6 +118,10 @@
 :root[data-accent="teal"] { --accent: #12a594; --accent-2: #0d8a7b; }
 :root[data-accent="amber"] { --accent: #d9822b; --accent-2: #bf6d1b; }
 :root[data-accent="rose"] { --accent: #d6407a; --accent-2: #bd2f66; }
+:root[data-accent="green"] { --accent: #1e7d4a; --accent-2: #166238; }
+:root[data-accent="pink"] { --accent: #c0398a; --accent-2: #a42e75; }
+:root[data-accent="orange"] { --accent: #cf4a1c; --accent-2: #b03d14; }
+:root[data-accent="graphite"] { --accent: #6b7482; --accent-2: #474f5b; }
 :root[data-theme="dark"] { --accent-2: color-mix(in srgb, var(--accent) 80%, white); }
 :root { --accent-soft: color-mix(in srgb, var(--accent) 11%, transparent); --accent-text: color-mix(in srgb, var(--accent) 62%, var(--text)); }
 
@@ -225,8 +229,8 @@ h1, h2, h3, h4 { margin: 0; letter-spacing: -0.02em; }
 .check:checked::after { transform: rotate(-45deg) translate(1px, -1px) scale(1); }
 
 /* ---------- layout ---------- */
-.shell { display: grid; grid-template-columns: var(--sidebar-w) minmax(0, 1fr) var(--rail-w); height: 100vh; }
-.shell.slim-rail { grid-template-columns: var(--sidebar-w) minmax(0, 1fr) var(--rail-slim-w); }
+.shell { --col-l: var(--sidebar-w); --col-r: var(--rail-w); display: grid; grid-template-columns: var(--col-l) minmax(0, 1fr) var(--col-r); height: 100vh; }
+.shell.slim-rail { --col-r: var(--rail-slim-w); }
 .main { overflow-y: auto; position: relative; }
 .page { padding: calc(2rem * var(--space)) 2.2857rem 4.5714rem; max-width: 94.2857rem; margin: 0 auto; }
 .page.wide { max-width: none; }
@@ -548,7 +552,7 @@ h1, h2, h3, h4 { margin: 0; letter-spacing: -0.02em; }
 /* responsive */
 @media (max-width: 1440px) {
   /* laptops: the dock is a slim strip; expanded, it opens as a drawer over the page */
-  .shell, .shell.slim-rail { grid-template-columns: var(--sidebar-w) minmax(0, 1fr) var(--rail-slim-w); }
+  .shell, .shell.slim-rail { --col-r: var(--rail-slim-w); }
   .rail:not(.slim) { position: fixed; top: 0; right: 0; bottom: 0; width: var(--rail-w); z-index: 40; box-shadow: var(--shadow-lg); }
 }
 @media (max-width: 1100px) {
@@ -576,8 +580,10 @@ h1, h2, h3, h4 { margin: 0; letter-spacing: -0.02em; }
 .mobile-bar svg { width: 1.2857rem; height: 1.2857rem; }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
+  :root:not([data-motion="full"]) *, :root:not([data-motion="full"]) *::before, :root:not([data-motion="full"]) *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
 }
+/* Settings → Appearance → Motion: Reduced does the same whatever the system says */
+:root[data-motion="reduced"] *, :root[data-motion="reduced"] *::before, :root[data-motion="reduced"] *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; scroll-behavior: auto !important; }
 
 /* ---------- charts (validated slots: see docs/design-system.md) ---------- */
 :root { --series-1: #2a78d6; --series-2: #eb6834; }
@@ -767,7 +773,8 @@ h1, h2, h3, h4 { margin: 0; letter-spacing: -0.02em; }
 .compare pre, .history-text { white-space: pre-wrap; font-family: var(--font); font-size: 0.93rem; line-height: 1.6; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius); padding: 0.8rem 1rem; margin: 0.4rem 0 0; max-height: 45vh; overflow: auto; }
 .compare pre.streaming .caret { display: inline-block; width: 0.5em; height: 1.05em; vertical-align: text-bottom; background: var(--accent); margin-left: 1px; animation: caret-blink 1s steps(2, start) infinite; }
 @keyframes caret-blink { to { visibility: hidden; } }
-@media (prefers-reduced-motion: reduce) { .compare pre.streaming .caret { animation: none; } }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .compare pre.streaming .caret { animation: none; } }
+:root[data-motion="reduced"] .compare pre.streaming .caret { animation: none; }
 .change-summary { display: grid; gap: 8px; }
 .change-counts { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .change-notes { margin: 0; padding-left: 1.2rem; display: grid; gap: 4px; font-size: 0.9rem; line-height: 1.5; }

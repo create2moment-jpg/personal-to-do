@@ -24,7 +24,7 @@ test("settings: three restores in a row with keep 2 leave every safety backup, a
   const after = (await (await request.get("/api/backup")).json()) as Backups;
   expect(after.safety_count).toBe(before + 3); // keep=2 did not delete any of them
 
-  await open(page, "settings");
+  await open(page, "settings/backup");
   const section = page.getByRole("region", { name: "Backup and restore" });
   await expect(section).toContainText(/safety backups?/i);
   await expect(section).toContainText("nothing deletes a safety backup unless you choose to");

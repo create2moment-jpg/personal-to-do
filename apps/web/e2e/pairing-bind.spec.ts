@@ -106,7 +106,7 @@ test("pair through a real link, use the app, and a cookie replayed from another 
   await expect.poll(() => bimg.evaluate((i: HTMLImageElement) => i.naturalWidth), { timeout: 10_000 }).toBeGreaterThan(0);
 
   // a download link
-  await page.goto(`${BASE}/#/settings`);
+  await page.goto(`${BASE}/#/settings/backup`);
   const link = page.getByRole("link", { name: `Download ${made.backup}` });
   await link.waitFor({ timeout: 10_000 });
   const [download] = await Promise.all([page.waitForEvent("download"), link.click()]);

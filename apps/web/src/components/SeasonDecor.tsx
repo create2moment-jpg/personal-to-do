@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { reducedMotion } from "../lib/motion";
 import { fallKind, frontCount, particles } from "../lib/seasonFx";
 import { isTypingTarget } from "../lib/util";
 import { activeSeason, prefersDark, useAppearance } from "../lib/theme";
@@ -23,7 +24,7 @@ export function SeasonDecor() {
     const onClick = (e: Event) => {
       const t = e.target;
       if (!(t instanceof HTMLInputElement) || !t.classList.contains("check") || !t.checked) return;
-      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+      if (reducedMotion()) return;
       const r = t.getBoundingClientRect();
       snowBurst(r.left + r.width / 2, r.top + r.height / 2);
     };

@@ -1,5 +1,5 @@
 import { Command } from "cmdk";
-import { BookOpenText, CalendarPlus, FileText, Library, Keyboard, Monitor, Moon, NotebookPen, Phone, Plus, Repeat, Search, SquareCheck, Sun, LayoutDashboard, Zap, ListChecks, Lock } from "lucide-react";
+import { BookOpenText, CalendarPlus, FileText, Library, Keyboard, Monitor, Moon, NotebookPen, Phone, Plus, Repeat, Search, SquareCheck, Sun, LayoutDashboard, Zap, ListChecks, Lock, PanelLeft, PanelRight, Pin } from "lucide-react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -15,6 +15,7 @@ import { DARK_PALETTES, type DarkPalette, loadAppearance, setAppearance } from "
 import type { DocHit, SearchHit } from "../lib/types";
 import { useUi } from "../lib/ui-store";
 import { lockNow } from "./Lock";
+import { toggleSidebarPinned } from "../lib/sidebarState";
 import { Dialog, Keys, Kbd } from "./primitives";
 import { errorText } from "../lib/errors";
 
@@ -245,6 +246,37 @@ function MenuBody({ onClose }: { onClose: () => void }) {
               <span className="cmd-hint">{n.phase ? n.phase : n.shortcut ? <Keys combo={n.shortcut} /> : null}</span>
             </Command.Item>
           ))}
+        </Command.Group>
+
+        <Command.Group heading="Layout">
+          {(
+            [
+              ["always", "Sidebar: always shown", "sidebar always show left navigation"],
+              ["hover", "Sidebar: show on hover", "sidebar hover auto hide reveal left edge"],
+              ["icons", "Sidebar: icons only", "sidebar icons rail narrow collapse"],
+            ] as const
+          ).map(([mode, label, words]) => (
+            <Command.Item key={mode} value={words} onSelect={run(() => setAppearance({ ...loadAppearance(), sidebar: mode }))}>
+              <PanelLeft /> {label}
+            </Command.Item>
+          ))}
+          <Command.Item value="sidebar pin unpin toggle open hover" onSelect={run(toggleSidebarPinned)}>
+            <Pin /> Sidebar: pin / unpin (Show on hover) <span className="cmd-hint"><Keys combo="[" /></span>
+          </Command.Item>
+          {(
+            [
+              ["shown", "Right dock: always shown", "dock gadgets right panel always show"],
+              ["hover", "Right dock: show on hover", "dock gadgets right panel hover reveal"],
+              ["hidden", "Right dock: hidden", "dock gadgets right panel hide"],
+            ] as const
+          ).map(([mode, label, words]) => (
+            <Command.Item key={mode} value={words} onSelect={run(() => setAppearance({ ...loadAppearance(), dock: mode }))}>
+              <PanelRight /> {label}
+            </Command.Item>
+          ))}
+          <Command.Item value="settings sidebar layout navigation items reorder" onSelect={run(() => ui.navigate("settings", "sidebar"))}>
+            <PanelLeft /> Sidebar settings…
+          </Command.Item>
         </Command.Group>
 
         <Command.Group heading="Appearance">

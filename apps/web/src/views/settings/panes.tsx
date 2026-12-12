@@ -1,0 +1,572 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { Check, ChevronDown, ChevronUp, Eye, EyeOff, HardDrive, Monitor, Moon, Sun } from "lucide-react";
+import { type ReactNode, useMemo, useRef } from "react";
+import { toast } from "sonner";
+import { AiSettings } from "../../components/AiSettings";
+import { BackupSettings } from "../../components/BackupSettings";
+import { DurationInput } from "../../components/DurationPicker";
+import { GadgetSettings } from "../../components/GadgetSettings";
+import { LockSettings } from "../../components/Lock";
+import { Keys } from "../../components/primitives";
+import { MOD } from "../../lib/platform";
+import { ReminderSettings } from "../../components/Reminders";
+import { Group, Row, Segmented, Select, Stepper, Switch } from "../../components/settings/controls";
+import { ThemePicker } from "../../components/ThemePicker";
+import { api } from "../../lib/api";
+import { moveNavItem, resolveNav, setNavPrefs, toggleNavHidden, useNavPrefs, DEFAULT_NAV_PREFS, loadNavPrefs } from "../../lib/navPrefs";
+import { useHealth, useSettings } from "../../lib/queries";
+import { buildSettingsFile, parseSettingsFile, applySettingsWrites } from "../../lib/settingsIO";
+import type { CategoryId } from "../../lib/settingsRegistry";
+import { setSidebarPinned, isSidebarPinned } from "../../lib/sidebarState";
+import { SHORTCUT_GROUPS, shortcutRowId, slug } from "../../lib/shortcuts";
+import { ACCENTS, type Accent, type Appearance, DEFAULTS, displayBasePx, FONT_SIZE_RANGE, FONTS, loadAppearance, setAppearance, START_VIEWS, useAppearance } from "../../lib/theme";
+import type { WorkspaceSettings } from "../../lib/types";
+import { useUi } from "../../lib/ui-store";
+import { cx, formatMinutes, setWorkspaceTimeZone } from "../../lib/util";
+import { DEFAULT_PREFS as WEEK_DEFAULTS, SEGMENTS, setFocusMode, useFocusMode, useWeekPrefs, type WeekPrefs } from "../../lib/weekPrefs";
+import { DEFAULT_ZOOM, setZoom, useZoom, ZOOM_STEPS } from "../../lib/zoom";
+
+/** A reused section (reminders, lock, backup ...) with its row id, so search can scroll to it and flash it. */
+export function Block({ id, children }: { id: string; children: ReactNode }) {
+  return (
+    <div className="sx-block" data-row-id={id}>
+      {children}
+    </div>
+  );
+}
+
+/** "Reset this section to defaults", with an Undo toast. `reset` does the work and returns the function that undoes it. */
+function ResetGroup({ reset }: { reset: () => () => void }) {
+  return (
+    <Group footer="Puts every setting on this page back to its default. Undo is offered right after.">
+      <div className="sx-row">
+        <div className="sx-text">
+          <div className="sx-label">Reset this section</div>
+        </div>
+        <div className="sx-control">
+          <button
+            type="button"
+            className="sx-btn danger"
+            onClick={() => {
+              const undo = reset();
+              toast("Section reset to defaults", { action: { label: "Undo", onClick: undo } });
+            }}
+          >
+            Reset this section to defaults
+          </button>
+        </div>
+      </div>
+    </Group>
+  );
+}
+
+/** Reset some Appearance fields; undo puts the old values back. */
+function resetFields(fields: (keyof Appearance)[], extra?: () => () => void): () => () => void {
+  return () => {
+    const prev = loadAppearance();
+    const patch: Record<string, unknown> = {};
+    const back: Record<string, unknown> = {};
+    for (const f of fields) {
+      patch[f] = DEFAULTS[f];
+      back[f] = prev[f];
+    }
+    setAppearance({ ...prev, ...patch });
+    const undoExtra = extra?.();
+    return () => {
+      setAppearance({ ...loadAppearance(), ...back });
+      undoExtra?.();
+    };
+  };
+}
+
+/* ------------------------------------------------------------------ General */
+
+function downloadJson(name: string, data: unknown) {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function GeneralPane() {
+  const [a, set] = useAppearance();
+  const file = useRef<HTMLInputElement>(null);
+  const onImport = async (f: File | undefined) => {
+    if (!f) return;
+    const parsed = parseSettingsFile(await f.text());
+    if (!parsed.ok) return void toast.error(parsed.error);
+    if (!applySettingsWrites(parsed.writes)) return void toast.error("This browser would not save the settings.");
+    toast.success(`Settings imported (${parsed.sections.join(", ") || "preferences"}). Reloading…`);
+    setTimeout(() => window.location.reload(), 700);
+  };
+  return (
+    <>
+      <Group title="Startup">
+        <Row id="start-view">
+          <Select label="Open at launch" value={a.startView} options={START_VIEWS.map((n) => [n.id, n.label] as const)} onChange={(v) => set({ startView: v })} />
+        </Row>
+        <Row id="language">
+          <span className="chip">English</span>
+        </Row>
+      </Group>
+      <Group title="Transfer" footer="The file holds preferences only: theme, layout, sidebar, Week view, gadgets and reminders for this browser. It is checked before anything is applied.">
+        <Row id="settings-io">
+          <button type="button" className="sx-btn" onClick={() => downloadJson(`ppos-settings-${new Date().toISOString().slice(0, 10)}.json`, buildSettingsFile())}>
+            Export settings
+          </button>
+          <button type="button" className="sx-btn" onClick={() => file.current?.click()}>
+            Import settings…
+          </button>
+          <input ref={file} type="file" accept="application/json,.json" hidden aria-label="Import settings file" onChange={(e) => { void onImport(e.target.files?.[0]); e.target.value = ""; }} />
+        </Row>
+      </Group>
+      <ResetGroup reset={resetFields(["startView"])} />
+    </>
+  );
+}
+
+/* --------------------------------------------------------------- Appearance */
+
+export function AppearancePane() {
+  const [a, set] = useAppearance();
+  const [zoom, setZoomValue] = useZoom();
+  const festive = a.season === "winter-festive" || a.season === "auto";
+  const autoPx = displayBasePx(a.display, window.innerWidth);
+  return (
+    <>
+      <Group title="Colour">
+        <Row id="theme">
+          <div className="segmented" role="group" aria-label="Theme">
+            {(
+              [
+                ["system", "System", Monitor],
+                ["light", "Light", Sun],
+                ["dark", "Dark", Moon],
+              ] as const
+            ).map(([v, label, Icon]) => (
+              <button key={v} type="button" aria-pressed={a.theme === v} onClick={() => set({ theme: v })}>
+                <Icon /> {label}
+              </button>
+            ))}
+          </div>
+        </Row>
+        <Row id="accent" help={`${ACCENTS[a.accent].label}${a.accent === "custom" ? ` (${a.customAccent}, adjusted so text on it stays readable)` : ""}`}>
+          <div className="sx-swatches" role="group" aria-label="Accent colour">
+            {(Object.keys(ACCENTS) as Accent[])
+              .filter((x) => x !== "custom")
+              .map((x) => (
+                <button key={x} type="button" className="swatch" style={{ background: ACCENTS[x].swatch, display: "grid", placeItems: "center", color: "#fff" }} aria-pressed={a.accent === x} aria-label={ACCENTS[x].label} title={ACCENTS[x].label} onClick={() => set({ accent: x })}>
+                  {a.accent === x && <Check size={12} strokeWidth={3} />}
+                </button>
+              ))}
+            <span className="sx-custom">
+              <button type="button" className="swatch" aria-pressed={a.accent === "custom"} aria-label="Custom colour" title="Custom colour" style={a.accent === "custom" ? { background: a.customAccent } : undefined} tabIndex={-1} />
+              <input type="color" aria-label="Pick a custom accent colour" value={a.customAccent} onClick={() => set({ accent: "custom" })} onChange={(e) => set({ accent: "custom", customAccent: e.target.value })} />
+            </span>
+          </div>
+        </Row>
+        <Row id="palette" stack>
+          <ThemePicker />
+        </Row>
+      </Group>
+
+      <Group title="Seasonal" footer={festive ? undefined : "The celebration is used by the festive theme."}>
+        <Row id="hemisphere">
+          <Segmented label="Hemisphere" value={a.hemisphere} options={[["auto", "Auto"], ["north", "Northern"], ["south", "Southern"]] as const} onChange={(v) => set({ hemisphere: v })} />
+        </Row>
+        <Row id="decor">
+          <Segmented label="Decoration level" value={a.decor} options={[["off", "Off"], ["subtle", "Subtle"], ["full", "Full"]] as const} onChange={(v) => set({ decor: v })} />
+        </Row>
+        <Row id="snow-front">
+          <Segmented label="Snow in front of content" value={a.snowFront} options={[[true, "On"], [false, "Off"]] as const} onChange={(v) => set({ snowFront: v })} />
+        </Row>
+        <Row id="burst">
+          <Segmented label="Seasonal celebration" value={a.burst} options={[[true, "On"], [false, "Off"]] as const} onChange={(v) => set({ burst: v })} />
+        </Row>
+      </Group>
+
+      <Group title="Text and size">
+        <Row id="display">
+          <Segmented label="Display size" value={a.display} options={[["auto", "Auto"], ["compact", "S"], ["comfortable", "M"], ["large", "L"], ["xl", "XL"]] as const} onChange={(v) => set({ display: v })} />
+        </Row>
+        <Row
+          id="zoom"
+          label="App zoom"
+          help={
+            <>
+              Scales text and layout, remembered on this device only. Shortcuts: <Keys combo={`${MOD} Alt =`} /> bigger, <Keys combo={`${MOD} Alt -`} /> smaller, <Keys combo={`${MOD} Alt 0`} /> reset.
+            </>
+          }
+        >
+          <span className="zoom-current" aria-live="polite">{zoom}%</span>
+          <Segmented label="App zoom" value={zoom} options={ZOOM_STEPS.map((z) => [z, `${z}%`] as const)} onChange={setZoomValue} />
+        </Row>
+        <Row id="font-size" help={a.fontSize ? "Overrides Display size." : `Following Display size (${autoPx} px). Overrides it when you change it here.`}>
+          <Stepper label="Base font size" value={a.fontSize || autoPx} min={FONT_SIZE_RANGE.min} max={FONT_SIZE_RANGE.max} format={(v) => `${v} px`} onChange={(v) => set({ fontSize: v })} />
+          <button type="button" className="sx-btn link" disabled={!a.fontSize} onClick={() => set({ fontSize: 0 })}>
+            Auto
+          </button>
+        </Row>
+        <Row id="font">
+          <div className="segmented" role="group" aria-label="Font">
+            {(Object.keys(FONTS) as (keyof typeof FONTS)[]).map((f) => (
+              <button key={f} type="button" aria-pressed={a.font === f} style={{ fontFamily: FONTS[f].stack }} onClick={() => set({ font: f })}>
+                {FONTS[f].label}
+              </button>
+            ))}
+          </div>
+        </Row>
+        <Row id="density">
+          <Segmented label="Density" value={a.density} options={[["comfortable", "Comfortable"], ["compact", "Compact"]] as const} onChange={(v) => set({ density: v })} />
+        </Row>
+      </Group>
+
+      <Group title="Shape and motion">
+        <Row id="radius">
+          <Segmented label="Corner roundness" value={a.radius} options={[["sharp", "Sharp"], ["default", "Default"], ["round", "Round"]] as const} onChange={(v) => set({ radius: v })} />
+        </Row>
+        <Row id="motion">
+          <Segmented label="Motion" value={a.motion} options={[["system", "System"], ["reduced", "Reduced"], ["full", "Full"]] as const} onChange={(v) => set({ motion: v })} />
+        </Row>
+        <Row id="translucent" className="switch-row">
+          {(l) => <Switch checked={a.translucent} labelledBy={l} onChange={(v) => set({ translucent: v })} />}
+        </Row>
+        <Row id="celebrations">
+          <Segmented label="Celebrations" value={a.celebrations} options={[["on", "🎉 On"], ["subtle", "Subtle"], ["off", "Off"]] as const} onChange={(v) => set({ celebrations: v })} />
+        </Row>
+      </Group>
+
+      <ResetGroup
+        reset={resetFields(
+          ["theme", "accent", "customAccent", "dark", "light", "season", "hemisphere", "decor", "snowFront", "burst", "display", "celebrations", "density", "font", "fontSize", "radius", "motion", "translucent"],
+          () => {
+            const prev = zoom;
+            setZoom(DEFAULT_ZOOM);
+            return () => setZoom(prev);
+          },
+        )}
+      />
+    </>
+  );
+}
+
+/* -------------------------------------------------------- Sidebar & Layout */
+
+export function SidebarPane() {
+  const [a, set] = useAppearance();
+  const [prefs] = useNavPrefs();
+  const groups = resolveNav(prefs, true);
+  return (
+    <>
+      <Group title="Sidebar" footer="Show on hover: the page uses the full width. Move the pointer to the left edge (or press Tab) to slide the sidebar in; Esc hides it and [ pins it open. On touch screens a small button opens it.">
+        <Row id="sidebar-mode">
+          <Segmented label="Sidebar" value={a.sidebar} options={[["always", "Always shown"], ["hover", "Show on hover"], ["icons", "Icons only"]] as const} onChange={(v) => set({ sidebar: v })} />
+        </Row>
+        <Row id="sidebar-width" help={a.sidebar === "icons" ? "Not used by the icon rail." : undefined}>
+          <Segmented label="Sidebar width" value={a.sidebarWidth} options={[["narrow", "Narrow"], ["default", "Default"], ["wide", "Wide"]] as const} onChange={(v) => set({ sidebarWidth: v })} />
+        </Row>
+        <Row id="nav-counts" className="switch-row">
+          {(l) => <Switch checked={a.navCounts} labelledBy={l} onChange={(v) => set({ navCounts: v })} />}
+        </Row>
+      </Group>
+      <Group title="Right dock" footer="Choose which gadgets the dock shows under Gadgets. Week focus mode (\) still hides everything for the widest page.">
+        <Row id="dock-mode">
+          <Segmented label="Right dock" value={a.dock} options={[["shown", "Always shown"], ["hover", "Show on hover"], ["hidden", "Hidden"]] as const} onChange={(v) => set({ dock: v })} />
+        </Row>
+      </Group>
+      <section className="sx-group" data-row-id="nav-items" aria-label="Navigation items">
+        <h2 className="sx-group-title">Navigation items</h2>
+        <div className="sx-list">
+          {groups.map((g) => (
+            <div key={g.label} className="sx-nav-group" role="group" aria-label={g.label}>
+              <div className="sx-nav-title">{g.label}</div>
+              {g.items.map((n, i) => {
+                const hidden = prefs.hidden.includes(n.id);
+                const Icon = n.icon;
+                return (
+                  <div key={n.id} className={cx("sx-nav-item", hidden && "off")} data-nav-item={n.id}>
+                    <Icon className="ic" aria-hidden />
+                    <span className="name">{n.label}</span>
+                    <button type="button" className="mv" aria-label={`Move ${n.label} up`} disabled={i === 0} onClick={() => setNavPrefs(moveNavItem(prefs, n.id, -1))}>
+                      <ChevronUp />
+                    </button>
+                    <button type="button" className="mv" aria-label={`Move ${n.label} down`} disabled={i === g.items.length - 1} onClick={() => setNavPrefs(moveNavItem(prefs, n.id, 1))}>
+                      <ChevronDown />
+                    </button>
+                    <button type="button" className="mv" role="switch" aria-checked={!hidden} aria-label={`Show ${n.label} in the sidebar`} title={hidden ? "Hidden: click to show" : "Shown: click to hide"} onClick={() => setNavPrefs(toggleNavHidden(prefs, n.id))}>
+                      {hidden ? <EyeOff /> : <Eye />}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          ))}
+        </div>
+        <p className="sx-foot">Hidden items stay reachable from the command menu (⌘K) and the G shortcuts. Settings always stays in the sidebar.</p>
+      </section>
+      <ResetGroup
+        reset={resetFields(["sidebar", "sidebarWidth", "dock", "navCounts"], () => {
+          const prevNav = loadNavPrefs();
+          const prevPin = isSidebarPinned();
+          setNavPrefs(DEFAULT_NAV_PREFS);
+          setSidebarPinned(false);
+          return () => {
+            setNavPrefs(prevNav);
+            setSidebarPinned(prevPin);
+          };
+        })}
+      />
+    </>
+  );
+}
+
+/* ---------------------------------------------------------------- Week view */
+
+const SEGMENT_LABELS: Record<(typeof SEGMENTS)[number], string> = { new: "New", sprint: "Sprint", in_progress: "In progress", blocked: "Blocked", done: "Done" };
+
+export function WeekPane() {
+  const [p, update] = useWeekPrefs();
+  const focus = useFocusMode();
+  return (
+    <>
+      <Group title="Cards and days">
+        <Row id="week-density">
+          <Segmented label="Density" value={p.density} options={[["comfortable", "Comfortable"], ["compact", "Compact"]] as const} onChange={(v) => update({ density: v })} />
+        </Row>
+        <Row id="week-weekend">
+          <Segmented label="Weekend" value={p.weekend} options={[["auto", "Auto"], ["show", "Show"], ["fold", "Fold"], ["hide", "Hide"]] as const} onChange={(v) => update({ weekend: v })} />
+        </Row>
+        <Row id="week-hide-done" className="switch-row">
+          {(l) => <Switch checked={p.hideDone} labelledBy={l} onChange={(v) => update({ hideDone: v })} />}
+        </Row>
+      </Group>
+      <Group title="Panels">
+        <Row id="week-panel" className="switch-row">
+          {(l) => <Switch checked={p.panelCollapsed} labelledBy={l} onChange={(v) => update({ panelCollapsed: v })} />}
+        </Row>
+        <Row id="week-segment">
+          <Select label="Default topic list" value={p.segment} options={SEGMENTS.map((s) => [s, SEGMENT_LABELS[s]] as const)} onChange={(v) => update({ segment: v })} />
+        </Row>
+        <Row id="week-focus" className="switch-row">
+          {(l) => <Switch checked={focus} labelledBy={l} onChange={setFocusMode} />}
+        </Row>
+      </Group>
+      <ResetGroup
+        reset={() => {
+          const prev: Partial<WeekPrefs> = { density: p.density, weekend: p.weekend, hideDone: p.hideDone, panelCollapsed: p.panelCollapsed, segment: p.segment };
+          const prevFocus = focus;
+          update({ density: WEEK_DEFAULTS.density, weekend: WEEK_DEFAULTS.weekend, hideDone: WEEK_DEFAULTS.hideDone, panelCollapsed: WEEK_DEFAULTS.panelCollapsed, segment: WEEK_DEFAULTS.segment });
+          setFocusMode(false);
+          return () => {
+            update(prev);
+            setFocusMode(prevFocus);
+          };
+        }}
+      />
+    </>
+  );
+}
+
+/* ----------------------------------------------------------- Work & Calendar */
+
+const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+export function WorkPane() {
+  const { data: s } = useSettings();
+  const qc = useQueryClient();
+  const zones = useMemo(() => {
+    try {
+      return (Intl as unknown as { supportedValuesOf: (k: string) => string[] }).supportedValuesOf("timeZone");
+    } catch {
+      return ["Europe/Berlin", "Europe/London", "America/New_York", "Asia/Kolkata", "UTC"];
+    }
+  }, []);
+  if (!s) return <div className="sx-empty">Loading…</div>;
+  const save = async (changes: Partial<WorkspaceSettings>) => {
+    try {
+      const updated = await api.updateSettings(changes);
+      qc.setQueryData(["settings"], updated);
+      setWorkspaceTimeZone(updated.timezone);
+      void qc.invalidateQueries();
+      toast.success("Settings saved");
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  };
+  return (
+    <>
+      <Group title="Time" footer="Used for “today”, meeting times and automatic capacity (working hours − meetings − buffer). Saved to your workspace as you change it.">
+        <Row id="work-timezone">
+          <select className="sx-select" value={s.timezone} aria-label="Time zone" onChange={(e) => void save({ timezone: e.target.value })}>
+            {zones.map((z) => (
+              <option key={z} value={z}>
+                {z.replace(/_/g, " ")}
+              </option>
+            ))}
+          </select>
+        </Row>
+        <Row id="work-hours" help={`${formatMinutes(s.work_minutes)} per workday`}>
+          <input className="input" type="time" style={{ width: "8.6rem" }} defaultValue={s.work_start} key={`ws-${s.work_start}`} aria-label="Work starts" onBlur={(e) => e.target.value !== s.work_start && void save({ work_start: e.target.value })} />
+          <span className="faint">to</span>
+          <input className="input" type="time" style={{ width: "8.6rem" }} defaultValue={s.work_end} key={`we-${s.work_end}`} aria-label="Work ends" onBlur={(e) => e.target.value !== s.work_end && void save({ work_end: e.target.value })} />
+        </Row>
+        <Row id="work-days">
+          <div className="segmented" role="group" aria-label="Workdays">
+            {DAY_NAMES.map((d, i) => (
+              <button
+                key={d}
+                type="button"
+                aria-pressed={s.workdays.includes(i)}
+                onClick={() => {
+                  const next = s.workdays.includes(i) ? s.workdays.filter((x) => x !== i) : [...s.workdays, i];
+                  if (next.length) void save({ workdays: next });
+                }}
+              >
+                {d}
+              </button>
+            ))}
+          </div>
+        </Row>
+      </Group>
+      <Group title="Capacity and sprints">
+        <Row id="work-buffer">
+          <Segmented label="Buffer" value={s.buffer_percent} options={[0, 10, 15, 20, 30].map((b) => [b, `${b}%`] as const)} onChange={(b) => void save({ buffer_percent: b })} />
+        </Row>
+        <Row id="work-default-task">
+          <div style={{ width: "8rem" }}>
+            <DurationInput label="Default task time" placeholder="0 = don't count" value={s.default_task_minutes || null} onSave={(m) => void save({ default_task_minutes: m ?? 0 })} />
+          </div>
+        </Row>
+        <Row id="work-sprint">
+          <Segmented label="Sprint length" value={s.sprint_length_days} options={[7, 14, 21].map((d) => [d, `${d / 7} week${d > 7 ? "s" : ""}`] as const)} onChange={(d) => void save({ sprint_length_days: d })} />
+        </Row>
+      </Group>
+    </>
+  );
+}
+
+/* ------------------------------------------------------- the reused sections */
+
+export const NotificationsPane = () => (
+  <Block id="reminders">
+    <ReminderSettings />
+  </Block>
+);
+export const GadgetsPane = () => (
+  <Block id="gadgets">
+    <GadgetSettings />
+  </Block>
+);
+export const AiPane = () => (
+  <Block id="ai">
+    <AiSettings />
+  </Block>
+);
+
+export function PrivacyPane() {
+  const { data: health } = useHealth();
+  return (
+    <>
+      <Block id="lock">
+        <LockSettings />
+      </Block>
+      <Group title="Privacy" footer="Everything runs on this machine. No telemetry, no cloud calls, no account.">
+        <Row id="privacy-workspace" help={health?.demo ? "Demo workspace with synthetic data" : "Your private workspace"}>
+          <span className={health?.demo ? "chip orange" : "chip green"}>{health?.demo ? "Demo" : "Private"}</span>
+        </Row>
+      </Group>
+    </>
+  );
+}
+
+export function BackupPane() {
+  return (
+    <>
+      <Block id="backup">
+        <BackupSettings />
+      </Block>
+      <Group title="Command line" footer="Archives are verified and checksummed. A restore moves your current data aside and saves a safety backup first; nothing is deleted without you choosing it.">
+        <Row id="import-data" help="Todoist, Trello, Notion, Jira, Microsoft To Do and Planner, Excel, Markdown, OneNote or Evernote exports, meeting logs. A dry run is the default; --apply backs up first." stack>
+          <div className="sx-code">ppos import --help</div>
+          <div className="sx-help">Guide: docs/importing.md</div>
+        </Row>
+        <Row id="backup-cli" stack>
+          <div className="sx-code">ppos backup · ppos restore &lt;archive&gt; · ppos export</div>
+          <div className="sx-help">Guide: docs/data-and-backups.md</div>
+        </Row>
+      </Group>
+    </>
+  );
+}
+
+export function KeyboardPane() {
+  const ui = useUi();
+  return (
+    <>
+      {SHORTCUT_GROUPS.map((g) => (
+        <Group key={g.title} title={g.title} id={`kbd-group-${slug(g.title)}`}>
+          {g.items.map(([label, combo]) => (
+            <div key={label} className="sx-row compact-row" data-row-id={shortcutRowId(label)}>
+              <div className="sx-label">{label}</div>
+              <div className="sx-control">
+                <span className="sx-kbd-row">
+                  <Keys combo={combo} />
+                </span>
+              </div>
+            </div>
+          ))}
+        </Group>
+      ))}
+      <Group footer="These are fixed. They are the same list as the shortcuts dialog.">
+        <Row id="shortcuts" label="Shortcuts dialog" help="Open the list as a dialog from anywhere.">
+          <button type="button" className="sx-btn" onClick={ui.openShortcuts}>
+            Show <Keys combo="?" />
+          </button>
+        </Row>
+      </Group>
+    </>
+  );
+}
+
+export function AboutPane() {
+  const { data: health } = useHealth();
+  return (
+    <>
+      <Group title="This app">
+        <Row id="about-version" help={`App ${health?.version ?? "…"} · database schema v${health?.schema_version ?? "…"}`}>
+          <span className={health?.demo ? "chip orange" : "chip green"}>{health?.demo ? "Demo" : "Private"}</span>
+        </Row>
+        <Row id="about-data" stack>
+          <div className="sx-help" style={{ display: "flex", gap: 6, alignItems: "center" }}>
+            <HardDrive size={14} /> Lives apart from the app: upgrades never touch it.
+          </div>
+          <div className="sx-code">{health?.data_dir ?? "…"}</div>
+        </Row>
+      </Group>
+      <Group title="Documentation" footer="The guides are in the docs folder of the project.">
+        <Row id="about-docs" stack>
+          <div className="sx-code">docs/importing.md · docs/data-and-backups.md · docs/design-system.md · docs/architecture.md</div>
+        </Row>
+      </Group>
+    </>
+  );
+}
+
+export const PANES: Record<CategoryId, () => JSX.Element> = {
+  general: GeneralPane,
+  appearance: AppearancePane,
+  sidebar: SidebarPane,
+  week: WeekPane,
+  work: WorkPane,
+  notifications: NotificationsPane,
+  gadgets: GadgetsPane,
+  ai: AiPane,
+  privacy: PrivacyPane,
+  backup: BackupPane,
+  keyboard: KeyboardPane,
+  about: AboutPane,
+};

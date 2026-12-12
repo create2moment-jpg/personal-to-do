@@ -251,6 +251,8 @@ html { font-size: calc(var(--base-size) * var(--app-zoom, 1)); }
 @media (max-width: 860px) { .season-tree { display: none; } }
 
 @media (prefers-reduced-motion: reduce) {
-  .season-fall, .season-aurora { display: none; }
-  .season-lights span { animation: none; opacity: 0.85; }
+  :root:not([data-motion="full"]) .season-fall, :root:not([data-motion="full"]) .season-aurora { display: none; }
+  :root:not([data-motion="full"]) .season-lights span { animation: none; opacity: 0.85; }
 }
+:root[data-motion="reduced"] .season-fall, :root[data-motion="reduced"] .season-aurora { display: none; }
+:root[data-motion="reduced"] .season-lights span { animation: none; opacity: 0.85; }

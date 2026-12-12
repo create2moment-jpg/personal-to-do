@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from "framer-motion";
-import { Ellipsis, NotebookPen, Plus, Search, Sun, Inbox } from "lucide-react";
+import { Ellipsis, NotebookPen, PanelLeft, Plus, Search, Sun, Inbox } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CommandMenu } from "./components/CommandMenu";
 import { QuickCapture } from "./components/QuickCapture";
@@ -34,6 +34,9 @@ import { WeekView } from "./views/WeekView";
 import { LogCallDialog, type CallDraft } from "./components/meetings";
 import { ScheduleMeetingDialog } from "./components/ScheduleMeeting";
 import { toggleFocusMode, useFocusMode } from "./lib/weekPrefs";
+import { loadAppearance, setAppearance, useAppearance } from "./lib/theme";
+import { panelHeld, useEdgeReveal } from "./lib/edgeReveal";
+import { toggleSidebarPinned, useSidebarPinned } from "./lib/sidebarState";
 import { useZoomShortcuts } from "./lib/zoom";
 import { SeasonDecor } from "./components/SeasonDecor";
 import { ChecklistsDialog } from "./components/Checklists";
@@ -72,6 +75,13 @@ export function App() {
   const [checklistsOpen, setChecklistsOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   useZoomShortcuts(); // Ctrl/Cmd+Alt+= / - / 0
+  const [appearance] = useAppearance();
+  const pinned = useSidebarPinned();
+  // "Show on hover": the sidebar is an overlay unless it is pinned; a pinned sidebar is docked like "Always shown"
+  const sidebarMode = appearance.sidebar === "hover" && pinned ? "always" : appearance.sidebar;
+  const sb = useEdgeReveal(sidebarMode === "hover", () => panelHeld(".sidebar"));
+  const dock = useEdgeReveal(appearance.dock === "hover", () => panelHeld(".rail"));
+  const shellRef = useRef<HTMLDivElement>(null);
   const { data: settings } = useSettings();
   if (settings) setWorkspaceTimeZone(settings.timezone);
   const confirmedZone = settings?.timezone_confirmed;
@@ -123,6 +133,15 @@ export function App() {
         return;
       }
       const overlayOpen = moreOpen || capture.open || paletteOpen || shortcutsOpen || taskId !== null || callDraft !== null || schedule !== null;
+      // "[" also on keyboards where it needs AltGr (German, ...): there Ctrl+Alt (or the AltGraph state) is held
+      const bracket = e.key === "[" && !e.metaKey && ((!e.ctrlKey && !e.altKey) || e.getModifierState?.("AltGraph") || (e.ctrlKey && e.altKey));
+      if (bracket && !overlayOpen && !isTypingTarget(e.target)) {
+        e.preventDefault();
+        const mode = loadAppearance().sidebar;
+        if (mode === "hover") toggleSidebarPinned();
+        else setAppearance({ ...loadAppearance(), sidebar: mode === "icons" ? "always" : "icons" });
+        return;
+      }
       if (overlayOpen || isTypingTarget(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
       if (Date.now() - gPressed.current < 900) {
         const target = GOTO_KEYS[e.key.toLowerCase()];
@@ -151,7 +170,26 @@ export function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [navigate, view, moreOpen, capture.open, paletteOpen, shortcutsOpen, taskId, callDraft, schedule]);
+  }, [navigate, view, moreOpen, capture.open, paletteOpen, shortcutsOpen, taskId, callDraft, schedule, sb, dock]);
+
+  // Escape hides an open hover panel, in the capture phase and only when no dialog or menu is open (that Escape belongs to it).
+  // It stops there, so nothing else (Settings going back, a dialog closing) also reacts to the same key press.
+  const panels = useRef({ sb, dock, overlay: false });
+  panels.current = { sb, dock, overlay: moreOpen || capture.open || paletteOpen || shortcutsOpen || taskId !== null || callDraft !== null || schedule !== null || checklistsOpen };
+  useEffect(() => {
+    const onEsc = (e: KeyboardEvent) => {
+      const p = panels.current;
+      if (e.key !== "Escape" || (!p.sb.open && !p.dock.open) || p.overlay || document.querySelector('[role="dialog"]')) return;
+      const inside = document.activeElement instanceof Element && document.activeElement.closest(".sidebar, .rail");
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      p.sb.hide();
+      p.dock.hide();
+      if (inside) document.getElementById("main")?.focus();
+    };
+    window.addEventListener("keydown", onEsc, true);
+    return () => window.removeEventListener("keydown", onEsc, true);
+  }, []);
 
   const gadgets = useGadgetPrefs();
   const current = ALL_NAV.find((n) => n.id === view)!;
@@ -182,13 +220,96 @@ export function App() {
   const slimRail = gadgets.isCollapsed(view);
   const focusMode = useFocusMode();
 
+  // the dock's scrollbar-free edge: the hot zone on the right must not cover the page's own scrollbar
+  useEffect(() => {
+    const main = document.getElementById("main");
+    const shell = shellRef.current;
+    if (!main || !shell) return;
+    const measure = () => shell.style.setProperty("--main-sb", `${main.offsetWidth - main.clientWidth}px`);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(main);
+    if (main.firstElementChild) ro.observe(main.firstElementChild);
+    const t = window.setTimeout(measure, 400);
+    return () => {
+      ro.disconnect();
+      window.clearTimeout(t);
+    };
+  }, [view, appearance.dock]);
+
+  // The edges are found from the pointer position, not from covering elements, so clicks, drags, the wheel and the page's own
+  // scrollbar are never blocked. A mouse at the left edge (4 px) or on the panel keeps the sidebar open; the right edge is the last
+  // pixels of the window (the page's scrollbar sits just inside them).
+  const track = (clientX: number, el: Element | null, immediate = false) => {
+    if (sidebarMode === "hover") (clientX <= 4 || el?.closest(".sidebar") ? sb.enter(immediate) : sb.leave());
+    if (appearance.dock === "hover") {
+      const sbw = parseFloat(shellRef.current?.style.getPropertyValue("--main-sb") || "0") || 0;
+      const edge = sbw > 0 ? 2 : 4;
+      (clientX >= window.innerWidth - edge || el?.closest(".rail") ? dock.enter() : dock.leave());
+    }
+  };
+  const onShellMove = (e: React.PointerEvent) => {
+    if (e.pointerType === "touch" || window.matchMedia?.("(hover: none)").matches) return; // touch screens use the button
+    track(e.clientX, e.target instanceof Element ? e.target : null);
+  };
+  const onShellDrag = (e: React.DragEvent) => {
+    // a task (or file) dragged to the left edge opens the sidebar at once (Today, Backlog and Sprint are drop targets there);
+    // dragged away it closes again, since no mouse events arrive during a drag
+    if (sidebarMode !== "hover") return;
+    const el = e.target instanceof Element ? e.target : null;
+    if (e.clientX <= 4 || el?.closest(".sidebar")) sb.enter(true);
+    else sb.leave();
+  };
+  const onShellFocus = (e: React.FocusEvent) => {
+    const el = e.target instanceof Element ? e.target : null;
+    if (sidebarMode === "hover" && el?.closest(".sidebar")) sb.show();
+    if (appearance.dock === "hover" && el?.closest(".rail")) dock.show();
+  };
+  const onShellBlur = (e: React.FocusEvent) => {
+    const to = e.relatedTarget instanceof Element ? e.relatedTarget : null;
+    if (sidebarMode === "hover" && e.target instanceof Element && e.target.closest(".sidebar") && !to?.closest(".sidebar")) sb.leave();
+    if (appearance.dock === "hover" && e.target instanceof Element && e.target.closest(".rail") && !to?.closest(".rail")) dock.leave();
+  };
+
   return (
     <UiContext.Provider value={ui}>
       <a className="skip-link" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById("main")?.focus(); }}>
         Skip to content
       </a>
-      <div className={cx("shell", slimRail && "slim-rail")} data-focus={view === "week" && focusMode ? "true" : undefined}>
-        <Sidebar view={view} />
+      {sidebarMode === "hover" && (
+        <a className="skip-link" href="#primary-nav" onClick={(e) => { e.preventDefault(); sb.show(); document.querySelector<HTMLElement>("#primary-nav a")?.focus(); }}>
+          Skip to navigation
+        </a>
+      )}
+      <div
+        ref={shellRef}
+        className={cx("shell", slimRail && "slim-rail")}
+        data-focus={view === "week" && focusMode ? "true" : undefined}
+        data-sidebar={sidebarMode}
+        data-sbw={appearance.sidebarWidth}
+        data-dock={appearance.dock}
+        data-sb-open={sb.open ? "true" : undefined}
+        data-dock-open={dock.open ? "true" : undefined}
+        onPointerMove={onShellMove}
+        onPointerOver={onShellMove}
+        onMouseLeave={() => {
+          sb.leave();
+          dock.leave();
+        }}
+        onDragOver={onShellDrag}
+        onDragEnd={() => sb.leave()}
+        onDrop={() => sb.leave()}
+        onFocus={onShellFocus}
+        onBlur={onShellBlur}
+      >
+        {sidebarMode === "hover" && <div className="edge-hot edge-hot-left" aria-hidden />}
+        {appearance.dock === "hover" && <div className="edge-hot edge-hot-right" aria-hidden />}
+        {sidebarMode === "hover" && (
+          <button type="button" className="sb-toggle" aria-label="Show navigation" aria-expanded={sb.open} onClick={sb.toggle}>
+            <PanelLeft />
+          </button>
+        )}
+        <Sidebar view={view} mode={sidebarMode} hoverMode={appearance.sidebar === "hover"} pinned={pinned} onTogglePin={toggleSidebarPinned} counts={appearance.navCounts} />
         <main className="main" id="main" tabIndex={-1}>
           <AnimatePresence mode="wait" initial={false}>
             <motion.div key={view} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.14 }} style={{ height: "100%" }}>

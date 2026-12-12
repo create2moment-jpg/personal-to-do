@@ -7,13 +7,13 @@ test("reminders: off by default; once on, a meeting starting soon is announced o
   await page.waitForTimeout(1500);
   await expect(page.locator("[data-sonner-toast]", { hasText: "Reminder e2e sync" })).toHaveCount(0); // off by default
 
-  await page.goto("/#/settings");
+  await page.goto("/#/settings/notifications");
   await page.getByLabel("Turn reminders on").check();
   // fires right away, wherever you are (toasts stack, so check it exists)
   await expect(page.locator("[data-sonner-toast]", { hasText: /Reminder e2e sync in \d min/ })).toHaveCount(1, { timeout: 10_000 });
   await page.reload();
   await page.waitForTimeout(1500);
   await expect(page.locator("[data-sonner-toast]", { hasText: "Reminder e2e sync" })).toHaveCount(0); // not twice
-  await page.goto("/#/settings");
+  await page.goto("/#/settings/notifications");
   await page.getByLabel("Turn reminders on").uncheck();
 });

@@ -19,3 +19,29 @@ export const readableOn = (background: string) => {
   if (contrastRatio("#ffffff", background) >= 4.5) return "#ffffff";
   return contrastRatio("#18181a", background) >= 4.5 ? "#18181a" : "#000000";
 };
+
+const toHex = (n: number) => Math.round(Math.min(255, Math.max(0, n))).toString(16).padStart(2, "0");
+/** `share` of `a` mixed with the rest of `b`, both "#rrggbb". */
+export function mixHex(a: string, b: string, share: number): string {
+  const pa = /^#?([0-9a-f]{6})$/i.exec(a.trim());
+  const pb = /^#?([0-9a-f]{6})$/i.exec(b.trim());
+  if (!pa || !pb) return a;
+  const x = parseInt(pa[1]!, 16);
+  const y = parseInt(pb[1]!, 16);
+  const ch = (shift: number) => ((x >> shift) & 255) * share + ((y >> shift) & 255) * (1 - share);
+  return `#${toHex(ch(16))}${toHex(ch(8))}${toHex(ch(0))}`;
+}
+
+/**
+ * A colour somebody picked, made safe as the app's accent: white text on it (the primary button) reaches 4.5:1 and, in
+ * dark mode, the accent as a UI colour reaches 3:1 on the dark surface. Too light colours are darkened toward black; in
+ * dark mode too dark ones are lifted only as far as both limits allow. `accent2` is the hover / pressed shade.
+ */
+export function safeAccent(hex: string, dark: boolean): { accent: string; accent2: string } {
+  let c = /^#[0-9a-f]{6}$/i.test(hex) ? hex.toLowerCase() : "#5b5bd6";
+  for (let i = 0; i < 40 && contrastRatio("#ffffff", c) < 4.5; i++) c = mixHex(c, "#000000", 0.92);
+  if (dark) {
+    for (let i = 0; i < 40 && contrastRatio(c, "#161618") < 3 && contrastRatio("#ffffff", mixHex(c, "#ffffff", 0.9)) >= 4.5; i++) c = mixHex(c, "#ffffff", 0.9);
+  }
+  return { accent: c, accent2: dark ? mixHex(c, "#ffffff", 0.8) : mixHex(c, "#000000", 0.82) };
+}

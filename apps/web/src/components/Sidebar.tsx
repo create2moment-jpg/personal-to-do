@@ -1,6 +1,8 @@
 import { motion } from "framer-motion";
-import { FlaskConical, Plus, Search, Zap } from "lucide-react";
-import { NAV_GROUPS, SETTINGS_ITEM, type NavItem } from "../lib/nav";
+import { FlaskConical, Pin, PinOff, Plus, Search, Zap } from "lucide-react";
+import { SETTINGS_ITEM, type NavItem } from "../lib/nav";
+import { resolveNav, useNavPrefs } from "../lib/navPrefs";
+import type { SidebarMode } from "../lib/theme";
 import { useState } from "react";
 import { type DropTarget, dropProps } from "../lib/drop";
 import { useHealth, useTaskCount, useToday } from "../lib/queries";
@@ -12,7 +14,26 @@ import { Kbd, spring } from "./primitives";
 
 const DROP_TARGETS: Partial<Record<ViewId, DropTarget>> = { today: "today", backlog: "backlog", sprint: "sprint", book: "book" };
 
-export function Sidebar({ view }: { view: ViewId }) {
+interface SidebarProps {
+  view: ViewId;
+  /** What the sidebar is doing right now (a pinned "Show on hover" sidebar counts as "always"). */
+  mode: SidebarMode | "hover";
+  /** The setting is "Show on hover", pinned or not: it decides whether the pin button is offered. */
+  hoverMode: boolean;
+  pinned: boolean;
+  onTogglePin: () => void;
+  counts: boolean;
+}
+
+export function Sidebar({ view, mode, hoverMode, pinned, onTogglePin, counts: showCounts }: SidebarProps) {
+  const [navPrefs] = useNavPrefs();
+  const rail = mode === "icons";
+  const [tip, setTip] = useState<{ label: string; top: number; left: number } | null>(null);
+  const showTip = (label: string, el: HTMLElement) => {
+    if (!rail) return;
+    const r = el.getBoundingClientRect();
+    setTip({ label, top: r.top + r.height / 2, left: r.right + 8 });
+  };
   const ui = useUi();
   const [over, setOver] = useState<string | null>(null);
   const health = useHealth();
@@ -35,36 +56,46 @@ export function Sidebar({ view }: { view: ViewId }) {
         draggable={false}
         {...(target ? dropProps(target, (o) => setOver(o ? n.id : null), (pageId) => pageId && ui.navigate("book", pageId)) : {})}
         className={cx("nav-item", active && "active", n.phase && "later", over === n.id && "drop-over")}
-        title={n.phase ? `Coming in ${n.phase}` : n.shortcut ? `${n.label} · ${n.shortcut}` : n.label}
+        title={rail ? undefined : n.phase ? `Coming in ${n.phase}` : n.shortcut ? `${n.label} · ${n.shortcut}` : n.label}
+        aria-label={rail ? n.label : undefined}
         aria-current={active ? "page" : undefined}
+        onMouseEnter={(e) => showTip(n.shortcut ? `${n.label} · ${n.shortcut}` : n.label, e.currentTarget)}
+        onFocus={(e) => showTip(n.shortcut ? `${n.label} · ${n.shortcut}` : n.label, e.currentTarget)}
+        onMouseLeave={() => setTip(null)}
+        onBlur={() => setTip(null)}
       >
         {active && <motion.span layoutId="nav-active" className="active-bg" transition={spring} />}
         <Icon />
-        <span>{n.label}</span>
-        {n.phase ? <span className="soon">Soon</span> : counts[n.id] ? <span className="count">{counts[n.id]}</span> : null}
+        <span className="label">{n.label}</span>
+        {n.phase ? <span className="soon">Soon</span> : showCounts && counts[n.id] ? <span className="count" aria-label={rail ? `${counts[n.id]} open` : undefined}>{counts[n.id]}</span> : null}
       </a>
     );
   };
 
   return (
-    <nav className="sidebar" aria-label="Primary">
+    <nav className="sidebar" id="primary-nav" aria-label="Primary" data-mode={mode}>
       <div className="workspace">
         <div className="logo">
           <Zap strokeWidth={2.4} />
         </div>
-        <div>
+        <div className="workspace-text">
           <div className="workspace-name">Personal OS</div>
           <div className="workspace-sub">{health.data?.demo ? "Demo workspace" : "Local · private"}</div>
         </div>
+        {hoverMode && (
+          <button type="button" className="btn icon sm ghost sb-pin" aria-pressed={pinned} aria-label={pinned ? "Unpin sidebar" : "Pin sidebar open"} title={`${pinned ? "Unpin" : "Pin"} the sidebar · [`} onClick={onTogglePin}>
+            {pinned ? <PinOff /> : <Pin />}
+          </button>
+        )}
       </div>
 
-      <button className="search-trigger" onClick={ui.openPalette}>
+      <button className="search-trigger" onClick={ui.openPalette} aria-label={rail ? "Search or jump to…" : undefined} onMouseEnter={(e) => showTip(`Search · ${MOD}K`, e.currentTarget)} onMouseLeave={() => setTip(null)} onFocus={(e) => showTip(`Search · ${MOD}K`, e.currentTarget)} onBlur={() => setTip(null)}>
         <Search />
-        <span>Search or jump to…</span>
+        <span className="label">Search or jump to…</span>
         <Kbd>{MOD}K</Kbd>
       </button>
 
-      {NAV_GROUPS.map((g) => (
+      {resolveNav(navPrefs).map((g) => (
         <div key={g.label} className="nav-group">
           <div className="section-label">{g.label}</div>
           {g.items.map(item)}
@@ -75,14 +106,19 @@ export function Sidebar({ view }: { view: ViewId }) {
         <LockIndicator />
         {health.data?.demo && (
           <div className="demo-badge" title="Synthetic data created with `ppos demo`">
-            <FlaskConical /> Demo data — nothing here is real
+            <FlaskConical /> <span>Demo data — nothing here is real</span>
           </div>
         )}
         {item(SETTINGS_ITEM)}
-        <button className="btn primary capture-cta" onClick={() => ui.openCapture()}>
-          <Plus /> New capture <Kbd>C</Kbd>
+        <button className="btn primary capture-cta" onClick={() => ui.openCapture()} aria-label={rail ? "New capture" : undefined} onMouseEnter={(e) => showTip("New capture · C", e.currentTarget)} onMouseLeave={() => setTip(null)} onFocus={(e) => showTip("New capture · C", e.currentTarget)} onBlur={() => setTip(null)}>
+          <Plus /> <span>New capture</span> <Kbd>C</Kbd>
         </button>
       </div>
+      {tip && (
+        <div className="rail-tip" role="tooltip" style={{ top: tip.top, left: tip.left }}>
+          {tip.label}
+        </div>
+      )}
     </nav>
   );
 }

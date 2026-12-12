@@ -39,6 +39,15 @@ Theme, accent (`indigo`, `violet`, `blue`, `teal`, `amber`, `rose`) and density
 `data-accent`, `data-density`. They are UI preferences stored in the browser
 only (never personal content).
 
+## Settings screens
+
+Settings uses grouped inset lists (`components/settings/controls.tsx`, `styles/settings.css`): a rounded
+container with hairline separators, each row a label (+ help text) and a control on the right. Rows are
+declared once in `lib/settingsRegistry.ts` (label, help, search keywords), which also feeds the search and the
+jump-to-row links, so a new setting is one registry entry plus one `<Row id="…">`. Use a switch only for on/off,
+a segmented control for 2–5 choices, a popup menu for longer lists. Tokens are the existing colour variables, so
+every theme works; new accent colours go in `styles.css` as `--accent: #rrggbb` so `scripts/check_contrast.py` covers them.
+
 ## Charts
 
 Rules follow the data-viz method (validated with its palette script against

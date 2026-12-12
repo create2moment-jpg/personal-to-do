@@ -181,7 +181,7 @@ test("people: adding someone uses an in-app dialog", async ({ page, request }) =
 });
 
 test("settings: back up now from the app", async ({ page }) => {
-  await open(page, "settings");
+  await open(page, "settings/backup");
   const section = page.getByRole("region", { name: "Backup and restore" });
   await section.getByText("Or restore from a terminal").click();
   await expect(section).toContainText("--data-dir");
@@ -199,7 +199,7 @@ test("settings: back up now from the app", async ({ page }) => {
 });
 
 test("settings: the 'keep' field saves on Enter or blur, validates, and confirms before deleting backups", async ({ page, request }) => {
-  await open(page, "settings");
+  await open(page, "settings/backup");
   const section = page.getByRole("region", { name: "Backup and restore" });
   const keep = section.getByLabel("Automatic backups to keep");
   await section.getByLabel("Back up automatically every day").check();
@@ -232,7 +232,7 @@ test("settings: the 'keep' field saves on Enter or blur, validates, and confirms
 });
 
 test("settings: restore asks for a strong confirmation and names the safety backup", async ({ page }) => {
-  await open(page, "settings");
+  await open(page, "settings/backup");
   const section = page.getByRole("region", { name: "Backup and restore" });
   await section.getByRole("button", { name: "Back up now" }).click();
   await expect(page.locator("[data-sonner-toast]", { hasText: "Backup saved" }).first()).toBeVisible();
@@ -310,7 +310,7 @@ test("another tab is told about a restore and stops saving stale state", async (
 });
 
 test("settings: a picked backup is recognised as encrypted by its content, not its name", async ({ page }) => {
-  await open(page, "settings");
+  await open(page, "settings/backup");
   const section = page.getByRole("region", { name: "Backup and restore" });
   await section.getByLabel("Backup file to restore").setInputFiles({ name: "renamed-backup.tar.gz", mimeType: "application/gzip", buffer: Buffer.from("PPOSENC1" + "x".repeat(64)) });
   const dialog = page.getByRole("dialog", { name: "Restore this backup?" });
@@ -391,7 +391,7 @@ test("an interrupted restore is announced, and the folder that holds real data o
       },
     });
   });
-  await open(page, "settings");
+  await open(page, "settings/backup");
   await expect(page.locator(".conn-banner")).toContainText(notice);
   const section = page.getByRole("region", { name: "Backup and restore" });
   await expect(section).toContainText("may hold your real data");

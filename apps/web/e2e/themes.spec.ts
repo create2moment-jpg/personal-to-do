@@ -33,7 +33,7 @@ const DARK = [
 ] as const;
 
 test("pick each new light and dark palette", async ({ page }) => {
-  await open(page, "settings");
+  await open(page, "settings/appearance");
   for (const [label, id, bg] of LIGHT) {
     await page.getByRole("button", { name: `${label} light palette` }).click();
     await expect(root(page)).toHaveAttribute("data-light", id);
@@ -49,7 +49,7 @@ test("pick each new light and dark palette", async ({ page }) => {
 });
 
 test("every seasonal theme applies its attribute and colours, in light and dark", async ({ page }) => {
-  await open(page, "settings");
+  await open(page, "settings/appearance");
   const bgs: Record<string, [string, string]> = {
     "winter-festive": ["rgb(242, 246, 248)", "rgb(10, 18, 38)"],
     winter: ["rgb(237, 244, 249)", "rgb(11, 23, 33)"],
@@ -72,7 +72,7 @@ test("every seasonal theme applies its attribute and colours, in light and dark"
 });
 
 test("palette tiles are one tab stop and move with the arrow keys", async ({ page }) => {
-  await open(page, "settings");
+  await open(page, "settings/appearance");
   const classic = page.getByRole("button", { name: "Classic light palette" });
   await classic.focus();
   await page.keyboard.press("ArrowRight");
@@ -111,7 +111,7 @@ test("zoom shortcuts change the root font size and persist after a reload", asyn
 });
 
 test("zoom in Settings shows the current value and the shortcuts help lists it", async ({ page }) => {
-  await open(page, "settings");
+  await open(page, "settings/appearance");
   await page.getByRole("group", { name: "App zoom" }).getByRole("button", { name: "125%" }).click();
   await expect(page.locator(".zoom-current")).toHaveText("125%");
   expect(await fontSize(page)).toBe("17.5px");
@@ -122,7 +122,7 @@ test("zoom in Settings shows the current value and the shortcuts help lists it",
 test.describe("Seasonal (auto)", () => {
   test("December in the northern hemisphere: festive theme with decorations", async ({ page }) => {
     await page.clock.setFixedTime(new Date("2026-12-12T10:00:00Z"));
-    await open(page, "settings");
+    await open(page, "settings/appearance");
     await page.getByRole("button", { name: "Seasonal (auto) theme" }).click();
     await expect(root(page)).toHaveAttribute("data-season", "winter-festive");
     await expect(page.getByText("Seasonal: Winter festive until 6 Jan")).toBeVisible();
@@ -186,7 +186,7 @@ test.describe("Seasonal (auto)", () => {
   test("with Snow in front of content off, the snow is behind the page again", async ({ page }) => {
     await page.clock.setFixedTime(new Date("2026-12-12T10:00:00Z"));
     await seed(page, { season: "auto" });
-    await open(page, "settings");
+    await open(page, "settings/appearance");
     await page.getByRole("group", { name: "Snow in front of content" }).getByRole("button", { name: "Off" }).click();
     await expect(page.locator(".season-fall.front")).toHaveCount(0);
     expect(await page.locator(".season-fall").evaluate((el) => getComputedStyle(el).zIndex)).toBe("-1");
@@ -205,7 +205,7 @@ test.describe("Seasonal (auto)", () => {
   test("the Decoration level: Subtle keeps a light fall and the still touches, Off removes everything", async ({ page }) => {
     await page.clock.setFixedTime(new Date("2026-12-12T10:00:00Z"));
     await seed(page, { season: "auto" });
-    await open(page, "settings");
+    await open(page, "settings/appearance");
     await expect(page.locator(".season-fall")).toBeVisible();
     const level = page.getByRole("group", { name: "Decoration level" });
     await level.getByRole("button", { name: "Subtle" }).click();
@@ -225,7 +225,7 @@ test.describe("Seasonal (auto)", () => {
     await check.click();
     await expect(page.locator("body > div[aria-hidden] > i").first()).toBeAttached();
     await expect(page.locator("body > div[aria-hidden] > i")).toHaveCount(0, { timeout: 1500 }); // gone within ~600 ms
-    await open(page, "settings");
+    await open(page, "settings/appearance");
     await page.getByRole("group", { name: "Seasonal celebration" }).getByRole("button", { name: "Off" }).click();
     await open(page, "today");
     await page.locator("input.check:not(:checked)").first().click();
@@ -261,7 +261,7 @@ test.describe("Seasonal (auto)", () => {
   test("the hemisphere can be overridden: December is summer in the south", async ({ page }) => {
     await page.clock.setFixedTime(new Date("2026-12-12T10:00:00Z"));
     await seed(page, { season: "auto" });
-    await open(page, "settings");
+    await open(page, "settings/appearance");
     await page.getByRole("group", { name: "Hemisphere" }).getByRole("button", { name: "Southern" }).click();
     await expect(root(page)).toHaveAttribute("data-season", "summer");
     await expect(page.getByText(/Seasonal: Summer until 28 Feb/)).toBeVisible();

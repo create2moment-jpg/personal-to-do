@@ -18,7 +18,7 @@ test.afterEach(async ({ page }) => {
 });
 
 test("local AI settings: test an OpenAI-compatible endpoint, apply live, refuse remote", async ({ page, request }) => {
-  await open(page, "settings");
+  await open(page, "settings/ai");
   const panel = page.getByRole("region", { name: "Local AI" });
   await expect(panel.getByText("from .env")).toBeVisible();
   const endpoint = panel.getByPlaceholder("http://127.0.0.1:8080/v1");

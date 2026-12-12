@@ -1,330 +1,191 @@
-import { useQueryClient } from "@tanstack/react-query";
-import { Check, Clock3, HardDrive, Keyboard, Monitor, Moon, Palette, ShieldCheck, Sun } from "lucide-react";
-import { useMemo } from "react";
-import { toast } from "sonner";
-import { api } from "../lib/api";
-import type { WorkspaceSettings } from "../lib/types";
-import { formatMinutes, setWorkspaceTimeZone } from "../lib/util";
-import { AiSettings } from "../components/AiSettings";
-import { BackupSettings } from "../components/BackupSettings";
-import { DurationInput } from "../components/DurationPicker";
-import { Keys } from "../components/primitives";
-import { useHealth, useSettings } from "../lib/queries";
-import { ACCENTS, type Accent, useAppearance } from "../lib/theme";
-import { SeasonalOptions, ThemePicker, ZoomSetting } from "../components/ThemePicker";
-import { GadgetSettings } from "../components/GadgetSettings";
-import { ReminderSettings } from "../components/Reminders";
-import { LockSettings } from "../components/Lock";
+import { ChevronLeft, ChevronRight, Search, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { CATEGORIES, type CategoryId, categoryOf, groupHits, resolveSection, searchRows } from "../lib/settingsRegistry";
 import { useUi } from "../lib/ui-store";
+import { cx } from "../lib/util";
+import { useMedia } from "../lib/weekPrefs";
+import { PANES } from "./settings/panes";
 
+const SUBTITLES: Record<CategoryId, string> = {
+  general: "Start-up and moving your preferences between devices.",
+  appearance: "Colour, text, shape and motion. Changes apply as you make them and are kept in this browser only.",
+  sidebar: "Where the navigation lives, what it lists, and the gadget dock.",
+  week: "How the Week view starts. The same options are in the view itself.",
+  work: "Time zone, working hours and capacity. Saved to your workspace.",
+  notifications: "Reminders while the app is open.",
+  gadgets: "The dock on the right of every page.",
+  ai: "A model that runs on this computer, if you want one.",
+  privacy: "Everything stays on this machine. Lock notes and boards if you share it.",
+  backup: "Archives, restores and moving data in from other tools.",
+  keyboard: "Every action is reachable from the keyboard.",
+  about: "Version, data location and documentation.",
+};
+
+/** A System Settings–style screen: categories and search on the left, grouped inset lists on the right. */
 export function SettingsView({ section }: { section?: string } = {}) {
-  const [appearance, set] = useAppearance();
-  const { data: health } = useHealth();
   const ui = useUi();
+  const wide = useMedia("(min-width: 900px)");
+  const target = resolveSection(section);
+  const cat: CategoryId | null = target?.cat ?? (wide ? "general" : null);
+  const [query, setQuery] = useState("");
+  const [jump, setJump] = useState<{ row: string; n: number } | null>(null);
+  const search = useRef<HTMLInputElement>(null);
+  const detail = useRef<HTMLDivElement>(null);
+  const hits = useMemo(() => searchRows(query), [query]);
+  const grouped = useMemo(() => groupHits(hits), [hits]);
+  const searching = query.trim().length > 0;
+
+  const open = useCallback((id: CategoryId, row?: string) => {
+    // a jump belongs to one click: a plain category switch clears the last one
+    setJump((j) => (row ? { row, n: (j?.n ?? 0) + 1 } : null));
+    ui.navigate("settings", id);
+  }, [ui]);
+
+  // "/" and Ctrl/Cmd+F focus the search field (before the app's own "/" opens the command menu)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const typing = e.target instanceof HTMLElement && (e.target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName));
+      const find = (e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "f";
+      const slash = e.key === "/" && !typing && !e.metaKey && !e.ctrlKey && !e.altKey;
+      if (!find && !slash) return;
+      if (document.querySelector('[role="dialog"]')) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      search.current?.focus();
+      search.current?.select();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, []);
+
+  // narrow screens: Esc on a category goes back to the list
+  useEffect(() => {
+    if (wide || !cat) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || document.querySelector('[role="dialog"]')) return;
+      if (e.target instanceof HTMLElement && ["INPUT", "SELECT", "TEXTAREA"].includes(e.target.tagName)) return;
+      ui.navigate("settings");
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [wide, cat, ui]);
+
+  // scroll to a row and flash it: from a search result or from an address like #/settings/lock
+  const wanted = jump?.row ?? target?.row;
+  const jumpN = jump?.n ?? 0;
+  useEffect(() => {
+    if (!wanted || !cat) return;
+    let tries = 0;
+    const t = window.setInterval(() => {
+      const el = detail.current?.querySelector<HTMLElement>(`[data-row-id="${wanted}"]`);
+      if (!el && ++tries < 25) return; // server-backed sections appear when their data has loaded
+      window.clearInterval(t);
+      if (!el) return;
+      el.scrollIntoView({ block: "center", behavior: "auto" });
+      el.classList.add("is-found");
+      window.setTimeout(() => el.classList.remove("is-found"), 1800); // not tied to this effect: clearing the jump below re-runs it
+      setJump(null); // done: later category switches start at the top and nothing flashes again
+    }, 80);
+    return () => window.clearInterval(t);
+  }, [wanted, cat, jumpN]);
+
+  // a new category starts at the top (unless a row is being jumped to)
+  const wantedNow = useRef(wanted);
+  wantedNow.current = wanted;
+  useEffect(() => {
+    if (!wantedNow.current) detail.current?.scrollTo({ top: 0 });
+  }, [cat]);
+
+  const Pane = cat ? PANES[cat] : null;
+  const meta = cat ? categoryOf(cat) : null;
 
   return (
-    <div className="page" style={{ maxWidth: 820 }}>
-      <header className="page-head">
-        <div>
-          <h1 className="page-title">Settings</h1>
-          <div className="page-sub">Make it yours. Appearance preferences are stored in this browser only.</div>
+    <div className="sx" data-screen={cat ? "detail" : "list"}>
+      <aside className="sx-side" aria-label="Settings categories">
+        <h2 className="sx-side-title">Settings</h2>
+        <div className="sx-search" role="search">
+          <Search className="mag" aria-hidden />
+          <input
+            ref={search}
+            type="search"
+            aria-label="Search settings"
+            placeholder="Search"
+            value={query}
+            autoComplete="off"
+            spellCheck={false}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape" && query) {
+                e.preventDefault();
+                e.stopPropagation();
+                setQuery("");
+              }
+              if (e.key === "Enter" && hits[0]) open(hits[0].row.cat, hits[0].row.id);
+            }}
+          />
+          {query && (
+            <button type="button" className="clear" aria-label="Clear search" onClick={() => { setQuery(""); search.current?.focus(); }}>
+              <X />
+            </button>
+          )}
         </div>
-      </header>
-
-      <section className="card settings-section">
-        <h3 style={{ display: "flex", gap: 8, alignItems: "center" }}>
-          <Palette size={16} /> Appearance
-        </h3>
-        <p>Theme, accent colour and density.</p>
-        <div className="setting-row">
-          <div>
-            <div className="s-label">Theme</div>
-            <div className="s-help">Follow the system or pick one.</div>
+        {searching ? (
+          <div className="sx-results" aria-live="polite">
+            {grouped.length === 0 && <div className="sx-empty">No settings match “{query.trim()}”.</div>}
+            {grouped.map(({ category, hits: hs }) => {
+              const Icon = category.icon;
+              return (
+                <section key={category.id} aria-label={category.label}>
+                  <h3>
+                    <span className="sx-tile" style={{ background: category.tile }}>
+                      <Icon />
+                    </span>
+                    {category.label}
+                  </h3>
+                  {hs.map(({ row }) => (
+                    <button key={row.id} type="button" className="sx-result" onClick={() => open(category.id, row.id)}>
+                      {row.label}
+                      {row.help && <small>{row.help}</small>}
+                    </button>
+                  ))}
+                </section>
+              );
+            })}
           </div>
-          <div className="segmented" role="group" aria-label="Theme">
-            {(
-              [
-                ["system", "System", Monitor],
-                ["light", "Light", Sun],
-                ["dark", "Dark", Moon],
-              ] as const
-            ).map(([v, label, Icon]) => (
-              <button key={v} aria-pressed={appearance.theme === v} onClick={() => set({ theme: v })}>
-                <Icon /> {label}
+        ) : (
+          <ul className="sx-cats">
+            {CATEGORIES.map((c) => {
+              const Icon = c.icon;
+              return (
+                <li key={c.id}>
+                  <button type="button" className="sx-cat" aria-current={cat === c.id ? "page" : undefined} onClick={() => open(c.id)}>
+                    <span className="sx-tile" style={{ background: c.tile }}>
+                      <Icon />
+                    </span>
+                    {c.label}
+                    <ChevronRight className="chev" aria-hidden />
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </aside>
+
+      <div className="sx-detail" ref={detail} id="settings-detail">
+        {Pane && meta && (
+          <div className={cx("sx-inner")} key={cat}>
+            <header className="sx-head">
+              <button type="button" className="sx-back" onClick={() => ui.navigate("settings")}>
+                <ChevronLeft aria-hidden /> Settings
               </button>
-            ))}
+              <h1 className="sx-title">{meta.label}</h1>
+              <p className="sx-sub">{SUBTITLES[meta.id]}</p>
+            </header>
+            <Pane />
           </div>
-        </div>
-        <div className="setting-row" style={{ alignItems: "flex-start", flexDirection: "column", gap: 10 }}>
-          <div>
-            <div className="s-label">Palette</div>
-            <div className="s-help">Light palettes are used in light mode, dark ones in dark mode; a seasonal theme follows your Light / Dark / System choice. Picking a palette switches to its mode. Seasonal themes bring their own accent colour.</div>
-          </div>
-          <ThemePicker />
-        </div>
-        <SeasonalOptions />
-        <div className="setting-row">
-          <div>
-            <div className="s-label">Accent</div>
-            <div className="s-help">{ACCENTS[appearance.accent].label}</div>
-          </div>
-          <div className="swatches" role="group" aria-label="Accent colour">
-            {(Object.keys(ACCENTS) as Accent[]).map((a) => (
-              <button
-                key={a}
-                className="swatch"
-                style={{ background: ACCENTS[a].swatch, display: "grid", placeItems: "center", color: "#fff" }}
-                aria-pressed={appearance.accent === a}
-                aria-label={ACCENTS[a].label}
-                title={ACCENTS[a].label}
-                onClick={() => set({ accent: a })}
-              >
-                {appearance.accent === a && <Check size={12} strokeWidth={3} />}
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className="setting-row">
-          <div>
-            <div className="s-label">Display size</div>
-            <div className="s-help">Auto grows text on large, high-resolution monitors (24″–32″). Browser zoom still works.</div>
-          </div>
-          <div className="segmented" role="group" aria-label="Display size">
-            {(
-              [
-                ["auto", "Auto"],
-                ["compact", "S"],
-                ["comfortable", "M"],
-                ["large", "L"],
-                ["xl", "XL"],
-              ] as const
-            ).map(([v, label]) => (
-              <button key={v} aria-pressed={appearance.display === v} onClick={() => set({ display: v })}>
-                {label}
-              </button>
-            ))}
-          </div>
-        </div>
-        <ZoomSetting />
-        <div className="setting-row">
-          <div>
-            <div className="s-label">Celebrations</div>
-            <div className="s-help">A short confetti moment for big wins (top 3 done, sprint completed, week reviewed).</div>
-          </div>
-          <div className="segmented" role="group" aria-label="Celebrations">
-            {(
-              [
-                ["on", "🎉 On"],
-                ["subtle", "Subtle"],
-                ["off", "Off"],
-              ] as const
-            ).map(([v, label]) => (
-              <button key={v} aria-pressed={appearance.celebrations === v} onClick={() => set({ celebrations: v })}>
-                {label}
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className="setting-row">
-          <div>
-            <div className="s-label">Density</div>
-            <div className="s-help">Compact fits more on screen.</div>
-          </div>
-          <div className="segmented" role="group" aria-label="Density">
-            {(["comfortable", "compact"] as const).map((d) => (
-              <button key={d} aria-pressed={appearance.density === d} onClick={() => set({ density: d })}>
-                {d[0]!.toUpperCase() + d.slice(1)}
-              </button>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      <GadgetSettings focus={section === "gadgets"} />
-
-      <ReminderSettings />
-
-      <LockSettings focus={section === "lock"} />
-
-      <WorkSettings />
-      <AiSettings />
-      <BackupSettings />
-
-      <section className="card settings-section">
-        <h3 style={{ display: "flex", gap: 8, alignItems: "center" }}>
-          <ShieldCheck size={16} /> Privacy & data
-        </h3>
-        <p>Everything runs on this machine. No telemetry, no cloud calls, no account.</p>
-        <div className="setting-row">
-          <div>
-            <div className="s-label">Workspace</div>
-            <div className="s-help">{health?.demo ? "Demo workspace with synthetic data" : "Your private workspace"}</div>
-          </div>
-          <span className={health?.demo ? "chip orange" : "chip green"}>{health?.demo ? "Demo" : "Private"}</span>
-        </div>
-        <div className="setting-row" style={{ alignItems: "flex-start", flexDirection: "column" }}>
-          <div>
-            <div className="s-label" style={{ display: "flex", gap: 6, alignItems: "center" }}>
-              <HardDrive size={14} /> Data location
-            </div>
-            <div className="s-help">Your data folder. It lives apart from the app, so upgrades never touch it.</div>
-          </div>
-          <div className="code-line" style={{ width: "100%" }}>{health?.data_dir ?? "…"}</div>
-        </div>
-        <div className="setting-row" style={{ alignItems: "flex-start", flexDirection: "column", gap: 8 }}>
-          <div>
-            <div className="s-label">Backup & export</div>
-            <div className="s-help">Verified, checksummed archives. A restore moves your current data aside and saves a safety backup first; nothing is deleted without you choosing it.</div>
-          </div>
-          <div className="code-line" style={{ width: "100%" }}>ppos backup · ppos restore &lt;archive&gt; · ppos export</div>
-        </div>
-        <div className="setting-row">
-          <div>
-            <div className="s-label">Version</div>
-            <div className="s-help">App {health?.version ?? "…"} · schema v{health?.schema_version ?? "…"}</div>
-          </div>
-        </div>
-      </section>
-
-      <section className="card settings-section">
-        <h3 style={{ display: "flex", gap: 8, alignItems: "center" }}>
-          <Keyboard size={16} /> Keyboard
-        </h3>
-        <p>Every action is reachable from the keyboard.</p>
-        <div className="setting-row">
-          <div className="s-label">Command menu</div>
-          <Keys combo="⌘ K" />
-        </div>
-        <div className="setting-row">
-          <div className="s-label">Quick capture</div>
-          <Keys combo="C" />
-        </div>
-        <div className="setting-row">
-          <div className="s-label">All shortcuts</div>
-          <button className="btn sm" onClick={ui.openShortcuts}>
-            Show <Keys combo="?" />
-          </button>
-        </div>
-      </section>
+        )}
+      </div>
     </div>
   );
 }
-
-const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-
-function WorkSettings() {
-  const { data: s } = useSettings();
-  const qc = useQueryClient();
-  const zones = useMemo(() => {
-    try {
-      return (Intl as unknown as { supportedValuesOf: (k: string) => string[] }).supportedValuesOf("timeZone");
-    } catch {
-      return ["Europe/Berlin", "Europe/London", "America/New_York", "Asia/Kolkata", "UTC"];
-    }
-  }, []);
-  if (!s) return null;
-  const save = async (changes: Partial<WorkspaceSettings>) => {
-    try {
-      const updated = await api.updateSettings(changes);
-      qc.setQueryData(["settings"], updated);
-      setWorkspaceTimeZone(updated.timezone);
-      void qc.invalidateQueries();
-      toast.success("Settings saved");
-    } catch (e) {
-      toast.error((e as Error).message);
-    }
-  };
-  return (
-    <section className="card settings-section">
-      <h3 style={{ display: "flex", gap: 8, alignItems: "center" }}>
-        <Clock3 size={16} /> Work & time
-      </h3>
-      <p>Used for “today”, meeting times and automatic capacity (working hours − meetings − buffer).</p>
-      <div className="setting-row">
-        <div>
-          <div className="s-label">Time zone</div>
-          <div className="s-help">Detected from this device on first run. Decides what “today” is and what time the timeline shows.</div>
-        </div>
-        <select className="select" style={{ width: 240 }} value={s.timezone} aria-label="Time zone" onChange={(e) => void save({ timezone: e.target.value })}>
-          {zones.map((z) => (
-            <option key={z} value={z}>
-              {z.replace(/_/g, " ")}
-            </option>
-          ))}
-        </select>
-      </div>
-      <div className="setting-row">
-        <div>
-          <div className="s-label">Working hours</div>
-          <div className="s-help">{formatMinutes(s.work_minutes)} per workday</div>
-        </div>
-        <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-          <input className="input" type="time" style={{ width: 110 }} defaultValue={s.work_start} key={`ws-${s.work_start}`} aria-label="Work starts" onBlur={(e) => e.target.value !== s.work_start && void save({ work_start: e.target.value })} />
-          <span className="faint">to</span>
-          <input className="input" type="time" style={{ width: 110 }} defaultValue={s.work_end} key={`we-${s.work_end}`} aria-label="Work ends" onBlur={(e) => e.target.value !== s.work_end && void save({ work_end: e.target.value })} />
-        </div>
-      </div>
-      <div className="setting-row">
-        <div>
-          <div className="s-label">Workdays</div>
-          <div className="s-help">Days without working hours have no capacity.</div>
-        </div>
-        <div className="segmented" role="group" aria-label="Workdays">
-          {DAY_NAMES.map((d, i) => (
-            <button
-              key={d}
-              aria-pressed={s.workdays.includes(i)}
-              onClick={() => {
-                const next = s.workdays.includes(i) ? s.workdays.filter((x) => x !== i) : [...s.workdays, i];
-                if (next.length) void save({ workdays: next });
-              }}
-            >
-              {d}
-            </button>
-          ))}
-        </div>
-      </div>
-      <div className="setting-row">
-        <div>
-          <div className="s-label">Focus buffer</div>
-          <div className="s-help">Kept free for interruptions, email and breaks.</div>
-        </div>
-        <div className="segmented" role="group" aria-label="Buffer">
-          {[0, 10, 15, 20, 30].map((b) => (
-            <button key={b} aria-pressed={s.buffer_percent === b} onClick={() => void save({ buffer_percent: b })}>
-              {b}%
-            </button>
-          ))}
-        </div>
-      </div>
-      <div className="setting-row">
-        <div>
-          <div className="s-label">Tasks without an estimate count as</div>
-          <div className="s-help">Used for capacity until you set a task’s own time (click the time on any card). 0 = don’t count them.</div>
-        </div>
-        <div style={{ width: "8rem" }}>
-          <DurationInput
-            label="Default task time"
-            placeholder="0 = don't count"
-            value={s.default_task_minutes || null}
-            onSave={(m) => void save({ default_task_minutes: m ?? 0 })}
-          />
-        </div>
-      </div>
-      <div className="setting-row">
-        <div>
-          <div className="s-label">Sprint length</div>
-          <div className="s-help">Default for new sprints.</div>
-        </div>
-        <div className="segmented" role="group" aria-label="Sprint length">
-          {[7, 14, 21].map((d) => (
-            <button key={d} aria-pressed={s.sprint_length_days === d} onClick={() => void save({ sprint_length_days: d })}>
-              {d / 7} week{d > 7 ? "s" : ""}
-            </button>
-          ))}
-        </div>
-      </div>
-    </section>
-  );
-}
-

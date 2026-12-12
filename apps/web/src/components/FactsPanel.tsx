@@ -60,7 +60,7 @@ export function FactsPanel({ doc }: { doc: DocumentInfo }) {
       {!ai?.enabled && (
         <p className="faint" style={{ fontSize: "0.9rem", margin: "0.3rem 0 0" }}>
           Needs your local model (llama.cpp, vLLM, Ollama, LM Studio) — turn it on in{" "}
-          <button className="link-btn" onClick={() => ui.navigate("settings")}>
+          <button className="link-btn" onClick={() => ui.navigate("settings", "ai")}>
             Settings → Local AI
           </button>
           . Nothing leaves this machine.
