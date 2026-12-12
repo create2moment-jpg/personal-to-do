@@ -116,3 +116,23 @@ contrast ≥ 4.5 for text (done lines included, they are muted but must still me
 ## 8. Data the panel uses (no backend change)
 `GET /api/tasks`: `status=backlog&order=newest` (New, with `q` for search), `status=in_progress`, `status=blocked`, `status=done&completed_since=<Monday>`;
 `GET /api/tasks/{id}/dependencies` for "Waiting on ...". The sprint backlog still comes with `GET /api/weeks/{day}`.
+
+
+## 9. Lanes layout, adjustable sizes (R-040)
+
+- **Lanes** (default; the toolbar switch Lanes | Cards, kept in the Week preferences): rows In progress (Blocked work
+  is shown here, with a "N blocked" note), Planned and Done (foldable) by day columns; every cell takes drops and scrolls on
+  its own; the page itself does not scroll. A drop on a cell sets the day and the status (In progress, Planned, Done) and offers
+  Undo. Keyboard: Space picks up, left/right move between days, up/down between rows, Space drops; announcements name day and row.
+- **Day header:** weekday, date, capacity bar and "planned / capacity", meetings on one line, "+" (inline add) and "+ Meeting".
+- **Tray** (replaces the Topics panel in Lanes): "Unscheduled N" plus the Topics segments as wrapping chips, searchable, chips drag onto
+  cells; collapsible; height by handle or by keys; remembered.
+- **Sizes, both layouts:** row heights (dividers), day widths (a handle on each border between days, a multiplier per weekday,
+  min 96 px), the tray height and, in Cards, the grid height are drag-adjustable and stored in the Week preferences; double-click
+  resets one, *Reset layout* in the Show menu resets all.
+- **Cards** fill the window height from 1600 px wide; each day scrolls inside; the panel stays beside the grid.
+- **Show menu:** Topics panel (or tray), each Topics segment (one always stays), and "Segments as columns" (Cards, 3000 px+; off by default).
+- **Weekend:** a Mon–Fri / 7 days toggle at the left of the toolbar next to the Weekend select; hidden days are removed from the grid.
+- **Display size Auto:** 14 px, 16 px at 2400 px, 18 px at 3200 px, 20 px at 3600 px.
+- Deviations: no per-day notes strip (no data model for it); no separate right info panel in Lanes (the tray holds the unscheduled work and the
+  status strip above holds the counts); Lanes falls back to Cards under 1100 px; blocked tasks share the In progress row.

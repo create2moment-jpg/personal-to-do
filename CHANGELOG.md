@@ -6,6 +6,28 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: Week "Lanes" layout, adjustable sizes, and a sectioned Settings screen
+
+- **Lanes layout (default; Lanes | Cards switch in the Week toolbar).** Status rows (In progress incl. Blocked, Planned,
+  Done) by day columns fill the window height, each cell scrolls on its own, the page does not. Drag a card to another
+  day and row: both the date and the status follow, with an Undo toast. Keyboard: Space, arrows (left/right days,
+  up/down rows), Space; screen-reader announcements name the day and the row. Row heights are set with draggable
+  dividers (arrow keys too, double-click resets) and remembered. A bottom tray of unscheduled work (collapsible,
+  resizable, searchable, chips drag onto cells) replaces the Topics side panel. Below 1100 px wide Lanes falls back to Cards.
+- **Both layouts:** a one-click *Mon–Fri / 7 days* toggle at the left of the toolbar (hidden weekend days leave the
+  grid so the workdays share the width; the "Weekend: N tasks" note stays); Cards now fill the window height at 1600 px and
+  wider with each day scrolling inside; drag handles between days set the widths (double-click resets); a handle under the
+  Cards grid sets its height; a *Show* menu hides the Topics panel and each segment; the "segments as columns" mode on very
+  wide screens is now optional and off by default; *Reset layout* restores every dragged size. The toolbar wraps and no
+  longer runs off the screen.
+- **Display size "Auto"** grows with the screen: 14 px, 16 px from 2400 px wide, 18 px from 3200 px, 20 px from 3600 px (a chosen size still wins).
+- **Settings:** a sidebar with search, a *Changed* list with a count, categories under headings (Personal, Views, Work, System)
+  with coloured tiles, and Export / Import / Reset all (click again to confirm, with Undo) in the footer. One category at a time
+  with a title and a one-line description; everyday settings in a card, the rest in a folded *Advanced* card whose state is
+  remembered per category. A changed row shows an accent dot and a Reset link; an info button shows where it is stored and its
+  default. New categories Today, Tasks, Notes & Prompt book and Boards; large live previews on Appearance and Week view;
+  the content is fluid up to 1500 px with 2 (>= 1400 px) or 3 (>= 2200 px) columns. New keys are in export/import and sanitised. No backend change.
+
 ### Added: `commands/` — one-step shell scripts
 
 - `commands/serve.sh` sets up what is missing (Python environment, web dependencies), rebuilds the web app
