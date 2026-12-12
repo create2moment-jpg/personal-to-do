@@ -4,6 +4,18 @@ import { fileURLToPath } from "node:url";
 const here = path.dirname(fileURLToPath(import.meta.url));
 import { expect, type Page, test } from "@playwright/test";
 
+// These tests are about the Cards layout of the Week view (the Lanes layout, the default, has its own spec: week-lanes.spec.ts).
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    try {
+      if (!localStorage.getItem("ppos.week.prefs.v1")) localStorage.setItem("ppos.week.prefs.v1", JSON.stringify({ layout: "cards" }));
+    } catch {
+      /* storage blocked */
+    }
+  });
+});
+
+
 async function open(page: Page, route: string) {
   await page.goto(`/#/${route}`);
   await page.waitForLoadState("networkidle");

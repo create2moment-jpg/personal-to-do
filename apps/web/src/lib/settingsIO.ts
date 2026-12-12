@@ -2,6 +2,7 @@ import { clampZoom } from "./zoom";
 import { sanitizeAppearance } from "./theme";
 import { sanitizeNavPrefs } from "./navPrefs";
 import { parsePrefs } from "./weekPrefs";
+import { loadMisc, MISC_KEYS, type MiscPrefs, serializeMisc } from "./miscPrefs";
 
 /** Export / import of this device's preferences (never any data). The file is checked field by field on the way in. */
 export const SETTINGS_FORMAT = "ppos-settings";
@@ -30,6 +31,8 @@ export interface SettingsFile {
     gadgets?: unknown;
     reminders?: unknown;
     pinned?: boolean;
+    /** Today's Getting started card, the board minimap, the Notes second pane, the Prompt Book spread. */
+    misc?: Partial<MiscPrefs>;
   };
 }
 
@@ -64,6 +67,7 @@ export function buildSettingsFile(now = new Date()): SettingsFile {
       gadgets: json(KEYS.gadgets),
       reminders: json(KEYS.reminders),
       pinned: get(KEYS.pinned) === "1",
+      misc: loadMisc(),
     },
   };
 }
@@ -77,7 +81,7 @@ function sanitizeReminders(v: unknown): Record<string, unknown> | undefined {
 }
 
 /** Parses and validates a settings file. Returns what to write per storage key, or an error message. Nothing is written here. */
-export function parseSettingsFile(text: string): { ok: true; writes: Record<string, string>; sections: string[] } | { ok: false; error: string } {
+export function parseSettingsFile(text: string): { ok: true; writes: Record<string, string | null>; sections: string[] } | { ok: false; error: string } {
   let data: unknown;
   try {
     data = JSON.parse(text);
@@ -88,7 +92,7 @@ export function parseSettingsFile(text: string): { ok: true; writes: Record<stri
   if (data.version !== 1) return { ok: false, error: "This settings file comes from a newer version of the app." };
   const prefs = data.prefs;
   if (!isObj(prefs)) return { ok: false, error: "The settings file is empty." };
-  const writes: Record<string, string> = {};
+  const writes: Record<string, string | null> = {};
   const sections: string[] = [];
   if (isObj(prefs.appearance)) {
     writes[KEYS.appearance] = JSON.stringify(sanitizeAppearance(prefs.appearance));
@@ -118,15 +122,30 @@ export function parseSettingsFile(text: string): { ok: true; writes: Record<stri
     writes[KEYS.reminders] = JSON.stringify(rem);
     sections.push("reminders");
   }
+  if (isObj(prefs.misc)) {
+    // a value that is not a boolean (or a plain id for the Notes pane) is the default; an absent key is removed so the default shows
+    const m = prefs.misc;
+    const raw = serializeMisc({
+      gettingStarted: m.gettingStarted !== false,
+      minimap: m.minimap !== false,
+      spread: m.spread !== false,
+      beside: typeof m.beside === "string" ? m.beside : null,
+    });
+    for (const k of Object.keys(MISC_KEYS) as (keyof typeof MISC_KEYS)[]) writes[MISC_KEYS[k]] = raw[k];
+    sections.push("view options");
+  }
   if (typeof prefs.pinned === "boolean") writes[KEYS.pinned] = prefs.pinned ? "1" : "0";
   if (!sections.length && !Object.keys(writes).length) return { ok: false, error: "The settings file has nothing this app can use." };
   return { ok: true, writes, sections };
 }
 
 /** Writes a parsed file. The caller reloads the page afterwards so every store reads the new values. */
-export function applySettingsWrites(writes: Record<string, string>): boolean {
+export function applySettingsWrites(writes: Record<string, string | null>): boolean {
   try {
-    for (const [k, v] of Object.entries(writes)) localStorage.setItem(k, v);
+    for (const [k, v] of Object.entries(writes)) {
+      if (v === null) localStorage.removeItem(k);
+      else localStorage.setItem(k, v);
+    }
     return true;
   } catch {
     return false;

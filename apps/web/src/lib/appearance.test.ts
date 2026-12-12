@@ -66,6 +66,9 @@ describe("displayBasePx", () => {
     expect(displayBasePx("compact", 1000)).toBe(13);
     expect(displayBasePx("xl", 1000)).toBe(18);
     expect(displayBasePx("auto", 1440)).toBe(14);
-    expect(displayBasePx("auto", 3840)).toBe(18);
+    expect(displayBasePx("auto", 2300)).toBe(14);
+    expect(displayBasePx("auto", 2560)).toBe(16);
+    expect(displayBasePx("auto", 3200)).toBe(18);
+    expect(displayBasePx("auto", 3840)).toBe(20);
   });
 });

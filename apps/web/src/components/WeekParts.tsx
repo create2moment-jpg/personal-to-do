@@ -1,11 +1,11 @@
-import { ChevronRight, Maximize2, Minimize2, Pencil, Plus, Target } from "lucide-react";
-import { useEffect, useState } from "react";
+import { ChevronDown, ChevronRight, Columns3, LayoutGrid, Maximize2, Minimize2, Pencil, Plus, RotateCcw, SlidersHorizontal, Target } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { queryClient } from "../lib/queries";
 import type { Meeting, WeeklyObjective, Week } from "../lib/types";
 import { clockTime, cx, formatMinutes } from "../lib/util";
-import { meetingsSummary, type StatusCounts, type StripKey } from "../lib/weekModel";
-import type { WeekPrefs } from "../lib/weekPrefs";
+import { DEFAULT_DAY_WEIGHTS, DEFAULT_ROWS, meetingsSummary, type StatusCounts, type StripKey, TRAY_REM } from "../lib/weekModel";
+import { SEGMENTS, type Segment, type WeekPrefs } from "../lib/weekPrefs";
 import { EmojiPicker } from "./EmojiPicker";
 import { StateGlyph } from "./WeekCard";
 
@@ -55,6 +55,25 @@ export function StatusStrip({ counts, focus, onFocus, onOpenNew }: { counts: Sta
 export function WeekControls({ prefs, set, focusMode, onFocus, anyOff }: { prefs: WeekPrefs; set: (p: Partial<WeekPrefs>) => void; focusMode: boolean; onFocus: () => void; anyOff: boolean }) {
   return (
     <div className="wk-controls" role="group" aria-label="View options">
+      {anyOff && (
+        <div className="segmented mini wk-weekend-toggle" role="group" aria-label="Days shown">
+          <button type="button" aria-pressed={prefs.weekend === "hide"} onClick={() => set({ weekend: "hide" })} title="Hide Saturday and Sunday completely: the workdays share the width">
+            Mon–Fri
+          </button>
+          <button type="button" aria-pressed={prefs.weekend !== "hide"} onClick={() => set({ weekend: prefs.weekend === "hide" ? "show" : prefs.weekend })} title="Show all seven days">
+            7 days
+          </button>
+        </div>
+      )}
+      <div className="segmented mini" role="group" aria-label="Layout">
+        <button type="button" aria-pressed={prefs.layout === "lanes"} onClick={() => set({ layout: "lanes" })} title="Status rows by day, filling the screen">
+          <Columns3 /> Lanes
+        </button>
+        <button type="button" aria-pressed={prefs.layout === "cards"} onClick={() => set({ layout: "cards" })} title="One column of cards per day">
+          <LayoutGrid /> Cards
+        </button>
+      </div>
+      <ShowMenu prefs={prefs} set={set} />
       <div className="segmented mini" role="group" aria-label="Density">
         {(["comfortable", "compact"] as const).map((d) => (
           <button key={d} type="button" aria-pressed={prefs.density === d} onClick={() => set({ density: d })}>
@@ -82,6 +101,69 @@ export function WeekControls({ prefs, set, focusMode, onFocus, anyOff }: { prefs
     </div>
   );
 }
+
+/** The sizes the user can drag: back to the automatic ones. */
+export const LAYOUT_RESET: Partial<WeekPrefs> = { laneRows: DEFAULT_ROWS, trayRem: TRAY_REM.def, dayWeights: [...DEFAULT_DAY_WEIGHTS], gridRem: null, doneRowFolded: false };
+
+/** "Show": what is on screen. The Topics panel (or tray) and each of its segments, the optional columns mode, and Reset layout. */
+function ShowMenu({ prefs, set }: { prefs: WeekPrefs; set: (p: Partial<WeekPrefs>) => void }) {
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: PointerEvent) => !root.current?.contains(e.target as Node) && setOpen(false);
+    const esc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setOpen(false);
+        e.stopPropagation();
+        root.current?.querySelector("button")?.focus();
+      }
+    };
+    document.addEventListener("pointerdown", away);
+    document.addEventListener("keydown", esc, true);
+    return () => {
+      document.removeEventListener("pointerdown", away);
+      document.removeEventListener("keydown", esc, true);
+    };
+  }, [open]);
+  const shown = SEGMENTS.filter((s) => !prefs.segmentsOff.includes(s));
+  const toggleSeg = (s: Segment) => {
+    const off = prefs.segmentsOff.includes(s) ? prefs.segmentsOff.filter((x) => x !== s) : [...prefs.segmentsOff, s];
+    if (off.length >= SEGMENTS.length) return;
+    set({ segmentsOff: off, ...(prefs.segment === s ? { segment: SEGMENTS.find((x) => !off.includes(x)) ?? "new" } : {}) });
+  };
+  return (
+    <div className="wk-show" ref={root}>
+      <button type="button" className="btn sm" aria-haspopup="true" aria-expanded={open} onClick={() => setOpen(!open)} title="Choose what is shown: the Topics panel and its segments">
+        <SlidersHorizontal /> Show <ChevronDown className="wk-show-caret" />
+      </button>
+      {open && (
+        <div className="wk-show-pop" role="group" aria-label="Show">
+          <label className="wk-show-row">
+            <input type="checkbox" checked={!prefs.panelHidden} onChange={(e) => set({ panelHidden: !e.target.checked })} /> Topics panel
+          </label>
+          <div className="wk-show-sub" role="group" aria-label="Topics segments">
+            {SEGMENTS.map((s) => (
+              <label key={s} className="wk-show-row">
+                <input type="checkbox" checked={!prefs.segmentsOff.includes(s)} disabled={prefs.panelHidden || (shown.length === 1 && shown[0] === s)} onChange={() => toggleSeg(s)} /> {SEGMENT_NAME[s]}
+              </label>
+            ))}
+          </div>
+          <label className="wk-show-row wk-show-ultra" title="On a very wide screen (3000 px and more) the Topics segments sit side by side instead of as tabs">
+            <input type="checkbox" checked={prefs.segmentColumns} disabled={prefs.panelHidden || prefs.layout === "lanes"} onChange={(e) => set({ segmentColumns: e.target.checked })} /> Segments as columns <span className="faint">(Cards, 3000 px+)</span>
+          </label>
+          <div className="wk-show-foot">
+            <button type="button" className="btn sm" onClick={() => set(LAYOUT_RESET)} title="Row heights, day widths, the tray and the day height go back to automatic">
+              <RotateCcw /> Reset layout
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const SEGMENT_NAME: Record<Segment, string> = { new: "New", sprint: "Sprint", in_progress: "In progress", blocked: "Blocked", done: "Done" };
 
 /* ------------------------------------------------------------------ objectives */
 

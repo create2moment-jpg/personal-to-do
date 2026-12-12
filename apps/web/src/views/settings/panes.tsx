@@ -10,7 +10,9 @@ import { LockSettings } from "../../components/Lock";
 import { Keys } from "../../components/primitives";
 import { MOD } from "../../lib/platform";
 import { ReminderSettings } from "../../components/Reminders";
-import { Group, Row, Segmented, Select, Stepper, Switch } from "../../components/settings/controls";
+import { Advanced, Group, Row, Segmented, Select, Stepper, Switch } from "../../components/settings/controls";
+import { setMisc, useMiscPrefs } from "../../lib/miscPrefs";
+import { AppearancePreview, WeekPreview } from "./previews";
 import { ThemePicker } from "../../components/ThemePicker";
 import { api } from "../../lib/api";
 import { moveNavItem, resolveNav, setNavPrefs, toggleNavHidden, useNavPrefs, DEFAULT_NAV_PREFS, loadNavPrefs } from "../../lib/navPrefs";
@@ -24,6 +26,7 @@ import type { WorkspaceSettings } from "../../lib/types";
 import { useUi } from "../../lib/ui-store";
 import { cx, formatMinutes, setWorkspaceTimeZone } from "../../lib/util";
 import { DEFAULT_PREFS as WEEK_DEFAULTS, SEGMENTS, setFocusMode, useFocusMode, useWeekPrefs, type WeekPrefs } from "../../lib/weekPrefs";
+import { DEFAULT_ROWS } from "../../lib/weekModel";
 import { DEFAULT_ZOOM, setZoom, useZoom, ZOOM_STEPS } from "../../lib/zoom";
 
 /** A reused section (reminders, lock, backup ...) with its row id, so search can scroll to it and flash it. */
@@ -81,7 +84,7 @@ function resetFields(fields: (keyof Appearance)[], extra?: () => () => void): ()
 
 /* ------------------------------------------------------------------ General */
 
-function downloadJson(name: string, data: unknown) {
+export function downloadJson(name: string, data: unknown) {
   const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
   const a = document.createElement("a");
   a.href = url;
@@ -92,17 +95,21 @@ function downloadJson(name: string, data: unknown) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+export async function importSettingsFile(f: File | undefined) {
+  if (!f) return;
+  const parsed = parseSettingsFile(await f.text());
+  if (!parsed.ok) return void toast.error(parsed.error);
+  if (!applySettingsWrites(parsed.writes)) return void toast.error("This browser would not save the settings.");
+  toast.success(`Settings imported (${parsed.sections.join(", ") || "preferences"}). Reloading…`);
+  setTimeout(() => window.location.reload(), 700);
+}
+
+export const exportSettings = () => downloadJson(`ppos-settings-${new Date().toISOString().slice(0, 10)}.json`, buildSettingsFile());
+
 export function GeneralPane() {
   const [a, set] = useAppearance();
   const file = useRef<HTMLInputElement>(null);
-  const onImport = async (f: File | undefined) => {
-    if (!f) return;
-    const parsed = parseSettingsFile(await f.text());
-    if (!parsed.ok) return void toast.error(parsed.error);
-    if (!applySettingsWrites(parsed.writes)) return void toast.error("This browser would not save the settings.");
-    toast.success(`Settings imported (${parsed.sections.join(", ") || "preferences"}). Reloading…`);
-    setTimeout(() => window.location.reload(), 700);
-  };
+  const onImport = importSettingsFile;
   return (
     <>
       <Group title="Startup">
@@ -115,7 +122,7 @@ export function GeneralPane() {
       </Group>
       <Group title="Transfer" footer="The file holds preferences only: theme, layout, sidebar, Week view, gadgets and reminders for this browser. It is checked before anything is applied.">
         <Row id="settings-io">
-          <button type="button" className="sx-btn" onClick={() => downloadJson(`ppos-settings-${new Date().toISOString().slice(0, 10)}.json`, buildSettingsFile())}>
+          <button type="button" className="sx-btn" onClick={exportSettings}>
             Export settings
           </button>
           <button type="button" className="sx-btn" onClick={() => file.current?.click()}>
@@ -138,6 +145,7 @@ export function AppearancePane() {
   const autoPx = displayBasePx(a.display, window.innerWidth);
   return (
     <>
+      <AppearancePreview />
       <Group title="Colour">
         <Row id="theme">
           <div className="segmented" role="group" aria-label="Theme">
@@ -174,25 +182,25 @@ export function AppearancePane() {
         </Row>
       </Group>
 
-      <Group title="Seasonal" footer={festive ? undefined : "The celebration is used by the festive theme."}>
-        <Row id="hemisphere">
-          <Segmented label="Hemisphere" value={a.hemisphere} options={[["auto", "Auto"], ["north", "Northern"], ["south", "Southern"]] as const} onChange={(v) => set({ hemisphere: v })} />
-        </Row>
-        <Row id="decor">
-          <Segmented label="Decoration level" value={a.decor} options={[["off", "Off"], ["subtle", "Subtle"], ["full", "Full"]] as const} onChange={(v) => set({ decor: v })} />
-        </Row>
-        <Row id="snow-front">
-          <Segmented label="Snow in front of content" value={a.snowFront} options={[[true, "On"], [false, "Off"]] as const} onChange={(v) => set({ snowFront: v })} />
-        </Row>
-        <Row id="burst">
-          <Segmented label="Seasonal celebration" value={a.burst} options={[[true, "On"], [false, "Off"]] as const} onChange={(v) => set({ burst: v })} />
-        </Row>
-      </Group>
-
-      <Group title="Text and size">
+      <Group title="Text and layout">
         <Row id="display">
           <Segmented label="Display size" value={a.display} options={[["auto", "Auto"], ["compact", "S"], ["comfortable", "M"], ["large", "L"], ["xl", "XL"]] as const} onChange={(v) => set({ display: v })} />
         </Row>
+        <Row id="font">
+          <div className="segmented" role="group" aria-label="Font">
+            {(Object.keys(FONTS) as (keyof typeof FONTS)[]).map((f) => (
+              <button key={f} type="button" aria-pressed={a.font === f} style={{ fontFamily: FONTS[f].stack }} onClick={() => set({ font: f })}>
+                {FONTS[f].label}
+              </button>
+            ))}
+          </div>
+        </Row>
+        <Row id="density">
+          <Segmented label="Density" value={a.density} options={[["comfortable", "Comfortable"], ["compact", "Compact"]] as const} onChange={(v) => set({ density: v })} />
+        </Row>
+      </Group>
+      <Advanced cat="appearance">
+        <Group title="Zoom and size">
         <Row
           id="zoom"
           label="App zoom"
@@ -211,20 +219,7 @@ export function AppearancePane() {
             Auto
           </button>
         </Row>
-        <Row id="font">
-          <div className="segmented" role="group" aria-label="Font">
-            {(Object.keys(FONTS) as (keyof typeof FONTS)[]).map((f) => (
-              <button key={f} type="button" aria-pressed={a.font === f} style={{ fontFamily: FONTS[f].stack }} onClick={() => set({ font: f })}>
-                {FONTS[f].label}
-              </button>
-            ))}
-          </div>
-        </Row>
-        <Row id="density">
-          <Segmented label="Density" value={a.density} options={[["comfortable", "Comfortable"], ["compact", "Compact"]] as const} onChange={(v) => set({ density: v })} />
-        </Row>
-      </Group>
-
+        </Group>
       <Group title="Shape and motion">
         <Row id="radius">
           <Segmented label="Corner roundness" value={a.radius} options={[["sharp", "Sharp"], ["default", "Default"], ["round", "Round"]] as const} onChange={(v) => set({ radius: v })} />
@@ -240,6 +235,22 @@ export function AppearancePane() {
         </Row>
       </Group>
 
+      <Group title="Seasonal" footer={festive ? undefined : "The celebration is used by the festive theme."}>
+        <Row id="hemisphere">
+          <Segmented label="Hemisphere" value={a.hemisphere} options={[["auto", "Auto"], ["north", "Northern"], ["south", "Southern"]] as const} onChange={(v) => set({ hemisphere: v })} />
+        </Row>
+        <Row id="decor">
+          <Segmented label="Decoration level" value={a.decor} options={[["off", "Off"], ["subtle", "Subtle"], ["full", "Full"]] as const} onChange={(v) => set({ decor: v })} />
+        </Row>
+        <Row id="snow-front">
+          <Segmented label="Snow in front of content" value={a.snowFront} options={[[true, "On"], [false, "Off"]] as const} onChange={(v) => set({ snowFront: v })} />
+        </Row>
+        <Row id="burst">
+          <Segmented label="Seasonal celebration" value={a.burst} options={[[true, "On"], [false, "Off"]] as const} onChange={(v) => set({ burst: v })} />
+        </Row>
+      </Group>
+
+      </Advanced>
       <ResetGroup
         reset={resetFields(
           ["theme", "accent", "customAccent", "dark", "light", "season", "hemisphere", "decor", "snowFront", "burst", "display", "celebrations", "density", "font", "fontSize", "radius", "motion", "translucent"],
@@ -266,9 +277,6 @@ export function SidebarPane() {
         <Row id="sidebar-mode">
           <Segmented label="Sidebar" value={a.sidebar} options={[["always", "Always shown"], ["hover", "Show on hover"], ["icons", "Icons only"]] as const} onChange={(v) => set({ sidebar: v })} />
         </Row>
-        <Row id="sidebar-width" help={a.sidebar === "icons" ? "Not used by the icon rail." : undefined}>
-          <Segmented label="Sidebar width" value={a.sidebarWidth} options={[["narrow", "Narrow"], ["default", "Default"], ["wide", "Wide"]] as const} onChange={(v) => set({ sidebarWidth: v })} />
-        </Row>
         <Row id="nav-counts" className="switch-row">
           {(l) => <Switch checked={a.navCounts} labelledBy={l} onChange={(v) => set({ navCounts: v })} />}
         </Row>
@@ -278,6 +286,12 @@ export function SidebarPane() {
           <Segmented label="Right dock" value={a.dock} options={[["shown", "Always shown"], ["hover", "Show on hover"], ["hidden", "Hidden"]] as const} onChange={(v) => set({ dock: v })} />
         </Row>
       </Group>
+      <Advanced cat="sidebar">
+        <Group title="Size">
+        <Row id="sidebar-width" help={a.sidebar === "icons" ? "Not used by the icon rail." : undefined}>
+          <Segmented label="Sidebar width" value={a.sidebarWidth} options={[["narrow", "Narrow"], ["default", "Default"], ["wide", "Wide"]] as const} onChange={(v) => set({ sidebarWidth: v })} />
+        </Row>
+        </Group>
       <section className="sx-group" data-row-id="nav-items" aria-label="Navigation items">
         <h2 className="sx-group-title">Navigation items</h2>
         <div className="sx-list">
@@ -308,6 +322,7 @@ export function SidebarPane() {
         </div>
         <p className="sx-foot">Hidden items stay reachable from the command menu (⌘K) and the G shortcuts. Settings always stays in the sidebar.</p>
       </section>
+      </Advanced>
       <ResetGroup
         reset={resetFields(["sidebar", "sidebarWidth", "dock", "navCounts"], () => {
           const prevNav = loadNavPrefs();
@@ -333,33 +348,54 @@ export function WeekPane() {
   const focus = useFocusMode();
   return (
     <>
-      <Group title="Cards and days">
-        <Row id="week-density">
-          <Segmented label="Density" value={p.density} options={[["comfortable", "Comfortable"], ["compact", "Compact"]] as const} onChange={(v) => update({ density: v })} />
+      <WeekPreview prefs={p} />
+      <Group title="Layout and days">
+        <Row id="week-layout">
+          <Segmented label="Layout" value={p.layout} options={[["lanes", "Lanes"], ["cards", "Cards"]] as const} onChange={(v) => update({ layout: v })} />
         </Row>
         <Row id="week-weekend">
           <Segmented label="Weekend" value={p.weekend} options={[["auto", "Auto"], ["show", "Show"], ["fold", "Fold"], ["hide", "Hide"]] as const} onChange={(v) => update({ weekend: v })} />
+        </Row>
+        <Row id="week-density">
+          <Segmented label="Density" value={p.density} options={[["comfortable", "Comfortable"], ["compact", "Compact"]] as const} onChange={(v) => update({ density: v })} />
         </Row>
         <Row id="week-hide-done" className="switch-row">
           {(l) => <Switch checked={p.hideDone} labelledBy={l} onChange={(v) => update({ hideDone: v })} />}
         </Row>
       </Group>
-      <Group title="Panels">
-        <Row id="week-panel" className="switch-row">
-          {(l) => <Switch checked={p.panelCollapsed} labelledBy={l} onChange={(v) => update({ panelCollapsed: v })} />}
-        </Row>
-        <Row id="week-segment">
-          <Select label="Default topic list" value={p.segment} options={SEGMENTS.map((s) => [s, SEGMENT_LABELS[s]] as const)} onChange={(v) => update({ segment: v })} />
-        </Row>
-        <Row id="week-focus" className="switch-row">
-          {(l) => <Switch checked={focus} labelledBy={l} onChange={setFocusMode} />}
-        </Row>
-      </Group>
+      <Advanced cat="week">
+        <Group title="Lanes layout">
+          <Row id="week-rows">
+            <span className="faint">{p.laneRows.active} : {p.laneRows.planned} : {p.laneRows.done}{p.doneRowFolded ? " · Done folded" : ""}</span>
+            <button type="button" className="sx-btn" onClick={() => update({ laneRows: DEFAULT_ROWS, doneRowFolded: false })}>
+              Reset rows
+            </button>
+          </Row>
+          <Row id="week-tray">
+            <Segmented label="Tray" value={p.trayOpen} options={[[true, "Open"], [false, "Collapsed"]] as const} onChange={(v) => update({ trayOpen: v })} />
+            <Stepper label="Tray height" value={p.trayRem} min={3} max={40} step={1} format={(v) => `${v} rem`} onChange={(v) => update({ trayRem: v })} />
+          </Row>
+        </Group>
+        <Group title="Cards layout">
+          <Row id="week-panel" className="switch-row">
+            {(l) => <Switch checked={p.panelCollapsed} labelledBy={l} onChange={(v) => update({ panelCollapsed: v })} />}
+          </Row>
+          <Row id="week-segment">
+            <Select label="Default topic list" value={p.segment} options={SEGMENTS.map((s) => [s, SEGMENT_LABELS[s]] as const)} onChange={(v) => update({ segment: v })} />
+          </Row>
+        </Group>
+        <Group title="Focus">
+          <Row id="week-focus" className="switch-row">
+            {(l) => <Switch checked={focus} labelledBy={l} onChange={setFocusMode} />}
+          </Row>
+        </Group>
+      </Advanced>
       <ResetGroup
         reset={() => {
-          const prev: Partial<WeekPrefs> = { density: p.density, weekend: p.weekend, hideDone: p.hideDone, panelCollapsed: p.panelCollapsed, segment: p.segment };
+          const keys = ["density", "weekend", "hideDone", "panelCollapsed", "segment", "layout", "laneRows", "doneRowFolded", "trayOpen", "trayRem"] as const;
+          const prev = Object.fromEntries(keys.map((k) => [k, p[k]])) as Partial<WeekPrefs>;
           const prevFocus = focus;
-          update({ density: WEEK_DEFAULTS.density, weekend: WEEK_DEFAULTS.weekend, hideDone: WEEK_DEFAULTS.hideDone, panelCollapsed: WEEK_DEFAULTS.panelCollapsed, segment: WEEK_DEFAULTS.segment });
+          update(Object.fromEntries(keys.map((k) => [k, WEEK_DEFAULTS[k]])) as Partial<WeekPrefs>);
           setFocusMode(false);
           return () => {
             update(prev);
@@ -368,6 +404,111 @@ export function WeekPane() {
         }}
       />
     </>
+  );
+}
+
+/* ------------------------------------------------- Today, Tasks, Notes, Boards */
+
+export function TodayPane() {
+  const m = useMiscPrefs();
+  return (
+    <>
+      <Group title="Today" footer="Most of what Today shows follows your working hours (Work & Calendar) and your reminders (Notifications).">
+        <Row id="today-getting-started" className="switch-row">
+          {(l) => <Switch checked={m.gettingStarted} labelledBy={l} onChange={(v) => setMisc({ gettingStarted: v })} />}
+        </Row>
+      </Group>
+    </>
+  );
+}
+
+const SYNTAX: [string, string][] = [
+  ["#tag", "tag"],
+  ["!1 … !4", "priority (1 = highest)"],
+  ["~45m   ~1h30m", "estimate"],
+  ["@today   @fri   @dec 15   @mon 14:00", "schedule on a day (and time)"],
+  ["due:fri   due:dec 20", "due date"],
+  ["every mon   every weekday", "repeat"],
+  ["+project", "file under a project"],
+  ["idea:   note:   call:   meeting:", "send it to ideas, notes, calls or meetings instead"],
+];
+
+export function TasksPane() {
+  const { data: s } = useSettings();
+  const qc = useQueryClient();
+  return (
+    <>
+      <Group title="New tasks">
+        <Row id="tasks-default-time">
+          <div style={{ width: "8rem" }}>
+            {s ? (
+              <DurationInput
+                label="Default time for a new task"
+                placeholder="0 = don't count"
+                value={s.default_task_minutes || null}
+                onSave={(m) => {
+                  void api
+                    .updateSettings({ default_task_minutes: m ?? 0 })
+                    .then((u) => {
+                      qc.setQueryData(["settings"], u);
+                      void qc.invalidateQueries();
+                      toast.success("Settings saved");
+                    })
+                    .catch((e: Error) => toast.error(e.message));
+                }}
+              />
+            ) : (
+              <span className="faint">Loading…</span>
+            )}
+          </div>
+        </Row>
+      </Group>
+      <Group title="Quick-add language" footer="Works in quick capture (C) and in every “Add” row. Put the words anywhere in the line.">
+        <Row id="tasks-quick-add" stack>
+          <dl className="sx-syntax">
+            {SYNTAX.map(([k, v]) => (
+              <div key={k}>
+                <dt>
+                  <code>{k}</code>
+                </dt>
+                <dd>{v}</dd>
+              </div>
+            ))}
+          </dl>
+        </Row>
+      </Group>
+    </>
+  );
+}
+
+export function NotesPane() {
+  const m = useMiscPrefs();
+  return (
+    <>
+      <Group title="Notes">
+        <Row id="notes-beside" help={m.beside ? "A note is kept for the second pane." : "No note is kept: Ctrl/Cmd-click a note to open it beside the one you are editing."}>
+          <button type="button" className="sx-btn" disabled={!m.beside} onClick={() => setMisc({ beside: null })}>
+            Forget it
+          </button>
+        </Row>
+      </Group>
+      <Group title="Prompt book">
+        <Row id="book-spread" className="switch-row">
+          {(l) => <Switch checked={m.spread} labelledBy={l} onChange={(v) => setMisc({ spread: v })} />}
+        </Row>
+      </Group>
+    </>
+  );
+}
+
+export function BoardsPane() {
+  const m = useMiscPrefs();
+  return (
+    <Group title="Canvas">
+      <Row id="board-minimap" className="switch-row">
+        {(l) => <Switch checked={m.minimap} labelledBy={l} onChange={(v) => setMisc({ minimap: v })} />}
+      </Row>
+    </Group>
   );
 }
 
@@ -432,6 +573,7 @@ export function WorkPane() {
           </div>
         </Row>
       </Group>
+      <Advanced cat="work">
       <Group title="Capacity and sprints">
         <Row id="work-buffer">
           <Segmented label="Buffer" value={s.buffer_percent} options={[0, 10, 15, 20, 30].map((b) => [b, `${b}%`] as const)} onChange={(b) => void save({ buffer_percent: b })} />
@@ -445,6 +587,7 @@ export function WorkPane() {
           <Segmented label="Sprint length" value={s.sprint_length_days} options={[7, 14, 21].map((d) => [d, `${d / 7} week${d > 7 ? "s" : ""}`] as const)} onChange={(d) => void save({ sprint_length_days: d })} />
         </Row>
       </Group>
+      </Advanced>
     </>
   );
 }
@@ -560,7 +703,11 @@ export const PANES: Record<CategoryId, () => JSX.Element> = {
   general: GeneralPane,
   appearance: AppearancePane,
   sidebar: SidebarPane,
+  today: TodayPane,
   week: WeekPane,
+  tasks: TasksPane,
+  notes: NotesPane,
+  boards: BoardsPane,
   work: WorkPane,
   notifications: NotificationsPane,
   gadgets: GadgetsPane,

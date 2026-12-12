@@ -41,6 +41,8 @@ export interface TaskCardProps {
   foot?: ReactNode;
   /** Show every tag and the whole meta line (wide screens). */
   fullMeta?: boolean;
+  /** Inside a cell of the Week's Lanes grid: one line, project colour on the edge, priority and estimate chips only. */
+  lane?: boolean;
 }
 
 export function TaskCard(props: TaskCardProps) {

@@ -1,5 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
-import type { WeekendMode } from "./weekModel";
+import { clampGridRem, clampTray, DEFAULT_DAY_WEIGHTS, DEFAULT_ROWS, sanitizeDayWeights, sanitizeRows, TRAY_REM, type RowWeights, type WeekendMode } from "./weekModel";
 
 /** Per-viewer conveniences of the Week view. They live in localStorage only; every read and write is guarded. */
 export type Density = "comfortable" | "compact";
@@ -15,9 +15,34 @@ export interface WeekPrefs {
   segment: Segment;
   /** The Topics panel is folded away on its own. */
   panelCollapsed: boolean;
+  /** Lanes: a status x day grid filling the screen. Cards: a column per day (the earlier layout). */
+  layout: WeekLayout;
+  /** Lanes: the relative heights of the In progress, Planned and Done rows. */
+  laneRows: RowWeights;
+  /** Lanes: the Done row is folded to a thin strip. */
+  doneRowFolded: boolean;
+  /** Lanes: the tray of unscheduled work under the grid is open. */
+  trayOpen: boolean;
+  /** Lanes: how tall the open tray is, in rem. */
+  trayRem: number;
+  /** A width multiplier per weekday (Mon = 0), set by dragging the handles between the days. */
+  dayWeights: number[];
+  /** Cards: the grid's own height in rem (null = fill the window). */
+  gridRem: number | null;
+  /** The Topics panel / tray is hidden altogether (the "Show" menu). */
+  panelHidden: boolean;
+  /** Topics segments that are not shown. */
+  segmentsOff: Segment[];
+  /** A very wide screen may lay the Topics segments out as columns; off unless chosen. */
+  segmentColumns: boolean;
 }
+export type WeekLayout = "lanes" | "cards";
 
-export const DEFAULT_PREFS: WeekPrefs = { density: "comfortable", hideDone: false, weekend: "auto", collapsedDone: [], segment: "new", panelCollapsed: false };
+export const DEFAULT_PREFS: WeekPrefs = {
+  density: "comfortable", hideDone: false, weekend: "auto", collapsedDone: [], segment: "new", panelCollapsed: false,
+  layout: "lanes", laneRows: DEFAULT_ROWS, doneRowFolded: false, trayOpen: true, trayRem: TRAY_REM.def,
+  dayWeights: [...DEFAULT_DAY_WEIGHTS], gridRem: null, panelHidden: false, segmentsOff: [], segmentColumns: false,
+};
 const KEY = "ppos.week.prefs.v1";
 
 /** Reads stored preferences defensively: anything unknown or malformed falls back to its default. */
@@ -32,6 +57,16 @@ export function parsePrefs(raw: string | null): WeekPrefs {
       collapsedDone: Array.isArray(o.collapsedDone) ? o.collapsedDone.filter((x): x is string => typeof x === "string" && /^\d{4}-\d{2}-\d{2}$/.test(x)).slice(-60) : [],
       segment: SEGMENTS.includes(o.segment as Segment) ? (o.segment as Segment) : "new",
       panelCollapsed: o.panelCollapsed === true,
+      layout: o.layout === "cards" ? "cards" : "lanes",
+      laneRows: sanitizeRows(o.laneRows),
+      doneRowFolded: o.doneRowFolded === true,
+      trayOpen: o.trayOpen !== false,
+      trayRem: clampTray(o.trayRem),
+      dayWeights: sanitizeDayWeights(o.dayWeights),
+      gridRem: clampGridRem(o.gridRem),
+      panelHidden: o.panelHidden === true,
+      segmentsOff: Array.isArray(o.segmentsOff) ? SEGMENTS.filter((s) => (o.segmentsOff as unknown[]).includes(s)).slice(0, SEGMENTS.length - 1) : [],
+      segmentColumns: o.segmentColumns === true,
     };
   } catch {
     return DEFAULT_PREFS;
@@ -55,6 +90,8 @@ function read(): WeekPrefs {
   prefCache = { raw, value: parsePrefs(raw) };
   return prefCache.value;
 }
+
+export const loadWeekPrefs = read;
 
 export function updateWeekPrefs(patch: Partial<WeekPrefs>) {
   const next = { ...read(), ...patch };

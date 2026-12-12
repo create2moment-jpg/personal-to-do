@@ -593,7 +593,7 @@ function CapacityInput({ day, value }: { day: string; value: number }) {
  * Quick add. The text goes through quick capture, so #tags, !priority, ~estimate, @day and
  * +project work here too; `defaults` (the day or project of the list it sits in) fill the rest.
  */
-export function AddRow({ defaults, onAdd, placeholder = "Add task" }: { defaults?: AddDefaults; placeholder?: string; onAdd?: (title: string, estimate: number | null) => Promise<unknown> }) {
+export function AddRow({ defaults, onAdd, placeholder = "Add task", autoFocus }: { defaults?: AddDefaults; placeholder?: string; autoFocus?: boolean; onAdd?: (title: string, estimate: number | null) => Promise<unknown> }) {
   const ui = useUi();
   const [value, setValue] = useState("");
   const busy = useRef(false);
@@ -604,6 +604,7 @@ export function AddRow({ defaults, onAdd, placeholder = "Add task" }: { defaults
         value={value}
         placeholder={placeholder}
         aria-label={placeholder}
+        autoFocus={autoFocus}
         onChange={(e) => setValue(e.target.value)}
         onKeyDown={async (e) => {
           if (e.key !== "Enter" || !value.trim() || busy.current) return;

@@ -30,3 +30,25 @@ describe("settings file import", () => {
     expect(JSON.parse(r.writes["ppos.reminders.v1"]!).meetingLead).toBe(5);
   });
 });
+
+describe("view options in the settings file", () => {
+  it("imports the per-view conveniences with sanitising, removing keys that are at their default", () => {
+    const r = parseSettingsFile(JSON.stringify({ format: "ppos-settings", version: 1, exportedAt: "x", prefs: { misc: { minimap: false, spread: "nope", beside: "<b>", gettingStarted: false } } }));
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.writes["ppos-board-minimap"]).toBe("0");
+    expect(r.writes["ppos.bookSpread"]).toBeNull();
+    expect(r.writes["ppos-notes-beside"]).toBeNull();
+    expect(r.writes["ppos.gettingStarted.dismissed"]).toBe("1");
+    expect(r.sections).toContain("view options");
+  });
+  it("imports the new Week fields through the same sanitiser", () => {
+    const r = parseSettingsFile(JSON.stringify({ format: "ppos-settings", version: 1, exportedAt: "x", prefs: { week: { layout: "cards", laneRows: { active: 3, planned: 99 }, trayRem: 7, trayOpen: false } } }));
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    const w = JSON.parse(r.writes["ppos.week.prefs.v1"]!);
+    expect(w).toMatchObject({ layout: "cards", trayRem: 7, trayOpen: false });
+    expect(w.laneRows.active).toBe(3);
+    expect(w.laneRows.planned).toBe(1.4);
+  });
+});

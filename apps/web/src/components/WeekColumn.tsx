@@ -1,6 +1,7 @@
 import { useDroppable } from "@dnd-kit/core";
 import { dragAccessibility } from "../lib/dnd";
 import { cx } from "../lib/util";
+import { LANE_LABEL, parseCellId } from "../lib/weekModel";
 
 /** "Monday 7 December": what a screen reader says for a day column (not the raw ISO date). */
 const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -12,7 +13,11 @@ export const dayName = (iso: string) => {
   return `${DAY_NAMES[d.getUTCDay()]} ${d.getUTCDate()} ${MONTH_NAMES[d.getUTCMonth()]}`;
 };
 
-export const columnLabel = (id: string) => (id === "sprint-backlog" ? "Sprint backlog" : id === "backlog" ? "Backlog" : dayName(id));
+export const columnLabel = (id: string) => {
+  const cell = parseCellId(id);
+  if (cell) return `${dayName(cell.day)}, ${LANE_LABEL[cell.lane]}`;
+  return id === "sprint-backlog" ? "Sprint backlog" : id === "backlog" ? "Backlog" : dayName(id);
+};
 export const DRAG_A11Y = dragAccessibility(columnLabel);
 
 /**
@@ -37,7 +42,7 @@ export function DayColumn({ id, className, disabled, innerRef, style, children }
 function DroppableColumn({ id, className, label, style, children }: { id: string; className?: string; label: string; style?: React.CSSProperties; children: React.ReactNode }) {
   const { setNodeRef } = useDroppable({ id });
   return (
-    <section ref={setNodeRef} className={cx("week-day", className)} aria-label={label} style={style}>
+    <section ref={setNodeRef} className={cx("week-day", className)} aria-label={label} style={style} data-day={/^\d{4}-/.test(id) ? id : undefined}>
       {children}
     </section>
   );

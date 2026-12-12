@@ -165,7 +165,7 @@ export function WeekCard(p: TaskCardProps & { dependencyBlocked: boolean }) {
     <div
       ref={innerRef}
       style={styleVars}
-      className={cx("task-card", "wk-card", `st-${state}`, done && "done", done && "wk-line", compact && "compact", overdue && !done && "overdue", overlay && "overlay", dragging && "dragging", !!project && "has-edge")}
+      className={cx("task-card", "wk-card", `st-${state}`, done && "done", done && "wk-line", compact && "compact", overdue && !done && "overdue", overlay && "overlay", dragging && "dragging", !!project && "has-edge", p.lane && "wk-lane")}
       data-state={state}
       data-overdue={overdue && !done ? "true" : undefined}
       onClick={() => onOpen(task.id)}
@@ -175,7 +175,7 @@ export function WeekCard(p: TaskCardProps & { dependencyBlocked: boolean }) {
       aria-label={name}
       aria-describedby={overdue && !done ? descId : undefined}
       data-task-id={task.id}
-      title={task.title}
+      title={p.lane && project ? `${task.title} · ${project.name}` : task.title}
       {...(dragProps ? {} : { draggable: true, onDragStart: (e: React.DragEvent) => startTaskDrag(e, task.id, task.title) })}
       {...restDrag}
     >

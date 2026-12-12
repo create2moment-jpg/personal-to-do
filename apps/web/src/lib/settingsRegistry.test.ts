@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { SHORTCUTS, shortcutRowId } from "./shortcuts";
-import { CATEGORIES, groupHits, resolveSection, ROWS, searchRows } from "./settingsRegistry";
+import { CATEGORIES, GROUPS, groupHits, resolveSection, ROWS, searchRows } from "./settingsRegistry";
 
 describe("settings search", () => {
   it("finds a row by its label, help text or keywords, any word order", () => {
@@ -53,5 +53,26 @@ describe("shortcut rows", () => {
     expect(ids.every((i) => /^kbd-[a-z0-9-]+$/.test(i))).toBe(true);
     for (const id of ids) expect(ROWS.some((r) => r.id === id && r.cat === "keyboard")).toBe(true);
     expect(searchRows("pin unpin").some((h) => h.row.id === shortcutRowId("Sidebar: pin / unpin (Show on hover) or collapse to icons"))).toBe(true);
+  });
+});
+
+describe("settings sections", () => {
+  it("every category sits in one of the small headings and has a blurb", () => {
+    for (const c of CATEGORIES) {
+      expect(GROUPS).toContain(c.group);
+      expect(c.blurb.length).toBeGreaterThan(10);
+    }
+    expect(GROUPS.every((g) => CATEGORIES.some((c) => c.group === g))).toBe(true);
+  });
+  it("has separate pages for Today, Week view, Tasks, Notes and Boards, and Changed is linkable", () => {
+    for (const id of ["today", "week", "tasks", "notes", "boards"]) expect(resolveSection(id)).toEqual({ cat: id });
+    expect(resolveSection("changed")).toEqual({ cat: "changed" });
+    expect(resolveSection("lanes")).toEqual({ cat: "week", row: "week-layout" });
+    expect(resolveSection("board-minimap")).toEqual({ cat: "boards", row: "board-minimap" });
+  });
+  it("finds the new rows by search", () => {
+    expect(searchRows("minimap")[0]!.row.id).toBe("board-minimap");
+    expect(searchRows("quick add priority").map((h) => h.row.id)).toContain("tasks-quick-add");
+    expect(searchRows("lanes divider").map((h) => h.row.id)).toContain("week-rows");
   });
 });

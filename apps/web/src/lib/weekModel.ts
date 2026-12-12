@@ -1,4 +1,4 @@
-import type { Meeting, Task } from "./types";
+import type { Meeting, Task, TaskStatus } from "./types";
 
 /**
  * Pure logic behind the Week view: how a day's tasks are grouped and ordered, what the status strip counts,
@@ -104,12 +104,14 @@ export const MIN_PAST_REM = 9.5;
 export const RAIL_REM = 3.5;
 
 /** `grid-template-columns` for the week: workdays share the width (today 1.25x, past days 0.85x), folded days are a rail. */
-export function columnTemplate(cols: readonly { folded: boolean; kind: DayKind; light?: boolean }[]): string {
+export function columnTemplate(cols: readonly { folded: boolean; kind: DayKind; light?: boolean; w?: number }[]): string {
   return cols
     .map((c) => {
       if (c.folded) return `${RAIL_REM}rem`;
       const min = c.kind === "past" || c.light ? MIN_PAST_REM : MIN_COLUMN_REM;
-      return `minmax(${min}rem, ${c.light ? LIGHT_WEIGHT : COLUMN_WEIGHT[c.kind]}fr)`;
+      const fr = (c.light ? LIGHT_WEIGHT : COLUMN_WEIGHT[c.kind]) * (c.w ?? 1);
+      // a column the user narrowed may go below the usual minimum: the handle never lets it vanish (see MIN_DAY_PX)
+      return `minmax(${c.w && c.w < 1 ? Math.min(min, 6) : min}rem, ${Math.round(fr * 1000) / 1000}fr)`;
     })
     .join(" ");
 }
@@ -182,3 +184,123 @@ export function dueChip(due: string | null, today: string, addDays: (iso: string
   if (due < today) return "overdue";
   return due <= addDays(today, 3) ? "soon" : null;
 }
+
+/* ------------------------------------------------------------------ Lanes layout: a status x day grid */
+
+/** The rows of the Lanes layout. "active" is In progress and Blocked together (a blocked card keeps its own look and label). */
+export type Lane = "active" | "planned" | "done";
+export const LANES: readonly Lane[] = ["active", "planned", "done"];
+export const LANE_LABEL: Record<Lane, string> = { active: "In progress", planned: "Planned", done: "Done" };
+
+export const laneOf = (task: Pick<Task, "status">): Lane => {
+  const s = cardState(task);
+  return s === "done" ? "done" : s === "planned" ? "planned" : "active";
+};
+
+/** The status a task gets when it is dropped on a row. */
+export const laneStatus = (lane: Lane): TaskStatus => (lane === "active" ? "in_progress" : lane === "done" ? "done" : "planned");
+
+/** A day's tasks split into the three rows; manual order is kept, a blocked card follows the ones in progress. */
+export function groupLanes(tasks: readonly Task[]): Record<Lane, Task[]> {
+  const g: Record<Lane, Task[]> = { active: [], planned: [], done: [] };
+  for (const t of tasks) g[laneOf(t)].push(t);
+  g.active.sort((a, b) => Number(cardState(a) === "blocked") - Number(cardState(b) === "blocked"));
+  return g;
+}
+
+/** A cell of the grid is a droppable with an id of its own: `cell:2026-12-09:active`. */
+export const cellId = (day: string, lane: Lane) => `cell:${day}:${lane}`;
+export function parseCellId(id: string): { day: string; lane: Lane } | null {
+  const m = /^cell:(\d{4}-\d{2}-\d{2}):(active|planned|done)$/.exec(id);
+  return m ? { day: m[1]!, lane: m[2] as Lane } : null;
+}
+
+export interface Drop {
+  scheduled_date: string;
+  status?: TaskStatus;
+}
+
+/**
+ * What a drop on a cell changes. The day always follows the cell; the status follows the row when it differs from the task's
+ * own row (a task that is not planned yet, i.e. a backlog topic, always gets the row's status). Null: nothing would change.
+ */
+export function dropOnCell(task: Pick<Task, "status" | "scheduled_date">, to: { day: string; lane: Lane }): Drop | null {
+  const from = task.status === "backlog" ? null : laneOf(task);
+  const dayChanged = task.scheduled_date !== to.day;
+  const laneChanged = from !== to.lane;
+  if (!dayChanged && !laneChanged) return null;
+  return { scheduled_date: to.day, ...(laneChanged ? { status: laneStatus(to.lane) } : {}) };
+}
+
+/** Relative heights (fr) of the rows. */
+export type RowWeights = Record<Lane, number>;
+export const DEFAULT_ROWS: RowWeights = { active: 1, planned: 1.4, done: 0.6 };
+export const ROW_WEIGHT = { min: 0.2, max: 6 } as const;
+
+export function sanitizeRows(v: unknown): RowWeights {
+  const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
+  const pick = (k: Lane) => {
+    const n = o[k];
+    return typeof n === "number" && Number.isFinite(n) && n >= ROW_WEIGHT.min && n <= ROW_WEIGHT.max ? Math.round(n * 100) / 100 : DEFAULT_ROWS[k];
+  };
+  return { active: pick("active"), planned: pick("planned"), done: pick("done") };
+}
+
+/**
+ * Drag the divider between two neighbouring rows by `deltaPx`: the two share their combined weight in proportion to
+ * their new heights; neither gets smaller than `minPx`. The other row is untouched. `upperPx` / `lowerPx` are their heights now.
+ */
+export function resizeRows(w: RowWeights, upper: Lane, lower: Lane, upperPx: number, lowerPx: number, deltaPx: number, minPx = 48): RowWeights {
+  const total = upperPx + lowerPx;
+  if (!(total > 0)) return w;
+  const lo = Math.min(minPx, total / 2);
+  const nu = Math.min(total - lo, Math.max(lo, upperPx + deltaPx));
+  const sum = w[upper] + w[lower];
+  const a = Math.round(((sum * nu) / total) * 100) / 100;
+  const b = Math.round((sum - a) * 100) / 100;
+  return sanitizeRows({ ...w, [upper]: a, [lower]: b });
+}
+
+/** The tray's height in rem: kept between a single row and most of a screen. */
+export const TRAY_REM = { min: 3, max: 40, def: 9 } as const;
+export const clampTray = (n: unknown): number => (typeof n === "number" && Number.isFinite(n) ? Math.min(TRAY_REM.max, Math.max(TRAY_REM.min, Math.round(n * 2) / 2)) : TRAY_REM.def);
+
+/** "Wed 9 Dec, In progress": what a drop is announced as. */
+export const laneSummary = (dayLabel: string, lane: Lane) => `${dayLabel}, ${LANE_LABEL[lane]}`;
+
+/** How many tasks of each row a day holds, and the week's total per row. */
+export function laneTotals(days: readonly { tasks: readonly Task[] }[]): Record<Lane, number> {
+  const t: Record<Lane, number> = { active: 0, planned: 0, done: 0 };
+  for (const d of days) for (const task of d.tasks) t[laneOf(task)] += 1;
+  return t;
+}
+
+/* ---- Adjustable day widths: a multiplier per weekday (Mon = 0), 1 = the automatic share ---- */
+export const DAY_W = { min: 0.35, max: 4 } as const;
+export const DEFAULT_DAY_WEIGHTS: readonly number[] = [1, 1, 1, 1, 1, 1, 1];
+export const MIN_DAY_PX = 96;
+
+/** Seven finite multipliers inside the allowed range; anything else is the automatic share. */
+export function sanitizeDayWeights(v: unknown): number[] {
+  const a = Array.isArray(v) ? v : [];
+  return DEFAULT_DAY_WEIGHTS.map((d, i) => {
+    const n = Number(a[i]);
+    return Number.isFinite(n) && a[i] !== null && a[i] !== "" ? Math.min(DAY_W.max, Math.max(DAY_W.min, Math.round(n * 1000) / 1000)) : d;
+  });
+}
+
+/** The two neighbouring days `l` and `r` (weekday indexes) trade width: `dx` px moves the border, each keeps MIN_DAY_PX. */
+export function resizeDayPair(weights: readonly number[], l: number, r: number, pxL: number, pxR: number, dx: number): number[] {
+  const out = sanitizeDayWeights(weights);
+  if (pxL <= 0 || pxR <= 0) return out;
+  const d = Math.min(Math.max(dx, MIN_DAY_PX - pxL), pxR - MIN_DAY_PX);
+  const nl = (out[l]! * (pxL + d)) / pxL;
+  const nr = (out[r]! * (pxR - d)) / pxR;
+  out[l] = Math.min(DAY_W.max, Math.max(DAY_W.min, Math.round(nl * 1000) / 1000));
+  out[r] = Math.min(DAY_W.max, Math.max(DAY_W.min, Math.round(nr * 1000) / 1000));
+  return out;
+}
+
+/** The Cards layout's own height in rem: null fills the window. */
+export const GRID_REM = { min: 18, max: 200 } as const;
+export const clampGridRem = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? Math.min(GRID_REM.max, Math.max(GRID_REM.min, Math.round(v * 2) / 2)) : null);

@@ -1,12 +1,21 @@
-import { Bell, DatabaseBackup, Info, Keyboard, LayoutGrid, type LucideIcon, Palette, PanelLeft, CalendarRange, Clock3, Settings as Gear, ShieldCheck, Sparkles } from "lucide-react";
+import { Bell, DatabaseBackup, Info, Keyboard, LayoutGrid, ListChecks, type LucideIcon, NotebookPen, Palette, PanelLeft, CalendarRange, Clock3, Settings as Gear, ShieldCheck, SquareKanban, Sparkles, Sun } from "lucide-react";
 import { SHORTCUTS, shortcutRowId } from "./shortcuts";
 
 /** Settings, as data: the categories (left list) and every row, with its words. Search and the jump-to-row links read this. */
-export type CategoryId = "general" | "appearance" | "sidebar" | "week" | "work" | "notifications" | "gadgets" | "ai" | "privacy" | "backup" | "keyboard" | "about";
+export type CategoryId = "general" | "appearance" | "sidebar" | "today" | "week" | "tasks" | "notes" | "boards" | "work" | "notifications" | "gadgets" | "ai" | "privacy" | "backup" | "keyboard" | "about";
+
+/** The left list is grouped under small headings, like System Settings. */
+export const GROUPS = ["Personal", "Views", "Work", "System"] as const;
+export type GroupName = (typeof GROUPS)[number];
+/** "changed" is a screen of its own (every setting that differs from its default), not a category with rows. */
+export type SectionId = CategoryId | "changed";
 
 export interface Category {
   id: CategoryId;
   label: string;
+  group: GroupName;
+  /** One line under the title. */
+  blurb: string;
   icon: LucideIcon;
   /** The tile colour (white glyph on it); chosen so the white glyph keeps 3:1. */
   tile: string;
@@ -15,18 +24,22 @@ export interface Category {
 }
 
 export const CATEGORIES: Category[] = [
-  { id: "general", label: "General", icon: Gear, tile: "#6b7280", local: true },
-  { id: "appearance", label: "Appearance", icon: Palette, tile: "#2f6fe0", local: true },
-  { id: "sidebar", label: "Sidebar & Layout", icon: PanelLeft, tile: "#0f87a8", local: true },
-  { id: "week", label: "Week view", icon: CalendarRange, tile: "#d63a3a", local: true },
-  { id: "work", label: "Work & Calendar", icon: Clock3, tile: "#c8661a", local: false },
-  { id: "notifications", label: "Notifications", icon: Bell, tile: "#d6336c", local: false },
-  { id: "gadgets", label: "Gadgets", icon: LayoutGrid, tile: "#7c4ddb", local: false },
-  { id: "ai", label: "AI", icon: Sparkles, tile: "#5b4fd6", local: false },
-  { id: "privacy", label: "Privacy & Lock", icon: ShieldCheck, tile: "#2a7f4f", local: false },
-  { id: "backup", label: "Backup & Data", icon: DatabaseBackup, tile: "#4b5563", local: false },
-  { id: "keyboard", label: "Keyboard", icon: Keyboard, tile: "#6b7280", local: false },
-  { id: "about", label: "About", icon: Info, tile: "#3b6fb6", local: false },
+  { id: "general", label: "General", group: "Personal", blurb: "Start-up and moving your preferences between devices.", icon: Gear, tile: "#6b7280", local: true },
+  { id: "appearance", label: "Appearance", group: "Personal", blurb: "Colour, text, shape and motion. Changes apply as you make them and are kept in this browser only.", icon: Palette, tile: "#2f6fe0", local: true },
+  { id: "sidebar", label: "Sidebar & Layout", group: "Personal", blurb: "Where the navigation lives, what it lists, and the gadget dock.", icon: PanelLeft, tile: "#0f87a8", local: true },
+  { id: "today", label: "Today", group: "Views", blurb: "What the Today view shows.", icon: Sun, tile: "#e08a00", local: true },
+  { id: "week", label: "Week view", group: "Views", blurb: "Lanes or Cards, the weekend, the tray of unscheduled work. The same options are in the view itself.", icon: CalendarRange, tile: "#d63a3a", local: true },
+  { id: "tasks", label: "Tasks", group: "Views", blurb: "Defaults for new tasks and the quick-add language.", icon: ListChecks, tile: "#1f9d6b", local: false },
+  { id: "notes", label: "Notes & Prompt book", group: "Views", blurb: "Editor panes and the book spread, remembered per browser.", icon: NotebookPen, tile: "#b5651d", local: true },
+  { id: "boards", label: "Boards", group: "Views", blurb: "How the board canvas starts.", icon: SquareKanban, tile: "#7a5af0", local: true },
+  { id: "work", label: "Work & Calendar", group: "Work", blurb: "Time zone, working hours and capacity. Saved to your workspace.", icon: Clock3, tile: "#c8661a", local: false },
+  { id: "notifications", label: "Notifications", group: "Work", blurb: "Reminders while the app is open.", icon: Bell, tile: "#d6336c", local: false },
+  { id: "gadgets", label: "Gadgets", group: "Work", blurb: "The dock on the right of every page.", icon: LayoutGrid, tile: "#7c4ddb", local: false },
+  { id: "ai", label: "AI", group: "Work", blurb: "A model that runs on this computer, if you want one.", icon: Sparkles, tile: "#5b4fd6", local: false },
+  { id: "privacy", label: "Privacy & Lock", group: "System", blurb: "Everything stays on this machine. Lock notes and boards if you share it.", icon: ShieldCheck, tile: "#2a7f4f", local: false },
+  { id: "backup", label: "Backup & Data", group: "System", blurb: "Archives, restores and moving data in from other tools.", icon: DatabaseBackup, tile: "#4b5563", local: false },
+  { id: "keyboard", label: "Keyboard", group: "System", blurb: "Every action is reachable from the keyboard.", icon: Keyboard, tile: "#6b7280", local: false },
+  { id: "about", label: "About", group: "System", blurb: "Version, data location and documentation.", icon: Info, tile: "#3b6fb6", local: false },
 ];
 
 export interface RowMeta {
@@ -67,12 +80,23 @@ export const ROWS: RowMeta[] = [
   r("sidebar", "nav-counts", "Count badges", "The numbers next to Today and Backlog.", "badge number counter"),
   r("sidebar", "nav-items", "Navigation items", "Show, hide and reorder what the sidebar lists. Hidden items stay reachable from the command menu and the G shortcuts.", "reorder order hide show menu items views move drag"),
 
+  r("today", "today-getting-started", "Getting started card", "Show the first-steps card on Today while the workspace has no tasks. Dismissing it on Today hides it for good; turn this on to bring it back.", "welcome first steps onboarding dismiss empty"),
+
+  r("week", "week-layout", "Layout", "Lanes: status rows by day, filling the screen. Cards: one column of cards per day.", "lanes cards grid status rows columns"),
+  r("week", "week-rows", "Row heights", "The share of the height each status row gets in Lanes. Drag the dividers in the view; reset them here.", "lanes divider resize height in progress planned done fold"),
+  r("week", "week-tray", "Tray of unscheduled work", "Under the Lanes grid: open or collapsed, and how tall. Drag its top edge in the view.", "topics backlog chips unscheduled resize height collapse"),
   r("week", "week-density", "Density", "Comfortable or Compact cards in the Week view.", "cards compact comfortable"),
   r("week", "week-weekend", "Weekend", "Auto folds the weekend on screens narrower than 1600 px.", "saturday sunday fold hide show"),
   r("week", "week-hide-done", "Hide done", "Done tasks are not listed in the week’s days.", "completed finished hide"),
   r("week", "week-panel", "Topics panel", "Start with the Topics panel folded away.", "side panel collapse new sprint blocked"),
   r("week", "week-segment", "Default topic list", "Which Topics list shows first when there is room for one.", "segment new sprint in progress blocked done"),
   r("week", "week-focus", "Focus mode", "Hides the sidebar, the gadget dock and Topics for the widest week. Press \\ on the Week view to toggle.", "wide full width distraction"),
+
+  r("tasks", "tasks-default-time", "Default time for a new task", "What a task without an estimate counts as in capacity until you set its own time. 0 = don’t count it. Saved to your workspace.", "estimate default duration minutes new task"),
+  r("tasks", "tasks-quick-add", "Quick-add language", "The same words work in quick capture and in every Add row.", "syntax tag priority estimate schedule due repeat project capture # ! ~ @ +"),
+  r("notes", "notes-beside", "Second pane", "The note kept in the Open beside pane of Notes. Ctrl/Cmd-click a note to open it beside.", "split beside pane remembered note"),
+  r("notes", "book-spread", "Prompt book spread", "Two pages side by side in the Prompt Book on screens 1900 px wide or more.", "pages two page spread book wide"),
+  r("boards", "board-minimap", "Minimap", "The small overview in the corner of a board canvas.", "map overview canvas corner navigator"),
 
   r("work", "work-timezone", "Time zone", "Detected from this device on first run. Decides what “today” is and what time the timeline shows.", "timezone clock region"),
   r("work", "work-hours", "Working hours", "Used for capacity and the timeline.", "start end workday office"),
@@ -101,7 +125,7 @@ export const rowMeta = (id: string): RowMeta => ROW_BY_ID.get(id) ?? { id, cat: 
 export const categoryOf = (id: CategoryId): Category => CATEGORIES.find((c) => c.id === id)!;
 
 /** Old and friendly section names in addresses (#/settings/<section>): kept working. */
-const ALIASES: Record<string, { cat: CategoryId; row?: string }> = {
+const ALIASES: Record<string, { cat: SectionId; row?: string }> = {
   layout: { cat: "sidebar" },
   navigation: { cat: "sidebar" },
   reminders: { cat: "notifications", row: "reminders" },
@@ -113,14 +137,19 @@ const ALIASES: Record<string, { cat: CategoryId; row?: string }> = {
   backups: { cat: "backup" },
   shortcuts: { cat: "keyboard" },
   calendar: { cat: "work" },
+  meetings: { cat: "work" },
+  boardmap: { cat: "boards", row: "board-minimap" },
+  topics: { cat: "week", row: "week-tray" },
+  lanes: { cat: "week", row: "week-layout" },
   time: { cat: "work" },
   "local-ai": { cat: "ai" },
 };
 
 /** What an address section means: a category, optionally a row inside it. Unknown sections give nothing. */
-export function resolveSection(section: string | undefined): { cat: CategoryId; row?: string } | null {
+export function resolveSection(section: string | undefined): { cat: SectionId; row?: string } | null {
   if (!section) return null;
   const s = section.toLowerCase();
+  if (s === "changed") return { cat: "changed" };
   const cat = CATEGORIES.find((c) => c.id === s);
   if (cat) return { cat: cat.id };
   if (ALIASES[s]) return ALIASES[s]!;

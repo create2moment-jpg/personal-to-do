@@ -17,9 +17,11 @@ import { SortableTaskCard, TaskCard } from "../components/TaskCard";
 import { DayColumn, DRAG_A11Y } from "../components/WeekColumn";
 import { AddMeetingButton, MeetingsLine, ObjectivesRow, StatusStrip, WeekControls } from "../components/WeekParts";
 import { TopicsPanel } from "../components/WeekTopics";
+import { WeekLanes } from "../components/WeekLanes";
+import { WeekTray } from "../components/WeekTray";
 import { api } from "../lib/api";
 import { celebrate } from "../lib/celebrate";
-import { columnCoordinates, inputAwareCollision, refocusCard } from "../lib/dnd";
+import { columnCoordinates, inputAwareCollision, laneCoordinates, refocusCard } from "../lib/dnd";
 import { dropOutsideBoard } from "../lib/drop";
 import { invalidateTasks, queryClient, useDebounced, useMoveTask, useProjectLookup, useSettings, useTaskCount, useTasks, useToggleDone, useWeek } from "../lib/queries";
 import { useAutosave } from "../lib/autosave";
@@ -29,8 +31,9 @@ import { STATUS_LABEL, type Task, type TaskStatus, type Week } from "../lib/type
 import { useUi } from "../lib/ui-store";
 import { plural, undoRollOver } from "../lib/rollover";
 import { addDays, clockTime, cx, formatMinutes, friendlyDate, isoDay, mondayOf, zonedInstant } from "../lib/util";
-import { columnTemplate, dayKind, groupDayTasks, hiddenSummary, isFolded, isHidden, weekdayIndex, nextFreeHalfHour, statusCounts, type StripKey } from "../lib/weekModel";
-import { setFocusMode, toggleFocusMode, useFocusMode, useMedia, useWeekPrefs } from "../lib/weekPrefs";
+import { DayHandle } from "../components/DayHandle";
+import { clampGridRem, columnTemplate, dayKind, dropOnCell, groupDayTasks, groupLanes, hiddenSummary, isFolded, isHidden, laneSummary, parseCellId, weekdayIndex, nextFreeHalfHour, statusCounts, type StripKey } from "../lib/weekModel";
+import { SEGMENTS, setFocusMode, toggleFocusMode, useFocusMode, useMedia, useWeekPrefs } from "../lib/weekPrefs";
 import "../styles/planning.css";
 import "../styles/week.css";
 import { AddRow } from "./TodayView";
@@ -48,6 +51,9 @@ const WIDE = "(min-width: 2200px)";
 const NARROW = "(max-width: 1599px)";
 /** 3000 CSS px and wider: the Topics segments sit side by side. */
 const ULTRA = "(min-width: 3000px)";
+const CARDS_FILL = "(min-width: 1600px)";
+/** The Lanes layout needs room for a status gutter and at least four days; narrower windows use Cards. */
+const LANES_MIN = "(min-width: 1100px)";
 
 export function WeekView({ initialTab = "plan" }: { initialTab?: Tab }) {
   const [anchor, setAnchor] = useState(isoDay());
@@ -66,6 +72,9 @@ export function WeekView({ initialTab = "plan" }: { initialTab?: Tab }) {
   const range = `${fmt(monday)} – ${fmt(addDays(monday, 6))}`;
   const [prefs, setPrefs] = useWeekPrefs();
   const focusMode = useFocusMode();
+  const lanesWide = useMedia(LANES_MIN);
+  const lanesOn = tab === "plan" && prefs.layout === "lanes" && lanesWide;
+  const cardsFill = tab === "plan" && prefs.layout === "cards" && useMedia(CARDS_FILL);
   const [strip, setStrip] = useState<StripKey | null>(null);
   const { data: backlogTotal = 0 } = useTaskCount({ status: "backlog", top_level: true });
   const counts = useMemo(() => statusCounts(week?.days ?? [], clockDay, backlogTotal), [week, clockDay, backlogTotal]);
@@ -89,7 +98,7 @@ export function WeekView({ initialTab = "plan" }: { initialTab?: Tab }) {
   }, [strip, focusMode]);
 
   return (
-    <div className={cx("page wide week-v2", prefs.density === "compact" && "wk-compact", focusMode && "wk-focus")}>
+    <div className={cx("page wide week-v2", prefs.density === "compact" && "wk-compact", focusMode && "wk-focus", (lanesOn || cardsFill) && "wk-lanes-page", cardsFill && "wk-cards-fill")}>
       <header className="wk-head">
         <div className="wk-title-row">
           <button className="btn icon sm ghost" aria-label="Previous week" onClick={() => setAnchor(addDays(monday, -7))}>
@@ -130,7 +139,7 @@ export function WeekView({ initialTab = "plan" }: { initialTab?: Tab }) {
               focus={strip}
               onFocus={setStrip}
               onOpenNew={() => {
-                setPrefs({ segment: "new", panelCollapsed: false });
+                setPrefs({ segment: "new", panelCollapsed: false, panelHidden: false, segmentsOff: prefs.segmentsOff.filter((x) => x !== "new"), trayOpen: true });
                 if (focusMode) setFocusMode(false);
               }}
             />
@@ -147,7 +156,7 @@ export function WeekView({ initialTab = "plan" }: { initialTab?: Tab }) {
       ) : tab === "plan" ? (
         <>
           <ObjectivesRow key={week.week_start} week={week} />
-          <WeekPlan week={week} today={clockDay} prefs={prefs} setPrefs={setPrefs} focusMode={focusMode} strip={strip} workdays={workdays} />
+          <WeekPlan week={week} today={clockDay} prefs={prefs} setPrefs={setPrefs} focusMode={focusMode} strip={strip} workdays={workdays} lanesOn={lanesOn} cardsFill={cardsFill} />
         </>
       ) : (
         <WeekReviewPanel key={week.week_start} week={week} onPlanNext={() => { setAnchor(addDays(monday, 7)); setTab("plan"); }} />
@@ -158,12 +167,12 @@ export function WeekView({ initialTab = "plan" }: { initialTab?: Tab }) {
 
 const fmt = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
 
-function WeekPlan({ week, today, prefs, setPrefs, focusMode, strip, workdays }: { week: Week; today: string; prefs: ReturnType<typeof useWeekPrefs>[0]; setPrefs: ReturnType<typeof useWeekPrefs>[1]; focusMode: boolean; strip: StripKey | null; workdays: number[] }) {
+function WeekPlan({ week, today, prefs, setPrefs, focusMode, strip, workdays, lanesOn, cardsFill }: { cardsFill: boolean; lanesOn: boolean; week: Week; today: string; prefs: ReturnType<typeof useWeekPrefs>[0]; setPrefs: ReturnType<typeof useWeekPrefs>[1]; focusMode: boolean; strip: StripKey | null; workdays: number[] }) {
   const barMode = useMedia(TRAY_STRIP);
   const trayStrategy = barMode ? horizontalListSortingStrategy : verticalListSortingStrategy;
   const wide = useMedia(WIDE);
   const narrow = useMedia(NARROW) && !focusMode;
-  const ultra = useMedia(ULTRA);
+  const ultra = useMedia(ULTRA) && prefs.segmentColumns;
   const [trayOpen, setTrayOpen] = useState(false); // 1280-1599px only: the Topics bar at the bottom, open or closed
   const ui = useUi();
   const move = useMoveTask();
@@ -205,6 +214,15 @@ function WeekPlan({ week, today, prefs, setPrefs, focusMode, strip, workdays }: 
   }, [backlogAll, week]);
   const columnIds = useMemo(() => [...week.days.map((d) => d.day), "backlog", ...(hasSprint ? ["sprint-backlog"] : [])], [week, hasSprint]);
   const gridRef = useRef<HTMLDivElement>(null);
+  const visibleDays = useRef<string[]>([]);
+  const cellOfTask = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const d of week.days) {
+      const g = groupLanes(d.tasks);
+      for (const lane of ["active", "planned", "done"] as const) for (const t of g[lane]) m.set(t.id, `cell:${d.day}:${lane}`);
+    }
+    return m;
+  }, [week]);
   const sideRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     // 1280-1599px: the Topics bar sticks to the bottom. Tell the toaster how tall it is so a toast sits above it.
@@ -231,10 +249,12 @@ function WeekPlan({ week, today, prefs, setPrefs, focusMode, strip, workdays }: 
   }, [week.week_start]);
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
-    useSensor(KeyboardSensor, { coordinateGetter: columnCoordinates(() => columnIds), keyboardCodes: { start: ["Space"], cancel: ["Escape"], end: ["Space", "Enter"] } }),
+    useSensor(KeyboardSensor, { coordinateGetter: lanesOn ? laneCoordinates(() => visibleDays.current, () => today) : columnCoordinates(() => columnIds), keyboardCodes: { start: ["Space"], cancel: ["Escape"], end: ["Space", "Enter"] } }),
   );
   const containerOf = (id: string) =>
-    columnIds.includes(id)
+    lanesOn && (parseCellId(id) || cellOfTask.has(id))
+      ? (parseCellId(id) ? id : cellOfTask.get(id))
+      : columnIds.includes(id)
       ? id
       : (week.days.find((d) => d.tasks.some((t) => t.id === id))?.day ?? (week.sprint_backlog.some((t) => t.id === id) ? "sprint-backlog" : backlog.some((t) => t.id === id) ? "backlog" : undefined));
 
@@ -270,6 +290,13 @@ function WeekPlan({ week, today, prefs, setPrefs, focusMode, strip, workdays }: 
     const id = String(e.active.id);
     if (collision.wasKeyboard()) refocusCard(id);
     const before = e.active.data.current?.task as Task | undefined;
+    const cell = parseCellId(to);
+    if (cell) {
+      const plan = before ? dropOnCell(before, cell) : null;
+      if (!plan) return;
+      move.mutate({ id, ...plan }, { onSuccess: () => before && announceMove(before, `Moved to ${laneSummary(friendlyDate(cell.day), cell.lane)}`) });
+      return;
+    }
     if (to === "backlog") {
       move.mutate({ id, status: "backlog" }, { onSuccess: () => before && announceMove(before, "Moved to the backlog") });
     } else if (to === "sprint-backlog") {
@@ -295,12 +322,63 @@ function WeekPlan({ week, today, prefs, setPrefs, focusMode, strip, workdays }: 
   const hiddenNote = hiddenSummary(hiddenDays);
   const cols = week.days.filter((d) => !hiddenDays.includes(d)).map((d) => {
     const open = d.tasks.some((t) => t.status !== "done") || d.meetings.length > 0;
-    const folded = isFolded({ day: d.day, today, workdays, mode: prefs.weekend, busy: open, wide, narrow, peek: peek.includes(d.day) || (over === d.day && !!active) });
-    return { d, folded, kind: dayKind(d.day, today), light: !workdays.includes(weekdayIndex(d.day)) && d.day !== today };
+    const folded = isFolded({ day: d.day, today, workdays, mode: prefs.weekend, busy: open, wide, narrow, peek: peek.includes(d.day) || ((parseCellId(over ?? "")?.day ?? over) === d.day && !!active) });
+    return { d, folded, kind: dayKind(d.day, today), light: !workdays.includes(weekdayIndex(d.day)) && d.day !== today, w: prefs.dayWeights[weekdayIndex(d.day)] };
   });
-  const gridStyle = { "--wk-cols": columnTemplate(cols) } as React.CSSProperties;
-  const showPanel = !focusMode;
+  visibleDays.current = cols.map((c) => c.d.day);
+  const gridStyle = { "--wk-cols": columnTemplate(cols), ...(cardsFill && prefs.gridRem ? { height: `${prefs.gridRem}rem` } : {}) } as React.CSSProperties;
+  const showPanel = !focusMode && !prefs.panelHidden;
+  const shownSegs = SEGMENTS.filter((x) => !prefs.segmentsOff.includes(x));
+  const segment = shownSegs.includes(prefs.segment) ? prefs.segment : (shownSegs[0] ?? "new");
 
+  const rollButton = (
+    <div className="day-actions">
+      <button
+        className="btn ghost"
+        disabled={rolling}
+        aria-busy={rolling}
+        title={`Moves unfinished tasks to ${rollTarget}, each on the same weekday. Daily and weekly routines keep their own weekday; slower ones (monthly, every other week) stay on their date; overdue work is spread over the workdays; nothing moves past its due date`}
+        onClick={async () => {
+          if (rolling) return;
+          setRolling(true);
+          try {
+            const r = await api.rollOverWeek(week.week_start);
+            invalidateTasks();
+            const routines = r.kept_routines ?? [];
+            const held = r.held ?? 0;
+            const undo = r.undo ?? [];
+            if (!r.moved && !held && !routines.length) {
+              // nothing changed (also on a second click): no Undo, no deadline warning
+              toast.success("Nothing to roll over");
+              return;
+            }
+            const overdueLeft = r.past_due - held; // past_due counts the held ones too: say each task once
+            const notes = [
+              r.spread ? `${plural(r.spread, "overdue task", "overdue tasks")} spread over the workdays.` : "",
+              r.past_due ? `${plural(r.past_due, "task", "tasks")} would pass ${r.past_due === 1 ? "its" : "their"} deadline: ${[held ? `${held} kept on the due day this week` : "", overdueLeft ? `${overdueLeft} left overdue` : ""].filter(Boolean).join(", ")}.` : "",
+              routines.length ? `${plural(routines.length, "slower routine", "slower routines")} ${routines.length === 1 ? "stays" : "stay"} on ${routines.length === 1 ? "its" : "their"} own date (${routines.slice(0, 3).join(", ")}${routines.length > 3 ? "…" : ""}).` : "",
+              r.cleared_times ? `${plural(r.cleared_times, "start time", "start times")} cleared${r.kept_times ? `; ${r.kept_times} repeating kept theirs` : ""}.` : "",
+            ].filter(Boolean);
+            const toastFn = r.past_due && undo.length ? toast.warning : toast.success;
+            const where = r.target === "this_week" ? "this week" : "next week";
+            // a week-wide change with the only Undo: it stays until dismissed, never a 4 s flash. The server
+            // puts back only what is still as the roll-over left it (and each routine's own date)
+            toastFn(r.moved ? `Moved ${plural(r.moved, "task", "tasks")} to ${where}` : held ? `Kept ${plural(held, "task", "tasks")} on the due day` : "Nothing moved", {
+              duration: Infinity,
+              description: notes.join(" ") || "Each keeps its weekday.",
+              ...(undo.length ? { action: { label: "Undo", onClick: () => undoRollOver(undo) } } : {}),
+            });
+          } catch (e) {
+            toast.error(errorText(e));
+          } finally {
+            setRolling(false);
+          }
+        }}
+      >
+        <CalendarCheck2 /> Roll unfinished to {rollTarget}
+      </button>
+    </div>
+  );
   return (
     <>
       <DndContext
@@ -320,9 +398,51 @@ function WeekPlan({ week, today, prefs, setPrefs, focusMode, strip, workdays }: 
             <CalendarRange /> {hiddenNote} · show
           </button>
         )}
+        {lanesOn ? (
+          <div className="week-layout lanes-mode">
+            <WeekLanes
+              cols={cols}
+              today={today}
+              now={now}
+              prefs={prefs}
+              setPrefs={setPrefs}
+              over={over}
+              dragging={!!active}
+              strip={strip}
+              gridRef={gridRef}
+              openTask={ui.openTask}
+              toggleDone={toggleDone}
+              setStatus={setStatus}
+              projectOf={(t) => (t.project_id ? projectById.get(t.project_id) : undefined)}
+              addMeeting={addMeeting}
+              peek={(d) => setPeek((x) => [...x, d])}
+            />
+            {showPanel && (
+            <WeekTray
+              week={week}
+              data={{ backlog, backlogTotal, inProgress, blocked, done }}
+              q={q}
+              setQ={setQ}
+              segment={segment}
+              segments={shownSegs}
+              setSegment={(s) => setPrefs({ segment: s })}
+              open={prefs.trayOpen}
+              setOpen={(o) => setPrefs({ trayOpen: o })}
+              heightRem={prefs.trayRem}
+              setHeightRem={(n) => setPrefs({ trayRem: n })}
+              projectOf={(t) => (t.project_id ? projectById.get(t.project_id) : undefined)}
+              openTask={ui.openTask}
+              over={over === "backlog"}
+              dragging={!!active}
+              openBacklog={() => ui.navigate("backlog")}
+              actions={rollButton}
+            />
+            )}
+          </div>
+        ) : (
         <div className={cx("week-layout", !showPanel && "no-panel", showPanel && prefs.panelCollapsed && "panel-collapsed", ultra && "ultra")}>
           <div className="week-grid" ref={gridRef} style={gridStyle} data-focus={strip ?? undefined}>
-            {cols.map(({ d, folded, kind }) => {
+            {cols.map(({ d, folded, kind }, ci) => {
               const off = d.time.work_minutes === 0;
               const label = dayName(d.day);
               const open = d.tasks.filter((t) => t.status !== "done");
@@ -330,7 +450,7 @@ function WeekPlan({ week, today, prefs, setPrefs, focusMode, strip, workdays }: 
               const wk = new Date(`${d.day}T12:00:00Z`).toLocaleDateString(undefined, { weekday: "short", timeZone: "UTC" });
               if (folded)
                 return (
-                  <DayColumn key={d.day} id={d.day} className={cls}>
+                  <DayColumn key={d.day} id={d.day} className={cls} style={{ gridColumn: ci + 1, gridRow: 1 }}>
                     <button
                       type="button"
                       className="wk-rail"
@@ -370,7 +490,7 @@ function WeekPlan({ week, today, prefs, setPrefs, focusMode, strip, workdays }: 
                 />
               );
               return (
-                <DayColumn key={d.day} id={d.day} className={cls}>
+                <DayColumn key={d.day} id={d.day} className={cls} style={{ gridColumn: ci + 1, gridRow: 1 }}>
                   <div className="wd-head">
                     <span className="wd-name">{wk}</span>
                     <span className="wd-date">{Number(d.day.slice(8))}</span>
@@ -420,6 +540,23 @@ function WeekPlan({ week, today, prefs, setPrefs, focusMode, strip, workdays }: 
                 </DayColumn>
               );
             })}
+            {cols.slice(0, -1).map((c, i) => {
+              const n = cols[i + 1]!;
+              if (c.folded || n.folded) return null;
+              return (
+                <DayHandle
+                  key={`dh-${c.d.day}`}
+                  left={c.d.day}
+                  right={n.d.day}
+                  weights={prefs.dayWeights}
+                  setWeights={(w) => setPrefs({ dayWeights: w })}
+                  els={() => [gridRef.current?.querySelector(`.week-day[data-day="${c.d.day}"]`) ?? null, gridRef.current?.querySelector(`.week-day[data-day="${n.d.day}"]`) ?? null] as [HTMLElement | null, HTMLElement | null]}
+                  className="in-cards"
+                  style={{ gridColumn: i + 1, gridRow: 1 }}
+                />
+              );
+            })}
+            {cardsFill && <GridHeightHandle rem={prefs.gridRem} set={(n) => setPrefs({ gridRem: n })} gridRef={gridRef} />}
           </div>
           {showPanel && (
             <TopicsPanel
@@ -427,7 +564,8 @@ function WeekPlan({ week, today, prefs, setPrefs, focusMode, strip, workdays }: 
               data={{ backlog, backlogTotal, inProgress, blocked, done }}
               q={q}
               setQ={setQ}
-              segment={prefs.segment}
+              segment={segment}
+              segments={shownSegs}
               setSegment={(s) => setPrefs({ segment: s })}
               columns={ultra}
               collapsed={prefs.panelCollapsed && !barMode}
@@ -450,55 +588,53 @@ function WeekPlan({ week, today, prefs, setPrefs, focusMode, strip, workdays }: 
             />
           )}
         </div>
+        )}
         <DragOverlay dropAnimation={{ duration: 160 }}>{active && <TaskCard task={active} overlay look="week" density={density} onOpen={() => {}} />}</DragOverlay>
       </DndContext>
-      <div className="day-actions">
-        <button
-          className="btn ghost"
-          disabled={rolling}
-          aria-busy={rolling}
-          title={`Moves unfinished tasks to ${rollTarget}, each on the same weekday. Daily and weekly routines keep their own weekday; slower ones (monthly, every other week) stay on their date; overdue work is spread over the workdays; nothing moves past its due date`}
-          onClick={async () => {
-            if (rolling) return;
-            setRolling(true);
-            try {
-              const r = await api.rollOverWeek(week.week_start);
-              invalidateTasks();
-              const routines = r.kept_routines ?? [];
-              const held = r.held ?? 0;
-              const undo = r.undo ?? [];
-              if (!r.moved && !held && !routines.length) {
-                // nothing changed (also on a second click): no Undo, no deadline warning
-                toast.success("Nothing to roll over");
-                return;
-              }
-              const overdueLeft = r.past_due - held; // past_due counts the held ones too: say each task once
-              const notes = [
-                r.spread ? `${plural(r.spread, "overdue task", "overdue tasks")} spread over the workdays.` : "",
-                r.past_due ? `${plural(r.past_due, "task", "tasks")} would pass ${r.past_due === 1 ? "its" : "their"} deadline: ${[held ? `${held} kept on the due day this week` : "", overdueLeft ? `${overdueLeft} left overdue` : ""].filter(Boolean).join(", ")}.` : "",
-                routines.length ? `${plural(routines.length, "slower routine", "slower routines")} ${routines.length === 1 ? "stays" : "stay"} on ${routines.length === 1 ? "its" : "their"} own date (${routines.slice(0, 3).join(", ")}${routines.length > 3 ? "…" : ""}).` : "",
-                r.cleared_times ? `${plural(r.cleared_times, "start time", "start times")} cleared${r.kept_times ? `; ${r.kept_times} repeating kept theirs` : ""}.` : "",
-              ].filter(Boolean);
-              const toastFn = r.past_due && undo.length ? toast.warning : toast.success;
-              const where = r.target === "this_week" ? "this week" : "next week";
-              // a week-wide change with the only Undo: it stays until dismissed, never a 4 s flash. The server
-              // puts back only what is still as the roll-over left it (and each routine's own date)
-              toastFn(r.moved ? `Moved ${plural(r.moved, "task", "tasks")} to ${where}` : held ? `Kept ${plural(held, "task", "tasks")} on the due day` : "Nothing moved", {
-                duration: Infinity,
-                description: notes.join(" ") || "Each keeps its weekday.",
-                ...(undo.length ? { action: { label: "Undo", onClick: () => undoRollOver(undo) } } : {}),
-              });
-            } catch (e) {
-              toast.error(errorText(e));
-            } finally {
-              setRolling(false);
-            }
-          }}
-        >
-          <CalendarCheck2 /> Roll unfinished to {rollTarget}
-        </button>
-      </div>
+      {(!lanesOn || !showPanel) && rollButton}
     </>
+  );
+}
+
+/** Cards: the grid fills the window; this handle under it makes it shorter (a rem height, kept). Double-click fills again. */
+function GridHeightHandle({ rem, set, gridRef }: { rem: number | null; set: (n: number | null) => void; gridRef: React.RefObject<HTMLDivElement | null> }) {
+  const unit = () => parseFloat(getComputedStyle(document.documentElement).fontSize) || 14;
+  const cur = () => (gridRef.current ? gridRef.current.getBoundingClientRect().height / unit() : 40);
+  return (
+    <div
+      role="separator"
+      aria-orientation="horizontal"
+      tabIndex={0}
+      aria-label="Resize the height of the days"
+      title="Drag to make the days shorter or taller. Double-click to fill the window."
+      className="wk-gridhandle"
+      onDoubleClick={() => set(null)}
+      onKeyDown={(e) => {
+        if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+          e.preventDefault();
+          set(clampGridRem((rem ?? cur()) + (e.key === "ArrowUp" ? -2 : 2)));
+        } else if (e.key === "Enter" || e.key === "Home") set(null);
+      }}
+      onPointerDown={(e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        const el = e.currentTarget;
+        el.setPointerCapture(e.pointerId);
+        const y0 = e.clientY;
+        const h0 = cur();
+        const move = (ev: PointerEvent) => set(clampGridRem(h0 + (ev.clientY - y0) / unit()));
+        const end = () => {
+          el.removeEventListener("pointermove", move);
+          el.removeEventListener("pointerup", end);
+          el.removeEventListener("pointercancel", end);
+        };
+        el.addEventListener("pointermove", move);
+        el.addEventListener("pointerup", end);
+        el.addEventListener("pointercancel", end);
+      }}
+    >
+      <span aria-hidden />
+    </div>
   );
 }
 

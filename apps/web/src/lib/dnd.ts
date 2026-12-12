@@ -1,5 +1,6 @@
 import { type Announcements, type CollisionDetection, closestCorners, type KeyboardCoordinateGetter, type Over, pointerWithin, type ScreenReaderInstructions } from "@dnd-kit/core";
 import { sortableKeyboardCoordinates } from "@dnd-kit/sortable";
+import { cellId, LANES, parseCellId } from "./weekModel";
 
 /**
  * Keyboard drag across columns: ←/→ go to the previous/next column in page (DOM) order, whatever
@@ -29,6 +30,35 @@ export function columnCoordinates(columnIds: () => string[]): KeyboardCoordinate
       return rect ? { x: rect.left + 8, y: rect.top + 44 } : args.currentCoordinates;
     }
     return sortableKeyboardCoordinates(event, args);
+  };
+}
+
+/**
+ * Keyboard drag over the Lanes grid: ←/→ move to the same row of the previous/next day, ↑/↓ to the row above/below on the same
+ * day. From outside the grid (the tray) the first arrow lands on today's Planned cell (or the first day shown).
+ */
+export function laneCoordinates(days: () => string[], today: () => string): KeyboardCoordinateGetter {
+  return (event, args) => {
+    const arrows = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"];
+    if (!arrows.includes(event.code)) return undefined;
+    event.preventDefault();
+    const { droppableRects, active, over } = args.context;
+    const ds = days();
+    if (!ds.length) return args.currentCoordinates;
+    const fromData = (o: { data: { current?: Record<string, unknown> } } | null | undefined) => parseCellId(String(o?.data.current?.container ?? ""));
+    const cur = parseCellId(String(over?.id ?? "")) ?? fromData(over) ?? fromData(active);
+    let day = cur?.day ?? (ds.includes(today()) ? today() : ds[0]!);
+    let lane = LANES.indexOf(cur?.lane ?? "planned");
+    if (cur) {
+      let di = ds.indexOf(day);
+      if (event.code === "ArrowRight") di = Math.min(ds.length - 1, di + 1);
+      if (event.code === "ArrowLeft") di = Math.max(0, di - 1);
+      if (event.code === "ArrowDown") lane = Math.min(LANES.length - 1, lane + 1);
+      if (event.code === "ArrowUp") lane = Math.max(0, lane - 1);
+      day = ds[Math.max(0, di)] ?? day;
+    }
+    const rect = droppableRects.get(cellId(day, LANES[lane]!));
+    return rect ? { x: rect.left + 16, y: rect.top + 28 } : args.currentCoordinates;
   };
 }
 

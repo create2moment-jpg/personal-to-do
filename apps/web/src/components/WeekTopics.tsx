@@ -7,7 +7,7 @@ import { useTask } from "../lib/queries";
 import type { Project, Task, TaskStatus, Week } from "../lib/types";
 import { addDays, cx, friendlyDate, isoDay } from "../lib/util";
 import { groupDoneByDay } from "../lib/weekModel";
-import { SEGMENTS, type Density, type Segment } from "../lib/weekPrefs";
+import { type Density, type Segment } from "../lib/weekPrefs";
 import { useUi } from "../lib/ui-store";
 import { SortableTaskCard, TaskCard } from "./TaskCard";
 import { DayColumn } from "./WeekColumn";
@@ -28,6 +28,8 @@ export interface TopicsProps {
   q: string;
   setQ: (q: string) => void;
   segment: Segment;
+  /** The segments that are shown (the "Show" menu can hide some). */
+  segments: Segment[];
   setSegment: (s: Segment) => void;
   /** 3000 px and wider: the segments are columns side by side instead of tabs. */
   columns: boolean;
@@ -86,7 +88,7 @@ export function TopicsPanel(p: TopicsProps) {
 
   const segments = (
     <div className="topics-seg" role="group" aria-label="Topics">
-      {SEGMENTS.map((s) => (
+      {p.segments.map((s) => (
         <button key={s} type="button" aria-pressed={p.segment === s} className={cx("seg", `k-${s}`)} onClick={() => p.setSegment(s)}>
           <span>{SEGMENT_LABEL[s]}</span>
           <span className="count">{counts[s]}</span>
@@ -232,7 +234,7 @@ export function TopicsPanel(p: TopicsProps) {
     );
   return (
     <div ref={p.sideRef} className={cx("week-side topics", p.trayOpen && "tray-open", p.columns && "as-columns")}>
-      {p.columns ? SEGMENTS.map(lane) : lane(p.segment)}
+      {p.columns ? p.segments.map(lane) : lane(p.segment)}
     </div>
   );
 }

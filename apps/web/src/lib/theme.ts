@@ -266,5 +266,6 @@ export function displayBasePx(display: DisplaySize, viewportWidth: number): numb
   if (display === "comfortable") return 14;
   if (display === "large") return 16;
   if (display === "xl") return 18;
-  return Math.round(Math.min(18, Math.max(14, 14 + (viewportWidth - 2200) * 0.0056)));
+  // keep in step with the data-display="auto" media queries in styles.css
+  return viewportWidth >= 3600 ? 20 : viewportWidth >= 3200 ? 18 : viewportWidth >= 2400 ? 16 : 14;
 }

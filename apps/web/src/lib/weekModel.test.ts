@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Task } from "./types";
+import { clampTray, DEFAULT_ROWS, dropOnCell, groupLanes, laneOf, laneStatus, laneTotals, parseCellId, cellId, resizeRows, sanitizeRows } from "./weekModel";
 import { hiddenSummary, isHidden, cardState, columnTemplate, dueChip, estimateText, groupDayTasks, groupDoneByDay, isFolded, nextFreeHalfHour, statusCounts, tagSummary, weekdayIndex } from "./weekModel";
 
 const task = (id: string, status: Task["status"], extra: Partial<Task> = {}): Task => ({ id, title: id, status, completed_at: null, ...extra }) as Task;
@@ -104,5 +105,88 @@ describe("hide weekend", () => {
   it("summarises what a hidden weekend holds", () => {
     expect(hiddenSummary([{ tasks: [{ status: "planned" }, { status: "done" }], meetings: [1] }, { tasks: [{ status: "planned" }], meetings: [] }])).toBe("Weekend: 2 tasks, 1 meeting");
     expect(hiddenSummary([{ tasks: [{ status: "done" }], meetings: [] }])).toBeNull();
+  });
+});
+
+
+const mk = (status: string, extra: Record<string, unknown> = {}) => ({ id: `t-${status}-${Math.random()}`, status, scheduled_date: "2026-12-09", ...extra }) as unknown as import("./types").Task;
+
+describe("Lanes: grouping", () => {
+  it("maps statuses onto the three rows: blocked rides with in progress", () => {
+    expect(laneOf({ status: "in_progress" })).toBe("active");
+    expect(laneOf({ status: "blocked" })).toBe("active");
+    expect(laneOf({ status: "planned" })).toBe("planned");
+    expect(laneOf({ status: "backlog" })).toBe("planned");
+    expect(laneOf({ status: "done" })).toBe("done");
+    expect(laneStatus("active")).toBe("in_progress");
+    expect(laneStatus("planned")).toBe("planned");
+    expect(laneStatus("done")).toBe("done");
+  });
+  it("groups a day's tasks keeping order, blocked after in-progress", () => {
+    const a = mk("blocked");
+    const b = mk("in_progress");
+    const c = mk("planned");
+    const d = mk("done");
+    const g = groupLanes([a, b, c, d]);
+    expect(g.active).toEqual([b, a]);
+    expect(g.planned).toEqual([c]);
+    expect(g.done).toEqual([d]);
+  });
+  it("counts the week per row", () => {
+    expect(laneTotals([{ tasks: [mk("planned"), mk("blocked")] }, { tasks: [mk("done"), mk("planned")] }])).toEqual({ active: 1, planned: 2, done: 1 });
+  });
+  it("cell ids round-trip", () => {
+    expect(parseCellId(cellId("2026-12-09", "active"))).toEqual({ day: "2026-12-09", lane: "active" });
+    expect(parseCellId("2026-12-09")).toBeNull();
+    expect(parseCellId("cell:2026-12-09:blocked")).toBeNull();
+  });
+});
+
+describe("Lanes: what a drop changes", () => {
+  it("changes only the day when the row is the same", () => {
+    expect(dropOnCell(mk("planned"), { day: "2026-12-10", lane: "planned" })).toEqual({ scheduled_date: "2026-12-10" });
+  });
+  it("changes the day and the status across rows", () => {
+    expect(dropOnCell(mk("planned"), { day: "2026-12-10", lane: "active" })).toEqual({ scheduled_date: "2026-12-10", status: "in_progress" });
+    expect(dropOnCell(mk("in_progress"), { day: "2026-12-09", lane: "done" })).toEqual({ scheduled_date: "2026-12-09", status: "done" });
+    expect(dropOnCell(mk("done"), { day: "2026-12-09", lane: "planned" })).toEqual({ scheduled_date: "2026-12-09", status: "planned" });
+  });
+  it("leaves a blocked task blocked when it moves inside the In progress row", () => {
+    expect(dropOnCell(mk("blocked"), { day: "2026-12-11", lane: "active" })).toEqual({ scheduled_date: "2026-12-11" });
+  });
+  it("does nothing when the day and row are the same", () => {
+    expect(dropOnCell(mk("blocked"), { day: "2026-12-09", lane: "active" })).toBeNull();
+  });
+  it("a backlog topic always gets the row's status and the day", () => {
+    expect(dropOnCell(mk("backlog", { scheduled_date: null }), { day: "2026-12-09", lane: "planned" })).toEqual({ scheduled_date: "2026-12-09", status: "planned" });
+    expect(dropOnCell(mk("in_progress", { scheduled_date: null }), { day: "2026-12-09", lane: "active" })).toEqual({ scheduled_date: "2026-12-09" });
+  });
+});
+
+describe("Lanes: row heights", () => {
+  it("keeps good values, falls back field by field", () => {
+    expect(sanitizeRows(undefined)).toEqual(DEFAULT_ROWS);
+    expect(sanitizeRows({ active: 2, planned: 0, done: NaN })).toEqual({ active: 2, planned: DEFAULT_ROWS.planned, done: DEFAULT_ROWS.done });
+  });
+  it("dragging a divider moves weight between two neighbours and keeps their sum", () => {
+    const w = resizeRows(DEFAULT_ROWS, "active", "planned", 200, 280, 80);
+    expect(w.active + w.planned).toBeCloseTo(DEFAULT_ROWS.active + DEFAULT_ROWS.planned, 1);
+    expect(w.active).toBeGreaterThan(DEFAULT_ROWS.active);
+    expect(w.done).toBe(DEFAULT_ROWS.done);
+  });
+  it("never shrinks a row below the minimum", () => {
+    const w = resizeRows(DEFAULT_ROWS, "planned", "done", 300, 100, 5000, 48);
+    expect(w.done / (w.planned + w.done)).toBeCloseTo(48 / 400, 1);
+    const v = resizeRows(DEFAULT_ROWS, "planned", "done", 300, 100, -5000, 48);
+    expect(v.planned / (v.planned + v.done)).toBeCloseTo(48 / 400, 1);
+  });
+  it("ignores a drag when the rows have no height", () => {
+    expect(resizeRows(DEFAULT_ROWS, "active", "planned", 0, 0, 40)).toEqual(DEFAULT_ROWS);
+  });
+  it("clamps the tray height", () => {
+    expect(clampTray(1)).toBe(3);
+    expect(clampTray(500)).toBe(40);
+    expect(clampTray(12.2)).toBe(12);
+    expect(clampTray("x")).toBe(9);
   });
 });

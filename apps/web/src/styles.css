@@ -132,7 +132,11 @@
    smoothly to 18px on very wide/high-resolution screens (32" 4K at 100 %).
    OS/browser zoom still applies on top, like any standard app. */
 :root { --base-size: 14px; }
-:root[data-display="auto"] { --base-size: clamp(14px, calc(14px + (100vw - 2200px) * 0.0056), 18px); }
+:root[data-display="auto"] { --base-size: 14px; }
+/* Auto grows with the viewport (CSS px): a 32" 4K monitor at 100% is 3840 px wide and would otherwise show tiny text */
+@media (min-width: 2400px) { :root[data-display="auto"] { --base-size: 16px; } }
+@media (min-width: 3200px) { :root[data-display="auto"] { --base-size: 18px; } }
+@media (min-width: 3600px) { :root[data-display="auto"] { --base-size: 20px; } }
 :root[data-display="compact"] { --base-size: 13px; }
 :root[data-display="comfortable"] { --base-size: 14px; }
 :root[data-display="large"] { --base-size: 16px; }

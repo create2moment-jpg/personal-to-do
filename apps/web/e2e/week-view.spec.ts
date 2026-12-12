@@ -1,5 +1,17 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 
+// These tests are about the Cards layout of the Week view (the Lanes layout, the default, has its own spec: week-lanes.spec.ts).
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    try {
+      if (!localStorage.getItem("ppos.week.prefs.v1")) localStorage.setItem("ppos.week.prefs.v1", JSON.stringify({ layout: "cards" }));
+    } catch {
+      /* storage blocked */
+    }
+  });
+});
+
+
 // The redesigned Week view (docs/specs/week-view.md). Titles are unique per run and most tests work in a week far in the
 // future (one test, one week), so the shared demo server's own data never changes what they count.
 test.use({ serviceWorkers: "block" });
