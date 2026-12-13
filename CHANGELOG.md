@@ -8,6 +8,18 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ### Added: Week "Lanes" layout, adjustable sizes, and a sectioned Settings screen
 
+- **Bullet points on Week cards (Lanes, Cards, Topics panel):** lines of a task's description that start with `- `, `* `, `• `
+  or `- [ ]` / `- [x]` show as a short list under the title (three, "+N more" opens the rest); checkboxes can be ticked on the card
+  (saved into the description text, with Undo). Hover or focus shows "+ point" (or press `.` on a focused card) to add a line:
+  Enter adds, Shift+Enter makes it a checkbox, Esc closes. Plain text shows only a small notes mark. The task sheet continues a
+  list on Enter and shows ticked items as a checklist. Settings → Week view → *Bullet points on cards*; Compact hides them.
+- **Default estimate for new tasks (30 min):** a task made in the app without an estimate (quick add, Week, Today, Backlog, the sheet)
+  starts with it; a typed `~45m` wins and an explicit "no estimate" stays possible; imports, demo data and checklist
+  subtasks are untouched. Settings → Tasks sets it (None, 15 to 90 min, custom) and has a one-off "Give 30 min to the N open
+  tasks without an estimate" with Undo. Stored with the workspace settings (no migration).
+- **Estimate − / + on cards and in the task sheet:** small buttons beside the estimate (hover or focus; always on touch), keys `+` and `-`
+  on a focused card or chip; clicks close together are one save and one Undo; the day's capacity moves at once. The step is 5, 10,
+  15 (default) or 30 minutes (Settings → Tasks); 0 means no estimate, the most is 8 hours.
 - **Lanes layout (default; Lanes | Cards switch in the Week toolbar).** Status rows (In progress incl. Blocked, Planned,
   Done) by day columns fill the window height, each cell scrolls on its own, the page does not. Drag a card to another
   day and row: both the date and the status follow, with an Undo toast. Keyboard: Space, arrows (left/right days,

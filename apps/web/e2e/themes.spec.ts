@@ -11,6 +11,12 @@ async function open(page: Page, route: string) {
   await page.goto(`/#/${route}`);
   await page.waitForLoadState("networkidle");
   await page.locator(".main").first().waitFor();
+  // Settings keeps the less common rows in a folded "Advanced" card: these tests need them, so open it
+  if (route.startsWith("settings/")) {
+    await page.locator("section[data-advanced]").first().waitFor().catch(() => undefined);
+    const toggle = page.locator("section[data-advanced]").getByRole("button", { name: "Advanced" });
+    if ((await toggle.count()) && (await toggle.getAttribute("aria-expanded")) === "false") await toggle.click();
+  }
 }
 
 async function seed(page: Page, appearance: Record<string, unknown>) {

@@ -5,6 +5,9 @@ import { describeRepeat } from "../lib/repeat";
 import type { Task, TaskStatus } from "../lib/types";
 import { addDays, cx, formatMinutes, friendlyDate, isoDay, relativeDay } from "../lib/util";
 import { cardState, dueChip, estimateText, tagSummary, type CardState } from "../lib/weekModel";
+import { useWeekPrefs } from "../lib/weekPrefs";
+import { EstimateSteps, useEstimateAdjust } from "./EstimateSteps";
+import { CardBullets, useDescription } from "./CardBullets";
 import { DurationChip } from "./DurationPicker";
 import type { TaskCardProps } from "./TaskCard";
 
@@ -142,6 +145,12 @@ export function WeekCard(p: TaskCardProps & { dependencyBlocked: boolean }) {
   const est = estimateText(task.estimate_minutes, task.actual_minutes, formatMinutes);
   const tags = tagSummary(task.tags, !!fullMeta);
   const descId = useId();
+  const [prefs] = useWeekPrefs();
+  const { desc, save } = useDescription(task);
+  const [adding, setAdding] = useState(false);
+  const est_ = useEstimateAdjust(task);
+  const shownTask = est_.value === task.estimate_minutes ? task : { ...task, estimate_minutes: est_.value };
+  const bulletsOn = prefs.bullets && !compact && !done && !overlay;
   const name = `${task.title}${NAME_SUFFIX[state] ?? ""}`;
   const styleVars = { ...style, ...(edge ? { "--edge": edge } : {}) } as CSSProperties;
 
@@ -149,6 +158,14 @@ export function WeekCard(p: TaskCardProps & { dependencyBlocked: boolean }) {
     dragKeyDown?.(e); // Space picks the card up for keyboard drag/drop
     if (e.target !== e.currentTarget) return;
     if (e.key === "Enter") onOpen(task.id);
+    if ((e.key === "+" || e.key === "=" || e.key === "-" || e.key === "_") && !done && !overlay && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      e.preventDefault();
+      est_.adjust(e.key === "+" || e.key === "=" ? 1 : -1);
+    }
+    if (e.key === "." && bulletsOn && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      e.preventDefault();
+      setAdding(true);
+    }
     if ((e.key === "x" || e.key === "X") && onToggleDone) {
       e.preventDefault();
       onToggleDone(task);
@@ -226,7 +243,10 @@ export function WeekCard(p: TaskCardProps & { dependencyBlocked: boolean }) {
               </span>
             )}
             {!overlay ? (
-              <DurationChip task={task} />
+              <>
+                <DurationChip task={shownTask} />
+                <EstimateSteps title={task.title} adjust={est_.adjust} step={est_.step} />
+              </>
             ) : (
               est && (
                 <span title="Estimate">
@@ -279,6 +299,7 @@ export function WeekCard(p: TaskCardProps & { dependencyBlocked: boolean }) {
             )}
           </div>
         )}
+        {!overlay && !done && <CardBullets task={task} desc={desc} save={save} adding={adding} setAdding={setAdding} show={bulletsOn} />}
         {foot}
       </div>
       {onPlan && !done && !overlay && (

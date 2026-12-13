@@ -366,6 +366,8 @@ class WorkspaceSettingsOut(BaseModel):
     buffer_percent: int
     sprint_length_days: int
     default_task_minutes: int
+    default_estimate_minutes: int = 30
+    estimate_step_minutes: int = 15
     work_minutes: int
     timezone_confirmed: bool = True
 
@@ -382,6 +384,8 @@ class WorkspaceSettingsUpdate(BaseModel):
     buffer_percent: int | None = Field(default=None, ge=0, le=50)
     sprint_length_days: int | None = Field(default=None, ge=7, le=28)
     default_task_minutes: int | None = Field(default=None, ge=0, le=480)
+    default_estimate_minutes: int | None = Field(default=None, ge=0, le=480)
+    estimate_step_minutes: int | None = Field(default=None, ge=5, le=30)
 
 
 class SprintOut(Out):

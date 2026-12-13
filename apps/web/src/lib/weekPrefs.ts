@@ -35,13 +35,15 @@ export interface WeekPrefs {
   segmentsOff: Segment[];
   /** A very wide screen may lay the Topics segments out as columns; off unless chosen. */
   segmentColumns: boolean;
+  /** Cards show the bullet points of the description (and let you tick and add them). */
+  bullets: boolean;
 }
 export type WeekLayout = "lanes" | "cards";
 
 export const DEFAULT_PREFS: WeekPrefs = {
   density: "comfortable", hideDone: false, weekend: "auto", collapsedDone: [], segment: "new", panelCollapsed: false,
   layout: "lanes", laneRows: DEFAULT_ROWS, doneRowFolded: false, trayOpen: true, trayRem: TRAY_REM.def,
-  dayWeights: [...DEFAULT_DAY_WEIGHTS], gridRem: null, panelHidden: false, segmentsOff: [], segmentColumns: false,
+  dayWeights: [...DEFAULT_DAY_WEIGHTS], gridRem: null, panelHidden: false, segmentsOff: [], segmentColumns: false, bullets: true,
 };
 const KEY = "ppos.week.prefs.v1";
 
@@ -67,6 +69,7 @@ export function parsePrefs(raw: string | null): WeekPrefs {
       panelHidden: o.panelHidden === true,
       segmentsOff: Array.isArray(o.segmentsOff) ? SEGMENTS.filter((s) => (o.segmentsOff as unknown[]).includes(s)).slice(0, SEGMENTS.length - 1) : [],
       segmentColumns: o.segmentColumns === true,
+      bullets: o.bullets !== false,
     };
   } catch {
     return DEFAULT_PREFS;

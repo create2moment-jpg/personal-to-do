@@ -136,3 +136,7 @@ contrast ≥ 4.5 for text (done lines included, they are muted but must still me
 - **Display size Auto:** 14 px, 16 px at 2400 px, 18 px at 3200 px, 20 px at 3600 px.
 - Deviations: no per-day notes strip (no data model for it); no separate right info panel in Lanes (the tray holds the unscheduled work and the
   status strip above holds the counts); Lanes falls back to Cards under 1100 px; blocked tasks share the In progress row.
+- **Bullet points** (description lines `- `, `* `, `• `, `- [ ]`, `- [x]`): up to three on a card, checkboxes tick in place and save into the
+  description with Undo, "+ point" / key `.` appends; setting `bullets` in the Week preferences, hidden in Compact. The Lanes tray chips do not show them.
+- **Estimate − / +:** step 5/10/15/30 min (workspace setting `estimate_step_minutes`), debounced into one save and one Undo, optimistic capacity.
+- **Default estimate** `default_estimate_minutes` (30): applied by the API's task create and by capture, never by the service layer (import, demo).

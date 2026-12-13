@@ -1,3 +1,5 @@
+import { sanitizeStep, stepEstimate } from "../lib/estimate";
+import { continueList, parseBullets, toggleBullet } from "../lib/bullets";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlarmClock,
@@ -11,6 +13,7 @@ import {
   Hash,
   Hourglass,
   Link2Off,
+  Minus,
   Lock,
   MapPin,
   Search,
@@ -25,7 +28,7 @@ import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api } from "../lib/api";
 import { useAutosave } from "../lib/autosave";
-import { invalidateTasks, keys, useDebounced, useMoveTask, useSprints, useTask, useTasks, useUpdateTask } from "../lib/queries";
+import { invalidateTasks, keys, useDebounced, useMoveTask, useSettings, useSprints, useTask, useTasks, useUpdateTask } from "../lib/queries";
 import { STATUS_LABEL, type Task, type TaskStatus } from "../lib/types";
 import { friendlyDate, isoDay, relativeTime, workspaceMinutes } from "../lib/util";
 import { periodLabel } from "../views/GoalsView";
@@ -87,6 +90,8 @@ function TaskSheetContent({ task, onClose, onOpenTask }: { task: Task; onClose: 
     if (!a || a === document.body || (a instanceof HTMLElement && a.classList.contains("sheet"))) titleRef.current?.focus({ preventScroll: true });
   }, []);
 
+  const { data: wsSettings } = useSettings();
+  const estStep = sanitizeStep(wsSettings?.estimate_step_minutes);
   const save = (changes: Partial<Task>) => update.mutate({ id: task.id, changes });
   /** Re-plan onto the deadline day (never a day that has gone); a start time stays when it still fits. */
   const planOnDueDay = (t: Task) => {
@@ -247,7 +252,15 @@ function TaskSheetContent({ task, onClose, onOpenTask }: { task: Task; onClose: 
           )}
 
           <Label icon={Clock} text="Estimate" />
-          <DurationInput label="Estimate" value={task.estimate_minutes} onSave={(m) => save({ estimate_minutes: m })} />
+          <div className="sheet-est">
+            <DurationInput label="Estimate" value={task.estimate_minutes} onSave={(m) => save({ estimate_minutes: m })} />
+            <button type="button" className="btn icon sm" aria-label={`Decrease the estimate by ${estStep} minutes`} title={`−${estStep} min`} onClick={() => save({ estimate_minutes: stepEstimate(task.estimate_minutes, -1, estStep) })}>
+              <Minus />
+            </button>
+            <button type="button" className="btn icon sm" aria-label={`Increase the estimate by ${estStep} minutes`} title={`+${estStep} min`} onClick={() => save({ estimate_minutes: stepEstimate(task.estimate_minutes, 1, estStep) })}>
+              <Plus />
+            </button>
+          </div>
 
           <Label icon={Hourglass} text="Time spent" />
           <DurationInput label="Time spent" placeholder="e.g. 25, 1h10" value={task.actual_minutes || null} onSave={(m) => save({ actual_minutes: m ?? 0 })} />
@@ -398,8 +411,32 @@ function TaskTextFields({ task }: { task: Task }) {
         aria-label="Description"
         value={text.description}
         onChange={(e) => setText({ ...text, description: e.target.value })}
+        onKeyDown={(e) => {
+          // Enter on a bullet line continues the list ("- " alone ends it); everything else types as usual
+          if (e.key !== "Enter" || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey || e.nativeEvent.isComposing) return;
+          const el = e.currentTarget;
+          if (el.selectionStart !== el.selectionEnd) return;
+          const r = continueList(el.value, el.selectionStart);
+          if (!r) return;
+          e.preventDefault();
+          setText({ ...text, description: r.value });
+          requestAnimationFrame(() => el.setSelectionRange(r.caret, r.caret));
+        }}
         onBlur={autosave.flush}
       />
+      {parseBullets(text.description).some((b) => b.checked !== null) && (
+        <ul className="sheet-checklist" aria-label="Checklist">
+          {parseBullets(text.description)
+            .filter((b) => b.checked !== null)
+            .map((b) => (
+              <li key={b.line}>
+                <label>
+                  <input type="checkbox" checked={!!b.checked} onChange={() => setText({ ...text, description: toggleBullet(text.description, b.line) })} /> <span style={b.checked ? { textDecoration: "line-through", opacity: 0.7 } : undefined}>{b.text}</span>
+                </label>
+              </li>
+            ))}
+        </ul>
+      )}
       <div className="section-label" style={{ margin: "18px 0 8px" }}>
         Notes & evidence
       </div>

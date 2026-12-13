@@ -229,6 +229,9 @@ export const api = {
   updateTask: (id: string, changes: Partial<Task> & { unschedule?: boolean }, keepalive = false) => request<Task>("PATCH", `/api/tasks/${id}`, changes, keepalive),
   moveTask: (id: string, move: { status?: TaskStatus; scheduled_date?: string; unschedule?: boolean; position?: number }) =>
     request<Task>("POST", `/api/tasks/${id}/move`, move),
+  withoutEstimate: () => request<{ count: number }>("GET", "/api/tasks/without-estimate"),
+  giveDefaultEstimate: () => request<{ minutes: number; ids: string[] }>("POST", "/api/tasks/default-estimate"),
+  undoDefaultEstimate: (ids: string[]) => request<{ restored: number }>("POST", "/api/tasks/default-estimate/undo", { ids }),
   deleteTask: (id: string) => request<void>("DELETE", `/api/tasks/${id}`),
   restoreTask: (id: string) => request<Task>("POST", `/api/tasks/${id}/restore`),
   trash: () => request<Task[]>("GET", "/api/tasks/trash"),

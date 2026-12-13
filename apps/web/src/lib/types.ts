@@ -217,6 +217,10 @@ export interface WorkspaceSettings {
   buffer_percent: number;
   sprint_length_days: number;
   default_task_minutes: number;
+  /** The estimate a new task made in the app starts with (0 = none). */
+  default_estimate_minutes: number;
+  /** The step of the card's − / + buttons. */
+  estimate_step_minutes: number;
   work_minutes: number;
   /** false until someone chose a time zone or the browser's was adopted on first run. */
   timezone_confirmed?: boolean;

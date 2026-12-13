@@ -1562,3 +1562,9 @@ svg.starred { color: var(--yellow, #e3a008); fill: currentColor; }
 /* ---------- Week focus mode: the shell drops the sidebar and the gadget dock (data-focus is set by App on the Week view) ---------- */
 :root .shell[data-focus] { grid-template-columns: minmax(0, 1fr); }
 .shell[data-focus] > .sidebar, .shell[data-focus] > .rail { display: none; }
+
+.sheet-checklist { list-style: none; margin: 0.4286rem 0 0; padding: 0; display: flex; flex-direction: column; gap: 0.2143rem; font-size: 0.9286rem; }
+.sheet-checklist label { display: flex; align-items: center; gap: 0.5rem; cursor: pointer; }
+.sheet-checklist input { accent-color: var(--accent); width: 1rem; height: 1rem; margin: 0; }
+.sheet-est { display: flex; align-items: center; gap: 0.4286rem; }
+.sheet-est > :first-child { flex: 1 1 auto; min-width: 0; }

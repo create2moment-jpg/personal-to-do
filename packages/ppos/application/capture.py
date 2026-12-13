@@ -174,7 +174,7 @@ class CaptureService:
             scheduled_date=day,
             tags=parsed.tags,
             priority=parsed.priority,
-            estimate_minutes=parsed.estimate_minutes,
+            estimate_minutes=self._estimate_for(parsed.estimate_minutes),
             due_date=parsed.due_date,
             recurrence=(
                 to_rule(parsed.recurrence) + (";FROM=COMPLETION" if parsed.from_completion else "")
@@ -186,6 +186,12 @@ class CaptureService:
         if parsed.start_time and day is not None:
             task = self._tasks.timebox(task.id, day, parsed.start_time)
         return CaptureResult(parsed, task=task, warnings=warnings)
+
+    def _estimate_for(self, given: int | None) -> int | None:
+        """A typed estimate (~45m) wins; otherwise a new task gets the workspace default."""
+        if given is not None or self._workspace is None:
+            return given
+        return self._workspace().default_estimate_minutes or None
 
     def _capture_call(self, parsed: ParsedCapture) -> CaptureResult:
         if self._meetings is None:

@@ -1,3 +1,4 @@
+import { EstimateSteps, useEstimateAdjust } from "./EstimateSteps";
 import { useDraggable, useDroppable } from "@dnd-kit/core";
 import { ArrowRight, ChevronDown, Search } from "lucide-react";
 import type { ReactNode } from "react";
@@ -35,6 +36,7 @@ export interface TrayProps {
 /** A topic as a compact chip: priority dot, title, estimate. Draggable onto any cell of the grid to plan it on that day with that status. */
 function Chip({ task, project, openTask }: { task: Task; project?: Project; openTask: (id: string) => void }) {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: task.id, data: { task, container: "backlog" } });
+  const est = useEstimateAdjust(task);
   const state = task.status === "blocked" ? "blocked" : task.status === "in_progress" ? "in_progress" : task.status === "done" ? "done" : null;
   const { onKeyDown, ...rest } = (listeners ?? {}) as { onKeyDown?: (e: React.KeyboardEvent<HTMLElement>) => void } & Record<string, unknown>;
   return (
@@ -53,12 +55,17 @@ function Chip({ task, project, openTask }: { task: Task; project?: Project; open
       onKeyDown={(e) => {
         onKeyDown?.(e); // Space picks the chip up for a keyboard drag
         if (e.key === "Enter" && e.target === e.currentTarget) openTask(task.id);
+        if (e.target === e.currentTarget && task.status !== "done" && !e.metaKey && !e.ctrlKey && !e.altKey && ["+", "=", "-", "_"].includes(e.key)) {
+          e.preventDefault();
+          est.adjust(e.key === "+" || e.key === "=" ? 1 : -1);
+        }
       }}
     >
       {state ? <StateGlyph state={state} size={12} /> : task.priority < 4 ? <i className="wkt-dot" aria-hidden /> : null}
       <span className="wkt-title">{task.title}</span>
       {task.priority < 4 && <span className={`wk-prio p${task.priority}`}>P{task.priority}</span>}
-      {task.estimate_minutes ? <span className="wkt-est">{formatMinutes(task.estimate_minutes)}</span> : null}
+      {est.value ? <span className="wkt-est">{formatMinutes(est.value)}</span> : null}
+      {task.status !== "done" && <EstimateSteps title={task.title} adjust={est.adjust} step={est.step} />}
     </div>
   );
 }

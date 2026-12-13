@@ -21,6 +21,8 @@ class WorkspaceSettings:
     buffer_percent: int = 10
     sprint_length_days: int = 14
     default_task_minutes: int = 30  # what a task without an estimate counts as in capacity
+    default_estimate_minutes: int = 30  # estimate given to a new task made in the app (0 = none)
+    estimate_step_minutes: int = 15  # the step of the +/- buttons on a card
 
     def __post_init__(self) -> None:
         if self.timezone not in _zones():
@@ -36,6 +38,10 @@ class WorkspaceSettings:
             raise ValidationError("sprint length must be between 7 and 28 days")
         if not 0 <= self.default_task_minutes <= 480:
             raise ValidationError("default task time must be between 0 and 480 minutes")
+        if not 0 <= self.default_estimate_minutes <= 480:
+            raise ValidationError("default estimate must be between 0 and 480 minutes")
+        if self.estimate_step_minutes not in (5, 10, 15, 30):
+            raise ValidationError("estimate step must be 5, 10, 15 or 30 minutes")
 
     @property
     def tz(self) -> ZoneInfo:

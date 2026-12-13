@@ -1,6 +1,6 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, ChevronDown, ChevronUp, Eye, EyeOff, HardDrive, Monitor, Moon, Sun } from "lucide-react";
-import { type ReactNode, useMemo, useRef } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { AiSettings } from "../../components/AiSettings";
 import { BackupSettings } from "../../components/BackupSettings";
@@ -359,6 +359,9 @@ export function WeekPane() {
         <Row id="week-density">
           <Segmented label="Density" value={p.density} options={[["comfortable", "Comfortable"], ["compact", "Compact"]] as const} onChange={(v) => update({ density: v })} />
         </Row>
+        <Row id="week-bullets" className="switch-row">
+          {(l) => <Switch checked={p.bullets} labelledBy={l} onChange={(v) => update({ bullets: v })} />}
+        </Row>
         <Row id="week-hide-done" className="switch-row">
           {(l) => <Switch checked={p.hideDone} labelledBy={l} onChange={(v) => update({ hideDone: v })} />}
         </Row>
@@ -392,7 +395,7 @@ export function WeekPane() {
       </Advanced>
       <ResetGroup
         reset={() => {
-          const keys = ["density", "weekend", "hideDone", "panelCollapsed", "segment", "layout", "laneRows", "doneRowFolded", "trayOpen", "trayRem"] as const;
+          const keys = ["density", "weekend", "hideDone", "panelCollapsed", "segment", "layout", "laneRows", "doneRowFolded", "trayOpen", "trayRem", "dayWeights", "gridRem", "panelHidden", "segmentsOff", "segmentColumns", "bullets"] as const;
           const prev = Object.fromEntries(keys.map((k) => [k, p[k]])) as Partial<WeekPrefs>;
           const prevFocus = focus;
           update(Object.fromEntries(keys.map((k) => [k, WEEK_DEFAULTS[k]])) as Partial<WeekPrefs>);
@@ -433,6 +436,84 @@ const SYNTAX: [string, string][] = [
   ["idea:   note:   call:   meeting:", "send it to ideas, notes, calls or meetings instead"],
 ];
 
+function saveServer(qc: ReturnType<typeof useQueryClient>, changes: Partial<WorkspaceSettings>) {
+  void api
+    .updateSettings(changes)
+    .then((u) => {
+      qc.setQueryData(["settings"], u);
+      void qc.invalidateQueries();
+      toast.success("Settings saved");
+    })
+    .catch((e: Error) => toast.error(e.message));
+}
+
+const ESTIMATE_CHOICES = [0, 15, 30, 45, 60, 90] as const;
+
+/** None, 15, 30, 45, 60, 90 or a custom number of minutes. */
+function EstimateDefault() {
+  const { data: s } = useSettings();
+  const qc = useQueryClient();
+  const [custom, setCustom] = useState(false);
+  if (!s) return <span className="faint">Loading…</span>;
+  const v = s.default_estimate_minutes ?? 30;
+  const isCustom = custom || !(ESTIMATE_CHOICES as readonly number[]).includes(v);
+  return (
+    <div className="sx-inline">
+      <select className="select" aria-label="Default estimate for new tasks" value={isCustom ? "custom" : String(v)} onChange={(e) => (e.target.value === "custom" ? setCustom(true) : (setCustom(false), saveServer(qc, { default_estimate_minutes: Number(e.target.value) })))}>
+        {ESTIMATE_CHOICES.map((m) => (
+          <option key={m} value={m}>
+            {m === 0 ? "None" : formatMinutes(m)}
+          </option>
+        ))}
+        <option value="custom">Custom…</option>
+      </select>
+      {isCustom && (
+        <div style={{ width: "7rem" }}>
+          <DurationInput label="Custom default estimate" placeholder="e.g. 20, 1h10" value={v || null} onSave={(m) => saveServer(qc, { default_estimate_minutes: m ?? 0 })} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The one-off: the default estimate for every open task that has none, confirmed first, with Undo. */
+function GiveEstimate() {
+  const qc = useQueryClient();
+  const { data: s } = useSettings();
+  const { data } = useQuery({ queryKey: ["tasks", "without-estimate"], queryFn: api.withoutEstimate });
+  const [confirm, setConfirm] = useState(false);
+  const n = data?.count ?? 0;
+  const minutes = s?.default_estimate_minutes ?? 0;
+  useEffect(() => {
+    if (!confirm) return;
+    const t = setTimeout(() => setConfirm(false), 5000);
+    return () => clearTimeout(t);
+  }, [confirm]);
+  return (
+    <button
+      type="button"
+      className={cx("sx-btn", confirm && "danger")}
+      disabled={!minutes || n === 0}
+      onClick={() => {
+        if (!confirm) return setConfirm(true);
+        setConfirm(false);
+        api
+          .giveDefaultEstimate()
+          .then((r) => {
+            void qc.invalidateQueries();
+            toast.success(`Gave ${formatMinutes(r.minutes)} to ${r.ids.length} task${r.ids.length === 1 ? "" : "s"}`, {
+              duration: 10000,
+              action: { label: "Undo", onClick: () => void api.undoDefaultEstimate(r.ids).then(() => qc.invalidateQueries()) },
+            });
+          })
+          .catch((e: Error) => toast.error(e.message));
+      }}
+    >
+      {confirm ? `Click again: give ${formatMinutes(minutes)} to ${n}` : minutes ? `Give ${formatMinutes(minutes)} to the ${n} open task${n === 1 ? "" : "s"} without an estimate` : "Set a default estimate first"}
+    </button>
+  );
+}
+
 export function TasksPane() {
   const { data: s } = useSettings();
   const qc = useQueryClient();
@@ -443,7 +524,7 @@ export function TasksPane() {
           <div style={{ width: "8rem" }}>
             {s ? (
               <DurationInput
-                label="Default time for a new task"
+                label="Time counted for a task without an estimate"
                 placeholder="0 = don't count"
                 value={s.default_task_minutes || null}
                 onSave={(m) => {
@@ -461,6 +542,15 @@ export function TasksPane() {
               <span className="faint">Loading…</span>
             )}
           </div>
+        </Row>
+        <Row id="tasks-default-estimate" help="A task you add in the app starts with this estimate. Type ~45m in a quick add to override it.">
+          <EstimateDefault />
+        </Row>
+        <Row id="tasks-estimate-step">
+          {s ? <Segmented label="Estimate step" value={s.estimate_step_minutes} options={[[5, "5 min"], [10, "10 min"], [15, "15 min"], [30, "30 min"]] as const} onChange={(v) => saveServer(qc, { estimate_step_minutes: v })} /> : null}
+        </Row>
+        <Row id="tasks-give-estimate">
+          <GiveEstimate />
         </Row>
       </Group>
       <Group title="Quick-add language" footer="Works in quick capture (C) and in every “Add” row. Put the words anywhere in the line.">

@@ -1,0 +1,77 @@
+import { expect, type Page, test } from "@playwright/test";
+
+// Bullet points of a task's description on the Week cards (both layouts): shown, ticked, added, undone.
+test.use({ serviceWorkers: "block" });
+
+const addDaysIso = (iso: string, n: number) => new Date(Date.parse(`${iso}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+const uid = () => Math.random().toString(36).slice(2, 8);
+const mondayOf = (iso: string) => addDaysIso(iso, -((new Date(`${iso}T12:00:00Z`).getUTCDay() + 6) % 7));
+
+async function weekAhead(page: Page, weeks: number, layout: "lanes" | "cards"): Promise<string> {
+  await page.addInitScript((l) => { try { localStorage.setItem("ppos.week.prefs.v1", JSON.stringify({ layout: l })); } catch { /* */ } }, layout);
+  const today = ((await (await page.request.get("/api/today")).json()) as { day: string }).day;
+  const monday = addDaysIso(mondayOf(today), weeks * 7);
+  await page.goto("/#/week");
+  await page.waitForLoadState("networkidle");
+  for (let i = 0; i < weeks; i++) {
+    await page.getByRole("button", { name: "Next week", exact: true }).click();
+    await page.waitForTimeout(100);
+  }
+  return monday;
+}
+const getTask = async (page: Page, id: string) => (await (await page.request.get(`/api/tasks/${id}`)).json()) as { description: string };
+
+for (const layout of ["lanes", "cards"] as const) {
+  test(`bullets on a ${layout} card: shown (3 + more), ticked and saved, added from the card, Undo restores`, async ({ page }) => {
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    const title = `Bul ${uid()}`;
+    const monday = addDaysIso(mondayOf(((await (await page.request.get("/api/today")).json()) as { day: string }).day), layout === "lanes" ? 21 : 28);
+    const desc = "Some context\n- first\n- [ ] second\n- [x] third\n- fourth";
+    const r = await page.request.post("/api/tasks", { data: { title, scheduled_date: monday, status: "planned", description: desc } });
+    const t = (await r.json()) as { id: string };
+    await weekAhead(page, layout === "lanes" ? 3 : 4, layout);
+    const card = page.locator(`[data-task-id="${t.id}"]`).first();
+    await expect(card).toBeVisible();
+    await expect(card.locator(".wk-bullets li .wk-bullet-text")).toHaveCount(3);
+    await expect(card.getByText("fourth")).toHaveCount(0);
+    await expect(card.getByText("Some context")).toHaveCount(0); // plain text is not shown
+    await expect(card.getByText("Has notes")).toHaveCount(1);
+    await card.getByRole("button", { name: "+1 more" }).click();
+    await expect(card.getByText("fourth")).toBeVisible();
+    // tick a checkbox: saved into the description text
+    await card.getByRole("checkbox", { name: /second/ }).check();
+    await expect.poll(async () => (await getTask(page, t.id)).description).toBe("Some context\n- first\n- [x] second\n- [x] third\n- fourth");
+    // Undo puts the text back; then tick again for the reload check
+    await page.locator("[data-sonner-toast]", { hasText: "Ticked" }).first().getByRole("button", { name: "Undo" }).click();
+    await expect.poll(async () => (await getTask(page, t.id)).description).toBe(desc);
+    await card.getByRole("checkbox", { name: /second/ }).check();
+    await expect.poll(async () => (await getTask(page, t.id)).description).toBe("Some context\n- first\n- [x] second\n- [x] third\n- fourth");
+    await page.reload();
+    await page.waitForLoadState("networkidle");
+    for (let i = 0; i < (layout === "lanes" ? 3 : 4); i++) await page.getByRole("button", { name: "Next week", exact: true }).click();
+    await expect(page.locator(`[data-task-id="${t.id}"]`).first().getByRole("checkbox", { name: /second/ })).toBeChecked();
+    // add a point from the card: focus it and press .
+    const c2 = page.locator(`[data-task-id="${t.id}"]`).first();
+    await c2.focus();
+    await page.keyboard.press(".");
+    const input = c2.getByRole("textbox", { name: /New bullet point/ });
+    await expect(input).toBeFocused();
+    await input.fill("added point");
+    await page.keyboard.press("Enter");
+    await input.fill("a box");
+    await page.keyboard.press("Shift+Enter");
+    await expect.poll(async () => (await getTask(page, t.id)).description).toMatch(/\n- added point\n- \[ \] a box$/);
+    await page.keyboard.press("Escape");
+    await expect(input).toHaveCount(0);
+    // Undo of the last add
+    await page.locator("[data-sonner-toast]", { hasText: "checklist item" }).getByRole("button", { name: "Undo" }).click();
+    await expect.poll(async () => (await getTask(page, t.id)).description).not.toContain("a box");
+  });
+}
+
+test("Show bullet points off (Settings → Week view) hides them", async ({ page }) => {
+  await page.addInitScript(() => { try { localStorage.setItem("ppos.week.prefs.v1", JSON.stringify({ layout: "cards", bullets: false })); } catch { /* */ } });
+  await page.goto("/#/settings/week");
+  await page.waitForLoadState("networkidle");
+  await expect(page.locator('[data-row-id="week-bullets"]').getByRole("switch")).not.toBeChecked();
+});

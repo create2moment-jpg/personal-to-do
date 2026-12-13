@@ -4,10 +4,11 @@ from datetime import date, datetime
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Query, Response, status
+from pydantic import BaseModel
 
 from ppos.application.ports import TaskQuery
 from ppos.domain.tasks import Priority, TaskStatus
-from ppos.shared.errors import ValidationError
+from ppos.shared.errors import NotFoundError, ValidationError
 from ppos_api.deps import ContainerDep
 from ppos_api.schemas import TaskCreate, TaskMove, TaskOut, TaskUpdate
 
@@ -87,9 +88,62 @@ def create_task(body: TaskCreate, c: ContainerDep) -> TaskOut:
     task_status = data.pop("status")
     scheduled = data.pop("scheduled_date")
     data["priority"] = Priority(data["priority"])
+    if "estimate_minutes" not in body.model_fields_set:
+        # made in the app without an estimate: the workspace default (explicit null = none)
+        data["estimate_minutes"] = c.settings_service.get().default_estimate_minutes or None
     return TaskOut.model_validate(
         c.tasks.create(title, status=task_status, scheduled_date=scheduled, **data)
     )
+
+
+class DefaultEstimateBody(BaseModel):
+    ids: list[str] | None = None
+
+
+def _unestimated(c: ContainerDep) -> list[Any]:
+    open_states = (
+        TaskStatus.BACKLOG,
+        TaskStatus.PLANNED,
+        TaskStatus.IN_PROGRESS,
+        TaskStatus.BLOCKED,
+    )
+    found = c.tasks.find(TaskQuery(statuses=open_states, limit=5000))
+    return [t for t in found if not t.estimate_minutes]
+
+
+@router.get("/without-estimate")
+def without_estimate(c: ContainerDep) -> dict[str, int]:
+    """How many open tasks have no estimate (what "Give N min to them" would change)."""
+    return {"count": len(_unestimated(c))}
+
+
+@router.post("/default-estimate")
+def apply_default_estimate(c: ContainerDep) -> dict[str, Any]:
+    """One-off: give the default estimate to every open task without one; returns ids (Undo)."""
+    minutes = c.settings_service.get().default_estimate_minutes
+    if not minutes:
+        raise ValidationError("set a default estimate first")
+    ids = []
+    for t in _unestimated(c):
+        c.tasks.update(t.id, {"estimate_minutes": minutes})
+        ids.append(t.id)
+    return {"minutes": minutes, "ids": ids}
+
+
+@router.post("/default-estimate/undo")
+def undo_default_estimate(body: DefaultEstimateBody, c: ContainerDep) -> dict[str, int]:
+    """Take the estimate back off the given tasks, where it is still the value that was given."""
+    minutes = c.settings_service.get().default_estimate_minutes
+    restored = 0
+    for task_id in body.ids or []:
+        try:
+            t = c.tasks.get(task_id)
+        except NotFoundError:
+            continue
+        if t.estimate_minutes == minutes:
+            c.tasks.update(task_id, {"estimate_minutes": None})
+            restored += 1
+    return {"restored": restored}
 
 
 @router.get("/trash", response_model=list[TaskOut])

@@ -60,7 +60,7 @@ export function defaultsSnapshot(current: Snapshot): Snapshot {
   };
 }
 
-export const SERVER_DEFAULTS = { work_start: "08:00", work_end: "17:00", workdays: [0, 1, 2, 3, 4] as number[], buffer_percent: 10, sprint_length_days: 14, default_task_minutes: 30 };
+export const SERVER_DEFAULTS = { work_start: "08:00", work_end: "17:00", workdays: [0, 1, 2, 3, 4] as number[], buffer_percent: 10, sprint_length_days: 14, default_task_minutes: 30, default_estimate_minutes: 30, estimate_step_minutes: 15 };
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -157,6 +157,7 @@ export const ROW_STATE: Record<string, RowState> = {
   "week-layout": week(["layout"]),
   "week-density": week(["density"]),
   "week-weekend": week(["weekend"]),
+  "week-bullets": week(["bullets"], (w) => onOff(w.bullets)),
   "week-hide-done": week(["hideDone"], (w) => onOff(w.hideDone)),
   "week-rows": week(["laneRows", "doneRowFolded"], (w) => `${w.laneRows.active}:${w.laneRows.planned}:${w.laneRows.done}${w.doneRowFolded ? ", Done folded" : ""}`),
   "week-tray": week(["trayOpen", "trayRem"], (w) => (w.trayOpen ? `Open, ${w.trayRem} rem tall` : "Collapsed")),
@@ -175,6 +176,8 @@ export const ROW_STATE: Record<string, RowState> = {
   },
   "work-days": server("workdays", (v) => (v as number[]).map((d) => DAYS[d]).join(" ")),
   "work-buffer": server("buffer_percent", (v) => `${v}%`),
+  "tasks-default-estimate": server("default_estimate_minutes", (v) => (v ? `${v} min` : "None")),
+  "tasks-estimate-step": server("estimate_step_minutes", (v) => `${v} min`),
   "work-default-task": server("default_task_minutes", (v) => `${v} min`),
   "work-sprint": server("sprint_length_days", (v) => `${(v as number) / 7} weeks`),
 };

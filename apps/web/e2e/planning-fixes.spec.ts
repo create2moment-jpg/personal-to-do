@@ -934,7 +934,7 @@ test("NEW6-3 at 1366 px the Backlog bar is on the first screen and the weekend i
   expect(box.y + box.height).toBeLessThanOrEqual(768);
   const last = (await page.locator(".week-grid > .week-day").nth(6).boundingBox())!;
   expect(last.x + last.width).toBeLessThanOrEqual(1366);
-  await page.getByRole("button", { name: "Show", exact: true }).click();
+  await page.getByRole("region", { name: "Backlog" }).getByRole("button", { name: "Show", exact: true }).click();
   await expect(lane.locator(".task-card").first()).toBeVisible();
 });
 
@@ -984,7 +984,7 @@ test("NEW7-4 at 1280x720 the open Backlog bar is one short row and the days stay
   await page.setViewportSize({ width: 1280, height: 720 });
   for (let i = 0; i < 6; i++) await makeTask(page, `Bar card ${uid()} with a long title that wraps over two lines`);
   await open(page, "week");
-  await page.getByRole("button", { name: "Show", exact: true }).click();
+  await page.getByRole("region", { name: "Backlog" }).getByRole("button", { name: "Show", exact: true }).click();
   await page.waitForTimeout(300);
   const lane = (await page.getByRole("region", { name: "Backlog", exact: true }).boundingBox())!;
   const bar = (await page.locator(".week-side").boundingBox())!;

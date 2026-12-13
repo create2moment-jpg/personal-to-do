@@ -354,3 +354,4 @@
 .pw-panel b { font-size: 0.7143rem; color: var(--text-2); }
 .pw-panel i { display: block; height: 0.8rem; border-radius: 0.2rem; background: var(--surface); border: 1px solid var(--border-strong); }
 @media (max-width: 899px) { .sx-pv-app { grid-template-columns: 1fr; } .pv-side { display: none; } .sx-syntax > div { grid-template-columns: 1fr; gap: 0.1rem; } }
+.sx-inline { display: flex; align-items: center; gap: 0.5714rem; flex-wrap: wrap; justify-content: flex-end; }
