@@ -84,6 +84,7 @@ test("status strip counts the week; a chip focuses a state and dims the rest, Es
   const d = await makeTask(page, `Finished ${uid()}`, { scheduled_date: tue, status: "done" });
   await reloadAt(page, 3);
   await expect(card(page, a.id)).toBeVisible();
+  console.log("DBG", JSON.stringify(((await (await page.request.get("/api/tasks")).json()) as any[]).filter((t) => t.scheduled_date >= monday && t.scheduled_date <= addDaysIso(monday, 6)).map((t) => [t.title, t.status, t.scheduled_date, t.parent_id])));
   const strip = page.getByRole("group", { name: "Status of this week" });
   await expect(strip.getByRole("button", { name: /In progress/ })).toContainText("1");
   await expect(strip.getByRole("button", { name: /Blocked/ })).toContainText("1");

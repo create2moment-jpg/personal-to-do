@@ -13,7 +13,7 @@ async function open(page: Page, route: string) {
   await page.locator(".main").first().waitFor();
   // Settings keeps the less common rows in a folded "Advanced" card: these tests need them, so open it
   if (route.startsWith("settings/")) {
-    await page.locator("section[data-advanced]").first().waitFor().catch(() => undefined);
+    await page.locator("section[data-advanced]").first().waitFor({ timeout: 3000 }).catch(() => undefined);
     const toggle = page.locator("section[data-advanced]").getByRole("button", { name: "Advanced" });
     if ((await toggle.count()) && (await toggle.getAttribute("aria-expanded")) === "false") await toggle.click();
   }
@@ -226,6 +226,11 @@ test.describe("Seasonal (auto)", () => {
   test("completing a task in the festive theme bursts snowflakes from the checkbox, and not with the toggle off", async ({ page }) => {
     await page.clock.setFixedTime(new Date("2026-12-12T10:00:00Z"));
     await seed(page, { season: "auto" });
+    // the page clock is fixed, so give it two open tasks on that very day (the demo's own are dated by the real clock)
+    for (const n of [1, 2]) {
+      const r = await page.request.post("/api/tasks", { data: { title: `Snow ${n} ${Date.now()}`, scheduled_date: "2026-12-12", status: "planned" } });
+      expect(r.ok()).toBeTruthy();
+    }
     await open(page, "today");
     const check = page.locator("input.check:not(:checked)").first();
     await check.click();

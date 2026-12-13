@@ -123,9 +123,9 @@ test("calendar: import an .ics file", async ({ page }) => {
 
 test("settings: time zone and working hours", async ({ page, request }) => {
   await open(page, "settings/work");
-  await expect(page.getByLabel("Time zone")).toHaveValue("Europe/Berlin");
-  await page.getByLabel("Time zone").selectOption("Europe/London");
+  await expect(page.getByLabel("Time zone", { exact: true })).toHaveValue("Europe/Berlin");
+  await page.getByLabel("Time zone", { exact: true }).selectOption("Europe/London");
   await expect(page.locator("[data-sonner-toast]", { hasText: "Settings saved" })).toBeVisible();
   expect((await (await request.get("/api/settings")).json()).timezone).toBe("Europe/London");
-  await page.getByLabel("Time zone").selectOption("Europe/Berlin");
+  await page.getByLabel("Time zone", { exact: true }).selectOption("Europe/Berlin");
 });

@@ -9,7 +9,7 @@ async function open(page: Page, route: string) {
   await page.locator(".main").first().waitFor();
   // the less common rows sit in a folded "Advanced" card: these tests need them, so open it
   if (route.startsWith("settings/")) {
-    await page.locator("section[data-advanced]").first().waitFor().catch(() => undefined);
+    await page.locator("section[data-advanced]").first().waitFor({ timeout: 3000 }).catch(() => undefined);
     const toggle = page.locator("section[data-advanced]").getByRole("button", { name: "Advanced" });
     if ((await toggle.count()) && (await toggle.getAttribute("aria-expanded")) === "false") await toggle.click();
   }
