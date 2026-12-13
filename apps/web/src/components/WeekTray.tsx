@@ -35,7 +35,7 @@ export interface TrayProps {
 
 /** A topic as a compact chip: priority dot, title, estimate. Draggable onto any cell of the grid to plan it on that day with that status. */
 function Chip({ task, project, openTask }: { task: Task; project?: Project; openTask: (id: string) => void }) {
-  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: task.id, data: { task, container: "backlog" } });
+  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: `chip:${task.id}`, data: { task, container: "backlog", chip: true } });
   const est = useEstimateAdjust(task);
   const state = task.status === "blocked" ? "blocked" : task.status === "in_progress" ? "in_progress" : task.status === "done" ? "done" : null;
   const { onKeyDown, ...rest } = (listeners ?? {}) as { onKeyDown?: (e: React.KeyboardEvent<HTMLElement>) => void } & Record<string, unknown>;

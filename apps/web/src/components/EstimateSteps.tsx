@@ -39,14 +39,16 @@ export function useEstimateAdjust(task: Task) {
   const state = useRef<{ before: number | null; value: number | null; timer?: ReturnType<typeof setTimeout> } | null>(null);
   useEffect(() => setPending(undefined), [task.estimate_minutes]);
 
-  const flush = useCallback(async () => {
+  const taskRef = useRef(task);
+  taskRef.current = task;
+  const flush = useCallback(async (keepalive = false) => {
     const s = state.current;
     if (!s) return;
     clearTimeout(s.timer);
     state.current = null;
     if (s.value === s.before) return;
     try {
-      await api.updateTask(task.id, { estimate_minutes: s.value });
+      await api.updateTask(task.id, { estimate_minutes: s.value }, keepalive);
       invalidateTasks();
       toast(s.value === null ? "Estimate removed" : `Estimate ${formatMinutes(s.value)}`, {
         description: task.title,
@@ -54,6 +56,10 @@ export function useEstimateAdjust(task: Task) {
         action: {
           label: "Undo",
           onClick: () => {
+            if (taskRef.current.estimate_minutes !== s.value) {
+              toast("The estimate changed since, so nothing was undone");
+              return;
+            }
             patchWeeks(task, s.before, fallback);
             api.updateTask(task.id, { estimate_minutes: s.before }).then(() => invalidateTasks(), (e) => toast.error(errorText(e)));
           },
@@ -69,7 +75,17 @@ export function useEstimateAdjust(task: Task) {
   // leaving the card (another week, another view) must not lose a click
   const flushRef = useRef(flush);
   flushRef.current = flush;
-  useEffect(() => () => void flushRef.current(), []);
+  useEffect(() => {
+    const hide = () => void flushRef.current(true); // a closing tab or a hidden page: send it now
+    const vis = () => document.visibilityState === "hidden" && hide();
+    window.addEventListener("pagehide", hide);
+    document.addEventListener("visibilitychange", vis);
+    return () => {
+      window.removeEventListener("pagehide", hide);
+      document.removeEventListener("visibilitychange", vis);
+      void flushRef.current();
+    };
+  }, []);
 
   const adjust = (dir: 1 | -1) => {
     const current = state.current ? state.current.value : task.estimate_minutes;

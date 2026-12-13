@@ -75,3 +75,25 @@ test("Show bullet points off (Settings → Week view) hides them", async ({ page
   await page.waitForLoadState("networkidle");
   await expect(page.locator('[data-row-id="week-bullets"]').getByRole("switch")).not.toBeChecked();
 });
+
+test("Undo of one tick keeps a later tick; the task sheet picks up a tick made on the card", async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  const today = ((await (await page.request.get("/api/today")).json()) as { day: string }).day;
+  const monday = addDaysIso(mondayOf(today), 35);
+  const title = `Two ${uid()}`;
+  const desc = "- [ ] alpha\n- [ ] beta\n- [ ] gamma";
+  const t = (await (await page.request.post("/api/tasks", { data: { title, scheduled_date: monday, status: "planned", description: desc } })).json()) as { id: string };
+  await weekAhead(page, 5, "cards");
+  const card = page.locator(`[data-task-id="${t.id}"]`).first();
+  await card.getByRole("checkbox", { name: /alpha/ }).check();
+  await card.getByRole("checkbox", { name: /beta/ }).check();
+  await expect.poll(async () => (await getTask(page, t.id)).description).toBe("- [x] alpha\n- [x] beta\n- [ ] gamma");
+  // Undo the FIRST tick (its toast is the older one): beta stays ticked
+  await page.locator("[data-sonner-toast]", { hasText: "Ticked “alpha”" }).getByRole("button", { name: "Undo" }).dispatchEvent("click"); // an older toast in the stack may sit under the newer one
+  await expect.poll(async () => (await getTask(page, t.id)).description).toBe("- [ ] alpha\n- [x] beta\n- [ ] gamma");
+  // the sheet shows the card's change
+  await card.click();
+  await expect(page.getByRole("textbox", { name: "Description" })).toHaveValue("- [ ] alpha\n- [x] beta\n- [ ] gamma");
+  await card.getByRole("checkbox", { name: /gamma/ }).dispatchEvent("click"); // the sheet covers the card: click it directly
+  await expect(page.getByRole("textbox", { name: "Description" })).toHaveValue("- [ ] alpha\n- [x] beta\n- [x] gamma");
+});

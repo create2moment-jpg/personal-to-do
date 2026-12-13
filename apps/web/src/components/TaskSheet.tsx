@@ -399,6 +399,20 @@ function TaskTextFields({ task }: { task: Task }) {
     qc.setQueryData<Task>(keys.task(task.id), saved);
     invalidateTasks(qc);
   });
+  // The task changed elsewhere (a tick on a Week card, another window): take the new text, unless something typed here is still unsaved
+  useEffect(() => {
+    const synced = onServer.current;
+    setText((cur) => {
+      const next = { description: cur.description, notes: cur.notes };
+      if (task.description !== synced.description && cur.description === synced.description) next.description = task.description;
+      if (task.notes !== synced.notes && cur.notes === synced.notes) next.notes = task.notes;
+      onServer.current = {
+        description: next.description === task.description ? task.description : synced.description,
+        notes: next.notes === task.notes ? task.notes : synced.notes,
+      };
+      return next.description === cur.description && next.notes === cur.notes ? cur : next;
+    });
+  }, [task.description, task.notes]);
   return (
     <>
       <div className="section-label" style={{ margin: "18px 0 8px" }}>

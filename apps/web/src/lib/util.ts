@@ -1,7 +1,28 @@
 /** Workspace time zone (from settings); "today" and clock times follow it. */
 let workspaceTz: string | undefined;
+const TZ_KEY = "ppos.tz";
 export function setWorkspaceTimeZone(tz: string | undefined) {
   workspaceTz = tz;
+  // remembered, so the next start knows "today" before the settings arrive
+  if (tz)
+    try {
+      if (localStorage.getItem(TZ_KEY) !== tz) localStorage.setItem(TZ_KEY, tz);
+    } catch {
+      /* private window: not remembered */
+    }
+}
+/** The last workspace zone this browser saw (a valid zone name), or undefined on a first run. */
+export function cachedTimeZone(): string | undefined {
+  try {
+    const z = localStorage.getItem(TZ_KEY);
+    if (z) {
+      new Intl.DateTimeFormat("en-CA", { timeZone: z });
+      return z;
+    }
+  } catch {
+    /* no storage or a bad name */
+  }
+  return undefined;
 }
 export function getWorkspaceTimeZone(): string {
   return workspaceTz ?? Intl.DateTimeFormat().resolvedOptions().timeZone;

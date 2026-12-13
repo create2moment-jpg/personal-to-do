@@ -1,3 +1,4 @@
+import { toast } from "sonner";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "./api";
 import { DEFAULT_MISC, loadMisc, MISC_EVENT, type MiscPrefs, setMisc } from "./miscPrefs";
@@ -78,10 +79,13 @@ export function restore(s: Snapshot) {
     const diff: Partial<WorkspaceSettings> = {};
     for (const k of Object.keys(SERVER_DEFAULTS) as (keyof typeof SERVER_DEFAULTS)[]) if (!same(now.server[k], s.server[k])) (diff as Record<string, unknown>)[k] = s.server[k];
     if (Object.keys(diff).length)
-      void api.updateSettings(diff).then((u) => {
-        queryClient.setQueryData(["settings"], u);
-        void queryClient.invalidateQueries();
-      });
+      void api
+        .updateSettings(diff)
+        .then((u) => {
+          queryClient.setQueryData(["settings"], u);
+          void queryClient.invalidateQueries();
+        })
+        .catch((e: Error) => toast.error(`Could not restore the workspace settings: ${e.message}`));
   }
 }
 

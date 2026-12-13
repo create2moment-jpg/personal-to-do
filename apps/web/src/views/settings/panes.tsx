@@ -503,7 +503,17 @@ function GiveEstimate() {
             void qc.invalidateQueries();
             toast.success(`Gave ${formatMinutes(r.minutes)} to ${r.ids.length} task${r.ids.length === 1 ? "" : "s"}`, {
               duration: 10000,
-              action: { label: "Undo", onClick: () => void api.undoDefaultEstimate(r.ids).then(() => qc.invalidateQueries()) },
+              action: {
+                label: "Undo",
+                onClick: () =>
+                  void api
+                    .undoDefaultEstimate(r.minutes, r.items)
+                    .then((u) => {
+                      void qc.invalidateQueries();
+                      toast(u.restored === r.ids.length ? `Took the estimate off ${u.restored} task${u.restored === 1 ? "" : "s"}` : `Took the estimate off ${u.restored} of ${r.ids.length} tasks; the others changed since`);
+                    })
+                    .catch((e: Error) => toast.error(e.message)),
+              },
             });
           })
           .catch((e: Error) => toast.error(e.message));

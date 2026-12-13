@@ -2,7 +2,7 @@ import { NotebookText, Plus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api } from "../lib/api";
-import { appendBullet, hasPlainText, parseBullets, toggleBullet } from "../lib/bullets";
+import { appendBullet, bulletLine, hasPlainText, parseBullets, removeLastLine, toggleBullet } from "../lib/bullets";
 import { errorText } from "../lib/errors";
 import { invalidateTasks } from "../lib/queries";
 import type { Task } from "../lib/types";
@@ -19,39 +19,62 @@ const stop = { onPointerDown: (e: React.PointerEvent) => e.stopPropagation(), on
 export function useDescription(task: Task) {
   const [local, setLocal] = useState<string | null>(null);
   const latest = useRef(task.description);
-  useEffect(() => setLocal(null), [task.description]);
+  const server = useRef(task.description);
+  server.current = task.description;
+  const inflight = useRef(0);
+  const chain = useRef<Promise<unknown>>(Promise.resolve());
+  // the server's text replaces ours once it is the same, or once nothing is being saved (an edit made elsewhere)
+  useEffect(() => {
+    if (task.description === latest.current || inflight.current === 0) {
+      latest.current = task.description;
+      setLocal(null);
+    }
+  }, [task.description]);
   const desc = local ?? task.description;
   latest.current = desc;
-  const save = async (next: string, message: string) => {
-    const before = latest.current;
-    if (next === before) return;
+
+  /**
+   * Changes the text with `fn` (applied to the newest text) and saves it, one request after the other. The toast's Undo applies
+   * `undo` to the newest text then, so a later tick or edit stays; `undo` returns null when the line is not as it was left.
+   */
+  const apply = (fn: (d: string) => string, message: string, undo: ((d: string) => string | null) | null): void => {
+    const next = fn(latest.current);
+    if (next === latest.current) return;
     latest.current = next;
     setLocal(next);
-    try {
-      await api.updateTask(task.id, { description: next });
-      invalidateTasks();
-      toast(message, {
-        description: task.title,
-        duration: 5000,
-        action: {
-          label: "Undo",
-          onClick: () => {
-            latest.current = before;
-            setLocal(before);
-            api.updateTask(task.id, { description: before }).then(() => invalidateTasks(), (e) => toast.error(errorText(e)));
-          },
+    inflight.current++;
+    chain.current = chain.current
+      .then(() => api.updateTask(task.id, { description: next }))
+      .then(
+        () => {
+          inflight.current--;
+          invalidateTasks();
+          if (!undo) return;
+          toast(message, {
+            description: task.title,
+            duration: 5000,
+            action: {
+              label: "Undo",
+              onClick: () => {
+                const prev = undo(latest.current);
+                if (prev === null) toast("That line changed since, so nothing was undone");
+                else apply(() => prev, "", null);
+              },
+            },
+          });
         },
-      });
-    } catch (e) {
-      latest.current = before;
-      setLocal(null);
-      toast.error(errorText(e));
-    }
+        (e: unknown) => {
+          inflight.current--;
+          latest.current = server.current;
+          setLocal(null);
+          toast.error(errorText(e));
+        },
+      );
   };
-  return { desc, save };
+  return { desc, apply };
 }
 
-export function CardBullets({ task, desc, save, adding, setAdding, show }: { task: Task; desc: string; save: (next: string, message: string) => Promise<void>; adding: boolean; setAdding: (v: boolean) => void; show: boolean }) {
+export function CardBullets({ task, desc, apply, adding, setAdding, show }: { task: Task; desc: string; apply: ReturnType<typeof useDescription>["apply"]; adding: boolean; setAdding: (v: boolean) => void; show: boolean }) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
   const input = useRef<HTMLInputElement>(null);
@@ -64,7 +87,7 @@ export function CardBullets({ task, desc, save, adding, setAdding, show }: { tas
     const t = text.trim();
     if (!t) return;
     setText("");
-    void save(appendBullet(desc, t, checkbox), checkbox ? "Added a checklist item" : "Added a bullet point");
+    apply((d) => appendBullet(d, t, checkbox), checkbox ? "Added a checklist item" : "Added a bullet point", (d) => removeLastLine(d, bulletLine(t, checkbox)));
   };
   return (
     <>
@@ -77,7 +100,7 @@ export function CardBullets({ task, desc, save, adding, setAdding, show }: { tas
                   •
                 </span>
               ) : (
-                <input type="checkbox" className="wk-bullet-box" checked={b.checked} aria-label={`${b.text}: ${b.checked ? "ticked, untick" : "tick"}`} onKeyDown={(e) => e.stopPropagation()} {...stop} onChange={() => void save(toggleBullet(desc, b.line), b.checked ? `Unticked “${b.text}”` : `Ticked “${b.text}”`)} />
+                <input type="checkbox" className="wk-bullet-box" checked={b.checked} aria-label={`${b.text}: ${b.checked ? "ticked, untick" : "tick"}`} onKeyDown={(e) => e.stopPropagation()} {...stop} onChange={() => apply((d) => toggleBullet(d, b.line), b.checked ? `Unticked “${b.text}”` : `Ticked “${b.text}”`, (d) => (parseBullets(d).find((x) => x.line === b.line && x.text === b.text && x.checked === !b.checked) ? toggleBullet(d, b.line) : null))} />
               )}
               <span className="wk-bullet-text" title={b.text}>
                 {b.text}

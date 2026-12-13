@@ -11,6 +11,7 @@ export const sanitizeStep = (v: unknown): EstimateStep => (STEPS.includes(v as E
  */
 export function stepEstimate(current: number | null, dir: 1 | -1, step: number): number | null {
   const cur = current ?? 0;
+  if (cur >= MAX_ESTIMATE && dir === 1) return current; // already at (or above) the most: + never lowers it
   const next = dir === 1 ? (Math.floor(cur / step) + 1) * step : (Math.ceil(cur / step) - 1) * step;
   const clamped = Math.max(0, Math.min(MAX_ESTIMATE - (MAX_ESTIMATE % step), next));
   return clamped === 0 ? null : clamped;

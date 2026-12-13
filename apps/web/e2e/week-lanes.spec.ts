@@ -255,7 +255,9 @@ test("keyboard: I marks in progress; Space + arrows moves a card across days and
   await expect(cell(page, tue, "active").locator(`[data-task-id="${t.id}"]`)).toBeVisible();
   // pick it up, one day right, one row down, drop
   await card(page, t.id).focus();
+  await page.waitForTimeout(300); // the card was re-mounted in its new row: let it settle before the drag starts
   await page.keyboard.press("Space");
+  await expect(page.locator("[id^='DndLiveRegion']").first()).toContainText(/picked up/i);
   await page.keyboard.press("ArrowRight");
   await expect(page.locator("#DndLiveRegion-0, [id^='DndLiveRegion']").first()).toContainText(`${new Date(`${wed}T12:00:00Z`).getUTCDate()}`);
   await expect(page.locator("[id^='DndLiveRegion']").first()).toContainText("In progress");
@@ -339,4 +341,21 @@ test("Cards fill the window height at 3840x2160 with the weekend hidden; the hei
   await expect.poll(async () => (await days.first().boundingBox())!.height).toBeLessThan(h.height - 100);
   await handle.dblclick();
   await expect.poll(async () => (await days.first().boundingBox())!.height).toBeGreaterThan(h.height - 10);
+});
+
+test("a tray chip dropped back on the tray changes nothing (an In progress task is not sent to the backlog)", async ({ page }) => {
+  const t = await makeTask(page, `Chip ${uid()}`, { status: "in_progress" });
+  await page.goto("/#/week");
+  await page.waitForLoadState("networkidle");
+  await page.getByRole("group", { name: "Topics" }).getByRole("button", { name: /^In progress/ }).click();
+  const chip = page.locator(`.wkt-chip[data-task-id="${t.id}"]`);
+  await expect(chip).toBeVisible();
+  const b = (await chip.boundingBox())!;
+  await page.mouse.move(b.x + 20, b.y + b.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(b.x + 40, b.y + b.height / 2 + 2, { steps: 4 });
+  await page.mouse.move(b.x + 60, b.y + b.height / 2, { steps: 4 });
+  await page.mouse.up();
+  await page.waitForTimeout(600);
+  expect((await getTask(page, t.id)).status).toBe("in_progress");
 });

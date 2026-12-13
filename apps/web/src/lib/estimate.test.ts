@@ -30,3 +30,10 @@ describe("stepEstimate", () => {
     expect(sanitizeStep("x")).toBe(15);
   });
 });
+
+describe("a value above the most", () => {
+  it("is left alone by +, and - steps down from it", () => {
+    expect(stepEstimate(600, 1, 15)).toBe(600);
+    expect(stepEstimate(600, -1, 15)).toBe(MAX_ESTIMATE);
+  });
+});

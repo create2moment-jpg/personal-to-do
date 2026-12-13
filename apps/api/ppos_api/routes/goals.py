@@ -165,7 +165,8 @@ def tasks(goal_id: str, c: ContainerDep) -> list[TaskOut]:
 
 @router.post("/{goal_id}/tasks", response_model=TaskOut, status_code=status.HTTP_201_CREATED)
 def add_task(goal_id: str, body: GoalTaskIn, c: ContainerDep) -> TaskOut:
-    return TaskOut.model_validate(c.goals.add_task(goal_id, body.title, body.estimate_minutes))
+    minutes = body.estimate_minutes or c.settings_service.get().default_estimate_minutes or None
+    return TaskOut.model_validate(c.goals.add_task(goal_id, body.title, minutes))
 
 
 @router.post("/{goal_id}/{kind}s", status_code=status.HTTP_204_NO_CONTENT)

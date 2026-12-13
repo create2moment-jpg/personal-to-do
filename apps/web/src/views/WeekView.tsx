@@ -285,10 +285,14 @@ function WeekPlan({ week, today, prefs, setPrefs, focusMode, strip, workdays, la
       }
       return;
     }
+    // a tray chip has its own drag id ("chip:<task>"): the task may also sit in the grid, and a chip dropped back on the tray changes nothing
+    const rawId = String(e.active.id);
+    const fromChip = rawId.startsWith("chip:");
+    const id = fromChip ? rawId.slice(5) : rawId;
     const to = containerOf(String(e.over.id));
-    const from = containerOf(String(e.active.id));
+    if (fromChip && to === "backlog") return;
+    const from = fromChip ? "tray" : containerOf(id);
     if (!to || to === from) return;
-    const id = String(e.active.id);
     if (collision.wasKeyboard()) refocusCard(id);
     const before = e.active.data.current?.task as Task | undefined;
     const cell = parseCellId(to);

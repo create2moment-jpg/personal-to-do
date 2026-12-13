@@ -10,6 +10,7 @@ import { App } from "./App";
 import { BindGate } from "./components/BindGate";
 import { ConnectionBanner } from "./components/ConnectionBanner";
 import { ErrorBoundary } from "./components/ErrorBoundary";
+import { cachedTimeZone, setWorkspaceTimeZone } from "./lib/util";
 import { queryClient } from "./lib/queries";
 import { applyAppearance, loadAppearance, useAppearance } from "./lib/theme";
 import { applyZoom, loadZoom } from "./lib/zoom";
@@ -18,6 +19,11 @@ import "./styles/boards-fixes.css";
 import "./styles/themes.css";
 import "./styles/settings.css";
 
+// the workspace zone of the last visit: "today" is right from the first render (settings confirm it a moment later)
+{
+  const z = cachedTimeZone();
+  if (z) setWorkspaceTimeZone(z);
+}
 captureBindFromUrl(); // first: before anything reads the address (the pairing secret rides in its fragment)
 applyAppearance(loadAppearance());
 applyZoom(loadZoom());

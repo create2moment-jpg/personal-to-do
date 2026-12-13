@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { appendBullet, continueList, hasPlainText, parseBullets, toggleBullet } from "./bullets";
+import { appendBullet, bulletLine, removeLastLine, continueList, hasPlainText, parseBullets, toggleBullet } from "./bullets";
 
 describe("bullets", () => {
   const d = "Context here\n- one\n* two\n• three\n- [ ] todo\n- [x] done\n- \nplain";
@@ -38,5 +38,11 @@ describe("bullets", () => {
     expect(continueList("- [x] one", 9)).toEqual({ value: "- [x] one\n- [ ] ", caret: 16 });
     expect(continueList("- one\n- ", 8)).toEqual({ value: "- one\n", caret: 6 });
     expect(continueList("plain", 5)).toBeNull();
+  });
+  it("removes an added line only while it is still the last one", () => {
+    const added = appendBullet("note\n- a", "new");
+    expect(removeLastLine(added, bulletLine("new"))).toBe("note\n- a");
+    expect(removeLastLine(appendBullet("", "only"), bulletLine("only"))).toBe("");
+    expect(removeLastLine(`${added}\nmore`, bulletLine("new"))).toBeNull();
   });
 });

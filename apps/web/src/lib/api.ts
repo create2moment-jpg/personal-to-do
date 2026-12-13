@@ -230,8 +230,8 @@ export const api = {
   moveTask: (id: string, move: { status?: TaskStatus; scheduled_date?: string; unschedule?: boolean; position?: number }) =>
     request<Task>("POST", `/api/tasks/${id}/move`, move),
   withoutEstimate: () => request<{ count: number }>("GET", "/api/tasks/without-estimate"),
-  giveDefaultEstimate: () => request<{ minutes: number; ids: string[] }>("POST", "/api/tasks/default-estimate"),
-  undoDefaultEstimate: (ids: string[]) => request<{ restored: number }>("POST", "/api/tasks/default-estimate/undo", { ids }),
+  giveDefaultEstimate: () => request<{ minutes: number; ids: string[]; items: { id: string; stamp: string }[] }>("POST", "/api/tasks/default-estimate"),
+  undoDefaultEstimate: (minutes: number, items: { id: string; stamp: string }[]) => request<{ restored: number }>("POST", "/api/tasks/default-estimate/undo", { minutes, items }),
   deleteTask: (id: string) => request<void>("DELETE", `/api/tasks/${id}`),
   restoreTask: (id: string) => request<Task>("POST", `/api/tasks/${id}/restore`),
   trash: () => request<Task[]>("GET", "/api/tasks/trash"),

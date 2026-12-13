@@ -146,7 +146,7 @@ export function WeekCard(p: TaskCardProps & { dependencyBlocked: boolean }) {
   const tags = tagSummary(task.tags, !!fullMeta);
   const descId = useId();
   const [prefs] = useWeekPrefs();
-  const { desc, save } = useDescription(task);
+  const { desc, apply } = useDescription(task);
   const [adding, setAdding] = useState(false);
   const est_ = useEstimateAdjust(task);
   const shownTask = est_.value === task.estimate_minutes ? task : { ...task, estimate_minutes: est_.value };
@@ -299,7 +299,7 @@ export function WeekCard(p: TaskCardProps & { dependencyBlocked: boolean }) {
             )}
           </div>
         )}
-        {!overlay && !done && <CardBullets task={task} desc={desc} save={save} adding={adding} setAdding={setAdding} show={bulletsOn} />}
+        {!overlay && !done && <CardBullets task={task} desc={desc} apply={apply} adding={adding} setAdding={setAdding} show={bulletsOn} />}
         {foot}
       </div>
       {onPlan && !done && !overlay && (

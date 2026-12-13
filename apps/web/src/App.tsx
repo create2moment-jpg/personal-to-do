@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { Ellipsis, NotebookPen, PanelLeft, Plus, Search, Sun, Inbox } from "lucide-react";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CommandMenu } from "./components/CommandMenu";
 import { QuickCapture } from "./components/QuickCapture";
 import { RightRail } from "./components/RightRail";
@@ -44,7 +44,7 @@ import { MoreMenu } from "./components/MoreMenu";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { api } from "./lib/api";
 import { queryClient, useSettings } from "./lib/queries";
-import { setWorkspaceTimeZone } from "./lib/util";
+import { cachedTimeZone, getWorkspaceTimeZone, setWorkspaceTimeZone } from "./lib/util";
 import { ProjectsView } from "./views/ProjectsView";
 import { SettingsView } from "./views/SettingsView";
 import { TodayView } from "./views/TodayView";
@@ -82,8 +82,10 @@ export function App() {
   const sb = useEdgeReveal(sidebarMode === "hover", () => panelHeld(".sidebar"));
   const dock = useEdgeReveal(appearance.dock === "hover", () => panelHeld(".rail"));
   const shellRef = useRef<HTMLDivElement>(null);
-  const { data: settings } = useSettings();
+  const { data: settings, isPending: settingsPending } = useSettings();
   if (settings) setWorkspaceTimeZone(settings.timezone);
+  // no remembered zone and the settings are not here yet: "today" would be the browser's day, so wait for them
+  const zoneKnown = !!settings || !settingsPending || cachedTimeZone() !== undefined;
   const confirmedZone = settings?.timezone_confirmed;
   useEffect(() => {
     // First run: adopt this device's time zone, unless one was already chosen. Asked once.
@@ -314,7 +316,7 @@ export function App() {
           <AnimatePresence mode="wait" initial={false}>
             <motion.div key={view} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.14 }} style={{ height: "100%" }}>
               <ErrorBoundary inline resetKey={`${view}/${arg ?? ""}`}>
-                <Suspense fallback={<div className="page faint">Loading…</div>}>{page}</Suspense>
+                <Suspense fallback={<div className="page faint">Loading…</div>}>{zoneKnown ? <Fragment key={getWorkspaceTimeZone()}>{page}</Fragment> : <div className="page faint">Loading…</div>}</Suspense>
               </ErrorBoundary>
             </motion.div>
           </AnimatePresence>

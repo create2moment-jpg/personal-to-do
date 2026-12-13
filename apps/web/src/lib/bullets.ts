@@ -74,3 +74,15 @@ export function continueList(value: string, caret: number): { value: string; car
   const v = value.slice(0, caret) + eol + prefix + value.slice(caret);
   return { value: v, caret: caret + eol.length + prefix.length };
 }
+
+/** The line `appendBullet` adds for this text. */
+export const bulletLine = (text: string, checkbox = false) => `${checkbox ? "- [ ] " : "- "}${text.replace(/\s+/g, " ").trim()}`;
+
+/** Removes the last line when it is exactly `expected` (to undo an add); null when the text moved on since. */
+export function removeLastLine(desc: string, expected: string): string | null {
+  const parts = lines(desc);
+  const last = parts.length - 1;
+  if (parts[last] !== expected) return null;
+  // drop the line and the line ending before it
+  return parts.slice(0, Math.max(0, last - 1)).join("");
+}
