@@ -48,7 +48,7 @@ for (const layout of ["lanes", "cards"] as const) {
     await expect.poll(async () => (await getTask(page, t.id)).description).toBe("Some context\n- first\n- [x] second\n- [x] third\n- fourth");
     await page.reload();
     await page.waitForLoadState("networkidle");
-    for (let i = 0; i < (layout === "lanes" ? 3 : 4); i++) await page.getByRole("button", { name: "Next week", exact: true }).click();
+    for (let i = 0; i < (layout === "lanes" ? 30 : 31); i++) await page.getByRole("button", { name: "Next week", exact: true }).click();
     await expect(page.locator(`[data-task-id="${t.id}"]`).first().getByRole("checkbox", { name: /second/ })).toBeChecked();
     // add a point from the card: focus it and press .
     const c2 = page.locator(`[data-task-id="${t.id}"]`).first();

@@ -237,6 +237,7 @@ test.describe("sidebar behaviour", () => {
     await expect(shell(page)).toHaveAttribute("data-sidebar", "always"); // pinned: docked like Always shown
     expect((await box(page, "#main")).x).toBeGreaterThan(100);
     await page.reload();
+    await page.waitForLoadState("networkidle"); // the key handler is attached once the app has mounted
     await expect(shell(page)).toHaveAttribute("data-sidebar", "always"); // kept
     await page.keyboard.press("[");
     await expect(shell(page)).toHaveAttribute("data-sidebar", "hover");
