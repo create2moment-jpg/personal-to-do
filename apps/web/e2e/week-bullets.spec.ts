@@ -25,11 +25,11 @@ for (const layout of ["lanes", "cards"] as const) {
   test(`bullets on a ${layout} card: shown (3 + more), ticked and saved, added from the card, Undo restores`, async ({ page }) => {
     await page.setViewportSize({ width: 1920, height: 1080 });
     const title = `Bul ${uid()}`;
-    const monday = addDaysIso(mondayOf(((await (await page.request.get("/api/today")).json()) as { day: string }).day), layout === "lanes" ? 21 : 28);
+    const monday = addDaysIso(mondayOf(((await (await page.request.get("/api/today")).json()) as { day: string }).day), layout === "lanes" ? 210 : 217);
     const desc = "Some context\n- first\n- [ ] second\n- [x] third\n- fourth";
     const r = await page.request.post("/api/tasks", { data: { title, scheduled_date: monday, status: "planned", description: desc } });
     const t = (await r.json()) as { id: string };
-    await weekAhead(page, layout === "lanes" ? 3 : 4, layout);
+    await weekAhead(page, layout === "lanes" ? 30 : 31, layout);
     const card = page.locator(`[data-task-id="${t.id}"]`).first();
     await expect(card).toBeVisible();
     await expect(card.locator(".wk-bullets li .wk-bullet-text")).toHaveCount(3);
@@ -79,11 +79,11 @@ test("Show bullet points off (Settings → Week view) hides them", async ({ page
 test("Undo of one tick keeps a later tick; the task sheet picks up a tick made on the card", async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 1080 });
   const today = ((await (await page.request.get("/api/today")).json()) as { day: string }).day;
-  const monday = addDaysIso(mondayOf(today), 35);
+  const monday = addDaysIso(mondayOf(today), 224);
   const title = `Two ${uid()}`;
   const desc = "- [ ] alpha\n- [ ] beta\n- [ ] gamma";
   const t = (await (await page.request.post("/api/tasks", { data: { title, scheduled_date: monday, status: "planned", description: desc } })).json()) as { id: string };
-  await weekAhead(page, 5, "cards");
+  await weekAhead(page, 32, "cards");
   const card = page.locator(`[data-task-id="${t.id}"]`).first();
   await card.getByRole("checkbox", { name: /alpha/ }).check();
   await card.getByRole("checkbox", { name: /beta/ }).check();

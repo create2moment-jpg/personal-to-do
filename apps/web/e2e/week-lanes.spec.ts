@@ -258,6 +258,7 @@ test("keyboard: I marks in progress; Space + arrows moves a card across days and
   await page.waitForTimeout(300); // the card was re-mounted in its new row: let it settle before the drag starts
   await page.keyboard.press("Space");
   await expect(page.locator("[id^='DndLiveRegion']").first()).toContainText(/picked up|is over/i); // dnd-kit follows "picked up" at once with where the card is, so either proves the pick-up
+  await page.waitForTimeout(250); // dnd-kit attaches its arrow-key listener a tick after the pick-up: a human is never that fast
   await page.keyboard.press("ArrowRight");
   await expect(page.locator("#DndLiveRegion-0, [id^='DndLiveRegion']").first()).toContainText(`${new Date(`${wed}T12:00:00Z`).getUTCDate()}`);
   await expect(page.locator("[id^='DndLiveRegion']").first()).toContainText("In progress");

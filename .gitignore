@@ -70,3 +70,6 @@ Thumbs.db
 # Playwright
 apps/web/test-results/
 apps/web/playwright-report/
+
+# local agent worktrees
+.claude/worktrees/
