@@ -320,7 +320,7 @@ class ReviewService:
                     statuses=(TaskStatus.DONE,),
                     completed_from=frm,
                     completed_to=to,
-                    top_level_only=True,
+                    plannable_only=True,
                     limit=5000,
                 )
             )
@@ -328,7 +328,7 @@ class ReviewService:
             sprints = [sp for sp in uow.sprints.find() if start <= sp.end_date <= end]
             sprint_rows = []
             for sp in sprints:
-                tasks = uow.tasks.find(TaskQuery(sprint_id=sp.id, top_level_only=True, limit=1000))
+                tasks = uow.tasks.find(TaskQuery(sprint_id=sp.id, plannable_only=True, limit=1000))
                 committed = [x for x in tasks if x.commitment != "stretch"]
                 sprint_rows.append({
                     "name": sp.name, "goal": sp.goal, "committed": len(committed),

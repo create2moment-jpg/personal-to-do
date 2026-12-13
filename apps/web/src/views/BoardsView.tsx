@@ -2494,6 +2494,7 @@ function CardPicker({ onClose, onPick }: { onClose: () => void; onPick: (refType
         {t.map((x) => (
           <button key={x.id} onClick={() => onPick("task", x.id)}>
             <ListTodo size={13} /> {x.title}
+            {x.kind !== "task" && <span className="faint"> · {x.kind}</span>}
           </button>
         ))}
         {t.length === 0 && <div className="faint">No open tasks match.</div>}

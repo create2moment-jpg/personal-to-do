@@ -44,6 +44,7 @@ class TaskOut(Out):
     scheduled_date: date | None
     recurrence: str | None
     position: float
+    outline_position: float = 0.0  # the order in the roadmap outline (``position`` is the columns')
     created_at: datetime
     updated_at: datetime
     completed_at: datetime | None
@@ -73,7 +74,8 @@ class TaskCreate(BaseModel):
     scheduled_date: PlanDate = None
     recurrence: str | None = None
     kind: TaskKind = TaskKind.TASK
-    position: float | None = None  # where among its siblings (the outline inserts after a row)
+    position: float | None = None  # its place in the Today / Week / Backlog column
+    outline_position: float | None = None  # its place among its siblings in the roadmap outline
 
 
 class TaskUpdate(BaseModel):
@@ -91,6 +93,7 @@ class TaskUpdate(BaseModel):
     due_date: PlanDate = None
     recurrence: str | None = None
     position: float | None = None
+    outline_position: float | None = None
     # Planning fields: sent together with ``due_date`` they change in the same transaction (⌘K "due"
     # and its Undo). They cannot be combined with other fields.
     status: TaskStatus | None = None

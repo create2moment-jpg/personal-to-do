@@ -111,6 +111,9 @@ class Task:
     # changes it, so the next occurrence keeps the rule's cadence and (bi)weekly phase.
     repeat_anchor: date | None = None
     kind: TaskKind = TaskKind.TASK  # roadmap level; a plain task by default
+    # Where it sits among the items under the same parent in the roadmap outline (0: not placed yet,
+    # it goes last). Separate from ``position``, which orders the Today / Week / Backlog columns.
+    outline_position: float = 0.0
     # The kind of the parent, filled in when the task is read (never stored): a task under a story,
     # epic or initiative is planned in its own right, only a task under a task is a subtask.
     parent_kind: TaskKind | None = None

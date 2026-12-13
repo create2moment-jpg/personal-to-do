@@ -64,12 +64,12 @@ class InsightsService:
                     statuses=(TaskStatus.DONE,),
                     completed_from=frm,
                     completed_to=to,
-                    top_level_only=True,
+                    plannable_only=True,
                     limit=10000,
                 )
             )
             planned = uow.tasks.find(
-                TaskQuery(scheduled_from=first, scheduled_to=end, top_level_only=True, limit=10000)
+                TaskQuery(scheduled_from=first, scheduled_to=end, plannable_only=True, limit=10000)
             )
             projects = {p.id: p.name for p in uow.projects.find()}
         ins = self._meetings.insights(first, min(end, today))

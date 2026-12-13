@@ -98,7 +98,8 @@ def compute_rollups(rows: list[TreeRow], today: date) -> dict[str, Rollup]:
     acc: dict[str, Rollup] = {}  # per item: its rollup, plus its own day when it has one
     out: dict[str, Rollup] = {}
     for row in reversed(order):
-        below = kids.get(row.id)
+        # a child cut off at MAX_DEPTH was never walked: this row then counts as a leaf
+        below = [c for c in kids.get(row.id, ()) if c.id in acc]
         if not below:
             acc[row.id] = _leaf(row, today)
             continue

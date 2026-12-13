@@ -31,7 +31,7 @@ export function BacklogView() {
   const [limit, setLimit] = useState(PAGE);
   const needle = useDebounced(filter.trim());
   // Filtering, sorting and paging happen on the server, so every backlog task is reachable.
-  const where = { status: "backlog" as const, top_level: true, project_id: project || undefined, q: needle || undefined };
+  const where = { status: "backlog" as const, plannable: true, project_id: project || undefined, q: needle || undefined };
   const { data: tasks = [], isLoading } = useTasks({ ...where, order: sort, limit });
   const { data: total = tasks.length } = useTaskCount(where);
   const move = useMoveTask(isoDay());
@@ -354,7 +354,7 @@ export function UpcomingView() {
   const dueOnly = (day: string, data: Today | undefined): Task[] => {
     if (!data) return [];
     const listed = new Set(data.tasks.map((t) => t.id));
-    return [...data.due_today_unscheduled, ...(data.due_elsewhere ?? [])].filter((t) => t.due_date === day && !isSubtask(t) && !listed.has(t.id));
+    return [...data.due_today_unscheduled, ...(data.due_elsewhere ?? [])].filter((t) => t.due_date === day && t.kind === "task" && !isSubtask(t) && !listed.has(t.id));
   };
   const allEmpty = results.every((r, i) => r.data && r.data.tasks.length === 0 && dueOnly(days[i]!, r.data).length === 0);
 

@@ -27,6 +27,7 @@ class TaskFilters:
         project_id: str | None = None,
         parent_id: str | None = None,
         top_level: bool = False,
+        plannable: bool = False,
         kind: list[TaskKind] = Query(default=[]),  # noqa: B008
         tag: str | None = None,
         q: str | None = None,
@@ -38,6 +39,7 @@ class TaskFilters:
         self.project_id = project_id
         self.parent_id = parent_id
         self.top_level = top_level
+        self.plannable = plannable
         self.kinds = tuple(kind)
         self.tag = tag
         self.q = q
@@ -51,6 +53,7 @@ class TaskFilters:
             project_id=self.project_id,
             parent_id=self.parent_id,
             top_level_only=self.top_level,
+            plannable_only=self.plannable,
             kinds=self.kinds,
             tag=self.tag,
             text=self.q,
@@ -113,9 +116,13 @@ def create_task(body: TaskCreate, c: ContainerDep) -> TaskOut:
     data["priority"] = Priority(data["priority"])
     if data.get("position") is None:
         data.pop("position", None)  # the server puts it last
+    if data.get("outline_position") is None:
+        data.pop("outline_position", None)
+    parent = c.tasks.get(body.parent_id) if body.parent_id else None
+    is_step = parent is not None and parent.kind == TaskKind.TASK  # a step of another task
     if (
         "estimate_minutes" not in body.model_fields_set
-        and not body.parent_id
+        and not is_step
         and body.kind == TaskKind.TASK
     ):
         # made in the app without an estimate: the workspace default (explicit null = none)
@@ -138,7 +145,7 @@ class DefaultEstimateBody(BaseModel):
 def _unestimated(c: ContainerDep) -> list[Any]:
     """Open top-level tasks with no estimate; subtasks and parents of subtasks are left alone."""
     everything = c.tasks.find(TaskQuery(limit=5000))
-    parents = {t.parent_id for t in everything if t.parent_id}
+    parents = {t.parent_id for t in everything if t.is_subtask}
     open_states = (
         TaskStatus.BACKLOG,
         TaskStatus.PLANNED,
@@ -150,7 +157,7 @@ def _unestimated(c: ContainerDep) -> list[Any]:
         for t in everything
         if t.status in open_states
         and t.kind == TaskKind.TASK
-        and not t.parent_id
+        and not t.is_subtask
         and t.id not in parents
         and not t.estimate_minutes
     ]

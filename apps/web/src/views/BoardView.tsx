@@ -65,7 +65,7 @@ export function BoardView() {
     d.setHours(0, 0, 0, 0);
     return new Date(d.getTime() - doneDays * 86_400_000).toISOString();
   }, [doneDays]);
-  const base = { top_level: true, project_id: project || undefined, q: needle || undefined };
+  const base = { plannable: true, project_id: project || undefined, q: needle || undefined };
   const spec: Record<TaskStatus, Parameters<typeof useTasks>[0]> = {
     backlog: { ...base, status: "backlog", order: "priority", limit: LOAD },
     planned: { ...base, status: "planned", limit: LOAD },

@@ -61,7 +61,7 @@ _TASK_COLS = (
     "id, title, description, notes, status, priority, estimate_minutes, actual_minutes, "
     "project_id, area, parent_id, tags, due_date, scheduled_date, recurrence, position, "
     "created_at, updated_at, completed_at, sprint_id, commitment, goal_id, deleted_at, "
-    "timebox_start, repeat_anchor, kind"
+    "timebox_start, repeat_anchor, kind, outline_position"
 )
 
 
@@ -70,7 +70,7 @@ _TASK_SELECT = (
     "id, title, description, notes, status, priority, estimate_minutes, actual_minutes, "
     "project_id, area, parent_id, tags, due_date, scheduled_date, recurrence, position, "
     "created_at, updated_at, completed_at, sprint_id, commitment, goal_id, deleted_at, "
-    "timebox_start, repeat_anchor, kind, "
+    "timebox_start, repeat_anchor, kind, outline_position, "
     "(SELECT p.kind FROM tasks p WHERE p.id = tasks.parent_id) AS parent_kind"
 )
 
@@ -82,7 +82,7 @@ def _task_row(t: Task) -> tuple[Any, ...]:
         json.dumps(t.tags), _ds(t.due_date), _ds(t.scheduled_date), t.recurrence,
         t.position, _ts(t.created_at), _ts(t.updated_at), _ts(t.completed_at),
         t.sprint_id, t.commitment, t.goal_id, _ts(t.deleted_at), t.timebox_start,
-        _ds(t.repeat_anchor), t.kind.value,
+        _ds(t.repeat_anchor), t.kind.value, t.outline_position,
     )  # fmt: skip
 
 
@@ -117,6 +117,7 @@ def _task_from(row: sqlite3.Row) -> Task:
         timebox_start=row["timebox_start"],
         repeat_anchor=_d(row["repeat_anchor"]),
         kind=TaskKind(row["kind"]),
+        outline_position=row["outline_position"],
         parent_kind=TaskKind(row["parent_kind"]) if row["parent_kind"] else None,
     )
 
@@ -126,6 +127,8 @@ class SqliteTaskRepository:
         self._c = conn
 
     def add(self, task: Task) -> None:
+        if task.outline_position <= 0:  # not placed: last among its siblings
+            task.outline_position = self.max_outline_position(task.parent_id) + 1
         placeholders = ",".join("?" * len(_TASK_COLS.split(",")))  # derived, never hard-coded
         self._c.execute(
             f"INSERT INTO tasks ({_TASK_COLS}) VALUES ({placeholders})", _task_row(task)
@@ -170,10 +173,12 @@ class SqliteTaskRepository:
         if query.parent_id is not None:
             where.append("parent_id = ?")
             args.append(query.parent_id)
-        elif query.top_level_only:
-            # not a step of another task: loose, or filed under an initiative, epic or story; and
-            # those containers are only planned when they are scheduled directly
-            where.append(f"{NOT_A_SUBTASK} AND (kind = 'task' OR scheduled_date IS NOT NULL)")
+        elif query.top_level_only or query.plannable_only:
+            # not a step of another task: loose, or filed under an initiative, epic or story
+            where.append(NOT_A_SUBTASK)
+        if query.plannable_only:
+            # an initiative, epic or story is only planned when it is scheduled directly
+            where.append("(kind = 'task' OR scheduled_date IS NOT NULL)")
         where.append("deleted_at IS NOT NULL" if query.trashed else "deleted_at IS NULL")
         if query.goal_id is not None:
             where.append("goal_id = ?")
@@ -264,7 +269,7 @@ class SqliteTaskRepository:
         """Every live task, lightly: what the roadmap rollups and trails need (one query)."""
         rows = self._c.execute(
             "SELECT id, parent_id, kind, title, status, estimate_minutes, scheduled_date,"
-            " due_date FROM tasks WHERE deleted_at IS NULL ORDER BY position, created_at"
+            " due_date FROM tasks WHERE deleted_at IS NULL ORDER BY outline_position, created_at"
         )
         return [
             TreeRow(r[0], r[1], TaskKind(r[2]), r[3], TaskStatus(r[4]), r[5], _d(r[6]), _d(r[7]))
@@ -311,6 +316,31 @@ class SqliteTaskRepository:
             "DELETE FROM task_dependencies WHERE task_id = ? AND depends_on = ?",
             (task_id, depends_on),
         )
+
+    def max_outline_position(self, parent_id: str | None) -> float:
+        row = self._c.execute(
+            "SELECT max(outline_position) FROM tasks WHERE parent_id IS ?", (parent_id,)
+        ).fetchone()
+        return float(row[0] or 0)
+
+    def descendant_ids(
+        self, task_id: str, *, trashed: bool = False, stamp: datetime | None = None
+    ) -> list[str]:
+        """Every item below this one, however deep and however many (no paging cap). ``trashed``:
+        walk the trash instead of the live tree; ``stamp``: only what was deleted at that instant."""
+        cond = "deleted_at IS NOT NULL" if trashed else "deleted_at IS NULL"
+        args: list[Any] = []
+        if trashed and stamp is not None:
+            cond += " AND deleted_at = ?"
+            args.append(_ts(stamp))
+        rows = self._c.execute(
+            "WITH RECURSIVE d(id) AS ("
+            f" SELECT id FROM tasks WHERE parent_id = ? AND {cond}"
+            f" UNION SELECT t.id FROM tasks t JOIN d ON t.parent_id = d.id WHERE t.{cond}"
+            ") SELECT id FROM d",
+            (task_id, *args, *args),
+        ).fetchall()
+        return [r[0] for r in rows]
 
     def max_position(self, status: TaskStatus, day: date | None) -> float:
         row = self._c.execute(

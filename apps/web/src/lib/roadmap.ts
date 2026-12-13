@@ -54,7 +54,7 @@ export interface RNode {
   rollup?: Rollup;
 }
 
-const bySiblingOrder = (a: Task, b: Task) => a.position - b.position || a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id);
+const bySiblingOrder = (a: Task, b: Task) => a.outline_position - b.outline_position || a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id);
 
 /**
  * The outline's forest: an item is a root when its parent is not among the items. Children are in
@@ -223,7 +223,21 @@ export interface MovePlan {
   id: string;
   parent_id: string | null;
   kind: TaskKind;
-  position: number;
+  /** The place among the new siblings in the outline (never the column `position`). */
+  outline_position: number;
+}
+
+/**
+ * Would the item's own children still fit under it once it is `kind`? The server refuses a change of
+ * kind that leaves a child where it cannot sit (an epic holding stories cannot become a story), so a
+ * move that needs one is not offered.
+ */
+export const childrenFit = (node: RNode, kind: TaskKind): boolean => node.children.every((c) => canNest(c.task.kind, kind));
+
+/** Why a plan cannot be done, checked against the item with ALL its children (a filtered view hides some), or null. */
+export function planProblem(plan: MovePlan, full: RNode | undefined): string | null {
+  const bad = full?.children.find((c) => !canNest(c.task.kind, plan.kind));
+  return bad ? `This would make it ${KIND_META[plan.kind].label.toLowerCase()}, but it holds ${KIND_META[bad.task.kind].label.toLowerCase()} “${bad.task.title}”: move that first.` : null;
 }
 
 /** A position between two neighbours (either may be missing: the end or the start of the list). */
@@ -239,7 +253,7 @@ const siblingsOf = (parent: RNode | null, roots: RNode[]): RNode[] => (parent ? 
 /** The position that puts an item at the end of `parent`'s children (null: the top level). */
 export function lastPosition(parent: RNode | null, roots: RNode[], skipId?: string): number {
   const sibs = (parent ? parent.children : roots).filter((s) => s.task.id !== skipId);
-  return sibs.length ? Math.max(...sibs.map((s) => s.task.position)) + 1 : 1;
+  return sibs.length ? Math.max(...sibs.map((s) => s.task.outline_position)) + 1 : 1;
 }
 
 /** Tab: become the last child of the sibling above (its kind adjusted when it would not fit). null: nothing above to go under. */
@@ -252,7 +266,8 @@ export function indentPlan(id: string, roots: RNode[]): MovePlan | null {
   const i = sibs.findIndex((s) => s.task.id === id);
   const above = i > 0 ? sibs[i - 1] : undefined;
   if (!above) return null;
-  return { id, parent_id: above.task.id, kind: kindUnder(node.task.kind, above.task.kind), position: lastPosition(above, roots, id) };
+  const kind = kindUnder(node.task.kind, above.task.kind);
+  return childrenFit(node, kind) ? { id, parent_id: above.task.id, kind, outline_position: lastPosition(above, roots, id) } : null;
 }
 
 /** Shift+Tab: become the sibling right after the parent. null: already at the top level. */
@@ -265,7 +280,8 @@ export function outdentPlan(id: string, roots: RNode[]): MovePlan | null {
   const sibs = siblingsOf(grand, roots);
   const at = sibs.findIndex((s) => s.task.id === parent.task.id);
   const next = sibs[at + 1];
-  return { id, parent_id: grand ? grand.task.id : null, kind: kindUnder(node.task.kind, grand ? grand.task.kind : null), position: between(parent.task.position, next ? next.task.position : null) };
+  const kind = kindUnder(node.task.kind, grand ? grand.task.kind : null);
+  return childrenFit(node, kind) ? { id, parent_id: grand ? grand.task.id : null, kind, outline_position: between(parent.task.outline_position, next ? next.task.outline_position : null) } : null;
 }
 
 /** Alt+Up / Alt+Down: swap places with the neighbouring sibling. null: already first or last. */
@@ -278,8 +294,8 @@ export function reorderPlan(id: string, roots: RNode[], dir: -1 | 1): MovePlan |
   const i = sibs.findIndex((s) => s.task.id === id);
   const j = i + dir;
   if (j < 0 || j >= sibs.length) return null;
-  const position = dir < 0 ? between(sibs[j - 1]?.task.position ?? null, sibs[j]!.task.position) : between(sibs[j]!.task.position, sibs[j + 1]?.task.position ?? null);
-  return { id, parent_id: parent ? parent.task.id : null, kind: node.task.kind, position };
+  const outline_position = dir < 0 ? between(sibs[j - 1]?.task.outline_position ?? null, sibs[j]!.task.outline_position) : between(sibs[j]!.task.outline_position, sibs[j + 1]?.task.outline_position ?? null);
+  return { id, parent_id: parent ? parent.task.id : null, kind: node.task.kind, outline_position };
 }
 
 export type DropZone = "before" | "inside" | "after";
@@ -293,20 +309,24 @@ export function dropPlan(id: string, targetId: string, zone: DropZone, roots: RN
   const node = byId.get(id);
   const target = byId.get(targetId);
   if (!node || !target || isWithin(node, targetId)) return null;
-  if (zone === "inside") return { id, parent_id: targetId, kind: kindUnder(node.task.kind, target.task.kind), position: lastPosition(target, roots, id) };
+  if (zone === "inside") {
+    const kind = kindUnder(node.task.kind, target.task.kind);
+    return childrenFit(node, kind) ? { id, parent_id: targetId, kind, outline_position: lastPosition(target, roots, id) } : null;
+  }
   const parent = parentOf.get(targetId) ?? null;
   const sibs = siblingsOf(parent, roots).filter((s) => s.task.id !== id);
   const at = sibs.findIndex((s) => s.task.id === targetId);
-  const position = zone === "before" ? between(sibs[at - 1]?.task.position ?? null, target.task.position) : between(target.task.position, sibs[at + 1]?.task.position ?? null);
-  return { id, parent_id: parent ? parent.task.id : null, kind: kindUnder(node.task.kind, parent ? parent.task.kind : null), position };
+  const outline_position = zone === "before" ? between(sibs[at - 1]?.task.outline_position ?? null, target.task.outline_position) : between(target.task.outline_position, sibs[at + 1]?.task.outline_position ?? null);
+  const kind = kindUnder(node.task.kind, parent ? parent.task.kind : null);
+  return childrenFit(node, kind) ? { id, parent_id: parent ? parent.task.id : null, kind, outline_position } : null;
 }
 
 /** Does this plan change anything (so a no-op drop makes no request and no Undo)? */
-export const isNoOp = (plan: MovePlan, t: Task): boolean => plan.parent_id === t.parent_id && plan.kind === t.kind && Math.abs(plan.position - t.position) < 1e-9;
+export const isNoOp = (plan: MovePlan, t: Task): boolean => plan.parent_id === t.parent_id && plan.kind === t.kind && Math.abs(plan.outline_position - t.outline_position) < 1e-9;
 
 /** The fields PATCH needs for a plan (only what changes). */
 export function planChanges(plan: MovePlan, t: Task): Partial<Task> {
-  const c: Partial<Task> = { position: plan.position };
+  const c: Partial<Task> = { outline_position: plan.outline_position };
   if (plan.parent_id !== t.parent_id) c.parent_id = plan.parent_id;
   if (plan.kind !== t.kind) c.kind = plan.kind;
   return c;

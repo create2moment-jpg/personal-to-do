@@ -5,7 +5,7 @@ import { expect, type Locator, type Page, test } from "@playwright/test";
 test.use({ serviceWorkers: "block" });
 
 const uid = () => Math.random().toString(36).slice(2, 8);
-type T = { id: string; title: string; kind: string; parent_id: string | null; status: string; parent_kind: string | null; position: number };
+type T = { id: string; title: string; kind: string; parent_id: string | null; status: string; parent_kind: string | null; position: number; outline_position: number };
 
 async function make(page: Page, title: string, kind: string, parent?: string, extra: Record<string, unknown> = {}): Promise<T> {
   const r = await page.request.post("/api/tasks", { data: { title, kind, ...(parent ? { parent_id: parent } : {}), ...extra } });
@@ -99,7 +99,7 @@ test("make an initiative, an epic, a story and a task inline", async ({ page }) 
   const [i, e, s, t1, t2] = await Promise.all([`I-${id} Launch`, `E-${id} Checkout`, `S-${id} Payments`, `T-${id} Wire the form`, `T-${id} Test the form`].map((n) => byTitle(page, n)));
   expect([i!.kind, e!.kind, s!.kind, t1!.kind]).toEqual(["initiative", "epic", "story", "task"]);
   expect([e!.parent_id, s!.parent_id, t1!.parent_id, t2!.parent_id]).toEqual([i!.id, e!.id, s!.id, s!.id]);
-  expect(t1!.position).toBeLessThan(t2!.position); // the second one went after the first
+  expect(t1!.outline_position).toBeLessThan(t2!.outline_position); // the second one went after the first
   await expect(row(page, s!.id).locator(".rm-count")).toHaveText("0 / 2");
 });
 
@@ -132,19 +132,20 @@ test("Tab and Shift+Tab in the add box move the new row one level in or out", as
 test("Tab and Shift+Tab on a row indent and outdent it, fixing the level", async ({ page }) => {
   const id = uid();
   const ini = await make(page, `I-${id}`, "initiative");
-  const a = await make(page, `A-${id}`, "epic", ini.id, { position: 1 });
-  const b = await make(page, `B-${id}`, "epic", ini.id, { position: 2 });
+  const a = await make(page, `A-${id}`, "epic", ini.id, { outline_position: 1 });
+  const b = await make(page, `B-${id}`, "epic", ini.id, { outline_position: 2 });
   await openRoadmap(page);
   await row(page, b.id).focus();
   await page.keyboard.press("Tab"); // under A: an epic cannot sit under an epic, so it becomes a story
   await expect.poll(async () => (await get(page, b.id)).parent_id).toBe(a.id);
   expect((await get(page, b.id)).kind).toBe("story");
+  await expect(row(page, b.id)).toHaveAttribute("data-depth", "2"); // the outline has caught up: Shift+Tab works from the new tree
   await expect(row(page, b.id)).toBeFocused();
   await page.keyboard.press("Shift+Tab");
   await expect.poll(async () => (await get(page, b.id)).parent_id).toBe(ini.id);
   await expect(async () => {
     await page.keyboard.press("Alt+ArrowUp"); // and up past A (retried until the list has caught up with the move)
-    expect((await get(page, b.id)).position).toBeLessThan((await get(page, a.id)).position);
+    expect((await get(page, b.id)).outline_position).toBeLessThan((await get(page, a.id)).outline_position);
   }).toPass();
 });
 
@@ -169,9 +170,9 @@ test("the progress rolls up and follows a task being completed", async ({ page }
 test("dragging re-files an item, and Undo puts it back", async ({ page }) => {
   const id = uid();
   const ini = await make(page, `I-${id}`, "initiative");
-  const a = await make(page, `A-${id}`, "epic", ini.id, { position: 1 });
-  const b = await make(page, `B-${id}`, "epic", ini.id, { position: 2 });
-  const s = await make(page, `S-${id}`, "story", a.id, { position: 1 });
+  const a = await make(page, `A-${id}`, "epic", ini.id, { outline_position: 1 });
+  const b = await make(page, `B-${id}`, "epic", ini.id, { outline_position: 2 });
+  const s = await make(page, `S-${id}`, "story", a.id, { outline_position: 1 });
   await openRoadmap(page);
   await dragTo(page, row(page, s.id), row(page, b.id), "inside");
   await expect.poll(async () => (await get(page, s.id)).parent_id).toBe(b.id);
@@ -182,7 +183,7 @@ test("dragging re-files an item, and Undo puts it back", async ({ page }) => {
   await page.waitForTimeout(600);
   // before: an epic dropped above the other one is a sibling in front of it
   await dragTo(page, row(page, b.id), row(page, a.id), "before");
-  await expect.poll(async () => (await get(page, b.id)).position).toBeLessThan((await get(page, a.id)).position);
+  await expect.poll(async () => (await get(page, b.id)).outline_position).toBeLessThan((await get(page, a.id)).outline_position);
   expect((await get(page, b.id)).parent_id).toBe(ini.id);
 });
 
@@ -392,4 +393,43 @@ test("unfiled tasks can be listed and dragged into a story", async ({ page }) =>
   await dragTo(page, row(page, loose.id), row(page, story.id), "inside");
   await expect.poll(async () => (await get(page, loose.id)).parent_id).toBe(story.id);
   await page.getByRole("checkbox", { name: "Unfiled tasks" }).uncheck();
+});
+
+test("the outline keeps its own order: dragging in the columns does not move it, and Alt+Up in the outline does not move the columns", async ({ page }) => {
+  const id = uid();
+  const ini = await make(page, `I-${id}`, "initiative");
+  const a = await make(page, `A-${id}`, "task", ini.id);
+  const b = await make(page, `B-${id}`, "task", ini.id);
+  const c = await make(page, `C-${id}`, "task", ini.id);
+  expect([a, b, c].map((t) => t.outline_position)).toEqual([...[a, b, c].map((t) => t.outline_position)].sort((x, y) => x - y));
+  // the Today / Week / Backlog columns reorder with `position`: put C first there, far from where it sits in the outline
+  const moved = await page.request.patch(`/api/tasks/${c.id}`, { data: { position: -500 } });
+  expect(moved.ok()).toBeTruthy();
+  expect((await get(page, c.id)).outline_position).toBe(c.outline_position);
+  await openRoadmap(page);
+  const order = () => page.locator(".rm-row").evaluateAll((els, ids) => els.map((e) => e.getAttribute("data-row-id")).filter((x) => ids.includes(x ?? "")), [ini.id, a.id, b.id, c.id]);
+  expect(await order()).toEqual([ini.id, a.id, b.id, c.id]);
+  // reordering in the outline changes the outline position only
+  const colBefore = (await get(page, b.id)).position;
+  await row(page, b.id).focus();
+  await expect(async () => {
+    await page.keyboard.press("Alt+ArrowUp");
+    expect((await get(page, b.id)).outline_position).toBeLessThan((await get(page, a.id)).outline_position);
+  }).toPass();
+  expect((await get(page, b.id)).position).toBe(colBefore);
+  expect((await get(page, c.id)).position).toBe(-500);
+  await expect.poll(order).toEqual([ini.id, b.id, a.id, c.id]);
+});
+
+test("a drop the server would refuse is not offered: an epic holding a story cannot go inside a story", async ({ page }) => {
+  const id = uid();
+  const ini = await make(page, `I-${id}`, "initiative");
+  const holder = await make(page, `H-${id}`, "epic", ini.id);
+  await make(page, `HS-${id}`, "story", holder.id);
+  const other = await make(page, `O-${id}`, "epic", ini.id);
+  const target = await make(page, `OS-${id}`, "story", other.id);
+  await openRoadmap(page);
+  await dragTo(page, row(page, holder.id), row(page, target.id), "inside");
+  expect((await get(page, holder.id)).parent_id).toBe(ini.id);
+  expect((await get(page, holder.id)).kind).toBe("epic");
 });

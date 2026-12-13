@@ -25,6 +25,7 @@ import {
   type MovePlan,
   outdentPlan,
   planChanges,
+  planProblem,
   reorderPlan,
   type RoadmapFilters,
   type RNode,
@@ -91,9 +92,9 @@ export function RoadmapView() {
     const parent = parentId ? index.byId.get(parentId) : null;
     const kind: TaskKind = parent ? childKindOf(parent.task.kind) : "initiative";
     const sibs = parent ? parent.children : roots;
-    const position = sibs.length ? Math.max(...sibs.map((s) => s.task.position)) + 1 : 1;
+    const outline_position = sibs.length ? Math.max(...sibs.map((s) => s.task.outline_position)) + 1 : 1;
     try {
-      const made = await api.createTask({ title, kind, ...(parentId ? { parent_id: parentId } : {}), ...(parent?.task.project_id ? { project_id: parent.task.project_id } : {}), position });
+      const made = await api.createTask({ title, kind, ...(parentId ? { parent_id: parentId } : {}), ...(parent?.task.project_id ? { project_id: parent.task.project_id } : {}), outline_position });
       invalidateTasks(qc);
       return made;
     } catch (e) {
@@ -106,7 +107,9 @@ export function RoadmapView() {
   const applyPlan = async (plan: MovePlan, what: string) => {
     const t = index.byId.get(plan.id)?.task;
     if (!t || isNoOp(plan, t)) return;
-    const before = { parent_id: t.parent_id, kind: t.kind, position: t.position };
+    const problem = planProblem(plan, index.byId.get(plan.id));
+    if (problem) return void toast.error(problem);
+    const before = { parent_id: t.parent_id, kind: t.kind, outline_position: t.outline_position };
     try {
       await api.updateTask(plan.id, planChanges(plan, t));
       invalidateTasks(qc);
@@ -234,7 +237,7 @@ export function RoadmapView() {
     const y = start.clientY + e.delta.y;
     const rel = (y - over.rect.top) / Math.max(1, over.rect.height);
     const zone = rel < 0.28 ? "before" : rel > 0.72 ? "after" : "inside";
-    return { id: String(over.id), zone, ok: dropPlan(String(e.active.id), String(over.id), zone, planTree) !== null };
+    return { id: String(over.id), zone, ok: (() => { const p = dropPlan(String(e.active.id), String(over.id), zone, planTree); return p !== null && planProblem(p, index.byId.get(p.id)) === null; })() };
   };
   const onDragEnd = (e: DragEndEvent) => {
     const h = hint;

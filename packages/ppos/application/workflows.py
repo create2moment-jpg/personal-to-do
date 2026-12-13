@@ -326,7 +326,12 @@ class WorkflowService:
                 else "",
             )
         for t in self._tasks.find(
-            TaskQuery(statuses=(TaskStatus.BACKLOG,), unscheduled_only=True, limit=500)
+            TaskQuery(
+                statuses=(TaskStatus.BACKLOG,),
+                unscheduled_only=True,
+                plannable_only=True,
+                limit=500,
+            )
         ):
             if t.due_date is not None and t.due_date <= sunday:
                 pool.setdefault(t.id, (t, f"due {_fmt_day(t.due_date)}"))

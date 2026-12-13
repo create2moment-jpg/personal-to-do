@@ -37,7 +37,7 @@ from ppos.domain.documents import DocStatus
 from ppos.domain.grounding import Sentence
 from ppos.domain.meetings import Attendance, Meeting, MeetingSeries
 from ppos.domain.reviews import period_label
-from ppos.domain.tasks import TaskStatus
+from ppos.domain.tasks import TaskKind, TaskStatus
 from ppos.shared.clock import Clock
 from ppos.shared.errors import ValidationError
 
@@ -734,7 +734,12 @@ class AssistantService:
                 tasks += [
                     t
                     for t in uow.tasks.find(
-                        TaskQuery(statuses=(TaskStatus.BACKLOG,), unscheduled_only=True, limit=500)
+                        TaskQuery(
+                            statuses=(TaskStatus.BACKLOG,),
+                            unscheduled_only=True,
+                            plannable_only=True,
+                            limit=500,
+                        )
                     )
                     if t.due_date is not None and t.due_date < today
                 ]
@@ -994,7 +999,12 @@ class AssistantService:
         view = self._days.today_view(day)
         tz = self._tz()
         open_today = [t for t in view.tasks if not t.is_subtask and t.status != TaskStatus.DONE]
-        candidates = {t.id: t for t in [*open_today, *view.overdue, *view.due_today_unscheduled]}
+        # only tasks get a time slot: an initiative, epic or story is not a block of work
+        candidates = {
+            t.id: t
+            for t in [*open_today, *view.overdue, *view.due_today_unscheduled]
+            if t.kind == TaskKind.TASK
+        }
         if not candidates:
             raise ValidationError("nothing open for this day — plan some tasks first")
         lines = []

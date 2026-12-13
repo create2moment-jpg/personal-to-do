@@ -37,7 +37,9 @@ class TaskQuery:
     unscheduled_only: bool = False
     project_id: str | None = None
     parent_id: str | None = None
-    top_level_only: bool = False
+    top_level_only: bool = False  # not a step of another task (containers included)
+    # what can be planned: top level, and a container only when it is scheduled directly
+    plannable_only: bool = False
     kinds: tuple[TaskKind, ...] = ()
     tag: str | None = None
     sprint_id: str | None = None
@@ -95,6 +97,10 @@ class TaskRepository(Protocol):
     def add_dependency(self, task_id: str, depends_on: str) -> None: ...
     def remove_dependency(self, task_id: str, depends_on: str) -> None: ...
     def max_position(self, status: TaskStatus, day: date | None) -> float: ...
+    def max_outline_position(self, parent_id: str | None) -> float: ...
+    def descendant_ids(
+        self, task_id: str, *, trashed: bool = False, stamp: datetime | None = None
+    ) -> list[str]: ...
 
 
 class ProjectRepository(Protocol):

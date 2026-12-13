@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyFilters, buildTree, canNest, childKindOf, derivedStatus, dropPlan, flatten, indentPlan, isExpanded, isFinished, kindUnder, NO_FILTERS, outdentPlan, planChanges, progressText, reorderPlan, trailChip, type Expansion } from "./roadmap";
+import { applyFilters, buildTree, canNest, childrenFit, childKindOf, derivedStatus, dropPlan, flatten, indentPlan, isExpanded, isFinished, kindUnder, NO_FILTERS, outdentPlan, planChanges, planProblem, progressText, reorderPlan, trailChip, type Expansion } from "./roadmap";
 import type { Rollup, Task, TaskKind } from "./types";
 
 let n = 0;
@@ -12,7 +12,8 @@ function t(title: string, kind: TaskKind, parent: string | null, extra: Partial<
     parent_id: parent,
     parent_kind: null,
     status: "backlog",
-    position: n,
+    position: 1000 - n, // the columns' order: deliberately the reverse, the outline must not use it
+    outline_position: n,
     created_at: `2026-01-01T00:00:${String(n).padStart(2, "0")}Z`,
     tags: [],
     project_id: null,
@@ -117,8 +118,9 @@ describe("filters", () => {
 describe("indent, outdent, reorder and drop", () => {
   const roots = () => buildTree(items());
   it("indent files an item under the one above and fixes its kind", () => {
-    const p = indentPlan("prod", roots())!;
-    expect(p).toMatchObject({ id: "prod", parent_id: "quality", kind: "story" }); // epic under epic: a story
+    const emptyEpic = [t("Ship", "initiative", null), t("Quality", "epic", "ship"), t("Prod", "epic", "ship")];
+    expect(indentPlan("prod", buildTree(emptyEpic))).toMatchObject({ id: "prod", parent_id: "quality", kind: "story" }); // epic under epic: a story
+    expect(indentPlan("prod", roots())).toBeNull(); // ...but not when its own story would then sit under a story
     expect(indentPlan("quality", roots())).toBeNull(); // first child: nothing above
     expect(indentPlan("write-up", roots())).toMatchObject({ parent_id: "run-evals", kind: "task" });
     expect(indentPlan("loose", roots())).toMatchObject({ parent_id: "ship", kind: "task" });
@@ -136,20 +138,20 @@ describe("indent, outdent, reorder and drop", () => {
     const r = roots();
     const p = outdentPlan("quality", r)!;
     expect(p.parent_id).toBeNull();
-    const ship = r[0]!.task.position;
-    const loose = r[1]!.task.position;
-    expect(p.position).toBeGreaterThan(ship);
-    expect(p.position).toBeLessThan(loose);
+    const ship = r[0]!.task.outline_position;
+    const loose = r[1]!.task.outline_position;
+    expect(p.outline_position).toBeGreaterThan(ship);
+    expect(p.outline_position).toBeLessThan(loose);
     expect(p.kind).toBe("epic"); // an epic may stay at the top level (advisory)
   });
   it("reorders among siblings", () => {
     const r = roots();
     const down = reorderPlan("quality", r, 1)!;
-    expect(down.position).toBeGreaterThan(r[0]!.children[1]!.task.position);
+    expect(down.outline_position).toBeGreaterThan(r[0]!.children[1]!.task.outline_position);
     expect(reorderPlan("quality", r, -1)).toBeNull();
     expect(reorderPlan("prod", r, 1)).toBeNull();
     const up = reorderPlan("prod", r, -1)!;
-    expect(up.position).toBeLessThan(r[0]!.children[0]!.task.position);
+    expect(up.outline_position).toBeLessThan(r[0]!.children[0]!.task.outline_position);
   });
   it("drops inside, before and after, never into itself", () => {
     const r = roots();
@@ -160,16 +162,39 @@ describe("indent, outdent, reorder and drop", () => {
     expect(dropPlan("infra", "quality", "inside", r)).toMatchObject({ parent_id: "quality", kind: "story" });
     const before = dropPlan("infra", "bench", "before", r)!;
     expect(before.parent_id).toBe("quality");
-    expect(before.position).toBeLessThan(r[0]!.children[0]!.children[0]!.task.position);
+    expect(before.outline_position).toBeLessThan(r[0]!.children[0]!.children[0]!.task.outline_position);
     const after = dropPlan("infra", "quality", "after", r)!;
     expect(after.parent_id).toBe("ship");
     expect(after.kind).toBe("story"); // fits under an initiative: kept
   });
+  it("never offers a move the server would refuse: the children must fit the new kind", () => {
+    const r = roots();
+    // an epic holding a story cannot be filed in a story (it would become a task under which a story cannot sit)
+    expect(dropPlan("quality", "infra", "inside", r)).toBeNull();
+    // an initiative holding epics cannot become anything else
+    expect(dropPlan("ship", "loose", "inside", r)).toBeNull();
+    expect(indentPlan("prod", r)).toBeNull(); // Tab would make this epic a story, and its own story cannot sit under one
+    expect(dropPlan("loose", "infra", "inside", r)).not.toBeNull(); // a task has no such problem
+    // a childless item is free to change kind
+    expect(dropPlan("infra", "bench", "inside", r)).toMatchObject({ kind: "task" });
+    const bench = r[0]!.children[0]!.children[0]!;
+    expect(childrenFit(bench, "story")).toBe(true);
+    expect(childrenFit(r[0]!.children[0]!, "story")).toBe(false);
+    expect(planProblem({ id: "quality", parent_id: "infra", kind: "task", outline_position: 1 }, r[0]!.children[0])).toMatch(/holds story “Bench”/);
+    expect(planProblem({ id: "bench", parent_id: "ship", kind: "story", outline_position: 1 }, bench)).toBeNull();
+  });
+  it("orders siblings by the outline position, not the column position", () => {
+    const first = t("First", "initiative", null, { outline_position: 1, position: 50 });
+    const second = t("Second", "initiative", null, { outline_position: 2, position: 5 });
+    expect(buildTree([second, first]).map((n) => n.task.id)).toEqual(["first", "second"]);
+    const roots2 = buildTree([first, second]);
+    expect(reorderPlan("first", roots2, 1)!.outline_position).toBeGreaterThan(2);
+  });
   it("sends only what changes", () => {
     const r = roots();
     const task = r[1]!.task;
-    expect(planChanges({ id: task.id, parent_id: null, kind: "task", position: 9 }, task)).toEqual({ position: 9 });
-    expect(planChanges({ id: task.id, parent_id: "x", kind: "story", position: 9 }, task)).toEqual({ position: 9, parent_id: "x", kind: "story" });
+    expect(planChanges({ id: task.id, parent_id: null, kind: "task", outline_position: 9 }, task)).toEqual({ outline_position: 9 });
+    expect(planChanges({ id: task.id, parent_id: "x", kind: "story", outline_position: 9 }, task)).toEqual({ outline_position: 9, parent_id: "x", kind: "story" });
   });
 });
 

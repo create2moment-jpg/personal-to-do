@@ -272,7 +272,7 @@ function BacklogPicker({ open, sprint, onClose, onAdded }: { open: boolean; spri
   const [q, setQ] = useState("");
   const needle = useDebounced(q.trim());
   // open work only, searched on the server so older tasks are reachable too
-  const where = { status: ["backlog", "planned", "in_progress", "blocked"] as TaskStatus[], top_level: true, q: needle || undefined };
+  const where = { status: ["backlog", "planned", "in_progress", "blocked"] as TaskStatus[], plannable: true, q: needle || undefined };
   const { data: found = [] } = useTasks({ ...where, order: "priority", limit: 200 });
   const { data: total = found.length } = useTaskCount(where);
   const candidates = found.filter((t) => t.sprint_id !== sprint.id);

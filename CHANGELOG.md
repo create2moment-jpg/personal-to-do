@@ -13,7 +13,7 @@ migrations (`ppos migrate up`); a backup is taken first.
   anything may stay at the top level, but nonsense is refused with a plain message (an initiative cannot sit under a task, an
   epic only under an initiative, a story under an epic or an initiative; tasks go under any level, and under tasks as subtasks).
   A task under a story, epic or initiative is planned like any other task (Week, Backlog, Today); only a task under a task is
-  a subtask. Initiatives, epics and stories are not planned in the Week and get no default estimate unless scheduled directly.
+  a subtask. Initiatives, epics and stories are not planned in the Week unless scheduled directly, and get no default estimate.
 - **Roadmap view** (Plan group, `g h`, `#/roadmap`, also in ⌘K): an outline table with kind badges (a colour and icon each), status,
   a progress bar, done / total, estimate, dates, project and priority. Expand or collapse per row, or "Expand to" Initiatives,
   Epics, Stories or All (remembered). Columns can be hidden and resized (drag, or arrow keys on the handle). Inline add
@@ -30,6 +30,19 @@ migrations (`ppos migrate up`); a backup is taken first.
   Week cards and Backlog rows show a small "Epic › Story" chip when the task has such an ancestor.
 - **Import:** tasks in a `ppos-import` file may set the optional `kind` (files without it stay valid and become tasks).
 - Demo data has one initiative with two epics, four stories and the demo tasks attached.
+- **Review fixes.**
+  - Initiatives, epics and stories with a deadline no longer show up as work to plan: not in Today's "due" lists or reminders,
+    Upcoming, "Plan my week", the assistant's day plan, or a sprint (adding one to a sprint is refused with a plain message).
+  - The outline has its own order. Migration `0038_task_outline_position` (reversible) adds `outline_position`, filled from the
+    order items already had; dragging cards in Today / Week / Backlog no longer reshuffles the Roadmap, and re-ordering the
+    Roadmap no longer moves cards in the columns.
+  - A task under a story, epic or initiative gets the default estimate (only a step of a task does not); a repeating task keeps
+    its story, epic or initiative in the next occurrence; the Parent field is hidden for an initiative (it has none); a drag or
+    Tab that the server would refuse (an epic holding stories made a story) is not offered.
+  - Unscheduled initiatives, epics and stories are found by ⌘K, the dependency search, the board card picker, a project's task
+    list and the search-by-meaning index; goal task lists show tasks only, like the goal's progress.
+  - Deleting, restoring and purging cover every item below, however many (it used to stop at 500 children), and restoring an
+    item inside a deleted epic brings back everything that was deleted with it. A very deep tree no longer breaks the rollups.
 
 ### Added: Week "Lanes" layout, adjustable sizes, and a sectioned Settings screen
 

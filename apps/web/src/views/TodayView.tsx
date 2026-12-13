@@ -85,8 +85,8 @@ export function TodayView({ initialDay }: { initialDay?: string } = {}) {
   });
   const isToday = day === clockDay;
   const { data, isLoading } = useToday(day, true);
-  const { data: backlog = [] } = useTasks({ status: "backlog", top_level: true, order: "priority", limit: 80 });
-  const { data: backlogTotal = backlog.length } = useTaskCount({ status: "backlog", top_level: true });
+  const { data: backlog = [] } = useTasks({ status: "backlog", plannable: true, order: "priority", limit: 80 });
+  const { data: backlogTotal = backlog.length } = useTaskCount({ status: "backlog", plannable: true });
   const { data: settings } = useSettings();
   const { data: everyTask } = useTaskCount({});
   const move = useMoveTask(day);
@@ -103,7 +103,7 @@ export function TodayView({ initialDay }: { initialDay?: string } = {}) {
   );
 
   const columns = useMemo(() => {
-    const dueAll = [...(data?.due_today_unscheduled ?? []), ...(data?.due_elsewhere ?? [])];
+    const dueAll = [...(data?.due_today_unscheduled ?? []), ...(data?.due_elsewhere ?? [])].filter((t) => t.kind === "task"); // an initiative, epic or story is not work to plan
     const surfaced = new Set(dueAll.map((t) => t.id));
     const result: Record<string, Task[]> = {
       backlog: backlog.filter((t) => !surfaced.has(t.id)).sort((a, b) => a.priority - b.priority || a.position - b.position),

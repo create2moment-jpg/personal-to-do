@@ -27,6 +27,8 @@ export interface Task {
   scheduled_date: string | null;
   recurrence: string | null;
   position: number;
+  /** Where it sits among its siblings in the roadmap outline (`position` orders the Today / Week / Backlog columns). */
+  outline_position: number;
   created_at: string;
   updated_at: string;
   completed_at: string | null;

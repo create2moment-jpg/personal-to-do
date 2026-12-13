@@ -11,7 +11,7 @@ from ppos.application.ports import TaskQuery, UnitOfWorkFactory
 from ppos.domain.daily import CapacitySummary, DailyPlan, summarize_capacity
 from ppos.domain.meetings import DayTime, Meeting, MeetingSeries
 from ppos.domain.notes import Note
-from ppos.domain.tasks import Task, TaskStatus
+from ppos.domain.tasks import Task, TaskKind, TaskStatus
 from ppos.shared.clock import Clock
 from ppos.shared.errors import NotFoundError, ValidationError
 
@@ -92,7 +92,12 @@ class DayService:
             due_unscheduled = [
                 t
                 for t in uow.tasks.find(
-                    TaskQuery(statuses=(TaskStatus.BACKLOG,), unscheduled_only=True, limit=500)
+                    TaskQuery(
+                        statuses=(TaskStatus.BACKLOG,),
+                        unscheduled_only=True,
+                        plannable_only=True,
+                        limit=500,
+                    )
                 )
                 if t.due_date is not None and t.due_date <= day
             ]
@@ -104,6 +109,7 @@ class DayService:
                     TaskQuery(
                         statuses=(TaskStatus.BACKLOG, *OPEN_STATUSES),
                         top_level_only=True,
+                        kinds=(TaskKind.TASK,),  # a deadline on an epic is not work to plan
                         due_from=day if day > today else None,
                         due_to=day,
                         limit=200,

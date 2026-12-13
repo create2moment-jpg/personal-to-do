@@ -164,7 +164,10 @@ export interface TaskListParams {
   unscheduled?: boolean;
   project_id?: string;
   parent_id?: string;
+  /** Not a step of another task: containers (initiative, epic, story) included. */
   top_level?: boolean;
+  /** What can be planned: top level, and a container only when it is scheduled directly. */
+  plannable?: boolean;
   kind?: TaskKind | TaskKind[];
   tag?: string;
   /** Search text matched against title and tags on the server; a leading # means tag. */

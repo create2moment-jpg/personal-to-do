@@ -130,12 +130,16 @@ def test_find_by_kind_and_planning_lists_skip_containers(container: Container) -
     assert {x.id for x in t.find(TaskQuery(kinds=(TaskKind.EPIC, TaskKind.STORY)))} == {
         ids["epic"], ids["story"],
     }  # fmt: skip
-    top = {x.id for x in t.find(TaskQuery(top_level_only=True))}
+    plannable = TaskQuery(plannable_only=True)
+    top = {x.id for x in t.find(plannable)}
     assert top == {ids["a"], ids["b"]}  # tasks filed under a story are planned in their own right
+    # "not a step of another task" keeps the containers: search and pickers must find them
+    assert {x.id for x in t.find(TaskQuery(top_level_only=True))} == set(ids.values())
     t.update(ids["epic"], {})  # unchanged
     container.tasks.move(ids["epic"], scheduled_date=TODAY)
-    assert ids["epic"] in {x.id for x in t.find(TaskQuery(top_level_only=True))}  # scheduled
+    assert ids["epic"] in {x.id for x in t.find(plannable)}  # scheduled directly
     step = t.create("Step", parent_id=ids["a"])
+    assert step.id not in {x.id for x in t.find(plannable)}
     assert step.id not in {x.id for x in t.find(TaskQuery(top_level_only=True))}
 
 
@@ -251,7 +255,9 @@ def test_api_create_update_list_and_filter(client: TestClient) -> None:
     ).json()
     task = client.post("/api/tasks", json={"title": "T", "parent_id": story["id"]}).json()
     assert task["kind"] == "task" and task["parent_kind"] == "story"
-    assert task["estimate_minutes"] is None  # a child never gets the default either
+    assert task["estimate_minutes"] == 30  # filed under a story it is still a task to plan
+    step = client.post("/api/tasks", json={"title": "Step", "parent_id": task["id"]}).json()
+    assert step["estimate_minutes"] is None  # a step of a task never gets the default
     loose = client.post("/api/tasks", json={"title": "Loose"}).json()
     assert loose["estimate_minutes"] == 30 and loose["parent_kind"] is None  # the default stays
 

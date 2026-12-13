@@ -19,7 +19,7 @@ from ppos.domain.goals import (
     pace,
     period_of,
 )
-from ppos.domain.tasks import Task
+from ppos.domain.tasks import Task, TaskKind
 from ppos.shared.clock import Clock, new_id
 from ppos.shared.errors import NotFoundError, ValidationError
 
@@ -186,12 +186,18 @@ class GoalService:
 
         with self._uow() as uow:
             self._require(uow, goal_id)
-            direct = uow.tasks.find(TaskQuery(goal_id=goal_id, top_level_only=True, limit=500))
+            # tasks only, like the progress counts: containers do not count as work to finish
+            tasks_only = (TaskKind.TASK,)
+            direct = uow.tasks.find(
+                TaskQuery(goal_id=goal_id, top_level_only=True, kinds=tasks_only, limit=500)
+            )
             projects = [p for g, p in uow.goals.links("goal_projects") if g == goal_id]
             via = [
                 t
                 for p in projects
-                for t in uow.tasks.find(TaskQuery(project_id=p, top_level_only=True, limit=500))
+                for t in uow.tasks.find(
+                    TaskQuery(project_id=p, top_level_only=True, kinds=tasks_only, limit=500)
+                )
                 if t.goal_id != goal_id
             ]
         return direct + via

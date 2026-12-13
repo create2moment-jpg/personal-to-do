@@ -43,6 +43,7 @@ TASK_EDITABLE_FIELDS = frozenset(
         "due_date",
         "recurrence",
         "position",
+        "outline_position",
         "goal_id",
         "kind",
     }
@@ -213,6 +214,10 @@ class TaskService:
                         value = 0
                 elif key == "priority":
                     value = Priority(value)
+                elif key == "outline_position":
+                    if value is None:
+                        raise ValidationError("outline_position needs a number")
+                    value = float(value)
                 elif key == "project_id" and value:
                     _require_project(uow, value)
                 elif key == "goal_id" and value and uow.goals.get(value) is None:
@@ -227,6 +232,9 @@ class TaskService:
             if "parent_id" in changes:
                 parent = uow.tasks.get(task.parent_id) if task.parent_id else None
                 task.parent_kind = parent.kind if parent else None
+                if "outline_position" not in changes and task.parent_id != before["parent_id"]:
+                    # filed under another parent without a place: last among its new siblings
+                    task.outline_position = uow.tasks.max_outline_position(task.parent_id) + 1
             task.updated_at = self._clock.now()
             uow.tasks.update(task)
             uow.audit.record("task", task.id, "update", details=_diff(before, asdict(task)))
@@ -409,6 +417,10 @@ class TaskService:
             area=done.area,
             tags=list(done.tags),
             kind=done.kind,
+            # still filed where it was when that is an initiative, epic or story (a step of another
+            # task is not copied: the checklist belongs to the occurrence that had it)
+            parent_id=done.parent_id if done.parent_kind not in (None, TaskKind.TASK) else None,
+            parent_kind=done.parent_kind if done.parent_kind != TaskKind.TASK else None,
             due_date=done.due_date + shift if done.due_date else None,
             scheduled_date=nxt if scheduled else None,
             recurrence=done.recurrence,
@@ -432,7 +444,7 @@ class TaskService:
         now = self._clock.now()
         with self._uow() as uow:
             task = _require_task(uow, task_id)
-            ids = [task.id, *self._descendants(uow, task.id)]
+            ids = [task.id, *uow.tasks.descendant_ids(task.id)]
             for tid in ids:
                 t = uow.tasks.get(tid)
                 if t is not None and t.deleted_at is None:
@@ -451,7 +463,6 @@ class TaskService:
             task = uow.tasks.get(task_id)
             if task is None or task.deleted_at is None:
                 raise NotFoundError("deleted task", task_id)
-            stamp = task.deleted_at
             chain = [task]
             parent_id = task.parent_id
             while parent_id:  # a subtask needs its parent back too
@@ -460,14 +471,17 @@ class TaskService:
                     break
                 chain.append(parent)
                 parent_id = parent.parent_id
-            subtasks: list[Task] = []
-            stack = [task.id]
-            while stack:  # everything below that went to the trash together with it
-                for t in uow.tasks.find(TaskQuery(parent_id=stack.pop(), trashed=True, limit=5000)):
-                    if t.deleted_at == stamp:
-                        subtasks.append(t)
-                        stack.append(t.id)
-            for t in [*chain, *subtasks]:
+            # everything below the item, and below each ancestor brought back with it, that went to
+            # the trash in the same delete (the same instant); a sibling trashed earlier stays
+            below: dict[str, Task] = {}
+            chain_ids = {c.id for c in chain}
+            for root in chain:
+                for tid in uow.tasks.descendant_ids(root.id, trashed=True, stamp=root.deleted_at):
+                    if tid not in below and tid not in chain_ids:
+                        got = uow.tasks.get(tid)
+                        if got is not None:
+                            below[tid] = got
+            for t in [*chain, *below.values()]:
                 t.deleted_at, t.updated_at = None, now
                 uow.tasks.update(t)
             uow.audit.record("task", task_id, "restore")
@@ -485,14 +499,7 @@ class TaskService:
             task = uow.tasks.get(task_id)
             if task is None or task.deleted_at is None:
                 raise NotFoundError("deleted task", task_id)
-            ids = [task.id]
-            stack = [task.id]
-            while stack:
-                for child in uow.tasks.find(
-                    TaskQuery(parent_id=stack.pop(), trashed=True, limit=5000)
-                ):
-                    ids.append(child.id)
-                    stack.append(child.id)
+            ids = [task.id, *uow.tasks.descendant_ids(task.id, trashed=True)]
             for tid in reversed(ids):
                 uow.tasks.delete(tid)
                 uow.links.delete_for_entity(EntityType.TASK, tid)
@@ -528,16 +535,6 @@ class TaskService:
                 )
             uow.commit()
         return removed
-
-    @staticmethod
-    def _descendants(uow: UnitOfWork, task_id: str) -> list[str]:
-        out: list[str] = []
-        stack = [task_id]
-        while stack:
-            for child in uow.tasks.find(TaskQuery(parent_id=stack.pop(), limit=500)):
-                out.append(child.id)
-                stack.append(child.id)
-        return out
 
     def add_dependency(self, task_id: str, depends_on: str) -> None:
         with self._uow() as uow:

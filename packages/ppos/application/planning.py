@@ -26,7 +26,7 @@ from ppos.domain.planning import (
     monday_of,
 )
 from ppos.domain.repeat import is_short_routine, occurrence_on_or_after
-from ppos.domain.tasks import Task, TaskStatus
+from ppos.domain.tasks import Task, TaskKind, TaskStatus, article
 from ppos.domain.timebox import parse_start
 from ppos.shared.clock import Clock, new_id
 from ppos.shared.errors import ConflictError, NotFoundError, ValidationError
@@ -173,6 +173,11 @@ class SprintService:
                     raise NotFoundError("task", tid)
                 if t.is_subtask:
                     raise ValidationError("add the parent task; subtasks follow it")
+                if t.kind != TaskKind.TASK:
+                    raise ValidationError(
+                        f"{t.title!r} is {article(t.kind)}: a sprint holds tasks, "
+                        "so add the tasks under it instead"
+                    )
                 if t.sprint_id and t.sprint_id != sprint_id:
                     self._record_scope(uow, t.sprint_id, t, "remove", now)
                 if t.sprint_id != sprint_id:
@@ -216,7 +221,7 @@ class SprintService:
         default = self._settings.get().default_task_minutes  # read before locking
         with self._uow() as uow:
             s = self._require(uow, sprint_id)
-            tasks = uow.tasks.find(TaskQuery(sprint_id=sprint_id, top_level_only=True, limit=1000))
+            tasks = uow.tasks.find(TaskQuery(sprint_id=sprint_id, plannable_only=True, limit=1000))
             events = uow.sprints.scope_events(sprint_id)
         committed = [t for t in tasks if t.commitment != Commitment.STRETCH.value]
         stretch = [t for t in tasks if t.commitment == Commitment.STRETCH.value]
@@ -269,7 +274,7 @@ class SprintService:
             if s.status == SprintStatus.COMPLETED:
                 raise ConflictError("sprint already completed")
             for t in uow.tasks.find(
-                TaskQuery(sprint_id=sprint_id, top_level_only=True, limit=1000)
+                TaskQuery(sprint_id=sprint_id, plannable_only=True, limit=1000)
             ):
                 if t.status == TaskStatus.DONE:
                     continue
@@ -446,7 +451,7 @@ class WeekService:
                 TaskQuery(
                     scheduled_from=week_start,
                     scheduled_to=week_end,
-                    top_level_only=True,
+                    plannable_only=True,
                     limit=2000,
                 )
             )
@@ -462,7 +467,7 @@ class WeekService:
                         TaskStatus.IN_PROGRESS,
                         TaskStatus.BLOCKED,
                     ),
-                    top_level_only=True,
+                    plannable_only=True,
                     due_from=week_start,
                     due_to=week_end,
                     limit=500,
@@ -479,7 +484,7 @@ class WeekService:
                 backlog = [
                     t
                     for t in uow.tasks.find(
-                        TaskQuery(sprint_id=sprint.id, top_level_only=True, limit=1000)
+                        TaskQuery(sprint_id=sprint.id, plannable_only=True, limit=1000)
                     )
                     if t.status != TaskStatus.DONE and t.scheduled_date is None
                 ]
@@ -567,7 +572,7 @@ class WeekService:
                         TaskStatus.IN_PROGRESS,
                         TaskStatus.BLOCKED,
                     ),
-                    top_level_only=True,
+                    plannable_only=True,
                     due_from=view.week_start,
                     due_to=min(view.week_start + timedelta(days=6), today),
                     order="due",

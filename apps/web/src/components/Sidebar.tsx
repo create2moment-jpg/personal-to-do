@@ -39,7 +39,7 @@ export function Sidebar({ view, mode, hoverMode, pinned, onTogglePin, counts: sh
   const [over, setOver] = useState<string | null>(null);
   const health = useHealth();
   const today = useToday(isoDay());
-  const backlog = useTaskCount({ status: "backlog", top_level: true }); // the true total, not a page
+  const backlog = useTaskCount({ status: "backlog", plannable: true }); // the true total, not a page
 
   const counts: Partial<Record<ViewId, number>> = {
     today: today.data?.tasks.filter((t) => !isSubtask(t) && t.status !== "done").length,

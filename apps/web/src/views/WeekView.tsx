@@ -77,7 +77,7 @@ export function WeekView({ initialTab = "plan" }: { initialTab?: Tab }) {
   const cardsWide = useMedia(CARDS_FILL);
   const cardsFill = tab === "plan" && prefs.layout === "cards" && cardsWide;
   const [strip, setStrip] = useState<StripKey | null>(null);
-  const { data: backlogTotal = 0 } = useTaskCount({ status: "backlog", top_level: true });
+  const { data: backlogTotal = 0 } = useTaskCount({ status: "backlog", plannable: true });
   const counts = useMemo(() => statusCounts(week?.days ?? [], clockDay, backlogTotal), [week, clockDay, backlogTotal]);
   useEffect(() => setStrip(null), [monday, tab]);
 
@@ -204,11 +204,11 @@ function WeekPlan({ week, today, prefs, setPrefs, focusMode, strip, workdays, la
   // Topics: every list the panel shows (the grid itself comes from the week)
   const [q, setQ] = useState("");
   const dq = useDebounced(q.trim());
-  const { data: backlogAll = [] } = useTasks({ status: "backlog", top_level: true, order: "newest", limit: 60, ...(dq ? { q: dq } : {}) });
-  const { data: backlogTotal = 0 } = useTaskCount({ status: "backlog", top_level: true });
-  const { data: inProgress = [] } = useTasks({ status: "in_progress", top_level: true, order: "due", limit: 100 });
-  const { data: blocked = [] } = useTasks({ status: "blocked", top_level: true, order: "due", limit: 100 });
-  const { data: done = [] } = useTasks({ status: "done", top_level: true, completed_since: zonedInstant(week.week_start, "00:00"), limit: 300 });
+  const { data: backlogAll = [] } = useTasks({ status: "backlog", plannable: true, order: "newest", limit: 60, ...(dq ? { q: dq } : {}) });
+  const { data: backlogTotal = 0 } = useTaskCount({ status: "backlog", plannable: true });
+  const { data: inProgress = [] } = useTasks({ status: "in_progress", plannable: true, order: "due", limit: 100 });
+  const { data: blocked = [] } = useTasks({ status: "blocked", plannable: true, order: "due", limit: 100 });
+  const { data: done = [] } = useTasks({ status: "done", plannable: true, completed_since: zonedInstant(week.week_start, "00:00"), limit: 300 });
   const backlog = useMemo(() => {
     const taken = new Set([...week.sprint_backlog, ...week.days.flatMap((d) => d.tasks)].map((t) => t.id));
     return backlogAll.filter((t) => !taken.has(t.id));

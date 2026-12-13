@@ -206,8 +206,12 @@ function TaskSheetContent({ task, onClose, onOpenTask }: { task: Task; onClose: 
             ))}
           </select>
 
-          <Label icon={ChevronUp} text="Parent" />
-          <ParentPicker task={task} onPick={(parent_id, kind) => save({ parent_id, kind })} />
+          {allowedParents(task.kind).length > 0 && (
+            <>
+              <Label icon={ChevronUp} text="Parent" />
+              <ParentPicker task={task} onPick={(parent_id, kind) => save({ parent_id, kind })} />
+            </>
+          )}
 
           <Label icon={Flag} text="Priority" />
           <select className="select" value={task.priority} onChange={(e) => save({ priority: Number(e.target.value) })}>
@@ -658,7 +662,7 @@ function Dependencies({ task, onOpenTask }: { task: Task; onOpenTask: (id: strin
           {candidates.map((t) => (
             <li key={t.id}>
               <button className="dep-result" onClick={() => void add(t)}>
-                <StatusDot status={t.status} /> {t.title}
+                <StatusDot status={t.status} /> {t.kind !== "task" && <KindBadge kind={t.kind} iconOnly />} {t.title}
               </button>
             </li>
           ))}
