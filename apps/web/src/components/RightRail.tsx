@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { isSubtask } from "../lib/types";
 import { motion } from "framer-motion";
 import { ArrowRight, CalendarPlus, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Flame, Pause, Phone, Play, RotateCcw, Search, Settings2, Sparkles, Square, Star, Timer, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
@@ -275,9 +276,9 @@ function UpNextGadget() {
   const ui = useUi();
   const { data: today } = useToday(isoDay());
   const next =
-    today?.tasks.find((t) => t.status === "in_progress" && t.parent_id === null) ??
-    today?.tasks.find((t) => t.status === "planned" && t.parent_id === null && today.plan.top_priority_ids.includes(t.id)) ??
-    today?.tasks.find((t) => t.status === "planned" && t.parent_id === null);
+    today?.tasks.find((t) => t.status === "in_progress" && !isSubtask(t)) ??
+    today?.tasks.find((t) => t.status === "planned" && !isSubtask(t) && today.plan.top_priority_ids.includes(t.id)) ??
+    today?.tasks.find((t) => t.status === "planned" && !isSubtask(t));
   return (
     <div className="rail-card">
       <div className="section-label">

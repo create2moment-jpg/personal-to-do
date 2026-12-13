@@ -171,7 +171,7 @@ class SprintService:
                 t = uow.tasks.get(tid)
                 if t is None:
                     raise NotFoundError("task", tid)
-                if t.parent_id is not None:
+                if t.is_subtask:
                     raise ValidationError("add the parent task; subtasks follow it")
                 if t.sprint_id and t.sprint_id != sprint_id:
                     self._record_scope(uow, t.sprint_id, t, "remove", now)

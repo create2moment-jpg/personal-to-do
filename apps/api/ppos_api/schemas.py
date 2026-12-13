@@ -9,7 +9,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from ppos.domain.notes import EntityType, NoteKind
 from ppos.domain.projects import ProjectStatus
-from ppos.domain.tasks import TaskStatus
+from ppos.domain.tasks import TaskKind, TaskStatus
 
 
 def _plausible_year(v: date | None) -> date | None:
@@ -53,6 +53,8 @@ class TaskOut(Out):
     deleted_at: datetime | None = None
     timebox_start: str | None = None
     repeat_anchor: date | None = None
+    kind: TaskKind = TaskKind.TASK
+    parent_kind: TaskKind | None = None  # a task under a task is a subtask; under a story it is not
 
 
 class TaskCreate(BaseModel):
@@ -70,6 +72,8 @@ class TaskCreate(BaseModel):
     due_date: PlanDate = None
     scheduled_date: PlanDate = None
     recurrence: str | None = None
+    kind: TaskKind = TaskKind.TASK
+    position: float | None = None  # where among its siblings (the outline inserts after a row)
 
 
 class TaskUpdate(BaseModel):
@@ -93,6 +97,29 @@ class TaskUpdate(BaseModel):
     scheduled_date: PlanDate = None
     unschedule: bool = False
     timebox_start: str | None = None
+    kind: TaskKind | None = None
+
+
+class RollupOut(BaseModel):
+    total: int
+    done: int
+    in_progress: int
+    blocked: int
+    open: int
+    estimate_minutes: int
+    done_minutes: int
+    percent: int | None
+    earliest: date | None
+    latest: date | None
+    overdue: int
+    children: int
+    descendants: int
+
+
+class CrumbOut(BaseModel):
+    id: str
+    title: str
+    kind: TaskKind
 
 
 class TaskMove(BaseModel):

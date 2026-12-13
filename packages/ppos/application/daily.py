@@ -184,10 +184,10 @@ class DayService:
     def review_draft(self, day: date) -> dict[str, Any]:
         """Deterministic pre-fill for the end-of-day review (no LLM needed)."""
         view = self.today_view(day)
-        unfinished = [t for t in view.tasks if t.is_open and t.parent_id is None]
+        unfinished = [t for t in view.tasks if t.is_open and not t.is_subtask]
         blocked = [t for t in unfinished if t.status == TaskStatus.BLOCKED]
         return {
-            "completed": [t.title for t in view.completed if t.parent_id is None],
+            "completed": [t.title for t in view.completed if not t.is_subtask],
             "unfinished": "\n".join(f"- {t.title}" for t in unfinished),
             "blockers": "\n".join(f"- {t.title}" for t in blocked),
             "tomorrow_first_task": unfinished[0].title if unfinished else "",

@@ -27,7 +27,7 @@ export const keys = {
 
 /** Anything that changes tasks invalidates every task-shaped view. */
 export function invalidateTasks(qc: QueryClient = queryClient) {
-  for (const k of ["today", "tasks", "task", "task-count", "blocked-ids", "task-deps", "task-dependents", "project-stats", "week", "sprint", "sprints", "timeline"]) void qc.invalidateQueries({ queryKey: [k] });
+  for (const k of ["today", "tasks", "task", "task-count", "task-rollups", "task-trails", "blocked-ids", "task-deps", "task-dependents", "project-stats", "week", "sprint", "sprints", "timeline"]) void qc.invalidateQueries({ queryKey: [k] });
 }
 
 /** Meetings affect capacity, so they refresh day/week views too. */
@@ -69,6 +69,11 @@ export function useTasks(params: TaskListParams) {
 export function useTaskCount(params: TaskListParams) {
   return useQuery({ queryKey: ["task-count", params], queryFn: () => api.taskCount(params), select: (r) => r.total, placeholderData: keepPreviousData });
 }
+
+/** What the work below each roadmap item adds up to (server-computed; refreshed with every task change). */
+export const useRollups = () => useQuery({ queryKey: ["task-rollups"], queryFn: api.rollups, placeholderData: keepPreviousData });
+/** The initiative / epic / story each task sits under (for breadcrumbs and chips). */
+export const useTrails = () => useQuery({ queryKey: ["task-trails"], queryFn: api.trails, staleTime: 30_000, placeholderData: keepPreviousData });
 
 /** Ids of open tasks that still wait for an unfinished dependency (for the lock chip). */
 export function useBlockedIds(): Set<string> {

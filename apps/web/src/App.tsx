@@ -30,6 +30,7 @@ import { ReviewsView } from "./views/ReviewsView";
 import { SkillsView } from "./views/SkillsView";
 import { KnowledgeView } from "./views/KnowledgeView";
 import { SprintView } from "./views/SprintView";
+import { RoadmapView } from "./views/RoadmapView";
 import { WeekView } from "./views/WeekView";
 import { LogCallDialog, type CallDraft } from "./components/meetings";
 import { ScheduleMeetingDialog } from "./components/ScheduleMeeting";
@@ -202,6 +203,7 @@ export function App() {
   else if (view === "upcoming") page = <UpcomingView />;
   else if (view === "week") page = <WeekView initialTab={arg === "review" ? "review" : "plan"} />;
   else if (view === "sprint") page = <SprintView />;
+  else if (view === "roadmap") page = <RoadmapView />;
   else if (view === "meetings") page = <MeetingsView />;
   else if (view === "book") page = <PromptBookView pageId={arg} />;
   else if (view === "knowledge") page = <KnowledgeView arg={arg} />;

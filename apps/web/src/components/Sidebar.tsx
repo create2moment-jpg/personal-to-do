@@ -1,4 +1,5 @@
 import { motion } from "framer-motion";
+import { isSubtask } from "../lib/types";
 import { FlaskConical, Pin, PinOff, Plus, Search, Zap } from "lucide-react";
 import { SETTINGS_ITEM, type NavItem } from "../lib/nav";
 import { resolveNav, useNavPrefs } from "../lib/navPrefs";
@@ -41,7 +42,7 @@ export function Sidebar({ view, mode, hoverMode, pinned, onTogglePin, counts: sh
   const backlog = useTaskCount({ status: "backlog", top_level: true }); // the true total, not a page
 
   const counts: Partial<Record<ViewId, number>> = {
-    today: today.data?.tasks.filter((t) => t.parent_id === null && t.status !== "done").length,
+    today: today.data?.tasks.filter((t) => !isSubtask(t) && t.status !== "done").length,
     backlog: backlog.data,
   };
 

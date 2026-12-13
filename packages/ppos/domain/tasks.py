@@ -20,6 +20,44 @@ class TaskStatus(str, Enum):
     DONE = "done"
 
 
+class TaskKind(str, Enum):
+    """The level of an item in the roadmap: initiative > epic > story > task."""
+
+    INITIATIVE = "initiative"
+    EPIC = "epic"
+    STORY = "story"
+    TASK = "task"
+
+
+# The kinds an item may sit directly under (advisory structure, but not nonsense).
+ALLOWED_PARENT_KINDS: dict[TaskKind, tuple[TaskKind, ...]] = {
+    TaskKind.INITIATIVE: (),
+    TaskKind.EPIC: (TaskKind.INITIATIVE,),
+    TaskKind.STORY: (TaskKind.EPIC, TaskKind.INITIATIVE),
+    TaskKind.TASK: (TaskKind.STORY, TaskKind.EPIC, TaskKind.INITIATIVE, TaskKind.TASK),
+}
+
+
+def check_nesting(kind: TaskKind, parent_kind: TaskKind | None) -> None:
+    """Raise a helpful error when ``kind`` cannot sit under ``parent_kind`` (None = top level)."""
+    if parent_kind is None or parent_kind in ALLOWED_PARENT_KINDS[kind]:
+        return
+    allowed = ALLOWED_PARENT_KINDS[kind]
+    if not allowed:
+        raise ValidationError(
+            f"{article(kind)} is a top-level item: it cannot sit under "
+            f"{article(parent_kind)}".capitalize()
+        )
+    names = " or ".join(article(k) for k in allowed)
+    raise ValidationError(
+        f"{article(kind)} can only sit under {names}, not under {article(parent_kind)}".capitalize()
+    )
+
+
+def article(kind: TaskKind) -> str:
+    return f"{'an' if kind.value[0] in 'aeiou' else 'a'} {kind.value}"
+
+
 class Priority(int, Enum):
     """P1 is the most important. P4 is the default (unprioritised)."""
 
@@ -27,6 +65,20 @@ class Priority(int, Enum):
     P2 = 2
     P3 = 3
     P4 = 4
+
+
+@dataclass(frozen=True)
+class TreeRow:
+    """The few fields of a live task that rollups and breadcrumbs need."""
+
+    id: str
+    parent_id: str | None
+    kind: TaskKind
+    title: str
+    status: TaskStatus
+    estimate_minutes: int | None
+    scheduled_date: date | None
+    due_date: date | None
 
 
 @dataclass
@@ -58,12 +110,19 @@ class Task:
     # The occurrence date the repeat rule itself produced. Moving or re-planning the task never
     # changes it, so the next occurrence keeps the rule's cadence and (bi)weekly phase.
     repeat_anchor: date | None = None
+    kind: TaskKind = TaskKind.TASK  # roadmap level; a plain task by default
+    # The kind of the parent, filled in when the task is read (never stored): a task under a story,
+    # epic or initiative is planned in its own right, only a task under a task is a subtask.
+    parent_kind: TaskKind | None = None
 
     def __post_init__(self) -> None:
         self.title = normalize_title(self.title)
         self.tags = normalize_tags(self.tags)
         validate_minutes("estimate_minutes", self.estimate_minutes)
         validate_minutes("actual_minutes", self.actual_minutes)
+        self.kind = TaskKind(self.kind)
+        if self.parent_id is None:
+            self.parent_kind = None
         if self.parent_id is not None and self.parent_id == self.id:
             raise ValidationError("a task cannot be its own parent")
 
@@ -97,6 +156,11 @@ class Task:
         elif day is None and self.status == TaskStatus.PLANNED:
             self.status = TaskStatus.BACKLOG
         self.updated_at = at
+
+    @property
+    def is_subtask(self) -> bool:
+        """A step of another task (a checklist item), not a task of the roadmap."""
+        return self.parent_id is not None and self.parent_kind in (None, TaskKind.TASK)
 
     @property
     def is_open(self) -> bool:

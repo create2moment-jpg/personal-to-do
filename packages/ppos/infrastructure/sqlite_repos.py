@@ -15,7 +15,7 @@ from ppos.application.ports import Actor, NoteQuery, SearchHit, TaskQuery
 from ppos.domain.daily import DailyPlan, DailyReview
 from ppos.domain.notes import EntityType, Link, Note, NoteKind, NoteVersion, inline_tags
 from ppos.domain.projects import Project, ProjectStatus
-from ppos.domain.tasks import Priority, Task, TaskStatus
+from ppos.domain.tasks import Priority, Task, TaskKind, TaskStatus, TreeRow
 from ppos.infrastructure.db import connect
 from ppos.infrastructure.sqlite_boards import SqliteBoardRepository
 from ppos.infrastructure.sqlite_book import SqliteBookRepository
@@ -38,6 +38,7 @@ from ppos.infrastructure.sqlite_planning import (
 from ppos.infrastructure.sqlite_reviews import SqliteReviewRepository
 from ppos.infrastructure.sqlite_skills import SqliteSkillRepository
 from ppos.infrastructure.sqlite_workflows import SqliteWorkflowRunRepository
+from ppos.infrastructure.task_sql import NOT_A_SUBTASK
 
 
 def _ts(value: datetime | None) -> str | None:
@@ -60,7 +61,17 @@ _TASK_COLS = (
     "id, title, description, notes, status, priority, estimate_minutes, actual_minutes, "
     "project_id, area, parent_id, tags, due_date, scheduled_date, recurrence, position, "
     "created_at, updated_at, completed_at, sprint_id, commitment, goal_id, deleted_at, "
-    "timebox_start, repeat_anchor"
+    "timebox_start, repeat_anchor, kind"
+)
+
+
+# What a read selects: the stored columns plus the parent's kind (a subtask is a task under a task).
+_TASK_SELECT = (
+    "id, title, description, notes, status, priority, estimate_minutes, actual_minutes, "
+    "project_id, area, parent_id, tags, due_date, scheduled_date, recurrence, position, "
+    "created_at, updated_at, completed_at, sprint_id, commitment, goal_id, deleted_at, "
+    "timebox_start, repeat_anchor, kind, "
+    "(SELECT p.kind FROM tasks p WHERE p.id = tasks.parent_id) AS parent_kind"
 )
 
 
@@ -71,7 +82,7 @@ def _task_row(t: Task) -> tuple[Any, ...]:
         json.dumps(t.tags), _ds(t.due_date), _ds(t.scheduled_date), t.recurrence,
         t.position, _ts(t.created_at), _ts(t.updated_at), _ts(t.completed_at),
         t.sprint_id, t.commitment, t.goal_id, _ts(t.deleted_at), t.timebox_start,
-        _ds(t.repeat_anchor),
+        _ds(t.repeat_anchor), t.kind.value,
     )  # fmt: skip
 
 
@@ -105,6 +116,8 @@ def _task_from(row: sqlite3.Row) -> Task:
         deleted_at=_dt(row["deleted_at"]),
         timebox_start=row["timebox_start"],
         repeat_anchor=_d(row["repeat_anchor"]),
+        kind=TaskKind(row["kind"]),
+        parent_kind=TaskKind(row["parent_kind"]) if row["parent_kind"] else None,
     )
 
 
@@ -119,7 +132,9 @@ class SqliteTaskRepository:
         )
 
     def get(self, task_id: str) -> Task | None:
-        row = self._c.execute(f"SELECT {_TASK_COLS} FROM tasks WHERE id = ?", (task_id,)).fetchone()
+        row = self._c.execute(
+            f"SELECT {_TASK_SELECT} FROM tasks WHERE id = ?", (task_id,)
+        ).fetchone()
         return _task_from(row) if row else None
 
     def update(self, task: Task) -> None:
@@ -149,11 +164,16 @@ class SqliteTaskRepository:
         if query.project_id is not None:
             where.append("project_id = ?")
             args.append(query.project_id)
+        if query.kinds:
+            where.append(f"kind IN ({','.join('?' * len(query.kinds))})")
+            args.extend(k.value for k in query.kinds)
         if query.parent_id is not None:
             where.append("parent_id = ?")
             args.append(query.parent_id)
         elif query.top_level_only:
-            where.append("parent_id IS NULL")
+            # not a step of another task: loose, or filed under an initiative, epic or story; and
+            # those containers are only planned when they are scheduled directly
+            where.append(f"{NOT_A_SUBTASK} AND (kind = 'task' OR scheduled_date IS NOT NULL)")
         where.append("deleted_at IS NOT NULL" if query.trashed else "deleted_at IS NULL")
         if query.goal_id is not None:
             where.append("goal_id = ?")
@@ -209,7 +229,7 @@ class SqliteTaskRepository:
             "WHEN 'blocked' THEN 2 WHEN 'backlog' THEN 3 ELSE 4 END, "
             "position, priority, created_at"
         )
-        sql = f"SELECT {_TASK_COLS} FROM tasks {clause} ORDER BY {order} LIMIT ? OFFSET ?"
+        sql = f"SELECT {_TASK_SELECT} FROM tasks {clause} ORDER BY {order} LIMIT ? OFFSET ?"
         rows = self._c.execute(sql, (*args, query.limit, query.offset)).fetchall()
         return [_task_from(r) for r in rows]
 
@@ -227,11 +247,35 @@ class SqliteTaskRepository:
         )
         return {r[0] for r in rows}
 
+    def get_many(self, ids: list[str]) -> list[Task]:
+        """The live tasks with these ids, in the default order."""
+        out: list[Task] = []
+        for i in range(0, len(ids), 500):  # SQLite caps the number of ? in one statement
+            chunk = ids[i : i + 500]
+            rows = self._c.execute(
+                f"SELECT {_TASK_SELECT} FROM tasks WHERE deleted_at IS NULL"
+                f" AND id IN ({','.join('?' * len(chunk))})",
+                chunk,
+            ).fetchall()
+            out.extend(_task_from(r) for r in rows)
+        return out
+
+    def tree_rows(self) -> list[TreeRow]:
+        """Every live task, lightly: what the roadmap rollups and trails need (one query)."""
+        rows = self._c.execute(
+            "SELECT id, parent_id, kind, title, status, estimate_minutes, scheduled_date,"
+            " due_date FROM tasks WHERE deleted_at IS NULL ORDER BY position, created_at"
+        )
+        return [
+            TreeRow(r[0], r[1], TaskKind(r[2]), r[3], TaskStatus(r[4]), r[5], _d(r[6]), _d(r[7]))
+            for r in rows
+        ]
+
     def project_stats(self) -> dict[str, tuple[int, int]]:
         """Per project: (open, done) top-level tasks that are not in the trash."""
         rows = self._c.execute(
             "SELECT project_id, sum(status <> 'done'), sum(status = 'done') FROM tasks"
-            " WHERE project_id IS NOT NULL AND parent_id IS NULL AND deleted_at IS NULL"
+            f" WHERE project_id IS NOT NULL AND {NOT_A_SUBTASK} AND kind = 'task' AND deleted_at IS NULL"
             " GROUP BY project_id"
         )
         return {r[0]: (int(r[1]), int(r[2])) for r in rows}

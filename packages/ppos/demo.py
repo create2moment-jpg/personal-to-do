@@ -15,7 +15,7 @@ from ppos.application.ports import NoteQuery, TaskQuery
 from ppos.bootstrap import Container
 from ppos.domain.notes import EntityType, NoteKind
 from ppos.domain.planning import Commitment
-from ppos.domain.tasks import Priority, Task, TaskStatus
+from ppos.domain.tasks import Priority, Task, TaskKind, TaskStatus
 from ppos.shared.clock import new_id
 from ppos.shared.errors import ValidationError
 
@@ -195,6 +195,7 @@ def seed_demo(c: Container, today: date | None = None) -> dict[str, int]:
     c.links.link(EntityType.NOTE, learning_note.id, EntityType.PROJECT, learning.id)
 
     _seed_sprint_and_week(c, today)
+    _seed_roadmap(c, today, platform.id, evals.id)
     _seed_meetings(c, today)
     _seed_prompt_book(c)
     _seed_documents(c)
@@ -206,6 +207,52 @@ def seed_demo(c: Container, today: date | None = None) -> dict[str, int]:
         "tasks": len(c.tasks.find(TaskQuery(limit=1000))),
         "notes": len(c.notes.find(NoteQuery(limit=500))),
     }
+
+
+def _seed_roadmap(c: Container, today: date, platform_id: str, evals_id: str) -> None:
+    """One initiative with two epics and a few stories, holding tasks the demo already made."""
+    have = {t.title: t.id for t in c.tasks.find(TaskQuery(limit=1000))}
+
+    def item(title: str, kind: TaskKind, parent: str | None = None, **kw: Any) -> str:
+        made = c.tasks.create(title, kind=kind, parent_id=parent, **kw)
+        return made.id
+
+    initiative = item(
+        "Ship hybrid retrieval to the whole company",
+        TaskKind.INITIATIVE,
+        project_id=platform_id,
+        priority=Priority.P2,
+        due_date=today + timedelta(days=45),
+        description="Hybrid search for internal docs: proven on the eval set, then made production-ready.",
+    )
+    quality = item("Prove the quality", TaskKind.EPIC, initiative, project_id=evals_id)
+    prod = item("Make it production-ready", TaskKind.EPIC, initiative, project_id=platform_id)
+    stories = {
+        "bench": item("Benchmark the approaches", TaskKind.STORY, quality, project_id=evals_id),
+        "decide": item("Decide and document", TaskKind.STORY, quality, project_id=platform_id),
+        "infra": item("Capacity and infrastructure", TaskKind.STORY, prod, project_id=platform_id),
+        "ingest": item("Reliable ingestion", TaskKind.STORY, prod, project_id=platform_id),
+    }
+    for story, titles in {
+        "bench": [
+            "Benchmark BM25 vs. hybrid retrieval on the eval set",
+            "Run regression evals on the 4-bit quantised model",
+            "Add latency percentiles to eval dashboard",
+        ],
+        "decide": [
+            "Write design notes for chunking strategy",
+            "Draft ADR: hybrid retrieval with reciprocal-rank fusion",
+            "Review PR #482 — streaming tokenizer",
+        ],
+        "infra": [
+            "Re-ranker experiment on A100 pool",
+            "Evaluate sqlite-vec vs pgvector for local RAG",
+            "Reply to infra thread about vector DB capacity",
+        ],
+        "ingest": ["Refactor ingestion pipeline into idempotent stages"],
+    }.items():
+        for title in titles:
+            c.tasks.update(have[title], {"parent_id": stories[story]})
 
 
 def _seed_sprint_and_week(c: Container, today: date) -> None:

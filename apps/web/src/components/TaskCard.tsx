@@ -8,6 +8,7 @@ import { describeRepeat } from "../lib/repeat";
 import { DurationChip } from "./DurationPicker";
 import { useBlockedIds } from "../lib/queries";
 import { WeekCard } from "./WeekCard";
+import { KindBadge, TrailChip } from "./RoadmapParts";
 import { addDays, cx, formatMinutes, friendlyDate, isoDay, relativeDay } from "../lib/util";
 
 export interface TaskCardProps {
@@ -150,6 +151,8 @@ export function TaskCard(props: TaskCardProps) {
               {relativeDay(task.due_date!, today)}
             </span>
           )}
+          {task.kind !== "task" && <KindBadge kind={task.kind} />}
+          {!overlay && <TrailChip task={task} />}
           {project && (
             <span className="project-pill">
               {project.emoji ? <span aria-hidden>{project.emoji}</span> : <span className="dot" style={{ background: project.color ?? "var(--text-3)" }} />}

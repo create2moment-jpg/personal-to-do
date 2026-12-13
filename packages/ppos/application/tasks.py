@@ -11,10 +11,14 @@ from ppos.application.ports import TaskQuery, UnitOfWork, UnitOfWorkFactory
 from ppos.domain.notes import EntityType
 from ppos.domain.projects import Project, ProjectStatus
 from ppos.domain.repeat import next_after, normalize_rule, parse_rule, repeats_from_completion
+from ppos.domain.rollup import Crumb, Rollup, compute_rollups, compute_trails
 from ppos.domain.tasks import (
     Priority,
     Task,
+    TaskKind,
     TaskStatus,
+    article,
+    check_nesting,
     detect_dependency_cycle,
     normalize_tags,
     normalize_title,
@@ -40,6 +44,7 @@ TASK_EDITABLE_FIELDS = frozenset(
         "recurrence",
         "position",
         "goal_id",
+        "kind",
     }
 )
 # status and scheduled_date go through move() so invariants are applied in one place.
@@ -74,6 +79,43 @@ class TaskService:
     def count(self, query: TaskQuery) -> int:
         with self._uow() as uow:
             return uow.tasks.count(query)
+
+    def rollups(self) -> dict[str, Rollup]:
+        """What the work below each item adds up to (only items that have something below)."""
+        with self._uow() as uow:
+            rows = uow.tasks.tree_rows()
+        return compute_rollups(rows, self._clock.today())
+
+    def roadmap(self, include_loose: bool = False) -> list[Task]:
+        """Everything the roadmap outline shows: initiatives, epics and stories, whatever sits
+        below them, and (optionally) the open tasks that are filed under nothing."""
+        with self._uow() as uow:
+            rows = uow.tasks.tree_rows()
+            kids: dict[str, list[str]] = {}
+            for r in rows:
+                if r.parent_id:
+                    kids.setdefault(r.parent_id, []).append(r.id)
+            wanted: set[str] = set()
+            stack = [r.id for r in rows if r.kind != TaskKind.TASK]
+            if include_loose:
+                stack += [
+                    r.id
+                    for r in rows
+                    if r.parent_id is None
+                    and r.kind == TaskKind.TASK
+                    and r.status != TaskStatus.DONE
+                ]
+            while stack:
+                tid = stack.pop()
+                if tid not in wanted:
+                    wanted.add(tid)
+                    stack.extend(kids.get(tid, ()))
+            return uow.tasks.get_many(sorted(wanted))
+
+    def trails(self) -> dict[str, list[Crumb]]:
+        """The initiative / epic / story an item sits under, outermost first."""
+        with self._uow() as uow:
+            return compute_trails(uow.tasks.tree_rows())
 
     def blocked_ids(self) -> set[str]:
         with self._uow() as uow:
@@ -126,8 +168,12 @@ class TaskService:
                 fields["recurrence"] = normalize_rule(fields["recurrence"])
                 if fields["recurrence"] and scheduled_date is not None:
                     fields.setdefault("repeat_anchor", scheduled_date)
+            kind = _kind(fields.get("kind", TaskKind.TASK))
+            fields["kind"] = kind
             if fields.get("parent_id"):
-                _require_task(uow, fields["parent_id"])
+                parent = _require_task(uow, fields["parent_id"])
+                check_nesting(kind, parent.kind)
+                fields["parent_kind"] = parent.kind
             if scheduled_date is not None and status == TaskStatus.BACKLOG:
                 status = TaskStatus.PLANNED
             fields.setdefault("position", uow.tasks.max_position(status, scheduled_date) + 1)
@@ -153,8 +199,11 @@ class TaskService:
         with self._uow() as uow:
             task = _require_task(uow, task_id)
             before = asdict(task)
+            _check_structure(uow, task, changes)
             for key, value in changes.items():
-                if key == "title":
+                if key == "kind":
+                    value = _kind(value)
+                elif key == "title":
                     value = normalize_title(value)
                 elif key == "tags":
                     value = normalize_tags(value)
@@ -175,6 +224,9 @@ class TaskService:
                 elif key == "parent_id" and value:
                     _validate_parent(uow, task, value)
                 setattr(task, key, value)
+            if "parent_id" in changes:
+                parent = uow.tasks.get(task.parent_id) if task.parent_id else None
+                task.parent_kind = parent.kind if parent else None
             task.updated_at = self._clock.now()
             uow.tasks.update(task)
             uow.audit.record("task", task.id, "update", details=_diff(before, asdict(task)))
@@ -356,6 +408,7 @@ class TaskService:
             project_id=done.project_id,
             area=done.area,
             tags=list(done.tags),
+            kind=done.kind,
             due_date=done.due_date + shift if done.due_date else None,
             scheduled_date=nxt if scheduled else None,
             recurrence=done.recurrence,
@@ -407,10 +460,13 @@ class TaskService:
                     break
                 chain.append(parent)
                 parent_id = parent.parent_id
-            subtasks = [
-                t for t in uow.tasks.find(TaskQuery(parent_id=task.id, trashed=True, limit=500))
-                if t.deleted_at == stamp
-            ]  # fmt: skip
+            subtasks: list[Task] = []
+            stack = [task.id]
+            while stack:  # everything below that went to the trash together with it
+                for t in uow.tasks.find(TaskQuery(parent_id=stack.pop(), trashed=True, limit=5000)):
+                    if t.deleted_at == stamp:
+                        subtasks.append(t)
+                        stack.append(t.id)
             for t in [*chain, *subtasks]:
                 t.deleted_at, t.updated_at = None, now
                 uow.tasks.update(t)
@@ -583,6 +639,34 @@ def _validate_parent(uow: UnitOfWork, task: Task, parent_id: str) -> None:
         if parent.parent_id == task.id:
             raise ValidationError("subtask nesting would create a cycle")
         current = parent.parent_id
+
+
+def _kind(value: Any) -> TaskKind:
+    try:
+        return TaskKind(value)
+    except ValueError:
+        levels = ", ".join(k.value for k in TaskKind)
+        raise ValidationError(f"{value!r} is not a kind of item (use one of: {levels})") from None
+
+
+def _check_structure(uow: UnitOfWork, task: Task, changes: Mapping[str, Any]) -> None:
+    """The roadmap levels stay sensible: the new kind fits under the (new) parent, and the
+    children it already has still fit under the new kind."""
+    if "kind" not in changes and "parent_id" not in changes:
+        return
+    kind = _kind(changes["kind"]) if "kind" in changes else task.kind
+    parent_id = changes.get("parent_id", task.parent_id)
+    if parent_id:
+        check_nesting(kind, _require_task(uow, parent_id).kind)
+    if kind != task.kind:
+        for child in uow.tasks.find(TaskQuery(parent_id=task.id, limit=5000)):
+            try:
+                check_nesting(child.kind, kind)
+            except ValidationError:
+                raise ValidationError(
+                    f"this cannot become {article(kind)}: it holds {article(child.kind)} "
+                    f"({child.title!r}); move that first"
+                ) from None
 
 
 def _diff(before: dict[str, Any], after: dict[str, Any]) -> dict[str, Any]:

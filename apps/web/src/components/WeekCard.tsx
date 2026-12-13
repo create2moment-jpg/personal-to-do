@@ -8,6 +8,9 @@ import { cardState, dueChip, estimateText, tagSummary, type CardState } from "..
 import { useWeekPrefs } from "../lib/weekPrefs";
 import { EstimateSteps, useEstimateAdjust } from "./EstimateSteps";
 import { CardBullets, useDescription } from "./CardBullets";
+import { KindBadge, TrailChip } from "./RoadmapParts";
+import { trailChip } from "../lib/roadmap";
+import { useTrails } from "../lib/queries";
 import { DurationChip } from "./DurationPicker";
 import type { TaskCardProps } from "./TaskCard";
 
@@ -152,6 +155,7 @@ export function WeekCard(p: TaskCardProps & { dependencyBlocked: boolean }) {
   const shownTask = est_.value === task.estimate_minutes ? task : { ...task, estimate_minutes: est_.value };
   const bulletsOn = prefs.bullets && !compact && !done && !overlay;
   const name = `${task.title}${NAME_SUFFIX[state] ?? ""}`;
+  const trail = trailChip(useTrails().data?.[task.id]);
   const styleVars = { ...style, ...(edge ? { "--edge": edge } : {}) } as CSSProperties;
 
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -192,7 +196,7 @@ export function WeekCard(p: TaskCardProps & { dependencyBlocked: boolean }) {
       aria-label={name}
       aria-describedby={overdue && !done ? descId : undefined}
       data-task-id={task.id}
-      title={p.lane && project ? `${task.title} · ${project.name}` : task.title}
+      title={[task.title, p.lane && project ? project.name : "", p.lane && trail ? trail.text : ""].filter(Boolean).join(" · ")}
       {...(dragProps ? {} : { draggable: true, onDragStart: (e: React.DragEvent) => startTaskDrag(e, task.id, task.title) })}
       {...restDrag}
     >
@@ -280,6 +284,8 @@ export function WeekCard(p: TaskCardProps & { dependencyBlocked: boolean }) {
                 <CalendarClock /> {relativeDay(task.scheduled_date, today)}
               </span>
             )}
+            {task.kind !== "task" && <KindBadge kind={task.kind} />}
+            {!compact && !p.lane && <TrailChip task={task} />}
             {project && !compact && (
               <span className="project-pill wk-project" title={project.name}>
                 {project.emoji ? <span aria-hidden>{project.emoji}</span> : <span className="dot" style={{ background: project.color ?? "var(--text-3)" }} />}

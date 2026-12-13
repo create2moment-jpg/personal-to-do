@@ -29,7 +29,7 @@ from ppos.domain.import_format import (
 )
 from ppos.domain.meetings import MeetingKind
 from ppos.domain.notes import MAX_NOTE_BYTES, NoteKind
-from ppos.domain.tasks import Priority, TaskStatus
+from ppos.domain.tasks import Priority, TaskKind, TaskStatus
 from ppos.shared.errors import PposError
 
 Key = tuple[str, str, str]  # (source, section, ref)
@@ -554,6 +554,8 @@ class ImportService:
             fields["notes"] = d["notes"]
         if d.get("priority"):
             fields["priority"] = Priority(d["priority"])
+        if d.get("kind"):
+            fields["kind"] = TaskKind(d["kind"])
         for name in ("estimate_minutes", "tags"):
             if d.get(name) is not None:
                 fields[name] = d[name]

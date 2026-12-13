@@ -84,6 +84,10 @@
           "enum": ["backlog", "planned", "in_progress", "blocked", "done"],
           "description": "Default backlog. `planned` needs scheduled_date."
         },
+        "kind": {
+          "enum": ["initiative", "epic", "story", "task"],
+          "description": "The roadmap level. Default task. Its `subtasks` become plain tasks under it."
+        },
         "scheduled_date": { "$ref": "#/$defs/day", "description": "The day to do it (not the deadline)." },
         "due_date": { "$ref": "#/$defs/day", "description": "The deadline." },
         "start_time": { "$ref": "#/$defs/time", "description": "Start time on scheduled_date." },

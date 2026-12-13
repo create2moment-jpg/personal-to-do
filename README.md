@@ -109,6 +109,8 @@ press `c` and type `Prep review #demo !1 ~45m @tomorrow`, press `Ctrl/⌘ K`, op
   subtasks, dependencies (completion blocked until they're done), and
   **repeats** (every day / weekday / week on chosen days / N weeks / month):
   completing one creates the next. Quick capture: `Water plants every mon`.
+- **Roadmap** (`g h`): an initiative → epic → story → task outline above the week, with progress rolled up from the work
+  below, inline add, drag and keyboard re-filing with Undo, and a breadcrumb and an "Epic › Story" chip on tasks.
 - **Backlog** and **Projects & Areas** views (projects can carry an emoji). Deleting a task is undoable:
   it stays in *Recently deleted* (bottom of Backlog) for 30 days.
 - **Notes**: a rich-text editor (headings, lists, checklists, tables, code)

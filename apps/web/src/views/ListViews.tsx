@@ -11,7 +11,7 @@ import { TaskCard } from "../components/TaskCard";
 import { api } from "../lib/api";
 import { bulkMove, planTaskFor } from "../lib/bulk";
 import { invalidateTasks, keys, useDebounced, useMoveTask, useProjectLookup, useTaskCount, useTasks, useToggleDone } from "../lib/queries";
-import type { Task, Today } from "../lib/types";
+import { isSubtask, type Task, type Today } from "../lib/types";
 import { useUi } from "../lib/ui-store";
 import { dropProps } from "../lib/drop";
 import { addDays, cx, formatMinutes, isoDay, relativeTime } from "../lib/util";
@@ -354,7 +354,7 @@ export function UpcomingView() {
   const dueOnly = (day: string, data: Today | undefined): Task[] => {
     if (!data) return [];
     const listed = new Set(data.tasks.map((t) => t.id));
-    return [...data.due_today_unscheduled, ...(data.due_elsewhere ?? [])].filter((t) => t.due_date === day && t.parent_id === null && !listed.has(t.id));
+    return [...data.due_today_unscheduled, ...(data.due_elsewhere ?? [])].filter((t) => t.due_date === day && !isSubtask(t) && !listed.has(t.id));
   };
   const allEmpty = results.every((r, i) => r.data && r.data.tasks.length === 0 && dueOnly(days[i]!, r.data).length === 0);
 
@@ -373,7 +373,7 @@ export function UpcomingView() {
       )}
       {days.map((d, i) => {
         const data = results[i]?.data;
-        const tasks: Task[] = (data?.tasks ?? []).filter((t) => t.parent_id === null);
+        const tasks: Task[] = (data?.tasks ?? []).filter((t) => !isSubtask(t));
         const dueHere = dueOnly(d, data);
         const dueCount = tasks.filter((t) => t.due_date === d && t.status !== "done").length + dueHere.length;
         const mins = data?.capacity.planned_minutes ?? 0;
