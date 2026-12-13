@@ -993,7 +993,7 @@ class AssistantService:
         day = day or self._clock.today()
         view = self._days.today_view(day)
         tz = self._tz()
-        open_today = [t for t in view.tasks if t.parent_id is None and t.status != TaskStatus.DONE]
+        open_today = [t for t in view.tasks if not t.is_subtask and t.status != TaskStatus.DONE]
         candidates = {t.id: t for t in [*open_today, *view.overdue, *view.due_today_unscheduled]}
         if not candidates:
             raise ValidationError("nothing open for this day — plan some tasks first")

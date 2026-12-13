@@ -6,6 +6,31 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: Roadmap, an initiative > epic > story > task outline
+
+- **Levels.** Every task now has a level: `initiative`, `epic`, `story` or `task` (default). Migration `0037_task_kind` adds
+  the column (reversible; every existing task becomes a plain task and nothing else changes). The structure is advisory:
+  anything may stay at the top level, but nonsense is refused with a plain message (an initiative cannot sit under a task, an
+  epic only under an initiative, a story under an epic or an initiative; tasks go under any level, and under tasks as subtasks).
+  A task under a story, epic or initiative is planned like any other task (Week, Backlog, Today); only a task under a task is
+  a subtask. Initiatives, epics and stories are not planned in the Week and get no default estimate unless scheduled directly.
+- **Roadmap view** (Plan group, `g h`, `#/roadmap`, also in ⌘K): an outline table with kind badges (a colour and icon each), status,
+  a progress bar, done / total, estimate, dates, project and priority. Expand or collapse per row, or "Expand to" Initiatives,
+  Epics, Stories or All (remembered). Columns can be hidden and resized (drag, or arrow keys on the handle). Inline add
+  ("+ Epic" under an initiative, "+ Story" under an epic, ...): Enter adds another, Tab files the new row under the one
+  above, Shift+Tab takes it out a level. Double-click or F2 renames. Drag a row to re-file or re-order it (before, after
+  or into another row) with Undo; keyboard: Tab / Shift+Tab (indent / outdent), Alt+Up / Down (reorder). Filters: level, project,
+  search, "Hide done", "Only items with open work" and "Unfiled tasks" (drag loose tasks into a story). An empty
+  workspace explains the levels with a "Create an initiative" button.
+- **Rollups, computed on the server** (`GET /api/tasks/rollups`, one query for the whole tree): counts by status, done and total
+  estimate (an item with its own estimate stands for what is below it, so nothing is counted twice), percent complete, the
+  earliest and latest scheduled day, and how many open items are overdue. `GET /api/tasks/trails` gives each item its initiative /
+  epic / story; `GET /api/tasks/roadmap` the items the outline shows; `kind` filters the task list.
+- **Task sheet:** an Initiative › Epic › Story breadcrumb above the title, a Level selector and a searchable Parent picker.
+  Week cards and Backlog rows show a small "Epic › Story" chip when the task has such an ancestor.
+- **Import:** tasks in a `ppos-import` file may set the optional `kind` (files without it stay valid and become tasks).
+- Demo data has one initiative with two epics, four stories and the demo tasks attached.
+
 ### Added: Week "Lanes" layout, adjustable sizes, and a sectioned Settings screen
 
 - **Bullet points on Week cards (Lanes, Cards, Topics panel):** lines of a task's description that start with `- `, `* `, `• `

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import asdict
 from datetime import date, datetime
 from typing import Any, Literal
 
@@ -7,10 +8,10 @@ from fastapi import APIRouter, Depends, Query, Response, status
 from pydantic import BaseModel
 
 from ppos.application.ports import TaskQuery
-from ppos.domain.tasks import Priority, TaskStatus
+from ppos.domain.tasks import Priority, TaskKind, TaskStatus
 from ppos.shared.errors import NotFoundError, ValidationError
 from ppos_api.deps import ContainerDep
-from ppos_api.schemas import TaskCreate, TaskMove, TaskOut, TaskUpdate
+from ppos_api.schemas import CrumbOut, RollupOut, TaskCreate, TaskMove, TaskOut, TaskUpdate
 
 router = APIRouter(prefix="/api/tasks", tags=["tasks"])
 
@@ -26,6 +27,7 @@ class TaskFilters:
         project_id: str | None = None,
         parent_id: str | None = None,
         top_level: bool = False,
+        kind: list[TaskKind] = Query(default=[]),  # noqa: B008
         tag: str | None = None,
         q: str | None = None,
         completed_since: datetime | None = None,
@@ -36,6 +38,7 @@ class TaskFilters:
         self.project_id = project_id
         self.parent_id = parent_id
         self.top_level = top_level
+        self.kinds = tuple(kind)
         self.tag = tag
         self.q = q
         self.completed_since = completed_since
@@ -48,6 +51,7 @@ class TaskFilters:
             project_id=self.project_id,
             parent_id=self.parent_id,
             top_level_only=self.top_level,
+            kinds=self.kinds,
             tag=self.tag,
             text=self.q,
             completed_from=self.completed_since,
@@ -75,6 +79,25 @@ def count_tasks(c: ContainerDep, filters: TaskFilters = Depends()) -> dict[str, 
     return {"total": c.tasks.count(filters.query())}
 
 
+@router.get("/rollups", response_model=dict[str, RollupOut])
+def rollups(c: ContainerDep) -> dict[str, RollupOut]:
+    """For every item with something below it: counts by status, estimate, dates, progress."""
+    return {k: RollupOut.model_validate(asdict(v)) for k, v in c.tasks.rollups().items()}
+
+
+@router.get("/roadmap", response_model=list[TaskOut])
+def roadmap(c: ContainerDep, loose: bool = False) -> list[TaskOut]:
+    """The roadmap outline's items: initiatives, epics, stories and everything below them
+    (``loose``: plus the open tasks that are filed under nothing)."""
+    return [TaskOut.model_validate(t) for t in c.tasks.roadmap(loose)]
+
+
+@router.get("/trails", response_model=dict[str, list[CrumbOut]])
+def trails(c: ContainerDep) -> dict[str, list[CrumbOut]]:
+    """For every item under an initiative, epic or story: that trail, outermost first."""
+    return {k: [CrumbOut.model_validate(asdict(x)) for x in v] for k, v in c.tasks.trails().items()}
+
+
 @router.get("/blocked-ids", response_model=list[str])
 def blocked_ids(c: ContainerDep) -> list[str]:
     """Open tasks that still wait for an unfinished dependency."""
@@ -88,7 +111,13 @@ def create_task(body: TaskCreate, c: ContainerDep) -> TaskOut:
     task_status = data.pop("status")
     scheduled = data.pop("scheduled_date")
     data["priority"] = Priority(data["priority"])
-    if "estimate_minutes" not in body.model_fields_set and not body.parent_id:
+    if data.get("position") is None:
+        data.pop("position", None)  # the server puts it last
+    if (
+        "estimate_minutes" not in body.model_fields_set
+        and not body.parent_id
+        and body.kind == TaskKind.TASK
+    ):
         # made in the app without an estimate: the workspace default (explicit null = none)
         data["estimate_minutes"] = c.settings_service.get().default_estimate_minutes or None
     return TaskOut.model_validate(
@@ -120,6 +149,7 @@ def _unestimated(c: ContainerDep) -> list[Any]:
         t
         for t in everything
         if t.status in open_states
+        and t.kind == TaskKind.TASK
         and not t.parent_id
         and t.id not in parents
         and not t.estimate_minutes

@@ -9,6 +9,7 @@ export type ViewId =
   | "book"
   | "week"
   | "sprint"
+  | "roadmap"
   | "backlog"
   | "projects"
   | "notes"

@@ -9,6 +9,7 @@ from typing import Any
 
 from ppos.domain.goals import Goal
 from ppos.infrastructure.row_snapshot import capture, reinstate
+from ppos.infrastructure.task_sql import NOT_A_SUBTASK
 
 _COLS = [f.name for f in fields(Goal)]
 _TS = {"created_at", "updated_at", "achieved_at"}
@@ -89,7 +90,8 @@ class SqliteGoalRepository:
     def task_states(self) -> list[tuple[str | None, str | None, str]]:
         """(goal_id, project_id, status) of every top-level task linked to a goal or project."""
         rows = self._c.execute(
-            "SELECT goal_id, project_id, status FROM tasks WHERE parent_id IS NULL AND deleted_at IS NULL"
+            f"SELECT goal_id, project_id, status FROM tasks WHERE {NOT_A_SUBTASK} AND kind = 'task'"
+            " AND deleted_at IS NULL"
             " AND (goal_id IS NOT NULL OR project_id IN (SELECT project_id FROM goal_projects))"
         )
         return [(r[0], r[1], r[2]) for r in rows]

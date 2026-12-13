@@ -142,12 +142,10 @@ def burndown(
         return start <= d and (end is None or end > d)
 
     days = sprint.days
-    initial = sum(
-        weight(t) for t in tasks if in_scope(t, sprint.start_date) and t.parent_id is None
-    )
+    initial = sum(weight(t) for t in tasks if in_scope(t, sprint.start_date) and not t.is_subtask)
     points: list[BurndownPoint] = []
     for i, d in enumerate(days):
-        scope = [t for t in tasks if t.parent_id is None and in_scope(t, d)]
+        scope = [t for t in tasks if not t.is_subtask and in_scope(t, d)]
         scope_minutes = sum(weight(t) for t in scope)
         remaining = sum(
             weight(t)

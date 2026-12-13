@@ -1,5 +1,8 @@
 import { RESTORED_MESSAGE, isRestored } from "./restoreGuard";
 import type {
+  Crumb,
+  Rollup,
+  TaskKind,
   AssistantAnswer,
   AssistantSource,
   AssistantStatus,
@@ -162,6 +165,7 @@ export interface TaskListParams {
   project_id?: string;
   parent_id?: string;
   top_level?: boolean;
+  kind?: TaskKind | TaskKind[];
   tag?: string;
   /** Search text matched against title and tags on the server; a leading # means tag. */
   q?: string;
@@ -220,6 +224,9 @@ export const api = {
   tasks: (params: TaskListParams = {}) => request<Task[]>("GET", `/api/tasks${taskQs(params)}`),
   taskCount: (params: TaskListParams = {}) => request<{ total: number }>("GET", `/api/tasks/count${taskQs({ ...params, limit: undefined, offset: undefined, order: undefined })}`),
   blockedIds: () => request<string[]>("GET", "/api/tasks/blocked-ids"),
+  roadmap: (loose: boolean) => request<Task[]>("GET", `/api/tasks/roadmap${loose ? "?loose=true" : ""}`),
+  rollups: () => request<Record<string, Rollup>>("GET", "/api/tasks/rollups"),
+  trails: () => request<Record<string, Crumb[]>>("GET", "/api/tasks/trails"),
   dependencies: (id: string) => request<string[]>("GET", `/api/tasks/${id}/dependencies`),
   dependents: (id: string) => request<string[]>("GET", `/api/tasks/${id}/dependents`),
   addDependency: (id: string, dependsOn: string) => request<void>("PUT", `/api/tasks/${id}/dependencies/${dependsOn}`),

@@ -38,6 +38,39 @@ export interface Task {
   timebox_start?: string | null;
   /** The day the repeat rule itself produced for this copy (the next one counts from it). */
   repeat_anchor?: string | null;
+  /** The roadmap level: initiative > epic > story > task (a plain task by default). */
+  kind: TaskKind;
+  /** The kind of the parent: a task under a task is a subtask, under a story or epic it is planned in its own right. */
+  parent_kind?: TaskKind | null;
+}
+
+export type TaskKind = "initiative" | "epic" | "story" | "task";
+
+/** A task that is a step of another task (a checklist item), not an item of the roadmap. */
+export const isSubtask = (t: Pick<Task, "parent_id" | "parent_kind">): boolean => t.parent_id !== null && (t.parent_kind == null || t.parent_kind === "task");
+
+/** What the work below an item adds up to (the server computes it for items that have something below). */
+export interface Rollup {
+  total: number;
+  done: number;
+  in_progress: number;
+  blocked: number;
+  open: number;
+  estimate_minutes: number;
+  done_minutes: number;
+  percent: number | null;
+  earliest: string | null;
+  latest: string | null;
+  overdue: number;
+  children: number;
+  descendants: number;
+}
+
+/** One level of an item's trail (initiative / epic / story above it). */
+export interface Crumb {
+  id: string;
+  title: string;
+  kind: TaskKind;
 }
 
 export type NoteKind =

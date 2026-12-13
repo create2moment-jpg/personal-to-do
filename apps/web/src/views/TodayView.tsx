@@ -47,7 +47,7 @@ import { dropOutsideBoard } from "../lib/drop";
 import { invalidateTasks, queryClient, useMoveTask, useProjectLookup, useSettings, useTaskCount, useTasks, useToday } from "../lib/queries";
 import { useAutosave } from "../lib/autosave";
 import { type AddDefaults, quickAdd, whereItWent } from "../lib/quickAdd";
-import { STATUS_LABEL, type DailyReview, type Meeting, type Task, type TaskStatus } from "../lib/types";
+import { STATUS_LABEL, isSubtask, type DailyReview, type Meeting, type Task, type TaskStatus } from "../lib/types";
 import { useUi } from "../lib/ui-store";
 import { addDays, cx, formatMinutes, friendlyDate, greeting, greetingEmoji, isoDay, nextWorkday, positionBetween, prettyDay, splitEstimate } from "../lib/util";
 import "../styles/planning.css";
@@ -110,18 +110,18 @@ export function TodayView({ initialDay }: { initialDay?: string } = {}) {
       overdue: data?.overdue ?? [],
       due: dueAll,
     };
-    for (const s of COLUMNS) result[s] = (data?.tasks ?? []).filter((t) => t.parent_id === null && t.status === s).sort((a, b) => a.position - b.position);
+    for (const s of COLUMNS) result[s] = (data?.tasks ?? []).filter((t) => !isSubtask(t) && t.status === s).sort((a, b) => a.position - b.position);
     return result;
   }, [data, backlog]);
 
   const subtaskCounts = useMemo(() => {
     const m = new Map<string, { done: number; total: number }>();
     for (const t of data?.tasks ?? []) {
-      if (!t.parent_id) continue;
-      const c = m.get(t.parent_id) ?? { done: 0, total: 0 };
+      if (!isSubtask(t)) continue;
+      const c = m.get(t.parent_id!) ?? { done: 0, total: 0 };
       c.total++;
       if (t.status === "done") c.done++;
-      m.set(t.parent_id, c);
+      m.set(t.parent_id!, c);
     }
     return m;
   }, [data]);
@@ -132,7 +132,7 @@ export function TodayView({ initialDay }: { initialDay?: string } = {}) {
   const emptyWorkspace = everyTask === 0 && data.meetings.length === 0;
   const plan = data.plan;
   const cap = data.capacity;
-  const topLevel = data.tasks.filter((t) => t.parent_id === null);
+  const topLevel = data.tasks.filter((t) => !isSubtask(t));
   const doneCount = topLevel.filter((t) => t.status === "done").length;
   const progress = topLevel.length ? doneCount / topLevel.length : 0;
   // an old day rolls to the next workday from today on (the server does the same), never into the past

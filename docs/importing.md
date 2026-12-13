@@ -37,9 +37,13 @@ Step-by-step instructions, the prompts and an export cheat sheet for each tool a
 |---|---|
 | `projects` | `ref`, `name`, `emoji`, `area` (a free-text label such as "Work"), `notes` (the project description) |
 | `people` | `ref`, `name`, `role`, `talking_points` |
-| `tasks` | `ref`, `title`, `project`, `status` (backlog, planned, in_progress, blocked, done), `scheduled_date` (the day to do it), `due_date` (the deadline), `start_time`, `priority` (1 highest to 4), `estimate_minutes`, `tags`, `notes`, `repeat` ("every mon", "every weekday", "every 2 weeks", "every month"), `subtasks`, `depends_on`, `completed_on` |
+| `tasks` | `ref`, `title`, `project`, `status` (backlog, planned, in_progress, blocked, done), `scheduled_date` (the day to do it), `due_date` (the deadline), `start_time`, `kind` (initiative, epic, story or task; default task), `priority` (1 highest to 4), `estimate_minutes`, `tags`, `notes`, `repeat` ("every mon", "every weekday", "every 2 weeks", "every month"), `subtasks`, `depends_on`, `completed_on` |
 | `notes` | `ref`, `title`, `body` (Markdown), `kind` (general, journal, meeting, technical, project, idea, learning, career_evidence, template), `tags`, `note_date`, `project` |
 | `meetings` | `ref`, `title`, `start` (with a UTC offset), `minutes`, `kind` (meeting or call), `attendees`, `notes` |
+
+`kind` places an item in the Roadmap (`initiative`, `epic`, `story` or `task`; leave it out for a plain task). A task's `subtasks`
+become plain tasks under it, so an epic or story with `subtasks` arrives with its tasks. Nesting items of different levels
+inside each other (a `parent` field) is not part of the format yet: file them in the Roadmap after the import.
 
 `ref` is the item's id in the old tool (any text). It is what lets items point at each other
 (`project`, `depends_on`, `attendees`) and what lets a second run skip what is already there.

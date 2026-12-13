@@ -12,6 +12,7 @@ import {
   FolderKanban,
   Hash,
   Hourglass,
+  Layers,
   Link2Off,
   Minus,
   Lock,
@@ -28,8 +29,9 @@ import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api } from "../lib/api";
 import { useAutosave } from "../lib/autosave";
-import { invalidateTasks, keys, useDebounced, useMoveTask, useSettings, useSprints, useTask, useTasks, useUpdateTask } from "../lib/queries";
-import { STATUS_LABEL, type Task, type TaskStatus } from "../lib/types";
+import { invalidateTasks, keys, useDebounced, useMoveTask, useSettings, useSprints, useTask, useTasks, useTrails, useUpdateTask } from "../lib/queries";
+import { allowedParents, canNest, childKindOf, kindUnder, KINDS, KIND_META } from "../lib/roadmap";
+import { STATUS_LABEL, type Task, type TaskKind, type TaskStatus } from "../lib/types";
 import { friendlyDate, isoDay, relativeTime, workspaceMinutes } from "../lib/util";
 import { periodLabel } from "../views/GoalsView";
 import { DurationInput } from "./DurationPicker";
@@ -38,6 +40,7 @@ import { RepeatPicker } from "./RepeatPicker";
 import { DateField } from "./DateField";
 import { TimeField } from "./TimeField";
 import { Sheet, StatusDot } from "./primitives";
+import { KindBadge } from "./RoadmapParts";
 import "../styles/planning.css";
 import { errorText } from "../lib/errors";
 
@@ -163,6 +166,7 @@ function TaskSheetContent({ task, onClose, onOpenTask }: { task: Task; onClose: 
       </div>
 
       <div className="sheet-body">
+        <TaskTrail task={task} onOpenTask={onOpenTask} />
         <textarea
           ref={titleRef}
           data-autofocus
@@ -193,6 +197,18 @@ function TaskSheetContent({ task, onClose, onOpenTask }: { task: Task; onClose: 
         </div>
 
         <div className="props">
+          <Label icon={Layers} text="Level" />
+          <select className="select" value={task.kind} aria-label="Level" onChange={(e) => save({ kind: e.target.value as TaskKind })}>
+            {KINDS.map((k) => (
+              <option key={k} value={k} disabled={!canNest(k, task.parent_kind ?? null)}>
+                {KIND_META[k].label}
+              </option>
+            ))}
+          </select>
+
+          <Label icon={ChevronUp} text="Parent" />
+          <ParentPicker task={task} onPick={(parent_id, kind) => save({ parent_id, kind })} />
+
           <Label icon={Flag} text="Priority" />
           <select className="select" value={task.priority} onChange={(e) => save({ priority: Number(e.target.value) })}>
             <option value={1}>P1 · Urgent</option>
@@ -337,7 +353,7 @@ function TaskSheetContent({ task, onClose, onOpenTask }: { task: Task; onClose: 
         <Dependencies task={task} onOpenTask={onOpenTask} />
 
         <div className="section-label" style={{ margin: "22px 0 4px", display: "flex", justifyContent: "space-between" }}>
-          <span>Subtasks</span>
+          <span>{task.kind === "task" ? "Subtasks" : `${task.kind === "initiative" ? "Epics" : task.kind === "epic" ? "Stories" : "Tasks"} below`}</span>
           <span>
             {subtasks.filter((s) => s.status === "done").length}/{subtasks.length}
           </span>
@@ -359,11 +375,11 @@ function TaskSheetContent({ task, onClose, onOpenTask }: { task: Task; onClose: 
             <Plus />
             <input
               value={newSub}
-              placeholder="Add subtask"
+              placeholder={`Add ${KIND_META[task.kind].addChild.toLowerCase()}`}
               onChange={(e) => setNewSub(e.target.value)}
               onKeyDown={async (e) => {
                 if (e.key === "Enter" && newSub.trim()) {
-                  await api.createTask({ title: newSub.trim(), parent_id: task.id });
+                  await api.createTask({ title: newSub.trim(), parent_id: task.id, kind: childKindOf(task.kind), ...(task.project_id ? { project_id: task.project_id } : {}) });
                   setNewSub("");
                   invalidateTasks(qc);
                 }
@@ -464,6 +480,91 @@ function TaskTextFields({ task }: { task: Task }) {
         onBlur={autosave.flush}
       />
     </>
+  );
+}
+
+/** Initiative › Epic › Story above the title: where this item sits, each level one click away. */
+function TaskTrail({ task, onOpenTask }: { task: Task; onOpenTask: (id: string) => void }) {
+  const { data } = useTrails();
+  const trail = data?.[task.id];
+  if (!trail?.length) return null;
+  return (
+    <nav className="sheet-trail" aria-label="Where this sits">
+      {trail.map((c, i) => (
+        <span key={c.id} style={{ display: "contents" }}>
+          {i > 0 && (
+            <span className="sep" aria-hidden>
+              ›
+            </span>
+          )}
+          <button type="button" title={`${KIND_META[c.kind].label}: ${c.title}`} onClick={() => onOpenTask(c.id)}>
+            <KindBadge kind={c.kind} iconOnly />
+            <span className="t">{c.title}</span>
+          </button>
+        </span>
+      ))}
+    </nav>
+  );
+}
+
+/** The item this one sits under: shown by name, changed by searching the items it may sit under. */
+function ParentPicker({ task, onPick }: { task: Task; onPick: (parentId: string | null, kind: TaskKind) => void }) {
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState("");
+  const term = useDebounced(q.trim(), 200);
+  const { data: parent } = useQuery({ queryKey: keys.task(task.parent_id ?? "none"), queryFn: () => api.task(task.parent_id!), enabled: !!task.parent_id });
+  const { data: trails } = useTrails();
+  const { data: found = [] } = useQuery({
+    queryKey: ["task-parent-search", task.kind, term],
+    queryFn: () => api.tasks({ kind: allowedParents(task.kind), ...(term ? { q: term } : {}), order: "newest", limit: 14 }),
+    enabled: open,
+  });
+  const options = found.filter((t) => t.id !== task.id && t.id !== task.parent_id && !(trails?.[t.id] ?? []).some((c) => c.id === task.id));
+  return (
+    <div className="parent-picker">
+      <div className="current">
+        {task.parent_id ? (
+          <>
+            {parent && <KindBadge kind={parent.kind} iconOnly />}
+            <span className="name" title={parent?.title}>
+              {parent?.title ?? "…"}
+            </span>
+          </>
+        ) : (
+          <span className="faint">None: at the top level</span>
+        )}
+        <button type="button" className="btn sm" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+          {open ? "Close" : task.parent_id ? "Change" : "Choose"}
+        </button>
+        {task.parent_id && (
+          <button type="button" className="btn sm ghost" onClick={() => (onPick(null, task.kind), setOpen(false))}>
+            Remove
+          </button>
+        )}
+      </div>
+      {open && (
+        <>
+          <input className="input" autoFocus placeholder={`Search ${allowedParents(task.kind).map((k) => KIND_META[k].plural.toLowerCase()).join(", ") || "items"}`} aria-label="Search for a parent" value={q} onChange={(e) => setQ(e.target.value)} />
+          <ul className="parent-results" aria-label="Possible parents">
+            {options.map((t) => (
+              <li key={t.id}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onPick(t.id, kindUnder(task.kind, t.kind));
+                    setOpen(false);
+                    setQ("");
+                  }}
+                >
+                  <KindBadge kind={t.kind} iconOnly /> <span>{t.title}</span>
+                </button>
+              </li>
+            ))}
+            {options.length === 0 && <li className="faint" style={{ padding: "0.4286rem 0.5rem" }}>{term ? `No match for “${term}”.` : "Nothing to pick yet."}</li>}
+          </ul>
+        </>
+      )}
+    </div>
   );
 }
 
