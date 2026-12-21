@@ -53,6 +53,7 @@ with a reason).
 | R-040 | "Settings not exciting, not using the full screen; sections like gt_rw; hide Sat/Sun to give the other days space; adjustable column length; Week view fills the 32\" 4K screen like my old tool (status lanes per day, tray of unscheduled tasks)" | 2026-12-12 | done — Week Lanes layout (status rows x days, draggable row/column/tray sizes, Show menu, Mon–Fri toggle, Cards fill the height), Display size Auto scales to 20 px at 3600 px+, Settings rebuilt with grouped sidebar, Changed list, Advanced cards, live previews, new categories; no migration | [week-view](specs/week-view.md) |
 | R-029 | "Do we have Miro features? Can we import a Miro backup too?" | 2026-11-28 | done — Miro CSV and board JSON import; .rtb is imported when it holds readable JSON, otherwise a clear "export CSV" message (it is Miro's private format); pasted text becomes stickies. Not included: real-time collaboration, comments, voting | Boards → Import from Miro |
 | R-041 | "I would also like to have an initiative -> epic -> story -> task kind of view, where we have different layers of tasks (not necessarily in the weekly view)." | 2026-12-13 | done — every task has a level (initiative, epic, story or task; migration 0037, reversible, existing tasks stay tasks); new **Roadmap** view (Plan group, `g h`): an outline table with expand to level, inline add (Enter, Tab, Shift+Tab), drag and keyboard re-filing with Undo, filters, resizable and hideable columns, server-computed rollups (progress, estimate, dates, overdue); breadcrumb, level and parent in the task sheet; "Epic › Story" chip on Week cards and Backlog rows; import files may set `kind`. Hierarchy is advisory (an initiative cannot sit under a task, an epic only under an initiative, ...). Review fixes: containers stay out of planning lists and sprints, the outline has its own order (migration 0038, `outline_position`), unscheduled containers are searchable, delete/restore cover whole trees. Not included: the Miller-column board mode, a `parent` field in import files | Roadmap (`g h`) |
+| R-042 | "From whatever is implemented, are we happy with the design pattern? Or are there missing features compared to Miro or the best note-taking / brainstorming apps? Think about it, update the backlog and let's prioritize" | 2026-12-21 | answered — reviewed in the running app; gaps are B-051…B-070, ranked under "Next up" below; waiting for the owner to pick | this file |
 | B-013 | Periodic reviews: monthly, bi-monthly, quarterly, annual — from own data, optional grounded AI draft | 2026-11-27 | done (numbers snapshot, your four sections, AI bullets must cite records and only use their numbers, finalize/reopen, copy as Markdown) | Reviews (`g v`) |
 | B-014 | Insights: week-by-week trends from own records | 2026-11-27 | done (tasks per week, meetings vs focus, planned work done, estimate accuracy, work by project, meeting time by topic, table view) | Insights (`g i`) |
 | B-015 | Assistant: ask questions answered from own records with citations; plan my day as an approvable proposal | 2026-11-27 | done (answers cite numbered sources, invalid/no citations flagged; plan ids not in your list dropped; nothing changes until you approve) | Assistant (`g j`) |
@@ -103,6 +104,41 @@ with a reason).
 | B-049 | Miro: mind-map with automatic layout, and kanban / table widgets on a board | 2026-11-28 | done (mind map auto layout with Tab / Enter; kanban columns; table widget with paste from Excel / Markdown, migration 0027) | Boards |
 | B-050 | Bug (found while building the lock): note autosave sent one save per keystroke; saves could land out of order and drop the last characters | 2026-11-28 | done — one save at a time, in order; regression test | Notes |
 | B-037 | Verify AI features (incl. vision OCR) against the owner's own llama.cpp server | 2026-11-28 | waiting on the owner's test | — |
+| B-051 | Boards: sticky text always fits (shrinks to fit, or the sticky grows). Today long text is cut off at the bottom with no hint | 2026-12-21 | planned | Boards |
+| B-052 | Boards: recently deleted boards, kept 30 days like notes and tasks. Today a board is gone for good about 8 seconds after deleting | 2026-12-21 | planned | Boards |
+| B-053 | Boards: smooth trackpad pinch zoom (follow the gesture size). Today every zoom event is a fixed 10% step; also two-finger zoom on touch screens | 2026-12-21 | planned | Boards |
+| B-054 | Boards: handles on all sides and corners (today bottom-right only), Alt+drag to copy, alignment guides and equal-gap hints while dragging | 2026-12-21 | planned | Boards |
+| B-055 | Boards: quick connect — hover an item for dots, drag to link, or click to add a linked copy next to it | 2026-12-21 | planned | Boards |
+| B-056 | Boards: arrow styles — elbow and curved routes, colour, dashed, arrowheads on both ends, loose ends (today straight lines between two items only) | 2026-12-21 | planned | Boards |
+| B-057 | Boards: group / ungroup items (Ctrl/Cmd+G) | 2026-12-21 | planned | Boards |
+| B-058 | Boards: formatted text on items — bold, bullets, checkboxes, clickable links, alignment (today `**bold**` and URLs show as plain text) | 2026-12-21 | planned | Boards |
+| B-059 | Board to outcomes: turn several stickies into tasks at once with a project and an epic / story; a frame into a note; a note outline into a mind map (today one sticky → one task) | 2026-12-21 | planned | Boards |
+| B-060 | Brainstorm helper with the local model: group stickies into themes, suggest more ideas, summarise a frame into a note. Proposals only, each summary point cites its stickies | 2026-12-21 | planned | Boards |
+| B-061 | Boards included in the Assistant and in search by meaning (today global word search only) | 2026-12-21 | planned | Boards |
+| B-062 | Boards home: thumbnails, starred, search, folders or project; more templates (Eisenhower, 5 whys, fishbone, lean canvas, pros / cons, user journey) | 2026-12-21 | planned | Boards |
+| B-063 | Boards: brainstorm timer; private "write first, reveal later" mode is not needed for one user | 2026-12-21 | idea | Boards |
+| B-064 | Boards: pen tools — highlighter, eraser, thickness, pen pressure | 2026-12-21 | planned | Boards |
+| B-065 | Notes: drag handle on each block to move it, "turn into" menu, and a small toolbar on selected text (bold, highlight, link, make a task) | 2026-12-21 | planned | Notes |
+| B-066 | Notes: list with a text preview, sorting, collapsible tag area, saved filters; optional folders | 2026-12-21 | planned | Notes |
+| B-067 | Notes: collapsible sections (fold under a heading, toggle block) | 2026-12-21 | planned | Notes |
+| B-068 | Notes: typed properties (status, date, person) and a table / board view of notes by property, like Notion databases | 2026-12-21 | idea | Notes |
+| B-069 | Voice notes recorded in the app and transcribed locally | 2026-12-21 | idea | Notes |
+| B-070 | Code: split `BoardsView.tsx` (about 2,500 lines: gestures, sync, toolbar and drawing in one component) into gesture, render and toolbar modules before the canvas work; no visible change | 2026-12-21 | planned | Boards |
+
+## Next up (proposed order, 2026-12-21, waiting for the owner)
+
+Sizes: S = small, M = medium, L = large.
+
+| Wave | Goal | Items |
+|---|---|---|
+| 1 | Nothing gets lost or hidden | B-051 (S), B-052 (S), B-053 (S) |
+| 2 | The canvas feels as quick as the best whiteboards | B-070 (M, first), B-054 (M), B-055 (M), B-057 (S), B-056 (M), B-058 (M) |
+| 3 | Ideas become work — what separate whiteboard and task apps cannot do | B-059 (M), B-061 (S), B-060 (L) |
+| 4 | Writing is as comfortable as in the best note apps | B-065 (M), B-066 (M), B-067 (S) |
+| 5 | Nice to have | B-062 (M), B-064 (M) |
+| Later | Only if missed in daily use | B-063 (S), B-068 (L), B-069 (L) |
+
+Not planned: real-time collaboration (D-003), a plugin marketplace, a web clipper.
 
 ## Deferred / declined, with reasons
 
