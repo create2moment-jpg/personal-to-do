@@ -53,7 +53,11 @@ with a reason).
 | R-040 | "Settings not exciting, not using the full screen; sections like gt_rw; hide Sat/Sun to give the other days space; adjustable column length; Week view fills the 32\" 4K screen like my old tool (status lanes per day, tray of unscheduled tasks)" | 2026-12-12 | done — Week Lanes layout (status rows x days, draggable row/column/tray sizes, Show menu, Mon–Fri toggle, Cards fill the height), Display size Auto scales to 20 px at 3600 px+, Settings rebuilt with grouped sidebar, Changed list, Advanced cards, live previews, new categories; no migration | [week-view](specs/week-view.md) |
 | R-029 | "Do we have Miro features? Can we import a Miro backup too?" | 2026-11-28 | done — Miro CSV and board JSON import; .rtb is imported when it holds readable JSON, otherwise a clear "export CSV" message (it is Miro's private format); pasted text becomes stickies. Not included: real-time collaboration, comments, voting | Boards → Import from Miro |
 | R-041 | "I would also like to have an initiative -> epic -> story -> task kind of view, where we have different layers of tasks (not necessarily in the weekly view)." | 2026-12-13 | done — every task has a level (initiative, epic, story or task; migration 0037, reversible, existing tasks stay tasks); new **Roadmap** view (Plan group, `g h`): an outline table with expand to level, inline add (Enter, Tab, Shift+Tab), drag and keyboard re-filing with Undo, filters, resizable and hideable columns, server-computed rollups (progress, estimate, dates, overdue); breadcrumb, level and parent in the task sheet; "Epic › Story" chip on Week cards and Backlog rows; import files may set `kind`. Hierarchy is advisory (an initiative cannot sit under a task, an epic only under an initiative, ...). Review fixes: containers stay out of planning lists and sprints, the outline has its own order (migration 0038, `outline_position`), unscheduled containers are searchable, delete/restore cover whole trees. Not included: the Miller-column board mode, a `parent` field in import files | Roadmap (`g h`) |
-| R-042 | "From whatever is implemented, are we happy with the design pattern? Or are there missing features compared to Miro or the best note-taking / brainstorming apps? Think about it, update the backlog and let's prioritize" | 2026-12-21 | answered — reviewed in the running app; gaps are B-051…B-070, ranked under "Next up" below; waiting for the owner to pick | this file |
+| R-042 | "From whatever is implemented, are we happy with the design pattern? Or are there missing features compared to Miro or the best note-taking / brainstorming apps? Think about it, update the backlog and let's prioritize" | 2026-12-21 | answered — reviewed in the running app; gaps are B-051…B-070, ranked under "Next up" below | this file |
+| R-043 | "I write to someone or reformat copied commands in Notepad and lose everything when I shut down the PC; do this in our tool" | 2026-12-21 | planned | [plan](plans/2027-foundations.md) |
+| R-044 | "A vault for passwords and keys in our tool; push it to git encrypted so it is not tied to the laptop" | 2026-12-21 | planned | [plan](plans/2027-foundations.md) |
+| R-045 | "Is the way we store personal data the most modern way? Improve the backend: speed, modern design principles" | 2026-12-21 | planned | [plan](plans/2027-foundations.md) |
+| R-046 | "I need a way to organize notes, else it will be cumbersome after some weeks; something we can maintain for years, easy to upgrade and extend" | 2026-12-21 | planned | [plan](plans/2027-foundations.md) |
 | B-013 | Periodic reviews: monthly, bi-monthly, quarterly, annual — from own data, optional grounded AI draft | 2026-11-27 | done (numbers snapshot, your four sections, AI bullets must cite records and only use their numbers, finalize/reopen, copy as Markdown) | Reviews (`g v`) |
 | B-014 | Insights: week-by-week trends from own records | 2026-11-27 | done (tasks per week, meetings vs focus, planned work done, estimate accuracy, work by project, meeting time by topic, table view) | Insights (`g i`) |
 | B-015 | Assistant: ask questions answered from own records with citations; plan my day as an approvable proposal | 2026-11-27 | done (answers cite numbered sources, invalid/no citations flagged; plan ids not in your list dropped; nothing changes until you approve) | Assistant (`g j`) |
@@ -119,24 +123,38 @@ with a reason).
 | B-063 | Boards: brainstorm timer; private "write first, reveal later" mode is not needed for one user | 2026-12-21 | idea | Boards |
 | B-064 | Boards: pen tools — highlighter, eraser, thickness, pen pressure | 2026-12-21 | planned | Boards |
 | B-065 | Notes: drag handle on each block to move it, "turn into" menu, and a small toolbar on selected text (bold, highlight, link, make a task) | 2026-12-21 | planned | Notes |
-| B-066 | Notes: list with a text preview, sorting, collapsible tag area, saved filters; optional folders | 2026-12-21 | planned | Notes |
+| B-066 | Notes: list with a text preview, sorting, collapsible tag area (homes: B-073, saved views: B-074) | 2026-12-21 | planned | Notes |
 | B-067 | Notes: collapsible sections (fold under a heading, toggle block) | 2026-12-21 | planned | Notes |
 | B-068 | Notes: typed properties (status, date, person) and a table / board view of notes by property, like Notion databases | 2026-12-21 | idea | Notes |
 | B-069 | Voice notes recorded in the app and transcribed locally | 2026-12-21 | idea | Notes |
 | B-070 | Code: split `BoardsView.tsx` (about 2,500 lines: gestures, sync, toolbar and drawing in one component) into gesture, render and toolbar modules before the canvas work; no visible change | 2026-12-21 | planned | Boards |
+| B-071 | Scratchpad: plain-text tabs from any page, saved while typing, clean-up tools, turn into note / task / prompt | 2026-12-21 | planned | [plan](plans/2027-foundations.md) |
+| B-072 | Start the app at login (opt-in; macOS, Windows, Linux) so it is there after a restart | 2026-12-21 | planned | [plan](plans/2027-foundations.md) |
+| B-073 | Notes: every note has one home (Inbox, Projects, Areas with sub-folders, Library, Archive); finishing a project archives its notes | 2026-12-21 | planned | [plan](plans/2027-foundations.md) |
+| B-074 | Notes: saved views (Inbox, This week, By person, Not opened in 6 months, own) | 2026-12-21 | planned | [plan](plans/2027-foundations.md) |
+| B-075 | Weekly tidy: suggested home and tags for Inbox notes, approved by the owner; works without AI | 2026-12-21 | planned | [plan](plans/2027-foundations.md) |
+| B-076 | Vault: passwords and keys in a separate age-encrypted file, own passphrase, generator, clipboard clearing, idle lock; never in AI, search, exports or logs | 2026-12-21 | planned | [plan](plans/2027-foundations.md) |
+| B-077 | Vault sync to a separate private Git repository (encrypted file only; refuses anything else), recovery sheet | 2026-12-21 | planned | [plan](plans/2027-foundations.md) |
+| B-078 | Vault: one-time codes (TOTP) and import from other password managers | 2026-12-21 | idea | [plan](plans/2027-foundations.md) |
+| B-079 | Stronger password hashing for the lock and encrypted backups; existing locks upgrade at the next unlock | 2026-12-21 | planned | [plan](plans/2027-foundations.md) |
+| B-080 | Backend: reads no longer take the database write lock (every request does today, so reads queue) | 2026-12-21 | planned | [plan](plans/2027-foundations.md) |
+| B-081 | Backend: fix slow calls on large data (links panel of a note 862 ms with 5,000 notes; roadmap totals and breadcrumbs 100-170 ms with 20,000 tasks) | 2026-12-21 | planned | [plan](plans/2027-foundations.md) |
+| B-082 | Speed test on a large synthetic data set in CI | 2026-12-21 | planned | [plan](plans/2027-foundations.md) |
+| B-083 | Generate the web app's types from the API schema | 2026-12-21 | planned | [plan](plans/2027-foundations.md) |
+| B-084 | Automatic encrypted backup to a second location, with a reminder when it is overdue | 2026-12-21 | planned | [plan](plans/2027-foundations.md) |
 
-## Next up (proposed order, 2026-12-21, waiting for the owner)
+## Next up (proposed order, updated 2026-12-21, waiting for the owner)
 
-Sizes: S = small, M = medium, L = large.
+Reasons, measurements and design: [plan](plans/2027-foundations.md).
 
 | Wave | Goal | Items |
 |---|---|---|
-| 1 | Nothing gets lost or hidden | B-051 (S), B-052 (S), B-053 (S) |
-| 2 | The canvas feels as quick as the best whiteboards | B-070 (M, first), B-054 (M), B-055 (M), B-057 (S), B-056 (M), B-058 (M) |
-| 3 | Ideas become work — what separate whiteboard and task apps cannot do | B-059 (M), B-061 (S), B-060 (L) |
-| 4 | Writing is as comfortable as in the best note apps | B-065 (M), B-066 (M), B-067 (S) |
-| 5 | Nice to have | B-062 (M), B-064 (M) |
-| Later | Only if missed in daily use | B-063 (S), B-068 (L), B-069 (L) |
+| 1 | Never lose anything | B-071, B-072, B-080, B-051, B-052 |
+| 2 | Notes stay organised for years | B-073, B-074, B-066, B-075, B-081 |
+| 3 | Vault and safer backups | B-076, B-077, B-079, B-084 |
+| 4 | Canvas and editor feel as quick as the best apps | B-070 (first), B-053, B-054, B-055, B-056, B-057, B-058, B-065, B-067 |
+| 5 | Ideas become work | B-059, B-061, B-060, B-082, B-083 |
+| Later | Nice to have, or only if missed | B-062, B-063, B-064, B-068, B-069, B-078 |
 
 Not planned: real-time collaboration (D-003), a plugin marketplace, a web clipper.
 
