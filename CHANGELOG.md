@@ -6,6 +6,15 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Fixed: Scratchpad review findings
+- Typing keeps the same text box (and name box) when a pad gets a new id because it was deleted, archived or changed elsewhere: no lost keys, no page shortcuts, cursor and browser undo stay. A pad name is stored as you type it.
+- "Undo last clean-up" never searches for the text elsewhere: it follows the replaced part's place through later changes, and says so and changes nothing when that part was edited. A clean-up taken back with Ctrl+Z is forgotten.
+- "Strip prompts" keeps the `> ` of a quote below a `$` command; it is stripped only when the command goes on.
+- Steady typing is stored: the browser copy at the latest 1 s after the first unsaved key, the server at the latest 5 s.
+- "Undo last clean-up" is in the Clean up menu, and Ctrl+Z takes back a big clean-up right after it.
+- "Strip prompts" no longer cuts addresses such as `git@host:org/repo#v1` or `bob@x.com:#12`, leaves `# ...` lines and `$ 100` alone, and strips `> ` only below a command. "Join shell lines" adds no space where there was none and skips comment lines. "Remove duplicate lines" keeps blank lines.
+- Alt+P no longer picks the pen on a board; the Scratchpad shortcuts do nothing while presenting. Alt or Ctrl with X no longer ticks a task card.
+- Archive and Recently deleted page from the last row shown, so changes elsewhere do not skip rows.
 ### Added: boards keep what you delete, and text always fits (B-051, B-052)
 
 - **Text on stickies and shapes is never cut off silently.** It shrinks from the chosen size (S/M/L) down to a readable
@@ -55,6 +64,31 @@ migrations (`ppos migrate up`); a backup is taken first.
   locked note, are kept in the page only (it asks before you close it). Unencrypted copies left from before are kept until
   saved, restored or discarded, then removed. A board with kept copies is locked only after you decide about them. Leaving a
   locked board saves first and asks only if that fails; a locked board deleted for good can be saved as a new locked board.
+
+### Added: boards keep what you delete, and text always fits (B-051, B-052)
+
+- **Text on stickies and shapes is never cut off silently.** It shrinks from the chosen size (S/M/L) down to a readable
+  minimum; if it still does not fit, the end fades with a "..." sign. Double-click shows all of it, scrollable, and
+  **Grow to fit** makes the box tall enough (one undo step). Display only: opening a board never changes or saves anything.
+  Diamonds and ellipses use the room inside the curve. One pure function (`lib/boardText.ts`) is used by the canvas, the
+  SVG/PNG/PDF export and the previews in notes, so they agree. Long unbroken words, blank lines, emoji and right-to-left text
+  are handled.
+- **Recently deleted boards.** Deleting a board is immediate and it moves to "Recently deleted" on the Boards screen
+  (items, comments, pictures and locks untouched; a locked board stays encrypted and restores without unlocking). Undo in the
+  toast restores it (restoring a board that is already back just returns it). Boards stay there until you pick **Delete forever**
+  or **Empty trash** (both ask first); nothing is removed by age. Both send exactly the boards you were shown, with the time they
+  were deleted: a board that was restored, changed or deleted again since is left alone and you are told. Pictures of a board
+  deleted for good stay on disk (nothing is removed by time; a "Free up space" action is B-093). A restored board whose name was taken gets " (restored)", " (restored 2)", and so on. A board deleted in another window
+  can be brought back from the "This board was deleted" screen, which also carries on by itself when the board is restored
+  elsewhere (and stops waiting if the board is deleted for good); what was typed here, even in an open text box and even if the browser
+  cannot store a copy, is saved into it once, and only if the board could be read again. Empty trash is sent in chunks.
+  The Boards list refreshes every few seconds and when the window gets focus. Migration `0040_board_trash` (the down step is
+  refused while the trash is not empty). Backups and `ppos export` include the trash.
+- Text is measured in the font it is drawn in (the page's own, including Settings choices and web fonts, measured again when a
+  font finishes loading); exports use system fonts for both drawing and measuring. Indentation and repeated spaces are kept.
+  "Grow to fit" skips pinned items.
+- Assistant: a question about a day ("today", "on Friday") lists every meeting of that day (up to 40), not the first five.
+  Week bullets ignore a late server answer older than the tick just saved. Three end-to-end specs no longer depend on the date.
 ### Added: Scratchpad (B-071)
 
 - **A plain pad that never loses text.** Open it over any page with `Ctrl` + `` ` `` (or a bare `` ` `` when no field has focus),
@@ -574,6 +608,9 @@ migrations (`ppos migrate up`); a backup is taken first.
   `ppos backup --encrypt`) or set `PPOS_BACKUP_PASSPHRASE`.
 
 ### Fixed
+- Scratchpad clean-up tools act on whole lines (the final line break is kept), "strip prompts" is careful with `#` and root prompts, and shell lines are joined only after an odd number of backslashes.
+- Scratchpad: long pads edit quickly (the local copy of a pad over 100,000 characters is written after a short pause, on blur and when the page hides); Alt+P (or Ctrl + the key left of 1) opens it.
+- Scratchpad archive and trash page beyond 200 with true counts, search finds "Über"/"über" and goes by POST so the words stay out of the access log, "Empty" deletes exactly the listed pads (409 if the list changed), ids allow only letters, digits, `-` and `_`, and positions must be finite numbers.
 - Restore from the command line now raises the restore number too, so open browsers no longer take newer pads for ones deleted for good; any different number counts as a restore. A pad reopened in another window stays open after a restart, and a recovered draft takes the server's number once the server agrees.
 - Scratchpad: typing in one window no longer makes "(other window)" copies when a refresh overlaps a save; a full disk keeps the last good draft; "Delete forever" holds across windows; the automatic archive is no longer undone by a date-spelling mismatch; a third window follows newer drafts during an outage; drafts that differ only by title are both kept; a pad reopened elsewhere comes back as a tab.
 - **Notes and knowledge, round 5** (a selected raw block can no longer be replaced or removed in one gesture):

@@ -1746,7 +1746,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
         const it = add("sticky", { x: (screen.w / 2 - vp.x) / vp.zoom, y: (screen.h / 2 - vp.y) / vp.zoom });
         announce("Sticky note added in the middle of the view. Type to write on it, Escape when done.");
         kbdEdit.current = it.id;
-      } else if (!mod) {
+      } else if (!mod && !e.altKey) { // Alt+P is the Scratchpad, not the pen
         const t = TOOLS.find((x) => x.key.toLowerCase() === k || (k === "o" && x.id === "shape"));
         if (t) setTool(t.id);
       }
