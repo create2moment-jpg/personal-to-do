@@ -1,3 +1,4 @@
+import { SavingFields, useSaving } from "../components/saving";
 import { useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, Flag, History, Play, Plus, Rocket, Search, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -39,6 +40,7 @@ function NoSprint() {
   const { data: settings } = useSettings();
   const qc = useQueryClient();
   const [goal, setGoal] = useState("");
+  const { saving, run } = useSaving();
   return (
     <div style={{ maxWidth: 640, margin: "6vh auto" }}>
       <div className="soon-hero">
@@ -51,17 +53,21 @@ function NoSprint() {
         </p>
         <form
           style={{ display: "flex", gap: 8, marginTop: 18 }}
-          onSubmit={async (e) => {
+          onSubmit={(e) => {
             e.preventDefault();
-            await api.createSprint({ goal });
-            void qc.invalidateQueries({ queryKey: ["sprints"] });
-            toast.success("Sprint created — add work from the backlog");
+            void run(async () => {
+              await api.createSprint({ goal });
+              await qc.invalidateQueries({ queryKey: ["sprints"] });
+              toast.success("Sprint created — add work from the backlog");
+            });
           }}
         >
-          <input className="input" placeholder="Sprint goal — the one outcome that matters" value={goal} onChange={(e) => setGoal(e.target.value)} autoFocus />
-          <button className="btn primary" type="submit">
-            <Plus /> Create sprint
-          </button>
+          <SavingFields saving={saving}>
+            <input className="input" placeholder="Sprint goal — the one outcome that matters" value={goal} onChange={(e) => setGoal(e.target.value)} autoFocus />
+            <button className="btn primary" type="submit">
+              <Plus /> {saving ? "Saving…" : "Create sprint"}
+            </button>
+          </SavingFields>
         </form>
       </div>
     </div>
@@ -310,6 +316,7 @@ function CompleteDialog({ open, sprint, liveLessons, openCount, onClose, onDone 
   const [rollover, setRollover] = useState<"next" | "backlog">("next");
   const [summary, setSummary] = useState(sprint.review_summary);
   const [lessons, setLessons] = useState(sprint.review_lessons);
+  const { saving, run } = useSaving();
   // Start from what is saved on the sprint (the "Notes for the review" you wrote) every time it opens.
   useEffect(() => {
     if (open) {
@@ -321,52 +328,56 @@ function CompleteDialog({ open, sprint, liveLessons, openCount, onClose, onDone 
     <Dialog open={open} onClose={onClose} label="Complete sprint" width={600}>
       <form
         style={{ padding: "18px 20px", display: "flex", flexDirection: "column", gap: 12 }}
-        onSubmit={async (e) => {
+        onSubmit={(e) => {
           e.preventDefault();
-          const r = await api.completeSprint(sprint.id, { rollover, summary, lessons });
-          celebrate("sprint");
-          toast.success(`🏁 ${sprint.name} completed`, { description: r.rolled_over ? `${r.rolled_over} open task(s) moved to ${r.next_sprint ? r.next_sprint.name : "the backlog"}` : "Everything was finished. Impressive." });
-          onClose();
-          onDone(r.next_sprint?.id);
+          void run(async () => {
+            const r = await api.completeSprint(sprint.id, { rollover, summary, lessons });
+            celebrate("sprint");
+            toast.success(`🏁 ${sprint.name} completed`, { description: r.rolled_over ? `${r.rolled_over} open task(s) moved to ${r.next_sprint ? r.next_sprint.name : "the backlog"}` : "Everything was finished. Impressive." });
+            onClose();
+            onDone(r.next_sprint?.id);
+          });
         }}
       >
-        <h3 style={{ fontSize: "1.2143rem", fontWeight: 650 }}>Complete {sprint.name}</h3>
-        <p className="muted" style={{ margin: 0 }}>
-          {openCount} unfinished task(s). Where should they go?
-        </p>
-        <div className="segmented" style={{ alignSelf: "flex-start" }}>
-          <button type="button" aria-pressed={rollover === "next"} onClick={() => setRollover("next")}>
-            Next sprint
-          </button>
-          <button type="button" aria-pressed={rollover === "backlog"} onClick={() => setRollover("backlog")}>
-            Back to backlog
-          </button>
-        </div>
-        <GroundedDraft
-          fetchDraft={() => api.draftSprintReview(sprint.id)}
-          fields={[
-            { key: "summary", label: "Summary", from: ["highlights", "challenges"] },
-            { key: "lessons", label: "Lessons", from: ["learnings", "next_focus"] },
-          ]}
-          onUse={(k, bullets) => (k === "summary" ? setSummary((v) => appendBullets(v, bullets)) : setLessons((v) => appendBullets(v, bullets)))}
-        />
-        <label className="lc-field">
-          <span>Summary — what did this sprint deliver?</span>
-          <textarea className="textarea" rows={3} value={summary} onChange={(e) => setSummary(e.target.value)} />
-        </label>
-        <label className="lc-field">
-          <span>Lessons — what will you change next sprint?</span>
-          <textarea className="textarea" rows={3} value={lessons} onChange={(e) => setLessons(e.target.value)} />
-        </label>
-        <div className="lc-foot">
-          <span />
-          <button type="button" className="btn ghost" onClick={onClose}>
-            Cancel
-          </button>
-          <button type="submit" className="btn primary">
-            <Flag /> Complete sprint
-          </button>
-        </div>
+        <SavingFields saving={saving}>
+          <h3 style={{ fontSize: "1.2143rem", fontWeight: 650 }}>Complete {sprint.name}</h3>
+          <p className="muted" style={{ margin: 0 }}>
+            {openCount} unfinished task(s). Where should they go?
+          </p>
+          <div className="segmented" style={{ alignSelf: "flex-start" }}>
+            <button type="button" aria-pressed={rollover === "next"} onClick={() => setRollover("next")}>
+              Next sprint
+            </button>
+            <button type="button" aria-pressed={rollover === "backlog"} onClick={() => setRollover("backlog")}>
+              Back to backlog
+            </button>
+          </div>
+          <GroundedDraft
+            fetchDraft={() => api.draftSprintReview(sprint.id)}
+            fields={[
+              { key: "summary", label: "Summary", from: ["highlights", "challenges"] },
+              { key: "lessons", label: "Lessons", from: ["learnings", "next_focus"] },
+            ]}
+            onUse={(k, bullets) => (k === "summary" ? setSummary((v) => appendBullets(v, bullets)) : setLessons((v) => appendBullets(v, bullets)))}
+          />
+          <label className="lc-field">
+            <span>Summary — what did this sprint deliver?</span>
+            <textarea className="textarea" rows={3} value={summary} onChange={(e) => setSummary(e.target.value)} />
+          </label>
+          <label className="lc-field">
+            <span>Lessons — what will you change next sprint?</span>
+            <textarea className="textarea" rows={3} value={lessons} onChange={(e) => setLessons(e.target.value)} />
+          </label>
+          <div className="lc-foot">
+            <span />
+            <button type="button" className="btn ghost" onClick={onClose}>
+              Cancel
+            </button>
+            <button type="submit" className="btn primary">
+              <Flag /> {saving ? "Saving…" : "Complete sprint"}
+            </button>
+          </div>
+        </SavingFields>
       </form>
     </Dialog>
   );
