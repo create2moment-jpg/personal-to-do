@@ -51,6 +51,9 @@ export function VaultClip() {
         {clip.state === "counting" ? (
           <span className="vt-clip-text">
             {what} copied. <span aria-hidden>Cleared in {left} s</span>
+            <small className="muted" style={{ display: "block" }}>
+              Then the clipboard is emptied, also of anything you copy meanwhile.
+            </small>
           </span>
         ) : (
           <span className="vt-clip-text">The password may still be on the clipboard. It is cleared when you click here.</span>
