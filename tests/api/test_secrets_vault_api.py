@@ -8,6 +8,7 @@ import logging
 import re
 import sqlite3
 import threading
+import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -20,6 +21,7 @@ from ppos.infrastructure.config import Settings
 from ppos.infrastructure.pairing import new_pairing_code
 from ppos.shared.clock import FixedClock
 from ppos_api.main import create_app
+from tests.integration.test_read_unit_of_work import holding_write_lock
 from tests.vaultkit import MARK, OTHER, PASS, QuickCipher, Time
 
 BASE = "/api/secrets-vault"
@@ -557,6 +559,13 @@ def test_the_timer_does_not_touch_the_database_during_a_restore(tmp_path: Path) 
         assert not done.wait(0.3)
     timer.join(5)
     assert done.is_set()
+
+
+def test_reading_does_not_wait_for_the_database(app: Any, page: Page) -> None:
+    with holding_write_lock(app.state.container.settings.db_path):
+        start = time.monotonic()
+        assert [page.get(path).status_code for path in GETS] == [200] * len(GETS)
+        assert time.monotonic() - start < 3
 
 
 def test_only_the_api_and_the_wiring_know_the_vault() -> None:
