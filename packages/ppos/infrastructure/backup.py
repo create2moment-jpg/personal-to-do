@@ -190,7 +190,7 @@ def _create_backup_file(
     dest_dir: Path | None = None,
     passphrase: str | None = None,
 ) -> BackupInfo:
-    """Write a verified archive; with a passphrase it is encrypted (AES-256-GCM, scrypt).
+    """Write a verified archive; with a passphrase it is encrypted (AES-256-GCM, Argon2id).
 
     The archive is written to a ``.partial`` file (0600) and renamed only when complete, so a
     crash never leaves something that looks like a backup but is cut short.

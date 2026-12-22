@@ -6,6 +6,19 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Security: stronger password hashing (B-079)
+
+- **The lock and encrypted backups now use Argon2id** (128 MiB for the lock, 256 MiB for backups, 3 passes) instead of
+  scrypt at 32 MiB. Your password, recovery key and passphrases stay the same. An existing lock is made stronger the
+  next time you unlock it (the recovery key's half when you next use the recovery key), in one database step: a crash
+  leaves the old key or the new one, never something unreadable.
+- **Encrypted backups made before stay readable.** New ones carry their settings in the header. A manipulated file or lock
+  gives a clear error and cannot use up the memory; before, an altered header or chunk length could ask for gigabytes.
+- Password guesses are checked one at a time, so parallel requests cannot get around the waiting time, and a password change
+  made elsewhere at the same moment is never overwritten.
+- An older version of the app cannot open a lock or an encrypted backup made by this one. Needs `cryptography` 44 or newer
+  (the lock file already has it). No migration.
+
 ### Added: boards keep what you delete, and text always fits (B-051, B-052)
 
 - **Text on stickies and shapes is never cut off silently.** It shrinks from the chosen size (S/M/L) down to a readable

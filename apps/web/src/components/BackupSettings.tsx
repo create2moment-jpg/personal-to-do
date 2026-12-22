@@ -15,8 +15,8 @@ type RestoreTarget = { name: string; encrypted: boolean; file?: File };
 /** An encrypted backup starts with this marker, whatever the file is called. */
 async function isEncryptedFile(f: File): Promise<boolean> {
   try {
-    const head = new Uint8Array(await f.slice(0, 8).arrayBuffer());
-    return new TextDecoder().decode(head) === "PPOSENC1";
+    const head = new Uint8Array(await f.slice(0, 7).arrayBuffer());
+    return new TextDecoder().decode(head) === "PPOSENC"; // the character after it is the format's version
   } catch {
     return f.name.endsWith(".enc"); // unreadable here: fall back to the name, the server still checks
   }

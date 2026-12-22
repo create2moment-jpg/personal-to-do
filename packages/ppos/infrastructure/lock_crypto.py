@@ -1,4 +1,4 @@
-"""Crypto for locked notes and boards (AES-256-GCM, keys from scrypt).
+"""Crypto for locked notes and boards (AES-256-GCM, keys from Argon2id; older locks: scrypt).
 
 A random 256-bit data key encrypts the content. It is stored only wrapped:
 once by a key derived from the password, once by a key derived from the
@@ -10,17 +10,17 @@ example ``note:<id>``), so ciphertext cannot be moved to another record.
 from __future__ import annotations
 
 import base64
-import hashlib
 import os
 import secrets
+from typing import Any
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from ppos.domain.locks import SEALED_PREFIX
+from ppos.infrastructure import kdf
 from ppos.shared.errors import LockedError
 
-KDF = {"n": 2**15, "r": 8, "p": 1}
 _RK_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no 0/O, 1/I
 
 
@@ -30,11 +30,14 @@ class AesGcmLockCrypto:
     def random(self, n: int) -> bytes:
         return os.urandom(n)
 
-    def derive(self, secret: str, salt: bytes, kdf: dict[str, int]) -> bytes:
-        return hashlib.scrypt(
-            secret.encode(), salt=salt, n=kdf["n"], r=kdf["r"], p=kdf["p"],
-            maxmem=256 * 1024 * 1024, dklen=32,
-        )  # fmt: skip
+    def default_kdf(self) -> dict[str, Any]:
+        return dict(kdf.LOCK_KDF)
+
+    def is_weaker(self, params: dict[str, Any], than: dict[str, Any]) -> bool:
+        return kdf.is_weaker(params, than)
+
+    def derive(self, secret: str, salt: bytes, params: dict[str, Any]) -> bytes:
+        return kdf.derive(secret.encode(), salt, params)
 
     def wrap(self, kek: bytes, key: bytes) -> bytes:
         nonce = os.urandom(12)

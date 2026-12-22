@@ -142,7 +142,7 @@ with a reason).
 | B-076 | Vault: passwords and keys in a separate age-encrypted file, own passphrase, generator, clipboard clearing, idle lock; never in AI, search, exports or logs | 2026-12-21 | planned | [plan](plans/2027-foundations.md) |
 | B-077 | Vault sync to a separate private Git repository (encrypted file only; refuses anything else), recovery sheet | 2026-12-21 | planned | [plan](plans/2027-foundations.md) |
 | B-078 | Vault: one-time codes (TOTP) and import from other password managers | 2026-12-21 | idea | [plan](plans/2027-foundations.md) |
-| B-079 | Stronger password hashing for the lock and encrypted backups; existing locks upgrade at the next unlock | 2026-12-21 | planned | [plan](plans/2027-foundations.md) |
+| B-079 | Stronger password hashing for the lock and encrypted backups; existing locks upgrade at the next unlock | 2026-12-21 | done | Argon2id: `infrastructure/kdf.py`; upgrade in `application/locking.py`; [ADR-0006](adr/0006-password-lock.md) |
 | B-080 | Backend: reads no longer take the database write lock (every request does today, so reads queue) | 2026-12-21 | done (`uow.read()` in `infrastructure/sqlite_repos.py`: deferred BEGIN plus `query_only`; about 100 read methods converted; test `tests/integration/test_read_unit_of_work.py`; timing script `scripts/bench_api.py`) | [plan](plans/2027-foundations.md) |
 | B-081 | Backend: fix slow calls on large data (links panel of a note 862 ms with 5,000 notes; roadmap totals and breadcrumbs 100-170 ms with 20,000 tasks) | 2026-12-21 | planned | [plan](plans/2027-foundations.md) |
 | B-082 | Speed test on a large synthetic data set in CI | 2026-12-21 | planned | [plan](plans/2027-foundations.md) |

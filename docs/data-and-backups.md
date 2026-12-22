@@ -40,7 +40,8 @@ credentials (`config/api_token`, `config/devices.json` (which also holds each br
 `manifest.json` with SHA-256 checksums, app version and schema version.
 Archives are `0600`. **Use `--encrypt` for anything that leaves this machine**
 (USB stick, cloud drive): the archive is encrypted with AES-256-GCM using a key
-derived from your passphrase with scrypt, in authenticated 1 MiB chunks, so a
+derived from your passphrase with Argon2id (256 MiB of memory, 3 passes; the settings are in the
+file's header, and backups made with the older scrypt setting stay readable), in authenticated 1 MiB chunks, so a
 wrong passphrase, a changed byte, a cut-off file or reordered chunks are all
 detected. The unencrypted archive is never left on disk. The passphrase is
 asked twice, or read from `PPOS_BACKUP_PASSPHRASE` for scheduled jobs. There
