@@ -54,6 +54,7 @@ from ppos_api.routes import (
     people,
     planning,
     reviews,
+    scratch,
     skills,
     sprints,
     tasks,
@@ -234,6 +235,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     app.include_router(planning.router)
     app.include_router(sprints.router)
     app.include_router(book.router)
+    app.include_router(scratch.router)
     app.include_router(documents.router)
     app.include_router(career.router)
     app.include_router(ai.router)

@@ -1,6 +1,6 @@
 # Plan: scratchpad, vault, organised notes, faster backend
 
-Status: proposed 2026-12-21, waiting for the owner. Backlog: R-043 to R-046.
+Status: wave 1 in progress; vault design approved 2026-12-22. Backlog: R-043 to R-049.
 
 ## Rules for everything below
 
@@ -9,6 +9,9 @@ Status: proposed 2026-12-21, waiting for the owner. Backlog: R-043 to R-046.
 3. One idea for one job: extend what exists before adding a new concept.
 4. Small, reversible migrations; each wave ships and is useful on its own.
 5. AI proposes, the owner approves. The vault is never visible to AI.
+6. Nothing is deleted unless the owner asks. Old items may be archived, never purged on a timer.
+7. Linux is the target platform.
+8. A clean, modern design comes before single features.
 
 ## 1. Scratchpad (R-043)
 
@@ -98,21 +101,16 @@ Improvements, in order:
    is a new large file that Git keeps forever.
 
 **Encryption at rest:** the database itself is not encrypted, only locked items are. Turn on disk
-encryption (FileVault or BitLocker). Encrypting the whole database (SQLCipher) needs a native add-on on
+encryption (LUKS on Linux). Encrypting the whole database (SQLCipher) needs a native add-on on
 every platform; revisit if the data ever has to live on a shared machine.
 
 ## Order
 
-| Wave | Contents | Why now |
-|---|---|---|
-| 1. Never lose anything | B-071, B-072, B-080, B-051, B-052 | Daily pain, small, low risk |
-| 2. Notes stay organised | B-073, B-074, B-066, B-075, B-081 | Cheaper before there are hundreds of notes |
-| 3. Vault | B-076, B-077, B-079, B-084 | Security work: built alone, reviewed separately |
-| 4. Canvas and editor | B-070, B-053 to B-058, B-065, B-067 | Comfort |
-| 5. Ideas become work | B-059, B-061, B-060, B-082, B-083 | Builds on organised notes |
+The current order is in the [backlog](../backlog.md#next-up-proposed-order-updated-2026-12-22). Architecture work
+comes right after wave 1, because the owner values it above single features.
 
-## Decisions for the owner
+## Decisions
 
-1. Vault: age file in a separate private Git repository, for keys and servers but not bank or main e-mail?
-2. Notes: Inbox, Projects, Areas, Library, Archive as the homes?
-3. Scratchpad: untouched pads archived after 30 days?
+1. Vault: approved as described. A first version ships early and improves later.
+2. Data is never deleted on a timer (R-047).
+3. Open: Inbox, Projects, Areas, Library, Archive as the homes for notes?

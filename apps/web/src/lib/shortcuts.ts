@@ -6,6 +6,8 @@ export const GLOBAL: [string, string][] = [
   ["Command menu / search", `${MOD} K`],
   ["Search (same menu)", "/"],
   ["Quick capture", "C"],
+  ["Scratchpad: open / close (over any page)", "Ctrl `"],
+  ["Scratchpad: open / close, when not typing", "`"],
   ["Understand plain language in capture", `${MOD} I`],
   ["Keyboard shortcuts", "?"],
   ["Zoom in", `${MOD} Alt =`],
