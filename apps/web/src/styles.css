@@ -251,8 +251,9 @@ h1, h2, h3, h4 { margin: 0; letter-spacing: -0.02em; }
 .workspace-sub { font-size: 0.8214rem; color: var(--text-3); }
 .search-trigger { display: flex; align-items: center; gap: 0.5714rem; height: 2.2857rem; padding: 0 0.7143rem; margin: 0 2px 0.8571rem; border-radius: var(--radius-sm); background: var(--surface); border: 1px solid var(--border); color: var(--text-3); cursor: pointer; box-shadow: var(--shadow-sm); font-size: 0.9286rem; }
 .search-trigger:hover { border-color: var(--border-strong); color: var(--text-2); }
-.search-trigger svg { width: 1.0714rem; height: 1.0714rem; }
-.search-trigger .kbd { margin-left: auto; }
+.search-trigger svg { width: 1.0714rem; height: 1.0714rem; flex: none; }
+.search-trigger .label { flex: 1; min-width: 0; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.search-trigger .kbd { margin-left: auto; flex: none; }
 .nav-group { margin-bottom: 1rem; }
 .nav-group .section-label { padding: 0 0.7143rem 0.4286rem; }
 .nav-item {
