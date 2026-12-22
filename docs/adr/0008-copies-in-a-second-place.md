@@ -42,7 +42,8 @@ be encrypted (it leaves the computer), and nobody is there to type a passphrase 
   other files are never touched.
 - A damaged, missing or empty database is not copied (`PRAGMA integrity_check` on the snapshot), so nothing older is deleted for
   it. The daily backup on this computer follows the same rule; the safety backup before a restore does not, because the
-  restore is the repair. The check takes about a second for 200 MB, 3 % of making the backup.
+  restore is the repair. A database that is gone while backups exist is not replaced by an empty one at the next start: that one
+  would pass every check. The check takes about a second for 200 MB, 3 % of making the backup.
 - Copies dated in the future (the clock was wrong) do not count for the limit until their date has come.
 - Tried once a day while a page of the app is open, again after 5 minutes (folder missing) or 15 (other problems). A note at the top
   of the app appears when the last good copy is older than the chosen number of days (7).

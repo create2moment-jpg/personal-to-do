@@ -84,6 +84,13 @@ leaves the set-up behind), or set the copies up again there with another folder.
 **If the database is damaged,** neither this copy nor the daily backup is made, the app says so, and no older one is deleted. Restore
 the newest backup from before the damage: Settings → Backup & Data. The damaged data is kept in the safety backup.
 
+**If the database file is gone or empty** although there are backups, the app does not start with an empty one (its daily backups would
+push out the good ones). It stops and says what to do: `ppos restore <file> --force`, or, to start empty on purpose, rename the data
+folder; a new one is made at the next start.
+
+An automatic daily backup deletes at most one older automatic backup, the oldest, when there are more than the number you chose. Backups
+dated in the future (the clock was wrong) do not count and are kept until their date has come.
+
 **To restore, also on a new computer,** you need one file (`ppos-copy-<date>-....tar.gz.enc`) and the passphrase:
 
 - in the app: Settings → Backup & Data → Restore from a file (up to 2 GB), or

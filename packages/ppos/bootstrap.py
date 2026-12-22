@@ -40,6 +40,7 @@ from ppos.application.vault import VaultService
 from ppos.application.workflows import WorkflowService
 from ppos.domain.documents import ExtractedPage
 from ppos.domain.meetings import DayTime, Meeting, MeetingSeries, day_time
+from ppos.infrastructure.backup import LostDatabaseError, lost_database
 from ppos.infrastructure.config import Settings, ensure_data_dir
 from ppos.infrastructure.db import connect
 from ppos.infrastructure.document_store import DocumentStore
@@ -117,6 +118,9 @@ class Container:
 
 def init_database(settings: Settings) -> list[int]:
     ensure_data_dir(settings)
+    lost = lost_database(settings)
+    if lost:
+        raise LostDatabaseError(lost)
     conn = connect(settings.db_path)
     try:
         applied = prepare_database(conn, settings.migrations_dir, settings.auto_migrate)

@@ -22,6 +22,11 @@ migrations (`ppos migrate up`); a backup is taken first.
 - **A damaged database is never copied over good backups.** It is checked before each copy and each automatic daily backup. If it
   is damaged, missing or empty, no backup is made, no older one is deleted, and the app says so. A restore works
   even then; the damaged file is kept.
+- **A lost database is not replaced by an empty one.** If the file is missing or empty but there are backups, the app does not start; it
+  names `ppos restore <file> --force` and how to start empty on purpose. A new folder starts as before.
+- **The daily backup is made once,** also when several pages or programs ask at the same moment, and deletes at most one older one. One made
+  while the clock was wrong no longer stops the later ones.
+- A restore says what to do when the current database cannot be opened. A `ppos restore` is not disturbed by another `ppos` command.
 - A `ppos` command in a terminal no longer removes the unfinished files of a copy, backup or restore that the running app is making.
 - Restoring an encrypted file in the browser now works with a passphrase that has letters outside English. No migration.
 
