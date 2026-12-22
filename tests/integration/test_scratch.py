@@ -200,3 +200,67 @@ def test_migration_reverses(tmp_path: Path) -> None:
     assert not conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'scratch_pads'").fetchone()
     mig.upgrade(conn, migrations)
     assert conn.execute("SELECT count(*) FROM scratch_pads").fetchone()[0] == 0
+
+
+def test_a_save_can_name_the_exact_version_it_is_based_on(
+    client: TestClient, clock: FixedClock
+) -> None:
+    """After a restore a revision number can repeat for other text: the stamp tells."""
+    pad = _make(client, body="one")
+    clock.advance(seconds=5)
+    ok = client.patch(
+        f"/api/scratch/{pad['id']}",
+        json={"body": "two", "expected_rev": 1, "expected_stamp": pad["updated_at"]},
+    )
+    assert ok.status_code == 200
+    clock.advance(seconds=5)  # (the test clock stands still unless moved)
+    wrong = client.patch(
+        f"/api/scratch/{pad['id']}",
+        json={"body": "three", "expected_rev": 2, "expected_stamp": pad["updated_at"]},
+    )
+    assert wrong.status_code == 409 and wrong.json()["current"]["body"] == "two"
+
+
+def test_archive_and_unarchive_refuse_a_stale_revision(client: TestClient) -> None:
+    pad = _make(client, body="one")
+    client.patch(f"/api/scratch/{pad['id']}", json={"body": "two", "expected_rev": 1})
+    stale = client.post(f"/api/scratch/{pad['id']}/archive", json={"expected_rev": 1})
+    assert stale.status_code == 409 and stale.json()["current"]["body"] == "two"
+    assert client.get(f"/api/scratch/{pad['id']}").json()["archived_at"] is None
+    fine = client.post(f"/api/scratch/{pad['id']}/archive", json={"expected_rev": 2})
+    assert fine.status_code == 200
+    stale_open = client.post(f"/api/scratch/{pad['id']}/unarchive", json={"expected_rev": 1})
+    assert stale_open.status_code == 409
+    assert (
+        client.post(f"/api/scratch/{pad['id']}/unarchive").status_code == 200
+    )  # no revision: still fine
+
+
+def test_state_tells_open_archived_deleted_or_missing(client: TestClient) -> None:
+    pad = _make(client, body="x")
+    assert client.get(f"/api/scratch/{pad['id']}/state").json()["state"] == "open"
+    client.post(f"/api/scratch/{pad['id']}/archive")
+    assert client.get(f"/api/scratch/{pad['id']}/state").json()["state"] == "archived"
+    client.delete(f"/api/scratch/{pad['id']}")
+    assert client.get(f"/api/scratch/{pad['id']}/state").json()["state"] == "deleted"
+    assert client.get("/api/scratch/nope/state").json()["state"] == "missing"
+    again = client.get(f"/api/scratch/{pad['id']}/state").json()
+    assert again["rev"] >= 1 and again["updated_at"]
+
+
+def test_state_stamp_names_the_same_moment_as_the_list(client: TestClient) -> None:
+    """The list and /state may spell a stamp differently (Z or +00:00): clients compare instants."""
+    from datetime import datetime
+
+    pad = _make(client, title="t", body="b")
+    listed = next(p for p in client.get("/api/scratch").json() if p["id"] == pad["id"])
+    where = client.get(f"/api/scratch/{pad['id']}/state").json()
+    assert where["rev"] == listed["rev"]
+    assert datetime.fromisoformat(where["updated_at"]) == datetime.fromisoformat(
+        listed["updated_at"].replace("Z", "+00:00")
+    )
+    assert client.get("/api/scratch/nothing-here/state").json() == {
+        "state": "missing",
+        "rev": 0,
+        "updated_at": None,
+    }

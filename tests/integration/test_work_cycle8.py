@@ -113,7 +113,7 @@ def test_restoring_an_older_backup_skips_foreign_entries_and_says_so(
     assert (root / ".Trash-1000").is_dir()  # the live foreign entry was not touched
     assert (root / "restore-epoch").read_text(
         encoding="utf-8"
-    ) == "2"  # this install's, not the backup's
+    ) == "3"  # counted up from this install's number (2), not the backup's
     assert (root / "notes" / "a.md").read_text(encoding="utf-8") == "alpha"
     assert set(result["skipped"]) == {".Trash-0", "lost+found"}
     assert "left out" in result["note"]
@@ -174,3 +174,28 @@ def test_writing_help_does_not_mistake_ordinary_words_for_weekdays() -> None:
     assert any("weekday" in n for n in notes)
     notes = rewrite_changes("It took about an hour.", "It took roughly an hour.", "clearer")
     assert not [n for n in notes if "how sure" in n]
+
+
+def test_command_line_restore_raises_the_restore_epoch_too(settings: Settings) -> None:
+    """Open browsers compare the epoch to tell "the server went back" from "deleted for good"."""
+    from ppos.cli import main
+
+    _seed(settings)
+    root = settings.local_data_dir
+    archive = create_backup(settings, label="before").path
+    (root / "restore-epoch").write_text("4", encoding="utf-8")
+    close_all_connections()
+    code = main(["--data-dir", str(root), "restore", str(archive), "--force"])
+    assert code == 0
+    assert int((root / "restore-epoch").read_text(encoding="utf-8")) == 5
+    close_all_connections()
+
+
+def test_a_running_app_sees_an_epoch_raised_by_the_command_line(settings: Settings) -> None:
+    from ppos_api.maintenance import Maintenance
+
+    _seed(settings)
+    m = Maintenance(settings.local_data_dir)
+    before = m.epoch
+    (settings.local_data_dir / "restore-epoch").write_text(str(before + 7), encoding="utf-8")
+    assert m.epoch == before + 7

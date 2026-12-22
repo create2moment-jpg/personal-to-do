@@ -21,6 +21,13 @@ export function scratchStore(): ScratchStore {
   );
   const hide = () => s.flushOnHide();
   window.addEventListener("pagehide", hide);
+  // text that is neither saved nor kept on this computer: the browser asks before the page is left
+  window.addEventListener("beforeunload", (e) => {
+    if (s.atRisk) {
+      e.preventDefault();
+      e.returnValue = "";
+    }
+  });
   document.addEventListener("visibilitychange", () => (document.visibilityState === "hidden" ? hide() : void s.refresh().then(() => s.flush())));
   window.addEventListener("online", () => void s.flush());
   window.addEventListener("focus", () => void s.refresh());
