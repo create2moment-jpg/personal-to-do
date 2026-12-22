@@ -8,6 +8,7 @@ time limit per page.
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
 import subprocess
@@ -70,10 +71,16 @@ def ocr_pdf(data: bytes, lang: str = "eng") -> list[ExtractedPage]:
         return pages
 
 
+def _env() -> dict[str, str]:
+    """One thread per page unless the owner chose a number. Tesseract's threads mostly wait for each
+    other: on a busy computer they took 13 times the processor time for the same text."""
+    return {"OMP_THREAD_LIMIT": "1", **os.environ}
+
+
 def _run(args: list[str], timeout: int) -> str:
     try:
         out = subprocess.run(  # noqa: S603 - fixed argument list, no shell
-            args, capture_output=True, text=True, timeout=timeout, check=False
+            args, capture_output=True, text=True, timeout=timeout, check=False, env=_env()
         )
     except subprocess.TimeoutExpired as exc:
         raise ValidationError("OCR took too long and was stopped") from exc

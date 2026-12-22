@@ -13,6 +13,11 @@ migrations (`ppos migrate up`); a backup is taken first.
 - When nothing is new, nothing is saved. The text before is always in History.
 - "Plan my week" no longer replaces weekly objectives you typed after the plan was made.
 
+### Changed: reading scanned PDFs keeps the computer free
+
+- **OCR** uses one processor thread per page. On a busy computer three scanned pages took 16 seconds of processor time instead of 210,
+  with the same tools. Set `OMP_THREAD_LIMIT` yourself to use more.
+
 ### Fixed: one pad became two when the page was closed during a save
 
 - **Scratchpad:** when a page was closed while the first part of a text was being saved, the next page showed two pads: the first part,

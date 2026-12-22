@@ -1,9 +1,13 @@
 import dataclasses
+import os
+import subprocess
+from typing import Any
 
 import pytest
 
 from ppos.bootstrap import Container, build_container
 from ppos.domain.documents import DocStatus, ExtractedPage
+from ppos.infrastructure import ocr
 from ppos.infrastructure.config import Settings
 from ppos.infrastructure.jobs import InlineJobRunner
 from ppos.infrastructure.ocr import ocr_pdf, ocr_tools
@@ -62,6 +66,24 @@ def test_ocr_that_finds_nothing_keeps_needs_ocr(docs: Container) -> None:
     # installing / fixing OCR later: outdated pass retries documents that still need it
     _with_ocr(docs, "tesseract-5.3", ["Now readable text on page one of the scan."])
     assert docs.documents.reindex(None, only_outdated=True) == 1
+
+
+def test_ocr_uses_one_thread_unless_the_owner_chose_a_number(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: list[str | None] = []
+
+    def fake(args: list[str], **kw: Any) -> subprocess.CompletedProcess[str]:
+        seen.append(kw["env"].get("OMP_THREAD_LIMIT"))
+        assert kw["env"]["PATH"] == os.environ["PATH"]  # the rest is passed on
+        return subprocess.CompletedProcess(args, 0, "text", "")
+
+    monkeypatch.setattr(ocr.subprocess, "run", fake)
+    monkeypatch.delenv("OMP_THREAD_LIMIT", raising=False)
+    assert ocr._run(["tesseract"], 1) == "text"
+    monkeypatch.setenv("OMP_THREAD_LIMIT", "3")
+    ocr._run(["tesseract"], 1)
+    assert seen == ["1", "3"]
 
 
 def test_ocr_language_is_validated() -> None:
