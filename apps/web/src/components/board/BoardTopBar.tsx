@@ -6,6 +6,7 @@ import { type BoardMeta, openComments } from "../../lib/board";
 import { loadGone } from "../../lib/boardGone";
 import { ensureUnlocked } from "../../lib/lock";
 import { cx } from "../../lib/util";
+import { useKeptField } from "../../lib/useKeptField";
 import { restoreBoard } from "../boardTrash";
 import { IdeasButton } from "./outcome/IdeasPanel";
 import { EXPORTS } from "./tools";
@@ -32,6 +33,21 @@ async function deleteBoardWithUndo(qc: QueryClient, id: string, title: string): 
     },
   });
   return true;
+}
+
+/** The board's name, saved when you leave it. */
+function BoardTitle({ boardId, title, onSaved }: { boardId: string; title: string; onSaved: (title: string) => void }) {
+  const field = useKeptField("board.title", boardId, title, { required: true, onSaved });
+  return (
+    <input
+      className="board-title"
+      aria-label="Board title"
+      value={field.value}
+      onChange={(e) => field.change(e.target.value)}
+      onBlur={() => void field.flush()}
+      onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+    />
+  );
 }
 
 /** The bar above the canvas: title, save state and the board's actions. */
@@ -80,13 +96,7 @@ export function BoardTopBar({ board }: { board: LoadedBoard }) {
       <button className="btn icon sm ghost" aria-label="All boards" onClick={() => leaveToBoards()}>
         <ArrowLeft />
       </button>
-      <input
-        className="board-title"
-        aria-label="Board title"
-        defaultValue={meta.title}
-        onBlur={(e) => e.target.value.trim() && e.target.value !== meta.title && void api.updateBoard(boardId, { title: e.target.value }).then((b) => setMeta(b))}
-        onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
-      />
+      <BoardTitle boardId={boardId} title={meta.title} onSaved={(title) => setMeta({ ...meta, title })} />
       <span className={cx("board-save", saveState)} role="status" aria-live="polite">
         {saveState === "saved" ? "Saved" : saveState === "saving" ? "Saving…" : saveState === "dirty" ? "Unsaved changes…" : "Not saved"}
       </span>

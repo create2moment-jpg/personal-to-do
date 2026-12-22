@@ -24,7 +24,8 @@ import { celebrate } from "../lib/celebrate";
 import { columnCoordinates, inputAwareCollision, laneCoordinates, refocusCard } from "../lib/dnd";
 import { dropOutsideBoard } from "../lib/drop";
 import { invalidateTasks, queryClient, useDebounced, useMoveTask, useProjectLookup, useSettings, useTaskCount, useTasks, useToggleDone, useWeek } from "../lib/queries";
-import { useAutosave } from "../lib/autosave";
+import { useKeptField } from "../lib/useKeptField";
+import { hasUnsavedWork } from "../lib/unsaved";
 import { useCurrentDay } from "../lib/dayClock";
 import { announceMove } from "../lib/bulk";
 import { STATUS_LABEL, type Task, type TaskStatus, type Week } from "../lib/types";
@@ -646,17 +647,14 @@ function GridHeightHandle({ rem, set, gridRef }: { rem: number | null; set: (n: 
 function WeekReviewPanel({ week, onPlanNext }: { week: Week; onPlanNext: () => void }) {
   const ui = useUi();
   const { data: r } = useQuery({ queryKey: ["week", week.week_start, "review"], queryFn: () => api.weekReview(week.week_start) });
-  const [form, setForm] = useState({
-    review_wins: week.plan.review_wins,
-    review_lessons: week.plan.review_lessons,
-    review_risks: week.plan.review_risks,
-    review_next_focus: week.plan.review_next_focus,
-  });
-  // Typed text is kept: saved a moment after you stop, and when you switch tab or week.
-  const autosave = useAutosave(form, async (f) => {
-    await api.updateWeek(week.week_start, f);
-    void queryClient.invalidateQueries({ queryKey: ["week"] });
-  });
+  // Typed text is kept: saved a moment after you stop, and sent again if that fails.
+  const fields = {
+    review_wins: useKeptField("week.review_wins", week.week_start, week.plan.review_wins),
+    review_lessons: useKeptField("week.review_lessons", week.week_start, week.plan.review_lessons),
+    review_risks: useKeptField("week.review_risks", week.week_start, week.plan.review_risks),
+    review_next_focus: useKeptField("week.review_next_focus", week.week_start, week.plan.review_next_focus),
+  };
+  const flushAll = () => Promise.all(Object.values(fields).map((f) => f.flush()));
   if (!r) return <div className="faint">Loading…</div>;
   // No logged time is not a measurement: 0% "faster than estimated" would be nonsense.
   const accuracy = r.estimate_minutes && r.actual_minutes > 0 ? Math.round((r.actual_minutes / r.estimate_minutes) * 100) : null;
@@ -728,7 +726,7 @@ function WeekReviewPanel({ week, onPlanNext }: { week: Week; onPlanNext: () => v
             { key: "review_risks", label: "Risks & blockers", from: ["challenges"] },
             { key: "review_next_focus", label: "Next week's focus", from: ["next_focus"] },
           ]}
-          onUse={(k, bullets) => setForm((f) => ({ ...f, [k]: appendBullets(f[k], bullets) }))}
+          onUse={(k, bullets) => fields[k].change(appendBullets(fields[k].value, bullets))}
         />
         <div className="review-grid">
           {(
@@ -741,7 +739,7 @@ function WeekReviewPanel({ week, onPlanNext }: { week: Week; onPlanNext: () => v
           ).map(([k, label, ph]) => (
             <label key={k}>
               {label}
-              <textarea className="textarea" rows={3} placeholder={ph} value={form[k]} onChange={(e) => setForm({ ...form, [k]: e.target.value })} />
+              <textarea className="textarea" rows={3} placeholder={ph} value={fields[k].value} onChange={(e) => fields[k].change(e.target.value)} onBlur={() => void fields[k].flush()} />
             </label>
           ))}
         </div>
@@ -749,8 +747,13 @@ function WeekReviewPanel({ week, onPlanNext }: { week: Week; onPlanNext: () => v
           <button
             className="btn primary"
             onClick={async () => {
-              await api.updateWeek(week.week_start, { ...form, complete_review: true });
-              autosave.markSaved();
+              await flushAll();
+              try {
+                await api.updateWeek(week.week_start, { complete_review: true });
+              } catch (e) {
+                toast.error(errorText(e));
+                return;
+              }
               void queryClient.invalidateQueries({ queryKey: ["week"] });
               celebrate("week");
               toast.success("✨ Week reviewed", { description: "Now set next week's objectives." });
@@ -762,9 +765,8 @@ function WeekReviewPanel({ week, onPlanNext }: { week: Week; onPlanNext: () => v
           <button
             className="btn ghost"
             onClick={async () => {
-              await api.updateWeek(week.week_start, form);
-              autosave.markSaved();
-              toast("Saved");
+              await flushAll(); // a field that fails says so itself
+              if (!hasUnsavedWork()) toast("Saved");
             }}
           >
             Save draft
