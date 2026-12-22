@@ -27,6 +27,7 @@ from ppos.shared.errors import (
 
 FORMAT = "ppos-vault"
 VERSION = 1
+WITH_RECOVERY = 2  # an app that does not know the way back in must not drop it
 PAD_TO = 4096  # the size of the file says little about its content
 MAX_SAVES = 200  # ids of past saves kept, to recognise a successor of what we have open
 
@@ -223,6 +224,17 @@ class EntryDetail:
 
 
 @dataclass(frozen=True)
+class RecoveryNote:
+    """The part of the way back in that only the open vault knows (``domain/vault_recovery.py``)."""
+
+    id: str
+    email: str = field(repr=False)
+    public: str = field(repr=False)  # locks the passphrase at every change; taken from here only
+    check: str = field(repr=False)  # of the recovery file that belongs to it
+    sealed: str  # which locked passphrase in that file is the current one
+
+
+@dataclass(frozen=True)
 class VaultDoc:
     vault_id: str
     revision: int
@@ -231,6 +243,7 @@ class VaultDoc:
     changed_at: datetime
     idle_minutes: int = DEFAULT_IDLE
     entries: tuple[Entry, ...] = ()
+    recovery: RecoveryNote | None = None
 
     @property
     def last_save(self) -> str:
@@ -532,7 +545,10 @@ def _json_default(value: object) -> str:
 
 
 def dump(doc: VaultDoc) -> bytes:
-    data = {"format": FORMAT, "version": VERSION, **asdict(doc)}
+    version = VERSION if doc.recovery is None else WITH_RECOVERY
+    data = {"format": FORMAT, "version": version, **asdict(doc)}
+    if doc.recovery is None:
+        del data["recovery"]
     raw = json.dumps(data, default=_json_default, ensure_ascii=False, indent=1).encode()
     if len(raw) > MAX_PAYLOAD:
         raise ValidationError(
@@ -611,7 +627,16 @@ def _read_entry(data: Any) -> Entry:
     )
 
 
+def _read_recovery(data: Any) -> RecoveryNote:
+    names = ("id", "email", "public", "check", "sealed")
+    return RecoveryNote(**_take(data, dict.fromkeys(names, str)))
+
+
 def _read_doc(data: Any) -> VaultDoc:
+    recovery = None
+    if data["version"] == WITH_RECOVERY:
+        data = dict(data)
+        recovery = _read_recovery(data.pop("recovery", None))
     d = _take(
         data,
         {
@@ -626,7 +651,7 @@ def _read_doc(data: Any) -> VaultDoc:
         raise ValueError
     return VaultDoc(
         d["vault_id"], d["revision"], tuple(d["saves"]), _time(d["created_at"]),
-        _time(d["changed_at"]), d["idle_minutes"], entries,
+        _time(d["changed_at"]), d["idle_minutes"], entries, recovery,
     )  # fmt: skip
 
 
@@ -637,9 +662,9 @@ def load(payload: bytes) -> VaultDoc:
         data = json.loads(payload)
         if isinstance(data, dict) and data.get("format") == FORMAT:
             version = data.get("version")
-            if version == VERSION:
+            if version in (VERSION, WITH_RECOVERY) and not isinstance(version, bool):
                 return _read_doc(data)
-            if isinstance(version, int) and version > VERSION:
+            if isinstance(version, int) and version > WITH_RECOVERY:
                 problem = "this vault was written by a newer version of the app: update the app"
     except (ValueError, TypeError, RecursionError):
         pass  # raised below, outside the handler: a JSON error carries the whole document

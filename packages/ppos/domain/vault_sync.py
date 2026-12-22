@@ -1,5 +1,5 @@
 """Rules of the vault's Git sync: which passphrase is good enough, what the states mean, and how two
-copies of the vault that both changed become one (docs/specs/vault.md, sections 7 and 14).
+copies of the vault that both changed become one (docs/specs/vault.md, sections 7 and 15).
 
 Pure: no Git, no files, no encryption.
 """
@@ -7,7 +7,9 @@ Pure: no Git, no files, no encryption.
 from __future__ import annotations
 
 import hashlib
+import math
 import re
+from collections import Counter
 from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import TypeVar
@@ -64,6 +66,8 @@ PROBLEMS = {
     "Open it only if it comes from a faster computer of yours.",
     "unreadable": "The copy in the other place could not be opened now. It may be damaged, or "
     "written by a newer version of this app. It was not used.",
+    "too_big": "The other place sent far more than copies of a vault need, so it was stopped. "
+    "Nothing of it was kept.",
     "too_large": "Both copies together are larger than a vault may be. Nothing was changed.",
     "no_file": "The vault file is missing on this computer. Open a previous version first.",
     "set_up": "The set-up of the sync on this computer was changed or is damaged. Disconnect and "
@@ -72,6 +76,13 @@ PROBLEMS = {
     "failed": "Git could not finish. Everything is saved here; try again.",
 }
 REASONS = {**WAITING, **PROBLEMS}
+# Something the owner should know, although it went well.
+NOTICES = {
+    "older_copy": "One of the two copies did not go on from the last one both places had: an older "
+    "version was opened or restored, or somebody put an older copy into the repository. Both were "
+    "brought together and nothing was taken away. Look through the entries: one you deleted may be "
+    "back. If you did not do this yourself, check who can write to the repository.",
+}
 RETRIED = frozenset({"offline", "timeout", "busy", "failed"})  # by itself, a while later
 
 
@@ -88,41 +99,102 @@ class VaultSyncAddressError(ValidationError):
 
 
 # ------------------------------------------------------------------- passphrase
+STRONG, OWN, WEAK = "strong", "own", "weak"
+MIN_BITS = 95.0  # of a random password; six words (77 bits) come from a known list and count so
+MIN_OWN = 30  # characters
+
 _WORDS = frozenset(WORDS)
+_LONGER_WORDS = frozenset(w for w in WORDS if len(w) >= 4)
+_LONGEST = max(map(len, WORDS))
 _SPLIT = re.compile(r"[-\s._]+")
-_LONG_WORDS = re.compile("[a-z]{5,}")
-_GROUPS = ("[a-z]", "[A-Z]", "[0-9]", "[^A-Za-z0-9]")
+_RUNS = re.compile("[a-z]+")
+_KINDS = re.compile("[A-Za-z]+|[0-9]+|[^A-Za-z0-9]+")
+_POOLS = (("[a-z]", 26), ("[A-Z]", 26), ("[0-9]", 10), ("[^A-Za-z0-9]", 28))
+
+
+def _likely_pairs() -> dict[str, float]:
+    """For each pair of letters: how much more often (log2) it is in words than by chance."""
+    count = Counter(w[i : i + 2] for w in WORDS for i in range(len(w) - 1))
+    total, letters = count.total() + 3 * 26**2, "abcdefghijklmnopqrstuvwxyz"
+    return {a + b: math.log2((count[a + b] + 3) / total * 26**2) for a in letters for b in letters}
+
+
+_LIKELY = _likely_pairs()
 
 STRONGER = (
     "a copy outside this computer can be guessed at for years, so it needs the generated words "
-    f"(at least {MIN_WORDS}), a random password of 20 characters, or your own passphrase of at "
-    "least 30 characters that nobody else would write"
+    f"(at least {MIN_WORDS}), a random password of about 20 characters, or your own passphrase of "
+    f"at least {MIN_OWN} characters"
+)
+OWN_WARNING = (
+    "You made up this passphrase yourself. Git keeps every version for ever, so somebody can try "
+    "for years, and famous lines, songs and sayings are tried first. The generated words are "
+    "safer. Go on only if nobody else ever wrote this sentence."
 )
 
 
-def good_for_sync(passphrase: bytes) -> bool:
-    """Stronger than for a vault that stays here (section 4). A floor, not a measure: nobody can
-    tell a quotation from an invention."""
+class OwnPassphraseError(ValidationError):
+    """Long enough, but made up by a person: it needs a separate yes."""
+
+    def __init__(self) -> None:
+        super().__init__(OWN_WARNING)
+
+
+def grade(passphrase: bytes) -> str:
+    """For a copy outside this computer (stricter than section 4). ``strong``: it has a form this
+    app generates, with enough bits. ``own``: long, but only its owner knows where it is from.
+    A floor, not a measure: nobody can tell a quotation from an invention."""
     text = passphrase.decode("utf-8", "replace")
     parts = [p for p in _SPLIT.split(text.casefold()) if p]
     if parts and all(p in _WORDS for p in parts):
-        return len(parts) >= MIN_WORDS and len(set(parts)) >= MIN_WORDS - 1
-    distinct, left = len(set(text)), v.not_easy(text)
-    if len(text) >= 30 and distinct >= 14 and left >= 20:
-        return True
-    looks_random = sum(bool(re.search(g, text)) for g in _GROUPS) >= 3 and not any(
-        run[i:j] in _WORDS
-        for run in _LONG_WORDS.findall(text.casefold())
-        for i in range(len(run))
-        for j in range(i + 5, len(run) + 1)
-    )
+        enough = len(parts) >= MIN_WORDS and len(set(parts)) >= MIN_WORDS - 1
+        return STRONG if enough else WEAK
+    left = v.not_easy(text)
+    if _looks_random(text, left):
+        return STRONG
+    return OWN if len(text) >= MIN_OWN and len(set(text)) >= 14 and left >= 20 else WEAK
+
+
+def _looks_random(text: str, left: int) -> bool:
+    """Bits as for a random draw from the kinds of characters it has, and nothing in it that looks
+    like language, a row of keys or a date."""
+    pool = sum(size for kind, size in _POOLS if re.search(kind, text))
+    if not text.isascii() or " " in text or len(text) * math.log2(max(pool, 2)) < MIN_BITS:
+        return False
     plain = sum(ch.isalnum() for ch in text)  # symbols are not counted in ``left``
-    return len(text) >= 20 and distinct >= 12 and left >= 0.7 * plain and looks_random
+    if len(set(text)) < 8 or left < 0.7 * plain:
+        return False
+    runs = _RUNS.findall(text.casefold())
+    if 2 * sum(map(_in_words, runs)) >= max(8, sum(map(len, runs))):
+        return False
+    like_words = sum(_LIKELY[run[i : i + 2]] for run in runs for i in range(len(run) - 1))
+    parts = len(_KINDS.findall(text))  # "Letters2024!" has three, a random password many
+    return like_words <= (0 if parts <= 3 else 8)
 
 
-def check_for_sync(passphrase: bytes) -> None:
-    if not good_for_sync(passphrase):
+def _in_words(run: str) -> int:
+    """How many letters of it belong to words, taking the longest word at each place."""
+    i = found = 0
+    while i < len(run):
+        size = next(
+            (
+                n
+                for n in range(min(_LONGEST, len(run) - i), 3, -1)
+                if run[i : i + n] in _LONGER_WORDS
+            ),
+            0,
+        )
+        found += size
+        i += size or 1
+    return found
+
+
+def check_for_sync(passphrase: bytes, *, own_ok: bool = False) -> None:
+    found = grade(passphrase)
+    if found == WEAK:
         raise ValidationError(f"this passphrase is not strong enough for the sync: {STRONGER}")
+    if found == OWN and not own_ok:
+        raise OwnPassphraseError
 
 
 # ------------------------------------------------------------------ two copies in one
@@ -251,8 +323,10 @@ def _deleted(
         return max(o.deleted_at, t.deleted_at)
     if not o.deleted_at and not t.deleted_at:
         return None
+    if b is None:  # which side is the newer one is not known: nothing is taken away
+        return None
     gone, here = (o, t) if o.deleted_at else (t, o)
-    if b is not None and b.deleted_at:  # restored on one side: that was the change
+    if b.deleted_at:  # restored on one side: that was the change
         return None
     # Edited on one side, deleted on the other: the edit stays visible.
     return gone.deleted_at if here.content == before else None

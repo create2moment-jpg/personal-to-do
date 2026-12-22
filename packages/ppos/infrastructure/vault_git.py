@@ -1,4 +1,4 @@
-"""Git for the vault's sync (docs/specs/vault.md, sections 7 and 14).
+"""Git for the vault's sync (docs/specs/vault.md, sections 7 and 15).
 
 A bare repository of its own in ``<data>/vault-sync``: no files are ever checked out, so nothing
 from the other place becomes a file, a hook or a filter here. Every commit is built from the
@@ -42,6 +42,8 @@ REPO = "repo.git"
 NAME, README = "vault.age", "README.md"
 MAX_VAULT = 64 * 1024 * 1024
 MAX_README = 64 * 1024
+MAX_FIRST, MAX_LATER = 1024**3, 256 * 1024**2  # bytes: with the whole history, and the news
+LOOK = 0.3  # seconds between two looks at the size
 NET_TIMEOUT, LOCAL_TIMEOUT = 120.0, 30.0  # seconds
 PROBE_TIMEOUT = 20.0
 README_TEXT = """\
@@ -142,7 +144,7 @@ def check_address(address: str, data_dir: Path, code: Path = REPO_ROOT) -> str:
             raise VaultSyncAddressError(_FORMS)
     elif address.startswith(("/", "~/")) or re.match(r"[A-Za-z]:[\\/]", address):
         return _check_folder(Path(address), data_dir, code)
-    elif not _SCP.fullmatch(address) or " " in address:
+    elif not _SCP.fullmatch(address) or " " in address or address.split(":", 1)[1][:1] == "-":
         raise VaultSyncAddressError(_FORMS)
     if _same_place(address) in {_same_place(a) for a in _addresses_of(code)}:
         raise VaultSyncAddressError(_OWN_CODE)
@@ -249,8 +251,11 @@ class _Runner:
         timeout: float = LOCAL_TIMEOUT,
         env: dict[str, str] | None = None,
         ok: tuple[int, ...] = (0,),
+        grows: tuple[Path, int] | None = None,
     ) -> bytes:
+        """``grows``: a folder this may add so many bytes to; it is ended when it wants more."""
         reason = "failed"
+        size = _size(grows[0]) if grows else 0
         with self._lock:
             if self._stopped:
                 raise VaultSyncError("failed")
@@ -272,20 +277,43 @@ class _Runner:
         if child is None:
             raise VaultSyncError(reason)
         try:
-            out, err = child.communicate(data, timeout)
-        except subprocess.TimeoutExpired:
-            _kill(child)
-            with contextlib.suppress(subprocess.TimeoutExpired):
-                child.communicate(timeout=5)
-            out, err, reason = b"", b"", "timeout"
+            until = time.monotonic() + timeout
+            while True:
+                left = until - time.monotonic()
+                try:
+                    out, err = child.communicate(data, min(left, LOOK) if grows else left)
+                    break
+                except subprocess.TimeoutExpired:
+                    data = None  # it is kept by ``communicate``
+                    if grows and _size(grows[0]) - size > grows[1]:
+                        reason = "too_big"
+                    elif time.monotonic() >= until:
+                        reason = "timeout"
+                    else:
+                        continue
+                _kill(child)
+                with contextlib.suppress(subprocess.TimeoutExpired):
+                    child.communicate(timeout=5)
+                out = err = b""
+                break
+            if grows and reason == "failed" and _size(grows[0]) - size > grows[1]:
+                reason = "too_big"
         finally:
             with self._lock:
                 self._child = None
-        if reason == "timeout":
+        if reason != "failed":
             raise VaultSyncError(reason)
         if child.returncode not in ok:
             raise VaultSyncError(_explain((out[-4000:] + err[-4000:]).decode("utf-8", "replace")))
         return out
+
+
+def _size(folder: Path) -> int:
+    total = 0
+    for path in folder.rglob("*"):
+        with contextlib.suppress(OSError):
+            total += path.lstat().st_size
+    return total
 
 
 def _kill(child: subprocess.Popen[bytes]) -> None:
@@ -338,6 +366,9 @@ class VaultGit:
         """A new, empty repository that knows the address. It is removed again unless ``keep`` got
         it."""
         address = check_address(address, self._data)
+        for left in self.folder().glob("new-*"):  # of a run that was killed; nobody else is here
+            if left.is_dir() and not left.is_symlink():
+                shutil.rmtree(left, ignore_errors=True)
         folder = Path(tempfile.mkdtemp(prefix="new-", dir=self.folder()))
         repo = folder / REPO
         try:
@@ -369,7 +400,9 @@ class VaultGit:
         other service is asked. None: not known."""
         if not self._address(trial).lower().startswith("https://"):
             return None
-        with tempfile.TemporaryDirectory(dir=self.folder()) as nobody:  # no saved login, no netrc
+        with tempfile.TemporaryDirectory(
+            prefix="new-", dir=self.folder()
+        ) as nobody:  # no saved login, no netrc
             env = clean_env(
                 HOME=nobody,
                 GIT_CONFIG_GLOBAL=os.devnull,
@@ -413,12 +446,34 @@ class VaultGit:
     def fetch(self, repo: Path | None = None, *, history: bool = False) -> RemoteState:
         """What the other place has now, checked. ``history``: also that it was never used for
         anything else."""
-        repo = repo or self._repo
+        if repo is not None:  # a trial: all of it is removed when it is refused
+            return self._fetch(repo, MAX_FIRST, history=history)
+        objects = self._repo / "objects"
+        before = {p for p in objects.rglob("*") if p.is_file()}
+        try:
+            return self._fetch(self._repo, MAX_LATER, history=history)
+        except BaseException:
+            # What was refused does not stay. The last common state is among ``before``.
+            with contextlib.suppress(VaultSyncError):
+                self._forget_theirs()
+            for path in objects.rglob("*"):
+                if path not in before and path.is_file():
+                    with contextlib.suppress(OSError):
+                        path.unlink()
+            raise
+
+    def _forget_theirs(self) -> None:
+        refs = self._run(self._repo, "for-each-ref", "--format=%(refname)", "refs/remotes/")
+        for ref in refs.decode("utf-8", "replace").splitlines():
+            self._run(self._repo, "update-ref", "--no-deref", "-d", ref)
+
+    def _fetch(self, repo: Path, limit: int, *, history: bool) -> RemoteState:
         if not self._settings(repo).get("remote.origin.url"):
             raise VaultSyncError("set_up")
-        self._run(repo, "fetch", "--quiet", "--prune", "--no-tags", "--no-write-fetch-head",
+        self._run(repo, "fetch", *self._folder_only(repo, "upload-pack"), "--quiet",
+                  "--prune", "--no-tags", "--no-write-fetch-head",
                   "origin", "+refs/heads/*:refs/remotes/origin/*",
-                  env=self._login_env(), timeout=NET_TIMEOUT)  # fmt: skip
+                  env=self._login_env(), timeout=NET_TIMEOUT, grows=(repo, limit))  # fmt: skip
         out = self._run(repo, "for-each-ref", "--format=%(objectname) %(refname)",
                         "refs/remotes/origin/").decode("utf-8", "replace")  # fmt: skip
         refs = [line.split(" ", 1) for line in out.splitlines()]
@@ -429,10 +484,20 @@ class VaultGit:
             raise VaultSyncError("other_content")
         tip, branch = refs[0][0], refs[0][1].removeprefix("refs/remotes/origin/")
         if history:
-            names = self._run(repo, "log", "--format=", "--name-only", "--no-renames", "-z", tip)
+            commits = self._run(repo, "rev-list", tip)  # with -m: also what only a merge brought
+            names = self._run(repo, "diff-tree", "--stdin", "-m", "-r", "--root", "--no-commit-id",
+                              "--no-renames", "--name-only", "-z", data=commits)  # fmt: skip
             if not {n for n in names.split(b"\0") if n} <= {NAME.encode(), README.encode()}:
                 raise VaultSyncError("other_content")
         return RemoteState(branch, tip, self._vault_at(repo, tip))
+
+    def _folder_only(self, repo: Path, program: str) -> list[str]:
+        """A folder's repository is served by a git on THIS computer, which would run the hooks and
+        commands that lie in that folder. What we set with ``-c`` does not reach that git, so it is
+        started with its own. (On a server it is the server's business.)"""
+        if self.kind(repo) != "folder":
+            return []
+        return [f"--{program}=git {_SERVED} {program}"]
 
     def _login_env(self) -> dict[str, str]:
         """The owner's own ssh command, if there is one, but never with a question."""
@@ -503,7 +568,8 @@ class VaultGit:
         )  # fmt: skip
         parent = ["-p", remote.tip] if remote.tip else []
         commit = self._sha(self._run(repo, "commit-tree", tree, *parent, data=b"Update\n", env=env))
-        self._run(repo, "push", "--quiet", "--no-verify", "origin",
+        self._run(repo, "push", *self._folder_only(repo, "receive-pack"),
+                  "--quiet", "--no-verify", "origin",
                   f"{commit}:refs/heads/{remote.branch}",
                   env=self._login_env(), timeout=NET_TIMEOUT)  # fmt: skip
         self.agreed(commit)
@@ -523,6 +589,11 @@ class VaultGit:
 
 
 _BASE = "refs/heads/agreed"
+# A fixed text: git gives it to a shell, followed by the quoted path.
+_SERVED = (
+    f"-c core.hooksPath={os.devnull} -c core.alternateRefsCommand= -c core.fsmonitor=false"
+    " -c receive.autogc=false -c receive.denyCurrentBranch=refuse"
+)
 
 
 class SyncNotesFile:

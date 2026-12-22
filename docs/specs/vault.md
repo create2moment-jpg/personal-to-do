@@ -1,7 +1,7 @@
 # Vault for passwords and keys
 
-Status: core and API built and reviewed independently in two rounds (2026-12-22), the findings are fixed. The page "Vault" is built (G Y). The Git sync (sections 7 and 14) is built with its screen.
-Backlog: B-076 (this, with the recovery sheet), B-077 (Git sync), B-078 (one-time codes, import). In code it is called
+Status: core, API and the page "Vault" (G Y) built and reviewed (2026-12-22). The Git sync (sections 7 and 15) is built with its screen; its server side was reviewed, the findings are fixed. The way back in (section 14): core and API built.
+Backlog: B-076 (this, with the recovery sheet), B-077 (Git sync), B-101 (way back in), B-078 (one-time codes, import). In code it is called
 `secrets_vault`; `Container.vault` is the Markdown vault and is something else.
 
 "**Built**" marks what the core does today. Everything else is a requirement for the next steps.
@@ -29,7 +29,8 @@ Backlog: B-076 (this, with the recovery sheet), B-077 (Git sync), B-078 (one-tim
 | A browser extension with access to pages | **No.** Use a browser profile without extensions |
 | Core dumps of our own processes | Yes: switched off for the server and the helper before a passphrase is used |
 | Swap and hibernation | **No**, unless the disk is encrypted: the server's memory and the helper's large work area can be written there. Full-disk encryption is recommended |
-| Forgotten passphrase | **No recovery exists** (section 11) |
+| Forgotten passphrase | **No recovery exists**, unless the way back in was set up before (section 14) |
+| Someone has the owner's mailbox **and** the vault folder (or a backup) | **No, if the way back in is on and the answers can be guessed.** The code from the mail and the answers together open the vault. Each guess costs as much as a guess at a new passphrase, but answers about a person's life are few, and often known to family or found online. The mailbox alone, the folder alone, or the code without the answers open nothing |
 
 What an observer of the encrypted file learns: its size (rounded up to 4 KiB), when it was saved, how often, and the
 cost setting. Not the number of entries, titles or addresses.
@@ -54,6 +55,7 @@ entries [ id, kind (login | key | note), revision, created_at, updated_at, delet
           history [ revision, replaced_at, content ] ]
 ```
 
+- `version` 2 (only while the way back in is on) has one more part, `recovery`: id, mail address, public half, and which recovery file and which of its two locked passphrases belong to it.
 - **Strict reading:** a higher `version` or an unknown field is refused and the file is left alone, so an older app can
   never drop data a newer one wrote. Every format change raises `version`. Migration happens in memory at unlock; the new
   form is written at the next save, and the file as it was stays in the previous versions.
@@ -182,7 +184,7 @@ passphrase file has no other key.
 1. **403 for every route** with the API token, a signed URL, `PPOS_AUTH=false`, `PPOS_REQUIRE_PAIRING=false`, a bind that is not
    loopback, `PPOS_DEV` or `PPOS_CORS_ORIGINS`. Also for a host name or a caller that is not this computer, for a request with proxy headers, and for one with
    anything after a `?` in the address.
-2. **Vault session.** All but `status`, `create`, `unlock` and `lock` need the header `X-PPOS-Vault`: 256 random bits for each window. The server
+2. **Vault session.** All but `status`, `create`, `unlock`, `lock`, `recovery/questions` and `recovery/reset` need the header `X-PPOS-Vault`: 256 random bits for each window. The server
    keeps only hashes in memory and compares all of them in constant time. Missing or wrong: 423. It is tied to the paired browser and does not work
    in another one. It is checked when a request arrives **and again at the moment the data is read or a save starts**, so a request from before
    "Lock now" ends there, even when another window has unlocked since. Locking needs no session: every window of a paired browser can lock. It ends with lock, idle time, suspend, restart and
@@ -258,7 +260,7 @@ Decided while building:
 
 **Built.** The same gate and rules as above. `status` carries `sync` for every window, so the screen needs no second request in the background:
 
-`sync: {state, reason, message, kind, public, last_ok, both_changed}`
+`sync: {state, reason, message, kind, public, last_ok, both_changed, notice}`
 
 | Field | Meaning |
 |---|---|
@@ -268,6 +270,7 @@ Decided while building:
 | `public` | true: anybody can read the repository without signing in (show it as a warning); null: cannot be known |
 | `last_ok` | When both places last had the same |
 | `both_changed` | Ids of entries where the last merge kept two versions of a value; only for a window that has the vault open, and gone after a restart |
+| `notice` | A sentence to show until the owner has seen it, or null: one of the two copies was an older one, so nothing was deleted by the merge |
 
 `waiting`: `unlock`, `passphrase`, `weak_passphrase`, `not_checked`, `weak_file`, `offline`, `timeout`, `busy`.
 `problem`: `no_access`, `host_key`, `not_found`, `refused`, `other_content`, `other_vault`, `damaged`, `costly`, `unreadable`, `too_large`, `no_file`,
@@ -275,9 +278,10 @@ Decided while building:
 
 | Call | Body | Answer |
 |---|---|---|
-| `POST /sync/test` | `address` | `found` (`empty`, `vault`), `same` (it is the file that is here), `kind`, `public`, `strong_enough`, `warnings` (sentences to show). Changes nothing. Can take a minute |
-| `POST /sync/connect` | `address`, `understood: true` | status. 422: not confirmed, or the passphrase is too weak (change it first). 409: set up already. The first run starts in the background: follow `status` |
+| `POST /sync/test` | `address` | `found` (`empty`, `vault`), `same` (it is the file that is here), `kind`, `public`, `passphrase` (`strong`, `own`, `weak`), `own_warning` (only for `own`: show it with a box of its own), `warnings` (sentences to show). Changes nothing. Can take a minute |
+| `POST /sync/connect` | `address`, `understood: true`, `own_passphrase_ok` | status. 422: not confirmed, or the passphrase is too weak (change it first). 422 `OwnPassphraseError`: made up by a person: ask separately, then repeat with `own_passphrase_ok: true`. 409: set up already. The first run starts in the background: follow `status` |
 | `POST /sync/now` | none | status; runs in the background. 409: off or paused |
+| `POST /sync/seen` | none | status, without `notice` and `both_changed` |
 | `POST /sync/pause` | `paused` | status |
 | `POST /sync/disconnect` | none | status. Deletes nothing |
 | `POST /sync/open-theirs` | `passphrase`, `open_anyway` | For `waiting: passphrase` and `problem: costly`. status and `session`: **replace the token of the window with it**. When the vault has the other passphrase from now on, the other windows have to unlock again |
@@ -298,11 +302,12 @@ without the owner (a problem, another passphrase, a weak passphrase, both change
 
 ### Binding for the Git sync, each with a test in `tests/integration/test_vault_sync.py` or `tests/api/test_vault_sync_api.py`
 
-**Built.** How it works is in section 14.
+**Built.** How it works is in section 15.
 
 1. Off until the user sets it up; the vault works fully without Git, and a save never waits for the sync.
-2. **Once sync is on, the passphrase must be strong enough to be guessed at for years:** at least six generated words, a random password of 20 characters, or an own
-   passphrase of at least 30 characters with little that is easy. Setup refuses a weaker one before the first commit, and so does a change of the passphrase
+2. **Once sync is on, the passphrase must be strong enough to be guessed at for years:** at least six generated words, or a random password with 95 bits or more
+   (20 characters of the generator, also with small letters and digits only). An own passphrase of at least 30 characters passes **only with a separate yes**: Git keeps every
+   version for ever, and famous lines are guessed first; no program can tell a quotation from an invention. Setup refuses a weaker one before the first commit, and so does a change of the passphrase
    later. A file whose passphrase was never looked at, or is weak (an older version that was opened again), is not sent.
 3. The set-up answers carry the warnings: the remote keeps every version for ever; **changing the passphrase later does not protect what the remote already has**;
    the times of the commits show when each save was made.
@@ -310,10 +315,12 @@ without the owner (a problem, another passphrase, a weak passphrase, both change
    history. This app's own repository and its data folder are refused.
 5. Before a commit: the header is one age passphrase recipient and the cost is between 2^18 and 2^22. A weaker file waits for the next save.
 6. **A pulled file gets the header and cost check first, then is copied to `versions/`, before anything else happens with it.** It is used only while the vault is open,
-   only when it opens and belongs to the same vault. An older state put there is not taken over.
-7. **When both changed, nothing is lost** (section 14).
+   only when it opens and belongs to the same vault. An older state put there is not taken over. **A sync never takes an entry away unless the other copy goes on from the last common state,
+   and never brings an older passphrase back**, also not with "open theirs".
+7. **When both changed, nothing is lost** (section 15).
 8. **Never a force push, never a rewritten history.**
 9. Git runs with a fixed list of arguments, no shell, a cleaned environment, time limits and no questions; hooks, filters and external helpers of the repository are off.
+   For a folder the serving side runs here too, so it gets the same: no hooks, no commands from the settings of that repository.
 10. **The address of the remote and its credentials never appear in a log, an error, an answer or the audit log.** An address with a name and password in it is refused.
 11. The commit message and author hold no titles, counts or private name ("Update", "Vault", time zone UTC).
 12. **"Check my sheet"** asks for the passphrase as written on the recovery sheet and confirms that it opens the file.
@@ -343,13 +350,13 @@ without the owner (a problem, another passphrase, a weak passphrase, both change
   used. The same for `ppos restore` and "Put back". When the live vault has versions but no current file (set aside), it stays that way and the
   backup's file joins the versions. A version that cannot be read does not stop a restore; it stays in the folder the restore moved aside.
 - After a restore the vault is locked (**built**).
-- Works fully without Git. The set-up of the sync (section 14) is this computer's: no backup carries it, and a restore leaves it as it is.
+- Works fully without Git. The set-up of the sync (section 15) is this computer's: no backup carries it, and a restore leaves it as it is.
 
 ## 11. What the user is told, plainly
 
 At creation; the first one has a box to tick:
 
-1. **If you forget this passphrase, everything in the vault is lost. Nobody can recover it, and there is no reset.**
+1. **If you forget this passphrase, everything in the vault is lost. Nobody can recover it, and there is no reset**, unless you set up the way back in (section 14) before.
 2. Write it on the recovery sheet and keep the paper somewhere safe, not with the laptop.
 3. While the vault is open, anyone at this computer and any malicious program can read it.
 4. Old copies open with the old passphrase, also after you change it. So choose a strong one now.
@@ -378,7 +385,111 @@ look-alikes (`0 O o 1 l I |`). Words: 4 to 12 (default 6). Reports the bits. Eve
 | 7 | Full strength for a new passphrase, best effort for a save | Section 4 |
 | 8 | No maximum open time; suspending locks | The idle lock covers the rest. Locking together with the screen (D-Bus) can follow |
 
-## 14. The copy in a private Git repository
+## 14. The way back in: a code by mail and three answers
+
+**Built** (core and API, 2026-12-22; no screen yet). Optional, **off until the owner sets it up**. It replaces a forgotten passphrase by a new one. In code: `vault_recovery`.
+
+### How it works
+
+- The app makes a random **recovery code**: 130 random bits and 20 bits of checksum, as six groups of five characters
+  (`7K2QD-…`, digits and capital letters without I, L, O and U). Typing it is forgiving: small letters, spaces, missing dashes, O for 0, I or L for 1.
+- The owner writes **three questions and answers of their own**. Of an answer only letters and digits count: no difference between capitals, accents,
+  spaces and punctuation.
+- **The app sends no mail and contacts nobody.** The API returns the code once; the page opens the owner's own mail program with it.
+- A recovery key pair (X25519) is made. Its **private half is locked with the code and all three answers together**, as an age file at the full cost of a new
+  passphrase (at least 2^18, never less). Neither the code nor the answers alone open anything, and nothing tells which part was wrong.
+- Its **public half is kept inside the encrypted vault only**. At every change of the passphrase it locks the new passphrase, without asking for the code or answers.
+  Because it is never read from the file outside, nobody can swap it to be handed the next passphrase.
+- **It counts only after the code was typed back once.** Until then nothing on the disk changes, and an earlier code stays valid.
+
+### The file `vault/vault_recovery.json`
+
+Mode 0600, written atomically like the vault: the id, the date, the three questions, the hint of the address (`j…@g…`), the locked private half, and the
+locked passphrase: the current one and the one before. The second makes a crash, or a backup taken during a change, harmless: one of the two always fits.
+
+- **The questions and the hint can be read without any passphrase**, by whoever has the folder or a backup, and by a paired browser: they must be shown to
+  somebody who is locked out. The page says so when they are written. The full mail address and the public half are only inside the vault.
+- Part of every backup. **Never part of the Git sync**, which commits `vault.age` only.
+- The vault remembers which recovery file belongs to it. The vault file gets `version` 2 while the way back in is on, and stays 1 without it.
+
+### Refused at setup
+
+Fewer or more than three questions, equal questions; an answer with fewer than four letters or digits; two equal answers; an answer that is contained in one of the questions or in
+the mail address; an address that is none. The message says which answer, never what it was.
+
+### API (prefix `/api/secrets-vault`)
+
+"Window" means: needs `X-PPOS-Vault` like the other calls. All rules of section 7 apply.
+
+| Call | Window | Body | Answer |
+|---|---|---|---|
+| `GET /status` | no | | as before, and `recovery`: true when this computer has a recovery file, so "Forgot the passphrase?" can be offered |
+| `GET /recovery/questions` | no | | `available`, `questions` (three texts, or none), `email_hint`, `made_at`, `from_elsewhere`. The last is true when the current vault file was not saved on this computer: if its passphrase was changed elsewhere, the code cannot open it |
+| `GET /recovery` | yes | | `state`, `email`, `email_hint`, `made_at`, `questions`, `waiting` (true: a new code waits to be typed back) |
+| `POST /recovery/begin` | yes | `passphrase` (the current one), `email`, `questions`: three of `{question, answer}` | the same as `GET /recovery`, and `code`: **shown once**. Slow (4 to 10 s). Also for a renewal: the old code stays valid until the new one is confirmed. Calling it again replaces the waiting code |
+| `POST /recovery/confirm` | yes | `code` | as `GET /recovery`, `state` is now `on`. Slow (it saves the vault). May be repeated after an error |
+| `POST /recovery/off` | yes | | as `GET /recovery`, `state` is `off`. Slow |
+| `POST /recovery/reset` | no | `code`, `answers` (three texts, in the order of the questions), `new_passphrase`, optional `version`, `open_anyway` as in `/unlock` | `reset`: true, `session`, `code`: the **new** code or null, and everything of `/status`. Slow (8 to 20 s) |
+
+`state`:
+
+| Value | Meaning | What the page offers |
+|---|---|---|
+| `off` | not set up | set up |
+| `on` | works | renew, turn off |
+| `missing` | set up, but its file is not on this computer (it does not travel with the Git sync) | "Works only on the computer where you set it up": set it up here, turn off |
+| `unfit` | the file here does not belong to the vault as it is now (an older vault was opened, or the file was changed or damaged) | "The code would not work": renew, turn off |
+
+Errors, besides those of section 7:
+
+| Code, `error` | When | Counts as an attempt |
+|---|---|---|
+| 422 `RecoveryCodeError` | `confirm`: not the code that was just made. `reset` and `confirm`: not a complete code: the checksum does not fit. A typing error, found without any secret, so it says nothing about the right code. Before any slow work | no |
+| 422 `WrongRecoveryError` | code or answers are wrong. The same words and the same time for a wrong code, a wrong answer or both | **yes, together with wrong passphrases** |
+| 429 `TooManyAttemptsError`, `VaultBusyError` | as for `/unlock` | |
+| 422 `ValidationError` | the new passphrase, an address, a question or an answer is refused (`detail` says why) | no |
+| 422 `WrongPassphraseError` | `begin`: the current passphrase is wrong | yes |
+| 409 `RecoveryOutdatedError` | `reset`: code and answers are **right**, but the passphrase was changed elsewhere (another computer, an older recovery file). Nothing was changed. `detail` names the ways on | no |
+| 409 `ConflictError` | `confirm` with nothing waiting (it was locked in between: begin again); `reset` without a recovery file | no |
+| 503 `VaultFileError` | the recovery file is damaged, or something could not be written | no |
+
+### The reset
+
+1. The page shows the questions and the hint and asks for the code, the answers **and the new passphrase**, all in one call. Without a new passphrase nothing is opened.
+2. The vault is saved with the new passphrase. The window is unlocked; all other windows have to unlock again.
+3. `code` is a new code for the same questions and answers. **It counts after `/recovery/confirm`; until then the code just used stays valid**, so closing the
+   page now locks nobody out. `code` null: the passphrase was changed, but no new code could be made: the old one stays valid, offer a renewal.
+   `session` null: changed, but locked in the meantime.
+4. Previous versions and backups are not changed and open with the passphrase they were saved with.
+
+When the answer is lost, unlocking with the new passphrase works; repeating the same reset works too.
+
+`state` `versions_only`: `version` is needed, as in `/unlock`, and must be a version saved with one of the last two passphrases. While there is a current file of ours, `version` gets
+423 `VaultNeedsCurrentError`.
+
+### What happens when
+
+| Event | Result |
+|---|---|
+| The passphrase is changed here | the recovery file is written first (new and old), then the vault. The code stays valid |
+| It is changed on another computer and arrives through the sync | the code no longer fits: `reset` says so and changes nothing. **Unlocking once with the new passphrase here makes it fit again** |
+| `ppos vault set-aside` | the recovery file stays |
+| An app backup is restored over a live vault | the live vault stays, and its recovery file (or having none) with it |
+| Restored on a new computer | the vault and the recovery file of the backup are used together |
+| An older version is opened | same key pair: made to fit. Another: `unfit` |
+| A crash at any point | the passphrase valid before or the new one opens the vault, never none; a valid code stays valid until its successor is |
+| Turned off or renewed | the old code opens nothing here any more. **Backups made before still contain the old recovery file**: with the old code, the answers and that backup, the vault of that time opens |
+
+### Binding for the screens
+
+- The questions are written by the owner; suggestions may help, with the advice: "something nobody else knows and you will still know in ten years". Say that **the questions can be read
+  without the passphrase**.
+- Say before it is turned on: whoever gets into your mailbox, has this computer's files and can guess the answers, can open the vault.
+- The code, the answers, the address and the new passphrase follow the rules for values: component state only.
+- "Open my mail program" uses a `mailto:` link made in the page on a click; next to it "Copy". The mail holds the code and how to use it, not the questions, the answers or the name of the vault's folder.
+- Never say which part was wrong. `RecoveryCodeError` may be said at once: "this code has a typing error".
+
+## 15. The copy in a private Git repository
 
 **Built** (`domain/vault_sync.py`, `application/vault_sync.py`, `infrastructure/vault_git.py`, `cli_vault.py`).
 
@@ -391,9 +502,11 @@ look-alikes (`0 O o 1 l I |`). Words: 4 to 12 (default 6). Reports the bits. Eve
 | Here | There | What happens |
 |---|---|---|
 | same | same | nothing |
-| changed | as last time | ours is sent; the vault may be locked |
+| changed, made from the last common state | as last time | ours is sent; the vault may be locked |
+| an older version was opened, or an older vault came from a backup | as last time | the two are brought together, once the vault is open: the newer entries and the newer passphrase stay. To really go back, pause or disconnect the sync first |
 | as last time | a successor of ours | it becomes the current file, once the vault is open |
 | any | an older state of ours | ours is sent on top |
+| changed | does not go on from the last common state | merged without deleting anything and with the passphrase of the copy that does go on; `notice` says so |
 | changed | changed | merged entry by entry, once the vault is open, saved here, then sent on top |
 | any | another vault, or damaged | nothing is changed on either side; it says so |
 
@@ -407,5 +520,7 @@ another save.
 **Terminal:** `ppos vault sync` (now), `sync status | setup | pause | resume | disconnect`, `vault start-from` on a new computer, `vault check-sheet`. Address and
 passphrase are asked for; `--address`, `--passphrase-file` and `--yes` are for scripts.
 
-**Limits:** whoever can write to the repository can put an older copy there; it is noticed and not taken over, but a computer that starts from it for the first time cannot know that it is old.
+**The way back in** (section 14) stays the one of the copy whose passphrase stays, unless only the other copy changed it since the last common state. Its file is never sent.
+
+**Limits:** a fetch is ended at 1 GiB at set-up and at 256 MiB later, and nothing of what was refused stays here. Whoever can write to the repository can put an older copy there; it is noticed and not taken over, but a computer that starts from it for the first time cannot know that it is old.
 If git is stopped in the middle, nothing is half done: a commit counts when the other place has it.

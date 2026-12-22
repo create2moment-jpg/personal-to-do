@@ -885,7 +885,7 @@ def _checkpoint(step: str) -> None:
 
 def _carry_vault_sync(aside: Path, root: Path) -> None:
     """The live vault stays the current one, and so does its copy in a Git repository: this
-    computer's set-up, which no backup carries (docs/specs/vault.md, section 14)."""
+    computer's set-up, which no backup carries (docs/specs/vault.md, section 15)."""
     old, new = aside / VAULT_SYNC_DIR, root / VAULT_SYNC_DIR
     if old.is_dir() and not old.is_symlink() and not new.exists():
         with suppress(OSError):  # it can be set up again: no reason to undo a restore

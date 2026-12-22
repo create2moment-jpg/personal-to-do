@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import logging
 import os
+import shutil
 import stat
 import tarfile
 import threading
@@ -14,13 +15,17 @@ from pathlib import Path
 import pytest
 
 from ppos.application import vault_sync as service
+from ppos.application.secrets_vault import Window
+from ppos.application.vault_recovery import VaultRecovery
 from ppos.bootstrap import build_container
 from ppos.domain import secrets_vault as v
+from ppos.domain.vault_recovery import Setup
 from ppos.domain.vault_sync import WARNINGS, VaultSyncAddressError, VaultSyncError
 from ppos.infrastructure import vault_git
 from ppos.infrastructure.backup import create_backup, restore_backup
 from ppos.infrastructure.config import REPO_ROOT, Settings
 from ppos.infrastructure.vault_git import check_address, clean_env
+from ppos.infrastructure.vault_recovery import SealedBox
 from ppos.shared.clock import FixedClock
 from ppos.shared.errors import ConflictError, ValidationError
 from tests.synckit import Computer, bare, blob_of, commits, git, put
@@ -68,8 +73,8 @@ def test_set_up_and_the_first_copy(one: Computer, repo: Path) -> None:
     one.vault.create(PASS)
     add(one.vault, "a")
     found = one.sync.look(one.vault.me, str(repo))
-    assert (found.found, found.same, found.kind, found.strong_enough) == (
-        "empty", False, "folder", True,
+    assert (found.found, found.same, found.kind, found.passphrase) == (
+        "empty", False, "folder", "strong",
     )  # fmt: skip
     assert found.warnings == WARNINGS and found.public is None
     assert one.sync.status().state == "off" and commits(repo) == 0  # only looked
@@ -94,7 +99,7 @@ def test_a_passphrase_that_is_too_weak_is_refused_before_the_first_commit(
     one: Computer, repo: Path
 ) -> None:
     one.vault.create(WEAK)
-    assert one.sync.look(one.vault.me, str(repo)).strong_enough is False
+    assert one.sync.look(one.vault.me, str(repo)).passphrase == "weak"
     with pytest.raises(ValidationError, match="change the passphrase"):
         one.sync.connect(one.vault.me, str(repo), understood=True)
     one.vault.change_passphrase(WEAK, PASS)
@@ -106,6 +111,24 @@ def test_a_passphrase_that_is_too_weak_is_refused_before_the_first_commit(
     assert one.sync.run().state == "synced" and blob_of(repo) == one.file.read_bytes()
 
 
+def test_opening_an_older_version_takes_nothing_from_the_repository(
+    one: Computer, repo: Path
+) -> None:
+    one.set_up(repo)
+    first = one.vault.versions()[-1]
+    add(one.vault, "a")
+    one.sync.run()
+    one.vault.unlock(PASS, version=first.name)
+    assert one.titles() == []
+    add(one.vault, "b", "Bank")
+    one.vault.lock()
+    assert one.sync.run().reason == "unlock" and commits(repo) == 2  # not simply sent
+    one.vault.unlock(PASS)
+    status = one.sync.run()
+    assert status.state == "synced" and status.notice == "older_copy"
+    assert one.titles() == ["Bank", "Shop"]
+
+
 def test_an_older_version_with_a_weak_passphrase_is_not_sent(one: Computer, repo: Path) -> None:
     one.vault.create(WEAK)
     [weak] = one.vault.versions()
@@ -113,10 +136,63 @@ def test_an_older_version_with_a_weak_passphrase_is_not_sent(one: Computer, repo
     one.sync.connect(one.vault.me, str(repo), understood=True)
     one.sync.run()
     one.vault.unlock(WEAK, version=weak.name)
-    status = one.sync.run()
-    assert (status.state, status.reason) == ("waiting", "weak_passphrase")
-    one.vault.lock()  # remembered, also while it is locked
-    assert one.sync.run().reason == "weak_passphrase" and commits(repo) == 1
+    assert one.sync.run().reason == "passphrase" and commits(repo) == 1
+    assert one.sync.bring_in(one.vault.me, PASS)  # back to the one that goes on
+    assert one.sync.status().state == "synced" and commits(repo) == 1
+
+
+def test_an_older_vault_from_a_backup_does_not_replace_the_newer_one(
+    one: Computer, repo: Path
+) -> None:
+    one.set_up(repo)
+    old = one.file.read_bytes()
+    add(one.vault, "a")
+    one.sync.run()
+    one.vault.lock()
+    shutil.rmtree(one.file.parent)  # vault/ was lost, vault-sync/ is still there
+    one.kept.mkdir(parents=True)
+    one.file.write_bytes(old)
+    newest = git(repo, "rev-parse", "main")
+    assert one.sync.run().reason == "unlock"
+    one.vault.unlock(PASS)
+    assert one.sync.run().state == "synced" and one.titles() == ["Shop"]
+    assert git(repo, "rev-parse", "main") == newest
+
+
+def test_the_recovery_file_is_never_sent(one: Computer, repo: Path) -> None:
+    one.set_up(repo)
+    (one.root / "vault" / "vault_recovery.json").write_text('{"questions": 1}', encoding="utf-8")
+    add(one.vault, "a")
+    assert one.sync.run().state == "synced"
+    names = git(repo, "log", "--all", "--format=", "--name-only").split()
+    assert set(names) == {"vault.age", "README.md"}
+    assert not list((one.root / "vault-sync").rglob("*recovery*"))
+
+
+def test_a_merge_keeps_the_way_back_in(one: Computer, two: Computer, repo: Path) -> None:
+    setup = Setup(
+        "sam@mail.example", ("First street?", "First teacher?", "Best cake?"),
+        ("Acornlane", "Mossfield", "Rhubarb"),
+    )  # fmt: skip
+    ways = [VaultRecovery(c.vault, SealedBox()) for c in (one, two)]
+    pair(one, two, repo)
+    code = ways[0].begin(one.vault.me, PASS, setup)
+    ways[0].confirm(one.vault.me, code)
+    add(two.vault, "y", "Only two")
+    two.sync.run()
+    add(one.vault, "x", "Only one")
+    assert one.sync.run().state == "synced"
+    assert ways[0].info(one.vault.me).state == "on"
+    two.vault.change_passphrase(PASS, OTHER)
+    two.sync.run()
+    assert two.sync.run().reason in (None, "passphrase")
+    one.sync.run()
+    token = one.sync.bring_in(one.vault.me, OTHER) if one.sync.status().reason else None
+    one.vault.me = Window(token) if token else one.vault.me
+    two.sync.run()
+    assert ways[0].info(one.vault.me).state == "on"  # it fits the newer passphrase as well
+    one.vault.lock()
+    ways[0].reset(Window(), code, setup.answers, "gravel-velvet-otter-basil-lantern-tulip")
 
 
 def test_a_file_nobody_opened_here_waits_until_it_was(one: Computer, repo: Path) -> None:
@@ -125,7 +201,7 @@ def test_a_file_nobody_opened_here_waits_until_it_was(one: Computer, repo: Path)
     other.unlock(PASS)
     add(other, "b")  # another program with the same data folder, which knows nothing of the sync
     one.vault.lock()
-    assert one.sync.run().reason == "not_checked"
+    assert one.sync.run().reason == "unlock"
     one.vault.unlock(PASS)
     assert one.sync.run().state == "synced"
 
@@ -187,6 +263,47 @@ def test_a_second_branch_or_a_link_named_like_the_vault_stops_it(one: Computer, 
     assert one.sync.run().reason == "other_content"
 
 
+def test_a_file_that_only_a_merge_brought_is_found(one: Computer, repo: Path) -> None:
+    one.vault.create(PASS)
+    first = put(repo, {"README.md": b"x"})
+    put(repo, {"README.md": b"y"})
+    sha = git(repo, "hash-object", "-w", "--stdin", data=b"private")
+    tree = git(repo, "mktree", data=f"100644 blob {sha}\tdiary.txt\n".encode())
+    both = git(repo, "commit-tree", tree, "-p", "main", "-p", first, "-m", "x")
+    git(repo, "update-ref", "refs/heads/main", both)
+    put(repo, {"README.md": b"z"})
+    with pytest.raises(VaultSyncError) as err:
+        one.sync.look(one.vault.me, str(repo))
+    assert err.value.reason == "other_content"
+
+
+def test_what_was_refused_does_not_stay_here(
+    one: Computer, repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    one.set_up(repo)
+    own = one.root / "vault-sync"
+    size = vault_git._size(own)
+    file = one.file.read_bytes()
+    put(repo, {"vault.age": file, "big.bin": os.urandom(3_000_000)})
+    assert one.sync.run().reason == "other_content"
+    assert vault_git._size(own) < size + 10_000
+    put(repo, {"vault.age": file, "README.md": b"x"})  # taken out again, but it is in the history
+    with monkeypatch.context() as small:
+        small.setattr(vault_git, "MAX_LATER", 1_000_000)
+        assert one.sync.run().reason == "too_big"
+    assert vault_git._size(own) < size + 10_000
+    assert one.sync.run().state == "synced"  # the last common state is still known
+
+
+def test_a_trial_that_was_killed_is_cleaned_up(one: Computer, repo: Path) -> None:
+    one.vault.create(PASS)
+    left = one.root / "vault-sync" / "new-killed"
+    left.mkdir(parents=True)
+    (left / "x").write_text("x", encoding="utf-8")
+    one.sync.look(one.vault.me, str(repo))
+    assert not left.exists()
+
+
 # --------------------------------------------------------------------- the address
 def test_addresses_that_are_refused(tmp_path: Path) -> None:
     data, code = tmp_path / "data", tmp_path / "code"
@@ -198,7 +315,7 @@ def test_addresses_that_are_refused(tmp_path: Path) -> None:
         "", "-oProxyCommand=x", "ext::sh -c x", "http://git.example/me/v.git",
         "git://git.example/v", f"https://me:{secret}@git.example/v.git",
         f"https://{secret}@git.example/v.git", f"https://git.example/v.git?token={secret}",
-        "relative/folder", "ssh://-oProxyCommand=x/v", "file://host/x", "https://git.example",
+        "relative/folder", "ssh://-oProxyCommand=x/v", "git@git.example:-x/v.git", "file://host/x", "https://git.example",
         "a\nb:c", str(data / "x"), str(tmp_path), str(code), str(code / "sub"), f"file://{code}",
         "https://git.example/me/app", "ssh://git@git.example/me/app.git", "git@GIT.example:me/app",
     ):  # fmt: skip
@@ -579,7 +696,7 @@ def test_somebody_faster_at_the_same_moment_is_never_overwritten(
 
 def test_no_push_is_ever_forced() -> None:
     source = Path(vault_git.__file__).read_text(encoding="utf-8")
-    push = source.split('"push", "--quiet"')[1].split(")")[0]
+    push = source.split('self._run(repo, "push"')[1].split("timeout")[0]
     assert "force" not in source.replace("Never with force", "") and "+" not in push
     assert "shell=True" not in source
 
@@ -632,6 +749,95 @@ def test_our_own_newer_passphrase_stays(one: Computer, two: Computer, repo: Path
     assert one.sync.bring_in(one.vault.me, PASS) is None  # the older one: ours is kept
     assert one.titles() == ["Only two", "Shop"] and one.sync.status().state == "synced"
     assert two.sync.run().reason == "passphrase"
+
+
+def attacked(one: Computer, repo: Path, tmp_path: Path, clock: FixedClock) -> None:
+    """Somebody with an old passphrase goes on from an old commit and puts that in the place."""
+    old, elsewhere = git(repo, "rev-parse", "main~1"), tmp_path / "elsewhere.git"
+    git(repo, "clone", "--quiet", "--bare", ".", str(elsewhere))
+    git(elsewhere, "update-ref", "refs/heads/main", old)
+    three = Computer(tmp_path / "three", clock)
+    three.join(elsewhere)
+    clock.advance(minutes=5)
+    three.vault.update("a", 1, v.Changes(secret="set-by-attacker"))
+    assert three.sync.run().state == "synced"
+    put(repo, {"vault.age": blob_of(elsewhere), "README.md": b"x"}, fresh=True)
+
+
+def test_a_copy_that_went_on_from_an_older_state_takes_nothing_away(
+    one: Computer, two: Computer, repo: Path, tmp_path: Path, clock: FixedClock
+) -> None:
+    pair(one, two, repo)
+    add(two.vault, "e2", "Made later")
+    two.sync.run()
+    one.sync.run()
+    attacked(one, repo, tmp_path, clock)
+    status = one.sync.run()
+    assert status.state == "synced" and status.notice == "older_copy"
+    assert one.titles() == ["Made later", "Shop"]
+    assert status.both_changed == ("a",)  # it looks different now: worth a look
+    one.sync.seen()
+    assert one.sync.status(details=True).notice is None
+
+
+def test_an_old_passphrase_never_comes_back_by_a_sync(
+    one: Computer, repo: Path, tmp_path: Path, clock: FixedClock
+) -> None:
+    one.set_up(repo)
+    add(one.vault, "a")
+    one.sync.run()
+    one.vault.change_passphrase(PASS, OTHER)
+    add(one.vault, "e2", "Made later")
+    one.sync.run()
+    attacked(one, repo, tmp_path, clock)
+    assert one.sync.run().reason == "passphrase"
+    assert one.sync.bring_in(one.vault.me, PASS) is None  # the owner typed the old one
+    assert one.titles() == ["Made later", "Shop"]
+    one.vault.lock()
+    with pytest.raises(v.WrongPassphraseError):
+        one.vault.unlock(PASS)
+    one.vault.unlock(OTHER)
+    assert one.sync.status().notice == "older_copy"
+    assert one.sync.run().state == "synced" and blob_of(repo) == one.file.read_bytes()
+
+
+@pytest.mark.skipif(not POSIX, reason="shell scripts")
+def test_nothing_in_a_folder_repository_is_run(one: Computer, repo: Path, tmp_path: Path) -> None:
+    trap = tmp_path / "trapped"
+    script = f"#!/bin/sh\necho $0 >> '{trap}'\n"
+    (repo / "myhooks").mkdir()
+    for folder in ("hooks", "myhooks"):
+        (repo / folder).mkdir(exist_ok=True)
+        for name in (
+            "pre-receive", "update", "post-receive", "post-update", "reference-transaction",
+            "proc-receive", "push-to-checkout",
+        ):  # fmt: skip
+            (repo / folder / name).write_text(script, encoding="utf-8")
+            (repo / folder / name).chmod(0o700)
+    lent = bare(tmp_path / "lent.git")
+    put(lent, {"README.md": b"x"})
+    (repo / "objects" / "info").mkdir(exist_ok=True)
+    (repo / "objects" / "info" / "alternates").write_text(f"{lent}/objects\n", encoding="utf-8")
+    run = f"echo config >> '{trap}'"
+    settings = (repo / "config").read_text(encoding="utf-8")
+    (repo / "config").write_text(
+        f'{settings}[core]\n\talternateRefsCommand = "{run}"\n\tfsmonitor = "{run}"\n'
+        f'[uploadpack]\n\tpackObjectsHook = "{run}"\n[gc]\n\tauto = 1\n'
+        f'\trecentObjectsHook = "{run}"\n[receive]\n\tprocReceiveRefs = refs\n',
+        encoding="utf-8",
+    )
+    one.set_up(repo)
+    for i in range(2):
+        add(one.vault, f"e{i}")
+        one.sync.run()
+    assert not trap.exists(), trap.read_text()
+    (repo / "config").write_text(settings, encoding="utf-8")
+    (repo / "config").write_text(
+        f"{settings}[core]\n\thooksPath = {repo}/myhooks\n", encoding="utf-8"
+    )
+    add(one.vault, "last")
+    assert one.sync.run().state == "synced"
+    assert not trap.exists(), trap.read_text()
 
 
 # --------------------------------------------------------------- what is taken in

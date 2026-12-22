@@ -23,7 +23,8 @@ from ppos.application.secrets_vault import Window
 from ppos.application.vault_sync import SyncStatus
 from ppos.domain import secret_generator as generator
 from ppos.domain import secrets_vault as v
-from ppos.domain.vault_sync import REASONS, VaultSyncError
+from ppos.domain import vault_recovery as r
+from ppos.domain.vault_sync import NOTICES, OWN, OWN_WARNING, REASONS, VaultSyncError
 from ppos.infrastructure.config import Settings
 from ppos.shared.errors import LockedError, ValidationError
 from ppos_api.deps import ContainerDep, current_workspace
@@ -33,9 +34,10 @@ log = logging.getLogger("ppos.api")
 
 PREFIX = "/api/secrets-vault"
 SESSION_HEADER = "x-ppos-vault"
-WITHOUT_SESSION = tuple(
-    f"{PREFIX}/{name}" for name in ("status", "create", "unlock", "lock", "sync/start-from")
-)
+_FREE = (
+    "status", "create", "unlock", "lock", "recovery/questions", "recovery/reset", "sync/start-from",
+)  # fmt: skip
+WITHOUT_SESSION = tuple(f"{PREFIX}/{name}" for name in _FREE)
 MAX_BODY = 16 * 1024 * 1024
 _WINDOW = "ppos_vault_window"
 # What reverse proxies and tunnels add. One that adds nothing (or an SSH port forward) cannot be
@@ -288,6 +290,7 @@ class UnlockIn(_In):
 class PassphraseIn(_In):
     current: Passphrase
     new: Passphrase
+    own_passphrase_ok: bool = False  # after an OwnPassphraseError, when the person said so
 
 
 class IdleIn(_In):
@@ -318,9 +321,11 @@ class AddressIn(_In):
 
 class ConnectIn(AddressIn):
     understood: bool = False  # the person confirmed the warnings of ``/sync/test``
+    own_passphrase_ok: bool = False  # and, separately, a passphrase he made up
 
 
-class StartFromIn(ConnectIn):
+class StartFromIn(AddressIn):
+    understood: bool = False
     passphrase: Passphrase
     open_anyway: bool = False
 
@@ -368,6 +373,32 @@ class RevealIn(IdIn):
     revision: int | None = None
 
 
+class QuestionIn(_In):
+    question: Annotated[str, Field(max_length=1000)]
+    answer: Annotated[str, Field(max_length=1000)]
+
+
+class BeginRecoveryIn(_In):
+    passphrase: Passphrase
+    email: Annotated[str, Field(max_length=1000)]
+    questions: Annotated[list[QuestionIn], Field(max_length=10)]
+
+
+class CodeIn(_In):
+    code: Annotated[str, Field(max_length=200)]
+
+
+class ResetIn(CodeIn):
+    answers: Annotated[
+        list[Annotated[str, Field(max_length=1000)]],
+        Field(min_length=r.QUESTIONS, max_length=r.QUESTIONS),
+    ]
+    new_passphrase: Passphrase
+    version: Annotated[str, Field(max_length=200)] | None = None
+    open_anyway: bool = False
+    own_passphrase_ok: bool = False
+
+
 class GenerateIn(_In):
     kind: Literal["words", "password"] = "words"
     words: int = 6
@@ -411,6 +442,7 @@ def _sync_status(s: SyncStatus) -> dict[str, Any]:
     return {
         "state": s.state, "reason": s.reason, "message": s.message, "kind": s.kind,
         "public": s.public, "last_ok": s.last_ok, "both_changed": list(s.both_changed),
+        "notice": NOTICES[s.notice] if s.notice else None,
     }  # fmt: skip
 
 
@@ -419,7 +451,8 @@ def _status(c: ContainerDep, window: Window) -> dict[str, Any]:
     return {
         "state": st.state, "this_window": st.this_window, "seconds_left": st.seconds_left,
         "idle_minutes": st.idle_minutes, "idle_choices": list(v.IDLE_CHOICES),
-        "revision": st.revision, "weak": st.weak, "versions": [_version(x) for x in st.versions],
+        "revision": st.revision, "weak": st.weak, "recovery": st.recovery,
+        "versions": [_version(x) for x in st.versions],
         "sync": _sync_status(c.vault_sync.status(details=st.this_window)),
     }  # fmt: skip
 
@@ -466,8 +499,80 @@ def lock(c: ContainerDep) -> dict[str, Any]:
 def change_passphrase(body: PassphraseIn, c: ContainerDep, window: WindowDep) -> dict[str, Any]:
     """``session`` null: changed, but locked in the meantime. An error: not changed."""
     with c.secrets_vault.one_call():
-        session = c.secrets_vault.change_passphrase(window, body.current, body.new)
+        session = c.secrets_vault.change_passphrase(
+            window, body.current, body.new, own_ok=body.own_passphrase_ok
+        )
     return {"changed": True, "session": session, **_status(c, replace(window, token=session))}
+
+
+# ------------------------------------------------ the way back in (spec, section 14)
+def _recovery(c: ContainerDep, window: Window) -> dict[str, Any]:
+    info = c.vault_recovery.info(window)
+    file = info.file
+    return {
+        "state": info.state, "email": info.email, "email_hint": file.hint if file else "",
+        "made_at": file.made_at if file else None,
+        "questions": list(file.questions) if file else [], "waiting": info.waiting,
+    }  # fmt: skip
+
+
+@router.get("/recovery")
+def recovery(c: ContainerDep, window: WindowDep) -> dict[str, Any]:
+    return _recovery(c, window)
+
+
+@router.get("/recovery/questions")
+def recovery_questions(c: ContainerDep, window: WindowDep) -> dict[str, Any]:
+    """For somebody who is locked out, so without a session."""
+    offer = c.vault_recovery.offer()
+    file = offer.file
+    return {
+        "available": file is not None, "questions": list(file.questions) if file else [],
+        "email_hint": file.hint if file else "", "made_at": file.made_at if file else None,
+        "from_elsewhere": offer.from_elsewhere,
+    }  # fmt: skip
+
+
+@router.post("/recovery/begin")
+def begin_recovery(body: BeginRecoveryIn, c: ContainerDep, window: WindowDep) -> dict[str, Any]:
+    """``code`` is shown this once. It counts after ``/recovery/confirm``."""
+    setup = r.check_setup(
+        body.email,
+        tuple(q.question for q in body.questions),
+        tuple(q.answer for q in body.questions),
+    )
+    with c.secrets_vault.one_call():
+        code = c.vault_recovery.begin(window, body.passphrase, setup)
+    return {"code": code, **_recovery(c, window)}
+
+
+@router.post("/recovery/confirm")
+def confirm_recovery(body: CodeIn, c: ContainerDep, window: WindowDep) -> dict[str, Any]:
+    with c.secrets_vault.one_call():
+        c.vault_recovery.confirm(window, body.code)
+    return _recovery(c, window)
+
+
+@router.post("/recovery/off")
+def recovery_off(c: ContainerDep, window: WindowDep) -> dict[str, Any]:
+    with c.secrets_vault.one_call():
+        c.vault_recovery.off(window)
+    return _recovery(c, window)
+
+
+@router.post("/recovery/reset")
+def reset_passphrase(body: ResetIn, c: ContainerDep, window: WindowDep) -> dict[str, Any]:
+    """``session`` null: changed, but locked in the meantime. ``code`` null: the old code stays
+    valid. An error: nothing was changed."""
+    with c.secrets_vault.one_call():
+        session, code = c.vault_recovery.reset(
+            window, body.code, tuple(body.answers), body.new_passphrase, body.version,
+            anyway=body.open_anyway, own_ok=body.own_passphrase_ok,
+        )  # fmt: skip
+    return {
+        "reset": True, "session": session, "code": code,
+        **_status(c, replace(window, token=session)),
+    }  # fmt: skip
 
 
 @router.post("/idle")
@@ -567,14 +672,18 @@ def sync_test(body: AddressIn, c: ContainerDep, window: WindowDep) -> dict[str, 
     found = c.vault_sync.look(window, body.address)
     return {
         "found": found.found, "same": found.same, "kind": found.kind, "public": found.public,
-        "strong_enough": found.strong_enough, "warnings": list(found.warnings),
+        "passphrase": found.passphrase,
+        "own_warning": OWN_WARNING if found.passphrase == OWN else None,
+        "warnings": list(found.warnings),
     }  # fmt: skip
 
 
 @router.post("/sync/connect")
 def sync_connect(body: ConnectIn, c: ContainerDep, window: WindowDep) -> dict[str, Any]:
     """The first run starts in the background: follow it in ``status``."""
-    c.vault_sync.connect(window, body.address, understood=body.understood)
+    c.vault_sync.connect(
+        window, body.address, understood=body.understood, own_ok=body.own_passphrase_ok
+    )
     c.vault_sync.run_soon()
     return _status(c, window)
 
@@ -595,6 +704,14 @@ def sync_now(c: ContainerDep, window: WindowDep) -> dict[str, Any]:
     """In the background: follow it in ``status``."""
     c.secrets_vault.check_window(window)
     c.vault_sync.now()
+    return _status(c, window)
+
+
+@router.post("/sync/seen")
+def sync_seen(c: ContainerDep, window: WindowDep) -> dict[str, Any]:
+    """The person read ``notice`` and ``both_changed``: both are empty from now on."""
+    c.secrets_vault.check_window(window)
+    c.vault_sync.seen()
     return _status(c, window)
 
 
