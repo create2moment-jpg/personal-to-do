@@ -95,14 +95,24 @@ def test_purge_and_empty_trash(client: TestClient, container: Container) -> None
     keep = container.tasks.create("Gone too")
     container.tasks.delete(parent.id)
     container.tasks.delete(keep.id)
-    assert len(client.get("/api/tasks/trash").json()) == 3
+    page = client.get("/api/tasks/trash").json()
+    assert (page["roots"], page["total"]) == (2, 3)  # the subtask is not listed apart
     assert client.delete(f"/api/tasks/trash/{parent.id}").status_code == 204
-    assert [t["title"] for t in client.get("/api/tasks/trash").json()] == ["Gone too"]
+    assert [t["title"] for t in client.get("/api/tasks/trash").json()["items"]] == ["Gone too"]
     assert client.delete(f"/api/tasks/trash/{parent.id}").status_code == 404
     live = container.tasks.create("Live task")
     assert client.delete(f"/api/tasks/trash/{live.id}").status_code == 404  # not in the trash
-    assert client.delete("/api/tasks/trash").json() == {"removed": 1}
-    assert client.get("/api/tasks/trash").json() == []
+    shown = client.get("/api/tasks/trash").json()
+    until = shown["snapshot"]
+    assert (
+        client.delete("/api/tasks/trash", params={"until": until, "expect": 5}).status_code == 409
+    )
+    assert client.get("/api/tasks/trash").json()["total"] == 1  # and nothing was removed
+    assert client.delete("/api/tasks/trash", params={"until": until, "expect": 1}).json() == {
+        "removed": 1,
+        "skipped": 0,
+    }
+    assert client.get("/api/tasks/trash").json()["items"] == []
     assert client.get(f"/api/tasks/{live.id}").status_code == 200
 
 

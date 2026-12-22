@@ -145,7 +145,7 @@ function TaskSheetContent({ task, onClose, onOpenTask }: { task: Task; onClose: 
               invalidateTasks(qc);
               void qc.invalidateQueries({ queryKey: ["trash"] });
               toast(`Moved “${task.title}”${subtasks.length ? " and its subtasks" : ""} to the trash`, {
-                description: "Kept for 30 days — restore it from Backlog → Recently deleted.",
+                description: "Kept in the trash until you empty it — restore it from Backlog → Recently deleted.",
                 action: {
                   label: "Undo",
                   onClick: () =>

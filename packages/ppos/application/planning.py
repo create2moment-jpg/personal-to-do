@@ -70,7 +70,7 @@ class SprintService:
         self._settings = settings
 
     def find(self) -> list[Sprint]:
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             return uow.sprints.find()
 
     def current(self) -> Sprint | None:
@@ -219,7 +219,7 @@ class SprintService:
     def summary(self, sprint_id: str) -> SprintSummary:
         today = self._clock.today()
         default = self._settings.get().default_task_minutes  # read before locking
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             s = self._require(uow, sprint_id)
             tasks = uow.tasks.find(TaskQuery(sprint_id=sprint_id, plannable_only=True, limit=1000))
             events = uow.sprints.scope_events(sprint_id)
@@ -258,7 +258,7 @@ class SprintService:
         now = self._clock.now()
         next_sprint: Sprint | None = None
         if rollover == "next":
-            with self._uow() as uow:
+            with self._uow.read() as uow:
                 s = self._require(uow, sprint_id)
                 planned = sorted(
                     (o for o in uow.sprints.find() if o.status == SprintStatus.PLANNED),
@@ -445,7 +445,7 @@ class WeekService:
         week_end = week_start + timedelta(days=6)
         settings = self._settings.get()
         meetings, series = self._meetings.between(week_start, week_end)
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             plan = uow.weeks.get(week_start) or WeeklyPlan(week_start=week_start)
             tasks = uow.tasks.find(
                 TaskQuery(
@@ -480,7 +480,7 @@ class WeekService:
         sprint = self._sprint_for(week_start, week_end)
         backlog: list[Task] = []
         if sprint:
-            with self._uow() as uow:
+            with self._uow.read() as uow:
                 backlog = [
                     t
                     for t in uow.tasks.find(
@@ -563,7 +563,7 @@ class WeekService:
         done = [t for t in tasks if t.status == TaskStatus.DONE]
         open_ = [t for t in tasks if t.status != TaskStatus.DONE]
         today = self._clock.today()
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             due_open = uow.tasks.find(
                 TaskQuery(
                     statuses=(

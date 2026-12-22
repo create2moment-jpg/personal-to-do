@@ -166,7 +166,7 @@ class FactService:
             uow.commit()
 
     def summary(self, document_id: str) -> FactSummary:
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             return FactSummary(
                 uow.facts.latest_run(document_id), uow.facts.find(document_id=document_id)
             )
@@ -227,7 +227,7 @@ class FactService:
     def find(self, kind: str | None = None, status: str | None = None) -> list[Fact]:
         if kind is not None and kind not in FACT_KINDS:
             raise ValidationError(f"kind must be one of {', '.join(FACT_KINDS)}")
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             return uow.facts.find(kind=kind, status=status)
 
     def review(

@@ -11,6 +11,7 @@ from typing import Any
 
 from ppos.application.idempotency import RecentCreates, fit_title
 from ppos.application.ports import UnitOfWork, UnitOfWorkFactory
+from ppos.application.trash import plan_empty, require_same_stamp
 from ppos.domain.book import (
     Book,
     BookNode,
@@ -23,7 +24,8 @@ from ppos.domain.book import (
 from ppos.shared.clock import Clock, new_id
 from ppos.shared.errors import ConflictError, NotFoundError, ValidationError
 
-TRASH_DAYS = 30
+RECOVERED_BOOK = "Recovered pages"  # takes the pages of a deleted book that are restored
+
 EDIT_WINDOW_MINUTES = 2  # edits within this long of the last version share it
 
 IMPROVE_STYLES: dict[str, str] = {
@@ -88,7 +90,7 @@ class BookService:
 
     # books --------------------------------------------------------------
     def books(self) -> list[Book]:
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             return uow.books.books()
 
     def create_book(self, title: str, emoji: str | None = None, description: str = "") -> Book:
@@ -120,12 +122,12 @@ class BookService:
             uow.commit()
 
     def tree(self, book_id: str) -> tuple[Book, list[BookNode]]:
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             return self._book(uow, book_id), uow.books.nodes(book_id)
 
     # nodes --------------------------------------------------------------
     def node(self, node_id: str) -> BookNode:
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             return self._node(uow, node_id)
 
     def create_node(
@@ -269,23 +271,36 @@ class BookService:
             return n
 
     def delete_node(self, node_id: str) -> None:
-        """Move a page (or a section or chapter with everything in it) to the trash (30 days)."""
+        """Move a page (or a section or chapter with everything in it) to the trash, where it
+        stays until you empty it."""
         now = self._clock.now()
         with self._uow() as uow:
             n = self._node(uow, node_id)
             uow.books.trash_node(node_id, now)  # children go with it
-            uow.books.purge_trash(now - timedelta(days=TRASH_DAYS))
             uow.audit.record("book_node", node_id, "delete", details={"title": n.title})
             uow.commit()
 
-    def trashed(self) -> list[dict[str, str]]:
-        with self._uow() as uow:
-            return uow.books.trashed()
+    def trashed(
+        self,
+        book_id: str | None = None,
+        *,
+        orphaned: bool = False,
+        limit: int = 50,
+        offset: int = 0,
+        ids: list[str] | None = None,
+    ) -> list[dict[str, str]]:
+        """One book's deleted pages (or those of books that no longer exist), a page at a time."""
+        with self._uow.read() as uow:
+            return uow.books.trashed(book_id, orphaned, limit, offset, ids)
+
+    def trash_count(self, book_id: str | None = None, *, orphaned: bool = False) -> int:
+        with self._uow.read() as uow:
+            return uow.books.trash_count(book_id, orphaned)
 
     def where_is(self, node_id: str) -> dict[str, str]:
         """``live``, ``trashed`` (deleted itself, or inside a deleted chapter or section:
         ``root_*`` name the trash entry that brings it back) or ``gone`` (purged). Never fails."""
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             n = uow.books.get_node(node_id)
             if n is not None:
                 return {"state": "live", "id": n.id, "title": n.title, "kind": n.kind.value,
@@ -299,22 +314,72 @@ class BookService:
         with self._uow() as uow:
             if uow.books.untrash_node(node_id) is None:
                 held = uow.books.trash_holding(node_id)
-                if held is None or uow.books.untrash_node(held["root_id"]) is None:
+                if held is None:
                     raise NotFoundError("deleted page", node_id)
+                root = held["root_id"]
+                if uow.books.untrash_node(root) is None:
+                    if uow.books.trash_book_exists(root) is not False:
+                        raise NotFoundError("deleted page", node_id)
+                    # the book it was in was deleted: it comes back into "Recovered pages"
+                    uow.books.untrash_node(root, into_book=self._recovered_book(uow))
             n = self._node(uow, node_id)
             uow.audit.record("book_node", node_id, "restore", details={"title": n.title})
             uow.commit()
             return n
 
-    def purge_deleted(self, node_id: str) -> None:
+    def _recovered_book(self, uow: UnitOfWork) -> str:
+        """The book that takes pages whose own book was deleted (made on first use)."""
+        for b in uow.books.books():
+            if b.title == RECOVERED_BOOK:
+                return b.id
+        now = self._clock.now()
+        pos = max((b.position for b in uow.books.books()), default=0) + 1
+        book = Book(new_id(), RECOVERED_BOOK, now, now, None, "", pos)
+        uow.books.add_book(book)
+        return book.id
+
+    def empty_trash(
+        self,
+        book_id: str | None = None,
+        *,
+        orphaned: bool = False,
+        until: str,
+        expect: int,
+    ) -> dict[str, int]:
+        """Remove the pages the trash list of ONE book (or of deleted books) showed (see
+        ``application.trash``): deleted at or before ``until``, only if there are still
+        ``expect`` of them; later ones are kept. Other books are never touched."""
+        if (book_id is None) == (not orphaned):
+            raise ValidationError("say which book's trash to empty")
         with self._uow() as uow:
-            if not uow.books.purge_trash(node_id=node_id):
+            if book_id is not None:
+                self._book(uow, book_id)
+            plan = plan_empty(uow.books.trash_stamps(book_id, orphaned), until, expect)
+            uow.books.purge_ids(plan.delete)
+            if plan.delete:
+                uow.audit.record(
+                    "book",
+                    book_id or "orphaned",
+                    "empty_trash",
+                    details={"removed": len(plan.delete)},
+                )
+            uow.commit()
+            return {"removed": len(plan.delete), "skipped": len(plan.skipped)}
+
+    def purge_deleted(self, node_id: str, deleted_at: str | None = None) -> None:
+        """Delete one trashed page for good; ``deleted_at``: the stamp the list showed (409 when
+        it was restored and deleted again since)."""
+        with self._uow() as uow:
+            found = uow.books.trashed(ids=[node_id])
+            if not found:
                 raise NotFoundError("deleted page", node_id)
+            require_same_stamp(node_id, found[0]["deleted_at"], deleted_at)
+            uow.books.purge_trash(node_id)
             uow.commit()
 
     # versions -----------------------------------------------------------
     def versions(self, node_id: str) -> list[PromptVersion]:
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             self._node(uow, node_id)
             return uow.books.versions(node_id)
 
@@ -359,7 +424,7 @@ class BookService:
     def _improve_input(self, node_id: str, style: str, body: str | None) -> str:
         if style not in IMPROVE_STYLES:
             raise ValidationError(f"style must be one of {sorted(IMPROVE_STYLES)}")
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             original = body if body is not None else self._page(uow, node_id).body
         if not original.strip():
             raise ValidationError("write something first — there is nothing to improve")
