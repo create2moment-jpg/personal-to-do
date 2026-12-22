@@ -11,7 +11,7 @@ from fastapi import APIRouter, Query, Response, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from ppos.domain.book import Book, BookNode, NodeKind, PromptVersion
+from ppos.domain.book import Book, BookNode, NodeKind, PromptVersion, VersionSource
 from ppos.shared.errors import ValidationError
 from ppos_api.deps import ContainerDep
 
@@ -29,7 +29,7 @@ class NodeOut(BaseModel):
     id: str
     book_id: str
     parent_id: str | None
-    kind: str
+    kind: NodeKind
     title: str
     emoji: str | None
     position: float
@@ -107,7 +107,7 @@ class ImproveIn(BaseModel):
 class VersionOut(BaseModel):
     version: int
     body: str
-    source: str
+    source: VersionSource
     model: str | None
     prompt_template: str | None
     note: str
@@ -123,7 +123,7 @@ def node_out(n: BookNode) -> NodeOut:
         id=n.id,
         book_id=n.book_id,
         parent_id=n.parent_id,
-        kind=n.kind.value,
+        kind=n.kind,
         title=n.title,
         emoji=n.emoji,
         position=n.position,
@@ -150,7 +150,7 @@ def version_out(v: PromptVersion) -> VersionOut:
     return VersionOut(
         version=v.version,
         body=v.body,
-        source=v.source.value,
+        source=v.source,
         model=v.model,
         prompt_template=v.prompt_template,
         note=v.note,

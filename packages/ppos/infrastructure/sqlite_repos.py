@@ -11,7 +11,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, ClassVar
 
-from ppos.application.ports import Actor, NoteQuery, SearchHit, TaskQuery
+from ppos.application.ports import Actor, NoteQuery, NoteText, SearchHit, TaskQuery, TaskText
 from ppos.domain.daily import DailyPlan, DailyReview
 from ppos.domain.notes import (
     EntityType,
@@ -25,6 +25,7 @@ from ppos.domain.notes import (
 from ppos.domain.projects import Project, ProjectStatus
 from ppos.domain.tasks import Priority, Task, TaskKind, TaskStatus, TreeRow
 from ppos.infrastructure.db import connect
+from ppos.infrastructure.mention_sql import HAS_UNUSUAL_SQL, phrase_query
 from ppos.infrastructure.sqlite_boards import SqliteBoardRepository
 from ppos.infrastructure.sqlite_book import SqliteBookRepository
 from ppos.infrastructure.sqlite_career import SqliteCareerRepository
@@ -256,13 +257,15 @@ class SqliteTaskRepository:
         "newest": "created_at DESC",
     }
 
+    _DEFAULT_ORDER = (
+        "CASE status WHEN 'in_progress' THEN 0 WHEN 'planned' THEN 1 "
+        "WHEN 'blocked' THEN 2 WHEN 'backlog' THEN 3 ELSE 4 END, "
+        "position, priority, created_at"
+    )
+
     def find(self, query: TaskQuery) -> list[Task]:
         clause, args = self._where(query)
-        order = self._ORDERS.get(query.order or "") or (
-            "CASE status WHEN 'in_progress' THEN 0 WHEN 'planned' THEN 1 "
-            "WHEN 'blocked' THEN 2 WHEN 'backlog' THEN 3 ELSE 4 END, "
-            "position, priority, created_at"
-        )
+        order = self._ORDERS.get(query.order or "", self._DEFAULT_ORDER)
         sql = f"SELECT {_TASK_SELECT} FROM tasks {clause} ORDER BY {order} LIMIT ? OFFSET ?"
         rows = self._c.execute(sql, (*args, query.limit, query.offset)).fetchall()
         return [_task_from(r) for r in rows]
@@ -312,29 +315,63 @@ class SqliteTaskRepository:
         )
         return {r[0] for r in rows}
 
-    def get_many(self, ids: list[str]) -> list[Task]:
-        """The live tasks with these ids, in the default order."""
-        out: list[Task] = []
-        for i in range(0, len(ids), 500):  # SQLite caps the number of ? in one statement
-            chunk = ids[i : i + 500]
-            rows = self._c.execute(
-                f"SELECT {_TASK_SELECT} FROM tasks WHERE deleted_at IS NULL"
-                f" AND id IN ({','.join('?' * len(chunk))})",
-                chunk,
-            ).fetchall()
-            out.extend(_task_from(r) for r in rows)
-        return out
+    # The live items of the roadmap: initiatives, epics and stories, and everything below them.
+    _ROADMAP_IDS = (
+        "WITH RECURSIVE d(id) AS ("
+        " SELECT id FROM tasks WHERE deleted_at IS NULL AND (kind <> 'task'{loose})"
+        " UNION SELECT t.id FROM d CROSS JOIN tasks t ON t.parent_id = d.id"
+        " WHERE t.deleted_at IS NULL)"
+    )
+    _LOOSE = " OR (parent_id IS NULL AND status <> 'done')"
+    _TREE_SELECT = (
+        "SELECT id, parent_id, kind, title, status, estimate_minutes, scheduled_date, due_date"
+        " FROM tasks"
+    )
+    _TREE_ORDER = " ORDER BY outline_position, created_at, rowid"
 
-    def tree_rows(self) -> list[TreeRow]:
-        """Every live task, lightly: what the roadmap rollups and trails need (one query)."""
+    def roadmap_items(self, include_loose: bool = False) -> list[Task]:
+        """Every live item of the roadmap, by id; ``include_loose``: also the open tasks filed
+        under nothing, with their steps."""
+        ids = self._ROADMAP_IDS.format(loose=self._LOOSE if include_loose else "")
         rows = self._c.execute(
-            "SELECT id, parent_id, kind, title, status, estimate_minutes, scheduled_date,"
-            " due_date FROM tasks WHERE deleted_at IS NULL ORDER BY outline_position, created_at"
+            f"{ids} SELECT {_TASK_SELECT} FROM tasks WHERE id IN (SELECT id FROM d) ORDER BY id"
+        ).fetchall()
+        return [_task_from(r) for r in rows]
+
+    def roadmap_rows(self) -> list[TreeRow]:
+        """The same items, lightly, in outline order: what the breadcrumb trails need."""
+        ids = self._ROADMAP_IDS.format(loose="")
+        return self._tree(f"{ids} {self._TREE_SELECT} WHERE id IN (SELECT id FROM d)")
+
+    def nested_rows(self) -> list[TreeRow]:
+        """The live tasks that sit under another item or hold one, lightly: what the rollups need.
+        A loose task adds nothing to anybody, and nearly all tasks are loose."""
+        return self._tree(
+            f"{self._TREE_SELECT} WHERE deleted_at IS NULL AND (parent_id > ''"
+            " OR id IN (SELECT parent_id FROM tasks WHERE parent_id > ''))"
         )
+
+    def _tree(self, sql: str) -> list[TreeRow]:
         return [
             TreeRow(r[0], r[1], TaskKind(r[2]), r[3], TaskStatus(r[4]), r[5], _d(r[6]), _d(r[7]))
-            for r in rows
+            for r in self._c.execute(sql + self._TREE_ORDER)
         ]
+
+    def unestimated_ids(self) -> list[str]:
+        rows = self._c.execute(
+            "SELECT id FROM tasks WHERE deleted_at IS NULL AND status <> 'done' AND kind = 'task'"
+            f" AND coalesce(estimate_minutes, 0) = 0 AND {NOT_A_SUBTASK} AND NOT EXISTS"
+            " (SELECT 1 FROM tasks k WHERE k.parent_id = tasks.id AND k.deleted_at IS NULL)"
+            f" ORDER BY {self._DEFAULT_ORDER}"
+        )
+        return [r[0] for r in rows]
+
+    def open_texts(self) -> list[TaskText]:
+        rows = self._c.execute(
+            "SELECT id, title, description, status, due_date FROM tasks"
+            f" WHERE deleted_at IS NULL AND status <> 'done' ORDER BY {self._DEFAULT_ORDER}"
+        )
+        return [TaskText(r[0], r[1], r[2], TaskStatus(r[3]), _d(r[4])) for r in rows]
 
     def project_stats(self) -> dict[str, tuple[int, int]]:
         """Per project: (open, done) top-level tasks that are not in the trash."""
@@ -493,12 +530,42 @@ class SqliteNoteRepository:
             (r[0], r[1]) for r in self._c.execute("SELECT source_id, target_key FROM note_links")
         ]
 
+    def linking_texts(self, target_key: str) -> list[NoteText]:
+        """The notes with a [[link]] to this title (one query, however many there are)."""
+        return self._texts(
+            "id IN (SELECT source_id FROM note_links WHERE target_key = ?)", (target_key,)
+        )
+
+    def texts(self, ids: list[str]) -> list[NoteText]:
+        return self._texts("id IN (SELECT value FROM json_each(?))", (json.dumps(ids),))
+
+    def mention_candidates(self, title: str) -> list[NoteText]:
+        """Every note whose text may name ``title`` (some do not: the domain rule decides), newest
+        first. Never misses one; see ``mention_sql``."""
+        phrase = phrase_query(title)
+        if phrase is None:
+            return self._texts("1", ())
+        return self._texts(
+            "id IN (SELECT entity_id FROM search_index WHERE search_index MATCH ?"
+            " AND entity_type = 'note' UNION ALL"
+            f" SELECT id FROM notes INDEXED BY ix_notes_unusual WHERE {HAS_UNUSUAL_SQL})",
+            (phrase,),
+        )
+
+    def _texts(self, where: str, args: tuple[str, ...]) -> list[NoteText]:
+        rows = self._c.execute(
+            "SELECT id, title, CASE WHEN locked THEN '' ELSE body END, updated_at FROM notes"
+            f" WHERE {where} ORDER BY updated_at DESC, rowid",
+            args,
+        )
+        return [NoteText(r[0], r[1], r[2], r[3]) for r in rows]
+
     def link_count(self) -> int:
         return int(self._c.execute("SELECT count(*) FROM note_links").fetchone()[0])
 
     def titles(self) -> list[tuple[str, str, str, str]]:
         rows = self._c.execute(
-            "SELECT id, title, kind, updated_at FROM notes ORDER BY updated_at DESC"
+            "SELECT id, title, kind, updated_at FROM notes ORDER BY updated_at DESC, rowid"
         )
         return [(r[0], r[1], r[2], r[3]) for r in rows]
 

@@ -112,6 +112,14 @@ class Container:
         )
         return [replace(h, home=homes.get(h.entity_id)) for h in hits]
 
+    def data_replaced(self) -> None:
+        """A restore swapped the data folder: forget what was kept in memory about the old data."""
+        for service in (self.goals, self.career, self.meetings, self.skills):
+            service.undo_bin.forget()  # an Undo from before would write old rows into the new data
+        self.settings_service.reload()
+        self.locks.reload()
+        self.notes.data_replaced()
+
 
 def init_database(settings: Settings) -> list[int]:
     ensure_data_dir(settings)

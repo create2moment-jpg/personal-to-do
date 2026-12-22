@@ -178,7 +178,7 @@ class MeetingService:
         self._clock = clock
         self._settings = settings
         self._parse = parser
-        self._undo = UndoBin()
+        self.undo_bin = UndoBin()
 
     # ---------------------------------------------------------------- queries
     def day_bounds(self, start: date, end_inclusive: date) -> tuple[datetime, datetime]:
@@ -716,10 +716,10 @@ class MeetingService:
             uow.people.delete(person_id)
             uow.audit.record("person", person_id, "forget")
             uow.commit()
-        return self._undo.put(snap)
+        return self.undo_bin.put(snap)
 
     def undo_forget_person(self, token: str) -> tuple[Person, list[str]]:
-        snap = self._undo.take(token)
+        snap = self.undo_bin.take(token)
         with self._uow() as uow:
             skipped = uow.people.reinstate(snap)
             uow.audit.record("person", snap["id"], "restore")

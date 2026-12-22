@@ -43,6 +43,8 @@ def _unescape(s: str) -> str:
 
 
 def _code_ranges(body: str) -> list[tuple[int, int]]:
+    if "`" not in body and "~~~" not in body:
+        return []  # most notes: no need to run both patterns over the text
     ranges = [(m.start(), m.end()) for m in _FENCE.finditer(body)]
     ranges += [(m.start(), m.end()) for m in _CODE_SPAN.finditer(body)]
     return ranges
@@ -64,9 +66,11 @@ def _split_inner(inner: str) -> tuple[str, str | None, str | None]:
 
 
 def parse_links(body: str) -> list[WikiLink]:
+    if "[[" not in body and "[\\[" not in body:
+        return []
     code = _code_ranges(body)
     out: list[WikiLink] = []
-    for m in _LINK.finditer(body):
+    for m in _LINK.finditer(body, max(0, body.find("[") - 1)):
         if _in(code, m.start()):
             continue
         target, heading, alias = _split_inner(m.group(2))
@@ -140,21 +144,39 @@ def retarget_links(
     return "".join(parts)
 
 
-def _mention_pattern(title: str) -> re.Pattern[str]:
-    words = [re.escape(w) for w in title.split()]
-    return re.compile(r"(?<![\w\[])" + r"\s+".join(words) + r"(?![\w\]])", re.IGNORECASE)
+def _mention_pattern(title: str, flags: int = re.IGNORECASE) -> re.Pattern[str]:
+    """The title as whole words, not inside brackets. "Not after a letter or bracket" is checked
+    behind the first word instead of before it: the pattern then starts with plain text, which the
+    regex engine finds several times faster."""
+    first, *rest = [re.escape(w) for w in title.split()]
+    more = "".join(rf"\s+{w}" for w in rest)
+    return re.compile(rf"{first}(?<![\w\[]{first}){more}(?![\w\]])", flags)
+
+
+def mention_finder(title: str) -> Callable[[str], list[tuple[int, int]]]:
+    """For one title: a function that finds the plain-text mentions of it in a text that are not
+    already links (nor in code). Made once per title, because it may run over thousands of notes."""
+    if len(title.strip()) < 3:
+        return lambda body: []
+    pattern = _mention_pattern(title)
+    plain = _mention_pattern(title.lower(), 0) if title.isascii() else None
+
+    def find(body: str) -> list[tuple[int, int]]:
+        if plain is not None and body.isascii():  # lower() keeps every position; no case rules
+            found = [m.span() for m in plain.finditer(body.lower())]
+        else:
+            found = [m.span() for m in pattern.finditer(body)]
+        if not found:
+            return []
+        blocked = _code_ranges(body) + [(lk.start, lk.end) for lk in parse_links(body)]
+        return [f for f in found if not _in(blocked, f[0])] if blocked else found
+
+    return find
 
 
 def unlinked_mentions(body: str, title: str) -> list[tuple[int, int]]:
     """Plain-text mentions of ``title`` that are not already links (nor in code)."""
-    if len(title.strip()) < 3:
-        return []
-    blocked = _code_ranges(body) + [(lk.start, lk.end) for lk in parse_links(body)]
-    return [
-        (m.start(), m.end())
-        for m in _mention_pattern(title).finditer(body)
-        if not _in(blocked, m.start())
-    ]
+    return mention_finder(title)(body)
 
 
 def link_first_mention(body: str, title: str) -> str | None:

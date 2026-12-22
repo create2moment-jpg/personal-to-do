@@ -26,7 +26,42 @@ migrations (`ppos migrate up`); a backup is taken first.
   kind) and the front matter names the home exactly. The import puts notes back in their homes, makes a missing project or
   area (the review lists them first), follows a file you moved to another folder, and understands `Projects`, `Areas`,
   `Resources` and `Archive` folders of other vaults. It never moves a note that is already here. Search results in the command
-  menu show the home. Migration `0041_note_homes` (reversible; going back removes areas, own names and views).
+  menu show the home. Migration `0042_note_homes` (reversible; going back removes areas, own names and views).
+
+### Changed: fast with years of data (B-081)
+
+- With 20,000 tasks and 5,000 notes the links panel of a note opens in about 15 ms instead of 450 ms (120 ms instead of
+  520 ms for a note titled with one everyday word), the roadmap in 40 ms instead of 105 ms, its totals in 30 ms instead of
+  105 ms, breadcrumbs in 30 ms instead of 80 ms, the People page in 70 ms instead of 700 ms, a person in 50 ms instead of
+  500 ms and the month calendar in 40 ms instead of 110 ms. The results are the same: `tests/integration/test_same_results.py`
+  compares them with the slow versions on random data.
+- Mentions of a note's title are looked up in the full-text index. Emoji newer than 2012 and a few letters are read
+  differently there, so notes that contain one are always checked as well: migration `0041_note_unusual_characters` adds a
+  small index of those notes.
+- Fixed with more than 5,000 tasks: the month calendar showed no finished tasks and too few due ones, "Give the default
+  estimate" and its count left tasks out, and a person's follow-ups were incomplete.
+- A speed test in CI (B-082, `tests/integration/test_speed.py`, about 8 seconds) builds that much data and checks how much
+  work 32 reads do: SQL statements, rows and SQLite steps, not time, so a busy machine cannot fail it.
+  `scripts/bench_api.py` prints times on the same data.
+
+### Changed: one place decides the current workspace (B-089, ADR-0007)
+
+- Nothing to see: the app still opens one workspace. Inside, everything it keeps in memory for a data folder now lives in
+  one `Workspace` object, and `deps.current_workspace` is the only place that says which one a request is for. This is the
+  preparation for more than one profile.
+- What was shared by the whole process before: a restore closed the database connections of every open data folder, undo
+  was forgotten everywhere, and a failed automatic backup and the id in the device cookie were kept in modules.
+- `tests/integration/test_two_workspaces.py` opens two data folders in one process and checks that nothing crosses over. It
+  also fails when a new cache or lock is put in a module.
+- Fixed: after restoring a very old backup, the #tags and links of its notes were only filled in at the next start.
+
+### Changed: the web app's types come from the API (B-083)
+
+- `python scripts/web_types.py` (or `make types`) writes `apps/web/src/lib/api.gen.ts` from the API's schema. A test fails
+  when it is out of date. `lib/types.ts` keeps its names and takes 70 of its types from there, so a renamed or removed field
+  is now a compile error in the web app.
+- The API's schema names the possible values of a status, kind or source (28 more fields) instead of "text". The answers
+  themselves are the same.
 
 ### Added: boards keep what you delete, and text always fits (B-051, B-052)
 

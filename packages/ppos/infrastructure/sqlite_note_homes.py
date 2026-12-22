@@ -114,27 +114,19 @@ def note_order(query: NoteQuery) -> str:
 
 
 def note_page(conn: sqlite3.Connection, query: NoteQuery) -> list[NoteSummary]:
-    """One page of a list. The ids are found first, so the texts of other notes are not read."""
+    """One page of a list. The ids are found first (inner query), so only this page's texts are
+    read, and of those only the beginning."""
     clause, args = note_where(query)
-    ids = [
-        r[0]
-        for r in conn.execute(
-            f"SELECT id FROM notes {clause} ORDER BY {note_order(query)} LIMIT ? OFFSET ?",
-            (*args, query.limit, query.offset),
-        )
-    ]
-    rows = {}
-    for i in range(0, len(ids), 500):
-        chunk = ids[i : i + 500]
-        for r in conn.execute(
-            "SELECT id, title, kind, home, project_id, area_id, note_date, tags, inline_tags,"
-            " version, created_at, updated_at, locked, starred,"
-            f" CASE WHEN locked = 1 THEN '' ELSE substr(body, 1, {PREVIEW_SOURCE}) END AS head"
-            f" FROM notes WHERE id IN ({','.join('?' * len(chunk))})",
-            chunk,
-        ):
-            rows[r["id"]] = r
-    return [_summary(rows[i]) for i in ids if i in rows]
+    order = note_order(query)
+    rows = conn.execute(
+        "SELECT id, title, kind, home, project_id, area_id, note_date, tags, inline_tags,"
+        " version, created_at, updated_at, locked, starred,"
+        f" CASE WHEN locked = 1 THEN '' ELSE substr(body, 1, {PREVIEW_SOURCE}) END AS head"
+        f" FROM notes WHERE id IN (SELECT id FROM notes {clause} ORDER BY {order} LIMIT ? OFFSET ?)"
+        f" ORDER BY {order}",
+        (*args, query.limit, query.offset),
+    )
+    return [_summary(r) for r in rows]
 
 
 def _summary(r: sqlite3.Row) -> NoteSummary:

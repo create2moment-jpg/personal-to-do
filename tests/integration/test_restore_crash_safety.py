@@ -18,7 +18,7 @@ from ppos.infrastructure.backup import (
     restore_into_running_app,
 )
 from ppos.infrastructure.config import Settings
-from ppos.infrastructure.db import close_all_connections, connect
+from ppos.infrastructure.db import close_connections, connect
 from ppos_api.main import create_app
 
 
@@ -50,7 +50,7 @@ def seeded(tmp_path: Path) -> Iterator[tuple[Settings, Path]]:
         c.post("/api/tasks", json={"title": "in the backup"})
         archive = create_backup(settings, label="base").path
         c.post("/api/tasks", json={"title": "made after the backup"})
-    close_all_connections()
+    close_connections(settings.db_path)
     yield settings, archive
 
 

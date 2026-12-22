@@ -20,12 +20,12 @@ from ppos.domain.tasks import normalize_tags
 from ppos.domain.wikilinks import (
     headings,
     link_first_mention,
+    mention_finder,
     parse_links,
     rename_links,
     render_template,
     snippet,
     title_key,
-    unlinked_mentions,
 )
 from ppos.shared.clock import Clock, new_id
 from ppos.shared.errors import ConflictError, LockedError, NotFoundError, ValidationError
@@ -502,6 +502,11 @@ class NoteService:
             )
         return changed
 
+    def data_replaced(self) -> None:
+        """After a restore: an old backup may hold notes from before links and #tags were kept."""
+        self._inline_ready = False
+        self.ensure_link_index()
+
     def ensure_link_index(self) -> int:
         """Build the [[link]] index once for notes written before it existed."""
         with self._uow() as uow:
@@ -524,11 +529,12 @@ class NoteService:
         """Outgoing links, backlinks (with context) and unlinked mentions of a note."""
         with self._uow.read() as uow:
             note = self._visible(uow, _require_note(uow, note_id))
-            by_key = _resolver(uow)
+            links = [
+                lk for lk in uow.notes.links_from(note.id) if not lk[0].startswith(BOARD_PREFIX)
+            ]  # [[board:…]] embeds are shown as board previews, not note links
+            by_key = _resolver(uow) if links else {}
             outgoing = []
-            for key, target, heading, alias in uow.notes.links_from(note.id):
-                if key.startswith(BOARD_PREFIX):
-                    continue  # [[board:…]] embeds are shown as board previews, not note links
+            for key, target, heading, alias in links:
                 hit = by_key.get(key)
                 outgoing.append(
                     {
@@ -539,43 +545,37 @@ class NoteService:
                     }
                 )
             key = title_key(note.title)
-            backlinks: list[dict[str, Any]] = []
-            linked_ids = set(uow.notes.sources_linking(key)) - {note.id}
-            for sid in linked_ids:
-                src = uow.notes.get(sid)
-                if src is None:
-                    continue
-                snips = [
-                    snippet(src.body, lk.start, lk.end)
-                    for lk in parse_links(src.body)
-                    if lk.key == key
-                ][:3]
-                backlinks.append({"note_id": src.id, "title": src.title, "snippets": snips})
-            unlinked: list[dict[str, Any]] = []
-            for nid, title, _kind, _u in uow.notes.titles():
-                if nid == note.id or nid in linked_ids:
-                    continue
-                src = uow.notes.get(nid)
-                if src is None:
-                    continue
-                spans = unlinked_mentions(src.body, note.title)
-                if spans:
-                    unlinked.append(
-                        {
-                            "note_id": nid,
-                            "title": title,
-                            "count": len(spans),
-                            "snippets": [snippet(src.body, a, b) for a, b in spans[:2]],
-                        }
-                    )
-            backlinks.sort(key=lambda b: str(b["title"]).casefold())
-            unlinked.sort(key=lambda u: (-int(u["count"]), str(u["title"]).casefold()))
-            return {
-                "outgoing": outgoing,
-                "backlinks": backlinks,
-                "unlinked": unlinked[:30],
-                "outline": [{"level": lv, "text": tx} for lv, tx in headings(note.body)],
-            }
+            linking = {t.id: t for t in uow.notes.linking_texts(key) if t.id != note.id}
+            candidates = [
+                t
+                for t in uow.notes.mention_candidates(note.title)
+                if t.id != note.id and t.id not in linking
+            ]
+        # the rest is text work: the database is free again
+        backlinks: list[dict[str, Any]] = []
+        for src in linking.values():
+            snips = [
+                snippet(src.body, lk.start, lk.end) for lk in parse_links(src.body) if lk.key == key
+            ][:3]
+            backlinks.append({"note_id": src.id, "title": src.title, "snippets": snips})
+        backlinks.sort(key=lambda b: str(b["title"]).casefold())
+        mentions = mention_finder(note.title)
+        found = [(t, spans) for t in candidates if (spans := mentions(t.body))]
+        found.sort(key=lambda f: (-len(f[1]), f[0].title.casefold()))
+        return {
+            "outgoing": outgoing,
+            "backlinks": backlinks,
+            "unlinked": [
+                {
+                    "note_id": t.id,
+                    "title": t.title,
+                    "count": len(spans),
+                    "snippets": [snippet(t.body, a, b) for a, b in spans[:2]],
+                }
+                for t, spans in found[:30]
+            ],
+            "outline": [{"level": lv, "text": tx} for lv, tx in headings(note.body)],
+        }
 
     def link_mention(self, note_id: str, source_id: str) -> Note:
         """Turn the first unlinked mention of this note's title in ``source_id`` into a link."""

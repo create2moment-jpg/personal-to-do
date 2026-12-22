@@ -7,8 +7,11 @@ from typing import Annotated, Any, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
+from ppos.domain.capture import CaptureKind
+from ppos.domain.meetings import Attendance, MeetingKind
 from ppos.domain.note_homes import NoteHome
 from ppos.domain.notes import EntityType, NoteKind
+from ppos.domain.planning import SprintStatus
 from ppos.domain.projects import ProjectStatus
 from ppos.domain.tasks import TaskKind, TaskStatus
 
@@ -50,7 +53,7 @@ class TaskOut(Out):
     updated_at: datetime
     completed_at: datetime | None
     sprint_id: str | None = None
-    commitment: str | None = None
+    commitment: Literal["committed", "stretch"] | None = None
     goal_id: str | None = None
     deleted_at: datetime | None = None
     timebox_start: str | None = None
@@ -282,7 +285,7 @@ class DailyPlanOut(Out):
     top_priority_ids: list[str]
     review: DailyReviewOut
     updated_at: datetime | None
-    capacity_mode: str = "auto"
+    capacity_mode: Literal["auto", "manual"] = "auto"
 
 
 class DailyPlanUpdate(BaseModel):
@@ -350,7 +353,7 @@ class DatesParseOut(BaseModel):
 
 
 class CapturePreviewOut(BaseModel):
-    kind: str
+    kind: CaptureKind
     title: str
     tags: list[str]
     priority: int
@@ -436,7 +439,7 @@ class SprintOut(Out):
     goal: str
     start_date: date
     end_date: date
-    status: str
+    status: SprintStatus
     review_summary: str
     review_lessons: str
     completed_at: datetime | None
@@ -501,8 +504,8 @@ class SprintCompleteOut(BaseModel):
 
 class MeetingOut(BaseModel):
     id: str
-    source: str
-    kind: str
+    source: Literal["ics", "manual"]
+    kind: MeetingKind
     title: str
     start_at: datetime
     end_at: datetime
@@ -510,8 +513,8 @@ class MeetingOut(BaseModel):
     location: str | None
     organizer: str | None
     series_key: str | None
-    status: str | None  # explicit override
-    effective_status: str
+    status: Attendance | None  # explicit override
+    effective_status: Attendance
     counted_minutes: int
     duration_minutes: int
     attended_minutes: int | None
@@ -519,7 +522,7 @@ class MeetingOut(BaseModel):
     note: str
     topic: str | None
     people: list[str]
-    series_default_status: str | None
+    series_default_status: Literal["attending", "skipped"] | None
     cadence: str | None
     source_cancelled: bool = False  # cancelled in the calendar file; kept with your notes
     upcoming: bool = False  # has not started: never shown as "attended" unless you said so
@@ -594,7 +597,7 @@ class SeriesOut(BaseModel):
     series_key: str
     title: str
     cadence: str | None
-    default_status: str
+    default_status: Literal["attending", "skipped"]
     rating: int | None
     notes: str
     topic: str | None
@@ -603,7 +606,7 @@ class SeriesOut(BaseModel):
     minutes_per_month: int
     next_start: datetime | None
     last_start: datetime | None
-    source: str = "ics"
+    source: Literal["ics", "app"] = "ics"
     plan: dict[str, Any] | None = None
     people: list[str] = []
 

@@ -107,7 +107,7 @@ class CareerService:
         self._clock = clock
         self._tasks = tasks
         self._meaning = meaning
-        self._undo = UndoBin()
+        self.undo_bin = UndoBin()
 
     # -- framework ----------------------------------------------------------
     def sync(self) -> int:
@@ -214,13 +214,13 @@ class CareerService:
             uow.career.delete_expectation(expectation_id)
             uow.audit.record("expectation", expectation_id, "delete")
             uow.commit()
-        return self._undo.put({"snap": snap, "fact": rejected_fact})
+        return self.undo_bin.put({"snap": snap, "fact": rejected_fact})
 
     def undo_delete_expectation(self, token: str) -> Expectation:
         return self.undo_delete_expectation_report(token)[0]
 
     def undo_delete_expectation_report(self, token: str) -> tuple[Expectation, list[str]]:
-        saved = self._undo.take(token)
+        saved = self.undo_bin.take(token)
         with self._uow() as uow:
             skipped = uow.career.reinstate(saved["snap"])
             if saved["fact"]:
