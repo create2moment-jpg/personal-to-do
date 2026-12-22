@@ -1,5 +1,5 @@
 import { Command } from "cmdk";
-import { BookOpenText, CalendarPlus, FileText, Library, Keyboard, Monitor, Moon, NotebookPen, Phone, Plus, Repeat, Search, SquareCheck, Sun, LayoutDashboard, Zap, ListChecks, Lock, PanelLeft, PanelRight, Pin } from "lucide-react";
+import { BookOpenText, CalendarPlus, FileText, Library, Keyboard, Monitor, Moon, NotebookPen, Phone, Plus, Repeat, Search, SquareCheck, Sun, LayoutDashboard, Zap, ListChecks, Lock, PanelLeft, PanelRight, Pin, SquarePen } from "lucide-react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -15,6 +15,7 @@ import { DARK_PALETTES, type DarkPalette, loadAppearance, setAppearance } from "
 import type { DocHit, SearchHit } from "../lib/types";
 import { useUi } from "../lib/ui-store";
 import { lockNow } from "./Lock";
+import { scratchPanel } from "../lib/scratchRuntime";
 import { toggleSidebarPinned } from "../lib/sidebarState";
 import { Dialog, Keys, Kbd } from "./primitives";
 import { errorText } from "../lib/errors";
@@ -227,6 +228,9 @@ function MenuBody({ onClose }: { onClose: () => void }) {
           </Command.Item>
           <Command.Item value="lock now locked notes boards password" onSelect={run(() => void lockNow(qc).catch((e: Error) => toast.error(e.message)))}>
             <Lock /> Lock now
+          </Command.Item>
+          <Command.Item value="scratchpad scratch pad notepad drafts commands" onSelect={run(scratchPanel.open)}>
+            <SquarePen /> Scratchpad (open over this page) <span className="cmd-hint"><Keys combo="Ctrl `" /></span>
           </Command.Item>
           <Command.Item value="log a call" onSelect={run(() => ui.openLogCall())}>
             <Phone /> Log a call

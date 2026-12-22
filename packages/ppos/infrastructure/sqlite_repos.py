@@ -36,6 +36,7 @@ from ppos.infrastructure.sqlite_planning import (
     SqliteWeeklyPlanRepository,
 )
 from ppos.infrastructure.sqlite_reviews import SqliteReviewRepository
+from ppos.infrastructure.sqlite_scratch import SqliteScratchRepository
 from ppos.infrastructure.sqlite_skills import SqliteSkillRepository
 from ppos.infrastructure.sqlite_workflows import SqliteWorkflowRunRepository
 from ppos.infrastructure.task_sql import NOT_A_SUBTASK
@@ -863,6 +864,7 @@ class SqliteUnitOfWork:
         self.boards = SqliteBoardRepository(conn)
         self.checklists = SqliteChecklistRepository(conn)
         self.habits = SqliteHabitRepository(conn)
+        self.scratch = SqliteScratchRepository(conn)
         self.lock_keys = SqliteLockKeyRepository(conn)
 
     def commit(self) -> None:

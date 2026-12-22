@@ -1,0 +1,67 @@
+/* Scratchpad: the slide-over panel and the page share one editor. Plain, quiet, monospace text. */
+.scratch { display: flex; flex-direction: column; min-height: 0; height: 100%; gap: 0.5714rem; }
+.scratch.is-page { height: calc(100vh - 11rem); min-height: 22rem; }
+.scratch-panel {
+  position: fixed; top: 0.7143rem; right: 0.7143rem; bottom: 0.7143rem; z-index: 45;
+  width: min(42rem, calc(100vw - 1.4286rem)); padding: 0.7143rem;
+  background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius-xl); box-shadow: var(--shadow-lg);
+  display: flex; flex-direction: column; min-height: 0;
+}
+.scratch-top { display: flex; align-items: center; gap: 0.2857rem; min-width: 0; }
+.scratch-tabs { display: flex; align-items: center; gap: 0.2857rem; overflow-x: auto; flex: 1; min-width: 0; padding-bottom: 2px; scrollbar-width: thin; }
+.scratch-tab { display: inline-flex; align-items: center; flex: none; max-width: 14rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-sunken); color: var(--text-2); }
+.scratch-tab.active { background: var(--surface); border-color: var(--border-strong); color: var(--text); box-shadow: var(--shadow-sm); }
+.scratch-tab.drop { outline: 2px solid var(--accent); outline-offset: 1px; }
+.scratch-tab-label { all: unset; box-sizing: border-box; cursor: pointer; padding: 0 0.2857rem 0 0.7143rem; height: 1.9286rem; line-height: 1.9286rem; font-size: 0.8929rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 2rem; border-radius: var(--radius-sm); }
+.scratch-tab-label:focus-visible, .scratch-tab-close:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.scratch-tab-close { all: unset; box-sizing: border-box; cursor: pointer; display: grid; place-items: center; width: 1.5rem; height: 1.5rem; margin-right: 0.2143rem; border-radius: 0.3571rem; color: var(--text-3); }
+.scratch-tab-close:hover { background: var(--surface-hover); color: var(--text); }
+.scratch-tab-close svg { width: 0.8571rem; height: 0.8571rem; }
+.scratch-rename { box-sizing: border-box; height: 1.9286rem; width: 10rem; padding: 0 0.5714rem; border: 0; background: transparent; color: var(--text); font: inherit; font-size: 0.8929rem; outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--radius-sm); }
+.scratch .btn.on { background: var(--accent-soft); color: var(--accent-text); }
+.scratch-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4286rem; }
+.scratch-menu { position: relative; }
+.scratch-menu-pop { min-width: 16rem; left: 0; right: auto; max-height: 70vh; overflow-y: auto; }
+.scratch-menu-pop.right { left: auto; right: 0; }
+.scratch-menu-pop button { display: flex; flex-direction: column; gap: 1px; padding: 0.4286rem 0.6429rem; }
+.scratch-menu-pop small { color: var(--text-3); font-size: 0.75rem; }
+.scratch-secret { display: flex; align-items: center; gap: 0.5714rem; padding: 0.2857rem 0.2857rem 0.2857rem 0.7143rem; font-size: 0.8571rem; color: var(--orange-text); background: color-mix(in srgb, var(--orange) 10%, transparent); border-radius: var(--radius-sm); }
+.scratch-secret svg { width: 1rem; height: 1rem; flex: none; }
+.scratch-secret span { flex: 1; }
+.scratch-text {
+  flex: 1; min-height: 8rem; width: 100%; box-sizing: border-box; resize: none; padding: 0.8571rem 1rem;
+  font-family: var(--mono); font-size: 0.9286rem; line-height: 1.55; tab-size: 4; color: var(--text);
+  background: var(--bg-sunken); border: 1px solid var(--border); border-radius: var(--radius); outline: none;
+  white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.scratch-text.nowrap { white-space: pre; overflow-wrap: normal; overflow-x: auto; }
+.scratch-text:focus { border-color: color-mix(in srgb, var(--accent) 60%, transparent); box-shadow: 0 0 0 0.2143rem var(--accent-soft); }
+.scratch-text::placeholder { color: var(--text-3); }
+.scratch-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 0.2857rem 1rem; font-size: 0.8036rem; }
+.scratch-count { margin-left: auto; }
+.scratch-state { display: inline-flex; align-items: center; gap: 0.4286rem; font-weight: 550; color: var(--text-2); min-width: 4.5rem; justify-content: flex-end; }
+.scratch-state i { width: 0.5714rem; height: 0.5714rem; border-radius: 50%; background: var(--green); }
+.scratch-state.saving i { background: var(--blue); }
+.scratch-state.offline i, .scratch-state.error i { background: var(--orange); }
+.scratch-state.error { color: var(--red-text); }
+.scratch-note { margin: 0; font-size: 0.8393rem; color: var(--text-2); }
+.scratch-archive { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 0.7143rem; overflow: hidden; }
+.scratch-archive-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5714rem; }
+.scratch-search { position: relative; flex: 1; min-width: 10rem; display: block; }
+.scratch-search svg { position: absolute; left: 0.6429rem; top: 50%; transform: translateY(-50%); width: 1rem; height: 1rem; color: var(--text-3); }
+.scratch-search .input { padding-left: 2rem; width: 100%; box-sizing: border-box; }
+.scratch-list { list-style: none; margin: 0; padding: 0; overflow-y: auto; display: grid; gap: 0.2857rem; align-content: start; }
+.scratch-list li { display: flex; align-items: center; gap: 0.2857rem; }
+.scratch-item { all: unset; box-sizing: border-box; flex: 1; min-width: 0; cursor: pointer; display: grid; gap: 1px; padding: 0.5rem 0.7143rem; border-radius: var(--radius-sm); }
+.scratch-item.static { cursor: default; }
+.scratch-item:hover:not(.static), .scratch-item:focus-visible { background: var(--surface-hover); }
+.scratch-item:focus-visible { outline: 2px solid var(--accent); }
+.scratch-item strong { font-weight: 600; font-size: 0.9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scratch-item span { font-size: 0.8393rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); }
+.scratch-item small { font-size: 0.75rem; }
+.scratch-empty { padding: 1rem 0.7143rem; list-style: none; }
+@media (max-width: 760px) {
+  .scratch-panel { top: 0; right: 0; bottom: 0; left: 0; width: auto; border-radius: 0; border: 0; padding: 0.5714rem 1rem; padding-bottom: 5.5rem; }
+  .scratch.is-page { height: calc(100vh - 12rem); }
+  .scratch-count { margin-left: 0; }
+}

@@ -6,6 +6,24 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: Scratchpad (B-071)
+
+- **A plain pad that never loses text.** Open it over any page with `Ctrl` + `` ` `` (or a bare `` ` `` when no field has focus),
+  or use the page `#/scratch` (Think, `G X`) and the command menu. Monospace, nothing auto-corrected, Tab types a tab (Esc, then
+  Tab, moves on). Tabs: new, rename (double-click or F2), reorder (drag or Alt+Shift+arrows), close (kept in the Archive, with Undo).
+- **Saved honestly.** Every keystroke goes to this browser at once and to the database about 0.4 s later, one request at a time,
+  retried while the server is down ("Offline: kept on this computer"), flushed when the page is hidden, recovered on the next load.
+  Two windows on one pad never overwrite each other: the stale window's text goes to a new pad "... (other window)".
+- **Clean-up tools** (selection, or the whole pad): trim line ends, join lines, join `\` shell lines, remove blank / duplicate
+  lines, sort, straight quotes and dashes, strip `$ ` `> ` `# ` prompts, format / minify JSON (numbers kept exactly), case. Each is one
+  native Undo step and also offers Undo in the toast.
+- Copy all; make a note, a task or a Prompt Book page from the pad. A quiet hint appears when a pad looks like it holds a key or password.
+- **Nothing is deleted automatically.** Pads untouched for 30 days move to the Archive; a deleted pad stays in "Recently deleted" until
+  you choose "Delete forever" or "Empty". Pads are in `ppos export` and backups, and are never searched globally, indexed or sent to AI.
+  Text is stored exactly as typed (the editor holds line breaks as LF; a pasted CRLF becomes LF in the browser). Limit 1 MB per pad.
+- Migration `0039_scratch_pads` (reversible). API: `/api/scratch` (list, create with a client id, revisioned patch with 409, archive,
+  unarchive, delete, restore, trash, delete forever).
+
 ### Added: Roadmap, an initiative > epic > story > task outline
 
 - **Levels.** Every task now has a level: `initiative`, `epic`, `story` or `task` (default). Migration `0037_task_kind` adds
