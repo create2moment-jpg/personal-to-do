@@ -485,7 +485,7 @@ describe("Convert warns, refuses, and keeps focus inside", () => {
   });
 
   it("refuses when the result would come back as a raw block", () => {
-    const e = open("- [-] cancelled\n- [>] deferred\n- [x] done");
+    const e = open("- one\n+ two");
     expect(names(e)).toContain("rawMarkdown");
     e.view.dom.querySelectorAll<HTMLButtonElement>(".raw-md-btn")[1]!.click();
     const dialog = document.querySelector('[role="dialog"]')!;

@@ -7,6 +7,7 @@ question asked again each time, never a copy of the notes.
 
 from __future__ import annotations
 
+import unicodedata
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, fields
 from datetime import date, datetime, timedelta
@@ -45,12 +46,20 @@ class NoteSort(str, Enum):
 
 
 def clean_name(name: str) -> str:
-    name = " ".join(name.split())
+    name = unicodedata.normalize("NFC", " ".join(name.split()))
     if not name:
         raise ValidationError("a name is needed")
     if len(name) > MAX_NAME:
         raise ValidationError(f"a name can have at most {MAX_NAME} characters")
     return name
+
+
+def free_name(name: str, taken: Iterable[str]) -> str:
+    """The name itself, or with the first number that is free ("Feedback 2")."""
+    used, new, n = {t.casefold() for t in taken}, name, 2
+    while new.casefold() in used:
+        new, n = f"{name[: MAX_NAME - len(str(n)) - 1].rstrip()} {n}", n + 1
+    return new
 
 
 @dataclass(frozen=True)

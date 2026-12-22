@@ -221,6 +221,10 @@ class NoteHomeRepository(Protocol):
     def notes_in(
         self, *, project_id: str | None = None, area_ids: list[str] | None = None
     ) -> dict[str, Placement]: ...
+    def notes_at(
+        self, home: NoteHome, project_id: str | None, area_ids: list[str]
+    ) -> dict[str, Placement]: ...  # only those that live there now
+    def project_used(self, project_id: str) -> bool: ...  # by a task, note or goal
     def mark_opened(self, note_id: str, at: datetime) -> bool: ...
     def views(self) -> list[NoteView]: ...
     def save_view(self, view: NoteView) -> None: ...  # insert or update

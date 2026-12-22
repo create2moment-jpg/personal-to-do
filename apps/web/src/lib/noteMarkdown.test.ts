@@ -4,6 +4,7 @@ import { DOMParser as PMDOMParser } from "@tiptap/pm/model";
 import { afterEach, describe, expect, it } from "vitest";
 import { sanitizeHtml } from "../components/noteRawHtml";
 import { escapePipes, escapeText } from "../components/noteText";
+import { guardMarkdown } from "./noteGuard";
 import { joinFrontMatter, noteExtensions, splitFrontMatter } from "./noteMarkdown";
 
 const editors: Editor[] = [];
@@ -209,5 +210,35 @@ describe("raw HTML is never run", () => {
     expect(out).not.toMatch(/script|onclick|onerror|javascript:|<style|iframe/i);
     expect(out).toContain("hi");
     expect(sanitizeHtml('<a href="https://example.com">ok</a>')).toContain('rel="noopener noreferrer"');
+  });
+});
+
+describe("what the block actions turned up (B-065)", () => {
+  const doc = (content: object[]) => {
+    const e = new Editor({ extensions: noteExtensions(), content: { type: "doc", content } });
+    editors.push(e);
+    return e;
+  };
+  const p = (...content: object[]) => ({ type: "paragraph", content });
+  const t = (text: string, mark?: string) => ({ type: "text", text, ...(mark ? { marks: [{ type: mark }] } : {}) });
+
+  it("a paragraph or line in a quote that starts bold or italic keeps its `>` first", () => {
+    const e = doc([{ type: "blockquote", content: [p(t("a")), p(t("b", "bold"), t(" c")), p(t("d", "italic"))] }]);
+    expect(md(e).trimEnd()).toBe("> a\n>\n> **b** c\n>\n> *d*");
+    const f = doc([{ type: "blockquote", content: [p(t("a"), { type: "hardBreak" }, t("b", "bold"))] }]);
+    expect(md(f).trimEnd()).toBe("> a\n> **b**");
+    for (const s of ["> a\n>\n> **b** c", "> a\n> **b**\n> *c*", "- a\n  **b**"]) expect(rt(s)).toBe(s);
+  });
+
+  it("a bullet list right above a checklist stays two lists, without blank lines between their items", () => {
+    for (const s of ["- a\n- b\n\n- [ ] c\n- [x] d", "- [ ] a\n  - [ ] sub\n- [ ] b\n\n- c\n- d"]) {
+      expect(rt(s)).toBe(s);
+      expect(open(s).state.doc.childCount).toBe(2);
+    }
+    expect(rt("- a\n\n- b\n\n- [ ] c\n\n- [ ] d")).toContain("- a\n\n- b"); // blank lines that were there stay
+  });
+
+  it("a note that ends in HTML does not take the editor's own end marker into its text", () => {
+    for (const s of ["a\n\n<div>\nx\n</div>", "<details>\n<summary>S</summary>\n\nx\n\n</details>"]) expect(rt(guardMarkdown(s)).replace(/^\n+/, "")).toBe(s);
   });
 });

@@ -116,7 +116,10 @@ export function NotesBrowser({ activeId, split, onOpen, onCreate, tools, childre
   };
   const base = placeFilter(place, homes, people);
   useEffect(() => {
-    if (base === null) setPlaceRaw("all"); // that project, area, person or view is gone
+    if (base !== null) return;
+    // that project, area, person or view is gone; a moment later, because after a merge the folder it went into is shown instead
+    const t = window.setTimeout(() => setPlaceRaw("all"), 150);
+    return () => window.clearTimeout(t);
   }, [base, setPlaceRaw]);
   useEffect(
     () =>

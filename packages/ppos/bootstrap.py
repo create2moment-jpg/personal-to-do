@@ -29,6 +29,7 @@ from ppos.application.locking import LockService
 from ppos.application.meaning import MeaningMatcher
 from ppos.application.meetings import MeetingService
 from ppos.application.note_homes import NoteHomeService
+from ppos.application.note_restructure import NoteRestructureService
 from ppos.application.notes import LinkService, NoteService
 from ppos.application.people import PeopleService
 from ppos.application.planning import SprintService, WeekService
@@ -81,6 +82,7 @@ class Container:
     projects: ProjectService
     notes: NoteService
     note_homes: NoteHomeService
+    note_restructure: NoteRestructureService
     links: LinkService
     days: DayService
     capture: CaptureService
@@ -315,6 +317,7 @@ def build_container(
         projects=ProjectService(uow, clock),
         notes=notes,
         note_homes=NoteHomeService(uow, clock, workspace.tz),
+        note_restructure=NoteRestructureService(uow, clock),
         links=LinkService(uow, clock),
         days=days,
         capture=CaptureService(uow, clock, tasks, notes, meetings, workspace.tz, workspace.get),

@@ -161,6 +161,9 @@ If you skip `migrate up`, the app refuses to start rather than migrating
 silently. `ppos doctor` checks the boundary, schema version and database
 integrity.
 
+Going back below migration 0042 (`ppos migrate down`) drops the areas, the homes of the notes and the saved views; every
+note stays, with its text, history and project. Take a backup first if you may want them back.
+
 ## Moving to another machine / mirroring the code
 
 Code: push to any remote, e.g. an office mirror (`git remote add office …`).

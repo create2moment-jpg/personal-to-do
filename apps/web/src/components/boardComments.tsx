@@ -32,6 +32,7 @@ export function CommentPopover({
   target,
   left,
   top,
+  boxRef,
   onSave,
   onDraft,
   onClose,
@@ -42,6 +43,8 @@ export function CommentPopover({
   target: string;
   left: number;
   top: number;
+  /** The box itself, for a caller that moves it while the board is zoomed. */
+  boxRef?: React.RefObject<HTMLDivElement>;
   onSave: (text: string) => void;
   onDraft?: (text: string) => void;
   onClose: (text: string) => void;
@@ -51,7 +54,8 @@ export function CommentPopover({
   const [text, setText] = useState(comment.text);
   const latest = useRef(text);
   latest.current = text;
-  const root = useRef<HTMLDivElement>(null);
+  const own = useRef<HTMLDivElement>(null);
+  const root = boxRef ?? own;
   const resolved = isResolved(comment);
   const close = useRef(onClose);
   close.current = onClose;

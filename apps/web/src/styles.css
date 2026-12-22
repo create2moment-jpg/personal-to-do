@@ -1306,10 +1306,11 @@ h1, h2, h3, h4 { margin: 0; letter-spacing: -0.02em; }
 .board-title:hover, .board-title:focus { background: var(--surface-2); }
 .board-save { font-size: 0.78rem; color: var(--text-3); }
 .board-save.error { color: var(--red-text); }
-.board-stage { position: relative; flex: 1; overflow: hidden; background-color: var(--bg-sunken); background-image: radial-gradient(circle, color-mix(in srgb, var(--text-3) 45%, transparent) 1px, transparent 1.2px); touch-action: none; user-select: none; outline: none; }
+.board-stage { position: relative; flex: 1; overflow: hidden; background-color: var(--bg-sunken); touch-action: none; user-select: none; outline: none; }
 .board-stage.tool-hand, .board-stage.panning { cursor: grab; }
 .board-stage.tool-sticky, .board-stage.tool-text, .board-stage.tool-shape, .board-stage.tool-frame { cursor: crosshair; }
 .board-stage.tool-connector .b-item { cursor: alias; }
+.board-dots { position: absolute; pointer-events: none; will-change: transform; background-image: radial-gradient(circle, color-mix(in srgb, var(--text-3) 45%, transparent) 1px, transparent 1.2px); }
 .board-world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 .b-item { position: absolute; box-sizing: border-box; display: flex; cursor: default; }
 .b-item.sel, .b-frame.sel { outline: 2px solid var(--accent); outline-offset: 2px; }

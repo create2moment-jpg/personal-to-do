@@ -29,6 +29,35 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 - It keeps its height, and only the list below it scrolls.
 
+### Changed: smooth zoom on boards (B-053)
+
+- **A trackpad pinch (or Ctrl+wheel) zooms by the size of the gesture**, around the pointer, instead of 10% per event. A notch of a
+  mouse wheel is still one 10% step, with a short glide; so are the zoom buttons and keys. No glide with reduced motion.
+- **Touch screens:** two fingers zoom and pan. A drag that had begun with the first finger is put back, and nothing is added.
+- The browser's own page zoom no longer reacts over a board. Scrolling a long text in an open editor no longer moves the board too.
+- Boards with many items zoom and pan with much less work: the board is no longer rendered for every step.
+
+### Changed: board code split into modules (B-070)
+
+- `BoardsView.tsx` (about 2,600 lines) is now `components/board/`: hooks for state, view, saving, conflicts, editing, gestures and
+  keyboard, and components for what is drawn. No change in behaviour.
+
+### Fixed: the unlock dialog no longer empties the password while you type
+
+- When another save was refused while the dialog was open, it asked again and cleared the field.
+
+### Fixed: unsaved text on a locked board is not lost
+
+- What you type on a locked board is never written to browser storage, so it was lost when the lock closed while you were typing
+  or before the save, when you left the board while the server was failing, or when you left a board that had been deleted
+  elsewhere. It is now kept by the page until it is saved: unlocking, or opening the board again, brings it back. The sidebar,
+  links, Back and "All boards" all behave the same and never ask; closing or reloading the page asks first.
+- If changes are still waiting after you left, a message names the board, with **Open board** and **Discard**.
+- Locking a board that still has kept text shows the Restore / Discard message again next to the reason.
+- "Restore as a new board" stays available when the lock closes more than once.
+- Locking a board in one window makes every other window drop its readable copy of unsaved text at once and keep it in the page.
+- Messages on locked boards no longer say that edits are "kept in this browser".
+
 ### Fixed: a dialog opened again right after closing
 
 - Opened again in the moment its fade-out ended, the command menu, or any dialog or side panel, stayed invisible although
@@ -101,6 +130,21 @@ migrations (`ppos migrate up`); a backup is taken first.
   browser, `ppos vault set-aside` is the way out after a forgotten new passphrase, a file from a faster computer can be opened on
   request, a slow try no longer loses a save, and vault addresses are masked in the access log.
 - New dependency: `pyrage` (MIT). Run the installer or `pip install --require-hashes -r requirements-dev.lock` after updating.
+
+### Added: reshape the folders of your notes (B-097)
+
+- **Drag a folder** onto another one, or onto "Areas", to put it inside with everything in it; between two folders to change the
+  order. A line or a highlight and a few words beside the row say what a drop would do, also when it is not possible (too many
+  levels, its own sub-folders counted, or into itself). A closed folder opens when something is held over it for a moment.
+- **A folder of the same name is there already:** merge them or keep both (the moved one gets a number).
+- **From the menu of a folder:** *Move to…* (also `M`, with search), *Merge into…*, *Move everything in here to…* (with the number
+  of notes, and "only the notes, not the sub-folders") and *Turn into a project*. A project and the Inbox can be emptied the same
+  way, and the notes of a project can get a folder of their own; the project stays, with its tasks.
+- **Every step is one transaction with an exact Undo.** No text, date, version or lock changes; locked notes move sealed, and an
+  open note keeps saving. Archived notes and saved views that point to a merged folder follow it.
+- **Fixed:** Undo of a move brings back every note it can; one whose old place is gone goes to the Inbox, and the message says
+  so. A long Shift selection includes rows that were never on screen. More than 5,000 notes move in one step. Accented folder
+  names from a zip made on a Mac find the folder that is already there.
 
 ### Added: organised notes (B-073, B-074, B-066)
 
@@ -208,6 +252,40 @@ migrations (`ppos migrate up`); a backup is taken first.
 - "Strip prompts" no longer cuts addresses such as `git@host:org/repo#v1` or `bob@x.com:#12`, leaves `# ...` lines and `$ 100` alone, and strips `> ` only below a command. "Join shell lines" adds no space where there was none and skips comment lines. "Remove duplicate lines" keeps blank lines.
 - Alt+P no longer picks the pen on a board; the Scratchpad shortcuts do nothing while presenting. Alt or Ctrl with X no longer ticks a task card.
 - Archive and Recently deleted page from the last row shown, so changes elsewhere do not skip rows.
+
+### Added: move and change blocks in a note (B-065)
+
+- **A handle beside each block**, in the margin, so it never covers text. Drag it to move the block: paragraphs, headings,
+  list items (with what is under them), tables, code, callouts, embeds and blocks kept as written. Works with a mouse, a pen
+  and a finger; Esc gives up.
+- **A menu on the handle** (or Alt+Shift+M): turn into text, heading 1-3, bullet or numbered list, checklist, quote, code or
+  callout; move up / down; duplicate; delete, with Undo. Only what loses no word is offered. **Alt+Shift+Up / Down** moves
+  the block the cursor is in.
+- **A toolbar on selected text**: bold, italic, highlight (`==text==`, as in Obsidian; Ctrl+Shift+H), code, link and **Make a
+  task**, which keeps a link back to the note. Alt+F10 goes to it from the keyboard, Esc puts it away.
+- "Turn into" says what it drops (ticks, the language of code), with Undo. Code with indents or columns is not offered as
+  text, a list or a heading; a quote, callout or toggle keeps it whole. With "This item" only that item changes.
+- Callouts show an icon and a name; the `[!tip]` behind it shows while the cursor is in that line.
+- Each action is one Undo step and is saved like typing. If the note changed elsewhere meanwhile, nothing is moved.
+
+### Added: fold parts of a note (B-067)
+
+- **Fold everything under a heading** with the arrow beside it, Alt+Shift+F or the block menu (also Fold all / Unfold all).
+  A folded section shows how many blocks it hides, and moves, copies and deletes as one.
+- **Toggle** in the `/` menu and under "Turn into": a line that stays, with text folded away under it. It is stored as
+  `> [!note]- Title`, which Obsidian folds too; GitHub shows it as a quote with all of its text.
+- What is folded is remembered in this browser only. Folding never changes the note, its version or its date.
+- Folded text is never out of reach: search, the browser's Ctrl+F, the outline, links to a heading, export and printing all
+  get to it. The cursor never sits in hidden text, and an edit never hides what was visible. Typing over a folded part
+  says how many hidden blocks were deleted, with Undo.
+- A link to a heading (`[[Note#Heading]]`) now scrolls to that heading. Printing a note prints the note, without the app.
+
+### Fixed: three ways a note's Markdown could come out wrong
+
+- A quote whose later line starts with bold or italic text was written as `*> *text*`.
+- A note that ends in HTML without a line break at the end showed an internal marker in that HTML.
+- A bullet list directly above a checklist is now editable instead of being kept as written.
+
 ### Added: boards keep what you delete, and text always fits (B-051, B-052)
 
 - **Text on stickies and shapes is never cut off silently.** It shrinks from the chosen size (S/M/L) down to a readable

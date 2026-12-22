@@ -116,7 +116,7 @@ with a reason).
 | B-037 | Verify AI features (incl. vision OCR) against the owner's own llama.cpp server | 2026-11-28 | waiting on the owner's test | — |
 | B-051 | Boards: sticky text always fits (shrinks to fit, or the sticky grows). Today long text is cut off at the bottom with no hint | 2026-12-21 | done — `lib/boardText.ts` (pure `fitInBox`, cached), `components/boardFit.tsx`; same function in SVG/PNG/PDF export and note previews | Boards |
 | B-052 | Boards: recently deleted boards. Today a board is gone for good about 8 seconds after deleting | 2026-12-21 | done — `boards.deleted_at` (migration 0040), `components/boardTrash.tsx`; kept until Delete forever or Empty, never purged by age (owner rule) | Boards |
-| B-053 | Boards: smooth trackpad pinch zoom (follow the gesture size). Today every zoom event is a fixed 10% step; also two-finger zoom on touch screens | 2026-12-21 | planned | Boards |
+| B-053 | Boards: smooth trackpad pinch zoom (follow the gesture size). Today every zoom event is a fixed 10% step; also two-finger zoom on touch screens | 2026-12-21 | done — the zoom is the size of the gesture (`lib/boardZoom.ts`), painted once per frame outside React (`components/board/useLiveView.ts`, `DotGrid.tsx`); two fingers pinch and pan on touch screens; never the browser's page zoom; tests `e2e/board-zoom.spec.ts` | Boards |
 | B-054 | Boards: handles on all sides and corners (today bottom-right only), Alt+drag to copy, alignment guides and equal-gap hints while dragging | 2026-12-21 | planned | Boards |
 | B-055 | Boards: quick connect — hover an item for dots, drag to link, or click to add a linked copy next to it | 2026-12-21 | planned | Boards |
 | B-056 | Boards: arrow styles — elbow and curved routes, colour, dashed, arrowheads on both ends, loose ends (today straight lines between two items only) | 2026-12-21 | planned | Boards |
@@ -128,18 +128,18 @@ with a reason).
 | B-062 | Boards home: thumbnails, starred, search, folders or project; more templates (Eisenhower, 5 whys, fishbone, lean canvas, pros / cons, user journey) | 2026-12-21 | planned | Boards |
 | B-063 | Boards: brainstorm timer; private "write first, reveal later" mode is not needed for one user | 2026-12-21 | idea | Boards |
 | B-064 | Boards: pen tools — highlighter, eraser, thickness, pen pressure | 2026-12-21 | planned | Boards |
-| B-065 | Notes: drag handle on each block to move it, "turn into" menu, and a small toolbar on selected text (bold, highlight, link, make a task) | 2026-12-21 | planned | Notes |
+| B-065 | Notes: drag handle on each block to move it, "turn into" menu, and a small toolbar on selected text (bold, highlight, link, make a task) | 2026-12-21 | done: `apps/web/src/components/editor/` (`blockModel.ts` changes the note, `NoteBody.tsx` is the handle, `SelectionBar.tsx` the toolbar) | Notes |
 | B-066 | Notes: list with a text preview, sorting, collapsible tag area (homes: B-073, saved views: B-074) | 2026-12-21 | done (`apps/web/src/components/notes/NotesBrowser.tsx`, `NotesList.tsx`, `lib/virtual.ts`) | Notes |
-| B-067 | Notes: collapsible sections (fold under a heading, toggle block) | 2026-12-21 | planned | Notes |
+| B-067 | Notes: collapsible sections (fold under a heading, toggle block) | 2026-12-21 | done: `apps/web/src/components/editor/folding.ts` (what folds: `folds.ts`; remembered per browser: `foldMemory.ts`; links to headings: `reveal.ts`) | Notes |
 | B-068 | Notes: typed properties (status, date, person) and a table / board view of notes by property, like Notion databases | 2026-12-21 | idea | Notes |
 | B-069 | Voice notes recorded in the app and transcribed locally | 2026-12-21 | idea | Notes |
-| B-070 | Code: split `BoardsView.tsx` (about 2,500 lines: gestures, sync, toolbar and drawing in one component) into gesture, render and toolbar modules before the canvas work; no visible change | 2026-12-21 | planned | Boards |
+| B-070 | Code: split `BoardsView.tsx` (about 2,500 lines: gestures, sync, toolbar and drawing in one component) into gesture, render and toolbar modules before the canvas work; no visible change | 2026-12-21 | done — `components/board/`: `BoardCanvas` puts together one hook each for state, view, saving, conflicts, editing, gestures and keyboard, and components for the top bar, items, toolbars, overlays and screens; code moved, not changed | Boards |
 | B-071 | Scratchpad: plain-text tabs from any page, saved while typing, clean-up tools, turn into note / task / prompt | 2026-12-21 | done | Ctrl+` panel and `#/scratch` page: `routes/scratch.py`, `application/scratch.py`, `lib/scratchStore.ts`, `components/scratch/`; migration `scratch_pads` |
 | B-072 | Start the app at login (opt-in) so it is there after a restart | 2026-12-21 | declined: the owner does not want start-up tasks on the office PC; a first version was built, reviewed and removed (see commit 6e543f0) | |
 | B-073 | Notes: every note has one home (Inbox, Projects, Areas with sub-folders, Library, Archive); archiving a project offers to archive its notes | 2026-12-21 | done (`domain/note_homes.py`, `application/note_homes.py`, `vault_homes.py`, migration `note_homes`; UI in `apps/web/src/components/notes/`; tests `test_note_homes.py`, `test_vault_homes.py`, `e2e/note-homes.spec.ts`) | [plan](plans/2027-foundations.md) |
 | B-074 | Notes: saved views (Inbox, This week, By person, Not opened in 6 months, own) | 2026-12-21 | done (`NoteFilter` in `domain/note_homes.py`, `components/notes/HomesRail.tsx`, `ViewDialog.tsx`; test `test_note_views.py`) | [plan](plans/2027-foundations.md) |
 | B-075 | Weekly tidy: suggested home and tags for Inbox notes, approved by the owner; works without AI | 2026-12-21 | planned | [plan](plans/2027-foundations.md) |
-| B-076 | Vault: passwords and keys in a separate age-encrypted file, own passphrase, generator, clipboard clearing, idle lock; never in AI, search, exports or logs | 2026-12-21 | in progress: core, API and page built, core and API reviewed twice; next a review of the page and the way back in after a forgotten passphrase | [spec](specs/vault.md); `domain/secrets_vault.py`, `application/secrets_vault.py`, `infrastructure/vault_store.py`, `web/src/lib/vault.ts`, `views/VaultView.tsx` |
+| B-076 | Vault: passwords and keys in a separate age-encrypted file, own passphrase, generator, clipboard clearing, idle lock; never in AI, search, exports or logs | 2026-12-21 | done (first version): core, API and page, each with its own security check; next: the Git sync (B-077) and the way back in after a forgotten passphrase (B-101) | [spec](specs/vault.md); `domain/secrets_vault.py`, `application/secrets_vault.py`, `infrastructure/vault_store.py`, `web/src/lib/vault.ts`, `views/VaultView.tsx` |
 | B-077 | Vault sync to a separate private Git repository (encrypted file only; refuses anything else) | 2026-12-21 | in progress: server, merge, `ppos vault sync` and the screen built; next the review of the screen | [spec](specs/vault.md), sections 7 and 14; `application/vault_sync.py`, `infrastructure/vault_git.py`, `web/src/components/vault/VaultSync.tsx` |
 | B-078 | Vault: one-time codes (TOTP) and import from other password managers | 2026-12-21 | idea | [plan](plans/2027-foundations.md) |
 | B-079 | Stronger password hashing for the lock and encrypted backups; existing locks upgrade at the next unlock | 2026-12-21 | done | Argon2id: `infrastructure/kdf.py`; upgrade in `application/locking.py`; [ADR-0006](adr/0006-password-lock.md) |
@@ -160,6 +160,7 @@ with a reason).
 | B-094 | Backend: saving a note or task searches the whole search index for its old row (about 8 ms with 25,000 items), so renaming a note that 250 others link to takes about 2 seconds. Keep the row number instead | 2026-12-22 | planned | `search_index` triggers |
 | B-095 | Answer models for the about 70 API calls that return plain dictionaries (backup, assistant, boards, people, habits, checklists), so their web types are generated too; typed request bodies in `lib/api.ts` | 2026-12-22 | planned | B-083 |
 | B-096 | Vault library: look again for a `pyrage` wheel without `pyo3` 0.24.2 (RUSTSEC-2026-0176) and `curve25519-dalek` 4.1.1 (RUSTSEC-2024-0344), and add the licence texts of its bundled libraries to the notices | 2026-12-22 | planned; the app uses only the passphrase functions, which are not affected | [licensing](licensing.md) |
+| B-097 | Notes: reshape the folders over time: drag, order, merge, move everything, turn a folder into a project and back, each with Undo (moving a section from one note to another comes with the editor) | 2026-12-22 | done (`application/note_restructure.py`; rules in `apps/web/src/lib/noteTree.ts`, UI in `components/notes/HomesRail.tsx`, `FolderDialogs.tsx`, `folders.ts`; tests `test_note_restructure.py`, `e2e/note-folders.spec.ts`) | B-073 |
 
 ## Next up (proposed order, updated 2026-12-22)
 
@@ -170,7 +171,7 @@ Reasons, measurements and design: [plan](plans/2027-foundations.md).
 | 1 (in progress) | Never lose anything | B-071, B-080, B-085, B-051, B-052 |
 | 2 | Clean, modern architecture, so everything after it is easier | B-070, B-083, B-081, B-082, B-089, B-094, B-095 |
 | 3 | Vault, first version (approved), and safer backups | B-076, B-077, B-079, B-084 |
-| 4 | Notes stay organised for years | B-073, B-074, B-066, B-075 |
+| 4 | Notes stay organised for years | B-073, B-074, B-066, B-097, B-075 |
 | Own track (in progress) | My layout: edit mode, standard and own layouts | B-086, B-087, B-088 |
 | 5 | Canvas and editor feel as quick as the best apps | B-053, B-054, B-055, B-056, B-057, B-058, B-065, B-067 |
 | 6 | Ideas become work | B-059, B-061, B-060 |
