@@ -6,6 +6,7 @@
 .wg-field { display: flex; flex-direction: column; gap: 0.4286rem; font-size: 0.8929rem; color: var(--text-2); font-weight: 500; }
 .wg-field textarea.input { min-height: 5.5rem; resize: vertical; font: inherit; }
 .wg-error { color: var(--red-text); font-size: 0.8929rem; }
+.sx .settings-section > p.wg-error { color: var(--red-text); font-size: 0.8929rem; } /* the grey of a section's text must not hide a failure */
 .wg-list { margin: 0; padding-left: 1.1rem; max-height: 14rem; overflow: auto; font-size: 0.8929rem; }
 .wg-list li { margin: 0.15rem 0; }
 .wg-row { display: flex; gap: 0.75rem; flex-wrap: wrap; }
@@ -42,6 +43,13 @@
 .backup-section .backup-list { list-style: none; padding: 0; margin: 0.4rem 0; display: grid; gap: 0.25rem; font-size: 0.8929rem; }
 .backup-section .backup-list li { display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap; }
 .backup-section code { word-break: break-all; }
+.backup-section .copy-form { display: grid; gap: 0.7rem; max-width: 34rem; padding: 0.4rem 0 0.6rem; }
+.backup-section .copy-form .s-help { font-size: 0.8929rem; color: var(--text-2); }
+.backup-section .setting-row > .backup-actions { flex: 0 0 auto; margin: 0; }
+.backup-section .copy-folder { flex: 1 1 14rem; min-width: 0; }
+.backup-section .copy-select { width: auto; max-width: 14rem; flex: 0 0 auto; }
+.conn-banner.calm { background: var(--surface-2); color: var(--text); border-bottom: 1px solid var(--border); }
+.backup-section .copy-last { overflow-wrap: anywhere; }
 
 /* Meeting rows: the same slots on every row, so call rows (with a delete icon) line up with the rest */
 .meeting-row .m-actions { justify-content: flex-end; }

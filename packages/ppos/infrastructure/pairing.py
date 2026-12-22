@@ -42,7 +42,6 @@ CODE_TTL_SECONDS = 10 * 60  # a pairing code works once, for ten minutes
 DEVICE_COOKIE_MAX_AGE = 400 * 24 * 3600  # about a year; browsers cap cookies near 400 days
 
 _FILE_LOCK = threading.Lock()
-_INSTALL_IDS: dict[Path, str] = {}
 LAST_SEEN_EVERY = 600  # seconds: how often a browser's "last seen" is written
 
 
@@ -76,11 +75,10 @@ def install_id(settings: Settings) -> str:
 
     It names the device cookie (``ppos_device_<id>``) and is part of its value, so two copies of
     the app on one computer (another data folder, another port) never overwrite or sign out each
-    other's browsers, and a cookie made by one install is not even looked up by another."""
+    other's browsers, and a cookie made by one install is not even looked up by another.
+    The running app asks once and keeps it with its workspace."""
     path = install_id_path(settings)
     with _FILE_LOCK:
-        if path in _INSTALL_IDS:
-            return _INSTALL_IDS[path]
         value = ""
         with contextlib.suppress(OSError):
             value = path.read_text(encoding="utf-8").strip()
@@ -88,9 +86,8 @@ def install_id(settings: Settings) -> str:
             value = secrets.token_hex(6)
             with contextlib.suppress(
                 OSError
-            ):  # read-only data folder: the id lives as long as this process
+            ):  # read-only data folder: the id lives as long as the caller keeps it
                 _write_private(path, value + "\n")
-        _INSTALL_IDS[path] = value
         return value
 
 

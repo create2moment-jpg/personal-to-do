@@ -82,39 +82,24 @@ class TaskService:
     def rollups(self) -> dict[str, Rollup]:
         """What the work below each item adds up to (only items that have something below)."""
         with self._uow.read() as uow:
-            rows = uow.tasks.tree_rows()
+            rows = uow.tasks.nested_rows()
         return compute_rollups(rows, self._clock.today())
 
     def roadmap(self, include_loose: bool = False) -> list[Task]:
         """Everything the roadmap outline shows: initiatives, epics and stories, whatever sits
         below them, and (optionally) the open tasks that are filed under nothing."""
         with self._uow.read() as uow:
-            rows = uow.tasks.tree_rows()
-            kids: dict[str, list[str]] = {}
-            for r in rows:
-                if r.parent_id:
-                    kids.setdefault(r.parent_id, []).append(r.id)
-            wanted: set[str] = set()
-            stack = [r.id for r in rows if r.kind != TaskKind.TASK]
-            if include_loose:
-                stack += [
-                    r.id
-                    for r in rows
-                    if r.parent_id is None
-                    and r.kind == TaskKind.TASK
-                    and r.status != TaskStatus.DONE
-                ]
-            while stack:
-                tid = stack.pop()
-                if tid not in wanted:
-                    wanted.add(tid)
-                    stack.extend(kids.get(tid, ()))
-            return uow.tasks.get_many(sorted(wanted))
+            return uow.tasks.roadmap_items(include_loose)
 
     def trails(self) -> dict[str, list[Crumb]]:
         """The initiative / epic / story an item sits under, outermost first."""
         with self._uow.read() as uow:
-            return compute_trails(uow.tasks.tree_rows())
+            return compute_trails(uow.tasks.roadmap_rows())
+
+    def without_estimate(self) -> list[str]:
+        """Open tasks with no estimate; steps of a task and tasks with steps are left alone."""
+        with self._uow.read() as uow:
+            return uow.tasks.unestimated_ids()
 
     def blocked_ids(self) -> set[str]:
         with self._uow.read() as uow:

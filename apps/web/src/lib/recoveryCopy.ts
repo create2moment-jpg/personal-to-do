@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { toast } from "sonner";
+import { onUnlocked } from "./lock";
 
 /**
  * Putting text typed here somewhere safe on the server (a copy of a note or page) can fail: offline, a refused or
@@ -24,7 +25,7 @@ const STEPS = [2000, 5000, 10_000, 30_000];
 /** An answer that will not change by asking again (400–499; not "too early", "timeout" or "slow down"). */
 function isRefusal(e: unknown): boolean {
   const s = (e as { status?: number } | null)?.status;
-  return s !== undefined && s >= 400 && s < 500 && s !== 408 && s !== 425 && s !== 429;
+  return s !== undefined && s >= 400 && s < 500 && s !== 408 && s !== 423 && s !== 425 && s !== 429; // 423: the lock is closed, so wait
 }
 interface Running {
   scope: string;
@@ -57,6 +58,7 @@ function hookOnline() {
   if (onlineHooked || typeof window === "undefined") return;
   onlineHooked = true;
   window.addEventListener("online", () => retryKeeping());
+  onUnlocked(() => retryKeeping());
 }
 
 /** Retry every failing job now (or those of one note/page): the browser is back online, or the person asked. */
@@ -74,7 +76,9 @@ export function keepUntilStored(job: KeepJob): Promise<boolean> {
   let busy = false;
   let finish: (ok: boolean) => void = () => undefined;
   const done = new Promise<boolean>((res) => (finish = res));
+  let over = false;
   const end = (ok: boolean) => {
+    over = true;
     clearTimeout(timer);
     running.delete(job.id);
     setFailing(job, false);
@@ -82,7 +86,7 @@ export function keepUntilStored(job: KeepJob): Promise<boolean> {
     finish(ok);
   };
   const attempt = () => {
-    if (busy) return;
+    if (busy || over) return;
     clearTimeout(timer);
     if (job.cancelled?.()) return end(false);
     busy = true;
@@ -91,6 +95,8 @@ export function keepUntilStored(job: KeepJob): Promise<boolean> {
       .then(() => end(true))
       .catch((e: unknown) => {
         busy = false;
+        if (over) return;
+        if (job.cancelled?.()) return end(false);
         failures++;
         if (isRefusal(e)) {
           // the server will say the same every time (a refused request, not a connection that is down): trying on its own again would never end
@@ -106,7 +112,10 @@ export function keepUntilStored(job: KeepJob): Promise<boolean> {
           setFailing(job, true);
           toast.error(`Couldn’t save your text as ${job.what ?? "a copy"} yet`, {
             id: `keep:${job.id}`,
-            description: "It is kept in this browser and will be tried again — keep this page open, or reopen it when you are back online.",
+            description:
+              (e as { status?: number } | null)?.status === 423
+                ? "The note is locked. Your text is kept and is saved, locked, once you unlock."
+                : "It is kept in this browser and will be tried again — keep this page open, or reopen it when you are back online.",
             duration: 15_000,
           });
         }

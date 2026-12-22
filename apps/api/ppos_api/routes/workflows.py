@@ -4,14 +4,13 @@ from __future__ import annotations
 
 from dataclasses import asdict
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
 from ppos.domain.workflows import WorkflowRun
-from ppos.infrastructure.backup import try_auto_backup
-from ppos_api.deps import ContainerDep
+from ppos_api.deps import ContainerDep, WorkspaceDep
 
 router = APIRouter(prefix="/api/workflows", tags=["workflows"])
 
@@ -34,7 +33,7 @@ class RunOut(BaseModel):
     summary: str
     actions: list[ActionOut]
     notes: list[str]
-    status: str
+    status: Literal["proposed", "applied", "dismissed"]
     applied_at: datetime | None
 
 
@@ -64,10 +63,10 @@ def set_schedule(workflow: str, body: ScheduleIn, c: ContainerDep) -> None:
 
 
 @router.post("/schedules/run-due", response_model=list[RunOut])
-def run_due(c: ContainerDep) -> list[RunOut]:
+def run_due(c: ContainerDep, ws: WorkspaceDep) -> list[RunOut]:
     """Called by the open app every few minutes; prepares due proposals, applies nothing."""
     now = c.clock.now().astimezone(c.settings_service.tz())
-    try_auto_backup(c.settings)  # the daily automatic backup rides on this poll; never raises
+    ws.auto_backup.run_if_due()  # the daily automatic backup rides on this poll; never raises
     return [run_out(r) for r in c.workflows.run_due(now)]
 
 

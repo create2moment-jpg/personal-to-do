@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { api } from "../lib/api";
 import { announceUnlocked, finishUnlock, forgetLockedContent, onUnlockAsked, requestUnlock, useLockStatus } from "../lib/lock";
+import { recoverLockedEntries } from "../lib/lockedCopy";
 import { Dialog } from "./primitives";
 
 /** One global dialog: unlock with the password (or recovery key), or set the password the first time. */
@@ -47,8 +48,9 @@ export function UnlockDialog() {
     finishUnlock(ok);
   };
   const unlocked = () => {
-    for (const k of ["lock", "notes", "boards"]) void qc.invalidateQueries({ queryKey: [k] }); // locked views reload themselves
+    for (const k of ["lock", "notes", "note", "boards"]) void qc.invalidateQueries({ queryKey: [k] }); // locked views reload themselves
     announceUnlocked();
+    void recoverLockedEntries((id) => void qc.invalidateQueries({ queryKey: ["note", id] })); // readable copies of locked notes left from before
   };
   const submit = async () => {
     setError("");

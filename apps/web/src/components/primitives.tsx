@@ -11,6 +11,19 @@ export function Kbd({ children }: { children: ReactNode }) {
 }
 
 export function Keys({ combo }: { combo: string }) {
+  if (combo.includes(" + ")) {
+    // "Ctrl + key left of 1": each side is one key cap, spoken the way it is written
+    return (
+      <>
+        {combo.split(" + ").map((k, i) => (
+          <span key={i}>
+            {i > 0 && " + "}
+            <Kbd>{k}</Kbd>
+          </span>
+        ))}
+      </>
+    );
+  }
   return (
     <>
       {combo.split(" ").map((k, i) => (
@@ -39,10 +52,11 @@ export function Dialog({
   width?: number;
 }) {
   const close = useFlushedClose(onClose);
+  const opening = useOpening(open);
   const trap = useFocusTrap<HTMLDivElement>(open);
   useEscape(open, close, trap);
   return createPortal(
-    <AnimatePresence>
+    <AnimatePresence key={opening}>
       {open && (
         <>
           <motion.div className="overlay" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.15 }} onClick={close} />
@@ -74,10 +88,11 @@ export function Dialog({
 /** Right-hand slide-over panel. */
 export function Sheet({ open, onClose, children, label }: { open: boolean; onClose: () => void; children: ReactNode; label: string }) {
   const close = useFlushedClose(onClose);
+  const opening = useOpening(open);
   const trap = useFocusTrap<HTMLElement>(open);
   useEscape(open, close, trap);
   return createPortal(
-    <AnimatePresence>
+    <AnimatePresence key={opening}>
       {open && (
         <>
           <motion.div className="overlay" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }} onClick={close} />
@@ -114,6 +129,17 @@ function useFlushedClose(onClose: () => void) {
     if (el instanceof HTMLElement && el !== document.body) el.blur();
     ref.current();
   }, []);
+}
+
+/**
+ * A new number for each opening, used as the key: opening again is a new panel, and one still fading out goes at once.
+ * Brought back in the moment its fade-out ended, the old panel was removed all the same and stayed invisible.
+ */
+export function useOpening(open: boolean): number {
+  const state = useRef({ n: 0, open: false });
+  if (open && !state.current.open) state.current.n += 1;
+  state.current.open = open;
+  return state.current.n;
 }
 
 const FOCUSABLE = 'a[href], summary, button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';

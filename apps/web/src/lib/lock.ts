@@ -1,3 +1,4 @@
+import { sendLockSignal } from "./lockSignal";
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { api } from "./api";
@@ -48,6 +49,7 @@ export const announceUnlocked = () => window.dispatchEvent(new Event(UNLOCKED));
 
 /** Forget decrypted content held in the page's cache (after "Lock now" or the idle timeout). */
 export function forgetLockedContent(qc: QueryClient) {
+  sendLockSignal({ type: "lock-closed" });
   // reset (not just invalidate): drops decrypted data, and open views fetch again
   void qc.resetQueries({
     predicate: (q) => ["note", "versions", "board"].includes(String(q.queryKey[0])),
@@ -69,5 +71,18 @@ export function useLockStatus() {
     if (was.current === true && now === false) forgetLockedContent(qc); // timed out on the server
     was.current = now;
   }, [q.data?.unlocked, qc]);
+  // it may have closed while this page was not loaded: what was kept while it was open must not stay readable
+  useEffect(() => {
+    if (!q.data) return;
+    try {
+      if (q.data.unlocked) sessionStorage.setItem("ppos.lock-was-open", "1");
+      else if (sessionStorage.getItem("ppos.lock-was-open")) {
+        sessionStorage.removeItem("ppos.lock-was-open");
+        sendLockSignal({ type: "lock-closed" });
+      }
+    } catch {
+      /* no session storage: nothing was kept there either */
+    }
+  }, [q.data]);
   return q;
 }

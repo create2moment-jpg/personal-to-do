@@ -165,6 +165,10 @@ class BoardOutcomeService:
         self._ops = _Operations()
         self._gate = threading.Lock()  # one operation at a time: a retry waits for the first
 
+    def data_replaced(self) -> None:
+        """After a restore: earlier operations describe data that is gone."""
+        self._ops.forget()
+
     # ------------------------------------------------------------------ the common frame
     def _run(
         self,

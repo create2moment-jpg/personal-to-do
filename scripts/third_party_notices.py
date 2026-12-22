@@ -23,6 +23,8 @@ ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "THIRD-PARTY-NOTICES.md"
 LICENCE_FILE = re.compile(r"^(licen[cs]e|copying|notice)", re.IGNORECASE)
 
+MIT_TEXT = "Permission is hereby granted, free of charge"
+
 
 def norm(name: str) -> str:
     return re.sub(r"[-_.]+", "-", name).lower()
@@ -58,7 +60,7 @@ def python_packages() -> list[dict[str, object]]:
             ]
             lic = (
                 "; ".join(classifiers)
-                or (meta.get("License") or "").splitlines()[0][:80]
+                or (meta.get("License") or "").partition("\n")[0][:80]
                 or "unknown"
             )
         texts = []
@@ -68,6 +70,8 @@ def python_packages() -> list[dict[str, object]]:
                     texts.append(
                         Path(str(dist.locate_file(f))).read_text(encoding="utf-8", errors="replace")
                     )
+        if lic == "unknown" and any(MIT_TEXT in t for t in texts):
+            lic = "MIT (from its licence file)"
         out.append(
             {
                 "name": meta["Name"],
@@ -107,9 +111,7 @@ def npm_packages() -> list[dict[str, object]]:
             for f in sorted(folder.iterdir()):
                 if f.is_file() and LICENCE_FILE.match(f.name):
                     texts.append(f.read_text(encoding="utf-8", errors="replace"))
-        if lic == "unknown" and any(
-            "Permission is hereby granted, free of charge" in t for t in texts
-        ):
+        if lic == "unknown" and any(MIT_TEXT in t for t in texts):
             lic = "MIT (from its licence file)"
         out.append(
             {
@@ -146,7 +148,17 @@ def render() -> str:
                     key = hashlib.sha256(body.encode()).hexdigest()
                     texts.setdefault(key, (t.strip(), []))[1].append(f"{p['name']} {p['version']}")
         lines.append("")
-    lines += ["## Licence texts", ""]
+    lines += [
+        "## Word list",
+        "",
+        "`packages/ppos/domain/wordlist.py` is the EFF long word list by Joseph Bonneau,",
+        "Electronic Frontier Foundation (https://www.eff.org/dice), licensed CC BY 3.0 US",
+        "(https://creativecommons.org/licenses/by/3.0/us/). Changed: four words with a",
+        "hyphen are left out.",
+        "",
+        "## Licence texts",
+        "",
+    ]
     for n, (text, users) in enumerate(sorted(texts.values(), key=lambda v: v[1][0].lower()), 1):
         shown = ", ".join(sorted(set(users))[:12]) + (" …" if len(set(users)) > 12 else "")
         lines += [f"### {n}. Used by: {shown}", "", "```text", text, "```", ""]

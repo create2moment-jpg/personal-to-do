@@ -170,7 +170,7 @@ export function WeekCard(p: TaskCardProps & { dependencyBlocked: boolean }) {
       e.preventDefault();
       setAdding(true);
     }
-    if ((e.key === "x" || e.key === "X") && onToggleDone) {
+    if ((e.key === "x" || e.key === "X") && onToggleDone && !e.metaKey && !e.ctrlKey && !e.altKey) {
       e.preventDefault();
       onToggleDone(task);
     }

@@ -5,8 +5,8 @@ import { toast } from "sonner";
 import { api } from "../../lib/api";
 import { errorText } from "../../lib/errors";
 import { invalidateTasks } from "../../lib/queries";
-import { type CleanTool, CLEAN_TOOLS, countText, looksLikeSecret } from "../../lib/scratchClean";
-import { replaceRange, targetRange } from "../../lib/scratchEdit";
+import { type CleanTool, CLEAN_TOOLS, countText, extendToLines, looksLikeSecret } from "../../lib/scratchClean";
+import { isBig, replaceRange, targetRange } from "../../lib/scratchEdit";
 import { getCaret, saveCaret, useScratch } from "../../lib/scratchRuntime";
 import { useUi } from "../../lib/ui-store";
 import { cx } from "../../lib/util";
@@ -44,6 +44,10 @@ export function ScratchEditor({ mode, onClose }: { mode: "panel" | "page"; onClo
   const [quiet, setQuiet] = useState<Set<string>>(() => new Set());
   const pad = snap.pads.find((p) => p.id === snap.activeId);
   const id = pad?.id ?? "";
+  const slot = pad?.key ?? ""; // the text box: it stays when the pad only gets a new id
+  // was the focus in the Scratchpad before this render takes an old box away?
+  const hadFocus = useRef(false);
+  hadFocus.current = !!document.activeElement?.closest("[data-scratch-editor]");
 
   // The text box shows the stored text; a change that came from elsewhere (another window) keeps the cursor where it was.
   useLayoutEffect(() => {
@@ -68,14 +72,14 @@ export function ScratchEditor({ mode, onClose }: { mode: "panel" | "page"; onClo
   useEffect(() => {
     // On opening the Scratchpad the text takes the focus. Later (the open pad changed because of the server, or a
     // tab was picked) it only does so when the focus is already inside the Scratchpad: never pulled from the page.
-    const inside = !!document.activeElement?.closest("[data-scratch-editor]");
+    const inside = hadFocus.current || !!document.activeElement?.closest("[data-scratch-editor]");
     if (!showArchive && (!opened.current || inside)) placeCaret();
     opened.current = true;
     const el = ta.current;
     return () => {
       if (el && el.dataset.pad) saveCaret(el.dataset.pad, { start: el.selectionStart, end: el.selectionEnd, top: el.scrollTop });
     };
-  }, [id, showArchive, placeCaret]);
+  }, [slot, showArchive, placeCaret]);
   useEffect(() => {
     const focusIt = () => (showArchive ? setShowArchive(false) : placeCaret());
     window.addEventListener("ppos-scratch-focus", focusIt);
@@ -117,13 +121,29 @@ export function ScratchEditor({ mode, onClose }: { mode: "panel" | "page"; onClo
       return;
     }
     escArmed.current = false;
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "z") {
+      // A big clean-up is not in the browser's own undo: right after one, Ctrl+Z takes it back from here.
+      const last = store.lastEdit(e.currentTarget.dataset.pad ?? id);
+      if (last?.untouched && (isBig(last.rec.before) || isBig(last.rec.after))) {
+        e.preventDefault();
+        store.undoEdit(last.rec);
+      }
+    }
   };
 
   // ---------------------------------------------------------------- clean-up tools
+  const undoClean = () => {
+    const last = store.lastEdit(id);
+    if (last && !store.undoEdit(last.rec)) toast.error("That part of the text changed since, so it was not undone.");
+    ta.current?.focus({ preventScroll: true });
+  };
   const runTool = (tool: CleanTool) => {
     const el = ta.current;
     if (!el) return;
-    const { start, end, whole } = targetRange(el);
+    const picked = targetRange(el);
+    const whole = picked.whole;
+    // line tools work on the lines a selection touches (and keep their final line break)
+    const { start, end } = tool.lines && !whole ? extendToLines(el.value, picked.start, picked.end) : picked;
     const before = el.value.slice(start, end);
     const r = tool.run(before);
     if (!r.ok) {
@@ -136,6 +156,7 @@ export function ScratchEditor({ mode, onClose }: { mode: "panel" | "page"; onClo
       return;
     }
     replaceRange(el, start, end, r.text);
+    if (!whole) el.setSelectionRange(start, start + r.text.length);
     if (whole) el.setSelectionRange(el.value.length, el.value.length); // never leave everything selected: the next key would replace it
     // The undo lives in the store, by pad: it still works when the panel was closed or another tab is showing.
     const rec = store.recordEdit(el.dataset.pad ?? id, start, before, r.text);
@@ -143,7 +164,7 @@ export function ScratchEditor({ mode, onClose }: { mode: "panel" | "page"; onClo
       action: {
         label: "Undo",
         onClick: () => {
-          if (!store.undoEdit(rec)) toast.error("The text changed since, so use Ctrl+Z.");
+          if (!store.undoEdit(rec)) toast.error("That part of the text changed since, so it was not undone.");
         },
       },
     });
@@ -217,10 +238,10 @@ export function ScratchEditor({ mode, onClose }: { mode: "panel" | "page"; onClo
         : snap.status === "saving"
           ? snap.localOk
             ? "Kept on this computer. Saving in Personal OS…"
-            : "Saving in Personal OS. This browser can’t keep its own copy, so keep this window open."
-        : snap.localOk
-          ? "Kept on this computer and saved in Personal OS."
-          : "Saved in Personal OS. This browser can’t keep its own copy.";
+            : "Saving in Personal OS… This browser can’t keep its own copy."
+          : snap.localOk
+            ? "Kept on this computer and saved in Personal OS."
+            : "Saved in Personal OS. This browser can’t keep its own copy.";
 
   return (
     <div className={cx("scratch", `is-${mode}`)} data-scratch-editor>
@@ -241,7 +262,10 @@ export function ScratchEditor({ mode, onClose }: { mode: "panel" | "page"; onClo
       ) : (
         <>
           <div className="scratch-bar" role="toolbar" aria-label="Pad tools">
-            <ScratchMenu label="Clean up" icon={<Sparkles />} items={CLEAN_TOOLS.map((t) => ({ label: t.label, hint: t.hint, onSelect: () => runTool(t) }))} />
+            <ScratchMenu label="Clean up" icon={<Sparkles />} items={[
+              ...CLEAN_TOOLS.map((t) => ({ label: t.label, hint: t.hint, onSelect: () => runTool(t) })),
+              { label: "Undo last clean-up", hint: "Puts back what it changed", disabled: !store.lastEdit(id), onSelect: undoClean },
+            ]} />
             <button type="button" className="btn sm" onClick={() => void copyAll()}>
               <Copy /> Copy all
             </button>
@@ -257,7 +281,7 @@ export function ScratchEditor({ mode, onClose }: { mode: "panel" | "page"; onClo
               label="Tab"
               align="right"
               items={[
-                { label: "Rename", hint: "F2", onSelect: () => setRenaming(id) },
+                { label: "Rename", hint: "F2", onSelect: () => setRenaming(slot) },
                 { label: "Move left", hint: "Alt+Shift+←", disabled: snap.pads[0]?.id === id, onSelect: () => store.move(id, snap.pads.findIndex((p) => p.id === id) - 1) },
                 { label: "Move right", hint: "Alt+Shift+→", disabled: snap.pads[snap.pads.length - 1]?.id === id, onSelect: () => store.move(id, snap.pads.findIndex((p) => p.id === id) + 1) },
                 { label: "Close tab", hint: "Kept in the Archive", onSelect: () => closeTab(id) },
@@ -280,7 +304,7 @@ export function ScratchEditor({ mode, onClose }: { mode: "panel" | "page"; onClo
 
           {pad && (
             <textarea
-              key={pad.id}
+              key={pad.key}
               ref={ta}
               data-pad={pad.id}
               className={cx("scratch-text", !wrap && "nowrap")}
@@ -295,11 +319,11 @@ export function ScratchEditor({ mode, onClose }: { mode: "panel" | "page"; onClo
               data-enable-grammarly="false"
               wrap={wrap ? "soft" : "off"}
               placeholder="Type or paste here. It is saved as you type."
-              onChange={(e) => store.setBody(pad.id, e.currentTarget.value)}
+              onChange={(e) => store.setBody(pad.id, e.currentTarget.value, e.currentTarget.selectionStart)}
               onKeyDown={onKeyDown}
               onKeyUp={remember}
               onMouseUp={remember}
-              onBlur={remember}
+              onBlur={() => (remember(), store.flushLocal())}
               onScroll={remember}
             />
           )}
