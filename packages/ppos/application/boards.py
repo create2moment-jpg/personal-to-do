@@ -25,8 +25,6 @@ from ppos.domain.locks import SEALED_PREFIX
 from ppos.shared.clock import Clock, new_id
 from ppos.shared.errors import ConflictError, LockedError, NotFoundError, ValidationError
 
-# a picture of a board deleted for good is removed this long afterwards, if no board uses it by then
-
 
 class FileStore(Protocol):
     folder: str

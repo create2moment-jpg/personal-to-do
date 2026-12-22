@@ -434,11 +434,17 @@ export const api = {
   /** Delete boards for good, each only if it is still in the trash with the `deleted_at` that was shown. */
   /** Delete boards for good, exactly as shown, in requests of at most PURGE_CHUNK (the server accepts 1000 at a time). */
   purgeDeletedBoards: async (boards: { id: string; deleted_at: string }[]) => {
-    const out = { purged: [] as string[], skipped: [] as string[] };
+    const out = { purged: [] as string[], skipped: [] as string[], failed: null as Error | null, left: 0 };
     for (let n = 0; n < boards.length; n += PURGE_CHUNK) {
-      const r = await request<{ purged: string[]; skipped: string[] }>("POST", "/api/boards/trash/purge", { boards: boards.slice(n, n + PURGE_CHUNK) });
-      out.purged.push(...r.purged);
-      out.skipped.push(...r.skipped);
+      try {
+        const r = await request<{ purged: string[]; skipped: string[] }>("POST", "/api/boards/trash/purge", { boards: boards.slice(n, n + PURGE_CHUNK) });
+        out.purged.push(...r.purged);
+        out.skipped.push(...r.skipped);
+      } catch (e) {
+        out.failed = e as Error; // what was deleted so far stays deleted: report it
+        out.left = boards.length - n;
+        break;
+      }
     }
     return out;
   },

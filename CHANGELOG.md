@@ -22,7 +22,8 @@ migrations (`ppos migrate up`); a backup is taken first.
   deleted for good stay on disk (nothing is removed by time; a "Free up space" action is B-093). A restored board whose name was taken gets " (restored)", " (restored 2)", and so on. A board deleted in another window
   can be brought back from the "This board was deleted" screen, which also carries on by itself when the board is restored
   elsewhere (and stops waiting if the board is deleted for good); what was typed here, even in an open text box and even if the browser
-  cannot store a copy, is saved into it once, and only if the board could be read again. Empty trash is sent in chunks.
+  cannot store a copy, is saved into it once, and only if the board could be read again. Empty trash is sent in chunks. If a later chunk fails you are told how many were deleted and how many are left. Leaving a locked board with
+  unsaved changes asks first.
   The Boards list refreshes every few seconds and when the window gets focus. Migration `0040_board_trash` (the down step is
   refused while the trash is not empty). Backups and `ppos export` include the trash.
 - Text is measured in the font it is drawn in (the page's own, including Settings choices and web fonts, measured again when a
