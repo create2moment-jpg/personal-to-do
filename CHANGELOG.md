@@ -68,6 +68,19 @@ migrations (`ppos migrate up`); a backup is taken first.
 - The search index no longer holds up saving while it reads your data, no longer stores a note that was locked while the
   model was working on it, and is brought up to date after a restore.
 
+### Fixed: copies of a locked note stay locked, and nothing readable is left behind
+
+- **A copy of a locked note is locked too**: "Keep mine as a copy", "Save as new note", text kept when you leave a note,
+  and text restored from an earlier session. It is encrypted from the start, so it never reaches the database, history,
+  search or links as plain text. If the lock is closed, the text waits and you are told; it is saved once you unlock.
+- A restored entry is removed once it is really saved, even after failed tries, so no extra copy appears later.
+- Locking a note first puts back what a closed tab left. If that cannot be done, the note is not locked and you are told
+  why, with a way to discard the kept copy.
+- Unlocking deals with old kept text of all locked notes. Dismissing the notice says the text stays in this browser and
+  offers to discard it. Assistant answers are cleared when something is locked or the lock closes, and other windows stop
+  keeping readable copies at once.
+- A save is no longer called a conflict when the stored text is already what you typed.
+
 ### Added: boards keep what you delete, and text always fits (B-051, B-052)
 
 - **Text on stickies and shapes is never cut off silently.** It shrinks from the chosen size (S/M/L) down to a readable

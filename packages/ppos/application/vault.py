@@ -21,6 +21,7 @@ import re
 import zipfile
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
+from typing import Any
 from urllib.parse import unquote
 
 from ppos.application.notes import NoteService
@@ -755,7 +756,7 @@ class VaultService:
             self._notes.update(current.id, changes, force_snapshot=True)
             by_id[current.id] = self._notes.get(current.id)
             return
-        fields: dict[str, object] = {"kind": e.kind, "tags": e.tags}
+        fields: dict[str, Any] = {"kind": e.kind, "tags": e.tags}
         if e.note_date and (
             e.kind != NoteKind.JOURNAL or self._notes.journal_for(e.note_date) is None
         ):

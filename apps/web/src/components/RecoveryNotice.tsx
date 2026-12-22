@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { api, ApiError } from "../lib/api";
+import { createNoteCopy } from "../lib/lockedCopy";
 import { OUTBOX_DONE_EVENT } from "../lib/noteSaver";
 import { discardWaiting, dismissWaiting, waitingOutboxes, type WaitingText } from "../lib/outboxScan";
 import { copyKey, requestRecovery } from "../lib/recoveryCopy";
@@ -138,7 +139,7 @@ export function RecoveryNotice() {
         made =
           w.kind === "page"
             ? await api.createNode({ book_id: bookId!, kind: "page", title, copy_label: "recovered", body, client_key })
-            : await api.createNote({ title, copy_label: "recovered", body, client_key });
+            : await createNoteCopy(w.id, { title, copy_label: "recovered", body, client_key }, { ask: true });
         discardWaiting({ keys: w.entries.filter((e) => e.body === body).map((e) => e.key) }); // only now that this text is stored
       }
       discardWaiting({ keys: w.entries.filter((e) => e.body === undefined).map((e) => e.key) }); // a title only
@@ -155,6 +156,8 @@ export function RecoveryNotice() {
   const dismiss = (w: Item) => {
     dismissWaiting(w);
     drop(w);
+    // hiding the notice does not remove the text: say so, and offer to
+    toast("Hidden, but the text stays readable in this browser", { duration: 15_000, action: { label: "Discard", onClick: () => discardWaiting({ keys: w.keys }) } });
   };
   return (
     <section className="recovery-notice" role="region" aria-label="Unsaved text from an earlier session">

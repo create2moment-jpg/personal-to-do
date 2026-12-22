@@ -37,6 +37,8 @@ export interface SaverDeps<N extends { rev: number }> {
   send: (changes: Changes, opts: SendOptions) => Promise<N>;
   /** A save went through: put the stored note into the cache. */
   onSaved: (note: N) => void;
+  /** What the server holds now, asked after a refused save. */
+  stored?: () => Promise<{ rev: number; body: string }>;
   debounceMs?: number;
   /** Delays between automatic retries (the last one repeats). */
   backoffMs?: number[];
@@ -94,6 +96,11 @@ export class NoteSaver<N extends { rev: number }> {
   };
   get listenerCount() {
     return this.listeners.size;
+  }
+  private savedHooks: (() => void)[] = [];
+  /** Called once, when everything typed so far has really been saved (not when it is dropped). Not counted as a listener. */
+  whenSaved(fn: () => void) {
+    this.savedHooks.push(fn);
   }
   private set(state: SaveState, message = "") {
     if (this.state === state && this.message === message) return;
@@ -253,6 +260,24 @@ export class NoteSaver<N extends { rev: number }> {
     return next;
   }
 
+  /** A refused save whose text is what the server holds anyway (another tab or a retry stored it) is no conflict. */
+  private async alreadyStored(): Promise<boolean> {
+    const { body, ...rest } = this.pending;
+    if (!this.deps.stored || body === undefined || Object.keys(rest).length) return false;
+    try {
+      const now = await this.deps.stored();
+      if (this.pending.body !== body || now.body !== body) return false;
+      this.pending = {};
+      this.rev = now.rev;
+      this.known = body;
+      this.failures = 0;
+      this.retrying = false;
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   private async attempt(snapshot: boolean, unloading: boolean): Promise<boolean> {
     if (this.state === "conflict" && !this.overwrite) return false;
     const changes = this.pending;
@@ -261,6 +286,7 @@ export class NoteSaver<N extends { rev: number }> {
     if (!snapshot && bare) return true;
     const reason = snapshot ? this.snapReason : undefined;
     if (snapshot) this.snapReason = undefined;
+    let succeeded = false;
     this.inflight++;
     this.sending = changes.body;
     this.sendingChanges = changes;
@@ -284,6 +310,7 @@ export class NoteSaver<N extends { rev: number }> {
       this.deps.onSaved(note);
       this.sendingChanges = {};
       this.set(this.hasPending ? "dirty" : "saved");
+      succeeded = true;
       if (!this.hasPending) clearOutbox(this.noteId);
       if (this.hasPending && !this.debounce) this.debounce = setTimeout(() => void this.run(), this.deps.debounceMs ?? 700);
       return true;
@@ -293,6 +320,12 @@ export class NoteSaver<N extends { rev: number }> {
       this.mirror();
       const why = describeSaveError(e, this.noteId.startsWith("book:") ? "page" : "note");
       this.failures++;
+      if (why.conflict && (await this.alreadyStored())) {
+        this.set(this.hasPending ? "dirty" : "saved");
+        succeeded = true;
+        if (!this.hasPending) clearOutbox(this.noteId);
+        return true;
+      }
       if (why.conflict) this.set("conflict", why.message);
       else if (why.deleted) this.set("deleted", why.message);
       else {
@@ -308,6 +341,7 @@ export class NoteSaver<N extends { rev: number }> {
     } finally {
       this.inflight--;
       if (!this.inflight) this.sending = undefined;
+      if (succeeded && this.idle) this.savedHooks.splice(0).forEach((f) => f());
     }
   }
 }
@@ -436,8 +470,12 @@ const keyOf = (id: string, owner: string) => `${OUTBOX}${id}.${owner}`;
 /** Locked notes: their text is never written to browser storage (older entries stay until the text is saved). */
 const secretNotes = new Set<string>();
 export function setSecretNote(id: string, locked: boolean) {
-  if (locked) secretNotes.add(id);
-  else secretNotes.delete(id);
+  if (locked) {
+    // first learnt of the lock while holding unsaved text: the readable copy of it goes (the saver still has it)
+    const saver = secretNotes.has(id) ? undefined : registry.get(id);
+    secretNotes.add(id);
+    if (saver && (saver.hasPending || saver.saving)) clearOutbox(id);
+  } else secretNotes.delete(id);
 }
 export const isSecretNote = (id: string) => secretNotes.has(id);
 export function writeOutbox(id: string, entry: OutboxEntry) {
@@ -460,6 +498,7 @@ export function readOutbox(id: string): OutboxEntry | null {
 /** Remove this tab's entry for the note. Never another tab's. */
 export function clearOutbox(id: string) {
   try {
+    if (inRecovery.has(keyOf(id, tabId()))) return; // a locked note's old entry, kept under this key until its text is safe
     store()?.removeItem(keyOf(id, tabId()));
   } catch {
     /* nothing to do */
@@ -531,7 +570,7 @@ export function claimOutboxes(id: string, opts: { ownIsLeftover: boolean }): Rec
     }
     let at = key;
     let who = owner;
-    if (owner === me) {
+    if (owner === me && !secretNotes.has(id)) {
       // an earlier load of this tab: move it out of the slot this page's saver writes to, so new typing cannot overwrite it
       who = `${me}~${randomId()}`;
       at = keyOf(id, who);

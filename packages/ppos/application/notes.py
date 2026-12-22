@@ -6,6 +6,7 @@ import hashlib
 import re
 import threading
 from collections.abc import Mapping
+from dataclasses import replace
 from datetime import date, timedelta
 from typing import Any, Protocol
 
@@ -169,9 +170,15 @@ class NoteService:
         with self._uow.read() as uow:
             return [{"tag": t, "count": n} for t, n in uow.notes.tag_counts()]
 
-    def create(self, title: str = "", body: str = "", **fields: Any) -> Note:
+    def create(
+        self, title: str = "", body: str = "", *, locked: bool = False, **fields: Any
+    ) -> Note:
+        """``locked``: the note is encrypted from the start (a copy of a locked note), so its text
+        never reaches the database, history, search index or link index unsealed."""
+        if locked:
+            self._lock_service().key()  # must be set up and open, before anything is written
         with self._uow() as uow:
-            note = self.create_in(uow, title, body, **fields)
+            note = self.create_in(uow, title, body, locked=locked, **fields)
             uow.commit()
             return note
 
@@ -183,6 +190,7 @@ class NoteService:
         *,
         note_id: str | None = None,
         private: bool = False,
+        locked: bool = False,
         **fields: Any,
     ) -> Note:
         """``create`` as one step of a larger transaction: the caller commits. ``private``: the
@@ -195,16 +203,21 @@ class NoteService:
             raise NotFoundError("project", fields["project_id"])
         note = Note(
             id=note_id or new_id(),
-            title=title or _title_from_body(body),
+            title=title or ("Untitled" if locked else _title_from_body(body)),
             body=body,
             created_at=now,
             updated_at=now,
             last_snapshot_at=now,
             **fields,
         )
-        uow.notes.add(note)
-        uow.notes.add_version(_snapshot(note, now, "created"))
-        _index_links(uow, note)
+        if locked:
+            uow.notes.add(replace(note, body=""))  # the row never holds the plain text
+            self._save_locked(uow, note, now, "created")
+            note.locked = True
+        else:
+            uow.notes.add(note)
+            uow.notes.add_version(_snapshot(note, now, "created"))
+            _index_links(uow, note)
         details = {} if private else {"title": note.title}
         uow.audit.record("note", note.id, "create", details=details)
         return note
@@ -216,6 +229,7 @@ class NoteService:
         body: str = "",
         *,
         client_key: str | None = None,
+        locked: bool = False,
         **fields: Any,
     ) -> Note:
         """A copy titled "Title (label)", "Title (label 2)"…: the first one no other note has.
@@ -238,7 +252,7 @@ class NoteService:
             name, n = fit_title(base, f" ({label})"), 2
             while title_key(name) in taken:
                 name, n = fit_title(base, f" ({label} {n})"), n + 1
-            made = self.create(name, body, **fields)
+            made = self.create(name, body, locked=locked, **fields)
             self._recent.remember(client_key, made.id)
             return made
 
@@ -391,10 +405,10 @@ class NoteService:
 
     def trashed(
         self, limit: int = 50, offset: int = 0, ids: list[str] | None = None
-    ) -> list[dict[str, str]]:
+    ) -> list[dict[str, Any]]:
         with self._uow.read() as uow:
             rows = uow.notes.trashed(limit, offset, ids)
-            return [{"id": i, "title": t, "deleted_at": d} for i, t, d in rows]
+            return [{"id": i, "title": t, "deleted_at": d, "locked": k} for i, t, d, k in rows]
 
     def trash_count(self) -> int:
         with self._uow.read() as uow:

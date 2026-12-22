@@ -172,3 +172,34 @@ def test_downgrade_refused_while_something_is_locked(
             downgrade(conn, mig, steps)
     finally:
         conn.close()
+
+
+def test_a_note_created_locked_is_never_stored_unsealed(container: Container) -> None:
+    notes, locks = container.notes, container.locks
+    with pytest.raises(LockedError):
+        notes.create(title="Copy", body="SECRETX", locked=True)
+    locks.setup(PW)
+    locks.lock()
+    with pytest.raises(LockedError):
+        notes.create(title="Copy", body="SECRETX", locked=True)
+    locks.unlock(password=PW)
+    n = notes.create(title="", body="SECRETX #tagx [[Plan]]", locked=True)
+    copy = notes.create_copy("Copy", "my copy", "SECRETY", locked=True)
+    assert n.locked and n.title == "Untitled" and "SECRETX" in notes.get(n.id).body
+    for table in ("notes", "note_versions", "search_index", "audit_log"):
+        rows = _raw(container, f"SELECT * FROM {table}")
+        assert "SECRET" not in str(rows) and "tagx" not in str(rows)
+    assert "SECRETY" in notes.get(copy.id).body
+    assert not container.search("SECRETX")
+
+
+def test_the_note_trash_says_which_notes_were_locked(container: Container) -> None:
+    container.locks.setup(PW)
+    n = container.notes.create(title="S", body="x", locked=True)
+    plain = container.notes.create(title="P", body="y")
+    container.notes.delete(n.id)
+    container.notes.delete(plain.id)
+    assert {t["id"]: t["locked"] for t in container.notes.trashed()} == {
+        n.id: True,
+        plain.id: False,
+    }

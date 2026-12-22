@@ -672,16 +672,17 @@ class SqliteNoteRepository:
 
     def trashed(
         self, limit: int = 50, offset: int = 0, ids: list[str] | None = None
-    ) -> list[tuple[str, str, str]]:
+    ) -> list[tuple[str, str, str, bool]]:
         where, args = ("", [])
         if ids is not None:
             where, args = f" WHERE id IN ({','.join('?' * len(ids))})", list(ids)
         rows = self._c.execute(
-            f"SELECT id, title, deleted_at FROM note_trash{where}"
+            "SELECT id, title, deleted_at, coalesce(json_extract(payload, '$.note.locked'), 0)"
+            f" FROM note_trash{where}"
             " ORDER BY deleted_at DESC, id LIMIT ? OFFSET ?",
             (*args, limit, offset),
         )
-        return [(r[0], r[1], r[2]) for r in rows]
+        return [(r[0], r[1], r[2], bool(r[3])) for r in rows]
 
     def trash_count(self) -> int:
         return int(self._c.execute("SELECT count(*) FROM note_trash").fetchone()[0])
