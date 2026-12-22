@@ -66,7 +66,8 @@ def test_create_change_lock_and_open_again(rig: Rig) -> None:
 def test_status_tells_only_what_it_should(rig: Rig, tmp_path: Path, clock: FixedClock) -> None:
     empty = Rig(tmp_path / "none", clock).vault.status()
     assert (empty.exists, empty.unlocked, empty.state) == (False, False, "none")
-    st = rig.vault.status()
+    window = rig.vault.unlock(PASS)
+    st = rig.vault.status(window)
     assert (st.exists, st.unlocked, st.seconds_left, st.work_factor) == (True, True, 300, 18)
     rig.vault.lock()
     st = rig.vault.status()
@@ -86,8 +87,7 @@ def test_an_existing_vault_is_never_replaced_by_a_new_one(rig: Rig) -> None:
         add(rig.vault, "e1")
     with pytest.raises(v.VaultFileError, match="previous version"):
         rig.vault.unlock(PASS)
-    rig.vault.open_version(rig.vault.versions()[0].name)
-    rig.vault.unlock(PASS)
+    rig.vault.unlock(PASS, rig.vault.versions()[0].name)
 
 
 # ------------------------------------------------------------------- passphrase
@@ -158,8 +158,7 @@ def test_idle_lock_counts_use_but_not_status(rig: Rig) -> None:
     assert not rig.vault.status().unlocked
     with pytest.raises(LockedError):
         rig.vault.entries()
-    rig.vault.unlock(PASS)
-    assert rig.vault.status().idle_minutes == 1
+    assert rig.vault.status(rig.vault.unlock(PASS)).idle_minutes == 1
     with pytest.raises(ValidationError):
         rig.vault.set_idle_minutes(7)
 
@@ -287,8 +286,7 @@ def test_an_older_file_put_in_place_is_never_built_upon_silently(rig: Rig) -> No
     rig.vault.unlock(PASS)
     assert rig.titles() == ["first"]
     names = [x.name for x in rig.vault.versions() if (rig.kept / x.name).read_bytes() == newest]
-    rig.vault.open_version(names[0])
-    rig.vault.unlock(PASS)
+    rig.vault.unlock(PASS, names[0], rig.vault.unlock(PASS))
     assert rig.titles() == ["first", "second"]
 
 
@@ -352,8 +350,7 @@ def test_a_crash_leaves_a_complete_old_file(
     after.unlock(PASS)
     assert [e.title for e in after.entries()] == ["first"]
     if step != STEPS[0]:  # the change that was never confirmed can still be found
-        after.open_version(after.versions()[0].name)
-        after.unlock(PASS)
+        after.unlock(PASS, after.versions()[0].name, after.unlock(PASS))
         assert len(after.entries()) == 2
     after.add("e3", v.EntryKind.NOTE, v.Content(title="third", notes="n"))
     assert not list((rig.root / "vault").rglob(".tmp-*"))  # tidied by the next save
@@ -424,10 +421,10 @@ def test_every_state_is_kept_and_damage_is_seen_without_the_passphrase(rig: Rig)
     hurt.write_bytes(hurt.read_bytes()[:-1])
     assert [x.intact for x in rig.vault.versions()] == [True, True, False, True, True, True]
     with pytest.raises(v.VaultFileError, match="damaged"):
-        rig.vault.open_version(versions[2].name)
+        rig.vault.unlock(PASS, versions[2].name, rig.vault.unlock(PASS))
     for name in ("../vault.age", "vault.age", "/etc/hostname", ""):
         with pytest.raises(NotFoundError):
-            rig.vault.open_version(name)
+            rig.vault.unlock(PASS, name, rig.vault.unlock(PASS))
 
 
 def test_a_damaged_file_is_kept_aside_and_the_way_back_works(rig: Rig) -> None:
@@ -440,8 +437,7 @@ def test_a_damaged_file_is_kept_aside_and_the_way_back_works(rig: Rig) -> None:
         with pytest.raises(v.WrongPassphraseError, match="previous version"):
             rig.vault.unlock(PASS)
         assert rig.file.read_bytes() == hurt  # not touched
-    rig.vault.open_version(next(x.name for x in rig.vault.versions()))
-    rig.vault.unlock(PASS)
+    rig.vault.unlock(PASS, next(x.name for x in rig.vault.versions() if x.saved_here))
     assert rig.titles() == ["first"]
     aside = [x for x in rig.vault.versions() if not x.saved_here]
     assert len(aside) == 1 and (rig.kept / aside[0].name).read_bytes() == hurt

@@ -8,11 +8,13 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ### Added: core of the password vault, not usable yet (B-076)
 
-- Design in `docs/specs/vault.md`; there is no screen and no API until it has been reviewed. The core keeps logins, keys and
+- Design in `docs/specs/vault.md`; there is no screen yet. The core keeps logins, keys and
   notes in one file in the open age format with its own passphrase (names and addresses encrypted too), with atomic saves,
   every previous version kept, revisions for two windows, an idle lock, slowed-down guessing, and a generator for
   passwords and word passphrases.
 - The new folder `vault/` in the data folder is part of every backup, always encrypted.
+- API `/api/secrets-vault`: only for the app's own page in a paired browser on this computer, with a session for each window that ends
+  with every lock. Scripts with the API token, network binds and development settings are refused. The rules are section 7 of the design.
 - Reviewed independently and corrected: restoring an app backup keeps the live vault, every save is opened again before it counts,
   a new passphrase needs full strength, easy passphrases and links are refused, suspending locks, no core dumps.
 - New dependency: `pyrage` (MIT). Run the installer or `pip install --require-hashes -r requirements-dev.lock` after updating.

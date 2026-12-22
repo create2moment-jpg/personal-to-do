@@ -261,6 +261,16 @@ def build_container(
     if ai.embedding_model:
         assistant.start_index()  # keep search by meaning fresh in the background
 
+    def note_vault(word: str) -> None:
+        """Only that something happened: no name, id or count. The vault file is written already,
+        so a busy database must not turn that into an error."""
+        try:
+            with uow() as work:
+                work.audit.record("secrets_vault", "", word)
+                work.commit()
+        except Exception:
+            log.warning("the audit log missed a vault entry")
+
     return Container(
         settings=settings,
         clock=clock,
@@ -302,6 +312,7 @@ def build_container(
             AgeCipher(settings.local_data_dir / "config" / "vault_cost"),
             clock,
             protect=protect_memory,
+            note=note_vault,
         ),
         scratch=scratch,
         vault=VaultService(notes),

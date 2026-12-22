@@ -219,19 +219,24 @@ class VaultStore:
                 raise VaultFileError(problem)
             return _digest(blob)
 
-    def restore(self, name: str) -> None:
-        """Make a previous version the current file. What it replaces is kept as well."""
+    def read_version(self, name: str) -> VaultFile:
         if not _VERSION.fullmatch(name):
             raise VaultNotFoundError("version")
+        self._check_folders()
+        blob = self._read(self._versions / name)
+        if blob is None:
+            raise VaultNotFoundError("version")
+        digest = _digest(blob)
+        if f"-{digest}." not in name:
+            raise VaultFileError("this version is damaged: choose another one")
+        return VaultFile(blob, digest)
+
+    def restore(self, name: str) -> None:
+        """Make a previous version the current file. What it replaces is kept as well."""
         with self.exclusive():
-            blob = self._read(self._versions / name)
-            if blob is None:
-                raise VaultNotFoundError("version")
-            if f"-{_digest(blob)}." not in name:
-                raise VaultFileError("this version is damaged: choose another one")
-            current = self.read()
+            version, current = self.read_version(name), self.read()
             outside = name.endswith(".outside.age")
-            self._write(blob, current.digest if current else None, outside=outside)
+            self._write(version.blob, current.digest if current else None, outside=outside)
 
     def _keep(self, blob: bytes, *, outside: bool) -> None:
         digest = _digest(blob)

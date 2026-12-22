@@ -55,6 +55,7 @@ from ppos_api.routes import (
     planning,
     reviews,
     scratch,
+    secrets_vault,
     skills,
     sprints,
     tasks,
@@ -112,6 +113,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     app = FastAPI(title="Personal Productivity & AI OS", version=__version__)
     app.state.container = container
     app.state.api_token = load_or_create_token(settings)
+    secrets_vault.install(app, settings)  # first, so it runs last: after the guard below
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.trusted_origins,
@@ -122,6 +124,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     app.add_middleware(_StaticGZip)
     maintenance = Maintenance(settings.local_data_dir)
     app.state.maintenance = maintenance
+    app.state.container.secrets_vault.from_the_timer = maintenance.write_later
 
     @app.middleware("http")
     async def _maintenance(
@@ -184,6 +187,8 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             )  # fmt: skip
         return response
 
+    app.add_middleware(secrets_vault.NoStore)  # outermost: also on what the guard refuses
+
     @app.get("/healthz", include_in_schema=False)
     def healthz() -> dict[str, str]:
         """Liveness for container health checks: no token, no details."""
@@ -236,6 +241,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     app.include_router(sprints.router)
     app.include_router(book.router)
     app.include_router(scratch.router)
+    app.include_router(secrets_vault.router)
     app.include_router(documents.router)
     app.include_router(career.router)
     app.include_router(ai.router)

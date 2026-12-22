@@ -16,7 +16,13 @@ from datetime import datetime
 from enum import Enum
 from typing import Any, TypeVar
 
-from ppos.shared.errors import ConflictError, NotFoundError, PposError, ValidationError
+from ppos.shared.errors import (
+    ConflictError,
+    NotFoundError,
+    PposError,
+    TooManyAttemptsError,
+    ValidationError,
+)
 
 FORMAT = "ppos-vault"
 VERSION = 1
@@ -53,6 +59,13 @@ class VaultConflictError(ConflictError):
         super().__init__("this entry was changed in another window")
         self.entry_id = entry_id
         self.revision = revision  # the current one
+
+
+class VaultBusyError(TooManyAttemptsError):
+    """Another slow call (an unlock or a save) is running: the same call works in a moment."""
+
+    def __init__(self) -> None:
+        super().__init__("the vault is busy: try again in a moment")
 
 
 class VaultNotFoundError(NotFoundError):

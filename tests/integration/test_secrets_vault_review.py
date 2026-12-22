@@ -85,8 +85,7 @@ def test_h1_a_vault_from_another_computer_joins_the_versions(
     assert [e.title for e in vault.entries()] == ["mine"]
     theirs = other.file.read_bytes()
     name = next(x.name for x in vault.versions() if (rig.kept / x.name).read_bytes() == theirs)
-    vault.open_version(name)
-    vault.unlock(OTHER)
+    vault.unlock(OTHER, name, vault.unlock(PASS))
     assert [e.title for e in vault.entries()] == ["theirs"]
 
 
@@ -193,12 +192,12 @@ def test_m2_lock_during_a_passphrase_change_or_create(tmp_path: Path, clock: Fix
     cipher = Cipher()
     vault = SecretsVaultService(VaultStore(tmp_path), cipher, clock, watch=False)
     cipher.during = vault.lock
-    assert vault.create(PASS) is False  # made, now locked
+    assert vault.create(PASS) is None  # made, now locked
     cipher.during = None
     vault.unlock(PASS)
-    assert vault.change_passphrase(PASS, OTHER) is True
+    assert vault.change_passphrase(PASS, OTHER) is not None
     cipher.during = vault.lock
-    assert vault.change_passphrase(OTHER, PASS) is False  # changed, now locked
+    assert vault.change_passphrase(OTHER, PASS) is None  # changed, now locked
     cipher.during = None
     assert not vault.status().unlocked
     vault.unlock(PASS)
@@ -426,7 +425,7 @@ def test_l3_an_unreadable_version_is_listed_and_stops_nothing(rig: Rig) -> None:
     bad = [x for x in rig.vault.versions() if not x.readable]
     assert [x.name for x in bad] == [link.name] and not bad[0].intact
     with pytest.raises(v.VaultFileError):
-        rig.vault.open_version(link.name)
+        rig.vault.unlock(PASS, link.name, rig.vault.unlock(PASS))
 
 
 @posix_only

@@ -1,6 +1,6 @@
 # Vault for passwords and keys
 
-Status: design accepted and core reviewed independently (2026-12-22); its findings are fixed in the core. No screen exists yet.
+Status: design accepted and core reviewed independently (2026-12-22); its findings are fixed in the core. The API is built and waits for its review. No screen exists yet.
 Backlog: B-076 (this), B-077 (Git sync, recovery sheet), B-078 (one-time codes, import). In code it is called
 `secrets_vault`; `Container.vault` is the Markdown vault and is something else.
 
@@ -141,7 +141,7 @@ is never answered by creating an empty vault: the state is then `versions_only`.
 While unlocked the server holds the passphrase and the decrypted entries. Each save needs the passphrase, because an age
 passphrase file has no other key.
 
-- **Built:** no secret in any `repr`, error or log; the vault code writes no log. The child gets the passphrase through a
+- **Built:** no secret in any `repr`, error or log; the vault code logs only the kind of an unexpected error. The child gets the passphrase through a
   pipe (never arguments, environment or a file) and ends after one operation, at most 60 seconds per try.
 - **Built:** before a passphrase is used, the server and the child switch off core dumps and set `PR_SET_DUMPABLE` to 0, so other programs of the same user
   cannot attach to them or read their memory through `/proc` (root still can). When memory runs out, Linux ends the child first (`oom_score_adj` 1000).
@@ -150,30 +150,67 @@ passphrase file has no other key.
 - The browser is the same: an answer that was shown may stay in its memory. Values are kept in component state only, dropped on
   hide, lock and leaving the page. Never in the query cache, `localStorage`, `sessionStorage`, IndexedDB, the URL or the service worker cache.
 
-## 7. API (next step)
+## 7. API
 
-Prefix `/api/secrets-vault`. Every answer: `Cache-Control: no-store`. Values only in bodies, never in a URL.
+**Built** (`apps/api/ppos_api/routes/secrets_vault.py`), prefix `/api/secrets-vault`. Ids, version names and values travel in bodies only.
 
 | Call | Sends to the browser |
 |---|---|
-| `GET /status` | exists, unlocked, seconds left, idle minutes. Does not count as use |
-| `POST /create`, `/unlock`, `/lock`, `/passphrase` | status |
-| `GET /entries` | id, kind, title, user name, web address, dates, revision, whether a secret exists. **No secret values** |
-| `GET /entries/{id}` | the same plus custom field names, values of fields not marked hidden, and the dates of old values |
-| `POST /entries/{id}/reveal` | **one** value: the secret, the note text or one field, current or from history |
-| `POST /entries`, `PATCH /entries/{id}` | the entry without values |
-| `POST /entries/{id}/delete`, `/restore`, `/delete-forever` | the entry without values, or nothing |
-| `POST /generate` | one generated value |
-| `GET /versions`, `POST /versions/{name}/open` | time, size, intact |
+| `GET /status` | state (`none`, `locked`, `unlocked`, `versions_only`), `weak`, whether **this** window unlocked it and, only then, seconds left, idle minutes and revision. The versions when the file is missing or was not saved here |
+| `POST /create`, `/unlock`, `/passphrase` | status and the session token of this window (null: done, but locked in the meantime). `/create` with `suggest` only proposes random words. `/unlock` with `version` opens a previous version and makes it the current file |
+| `POST /lock`, `/idle` | status |
+| `GET /entries`, `/entries/deleted` | id, kind, title, user name, web address, dates, revision, whether a secret and a note exist |
+| `POST /entries/read` | the same, custom fields (value null when hidden) and the dates of old values |
+| `POST /entries/reveal` | **one** value: `secret`, `notes` or `field:<id>`, current or of an old revision |
+| `POST /entries/create`, `/update`, `/delete`, `/restore` | the entry as in `read` |
+| `POST /entries/delete-forever` | only that it is done |
+| `POST /generate` | one generated value and its bits |
+| `GET /versions` | name, number, time, size, intact, readable, current; the total size |
 
-- **CSRF and pairing:** the existing checks apply. In addition: refuse the vault on a network bind and with
-  `PPOS_REQUIRE_PAIRING=false`, and refuse the API token of scripts (it lies in a file).
-- **Vault session:** unlocking returns a random token that the window keeps in memory and sends as a header with every vault
-  call. So another paired browser or a stolen cookie cannot read an unlocked vault, and each window unlocks for itself.
-- **Errors never repeat input.** FastAPI's validation answer contains the rejected value: the vault routes need their own
-  handler, and models with `hide_input_in_errors` and `SecretStr`.
-- **Audit log:** only "unlocked", "locked", "changed", without titles, ids or counts.
-- Not in: search, assistant, meaning index, command menu, `ppos export`, Markdown vault, diagnostics report.
+### Binding rules, each with a test in `tests/api/test_secrets_vault_api.py`
+
+1. **403 for every route** with the API token, a signed URL, `PPOS_AUTH=false`, `PPOS_REQUIRE_PAIRING=false`, a bind that is not
+   loopback, `PPOS_DEV` or `PPOS_CORS_ORIGINS`. Also for a host name or a caller that is not this computer, and for a request with proxy headers.
+2. **Vault session.** All but `status`, `create` and `unlock` need the header `X-PPOS-Vault`: 256 random bits for each window. The server
+   keeps only hashes in memory and compares all of them in constant time. Missing or wrong: 423. It ends with lock, idle time, suspend, restart and
+   a restore; a new passphrase ends it for the other windows.
+3. **A change without this page's `Origin` is refused** (403), also when the header is missing.
+4. **Nothing that was sent comes back** in an error, a header or the log at any level: no validation details, no exception text, no traceback.
+5. **`Cache-Control: no-store` on every answer**, refusals and failures too.
+6. **No id, version name or value in a URL.**
+7. **Lists and entries never hold a secret, a note text or a hidden value**, also not from history.
+8. **`status` does not extend the idle time.**
+9. **Audit log:** exactly the words "unlocked", "locked" (also when the time was up) and "changed", without id, title or count. A wrong passphrase is not
+   recorded. If the database is busy, the entry is missing; the vault call still succeeds.
+10. **Slow calls run off the event loop.** A second slow call at the same time gets 429 `VaultBusyError` at once and is never queued; the screen
+    repeats it. Too many wrong passphrases is 429 `TooManyAttemptsError`.
+11. **Limits:** a passphrase at most 1,024 characters, a request at most 16 MiB, whatever its stated length.
+12. **409 carries the current revision.** Repeating a create or change after a lost answer changes nothing. (For `/create` of the vault: 409, then
+    unlock. For `/passphrase`: "wrong passphrase", then unlock with the new one.)
+13. **`vault.age` missing, versions present:** `status` says `versions_only`, `create` gets 409.
+14. **An old passphrase alone cannot put an old state in place:** while the current file is one of ours, `/unlock` with `version` needs an open window.
+15. **After a full session** the database, search, export, backup, audit log and server log contain no trace of an entry or passphrase. No other module
+    of the app refers to the vault, so search, assistant, command menu, Markdown export and diagnostics cannot reach it.
+
+### Binding for the screens (not built; a test for each)
+
+- Values never in `localStorage`, `sessionStorage`, IndexedDB, the query cache, the URL, the page title or the service worker cache. The session token
+  is kept in memory only.
+- A lock in one window, or a 423, blanks every window at once.
+- A failed save keeps what was typed, says so, and offers to try again. After a 409 both versions are shown.
+- Entries are plain text: no Markdown, no HTML, no automatic links or previews. A web address opens only on a click, only `http` and `https`, without a referrer.
+- One value is shown at a time, hidden again on lock and on leaving. Copy works without showing it.
+- Passphrase and value fields are marked so that password managers and spell checkers leave them alone.
+- The generated words are offered first. "If you forget it, everything is lost" is a box to tick.
+- `weak`: "saved with less protection than usual; the next save tries again". `VaultBusyError`: wait and repeat, not an error message.
+
+### Binding for the Git sync (B-077, not built; a test for each)
+
+- Off until the user sets it up; the vault works fully without Git.
+- **Only `vault.age` is ever committed**, in a repository of its own; anything else in it stops the sync.
+- Before a commit: the header is one age passphrase recipient and the cost is at least 2^18. A weak file waits for the next save.
+- A pulled file is treated as "changed outside" (section 5): never merged, never adopted silently, never unlocked by itself.
+- The commit message and author hold no titles, counts or private name. The user is told that the remote keeps every version for ever.
 
 ## 8. Clipboard on Linux
 
