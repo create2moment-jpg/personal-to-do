@@ -105,7 +105,7 @@ class Task:
     sprint_id: str | None = None
     commitment: str | None = None  # committed | stretch (only with sprint_id)
     goal_id: str | None = None
-    deleted_at: datetime | None = None  # in the trash since (restorable for 30 days)
+    deleted_at: datetime | None = None  # in the trash since (kept until the trash is emptied)
     timebox_start: str | None = None  # "HH:MM" local start on scheduled_date (timeboxing)
     # The occurrence date the repeat rule itself produced. Moving or re-planning the task never
     # changes it, so the next occurrence keeps the rule's cadence and (bi)weekly phase.

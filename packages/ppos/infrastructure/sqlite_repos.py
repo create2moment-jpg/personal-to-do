@@ -150,6 +150,19 @@ class SqliteTaskRepository:
     def delete(self, task_id: str) -> None:
         self._c.execute("DELETE FROM tasks WHERE id = ?", (task_id,))
 
+    def purge_ids(self, ids: list[str]) -> None:
+        """Delete exactly these tasks. Deleting a parent takes its subtasks along in the database,
+        so a subtask that is not named here is made a task of its own first."""
+        named = set(ids)
+        for tid in ids:
+            for (child,) in self._c.execute(
+                "SELECT id FROM tasks WHERE parent_id = ?", (tid,)
+            ).fetchall():
+                if child not in named:
+                    self._c.execute("UPDATE tasks SET parent_id = NULL WHERE id = ?", (child,))
+        for tid in ids:
+            self.delete(tid)
+
     @staticmethod
     def _where(query: TaskQuery) -> tuple[str, list[Any]]:
         where: list[str] = []
@@ -242,6 +255,37 @@ class SqliteTaskRepository:
     def count(self, query: TaskQuery) -> int:
         clause, args = self._where(query)
         return int(self._c.execute(f"SELECT count(*) FROM tasks {clause}", args).fetchone()[0])
+
+    # The trash lists the items you deleted (a subtask that went with its parent is not listed
+    # apart), newest first, one page at a time.
+    _TRASH_ROOT = (
+        "deleted_at IS NOT NULL AND (parent_id IS NULL OR parent_id NOT IN"
+        " (SELECT id FROM tasks WHERE deleted_at IS NOT NULL))"
+    )
+
+    def trash_roots(self, limit: int, offset: int) -> list[Task]:
+        rows = self._c.execute(
+            f"SELECT {_TASK_SELECT} FROM tasks WHERE {self._TRASH_ROOT}"
+            " ORDER BY deleted_at DESC, id LIMIT ? OFFSET ?",
+            (limit, offset),
+        ).fetchall()
+        return [_task_from(r) for r in rows]
+
+    def trash_counts(self) -> tuple[int, int]:
+        """(items shown in the trash, every trashed row including subtasks)."""
+        roots = self._c.execute(f"SELECT count(*) FROM tasks WHERE {self._TRASH_ROOT}").fetchone()
+        total = self._c.execute(
+            "SELECT count(*) FROM tasks WHERE deleted_at IS NOT NULL"
+        ).fetchone()
+        return int(roots[0]), int(total[0])
+
+    def trashed_stamps(self) -> list[tuple[str, str]]:
+        """Every trashed row as (id, deleted_at), deepest first (no row before the rows below it)."""
+        rows = self._c.execute(
+            "SELECT id, deleted_at FROM tasks WHERE deleted_at IS NOT NULL"
+            " ORDER BY parent_id IS NULL"
+        )
+        return [(r[0], r[1]) for r in rows]
 
     def blocked_ids(self) -> set[str]:
         """Open tasks that wait for at least one unfinished dependency."""
@@ -558,11 +602,24 @@ class SqliteNoteRepository:
         self._c.execute("DELETE FROM notes WHERE id = ?", (note_id,))
         return True
 
-    def trashed(self) -> list[tuple[str, str, str]]:
+    def trashed(
+        self, limit: int = 50, offset: int = 0, ids: list[str] | None = None
+    ) -> list[tuple[str, str, str]]:
+        where, args = ("", [])
+        if ids is not None:
+            where, args = f" WHERE id IN ({','.join('?' * len(ids))})", list(ids)
         rows = self._c.execute(
-            "SELECT id, title, deleted_at FROM note_trash ORDER BY deleted_at DESC"
+            f"SELECT id, title, deleted_at FROM note_trash{where}"
+            " ORDER BY deleted_at DESC, id LIMIT ? OFFSET ?",
+            (*args, limit, offset),
         )
         return [(r[0], r[1], r[2]) for r in rows]
+
+    def trash_count(self) -> int:
+        return int(self._c.execute("SELECT count(*) FROM note_trash").fetchone()[0])
+
+    def trash_stamps(self) -> list[tuple[str, str]]:
+        return [(r[0], r[1]) for r in self._c.execute("SELECT id, deleted_at FROM note_trash")]
 
     def untrash(self, note_id: str) -> bool:
         """Put a trashed note back under its id (False when it is not in the trash)."""
@@ -583,12 +640,19 @@ class SqliteNoteRepository:
         self._c.execute("DELETE FROM note_trash WHERE id = ?", (note_id,))
         return True
 
-    def purge_trash(self, older_than: datetime | None = None, note_id: str | None = None) -> int:
-        if note_id is not None:
-            return self._c.execute("DELETE FROM note_trash WHERE id = ?", (note_id,)).rowcount
-        return self._c.execute(
-            "DELETE FROM note_trash WHERE deleted_at < ?", (_ts(older_than) if older_than else "",)
-        ).rowcount
+    def purge_trash(self, note_id: str) -> int:
+        """Remove one trashed note for good. Only ever on a request."""
+        return self._c.execute("DELETE FROM note_trash WHERE id = ?", (note_id,)).rowcount
+
+    def purge_ids(self, ids: list[str]) -> int:
+        """Remove these trashed notes for good (the ones an "Empty trash" was cleared for)."""
+        n = 0
+        for i in range(0, len(ids), 500):
+            chunk = ids[i : i + 500]
+            n += self._c.execute(
+                f"DELETE FROM note_trash WHERE id IN ({','.join('?' * len(chunk))})", chunk
+            ).rowcount
+        return n
 
     @staticmethod
     def _where(query: NoteQuery) -> tuple[str, list[Any]]:
@@ -836,9 +900,14 @@ class SqliteAuditLog:
         )  # fmt: skip
 
 
+class ReadOnlyUnitOfWorkError(RuntimeError):
+    """A read unit of work was asked to commit."""
+
+
 class SqliteUnitOfWork:
-    def __init__(self, conn: sqlite3.Connection) -> None:
+    def __init__(self, conn: sqlite3.Connection, *, read_only: bool = False) -> None:
         self.conn = conn
+        self.read_only = read_only
         self.tasks = SqliteTaskRepository(conn)
         self.projects = SqliteProjectRepository(conn)
         self.notes = SqliteNoteRepository(conn)
@@ -868,6 +937,8 @@ class SqliteUnitOfWork:
         self.lock_keys = SqliteLockKeyRepository(conn)
 
     def commit(self) -> None:
+        if self.read_only:
+            raise ReadOnlyUnitOfWorkError("commit() inside a read unit of work")
         if self.conn.in_transaction:
             self.conn.execute("COMMIT")
         # Keep later work in this unit transactional and serialised too.
@@ -901,4 +972,16 @@ class SqliteUnitOfWorkFactory:
             yield uow
         finally:
             uow.rollback()  # anything not explicitly committed is discarded
+            conn.close()
+
+    @contextmanager
+    def read(self) -> Iterator[SqliteUnitOfWork]:
+        conn = connect(self._db_path)
+        uow = SqliteUnitOfWork(conn, read_only=True)
+        try:
+            conn.execute("PRAGMA query_only = ON")
+            conn.execute("BEGIN")
+            yield uow
+        finally:
+            uow.rollback()
             conn.close()

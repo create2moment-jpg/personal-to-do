@@ -472,7 +472,7 @@ function Toc({
   };
   const [ask, setAsk] = useState<BookNode | null>(null);
 
-  /** Delete a chapter or section with everything in it: it goes to the trash (30 days) and Undo brings the whole branch back. */
+  /** Delete a chapter or section with everything in it: it goes to the trash (kept until you empty it) and Undo brings the whole branch back. */
   const removeBranch = async (n: BookNode) => {
     const ids = branchIds(n);
     const label = n.title.trim() || (n.kind === "chapter" ? "Untitled chapter" : "Untitled section");
@@ -563,7 +563,7 @@ function Toc({
                 <button className="btn icon sm ghost" title="Add section here" aria-label={`Add section to ${n.title}`} onClick={(e) => { e.stopPropagation(); void onCreate("section", n.id); }}>
                   <FolderPlus />
                 </button>
-                <button className="btn icon sm ghost danger" title={`Delete this ${n.kind} and its pages (kept for 30 days)`} aria-label={`Delete ${n.kind} ${n.title}`} onClick={(e) => { e.stopPropagation(); setAsk(n); }}>
+                <button className="btn icon sm ghost danger" title={`Delete this ${n.kind} and its pages (kept until you empty the trash)`} aria-label={`Delete ${n.kind} ${n.title}`} onClick={(e) => { e.stopPropagation(); setAsk(n); }}>
                   <FolderX />
                 </button>
               </span>
@@ -592,7 +592,7 @@ function Toc({
         {ask && (() => {
           const ids = branchIds(ask);
           const count = nodes.filter((x) => ids.has(x.id) && x.kind === "page").length;
-          return <p>{count === 0 ? "It has no pages." : `${count} ${count === 1 ? "page goes" : "pages go"} with it.`} Everything is kept in the trash for 30 days, and Undo brings it back right away.</p>;
+          return <p>{count === 0 ? "It has no pages." : `${count} ${count === 1 ? "page goes" : "pages go"} with it.`} Everything is kept in the trash until you empty it, and Undo brings it back right away.</p>;
         })()}
       </ConfirmDialog>
       <div
@@ -907,7 +907,7 @@ function PageEditor({ pageId, nodes, number, total, onChanged, onDeleted }: { pa
       await saver.resume(back.rev);
       toast.success(`Restored “${back.title}”`);
     });
-  /** Delete = move to the trash (30 days): the last typed text is stored first, so the trashed page (and Undo) holds it. */
+  /** Delete = move to the trash (kept until you empty it): the last typed text is stored first, so the trashed page (and Undo) holds it. */
   const removePage = async () => {
     if (working.current) return;
     working.current = true;

@@ -142,6 +142,25 @@ async function streamEvents<E>(path: string, body: unknown, onEvent: (e: E) => v
   if (buf.trim()) onEvent(JSON.parse(buf) as E);
 }
 
+export interface TrashPage<T> {
+  items: T[];
+  total: number;
+  /** The server's time for this list: sent back as `until` when emptying, so nothing deleted later is removed. */
+  snapshot: string;
+}
+/** What an Empty trash did: `skipped` were deleted after the list was made and stay in the trash. */
+export interface EmptyResult {
+  removed: number;
+  skipped: number;
+}
+export interface TrashedNode {
+  id: string;
+  book_id: string;
+  kind: string;
+  title: string;
+  deleted_at: string;
+}
+
 async function request<T>(method: string, path: string, body?: unknown, keepalive = false): Promise<T> {
   if (method !== "GET" && isRestored() && !path.startsWith("/api/backup")) throw new Error(RESTORED_MESSAGE);
   const res = await apiFetch(path, {
@@ -210,6 +229,7 @@ export interface DayRollOverResult {
   undo: RollOverUndoItem[];
 }
 
+export const PURGE_CHUNK = 500;
 export const api = {
   today: (day?: string) => request<Today>("GET", `/api/today${qs({ day })}`),
   updateDay: (day: string, changes: Partial<Pick<DailyPlan, "objective" | "capacity_minutes" | "top_priority_ids" | "capacity_mode">>) =>
@@ -244,9 +264,11 @@ export const api = {
   undoDefaultEstimate: (minutes: number, items: { id: string; stamp: string }[]) => request<{ restored: number }>("POST", "/api/tasks/default-estimate/undo", { minutes, items }),
   deleteTask: (id: string) => request<void>("DELETE", `/api/tasks/${id}`),
   restoreTask: (id: string) => request<Task>("POST", `/api/tasks/${id}/restore`),
-  trash: () => request<Task[]>("GET", "/api/tasks/trash"),
-  purgeTask: (id: string) => request<void>("DELETE", `/api/tasks/trash/${id}`),
-  emptyTrash: () => request<{ removed: number }>("DELETE", "/api/tasks/trash"),
+  /** One page of the trash: `roots` = what you deleted (subtasks go with their parent), `total` = every row, what Empty removes. */
+  trash: (limit = 50) => request<{ items: Task[]; roots: number; total: number; snapshot: string }>("GET", `/api/tasks/trash${qs({ limit })}`),
+  purgeTask: (id: string, deletedAt?: string | null) => request<void>("DELETE", `/api/tasks/trash/${id}${qs({ deleted_at: deletedAt })}`),
+  /** Removes what the list showed: `until` = its `snapshot`, `expect` = its `total`. The server refuses (409, nothing changes) when the trash no longer holds exactly that, and keeps (`skipped`) whatever was deleted after the list. */
+  emptyTrash: (until: string, expect: number) => request<EmptyResult>("DELETE", `/api/tasks/trash${qs({ until, expect })}`),
 
   notes: (params: { kind?: NoteKind; tag?: string; starred?: boolean } = {}) => request<NoteSummary[]>("GET", `/api/notes${qs(params)}`),
   /** One page of notes (starred first, then newest) with how many match in all: the list pages on from `offset`; `q` filters by title on the server. */
@@ -267,11 +289,13 @@ export const api = {
   /** `base_rev` is the revision the edit is based on (a stale one is refused with 409); `snapshot` closes the version window. */
   updateNote: (id: string, changes: Partial<Note> & { snapshot?: boolean; base_rev?: number | null; reason?: string }, keepalive = false) =>
     request<Note>("PATCH", `/api/notes/${id}`, changes, keepalive),
-  /** Moves the note to the trash (30 days). `ifEmpty`: only while it is still empty and untitled. */
+  /** Moves the note to the trash (kept until you empty it). `ifEmpty`: only while it is still empty and untitled. */
   deleteNote: (id: string, ifEmpty = false) => request<void>("DELETE", `/api/notes/${id}${ifEmpty ? "?if_empty=true" : ""}`),
-  deletedNotes: () => request<{ id: string; title: string; deleted_at: string }[]>("GET", "/api/notes/trash"),
+  deletedNotes: (o: { limit?: number; ids?: string[] } = {}) =>
+    request<TrashPage<{ id: string; title: string; deleted_at: string }>>("GET", `/api/notes/trash${qs({ limit: o.limit, ids: o.ids?.join(",") })}`),
   restoreDeletedNote: (id: string) => request<Note>("POST", `/api/notes/trash/${id}/restore`),
-  purgeDeletedNote: (id: string) => request<void>("DELETE", `/api/notes/trash/${id}`),
+  emptyNoteTrash: (until: string, expect: number) => request<EmptyResult>("DELETE", `/api/notes/trash${qs({ until, expect })}`),
+  purgeDeletedNote: (id: string, deletedAt?: string) => request<void>("DELETE", `/api/notes/trash/${id}${qs({ deleted_at: deletedAt })}`),
   /** Store a picture pasted or dropped into a note; the url goes into the note as ![](url). */
   uploadNoteImage: async (file: Blob) => {
     const res = await apiFetch("/api/notes/attachments", { method: "POST", body: file });
@@ -339,9 +363,14 @@ export const api = {
   /** `copy_label`: the server numbers the title ("Title (label)", "Title (label 2)"…), so two copies never share one. `client_key`: a retry of the same copy returns the first one instead of making another. */
   createNode: (data: { book_id: string; kind: NodeKind; title?: string; parent_id?: string | null; body?: string; emoji?: string | null; copy_label?: string; client_key?: string }) =>
     request<Page>("POST", "/api/book-nodes", data),
-  deletedNodes: () => request<{ id: string; book_id: string; kind: string; title: string; deleted_at: string }[]>("GET", "/api/book-trash"),
+  /** One book's deleted pages (`orphaned`: those of books that no longer exist), a page at a time; `ids` looks entries up in any book. */
+  deletedNodes: (o: { bookId?: string; orphaned?: boolean; limit?: number; ids?: string[] }) =>
+    request<TrashPage<TrashedNode>>("GET", `/api/book-trash${qs({ book_id: o.bookId, orphaned: o.orphaned, limit: o.limit, ids: o.ids?.join(",") })}`),
   restoreDeletedNode: (id: string) => request<Page>("POST", `/api/book-trash/${id}/restore`),
-  purgeDeletedNode: (id: string) => request<void>("DELETE", `/api/book-trash/${id}`),
+  /** Empties ONE book's trash (or the orphaned entries); `expect` = the total the list showed. */
+  emptyBookTrash: (o: { bookId?: string; orphaned?: boolean; until: string; expect: number }) =>
+    request<EmptyResult>("DELETE", `/api/book-trash${qs({ book_id: o.bookId, orphaned: o.orphaned, until: o.until, expect: o.expect })}`),
+  purgeDeletedNode: (id: string, deletedAt?: string) => request<void>("DELETE", `/api/book-trash/${id}${qs({ deleted_at: deletedAt })}`),
   node: (id: string) => request<Page>("GET", `/api/book-nodes/${id}`),
   /** Is the page there, in the trash (itself, or inside a deleted chapter: `root_*` is what brings it back) or gone? Always answers 200, so asking again and again leaves no 404 in the console. */
   nodeState: (id: string) =>
@@ -403,7 +432,16 @@ export const api = {
   deletedBoards: () => request<DeletedBoard[]>("GET", "/api/boards/trash"),
   restoreDeletedBoard: (id: string) => request<BoardMeta>("POST", `/api/boards/trash/${id}/restore`),
   /** Delete boards for good, each only if it is still in the trash with the `deleted_at` that was shown. */
-  purgeDeletedBoards: (boards: { id: string; deleted_at: string }[]) => request<{ purged: string[]; skipped: string[] }>("POST", "/api/boards/trash/purge", { boards }),
+  /** Delete boards for good, exactly as shown, in requests of at most PURGE_CHUNK (the server accepts 1000 at a time). */
+  purgeDeletedBoards: async (boards: { id: string; deleted_at: string }[]) => {
+    const out = { purged: [] as string[], skipped: [] as string[] };
+    for (let n = 0; n < boards.length; n += PURGE_CHUNK) {
+      const r = await request<{ purged: string[]; skipped: string[] }>("POST", "/api/boards/trash/purge", { boards: boards.slice(n, n + PURGE_CHUNK) });
+      out.purged.push(...r.purged);
+      out.skipped.push(...r.skipped);
+    }
+    return out;
+  },
   boardChanges: async (id: string, upserts: Record<string, unknown>[], deletes: string[], deleteBases: Record<string, string> = {}) => {
     const res = await apiFetch(`/api/boards/${id}/changes`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ upserts, deletes, delete_bases: deleteBases }) });
     if (res.status === 409) {

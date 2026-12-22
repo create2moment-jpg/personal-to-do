@@ -21,7 +21,7 @@ class SettingsService:
 
     def get(self) -> WorkspaceSettings:
         if self._cache is None:
-            with self._uow() as uow:
+            with self._uow.read() as uow:
                 stored = uow.settings.all()
             self._confirmed = bool(stored.pop(_TZ_MARKER, False))
             self._cache = WorkspaceSettings().merged(stored) if stored else WorkspaceSettings()

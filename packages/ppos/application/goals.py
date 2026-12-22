@@ -159,19 +159,19 @@ class GoalService:
             uow.commit()
 
     def add_task(self, goal_id: str, title: str, estimate_minutes: int | None = None) -> Task:
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             self._require(uow, goal_id)
         return self._tasks.create(title, goal_id=goal_id, estimate_minutes=estimate_minutes)
 
     # -- queries --------------------------------------------------------------
     def tree(self, year: int | None = None) -> GoalTree:
         year = year or self._clock.today().year
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             return GoalTree(year, self._build(uow, uow.goals.find(year)))
 
     def all_nodes(self) -> dict[str, GoalNode]:
         """Every goal with computed progress, by id (for other views, e.g. Career)."""
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             roots = self._build(uow, uow.goals.find())
         out: dict[str, GoalNode] = {}
         stack = list(roots)
@@ -184,7 +184,7 @@ class GoalService:
     def tasks_of(self, goal_id: str) -> list[Task]:
         from ppos.application.ports import TaskQuery
 
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             self._require(uow, goal_id)
             # tasks only, like the progress counts: containers do not count as work to finish
             tasks_only = (TaskKind.TASK,)

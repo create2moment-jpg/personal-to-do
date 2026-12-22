@@ -5,12 +5,14 @@ from __future__ import annotations
 import json
 from collections.abc import Iterator
 from datetime import datetime
+from typing import Any
 
 from fastapi import APIRouter, Query, Response, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from ppos.domain.book import Book, BookNode, NodeKind, PromptVersion
+from ppos.shared.errors import ValidationError
 from ppos_api.deps import ContainerDep
 
 router = APIRouter(tags=["prompt-book"])
@@ -229,9 +231,41 @@ def delete_node(node_id: str, c: ContainerDep) -> Response:
 
 
 @router.get("/api/book-trash")
-def deleted_nodes(c: ContainerDep) -> list[dict[str, str]]:
-    """Pages, sections and chapters deleted in the last 30 days (restorable)."""
-    return c.book.trashed()
+def deleted_nodes(
+    c: ContainerDep,
+    book_id: str | None = Query(default=None),
+    orphaned: bool = Query(default=False, description="entries whose book was deleted"),
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    ids: str | None = Query(default=None, description="only these entries (comma-separated)"),
+) -> dict[str, Any]:
+    """One book's deleted pages, sections and chapters (restorable until you empty the trash),
+    or with ``orphaned`` those of books that no longer exist; one page at a time."""
+    snapshot = c.clock.now().isoformat()
+    if ids is not None:
+        wanted = [i for i in ids.split(",") if i][:200]
+        return {"items": c.book.trashed(ids=wanted), "total": len(wanted), "snapshot": snapshot}
+    if (book_id is None) == (not orphaned):
+        raise ValidationError("pass book_id, or orphaned=true")
+    return {
+        "items": c.book.trashed(book_id, orphaned=orphaned, limit=limit, offset=offset),
+        "total": c.book.trash_count(book_id, orphaned=orphaned),
+        "snapshot": snapshot,
+    }
+
+
+@router.delete("/api/book-trash")
+def empty_book_trash(
+    c: ContainerDep,
+    until: str = Query(description="the list's ``snapshot``: nothing deleted later is removed"),
+    expect: int = Query(description="the list's ``total``"),
+    book_id: str | None = Query(default=None),
+    orphaned: bool = Query(default=False),
+) -> dict[str, int]:
+    """Delete the pages the list of ONE book (or of deleted books, ``orphaned``) showed for good.
+    409, and nothing is removed, when that trash no longer holds exactly ``expect`` entries
+    deleted at or before ``until``; ``skipped`` counts entries deleted after the list was made."""
+    return c.book.empty_trash(book_id, orphaned=orphaned, until=until, expect=expect)
 
 
 @router.post("/api/book-trash/{node_id}/restore", response_model=PageOut)
@@ -240,8 +274,10 @@ def restore_deleted_node(node_id: str, c: ContainerDep) -> PageOut:
 
 
 @router.delete("/api/book-trash/{node_id}", status_code=status.HTTP_204_NO_CONTENT)
-def purge_deleted_node(node_id: str, c: ContainerDep) -> Response:
-    c.book.purge_deleted(node_id)
+def purge_deleted_node(
+    node_id: str, c: ContainerDep, deleted_at: str | None = Query(default=None)
+) -> Response:
+    c.book.purge_deleted(node_id, deleted_at)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

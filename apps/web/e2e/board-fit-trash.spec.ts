@@ -211,3 +211,92 @@ test("B-051: Grow to fit is not offered for a pinned item", async ({ page, reque
   await expect(page.getByRole("toolbar", { name: "Selection" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Grow to fit" })).toHaveCount(0);
 });
+
+const gone = (page: Page) => page.getByRole("alert", { name: "Board deleted" });
+const away = async (page: Page) => {
+  const c = (await canvas(page).boundingBox())!;
+  await page.mouse.click(c.x + c.width - 60, c.y + c.height - 60);
+};
+type Row = { id: string; text: string; x: number; updated_at: string; style: { votes?: number } };
+const rows = async (request: APIRequestContext, id: string) => ((await (await request.get(`/api/boards/${id}`)).json()).items as Row[]);
+
+test("B-052: a failed load while restoring keeps the typed text and never replays an old copy later", async ({ page, request }) => {
+  const id = await board(request, `Stale ${Date.now().toString(36)}`, [sticky("a", "first"), sticky("b", "other", { x: 600 })]);
+  await page.goto(`/#/boards/${id}`);
+  await expect(page.locator('[data-item="a"]')).toBeVisible();
+  await request.delete(`/api/boards/${id}`);
+  await page.locator('[data-item="a"]').dblclick();
+  await page.getByLabel("Edit text").fill("T1");
+  await away(page);
+  await expect(gone(page)).toBeVisible({ timeout: 15_000 });
+  let failures = 1;
+  await page.route(`**/api/boards/${id}`, (r) => (r.request().method() === "GET" && failures-- > 0 ? r.fulfill({ status: 500, body: "{}" }) : r.continue()));
+  await page.getByRole("button", { name: "Restore this board" }).click();
+  await expect(page.getByText(/not saved yet/)).toBeVisible({ timeout: 10_000 });
+  await expect(gone(page)).toBeVisible(); // still waiting, nothing typed is lost
+  await page.getByRole("button", { name: "Restore this board" }).click();
+  await expect.poll(async () => (await rows(request, id)).find((i) => i.id === "a")?.text, { timeout: 15_000 }).toBe("T1");
+  // a newer edit here, then a change from another window: the old copy must not come back
+  await page.locator('[data-item="a"]').dblclick();
+  await page.getByLabel("Edit text").fill("T2 newer");
+  await away(page);
+  await expect.poll(async () => (await rows(request, id)).find((i) => i.id === "a")?.text, { timeout: 15_000 }).toBe("T2 newer");
+  const b = (await rows(request, id)).find((i) => i.id === "b")!;
+  await request.post(`/api/boards/${id}/changes`, { data: { upserts: [{ id: "b", x: 700, base: b.updated_at, base_values: { x: b.x } }] } });
+  await page.waitForTimeout(11_000);
+  const now = await rows(request, id);
+  expect(now.find((i) => i.id === "a")?.text).toBe("T2 newer");
+  expect(now.filter((i) => /^T1|^first/.test(i.text)).length).toBe(0);
+});
+
+test("B-052: text changed both on screen and in the stored copy comes back once, and votes are counted once", async ({ page, request }) => {
+  const id = await board(request, `Twice ${Date.now().toString(36)}`, [sticky("a", "first"), sticky("v", "vote me", { x: 600, style: { votes: 1 } })]);
+  await page.goto(`/#/boards/${id}`);
+  await expect(page.locator('[data-item="a"]')).toBeVisible();
+  await page.route(`**/api/boards/${id}/changes`, async (r) => {
+    await new Promise((k) => setTimeout(k, 3500));
+    await r.continue().catch(() => undefined);
+  });
+  await request.delete(`/api/boards/${id}`);
+  await page.locator('[data-item="a"]').dblclick();
+  await page.getByLabel("Edit text").fill("older copy");
+  await away(page);
+  await page.waitForTimeout(700); // the stored copy has this text
+  await page.evaluate(() => {
+    const set = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (k: string, v: string) {
+      if (k.startsWith("ppos-board-outbox")) throw new DOMException("full", "QuotaExceededError");
+      return set.call(this, k, v);
+    };
+  });
+  await page.locator('[data-item="a"]').dblclick();
+  await page.getByLabel("Edit text").fill("older copy plus more");
+  await away(page);
+  await page.getByRole("button", { name: /^Vote/ }).click(); // dot-voting: a click on an item adds a dot
+  await page.locator('[data-item="v"]').click();
+  await expect(page.locator('[data-item="v"] .b-votes')).toHaveAttribute("aria-label", "2 votes");
+  await expect(gone(page)).toBeVisible({ timeout: 15_000 });
+  await page.unroute(`**/api/boards/${id}/changes`);
+  await page.getByRole("button", { name: "Restore this board" }).click();
+  await expect.poll(async () => (await rows(request, id)).find((i) => i.id === "a")?.text, { timeout: 15_000 }).toBe("older copy plus more");
+  const now = await rows(request, id);
+  expect(now.length).toBe(2); // no extra copy of the sticky
+  expect(now.find((i) => i.id === "v")?.style.votes).toBe(2); // one vote added to the one it had
+  await expect(page.getByText("Restored your last edits")).toHaveCount(0); // one message, not two
+});
+
+test("B-052: the deleted-board screen stops waiting once the board is deleted for good", async ({ page, request }) => {
+  const id = await board(request, `Forever ${Date.now().toString(36)}`, [sticky("a", "first")]);
+  await page.goto(`/#/boards/${id}`);
+  await expect(page.locator('[data-item="a"]')).toBeVisible();
+  await request.delete(`/api/boards/${id}`);
+  await page.locator('[data-item="a"]').dblclick();
+  await page.getByLabel("Edit text").fill("kept here");
+  await away(page);
+  await expect(gone(page)).toBeVisible({ timeout: 15_000 });
+  const t = ((await (await request.get("/api/boards/trash")).json()) as { id: string; deleted_at: string }[]).find((b) => b.id === id)!;
+  await request.post("/api/boards/trash/purge", { data: { boards: [{ id, deleted_at: t.deleted_at }] } });
+  await expect(page.getByText(/deleted for good/)).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole("button", { name: "Restore this board" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Restore as a new board/ })).toBeVisible();
+});

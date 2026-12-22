@@ -124,7 +124,7 @@ class AIRuntime:
         self._allow_remote = allow_remote
         self._lock = threading.Lock()
         self._session_key: str | None = None
-        with uow() as u:
+        with uow.read() as u:
             stored = u.settings.ai_config()
         self.source = "app" if stored else "env"
         self._config = LLMConfig.from_dict(stored) if stored else env_default

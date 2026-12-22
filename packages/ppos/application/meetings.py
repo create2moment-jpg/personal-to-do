@@ -194,7 +194,7 @@ class MeetingService:
         self, start: date, end_inclusive: date
     ) -> tuple[list[Meeting], dict[str, MeetingSeries]]:
         a, b = self.day_bounds(start, end_inclusive)
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             return uow.meetings.find(a, b), uow.meetings.series()
 
     def day_time(self, day: date) -> DayTime:
@@ -202,15 +202,15 @@ class MeetingService:
         return day_time(day, meetings, series, self._settings.get())
 
     def people(self) -> list[Person]:
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             return uow.people.find()
 
     def topics(self) -> list[Topic]:
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             return uow.topics.find()
 
     def last_import(self) -> dict[str, Any] | None:
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             return uow.meetings.last_import()
 
     # ---------------------------------------------------------------- import
@@ -584,7 +584,7 @@ class MeetingService:
         return len(days)
 
     def get(self, meeting_id: str) -> tuple[Meeting, dict[str, MeetingSeries]]:
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             m = self._require(uow, meeting_id)
             return m, uow.meetings.series()
 

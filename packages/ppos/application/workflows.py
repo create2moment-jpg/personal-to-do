@@ -78,11 +78,11 @@ class WorkflowService:
         return dict(WORKFLOWS)
 
     def recent(self, limit: int = 20) -> list[WorkflowRun]:
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             return uow.workflows.recent(limit)
 
     def get(self, run_id: str) -> WorkflowRun:
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             run = uow.workflows.get(run_id)
         if run is None:
             raise NotFoundError("workflow run", run_id)
@@ -113,7 +113,7 @@ class WorkflowService:
 
     # ------------------------------------------------- schedules (propose-only)
     def schedules(self) -> dict[str, dict[str, Any]]:
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             stored = uow.workflows.schedules()
         out = {}
         for wf, (weekday, at) in DEFAULT_SCHEDULES.items():
@@ -434,7 +434,7 @@ class WorkflowService:
         return min(cap, ahead)
 
     def _goal_objectives(self, monday: date) -> tuple[list[str], str]:
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             goals = [g for g in uow.goals.find(monday.year) if g.status == "active"]
         for horizon, label in (("month", "monthly"), ("quarter", "quarterly")):
             period = period_of(horizon, monday)

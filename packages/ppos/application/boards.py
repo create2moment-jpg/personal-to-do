@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-import contextlib
 import hashlib
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Any, Protocol
 
 from ppos.application.locking import LockService
@@ -27,7 +26,6 @@ from ppos.shared.clock import Clock, new_id
 from ppos.shared.errors import ConflictError, LockedError, NotFoundError, ValidationError
 
 # a picture of a board deleted for good is removed this long afterwards, if no board uses it by then
-IMAGE_GRACE = timedelta(days=7)
 
 
 class FileStore(Protocol):
@@ -327,7 +325,7 @@ class BoardService:
         if not data or len(data) > MAX_IMAGE:
             raise ValidationError("images up to 10 MB are supported")
         ext = image_ext(data)
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             self._require(uow, board_id)
         sha = hashlib.sha256(data).hexdigest()
         self._files.save(sha, ext, data)
@@ -352,7 +350,7 @@ class BoardService:
         return getattr(self._files, "folder", "boards")
 
     def all(self) -> list[tuple[Board, int]]:
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             return uow.boards.all()
 
     def create(self, title: str = "", template: str = "blank", emoji: str | None = None) -> Board:
@@ -415,7 +413,7 @@ class BoardService:
         return board
 
     def get(self, board_id: str) -> BoardView:
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             board = self._require(uow, board_id)
             items = self._items(uow, board)
             refs: dict[str, dict[str, Any]] = {}
@@ -479,7 +477,7 @@ class BoardService:
             uow.commit()
 
     def trashed(self) -> list[tuple[Board, int]]:
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             return uow.boards.all(trashed=True)
 
     def restore_deleted(self, board_id: str) -> Board:
@@ -530,24 +528,6 @@ class BoardService:
             uow.commit()
         return purged, skipped
 
-    def sweep_images(self) -> int:
-        """Remove picture files marked at least a week ago that no board refers to; pictures in use
-        again just lose their mark. Only pictures of boards deleted for good are candidates."""
-        if self._files is None:
-            return 0
-        removed = 0
-        with self._uow() as uow:
-            old = uow.boards.marked_images(self._clock.now() - IMAGE_GRACE)
-        for name in old:
-            with self._uow() as uow:
-                if not uow.boards.image_in_use(name) and IMAGE_NAME.match(name):
-                    with contextlib.suppress(OSError):  # gone already or not removable: never block
-                        self._files.delete(f"{self._files_folder}/{name[:2]}/{name}")
-                        removed += 1
-                uow.boards.clear_image_mark(name)
-                uow.commit()
-        return removed
-
     def apply_changes(
         self, board_id: str, upserts: Sequence[Mapping[str, Any]], deletes: Sequence[str]
     ) -> int:
@@ -573,7 +553,7 @@ class BoardService:
         return self._apply(board_id, upserts, deletes, lenient=True, delete_bases=delete_bases)
 
     def revision(self, board_id: str) -> tuple[int, datetime]:
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             board = self._require(uow, board_id)
             return board.version, board.updated_at
 
@@ -794,7 +774,7 @@ class BoardService:
 
     def to_task(self, board_id: str, item_id: str) -> BoardItem:
         """Turn a sticky (or text) into a task; the item becomes a live card in place."""
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             board = self._require(uow, board_id)
             item = next((i for i in self._items(uow, board) if i.id == item_id), None)
         if item is None:

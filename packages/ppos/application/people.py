@@ -112,7 +112,7 @@ class PeopleService:
         return uow.tasks.find(TaskQuery(statuses=statuses, limit=5000))
 
     def all(self) -> list[PersonSummary]:
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             meetings, series = self._window(uow)
             open_tasks = self._open_tasks(uow)
             out = [self._summary(uow, p, meetings, series, open_tasks) for p in uow.people.find()]
@@ -176,7 +176,7 @@ class PeopleService:
 
     def detail(self, person_id: str) -> PersonDetail:
         tz = self._tz()
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             p = uow.people.get(person_id)
             if p is None:
                 raise NotFoundError("person", person_id)
@@ -262,7 +262,7 @@ class PeopleService:
         lines += ["", "## Notes", ""]
         title = f"1:1 {name} {today.isoformat()}"
         body = "\n".join(lines)
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             existing = next(
                 (
                     n

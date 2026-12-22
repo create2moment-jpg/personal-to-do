@@ -106,9 +106,7 @@ def test_api_conflict_revision_and_image_cleanup(
         json={"boards": [{"id": shown[0]["id"], "deleted_at": shown[0]["deleted_at"]}]},
     )
     assert r.json()["purged"] == [bid]  # Delete forever
-    assert list(
-        tmp_path.rglob(name)
-    )  # the file waits for its grace period, in case something needs it
+    assert list(tmp_path.rglob(name))  # the file stays: nothing removes a picture by itself
     assert client.get(f"/api/boards/files/{name}").status_code == 200
 
 

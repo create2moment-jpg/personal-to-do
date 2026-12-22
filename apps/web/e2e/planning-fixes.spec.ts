@@ -115,7 +115,8 @@ test("#10 a task can be blocked by another, and unblocked again", async ({ page 
   const sheet = page.getByRole("dialog", { name: "Task details" });
   await sheet.getByLabel("Add a blocking task").fill(`Blocker ${id}`);
   await sheet.locator("ul[aria-label='Matching tasks']").getByText(blocker.title).click();
-  await expect(sheet.locator(".deps")).toContainText(blocker.title);
+  // saved, not only listed: the search results are in the same section
+  await expect(sheet.getByRole("button", { name: `Remove dependency ${blocker.title}` })).toBeVisible();
   const ids = (await (await page.request.get("/api/tasks/blocked-ids")).json()) as string[];
   expect(ids).toContain(blocked.id);
   await sheet.getByRole("button", { name: `Remove dependency ${blocker.title}` }).click();

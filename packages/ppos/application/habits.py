@@ -29,7 +29,7 @@ class HabitService:
 
     def overview(self, day: date | None = None) -> list[HabitStatus]:
         today = day or self._clock.today()
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             habits = uow.habits.all()
             done = uow.habits.done_days(today - timedelta(days=HISTORY_DAYS))
         out = []

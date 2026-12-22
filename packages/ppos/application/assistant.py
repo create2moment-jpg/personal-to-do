@@ -403,7 +403,7 @@ class AssistantService:
     # -- index (search by meaning) -------------------------------------------------
     def status(self) -> IndexStatus:
         model = self._ai.embedding_model
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             total = len(self._corpus(uow))
             indexed = uow.embeddings.count(model) if model else 0
         return IndexStatus(model, min(indexed, total), total, self._indexing, self._index_error)
@@ -461,7 +461,7 @@ class AssistantService:
         if len(query) < 2:
             raise ValidationError("type at least two characters")
         terms = keyword_terms(query)
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             hits = uow.search.search(" ".join(terms), 30) if terms else []
             if not hits and len(terms) > 1:  # no passage has every word: rank by any of them
                 per_term = [
@@ -516,7 +516,7 @@ class AssistantService:
         words = [t for t in terms if t not in _GENERIC]
         now = self._clock.now()
         scored: list[tuple[float, str]] = []
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             for n in uow.notes.find(NoteQuery(limit=2000)):
                 if n.locked or not n.body.strip():
                     continue
@@ -558,7 +558,7 @@ class AssistantService:
         now = self._clock.now()
         window = time_window(question, self._clock.today())
         found: list[tuple[float, _Record]] = []
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             people = {p.id: p for p in uow.people.find()}
             meetings = [
                 m
@@ -720,7 +720,7 @@ class AssistantService:
         want_skills = bool(_SKILL_WORDS & tset)
         want_evidence = bool(_EVIDENCE_WORDS & tset)
         today = self._clock.today()
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             tasks = []
             want_late = bool({"overdue", "late"} & tset)
             want_doing = bool({"progress", "doing", "ongoing"} & tset)
@@ -828,7 +828,7 @@ class AssistantService:
 
     def _load(self, keys: list[str]) -> list[Source]:
         out: list[Source] = []
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             chunk_ids = [k.split(":", 1)[1] for k in keys if k.startswith("chunk:")]
             chunks = uow.documents.chunk_context(chunk_ids)
             for key in keys:
@@ -886,7 +886,7 @@ class AssistantService:
             {"question": question, "sources": block, "today": self._clock.today().isoformat()},
         )
         answer = strip_think(text)
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             people = frozenset(
                 w.lower() for p in uow.people.find() for w in p.name.replace("-", " ").split()
             )
@@ -1049,7 +1049,7 @@ class AssistantService:
         """You approved the proposal: set the day's top priorities (and plan them for that day)."""
         if len(top) > 3:
             raise ValidationError("at most three top priorities")
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             for tid in top:
                 t = uow.tasks.get(tid)
                 if t is None:

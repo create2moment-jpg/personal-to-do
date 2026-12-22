@@ -129,24 +129,23 @@ def test_nothing_is_purged_by_age_and_delete_for_good_keeps_shared_pictures(
     c.boards.delete(solo.id)
     clock.advance(days=400)
     c.boards.delete(c.boards.create("Later").id)  # a delete a year later purges nothing
-    c.boards.sweep_images()
     assert len(c.boards.trashed()) == 3
     assert _purge(c, b1, solo.id) == ([b1, solo.id], [])
     assert [b.title for b, _ in c.boards.trashed()] == ["Later"]
     with pytest.raises(NotFoundError):
         c.boards.restore_deleted(b1)
-    clock.advance(days=8)
-    c.boards.sweep_images()
+    clock.advance(days=400)
     assert _read_image(c, name) == PNG  # still used by Two
-    with pytest.raises(NotFoundError):
-        c.boards.image(solo_name)  # only the purged board used it: removed after the grace period
+    assert (
+        _read_image(c, solo_name) == PNG + b"\x00"
+    )  # nothing removes a picture by itself, however old
 
 
 def _read_image(c: Container, name: str) -> bytes:
     return c.boards.image(name)[0]
 
 
-def test_pictures_of_a_purged_board_wait_and_survive_when_a_live_board_needs_them(
+def test_pictures_of_a_purged_board_are_never_removed_by_time(
     container: Container, clock: FixedClock
 ) -> None:
     c = container
@@ -155,23 +154,15 @@ def test_pictures_of_a_purged_board_wait_and_survive_when_a_live_board_needs_the
     b = c.boards.create("B")
     c.boards.save_image(b.id, PNG)  # the upload was answered, the item is not saved yet
     _purge(c, a)
-    assert _read_image(c, name) == PNG  # not removed on purge
+    clock.advance(days=400)
+    assert _read_image(c, name) == PNG  # a live board, an undo or an outbox may still need it
     c.boards.apply_changes(b.id, [{"id": "j", "kind": "image", "text": name, "w": 9, "h": 9}], [])
-    clock.advance(days=8)
-    assert c.boards.sweep_images() == 0
-    assert _read_image(c, name) == PNG
-
-    # unused after the grace period it is removed; an upload in between restarts the clock
     c.boards.delete(b.id)
     _purge(c, b.id)
-    clock.advance(days=6)
-    c.boards.save_image(c.boards.create("C").id, PNG)  # the same picture uploaded again
-    clock.advance(days=3)
-    assert c.boards.sweep_images() == 0  # 3 days since the upload, not 9 since the purge
-    clock.advance(days=5)
-    assert c.boards.sweep_images() == 1
-    with pytest.raises(NotFoundError):
-        c.boards.image(name)
+    clock.advance(days=400)
+    assert (
+        _read_image(c, name) == PNG
+    )  # unused pictures stay on disk until a person frees the space
 
 
 def test_delete_for_good_only_takes_the_boards_as_shown(
