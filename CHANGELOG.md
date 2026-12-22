@@ -6,6 +6,19 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Changed: smooth zoom on boards (B-053)
+
+- **A trackpad pinch (or Ctrl+wheel) zooms by the size of the gesture**, around the pointer, instead of 10% per event. A notch of a
+  mouse wheel is still one 10% step, with a short glide; so are the zoom buttons and keys. No glide with reduced motion.
+- **Touch screens:** two fingers zoom and pan. A drag that had begun with the first finger is put back, and nothing is added.
+- The browser's own page zoom no longer reacts over a board. Scrolling a long text in an open editor no longer moves the board too.
+- Boards with many items zoom and pan with much less work: the board is no longer rendered for every step.
+
+### Changed: board code split into modules (B-070)
+
+- `BoardsView.tsx` (about 2,600 lines) is now `components/board/`: hooks for state, view, saving, conflicts, editing, gestures and
+  keyboard, and components for what is drawn. No change in behaviour.
+
 ### Fixed: unsaved text on a locked board is not lost
 
 - What you type on a locked board is never written to browser storage, so it was lost when the lock closed while you were typing

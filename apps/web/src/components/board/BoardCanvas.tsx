@@ -5,6 +5,7 @@ import { BoardLoadErrorScreen, DeletedBoardScreen, LockedBoardScreen } from "./B
 import { BoardTools } from "./BoardTools";
 import { BoardTopBar } from "./BoardTopBar";
 import { CardPicker } from "./CardPicker";
+import { DotGrid } from "./DotGrid";
 import { SelectionToolbar } from "./SelectionToolbar";
 import { useBoardConflicts } from "./useBoardConflicts";
 import { useBoardEditing } from "./useBoardEditing";
@@ -25,15 +26,14 @@ export function BoardCanvas({ boardId }: { boardId: string }) {
   useBoardKeyboard(withGestures);
   const board = withGestures;
   const {
-    meta, items, tool, setEditing, drag, cardPicker, setCardPicker, live, stage, commentsPanel, voting, vp, presenting, toWorld, lockedOut, boardGone,
-    loadError, load, settle, add, placeImage, onPointerDown, onPointerMove, onPointerUp, onWheel, onDoubleClick,
+    meta, items, tool, setEditing, drag, cardPicker, setCardPicker, live, stage, commentsPanel, voting, presenting, toWorld, lockedOut, boardGone,
+    loadError, load, settle, add, placeImage, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDoubleClick,
   } = board;
   if (boardGone) return <DeletedBoardScreen board={board} />;
   if (lockedOut) return <LockedBoardScreen board={board} />;
   if (!meta && loadError) return <BoardLoadErrorScreen board={board} />;
   if (!meta) return <div className="page faint">Loading board…</div>;
   const loaded = { ...board, meta };
-  const grid = 20 * vp.zoom;
 
   return (
     <div className={cx("board-shell", presenting !== null && "presenting")}>
@@ -58,11 +58,10 @@ export function BoardCanvas({ boardId }: { boardId: string }) {
       <div
         ref={stage}
         className={cx("board-stage", `tool-${tool}`, drag?.mode === "pan" && "panning", voting && "voting", commentsPanel && "with-comments")}
-        style={{ backgroundSize: `${grid}px ${grid}px`, backgroundPosition: `${vp.x}px ${vp.y}px` }}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
-        onWheel={onWheel}
+        onPointerCancel={onPointerCancel}
         onDoubleClick={onDoubleClick}
         onDragOver={(e) => e.dataTransfer.types.includes("Files") && e.preventDefault()}
         onDrop={(e) => {
@@ -76,6 +75,7 @@ export function BoardCanvas({ boardId }: { boardId: string }) {
         role="application"
         tabIndex={-1}
       >
+        <DotGrid board={loaded} />
         <BoardItems board={loaded} />
 
         <SelectionToolbar board={loaded} />

@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { type BoardItem, bounds, clampView, commentAnchor, findItems, fitBox, PIN, slideArea, slides } from "../../lib/board";
+import { type BoardItem, bounds, commentAnchor, findItems, fitBox, PIN, slideArea, slides } from "../../lib/board";
 import type { BoardState } from "./useBoardState";
+import { useLiveView } from "./useLiveView";
 
 /** The view of a board: zoom and position, bringing things into view, find, the minimap and presenting. */
 export function useBoardView(board: BoardState) {
   const { items, refs, setSel, setEditing, stage, itemsRef, setOpenComment, setVoting } = board;
-  const [vp, setVpRaw] = useState({ x: 120, y: 120, zoom: 1 });
+  const { liveView, vp } = useLiveView();
   // ---- find, minimap, present (B-046, B-047)
   const [finder, setFinder] = useState<string | null>(null);
   const [hit, setHit] = useState(0);
@@ -22,7 +23,8 @@ export function useBoardView(board: BoardState) {
   const [moreOpen, setMoreOpen] = useState(false);
   const [screen, setScreen] = useState({ w: 800, h: 600 });
   /** The view never leaves the board's limits (±1,000,000): what is placed in the middle of it must be something the server accepts. */
-  const setVp = (v: { x: number; y: number; zoom: number }) => setVpRaw(clampView(v, screen.w, screen.h));
+  const setVp = (v: { x: number; y: number; zoom: number }) => liveView.jump(v);
+  liveView.screen = screen;
   const savedVp = useRef<{ x: number; y: number; zoom: number } | null>(null);
   const presentingRef = useRef(presenting);
   presentingRef.current = presenting;
@@ -41,13 +43,13 @@ export function useBoardView(board: BoardState) {
   useEffect(() => () => observed.current?.ro.disconnect(), []);
   const matches = useMemo(() => (finder === null ? [] : findItems(items, refs, finder)), [finder, items, refs]);
   const slideList = useMemo(() => slides(items), [items]);
-  const centerOn = (wx: number, wy: number, zoom = vp.zoom) => setVp({ zoom, x: screen.w / 2 - wx * zoom, y: screen.h / 2 - wy * zoom });
+  const centerOn = (wx: number, wy: number, zoom = liveView.current.zoom) => setVp({ zoom, x: screen.w / 2 - wx * zoom, y: screen.h / 2 - wy * zoom });
   const showMatch = (n: number) => {
     const m = matches[n];
     if (!m) return;
     setHit(n);
     setSel(new Set([m.id]));
-    centerOn(m.x + m.w / 2, m.y + m.h / 2, Math.max(vp.zoom, 0.8));
+    centerOn(m.x + m.w / 2, m.y + m.h / 2, Math.max(liveView.current.zoom, 0.8));
   };
   const toggleMap = () => {
     setShowMap(!showMap);
@@ -59,7 +61,7 @@ export function useBoardView(board: BoardState) {
   };
   const startPresent = () => {
     if (!slideList.length) return toast("Add something to the board first");
-    savedVp.current = vp;
+    savedVp.current = liveView.current;
     setVoting(false);
     setOpenComment(null);
     setSel(new Set());
@@ -93,16 +95,12 @@ export function useBoardView(board: BoardState) {
   // ---- geometry
   const toWorld = (sx: number, sy: number) => {
     const r = stage.current!.getBoundingClientRect();
+    const vp = liveView.current; // as of this moment, not of the last render
     return { x: (sx - r.left - vp.x) / vp.zoom, y: (sy - r.top - vp.y) / vp.zoom };
   };
   const zoomAt = (factor: number, sx?: number, sy?: number) => {
     const r = stage.current!.getBoundingClientRect();
-    const px = sx ?? r.left + r.width / 2;
-    const py = sy ?? r.top + r.height / 2;
-    const zoom = Math.max(0.1, Math.min(4, vp.zoom * factor));
-    const wx = (px - r.left - vp.x) / vp.zoom;
-    const wy = (py - r.top - vp.y) / vp.zoom;
-    setVp({ zoom, x: px - r.left - wx * zoom, y: py - r.top - wy * zoom });
+    liveView.zoomBy(factor, sx === undefined ? r.width / 2 : sx - r.left, sy === undefined ? r.height / 2 : sy - r.top);
   };
   const fit = () => {
     const bb = bounds(items);
@@ -120,6 +118,7 @@ export function useBoardView(board: BoardState) {
     if (!it) return;
     setSel(new Set([id]));
     // bring it into view first when it is off screen
+    const vp = liveView.current;
     const sx = (it.x + it.w / 2) * vp.zoom + vp.x;
     const sy = (it.y + it.h / 2) * vp.zoom + vp.y;
     if (sx < 0 || sy < 0 || sx > screen.w || sy > screen.h) centerOn(it.x + it.w / 2, it.y + it.h / 2);
@@ -132,6 +131,7 @@ export function useBoardView(board: BoardState) {
   const focusStop = (i: BoardItem) => {
     if (i.kind !== "comment") return focusItem(i.id);
     const a = commentAnchor(i, itemsRef.current);
+    const vp = liveView.current;
     const sx = (a.x + PIN / 2) * vp.zoom + vp.x;
     const sy = (a.y + PIN / 2) * vp.zoom + vp.y;
     if (sx < 0 || sy < 0 || sx > screen.w || sy > screen.h) centerOn(a.x + PIN / 2, a.y + PIN / 2);
@@ -139,7 +139,7 @@ export function useBoardView(board: BoardState) {
     requestAnimationFrame(() => stage.current?.querySelector<HTMLElement>(`[data-pin="${CSS.escape(i.id)}"]`)?.focus({ preventScroll: true }));
   };
   return {
-    vp, finder, setFinder, hit, setHit, showMap, presenting, setPresenting, exportOpen, setExportOpen, moreOpen, setMoreOpen, screen, setVp,
+    liveView, vp, finder, setFinder, hit, setHit, showMap, presenting, setPresenting, exportOpen, setExportOpen, moreOpen, setMoreOpen, screen, setVp,
     presentingRef, matches, slideList, centerOn, showMatch, toggleMap, startPresent, stopPresent, stepSlide, toWorld, zoomAt, fit, kbdItem, focusItem,
     focusStop,
   };

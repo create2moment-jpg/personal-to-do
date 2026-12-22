@@ -2,22 +2,25 @@ import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEn
 import { align, bounds, distribute, isBox, isKanbanColumn, isPinned, PALETTE, tidy } from "../../lib/board";
 import { cx } from "../../lib/util";
 import { GrowToFit } from "../boardFit";
+import { useFollowView } from "./useLiveView";
 import type { LoadedBoard } from "./types";
 
 /** The toolbar above the selection. */
 export function SelectionToolbar({ board }: { board: LoadedBoard }) {
   const {
-    items, sel, editing, drag, voting, vp, update, removeSelection, addComment, arrange, mindLayout, addColumn, topZ, tableOp, toggleHeader, duplicate,
+    items, sel, editing, drag, voting, liveView, vp, update, removeSelection, addComment, arrange, mindLayout, addColumn, topZ, tableOp, toggleHeader, duplicate,
     toTask,
   } = board;
   const links = items.filter((i) => i.kind === "connector");
   const selected = items.filter((i) => sel.has(i.id));
   const selBox = bounds(selected);
   const one = selected.length === 1 ? selected[0]! : null;
+  const at = (v: typeof vp) => ({ left: selBox ? Math.max(8, selBox.x * v.zoom + v.x) : 0, top: selBox ? Math.max(8, selBox.y * v.zoom + v.y - 52) : 0 });
+  const bar = useFollowView<HTMLDivElement>(liveView, at);
   return (
     <>
       {selBox && !drag && !editing && !voting && (
-        <div className="b-toolbar" role="toolbar" aria-label="Selection" style={{ left: Math.max(8, selBox.x * vp.zoom + vp.x), top: Math.max(8, selBox.y * vp.zoom + vp.y - 52) }} onPointerDown={(e) => e.stopPropagation()}>
+        <div ref={bar} className="b-toolbar" role="toolbar" aria-label="Selection" style={at(vp)} onPointerDown={(e) => e.stopPropagation()}>
           {selected.some((i) => i.kind === "sticky" || i.kind === "shape" || i.kind === "frame" || i.kind === "table") && !selected.some((i) => i.kind === "drawing") &&
             Object.entries(PALETTE).map(([name, hex]) => (
               <button key={name} className="b-swatch" style={{ background: hex }} aria-label={`Colour ${name}`} onClick={() => update(sel, { color: name })} />

@@ -9,7 +9,7 @@ import type { WithSaving } from "./useBoardSaving";
 export function useBoardConflicts(board: WithSaving) {
   const {
     boardId, setItems, setSel, editing, cellRef, setSaveState, announce, boardToasts, say, restoreRef, commitRef, pendingGone, confirmGoneRef,
-    keepBothRef, goneRef, offerGoneRef, keptRef, stage, staleEdit, itemsRef, vp, screen, focusItem, announceRef, persistRef, lockedRef, sync, flush,
+    keepBothRef, goneRef, offerGoneRef, keptRef, stage, staleEdit, itemsRef, liveView, screen, focusItem, announceRef, persistRef, lockedRef, sync, flush,
     settle, commit,
   } = board;
   // ---- two editors, one item: nothing typed is ever discarded
@@ -155,6 +155,7 @@ export function useBoardConflicts(board: WithSaving) {
     const present = new Set([...byId.keys()].filter((id) => server.has(id) || !sync.baseOf(id)));
     const rank = (i: BoardItem) => (i.kind === "connector" ? 1 : i.kind === "comment" ? 2 : 0);
     let z = Math.max(0, ...cur.map((i) => i.z)) + 1;
+    const vp = liveView.current;
     const view = { x: (screen.w / 2 - vp.x) / vp.zoom, y: (screen.h / 2 - vp.y) / vp.zoom };
     const add: BoardItem[] = [];
     const carried = new Map<string, string[]>(); // stashed id -> the ids on the board that now hold its text

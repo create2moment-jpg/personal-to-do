@@ -11,7 +11,7 @@ import { boardClip } from "./useBoardState";
 export function useBoardKeyboard(board: WithGestures) {
   const {
     setTool, selRef, setSel, editing, setCellBoth, announce, kbdEdit, stage, space, itemsRef, clipboard, setClip, setResultsOpen, votingRef, resultsRef,
-    vp, setFinder, setPresenting, screen, presentingRef, slideList, stopPresent, stepSlide, toWorld, zoomAt, fit, kbdItem, focusItem, focusStop, commit,
+    liveView, setFinder, setPresenting, screen, presentingRef, slideList, stopPresent, stepSlide, toWorld, zoomAt, fit, kbdItem, focusItem, focusStop, commit,
     update, removeSelection, toggleVoting, mindAdd, undo, redo, topZ, add, startEdit, duplicate, placeImage,
   } = board;
   // ---- keyboard
@@ -115,6 +115,7 @@ export function useBoardKeyboard(board: WithGestures) {
       else if (!mod && e.shiftKey && k === "1") fit();
       else if (!mod && !e.shiftKey && !e.altKey && k === "n") {
         e.preventDefault();
+        const vp = liveView.current;
         const it = add("sticky", { x: (screen.w / 2 - vp.x) / vp.zoom, y: (screen.h / 2 - vp.y) / vp.zoom });
         announce("Sticky note added in the middle of the view. Type to write on it, Escape when done.");
         kbdEdit.current = it.id;

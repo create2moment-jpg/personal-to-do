@@ -1,11 +1,21 @@
 import { Map as MapIcon, Maximize, Minus, Plus, Redo2, Undo2 } from "lucide-react";
+import { useEffect, useState } from "react";
 import { cx } from "../../lib/util";
 import { TOOLS } from "./tools";
+import type { LiveView } from "./useLiveView";
 import type { LoadedBoard } from "./types";
+
+/** The zoom in percent; it counts along while the board is being zoomed. */
+function ZoomPercent({ live, zoom }: { live: LiveView; zoom: number }) {
+  const [now, setNow] = useState(zoom);
+  useEffect(() => setNow(zoom), [zoom]);
+  useEffect(() => live.follow((v) => setNow(v.zoom)), [live]);
+  return <span className="b-zoom-pct">{Math.round(now * 100)}%</span>;
+}
 
 /** The tools at the side of the canvas, and zoom. */
 export function BoardTools({ board }: { board: LoadedBoard }) {
-  const { tool, setTool, gridSnap, setGridSnap, penColor, setPenColor, voting, vp, showMap, toggleMap, zoomAt, fit, undo, redo } = board;
+  const { tool, setTool, gridSnap, setGridSnap, penColor, setPenColor, voting, liveView, vp, showMap, toggleMap, zoomAt, fit, undo, redo } = board;
   return (
     <>
       <div className="b-tools" role="toolbar" aria-label="Board tools" onPointerDown={(e) => e.stopPropagation()}>
@@ -34,7 +44,7 @@ export function BoardTools({ board }: { board: LoadedBoard }) {
         <button className="btn icon sm ghost" aria-label="Zoom out" onClick={() => zoomAt(1 / 1.2)}>
           <Minus />
         </button>
-        <span className="b-zoom-pct">{Math.round(vp.zoom * 100)}%</span>
+        <ZoomPercent live={liveView} zoom={vp.zoom} />
         <button className="btn icon sm ghost" aria-label="Zoom in" onClick={() => zoomAt(1.2)}>
           <Plus />
         </button>

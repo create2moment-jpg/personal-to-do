@@ -12,7 +12,7 @@ import type { WithConflicts } from "./useBoardConflicts";
 export function useBoardEditing(board: WithConflicts) {
   const {
     boardId, ui, qc, items, setTool, selRef, setSel, editing, setEditing, cell, cellRef, cellDraft, editDraft, commentDraft, flushDraftsRef, setCellBoth,
-    gridSnap, announce, say, editingRef, openCommentRef, kbdEdit, stage, history, staleEdit, itemsRef, setOpenComment, setVoting, setResultsOpen, vp,
+    gridSnap, announce, say, editingRef, openCommentRef, kbdEdit, stage, history, staleEdit, itemsRef, setOpenComment, setVoting, setResultsOpen, liveView,
     setFinder, screen, setVp, centerOn, toWorld, kbdItem, focusItem, load, sync, settle, commit, update,
   } = board;
   /** Delete what is selected, except pinned items (unpin them first). */
@@ -121,7 +121,7 @@ export function useBoardEditing(board: WithConflicts) {
   };
   const goToComment = (c: BoardItem) => {
     const a = commentAnchor(c, itemsRef.current);
-    centerOn(a.x + PIN / 2, a.y + PIN / 2, Math.max(vp.zoom, 0.8));
+    centerOn(a.x + PIN / 2, a.y + PIN / 2, Math.max(liveView.current.zoom, 0.8));
     setOpenComment(c.id);
   };
   const vote = (id: string, delta: 1 | -1) =>
@@ -168,6 +168,7 @@ export function useBoardEditing(board: WithConflicts) {
     commit([...itemsRef.current, ...cols]);
     setSel(new Set([cols[0]!.id]));
     const bb = bounds(cols)!;
+    const vp = liveView.current;
     const seen = visibleBox(vp, screen.w, screen.h);
     if (bb.x < seen.x || bb.y < seen.y || bb.x + bb.w > seen.x + seen.w || bb.y + bb.h > seen.y + seen.h) setVp(fitBox(bb, screen.w, screen.h, 60, vp.zoom)); // bring it into view
   };

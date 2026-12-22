@@ -1,4 +1,5 @@
 import { ListTodo, Pin, StickyNote } from "lucide-react";
+import { useRef } from "react";
 import { type BoardItem, cardsIn, center, commentAnchor, commentsOf, edgePoint, fill, isBox, isKanbanColumn, isPinned } from "../../lib/board";
 import { focusable, itemLabel, stopLabel } from "../../lib/boardKeys";
 import { cx } from "../../lib/util";
@@ -7,12 +8,13 @@ import { FittedText } from "../boardFit";
 import { TableBody } from "../boardTable";
 import { BoardImage } from "./BoardImage";
 import { Editor } from "./Editor";
+import { isStale, useFollowView } from "./useLiveView";
 import type { LoadedBoard } from "./types";
 
 /** What is on the board, drawn in board coordinates: frames, arrows, items, comment pins. */
 export function BoardItems({ board }: { board: LoadedBoard }) {
   const {
-    items, refs, sel, selRef, setSel, editing, cell, cellDraft, editDraft, drag, penColor, openComment, setOpenComment, vp, commitText, endCell,
+    items, refs, sel, selRef, setSel, editing, cell, cellDraft, editDraft, drag, penColor, openComment, setOpenComment, liveView, vp, commitText, endCell,
   } = board;
   const byId = new Map(items.map((i) => [i.id, i]));
   const frames = items.filter((i) => i.kind === "frame").sort((a, b) => a.z - b.z);
@@ -32,8 +34,16 @@ export function BoardItems({ board }: { board: LoadedBoard }) {
       if (e.target === e.currentTarget && !selRef.current.has(i.id)) setSel(new Set([i.id]));
     },
   });
+  const placed = (v: typeof vp) => ({ transform: `translate(${v.x}px, ${v.y}px) scale(${v.zoom})` });
+  // while the view moves the browser scales the picture it has (fast); at rest the text is drawn again at its real size (sharp)
+  const drawn = useRef(vp.zoom);
+  const world = useFollowView<HTMLDivElement>(liveView, (v, moving) => {
+    const fresh = !moving || isStale(drawn.current, v.zoom);
+    if (fresh) drawn.current = v.zoom;
+    return { ...placed(v), willChange: fresh ? "" : "transform" };
+  });
   return (
-    <div className="board-world" style={{ transform: `translate(${vp.x}px, ${vp.y}px) scale(${vp.zoom})` }}>
+    <div ref={world} className="board-world" style={placed(vp)}>
       {frames.map((f) => (
         <div key={f.id} data-item={f.id} {...itemA11y(f)} className={cx("b-frame", isKanbanColumn(f) && "kanban", sel.has(f.id) && "sel")} style={{ left: f.x, top: f.y, width: f.w, height: f.h, ["--tint" as string]: fill(f.color, "gray") }}>
           <div className="b-frame-title">{editing === f.id ? <Editor item={f} onDone={(t) => commitText(f.id, t)} onDraft={(t) => (editDraft.current = { id: f.id, text: t })} single /> : <>{f.text || "Frame"}{isKanbanColumn(f) && ` · ${cardsIn(f, items).length}`}</>}</div>
