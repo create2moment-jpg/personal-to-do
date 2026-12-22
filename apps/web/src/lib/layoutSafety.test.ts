@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { applyChange, MAX_OWN_LAYOUTS, mergeDocs, normalizeLayout, parseLayoutsDoc, stable, wireDoc } from "./layoutModel";
+import { applyChange, MAX_OWN_LAYOUTS, mergeDocs, normalizeLayout, parseLayoutsDoc, stable, uniqueName, wireDoc } from "./layoutModel";
 import { createLayoutStore, syncText } from "./layoutStore";
 import { BALANCED } from "./layoutStandard";
 
@@ -238,7 +238,63 @@ describe("a restored backup", () => {
   });
 });
 
+describe("the copy kept after a restore", () => {
+  const own = (d: ReturnType<typeof mergeDocs>) => d.doc.own.map((l) => [l.id, l.name]);
+  const at = (id: string, name: string, m: string, t: number) => normalizeLayout({ ...BALANCED, id, name, rev: t, seen: { b: t }, sidebar: { mode: m, order: [], hidden: [] } })!;
+  const doc = (...l: ReturnType<typeof at>[]) => ({ schema: 1, own: l, defaultId: "balanced" });
+  it("is made even when a duplicate looks the same: that one may be deleted", () => {
+    const newer = at("a", "Desk", "icons", 5);
+    const twin = at("t", "Twin", "icons", 6);
+    const m = mergeDocs(doc(newer, twin), doc(newer, twin), doc(at("a", "Desk", "always", 2), twin));
+    expect(m.restored).toEqual(["Desk"]);
+    expect(own(m).map((x) => x[1]).sort()).toEqual(["Desk", "Desk (before the restore)", "Twin"]);
+  });
+  it("is made again when the earlier copy was deleted on the server", () => {
+    const newer = at("a", "Desk", "icons", 5);
+    const older = at("a", "Desk", "always", 2);
+    const copy = mergeDocs(doc(newer), doc(newer), doc(older)).doc.own.find((l) => l.id !== "a")!;
+    const gone = { ...doc(older), deleted: [{ id: copy.id, rev: copy.rev + 1, at: "" }] };
+    const m = mergeDocs(doc(newer, copy), doc(newer, copy), gone);
+    expect(own(m).map((x) => x[1])).toEqual(["Desk", "Desk (before the restore)"]);
+  });
+});
+
+describe("long names", () => {
+  const long = "n".repeat(60);
+  it("keep their number and what kind of copy they are, within 60 characters", async () => {
+    expect(uniqueName(long, [long])).toBe(`${"n".repeat(56)} (2)`);
+    expect(uniqueName(`${"😀".repeat(60)}`, ["😀".repeat(60)])).toBe(`${"😀".repeat(56)} (2)`);
+    const A = browser(server).open();
+    A.duplicateLayout(A.createFrom("balanced", long)!);
+    A.duplicateLayout(A.get().doc.own[0]!.id);
+    await later();
+    expect(names(A)).toEqual([long, `${"n".repeat(53)} (copy)`, `${"n".repeat(49)} (copy) (2)`]);
+    expect(server.own().map((l) => l.name)).toEqual(names(A));
+  });
+});
+
 describe("limits and refusals", () => {
+  it("a conflict that never ends is asked about less and less, said once, and saved when it is over", async () => {
+    const b = browser(server);
+    let asked = 0;
+    const save = server.save;
+    server.refuse = 409;
+    server.save = async (c) => {
+      asked++;
+      return save(c);
+    };
+    const B = b.open();
+    B.createFrom("balanced", "Desk");
+    await later(60_000);
+    expect(asked).toBeLessThan(25);
+    expect(B.get().sync).toBe("refused");
+    expect(syncText(B.get())).toMatch(/keep changing/);
+    expect(b.errors).toHaveLength(1);
+    server.refuse = null;
+    await later(130_000);
+    expect(B.get().sync).toBe("idle");
+    expect(server.own().map((l) => l.name)).toEqual(["Desk"]);
+  });
   it("says there is no room before adding, and goes on saving everything else", async () => {
     const b = browser(server);
     const A = b.open();
