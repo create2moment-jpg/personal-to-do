@@ -19,6 +19,7 @@ import "./styles/boards-fixes.css";
 import "./styles/themes.css";
 import "./styles/settings.css";
 import "./styles/scratch.css";
+import "./styles/layout.css";
 
 // the workspace zone of the last visit: "today" is right from the first render (settings confirm it a moment later)
 {

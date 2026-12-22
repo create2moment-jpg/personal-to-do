@@ -16,6 +16,8 @@ import type { DocHit, SearchHit } from "../lib/types";
 import { useUi } from "../lib/ui-store";
 import { lockNow } from "./Lock";
 import { scratchPanel } from "../lib/scratchRuntime";
+import { beginLayoutEdit } from "../lib/layoutEdit";
+import { activate, allLayouts, useLayoutStore } from "../lib/layoutStore";
 import { toggleSidebarPinned } from "../lib/sidebarState";
 import { Dialog, Keys, Kbd } from "./primitives";
 import { errorText } from "../lib/errors";
@@ -45,6 +47,7 @@ export function CommandMenu({ open, onClose }: { open: boolean; onClose: () => v
 
 function MenuBody({ onClose }: { onClose: () => void }) {
   const ui = useUi();
+  const layoutStore = useLayoutStore();
   const [q, setQ] = useState("");
   const [hits, setHits] = useState<SearchHit[]>([]);
   const [docHits, setDocHits] = useState<DocHit[]>([]);
@@ -278,6 +281,18 @@ function MenuBody({ onClose }: { onClose: () => void }) {
               <PanelRight /> {label}
             </Command.Item>
           ))}
+          <Command.Item value="edit layout widgets arrange resize move customise customize grid tabs" onSelect={run(beginLayoutEdit)}>
+            <LayoutDashboard /> Edit layout…
+          </Command.Item>
+          {allLayouts(layoutStore.doc).map((l) => (
+            <Command.Item key={l.id} value={`layout switch use ${l.name} ${l.id === layoutStore.activeId ? "current active" : ""}`} onSelect={run(() => activate(l.id))}>
+              <LayoutDashboard /> Layout: {l.name}
+              {l.id === layoutStore.activeId && <span className="cmd-hint">in use</span>}
+            </Command.Item>
+          ))}
+          <Command.Item value="layouts settings manage duplicate rename export import screen size" onSelect={run(() => ui.navigate("settings", "layouts"))}>
+            <LayoutDashboard /> Layouts settings…
+          </Command.Item>
           <Command.Item value="settings sidebar layout navigation items reorder" onSelect={run(() => ui.navigate("settings", "sidebar"))}>
             <PanelLeft /> Sidebar settings…
           </Command.Item>
