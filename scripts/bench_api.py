@@ -3,8 +3,9 @@
 
     .venv/bin/python scripts/bench_api.py [--tasks 20000] [--notes 5000] [--keep]
 
-Builds a throwaway data folder in the system temp directory, fills it with made-up tasks and
-notes, starts the real server on a free local port, and prints how long each read takes:
+Builds a throwaway data folder in the system temp directory (``synthetic_data.py``: a roadmap,
+linked notes, meetings, people), starts the real server on a free local port, and prints how long
+each read takes:
 alone, six at once, and while another connection holds the database write lock (a slow save).
 The folder is deleted afterwards unless ``--keep`` is given.
 """
@@ -14,7 +15,6 @@ from __future__ import annotations
 import argparse
 import contextlib
 import os
-import random
 import shutil
 import socket
 import sqlite3
@@ -25,90 +25,40 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "packages"), str(ROOT / "apps" / "api")]
 
+from synthetic_data import COMMON_NOTE, HUB_NOTE, build  # noqa: E402  (after the path above)
+
 BENCH_KEY = "bench-only"  # a throwaway server on a throwaway folder
 ENDPOINTS = [
-    "/api/tasks/rollups",
+    "/api/today",
+    "/api/weeks/2026-11-24",
+    "/api/calendar/month/2026-11",
     "/api/tasks?limit=200",
     "/api/tasks/count",
-    "/api/tasks/roadmap",
     "/api/tasks/blocked-ids",
-    "/api/today",
+    "/api/tasks/without-estimate",
+    "/api/tasks/roadmap",
+    "/api/tasks/roadmap?loose=true",
+    "/api/tasks/rollups",
+    "/api/tasks/trails",
     "/api/notes",
     "/api/notes/tags",
     "/api/notes/titles",
     "/api/notes/graph",
+    f"/api/notes/{HUB_NOTE}/connections",
+    f"/api/notes/{COMMON_NOTE}/connections",
     "/api/search?q=planning",
     "/api/projects",
     "/api/projects/stats",
-    "/api/weeks/2026-11-24",
+    "/api/people-overview",
+    "/api/people-overview/h1",
+    "/api/insights/trends",
+    "/api/assistant/status",
 ]
-
-
-def seed(data_dir: Path, tasks: int, notes: int) -> None:
-    from ppos.bootstrap import build_container
-    from ppos.domain.notes import Note
-    from ppos.domain.tasks import Task, TaskStatus
-    from ppos.infrastructure.config import Settings
-    from ppos.shared.clock import FixedClock
-
-    now = datetime(2026, 11, 24, 9, 0, tzinfo=timezone.utc)
-    c = build_container(
-        Settings(local_data_dir=data_dir, web_dist_dir=data_dir / "no-web"), FixedClock(now)
-    )
-    rng = random.Random(7)  # noqa: S311  (repeatable made-up data)
-    words = [
-        "plan",
-        "review",
-        "write",
-        "fix",
-        "ship",
-        "call",
-        "budget",
-        "roadmap",
-        "report",
-        "garden",
-        "invoice",
-        "trip",
-    ]
-    projects = [c.projects.create(f"Project {i}").id for i in range(12)]
-    with c.uow() as uow:
-        for i in range(tasks):
-            status = rng.choice([TaskStatus.BACKLOG, TaskStatus.DONE, TaskStatus.PLANNED])
-            day = date(2026, 11, 24) + timedelta(days=rng.randint(-30, 30))
-            uow.tasks.add(
-                Task(
-                    id=f"t{i:07d}",
-                    title=f"{rng.choice(words)} {rng.choice(words)} {i}",
-                    created_at=now,
-                    updated_at=now,
-                    status=status,
-                    scheduled_date=day if status == TaskStatus.PLANNED else None,
-                    completed_at=now if status == TaskStatus.DONE else None,
-                    project_id=rng.choice(projects),
-                    position=i,
-                )
-            )
-            if i % 2000 == 1999:
-                uow.commit()
-        for i in range(notes):
-            n = Note(
-                id=f"n{i:07d}",
-                title=f"Note {i} {rng.choice(words)}",
-                body="\n".join(" ".join(rng.choices(words, k=12)) for _ in range(8)),
-                created_at=now,
-                updated_at=now,
-                last_snapshot_at=now,
-            )
-            uow.notes.add(n)
-            if i % 1000 == 999:
-                uow.commit()
-        uow.commit()
 
 
 def get(port: int, path: str) -> float:
@@ -143,7 +93,7 @@ def main() -> int:
     server: subprocess.Popen[bytes] | None = None
     try:
         print(f"building {args.tasks} tasks and {args.notes} notes in {data} ...", flush=True)
-        seed(data, args.tasks, args.notes)
+        build(data, args.tasks, args.notes)
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
             port = s.getsockname()[1]
@@ -169,7 +119,7 @@ def main() -> int:
                 time.sleep(0.2)
         db = data / "db" / "ppos.sqlite3"
 
-        print(f"\n{'endpoint':32} {'one':>8} {'6 at once':>10} {'during a write':>15}")
+        print(f"\n{'endpoint':36} {'one':>8} {'6 at once':>10} {'during a write':>15}")
         for path in ENDPOINTS:
             get(port, path)  # warm the caches
             one = min(get(port, path) for _ in range(3))
@@ -183,7 +133,7 @@ def main() -> int:
             during = get(port, path)
             blocked.join()
             other.close()
-            print(f"{path:32} {one * 1000:7.0f}ms {many * 1000:8.0f}ms {during * 1000:13.0f}ms")
+            print(f"{path:36} {one * 1000:7.0f}ms {many * 1000:8.0f}ms {during * 1000:13.0f}ms")
         print("\n'during a write': another connection holds the write lock for 1.5 s.")
         return 0
     finally:

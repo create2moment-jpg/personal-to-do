@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 
 from ppos.infrastructure.backup import create_backup
 from ppos.infrastructure.config import Settings
+from ppos.infrastructure.db import connect
 from ppos_api.main import create_app
 
 
@@ -117,3 +118,21 @@ def test_restore_closes_every_open_connection_before_the_swap(
     with pytest.raises(sqlite3.ProgrammingError):  # closed by the restore
         straggler.execute("select 1")
     assert not list(settings.local_data_dir.glob("db/*-wal"))  # checkpointed, nothing left open
+
+
+def test_restoring_an_old_backup_fills_in_the_links_and_tags_of_its_notes(
+    app_and_settings: tuple[TestClient, Settings],
+) -> None:
+    client, settings = app_and_settings
+    target = client.post("/api/notes", json={"title": "Target"}).json()["id"]
+    client.post("/api/notes", json={"title": "Old", "body": "see [[Target]] #garden"})
+    conn = connect(settings.db_path)  # as a version before links and #tags were kept left it
+    conn.execute("UPDATE notes SET inline_tags = NULL")
+    conn.execute("DELETE FROM note_links")
+    conn.close()
+    name = client.post("/api/backup", json={}).json()["created"]
+    assert "garden" in client.get("/api/notes/tags").text  # filled in once for the running app
+    r = client.post("/api/backup/restore", json={"name": name, "confirm": True})
+    assert r.status_code == 200, r.text
+    assert "garden" in client.get("/api/notes/tags").text
+    assert "Old" in client.get(f"/api/notes/{target}/connections").text

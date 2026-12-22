@@ -5,12 +5,15 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
+from typing import Literal
 
 from ppos.shared.errors import ValidationError
 
 HORIZONS = ("year", "quarter", "month")
 STATUSES = ("active", "achieved", "paused", "dropped")
 PROGRESS_MODES = ("auto", "manual", "metric")
+GoalStatus = Literal["active", "achieved", "paused", "dropped"]
+GoalPace = Literal[GoalStatus, "ahead", "on track", "behind", "not started", "upcoming", "ended"]
 _RANK = {"year": 0, "quarter": 1, "month": 2}
 
 
@@ -58,7 +61,7 @@ class Goal:
     updated_at: datetime
     description: str = ""
     parent_id: str | None = None
-    status: str = "active"
+    status: GoalStatus = "active"
     progress_mode: str = "auto"
     manual_progress: int | None = None
     metric_unit: str | None = None
@@ -136,7 +139,7 @@ def combine(goal: Goal, own: Progress | None, children: list[Progress]) -> Progr
     return Progress(None, "add tasks or sub-goals to measure progress")
 
 
-def pace(goal: Goal, progress: Progress, today: date) -> str:
+def pace(goal: Goal, progress: Progress, today: date) -> GoalPace:
     """ahead / on track / behind / not started / upcoming / ended — a hint, not a verdict."""
     start, end = goal.bounds
     if goal.status in ("achieved", "dropped", "paused"):

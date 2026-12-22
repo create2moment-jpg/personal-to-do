@@ -39,7 +39,7 @@ def sprint_out(s: Sprint) -> SprintOut:
         goal=s.goal,
         start_date=s.start_date,
         end_date=s.end_date,
-        status=s.status.value,
+        status=s.status,
         review_summary=s.review_summary,
         review_lessons=s.review_lessons,
         completed_at=s.completed_at,

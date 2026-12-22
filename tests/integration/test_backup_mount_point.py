@@ -21,7 +21,7 @@ from ppos.infrastructure.backup import (
     restore_into_running_app,
 )
 from ppos.infrastructure.config import Settings
-from ppos.infrastructure.db import close_all_connections, connect
+from ppos.infrastructure.db import close_connections, connect
 from ppos_api.main import create_app
 
 
@@ -53,7 +53,7 @@ def seeded(tmp_path: Path) -> Iterator[tuple[Settings, Path]]:
         c.post("/api/tasks", json={"title": "in the backup"})
         archive = create_backup(settings, label="base").path
         c.post("/api/tasks", json={"title": "made after the backup"})
-    close_all_connections()
+    close_connections(settings.db_path)
     yield settings, archive
 
 
@@ -250,7 +250,7 @@ def test_a_kill_between_any_two_item_moves_leaves_a_whole_workspace(
         except Crash:
             crashed = True
         monkeypatch.setattr(Path, "rename", base)
-        close_all_connections()
+        close_connections(settings.db_path)
         result = recover_interrupted_restore(settings)
         titles = _titles(settings)
         both = {"in the backup", "made after the backup"}
@@ -263,7 +263,7 @@ def test_a_kill_between_any_two_item_moves_leaves_a_whole_workspace(
         if "made after the backup" not in titles:  # put the world back for the next round
             with _app(settings) as c:
                 c.post("/api/tasks", json={"title": "made after the backup"})
-            close_all_connections()
+            close_connections(settings.db_path)
         for folder, _ in previous_copies(settings):
             shutil.rmtree(folder, ignore_errors=True)
     assert "rolled_back" in seen_outcomes
@@ -309,7 +309,6 @@ def test_get_backup_never_fails_and_shows_a_failing_automatic_backup(
     seeded: tuple[Settings, Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     settings, _ = seeded
-    monkeypatch.setattr(backup_mod, "_auto_failure", None)
     calls: list[int] = []
 
     def denied(*a: object, **k: object) -> None:
@@ -324,7 +323,7 @@ def test_get_backup_never_fails_and_shows_a_failing_automatic_backup(
         assert "Automatic backup failed" in c.get("/api/health").json()["backup_problem"]
         c.get("/api/backup")
         assert len(calls) == 1  # not retried on every look
-        monkeypatch.setattr(backup_mod, "_auto_failure", None)
+        c.app.state.workspace.auto_backup.clear()  # type: ignore[attr-defined]
         monkeypatch.undo()
         assert c.get("/api/backup").json()["auto_error"] is None
     assert list_backups(settings)
@@ -529,7 +528,7 @@ def test_stale_journal_tmp_is_removed_and_an_interrupted_put_back_is_called_that
             backup_mod.put_back_previous_copy(settings, copy["name"])
         monkeypatch.setattr(backup_mod, "_checkpoint", lambda at: None)
     (root / ".restore-journal.json.tmp").write_text("{", encoding="utf-8")
-    close_all_connections()
+    close_connections(settings.db_path)
     with _app(settings) as c:
         assert not (root / ".restore-journal.json.tmp").exists()
         notice = c.get("/api/backup").json()["restore_notice"]
@@ -538,15 +537,16 @@ def test_stale_journal_tmp_is_removed_and_an_interrupted_put_back_is_called_that
 
 
 def test_the_automatic_backup_error_clears_after_a_backup_or_a_delete(
-    seeded: tuple[Settings, Path], monkeypatch: pytest.MonkeyPatch
+    seeded: tuple[Settings, Path],
 ) -> None:
     settings, archive = seeded
     failure = {"message": "Automatic backup failed: disk full", "at": "2999-01-01T00:00:00+00:00"}
     with _app(settings) as c:
-        monkeypatch.setattr(backup_mod, "_auto_failure", failure)
+        auto = c.app.state.workspace.auto_backup  # type: ignore[attr-defined]
+        auto.problem = failure
         assert c.get("/api/backup").json()["auto_error"] is not None
         assert c.post("/api/backup", json={}).status_code == 201
         assert c.get("/api/backup").json()["auto_error"] is None
-        monkeypatch.setattr(backup_mod, "_auto_failure", failure)
+        auto.problem = failure
         assert c.delete(f"/api/backup/file/{archive.name}").status_code == 200
         assert c.get("/api/health").json().get("backup_problem") in (None, "")

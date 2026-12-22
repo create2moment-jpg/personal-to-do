@@ -18,7 +18,7 @@ from ppos.infrastructure.backup import (
     prune_safety_backups,
 )
 from ppos.infrastructure.config import Settings
-from ppos.infrastructure.db import close_all_connections
+from ppos.infrastructure.db import close_connections
 from ppos_api.main import create_app
 
 
@@ -66,7 +66,7 @@ def test_old_safety_backups_survive_keep_n_the_daily_backup_and_a_restore(
         )
         names = {b.name for b in list_backups(settings)}
         assert set(made) <= names  # not one of the 8 old safety backups went
-    close_all_connections()
+    close_connections(settings.db_path)
 
 
 def test_prune_backups_only_touches_automatic_ones(settings: Settings) -> None:
@@ -109,7 +109,7 @@ def test_status_lists_every_safety_backup_with_its_kind_and_offers_the_clean_up(
         )
         r = c.post("/api/backup/safety/clean", json={"confirm": True, "names": sorted(old)})
         assert r.status_code == 200 and r.json()["safety_count"] == 3
-    close_all_connections()
+    close_connections(settings.db_path)
 
 
 def test_prune_safety_backups_is_only_the_explicit_clean_up(settings: Settings) -> None:
@@ -122,7 +122,7 @@ def test_prune_safety_backups_is_only_the_explicit_clean_up(settings: Settings) 
 def test_foreign_top_level_entries_are_left_out_of_a_backup_and_named(settings: Settings) -> None:
     with _app(settings):
         pass
-    close_all_connections()
+    close_connections(settings.db_path)
     root = settings.local_data_dir
     (root / ".Trash-0").mkdir()
     (root / ".Trash-0" / "info").write_text("trashed")
@@ -138,14 +138,14 @@ def test_foreign_top_level_entries_are_left_out_of_a_backup_and_named(settings: 
         assert {".Trash-0", "lost+found", "someones-file.txt"} <= set(
             c.get("/api/backup").json()["foreign_entries"]
         )
-    close_all_connections()
+    close_connections(settings.db_path)
 
 
 @pytest.mark.skipif(os.name != "posix" or os.geteuid() == 0, reason="needs a non-root POSIX user")
 def test_an_unreadable_own_file_says_it_cannot_read_not_write(settings: Settings) -> None:
     with _app(settings):
         pass
-    close_all_connections()
+    close_connections(settings.db_path)
     secret = settings.local_data_dir / "notes" / "locked.md"
     secret.write_text("x")
     secret.chmod(0)
@@ -165,7 +165,7 @@ def test_a_read_failure_on_one_file_names_the_file_and_says_read(
 
     with _app(settings):
         pass
-    close_all_connections()
+    close_connections(settings.db_path)
     (settings.local_data_dir / "notes" / "other-user.md").write_text("x")
     real = backup_mod._sha256
 

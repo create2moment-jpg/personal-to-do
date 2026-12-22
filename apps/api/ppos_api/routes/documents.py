@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Literal
 from urllib.parse import quote
 
 from fastapi import APIRouter, Query, Request, Response, status
 from pydantic import BaseModel, Field
 
-from ppos.domain.documents import MAX_DOCUMENT_BYTES, Document
+from ppos.domain.documents import MAX_DOCUMENT_BYTES, DocStatus, Document
 from ppos.shared.errors import ValidationError
 from ppos_api.deps import ContainerDep
 
@@ -23,7 +24,7 @@ class DocumentOut(BaseModel):
     sha256: str
     size_bytes: int
     kind: str
-    status: str
+    status: DocStatus
     error: str | None
     pages: int | None
     chars: int | None
@@ -71,7 +72,7 @@ class HitOut(BaseModel):
 def out(d: Document) -> DocumentOut:
     return DocumentOut(
         **{k: getattr(d, k) for k in DocumentOut.model_fields if k != "status"},
-        status=d.status.value,
+        status=d.status,
     )
 
 
@@ -165,7 +166,7 @@ class FactOut(BaseModel):
     quote: str
     confidence: float
     epistemic: str
-    status: str
+    status: Literal["proposed", "accepted", "rejected"]
     model: str
     prompt_template: str
     note: str
@@ -173,7 +174,7 @@ class FactOut(BaseModel):
 
 class FactRunOut(BaseModel):
     id: str
-    status: str
+    status: Literal["queued", "running", "done", "failed"]
     model: str | None
     prompt_template: str | None
     chunks_total: int

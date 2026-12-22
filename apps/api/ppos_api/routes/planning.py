@@ -118,7 +118,7 @@ def journal(day: date, c: ContainerDep) -> NoteOut:
 def capture_preview(body: CaptureRequest, c: ContainerDep) -> CapturePreviewOut:
     parsed, project_name = c.capture.preview(body.text)
     return CapturePreviewOut(
-        kind=parsed.kind.value,
+        kind=parsed.kind,
         title=parsed.title,
         tags=parsed.tags,
         priority=int(parsed.priority),
