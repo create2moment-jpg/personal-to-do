@@ -277,6 +277,62 @@ test("a long save blocks nothing, a failed one keeps what was typed, and after a
   await expect(page.locator(".vt-pane").getByText("sam.typed")).toBeVisible(SLOW);
 });
 
+test("deleted in another window while I type: my text stays in the list, comes back after a lock, and can be saved", async () => {
+  const other = await ctx.newPage();
+  await other.goto("/#/vault");
+  await unlock(other);
+  await page.bringToFront();
+  await option("Build server").click();
+  await page.getByRole("button", { name: "Edit" }).click();
+  await page.getByLabel("User name").fill("typed meanwhile");
+  await option("Harbour library").click();
+  await other.getByRole("option", { name: "Build server" }).click();
+  await other.getByRole("button", { name: "Delete entry" }).click();
+  await expect(other.getByRole("option", { name: "Build server" })).toHaveCount(0, SLOW);
+  await lockNow(other).click();
+  await other.close();
+  await expect(page.getByRole("heading", { name: "The vault is locked" })).toBeVisible();
+  await unlock();
+  await expect(option("Build server")).toContainText("Not saved");
+  await option("Build server").click();
+  await page.waitForTimeout(400); // the entry was read again: the form must not go away
+  await expect(page.getByLabel("User name")).toHaveValue("typed meanwhile");
+  await page.keyboard.press("Control+s");
+  await page.getByRole("button", { name: "Restore it and save mine" }).click(SLOW);
+  await expect(page.locator(".vt-pane").getByText("typed meanwhile")).toBeVisible(SLOW);
+});
+
+test("a field added in another window is shown in the comparison and stays after saving mine", async () => {
+  const other = await ctx.newPage();
+  await other.goto("/#/vault");
+  await unlock(other);
+  await page.bringToFront();
+  const add = async (p: Page, name: string, value: string) => {
+    await p.getByRole("button", { name: "Add a field" }).click();
+    await p.getByLabel("Field name").last().fill(name);
+    await p.getByRole("textbox", { name: "Field value" }).last().fill(value);
+  };
+  await page.getByRole("button", { name: "Edit" }).click();
+  await add(page, "Mine", "kestrel mine");
+  await other.getByRole("option", { name: "Build server" }).click();
+  await other.getByRole("button", { name: "Edit" }).click();
+  await add(other, "Spare codes", "kestrel codes");
+  await other.getByRole("button", { name: /^Save/ }).click();
+  await expect(other.locator(".vt-pane").getByText("Spare codes")).toBeVisible(SLOW);
+  await other.close();
+  await page.keyboard.press("Control+s");
+  const table = page.getByRole("table", { name: "Differences" });
+  await expect(table).toContainText("Spare codes", SLOW);
+  await table.getByRole("button", { name: "Show the other spare codes" }).click();
+  await expect(table).toContainText("kestrel codes");
+  await table.getByRole("button", { name: "Show your mine" }).click();
+  await expect(table).toContainText("kestrel mine");
+  await expect(table).not.toContainText("kestrel codes"); // one value at a time
+  await page.getByRole("button", { name: "Save my changes" }).click();
+  await expect(page.locator(".vt-pane").getByText("Mine", { exact: true })).toBeVisible(SLOW);
+  await expect(page.locator(".vt-pane").getByText("Spare codes")).toBeVisible();
+});
+
 test("a lock in one window blanks every window; what was typed comes back after unlocking", async () => {
   const other = await ctx.newPage();
   await other.goto("/#/vault");
