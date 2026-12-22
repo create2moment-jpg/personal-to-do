@@ -37,6 +37,7 @@ export function DeletedBoards() {
     try {
       const r = await api.purgeDeletedBoards(target.map((b) => ({ id: b.id, deleted_at: b.deleted_at })));
       for (const id of r.purged) clearGone(id); // only what the server really removed
+      if (r.failed) toast.error(`${r.purged.length} deleted, ${r.left} left`, { description: `${r.failed.message} The rest is still in Recently deleted.` });
       if (r.skipped.length)
         toast.warning(`${r.skipped.length} board${r.skipped.length === 1 ? " was" : "s were"} changed since you looked and ${r.skipped.length === 1 ? "was" : "were"} left alone`, { description: "The list is up to date now. Nothing was removed that you did not see." });
     } catch (e) {
@@ -88,7 +89,7 @@ export function DeletedBoards() {
         ))}
       </ul>
       <ConfirmDialog open={!!target} title={one ? `Delete “${one.title}” for good?` : "Empty the trash?"} confirmLabel={one ? "Delete for good" : "Empty trash"} danger busy={busy} onClose={() => !busy && setTarget(null)} onConfirm={purge}>
-        {one ? "Its items and pictures go too. This cannot be undone." : `${target?.length ?? 0} boards will be deleted for good, with their items and pictures. This cannot be undone.`}
+        {one ? "Its items go too. This cannot be undone." : `${target?.length ?? 0} boards will be deleted for good, with their items. This cannot be undone.`}
       </ConfirmDialog>
     </section>
   );
