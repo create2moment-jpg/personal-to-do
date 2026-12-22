@@ -1,5 +1,7 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 
+test.setTimeout(90_000); // most tests walk weeks ahead, one click at a time
+
 // These tests are about the Cards layout of the Week view (the Lanes layout, the default, has its own spec: week-lanes.spec.ts).
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
@@ -415,6 +417,7 @@ test("focus mode hides the sidebar, the gadget dock and Topics; Esc, the toggle 
   await expect(page.locator(".shell")).toHaveAttribute("data-focus", "true");
   // remembered
   await page.reload();
+  await expect(page.locator(".week-grid")).toBeVisible(); // the app runs again: a hidden sidebar alone is also true of an empty page
   await expect(sidebar).toBeHidden();
   // navigation stays reachable
   await page.keyboard.press("Control+k");
@@ -439,6 +442,7 @@ test("focus mode hides the sidebar, the gadget dock and Topics; Esc, the toggle 
   await expect(page.getByRole("dialog", { name: "Keyboard shortcuts" })).toContainText("focus mode");
   await page.keyboard.press("Escape");
   await page.goto("/#/week");
+  await expect(sidebar).toBeHidden(); // Week is open again, still in focus mode: only now does the key belong to it
   await page.keyboard.press("\\");
   await expect(sidebar).toBeVisible();
 });

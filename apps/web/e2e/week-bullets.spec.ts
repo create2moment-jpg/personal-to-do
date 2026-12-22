@@ -2,6 +2,7 @@ import { expect, type Page, test } from "@playwright/test";
 
 // Bullet points of a task's description on the Week cards (both layouts): shown, ticked, added, undone.
 test.use({ serviceWorkers: "block" });
+test.setTimeout(90_000); // each test walks 30 weeks ahead, one click at a time: too much for 30 s on a busy machine
 
 const addDaysIso = (iso: string, n: number) => new Date(Date.parse(`${iso}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 const uid = () => Math.random().toString(36).slice(2, 8);
