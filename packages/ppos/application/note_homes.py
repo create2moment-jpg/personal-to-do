@@ -49,6 +49,7 @@ class Moved:
 
     before: dict[str, Placement] = field(default_factory=dict)
     missing: list[str] = field(default_factory=list)  # deleted meanwhile: left where they are
+    inbox: list[str] = field(default_factory=list)  # Undo: their old place is gone, so the Inbox
 
 
 class NoteHomeService:
@@ -112,10 +113,13 @@ class NoteHomeService:
     # ---------------------------------------------------------------- moving
     def move(self, items: Iterable[tuple[str, Placement]], *, exact: bool = False) -> Moved:
         """Give notes a new home, all or none. A note moved to the Archive keeps the project or
-        area it came from, unless ``exact`` (an Undo) says what it was."""
+        area it came from, unless ``exact`` (an Undo) says what it was. An Undo brings back all it
+        can: a note whose old place is gone meanwhile goes to the Inbox."""
         wanted = dict(items)
         out = Moved()
         with self._uow() as uow:
+            if exact:
+                wanted, out.inbox = still_there(uow, wanted)
             for where in set(wanted.values()):
                 require_place(uow, where)
             now = uow.note_homes.placements(list(wanted))
@@ -123,6 +127,8 @@ class NoteHomeService:
                 old = now.get(note_id)
                 if old is None:
                     out.missing.append(note_id)
+                    if note_id in out.inbox:
+                        out.inbox.remove(note_id)
                     continue
                 if where.home == NoteHome.ARCHIVE and not exact:
                     where = replace(where, project_id=old.project_id, area_id=old.area_id)
@@ -276,6 +282,31 @@ class Describer:
 def _names(uow: UnitOfWork) -> dict[NoteHome, str]:
     own = uow.note_homes.names()
     return {h: own.get(h.value, n) for h, n in HOME_NAMES.items()}
+
+
+def still_there(
+    uow: UnitOfWork, wanted: dict[str, Placement]
+) -> tuple[dict[str, Placement], list[str]]:
+    """Where an Undo puts each note, and which of them go to the Inbox because their project or
+    area is gone. An archived note stays archived; it only forgets where it came from."""
+    projects = {p.id for p in uow.projects.find(include_archived=True)}
+    areas = {a.id for a in uow.note_homes.areas()}
+    out: dict[str, Placement] = {}
+    inbox: list[str] = []
+    for note_id, w in wanted.items():
+        project_id = w.project_id if w.project_id in projects else None
+        area_id = w.area_id if w.area_id in areas else None
+        lost = (w.home == NoteHome.PROJECT and not project_id) or (
+            w.home == NoteHome.AREA and not area_id
+        )
+        if lost:
+            inbox.append(note_id)
+        out[note_id] = (
+            Placement(NoteHome.INBOX)
+            if lost
+            else replace(w, project_id=project_id, area_id=area_id)
+        )
+    return out, inbox
 
 
 def after_last(siblings: Iterable[NoteArea]) -> float:

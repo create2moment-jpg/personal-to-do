@@ -292,6 +292,16 @@ def test_undo_after_the_folders_were_changed_again(container: Container) -> None
     assert r.undo(gone).missing == []
 
 
+def test_undo_puts_a_note_in_the_inbox_when_its_place_is_gone(container: Container) -> None:
+    c, r = container, container.note_restructure
+    p = c.projects.create("P")
+    n = c.notes.create("n", home=NoteHome.PROJECT, project_id=p.id).id
+    done = r.move_all(Placement(NoteHome.PROJECT, project_id=p.id), Placement(NoteHome.LIBRARY))
+    c.projects.delete(p.id)
+    assert r.undo(done).inbox == [n]
+    assert _place(c, n) == Placement(NoteHome.INBOX)
+
+
 def test_locked_notes_move_sealed_and_an_open_editor_still_saves(client: TestClient) -> None:
     c: Container = client.app.state.container  # type: ignore[attr-defined]
     locked, typing = _note(c, "secret", "Old"), _note(c, "typing", "Old")
@@ -304,7 +314,7 @@ def test_locked_notes_move_sealed_and_an_open_editor_still_saves(client: TestCli
     r = client.patch(f"/api/notes/{typing}", json={"body": "typed meanwhile", "expected_rev": rev})
     assert r.status_code == 200, r.text
     r = client.post("/api/notes/restructure/undo", json=done)
-    assert r.json() == {"moved": 2, "missing": [], "kept": []}
+    assert r.json() == {"moved": 2, "missing": [], "kept": [], "inbox": []}
     assert client.get(f"/api/notes/{typing}").json()["body"] == "typed meanwhile"
     assert _tree(c) == {"Old": 2, "New": 0}
 

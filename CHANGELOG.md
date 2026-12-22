@@ -17,6 +17,9 @@ migrations (`ppos migrate up`); a backup is taken first.
   way, and the notes of a project can get a folder of their own; the project stays, with its tasks.
 - **Every step is one transaction with an exact Undo.** No text, date, version or lock changes; locked notes move sealed, and an
   open note keeps saving. Archived notes and saved views that point to a merged folder follow it.
+- **Fixed:** Undo of a move brings back every note it can; one whose old place is gone goes to the Inbox, and the message says
+  so. A long Shift selection includes rows that were never on screen. More than 5,000 notes move in one step. Accented folder
+  names from a zip made on a Mac find the folder that is already there.
 
 ### Added: organised notes (B-073, B-074, B-066)
 

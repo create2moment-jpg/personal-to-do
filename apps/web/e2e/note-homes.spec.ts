@@ -176,3 +176,15 @@ test("on a phone: places in a panel, list, note; nothing scrolls sideways", asyn
   await page.keyboard.press("Enter");
   await expect(toast(page, "moved to Inbox")).toBeVisible();
 });
+
+test("a long Shift selection takes every note, also those never on screen", async ({ page, request }) => {
+  const s = uid();
+  const area = await (await request.post("/api/notes/areas", { data: { name: `Long ${s}` } })).json();
+  for (let i = 0; i < 230; i++) await note(request, `L${i} ${s}`, { home: "area", area_id: area.id });
+  await page.goto("/#/notes");
+  await places(page).locator(`[data-area="${area.id}"] .rail-place`).click();
+  await expect(page.locator(".notes-total")).toContainText("230");
+  await page.locator(".notes-items .note-item").first().focus();
+  await page.keyboard.press("Shift+End");
+  await expect(page.getByRole("group", { name: "Selected notes" })).toContainText("230 selected");
+});

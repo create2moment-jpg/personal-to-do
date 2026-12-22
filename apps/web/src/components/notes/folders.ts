@@ -3,7 +3,7 @@ import { errorText } from "../../lib/errors";
 import { HOMES_KEY, type Homes, homesApi, type PlaceId, type Restructured } from "../../lib/noteHomes";
 import { countNotes } from "../../lib/noteTree";
 import { queryClient } from "../../lib/queries";
-import { refreshHomes } from "./moves";
+import { refreshHomes, sayInbox } from "./moves";
 
 /** The left column and every note's home again; what is being typed in an open note belongs to the editor. */
 async function refresh(): Promise<Homes | undefined> {
@@ -46,7 +46,8 @@ export async function reshape(run: () => Promise<Restructured>, say: (r: Restruc
           .then(async (back) => {
             await refresh();
             if (next && (view.place() === next || view.place() === "all")) view.show(was);
-            toast("Undone: everything is back where it was", {
+            sayInbox(back.inbox.length);
+            toast(back.inbox.length ? "Undone" : "Undone: everything is back where it was", {
               duration: 4000,
               description: [back.kept.length && `“${back.kept.join("”, “")}” stays, because it is in use now.`, back.missing.length && `${countNotes(back.missing.length)} could not be put back: deleted meanwhile.`].filter(Boolean).join(" ") || undefined,
             });

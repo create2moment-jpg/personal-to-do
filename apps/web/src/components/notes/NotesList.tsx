@@ -1,7 +1,9 @@
 import { queryOptions, useQueries } from "@tanstack/react-query";
 import { Lock, Star } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
 import { startNoteDrag } from "../../lib/drop";
+import { errorText } from "../../lib/errors";
 import { describeHome, filterParams, hidesArchived, type Homes, homesApi, type NoteFilter, type NoteSort } from "../../lib/noteHomes";
 import { NOTE_PAGE } from "../../lib/noteList";
 import type { NoteSummary } from "../../lib/types";
@@ -16,13 +18,17 @@ const listQuery = (f: NoteFilter, sort: NoteSort, page: number) =>
   });
 
 /** Every id the list holds (not only the ones on screen), for "Select all". */
-export async function allIds(f: NoteFilter, sort: NoteSort): Promise<string[]> {
+export const allIds = (f: NoteFilter, sort: NoteSort): Promise<string[]> => idsBetween(f, sort, 0, Infinity);
+
+/** The ids of these rows, loaded or not (`to` is the first row after them). */
+async function idsBetween(f: NoteFilter, sort: NoteSort, from: number, to: number): Promise<string[]> {
   const ids: string[] = [];
-  for (let total = 1; ids.length < total; ) {
-    const r = await homesApi.page(f, { sort, hide_archived: hidesArchived(f), limit: 500, offset: ids.length });
+  for (let end = to; from + ids.length < end; ) {
+    const offset = from + ids.length;
+    const r = await homesApi.page(f, { sort, hide_archived: hidesArchived(f), limit: Math.min(500, end - offset), offset });
     if (!r.items.length) break;
     ids.push(...r.items.map((n) => n.id));
-    total = r.total;
+    end = Math.min(to, r.total);
   }
   return [...new Set(ids)];
 }
@@ -75,6 +81,10 @@ export function NotesList({ filter, sort, homes, showHome, activeId, selected, s
   }, []);
 
   const key = `${filterParams(filter)}|${sort}`;
+  const listNow = useRef(key);
+  listNow.current = key;
+  const selectedNow = useRef(selected);
+  selectedNow.current = selected;
   const total0 = useRef(0);
   const wanted = pagesFor(visibleRange(view.top, view.height, row, Math.max(total0.current, 1)), NOTE_PAGE);
   const pages = [...new Set([0, ...wanted])]; // the first page also carries the number of matches
@@ -131,13 +141,15 @@ export function NotesList({ filter, sort, homes, showHome, activeId, selected, s
 
   const selectTo = (index: number, on: boolean, extend: boolean) => {
     const from = extend && anchor.current !== null ? anchor.current : index;
-    const ids: string[] = [];
-    for (let i = Math.min(from, index); i <= Math.max(from, index); i++) {
-      const n = rows.get(i);
-      if (n) ids.push(n.id);
-    }
+    const [start, end] = [Math.min(from, index), Math.max(from, index) + 1];
+    const ids = Array.from({ length: end - start }, (_, i) => rows.get(start + i)?.id);
     anchor.current = index;
-    onSelect(ids, on);
+    onSelect(ids.filter((id): id is string => !!id), on);
+    if (ids.every(Boolean)) return;
+    // a long selection reaches rows that were never on screen: ask for them, so none is left out silently
+    idsBetween(filter, sort, start, end)
+      .then((all) => listNow.current === key && selectedNow.current.size > 0 && onSelect(all, on)) // not after Esc or in another list
+      .catch((e: unknown) => toast.error(`Not every note could be selected: ${errorText(e)}`));
   };
 
   const onKeyDown = (e: KeyboardEvent) => {

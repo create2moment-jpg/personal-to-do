@@ -61,6 +61,8 @@ export interface Moved {
   moved: number;
   before: PlacedNote[];
   missing: string[];
+  /** After an Undo: their old place is gone, so they are in the Inbox. */
+  inbox: string[];
 }
 export type AreaDeleted = Moved & { areas: NoteArea[] };
 
@@ -81,6 +83,8 @@ export interface Undone {
   missing: string[];
   /** Made by the step, but in use by now: they stay. */
   kept: string[];
+  /** Their old place is gone: they are in the Inbox. */
+  inbox: string[];
 }
 export type SameName = "refuse" | "merge" | "keep";
 

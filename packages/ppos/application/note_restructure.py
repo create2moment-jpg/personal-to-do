@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from typing import Literal
 
-from ppos.application.note_homes import after_last
+from ppos.application.note_homes import after_last, still_there
 from ppos.application.notes import require_place
 from ppos.application.ports import UnitOfWork, UnitOfWorkFactory
 from ppos.domain.note_homes import (
@@ -51,6 +51,7 @@ class Undone:
     moved: int
     missing: list[str]  # notes deleted meanwhile
     kept: list[str]  # names of new folders or projects that stay, because they are in use now
+    inbox: list[str] = field(default_factory=list)  # their old place is gone: in the Inbox now
 
 
 class NoteRestructureService:
@@ -176,10 +177,10 @@ class NoteRestructureService:
                     areas[old.id] = replace(areas[old.id], parent_id=None)
             _save(uow, now, areas)
 
-            for where in set(was.before.values()):
-                require_place(uow, where)
-            there = uow.note_homes.placements(list(was.before))
-            for note_id, where in was.before.items():
+            before, inbox = still_there(uow, was.before)
+            there = uow.note_homes.placements(list(before))
+            out.inbox = [i for i in inbox if i in there]
+            for note_id, where in before.items():
                 if note_id not in there:
                     out.missing.append(note_id)
                 elif there[note_id] != where:

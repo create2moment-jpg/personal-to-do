@@ -300,7 +300,7 @@ export function HomesRail({ homes, place, onPlace, tag, onTag, onNewView, onEdit
     if (r) reveal(merged ? merged.id : a.id, to.parent_id);
   };
   const act: FolderActions = {
-    move: (a, to) => void moveFolder(a, to),
+    move: (a, to) => (to.parent_id === a.parent_id ? void toast(`“${a.name}” is already there`) : void moveFolder(a, to)), // the list has no order to choose
     settle: (a, to, how) => void moveFolder(a, to, how),
     merge: (a, into) =>
       void reshape(() => homesApi.mergeArea(a.id, into), (r) => ({ title: `“${a.name}” merged into “${r.name}”`, description: a.total ? `${countNotes(a.total)} came along.` : undefined }), view(() => `area:${into}`)).then((r) => r && reveal(into, areas.find((x) => x.id === into)?.parent_id ?? null)),

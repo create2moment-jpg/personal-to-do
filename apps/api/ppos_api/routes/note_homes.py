@@ -24,6 +24,8 @@ from ppos_api.schemas import Out, ProjectOut
 
 router = APIRouter(tags=["note homes"])
 
+MAX_NOTES = 100_000  # in one step: a step is never cut in parts, so its Undo is one step too
+
 
 class PlaceIn(BaseModel):
     home: NoteHome
@@ -39,7 +41,7 @@ class PlacedNote(PlaceIn):
 
 
 class MoveIn(BaseModel):
-    items: list[PlacedNote] = Field(max_length=5000)
+    items: list[PlacedNote] = Field(max_length=MAX_NOTES)
     undo: bool = False  # put notes back exactly where ``before`` said they were
 
 
@@ -47,6 +49,7 @@ class MovedOut(BaseModel):
     moved: int
     before: list[PlacedNote]  # send back with ``undo`` to reverse this
     missing: list[str]
+    inbox: list[str] = []  # an Undo whose old place is gone: these are in the Inbox now
 
 
 class AreaOut(Out):
@@ -79,7 +82,7 @@ class AreaDeleted(MovedOut):
 
 class AreaRestore(BaseModel):
     areas: list[AreaOut] = Field(max_length=5000)
-    before: list[PlacedNote] = Field(max_length=100_000)
+    before: list[PlacedNote] = Field(max_length=MAX_NOTES)
 
 
 class AreaMove(BaseModel):
@@ -154,7 +157,7 @@ class RestructuredOut(BaseModel):
 
 
 class UndoIn(BaseModel):
-    before: list[PlacedNote] = Field(default=[], max_length=100_000)
+    before: list[PlacedNote] = Field(default=[], max_length=MAX_NOTES)
     areas: list[AreaOut] = Field(default=[], max_length=5000)
     views: list[ViewOut] = Field(default=[], max_length=5000)
     renamed: dict[str, str] = {}
@@ -178,6 +181,7 @@ class UndoneOut(Out):
     moved: int
     missing: list[str]
     kept: list[str]  # made by the step, but in use now: they stay
+    inbox: list[str]  # their old place is gone: they are in the Inbox now
 
 
 class HomeOut(BaseModel):
@@ -210,7 +214,12 @@ def _placed(before: dict[str, Placement]) -> list[PlacedNote]:
 
 
 def _moved(moved: Moved) -> MovedOut:
-    return MovedOut(moved=len(moved.before), before=_placed(moved.before), missing=moved.missing)
+    return MovedOut(
+        moved=len(moved.before),
+        before=_placed(moved.before),
+        missing=moved.missing,
+        inbox=moved.inbox,
+    )
 
 
 def _restructured(r: Restructured) -> RestructuredOut:

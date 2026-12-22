@@ -60,6 +60,7 @@ export interface AreaDeleted {
   moved: number;
   before: PlacedNote[];
   missing: string[];
+  inbox: string[];
   areas: AreaOut[];
 }
 
@@ -830,6 +831,7 @@ export interface MovedOut {
   moved: number;
   before: PlacedNote[];
   missing: string[];
+  inbox: string[];
 }
 
 export interface NameIn {
@@ -1644,6 +1646,7 @@ export interface UndoneOut {
   moved: number;
   missing: string[];
   kept: string[];
+  inbox: string[];
 }
 
 export interface UnlockIn {
