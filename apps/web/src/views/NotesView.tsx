@@ -3,6 +3,7 @@ import { type Editor, useEditor } from "@tiptap/react";
 import { Selection } from "@tiptap/pm/state";
 import { NoteAssist } from "../components/NoteAssist";
 import { NoteBody } from "../components/editor/NoteBody";
+import { moveTextTo } from "../components/editor/moveTextTo";
 import { noteTools } from "../components/editor/noteTools";
 import { askHeading, revealHeading } from "../components/editor/reveal";
 import { NoteConnections } from "../components/NoteConnections";
@@ -16,6 +17,7 @@ import { toSvg } from "../lib/board";
 import { RAW_CHANGE_EVENT, type RawChangeDetail } from "../components/noteRawMarkdown";
 import { guardMarkdown } from "../lib/noteGuard";
 import { detectLayout, editorText, joinFrontMatter, type Layout, noteExtensions, splitFrontMatter, withLayout } from "../lib/noteMarkdown";
+import { isHeld, onHold } from "../lib/noteHold";
 import { adopt, type Changes, claimOutboxes, describeSaveError, followServer, hookUnload, NoteSaver, peekOutboxes, saverFor, type SaveState, setSecretNote, writeOutbox } from "../lib/noteSaver";
 import { planRecovery } from "../lib/noteRecover";
 import { createNoteCopy, discardSeen, firstLines, readableCopiesGone, showNote, stillKept } from "../lib/lockedCopy";
@@ -52,7 +54,7 @@ import {
   Network,
   type LucideIcon,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import { EmptyState, Sheet } from "../components/primitives";
 import { api } from "../lib/api";
@@ -65,7 +67,7 @@ import { cx, relativeTime, wordDiff } from "../lib/util";
 const GRAPH = "~graph";
 
 /** Words after `#/notes/` that are pages of the API, not notes: they show "Not found" instead of trying to open a note. */
-const NOT_NOTES = new Set(["titles", "tags", "trash", "export.zip", "import", "files", "search", "connections", "homes", "areas", "views", "projects", "move"]);
+const NOT_NOTES = new Set(["titles", "tags", "trash", "export.zip", "import", "files", "search", "connections", "homes", "areas", "views", "projects", "move", "restructure", "content"]);
 
 export function NotesView({ noteId: routeId }: { noteId?: string }) {
   const noteId = routeId === "graph" ? GRAPH : routeId; // `#/notes/graph` is the graph
@@ -463,6 +465,12 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
 
   editorRef.current = editor;
 
+  // its text is on its way to or from another note: nothing here can be changed until the answer is in
+  const held = useSyncExternalStore(onHold, () => isHeld(noteId));
+  useLayoutEffect(() => {
+    if (editor && editor.isEditable === held) editor.setEditable(!held, false); // no edit: nothing to save
+  }, [editor, held]);
+
   // Was this note read back exactly as stored? If not, the first edit will rewrite it: arm the "keep the original in History" snapshot.
   useEffect(() => {
     if (!editor || !note || note.sealed) return;
@@ -717,9 +725,9 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
   // The three ways out of a conflict (and "Save as new note") each take a moment on the network. The person may keep
   // typing meanwhile, so none of them throws text away at the click: what the editor holds is read again when the
   // answer is in, copied or kept, and only text that was already copied is replaced.
-  const [resolving, setResolving] = useState<null | "copy" | "theirs" | "new" | "delete">(null);
+  const [resolving, setResolving] = useState<null | "copy" | "theirs" | "new" | "delete" | "move">(null);
   const working = useRef(false);
-  const exclusive = async (what: "copy" | "theirs" | "new" | "delete", run: () => Promise<void>) => {
+  const exclusive = async (what: "copy" | "theirs" | "new" | "delete" | "move", run: () => Promise<void>) => {
     if (working.current) return; // a second click while it runs would make a second copy
     working.current = true;
     setResolving(what);
@@ -883,8 +891,10 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
           <M.icon /> {M.label}
           {note.note_date && <span>· {note.note_date}</span>}
         </div>
-        {editor && <FormatBar editor={editor} />}
-        {editor && <NoteAssist editor={editor} enabled={!!aiStatus?.enabled} saveVersion={saveVersion} />}
+        <fieldset className="hold" disabled={held}>
+          {editor && <FormatBar editor={editor} />}
+          {editor && <NoteAssist editor={editor} enabled={!!aiStatus?.enabled} saveVersion={saveVersion} />}
+        </fieldset>
         <span className="editor-actions">
           <span className="save-indicator" aria-live="polite">
             <span className="dot" style={{ background: warnKept ? "var(--red)" : shownState === "saved" ? "var(--green)" : shownState === "error" || shownState === "conflict" || shownState === "deleted" ? "var(--red)" : "var(--orange)" }} />
@@ -913,11 +923,12 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
             <Star className={note.starred ? "starred" : undefined} />
           </button>
           {pane.onOpenBeside && <BesidePicker currentId={noteId} onPick={pane.onOpenBeside} />}
-          <button className="btn sm ghost" onClick={() => setHistoryOpen(true)} title="Version history">
+          <button className="btn sm ghost" disabled={held} onClick={() => setHistoryOpen(true)} title="Version history">
             <History /> History
           </button>
           <button
             className="btn sm ghost"
+            disabled={held}
             title={note.locked ? "Store this note unencrypted again" : "Encrypt this note with your lock password; it is left out of search, the AI and exports"}
             onClick={async () => {
               await commitRef.current();
@@ -950,7 +961,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
           >
             {note.locked ? <LockOpen /> : <Lock />} {note.locked ? "Remove lock" : "Lock"}
           </button>
-          <button className="btn icon sm ghost danger" aria-label="Delete note" disabled={resolving !== null} onClick={() => void remove()}>
+          <button className="btn icon sm ghost danger" aria-label="Delete note" disabled={held || resolving !== null} onClick={() => void remove()}>
             <Trash2 />
           </button>
         </span>
@@ -1024,6 +1035,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
           value={title ?? ""}
           placeholder="Untitled"
           aria-label="Title"
+          readOnly={held}
           onChange={(e) => {
             setTitle(e.target.value.replace(/\n/g, " "));
             titleDraft.current = e.target.value.replace(/\n/g, " ");
@@ -1042,6 +1054,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
           }}
         />
         <div className="doc-props">
+          <fieldset className="hold" disabled={held}>
           <select className="prop-select" value={note.kind} aria-label="Kind" onChange={(e) => void saver.commit({ kind: e.target.value })}>
             {(Object.keys(KIND_META) as NoteKind[]).map((k) => (
               <option key={k} value={k}>
@@ -1051,6 +1064,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
           </select>
           <NoteHomeButton note={note} />
           <NoteTagEditor tags={note.tags} inline={note.inline_tags ?? []} onChange={(tags) => void saver.commit({ tags })} />
+          </fieldset>
           <span className="faint" style={{ fontSize: "0.8571rem" }}>
             Edited {relativeTime(note.updated_at)}
           </span>
@@ -1061,7 +1075,29 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
             <pre>{front}</pre>
           </details>
         )}
-        <NoteBody editor={editor} note={note} quiet={!!suggest || (!!slash && slashItems.length > 0)} />
+        <NoteBody
+          editor={editor}
+          note={note}
+          quiet={!!suggest || (!!slash && slashItems.length > 0)}
+          onMoveText={(ask, to) =>
+            void exclusive("move", async () => {
+              if (!editor) return;
+              await moveTextTo(ask, to, {
+                qc,
+                editor,
+                note,
+                save: async () => {
+                  await commitRef.current({ confirmDup: false });
+                  return saver.flush();
+                },
+                revision: () => (saver.idle ? saver.revision : null),
+                whole: (text) => withLayout(joinFrontMatter(frontRef.current, text, tailRef.current), layoutRef.current),
+                show: showStored,
+                open: (n) => goHere(n.id),
+              });
+            })
+          }
+        />
         {suggest && (
           <div className="wiki-suggest" role="listbox" aria-label="Link to a note" style={{ left: suggest.left, top: suggest.top }}>
             {matches.map((t, i) => (

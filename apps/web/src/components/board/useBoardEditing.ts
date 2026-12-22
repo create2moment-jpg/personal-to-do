@@ -4,6 +4,7 @@ import { api } from "../../lib/api";
 import { addKanbanColumn, addMindNode, type BoardItem, bounds, commentAnchor, DEFAULT_SIZE, fitBox, formatTable, isBox, isPinned, isVotable, mindMapLayout, newId, newKanban, parseTable, PIN, place, resizedTable, snap, totalVotes, visibleBox, votesOf } from "../../lib/board";
 import { linkedCopy, newArrow, type Side } from "../../lib/boardArrows";
 import { copyItems } from "../../lib/boardCopy";
+import { group, ungroup } from "../../lib/boardGroups";
 import { applyStep } from "../../lib/boardHistory";
 import { focusable } from "../../lib/boardKeys";
 import type { CellMove } from "../boardTable";
@@ -183,6 +184,18 @@ export function useBoardEditing(board: WithConflicts) {
     commit([...itemsRef.current, c]);
     setSel(new Set([c.id]));
     announce("Items connected with an arrow.");
+  };
+  const groupSelected = () => {
+    const next = group(itemsRef.current, selRef.current);
+    if (!next) return;
+    commit(next);
+    announce("Items grouped. They are selected and moved as one.");
+  };
+  const ungroupSelected = () => {
+    const next = ungroup(itemsRef.current, selRef.current);
+    if (!next) return;
+    commit(next);
+    announce("Group taken apart.");
   };
   const mindLayout = (id: string) => arrange(mindMapLayout(items, id));
   const insertKanban = () => {
@@ -369,7 +382,7 @@ export function useBoardEditing(board: WithConflicts) {
   };
   return {
     removeSelection, commitText, addComment, saveCommentText, closeComment, resolveComment, deleteComment, goToComment, vote, clearVotes, toggleVoting,
-    arrange, addLinked, connectSelected, mindAdd, mindLayout, insertKanban, addColumn, undo, redo, topZ, add, startEdit, endCell, tableOp, toggleHeader, duplicate,
+    arrange, addLinked, connectSelected, groupSelected, ungroupSelected, mindAdd, mindLayout, insertKanban, addColumn, undo, redo, topZ, add, startEdit, endCell, tableOp, toggleHeader, duplicate,
     placeImage,
   };
 }

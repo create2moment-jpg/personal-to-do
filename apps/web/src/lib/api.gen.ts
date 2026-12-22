@@ -363,6 +363,48 @@ export interface ConnectIn {
   own_passphrase_ok?: boolean;
 }
 
+export interface ContentMoveIn {
+  source_id: string;
+  source_rev: number;
+  piece: string;
+  left?: string | null;
+  link?: string;
+  target_id?: string | null;
+  target_rev?: number | null;
+  title?: string;
+  under?: number | null;
+  allow_locked?: boolean;
+  key?: string;
+}
+
+export interface ContentMovedOut {
+  source: NoteOut;
+  target: NoteOut;
+  undo: ContentUndoIO;
+  links_updated: number;
+  links_kept: number;
+  links_locked: number;
+}
+
+export interface ContentStep {
+  id: string;
+  rev: number;
+  version: number;
+}
+
+export interface ContentUndoIO {
+  source?: ContentStep | null;
+  target?: ContentStep | null;
+  created?: string | null;
+  created_rev?: number;
+  links?: ContentStep[];
+  key?: string;
+}
+
+export interface ContentUndoneOut {
+  links_kept: number;
+}
+
 export interface CopyChangeIn {
   enabled: boolean;
   folder: string;
@@ -1095,6 +1137,15 @@ export interface NoteOut {
   inline_tags: string[];
 }
 
+export interface NoteOutlineOut {
+  id: string;
+  title: string;
+  rev: number;
+  locked: boolean;
+  sealed: boolean;
+  headings: PartOut[];
+}
+
 export type NoteSort = "updated" | "created" | "title";
 
 export interface NoteSummaryOut {
@@ -1206,6 +1257,11 @@ export interface ParsedWhenOut {
   day: string | null;
   start_time: string | null;
   deadline: boolean;
+}
+
+export interface PartOut {
+  level: number;
+  text: string;
 }
 
 export interface PassphraseIn {

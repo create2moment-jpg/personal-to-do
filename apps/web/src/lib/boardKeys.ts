@@ -20,7 +20,7 @@ export function itemLabel(i: BoardItem, refs: Record<string, CardRef> = {}): str
   const kind = i.kind === "card" ? (i.ref_type === "task" ? "Task card" : "Note card") : (KIND_LABEL[i.kind] ?? i.kind);
   const text = itemText(i, refs).replace(/\s+/g, " ").trim().slice(0, 80);
   const empty = i.kind === "image" || i.kind === "drawing" ? "" : "empty";
-  return `${kind}: ${text || empty}`.replace(/: $/, "") + (i.style?.pinned ? " (pinned)" : "");
+  return `${kind}: ${text || empty}`.replace(/: $/, "") + (i.style?.pinned ? " (pinned)" : "") + (i.style?.group ? " (in a group)" : "");
 }
 
 /** Items a keyboard user can reach, in reading order (top to bottom, then left to right). */

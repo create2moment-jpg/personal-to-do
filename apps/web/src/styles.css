@@ -1340,7 +1340,11 @@ h1, h2, h3, h4 { margin: 0; letter-spacing: -0.02em; }
 .b-resize:is([data-side="ne"], [data-side="sw"]) { cursor: nesw-resize; }
 .b-resize:is([data-side="n"], [data-side="s"]) { cursor: ns-resize; }
 .b-resize:is([data-side="e"], [data-side="w"]) { cursor: ew-resize; }
-.b-guide, .b-gap { fill: none; stroke: #d6336c; stroke-width: 1px; vector-effect: non-scaling-stroke; }
+.b-group { position: absolute; z-index: 3; box-sizing: border-box; border: 1.5px dashed var(--accent); border-radius: 8px; pointer-events: none; }
+@media (pointer: coarse) { .b-resize.corner::after { content: ""; position: absolute; inset: -12px; } }
+.board-world { --guide: #d6336c; }
+:root[data-theme="dark"] .board-world { --guide: #ff7aa8; }
+.b-guide, .b-gap { fill: none; stroke: var(--guide); stroke-width: 1px; vector-effect: non-scaling-stroke; }
 .b-gap { stroke-width: 2px; }
 .b-links { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; z-index: 3; pointer-events: none; }
 .b-links .b-link { pointer-events: auto; }

@@ -42,7 +42,7 @@ def _unescape(s: str) -> str:
     return _UNESCAPE.sub(r"\1", s)
 
 
-def _code_ranges(body: str) -> list[tuple[int, int]]:
+def code_ranges(body: str) -> list[tuple[int, int]]:
     if "`" not in body and "~~~" not in body:
         return []  # most notes: no need to run both patterns over the text
     ranges = [(m.start(), m.end()) for m in _FENCE.finditer(body)]
@@ -68,7 +68,7 @@ def _split_inner(inner: str) -> tuple[str, str | None, str | None]:
 def parse_links(body: str) -> list[WikiLink]:
     if "[[" not in body and "[\\[" not in body:
         return []
-    code = _code_ranges(body)
+    code = code_ranges(body)
     out: list[WikiLink] = []
     for m in _LINK.finditer(body, max(0, body.find("[") - 1)):
         if _in(code, m.start()):
@@ -99,7 +99,7 @@ def rename_links(body: str, old_title: str, new_title: str) -> tuple[str, int]:
         )
         return f"{m.group(1)}{inner}{m.group(3)}"
 
-    code = _code_ranges(body)
+    code = code_ranges(body)
     parts: list[str] = []
     last = 0
     for m in _LINK.finditer(body):
@@ -121,7 +121,7 @@ def retarget_links(
     a shorter text for it, e.g. a path link shown as its file name) and a heading stays.
     Inside a table row the alias separator is written ``\\|``.
     """
-    code = _code_ranges(body)
+    code = code_ranges(body)
     parts: list[str] = []
     last = 0
     for m in _LINK.finditer(body):
@@ -168,7 +168,7 @@ def mention_finder(title: str) -> Callable[[str], list[tuple[int, int]]]:
             found = [m.span() for m in pattern.finditer(body)]
         if not found:
             return []
-        blocked = _code_ranges(body) + [(lk.start, lk.end) for lk in parse_links(body)]
+        blocked = code_ranges(body) + [(lk.start, lk.end) for lk in parse_links(body)]
         return [f for f in found if not _in(blocked, f[0])] if blocked else found
 
     return find
@@ -197,14 +197,88 @@ def snippet(body: str, start: int, end: int, width: int = 70) -> str:
     return ("…" if a > 0 else "") + text + ("…" if b < len(body) else "")
 
 
+def headings_at(body: str) -> list[tuple[int, int, str]]:
+    """Markdown headings (position, level, text) outside code blocks."""
+    code = code_ranges(body)
+    found = [
+        (m.start(), len(m.group(1)), _unescape(m.group(2)))
+        for m in re.finditer(r"^(#{1,6})\s+(.+?)\s*#*\s*$", body, re.MULTILINE)
+        if not _in(code, m.start())
+    ]
+    under = [h for h in _underlined(body) if not _in(code, h[0])]
+    return sorted(found + under) if under else found
+
+
+_UNDERLINE = re.compile(r"^ {0,3}(=+|-+)[ \t]*\r?$", re.MULTILINE)
+_YAML = re.compile(
+    r"\A\ufeff?---[ \t]*\r?\n.*?\r?\n(?:---|\.\.\.)[ \t]*\r?$", re.DOTALL | re.MULTILINE
+)
+# a line that goes on in a list, a quote or a table: a line of dashes under it is no underline
+_INSIDE = re.compile(r" {0,3}(?:>|\||[-*+][ \t]|\d{1,9}[.)][ \t])")
+# a block of its own: a paragraph can begin right after it
+_ALONE = re.compile(r" {0,3}(?:#{1,6}(?:\s|$)|```|~~~|<|(?:[-*_][ \t]*){3,}$|=+[ \t]*$)")
+
+
+def _underlined(body: str) -> list[tuple[int, int, str]]:
+    """Headings written as text with a line of ``===`` or ``---`` under it."""
+    yaml = _YAML.match(body)
+    out = []
+    for m in _UNDERLINE.finditer(body, yaml.end() if yaml else 0):
+        lines: list[str] = []
+        start = m.start()
+        while start > 0:
+            at = body.rfind("\n", 0, start - 1) + 1
+            line = body[at : start - 1].rstrip("\r")
+            if not line.strip() or _ALONE.match(line) or (yaml and at < yaml.end()):
+                break
+            if _INSIDE.match(line):
+                lines = []
+                break
+            lines.insert(0, line)
+            start = at
+        if lines and not lines[0].startswith(("    ", "\t")):
+            text = " ".join(x.strip() for x in lines)
+            out.append((start, 1 if m.group(1)[0] == "=" else 2, _unescape(text)))
+    return out
+
+
 def headings(body: str) -> list[tuple[int, str]]:
     """Markdown headings (level, text) outside code blocks, for the outline."""
-    code = _code_ranges(body)
-    out = []
-    for m in re.finditer(r"^(#{1,6})\s+(.+?)\s*#*\s*$", body, re.MULTILINE):
-        if not _in(code, m.start()):
-            out.append((len(m.group(1)), _unescape(m.group(2))))
-    return out
+    return [(level, text) for _at, level, text in headings_at(body)]
+
+
+def heading_key(heading: str) -> str:
+    """Headings match as the app follows them: letters and digits, in any case."""
+    return " ".join(re.findall(r"[^\W_]+", heading.lower()))
+
+
+def linkable(name: str) -> bool:
+    """Can a [[link]] name this title or heading as it is?"""
+    return bool(name.strip()) and not re.search(r"[\[\]|#\n\\]", name)
+
+
+def move_heading_links(
+    body: str, old_title: str, moved: set[str], new_title: str
+) -> tuple[str, int]:
+    """``[[Old#Heading]]`` becomes ``[[New#Heading]]`` for the headings that moved (their
+    ``heading_key``); links to the note itself, or to its other headings, stay."""
+    old, count = title_key(old_title), 0
+    code = code_ranges(body)
+    out: list[str] = []
+    last = 0
+    for m in _LINK.finditer(body):
+        target, heading, alias = _split_inner(m.group(2))
+        if title_key(target) != old or not heading or heading_key(heading) not in moved:
+            continue
+        if _in(code, m.start()):
+            continue
+        escaped = m.group(1).startswith("\\") or _ESC_PIPE in m.group(2)
+        inner = f"{new_title}#{heading}" + (
+            (_ESC_PIPE if escaped else "|") + alias if alias else ""
+        )
+        out += [body[last : m.start()], m.group(1), inner, m.group(3)]
+        last, count = m.end(), count + 1
+    return "".join([*out, body[last:]]), count
 
 
 TEMPLATE_VARS = ("date", "time", "weekday", "title")

@@ -30,6 +30,10 @@ class ConflictError(PposError):
     """Operation conflicts with current state (e.g. dependency cycle)."""
 
 
+class GoneError(PposError):
+    """It was done, but what it was done to is deleted now."""
+
+
 class DataBoundaryError(PposError):
     """Private data location is unsafe (e.g. inside the source repository)."""
 
