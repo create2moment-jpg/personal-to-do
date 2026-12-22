@@ -6,6 +6,17 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Fixed: unsaved text on a locked board is not lost
+
+- What you type on a locked board is never written to browser storage, so it was lost when the lock closed while you were typing
+  or before the save, when you left the board while the server was failing, or when you left a board that had been deleted
+  elsewhere. It is now kept by the page until it is saved: unlocking, or opening the board again, brings it back. The sidebar,
+  links, Back and "All boards" all behave the same and never ask; closing or reloading the page asks first.
+- If changes are still waiting after you left, a message names the board, with **Open board** and **Discard**.
+- Locking a board that still has kept text shows the Restore / Discard message again next to the reason.
+- "Restore as a new board" stays available when the lock closes more than once.
+- Messages on locked boards no longer say that edits are "kept in this browser".
+
 ### Added: boards keep what you delete, and text always fits (B-051, B-052)
 
 - **Text on stickies and shapes is never cut off silently.** It shrinks from the chosen size (S/M/L) down to a readable

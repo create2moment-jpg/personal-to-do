@@ -1,0 +1,74 @@
+import type { BoardItem, BoardMeta } from "./board";
+import type { Outbox } from "./boardSync";
+import { onUnlocked } from "./lock";
+import { registerUnsaved } from "./unsaved";
+
+/** Unsaved changes of a LOCKED board that is no longer on screen. They are never written to browser storage, so they live here,
+ *  for as long as this page does: the board's screen hands them over when it closes and takes them back when it opens again. */
+export interface HeldEdits {
+  /** What is unsaved right now (null: everything has been saved since). */
+  box: () => Outbox | null;
+  meta: BoardMeta | null;
+  /** The whole board as it was on screen, for "Restore as a new board" when it was deleted for good. */
+  items: () => BoardItem[];
+  /** Stored copies of closed tabs whose edits are part of `box`: removed only once the server has them. */
+  adopted: { key: string; tab: string }[];
+  /** Try to save again (after unlocking somewhere else in the app). */
+  retry: () => void;
+  /** Somebody else holds these edits from now on (or the user discarded them): the old screen must not send them any more. */
+  stop: () => void;
+}
+
+const held = new Map<string, HeldEdits>();
+const watchers = new Set<(boardId: string) => void>();
+let guarded = false;
+
+const full = (box: Outbox | null): box is Outbox => !!box && box.up.length + box.del.length > 0;
+
+/** Closing or reloading the page would lose what is only held here, so the browser asks first. */
+function guardPage() {
+  if (guarded || typeof window === "undefined") return;
+  guarded = true;
+  registerUnsaved(hasHeldEdits);
+  onUnlocked(() => {
+    for (const h of [...held.values()]) h.retry();
+  });
+  window.addEventListener("beforeunload", (e) => {
+    if (!hasHeldEdits()) return;
+    e.preventDefault();
+    e.returnValue = "";
+  });
+}
+
+export function holdEdits(boardId: string, edits: HeldEdits): void {
+  if (!full(edits.box())) return;
+  held.set(boardId, edits);
+  guardPage();
+}
+/** The board is opened again: its edits belong to that screen now. */
+export function takeHeldEdits(boardId: string): (Omit<HeldEdits, "box" | "items"> & { box: Outbox; items: BoardItem[] }) | null {
+  const h = held.get(boardId);
+  if (!h) return null;
+  const box = h.box();
+  const items = h.items();
+  held.delete(boardId);
+  h.stop();
+  for (const w of watchers) w(boardId);
+  return full(box) ? { ...h, box, items } : null;
+}
+/** A save finished: forget the board if nothing is left to save. */
+export function checkHeldEdits(boardId: string): void {
+  const h = held.get(boardId);
+  if (!h || full(h.box())) return;
+  held.delete(boardId);
+  for (const w of watchers) w(boardId);
+}
+export const isHeld = (boardId: string): boolean => full(held.get(boardId)?.box() ?? null);
+export function hasHeldEdits(): boolean {
+  return [...held.keys()].some(isHeld);
+}
+/** Told when a board's edits are no longer waiting here (saved, taken back or discarded). */
+export function onHeldReleased(fn: (boardId: string) => void): () => void {
+  watchers.add(fn);
+  return () => void watchers.delete(fn);
+}

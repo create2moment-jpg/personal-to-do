@@ -59,7 +59,14 @@ shows the real state.
   something really differed from the server. The outbox is removed as soon as a save completes.
 - **Error screen / chunk errors:** the page never reloads itself while edits are unsaved or while the server
   is down.
-- Locked boards are never written to local storage.
+- **Locked boards** are never written to browser storage. Their unsaved edits live in the page's memory only:
+  - *The lock closes* (also in the middle of typing, or before a save): open text boxes are read first, then the unsaved edits
+    are put aside (`pendingBox`) before the items are cleared. Unlocking loads the board and replays them through the normal merge.
+  - *The board is left* (sidebar, address, Back, "All boards"; all the same, none of them asks): the page keeps the edits
+    (`lib/boardHeld.ts`) and the closed screen goes on saving, again at once when the lock is opened anywhere. If they are still
+    unsaved after a moment, a message says so, with **Open board** and **Discard**. Opening the board takes them back and replays them.
+  - *The page is closed or reloaded* while anything waits: the browser asks first. This is the only way to lose them.
+  - Messages say "in this page", not "in this browser", for a locked board.
 
 ## Third-round additions
 
