@@ -97,3 +97,30 @@ test("Undo of one tick keeps a later tick; the task sheet picks up a tick made o
   await card.getByRole("checkbox", { name: /gamma/ }).dispatchEvent("click"); // the sheet covers the card: click it directly
   await expect(page.getByRole("textbox", { name: "Description" })).toHaveValue("- [ ] alpha\n- [x] beta\n- [x] gamma");
 });
+
+test("a late answer that is older than our own save never takes a tick back", async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  const today = ((await (await page.request.get("/api/today")).json()) as { day: string }).day;
+  const monday = addDaysIso(mondayOf(today), 231);
+  const t = (await (await page.request.post("/api/tasks", { data: { title: `Late ${uid()}`, scheduled_date: monday, status: "planned", description: "- [ ] alpha\n- [ ] beta" } })).json()) as { id: string };
+  await weekAhead(page, 33, "cards");
+  const card = page.locator(`[data-task-id="${t.id}"]`).first();
+  // the first answer after alpha's save (alpha ticked, beta not yet) is held back until beta is saved too: a slow network
+  let release: (() => Promise<void>) | null = null;
+  let armed = true;
+  await page.route(/\/api\/(tasks\/?|weeks\/[^/]+)(\?.*)?$/, async (route) => {
+    if (route.request().method() !== "GET" || !armed) return route.continue();
+    armed = false;
+    const response = await route.fetch();
+    release = () => route.fulfill({ response });
+  });
+  await card.getByRole("checkbox", { name: /alpha/ }).check();
+  await expect.poll(() => release !== null).toBe(true);
+  await card.getByRole("checkbox", { name: /beta/ }).check();
+  await expect.poll(async () => (await getTask(page, t.id)).description).toBe("- [x] alpha\n- [x] beta");
+  await release!();
+  await page.waitForTimeout(500);
+  await expect(card.getByRole("checkbox", { name: /beta/ })).toBeChecked();
+  await page.locator("[data-sonner-toast]", { hasText: "Ticked “alpha”" }).getByRole("button", { name: "Undo" }).dispatchEvent("click");
+  await expect.poll(async () => (await getTask(page, t.id)).description).toBe("- [ ] alpha\n- [x] beta");
+});

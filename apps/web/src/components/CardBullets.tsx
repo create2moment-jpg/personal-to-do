@@ -24,8 +24,14 @@ export function useDescription(task: Task) {
   const inflight = useRef(0);
   const chain = useRef<Promise<unknown>>(Promise.resolve());
   // the server's text replaces ours once it is the same, or once nothing is being saved (an edit made elsewhere)
+  // texts this card saved or started from: a late answer carrying one of them is older than our newest save, never an edit made elsewhere
+  const mine = useRef(new Set<string>());
   useEffect(() => {
-    if (task.description === latest.current || inflight.current === 0) {
+    if (task.description === latest.current) {
+      mine.current.clear();
+      setLocal(null);
+    } else if (inflight.current === 0 && !mine.current.has(task.description)) {
+      mine.current.clear();
       latest.current = task.description;
       setLocal(null);
     }
@@ -40,6 +46,7 @@ export function useDescription(task: Task) {
   const apply = (fn: (d: string) => string, message: string, undo: ((d: string) => string | null) | null): void => {
     const next = fn(latest.current);
     if (next === latest.current) return;
+    mine.current.add(latest.current).add(next);
     latest.current = next;
     setLocal(next);
     inflight.current++;

@@ -98,6 +98,7 @@ MEETING_LOOKBACK_DAYS = 365
 MEETING_LOOKAHEAD_DAYS = 60
 
 
+MAX_PINNED = 40  # meetings of the asked day that always reach the answer
 _SCHEDULE_LABELS = ("tomorrow", "today", "next week", *_WEEKDAYS)
 _PAST_TENSE = re.compile(r"\b(?:did|had|was|were|attended|met|went|happened|discussed)\b")
 _FUTURE_TENSE = re.compile(r"\b(?:will|going to|upcoming|coming|planned|scheduled|do i have)\b")
@@ -490,7 +491,7 @@ class AssistantService:
                 log.info("search by meaning unavailable: %s", exc)
         fused = [key for key, _ in rrf([decisions, decisions, keyword, meaning, extra])][:k]
         pinned = [x.key for x in records if x.pinned][
-            :5
+            :MAX_PINNED
         ]  # "today", "on Friday": that day's meetings
         if pinned:
             fused = pinned + [f for f in fused if f not in pinned][: max(0, k - len(pinned))]
@@ -689,14 +690,18 @@ class AssistantService:
 
         self._structured_records(found, words, terms, window, question, tz, score)
         found.sort(key=lambda x: -x[0])
+        # a schedule question's own day: every meeting of that day, never cut to five
+        out: list[_Record] = [rec for _, rec in found if rec.pinned][:MAX_PINNED]
         per_kind: dict[str, int] = {}
-        out: list[_Record] = []
+        rest: list[_Record] = []
         for _, rec in found:
+            if rec.pinned:
+                continue
             if per_kind.get(rec.source.kind, 0) >= 5:
                 continue
             per_kind[rec.source.kind] = per_kind.get(rec.source.kind, 0) + 1
-            out.append(rec)
-        return out[:12]
+            rest.append(rec)
+        return out + rest[:12]
 
     def _structured_records(
         self,
