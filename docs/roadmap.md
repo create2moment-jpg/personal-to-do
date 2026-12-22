@@ -386,7 +386,8 @@ product bar above.
 
 ## Technical debt / known gaps
 
-- Frontend types are hand-mirrored from the API; generate them from OpenAPI.
+- About 70 API calls answer without a model, so the web app's types for them are still written by hand (B-095). The
+  others are generated: `python scripts/web_types.py`.
 - Typing `[ ]` *inside* an existing bullet list produces a literal `[ ]`
   (TipTap input-rule behaviour); start a checklist on a new line or use the
   toolbar.

@@ -70,7 +70,7 @@ entries [ id, kind (login | key | note), revision, created_at, updated_at, delet
 | Wheels | manylinux2014 x86_64 and aarch64, `abi3` for Python 3.10 and later; also macOS and Windows. About 0.9 MB |
 | Maintenance | 1.0 in 2022, 1.3 in June 2025, 1.4.0 in August 2026. One main maintainer: the fallback is that the file format is public and has other implementations |
 | Bundled Rust libraries | All permissive, by the component list in the wheel |
-| Known vulnerabilities | None found that touches the passphrase functions. Two bundled libraries are in the range of an advisory for other functions: `pyo3` 0.24.2 (RUSTSEC-2026-0176) and `curve25519-dalek` 4.1.1 (RUSTSEC-2024-0344). So **only** `pyrage.passphrase` may be used, never recipients, identities or plugins; a test holds this. Looking again: B-094 |
+| Known vulnerabilities | None found that touches the passphrase functions. Two bundled libraries are in the range of an advisory for other functions: `pyo3` 0.24.2 (RUSTSEC-2026-0176) and `curve25519-dalek` 4.1.1 (RUSTSEC-2024-0344). So **only** `pyrage.passphrase` may be used, never recipients, identities or plugins; a test holds this. Looking again: B-096 |
 
 It fits, with three properties that shaped the design:
 

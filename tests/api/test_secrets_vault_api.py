@@ -578,7 +578,7 @@ def test_only_the_api_and_the_wiring_know_the_vault() -> None:
         "vault_store.py",
         "bootstrap.py",
         "main.py",
-        "backup.py",  # locks it after a restore
+        "workspace.py",  # its timer waits for a running restore
     }
 
 

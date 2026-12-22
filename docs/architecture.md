@@ -121,6 +121,8 @@ canonical tables apart from FTS5, which is a derived index).
   readers with one writer, which matches single-user usage.
 - Indexes cover the hot paths: tasks by `(scheduled_date, status, position)`,
   by status, project, parent and completion time; notes by kind/date.
+- "Which notes name this title?" asks the full-text index for candidates and lets the domain rule decide
+  (`infrastructure/mention_sql.py`); the roadmap's reads load only items that have a level above or below.
 - List endpoints are paginated (`limit`/`offset`); history is loaded on demand.
 - Nothing expensive runs in a request today; Phase 4 introduces the job queue
   before any extraction/embedding work exists.

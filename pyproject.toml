@@ -53,6 +53,7 @@ ignore = ["S101", "S608", "RUF001", "RUF002", "RUF003"]  # asserts; whitelisted 
 "packages/ppos/demo.py" = ["E501"]  # long synthetic content strings
 "packages/ppos/domain/wordlist.py" = ["SIM905"]  # 7,772 words read better as text than as a list
 "packages/ppos/infrastructure/sqlite_*.py" = ["E501"]  # SQL statements read better unbroken
+"scripts/synthetic_data.py" = ["E501"]  # rows of made-up data read better unbroken
 
 [tool.mypy]
 python_version = "3.10"

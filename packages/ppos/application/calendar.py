@@ -6,7 +6,7 @@ import calendar
 from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import date, tzinfo
+from datetime import date, datetime, time, timedelta, tzinfo
 
 from ppos.application.meetings import MeetingService
 from ppos.application.ports import TaskQuery
@@ -46,13 +46,14 @@ def month_marks(
     for t in tasks.find(TaskQuery(scheduled_from=first, scheduled_to=last, limit=5000)):
         if t.status != TaskStatus.DONE and t.scheduled_date:
             counts[t.scheduled_date]["planned"] += 1
-    for t in tasks.find(TaskQuery(limit=5000)):
-        if t.status != TaskStatus.DONE and t.due_date and first <= t.due_date <= last:
+    for t in tasks.find(TaskQuery(due_from=first, due_to=last, limit=5000)):
+        if t.status != TaskStatus.DONE and t.due_date:
             counts[t.due_date]["due"] += 1
+    start = datetime.combine(first, time.min, zone)
+    end = datetime.combine(last + timedelta(days=1), time.min, zone)
+    for t in tasks.find(TaskQuery(completed_from=start, completed_to=end, limit=5000)):
         if t.completed_at is not None:
-            d = t.completed_at.astimezone(zone).date()
-            if first <= d <= last:
-                counts[d]["done"] += 1
+            counts[t.completed_at.astimezone(zone).date()]["done"] += 1
     return [
         DayMarks(d, c["meetings"], c["planned"], c["due"], c["done"])
         for d, c in sorted(counts.items())

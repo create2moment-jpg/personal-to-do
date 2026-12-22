@@ -23,7 +23,7 @@ from ppos.domain import secret_generator as generator
 from ppos.domain import secrets_vault as v
 from ppos.infrastructure.config import Settings
 from ppos.shared.errors import LockedError, ValidationError
-from ppos_api.deps import ContainerDep
+from ppos_api.deps import ContainerDep, current_workspace
 from ppos_api.security import BIND_HEADER, LOCAL_HOSTS, SAFE_METHODS, is_loopback
 
 log = logging.getLogger("ppos.api")
@@ -104,7 +104,7 @@ class VaultGate:
             await _answer(403, "VaultNotAvailable", refused)(scope, receive, send)
             return
         if scope["path"] not in WITHOUT_SESSION:
-            vault = scope["app"].state.container.secrets_vault
+            vault = current_workspace(Request(scope)).container.secrets_vault
             try:
                 vault.check_window(headers.get(SESSION_HEADER))
             except LockedError as exc:

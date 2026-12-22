@@ -229,17 +229,17 @@ def test_rollups_are_one_query_for_the_whole_tree(container: Container) -> None:
     seen: list[str] = []
     from ppos.infrastructure import sqlite_repos
 
-    original = sqlite_repos.SqliteTaskRepository.tree_rows
+    original = sqlite_repos.SqliteTaskRepository.nested_rows
 
     def counting(self):  # type: ignore[no-untyped-def]
         seen.append("q")
         return original(self)
 
-    sqlite_repos.SqliteTaskRepository.tree_rows = counting  # type: ignore[method-assign]
+    sqlite_repos.SqliteTaskRepository.nested_rows = counting  # type: ignore[method-assign]
     try:
         assert len(container.tasks.rollups()) == 60
     finally:
-        sqlite_repos.SqliteTaskRepository.tree_rows = original  # type: ignore[method-assign]
+        sqlite_repos.SqliteTaskRepository.nested_rows = original  # type: ignore[method-assign]
     assert seen == ["q"]
 
 

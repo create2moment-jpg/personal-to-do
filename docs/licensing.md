@@ -44,7 +44,7 @@ component list inside the wheel all of them are available under permissive licen
 BSL, Unicode). Their texts are not reproduced in the notices yet. The word list for generated passphrases
 needs the attribution that is in the notices and in `packages/ppos/domain/wordlist.py`.
 
-**Open check (B-094):** two libraries bundled in the 1.4.0 wheel are in the range of a security advisory: `pyo3` 0.24.2
+**Open check (B-096):** two libraries bundled in the 1.4.0 wheel are in the range of a security advisory: `pyo3` 0.24.2
 (RUSTSEC-2026-0176) and `curve25519-dalek` 4.1.1 (RUSTSEC-2024-0344). Neither concerns the passphrase functions, the only ones the
 app uses (held by a test in `tests/integration/test_secrets_vault_review.py`). Update when a wheel without them is published.
 

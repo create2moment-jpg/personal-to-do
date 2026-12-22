@@ -17,12 +17,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from ppos import __version__
 from ppos.ai.provider import AIOutputError, AIUnavailableError
-from ppos.bootstrap import Container, build_container
-from ppos.infrastructure.backup import (
-    auto_backup_problem,
-    recover_interrupted_restore,
-    restore_notice,
-)
+from ppos.infrastructure.backup import restore_notice
 from ppos.infrastructure.config import Settings
 from ppos.infrastructure.db import connect
 from ppos.infrastructure.migrations import current_version
@@ -37,7 +32,8 @@ from ppos.shared.errors import (
     ValidationError,
 )
 from ppos_api import security
-from ppos_api.maintenance import RESTORING_MESSAGE, Maintenance
+from ppos_api.deps import WorkspaceDep, current_workspace
+from ppos_api.maintenance import RESTORING_MESSAGE
 from ppos_api.routes import (
     ai,
     assistant,
@@ -64,7 +60,7 @@ from ppos_api.routes import (
 )
 from ppos_api.routes import time as time_routes
 from ppos_api.schemas import HealthOut
-from ppos_api.security import load_or_create_token
+from ppos_api.workspace import open_workspace
 
 log = logging.getLogger("ppos.api")
 mimetypes.add_type("application/manifest+json", ".webmanifest")  # installable app manifest
@@ -107,12 +103,14 @@ class _ImmutableAssets(StaticFiles):
 
 def create_app(settings: Settings | None = None, clock: Clock | None = None) -> FastAPI:
     settings = settings or Settings()
-    recover_interrupted_restore(settings)  # before anything opens (or creates) the data folder
-    container: Container = build_container(settings, clock)
+    workspace = open_workspace(settings, clock)
 
     app = FastAPI(title="Personal Productivity & AI OS", version=__version__)
-    app.state.container = container
-    app.state.api_token = load_or_create_token(settings)
+    app.state.workspace = workspace  # read by deps.current_workspace only
+    # shortcuts for tests and scripts; the app itself asks current_workspace
+    app.state.container = workspace.container
+    app.state.api_token = workspace.api_token
+    app.state.maintenance = workspace.maintenance
     secrets_vault.install(app, settings)  # first, so it runs last: after the guard below
     app.add_middleware(
         CORSMiddleware,
@@ -122,9 +120,6 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     )
 
     app.add_middleware(_StaticGZip)
-    maintenance = Maintenance(settings.local_data_dir)
-    app.state.maintenance = maintenance
-    app.state.container.secrets_vault.from_the_timer = maintenance.write_later
 
     @app.middleware("http")
     async def _maintenance(
@@ -133,6 +128,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         path = request.url.path
         if not path.startswith("/api/") or path == "/api/health":
             return await call_next(request)
+        maintenance = current_workspace(request).maintenance
         if request.method in ("GET", "HEAD", "OPTIONS"):
             await run_in_threadpool(maintenance.begin_read)  # waits out a running restore
             try:
@@ -153,7 +149,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             maintenance.end_write()
 
     # Added after CORS so it runs first: unknown hosts and missing tokens never reach a route.
-    security.install(app, settings, app.state.api_token)
+    security.install(app, settings)
 
     @app.exception_handler(PposError)
     async def _ppos_error(_: Request, exc: PposError) -> JSONResponse:
@@ -195,7 +191,8 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         return {"status": "ok"}
 
     @app.get("/api/health", response_model=HealthOut, tags=["system"])
-    def health() -> HealthOut:
+    def health(ws: WorkspaceDep) -> HealthOut:
+        settings, maintenance = ws.settings, ws.maintenance
         if maintenance.restoring:  # the data folder is being swapped: do not open it
             return HealthOut(
                 status="restoring",
@@ -225,7 +222,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             },
             restore_epoch=maintenance.epoch,
             restore_notice=(restore_notice(settings) or {}).get("message"),
-            backup_problem=(auto_backup_problem() or {}).get("message"),
+            backup_problem=(ws.auto_backup.problem or {}).get("message"),
         )
 
     app.include_router(tasks.router)

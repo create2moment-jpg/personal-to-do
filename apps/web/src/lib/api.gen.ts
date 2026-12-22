@@ -1,0 +1,1685 @@
+// Made by scripts/web_types.py from the API's schema. Do not edit: change the models
+// in apps/api and run `python scripts/web_types.py` again. The app uses them through lib/types.ts.
+
+export interface ActionOut {
+  id: string;
+  kind: string;
+  label: string;
+  detail: string;
+  selected: boolean;
+  outcome: string | null;
+  params: Record<string, unknown>;
+}
+
+export interface AiApplyIn {
+  enabled: boolean;
+  preset: string;
+  base_url: string;
+  model?: string;
+  api_key_env?: string;
+  reasoning_effort?: string;
+  temperature: number;
+  max_tokens: number;
+  context_limit: number;
+  timeout_seconds: number;
+  embedding_model?: string;
+  api_key?: string | null;
+  clear_key?: boolean;
+}
+
+export interface AppliedItem {
+  id: string;
+  stamp: string;
+}
+
+export interface ApplyItem {
+  task_id: string;
+  start?: string | null;
+}
+
+export interface AskIn {
+  question: string;
+}
+
+export interface AssistantApplyIn {
+  day: string;
+  top: string[];
+}
+
+export type Attendance = "attended" | "skipped" | "partial";
+
+export interface AutoIn {
+  enabled: boolean;
+  keep?: number;
+  confirm_prune?: boolean;
+}
+
+export interface BackupIn {
+  passphrase?: string | null;
+}
+
+export interface BoardIn {
+  title?: string;
+  template?: string;
+  emoji?: string | null;
+}
+
+export interface BoardOut {
+  id: string;
+  title: string;
+  emoji: string | null;
+  viewport: Record<string, number>;
+  version: number;
+  locked: boolean;
+  created_at: string;
+  updated_at: string;
+  item_count: number;
+}
+
+export interface BoardPatch {
+  title?: string | null;
+  emoji?: string | null;
+  viewport?: Record<string, number> | null;
+}
+
+export interface BoardsChangesIn {
+  upserts?: (Record<string, unknown>)[];
+  deletes?: string[];
+  delete_bases?: Record<string, string>;
+}
+
+export interface BookIn {
+  title?: string;
+  emoji?: string | null;
+  description?: string;
+}
+
+export interface BookNodeOut {
+  id: string;
+  book_id: string;
+  parent_id: string | null;
+  kind: NodeKind;
+  title: string;
+  emoji: string | null;
+  position: number;
+  updated_at: string;
+  use_count: number;
+  variables: string[];
+}
+
+export interface BookOut {
+  id: string;
+  title: string;
+  emoji: string | null;
+  description: string;
+}
+
+export interface BookPatch {
+  title?: string | null;
+  emoji?: string | null;
+  description?: string | null;
+}
+
+export interface BookTreeOut {
+  book: BookOut;
+  nodes: BookNodeOut[];
+}
+
+export interface BurndownPointOut {
+  day: string;
+  remaining_minutes: number;
+  ideal_minutes: number;
+  scope_minutes: number;
+}
+
+export interface CallCreate {
+  title?: string;
+  people?: string[];
+  topic?: string | null;
+  start_at: string;
+  minutes: number;
+  note?: string;
+  rating?: number | null;
+  kind?: string;
+}
+
+export interface CapacityOut {
+  capacity_minutes: number;
+  planned_minutes: number;
+  unestimated_count: number;
+  done_minutes: number;
+  remaining_capacity: number;
+  load_ratio: number;
+  overcommitted: boolean;
+}
+
+export type CaptureKind = "task" | "idea" | "note" | "call" | "meeting";
+
+export interface CaptureOut {
+  kind: string;
+  task: TaskOut | null;
+  note: NoteOut | null;
+  warnings: string[];
+  meeting: MeetingOut | null;
+  series: Record<string, string> | null;
+}
+
+export interface CapturePreviewOut {
+  kind: CaptureKind;
+  title: string;
+  tags: string[];
+  priority: number;
+  estimate_minutes: number | null;
+  scheduled_date: string | null;
+  due_date: string | null;
+  project_hint: string | null;
+  project_name: string | null;
+  people: string[];
+  start_time: string | null;
+  repeat: string | null;
+  unparsed: string[];
+  warnings: string[];
+}
+
+export interface CaptureRequest {
+  text: string;
+  original?: string | null;
+}
+
+export interface CareerEvidenceOut {
+  fact: FactOut;
+  document_title: string;
+  origin: "user" | "suggestion";
+  score: number | null;
+  note: string;
+}
+
+export interface CareerLinkIn {
+  fact_id: string;
+  note?: string;
+}
+
+export interface CareerMatrixOut {
+  levels: LevelOut[];
+  evidence_pool: number;
+  disclaimer: string;
+}
+
+export interface CareerRowOut {
+  expectation: ExpectationOut;
+  evidence: CareerEvidenceOut[];
+  suggestion_count: number;
+  goals: GoalRefOut[];
+}
+
+export interface CategoryOut {
+  category: string;
+  rows: SkillsRowOut[];
+}
+
+export interface CheckIn {
+  done?: boolean;
+  day?: string | null;
+}
+
+export interface ChecklistIn {
+  name: string;
+  lines: string;
+}
+
+export interface ChecklistsApplyIn {
+  day?: string | null;
+  title?: string;
+}
+
+export interface ChunkOut {
+  id: string;
+  seq: number;
+  page_start: number | null;
+  page_end: number | null;
+  section: string | null;
+  text: string;
+  char_start: number;
+  char_end: number;
+  extractor_version: string;
+}
+
+export interface CleanSafetyIn {
+  confirm?: boolean;
+  names?: string[];
+}
+
+export interface CreateIn {
+  passphrase?: string | null;
+  suggest?: boolean;
+}
+
+export interface CrumbOut {
+  id: string;
+  title: string;
+  kind: TaskKind;
+}
+
+export interface DailyPlanOut {
+  day: string;
+  capacity_minutes: number;
+  objective: string;
+  top_priority_ids: string[];
+  review: DailyReviewOut;
+  updated_at: string | null;
+  capacity_mode: "auto" | "manual";
+}
+
+export interface DailyPlanUpdate {
+  objective?: string | null;
+  capacity_minutes?: number | null;
+  top_priority_ids?: string[] | null;
+  capacity_mode?: string | null;
+}
+
+export interface DailyReviewOut {
+  unfinished: string;
+  blockers: string;
+  learning: string;
+  wins: string;
+  tomorrow_first_task: string;
+  completed_at: string | null;
+}
+
+export interface DailyReviewUpdate {
+  unfinished?: string | null;
+  blockers?: string | null;
+  learning?: string | null;
+  wins?: string | null;
+  tomorrow_first_task?: string | null;
+  complete?: boolean;
+}
+
+export interface DatesParseOut {
+  results: (ParsedWhenOut | null)[];
+}
+
+export interface DatesParseRequest {
+  texts: string[];
+}
+
+export interface DayTimeOut {
+  day: string;
+  work_minutes: number;
+  meeting_minutes: number;
+  meeting_minutes_total: number;
+  available_minutes: number;
+  capacity_minutes: number;
+}
+
+export interface DefaultEstimateBody {
+  minutes: number;
+  items?: AppliedItem[];
+}
+
+export interface DeletedBoardOut {
+  id: string;
+  title: string;
+  emoji: string | null;
+  viewport: Record<string, number>;
+  version: number;
+  locked: boolean;
+  created_at: string;
+  updated_at: string;
+  item_count: number;
+  deleted_at: string;
+}
+
+export type DocStatus = "queued" | "processing" | "ready" | "needs_ocr" | "failed";
+
+export interface DocumentDetail {
+  id: string;
+  title: string;
+  filename: string;
+  mime: string;
+  sha256: string;
+  size_bytes: number;
+  kind: string;
+  status: DocStatus;
+  error: string | null;
+  pages: number | null;
+  chars: number | null;
+  extractor_version: string | null;
+  created_at: string;
+  processed_at: string | null;
+  chunks: ChunkOut[];
+}
+
+export interface DocumentOut {
+  id: string;
+  title: string;
+  filename: string;
+  mime: string;
+  sha256: string;
+  size_bytes: number;
+  kind: string;
+  status: DocStatus;
+  error: string | null;
+  pages: number | null;
+  chars: number | null;
+  extractor_version: string | null;
+  created_at: string;
+  processed_at: string | null;
+}
+
+export interface DocumentPatch {
+  title?: string | null;
+  kind?: string | null;
+}
+
+export interface DraftOut {
+  sections: Record<string, string[]>;
+  dropped: ([string, string])[];
+  model: string;
+  template: string;
+  sources: Record<string, string>;
+  flags: Record<string, string>;
+  derived: Record<string, string>;
+}
+
+export interface DueOut {
+  kind: "month" | "bimonth" | "quarter" | "year";
+  period: string;
+  label: string;
+  review_id: string | null;
+  status: "draft" | "final" | null;
+  in_progress: boolean;
+}
+
+export type EntityType = "task" | "note" | "project" | "day" | "page" | "chunk" | "board";
+
+export interface EntryIn {
+  id: string;
+  kind: EntryKind;
+  title: string;
+  username?: string;
+  secret?: string;
+  url?: string;
+  notes?: string;
+  fields?: FieldIn[];
+}
+
+export type EntryKind = "login" | "key" | "note";
+
+export interface Expect {
+  expected_rev?: number | null;
+  expected_stamp?: string | null;
+}
+
+export interface ExpectationIn {
+  level: string;
+  text: string;
+  competency?: string | null;
+}
+
+export interface ExpectationOut {
+  id: string;
+  level: string;
+  text: string;
+  competency: string | null;
+  source_fact_id: string | null;
+  position: number;
+  created_at: string;
+  updated_at: string;
+  skipped: string[];
+}
+
+export interface ExpectationPatch {
+  level?: string | null;
+  text?: string | null;
+  competency?: string | null;
+}
+
+export interface ExplainIn {
+  original: string;
+  improved: string;
+}
+
+export interface FactOut {
+  id: string;
+  document_id: string;
+  chunk_id: string | null;
+  page: number | null;
+  section: string | null;
+  kind: string;
+  statement: string;
+  quote: string;
+  confidence: number;
+  epistemic: string;
+  status: "proposed" | "accepted" | "rejected";
+  model: string;
+  prompt_template: string;
+  note: string;
+}
+
+export interface FactPatch {
+  status?: string | null;
+  statement?: string | null;
+  note?: string | null;
+}
+
+export interface FactRef {
+  fact_id: string;
+}
+
+export interface FactRunOut {
+  id: string;
+  status: "queued" | "running" | "done" | "failed";
+  model: string | null;
+  prompt_template: string | null;
+  chunks_total: number;
+  chunks_done: number;
+  facts_found: number;
+  facts_dropped: number;
+  error: string | null;
+  started_at: string;
+  finished_at: string | null;
+}
+
+export interface FactsOut {
+  run: FactRunOut | null;
+  facts: FactOut[];
+}
+
+export interface FieldIn {
+  id: string;
+  name: string;
+  value?: string | null;
+  hidden?: boolean;
+}
+
+export interface FromTemplateIn {
+  template_id: string;
+  title?: string;
+}
+
+export interface GenerateIn {
+  kind?: "words" | "password";
+  words?: number;
+  separator?: string;
+  length?: number;
+  groups?: string[];
+  avoid_look_alikes?: boolean;
+}
+
+export interface GoalIn {
+  title: string;
+  horizon: "year" | "quarter" | "month";
+  period?: string | null;
+  description?: string;
+  parent_id?: string | null;
+  progress_mode?: "auto" | "manual" | "metric";
+  manual_progress?: number | null;
+  metric_unit?: string | null;
+  metric_start?: number | null;
+  metric_target?: number | null;
+  metric_current?: number | null;
+  emoji?: string | null;
+}
+
+export interface GoalOut {
+  id: string;
+  title: string;
+  description: string;
+  horizon: "year" | "quarter" | "month";
+  period: string;
+  parent_id: string | null;
+  status: "active" | "achieved" | "paused" | "dropped";
+  progress_mode: "auto" | "manual" | "metric";
+  manual_progress: number | null;
+  metric_unit: string | null;
+  metric_start: number | null;
+  metric_target: number | null;
+  metric_current: number | null;
+  emoji: string | null;
+  position: number;
+  created_at: string;
+  updated_at: string;
+  achieved_at: string | null;
+  skipped: string[];
+}
+
+export interface GoalPatch {
+  title?: string | null;
+  horizon?: "year" | "quarter" | "month" | null;
+  period?: string | null;
+  description?: string | null;
+  parent_id?: string | null;
+  status?: "active" | "achieved" | "paused" | "dropped" | null;
+  progress_mode?: "auto" | "manual" | "metric" | null;
+  manual_progress?: number | null;
+  metric_unit?: string | null;
+  metric_start?: number | null;
+  metric_target?: number | null;
+  metric_current?: number | null;
+  emoji?: string | null;
+  position?: number | null;
+}
+
+export interface GoalRefOut {
+  id: string;
+  title: string;
+  period: string;
+  progress: number | null;
+  status: "active" | "achieved" | "paused" | "dropped";
+}
+
+export interface GoalTaskIn {
+  title: string;
+  estimate_minutes?: number | null;
+}
+
+export interface GoalsLinkIn {
+  id: string;
+}
+
+export interface GoalsNodeOut {
+  goal: GoalOut;
+  progress: ProgressOut;
+  pace: "active" | "achieved" | "paused" | "dropped" | "ahead" | "on track" | "behind" | "not started" | "upcoming" | "ended";
+  period_start: string;
+  period_end: string;
+  expectation_ids: string[];
+  project_ids: string[];
+  skill_ids: string[];
+  children: GoalsNodeOut[];
+}
+
+export interface GoalsTreeOut {
+  year: number;
+  roots: GoalsNodeOut[];
+}
+
+export interface HTTPValidationError {
+  detail: ValidationError[];
+}
+
+export interface HabitIn {
+  name: string;
+  cadence?: string;
+  emoji?: string | null;
+}
+
+export interface HealthOut {
+  status: string;
+  version: string;
+  schema_version: number;
+  data_dir: string;
+  demo: boolean;
+  ai: Record<string, unknown>;
+  restore_epoch: number;
+  restoring: boolean;
+  restore_notice: string | null;
+  backup_problem: string | null;
+}
+
+export interface HintOut {
+  fact: FactOut;
+  document_title: string;
+  score: number;
+  shared: string[];
+  similarity: number | null;
+}
+
+export interface HitOut {
+  document_id: string;
+  document_title: string;
+  chunk_id: string;
+  page_start: number | null;
+  page_end: number | null;
+  section: string | null;
+  snippet: string;
+}
+
+export interface IcsImportIn {
+  filename?: string;
+  content: string;
+  remove_missing?: boolean;
+}
+
+export interface IcsImportOut {
+  events: number;
+  created: number;
+  updated: number;
+  cancelled: number;
+  series: number;
+  window_start: string;
+  window_end: string;
+  removable: RemovableMeetingOut[];
+  marked_cancelled: number;
+}
+
+export interface IdIn {
+  id: string;
+}
+
+export interface ImproveIn {
+  style?: string;
+  body?: string | null;
+}
+
+export interface IngestOut {
+  document: DocumentOut;
+  duplicate: boolean;
+}
+
+export interface InsightsOut {
+  start: string;
+  end: string;
+  days: DayTimeOut[];
+  meeting_minutes: number;
+  work_minutes: number;
+  available_minutes: number;
+  meetings_count: number;
+  calls_count: number;
+  by_person: RankedOut[];
+  by_topic: RankedOut[];
+  by_series: SeriesRankOut[];
+  rated_minutes: number;
+  avg_rating: number | null;
+  reconsider: (Record<string, unknown>)[];
+}
+
+export interface LevelOut {
+  level: string;
+  total: number;
+  covered: number;
+  rows: CareerRowOut[];
+}
+
+export interface LinkCreate {
+  source_type: EntityType;
+  source_id: string;
+  target_type: EntityType;
+  target_id: string;
+}
+
+export interface LinkMentionIn {
+  source_id: string;
+}
+
+export interface LinkOut {
+  id: string;
+  source_type: EntityType;
+  source_id: string;
+  target_type: EntityType;
+  target_id: string;
+  created_at: string;
+}
+
+export interface LockIdleIn {
+  idle_minutes: number;
+}
+
+export interface LockUnlockIn {
+  password?: string | null;
+  recovery_key?: string | null;
+}
+
+export interface MeetingBlockOut {
+  start: string;
+  end: string;
+  minutes: number;
+  id: string;
+  title: string;
+  kind: string;
+  attending: boolean;
+}
+
+export type MeetingKind = "meeting" | "call";
+
+export interface MeetingOut {
+  id: string;
+  source: "ics" | "manual";
+  kind: MeetingKind;
+  title: string;
+  start_at: string;
+  end_at: string;
+  all_day: boolean;
+  location: string | null;
+  organizer: string | null;
+  series_key: string | null;
+  status: Attendance | null;
+  effective_status: Attendance;
+  counted_minutes: number;
+  duration_minutes: number;
+  attended_minutes: number | null;
+  rating: number | null;
+  note: string;
+  topic: string | null;
+  people: string[];
+  series_default_status: "attending" | "skipped" | null;
+  cadence: string | null;
+  source_cancelled: boolean;
+  upcoming: boolean;
+}
+
+export interface MeetingUpdate {
+  status?: string | null;
+  attended_minutes?: number | null;
+  rating?: number | null;
+  note?: string | null;
+  topic?: string | null;
+  people?: string[] | null;
+  title?: string | null;
+  start_at?: string | null;
+  minutes?: number | null;
+  kind?: string | null;
+  clear_status?: boolean;
+}
+
+export interface MoveIn {
+  parent_id?: string | null;
+  position?: number | null;
+}
+
+export interface NamedOut {
+  id: string;
+  name: string;
+}
+
+export interface NodeIn {
+  book_id: string;
+  kind: string;
+  title?: string;
+  parent_id?: string | null;
+  body?: string;
+  emoji?: string | null;
+  copy_label?: string | null;
+  client_key?: string | null;
+}
+
+export type NodeKind = "chapter" | "section" | "page";
+
+export interface NodePatch {
+  title?: string | null;
+  emoji?: string | null;
+  body?: string | null;
+  tags?: string[] | null;
+  rating?: number | null;
+  base_rev?: number | null;
+}
+
+export interface NoteCreate {
+  title?: string;
+  body?: string;
+  kind?: NoteKind;
+  project_id?: string | null;
+  note_date?: string | null;
+  tags?: string[];
+  copy_label?: string | null;
+  client_key?: string | null;
+}
+
+export type NoteKind = "general" | "journal" | "meeting" | "technical" | "project" | "idea" | "learning" | "career_evidence" | "template";
+
+export interface NoteOut {
+  id: string;
+  title: string;
+  body: string;
+  kind: NoteKind;
+  project_id: string | null;
+  note_date: string | null;
+  tags: string[];
+  version: number;
+  created_at: string;
+  updated_at: string;
+  links_updated: number;
+  links_locked: number;
+  rev: number;
+  locked: boolean;
+  sealed: boolean;
+  starred: boolean;
+  inline_tags: string[];
+}
+
+export interface NoteSummaryOut {
+  id: string;
+  title: string;
+  kind: NoteKind;
+  note_date: string | null;
+  tags: string[];
+  version: number;
+  updated_at: string;
+  locked: boolean;
+  starred: boolean;
+}
+
+export interface NoteUpdate {
+  title?: string | null;
+  body?: string | null;
+  kind?: NoteKind | null;
+  project_id?: string | null;
+  note_date?: string | null;
+  tags?: string[] | null;
+  snapshot?: boolean;
+  base_rev?: number | null;
+  propagate_links?: boolean;
+  reason?: "autosave" | "saved" | "before improve" | "before restore" | "before raw delete" | "before raw convert" | "before rewrite" | "improved" | null;
+}
+
+export interface NoteVersionOut {
+  note_id: string;
+  version: number;
+  title: string;
+  body: string;
+  created_at: string;
+  reason: string;
+}
+
+export interface OpenIn {
+  kind: "month" | "bimonth" | "quarter" | "year";
+  period: string;
+}
+
+export interface OwnEvidenceIn {
+  kind: string;
+  statement: string;
+  detail?: string;
+  expectation_id?: string | null;
+  skill_id?: string | null;
+}
+
+export interface PadIn {
+  id?: string | null;
+  title?: string;
+  body?: string;
+  position?: number | null;
+}
+
+export interface PadOut {
+  id: string;
+  title: string;
+  body: string;
+  position: number;
+  created_at: string;
+  updated_at: string;
+  archived_at: string | null;
+  rev: number;
+}
+
+export interface PadPatch {
+  title?: string | null;
+  body?: string | null;
+  position?: number | null;
+  expected_rev?: number | null;
+  expected_stamp?: string | null;
+}
+
+export interface PadSummary {
+  id: string;
+  title: string;
+  preview: string;
+  size: number;
+  created_at: string;
+  updated_at: string;
+  archived_at: string | null;
+  rev: number;
+}
+
+export interface PadWhere {
+  state: "open" | "archived" | "deleted" | "missing";
+  rev: number;
+  updated_at: string | null;
+}
+
+export interface PageOut {
+  id: string;
+  book_id: string;
+  parent_id: string | null;
+  kind: NodeKind;
+  title: string;
+  emoji: string | null;
+  position: number;
+  updated_at: string;
+  use_count: number;
+  variables: string[];
+  body: string;
+  tags: string[];
+  version: number;
+  last_used_at: string | null;
+  rating: number | null;
+  created_at: string;
+  rev: number;
+}
+
+export interface ParsedWhenOut {
+  day: string | null;
+  start_time: string | null;
+  deadline: boolean;
+}
+
+export interface PassphraseIn {
+  current: string;
+  new: string;
+}
+
+export interface PasswordIn {
+  new_password: string;
+  current_password?: string | null;
+  recovery_key?: string | null;
+}
+
+export interface PersonIn {
+  name: string;
+  role?: string;
+}
+
+export interface PersonPatch {
+  name?: string | null;
+  role?: string | null;
+  talking_points?: string | null;
+  base_talking_points?: string | null;
+}
+
+export interface PlanIn {
+  day?: string | null;
+}
+
+export interface ProgressOut {
+  value: number | null;
+  basis: string;
+  done: number;
+  total: number;
+}
+
+export interface ProjectCreate {
+  name: string;
+  description?: string;
+  area?: string | null;
+  color?: string | null;
+  emoji?: string | null;
+}
+
+export interface ProjectOut {
+  id: string;
+  name: string;
+  description: string;
+  area: string | null;
+  status: ProjectStatus;
+  color: string | null;
+  created_at: string;
+  updated_at: string;
+  emoji: string | null;
+}
+
+export type ProjectStatus = "active" | "paused" | "archived";
+
+export interface ProjectUpdate {
+  name?: string | null;
+  description?: string | null;
+  area?: string | null;
+  status?: ProjectStatus | null;
+  color?: string | null;
+  emoji?: string | null;
+}
+
+export interface ProposalOut {
+  day: string;
+  placements: TaskBlockOut[];
+  unplaced: TaskOut[];
+}
+
+export interface PurgeIn {
+  boards: ShownBoard[];
+}
+
+export interface PutBackIn {
+  confirm?: boolean;
+}
+
+export interface RankedOut {
+  name: string;
+  minutes: number;
+  count: number;
+}
+
+export interface RatingIn {
+  level: number;
+  note?: string;
+}
+
+export interface RatingOut {
+  id: string;
+  level: number;
+  note: string;
+  rated_at: string;
+}
+
+export interface RecurrenceIn {
+  freq: string;
+  interval?: number;
+  weekdays?: number[];
+  until?: string | null;
+  count?: number | null;
+}
+
+export interface RemovableMeetingOut {
+  id: string;
+  title: string;
+  start_at: string;
+  keeps_notes: boolean;
+}
+
+export interface RestoreIn {
+  name: string;
+  passphrase?: string | null;
+  confirm?: boolean;
+}
+
+export interface RevealIn {
+  id: string;
+  what: string;
+  revision?: number | null;
+}
+
+export interface ReviewOut {
+  id: string;
+  kind: "month" | "bimonth" | "quarter" | "year";
+  period: string;
+  label: string;
+  status: "draft" | "final";
+  highlights: string;
+  challenges: string;
+  learnings: string;
+  next_focus: string;
+  snapshot: Record<string, unknown>;
+  ai_model: string | null;
+  ai_template: string | null;
+  created_at: string;
+  updated_at: string;
+  finalized_at: string | null;
+}
+
+export interface ReviewPatch {
+  highlights?: string | null;
+  challenges?: string | null;
+  learnings?: string | null;
+  next_focus?: string | null;
+  ai_model?: string | null;
+  ai_template?: string | null;
+  base?: Record<string, string> | null;
+}
+
+export interface RevisionIn {
+  id: string;
+  base_revision: number;
+}
+
+export interface RewriteIn {
+  text: string;
+  style: string;
+}
+
+export interface RollOverRequest {
+  to?: string | null;
+}
+
+export interface RollOverUndoRequest {
+  items: (Record<string, unknown>)[];
+}
+
+export interface RollupOut {
+  total: number;
+  done: number;
+  in_progress: number;
+  blocked: number;
+  open: number;
+  estimate_minutes: number;
+  done_minutes: number;
+  percent: number | null;
+  earliest: string | null;
+  latest: string | null;
+  overdue: number;
+  children: number;
+  descendants: number;
+}
+
+export interface RunIn {
+  day?: string | null;
+  level?: string | null;
+}
+
+export interface RunOut {
+  id: string;
+  workflow: string;
+  created_at: string;
+  title: string;
+  summary: string;
+  actions: ActionOut[];
+  notes: string[];
+  status: "proposed" | "applied" | "dismissed";
+  applied_at: string | null;
+}
+
+export interface SchemasScheduleIn {
+  title: string;
+  day: string;
+  start_time: string;
+  minutes: number;
+  people?: string[];
+  topic?: string | null;
+  location?: string | null;
+  note?: string;
+  kind?: string;
+  recurrence?: RecurrenceIn | null;
+}
+
+export interface SearchHitOut {
+  entity_type: EntityType;
+  entity_id: string;
+  title: string;
+  snippet: string;
+  score: number;
+}
+
+export interface SecretsVaultChangesIn {
+  id: string;
+  base_revision: number;
+  title?: string | null;
+  username?: string | null;
+  secret?: string | null;
+  url?: string | null;
+  notes?: string | null;
+  fields?: FieldIn[] | null;
+}
+
+export interface SecretsVaultIdleIn {
+  minutes: number;
+}
+
+export interface SecretsVaultUnlockIn {
+  passphrase: string;
+  version?: string | null;
+}
+
+export interface SeriesOut {
+  series_key: string;
+  title: string;
+  cadence: string | null;
+  default_status: "attending" | "skipped";
+  rating: number | null;
+  notes: string;
+  topic: string | null;
+  occurrences_4w: number;
+  avg_minutes: number;
+  minutes_per_month: number;
+  next_start: string | null;
+  last_start: string | null;
+  source: "ics" | "app";
+  plan: Record<string, unknown> | null;
+  people: string[];
+}
+
+export interface SeriesPlanPatch {
+  title?: string | null;
+  start_time?: string | null;
+  minutes?: number | null;
+  recurrence?: RecurrenceIn | null;
+  people?: string[] | null;
+  topic?: string | null;
+  location?: string | null;
+  kind?: string | null;
+}
+
+export interface SeriesRankOut {
+  series_key: string;
+  title: string;
+  minutes: number;
+  count: number;
+  rating: number | null;
+}
+
+export interface SeriesUpdate {
+  default_status?: string | null;
+  rating?: number | null;
+  topic?: string | null;
+  notes?: string | null;
+  people?: string[] | null;
+}
+
+export interface SetupIn {
+  password: string;
+}
+
+export interface ShownBoard {
+  id: string;
+  deleted_at: string;
+}
+
+export interface SkillIn {
+  name: string;
+  category?: string;
+  description?: string;
+  target_level?: number | null;
+  level?: number | null;
+  from_fact_id?: string | null;
+}
+
+export interface SkillOut {
+  id: string;
+  name: string;
+  category: string;
+  description: string;
+  target_level: number | null;
+  position: number;
+  created_at: string;
+  updated_at: string;
+  skipped: string[];
+}
+
+export interface SkillPatch {
+  name?: string | null;
+  category?: string | null;
+  description?: string | null;
+  target_level?: number | null;
+  position?: number | null;
+}
+
+export interface SkillsEvidenceOut {
+  fact: FactOut;
+  document_title: string;
+  origin: "user" | "suggestion";
+}
+
+export interface SkillsMatrixOut {
+  categories: CategoryOut[];
+  levels: Record<string, [string, string]>;
+  candidates: FactOut[];
+}
+
+export interface SkillsRowOut {
+  skill: SkillOut;
+  level: number | null;
+  previous: number | null;
+  rated_at: string | null;
+  gap: number | null;
+  history: RatingOut[];
+  evidence: SkillsEvidenceOut[];
+  suggestion_count: number;
+  goal_ids: string[];
+}
+
+export interface SpanOut {
+  start: string;
+  end: string;
+  minutes: number;
+}
+
+export interface SprintComplete {
+  rollover?: string;
+  summary?: string;
+  lessons?: string;
+}
+
+export interface SprintCompleteOut {
+  sprint: SprintOut;
+  next_sprint: SprintOut | null;
+  rolled_over: number;
+}
+
+export interface SprintCreate {
+  name?: string;
+  goal?: string;
+  start_date?: string | null;
+  end_date?: string | null;
+}
+
+export interface SprintOut {
+  id: string;
+  name: string;
+  goal: string;
+  start_date: string;
+  end_date: string;
+  status: SprintStatus;
+  review_summary: string;
+  review_lessons: string;
+  completed_at: string | null;
+}
+
+export type SprintStatus = "planned" | "active" | "completed";
+
+export interface SprintSummaryOut {
+  sprint: SprintOut;
+  tasks: TaskOut[];
+  committed_total: number;
+  committed_done: number;
+  stretch_total: number;
+  stretch_done: number;
+  committed_minutes: number;
+  remaining_minutes: number;
+  added_after_start: string[];
+  removed_after_start: string[];
+  burndown: BurndownPointOut[];
+  days_total: number;
+  days_elapsed: number;
+  completion_rate: number;
+}
+
+export interface SprintTasksAdd {
+  task_ids: string[];
+  commitment?: string;
+}
+
+export interface SprintUpdate {
+  name?: string | null;
+  goal?: string | null;
+  start_date?: string | null;
+  end_date?: string | null;
+  review_summary?: string | null;
+  review_lessons?: string | null;
+}
+
+export interface SuggestionOut {
+  fact: FactOut;
+  document_title: string;
+  score: number;
+  shared: string[];
+  similarity: number | null;
+}
+
+export interface TaskBlockOut {
+  start: string;
+  end: string;
+  minutes: number;
+  task: TaskOut;
+}
+
+export interface TaskCreate {
+  title: string;
+  description?: string;
+  notes?: string;
+  status?: TaskStatus;
+  priority?: number;
+  estimate_minutes?: number | null;
+  project_id?: string | null;
+  goal_id?: string | null;
+  area?: string | null;
+  parent_id?: string | null;
+  tags?: string[];
+  due_date?: string | null;
+  scheduled_date?: string | null;
+  recurrence?: string | null;
+  kind?: TaskKind;
+  position?: number | null;
+  outline_position?: number | null;
+}
+
+export type TaskKind = "initiative" | "epic" | "story" | "task";
+
+export interface TaskMove {
+  status?: TaskStatus | null;
+  scheduled_date?: string | null;
+  unschedule?: boolean;
+  position?: number | null;
+}
+
+export interface TaskOut {
+  id: string;
+  title: string;
+  description: string;
+  notes: string;
+  status: TaskStatus;
+  priority: number;
+  estimate_minutes: number | null;
+  actual_minutes: number;
+  project_id: string | null;
+  area: string | null;
+  parent_id: string | null;
+  tags: string[];
+  due_date: string | null;
+  scheduled_date: string | null;
+  recurrence: string | null;
+  position: number;
+  outline_position: number;
+  created_at: string;
+  updated_at: string;
+  completed_at: string | null;
+  sprint_id: string | null;
+  commitment: "committed" | "stretch" | null;
+  goal_id: string | null;
+  deleted_at: string | null;
+  timebox_start: string | null;
+  repeat_anchor: string | null;
+  kind: TaskKind;
+  parent_kind: TaskKind | null;
+}
+
+export type TaskStatus = "backlog" | "planned" | "in_progress" | "blocked" | "done";
+
+export interface TaskUpdate {
+  title?: string | null;
+  description?: string | null;
+  notes?: string | null;
+  priority?: number | null;
+  estimate_minutes?: number | null;
+  actual_minutes?: number | null;
+  project_id?: string | null;
+  goal_id?: string | null;
+  area?: string | null;
+  parent_id?: string | null;
+  tags?: string[] | null;
+  due_date?: string | null;
+  recurrence?: string | null;
+  position?: number | null;
+  outline_position?: number | null;
+  status?: TaskStatus | null;
+  scheduled_date?: string | null;
+  unschedule?: boolean;
+  timebox_start?: string | null;
+  kind?: TaskKind | null;
+}
+
+export interface TestIn {
+  enabled: boolean;
+  preset: string;
+  base_url: string;
+  model?: string;
+  api_key_env?: string;
+  reasoning_effort?: string;
+  temperature: number;
+  max_tokens: number;
+  context_limit: number;
+  timeout_seconds: number;
+  embedding_model?: string;
+  api_key?: string | null;
+}
+
+export interface TimeboxApplyIn {
+  items: ApplyItem[];
+}
+
+export interface TimeboxIn {
+  day: string;
+  start?: string | null;
+}
+
+export interface TimelineOut {
+  day: string;
+  window: SpanOut | null;
+  meetings: MeetingBlockOut[];
+  boxes: TaskBlockOut[];
+  free: SpanOut[];
+  unboxed: TaskOut[];
+  free_minutes: number;
+  default_minutes: number;
+}
+
+export interface TimezoneDetect {
+  timezone: string;
+}
+
+export interface TodayOut {
+  day: string;
+  plan: DailyPlanOut;
+  tasks: TaskOut[];
+  overdue: TaskOut[];
+  due_today_unscheduled: TaskOut[];
+  due_elsewhere: TaskOut[];
+  capacity: CapacityOut;
+  journal: NoteOut | null;
+  time: DayTimeOut | null;
+  meetings: MeetingOut[];
+}
+
+export interface TrashPage {
+  items: TaskOut[];
+  roots: number;
+  total: number;
+  snapshot: string;
+}
+
+export interface TrashedOut {
+  id: string;
+  title: string;
+  preview: string;
+  deleted_at: string | null;
+}
+
+export interface TrendsOut {
+  weeks: WeekStatOut[];
+  by_project: ([string, number, number])[];
+  by_topic: ([string, number, number])[];
+  by_person: ([string, number, number])[];
+}
+
+export interface UseIn {
+  values?: Record<string, string>;
+  body?: string | null;
+}
+
+export interface ValidationError {
+  loc: (string | number)[];
+  msg: string;
+  type: string;
+  input: unknown;
+  ctx: Record<string, unknown>;
+}
+
+export interface VersionOut {
+  version: number;
+  body: string;
+  source: VersionSource;
+  model: string | null;
+  prompt_template: string | null;
+  note: string;
+  created_at: string;
+}
+
+export type VersionSource = "original" | "edited" | "ai" | "used" | "restored";
+
+export interface WeekDayOut {
+  day: string;
+  tasks: TaskOut[];
+  time: DayTimeOut;
+  capacity_minutes: number;
+  planned_minutes: number;
+  meetings: MeetingOut[];
+  due: TaskOut[];
+}
+
+export interface WeekOut {
+  week_start: string;
+  plan: WeeklyPlanOut;
+  days: WeekDayOut[];
+  sprint: SprintOut | null;
+  sprint_backlog: TaskOut[];
+}
+
+export interface WeekReviewOut {
+  week_start: string;
+  planned: number;
+  done: number;
+  open: number;
+  done_titles: string[];
+  open_titles: string[];
+  estimate_minutes: number;
+  actual_minutes: number;
+  meeting_minutes: number;
+  available_minutes: number;
+  work_minutes: number;
+  objectives: WeeklyObjectiveOut[];
+  missed_deadlines: TaskOut[];
+}
+
+export interface WeekStatOut {
+  week_start: string;
+  tasks_done: number;
+  done_estimate: number;
+  actual_minutes: number;
+  accuracy: number | null;
+  planned: number;
+  planned_done: number;
+  reliability: number | null;
+  meeting_minutes: number;
+  work_minutes: number;
+  available_minutes: number;
+}
+
+export interface WeeklyObjectiveOut {
+  text: string;
+  done?: boolean;
+  emoji?: string | null;
+}
+
+export interface WeeklyPlanOut {
+  week_start: string;
+  objectives: WeeklyObjectiveOut[];
+  notes: string;
+  review_wins: string;
+  review_lessons: string;
+  review_risks: string;
+  review_next_focus: string;
+  review_completed_at: string | null;
+}
+
+export interface WeeklyPlanUpdate {
+  objectives?: WeeklyObjectiveOut[] | null;
+  notes?: string | null;
+  review_wins?: string | null;
+  review_lessons?: string | null;
+  review_risks?: string | null;
+  review_next_focus?: string | null;
+  complete_review?: boolean;
+}
+
+export interface WorkflowsApplyIn {
+  action_ids: string[];
+}
+
+export interface WorkflowsScheduleIn {
+  enabled: boolean;
+  weekday: number;
+  at_time: string;
+}
+
+export interface WorkspaceSettingsOut {
+  timezone: string;
+  work_start: string;
+  work_end: string;
+  workdays: number[];
+  buffer_percent: number;
+  sprint_length_days: number;
+  default_task_minutes: number;
+  default_estimate_minutes: number;
+  estimate_step_minutes: number;
+  work_minutes: number;
+  timezone_confirmed: boolean;
+}
+
+export interface WorkspaceSettingsUpdate {
+  timezone?: string | null;
+  work_start?: string | null;
+  work_end?: string | null;
+  workdays?: number[] | null;
+  buffer_percent?: number | null;
+  sprint_length_days?: number | null;
+  default_task_minutes?: number | null;
+  default_estimate_minutes?: number | null;
+  estimate_step_minutes?: number | null;
+}
