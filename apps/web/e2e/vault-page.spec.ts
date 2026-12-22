@@ -330,12 +330,15 @@ test("wrong tries: a countdown with the button off; a costly file is explained a
 });
 
 test("less protection than usual is said in a line", async () => {
-  await page.route("**/secrets-vault/unlock", async (r) => {
+  // the next status must say the same, or the line rightly goes away again
+  const weak = /secrets-vault\/(unlock|status)$/;
+  await page.route(weak, async (r) => {
     const res = await r.fetch();
     await r.fulfill({ response: res, json: { ...(await res.json()), weak: true } });
-  }, { times: 1 }); // prettier-ignore
+  });
   await unlock();
   await expect(page.getByText("Saved with less protection than usual", { exact: false })).toBeVisible();
+  await page.unroute(weak);
 });
 
 test("no current file, but versions: says that nothing is lost, and never offers a new vault", async () => {
