@@ -156,8 +156,8 @@
 /* edit mode lists: drag the row; the arrows appear on hover and focus (they stay reachable by keyboard) */
 .nav-edit, .rail-edit-item { cursor: grab; }
 .nav-edit.dragging, .rail-edit-item.dragging { cursor: grabbing; box-shadow: var(--shadow-md, 0 6px 18px rgb(0 0 0 / 0.18)); background: var(--surface); }
-.nav-edit-grip { position: absolute; left: 2px; top: 50%; transform: translateY(-50%); width: 12px; height: 12px; color: var(--text-3); opacity: 0; transition: opacity 0.12s; pointer-events: none; }
-.nav-edit:hover .nav-edit-grip, .rail-edit-item:hover .nav-edit-grip, .nav-edit:focus-within .nav-edit-grip, .rail-edit-item:focus-within .nav-edit-grip { opacity: 1; }
+.sidebar svg.nav-edit-grip, .rail svg.nav-edit-grip, svg.nav-edit-grip { position: absolute; left: 2px; top: 50%; transform: translateY(-50%); width: 12px; height: 12px; color: var(--text-3); opacity: 0; transition: opacity 0.12s; pointer-events: none; }
+.nav-edit:hover svg.nav-edit-grip, .rail-edit-item:hover svg.nav-edit-grip, .nav-edit:focus-within svg.nav-edit-grip, .rail-edit-item:focus-within svg.nav-edit-grip { opacity: 1; }
 .nav-edit-move { display: inline-flex; gap: 1px; max-width: 0; overflow: hidden; opacity: 0; transition: opacity 0.12s, max-width 0.12s; }
 .nav-edit:hover .nav-edit-move, .rail-edit-item:hover .nav-edit-move, .nav-edit:focus-within .nav-edit-move, .rail-edit-item:focus-within .nav-edit-move { opacity: 1; max-width: 56px; }
 .nav-edit-btn svg.nav-edit-grip { width: 14px; height: 14px; }

@@ -433,6 +433,8 @@ test("keyboard only: enter edit mode from the command menu, move, resize, hide",
   await expect(page.getByRole("option", { name: /Edit layout/ })).toHaveAttribute("aria-selected", "true");
   await page.keyboard.press("Enter");
   await expect(bar(page)).toBeVisible();
+  // the bar takes the focus once it is up; only then is it safe to move the focus to a widget
+  await expect(bar(page).getByRole("button", { name: "Save", exact: true })).toBeFocused();
   const tray = widget(page, "tray");
   await tray.focus();
   const live = page.locator(".lw-grid [role=status]");
@@ -694,6 +696,19 @@ test("screenshots", async ({ page }) => {
       await page.locator(".lay-card").first().waitFor();
       await page.waitForTimeout(300);
       await page.screenshot({ path: join(SHOTS!, `settings-layouts-${theme}-${w}.png`) });
+    }
+  }
+});
+
+test("a widget keeps the keyboard focus while it changes its place in the reading order", async ({ page }) => {
+  await today(page);
+  await edit(page);
+  for (const id of ["hero", "meetings", "timeline", "tray", "board"]) {
+    const w = widget(page, id);
+    await w.focus();
+    for (const key of ["ArrowDown", "ArrowDown", "ArrowUp", "ArrowUp"]) {
+      await page.keyboard.press(key);
+      await expect(w).toBeFocused();
     }
   }
 });
