@@ -668,6 +668,8 @@ describe("recheck: restore epochs and recovered drafts", () => {
     await run(1500);
     expect(server.pads.has(id)).toBe(false);
     expect(bodies(b)).not.toContain("kept text");
+  });
+});
 
 describe("big pads", () => {
   it("the local copy of a big pad is written after a short pause, on blur and when the page is hidden", async () => {
