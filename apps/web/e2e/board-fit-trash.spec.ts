@@ -322,3 +322,123 @@ test("B-052: the Delete for good question does not promise pictures go too", asy
   await expect(page.getByRole("dialog")).toContainText("Its items go too.");
   await expect(page.getByRole("dialog")).not.toContainText("pictures");
 });
+
+// ---- locked boards: their text never goes to browser storage
+// leave the lock closed: later specs expect to be asked for the password
+test.afterEach(async ({ request }) => void (await request.post("/api/lock/lock")));
+const PASSWORD = "office secret 42"; // the same as lock.spec.ts
+async function lockedBoard(request: APIRequestContext, title: string, items: object[]) {
+  const id = await board(request, title, items);
+  await unlock(request);
+  expect((await request.post(`/api/boards/${id}/lock`)).status()).toBe(200);
+  return id;
+}
+async function unlock(request: APIRequestContext) {
+  const s = (await (await request.get("/api/lock")).json()) as { configured: boolean };
+  await request.post(s.configured ? "/api/lock/unlock" : "/api/lock/setup", { data: { password: PASSWORD } });
+}
+const inStorage = (page: Page, text: string) =>
+  page.evaluate((t) => [localStorage, sessionStorage].some((s) => Object.keys(s).some((k) => (s.getItem(k) ?? "").includes(t))), text);
+const deleteItem = async (request: APIRequestContext, id: string, item: string) => request.post(`/api/boards/${id}/changes`, { data: { deletes: [item] } });
+/** Type into a sticky here while another window deletes it. */
+async function editDeleted(page: Page, request: APIRequestContext, id: string, text: string) {
+  await page.goto(`/#/boards/${id}`);
+  await page.locator('[data-item="a"]').dblclick();
+  await page.getByLabel("Edit text").fill(text);
+  await deleteItem(request, id, "a");
+  await away(page);
+  await expect(page.getByText("This item was deleted on another tab or device")).toBeVisible({ timeout: 15_000 });
+}
+
+test("lock: text of an item deleted elsewhere stays out of browser storage, survives a lock and comes back after unlocking", async ({ page, request }) => {
+  const id = await lockedBoard(request, `LockGone ${Date.now().toString(36)}`, [sticky("a", "first"), sticky("b", "stays", { x: 600 })]);
+  await editDeleted(page, request, id, "SECRET typed words");
+  expect(await inStorage(page, "SECRET")).toBe(false);
+  await request.post("/api/lock/lock");
+  await expect(page.getByRole("region", { name: "Locked board" })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText("This item was deleted on another tab or device")).toHaveCount(0);
+  expect(await inStorage(page, "SECRET")).toBe(false);
+});
+
+test("lock: the kept text is offered again after unlocking in the same page, and Restore puts it back", async ({ page, request }) => {
+  const id = await lockedBoard(request, `LockBack ${Date.now().toString(36)}`, [sticky("a", "first"), sticky("b", "stays", { x: 600 })]);
+  await editDeleted(page, request, id, "SECRET kept words");
+  await request.post("/api/lock/lock");
+  await expect(page.getByRole("region", { name: "Locked board" })).toBeVisible({ timeout: 15_000 });
+  const dialog = page.getByRole("dialog", { name: "Unlock" }); // the app asks by itself
+  await dialog.getByLabel(/^Password/).fill(PASSWORD);
+  await dialog.getByRole("button", { name: /Unlock/ }).click();
+  await page.getByRole("button", { name: "Restore", exact: true }).click({ timeout: 15_000 });
+  await expect.poll(async () => JSON.stringify(await rows(request, id)), { timeout: 15_000 }).toContain("SECRET kept words");
+  expect(await inStorage(page, "SECRET")).toBe(false);
+});
+
+test("lock: a copy stored before is kept until restored, then removed", async ({ page, request }) => {
+  const id = await lockedBoard(request, `LockOld ${Date.now().toString(36)}`, [sticky("b", "stays", { x: 600 })]);
+  await page.goto("/#/boards");
+  await page.evaluate((key) => localStorage.setItem(key, JSON.stringify([{ at: 1, item: { id: "old", kind: "sticky", x: 100, y: 100, w: 180, h: 140, text: "SECRET from before", color: "yellow", style: {} } }])), `ppos-board-gone:${id}`);
+  await page.goto(`/#/boards/${id}`);
+  await expect(page.getByText(/kept in this browser unencrypted/)).toBeVisible({ timeout: 15_000 });
+  expect(await inStorage(page, "SECRET from before")).toBe(true); // not removed by itself
+  await page.getByRole("button", { name: "Restore", exact: true }).click();
+  await expect.poll(async () => JSON.stringify(await rows(request, id)), { timeout: 15_000 }).toContain("SECRET from before");
+  await expect.poll(() => inStorage(page, "SECRET from before")).toBe(false);
+});
+
+test("lock: an unsaved copy left in storage is saved onto the locked board and removed", async ({ page, request }) => {
+  const id = await lockedBoard(request, `LockOutbox ${Date.now().toString(36)}`, [sticky("b", "stays", { x: 600 })]);
+  await page.goto("/#/boards");
+  await page.evaluate(
+    (key) => localStorage.setItem(key, JSON.stringify({ v: 2, at: 1, up: [{ item: { id: "o", kind: "sticky", x: 100, y: 100, w: 180, h: 140, text: "SECRET outbox", color: "yellow", style: {} }, base: null }], del: [] })),
+    `ppos-board-outbox:${id}:deadtab`,
+  );
+  await page.goto(`/#/boards/${id}`);
+  await expect.poll(async () => JSON.stringify(await rows(request, id)), { timeout: 15_000 }).toContain("SECRET outbox");
+  await expect.poll(() => inStorage(page, "SECRET outbox")).toBe(false);
+});
+
+test("lock: leaving a locked board right after typing saves and does not ask", async ({ page, request }) => {
+  const id = await lockedBoard(request, `LockLeave ${Date.now().toString(36)}`, [sticky("a", "first")]);
+  let asked = 0;
+  page.on("dialog", (d) => (asked++, void d.accept()));
+  await page.goto(`/#/boards/${id}`);
+  await page.locator('[data-item="a"]').dblclick();
+  await page.getByLabel("Edit text").fill("typed just now");
+  await page.getByRole("button", { name: "All boards" }).click();
+  await expect.poll(async () => (await rows(request, id))[0]?.text, { timeout: 10_000 }).toBe("typed just now");
+  expect(asked).toBe(0);
+});
+
+test("lock: a board deleted for good can still be saved as a new, locked board after the lock closes", async ({ page, request }) => {
+  const title = `LockForever ${Date.now().toString(36)}`;
+  const id = await lockedBoard(request, title, [sticky("a", "first")]);
+  await page.goto(`/#/boards/${id}`);
+  await expect(page.locator('[data-item="a"]')).toBeVisible();
+  await request.delete(`/api/boards/${id}`);
+  await page.locator('[data-item="a"]').dblclick();
+  await page.getByLabel("Edit text").fill("SECRET typed");
+  await away(page);
+  await expect(gone(page)).toBeVisible({ timeout: 15_000 });
+  const t = ((await (await request.get("/api/boards/trash")).json()) as { id: string; deleted_at: string }[]).find((b) => b.id === id)!;
+  await request.post("/api/boards/trash/purge", { data: { boards: [{ id, deleted_at: t.deleted_at }] } });
+  await expect(page.getByText(/deleted for good/)).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole("button", { name: /Restore as a new board/ })).toBeVisible();
+  await request.post("/api/lock/lock");
+  await page.waitForTimeout(7000);
+  await unlock(request);
+  await page.getByRole("button", { name: /Restore as a new board/ }).click();
+  await expect.poll(async () => ((await (await request.get("/api/boards")).json()) as { title: string; locked: boolean }[]).find((b) => b.title === `${title} (restored)`)?.locked, { timeout: 15_000 }).toBe(true);
+  expect(await inStorage(page, "SECRET")).toBe(false);
+});
+
+test("lock: text typed in a locked note is not kept in browser storage", async ({ page, request }) => {
+  await unlock(request);
+  const n = (await (await request.post("/api/notes", { data: { title: `LockNote ${Date.now().toString(36)}`, body: "start", kind: "general" } })).json()) as { id: string };
+  expect((await request.post(`/api/notes/${n.id}/lock`)).status()).toBe(200);
+  await page.route(`**/api/notes/${n.id}`, (r) => (r.request().method() === "PATCH" ? r.abort() : r.continue()));
+  await page.goto(`/#/notes/${n.id}`);
+  await page.locator(".ProseMirror").click();
+  await page.keyboard.type(" SECRET note words");
+  await page.waitForTimeout(2500);
+  expect(await inStorage(page, "SECRET")).toBe(false);
+});
