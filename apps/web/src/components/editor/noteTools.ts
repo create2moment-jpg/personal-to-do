@@ -3,5 +3,6 @@ import { BlockKeys } from "./blockKeys";
 import { Folding } from "./folding";
 import { Highlights } from "./highlight";
 
+// `configure({})` makes an own copy: a shared one also shares its storage, and with two notes side by side the keys then act on the other note.
 /** What the live editor has on top of `noteExtensions()` (which decides how a note is read and written): tools only, none of them changes the Markdown rules. */
-export const noteTools = (note?: { id: string; locked?: boolean } | null): Extensions => [Folding.configure({ noteId: note?.id ?? null, locked: !!note?.locked }), BlockKeys, Highlights];
+export const noteTools = (note?: { id: string; locked?: boolean } | null): Extensions => [Folding.configure({ noteId: note?.id ?? null, locked: !!note?.locked }), BlockKeys.configure({}), Highlights];

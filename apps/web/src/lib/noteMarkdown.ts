@@ -489,7 +489,7 @@ export function noteExtensions(opts: NoteExtensionOptions = {}): Extensions {
     RawHtmlInline,
     RawMarkdownBlock,
     AfterRawBlock,
-    WikiLink,
+    WikiLink.configure({}), // an own copy: a shared one also shares what a click on a link opens
     Callouts,
     EmbedSlots,
     Diagrams,
