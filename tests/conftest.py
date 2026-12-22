@@ -93,8 +93,13 @@ def pytest_addoption(parser: pytest.Parser) -> None:
 
 
 def parts(files: list[str], n: int) -> dict[str, int]:
-    """Which part each file belongs to, given the file of every test: about as many tests each."""
-    counts = {f: files.count(f) for f in set(files)}
+    """Which part each file belongs to, given the file of every test: about as much work each.
+    Measured: a test with real keys takes about ten times as long as one that needs no database."""
+
+    def weight(file: str) -> int:
+        return 1 if "unit" in Path(file).parts else 10 if Path(file).name in REAL_KEY_COST else 3
+
+    counts = {f: files.count(f) * weight(f) for f in set(files)}
     load, where = [0] * n, {}
     for f in sorted(counts, key=lambda f: (-counts[f], f)):
         where[f] = load.index(min(load))

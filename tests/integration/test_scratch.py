@@ -290,12 +290,15 @@ def test_archive_pages_beyond_200_and_counts(client: TestClient) -> None:
     last = first["items"][-1]
     cursor = {"after_at": last["archived_at"], "after_id": last["id"]}
     # a row already shown goes away meanwhile: the next page still starts where this one ended
-    client.post(f"/api/scratch/{first['items'][0]['id']}/unarchive")
+    gone = first["items"][0]  # any of them: all have the same time, so their random ids decide
+    client.post(f"/api/scratch/{gone['id']}/unarchive")
     rest = _archive(client, limit=200, **cursor)
     assert len(rest["items"]) == 30 and rest["total"] == 229
     ids = {p["id"] for p in first["items"]} | {p["id"] for p in rest["items"]}
     assert len(ids) == 230
-    assert _archive(client, "n22", limit=5)["total"] == 11  # n22, n220..n229
+    back = client.get(f"/api/scratch/{gone['id']}").json()["body"]
+    found = {"n22", *(f"n{i}" for i in range(220, 230))} - {back}
+    assert _archive(client, "n22", limit=5)["total"] == len(found)
 
 
 def test_search_ignores_case_in_every_script_and_stays_out_of_the_url(client: TestClient) -> None:
