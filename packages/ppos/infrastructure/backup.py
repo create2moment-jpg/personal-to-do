@@ -680,8 +680,8 @@ class AutoBackup:
 
     def __init__(self, settings: Settings) -> None:
         self._settings = settings
+        self._gate = threading.Lock()  # one at a time: an extra one pushes out an older one
         self.problem: dict[str, str] | None = None
-        self._one = threading.Lock()  # pages ask at the same moment: only the first makes one
 
     def clear(self) -> None:
         """A backup worked or space was freed: the failure is out of date, the next look retries."""
@@ -689,9 +689,14 @@ class AutoBackup:
 
     def run_if_due(self) -> dict[str, str] | None:
         """``auto_backup_if_due`` that never raises: a failure is remembered (and returned) instead,
-        and retried at most every 15 minutes so a full disk is not hammered on every page load."""
-        with self._one:
+        and retried at most every 15 minutes so a full disk is not hammered on every page load.
+        Requests that arrive while one runs do not start another."""
+        if not self._gate.acquire(blocking=False):
+            return self.problem
+        try:
             return self._run_if_due()
+        finally:
+            self._gate.release()
 
     def _run_if_due(self) -> dict[str, str] | None:
         now = datetime.now(timezone.utc)
