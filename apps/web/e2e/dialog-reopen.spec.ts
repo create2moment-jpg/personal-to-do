@@ -9,7 +9,6 @@ test("the command menu always comes back, at whatever moment of its fade-out it 
     const ctrlK = () => document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true, cancelable: true }));
     const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
     const shown = () => document.querySelectorAll('[role="dialog"]').length;
-    // the old panel may still fade out beside the new one: give both time, then wait for the count
     const settles = async (n: number) => {
       await wait(500);
       for (let t = 0; t < 50 && shown() !== n; t++) await wait(50);
@@ -22,6 +21,8 @@ test("the command menu always comes back, at whatever moment of its fade-out it 
       ctrlK();
       await wait(pause);
       ctrlK();
+      await wait(40);
+      if (shown() > 1) missing.push(-pause); // the old one goes at once: never two
       if (!(await settles(1))) missing.push(pause);
       ctrlK(); // the app thinks it is open, also when nothing is shown
       await settles(0);

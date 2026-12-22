@@ -114,6 +114,7 @@ class Container:
         """A restore swapped the data folder: forget what was kept in memory about the old data."""
         for service in (self.goals, self.career, self.meetings, self.skills):
             service.undo_bin.forget()  # an Undo from before would write old rows into the new data
+        self.board_outcomes.data_replaced()
         self.settings_service.reload()
         self.locks.reload()
         self.notes.data_replaced()

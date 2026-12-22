@@ -285,6 +285,35 @@ test("a big clean-up is undone with Ctrl+Z and from the menu", async ({ page }) 
   await expect(text(page)).toHaveValue(before);
 });
 
+test("closed and opened again at any moment of the slide: one panel, with the text and the focus", async ({ page, request }) => {
+  await page.goto("/#/backlog");
+  await page.locator(".main").first().waitFor();
+  const link = page.getByRole("link", { name: "Today" }).first();
+  await link.focus();
+  await openPanel(page);
+  const panel = page.getByRole("complementary", { name: "Scratchpad" });
+  let typed = "";
+  for (const pause of [0, 60, 120, 150, 170, 190]) {
+    const word = `reopen${pause} `;
+    await page.keyboard.type(word);
+    typed += word;
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(pause);
+    await page.keyboard.press(KEY);
+    await expect(panel).toHaveCount(1);
+    await expect(text(page)).toBeFocused();
+    await expect(text(page)).toHaveValue(typed);
+    await page.waitForTimeout(250);
+    await expect(panel).toBeVisible();
+    await page.keyboard.press("End");
+  }
+  await expect.poll(async () => (await padWith(request, "reopen190"))?.body).toBe(typed);
+  expect((await pads(request)).filter((p) => p.body.includes("reopen0"))).toHaveLength(1);
+  await page.keyboard.press("Escape");
+  await expect(panel).toHaveCount(0);
+  await expect(link).toBeFocused();
+});
+
 test("on a board Alt+P opens the Scratchpad without picking the pen, and not while presenting", async ({ page, request }) => {
   const board = await (await request.post("/api/boards", { data: { title: `Keys ${Date.now()}` } })).json();
   await request.post(`/api/boards/${board.id}/changes`, { data: { upserts: [{ id: "f1", kind: "frame", x: 0, y: 0, w: 600, h: 400, text: "One" }], deletes: [] } });

@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from "framer-motion";
 import type { LucideIcon } from "lucide-react";
-import { Fragment, type ReactNode, type RefObject, useCallback, useEffect, useRef } from "react";
+import { type ReactNode, type RefObject, useCallback, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import type { TaskStatus } from "../lib/types";
 
@@ -53,16 +53,16 @@ export function Dialog({
 }) {
   const close = useFlushedClose(onClose);
   const opening = useOpening(open);
-  const [trap, setTrap] = useFocusTrap<HTMLDivElement>(open);
+  const trap = useFocusTrap<HTMLDivElement>(open);
   useEscape(open, close, trap);
   return createPortal(
-    <AnimatePresence>
+    <AnimatePresence key={opening}>
       {open && (
-        <Fragment key={opening}>
+        <>
           <motion.div className="overlay" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.15 }} onClick={close} />
           <div className="dialog-wrap" onClick={close}>
             <motion.div
-              ref={setTrap}
+              ref={trap}
               tabIndex={-1}
               className="dialog"
               role="dialog"
@@ -78,7 +78,7 @@ export function Dialog({
               {children}
             </motion.div>
           </div>
-        </Fragment>
+        </>
       )}
     </AnimatePresence>,
     document.body,
@@ -89,15 +89,15 @@ export function Dialog({
 export function Sheet({ open, onClose, children, label }: { open: boolean; onClose: () => void; children: ReactNode; label: string }) {
   const close = useFlushedClose(onClose);
   const opening = useOpening(open);
-  const [trap, setTrap] = useFocusTrap<HTMLElement>(open);
+  const trap = useFocusTrap<HTMLElement>(open);
   useEscape(open, close, trap);
   return createPortal(
-    <AnimatePresence>
+    <AnimatePresence key={opening}>
       {open && (
-        <Fragment key={opening}>
+        <>
           <motion.div className="overlay" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }} onClick={close} />
           <motion.aside
-            ref={setTrap}
+            ref={trap}
             tabIndex={-1}
             className="sheet"
             role="dialog"
@@ -110,7 +110,7 @@ export function Sheet({ open, onClose, children, label }: { open: boolean; onClo
           >
             {children}
           </motion.aside>
-        </Fragment>
+        </>
       )}
     </AnimatePresence>,
     document.body,
@@ -132,10 +132,10 @@ function useFlushedClose(onClose: () => void) {
 }
 
 /**
- * A new number for each opening, used as the key: opening again is a new panel, never the old one brought back from
- * its fade-out. Brought back in the moment the fade-out ended, it was removed all the same and stayed invisible.
+ * A new number for each opening, used as the key: opening again is a new panel, and one still fading out goes at once.
+ * Brought back in the moment its fade-out ended, the old panel was removed all the same and stayed invisible.
  */
-function useOpening(open: boolean): number {
+export function useOpening(open: boolean): number {
   const state = useRef({ n: 0, open: false });
   if (open && !state.current.open) state.current.n += 1;
   state.current.open = open;
@@ -154,12 +154,8 @@ function focusables(root: HTMLElement): HTMLElement[] {
  * control, else the dialog itself), keep Tab inside, and give focus back to the opener on close.
  * Only the topmost open modal traps, so a dialog opened over a panel works.
  */
-function useFocusTrap<T extends HTMLElement>(open: boolean): [RefObject<T>, (el: T | null) => void] {
-  const ref = useRef<T | null>(null);
-  // the panel that fades out can leave after the next one came: it must not clear the new one's place
-  const set = useCallback((el: T | null) => {
-    if (el) ref.current = el;
-  }, []);
+function useFocusTrap<T extends HTMLElement>(open: boolean): RefObject<T> {
+  const ref = useRef<T>(null);
   // Who had focus when it opened: read while rendering, before autofocus inside the modal moves it.
   const opener = useRef<HTMLElement | null>(null);
   const wasOpen = useRef(false);
@@ -207,7 +203,7 @@ function useFocusTrap<T extends HTMLElement>(open: boolean): [RefObject<T>, (el:
       if (back?.isConnected && (now === document.body || !now || (root?.contains(now) ?? true))) back.focus({ preventScroll: true });
     };
   }, [open]);
-  return [ref, set];
+  return ref;
 }
 
 /**

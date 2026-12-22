@@ -9,7 +9,8 @@ migrations (`ppos migrate up`); a backup is taken first.
 ### Fixed: a dialog opened again right after closing
 
 - Opened again in the moment its fade-out ended, the command menu, or any dialog or side panel, stayed invisible although
-  the app thought it was open. Each opening is now a new panel, and the command menu starts empty.
+  the app thought it was open. Each opening is now a new panel, and the command menu starts empty. The same goes for the
+  Scratchpad panel, which also keeps the focus when opened again.
 
 ### Changed: fast with years of data (B-081)
 
