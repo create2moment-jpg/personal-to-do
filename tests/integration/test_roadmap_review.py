@@ -243,7 +243,8 @@ def test_delete_restore_and_purge_cover_more_than_five_hundred_children(
     ids = c.tasks.delete(epic.id)
     assert len(ids) == n + 1
     assert c.tasks.find(TaskQuery(parent_id=epic.id, limit=5000)) == []
-    assert len(c.tasks.trash()) == n + 1
+    assert [t.id for t in c.tasks.trash()] == [epic.id]  # what you deleted, not each subtask
+    assert c.tasks.trash_counts() == (1, n + 1)
     c.tasks.restore(epic.id)
     assert len(c.tasks.find(TaskQuery(parent_id=epic.id, limit=5000))) == n
     c.tasks.delete(epic.id)

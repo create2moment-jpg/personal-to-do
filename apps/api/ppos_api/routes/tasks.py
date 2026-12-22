@@ -201,22 +201,44 @@ def undo_default_estimate(body: DefaultEstimateBody, c: ContainerDep) -> dict[st
     return {"restored": restored}
 
 
-@router.get("/trash", response_model=list[TaskOut])
-def trash(c: ContainerDep) -> list[TaskOut]:
-    """Deleted tasks, newest first; kept for 30 days."""
-    return [TaskOut.model_validate(t) for t in c.tasks.trash()]
+class TrashPage(BaseModel):
+    items: list[TaskOut]
+    roots: int  # deleted items (a subtask that went with its parent is not counted apart)
+    total: int  # every trashed row, subtasks included: what "empty" removes
+    snapshot: str  # the server's time for this list: send it back as ``until`` when emptying
+
+
+@router.get("/trash", response_model=TrashPage)
+def trash(
+    c: ContainerDep,
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+) -> TrashPage:
+    """Deleted tasks, newest first, one page at a time; kept until you empty the trash."""
+    roots, total = c.tasks.trash_counts()
+    items = [TaskOut.model_validate(t) for t in c.tasks.trash(limit, offset)]
+    return TrashPage(items=items, roots=roots, total=total, snapshot=c.clock.now().isoformat())
 
 
 @router.delete("/trash", status_code=status.HTTP_200_OK)
-def empty_trash(c: ContainerDep) -> dict[str, int]:
-    """Delete everything in the trash for good."""
-    return {"removed": c.tasks.empty_trash()}
+def empty_trash(
+    c: ContainerDep,
+    until: str = Query(description="the list's ``snapshot``: nothing deleted later is removed"),
+    expect: int = Query(description="the list's ``total``"),
+) -> dict[str, int]:
+    """Delete what the list showed for good. 409, and nothing is removed, when the trash no
+    longer holds exactly ``expect`` rows deleted at or before ``until``; ``skipped`` counts rows
+    deleted after the list was made, which stay."""
+    return c.tasks.empty_trash(until, expect)
 
 
 @router.delete("/trash/{task_id}", status_code=status.HTTP_204_NO_CONTENT)
-def purge_task(task_id: str, c: ContainerDep) -> Response:
-    """Delete one trashed task (and its trashed subtasks) for good."""
-    c.tasks.purge(task_id)
+def purge_task(
+    task_id: str, c: ContainerDep, deleted_at: str | None = Query(default=None)
+) -> Response:
+    """Delete one trashed task (and its trashed subtasks) for good. ``deleted_at``: the stamp the
+    list showed; 409 when it was restored and deleted again since."""
+    c.tasks.purge(task_id, deleted_at)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

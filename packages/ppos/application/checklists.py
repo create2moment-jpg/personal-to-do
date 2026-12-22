@@ -49,11 +49,11 @@ class ChecklistService:
         self._tasks = tasks
 
     def all(self) -> list[Checklist]:
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             return uow.checklists.all()
 
     def get(self, checklist_id: str) -> Checklist:
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             c = uow.checklists.get(checklist_id)
         if c is None:
             raise NotFoundError("checklist", checklist_id)

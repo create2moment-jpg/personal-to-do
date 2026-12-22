@@ -266,7 +266,7 @@ export function AppearancePane() {
   );
 }
 
-/* -------------------------------------------------------- Sidebar & Layout */
+/* -------------------------------------------------------- Sidebar & Panels */
 
 export function SidebarPane() {
   const [a, set] = useAppearance();

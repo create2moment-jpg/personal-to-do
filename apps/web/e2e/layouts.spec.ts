@@ -35,8 +35,16 @@ const edit = async (page: Page) => {
   await expect(page.getByRole("region", { name: "Edit layout" })).toBeVisible();
 };
 const bar = (page: Page) => page.getByRole("region", { name: "Edit layout" });
+/** Pick an action from a layout card's "..." menu. */
+async function pick(card: Locator, name: string) {
+  await card.getByRole("button", { name: /^More actions for/ }).click();
+  await card.page().getByRole("menuitem", { name }).click();
+}
 const nav = (page: Page) => page.getByRole("navigation", { name: "Primary" });
 const navNames = async (page: Page) => (await nav(page).locator("a.nav-item").allInnerTexts()).map((t) => t.split("\n")[0]!.trim());
+
+/** The sidebar's tab names, in links or (in edit mode) in the editable rows. */
+const tabNames = async (page: Page) => (await nav(page).locator(".nav-item").allInnerTexts()).map((t) => t.split("\n")[0]!.trim()).filter(Boolean);
 
 async function drag(page: Page, from: Locator, dx: number, dy: number) {
   const b = (await from.boundingBox())!;
@@ -106,7 +114,7 @@ test("edit mode: hide, add, resize, move, undo, cancel; nothing is stored until 
   await page.getByRole("button", { name: "Hide Day timeline" }).click();
   await expect(widget(page, "timeline")).toHaveCount(0);
   await expect(bar(page).getByRole("button", { name: "Add Day timeline back to the page" })).toBeVisible();
-  expect((await boxes(page)).board!.y).toBeLessThan(start.board!.y);
+  await expect.poll(async () => (await boxes(page)).board!.y).toBeLessThan(start.board!.y + 40); // (the edit bar adds about 80 px, the timeline took about 190; widgets slide for a moment)
   await bar(page).getByRole("button", { name: "Undo" }).click();
   await expect(widget(page, "timeline")).toHaveCount(1);
   await bar(page).getByRole("button", { name: "Redo" }).click();
@@ -236,6 +244,7 @@ test("switching layouts from the command menu, and a reload shows the right one 
 test("the layout can follow the screen size", async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 1080 });
   await page.goto("/#/settings/layouts");
+  await expect(page.getByText("Desktop", { exact: false }).first()).toBeVisible(); // the three size rules have visible labels
   await page.getByLabel(/Desktop \(1600/).selectOption({ label: "Focus" });
   await page.goto("/#/today");
   await expect(widget(page, "timeline")).toHaveCount(0);
@@ -248,20 +257,25 @@ test("the layout can follow the screen size", async ({ page }) => {
 test("rename, duplicate, delete with Undo, workspace default, export and import", async ({ page }) => {
   await page.goto("/#/settings/layouts");
   const card = (n: string) => page.locator(".lay-card", { hasText: n });
-  await card("Wide").getByRole("button", { name: "Duplicate" }).click();
+  await pick(card("Wide"), "Duplicate");
   await expect(page.locator(".lay-card")).toHaveCount(4);
-  await card("Wide (copy)").getByRole("button", { name: "Rename" }).click();
+  await pick(card("Wide (copy)"), "Rename");
   await page.getByLabel("New name for Wide (copy)").fill("Monitor");
   await page.getByRole("button", { name: "Save the name" }).click();
   await expect(card("Monitor")).toBeVisible();
-  await expect(card("Monitor").getByRole("button", { name: "Rename" })).toBeVisible();
-  await expect(card("Balanced").getByRole("button", { name: "Delete" })).toHaveCount(0); // standard ones stay
+  await expect(card("Monitor").getByRole("button", { name: /^More actions/ })).toBeVisible();
+  await card("Balanced").getByRole("button", { name: /^More actions/ }).click();
+  await expect(page.getByRole("menuitem", { name: "Delete" })).toHaveCount(0); // standard ones stay
+  await expect(page.getByRole("menuitem", { name: "Duplicate" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  await expect(card("Balanced").getByRole("button", { name: /^More actions/ })).toBeFocused();
 
-  const [dl] = await Promise.all([page.waitForEvent("download"), card("Monitor").getByRole("button", { name: "Export" }).click()]);
+  const [dl] = await Promise.all([page.waitForEvent("download"), pick(card("Monitor"), "Export")]);
   const text = readFileSync((await dl.path())!, "utf8");
   expect(JSON.parse(text)).toMatchObject({ format: "ppos-layout", layout: { name: "Monitor" } });
 
-  await card("Monitor").getByRole("button", { name: "Delete" }).click();
+  await pick(card("Monitor"), "Delete");
   await page.getByRole("dialog").getByRole("button", { name: "Delete layout" }).click();
   await expect(card("Monitor")).toHaveCount(0);
   await page.locator("[data-sonner-toast]").getByRole("button", { name: "Undo" }).click();
@@ -276,9 +290,128 @@ test("rename, duplicate, delete with Undo, workspace default, export and import"
   await page.getByLabel("Choose a layout file to import").setInputFiles(file);
   await expect(page.locator("[data-sonner-toast]").filter({ hasText: "not a layout file" })).toBeVisible();
 
-  await card("Focus").getByRole("button", { name: "Make default" }).click();
+  await pick(card("Focus"), "Make default");
   await expect(card("Focus")).toContainText("Workspace default");
   await expect.poll(async () => (await (await page.request.get("/api/settings")).json()).layouts?.defaultId).toBe("focus");
+});
+
+test("a card shows Use and Edit; the rest is in the menu, which works by keyboard", async ({ page }) => {
+  await page.goto("/#/settings/layouts");
+  const wide = page.locator('.lay-card[data-layout="wide"]');
+  await expect(wide.getByRole("button")).toHaveCount(3); // Use, Edit, More
+  await expect(wide.getByRole("button", { name: "Use" })).toBeVisible();
+  await expect(wide.getByRole("button", { name: "Edit" })).toBeVisible();
+  await wide.getByRole("button", { name: /^More actions/ }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("menuitem", { name: "Duplicate" })).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByRole("menuitem", { name: "Export" })).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".lay-card")).toHaveCount(4);
+});
+
+test("Scratchpad is in every standard layout and in an older own layout, and can be hidden and moved", async ({ page }) => {
+  // an own layout saved before the Scratchpad existed: its tab list does not know it
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem("old")) return;
+    sessionStorage.setItem("old", "1");
+    const l = { schema: 1, id: "old1", name: "Old", base: "balanced", rev: 1, sidebar: { mode: "always", order: ["board", "today"], hidden: ["people"] }, rightPanel: { mode: "shown", widgets: [], collapsed: {} }, pages: {}, week: {} };
+    localStorage.setItem("ppos.layouts.v1", JSON.stringify({ doc: { schema: 1, own: [l], defaultId: null }, base: { schema: 1, own: [], defaultId: null }, problem: null }));
+    localStorage.setItem("ppos.layout.active.v1", "old1");
+  });
+  await today(page);
+  await expect(nav(page).getByRole("link", { name: "Scratchpad" })).toBeVisible();
+  for (const id of ["balanced", "focus", "wide"]) {
+    await page.goto("/#/settings/layouts");
+    await page.locator(`.lay-card[data-layout="${id}"]`).getByRole("button", { name: "Use" }).click();
+    await expect(nav(page).getByRole("link", { name: "Scratchpad" })).toBeVisible();
+  }
+  // hide it and move it in edit mode, then its panel still opens above edit mode
+  await page.goto("/#/settings/layouts");
+  await page.locator('.lay-card[data-layout="balanced"]').getByRole("button", { name: "Use" }).click().catch(() => undefined);
+  await today(page);
+  await page.keyboard.press("Control+Backquote");
+  await expect(page.getByRole("complementary", { name: "Scratchpad" })).toBeVisible();
+  await edit(page);
+  await nav(page).locator(".nav-edit", { hasText: "Scratchpad" }).hover();
+  await nav(page).getByRole("button", { name: "Move Scratchpad up" }).click();
+  const names = await tabNames(page);
+  expect(names.indexOf("Scratchpad")).toBeLessThan(names.indexOf("Boards"));
+  // its panel (opened before, since shortcuts are paused while editing) stays above edit mode
+  const panel = page.getByRole("complementary", { name: "Scratchpad" });
+  await expect(panel).toBeVisible();
+  const pb = (await panel.boundingBox())!;
+  expect(await page.evaluate(([x, y]) => !!document.elementFromPoint(x!, y!)?.closest(".scratch-panel"), [pb.x + pb.width / 2, pb.y + 40])).toBe(true);
+  await page.keyboard.press("Control+Backquote");
+  await expect(page.locator("[data-sonner-toast]").filter({ hasText: "Shortcuts are paused" })).toBeVisible();
+  await panel.getByRole("textbox").first().press("Escape"); // it covers the top right corner, where Save is
+  await expect(panel).toHaveCount(0);
+  await nav(page).getByRole("switch", { name: "Show Scratchpad in the sidebar" }).click();
+  await bar(page).getByRole("button", { name: "Save", exact: true }).click();
+  await expect(nav(page).getByRole("link", { name: "Scratchpad" })).toHaveCount(0);
+});
+
+test("sidebar tabs and gadgets can be dragged into a new order; the arrows stay for the keyboard", async ({ page }) => {
+  await today(page);
+  await edit(page);
+  const before = await tabNames(page);
+  const from = nav(page).locator(".nav-edit", { hasText: "Backlog" }).first();
+  const to = nav(page).locator(".nav-edit", { hasText: "Task board" }).first();
+  const f = (await from.boundingBox())!;
+  const t = (await to.boundingBox())!;
+  await page.mouse.move(f.x + 60, f.y + f.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(f.x + 60, f.y + f.height / 2 - 10, { steps: 3 });
+  await page.mouse.move(t.x + 60, t.y + 4, { steps: 12 });
+  await page.mouse.up();
+  await expect.poll(async () => (await tabNames(page)).indexOf("Backlog")).toBeLessThan(before.indexOf("Backlog"));
+  // the arrows are hidden until hover or focus, but a keyboard user reaches them
+  await nav(page).getByRole("button", { name: "Move Backlog down" }).focus();
+  await expect(nav(page).getByRole("button", { name: "Move Backlog down" })).toBeVisible();
+  await page.keyboard.press("Enter");
+  // gadgets
+  const rail = page.getByRole("complementary", { name: "Gadgets (editing)" });
+  const items = rail.locator(".rail-edit-item:not(.off)");
+  const first = await items.first().innerText();
+  const a = (await items.nth(0).boundingBox())!;
+  const b = (await items.nth(2).boundingBox())!;
+  await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2 + 12, { steps: 3 });
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height - 4, { steps: 12 });
+  await page.mouse.up();
+  await expect.poll(async () => (await items.first().innerText()) !== first).toBe(true);
+  await rail.getByRole("button", { name: /^Move .* up$/ }).nth(1).focus();
+  await expect(rail.getByRole("button", { name: /^Move .* up$/ }).nth(1)).toBeVisible();
+});
+
+test("the Meetings widget stays readable when it is narrow", async ({ page }) => {
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem("narrow")) return;
+    sessionStorage.setItem("narrow", "1");
+    const w = (id: string, x: number, y: number, ww: number) => ({ id, x, y, w: ww, h: 20, hidden: false, fit: true });
+    const l = { schema: 1, id: "nar", name: "Narrow", base: "balanced", rev: 1, sidebar: { mode: "always", order: [], hidden: [] }, rightPanel: { mode: "shown", widgets: [], collapsed: {} }, pages: { today: { widgets: [w("hero", 0, 0, 12), w("meetings", 0, 12, 3), w("board", 3, 12, 9)] } }, week: {} };
+    localStorage.setItem("ppos.layouts.v1", JSON.stringify({ doc: { schema: 1, own: [l], defaultId: null }, base: { schema: 1, own: [], defaultId: null }, problem: null }));
+    localStorage.setItem("ppos.layout.active.v1", "nar");
+  });
+  await today(page, 1920, 1080);
+  const m = widget(page, "meetings");
+  await expect(m.locator(".meeting-row").first()).toBeVisible();
+  // the title is whole (not cut with an ellipsis), the buttons sit on their own row below it, and nothing overflows the widget
+  const r = await m.locator(".meeting-row").first().evaluate((row) => {
+    const t = row.querySelector(".m-title span")!;
+    const a = row.querySelector(".m-actions")!.getBoundingClientRect();
+    const main = row.querySelector(".m-main")!.getBoundingClientRect();
+    const box = row.getBoundingClientRect();
+    return { clipped: t.scrollWidth > t.clientWidth + 1, below: a.top >= main.bottom - 1, inside: a.right <= box.right + 1 };
+  });
+  expect(r).toEqual({ clipped: false, below: true, inside: true });
+  // in edit mode the toolbar is over the frame's edge, not inside it: the widget keeps its height
+  const h0 = (await m.boundingBox())!.height;
+  await edit(page);
+  expect(Math.abs((await widget(page, "meetings").boundingBox())!.height - h0)).toBeLessThan(2);
+  await expect(bar(page).getByText(/Page area [\d,]+ px/)).toBeVisible();
 });
 
 test("New layout from an existing one, and the settings export carries layouts", async ({ page }) => {
@@ -297,6 +430,7 @@ test("keyboard only: enter edit mode from the command menu, move, resize, hide",
   await today(page);
   await page.keyboard.press("Control+k");
   await page.getByPlaceholder(/search|type/i).first().fill("edit layout");
+  await expect(page.getByRole("option", { name: /Edit layout/ })).toHaveAttribute("aria-selected", "true");
   await page.keyboard.press("Enter");
   await expect(bar(page)).toBeVisible();
   const tray = widget(page, "tray");
@@ -307,8 +441,8 @@ test("keyboard only: enter edit mode from the command menu, move, resize, hide",
   await expect(live).toContainText("Backlog tray is now 4 columns wide");
   expect((await tray.boundingBox())!.width).toBeGreaterThan(w0);
   await page.keyboard.press("Shift+ArrowLeft");
-  await page.keyboard.press("Shift+ArrowLeft");
-  await expect(live).toContainText("Backlog tray is now 2 columns wide");
+  await page.keyboard.press("Shift+ArrowLeft"); // the tray is never narrower than 3 columns
+  await expect(live).toContainText("Backlog tray is now 3 columns wide");
   const board = widget(page, "board");
   await board.focus();
   const x0 = (await board.boundingBox())!.x;
@@ -320,11 +454,111 @@ test("keyboard only: enter edit mode from the command menu, move, resize, hide",
   await page.keyboard.press("Delete");
   await expect(live).toContainText("Day actions hidden");
   await expect(widget(page, "actions")).toHaveCount(0);
-  await page.keyboard.press("Control+z").catch(() => undefined);
   await bar(page).getByRole("button", { name: "Save", exact: true }).focus();
   await page.keyboard.press("Enter");
   await expect(bar(page)).toHaveCount(0);
   await expect(widget(page, "actions")).toHaveCount(0);
+});
+
+test("ArrowDown and ArrowUp trade places with the widget below or above; focus order follows reading order", async ({ page }) => {
+  await today(page);
+  await edit(page);
+  const live = page.locator(".lw-grid [role=status]");
+  const order = async () => page.locator(".lw-grid > .lw").evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.widget));
+  expect((await order()).slice(0, 3)).toEqual(["hero", "meetings", "timeline"]);
+  await widget(page, "meetings").focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(live).toContainText("Meetings moved below Day timeline");
+  const b = await boxes(page);
+  expect(b.meetings!.y).toBeGreaterThan(b.timeline!.y);
+  expect((await order()).slice(0, 3)).toEqual(["hero", "timeline", "meetings"]); // the DOM follows what is seen
+  await page.keyboard.press("ArrowUp");
+  await expect(live).toContainText("Meetings moved above Day timeline");
+  expect((await order()).slice(0, 3)).toEqual(["hero", "meetings", "timeline"]);
+  await widget(page, "hero").focus();
+  await page.keyboard.press("ArrowUp");
+  await expect(live).toContainText("already the highest");
+});
+
+test("edit mode keys: Ctrl+Z / Ctrl+Shift+Z, Esc asks first, other shortcuts are paused with a reason", async ({ page }) => {
+  await today(page);
+  await edit(page);
+  await widget(page, "actions").focus();
+  await page.keyboard.press("Delete");
+  await expect(widget(page, "actions")).toHaveCount(0);
+  await page.keyboard.press("Control+z");
+  await expect(widget(page, "actions")).toHaveCount(1);
+  await page.keyboard.press("Control+Shift+z");
+  await expect(widget(page, "actions")).toHaveCount(0);
+  // a letter that would open Quick capture does nothing, and says why
+  await widget(page, "hero").focus();
+  await page.keyboard.press("c");
+  await expect(page.locator("[data-sonner-toast]").filter({ hasText: "Shortcuts are paused" })).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.keyboard.press("Control+k");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  // Esc with changes asks; Keep editing stays, Esc again then Discard leaves
+  await page.keyboard.press("Escape");
+  const dlg = page.getByRole("dialog", { name: "Unsaved layout changes" });
+  await expect(dlg).toBeVisible();
+  await dlg.getByRole("button", { name: "Keep editing" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(bar(page)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog", { name: "Unsaved layout changes" }).getByRole("button", { name: "Discard" }).click();
+  await expect(bar(page)).toHaveCount(0);
+  await expect(widget(page, "actions")).toHaveCount(1);
+  // without changes Esc leaves at once
+  await edit(page);
+  await page.keyboard.press("Escape");
+  await expect(bar(page)).toHaveCount(0);
+});
+
+test("at laptop widths the gadget list is a drawer that never covers the toolbar or handles", async ({ page }) => {
+  await today(page, 1280, 800);
+  await edit(page);
+  await expect(page.getByRole("complementary", { name: "Gadgets (editing)" })).toHaveCount(0);
+  await expect(bar(page).getByRole("button", { name: "Save as new…" })).toBeVisible();
+  // the toolbar's buttons are the topmost thing at their own centre
+  for (const name of ["Undo", "Redo", "Reset", "Save as new…", "Cancel"]) {
+    const btn = bar(page).getByRole("button", { name });
+    const c = (await btn.boundingBox())!;
+    expect(await btn.evaluate((el, [x, y]) => el.contains(document.elementFromPoint(x!, y!)), [c.x + c.width / 2, c.y + c.height / 2])).toBe(true);
+  }
+  await page.getByRole("button", { name: "Edit gadgets" }).click();
+  const rail = page.getByRole("complementary", { name: "Gadgets (editing)" });
+  await expect(rail).toBeVisible();
+  await rail.getByRole("button", { name: "Close the gadget list" }).click();
+  await expect(rail).toHaveCount(0);
+  // 12 columns to edit in, even though the page itself would use 6 here
+  expect(await page.locator(".lw-grid").getAttribute("data-cols")).toBe("12");
+});
+
+test("at 1441 px the page can still be edited, and the bar says the page uses fewer columns", async ({ page }) => {
+  await today(page, 1441, 900);
+  await edit(page);
+  expect(await page.locator(".lw-grid").getAttribute("data-cols")).toBe("12");
+  expect(await page.locator(".lw-grid").getAttribute("data-real-cols")).toBe("6");
+  await expect(bar(page).getByText(/fewer columns/)).toBeVisible();
+  await widget(page, "tray").focus();
+  await page.keyboard.press("Shift+ArrowRight");
+  await expect(page.locator(".lw-grid [role=status]")).toContainText("columns wide");
+});
+
+test("a fixed-height widget fills its frame and scrolls inside when it is made shorter", async ({ page }) => {
+  await today(page);
+  await edit(page);
+  await page.getByRole("button", { name: "Backlog tray: switch to a fixed height" }).click();
+  const tray = widget(page, "tray");
+  await tray.focus();
+  for (let i = 0; i < 6; i++) await page.keyboard.press("Shift+ArrowDown");
+  const fill = async () => tray.evaluate((el) => ({ frame: (el.querySelector(".lw-body") as HTMLElement).clientHeight, inner: (el.querySelector(".lw-inner") as HTMLElement).clientHeight, scrolls: (el.querySelector(".lw-inner") as HTMLElement).scrollHeight > (el.querySelector(".lw-inner") as HTMLElement).clientHeight + 1 }));
+  const tall = await fill();
+  expect(Math.abs(tall.frame - tall.inner)).toBeLessThan(2); // the card fills the frame
+  for (let i = 0; i < 40; i++) await page.keyboard.press("Shift+ArrowUp");
+  const short = await fill();
+  expect(short.scrolls).toBe(true);
+  expect(Math.abs(short.frame - short.inner)).toBeLessThan(2); // and it scrolls inside, nothing is cut off
 });
 
 test("Today and Settings can never be hidden; sidebar tabs are edited in the same mode", async ({ page }) => {
@@ -332,6 +566,7 @@ test("Today and Settings can never be hidden; sidebar tabs are edited in the sam
   await edit(page);
   await expect(nav(page).getByRole("switch", { name: "Show Today in the sidebar" })).toBeDisabled();
   await nav(page).getByRole("switch", { name: "Show People in the sidebar" }).click();
+  await nav(page).locator(".nav-edit", { hasText: "Week" }).hover();
   await nav(page).getByRole("button", { name: "Move Week up" }).click();
   await bar(page).getByRole("button", { name: "Save", exact: true }).click();
   const names = await navNames(page);
@@ -357,7 +592,7 @@ test("two windows: saving a layout that changed elsewhere asks first", async ({ 
   const ctx = await browser.newContext({ viewport: { width: 1920, height: 1080 }, serviceWorkers: "block" });
   const a = await ctx.newPage();
   await a.goto("/#/settings/layouts");
-  await a.getByRole("button", { name: "Duplicate" }).first().click();
+  await pick(a.locator(".lay-card").first(), "Duplicate");
   await a.locator('.lay-card:has-text("Balanced (copy)")').getByRole("button", { name: "Use" }).click();
   await today(a);
   await edit(a);
@@ -405,6 +640,19 @@ for (const w of [390, 1280, 1920, 3840]) {
   });
 }
 
+test("at 390 px the edit bar is short and does not talk about a sidebar", async ({ page }) => {
+  await today(page, 390, 844);
+  await page.goto("/#/settings/layouts");
+  await page.locator(".lay-card").first().waitFor();
+  await page.locator(".lay-card").first().getByRole("button", { name: "Edit" }).click();
+  await expect(bar(page)).toBeVisible();
+  expect((await bar(page).boundingBox())!.height).toBeLessThan(130);
+  await expect(bar(page).getByText(/sidebar/i)).toBeHidden();
+  await expect(bar(page).getByRole("button", { name: "Save", exact: true })).toBeVisible();
+  const sw = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(sw).toBeLessThanOrEqual(0);
+});
+
 test("the layouts screen and edit mode in the dark theme", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("ppos.appearance", JSON.stringify({ theme: "dark" })));
   await page.goto("/#/settings/layouts");
@@ -423,6 +671,7 @@ test("screenshots", async ({ page }) => {
     for (const w of [1920, 3840]) {
       const h = w === 3840 ? 2160 : 1080;
       await page.addInitScript((t) => localStorage.setItem("ppos.appearance", JSON.stringify({ theme: t })), theme);
+      await page.reload(); // an init script only runs on a load: without this the first page of the loop keeps the old theme
       for (const id of ["balanced", "focus", "wide"]) {
         await page.setViewportSize({ width: w, height: h });
         await page.goto("/#/settings/layouts");

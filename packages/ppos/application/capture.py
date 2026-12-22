@@ -66,7 +66,7 @@ class CaptureService:
             parsed.warnings.extend(self.deadline_warnings(parsed.scheduled_date, parsed.due_date))
         project_name = None
         if parsed.project_hint:
-            with self._uow() as uow:
+            with self._uow.read() as uow:
                 project = uow.projects.find_by_name(parsed.project_hint)
             project_name = project.name if project else None
         return parsed, project_name
@@ -159,7 +159,7 @@ class CaptureService:
             raise ValidationError("a task needs a title")
         project_id = None
         if parsed.project_hint:
-            with self._uow() as uow:
+            with self._uow.read() as uow:
                 project = uow.projects.find_by_name(parsed.project_hint)
             if project is None:
                 warnings.append(f"unknown project {parsed.project_hint!r}; captured without it")

@@ -1,0 +1,315 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { Archive, Copy, ShieldAlert, Sparkles, WrapText, X } from "lucide-react";
+import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
+import { api } from "../../lib/api";
+import { errorText } from "../../lib/errors";
+import { invalidateTasks } from "../../lib/queries";
+import { type CleanTool, CLEAN_TOOLS, countText, looksLikeSecret } from "../../lib/scratchClean";
+import { replaceRange, targetRange } from "../../lib/scratchEdit";
+import { getCaret, saveCaret, useScratch } from "../../lib/scratchRuntime";
+import { useUi } from "../../lib/ui-store";
+import { cx } from "../../lib/util";
+import { ScratchArchive } from "./ScratchArchive";
+import { ScratchMenu } from "./ScratchMenu";
+import { ScratchTabs } from "./ScratchTabs";
+
+const WRAP_KEY = "ppos.scratch.wrap";
+const readWrap = () => {
+  try {
+    return localStorage.getItem(WRAP_KEY) !== "off";
+  } catch {
+    return true;
+  }
+};
+
+/** First line = title, the rest = description (empty lines at the top are skipped). */
+function splitTitle(text: string): { title: string; rest: string } {
+  const t = text.replace(/^\s*\n/, "");
+  const nl = t.indexOf("\n");
+  const first = (nl < 0 ? t : t.slice(0, nl)).trim();
+  return { title: first.slice(0, 200) || "Scratch", rest: nl < 0 ? "" : t.slice(nl + 1).replace(/^\n+/, "") };
+}
+
+/** The pad: tabs, the text, clean-up tools, and the honest save state. Used by the slide-over panel and by the page. */
+export function ScratchEditor({ mode, onClose }: { mode: "panel" | "page"; onClose?: () => void }) {
+  const { store, snap } = useScratch();
+  const ui = useUi();
+  const qc = useQueryClient();
+  const ta = useRef<HTMLTextAreaElement>(null);
+  const escArmed = useRef(false);
+  const [wrap, setWrap] = useState(readWrap);
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [showArchive, setShowArchive] = useState(false);
+  const [quiet, setQuiet] = useState<Set<string>>(() => new Set());
+  const pad = snap.pads.find((p) => p.id === snap.activeId);
+  const id = pad?.id ?? "";
+
+  // The text box shows the stored text; a change that came from elsewhere (another window) keeps the cursor where it was.
+  useLayoutEffect(() => {
+    const el = ta.current;
+    if (!el || !pad || el.value === pad.body) return;
+    const { selectionStart: s, selectionEnd: e } = el;
+    el.value = pad.body;
+    el.setSelectionRange(Math.min(s, pad.body.length), Math.min(e, pad.body.length));
+  }, [pad]);
+
+  // Focus lands in the text at the last cursor position of this pad.
+  const placeCaret = useCallback(() => {
+    const el = ta.current;
+    if (!el) return;
+    el.focus({ preventScroll: true });
+    const c = getCaret(el.dataset.pad ?? "");
+    const n = el.value.length;
+    el.setSelectionRange(Math.min(c?.start ?? n, n), Math.min(c?.end ?? n, n));
+    el.scrollTop = c?.top ?? el.scrollHeight;
+  }, []);
+  useEffect(() => {
+    if (!showArchive) placeCaret();
+    const el = ta.current;
+    return () => {
+      if (el && el.dataset.pad) saveCaret(el.dataset.pad, { start: el.selectionStart, end: el.selectionEnd, top: el.scrollTop });
+    };
+  }, [id, showArchive, placeCaret]);
+  useEffect(() => {
+    const focusIt = () => (showArchive ? setShowArchive(false) : placeCaret());
+    window.addEventListener("ppos-scratch-focus", focusIt);
+    return () => window.removeEventListener("ppos-scratch-focus", focusIt);
+  }, [showArchive, placeCaret]);
+
+  const remember = () => {
+    const el = ta.current;
+    if (el?.dataset.pad) saveCaret(el.dataset.pad, { start: el.selectionStart, end: el.selectionEnd, top: el.scrollTop });
+  };
+
+  const body = pad?.body ?? "";
+  const deferred = useDeferredValue(body);
+  const secret = useMemo(() => looksLikeSecret(deferred), [deferred]);
+  const counts = useMemo(() => countText(body), [body]);
+  const near = body.length > 200_000 && new TextEncoder().encode(body).length > 900_000;
+
+  const closeTab = (tabId: string) => {
+    const label = snap.pads.find((p) => p.id === tabId)?.label ?? "pad";
+    if (store.close(tabId) === "archived") toast(`Closed “${label}”`, { duration: 8000, action: { label: "Undo", onClick: () => void store.reopen(tabId) } });
+  };
+
+  const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === "Escape") {
+      escArmed.current = true; // Esc, then Tab, moves focus on (in the panel, Esc itself closes it)
+      return;
+    }
+    if (e.key === "Tab" && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      if (escArmed.current) {
+        escArmed.current = false;
+        return;
+      }
+      e.preventDefault();
+      const el = e.currentTarget;
+      replaceRange(el, el.selectionStart, el.selectionEnd, "\t");
+      el.setSelectionRange(el.selectionEnd, el.selectionEnd);
+      return;
+    }
+    escArmed.current = false;
+  };
+
+  // ---------------------------------------------------------------- clean-up tools
+  const runTool = (tool: CleanTool) => {
+    const el = ta.current;
+    if (!el) return;
+    const { start, end, whole } = targetRange(el);
+    const before = el.value.slice(start, end);
+    const r = tool.run(before);
+    if (!r.ok) {
+      toast.error(r.error);
+      return;
+    }
+    if (r.text === before) {
+      toast(whole ? "Nothing to change in this pad" : "Nothing to change in the selection");
+      el.focus({ preventScroll: true });
+      return;
+    }
+    replaceRange(el, start, end, r.text);
+    if (whole) el.setSelectionRange(el.value.length, el.value.length); // never leave everything selected: the next key would replace it
+    toast(`${tool.label}: done${whole ? "" : " (selection)"}`, {
+      action: {
+        label: "Undo",
+        onClick: () => {
+          const now = ta.current;
+          if (!now || now.value.slice(start, start + r.text.length) !== r.text) return void toast.error("The text changed since, so use Ctrl+Z.");
+          replaceRange(now, start, start + r.text.length, before);
+          if (whole) now.setSelectionRange(now.value.length, now.value.length);
+        },
+      },
+    });
+    el.focus({ preventScroll: true });
+  };
+
+  // ---------------------------------------------------------------- copy / make
+  const copyAll = async () => {
+    const text = ta.current?.value ?? body;
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const el = ta.current;
+      if (el) {
+        el.select();
+        document.execCommand("copy");
+        el.setSelectionRange(el.value.length, el.value.length);
+      }
+    }
+    toast.success("Copied the whole pad");
+  };
+  const textToUse = () => {
+    const el = ta.current;
+    const sel = el && el.selectionStart !== el.selectionEnd ? el.value.slice(el.selectionStart, el.selectionEnd) : (el?.value ?? body);
+    return sel.trim() === "" ? null : sel;
+  };
+  const make = async (kind: "note" | "task" | "prompt") => {
+    const text = textToUse();
+    if (!text) return void toast("The pad is empty");
+    const { title, rest } = splitTitle(text);
+    try {
+      if (kind === "note") {
+        const n = await api.createNote({ title, body: rest, kind: "general" });
+        void qc.invalidateQueries({ queryKey: ["notes"] });
+        toast.success("Note made", { action: { label: "Open", onClick: () => ui.navigate("notes", n.id) } });
+      } else if (kind === "task") {
+        const t = await api.createTask({ title, description: rest });
+        invalidateTasks(qc);
+        toast.success("Task made", { action: { label: "Open", onClick: () => ui.openTask(t.id) } });
+      } else {
+        const books = await api.books();
+        const book = books[0] ?? (await api.createBook({ title: "Prompt Book" }));
+        const page = await api.createNode({ book_id: book.id, kind: "page", title, body: text });
+        void qc.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith("book") });
+        toast.success("Added to the Prompt Book", { action: { label: "Open", onClick: () => ui.navigate("book", page.id) } });
+      }
+    } catch (e) {
+      toast.error(errorText(e));
+    }
+  };
+
+  const toggleWrap = () => {
+    setWrap((w) => {
+      try {
+        localStorage.setItem(WRAP_KEY, w ? "off" : "on");
+      } catch {
+        /* a convenience only */
+      }
+      return !w;
+    });
+  };
+
+  const stateLabel = snap.status === "saved" ? "Saved" : snap.status === "saving" ? "Saving…" : snap.status === "offline" ? "Offline" : "Not saved";
+  const stateNote =
+    snap.status === "offline"
+      ? snap.localOk
+        ? "Kept on this computer; it will be saved when Personal OS is back."
+        : "This browser can’t keep a copy, so keep this window open until it is saved."
+      : snap.status === "error"
+        ? snap.message
+        : snap.localOk
+          ? "Kept on this computer and saved in Personal OS."
+          : "Saved in Personal OS. This browser can’t keep its own copy.";
+
+  return (
+    <div className={cx("scratch", `is-${mode}`)} data-scratch-editor>
+      <div className="scratch-top">
+        <ScratchTabs snap={snap} store={store} renaming={renaming} setRenaming={setRenaming} onClose={closeTab} />
+        <button type="button" className={cx("btn ghost icon sm", showArchive && "on")} aria-pressed={showArchive} aria-label="Archive and recently deleted" title="Archive" onClick={() => setShowArchive((v) => !v)}>
+          <Archive />
+        </button>
+        {mode === "panel" && (
+          <button type="button" className="btn ghost icon sm" aria-label="Close Scratchpad" title="Close (Esc)" onClick={onClose}>
+            <X />
+          </button>
+        )}
+      </div>
+
+      {showArchive ? (
+        <ScratchArchive store={store} onOpened={() => setShowArchive(false)} />
+      ) : (
+        <>
+          <div className="scratch-bar" role="toolbar" aria-label="Pad tools">
+            <ScratchMenu label="Clean up" icon={<Sparkles />} items={CLEAN_TOOLS.map((t) => ({ label: t.label, hint: t.hint, onSelect: () => runTool(t) }))} />
+            <button type="button" className="btn sm" onClick={() => void copyAll()}>
+              <Copy /> Copy all
+            </button>
+            <ScratchMenu
+              label="Make…"
+              items={[
+                { label: "Make a note", hint: "First line is the title", onSelect: () => void make("note") },
+                { label: "Make a task", hint: "First line is the title, the rest the description", onSelect: () => void make("task") },
+                { label: "Add to Prompt Book", hint: "The text becomes a page", onSelect: () => void make("prompt") },
+              ]}
+            />
+            <ScratchMenu
+              label="Tab"
+              align="right"
+              items={[
+                { label: "Rename", hint: "F2", onSelect: () => setRenaming(id) },
+                { label: "Move left", hint: "Alt+Shift+←", disabled: snap.pads[0]?.id === id, onSelect: () => store.move(id, snap.pads.findIndex((p) => p.id === id) - 1) },
+                { label: "Move right", hint: "Alt+Shift+→", disabled: snap.pads[snap.pads.length - 1]?.id === id, onSelect: () => store.move(id, snap.pads.findIndex((p) => p.id === id) + 1) },
+                { label: "Close tab", hint: "Kept in the Archive", onSelect: () => closeTab(id) },
+              ]}
+            />
+            <button type="button" className={cx("btn ghost sm", wrap && "on")} aria-pressed={wrap} onClick={toggleWrap} title="Wrap long lines">
+              <WrapText /> Wrap
+            </button>
+          </div>
+
+          {secret && !quiet.has(id) && (
+            <div className="scratch-secret" role="note">
+              <ShieldAlert aria-hidden />
+              <span>This looks like a password or key. Scratchpad text is not encrypted.</span>
+              <button type="button" className="btn ghost icon sm" aria-label="Dismiss this hint" onClick={() => setQuiet((q) => new Set(q).add(id))}>
+                <X />
+              </button>
+            </div>
+          )}
+
+          {pad && (
+            <textarea
+              key={pad.id}
+              ref={ta}
+              data-pad={pad.id}
+              className={cx("scratch-text", !wrap && "nowrap")}
+              aria-label={`Scratchpad text: ${pad.label}`}
+              aria-describedby="scratch-hint"
+              defaultValue={pad.body}
+              spellCheck={false}
+              autoCorrect="off"
+              autoCapitalize="off"
+              autoComplete="off"
+              data-gramm="false"
+              data-enable-grammarly="false"
+              wrap={wrap ? "soft" : "off"}
+              placeholder="Type or paste here. It is saved as you type."
+              onChange={(e) => store.setBody(pad.id, e.currentTarget.value)}
+              onKeyDown={onKeyDown}
+              onKeyUp={remember}
+              onMouseUp={remember}
+              onBlur={remember}
+              onScroll={remember}
+            />
+          )}
+
+          <div className="scratch-foot">
+            <span id="scratch-hint" className="faint">
+              {mode === "panel" ? "Tab types a tab. Esc closes." : "Tab types a tab. Press Esc, then Tab, to move on."}
+            </span>
+            <span className="faint scratch-count">
+              {counts.lines} {counts.lines === 1 ? "line" : "lines"} · {counts.chars.toLocaleString()} characters
+              {near && " · close to the 1 MB limit"}
+            </span>
+            <span className={cx("scratch-state", snap.status)} role="status" aria-live="polite" title={stateNote}>
+              <i aria-hidden /> {stateLabel}
+              <span className="sr-only">. {stateNote}</span>
+            </span>
+          </div>
+          {(snap.status === "error" || snap.status === "offline" || !snap.localOk) && <p className="scratch-note">{stateNote}</p>}
+        </>
+      )}
+    </div>
+  );
+}

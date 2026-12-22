@@ -66,11 +66,13 @@ export function WidgetGrid({ page, registry }: { page: string; registry: Record<
     window.addEventListener("resize", f);
     return () => window.removeEventListener("resize", f);
   }, []);
-  const cols = room ? colsFor(room, vw) : COLS;
+  const realCols = room ? colsFor(room, vw) : COLS;
+  // while editing the page is shown in 12 columns whenever there is room for them, so it can be edited; the bar says when the real page differs
+  const cols = editing && room >= 480 && vw >= 900 ? COLS : realCols;
   const [fitH, setFitH] = useState(() => loadFit(page));
   const [metrics, setMetrics] = useState({ row: 16, gap: 16 });
   const [note, setNote] = useState("");
-  const [drag, setDrag] = useState<{ id: string; kind: "move" | "resize"; edge: string; start: Placement[]; scroll: number; preview: Placement[] } | null>(null);
+  const [drag, setDrag] = useState<{ id: string; kind: "move" | "resize"; edge: string; start: Placement[]; scroll: number; preview: Placement[]; dx: number; dy: number } | null>(null);
 
   useLayoutEffect(() => {
     const el = wrap.current;
@@ -132,6 +134,18 @@ export function WidgetGrid({ page, registry }: { page: string; registry: Record<
     setNote(message(me));
   };
 
+  /** Arrow Up / Down: trade places with the nearest widget above or below (one that shares a column with this one). */
+  const swapWith = (p: Placement, dir: 1 | -1) => {
+    const title = specs[p.id]!.title;
+    const me = placed.find((q) => q.id === p.id) ?? p;
+    const share = (q: Placement) => q.x < me.x + me.w && me.x < q.x + q.w;
+    const others = placed.filter((q) => q.id !== me.id && share(q));
+    const next = dir === 1 ? others.filter((q) => q.y > me.y).sort((a, b) => a.y - b.y)[0] : others.filter((q) => q.y < me.y).sort((a, b) => b.y - a.y)[0];
+    if (!next) return void setNote(dir === 1 ? `${title} is already the lowest in its column.` : `${title} is already the highest in its column.`);
+    const other = specs[next.id]!.title;
+    opMove(p.id, { y: dir === 1 ? me.y + hOf(next) : next.y }, () => (dir === 1 ? `${title} moved below ${other}.` : `${title} moved above ${other}.`));
+  };
+
   const onKey = (e: ReactKeyboardEvent, p: Placement) => {
     if (!editable || (e.target as HTMLElement).closest("button, input, select")) return;
     const spec = specs[p.id]!;
@@ -147,8 +161,8 @@ export function WidgetGrid({ page, registry }: { page: string; registry: Record<
     else if (e.shiftKey && e.key === "ArrowUp") opMove(p.id, { h: Math.max(spec.minH, h - step) }, (m) => `${spec.title} is now ${m.h} rows tall.`);
     else if (e.key === "ArrowRight") opMove(p.id, { x: p.x + 1 }, (m) => `${spec.title} moved to column ${m.x + 1}.`);
     else if (e.key === "ArrowLeft") opMove(p.id, { x: p.x - 1 }, (m) => `${spec.title} moved to column ${m.x + 1}.`);
-    else if (e.key === "ArrowDown") opMove(p.id, { y: p.y + step }, (m) => `${spec.title} moved to row ${m.y + 1}.`);
-    else if (e.key === "ArrowUp") opMove(p.id, { y: Math.max(0, p.y - step) }, (m) => `${spec.title} moved to row ${m.y + 1}.`);
+    else if (e.key === "ArrowDown") swapWith(p, 1);
+    else if (e.key === "ArrowUp") swapWith(p, -1);
     else handled = false;
     if (handled) {
       e.preventDefault();
@@ -187,12 +201,12 @@ export function WidgetGrid({ page, registry }: { page: string; registry: Record<
       if (!id.startsWith("lw:") || !editable) return;
       const [, kind, wid, edge] = id.split(":");
       const start = settled();
-      setDrag({ id: wid!, kind: kind as "move" | "resize", edge: edge ?? "", start, scroll: scroller()?.scrollTop ?? 0, preview: start.filter((p) => !p.hidden) });
+      setDrag({ id: wid!, kind: kind as "move" | "resize", edge: edge ?? "", start, scroll: scroller()?.scrollTop ?? 0, preview: start.filter((p) => !p.hidden), dx: 0, dy: 0 });
     },
     onDragMove(e: DragMoveEvent) {
       if (!drag) return;
       const next = compute(drag, e.delta.x, e.delta.y);
-      setDrag((d) => (d ? { ...d, preview: next.filter((p) => !p.hidden) } : d));
+      setDrag((d) => (d ? { ...d, preview: next.filter((p) => !p.hidden), dx: e.delta.x, dy: e.delta.y + ((scroller()?.scrollTop ?? 0) - d.scroll) } : d));
     },
     onDragEnd(e: DragEndEvent) {
       if (!drag) return;
@@ -205,6 +219,32 @@ export function WidgetGrid({ page, registry }: { page: string; registry: Record<
     onDragCancel() {
       setDrag(null);
     },
+  });
+
+  /** How far the dragged frame is from the slot it would drop into: it follows the pointer, the slot shows where it will land. */
+  const liftOf = (p: Placement) => {
+    if (!drag) return undefined;
+    const start = drag.start.find((q) => q.id === p.id) ?? p;
+    return { x: drag.dx - (p.x - start.x) * pitch(), y: drag.dy - (p.y - start.y) * metrics.row };
+  };
+
+  // the other widgets slide to their new places instead of jumping (not with reduced motion)
+  const seen = useRef(new Map<string, { x: number; y: number }>());
+  useLayoutEffect(() => {
+    const g = wrap.current;
+    if (!g) return;
+    const next = new Map<string, { x: number; y: number }>();
+    const calm = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    g.querySelectorAll<HTMLElement>(":scope > .lw[data-widget]").forEach((el) => {
+      const id = el.dataset.widget!;
+      const pos = { x: el.offsetLeft, y: el.offsetTop };
+      next.set(id, pos);
+      const old = seen.current.get(id);
+      if (old && editing && !calm && id !== drag?.id && (old.x !== pos.x || old.y !== pos.y) && el.animate) {
+        el.animate([{ transform: `translate(${old.x - pos.x}px, ${old.y - pos.y}px)` }, { transform: "none" }], { duration: 180, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" });
+      }
+    });
+    seen.current = next;
   });
 
   const bottom = shown.reduce((m, p) => Math.max(m, p.y + hOf(p)), 0);
@@ -223,6 +263,7 @@ export function WidgetGrid({ page, registry }: { page: string; registry: Record<
       ref={wrap}
       className={cx("lw-grid", editing && "editing", cols < COLS && "narrow")}
       data-cols={cols}
+      data-real-cols={realCols}
       style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, minHeight: editing ? `calc(${bottom + 12} * var(--lrow))` : undefined } as CSSProperties}
     >
       {editing && cols >= COLS && (
@@ -232,7 +273,10 @@ export function WidgetGrid({ page, registry }: { page: string; registry: Record<
           ))}
         </div>
       )}
-      {shown.map((p) => {
+      {drag?.kind === "move" && shown.some((p) => p.id === drag.id) && (
+        <div className="lw-slot" aria-hidden style={cellStyle(shown.find((p) => p.id === drag.id)!, cols, hOf(shown.find((p) => p.id === drag.id)!))} />
+      )}
+      {[...shown].sort((a, b) => a.y - b.y || a.x - b.x).map((p) => {
         const def = specs[p.id];
         if (!def) return null;
         const h = hOf(p);
@@ -245,6 +289,7 @@ export function WidgetGrid({ page, registry }: { page: string; registry: Record<
             cols={cols}
             editing={editable}
             dragging={drag?.id === p.id}
+            lift={drag?.kind === "move" && drag.id === p.id ? liftOf(p) : undefined}
             onMeasure={onMeasure}
             onHide={() => {
               commit(hideWidget(settled(), p.id, hOf));
@@ -273,22 +318,23 @@ export function addWidgetToDraft(page: string, spec: WidgetDef, hOf?: HeightOf) 
   editDraft((l) => setPage(l, page, showWidget(l.pages[page]?.widgets ?? [], spec, hOf)));
 }
 
-function Frame({ p, def, h, cols, editing, dragging, onMeasure, onHide, onToggleFit, onKeyDown, children }: { p: Placement; def: WidgetDef; h: number; cols: number; editing: boolean; dragging: boolean; onMeasure: (id: string, px: number) => void; onHide: () => void; onToggleFit: () => void; onKeyDown: (e: ReactKeyboardEvent) => void; children: ReactNode }) {
+function cellStyle(p: Placement, cols: number, h: number): CSSProperties {
+  return cols === 1 ? { gridColumn: "1 / -1", gridRow: `${p.y + 1} / span ${Math.max(1, h)}` } : { gridColumn: `${p.x + 1} / span ${Math.min(p.w, cols)}`, gridRow: `${p.y + 1} / span ${Math.max(1, h)}` };
+}
+
+function Frame({ p, def, h, cols, editing, dragging, lift, onMeasure, onHide, onToggleFit, onKeyDown, children }: { p: Placement; def: WidgetDef; h: number; cols: number; editing: boolean; dragging: boolean; lift?: { x: number; y: number }; onMeasure: (id: string, px: number) => void; onHide: () => void; onToggleFit: () => void; onKeyDown: (e: ReactKeyboardEvent) => void; children: ReactNode }) {
   const empty = p.fit && h === 0;
-  const style: CSSProperties =
-    cols === 1
-      ? { gridColumn: "1 / -1", gridRow: `${p.y + 1} / span ${Math.max(1, h)}` }
-      : { gridColumn: `${p.x + 1} / span ${Math.min(p.w, cols)}`, gridRow: `${p.y + 1} / span ${Math.max(1, h)}` };
+  const style: CSSProperties = { ...cellStyle(p, cols, h), ...(lift ? { transform: `translate(${lift.x}px, ${lift.y}px)` } : null) };
   const Icon = def.icon;
   const frame = useRef<HTMLDivElement>(null);
-  const [wb, setWb] = useState<"l" | "m" | "s">("l");
+  const [wb, setWb] = useState<"l" | "m" | "s" | "x">("l");
   useLayoutEffect(() => {
     const el = frame.current;
     if (!el) return;
     const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 14;
     const read = () => {
       const w = el.clientWidth / rem;
-      setWb(w < 24 ? "s" : w < 44 ? "m" : "l");
+      setWb(w < 26 ? "x" : w < 38 ? "s" : w < 52 ? "m" : "l");
     };
     read();
     const ro = new ResizeObserver(read);

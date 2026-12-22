@@ -53,10 +53,10 @@ press `c` and type `Prep review #demo !1 ~45m @tomorrow`, press `Ctrl/⌘ K`, op
   category in): General (open at launch, export / import your preferences),
   Appearance (theme, palettes, seasonal themes, accent incl. a custom colour,
   zoom, display size, base font size, font, corner roundness, motion,
-  translucency), Sidebar & Layout, Week view, Work & Calendar, Notifications,
+  translucency), Sidebar & Panels, Week view, Work & Calendar, Notifications,
   Gadgets, AI, Privacy & Lock, Backup & Data, Keyboard and About. Each
   device-local category has "Reset this section to defaults" with an Undo.
-- **Sidebar behaviour** (Settings → Sidebar & Layout; this device only): *Always
+- **Sidebar behaviour** (Settings → Sidebar & Panels; this device only): *Always
   shown* (default), *Show on hover* (the page takes the full width; move the pointer
   to the left edge, or Tab into it, to slide the sidebar in; Esc hides it, `[` pins
   it; touch screens get a button) or *Icons only* (a 56 px rail with tooltips and
@@ -112,7 +112,8 @@ press `c` and type `Prep review #demo !1 ~45m @tomorrow`, press `Ctrl/⌘ K`, op
 - **Roadmap** (`g h`): an initiative → epic → story → task outline above the week, with progress rolled up from the work
   below, inline add, drag and keyboard re-filing with Undo, and a breadcrumb and an "Epic › Story" chip on tasks.
 - **Backlog** and **Projects & Areas** views (projects can carry an emoji). Deleting a task is undoable:
-  it stays in *Recently deleted* (bottom of Backlog) for 30 days.
+  it stays in *Recently deleted* (bottom of Backlog) until you empty the trash. Nothing is
+  ever removed by itself.
 - **Notes**: a rich-text editor (headings, lists, checklists, tables, code)
   that stores plain Markdown, with autosave and version history (restore is
   non-destructive), kinds incl. journal, meeting, technical, learning,

@@ -1,5 +1,5 @@
-import { Check, Copy, Download, FilePlus2, Pencil, Trash2, Upload } from "lucide-react";
-import { useRef, useState } from "react";
+import { Check, Copy, Download, FilePlus2, MoreHorizontal, Pencil, Star, TextCursorInput, Trash2, Upload } from "lucide-react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { Group, Row, Select } from "../../components/settings/controls";
@@ -61,6 +61,55 @@ export function LayoutPreview({ layout }: { layout: Layout }) {
   );
 }
 
+/** A "..." button with a small menu: arrow keys move, Enter picks, Escape closes and gives the focus back. */
+function MoreMenu({ label, children }: { label: string; children: (close: () => void) => ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLSpanElement>(null);
+  const btn = useRef<HTMLButtonElement>(null);
+  const id = useId();
+  useEffect(() => {
+    if (!open) return;
+    root.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+    const away = (e: MouseEvent) => {
+      if (!root.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", away);
+    return () => document.removeEventListener("mousedown", away);
+  }, [open]);
+  const onKey = (e: React.KeyboardEvent) => {
+    const items = [...(root.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
+    const i = items.indexOf(document.activeElement as HTMLElement);
+    if (e.key === "Escape") {
+      e.stopPropagation();
+      setOpen(false);
+      btn.current?.focus();
+    } else if (e.key === "ArrowDown") (e.preventDefault(), items[(i + 1) % items.length]?.focus());
+    else if (e.key === "ArrowUp") (e.preventDefault(), items[(i - 1 + items.length) % items.length]?.focus());
+    else if (e.key === "Tab") setOpen(false);
+  };
+  return (
+    <span className="lay-more" ref={root} onKeyDown={open ? onKey : undefined}>
+      <button ref={btn} type="button" className="sx-btn lay-more-btn" aria-label={label} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setOpen((o) => !o)}>
+        <MoreHorizontal />
+      </button>
+      {open && (
+        <div className="lay-menu" role="menu" id={id} aria-label={label}>
+          {children(() => (setOpen(false), btn.current?.focus()))}
+        </div>
+      )}
+    </span>
+  );
+}
+
+function MenuItem({ icon, danger, hint, onPick, children }: { icon: ReactNode; danger?: boolean; hint?: string; onPick: () => void; children: ReactNode }) {
+  return (
+    <button type="button" role="menuitem" className={cx("lay-menu-item", danger && "danger")} title={hint} onClick={onPick}>
+      {icon}
+      {children}
+    </button>
+  );
+}
+
 function Card({ layout, active, isDefault, onDelete }: { layout: Layout; active: boolean; isDefault: boolean; onDelete: () => void }) {
   const own = !isStandardId(layout.id);
   const [renaming, setRenaming] = useState(false);
@@ -111,27 +160,33 @@ function Card({ layout, active, isDefault, onDelete }: { layout: Layout; active:
         <button type="button" className="sx-btn" onClick={edit}>
           <Pencil /> Edit
         </button>
-        <button type="button" className="sx-btn" onClick={() => duplicateLayout(layout.id)}>
-          <Copy /> Duplicate
-        </button>
-        {own && (
-          <button type="button" className="sx-btn" onClick={() => { setName(layout.name); setRenaming(true); }}>
-            Rename
-          </button>
-        )}
-        <button type="button" className="sx-btn" onClick={share}>
-          <Download /> Export
-        </button>
-        {!isDefault && (
-          <button type="button" className="sx-btn" onClick={() => setWorkspaceDefault(layout.id)} title="Devices that have not picked a layout use this one">
-            Make default
-          </button>
-        )}
-        {own && (
-          <button type="button" className="sx-btn danger" onClick={onDelete}>
-            <Trash2 /> Delete
-          </button>
-        )}
+        <MoreMenu label={`More actions for ${layout.name}`}>
+          {(close) => (
+            <>
+              <MenuItem icon={<Copy />} onPick={() => (close(), void duplicateLayout(layout.id))}>
+                Duplicate
+              </MenuItem>
+              {own && (
+                <MenuItem icon={<TextCursorInput />} onPick={() => (close(), setName(layout.name), setRenaming(true))}>
+                  Rename
+                </MenuItem>
+              )}
+              <MenuItem icon={<Download />} onPick={() => (close(), share())}>
+                Export
+              </MenuItem>
+              {!isDefault && (
+                <MenuItem icon={<Star />} onPick={() => (close(), setWorkspaceDefault(layout.id))} hint="Devices that have not picked a layout use this one">
+                  Make default
+                </MenuItem>
+              )}
+              {own && (
+                <MenuItem icon={<Trash2 />} danger onPick={() => (close(), onDelete())}>
+                  Delete
+                </MenuItem>
+              )}
+            </>
+          )}
+        </MoreMenu>
       </div>
     </li>
   );
@@ -236,7 +291,12 @@ export function LayoutsPane() {
         <Row id="layouts-sizes" stack>
           <div className="lay-sizes">
             {SIZE_CLASSES.map((c) => (
-              <Select key={c.id} label={`${c.label} (${c.hint})`} value={st.sizes[c.id] ?? ""} options={sizeOptions} onChange={(v) => setSizeRule(c.id, v || null)} />
+              <div key={c.id} className="lay-size">
+                <span className="lay-size-label" aria-hidden>
+                  {c.label} <span className="faint">{c.hint}</span>
+                </span>
+                <Select label={`${c.label} (${c.hint})`} value={st.sizes[c.id] ?? ""} options={sizeOptions} onChange={(v) => setSizeRule(c.id, v || null)} />
+              </div>
             ))}
           </div>
         </Row>

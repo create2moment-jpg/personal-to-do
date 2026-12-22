@@ -23,7 +23,7 @@ export const DEFAULT_ORDER: GadgetId[] = ["clock", "agenda", "calendar", "upnext
 export const DEFAULT_HIDDEN: GadgetId[] = ["habits"];
 
 /** Pages with wide content start with the dock collapsed to a slim strip. */
-const WIDE_VIEWS: ViewId[] = ["notes", "week", "book", "knowledge", "career", "board", "goals", "skills", "reviews", "analytics", "ai", "workflows", "settings", "boards", "people"];
+const WIDE_VIEWS: ViewId[] = ["notes", "week", "book", "knowledge", "career", "board", "goals", "skills", "reviews", "analytics", "ai", "workflows", "settings", "boards", "people", "scratch"];
 
 export interface GadgetPrefs {
   order: GadgetId[];

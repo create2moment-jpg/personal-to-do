@@ -43,7 +43,7 @@ test.describe("layout and navigation", () => {
     await expect(cats.getByRole("button", { name: "Appearance" })).toHaveAttribute("aria-current", "page");
     await expect(cats.getByRole("button", { name: "General" })).not.toHaveAttribute("aria-current", "page");
     // every category can be opened by its address
-    for (const [id, title] of [["sidebar", "Sidebar & Layout"], ["week", "Week view"], ["work", "Work & Calendar"], ["notifications", "Notifications"], ["gadgets", "Gadgets"], ["ai", "AI"], ["privacy", "Privacy & Lock"], ["backup", "Backup & Data"], ["keyboard", "Keyboard"], ["about", "About"]] as const) {
+    for (const [id, title] of [["sidebar", "Sidebar & Panels"], ["week", "Week view"], ["work", "Work & Calendar"], ["notifications", "Notifications"], ["gadgets", "Gadgets"], ["ai", "AI"], ["privacy", "Privacy & Lock"], ["backup", "Backup & Data"], ["keyboard", "Keyboard"], ["about", "About"]] as const) {
       await page.goto(`/#/settings/${id}`);
       await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
     }

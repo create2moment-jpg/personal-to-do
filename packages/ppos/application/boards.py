@@ -324,7 +324,7 @@ class BoardService:
         if not data or len(data) > MAX_IMAGE:
             raise ValidationError("images up to 10 MB are supported")
         ext = image_ext(data)
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             self._require(uow, board_id)
         sha = hashlib.sha256(data).hexdigest()
         self._files.save(sha, ext, data)
@@ -345,7 +345,7 @@ class BoardService:
         return getattr(self._files, "folder", "boards")
 
     def all(self) -> list[tuple[Board, int]]:
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             return uow.boards.all()
 
     def create(self, title: str = "", template: str = "blank", emoji: str | None = None) -> Board:
@@ -408,7 +408,7 @@ class BoardService:
         return board
 
     def get(self, board_id: str) -> BoardView:
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             board = self._require(uow, board_id)
             items = self._items(uow, board)
             refs: dict[str, dict[str, Any]] = {}
@@ -477,7 +477,7 @@ class BoardService:
         for name in names:
             if not IMAGE_NAME.match(name):
                 continue
-            with self._uow() as uow:
+            with self._uow.read() as uow:
                 if uow.boards.image_in_use(name):
                     continue
             with contextlib.suppress(OSError):  # gone already or not removable: never block
@@ -508,7 +508,7 @@ class BoardService:
         return self._apply(board_id, upserts, deletes, lenient=True, delete_bases=delete_bases)
 
     def revision(self, board_id: str) -> tuple[int, datetime]:
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             board = self._require(uow, board_id)
             return board.version, board.updated_at
 
@@ -729,7 +729,7 @@ class BoardService:
 
     def to_task(self, board_id: str, item_id: str) -> BoardItem:
         """Turn a sticky (or text) into a task; the item becomes a live card in place."""
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             board = self._require(uow, board_id)
             item = next((i for i in self._items(uow, board) if i.id == item_id), None)
         if item is None:

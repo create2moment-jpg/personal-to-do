@@ -30,7 +30,7 @@ const raw: Record<StandardId, unknown> = {
     ...BASE,
     id: "focus",
     name: "Focus",
-    sidebar: { mode: "always", order: [], hidden: CATALOG.tabs.filter((t) => !["today", "board", "week", "backlog", "notes", "goals"].includes(t)) },
+    sidebar: { mode: "always", order: [], hidden: CATALOG.tabs.filter((t) => !["today", "board", "week", "backlog", "notes", "scratch", "goals"].includes(t)) },
     rightPanel: { mode: "hidden", widgets: CATALOG.gadgets.map((g) => ({ id: g.id, hidden: g.off === true })), collapsed: {} },
     pages: {
       today: {

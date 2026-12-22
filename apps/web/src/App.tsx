@@ -5,6 +5,8 @@ import { CommandMenu } from "./components/CommandMenu";
 import { QuickCapture } from "./components/QuickCapture";
 import { RightRail } from "./components/RightRail";
 import { ShortcutsDialog } from "./components/ShortcutsDialog";
+import { ScratchPanel } from "./components/scratch/ScratchPanel";
+import { scratchPanel, scratchStore } from "./lib/scratchRuntime";
 import { Sidebar } from "./components/Sidebar";
 import { TaskSheet } from "./components/TaskSheet";
 import { ALL_NAV, GOTO_KEYS } from "./lib/nav";
@@ -49,6 +51,7 @@ import { api } from "./lib/api";
 import { queryClient, useSettings } from "./lib/queries";
 import { cachedTimeZone, getWorkspaceTimeZone, setWorkspaceTimeZone } from "./lib/util";
 import { ProjectsView } from "./views/ProjectsView";
+import { ScratchView } from "./views/ScratchView";
 import { SettingsView } from "./views/SettingsView";
 import { TodayView } from "./views/TodayView";
 
@@ -70,16 +73,21 @@ function routeFromHash(): { view: ViewId; arg?: string } {
 /** The edit bar, told whether the grid is down to one column (a narrow window) so it can say why widgets cannot be moved. */
 function LayoutEditBarHost() {
   const [narrow, setNarrow] = useState(false);
+  const [fewer, setFewer] = useState(false);
   useEffect(() => {
     const main = document.getElementById("main");
     if (!main) return;
-    const read = () => setNarrow(document.querySelector<HTMLElement>(".lw-grid")?.dataset.cols !== "12");
+    const read = () => {
+      const g = document.querySelector<HTMLElement>(".lw-grid");
+      setNarrow(g?.dataset.cols !== "12");
+      setFewer(!!g && g.dataset.cols !== g.dataset.realCols);
+    };
     read();
     const ro = new ResizeObserver(read);
     ro.observe(main);
     return () => ro.disconnect();
   }, []);
-  return <LayoutEditBar narrow={narrow} />;
+  return <LayoutEditBar narrow={narrow} fewer={fewer} />;
 }
 
 export function App() {
@@ -129,6 +137,12 @@ export function App() {
       .catch(() => undefined); // an unknown zone name: keep the default; Settings can change it
   }, [confirmedZone]);
   const gPressed = useRef(0);
+  useEffect(() => {
+    scratchStore(); // recovers text left unsaved by the last session and sends it, even if the pad is never opened
+  }, []);
+  useEffect(() => {
+    if (view === "scratch") scratchPanel.close(); // the page is the pad
+  }, [view]);
 
   const navigate = useCallback((v: ViewId, a?: string) => {
     window.location.hash = a ? `/${v}/${encodeURIComponent(a)}` : `/${v}`;
@@ -174,6 +188,15 @@ export function App() {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setPaletteOpen((o) => !o);
+        return;
+      }
+      // Scratchpad: Ctrl+` works everywhere (even while typing); a bare ` only when no field has focus
+      const backtick = e.code === "Backquote" || e.key === "`";
+      const scratchKey = backtick && !e.metaKey && !e.altKey && (e.ctrlKey || (!e.shiftKey && !isTypingTarget(e.target)));
+      if (scratchKey && !document.querySelector('[role="dialog"]')) {
+        e.preventDefault();
+        if (view === "scratch") window.dispatchEvent(new Event("ppos-scratch-focus"));
+        else scratchPanel.toggle();
         return;
       }
       const overlayOpen = moreOpen || capture.open || paletteOpen || shortcutsOpen || taskId !== null || callDraft !== null || schedule !== null;
@@ -260,6 +283,7 @@ export function App() {
   else if (view === "backlog") page = <BacklogView />;
   else if (view === "projects") page = <ProjectsView />;
   else if (view === "notes") page = <NotesView noteId={arg} />;
+  else if (view === "scratch") page = <ScratchView />;
   else page = <SettingsView section={arg} />;
 
   const slimRail = !editingLayout && gadgets.isCollapsed(view);
@@ -372,6 +396,7 @@ export function App() {
         <RecoveryNotice />
       </div>
       <SeasonDecor />
+      {view !== "scratch" && <ScratchPanel />}
 
       <nav className="mobile-bar" aria-label="Mobile navigation">
         {(

@@ -62,6 +62,18 @@ export function moveNavItem(prefs: NavPrefs, id: string, by: -1 | 1, groups = NA
   return { ...prefs, order };
 }
 
+/** Put an item at `to` (an index inside its own group): what dragging a row does. */
+export function reorderNavItem(prefs: NavPrefs, id: string, to: number, groups = NAV_GROUPS): NavPrefs {
+  const resolved = resolveNav(prefs, true, groups);
+  const g = resolved.find((x) => x.items.some((i) => i.id === id));
+  if (!g) return prefs;
+  const ids = g.items.map((i) => i.id as string);
+  const from = ids.indexOf(id);
+  if (from === to || to < 0 || to >= ids.length) return prefs;
+  ids.splice(to, 0, ids.splice(from, 1)[0]!);
+  return { ...prefs, order: resolved.flatMap((x) => (x === g ? ids : x.items.map((i) => i.id as string))) };
+}
+
 export function toggleNavHidden(prefs: NavPrefs, id: string): NavPrefs {
   return { ...prefs, hidden: prefs.hidden.includes(id) ? prefs.hidden.filter((x) => x !== id) : [...prefs.hidden, id] };
 }

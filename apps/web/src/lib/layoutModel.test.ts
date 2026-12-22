@@ -49,10 +49,16 @@ describe("standard layouts", () => {
       expect(l.sidebar.hidden).not.toContain("today");
     }
   });
+  it("every standard layout shows the Scratchpad, and an older own layout gets it too", () => {
+    expect(CATALOG.tabs).toContain("scratch");
+    for (const l of STANDARD_LAYOUTS) expect(l.sidebar.hidden).not.toContain("scratch");
+    const old = normalizeLayout({ id: "old", sidebar: { order: ["board", "today"], hidden: ["people"] } })!;
+    expect(old.sidebar.hidden).not.toContain("scratch");
+  });
   it("Focus shows few tabs and no right panel; Wide keeps the panel", () => {
     const focus = STANDARD_LAYOUTS[1]!;
     expect(focus.rightPanel.mode).toBe("hidden");
-    expect(CATALOG.tabs.length - focus.sidebar.hidden.length).toBeLessThanOrEqual(7);
+    expect(CATALOG.tabs.length - focus.sidebar.hidden.length).toBeLessThanOrEqual(8);
     expect(STANDARD_LAYOUTS[2]!.rightPanel.mode).toBe("shown");
   });
 });

@@ -32,7 +32,7 @@ def test_restoring_a_page_inside_a_deleted_chapter_brings_the_chapter_back(
     nodes = {n.id: n for n in container.book.tree(book_id)[1]}
     assert chapter in nodes and nodes[page].parent_id is not None
     assert container.book.where_is(page)["state"] == "live"
-    assert container.book.trashed() == []
+    assert container.book.trashed(book_id) == []
 
 
 def test_the_state_check_always_answers(client: TestClient) -> None:

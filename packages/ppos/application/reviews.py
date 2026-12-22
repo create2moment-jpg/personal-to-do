@@ -91,7 +91,7 @@ class ReviewService:
     def due(self) -> list[DueReview]:
         """For each kind: the last finished period and the current one."""
         today = self._clock.today()
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             existing = {(r.kind, r.period): r for r in uow.reviews.all()}
             first = uow.reviews.first_activity()
         out = []
@@ -121,18 +121,18 @@ class ReviewService:
         return out
 
     def all(self) -> list[Review]:
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             return uow.reviews.all()
 
     def get(self, review_id: str) -> Review:
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             return self._require(uow, review_id)
 
     # -- commands -------------------------------------------------------------
     def open(self, kind: str, period: str) -> Review:
         """The review for a period, created (with a fresh snapshot) on first open."""
         review_bounds(kind, period)
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             existing = uow.reviews.by_period(kind, period)
         if existing:
             return existing
@@ -212,7 +212,7 @@ class ReviewService:
     def draft_sprint(self, sprint_id: str) -> Draft:
         """Grounded draft for a sprint review (summary and lessons)."""
         self._require_ai()
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             sp = uow.sprints.get(sprint_id)
             if sp is None:
                 raise NotFoundError("sprint", sprint_id)
@@ -314,7 +314,7 @@ class ReviewService:
                 counters[prefix] += 1
                 items.append({"id": f"{prefix}{counters[prefix]}", "text": text})
 
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             done = uow.tasks.find(
                 TaskQuery(
                     statuses=(TaskStatus.DONE,),

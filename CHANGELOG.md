@@ -23,6 +23,56 @@ migrations (`ppos migrate up`); a backup is taken first.
   Import as a file, New from any layout, and an optional layout per screen-size class. Ctrl+K switches layouts. Two windows editing the
   same layout keep both versions. Settings export and import include layouts. Narrow windows derive a 6-column or one-column
   arrangement from the same layout by reading order.
+- **Polish.** A widget arranges itself by its own width (the Meetings widget stacks its title, details and buttons when narrow; the
+  day header has a compact form); a fixed-height widget fills its frame and scrolls inside; the edit toolbar sits on the frame's
+  edge so what you see is the real size. In edit mode: a lifted widget follows the pointer while the others slide aside (not with
+  reduced motion), Arrow Up / Down swap places, Ctrl+Z / Ctrl+Shift+Z undo and redo, Esc leaves (asking first), the app's other
+  shortcuts are paused with a short reason, the page is edited in 12 columns whenever there is room (the bar says when the real page
+  uses fewer) and shows the page width, and at laptop widths the gadget list is a drawer. Sidebar tabs and gadgets can be dragged
+  (the arrows appear on hover and focus). Layout cards keep Use and Edit in view and put the rest in a "..." menu. Settings →
+  "Sidebar & Layout" is now "Sidebar & Panels".
+### Added: Scratchpad (B-071)
+
+- **A plain pad that never loses text.** Open it over any page with `Ctrl` + `` ` `` (or a bare `` ` `` when no field has focus),
+  or use the page `#/scratch` (Think, `G X`) and the command menu. Monospace, nothing auto-corrected, Tab types a tab (Esc, then
+  Tab, moves on). Tabs: new, rename (double-click or F2), reorder (drag or Alt+Shift+arrows), close (kept in the Archive, with Undo).
+- **Saved honestly.** Every keystroke goes to this browser at once and to the database about 0.4 s later, one request at a time,
+  retried while the server is down ("Offline: kept on this computer"), flushed when the page is hidden, recovered on the next load.
+  Two windows on one pad never overwrite each other: the stale window's text goes to a new pad "... (other window)".
+- **Clean-up tools** (selection, or the whole pad): trim line ends, join lines, join `\` shell lines, remove blank / duplicate
+  lines, sort, straight quotes and dashes, strip `$ ` `> ` `# ` prompts, format / minify JSON (numbers kept exactly), case. Each is one
+  native Undo step and also offers Undo in the toast.
+- Copy all; make a note, a task or a Prompt Book page from the pad. A quiet hint appears when a pad looks like it holds a key or password.
+- **Nothing is deleted automatically.** Pads untouched for 30 days move to the Archive; a deleted pad stays in "Recently deleted" until
+  you choose "Delete forever" or "Empty". Pads are in `ppos export` and backups, and are never searched globally, indexed or sent to AI.
+  Text is stored exactly as typed (the editor holds line breaks as LF; a pasted CRLF becomes LF in the browser). Limit 1 MB per pad.
+- Migration `0039_scratch_pads` (reversible). API: `/api/scratch` (list, create with a client id, revisioned patch with 409, archive,
+  unarchive, delete, restore, trash, delete forever).
+
+### Changed: reads no longer take the database write lock (B-080)
+
+- Reading screens no longer wait for each other or for a save. Every read now runs in its own read-only unit
+  (`uow.read()`: a plain `BEGIN` plus `PRAGMA query_only`, so one consistent snapshot, no write lock, and a write by mistake
+  fails loudly). About 100 read-only methods were converted; anything that can write on some path stays a write unit.
+  The career matrix used to take the write lock on every view only to sync expectations; it now writes only when there is
+  something to sync. With 20,000 tasks and 5,000 notes a read made while another save holds the lock went from about
+  1.5 s to the same time the call takes on its own. `scripts/bench_api.py` builds such a data set and times the main endpoints.
+
+### Changed: nothing is deleted by itself any more (B-085)
+
+- Deleted tasks, notes and Prompt Book pages and chapters used to be removed for good after 30 days (and on every start).
+  They now stay in the trash until you remove them: "Delete forever" for one, or the new **Empty trash** (asks first) in the
+  notes and Prompt Book trash lists; tasks already had it. Items that are already in the trash simply stay.
+- **Empty trash only removes what you were shown.** Every trash list (tasks, notes, one Prompt Book) sends the time of the list
+  (`until`, the list's `snapshot`) and its `total`; the server removes only items deleted at or before that time, never one
+  deleted later (reported as `skipped`), and answers 409 and changes nothing if the shown set is no longer exactly there (a
+  restore plus a new delete keeps the count the same, so a count alone is not trusted). "Delete forever" on one item sends its
+  `deleted_at` the same way. The rule lives in one place, `application/trash.py`, ready for Boards and the Scratchpad. A
+  Prompt Book empties only its own book's trash (`DELETE /api/book-trash?book_id=...`); other books are never touched.
+- **Trash lists are paged** (50 at a time, "Show more"), with the total from the server, because nothing is removed by itself and
+  the lists only grow. The Backlog no longer loads the whole trash on each visit; the task list shows what you deleted, not each subtask.
+- **Pages of a deleted book** are no longer invisible: the Deleted pages sheet lists them under "From deleted books"; Restore puts
+  one into a book called "Recovered pages", or "Remove these" removes them.
 
 ### Added: Roadmap, an initiative > epic > story > task outline
 
@@ -112,7 +162,7 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 - **Settings is rebuilt** as two panes, like macOS System Settings: a category list with a search field and coloured icon tiles (General, Appearance, Sidebar & Layout, Week view, Work & Calendar, Notifications, Gadgets, AI, Privacy & Lock, Backup & Data, Keyboard, About), and grouped inset lists on the right with iOS-style switches (`role="switch"`), segmented controls, steppers, popup menus and colour swatches. Every device-local change applies at once (no Save button); the workspace settings (time zone, hours, backups, AI, lock) save as before. Search matches labels, help text and keywords across all categories, groups the results by category and, on a click, opens the category and flashes the row; `/` or Ctrl/⌘+F focuses it. Each category has an address (`#/settings/<category>`; the old `gadgets` and `lock` sections still work). Below 900 px the category list is the first screen and a category pushes in with a "‹ Settings" button. Each device-local category ends with "Reset this section to defaults" and an Undo toast.
 - **New appearance settings** (this browser only, validated when read, so old or garbage values fall back to defaults): accent colours Green, Pink, Orange and Graphite and a custom colour picker (the colour is nudged until white text on it reaches 4.5:1, and in dark mode 3:1 against the surface); font (System, Inter, Serif, Mono); base font size (12–20 px, or Auto from Display size); corner roundness (Sharp, Default, Round); motion (System, Reduced, Full, which also drives the animations and confetti); translucency (the blur behind dialogs, the hover sidebar and sticky headers).
-- **Sidebar behaviour** (Settings → Sidebar & Layout): *Always shown* (default), *Show on hover* or *Icons only*. Show on hover hides the sidebar off-canvas so the page uses the full width; an 8 px hot zone at the left edge slides it in as an overlay after 120 ms and it closes 300 ms after the pointer leaves (it stays while the keyboard is inside it). It opens when focus enters it (Tab, or the new "Skip to navigation" link), Escape hides it, `[` pins it open (docked) and unpins it, and a task dragged to the edge opens it. On touch screens (`hover: none`) a small button opens it. No slide animation with reduced motion; it sits above the page and the snow, below dialogs and toasts. Icons only is a 56 px rail with tooltips on hover and focus and counts as badges. The sidebar can also be Narrow / Default / Wide, show or hide its count badges, and its items can be shown, hidden and reordered (up and down buttons; hidden items stay reachable from ⌘K and the `g` shortcuts). `[` also collapses Always shown to Icons only and back.
+- **Sidebar behaviour** (Settings → Sidebar & Panels): *Always shown* (default), *Show on hover* or *Icons only*. Show on hover hides the sidebar off-canvas so the page uses the full width; an 8 px hot zone at the left edge slides it in as an overlay after 120 ms and it closes 300 ms after the pointer leaves (it stays while the keyboard is inside it). It opens when focus enters it (Tab, or the new "Skip to navigation" link), Escape hides it, `[` pins it open (docked) and unpins it, and a task dragged to the edge opens it. On touch screens (`hover: none`) a small button opens it. No slide animation with reduced motion; it sits above the page and the snow, below dialogs and toasts. Icons only is a 56 px rail with tooltips on hover and focus and counts as badges. The sidebar can also be Narrow / Default / Wide, show or hide its count badges, and its items can be shown, hidden and reordered (up and down buttons; hidden items stay reachable from ⌘K and the `g` shortcuts). `[` also collapses Always shown to Icons only and back.
 - **Right dock**: Always shown, Show on hover (right edge) or Hidden. Both options are also commands in ⌘K ("Sidebar: show on hover", "Right dock: hidden", "Sidebar: pin / unpin").
 - **Week view** options (density, weekend, hide done, Topics panel, default topic list, focus mode) are in Settings too; **Open at launch** chooses the start view (Today by default); **Export / Import settings** saves this device's preferences as a JSON file and checks it field by field on the way in; Keyboard lists the same shortcuts as the `?` dialog (one shared list).
 

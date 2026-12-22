@@ -1,12 +1,13 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { isSubtask } from "../lib/types";
 import { motion } from "framer-motion";
-import { ArrowDown, ArrowUp, ArrowRight, Eye, EyeOff, CalendarPlus, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Flame, Pause, Phone, Play, RotateCcw, Search, Settings2, Sparkles, Square, Star, Timer, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowRight, Eye, GripVertical, EyeOff, CalendarPlus, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Flame, Pause, Phone, Play, RotateCcw, Search, Settings2, Sparkles, Square, Star, Timer, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { api } from "../lib/api";
 import { DEFAULT_HIDDEN, GADGETS, type GadgetId, useGadgetPrefs } from "../lib/gadgets";
 import { useEditing } from "../lib/layoutStore";
+import { SortableList, useSortableRow } from "./SortableEdit";
 import { useSettings, useToday } from "../lib/queries";
 import type { ViewId } from "../lib/ui-store";
 import { useUi } from "../lib/ui-store";
@@ -84,7 +85,20 @@ export function RightRail({ view }: { view: ViewId }) {
   const setCollapsed = (v: boolean) => (narrow ? setDrawer(!v) : save({ ...prefs, collapsed: { ...prefs.collapsed, [view]: v } }));
   const visible = prefs.order.filter((g) => !prefs.hidden.includes(g));
 
-  if (editing) return <RailEditor />;
+  if (editing && !narrow) return <RailEditor />;
+  if (editing) {
+    // laptop width: a slim strip with a button, and the gadget list as a drawer, so it never covers the page's handles and the toolbar
+    return (
+      <>
+        <aside className="rail slim" aria-label="Gadgets (collapsed)">
+          <button className="btn icon ghost slim-btn" aria-label="Edit gadgets" aria-expanded={drawer} title="Choose and order the gadgets" onClick={() => setDrawer((d) => !d)}>
+            <Settings2 />
+          </button>
+        </aside>
+        {drawer && <RailEditor onClose={() => setDrawer(false)} />}
+      </>
+    );
+  }
   if (collapsed) {
     return (
       <aside className="rail slim" aria-label="Gadgets (collapsed)">
@@ -143,7 +157,7 @@ export function RightRail({ view }: { view: ViewId }) {
 }
 
 /** Edit layout: the dock as a list of gadgets to show or hide and put in order, with the hidden ones to add back below. */
-function RailEditor() {
+function RailEditor({ onClose }: { onClose?: () => void }) {
   const { prefs, save } = useGadgetPrefs();
   const on = prefs.order.filter((g) => !prefs.hidden.includes(g));
   const off = prefs.order.filter((g) => prefs.hidden.includes(g));
@@ -157,32 +171,30 @@ function RailEditor() {
     [order[i], order[j]] = [order[j]!, order[i]!];
     save({ ...prefs, order });
   };
+  const reorder = (g: GadgetId, to: number) => {
+    const vis = [...on];
+    vis.splice(to, 0, vis.splice(vis.indexOf(g), 1)[0]!);
+    let k = 0;
+    save({ ...prefs, order: prefs.order.map((x) => (prefs.hidden.includes(x) ? x : vis[k++]!)) });
+  };
   const toggle = (g: GadgetId) => save({ ...prefs, hidden: prefs.hidden.includes(g) ? prefs.hidden.filter((x) => x !== g) : [...prefs.hidden, g] });
   return (
     <aside className="rail rail-edit" aria-label="Gadgets (editing)">
       <div className="rail-head">
         <span className="section-label">Gadgets</span>
+        {onClose && (
+          <button type="button" className="btn icon sm ghost" aria-label="Close the gadget list" onClick={onClose}>
+            <X />
+          </button>
+        )}
       </div>
-      <ul className="rail-edit-list">
-        {on.map((g, i) => {
-          const G = GADGETS[g];
-          return (
-            <li key={g} className="rail-edit-item">
-              <G.icon aria-hidden />
-              <span className="rail-edit-name">{G.label}</span>
-              <button type="button" className="nav-edit-btn" aria-label={`Move ${G.label} up`} disabled={i === 0} onClick={() => move(g, -1)}>
-                <ArrowUp />
-              </button>
-              <button type="button" className="nav-edit-btn" aria-label={`Move ${G.label} down`} disabled={i === on.length - 1} onClick={() => move(g, 1)}>
-                <ArrowDown />
-              </button>
-              <button type="button" className="nav-edit-btn" aria-label={`Hide ${G.label}`} title="Hide" onClick={() => toggle(g)}>
-                <EyeOff />
-              </button>
-            </li>
-          );
-        })}
-      </ul>
+      <SortableList ids={on} onMove={(id, to) => reorder(id as GadgetId, to)}>
+        <ul className="rail-edit-list">
+          {on.map((g, i) => (
+            <RailEditRow key={g} g={g} first={i === 0} last={i === on.length - 1} onMove={(by) => move(g, by)} onHide={() => toggle(g)} />
+          ))}
+        </ul>
+      </SortableList>
       {off.length > 0 && (
         <>
           <span className="section-label">Hidden gadgets</span>
@@ -204,6 +216,29 @@ function RailEditor() {
       )}
       <p className="faint rail-edit-foot">{DEFAULT_HIDDEN.length ? "Gadgets such as Habits start hidden." : ""}</p>
     </aside>
+  );
+}
+
+function RailEditRow({ g, first, last, onMove, onHide }: { g: GadgetId; first: boolean; last: boolean; onMove: (by: -1 | 1) => void; onHide: () => void }) {
+  const G = GADGETS[g];
+  const row = useSortableRow(g);
+  return (
+    <li ref={row.ref} style={row.style} className={cx("rail-edit-item", row.dragging && "dragging")} {...row.handle}>
+      <GripVertical className="nav-edit-grip" aria-hidden />
+      <G.icon aria-hidden />
+      <span className="rail-edit-name">{G.label}</span>
+      <span className="nav-edit-move">
+        <button type="button" className="nav-edit-btn" aria-label={`Move ${G.label} up`} disabled={first} onClick={() => onMove(-1)}>
+          <ArrowUp />
+        </button>
+        <button type="button" className="nav-edit-btn" aria-label={`Move ${G.label} down`} disabled={last} onClick={() => onMove(1)}>
+          <ArrowDown />
+        </button>
+      </span>
+      <button type="button" className="nav-edit-btn" aria-label={`Hide ${G.label}`} title="Hide" onClick={onHide}>
+        <EyeOff />
+      </button>
+    </li>
   );
 }
 

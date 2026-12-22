@@ -30,11 +30,11 @@ export interface Catalog {
 }
 
 export const TODAY_WIDGETS: WidgetSpec[] = [
-  { id: "hero", title: "Day header", hint: "Greeting, date, objective, planned focus and progress", minW: 4, minH: 6, defW: 12, defH: 12, defFit: true },
-  { id: "meetings", title: "Meetings", hint: "Today's meetings, call logging and scheduling", minW: 3, minH: 4, defW: 12, defH: 6, defFit: true },
-  { id: "timeline", title: "Day timeline", hint: "The working day as a strip, for timeboxing", minW: 4, minH: 6, defW: 12, defH: 10, defFit: true },
-  { id: "tray", title: "Backlog tray", hint: "Overdue, due and backlog work to drag into the day", minW: 2, minH: 8, defW: 3, defH: 40, defFit: true },
-  { id: "board", title: "Day board", hint: "Planned, in progress, blocked and done", minW: 4, minH: 12, defW: 9, defH: 40, defFit: true },
+  { id: "hero", title: "Day header", hint: "Greeting, date, objective, planned focus and progress", minW: 4, minH: 8, defW: 12, defH: 12, defFit: true },
+  { id: "meetings", title: "Meetings", hint: "Today's meetings, call logging and scheduling", minW: 3, minH: 8, defW: 12, defH: 8, defFit: true },
+  { id: "timeline", title: "Day timeline", hint: "The working day as a strip, for timeboxing", minW: 4, minH: 8, defW: 12, defH: 10, defFit: true },
+  { id: "tray", title: "Backlog tray", hint: "Overdue, due and backlog work to drag into the day", minW: 3, minH: 14, defW: 3, defH: 40, defFit: true },
+  { id: "board", title: "Day board", hint: "Planned, in progress, blocked and done", minW: 4, minH: 16, defW: 9, defH: 40, defFit: true },
   { id: "actions", title: "Day actions", hint: "Journal, end-of-day review and rolling work over", minW: 3, minH: 4, defW: 12, defH: 5, defFit: true },
 ];
 

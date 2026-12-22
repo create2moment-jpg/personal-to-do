@@ -11,8 +11,73 @@ import { WIDGETS } from "./widgetRegistry";
 const SIDEBAR_LABEL: Record<string, string> = { always: "Always shown", hover: "Show on hover", icons: "Icons only" };
 const DOCK_LABEL: Record<string, string> = { shown: "Always shown", hover: "Show on hover", hidden: "Hidden" };
 
+/** The width the page area has now (both panels are open while editing) and the width it will have with the panels as this layout says. */
+function usePageWidth(sbMode: string, dockMode: string) {
+  const [v, setV] = useState<{ now: number; real: number } | null>(null);
+  useEffect(() => {
+    const calc = () => {
+      const g = document.querySelector<HTMLElement>(".lw-grid");
+      if (!g) return;
+      const now = g.clientWidth;
+      const sb = document.querySelector(".sidebar")?.getBoundingClientRect().width ?? 0;
+      const rail = document.querySelector(".rail")?.getBoundingClientRect().width ?? 0;
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 14;
+      const realSb = sbMode === "always" ? sb : sbMode === "icons" ? 4 * rem : 0;
+      const realRail = dockMode === "shown" ? rail : 0;
+      const next = { now: Math.round(now), real: Math.round(now + (sb - realSb) + (rail - realRail)) };
+      setV((o) => (o && o.now === next.now && o.real === next.real ? o : next));
+    };
+    calc();
+    const ro = new ResizeObserver(calc);
+    ro.observe(document.body);
+    return () => ro.disconnect();
+  }, [sbMode, dockMode]);
+  return v;
+}
+
+const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
+
+/**
+ * Keys while editing: Ctrl+Z / Ctrl+Shift+Z (or Ctrl+Y) undo and redo, Esc leaves (asking first when there are changes), and the
+ * app's other shortcuts are paused with a short explanation, so a stray letter never opens a dialog over the work.
+ */
+function useEditKeys(changed: boolean, ask: () => void) {
+  const state = useRef({ changed, ask });
+  state.current = { changed, ask };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.isComposing) return;
+      const dialog = !!document.querySelector('[role="dialog"], [role="menu"]');
+      const mod = e.metaKey || e.ctrlKey;
+      const k = e.key.toLowerCase();
+      const stop = () => (e.preventDefault(), e.stopImmediatePropagation());
+      if (mod && !e.altKey && (k === "z" || k === "y") && !typing(e.target) && !dialog) {
+        stop();
+        if (k === "y" || e.shiftKey) redoDraft();
+        else undoDraft();
+        return;
+      }
+      if (e.key === "Escape" && !dialog && !typing(e.target)) {
+        stop();
+        if (state.current.changed) state.current.ask();
+        else cancelEdit();
+        return;
+      }
+      if (dialog) return;
+      const backtick = e.code === "Backquote" && e.ctrlKey;
+      const paused = (mod && k === "k") || backtick || (!mod && !e.altKey && !typing(e.target) && ["c", "g", "?", "/", "\\", "["].includes(e.key.toLowerCase()));
+      if (paused) {
+        stop();
+        toast("Shortcuts are paused while you edit the layout", { id: "edit-keys", description: "Press Save or Cancel (Esc) first." });
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, []);
+}
+
 /** The toolbar of edit mode: layout name, hidden widgets to add, Undo, Redo, Reset, Save, Save as new, Cancel. Nothing is stored until Save. */
-export function LayoutEditBar({ page = "today", narrow }: { page?: string; narrow?: boolean }) {
+export function LayoutEditBar({ page = "today", narrow, fewer }: { page?: string; narrow?: boolean; fewer?: boolean }) {
   const draft = useDraft();
   const [asNew, setAsNew] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
@@ -36,6 +101,9 @@ export function LayoutEditBar({ page = "today", narrow }: { page?: string; narro
       setBusy(false);
     }
   };
+  const [leave, setLeave] = useState(false);
+  useEditKeys(changed, () => setLeave(true));
+  const width = usePageWidth(d.layout.sidebar.mode, d.layout.rightPanel.mode);
   const label = d.fromStandard ? `${d.original.name} (editing a copy)` : d.layout.name;
   return (
     <div className="edit-bar" ref={bar} role="region" aria-label="Edit layout">
@@ -75,6 +143,11 @@ export function LayoutEditBar({ page = "today", narrow }: { page?: string; narro
             ))}
           </select>
         </label>
+        {width && (
+          <span className="faint edit-width" title="The width of the page area, which decides how many columns the widgets get">
+            Page area {width.now.toLocaleString()} px{width.real !== width.now ? `, ${width.real.toLocaleString()} px once saved` : ""}
+          </span>
+        )}
         <span className="edit-bar-spacer" />
         <button type="button" className="btn sm ghost" onClick={undoDraft} disabled={!d.past.length} aria-label="Undo">
           <Undo2 /> <span className="hide-sm">Undo</span>
@@ -96,7 +169,9 @@ export function LayoutEditBar({ page = "today", narrow }: { page?: string; narro
           <X /> Cancel
         </button>
       </div>
-      {narrow && <p className="edit-note">This window is narrow, so widgets are in one column. Sidebar tabs and the right panel can still be changed here; make the window wider (1000 px or more) to move and resize widgets.</p>}
+      {narrow && <p className="edit-note">This window is too narrow to move or resize widgets, so they sit in one column. Widen it to 900 px or more.</p>}
+      {!narrow && fewer && <p className="edit-note">At this window width the page shows fewer columns. Here it is drawn in 12 so you can edit it.</p>}
+      <LeaveEditDialog open={leave} onClose={() => setLeave(false)} onDone={() => setLeave(false)} />
       <div className="edit-bar-row edit-tray" aria-label="Hidden widgets">
         <span className="faint edit-tray-label">Hidden widgets</span>
         {hidden.length === 0 && <span className="faint">None: every widget is on the page.</span>}

@@ -26,7 +26,7 @@ export interface Category {
 export const CATEGORIES: Category[] = [
   { id: "general", label: "General", group: "Personal", blurb: "Start-up and moving your preferences between devices.", icon: Gear, tile: "#6b7280", local: true },
   { id: "appearance", label: "Appearance", group: "Personal", blurb: "Colour, text, shape and motion. Changes apply as you make them and are kept in this browser only.", icon: Palette, tile: "#2f6fe0", local: true },
-  { id: "sidebar", label: "Sidebar & Layout", group: "Personal", blurb: "Where the navigation lives, what it lists, and the gadget dock.", icon: PanelLeft, tile: "#0f87a8", local: true },
+  { id: "sidebar", label: "Sidebar & Panels", group: "Personal", blurb: "Where the navigation lives, what it lists, and the gadget dock.", icon: PanelLeft, tile: "#0f87a8", local: true },
   { id: "layouts", label: "Layouts", group: "Personal", blurb: "Which tabs and widgets show, where they sit and how big they are. Pick a standard layout or make your own.", icon: LayoutDashboard, tile: "#0b7a5e", local: false },
   { id: "today", label: "Today", group: "Views", blurb: "What the Today view shows.", icon: Sun, tile: "#e08a00", local: true },
   { id: "week", label: "Week view", group: "Views", blurb: "Lanes or Cards, the weekend, the tray of unscheduled work. The same options are in the view itself.", icon: CalendarRange, tile: "#d63a3a", local: true },
