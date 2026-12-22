@@ -178,7 +178,9 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         return _half_emoji()
 
     @app.exception_handler(RequestValidationError)
-    async def _bad_request(request: Request, exc: RequestValidationError) -> JSONResponse:
+    async def _bad_request(request: Request, exc: RequestValidationError) -> Response:
+        if (vault := secrets_vault.refused_request(request)) is not None:
+            return vault  # never repeats what was sent
         try:
             return await request_validation_exception_handler(request, exc)
         except UnicodeEncodeError:

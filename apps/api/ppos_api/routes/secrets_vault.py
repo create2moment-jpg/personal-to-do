@@ -13,8 +13,6 @@ from dataclasses import replace
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, status
-from fastapi.exception_handlers import request_validation_exception_handler
-from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.datastructures import Headers, MutableHeaders
@@ -187,16 +185,18 @@ def _answer(code: int, error: str, detail: str, **more: Any) -> JSONResponse:
     return JSONResponse({"detail": detail, "error": error, **more}, code, headers)
 
 
+def refused_request(request: Request) -> Response | None:
+    """The answer to a vault request in the wrong form, None for every other address. An app has one
+    handler for these (main.py), so it asks here first: FastAPI's own answer repeats the rejected
+    value and the names that were sent."""
+    if not _is_vault(request.scope):
+        return None
+    return _answer(422, "InvalidRequest", "the request is not in the expected form")
+
+
 def install(app: FastAPI, settings: Settings) -> None:
     """Call right after the app is made: the first middleware added is the innermost."""
     app.add_middleware(VaultGate, settings=settings)
-
-    @app.exception_handler(RequestValidationError)
-    async def _invalid(request: Request, exc: RequestValidationError) -> Response:
-        if not _is_vault(request.scope):
-            return await request_validation_exception_handler(request, exc)
-        # FastAPI's own answer repeats the rejected value and the names that were sent
-        return _answer(422, "InvalidRequest", "the request is not in the expected form")
 
     @app.exception_handler(v.VaultConflictError)
     async def _conflict(_: Request, exc: v.VaultConflictError) -> Response:
