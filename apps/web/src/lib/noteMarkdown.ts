@@ -121,6 +121,7 @@ interface Tok {
   map?: [number, number] | null;
   markup: string;
   block: boolean;
+  hidden?: boolean;
   attrSet: (name: string, value: string) => void;
   attrGet: (name: string) => string | null;
 }
@@ -144,6 +145,21 @@ interface MdLike {
 const lite = new WeakSet<object>();
 
 const hasClass = (t: Tok | undefined, cls: string) => !!t && (t.attrGet("class") ?? "").split(" ").includes(cls);
+
+/**
+ * One run of a mixed list is written without blank lines inside it: read it as such. (The blank line that keeps it apart from
+ * the next run makes Markdown call the whole list "loose", and the note then came back with a blank line between every item.)
+ */
+function tightenRun(run: Tok[][], level: number) {
+  const spans = run.map((it) => it[0]!.map ?? null);
+  const filled = (it: Tok[]) => Math.max(...it.filter((t) => t.map && (t.type === "inline" || t.type === "fence" || t.type === "html_block")).map((t) => t.map![1]), 0);
+  for (let i = 0; i < run.length; i++) {
+    if (i + 1 < run.length && (!spans[i + 1] || filled(run[i]!) < spans[i + 1]![0])) return; // a blank line between two of its items
+    if (run[i]!.filter((t) => t.type === "paragraph_open" && t.level === level + 2).length !== 1) return; // an item with paragraphs of its own
+    if (run[i]!.some((t) => t.level === level + 2 && /^(fence|html_block|blockquote_open|table_open|heading_open|hr)$/.test(t.type))) return;
+  }
+  for (const it of run) for (const t of it) if (/^paragraph_(open|close)$/.test(t.type) && t.level === level + 2) t.hidden = true;
+}
 
 /**
  * `- item` and `- [ ] task` in one list (copied from Obsidian or a chat) would give a task list with plain items
@@ -177,6 +193,7 @@ function splitMixedLists(state: CoreState): void {
       if (items[from]!.task) open.attrSet("class", "contains-task-list");
       const end = new state.Token("bullet_list_close", "ul", -1);
       Object.assign(end, { level: t.level, markup: t.markup, block: true });
+      if (items.some((it) => it.task !== items[0]!.task)) tightenRun(items.slice(from, to + 1).map((it) => it.tokens), t.level);
       out.push(open, ...items.slice(from, to + 1).flatMap((it) => it.tokens), end);
       from = to + 1;
     }
@@ -297,6 +314,7 @@ const serializeBreak: Serialize = (state, node, parent, index) => {
       const style = node.attrs.hb as string | null | undefined;
       if (!state.inTable) state.out = state.out.replace(/[ \t]+$/, ""); // blanks before a break are layout (a single one would not survive being read again)
       state.write(state.inTable ? "<br>" : style?.startsWith("html:") ? style.slice(5) : style === "space" ? "  \n" : style === "backslash" ? "\\\n" : "\n");
+      if (!state.inTable && state.out.endsWith("\n")) state.write(); // and the same for a line of its own after the break
       return;
     }
 };
@@ -325,6 +343,7 @@ function rememberBreak(md: MdLike) {
 const serializeParagraph: Serialize = (state, node, parent, index) => {
   const next = parent.maybeChild(index + 1);
   if (!node.childCount && parent.type.name === "doc" && index === 0 && next && (next.type.name === "rawMarkdown" || next.type.name === "rawHtmlBlock")) return;
+  if (node.childCount) state.write(); // the `> ` of a quote goes out before a bold or italic start is noted, or the `**` lands in front of it
   state.renderInline(node);
   state.closeBlock(node);
 };
