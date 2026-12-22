@@ -1,3 +1,4 @@
+import { SavingFields, useSaving } from "../components/saving";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { motion } from "framer-motion";
 import { Archive, ArchiveRestore, FolderKanban, Plus, Trash2 } from "lucide-react";
@@ -29,6 +30,7 @@ export function ProjectsView() {
   const { data: stats = {} } = useQuery({ queryKey: ["project-stats"], queryFn: api.projectStats });
   const [selected, setSelected] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  const { saving, run } = useSaving();
   const [name, setName] = useState("");
   const [area, setArea] = useState("");
   const [color, setColor] = useState(COLORS[0]!);
@@ -67,36 +69,36 @@ export function ProjectsView() {
           style={{ padding: 16, marginBottom: 18, display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}
           initial={{ opacity: 0, y: -6 }}
           animate={{ opacity: 1, y: 0 }}
-          onSubmit={async (e) => {
+          onSubmit={(e) => {
             e.preventDefault();
-            try {
+            void run(async () => {
               await api.createProject({ name, area: area || undefined, color, emoji });
               void qc.invalidateQueries({ queryKey: keys.projects });
               toast.success(`Project “${name}” created`);
               setName("");
               setEmoji(null);
               setCreating(false);
-            } catch (err) {
-              toast.error(errorText(err));
-            }
+            });
           }}
         >
-          <EmojiPicker value={emoji} onChange={setEmoji} label="Project emoji" />
-          <input className="input" style={{ flex: 2, minWidth: 200 }} placeholder="Project name" value={name} onChange={(e) => setName(e.target.value)} autoFocus required />
-          <input className="input" style={{ flex: 1, minWidth: 140 }} placeholder="Area (e.g. Work, Home)" value={area} onChange={(e) => setArea(e.target.value)} list="areas" />
-          <datalist id="areas">
-            {areas.map((a) => (
-              <option key={a} value={a} />
-            ))}
-          </datalist>
-          <div className="swatches" role="group" aria-label="Color">
-            {COLORS.map((c) => (
-              <button type="button" key={c} className="swatch" style={{ background: c }} aria-pressed={c === color} aria-label={c} onClick={() => setColor(c)} />
-            ))}
-          </div>
-          <button className="btn primary" type="submit">
-            Create
-          </button>
+          <SavingFields saving={saving}>
+            <EmojiPicker value={emoji} onChange={setEmoji} label="Project emoji" />
+            <input className="input" style={{ flex: 2, minWidth: 200 }} placeholder="Project name" value={name} onChange={(e) => setName(e.target.value)} autoFocus required />
+            <input className="input" style={{ flex: 1, minWidth: 140 }} placeholder="Area (e.g. Work, Home)" value={area} onChange={(e) => setArea(e.target.value)} list="areas" />
+            <datalist id="areas">
+              {areas.map((a) => (
+                <option key={a} value={a} />
+              ))}
+            </datalist>
+            <div className="swatches" role="group" aria-label="Color">
+              {COLORS.map((c) => (
+                <button type="button" key={c} className="swatch" style={{ background: c }} aria-pressed={c === color} aria-label={c} onClick={() => setColor(c)} />
+              ))}
+            </div>
+            <button className="btn primary" type="submit">
+              {saving ? "Saving…" : "Create"}
+            </button>
+          </SavingFields>
         </motion.form>
       )}
 
