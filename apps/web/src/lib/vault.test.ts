@@ -492,3 +492,52 @@ describe("the sync with Git", () => {
     expect(store.get()).toMatchObject({ open: false, entries: null, changed: "theirs" });
   });
 });
+
+describe("the way back in", () => {
+  const INFO = { state: "on", email: "sam@mail.example", email_hint: "s…@m…", made_at: null, questions: [], waiting: false };
+  const A = ["one two three", "four five six", "seven eight nine"];
+  it("a new passphrase in the same step: this window goes on with its new session, the others lock", async () => {
+    const { store, t } = await opened({ "/recovery/confirm": () => [200, { ...INFO, passphrase_changed: true, session: "token-2", old_code_opens: "older" }] });
+    const done = await store.recoveryConfirm("CODE", "a new one");
+    expect(done).not.toHaveProperty("session");
+    expect(store.get()).toMatchObject({ open: true, changed: "open" });
+    expect(t.said).toEqual(["changed"]);
+    expect(t.calls.at(-1)).toMatchObject({ path: "/status", token: "token-2" });
+  });
+  it("a code that arrives after the lock is never shown", async () => {
+    const g = gate();
+    const { store } = await opened({ "/recovery/begin": () => g.answer });
+    const p = store.recoveryBegin(PASS, "sam@mail.example", []);
+    store.lockHere(false);
+    g.open([200, { ...INFO, code: "TOO-LATE" }]);
+    await expect(p).rejects.toBeInstanceOf(VaultLocked);
+  });
+  it("a reset opens this window and gives the new code; locked meanwhile, it says that the passphrase is the new one", async () => {
+    const answer = { reset: true, session: "token-9", code: "FRESH", ...OPEN };
+    const a = make({ "/status": () => [200, LOCKED], "/recovery/reset": () => [200, answer] });
+    await a.store.refreshStatus();
+    expect(await a.store.recoveryReset("CODE", A, "a new one")).toBe("FRESH");
+    expect(a.store.get()).toMatchObject({ open: true, changed: "open" });
+    expect(JSON.stringify(a.store.get())).not.toMatch(/FRESH|seven eight|token-9/);
+    const b = make({ "/status": () => [200, LOCKED], "/recovery/reset": () => [200, { ...answer, ...LOCKED, session: null, code: null }] });
+    await b.store.refreshStatus();
+    expect(await b.store.recoveryReset("CODE", A, "a new one")).toBeNull();
+    expect(b.store.get()).toMatchObject({ open: false, changed: "locked" });
+  });
+  it("a wrong code or answer changes nothing and is not kept", async () => {
+    const { store } = make({ "/status": () => [200, LOCKED], "/recovery/reset": () => [422, { error: "WrongRecoveryError", detail: "the code and the answers together do not open the vault" }] });
+    await store.refreshStatus();
+    await expect(store.recoveryReset("CODE", A, "a new one")).rejects.toMatchObject({ code: "WrongRecoveryError" });
+    expect(store.get()).toMatchObject({ open: false, changed: null });
+    expect(JSON.stringify(store.get())).not.toMatch(/CODE|seven/);
+  });
+  it("the copied code follows the 30 seconds of every value", async () => {
+    const { store, t } = await opened();
+    await store.copyShown("CODE", "Recovery code");
+    expect(t.clipboard).toBe("CODE");
+    t.now += 30_000;
+    store.tick();
+    await Promise.resolve();
+    expect(t.clipboard).toBe("");
+  });
+});

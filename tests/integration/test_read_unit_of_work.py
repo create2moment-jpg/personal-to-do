@@ -134,7 +134,14 @@ EXCEPTIONS: dict[str, str] = {
     "/api/backup/previous/{name}/check": "needs the plaintext copy a restore leaves behind",
     **{
         f"/api/secrets-vault/{name}": "refuses the API token; checked in test_secrets_vault_api.py"
-        for name in ("status", "versions", "entries", "entries/deleted")
+        for name in (
+            "status",
+            "versions",
+            "entries",
+            "entries/deleted",
+            "recovery",
+            "recovery/questions",
+        )
     },
 }
 

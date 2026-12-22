@@ -2,18 +2,19 @@ import { useEffect } from "react";
 import { toast } from "sonner";
 import { api } from "../../lib/api";
 import { addKanbanColumn, addMindNode, type BoardItem, bounds, commentAnchor, DEFAULT_SIZE, fitBox, formatTable, isBox, isPinned, isVotable, mindMapLayout, newId, newKanban, parseTable, PIN, place, resizedTable, snap, totalVotes, visibleBox, votesOf } from "../../lib/board";
+import { linkedCopy, newArrow, type Side } from "../../lib/boardArrows";
+import { copyItems } from "../../lib/boardCopy";
 import { applyStep } from "../../lib/boardHistory";
 import { focusable } from "../../lib/boardKeys";
-import { invalidateTasks } from "../../lib/queries";
 import type { CellMove } from "../boardTable";
 import type { WithConflicts } from "./useBoardConflicts";
 
 /** Changing a board: items, text, tables, comments, votes, mind maps, kanban, undo, duplicates and pictures. */
 export function useBoardEditing(board: WithConflicts) {
   const {
-    boardId, ui, qc, items, setTool, selRef, setSel, editing, setEditing, cell, cellRef, cellDraft, editDraft, commentDraft, flushDraftsRef, setCellBoth,
+    boardId, ui, items, setTool, selRef, setSel, editing, setEditing, cell, cellRef, cellDraft, editDraft, commentDraft, flushDraftsRef, setCellBoth,
     gridSnap, announce, say, editingRef, openCommentRef, kbdEdit, stage, history, staleEdit, itemsRef, setOpenComment, setVoting, setResultsOpen, liveView,
-    setFinder, screen, setVp, centerOn, toWorld, kbdItem, focusItem, load, sync, settle, commit, update,
+    setFinder, screen, setVp, centerOn, toWorld, kbdItem, focusItem, sync, commit, update,
   } = board;
   /** Delete what is selected, except pinned items (unpin them first). */
   const removeSelection = () => {
@@ -160,6 +161,28 @@ export function useBoardEditing(board: WithConflicts) {
     setSel(new Set([r.id]));
     setEditing(r.id);
     return true;
+  };
+  /** Quick connect: an empty item next to this one, joined by an arrow, ready to type; one undo step. */
+  const addLinked = (id: string, side: Side) => {
+    const r = linkedCopy(itemsRef.current, id, side);
+    if (!r) return;
+    commit(r.items);
+    setSel(new Set([r.id]));
+    kbdEdit.current = r.id;
+    setEditing(r.id);
+    const it = r.items.find((i) => i.id === r.id)!;
+    const seen = visibleBox(liveView.current, screen.w, screen.h);
+    if (it.x < seen.x || it.y < seen.y || it.x + it.w > seen.x + seen.w || it.y + it.h > seen.y + seen.h) centerOn(it.x + it.w / 2, it.y + it.h / 2);
+    announce("Linked item added. Type to write on it, Escape when done.");
+  };
+  /** Join the two selected items, from the one that was selected first. */
+  const connectSelected = () => {
+    const [from, to] = [...selRef.current].filter((id) => itemsRef.current.some((i) => i.id === id && isBox(i)));
+    if (!from || !to) return;
+    const c = newArrow(from, to, topZ());
+    commit([...itemsRef.current, c]);
+    setSel(new Set([c.id]));
+    announce("Items connected with an arrow.");
   };
   const mindLayout = (id: string) => arrange(mindMapLayout(items, id));
   const insertKanban = () => {
@@ -313,29 +336,11 @@ export function useBoardEditing(board: WithConflicts) {
     patchItem(id, () => ({ ...updated, style: { ...updated.style, header: updated.style.header === false } }));
   };
 
-  const duplicate = (src: BoardItem[]) => {
-    const map = new Map<string, string>();
-    const boxes = src.filter(isBox).map((i) => {
-      const id = newId();
-      map.set(i.id, id);
-      return { ...i, id, x: i.x + 30, y: i.y + 30, z: i.kind === "frame" ? i.z : i.z + 0.5 };
-    });
-    const links = src.filter((i) => i.kind === "connector" && map.has(i.from_id ?? "") && map.has(i.to_id ?? "")).map((i) => ({ ...i, id: newId(), from_id: map.get(i.from_id!)!, to_id: map.get(i.to_id!)! }));
-    commit([...items, ...boxes, ...links]);
-    setSel(new Set([...boxes, ...links].map((i) => i.id)));
-  };
-
-  const toTask = async (id: string) => {
-    await settle(); // a late save must not turn the new card back into a sticky
-    try {
-      await api.boardItemToTask(boardId, id);
-      await load({ keepView: true });
-      history.current.clear(); // the task now exists on the server: undo must not leave it behind
-      invalidateTasks(qc);
-      toast.success("Sticky turned into a task", { description: "It stays on the board as a live card. Delete the task from the task list to undo this." });
-    } catch (e) {
-      toast.error((e as Error).message);
-    }
+  /** Copies next to the originals. */
+  const duplicate = (chosen: BoardItem[]) => {
+    const made = copyItems(chosen, itemsRef.current, 30, 30).items;
+    commit([...itemsRef.current, ...made]);
+    setSel(new Set(made.map((i) => i.id)));
   };
 
   /** Upload an image and place it (scaled to at most 480 px) centred on a point. */
@@ -364,7 +369,7 @@ export function useBoardEditing(board: WithConflicts) {
   };
   return {
     removeSelection, commitText, addComment, saveCommentText, closeComment, resolveComment, deleteComment, goToComment, vote, clearVotes, toggleVoting,
-    arrange, mindAdd, mindLayout, insertKanban, addColumn, undo, redo, topZ, add, startEdit, endCell, tableOp, toggleHeader, duplicate, toTask,
+    arrange, addLinked, connectSelected, mindAdd, mindLayout, insertKanban, addColumn, undo, redo, topZ, add, startEdit, endCell, tableOp, toggleHeader, duplicate,
     placeImage,
   };
 }

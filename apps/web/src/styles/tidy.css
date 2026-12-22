@@ -1,0 +1,12 @@
+.tidy { padding: 1.2857rem 1.4286rem; display: flex; flex-direction: column; gap: 1rem; }
+.tidy-head { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; }
+.tidy-head h3 { margin: 0; }
+.tidy-card, .tidy-suggestion { display: flex; flex-direction: column; gap: 0.6rem; align-items: flex-start; }
+.tidy-note { align-self: stretch; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); padding: 0.8rem 1rem; overflow-wrap: anywhere; }
+.tidy-note h4 { margin: 0 0 0.3rem; display: flex; align-items: center; gap: 0.4rem; }
+.tidy-note h4 svg { width: 1rem; height: 1rem; flex: none; }
+.tidy-note p, .tidy-suggestion p { margin: 0; }
+.tidy-note p { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.tidy-tags, .tidy-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.tidy-foot { display: flex; align-items: center; justify-content: space-between; gap: 1rem; border-top: 1px solid var(--border); padding-top: 0.8rem; min-height: 2.6rem; }
+.tidy-done p { margin: 0 0 0.6rem; }

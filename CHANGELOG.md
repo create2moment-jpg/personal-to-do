@@ -6,6 +6,43 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: moving and resizing by hand on boards (B-054)
+
+- **Handles on all sides and corners** of the selected item; a side is pulled anywhere along its edge. A corner of a picture keeps the
+  proportions (Shift frees them); for other items Shift keeps them.
+- **Alt+drag copies:** the copy moves, the original stays. Copies take the arrows between them along, also with Duplicate and paste.
+- **Guides:** while an item is moved or resized it snaps to the edges and middles of other items and to equal gaps, and lines show it.
+  Hold Ctrl (Cmd) to place it freely; with **Snap** off nothing is pulled, and what is in line is still shown.
+- Items that are moved together keep their distances (each one was put on the grid by itself before).
+
+### Added: "Turn into…" and the Ideas helper on boards (B-059, B-060)
+
+- **Turn into…** in the toolbar above a selection makes **tasks, a note, or a project with its tasks** from stickies, text, shapes
+  or a whole frame. You see it first and can change the titles, the project, the day and the time (30 minutes unless you chose another
+  estimate for new tasks), or leave some out. Then a message with **Undo**. It takes the place of the **To task** button.
+- What was made has a **small link on the item**: to the note, or to the task whose live card it became.
+- From a **locked board** nothing is made before you tick that its words may be copied out.
+- **Ideas** in the bar above a board: your local model groups and names stickies, suggests next ideas, and sums up. Take, change or
+  leave each one; nothing is saved before. Without a model, or on a locked board, the panel says why, and what works without it.
+- What you wrote in a preview or a suggestion waits when you close it, in this page only. Leaving the page asks first.
+- `POST …/outcomes/tasks` takes a `day` and `minutes` for each item. No migration.
+
+### Added: arrow styles and quick connect on boards (B-056, B-055)
+
+- **Arrows:** straight, elbow or curved; an arrowhead at the start, the end, both or neither; three widths; dashed; six colours that
+  can be seen in the light and the dark theme. Select an arrow for its toolbar. Arrows made before look exactly as they did.
+- **Loose ends:** an arrow can begin or end anywhere. Drag the round handle at an end to put it on another item or on the canvas.
+  An arrow copied without its items keeps its place with loose ends (before, it was not copied).
+- **Quick connect:** point at an item for four dots. Drag a dot to another item to link them, or click it for an empty linked item
+  on that side, ready to type. From the keyboard: Ctrl+arrow key. Two selected items have a **Connect** button.
+- SVG, PNG and PDF exports and the pictures in notes show the new styles. No migration. An older version of the app cannot open a
+  board that has an arrow with a loose end.
+
+### Fixed: two notes side by side, the block keys act on the right note
+
+- With two notes open, the block menu by keyboard (Alt+Shift+M) worked on the other note: Delete could remove a block there, or the
+  Notes page failed. Every open note now has its own keys.
+
 ### Added: the vault's encrypted copy in a private Git repository (B-077)
 
 - **A repository of its own**, used for nothing else: it holds the encrypted vault file and a short README. Off until you set it up
@@ -19,6 +56,8 @@ migrations (`ppos migrate up`); a backup is taken first.
   A long passphrase you made up yourself needs a separate yes.
 - **An older copy takes nothing away:** neither one put into the repository, nor an older version or backup opened here, deletes entries or
   brings an old passphrase back.
+- **A recovery code turned off or renewed on another computer:** the sync sets this computer's recovery file aside next to the previous versions
+  and says where it is. It deletes nothing, and an interruption does not lose the message.
 - **`ppos vault check-sheet`** tells whether the passphrase on your recovery sheet opens the vault.
 
 ### Fixed: Vault, found in the review of the page
@@ -59,7 +98,17 @@ migrations (`ppos migrate up`); a backup is taken first.
 - Locking a board that still has kept text shows the Restore / Discard message again next to the reason.
 - "Restore as a new board" stays available when the lock closes more than once.
 - Locking a board in one window makes every other window drop its readable copy of unsaved text at once and keep it in the page.
-- Messages on locked boards no longer say that edits are "kept in this browser".
+- Messages on locked boards no longer say that edits are "kept in this browser"; one that is up when the board is locked goes.
+- **Discard** on "Not saved yet" says what was thrown away (the text only while the lock is open) and has **Undo**. Discarded text is
+  not offered again when the board is locked once more. When the lock closes meanwhile the text goes and the Undo stays; closing or
+  reloading the page asks first as long as there is an Undo. A closed tab's copy that is newer than what was discarded stays.
+- Text that a closed tab left readable in this browser, of a board that was locked later, is announced with **Open board**, which
+  saves it. It is never removed unsaved. There is one message per board, also when changes of this page wait too.
+- An arrow with a loose end whose place cannot be read no longer keeps the whole board from opening; it is drawn beside its other end.
+
+### Fixed: a finger on a board toolbar and another on an item
+
+- The item was dragged; now nothing moves.
 
 ### Fixed: a dialog opened again right after closing
 
@@ -105,18 +154,22 @@ migrations (`ppos migrate up`); a backup is taken first.
   made stronger by this one, nor an encrypted backup made by it. Needs `cryptography` 44 or newer
   (the lock file already has it). No migration.
 
-### Added: a way back into the password vault, not usable yet (B-101)
+### Added: a way back into the password vault (B-101)
 
 - Optional and off by default: a random recovery code, which you send to your own mailbox, and three questions with your own answers.
   Together they replace a forgotten passphrase by a new one; the code or the answers alone open nothing. The app sends no mail itself.
-- It counts only after the code was typed back once, and it stays valid when you change the passphrase. A passphrase changed on another
+- **Set it up** in Vault → Vault settings → Way back in, or right after making the vault. It opens a message in your own mail program; you can
+  also copy or print the code. It says plainly what it cannot do, and whether an answer is too easy while you type it.
+- **"Forgot your passphrase?"** on the locked page asks for the code, the answers and a new passphrase, and then gives you a new code. It never says
+  which part was wrong. Older versions and backups still open with their old passphrase.
+- It counts only after the code and the answers were tried out once, and it stays valid when you change the passphrase. A passphrase changed on another
   computer is noticed: the app says so and changes nothing.
 - Renewing and turning off can set a new passphrase in the same step: only that shuts out old copies of the files, for example in backups.
 - The waiting time after wrong passphrases or codes survives a restart of the app.
 - With the Git sync: a code works on the computer where it was set up, and stays valid when the passphrase is changed on the other one. Turning it off or
   renewing it counts on both, and the sync says when the code of this computer does not count any more.
 - The questions can be read without the passphrase, and whoever has your mailbox, your files and the answers can open the vault: section 14 of
-  `docs/specs/vault.md`. API only; the screens follow. While it is on, an older version of the app cannot open the vault file. No migration.
+  `docs/specs/vault.md`. While it is on, an older version of the app cannot open the vault file. No migration.
 
 ### Added: the vault for passwords, keys and private notes (B-076)
 
@@ -453,6 +506,7 @@ migrations (`ppos migrate up`); a backup is taken first.
 - **Fixed:** quick add, quick capture, sub-items, habits and skills take the next line while the last one is still being saved; saves go on when you leave the page, closing the tab asks first, and a text that could not be saved is offered again.
 - **Fixed:** switching pages very quickly could leave the previous page, or nothing, on screen while the address showed the new one.
 - **Fixed:** the new project, expectation, sprint and goal forms show “Saving…” and lock their fields while saving, so nothing typed is lost when they close.
+- **Weekly tidy.** Go through the Inbox one note at a time: a suggested home and tags with the reason, Move, Other place, Leave it or Archive by key, and one Undo for all. From Notes → Inbox, Ctrl+K, and Friday's review. Works without AI.
 - **Polish.** A widget arranges itself by its own width (the Meetings widget stacks its title, details and buttons when narrow; the
   day header has a compact form); a fixed-height widget fills its frame and scrolls inside; the edit toolbar sits on the frame's
   edge so what you see is the real size. In edit mode: a lifted widget follows the pointer while the others slide aside (not with

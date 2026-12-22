@@ -1,4 +1,4 @@
-import type { BoardItem, BoardMeta } from "./board";
+import { type BoardItem, type BoardMeta, itemText } from "./board";
 import type { Outbox } from "./boardSync";
 import { onUnlocked } from "./lock";
 import { registerUnsaved } from "./unsaved";
@@ -12,11 +12,17 @@ export interface HeldEdits {
   /** The whole board as it was on screen, for "Restore as a new board" when it was deleted for good. */
   items: () => BoardItem[];
   /** Stored copies of closed tabs whose edits are part of `box`: removed only once the server has them. */
-  adopted: { key: string; tab: string }[];
+  adopted: { key: string; tab: string; box?: Outbox | null }[];
   /** Try to save again (after unlocking somewhere else in the app). */
   retry: () => void;
   /** Somebody else holds these edits from now on (or the user discarded them): the old screen must not send them any more. */
   stop: () => void;
+}
+
+/** The words in unsaved edits, to show what a "Discard" threw away. */
+export function heldText(box: Outbox): string {
+  const texts = box.up.filter((u) => u.item.text !== (u.base?.item.text ?? "")).map((u) => itemText(u.item, {}).replace(/\s+/g, " ").trim());
+  return texts.filter(Boolean).map((t) => `“${t.length > 160 ? `${t.slice(0, 160)}…` : t}”`).join(", ");
 }
 
 const held = new Map<string, HeldEdits>();
@@ -29,12 +35,12 @@ const full = (box: Outbox | null): box is Outbox => !!box && box.up.length + box
 function guardPage() {
   if (guarded || typeof window === "undefined") return;
   guarded = true;
-  registerUnsaved(hasHeldEdits);
+  registerUnsaved(asksFirst);
   onUnlocked(() => {
     for (const h of [...held.values()]) h.retry();
   });
   window.addEventListener("beforeunload", (e) => {
-    if (!hasHeldEdits()) return;
+    if (!asksFirst()) return;
     e.preventDefault();
     e.returnValue = "";
   });
@@ -45,6 +51,14 @@ export function holdEdits(boardId: string, edits: HeldEdits): void {
   held.set(boardId, edits);
   guardPage();
 }
+/** Boards whose edits were discarded a moment ago: while that can be undone, closing the page would end it, so it asks. */
+const undoable = new Set<string>();
+export function setUndoable(boardId: string, on: boolean): void {
+  if (on) undoable.add(boardId);
+  else undoable.delete(boardId);
+  guardPage();
+}
+const asksFirst = () => undoable.size > 0 || hasHeldEdits();
 /** The board is opened again: its edits belong to that screen now. */
 export function takeHeldEdits(boardId: string): (Omit<HeldEdits, "box" | "items"> & { box: Outbox; items: BoardItem[] }) | null {
   const h = held.get(boardId);

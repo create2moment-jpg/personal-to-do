@@ -1,5 +1,6 @@
+import { openTidy } from "../lib/noteTidy";
 import { Command, defaultFilter } from "cmdk";
-import { BookOpenText, CalendarPlus, FileText, Library, Keyboard, Monitor, Moon, NotebookPen, Phone, Plus, Repeat, Search, SquareCheck, Sun, LayoutDashboard, Zap, ListChecks, Lock, KeyRound, PanelLeft, PanelRight, Pin, SquarePen, FolderInput } from "lucide-react";
+import { BookOpenText, CalendarPlus, FileText, FolderInput, Inbox, KeyRound, Keyboard, LayoutDashboard, Library, ListChecks, Lock, Monitor, Moon, NotebookPen, PanelLeft, PanelRight, Phone, Pin, Plus, Repeat, Search, SquareCheck, SquarePen, Sun, Zap } from "lucide-react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -298,6 +299,9 @@ function MenuBody({ onClose }: { onClose: () => void }) {
           </Command.Item>
           <Command.Item value="scratchpad scratch pad notepad drafts commands" onSelect={run(scratchPanel.open)}>
             <SquarePen /> Scratchpad (open over this page) <span className="cmd-hint"><Keys combo="Alt P" /></span>
+          </Command.Item>
+          <Command.Item value="tidy the inbox weekly notes file sort" onSelect={run(openTidy)}>
+            <Inbox /> Tidy the Inbox
           </Command.Item>
           <Command.Item value="log a call" onSelect={run(() => ui.openLogCall())}>
             <Phone /> Log a call

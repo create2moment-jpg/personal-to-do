@@ -6,6 +6,8 @@ import { BoardTools } from "./BoardTools";
 import { BoardTopBar } from "./BoardTopBar";
 import { CardPicker } from "./CardPicker";
 import { DotGrid } from "./DotGrid";
+import { IdeasPanel } from "./outcome/IdeasPanel";
+import { TurnIntoDialog } from "./outcome/TurnInto";
 import { SelectionToolbar } from "./SelectionToolbar";
 import { useBoardConflicts } from "./useBoardConflicts";
 import { useBoardEditing } from "./useBoardEditing";
@@ -27,7 +29,7 @@ export function BoardCanvas({ boardId }: { boardId: string }) {
   const board = withGestures;
   const {
     meta, items, tool, setEditing, drag, cardPicker, setCardPicker, live, stage, commentsPanel, voting, presenting, toWorld, lockedOut, boardGone,
-    loadError, load, settle, add, placeImage, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDoubleClick,
+    loadError, load, settle, add, placeImage, onPointerDownCapture, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDoubleClick,
   } = board;
   if (boardGone) return <DeletedBoardScreen board={board} />;
   if (lockedOut) return <LockedBoardScreen board={board} />;
@@ -51,13 +53,14 @@ export function BoardCanvas({ boardId }: { boardId: string }) {
         Skip to the board
       </a>
       <p id="board-kbd-hint" className="sr-only">
-        Arrow keys move between items. Page Down and Page Up step through every item, then the arrows, then the comments. Enter or F2 edits the item or an arrow label. Delete removes it. Shift with arrows moves it. N adds a sticky note in the middle of the view. Escape leaves the board.
+        Arrow keys move between items. Page Down and Page Up step through every item, then the arrows, then the comments. Enter or F2 edits the item or an arrow label. Delete removes it. Shift with arrows moves it. Control with an arrow key adds a linked item on that side. N adds a sticky note in the middle of the view. Escape leaves the board.
       </p>
       <BoardTopBar board={loaded} />
 
       <div
         ref={stage}
         className={cx("board-stage", `tool-${tool}`, drag?.mode === "pan" && "panning", voting && "voting", commentsPanel && "with-comments")}
+        onPointerDownCapture={onPointerDownCapture}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
@@ -82,12 +85,14 @@ export function BoardCanvas({ boardId }: { boardId: string }) {
 
         <BoardOverlays board={loaded} />
         <BoardTools board={loaded} />
+        <IdeasPanel board={loaded} />
         {items.length === 0 && (
           <div className="b-hint" aria-hidden>
-            Double-click anywhere for a sticky note · <b>S</b> sticky · <b>T</b> text · <b>R</b> shape · <b>F</b> frame · <b>L</b> arrow · <b>P</b> pen · <b>B</b> table · paste or drop images · Ctrl+scroll to zoom · Space+drag to pan
+            Double-click anywhere for a sticky note · <b>S</b> sticky · <b>T</b> text · <b>R</b> shape · <b>F</b> frame · <b>L</b> arrow · drag a dot at an item’s edge to connect · Alt+drag to copy · <b>P</b> pen · <b>B</b> table · paste or drop images · Ctrl+scroll to zoom · Space+drag to pan
           </div>
         )}
       </div>
+      <TurnIntoDialog board={loaded} />
       {cardPicker && (
         <CardPicker
           onClose={() => setCardPicker(false)}

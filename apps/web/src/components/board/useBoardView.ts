@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { type BoardItem, bounds, commentAnchor, findItems, fitBox, PIN, slideArea, slides } from "../../lib/board";
+import { arrowShape } from "../../lib/boardArrows";
 import type { BoardState } from "./useBoardState";
 import { useLiveView } from "./useLiveView";
 
@@ -116,12 +117,14 @@ export function useBoardView(board: BoardState) {
   const focusItem = (id: string) => {
     const it = itemsRef.current.find((i) => i.id === id);
     if (!it) return;
+    const at = it.kind === "connector" ? arrowShape(it, new Map(itemsRef.current.map((i) => [i.id, i])))?.mid : null; // an arrow is where its line is
+    const c = at ?? { x: it.x + it.w / 2, y: it.y + it.h / 2 };
     setSel(new Set([id]));
     // bring it into view first when it is off screen
     const vp = liveView.current;
-    const sx = (it.x + it.w / 2) * vp.zoom + vp.x;
-    const sy = (it.y + it.h / 2) * vp.zoom + vp.y;
-    if (sx < 0 || sy < 0 || sx > screen.w || sy > screen.h) centerOn(it.x + it.w / 2, it.y + it.h / 2);
+    const sx = c.x * vp.zoom + vp.x;
+    const sy = c.y * vp.zoom + vp.y;
+    if (sx < 0 || sy < 0 || sx > screen.w || sy > screen.h) centerOn(c.x, c.y);
     requestAnimationFrame(() => {
       if ((document.activeElement as HTMLElement | null)?.closest?.(".b-editor")) return; // Enter was pressed before this frame: the editor keeps focus
       stage.current?.querySelector<HTMLElement>(`[data-item="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });

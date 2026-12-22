@@ -83,6 +83,7 @@ class VaultSyncService:
         self._running = False
         self._both: tuple[str, ...] = ()
         vault.on_file = self._on_file
+        vault.on_news = self._on_news
         vault.on_own_passphrase = self._own_passphrase_is_fine
         vault.needs_strong = lambda: notes.read().on
 
@@ -349,11 +350,6 @@ class VaultSyncService:
                 self._notes.change(checked=brought.digest, grade=brought.grade, line=brought.digest)
                 if brought.known_there:  # a passphrase the owner said yes to elsewhere
                     self._notes.change(own_ok=True)
-                if brought.older:
-                    self._notes.change(notice="older_copy")
-                if brought.way_back_lost:
-                    both = "older_copy_way_back" if brought.older else "way_back"
-                    self._notes.change(notice=both)
                 file = self._store.read()
                 if file is None:
                     raise VaultSyncError("no_file")
@@ -393,6 +389,15 @@ class VaultSyncService:
         if self._notes.read().paused:
             raise ConflictError(_PAUSED)
         self.run_soon()
+
+    def _on_news(self, older: bool, way_back: str) -> Callable[[], None]:
+        unseen = self._notes.read().notice
+        notice = rules.add_notice(unseen, older=older, way_back=way_back)
+        self._notes.change(notice=notice)
+        return lambda: self._undo_news(unseen)
+
+    def _undo_news(self, notice: str | None) -> None:
+        self._notes.change(notice=notice)
 
     def _own_passphrase_is_fine(self) -> None:
         self._notes.change(own_ok=True)

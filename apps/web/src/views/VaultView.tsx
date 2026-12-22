@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { copySecret, copyUser, failed, KINDS, VaultEntry } from "../components/vault/VaultEntry";
 import { VaultDeleted } from "../components/vault/VaultDeleted";
 import { VaultSettings } from "../components/vault/VaultSettings";
+import { ForgotPassphrase } from "../components/vault/VaultForgot";
 import { StartFrom } from "../components/vault/VaultStartFrom";
 import { CreateVault, PassphraseNow, UnlockVault, VersionsOnly } from "../components/vault/VaultGate";
 import { minutesLeft, useSecond } from "../components/vault/VaultClip";
@@ -17,6 +18,7 @@ export function VaultView() {
   const s = useVault();
   const [problem, setProblem] = useState("");
   const [other, setOther] = useState(false);
+  const [forgot, setForgot] = useState(false);
   useEffect(() => {
     const ask = () => {
       if (!document.hidden) vault.refreshStatus().then(() => setProblem(""), (e: unknown) => setProblem(errorText(e)));
@@ -53,10 +55,11 @@ export function VaultView() {
       </div>
     );
   }
+  if (forgot) return <ForgotPassphrase onClose={() => setForgot(false)} />; // stays after the reset: it shows the new code
   if (s.open) return <OpenVault />;
   if (s.status.state === "none") return other ? <StartFrom onBack={() => setOther(false)} /> : <CreateVault onOther={() => setOther(true)} />;
-  if (s.status.state === "versions_only") return <VersionsOnly versions={s.status.versions} />;
-  return <UnlockVault />;
+  if (s.status.state === "versions_only") return <VersionsOnly versions={s.status.versions} onForgot={s.status.recovery ? () => setForgot(true) : undefined} />;
+  return <UnlockVault onForgot={() => setForgot(true)} />;
 }
 
 const isField = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
@@ -105,7 +108,9 @@ function OpenVault() {
     setPlace("entries");
     setPane("entry");
   };
-  const go = (to: "deleted" | "settings") => {
+  const [wayBack, setWayBack] = useState(false); // from the empty vault: the settings open with its set-up
+  const go = (to: "deleted" | "settings", setUp = false) => {
+    setWayBack(setUp);
     vault.select(null);
     setPlace(to);
     setPane("entry");
@@ -286,7 +291,7 @@ function OpenVault() {
               <PassphraseNow />
             </div>
           )}
-          {place === "deleted" ? <VaultDeleted /> : place === "settings" ? <VaultSettings onPick={pick} /> : <VaultEntry />}
+          {place === "deleted" ? <VaultDeleted /> : place === "settings" ? <VaultSettings key={String(wayBack)} onPick={pick} wayBack={wayBack} /> : <VaultEntry onWayBack={() => go("settings", true)} />}
         </section>
       </div>
     </div>
