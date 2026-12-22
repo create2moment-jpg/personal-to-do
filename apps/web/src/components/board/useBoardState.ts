@@ -112,12 +112,12 @@ export function useBoardState(boardId: string) {
   const resultsRef = useRef(resultsOpen);
   resultsRef.current = resultsOpen;
   return {
-    ui, qc, meta, setMeta, items, setItems, refs, setRefs, tool, setTool, sel, selRef, setSel, editing, setEditing, cell, cellRef, cellDraft, editDraft,
-    commentDraft, flushDraftsRef, setCellBoth, drag, setDrag, gridSnap, setGridSnap, cardPicker, setCardPicker, penColor, setPenColor, imageInput,
-    saveState, saveStateRef, setSaveState, live, announce, boardToasts, say, restoreRef, commitRef, pendingGone, confirmGoneRef, keepBothRef, goneRef,
-    offerGoneRef, keptRef, editingRef, openCommentRef, kbdEdit, stage, space, history, staleEdit, dragStart, itemsRef, clipboard, setClip, openComment,
-    setOpenComment, commentsPanel, setCommentsPanel, showResolved, setShowResolved, voting, setVoting, resultsOpen, setResultsOpen, votingRef,
-    resultsRef,
+    boardId, ui, qc, meta, setMeta, items, setItems, refs, setRefs, tool, setTool, sel, selRef, setSel, editing, setEditing, cell, cellRef, cellDraft,
+    editDraft, commentDraft, flushDraftsRef, setCellBoth, drag, setDrag, gridSnap, setGridSnap, cardPicker, setCardPicker, penColor, setPenColor,
+    imageInput, saveState, saveStateRef, setSaveState, live, announce, boardToasts, say, restoreRef, commitRef, pendingGone, confirmGoneRef, keepBothRef,
+    goneRef, offerGoneRef, keptRef, editingRef, openCommentRef, kbdEdit, stage, space, history, staleEdit, dragStart, itemsRef, clipboard, setClip,
+    openComment, setOpenComment, commentsPanel, setCommentsPanel, showResolved, setShowResolved, voting, setVoting, resultsOpen, setResultsOpen,
+    votingRef, resultsRef,
   };
 }
 export type BoardState = ReturnType<typeof useBoardState>;
