@@ -1,10 +1,10 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Command } from "cmdk";
 import { Archive, Folder, FolderInput, FolderKanban, FolderPlus, Inbox, Library, type LucideIcon, Search } from "lucide-react";
-import { useMemo, useState } from "react";
+import { type ReactNode, useState } from "react";
 import { toast } from "sonner";
 import { errorText } from "../../lib/errors";
-import { describeHome, type Destination, destinations, homeName, HOMES_KEY, type HomeId, homesApi, rankPlaces } from "../../lib/noteHomes";
+import { describeHome, type Destination, destinations, homeName, HOMES_KEY, type HomeId, type Homes, homesApi, rankPlaces } from "../../lib/noteHomes";
 import type { Note } from "../../lib/types";
 import { Dialog } from "../primitives";
 import { moveNotes, refreshHomes } from "./moves";
@@ -15,20 +15,35 @@ export const useHomes = () => useQuery({ queryKey: HOMES_KEY, queryFn: homesApi.
 
 const icon = (d: Destination) => (d.group === "home" ? HOME_ICON[d.to.home] : d.group === "project" ? FolderKanban : Folder);
 
+interface MoveDialogProps {
+  open: boolean;
+  title: string;
+  currentId?: string;
+  canCreate?: boolean;
+  /** What can be chosen; every home when not given. */
+  places?: (homes: Homes) => Destination[];
+  /** Why a place can't be chosen (shown beside it), or null. */
+  refuse?: (d: Destination) => string | null;
+  /** A choice above the list. */
+  extra?: ReactNode;
+  onPick: (d: Destination) => void;
+  onClose: () => void;
+}
+
 /** "Move to…": every home in one searchable list. Type a new name to make an area on the way. */
-export function MoveDialog({ open, title, currentId, only, canCreate = true, onPick, onClose }: { open: boolean; title: string; currentId?: string; canCreate?: boolean; only?: (d: Destination) => boolean; onPick: (d: Destination) => void; onClose: () => void }) {
+export function MoveDialog({ open, title, currentId, places = destinations, refuse, extra, canCreate = true, onPick, onClose }: MoveDialogProps) {
   return (
     <Dialog open={open} onClose={onClose} label={title} width={520}>
-      {open && <MoveBody {...{ title, currentId, only, canCreate, onPick, onClose }} />}
+      {open && <MoveBody {...{ title, currentId, places, refuse, extra, canCreate, onPick, onClose }} />}
     </Dialog>
   );
 }
 
-function MoveBody({ title, currentId, only, canCreate, onPick, onClose }: Omit<Parameters<typeof MoveDialog>[0], "open">) {
+function MoveBody({ title, currentId, places = destinations, refuse, extra, canCreate, onPick, onClose }: Omit<MoveDialogProps, "open">) {
   const qc = useQueryClient();
   const { data: homes, isError } = useHomes();
   const [q, setQ] = useState("");
-  const all = useMemo(() => (homes ? destinations(homes).filter((d) => !only || only(d)) : []), [homes, only]);
+  const all = homes ? places(homes) : [];
   const name = q.trim().replace(/\s+/g, " ");
   const isNew = canCreate && !!name && !!homes && !all.some((d) => d.label.toLowerCase() === name.toLowerCase());
   const pick = (d: Destination) => {
@@ -58,6 +73,7 @@ function MoveBody({ title, currentId, only, canCreate, onPick, onClose }: Omit<P
         <Search className="cmdk-search-icon" />
         <Command.Input value={q} onValueChange={setQ} placeholder={`${title}…`} autoFocus />
       </div>
+      {extra}
       <Command.List>
         <Command.Empty>{isError ? "Can’t load your places. Try again in a moment." : homes ? `Nothing called “${name}”.` : "Loading…"}</Command.Empty>
         {groups.map(
@@ -66,12 +82,14 @@ function MoveBody({ title, currentId, only, canCreate, onPick, onClose }: Omit<P
               <Command.Group key={heading} heading={heading}>
                 {rows.map((d) => {
                   const Icon = icon(d);
+                  const no = refuse?.(d) ?? null;
                   return (
-                    <Command.Item key={d.id} value={d.id} onSelect={() => pick(d)} style={!name && d.depth ? { paddingLeft: `${0.7143 + d.depth * 1.1}rem` } : undefined}>
+                    <Command.Item key={d.id} value={d.id} disabled={!!no} onSelect={() => pick(d)} style={!name && d.depth ? { paddingLeft: `${0.7143 + d.depth * 1.1}rem` } : undefined}>
                       {d.emoji ? <span className="dest-emoji">{d.emoji}</span> : <Icon />}
                       <span>{d.label}</span>
                       {name && d.group !== "home" && <span className="cmd-snippet">{d.path}</span>}
-                      {d.id === currentId && <span className="cmd-hint">here now</span>}
+                      {no && <span className="cmd-hint dest-no">{no}</span>}
+                      {!no && d.id === currentId && <span className="cmd-hint">here now</span>}
                     </Command.Item>
                   );
                 })}

@@ -8,7 +8,7 @@ import { noteExtensions } from "../../lib/noteMarkdown";
 import { chunks, move, place, remove, serializerOf, turnInto, unitAt } from "./blockModel";
 import { foldablesOf, foldAll, foldedSpans, foldingStorage, foldKey, type LostFold, openAt, setFolds } from "./folding";
 import { noteTools } from "./noteTools";
-import { putFoldBack } from "./undoDelete";
+import { isBack, putFoldBack } from "./undoDelete";
 import { askHeading, findPlace, takeHeading } from "./reveal";
 import { SLASH_COMMANDS } from "../noteBlocks";
 
@@ -325,6 +325,44 @@ describe("folded text that is deleted", () => {
   });
 });
 
+describe("an edit across toggles and callouts", () => {
+  const join = (src: string, from: string, to: string) => {
+    const e = open(src);
+    e.view.dispatch(e.state.tr.insertText("X", at(e, from) + 2, at(e, to) + 2));
+    return e;
+  };
+  it("never hides the rest of the callout that joins a folded toggle", () => {
+    const e = join("> [!note]- Title\n> hidden\n\n> [!tip] Mind\n> visible body\n>\n> more", "Title", "Mind");
+    expect(md(e)).toContain("visible body");
+    expect(seen(e)).toContain("visible body");
+    expect(seen(e)).toContain("more");
+    const f = join("> [!note]- Title\n>\n> hidden\n\n> [!tip] Mind\n>\n> other", "Title", "Mind");
+    expect(seen(f)).toContain("other");
+  });
+  it("leaves a toggle folded when only its visible line changes", () => {
+    const e = open("> [!note]- Title\n> hidden\n>\n> more\n\nend");
+    e.view.dispatch(e.state.tr.insertText("X", at(e, "Title") + 2));
+    expect(seen(e)).toBe("[!note]- TiXtle|end");
+  });
+});
+
+describe("the Undo message once the text is back", () => {
+  it("knows that Ctrl+Z brought it back, also when the same text is in the note twice", () => {
+    const e = open("# A\n\nsame\n\n# B\n\nsame");
+    const out: LostFold[] = [];
+    foldingStorage(e)!.lost = (l) => void out.push(l);
+    fold(e, "A");
+    e.view.dispatch(e.state.tr.insertText("X", at(e, "A"), at(e, "B")));
+    const after = e.state.doc;
+    const nodes = out[0]!.parts.flatMap((p) => p.content.content);
+    expect(isBack(after, after, nodes)).toBe(false);
+    e.view.dispatch(e.state.tr.insertText("typed", 2));
+    expect(isBack(e.state.doc, after, nodes)).toBe(false);
+    e.commands.undo();
+    expect(isBack(e.state.doc, after, nodes)).toBe(true);
+  });
+});
+
 describe("a toggle with nothing under it", () => {
   it("has its arrow after reopening: using it gives a line to write in, and the stored text is the same until something is written", () => {
     const e = open("> [!note]- Title");
@@ -335,7 +373,9 @@ describe("a toggle with nothing under it", () => {
     e.commands.setTextSelection(at(e, "Title"));
     key(e, "F", 70, { altKey: true, shiftKey: true });
     expect(md(e)).toBe(before);
+    expect(updates).toBe(0); // nothing to save yet
     e.commands.insertContent("body");
+    expect(updates).toBe(1);
     expect(md(e)).toBe("> [!note]- Title\n>\n> body");
     expect(seen(e)).toContain("body");
     fold(e, "Title");

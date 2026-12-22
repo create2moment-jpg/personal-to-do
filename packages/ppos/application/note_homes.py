@@ -49,6 +49,7 @@ class Moved:
 
     before: dict[str, Placement] = field(default_factory=dict)
     missing: list[str] = field(default_factory=list)  # deleted meanwhile: left where they are
+    inbox: list[str] = field(default_factory=list)  # Undo: their old place is gone, so the Inbox
 
 
 class NoteHomeService:
@@ -112,10 +113,13 @@ class NoteHomeService:
     # ---------------------------------------------------------------- moving
     def move(self, items: Iterable[tuple[str, Placement]], *, exact: bool = False) -> Moved:
         """Give notes a new home, all or none. A note moved to the Archive keeps the project or
-        area it came from, unless ``exact`` (an Undo) says what it was."""
+        area it came from, unless ``exact`` (an Undo) says what it was. An Undo brings back all it
+        can: a note whose old place is gone meanwhile goes to the Inbox."""
         wanted = dict(items)
         out = Moved()
         with self._uow() as uow:
+            if exact:
+                wanted, out.inbox = still_there(uow, wanted)
             for where in set(wanted.values()):
                 require_place(uow, where)
             now = uow.note_homes.placements(list(wanted))
@@ -123,6 +127,8 @@ class NoteHomeService:
                 old = now.get(note_id)
                 if old is None:
                     out.missing.append(note_id)
+                    if note_id in out.inbox:
+                        out.inbox.remove(note_id)
                     continue
                 if where.home == NoteHome.ARCHIVE and not exact:
                     where = replace(where, project_id=old.project_id, area_id=old.area_id)
@@ -171,7 +177,14 @@ class NoteHomeService:
         now = self._clock.now()
         with self._uow() as uow:
             areas = uow.note_homes.areas()
-            area = NoteArea(new_id(), name, now, now, parent_id, _after(areas, parent_id))
+            area = NoteArea(
+                new_id(),
+                name,
+                now,
+                now,
+                parent_id,
+                after_last(a for a in areas if a.parent_id == parent_id),
+            )
             AreaTree(areas).check_place(area.name, parent_id)
             uow.note_homes.save_area(area)
             uow.audit.record("note_area", area.id, "create", details={"name": area.name})
@@ -189,14 +202,14 @@ class NoteHomeService:
             new = replace(area, **changes, updated_at=self._clock.now())
             tree.check_place(new.name, new.parent_id, moving=area_id)
             if new.parent_id != area.parent_id and "position" not in changes:
-                new.position = _after(areas, new.parent_id)
+                new.position = after_last(a for a in areas if a.parent_id == new.parent_id)
             uow.note_homes.save_area(new)
             uow.commit()
             return new
 
     def delete_area(self, area_id: str, to: Placement | None) -> tuple[list[NoteArea], Moved]:
         """Remove an area with its sub-folders. Its notes go to ``to``, which must be given when
-        there are any. Returns the removed areas and the notes' old homes, for ``restore_areas``."""
+        there are any. Returns the removed areas and the notes' old homes, for Undo."""
         with self._uow() as uow:
             tree = AreaTree(uow.note_homes.areas())
             if area_id not in tree.by_id:
@@ -220,21 +233,6 @@ class NoteHomeService:
             )  # fmt: skip
             uow.commit()
             return [tree.by_id[i] for i in gone], Moved(before=there)
-
-    def restore_areas(self, areas: list[NoteArea], notes: dict[str, Placement]) -> Moved:
-        """Undo of ``delete_area``: the folders under their old ids, and their notes back in them.
-        A note that was moved again since the delete is still put back: that is what Undo said."""
-        with self._uow() as uow:
-            have = {a.id for a in uow.note_homes.areas()}
-            for a in areas:  # parents first
-                if a.id in have:
-                    continue
-                if a.parent_id is not None and a.parent_id not in have:
-                    a.parent_id = None  # its parent was deleted meanwhile
-                uow.note_homes.save_area(a)
-                have.add(a.id)
-            uow.commit()
-        return self.move(notes.items(), exact=True)
 
     # ---------------------------------------------------------------- views
     def add_view(self, name: str, f: NoteFilter) -> NoteView:
@@ -286,5 +284,30 @@ def _names(uow: UnitOfWork) -> dict[NoteHome, str]:
     return {h: own.get(h.value, n) for h, n in HOME_NAMES.items()}
 
 
-def _after(areas: list[NoteArea], parent_id: str | None) -> float:
-    return max((a.position for a in areas if a.parent_id == parent_id), default=0.0) + 1
+def still_there(
+    uow: UnitOfWork, wanted: dict[str, Placement]
+) -> tuple[dict[str, Placement], list[str]]:
+    """Where an Undo puts each note, and which of them go to the Inbox because their project or
+    area is gone. An archived note stays archived; it only forgets where it came from."""
+    projects = {p.id for p in uow.projects.find(include_archived=True)}
+    areas = {a.id for a in uow.note_homes.areas()}
+    out: dict[str, Placement] = {}
+    inbox: list[str] = []
+    for note_id, w in wanted.items():
+        project_id = w.project_id if w.project_id in projects else None
+        area_id = w.area_id if w.area_id in areas else None
+        lost = (w.home == NoteHome.PROJECT and not project_id) or (
+            w.home == NoteHome.AREA and not area_id
+        )
+        if lost:
+            inbox.append(note_id)
+        out[note_id] = (
+            Placement(NoteHome.INBOX)
+            if lost
+            else replace(w, project_id=project_id, area_id=area_id)
+        )
+    return out, inbox
+
+
+def after_last(siblings: Iterable[NoteArea]) -> float:
+    return max((a.position for a in siblings), default=0.0) + 1

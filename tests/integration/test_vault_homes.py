@@ -1,6 +1,7 @@
 """Homes survive a Markdown vault round trip, into this workspace and into another one (B-073)."""
 
 import io
+import unicodedata
 import zipfile
 from pathlib import Path
 
@@ -151,6 +152,16 @@ def test_a_vault_made_elsewhere(container: Container) -> None:
         "Soup": "Inbox",
         "Top": "Inbox",
     }
+
+
+def test_accents_written_in_two_parts_find_the_same_folder(container: Container) -> None:
+    area = container.note_homes.add_area("Santé")
+    project = container.projects.create("Café")
+    two = {p: unicodedata.normalize("NFD", p) for p in ("Areas/Santé/a.md", "Projects/Café/b.md")}
+    result = container.vault.import_files("v.zip", _zip({p: "x" for p in two.values()}))
+    assert result.places == []
+    homes = {n.title: (n.area_id, n.project_id) for n in container.notes.find(NoteQuery())}
+    assert homes == {"a": (area.id, None), "b": (None, project.id)}
 
 
 def test_places_with_the_same_file_name_do_not_share_a_folder(
