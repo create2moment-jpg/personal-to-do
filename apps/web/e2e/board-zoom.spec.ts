@@ -160,6 +160,26 @@ test.describe("touch", () => {
     await expect(page.locator(".b-item")).toHaveCount(3);
     await expect(page.getByLabel("Edit text")).toBeFocused();
   });
+
+  test("a first finger on a toolbar and a second one on an item: the item stays where it is", async ({ page, request, context }) => {
+    const id = await open(page, request);
+    const cdp = await context.newCDPSession(page);
+    const it = (await page.locator('[data-item="a"]').boundingBox())!;
+    await page.touchscreen.tap(it.x + 90, it.y + 70);
+    for (const name of ["Selection", "Board tools"]) {
+      const bar = (await page.getByRole("toolbar", { name }).boundingBox())!;
+      const first: [number, number] = [bar.x + 3, bar.y + 3];
+      const second: [number, number] = [it.x + 90, it.y + 70];
+      await touch(cdp, "touchStart", [first]);
+      await touch(cdp, "touchStart", [first, second]);
+      for (let n = 1; n <= 5; n++) await touch(cdp, "touchMove", [first, [second[0] + 10 * n, second[1]]]);
+      await touch(cdp, "touchEnd", []);
+      await rest(page);
+    }
+    await page.waitForTimeout(800);
+    const items = (await (await request.get(`/api/boards/${id}`)).json()).items as { id: string; x: number; y: number }[];
+    expect(items.filter((i) => i.id === "a").map((i) => [i.x, i.y])).toEqual([[200, 200]]);
+  });
 });
 
 test("B-053: the dots stay under the board's items, and text is sharp again once a zoom rests", async ({ page, request }) => {

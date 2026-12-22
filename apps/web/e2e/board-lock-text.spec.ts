@@ -198,7 +198,27 @@ test("the kept text can be discarded", async ({ page, request }) => {
   await page.evaluate(() => (location.hash = "#/notes"));
   const note = page.locator("[data-sonner-toast]", { hasText: title });
   await note.getByRole("button", { name: "Discard" }).click({ timeout: 10_000 });
+  // it says what was thrown away, and Undo brings it back
+  const thrown = page.locator("[data-sonner-toast]", { hasText: "Discarded" });
+  await expect(thrown).toContainText("SECRET unwanted");
+  await thrown.getByRole("button", { name: "Undo" }).click();
+  await expect.poll(() => asksOnClose(page)).toBe(true);
+  // with the lock closed the text is not shown
+  await closeLock(request);
+  await page.locator("[data-sonner-toast]", { hasText: "Not saved yet" }).getByRole("button", { name: "Discard" }).click({ timeout: 10_000 });
+  await expect(page.locator("[data-sonner-toast]", { hasText: "the lock is closed" })).toBeVisible();
+  await expect(page.getByText("SECRET unwanted")).toHaveCount(0);
   await expect.poll(() => asksOnClose(page)).toBe(false);
+  // locked once more in another window: what was discarded is not offered again
+  await page.evaluate((b) => new Promise<void>((done) => {
+    const f = document.createElement("iframe"); // another context: a channel does not hear itself
+    document.body.append(f);
+    new (f.contentWindow as unknown as typeof globalThis).BroadcastChannel("ppos-lock").postMessage({ type: "item-locked", kind: "board", id: b });
+    setTimeout(done, 2500);
+  }), id);
+  expect(await asksOnClose(page)).toBe(false);
+  await expect(page.locator("[data-sonner-toast]", { hasText: "Not saved yet" })).toHaveCount(0);
+  await unlock(request);
   await open(page, id);
   await expect(page.locator('[data-item="a"]')).toContainText("first");
 });
@@ -275,9 +295,11 @@ test("locked in another window while this one has unsaved text: no readable copy
   await type(page, "SECRET second window");
   await away(page);
   await expect.poll(() => inStorage(page, "SECRET")).toBe(true); // not locked yet: the browser keeps a copy
+  await expect(page.getByText(/kept in this browser/)).toBeVisible();
   await lockInOtherWindow(page, id);
   await expect.poll(() => inStorage(page, "SECRET"), { timeout: 3000 }).toBe(false);
   await expect(page.getByRole("button", { name: "Remove lock" })).toBeVisible();
+  await expect(page.getByText(/kept in this browser/)).toHaveCount(0); // no longer true
   // typing on keeps it that way
   await page.bringToFront();
   await type(page, "SECRET second window, more");
@@ -324,4 +346,26 @@ test("locked in another window, a copy left from before a reload: it is saved wh
   failing.on = false;
   await page.getByRole("button", { name: "Open board" }).click();
   await expect.poll(() => texts(request, id), { timeout: 20_000 }).toContain("SECRET before reload");
+});
+
+test("text of a closed tab, and the board is locked elsewhere: it says that the text is readable, and opening the board saves it", async ({ page, request }) => {
+  const { id, title } = await make(request, "Closed tab", false);
+  await failSaves(page, id);
+  await open(page, id);
+  await type(page, "SECRET closed tab");
+  await away(page);
+  await expect.poll(() => inStorage(page, "SECRET")).toBe(true);
+  const other = await page.context().newPage();
+  await other.goto("/#/today");
+  await page.close({ runBeforeUnload: false });
+  expect((await request.post(`/api/boards/${id}/lock`)).status()).toBe(200); // on another device: no window here is told
+  await other.waitForTimeout(500);
+  await other.evaluate(() => window.dispatchEvent(new Event("focus")));
+  const warning = other.locator("[data-sonner-toast]", { hasText: title });
+  await expect(warning).toContainText("still readable here", { timeout: 10_000 });
+  expect(await inStorage(other, "SECRET")).toBe(true); // it may be the only copy: never removed unsaved
+  await warning.getByRole("button", { name: "Open board" }).click();
+  await expect.poll(() => texts(request, id), { timeout: 20_000 }).toContain("SECRET closed tab");
+  await expect.poll(() => inStorage(other, "SECRET")).toBe(false);
+  await expect(warning).toHaveCount(0);
 });
