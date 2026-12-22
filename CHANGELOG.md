@@ -18,6 +18,13 @@ migrations (`ppos migrate up`); a backup is taken first.
 - **Stricter while it is on:** the passphrase must be the generated words or as strong, because the other place keeps every version for ever.
 - **`ppos vault check-sheet`** tells whether the passphrase on your recovery sheet opens the vault.
 
+### Fixed: Vault, found in the review of the page
+
+- Text typed for an entry that another window deleted stays in the list and can be saved. After a conflict, a field that the other window added stays, and
+  each field can be looked at on both sides.
+- After sleep a shown value leaves the screen at once. Notes that were only opened for editing are not kept after a lock.
+- "Do not clear" keeps the clipboard, for when you copied something else meanwhile; the page says when it was cleared after you were in another program.
+
 ### Fixed: the search button in the sidebar was squeezed in low windows
 
 - It keeps its height, and only the list below it scrolls.

@@ -246,6 +246,10 @@ Decided while building:
   Ctrl+C when nothing is marked, the user name with Ctrl+B. Alt+N adds an entry, Alt+L locks.
 - **Fields for secrets are text fields drawn as dots**, not `type="password"`: the browser would offer to keep the value in its own password store.
 - **When another window saved**, the list is read again at the next key or click, because a read by itself would count as use.
+- **What was typed stays in reach.** An entry that is gone (deleted in another window) stays in the list as "Not saved" while something typed for it is not saved. When it was
+  deleted for good, saving offers it as a new entry. After a conflict the fields are merged one by one: a field only the other window added stays.
+- **After a gap of more than 3 seconds** (the computer slept) a shown value goes first, then `status` is asked. Notes only fetched for editing are dropped at a lock.
+- **"Do not clear"** beside "Clear now": the page cannot see what another program put on the clipboard. When another program was in front since the copy, the page says that it was cleared.
 - **Copying a user name or an address** replaces the password on the clipboard, so the countdown ends. The same for anything else copied in the page.
 - **Going to another site or closing the window** with something typed and not saved: the browser asks first. Then it is gone.
 - **The command menu** can open the page, start an entry and lock. It never sees an entry.

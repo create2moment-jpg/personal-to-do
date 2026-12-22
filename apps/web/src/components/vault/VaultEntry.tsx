@@ -98,7 +98,7 @@ function PlainRow({ label, value, children }: { label: string; value: string; ch
   const copy = () =>
     void vault
       .copyPlain(value)
-      .then(() => toast(`${label} copied`))
+      .then(() => toast("Copied"))
       .catch(failed);
   return (
     <Row
@@ -365,7 +365,6 @@ function Conflict({ draft: d }: { draft: Draft }) {
   const { shown } = useVault();
   const theirs = d.theirs!;
   const v = d.values;
-  const fieldsText = (f: EntryField[]) => f.map((x) => `${x.name}: ${x.hidden ? "••••" : x.value}`).join("\n") || "None";
   const rows: { label: string; mine: ReactNode; other: ReactNode }[] = [];
   const plain = (label: string, mine: string, other: string) => mine !== other && rows.push({ label, mine: mine || "Empty", other: other || "Empty" });
   plain("Title", v.title, theirs.title);
@@ -383,13 +382,38 @@ function Conflict({ draft: d }: { draft: Draft }) {
       other: has ? <Peek label={`the other ${label.toLowerCase()}`} on={on(what)} text={on(what) ? shown!.value : ""} show={() => void vault.show(d.id, what).catch(failed)} /> : "Empty",
     });
   }
-  if (JSON.stringify(v.fields) !== JSON.stringify(theirs.fields)) rows.push({ label: "Fields", mine: fieldsText(v.fields), other: fieldsText(theirs.fields) });
+  const same = (a?: EntryField, b?: EntryField) => JSON.stringify(a) === JSON.stringify(b);
+  for (const id of new Set([...v.fields, ...theirs.fields].map((f) => f.id))) {
+    const [base, mine, other] = [d.base.fields, v.fields, theirs.fields].map((list) => list.find((f) => f.id === id));
+    if (same(mine, other)) continue;
+    const name = mine?.name || other?.name || "Field";
+    const what = `field:${id}` as const;
+    const on = (key: string) => shown?.id === d.id && shown.what === key;
+    const renamed = mine && other && mine.name !== other.name;
+    const cell = (f: EntryField | undefined, side: string, key: string, show: () => void) => {
+      if (!f) return base ? "Removed" : "Not there";
+      if (f.value === null && f === mine) return `${renamed ? `${f.name}: ` : ""}Not changed`;
+      const text = f.hidden ? <Peek label={`${side} ${name.toLowerCase()}`} on={on(key)} text={on(key) ? shown!.value : ""} show={show} /> : f.value || "Empty";
+      return renamed ? (
+        <>
+          {f.name}: {text}
+        </>
+      ) : (
+        text
+      );
+    };
+    rows.push({
+      label: `Field “${name}”`,
+      mine: cell(mine, "your", `mine:${what}`, () => vault.showTyped(d.id, what)),
+      other: cell(other, "the other", what, () => void vault.show(d.id, what).catch(failed)),
+    });
+  }
   return (
     <section className="vt-entry" aria-label="Two versions of this entry">
       <header className="vt-entry-head">
         <div className="vt-entry-names">
           <h2 className="vt-entry-title">{theirs.deleted_at ? "Deleted in another window" : "Changed in another window"}</h2>
-          <p className="muted">Nothing was overwritten. If you save yours, the other version stays in the history of the entry. If you keep the other one, what you typed is dropped.</p>
+          <p className="muted">Nothing was overwritten. If you save yours, the other version stays in the history of the entry. If you keep the other one, what you typed is dropped. A field that only the other window added stays in any case.</p>
         </div>
       </header>
       <div className="vt-compare" role="table" aria-label="Differences">
@@ -398,8 +422,8 @@ function Conflict({ draft: d }: { draft: Draft }) {
           <span role="columnheader">Yours, not saved</span>
           <span role="columnheader">In the vault now</span>
         </div>
-        {rows.map((r) => (
-          <div role="row" key={r.label}>
+        {rows.map((r, i) => (
+          <div role="row" key={i}>
             <span role="rowheader">{r.label}</span>
             <span role="cell" data-side="Yours, not saved" translate="no">
               {r.mine}

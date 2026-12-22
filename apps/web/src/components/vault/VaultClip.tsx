@@ -47,20 +47,32 @@ export function VaultClip() {
   return (
     <div className={cx("vt-clip", clip.state === "pending" && "warn")} role="status" aria-label="Clipboard">
       <div className="vt-clip-row">
-        {clip.state === "counting" ? <ClipboardCheck aria-hidden /> : <ClipboardX aria-hidden />}
+        {clip.state === "pending" ? <ClipboardX aria-hidden /> : <ClipboardCheck aria-hidden />}
         {clip.state === "counting" ? (
           <span className="vt-clip-text">
             {what} copied. <span aria-hidden>Cleared in {left} s</span>
+            <small className="muted" style={{ display: "block" }}>
+              Then the clipboard is emptied, also of anything you copy meanwhile.
+            </small>
           </span>
+        ) : clip.state === "cleared" ? (
+          <span className="vt-clip-text">The clipboard was cleared. If you copied something else in another program meanwhile, copy it again.</span>
         ) : (
           <span className="vt-clip-text">The password may still be on the clipboard. It is cleared when you click here.</span>
         )}
-        <button type="button" className="btn sm" onClick={() => void vault.clearClipboard()}>
-          Clear now
-        </button>
+        {clip.state !== "cleared" && (
+          <>
+            <button type="button" className="btn sm" onClick={() => void vault.clearClipboard(true)}>
+              Clear now
+            </button>
+            <button type="button" className="btn sm ghost" onClick={() => vault.keepClipboard()}>
+              Do not clear
+            </button>
+          </>
+        )}
       </div>
       {clip.state === "counting" && <span className="vt-clip-bar" style={{ transform: `scaleX(${left / 30})` }} aria-hidden />}
-      {note && (
+      {note && clip.state !== "cleared" && (
         <div className="vt-clip-note">
           <span>A clipboard manager (Klipper, CopyQ, a GNOME extension) keeps its own history, and this page cannot clear that. Turn its history off for passwords, if it can.</span>
           <button type="button" className="btn sm ghost" onClick={gotIt}>

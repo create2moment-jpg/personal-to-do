@@ -68,7 +68,8 @@ function OpenVault() {
   const [pane, setPane] = useState<"list" | "entry">("list"); // narrow screens show one of the two
   const search = useRef<HTMLInputElement>(null);
   const now = useSecond(true);
-  const newOnes = Object.values(drafts).filter((d) => d.isNew);
+  // also what was typed for an entry that is gone (deleted in another window): it must stay in reach
+  const newOnes = Object.values(drafts).filter((d) => d.isNew || (entries && isDirty(d) && !entries.some((e) => e.id === d.id)));
   const found = useMemo(() => searchEntries(entries ?? [], query), [entries, query]);
   const ids = useMemo(() => [...newOnes.map((d) => d.id), ...found.map((e) => e.id)], [newOnes, found]);
 

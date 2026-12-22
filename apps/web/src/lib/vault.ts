@@ -112,8 +112,10 @@ export interface Clip {
   /** What was copied, never the value itself. */
   label: string;
   until: number;
-  /** `pending`: the time is up, but the browser did not let the page clear it. */
-  state: "counting" | "pending";
+  /** `cleared`: said for a moment, only after `away`. `pending`: the time is up, but the browser did not let the page clear it. */
+  state: "counting" | "pending" | "cleared";
+  /** Another program was in front since: something else may have been copied there. */
+  away?: boolean;
 }
 
 export interface Generated {
@@ -235,6 +237,26 @@ export function changesOf(d: Draft): Partial<EntryValues> {
   if (!sameFields(d.values.fields, d.base.fields)) out.fields = d.values.fields;
   return out;
 }
+/** After a conflict: what I changed in my fields goes on top of what is there now, field by field. A field the other side added stays. */
+export function mergeFields(base: EntryField[], mine: EntryField[], theirs: EntryField[]): EntryField[] {
+  const by = (list: EntryField[], id: string) => list.find((f) => f.id === id);
+  const out: EntryField[] = [];
+  for (const t of theirs) {
+    const [b, m] = [by(base, t.id), by(mine, t.id)];
+    if (!m) {
+      if (!b || !sameFields([b], [t])) out.push(t); // new there, or changed there: my removing it was about the old one
+      continue;
+    }
+    out.push({ id: t.id, name: m.name !== b?.name ? m.name : t.name, hidden: m.hidden !== b?.hidden ? m.hidden : t.hidden, value: m.value !== b?.value ? m.value : t.value });
+  }
+  for (const m of mine) {
+    if (by(theirs, m.id)) continue;
+    const b = by(base, m.id);
+    if (m.value !== null && (!b || !sameFields([b], [m]))) out.push(m); // new here, or changed here and removed there
+  }
+  return out;
+}
+const sameChanges = (a: Draft, b: Draft) => JSON.stringify(changesOf(a)) === JSON.stringify(changesOf(b));
 export const isDirty = (d: Draft) => Object.keys(changesOf(d)).length > 0;
 
 const newId = () => crypto.randomUUID();
@@ -251,6 +273,7 @@ export class VaultStore {
   private changing = false;
   /** Another window saved: the list is read again at the next key or click, not by itself. */
   private stale = false;
+  private ticked = 0;
   private listeners = new Set<() => void>();
   constructor(private deps: VaultDeps) {}
 
@@ -359,7 +382,12 @@ export class VaultStore {
     const drafts = Object.fromEntries(
       Object.entries(this.typedDrafts()).map(([id, d]) => [
         id,
-        { ...d, theirs: null, ...(d.state === "saving" || d.state === "conflict" ? { state: "failed" as const, error: "The vault was locked before this was confirmed. Save again: nothing is saved twice." } : {}) },
+        {
+          ...d,
+          // the notes were only fetched for editing: not typed, so not kept
+          ...(!d.isNew && d.values.notes !== null && d.values.notes === d.base.notes ? { base: { ...d.base, notes: null }, values: { ...d.values, notes: null } } : {}),
+          theirs: null, ...(d.state === "saving" || d.state === "conflict" ? { state: "failed" as const, error: "The vault was locked before this was confirmed. Save again: nothing is saved twice." } : {}),
+        },
       ]),
     );
     this.set({
@@ -370,11 +398,17 @@ export class VaultStore {
     if (tell && was) this.deps.announce("locked");
   }
 
-  /** Is the time up? Called every second, and when the page comes back to the front. */
-  tick() {
+  /** Is the time up? Called every second, and when the page comes back to the front. True after a gap: the computer slept. */
+  tick(): boolean {
+    const now = this.deps.now();
+    const slept = this.ticked > 0 && now - this.ticked > 3_000;
+    this.ticked = now;
+    if (slept) this.hide(); // the server may have locked meanwhile: first off the screen, then ask
     if (this.snap.open && this.deps.now() >= this.snap.deadline) this.lockHere(false);
     const clip = this.snap.clip;
-    if (clip?.state === "counting" && this.deps.now() >= clip.until) void this.clearClipboard();
+    if (clip?.state === "counting" && now >= clip.until) void this.clearClipboard();
+    if (clip?.state === "cleared" && now >= clip.until) this.set({ clip: null });
+    return slept;
   }
 
   /** A key or a click. */
@@ -432,7 +466,10 @@ export class VaultStore {
       const detail = await this.call<EntryDetail>("POST", "/entries/read", { id });
       if (epoch === this.epoch && mine === this.reading && this.snap.selected === id) this.take(detail);
     } catch (e) {
-      if (e instanceof VaultError && e.status === 404 && epoch === this.epoch) await this.loadEntries(); // gone in another window
+      if (e instanceof VaultError && e.status === 404 && epoch === this.epoch) {
+        await this.loadEntries(); // gone in another window
+        if (this.snap.drafts[id]) return; // what was typed stays on the screen, and saving says what happened
+      }
       throw e;
     }
   }
@@ -442,7 +479,7 @@ export class VaultStore {
     this.set({
       entries: detail.deleted_at ? rest : [...rest, summary],
       detail: this.snap.selected === detail.id ? (detail.deleted_at ? null : detail) : this.snap.detail,
-      ...(detail.deleted_at && this.snap.selected === detail.id ? { selected: null, shown: null } : {}),
+      ...(detail.deleted_at && this.snap.selected === detail.id && !this.snap.drafts[detail.id] ? { selected: null, shown: null } : {}),
     });
   }
 
@@ -457,9 +494,11 @@ export class VaultStore {
     if (epoch === this.epoch && mine === this.revealing && this.snap.selected === id) this.set({ shown: { id, what, value, ...(revision === undefined ? {} : { revision }) } });
   }
   /** The same for a value that was typed here (both versions after a 409): still only one at a time. */
-  showTyped(id: string, what: "secret" | "notes") {
+  showTyped(id: string, what: "secret" | "notes" | `field:${string}`) {
     this.revealing++;
-    this.set({ shown: { id, what: `mine:${what}`, value: this.snap.drafts[id]?.values[what] ?? "" } });
+    const v = this.snap.drafts[id]?.values;
+    const value = what === "secret" || what === "notes" ? v?.[what] : v?.fields.find((f) => `field:${f.id}` === what)?.value;
+    this.set({ shown: { id, what: `mine:${what}`, value: value ?? "" } });
   }
   hide() {
     this.revealing++;
@@ -487,19 +526,28 @@ export class VaultStore {
     this.copying++;
     if (this.snap.clip) this.set({ clip: null });
   }
-  async clearClipboard(): Promise<void> {
+  /** "Do not clear": the person has copied something else, in a program this page knows nothing about. */
+  keepClipboard() {
+    this.clipReplaced();
+  }
+  /** Another program is in front now. */
+  wentAway() {
+    if (this.snap.clip && !this.snap.clip.away) this.set({ clip: { ...this.snap.clip, away: true } });
+  }
+  async clearClipboard(asked = false): Promise<void> {
     const clip = this.snap.clip;
-    if (!clip) return;
+    if (!clip || clip.state === "cleared") return;
     if (this.deps.hasFocus()) {
       try {
         await this.deps.writeClipboard("");
-        if (this.snap.clip?.until === clip.until) this.set({ clip: null });
+        const now = this.snap.clip;
+        if (now?.until === clip.until) this.set({ clip: now.away && !asked ? { label: "", until: this.deps.now() + 10_000, state: "cleared" } : null });
         return;
       } catch {
         /* the browser wants focus or a click first */
       }
     }
-    if (this.snap.clip?.until === clip.until) this.set({ clip: { ...clip, state: "pending" } });
+    if (this.snap.clip?.until === clip.until) this.set({ clip: { ...this.snap.clip, state: "pending" } });
   }
 
   // ---- editing
@@ -562,7 +610,7 @@ export class VaultStore {
     try {
       const body = d.isNew ? { id, kind: d.kind, ...d.values } : { id, base_revision: d.revision, ...changesOf(d) };
       const detail = await this.call<EntryDetail>("POST", d.isNew ? "/entries/create" : "/entries/update", body);
-      this.dropSaved(id, d.values);
+      this.dropSaved(d);
       if (epoch === this.epoch) this.take(detail);
       return true;
     } catch (e) {
@@ -571,14 +619,31 @@ export class VaultStore {
       const conflict = e instanceof VaultError && e.status === 409; // also a new entry whose first save got through without an answer
       const theirs = conflict ? await this.call<EntryDetail>("POST", "/entries/read", { id }).catch(() => null) : null;
       if (epoch !== this.epoch) throw new VaultLocked();
+      if (e instanceof VaultError && e.status === 404 && !now.isNew) {
+        this.asNew(now);
+        return false;
+      }
       this.put({ ...now, isNew: now.isNew && !theirs, state: theirs ? "conflict" : "failed", error: e instanceof Error ? e.message : String(e), theirs });
       return false;
     }
   }
+  /** The entry is not in the vault any more (deleted for good, or an older version was opened): what was typed can become a new one. */
+  private asNew(d: Draft) {
+    const id = newId();
+    const { [d.id]: _gone, ...drafts } = this.snap.drafts;
+    const v = d.values;
+    const values = { ...v, secret: v.secret ?? "", notes: v.notes ?? "", fields: v.fields.map((f) => ({ ...f, value: f.value ?? "" })) };
+    const error = "This entry is not in the vault any more: it was deleted for good, or an older version was opened. Save again to keep what is here as a new entry. Its old hidden values are not in it.";
+    this.set({
+      drafts: { ...drafts, [id]: { ...d, id, isNew: true, revision: 0, base: blank(), values, state: "failed", error, theirs: null } },
+      entries: this.snap.entries?.filter((e) => e.id !== d.id) ?? null,
+      ...(this.snap.selected === d.id ? { selected: id, detail: null, shown: null } : {}),
+    });
+  }
   /** Without touching the selection: a saved new entry stays the selected one. */
-  private dropSaved(id: string, saved: EntryValues) {
-    if (this.snap.drafts[id]?.values !== saved) return; // locked, unlocked and typed on while the save was running
-    const { [id]: _gone, ...drafts } = this.snap.drafts;
+  private dropSaved(saved: Draft) {
+    const { [saved.id]: now, ...drafts } = this.snap.drafts;
+    if (!now || !sameChanges(now, saved)) return; // locked, unlocked and typed on while the save was running
     this.set({ drafts });
   }
   /** After a 409: put my changes on top of what is there now. */
@@ -588,7 +653,8 @@ export class VaultStore {
     let theirs = d.theirs;
     if (theirs.deleted_at) theirs = await this.call<EntryDetail>("POST", "/entries/restore", { id });
     // the changes are still measured against what I started from, so what the other window changed elsewhere stays
-    this.put({ ...d, revision: theirs.revision, state: "editing", theirs: null });
+    const fields = mergeFields(d.base.fields, d.values.fields, theirs.fields);
+    this.put({ ...d, base: { ...d.base, fields: theirs.fields }, values: { ...d.values, fields }, revision: theirs.revision, state: "editing", theirs: null });
     return this.save(id);
   }
   keepTheirs(id: string) {
@@ -729,8 +795,9 @@ export function runVault(): () => void {
     void vault.refreshStatus().catch(() => undefined);
   };
   const second = () => {
-    vault.tick();
+    const slept = vault.tick();
     const s = vault.get();
+    if (slept && s.open) return poll();
     if (!s.open || document.hidden) return;
     // more often near the end, because another window may have been used meanwhile, and while a copy is on its way
     const sync = s.status?.sync?.state;
@@ -747,9 +814,11 @@ export function runVault(): () => void {
     if (e.type !== "focus") vault.used();
     if (vault.get().clip?.state === "pending") void vault.clearClipboard();
   };
+  const onAway = () => vault.wentAway();
   const onOtherCopy = () => vault.clipReplaced();
   const onHide = () => {
-    if (vault.get().clip) void navigator.clipboard?.writeText("").catch(() => undefined); // may come too late: nothing more can be done
+    const clip = vault.get().clip;
+    if (clip && clip.state !== "cleared") void navigator.clipboard?.writeText("").catch(() => undefined); // may come too late: nothing more can be done
     vault.close();
   };
   const onLeave = (e: BeforeUnloadEvent) => {
@@ -761,6 +830,7 @@ export function runVault(): () => void {
   document.addEventListener("copy", onOtherCopy);
   document.addEventListener("cut", onOtherCopy);
   window.addEventListener("focus", onFront);
+  window.addEventListener("blur", onAway);
   const uses = ["focus", "pointerdown", "keydown"] as const;
   uses.forEach((u) => window.addEventListener(u, onUse, true));
   window.addEventListener("pagehide", onHide);
@@ -772,6 +842,7 @@ export function runVault(): () => void {
     document.removeEventListener("copy", onOtherCopy);
     document.removeEventListener("cut", onOtherCopy);
     window.removeEventListener("focus", onFront);
+    window.removeEventListener("blur", onAway);
     uses.forEach((u) => window.removeEventListener(u, onUse, true));
     window.removeEventListener("pagehide", onHide);
     window.removeEventListener("beforeunload", onLeave);
