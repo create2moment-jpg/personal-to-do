@@ -300,3 +300,25 @@ test("B-052: the deleted-board screen stops waiting once the board is deleted fo
   await expect(page.getByRole("button", { name: "Restore this board" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /Restore as a new board/ })).toBeVisible();
 });
+
+test("B-052: Restore this board clicked twice answers once, and a restore with nothing to save does not claim a save", async ({ page, request }) => {
+  const id = await board(request, `Twice click ${Date.now().toString(36)}`, [sticky("a", "first")]);
+  await page.goto(`/#/boards/${id}`);
+  await expect(page.locator('[data-item="a"]')).toBeVisible();
+  await request.delete(`/api/boards/${id}`);
+  await expect(gone(page)).toBeVisible({ timeout: 15_000 });
+  const button = page.getByRole("button", { name: "Restore this board" });
+  await button.dblclick();
+  await expect(page.getByText("Board restored")).toHaveCount(1);
+  await expect(page.getByText("Your changes here are saved again.")).toHaveCount(0); // there was nothing to save
+});
+
+test("B-052: the Delete for good question does not promise pictures go too", async ({ page, request }) => {
+  const title = `Words ${Date.now().toString(36)}`;
+  const id = await board(request, title, [sticky("a", "x")]);
+  await request.delete(`/api/boards/${id}`);
+  await page.goto("/#/boards");
+  await page.getByTestId("board-trash").locator(".trash-row", { hasText: title }).getByRole("button", { name: /for good/ }).click();
+  await expect(page.getByRole("dialog")).toContainText("Its items go too.");
+  await expect(page.getByRole("dialog")).not.toContainText("pictures");
+});

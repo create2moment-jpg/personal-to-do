@@ -153,7 +153,7 @@ test("clean-up tools act on the selection or the whole pad, with undo", async ({
   await ta.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(0, 7));
   await tool("Format JSON");
   await expect(ta).toHaveValue('{\n  "x": 1\n}\nkeep  \nthis');
-  await page.getByRole("button", { name: "Undo" }).first().click();
+  await page.locator("[data-sonner-toast][data-front=true]").getByRole("button", { name: "Undo" }).click();
   await expect(ta).toHaveValue("{\"x\":1}\nkeep  \nthis");
   // invalid JSON: a clear message, the text is untouched
   await ta.fill("{not json");

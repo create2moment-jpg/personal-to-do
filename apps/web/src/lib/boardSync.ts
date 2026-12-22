@@ -588,6 +588,7 @@ export function tabId(): string {
 /** A duplicated browser tab copies sessionStorage: if a live page already holds this id, take a new one. */
 export async function claimTabId(alive: (tab: string) => Promise<boolean> = tabAlive): Promise<string> {
   const id = tabId();
+  if (held.has(id)) return id; // this page already owns it (back on a board after leaving one): its own lock is not another tab
   if (await alive(id)) {
     tabMemo = randomId();
     try {
