@@ -1,4 +1,4 @@
-import { AnimatePresence, motion } from "framer-motion";
+import { motion } from "framer-motion";
 import { Ellipsis, NotebookPen, PanelLeft, Plus, Search, Sun, Inbox } from "lucide-react";
 import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CommandMenu } from "./components/CommandMenu";
@@ -383,13 +383,13 @@ export function App() {
         <main className="main" id="main" tabIndex={-1}>
           {editingLayout && <LayoutEditBarHost />}
           {view === "today" && !editingLayout && <LeftoverDraftBar />}
-          <AnimatePresence mode="wait" initial={false}>
-            <motion.div key={view} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.14 }} style={{ height: "100%" }}>
-              <ErrorBoundary inline resetKey={`${view}/${arg ?? ""}`}>
-                <Suspense fallback={<div className="page faint">Loading…</div>}>{zoneKnown ? <Fragment key={getWorkspaceTimeZone()}>{page}</Fragment> : <div className="page faint">Loading…</div>}</Suspense>
-              </ErrorBoundary>
-            </motion.div>
-          </AnimatePresence>
+          {/* The new page fades in; the old one is not faded out first. Waiting for that (AnimatePresence "wait") could
+              leave the old page, or none, on screen when the address changed again before it was done. */}
+          <motion.div key={view} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.14 }} style={{ height: "100%" }}>
+            <ErrorBoundary inline resetKey={`${view}/${arg ?? ""}`}>
+              <Suspense fallback={<div className="page faint">Loading…</div>}>{zoneKnown ? <Fragment key={getWorkspaceTimeZone()}>{page}</Fragment> : <div className="page faint">Loading…</div>}</Suspense>
+            </ErrorBoundary>
+          </motion.div>
         </main>
         <RightRail view={view} />
         <ReminderRunner />
