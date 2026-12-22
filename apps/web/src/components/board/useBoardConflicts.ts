@@ -1,6 +1,7 @@
 import { toast } from "sonner";
 import { api } from "../../lib/api";
-import { type BoardItem, center, DEFAULT_SIZE, newId, snap } from "../../lib/board";
+import { type BoardItem, DEFAULT_SIZE, newId, snap } from "../../lib/board";
+import { arrowShape, holds } from "../../lib/boardArrows";
 import { addGone, addGoneInMemory, clearGone, loadGone, storedGone } from "../../lib/boardGone";
 import { conflictCopy, type ConflictPair } from "../../lib/boardSync";
 import type { WithSaving } from "./useBoardSaving";
@@ -19,15 +20,14 @@ export function useBoardConflicts(board: WithSaving) {
     const { mine, theirs } = p;
     if (mine.kind !== "connector") return [conflictCopy(mine, theirs, newId(), z)];
     const out: BoardItem[] = [];
-    const a = byId.get(theirs.from_id ?? "");
-    const b = byId.get(theirs.to_id ?? "");
+    const at = arrowShape(theirs, byId);
     const all = p.fields.length ? p.fields : ["text"];
-    if (all.includes("text") && mine.text.trim() && a && b) {
+    if (all.includes("text") && mine.text.trim() && at) {
       const [w, h] = DEFAULT_SIZE.text;
-      const mid = { x: (center(a).x + center(b).x) / 2, y: (center(a).y + center(b).y) / 2 };
+      const { mid } = at;
       out.push({ id: newId(), kind: "text", x: snap(mid.x - w / 2, true), y: snap(mid.y + 14, true), w, h, z, text: mine.text, color: null, style: {}, ref_type: null, ref_id: null, from_id: null, to_id: null });
     }
-    if ((all.includes("from_id") || all.includes("to_id")) && byId.has(mine.from_id ?? "") && byId.has(mine.to_id ?? "") && (mine.from_id !== theirs.from_id || mine.to_id !== theirs.to_id)) {
+    if ((all.includes("from_id") || all.includes("to_id")) && holds(mine, (id) => byId.has(id)) && (mine.from_id !== theirs.from_id || mine.to_id !== theirs.to_id)) {
       const { updated_at: _rev, ...rest } = mine;
       out.push({ ...rest, id: newId(), z: z + 0.5, text: "" });
     }
@@ -200,7 +200,7 @@ export function useBoardConflicts(board: WithSaving) {
         carried.set(mine.id, keep.map((k) => k.id));
         continue;
       }
-      const orphan = (mine.kind === "comment" && !!mine.to_id && !present.has(mine.to_id)) || (mine.kind === "connector" && !(present.has(mine.from_id ?? "") && present.has(mine.to_id ?? "")));
+      const orphan = (mine.kind === "comment" && !!mine.to_id && !present.has(mine.to_id)) || (mine.kind === "connector" && !holds(mine as BoardItem, (id) => present.has(id)));
       if (orphan) {
         // the item it hung on is gone too: what was typed becomes a note of its own, in the middle of the view
         if (!typed) {

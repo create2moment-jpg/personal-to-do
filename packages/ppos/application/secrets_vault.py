@@ -16,7 +16,7 @@ import secrets
 import threading
 import time
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field, replace
 from typing import Protocol
 
@@ -31,7 +31,7 @@ from ppos.domain import secrets_vault as v
 from ppos.domain.secret_generator import random_words
 from ppos.domain.vault_sync import VaultSyncError, check_for_sync, grade, merge
 from ppos.shared.clock import Clock, new_id
-from ppos.shared.errors import ConflictError, LockedError, ValidationError
+from ppos.shared.errors import ConflictError, LockedError, PposError, ValidationError
 
 FORGOTTEN = 3  # wrong attempts before the answer names the way out
 FREE_ATTEMPTS = 5  # then a growing wait between attempts
@@ -81,9 +81,8 @@ class WayBack(Protocol):
         self, doc: v.VaultDoc, passphrase: bytes
     ) -> tuple[v.VaultDoc, Callable[[], None] | None]: ...
     def after_unlock(self, doc: v.VaultDoc, passphrase: bytes) -> None: ...
-    def after_sync(
-        self, before: v.VaultDoc, now: v.VaultDoc, passphrase: bytes, *, on_purpose: bool
-    ) -> bool: ...
+    def lost_by(self, before: v.VaultDoc, now: v.VaultDoc, *, on_purpose: bool) -> str: ...
+    def set_aside(self) -> Callable[[], None]: ...
 
 
 @dataclass
@@ -139,9 +138,7 @@ class BroughtIn:
     grade: str  # of its passphrase (``domain/vault_sync.py``)
     both_changed: tuple[str, ...] = ()  # ids of entries that now show two versions of a value
     token: str | None = field(default=None, repr=False)  # when the passphrase is another one now
-    older: bool = False  # one of the two did not go on from the last common state
     known_there: bool = False  # the other place has a file with this passphrase already
-    way_back_lost: bool = False  # the recovery code of this computer does not count any more
 
 
 class SecretsVaultService:
@@ -173,6 +170,9 @@ class SecretsVaultService:
         self.on_file: Callable[[str, str, str | None], None] = lambda _digest, _grade, _from: None
         self.on_own_passphrase: Callable[[], None] = lambda: None  # the owner said yes to one
         self.needs_strong: Callable[[], bool] = lambda: False  # is the sync on?
+        # Something the owner has to know (``domain/vault_sync.py``), told right before it happens:
+        # a crash after it could not lose it then. Returns how to take it back.
+        self.on_news: Callable[[bool, str], Callable[[], None]] = lambda _older, _way: lambda: None
         self.way_back: WayBack | None = None
         self._timed_out = False  # locked by the clock, and not noted yet
         self._note = note  # "unlocked", "locked", "changed", "recovered"; must not raise
@@ -404,7 +404,10 @@ class SecretsVaultService:
             return self._epoch
 
     def suggest(self) -> str:
-        """Random words for the first passphrase, before there is a vault."""
+        """Random words without a session: for the first passphrase, or for the one that replaces a
+        forgotten one."""
+        if self._store.read_recovery() is not None:
+            return random_words().value
         if self._store.read() is not None or self._store.has_versions():
             raise ConflictError("there is a vault already")
         return random_words().value
@@ -599,10 +602,10 @@ class SecretsVaultService:
             both: tuple[str, ...] = ()
             older = False
             on_purpose = True  # they knew our state when they changed the way back in
+            merging, first = False, None
             if theirs.follows(doc):
                 new, keep = theirs, theirs_secret
                 older = blob == base  # ours was an older version that was opened or restored
-                digest = self._store.adopt(blob, digest)
             elif doc.follows(theirs):
                 self._remember(s, doc, digest)
                 return BroughtIn(digest, grade(secret), known_there=secret == theirs_secret)
@@ -616,6 +619,7 @@ class SecretsVaultService:
                     line = theirs if theirs.follows(before) else doc
                     keep = theirs_secret if line is theirs else secret
                     before, was, older = None, None, True
+                merging = True
                 merged = merge(doc, theirs, before, save_id(), self._clock.now())
                 new, both = merged.doc, merged.both_changed
                 equals = was is None and not older and secret == theirs_secret
@@ -626,21 +630,40 @@ class SecretsVaultService:
                     both = tuple(
                         e.id for e in new.entries if here.get(e.id, e.content) != e.content
                     )
-                try:
-                    digest = self._write(new, keep, digest, strong=True, before=first)
-                except ValidationError:
+            lost = self.way_back.lost_by(doc, new, on_purpose=on_purpose) if self.way_back else ""
+            undo: list[Callable[[], None]] = []
+
+            def tell_first() -> None:
+                if older or lost:
+                    undo.append(self.on_news(older, lost))
+                if lost == "way_back_aside" and self.way_back:
+                    undo.append(self.way_back.set_aside())
+                if first is not None:
+                    first()
+
+            try:
+                if merging:
+                    digest = self._write(new, keep, digest, strong=True, before=tell_first)
+                else:
+                    tell_first()
+                    digest = self._store.adopt(blob, digest)
+            except Exception as exc:
+                for step in reversed(undo):
+                    with suppress(PposError):
+                        step()
+                if merging and isinstance(exc, ValidationError):
                     raise VaultSyncError("too_large") from None
+                raise
             token = None
             if keep == secret:
                 self._remember(s, new, digest)
             else:  # as after a change of the passphrase: the other windows have to unlock again
                 browser = window.browser if window else ""
                 token = self._start(epoch, keep, new, digest, browser)
-            lost = self.way_back is not None and self.way_back.after_sync(
-                doc, new, keep, on_purpose=on_purpose
-            )
+            if self.way_back is not None and not lost:  # a new passphrase may come from there
+                self.way_back.after_unlock(new, keep)
         self._note("changed")
-        return BroughtIn(digest, grade(keep), both, token, older, keep == theirs_secret, lost)
+        return BroughtIn(digest, grade(keep), both, token, keep == theirs_secret)
 
     def _with_way_back(
         self, new: v.VaultDoc, keep: bytes, line: v.VaultDoc, ours: v.VaultDoc,

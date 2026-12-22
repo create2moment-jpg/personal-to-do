@@ -4,9 +4,11 @@ import { toast } from "sonner";
 import { api, ApiError } from "../../lib/api";
 import { apiFetch } from "../../lib/bind";
 import { type BoardItem, clampItem, clampPlace, clearFitCache, MAX_TEXT, refusedWhy } from "../../lib/board";
-import { checkHeldEdits, holdEdits, isHeld, onHeldReleased, takeHeldEdits } from "../../lib/boardHeld";
+import { holds, mendArrow } from "../../lib/boardArrows";
+import { leftBehind, readableGone, showBoard } from "../../lib/boardReadable";
+import { checkHeldEdits, heldText, holdEdits, isHeld, onHeldReleased, setUndoable, takeHeldEdits } from "../../lib/boardHeld";
 import { diffStep } from "../../lib/boardHistory";
-import { BoardSync, claimOutboxes, claimTabId, listOutboxes, releaseOutboxes, replayAll, saveOutbox, type SendError, tabId, takeLease } from "../../lib/boardSync";
+import { BoardSync, claimOutboxes, claimTabId, listOutboxes, type Outbox, releaseOutboxes, replayAll, saveOutbox, type SendError, tabId, takeLease } from "../../lib/boardSync";
 import { onUnlocked } from "../../lib/lock";
 import { onLockSignal } from "../../lib/lockSignal";
 import { registerUnsaved } from "../../lib/unsaved";
@@ -19,8 +21,10 @@ const activeSyncs = new Map<string, BoardSync>();
 
 /** A locked board was left with changes that are not saved yet: say so (a save that is just running gets a moment first). */
 function sayHeld(boardId: string, title: string, open: () => void) {
-  setTimeout(() => {
+  setTimeout(async () => {
+    const readable = await leftBehind(boardId).catch(() => false); // a closed tab's copy, which is part of it or waits as well
     if (!isHeld(boardId)) return;
+    readableGone(boardId); // one message for this board
     const id = `board-held-${boardId}`;
     const off = onHeldReleased((b) => {
       if (b !== boardId) return;
@@ -29,14 +33,73 @@ function sayHeld(boardId: string, title: string, open: () => void) {
     });
     toast(`Not saved yet: “${title}”`, {
       id,
-      description: "This board is locked, so your latest changes are kept only in this page. Open the board to save them. Closing or reloading this page would lose them.",
+      description: readable
+        ? "This board is locked, and your latest changes wait in this page. Text from a closed tab is also still readable in this browser. Open the board to save both. Closing or reloading this page would lose your latest changes."
+        : "This board is locked, so your latest changes are kept only in this page. Open the board to save them. Closing or reloading this page would lose them.",
       duration: Infinity,
       closeButton: false, // it stays until they are saved or discarded
       action: { label: "Open board", onClick: open },
-      cancel: { label: "Discard", onClick: () => void takeHeldEdits(boardId) },
+      cancel: { label: "Discard", onClick: () => void discardHeld(boardId, title, open) },
     });
   }, 1500);
 }
+
+const UNDO_MS = 20_000;
+/** What was discarded a moment ago and can still be brought back, per board. */
+const discards = new Map<string, { hide: () => void; end: () => void }>();
+/** "Discard": the edits are thrown away, with what they held (only while the lock is open: locked text is not shown) and Undo. */
+async function discardHeld(boardId: string, title: string, open: () => void) {
+  const left = takeHeldEdits(boardId);
+  if (!left) return;
+  releaseOutboxes(boardId, tabId(), left.adopted); // stored copies of closed tabs that are part of it, or they would come back
+  readableGone(boardId);
+  const id = `board-discarded-${boardId}`;
+  const n = left.box.up.length + left.box.del.length;
+  const text = heldText(left.box);
+  let shown: boolean | null = null;
+  const show = (visible: boolean) => {
+    if (shown === visible || discards.get(boardId) !== me) return;
+    shown = visible;
+    toast(`Discarded: ${n} unsaved change${n === 1 ? "" : "s"} to “${title}”`, {
+      id,
+      description: !text ? undefined : visible ? `The text was ${text.length > 600 ? `${text.slice(0, 600)}…` : text}` : "The text is not shown here, because the lock is closed. Undo and open the board to see it.",
+      duration: Infinity, // it ends with the Undo (below)
+      onDismiss: () => me.end(),
+      action: {
+        label: "Undo",
+        onClick: () => {
+          me.end();
+          holdEdits(boardId, { box: () => left.box, meta: left.meta, items: () => left.items, adopted: [], retry: () => undefined, stop: () => undefined });
+          sayHeld(boardId, title, open);
+        },
+      },
+    });
+  };
+  const isOpen = () => api.lockStatus().then((s) => s.unlocked, () => false);
+  const timer = setTimeout(() => me.end(), UNDO_MS);
+  // the lock can close by itself, or in another browser
+  const watch = setInterval(() => shown && void isOpen().then((o) => !o && me.hide()), 2000);
+  const me = {
+    /** The lock closed: the text goes, the Undo stays. */
+    hide: () => show(false),
+    end: () => {
+      if (discards.get(boardId) !== me) return;
+      clearTimeout(timer);
+      clearInterval(watch);
+      discards.delete(boardId);
+      setUndoable(boardId, false);
+      toast.dismiss(id);
+    },
+  };
+  discards.get(boardId)?.end();
+  discards.set(boardId, me);
+  setUndoable(boardId, true);
+  const visible = await isOpen();
+  if (shown === null) show(visible); // (else the lock closed meanwhile)
+}
+onLockSignal((s) => {
+  if (s.type === "lock-closed") for (const d of discards.values()) d.hide();
+});
 
 /** What to do when a board is locked, per board: set by the screen that shows it, or showed it last and may still be saving. */
 const lockHandlers = new Map<string, () => void>();
@@ -70,7 +133,7 @@ export function useBoardSaving(board: WithView) {
   const [loadError, setLoadError] = useState<string | null>(null);
   /** This browser tab's id and the outboxes of closed or crashed tabs this one has taken over (removed once the server has them). */
   const tabRef = useRef("");
-  const adopted = useRef<{ key: string; tab: string }[]>([]);
+  const adopted = useRef<{ key: string; tab: string; box?: Outbox | null }[]>([]);
   const announceRef = useRef<(r: ReturnType<typeof replayAll>) => void>(() => undefined);
   const announceReplay = (r: ReturnType<typeof replayAll>) => announceRef.current(r);
   const persistRef = useRef<() => void>(() => undefined);
@@ -85,6 +148,8 @@ export function useBoardSaving(board: WithView) {
   const goneCopy = useRef<BoardItem[]>([]);
   /** The lock closed and the items were cleared from this screen: the unsaved edits are in `pendingBox`, no longer in the sync. */
   const wiped = useRef(false);
+  /** Its unsaved edits were taken over or discarded after it closed: this screen has none any more. */
+  const handedOver = useRef(false);
   /** This screen was closed (its last saves may still be running). */
   const closed = useRef(false);
   const unsavedHere = () => !wiped.current && (syncRef.current.dirty || syncRef.current.sending.size > 0);
@@ -95,6 +160,7 @@ export function useBoardSaving(board: WithView) {
   };
   const load = useCallback(
     async (opts: { keepView?: boolean; restoring?: boolean } = {}): Promise<boolean> => {
+      discards.get(boardId)?.end(); // the board is on screen: an Undo for what was discarded before would come too late
       // this locked board was left with unsaved edits, which waited in memory: they belong to this screen again
       const left = takeHeldEdits(boardId);
       if (left) {
@@ -170,6 +236,7 @@ export function useBoardSaving(board: WithView) {
         releaseOutboxes(boardId, tabRef.current, adopted.current);
         adopted.current = [];
         saveOutbox(boardId, null);
+        readableGone(boardId);
       }
       const v = r.board.viewport;
       if (!opts.keepView && v && v.zoom) setVp({ x: v.x ?? 0, y: v.y ?? 0, zoom: v.zoom });
@@ -181,6 +248,7 @@ export function useBoardSaving(board: WithView) {
   useEffect(() => {
     load().catch((e: Error) => setLoadError(e.message));
   }, [load]);
+  useEffect(() => showBoard(boardId, () => load({ keepView: true })), [boardId, load]);
   // a replayed outbox of another tab stays reserved for this tab while it is being saved
   useEffect(() => {
     const t = setInterval(() => {
@@ -230,6 +298,7 @@ export function useBoardSaving(board: WithView) {
               saveOutbox(boardId, null);
               // the server has what the closed or crashed tabs left behind: their copies can go now
               releaseOutboxes(boardId, tabRef.current, adopted.current);
+              if (adopted.current.length) readableGone(boardId);
               adopted.current = [];
             }
             void qc.invalidateQueries({ queryKey: ["boards"] });
@@ -272,7 +341,7 @@ export function useBoardSaving(board: WithView) {
           const secret = lockedRef.current; // a locked board's edits are never stored: do not say that they are
           if (closed.current && secret) {
             /* left already: the page says that these edits wait (sayHeld) */
-          } else if (e.status === 401) toast.error("Board not saved", { description: `This browser is no longer signed in to Personal OS — your edits are kept here. ${secret ? "This board is locked, so they are only in this page: pair this browser again in another tab, and do not reload this one." : "Reload, or pair this browser again."}` });
+          } else if (e.status === 401) toast.error("Board not saved", { id: "board-save-failed", description: `This browser is no longer signed in to Personal OS — your edits are kept here. ${secret ? "This board is locked, so they are only in this page: pair this browser again in another tab, and do not reload this one." : "Reload, or pair this browser again."}` });
           else toast.error("Board not saved", { id: "board-save-failed", description: secret ? "This board is locked, so your edits are kept only in this page. They are sent again in a few seconds." : "Your edits are kept in this browser and sent again in a few seconds." });
           clearTimeout(retryTimer.current);
           retryTimer.current = setTimeout(() => flushRef.current(), 6000);
@@ -381,8 +450,10 @@ export function useBoardSaving(board: WithView) {
   metaRef.current = meta;
   useEffect(() => {
     closed.current = false;
+    handedOver.current = false;
     // a locked board: never in browser storage. The page keeps it until it is saved or the board is opened again.
     const keepInPage = () => {
+      if (handedOver.current) return; // a new lock signal must not offer discarded text again
       const aside = pendingBox.current;
       const live = unsavedHere(); // this screen's saves carry on after it closed: what is left is read when it is needed
       holdEdits(boardId, {
@@ -392,6 +463,8 @@ export function useBoardSaving(board: WithView) {
         adopted: adopted.current,
         retry: () => void (live && sync.settle()),
         stop: () => {
+          handedOver.current = closed.current;
+          pendingBox.current = null;
           clearTimeout(retryTimer.current);
           flushRef.current = () => undefined;
           sync.up = new Set();
@@ -407,6 +480,7 @@ export function useBoardSaving(board: WithView) {
       // not read its copy yet: it is taken over first.)
       if (!metaRef.current) pendingBox.current ??= listOutboxes(boardId).find((o) => o.tab === tabId())?.box ?? null;
       saveOutbox(boardId, null);
+      toast.dismiss("board-save-failed"); // "kept in this browser" is no longer true; the next try says what is
       if (closed.current) keepInPage();
       else setMeta((m) => (m ? { ...m, locked: true } : m));
     });
@@ -537,12 +611,17 @@ export function useBoardSaving(board: WithView) {
       });
       if (moved) toast("Moved back onto the board", { id: "board-far", description: `${moved === 1 ? "That item was" : `${moved} items were`} too far from the rest of the board, so ${moved === 1 ? "it was" : "they were"} placed at its edge.` });
       if (cut) toast.warning("Text shortened", { description: `Items can hold ${MAX_TEXT.toLocaleString()} characters; the rest was cut off.` });
+      // an arrow that is saved has a readable place for each loose end (one that is not touched stays as it is stored)
+      if (next.some((i) => i.kind === "connector" && prevById.get(i.id) !== i)) {
+        const byId = new Map(next.map((i) => [i.id, i]));
+        next = next.map((i) => (prevById.get(i.id) === i ? i : mendArrow(i, byId)));
+      }
       const nextIds = new Set(next.map((i) => i.id));
       for (const i of next) if (prevById.get(i.id) !== i) sync.up.add(i.id);
       for (const i of prev) if (!nextIds.has(i.id)) sync.del.add(i.id);
       // arrows whose ends are gone go too
       // and so do comments attached to an item that is gone
-      const filtered = next.filter((i) => (i.kind !== "connector" || (nextIds.has(i.from_id ?? "") && nextIds.has(i.to_id ?? ""))) && (i.kind !== "comment" || !i.to_id || nextIds.has(i.to_id)));
+      const filtered = next.filter((i) => (i.kind !== "connector" || holds(i, (id) => nextIds.has(id))) && (i.kind !== "comment" || !i.to_id || nextIds.has(i.to_id)));
       for (const i of next) if (!filtered.includes(i)) sync.del.add(i.id);
       if (opts.record !== false) history.current.record(diffStep(prev, filtered)); // only this editor's own changes can be undone
       itemsRef.current = filtered;

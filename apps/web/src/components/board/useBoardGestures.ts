@@ -1,5 +1,8 @@
-import { useEffect, useRef } from "react";
-import { type BoardItem, inside, isBox, isPinned, kanbanDrop, newId, place, simplifyStroke, snap, strokeToItem } from "../../lib/board";
+import { useEffect, useRef, useState } from "react";
+import { type BoardItem, type Box, bounds, inside, isBox, isPinned, kanbanDrop, newId, place, simplifyStroke, strokeToItem, visibleBox } from "../../lib/board";
+import { arrowShape, type End, isLoose, loosePoint, moveEnd, newArrow, type Point, type Side } from "../../lib/boardArrows";
+import { copyItems, withArrowsBetween } from "../../lib/boardCopy";
+import { type Guides, type Handle, resizeBox, snapMove } from "../../lib/boardGuides";
 import { geometryStep } from "../../lib/boardHistory";
 import { movePinch, type Pinch, startPinch, wheelZoom, zoomAround } from "../../lib/boardZoom";
 import type { WithEditing } from "./useBoardEditing";
@@ -10,12 +13,24 @@ function scrollsItself(from: Element, canvas: Element): boolean {
   return false;
 }
 
+/** Every loose end of an arrow lies in this frame: the arrow moves with it. */
+const looseIn = (c: BoardItem, f: BoardItem) => [loosePoint(c, "from"), loosePoint(c, "to")].every((p) => !p || (p.x >= f.x && p.x <= f.x + f.w && p.y >= f.y && p.y <= f.y + f.h));
+
 /** Pointer, wheel and double-click on the canvas. */
 export function useBoardGestures(board: WithEditing) {
   const {
     ui, items, setItems, tool, setTool, sel, setSel, editing, setEditing, setCellBoth, drag, setDrag, gridSnap, penColor, setSaveState, stage, space,
-    history, dragStart, itemsRef, votingRef, presentingRef, liveView, toWorld, zoomAt, sync, flush, commit, vote, topZ, add,
+    history, screen, dragStart, itemsRef, votingRef, presentingRef, liveView, toWorld, zoomAt, sync, flush, commit, vote, topZ, add, addLinked,
   } = board;
+  /** What is in line with the item that is being moved or resized. */
+  const [guides, setGuides] = useState<Guides | null>(null);
+  /** What can be seen besides the items that move: looked up once, when the drag begins. */
+  const othersNow = (moving: { has: (id: string) => boolean }): Box[] => {
+    const seen = visibleBox(liveView.current, screen.w, screen.h);
+    return itemsRef.current.filter((i) => isBox(i) && !moving.has(i.id) && i.x < seen.x + seen.w && i.x + i.w > seen.x && i.y < seen.y + seen.h && i.y + i.h > seen.y).map(({ x, y, w, h }) => ({ x, y, w, h }));
+  };
+  /** Ctrl (Cmd) while dragging: no snapping, for this once. */
+  const snapTo = (e: React.PointerEvent, others: Box[]) => ({ others, near: 6 / liveView.current.zoom, on: gridSnap && !e.ctrlKey && !e.metaKey });
   // ---- two fingers on a touch screen: pinch to zoom, move both to pan
   const touches = useRef(new Map<number, { x: number; y: number }>());
   const pinch = useRef<Pinch | null>(null);
@@ -28,15 +43,22 @@ export function useBoardGestures(board: WithEditing) {
   };
   /** Forget the drag that is running and put back what it had moved. */
   const cancelDrag = () => {
-    if (drag?.mode === "move" && drag.moved) setItems((cur) => cur.map((i) => (drag.origin.has(i.id) ? { ...i, ...drag.origin.get(i.id)! } : i)));
+    setGuides(null);
+    if (drag?.mode === "move" && drag.copies) setItems((cur) => cur.filter((i) => !drag.copies!.has(i.id)));
+    else if (drag?.mode === "move" && drag.moved) setItems((cur) => cur.map((i) => (drag.origin.has(i.id) ? { ...i, ...drag.origin.get(i.id)! } : i)));
     else if (drag?.mode === "resize") setItems((cur) => cur.map((i) => (i.id === drag.id ? { ...i, ...drag.box } : i)));
     dragStart.current = null;
     setDrag(null);
   };
+  /** The first finger, wherever it lands: the toolbars keep it from the board, but a second finger on an item is then a pinch, not a drag. */
+  const onPointerDownCapture = (e: React.PointerEvent) => {
+    if (e.pointerType !== "touch" || !e.isPrimary) return;
+    touches.current.clear(); // anything still noted was lifted unseen
+    touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  };
   /** A second finger went down: from here on it is a pinch. Returns true while one is running. */
   const touchDown = (e: React.PointerEvent) => {
     if (e.pointerType !== "touch") return false;
-    if (e.isPrimary) touches.current.clear(); // the first finger: anything still noted was lifted unseen
     touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (touches.current.size === 2) {
       cancelDrag();
@@ -52,6 +74,19 @@ export function useBoardGestures(board: WithEditing) {
   const touchUp = (e: React.PointerEvent) => {
     touches.current.delete(e.pointerId);
     if (touches.current.size < 2) pinch.current = null; // the finger that is left does nothing until it is lifted too
+  };
+  /** The item under the pointer that an arrow can end on (an arrow lying on top of it is not in the way). */
+  const targetAt = (e: React.PointerEvent, except: string | null) => {
+    for (const el of document.elementsFromPoint(e.clientX, e.clientY)) {
+      const id = el.closest<HTMLElement>("[data-item]")?.dataset.item;
+      if (id && id !== except && itemsRef.current.some((i) => i.id === id && isBox(i))) return id;
+    }
+    return null;
+  };
+  /** The end of an arrow that is not being moved, when it is on an item: the other end cannot go there too. */
+  const otherEnd = (id: string, end: End) => {
+    const c = itemsRef.current.find((i) => i.id === id);
+    return (end === "from" ? c?.to_id : c?.from_id) ?? null;
   };
   // ---- pointer handling
   const onPointerDown = (e: React.PointerEvent) => {
@@ -80,19 +115,29 @@ export function useBoardGestures(board: WithEditing) {
       setDrag({ mode: "pan", start: { x: e.clientX, y: e.clientY }, vp: { x: liveView.current.x, y: liveView.current.y } });
       return;
     }
+    const dot = (e.target as HTMLElement).closest<HTMLElement>("[data-dot]");
+    if (dot) {
+      setDrag({ mode: "link", from: dot.dataset.dotOf!, start: w, now: w, over: null, side: dot.dataset.dot as Side });
+      return;
+    }
+    const grip = (e.target as HTMLElement).closest<HTMLElement>("[data-end]");
+    if (grip) {
+      setDrag({ mode: "end", id: grip.dataset.endOf!, end: grip.dataset.end as End, start: w, now: w, over: null });
+      return;
+    }
     if (tool === "pen") {
       setDrag({ mode: "pen", points: [w] });
       return;
     }
     if (handle) {
       const it = items.find((i) => i.id === handle.dataset.resize)!;
-      setDrag({ mode: "resize", id: it.id, start: w, box: { w: it.w, h: it.h } });
+      setDrag({ mode: "resize", id: it.id, start: w, handle: (handle.dataset.side ?? "se") as Handle, keep: e.shiftKey !== (it.kind === "image"), box: { x: it.x, y: it.y, w: it.w, h: it.h }, others: othersNow(new Set([it.id])) });
       return;
     }
     if (itemEl) {
       const id = itemEl.dataset.item!;
       if (tool === "connector") {
-        setDrag({ mode: "link", from: id, now: w });
+        setDrag({ mode: "link", from: targetAt(e, null) ?? id, start: w, now: w, over: null });
         return;
       }
       let next = sel;
@@ -106,14 +151,18 @@ export function useBoardGestures(board: WithEditing) {
       const moving = new Set(next);
       for (const id2 of next) {
         const f = items.find((i) => i.id === id2);
-        if (f?.kind === "frame") for (const i of items) if (i.kind !== "frame" && isBox(i) && inside(f, i)) moving.add(i.id);
+        if (f?.kind === "frame") for (const i of items) if (i.kind !== "frame" && (isBox(i) ? inside(f, i) : isLoose(i) && looseIn(i, f))) moving.add(i.id);
       }
       // pinned items stay where they are
-      const origin = new Map(items.filter((i) => moving.has(i.id) && isBox(i) && !isPinned(i)).map((i) => [i.id, { x: i.x, y: i.y }]));
-      setDrag({ mode: "move", start: w, origin, moved: false });
+      const origin = new Map(items.filter((i) => moving.has(i.id) && (isBox(i) || isLoose(i)) && !isPinned(i)).map((i) => [i.id, { x: i.x, y: i.y }]));
+      setDrag({ mode: "move", start: w, origin, moved: false, box: null, others: [] });
       return;
     }
     // empty canvas
+    if (tool === "connector") {
+      setDrag({ mode: "link", from: w, start: w, now: w, over: null });
+      return;
+    }
     if (tool === "sticky" || tool === "text" || tool === "shape" || tool === "frame" || tool === "table") {
       const make = () => {
         add(tool, w);
@@ -132,7 +181,9 @@ export function useBoardGestures(board: WithEditing) {
     if (!drag) return;
     const w = toWorld(e.clientX, e.clientY);
     if (drag.mode === "pan") liveView.move({ ...liveView.current, x: drag.vp.x + e.clientX - drag.start.x, y: drag.vp.y + e.clientY - drag.start.y });
-    else if (drag.mode === "marquee" || drag.mode === "link") setDrag({ ...drag, now: w });
+    else if (drag.mode === "marquee") setDrag({ ...drag, now: w });
+    else if (drag.mode === "link") setDrag({ ...drag, now: w, over: targetAt(e, typeof drag.from === "string" ? drag.from : null) });
+    else if (drag.mode === "end") setDrag({ ...drag, now: w, over: targetAt(e, otherEnd(drag.id, drag.end)) });
     else if (drag.mode === "pen") {
       const last = drag.points[drag.points.length - 1]!;
       if (Math.hypot(w.x - last.x, w.y - last.y) * liveView.current.zoom >= 2) setDrag({ mode: "pen", points: [...drag.points, w] });
@@ -141,13 +192,34 @@ export function useBoardGestures(board: WithEditing) {
       const dx = w.x - drag.start.x;
       const dy = w.y - drag.start.y;
       if (!drag.moved && Math.abs(dx) + Math.abs(dy) < 2 / liveView.current.zoom) return;
+      let d = drag;
       if (!drag.moved) {
         dragStart.current = itemsRef.current;
-        setDrag({ ...drag, moved: true });
+        const chosen = itemsRef.current.filter((i) => drag.origin.has(i.id));
+        if (e.altKey && chosen.length) {
+          // the copies move, the originals stay; nothing is stored before the drop
+          const made = copyItems(withArrowsBetween(chosen, itemsRef.current), itemsRef.current, 0, 0).items;
+          d = { ...drag, moved: true, copies: new Set(made.map((i) => i.id)), origin: new Map(made.map((i) => [i.id, { x: i.x, y: i.y }])), box: bounds(made), others: othersNow(new Set()) };
+          setItems((cur) => [...cur, ...made]);
+          setSel(d.copies!);
+        } else d = { ...drag, moved: true, box: bounds(chosen), others: othersNow(drag.origin) };
+        setDrag(d);
       }
-      setItems((cur) => cur.map((i) => (drag.origin.has(i.id) ? { ...i, x: snap(drag.origin.get(i.id)!.x + dx, gridSnap), y: snap(drag.origin.get(i.id)!.y + dy, gridSnap) } : i)));
+      if (d.mode !== "move" || !d.box) return;
+      // everything moves by the same distance, so what is moved together keeps its shape
+      const r = snapMove({ ...d.box, x: d.box.x + dx, y: d.box.y + dy }, snapTo(e, d.others));
+      const { origin } = d;
+      setItems((cur) =>
+        cur.map((i) => {
+          const o = origin.get(i.id);
+          return o ? { ...i, x: o.x + dx + r.dx, y: o.y + dy + r.dy } : i;
+        }),
+      );
+      setGuides(r.guides);
     } else if (drag.mode === "resize") {
-      setItems((cur) => cur.map((i) => (i.id === drag.id ? { ...i, w: Math.max(40, snap(drag.box.w + w.x - drag.start.x, gridSnap)), h: Math.max(30, snap(drag.box.h + w.y - drag.start.y, gridSnap)) } : i)));
+      const r = resizeBox(drag.box, drag.handle, w.x - drag.start.x, w.y - drag.start.y, snapTo(e, drag.others), drag.keep);
+      setItems((cur) => cur.map((i) => (i.id === drag.id ? { ...i, ...r.box } : i)));
+      setGuides(r.guides);
     }
   };
   const onPointerUp = (e: React.PointerEvent) => {
@@ -157,8 +229,16 @@ export function useBoardGestures(board: WithEditing) {
     if (tapped) return void tapped();
     const d = drag;
     setDrag(null);
+    setGuides(null);
     if (!d) return;
-    if (d.mode === "move" && d.moved) {
+    if (d.mode === "move" && d.copies) {
+      // the drop adds the copies where they are now: one step, with a kanban column making room
+      const all = itemsRef.current;
+      const snapped = kanbanDrop(all, d.origin);
+      dragStart.current = null;
+      itemsRef.current = all.filter((i) => !d.copies!.has(i.id));
+      commit(place(all, snapped));
+    } else if (d.mode === "move" && d.moved) {
       for (const id of d.origin.keys()) sync.up.add(id);
       setSaveState("dirty");
       // a card dropped in a kanban column snaps into its stack (part of the same undo step as the move)
@@ -168,7 +248,9 @@ export function useBoardGestures(board: WithEditing) {
       dragStart.current = null;
       flush();
     } else if (d.mode === "resize") {
-      history.current.record(geometryStep(itemsRef.current.map((i) => (i.id === d.id ? { ...i, w: d.box.w, h: d.box.h } : i)), itemsRef.current, new Set([d.id])));
+      const now = itemsRef.current.find((i) => i.id === d.id);
+      if (!now || (["x", "y", "w", "h"] as const).every((k) => now[k] === d.box[k])) return; // only clicked
+      history.current.record(geometryStep(itemsRef.current.map((i) => (i.id === d.id ? { ...i, ...d.box } : i)), itemsRef.current, new Set([d.id])));
       sync.up.add(d.id);
       setSaveState("dirty");
       flush();
@@ -177,7 +259,13 @@ export function useBoardGestures(board: WithEditing) {
       const y = Math.min(d.start.y, d.now.y);
       const box = { x, y, w: Math.abs(d.now.x - d.start.x), h: Math.abs(d.now.y - d.start.y) };
       if (box.w > 4 || box.h > 4) {
-        const hit = items.filter((i) => isBox(i) && i.x >= box.x && i.y >= box.y && i.x + i.w <= box.x + box.w && i.y + i.h <= box.y + box.h).map((i) => i.id);
+        const byId = new Map(items.map((i) => [i.id, i]));
+        const holdsPoint = (p: Point) => p.x >= box.x && p.y >= box.y && p.x <= box.x + box.w && p.y <= box.y + box.h;
+        const looseHit = (i: BoardItem) => {
+          const s = isLoose(i) ? arrowShape(i, byId) : null;
+          return !!s && holdsPoint(s.from) && holdsPoint(s.to);
+        };
+        const hit = items.filter((i) => looseHit(i) || (isBox(i) && i.x >= box.x && i.y >= box.y && i.x + i.w <= box.x + box.w && i.y + i.h <= box.y + box.h)).map((i) => i.id);
         setSel(new Set([...(d.additive ? sel : []), ...hit]));
       }
     } else if (d.mode === "pen") {
@@ -186,13 +274,19 @@ export function useBoardGestures(board: WithEditing) {
       const item: BoardItem = { id: newId(), kind: "drawing", ...s, z: topZ(), color: penColor, style: { vw: s.w, vh: s.h, stroke: 3 }, ref_type: null, ref_id: null, from_id: null, to_id: null };
       commit([...items, item]);
     } else if (d.mode === "link") {
-      const el = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>("[data-item]");
-      const to = el?.dataset.item;
-      if (to && to !== d.from && items.find((i) => i.id === to)?.kind !== "connector") {
-        const c: BoardItem = { id: newId(), kind: "connector", x: 0, y: 0, w: 0, h: 0, z: topZ(), text: "", color: null, style: { end: "arrow" }, ref_type: null, ref_id: null, from_id: d.from, to_id: to };
-        commit([...items, c]);
-        setSel(new Set([c.id]));
-      }
+      const w = toWorld(e.clientX, e.clientY);
+      const far = Math.hypot(w.x - d.start.x, w.y - d.start.y) * liveView.current.zoom;
+      if (d.side && far < 5) return addLinked(d.from as string, d.side);
+      const to = targetAt(e, null);
+      if (to === d.from || (!to && far < 12)) return; // back on the item it came from, or hardly moved: nothing was meant
+      const c = newArrow(d.from, to ?? w, topZ());
+      commit([...itemsRef.current, c]);
+      setSel(new Set([c.id]));
+    } else if (d.mode === "end") {
+      const w = toWorld(e.clientX, e.clientY);
+      const c = itemsRef.current.find((i) => i.id === d.id);
+      const far = Math.hypot(w.x - d.start.x, w.y - d.start.y) * liveView.current.zoom;
+      if (c && far >= 3) commit(itemsRef.current.map((i) => (i === c ? moveEnd(c, d.end, targetAt(e, otherEnd(c.id, d.end)) ?? w) : i)));
     }
   };
   /** The system took the pointer away (a system gesture, a pen that came near): nothing was meant by it. */
@@ -233,12 +327,12 @@ export function useBoardGestures(board: WithEditing) {
     if (votingRef.current) return;
     // the stage captures the pointer while pressed, so the event can target the stage itself: look at what is under the pointer
     const under = (e.target === e.currentTarget ? document.elementFromPoint(e.clientX, e.clientY) : e.target) as HTMLElement | null;
-    const el = under?.closest<HTMLElement>("[data-item]") ?? null;
-    if (!el) {
+    const id = under?.closest<HTMLElement>("[data-resize]")?.dataset.resize ?? under?.closest<HTMLElement>("[data-item]")?.dataset.item;
+    if (!id) {
       add("sticky", toWorld(e.clientX, e.clientY));
       return;
     }
-    const it = items.find((i) => i.id === el.dataset.item);
+    const it = items.find((i) => i.id === id);
     if (!it) return;
     if (it.kind === "card") {
       if (it.ref_type === "task" && it.ref_id) ui.openTask(it.ref_id);
@@ -249,7 +343,7 @@ export function useBoardGestures(board: WithEditing) {
     } else setEditing(it.id);
   };
   return {
-    onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDoubleClick,
+    guides, onPointerDownCapture, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDoubleClick,
   };
 }
 export type WithGestures = WithEditing & ReturnType<typeof useBoardGestures>;

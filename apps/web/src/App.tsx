@@ -1,3 +1,4 @@
+import { TidyInbox } from "./components/tidy/TidyInbox";
 import { motion } from "framer-motion";
 import { Ellipsis, NotebookPen, PanelLeft, Plus, Search, Sun, Inbox } from "lucide-react";
 import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -402,6 +403,7 @@ export function App() {
         </main>
         <RightRail view={view} />
         <ReminderRunner />
+        <TidyInbox />
         <ScheduledWorkflowRunner />
         <UnlockDialog />
         <RecoveryNotice />

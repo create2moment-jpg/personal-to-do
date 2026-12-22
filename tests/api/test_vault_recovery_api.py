@@ -48,6 +48,8 @@ def test_from_set_up_to_a_reset_without_a_trace(
     asked = out.get("/recovery/questions").json()
     assert asked["questions"] == [q["question"] for q in WAY_BACK["questions"]]
     assert WAY_BACK["email"] not in json.dumps(asked) and not asked["from_elsewhere"]
+    words = out.post("/create", {"suggest": True})  # for the new passphrase; makes nothing
+    assert words.status_code == 200 and list(words.json()) == ["suggested"]
 
     typo = out.post("/recovery/reset", resetting(code[:-1]))
     assert (typo.status_code, typo.json()["error"]) == (422, "RecoveryCodeError")

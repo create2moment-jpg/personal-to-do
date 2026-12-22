@@ -312,23 +312,22 @@ class VaultRecovery:
         except (PposError, ValueError) as exc:
             log.warning("the recovery file could not be brought up to date: %s", type(exc).__name__)
 
-    def after_sync(
-        self, before: v.VaultDoc, now: v.VaultDoc, passphrase: bytes, *, on_purpose: bool
-    ) -> bool:
-        """The vault was brought together with the one of another computer. True: the code of this
-        computer does not count any more, which the owner has to know. ``on_purpose``: it was
-        turned off or renewed there, so the file here goes too: it would still give the
-        passphrase. Else (set up on both) it stays, better than nothing until the owner acts."""
+    def lost_by(self, before: v.VaultDoc, now: v.VaultDoc, *, on_purpose: bool) -> str:
+        """The vault is about to become ``now``, brought together with the one of another computer.
+        Not empty: the code of this computer will not count any more, which the owner has to know
+        (a word of ``domain/vault_sync.py``). ``on_purpose``: it was turned off or renewed there,
+        so the file here is set aside too: it would still give the passphrase. Else (set up on
+        both) it stays, better than nothing until the owner acts."""
         file = self._read_if_good()
         if file is None or not file.fits(before.recovery) or file.fits(now.recovery):
-            self.after_unlock(now, passphrase)
-            return False
-        if on_purpose:
-            try:
-                self._vault._store.remove_recovery()
-            except PposError as exc:
-                log.warning("an old recovery file was not removed: %s", type(exc).__name__)
-        return True
+            return ""
+        return "way_back_aside" if on_purpose else "way_back"
+
+    def set_aside(self) -> Callable[[], None]:
+        """Returns how to undo it."""
+        store = self._vault._store
+        name = store.set_recovery_aside()
+        return lambda: None if name is None else store.take_recovery_back(name)
 
     # ----------------------------------------------------------------------- the reset
     def reset(

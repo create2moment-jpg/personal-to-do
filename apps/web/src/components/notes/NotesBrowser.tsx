@@ -1,5 +1,6 @@
+import { openTidy } from "../../lib/noteTidy";
 import { useQueryClient } from "@tanstack/react-query";
-import { Archive, CheckSquare, ChevronLeft, FolderInput, PanelLeft, Plus, Search, Star, X } from "lucide-react";
+import { Archive, CheckSquare, ChevronLeft, FolderInput, PanelLeft, Plus, Search, Star, X, Inbox } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { errorText } from "../../lib/errors";
@@ -238,6 +239,11 @@ export function NotesBrowser({ activeId, split, onOpen, onCreate, tools, childre
               <Plus /> New
             </button>
           </div>
+          {place === "home:inbox" && (
+            <button className="btn sm tidy-open" onClick={openTidy}>
+              <Inbox /> Tidy the Inbox
+            </button>
+          )}
           <div className="search-input">
             <Search />
             <input className="input" aria-label="Filter notes" placeholder="Filter notes" value={text} onChange={(e) => setText(e.target.value)} />

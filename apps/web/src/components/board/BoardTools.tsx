@@ -38,7 +38,7 @@ export function BoardTools({ board }: { board: LoadedBoard }) {
       </div>
 
       <div className="b-zoom" onPointerDown={(e) => e.stopPropagation()}>
-        <label className="b-snap" title="Snap to a 10 px grid">
+        <label className="b-snap" title="Snap to other items and to a 10 px grid. Hold Ctrl (Cmd on a Mac) while dragging to place freely.">
           <input type="checkbox" checked={gridSnap} onChange={(e) => setGridSnap(e.target.checked)} /> Snap
         </label>
         <button className="btn icon sm ghost" aria-label="Zoom out" onClick={() => zoomAt(1 / 1.2)}>

@@ -489,7 +489,6 @@ export const api = {
     if (!res.ok) throw new ApiError(res.status, typeof data.detail === "string" ? data.detail : res.statusText);
     return data as { name: string; url: string };
   },
-  boardItemToTask: (id: string, itemId: string) => request<{ id: string; ref_id: string }>("POST", `/api/boards/${id}/items/${itemId}/to-task`),
   timeline: (day: string) => request<DayTimeline>("GET", `/api/days/${day}/timeline`),
   timebox: (id: string, day: string, start: string | null) => request<Task>("PUT", `/api/tasks/${id}/timebox`, { day, start }),
   proposeTimeboxes: (day: string) => request<TimeboxProposal>("POST", `/api/days/${day}/timebox/propose`),

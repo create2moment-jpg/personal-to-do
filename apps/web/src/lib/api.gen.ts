@@ -1837,6 +1837,8 @@ export interface TaskItemIn {
   id: string;
   base?: string | null;
   title?: string | null;
+  day?: string | null;
+  minutes?: number | null;
 }
 
 export type TaskKind = "initiative" | "epic" | "story" | "task";
@@ -1952,6 +1954,30 @@ export interface ThemesOut {
   shortened: number;
   themes: ThemeOut[];
   ungrouped: string[];
+}
+
+export interface TidyItemOut {
+  id: string;
+  title: string;
+  snippet: string;
+  locked: boolean;
+  tags: string[];
+  suggestion: TidySuggestionOut;
+}
+
+export interface TidyOut {
+  items: TidyItemOut[];
+  total: number;
+  model: boolean;
+}
+
+export interface TidySuggestionOut {
+  home: string | null;
+  project_id: string | null;
+  area_id: string | null;
+  label: string;
+  why: string[];
+  tags: string[];
 }
 
 export interface TimeboxApplyIn {

@@ -1,3 +1,4 @@
+import { openTidy } from "../../lib/noteTidy";
 import { saveInTurn, useGiveBack } from "../../lib/saveInTurn";
 import {
   
@@ -269,6 +270,15 @@ export function ReviewCard({ day, review, tasks }: { day: string; review: DailyR
           </label>
         ))}
       </div>
+      {new Date(`${day}T12:00:00`).getDay() === 5 && (
+        <p className="review-tidy faint">
+          Weekly tidy:{" "}
+          <button type="button" className="link-btn" onClick={openTidy}>
+            Tidy the Inbox
+          </button>
+          , a few minutes to give new notes a home.
+        </p>
+      )}
       <div style={{ display: "flex", gap: 8, marginTop: 16, alignItems: "center" }}>
         <button className="btn primary" onClick={() => save(true)}>
           <Sparkles /> Complete review

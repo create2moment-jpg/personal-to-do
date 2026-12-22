@@ -1,4 +1,5 @@
 /** Keyboard and screen-reader helpers for boards (no React). */
+import { arrowShape } from "./boardArrows";
 import { isBox, itemText, type BoardItem, type CardRef } from "./board";
 
 export type Dir = "left" | "right" | "up" | "down";
@@ -55,11 +56,7 @@ export function neighbour(items: BoardItem[], fromId: string, dir: Dir): BoardIt
 /** Everything a keyboard user can step through with Page Down / Page Up: boxes in reading order, then arrows, then comments. */
 export function stops(items: BoardItem[]): BoardItem[] {
   const byId = new Map(items.map((i) => [i.id, i]));
-  const mid = (c: BoardItem) => {
-    const a = byId.get(c.from_id ?? "");
-    const b = byId.get(c.to_id ?? "");
-    return a && b ? { x: (a.x + a.w / 2 + b.x + b.w / 2) / 2, y: (a.y + a.h / 2 + b.y + b.h / 2) / 2 } : { x: 0, y: 0 };
-  };
+  const mid = (c: BoardItem) => arrowShape(c, byId)?.mid ?? { x: 0, y: 0 };
   const links = items
     .filter((i) => i.kind === "connector")
     .sort((a, b) => mid(a).y - mid(b).y || mid(a).x - mid(b).x);
@@ -83,7 +80,7 @@ export function stopLabel(i: BoardItem, items: BoardItem[], refs: Record<string,
     const t = id ? byId.get(id) : undefined;
     return t ? itemLabel(t, refs).replace(/^[^:]+: ?/, "") || itemLabel(t, refs) : "nothing";
   };
-  if (i.kind === "connector") return `Arrow from ${name(i.from_id)} to ${name(i.to_id)}${i.text ? `: ${i.text}` : ""}`;
+  if (i.kind === "connector") return `Arrow from ${i.from_id ? name(i.from_id) : "a loose end"} to ${i.to_id ? name(i.to_id) : "a loose end"}${i.text ? `: ${i.text}` : ""}`;
   if (i.kind === "comment") return `Comment on ${name(i.to_id)}: ${i.text.replace(/\s+/g, " ").trim().slice(0, 80) || "empty"}`;
   return itemLabel(i, refs);
 }
