@@ -84,9 +84,14 @@ def _is_point(value: object) -> bool:
     )
 
 
-def check_arrow_style(item: BoardItem, before: Mapping[str, Any] | None = None) -> None:
-    """Refuse a wrong look for an arrow. Only for what a save sets or changes: what is stored
-    already must never keep a board from opening, and words this version does not know are kept."""
+def check_style(item: BoardItem, before: Mapping[str, Any] | None = None) -> None:
+    """Refuse a wrong group for an item, or a wrong look for an arrow. Only for what a save sets or
+    changes: what is stored already must never keep a board from opening, and words this version
+    does not know are kept."""
+    group = item.style.get("group")
+    is_new = group is not None and (before is None or before.get("group") != group)
+    if is_new and not (isinstance(group, str) and _ID.match(group)):
+        raise ValidationError("a group is named by 1–64 letters, digits, - or _")
     if item.kind != "connector":
         return
     for end, at in ((item.from_id, "fromAt"), (item.to_id, "toAt")):
@@ -189,7 +194,7 @@ class BoardItem:
         if self.kind == "image" and not IMAGE_NAME.match(self.text):
             raise ValidationError("an image refers to an uploaded file")
         if self.kind == "connector":
-            # an end without a place is refused when it is saved (check_arrow_style), not here: a
+            # an end without a place is refused when it is saved (check_style), not here: a
             # stored one must not keep the whole board from opening
             if self.from_id and self.from_id == self.to_id:
                 raise ValidationError("an arrow joins two different items")

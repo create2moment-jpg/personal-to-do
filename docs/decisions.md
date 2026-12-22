@@ -73,3 +73,4 @@ also get an ADR in `docs/adr/`.
 | 65 | 2026-12-22 | A move checks both notes' revisions and that no word is missing, and is refused as a whole otherwise | Merging with what changed meanwhile | Losing text is worse than trying again | Easy |
 | 66 | 2026-12-22 | Undo of a move is refused once one of the two notes was edited | Taking the text out of the edited note again | It could take newer words with it; the earlier texts are in History | Easy |
 | 67 | 2026-12-22 | A new note made from a locked one is locked, and its suggested title does not use the text | Suggesting the first line | Titles are not encrypted | Easy |
+| 68 | 2026-12-22 | Groups have one level: a group grouped with something else becomes one larger group | Groups inside groups | A click has one clear meaning; Ctrl (Cmd)+click picks a single item. Undo brings the smaller groups back | Medium: nested groups would need another way to store them |

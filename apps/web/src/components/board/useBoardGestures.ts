@@ -3,6 +3,7 @@ import { type BoardItem, type Box, bounds, inside, isBox, isPinned, kanbanDrop, 
 import { arrowShape, type End, isLoose, loosePoint, moveEnd, newArrow, type Point, type Side } from "../../lib/boardArrows";
 import { copyItems, withArrowsBetween } from "../../lib/boardCopy";
 import { type Guides, type Handle, resizeBox, snapMove } from "../../lib/boardGuides";
+import { withGroups } from "../../lib/boardGroups";
 import { geometryStep } from "../../lib/boardHistory";
 import { movePinch, type Pinch, startPinch, wheelZoom, zoomAround } from "../../lib/boardZoom";
 import type { WithEditing } from "./useBoardEditing";
@@ -143,9 +144,10 @@ export function useBoardGestures(board: WithEditing) {
       let next = sel;
       if (e.shiftKey) {
         next = new Set(sel);
-        if (next.has(id)) next.delete(id);
-        else next.add(id);
-      } else if (!sel.has(id)) next = new Set([id]);
+        for (const m of withGroups([id], items)) if (sel.has(id)) next.delete(m);
+          else next.add(m);
+      } else if (e.ctrlKey || e.metaKey) next = new Set([id]); // one item of a group
+      else if (!sel.has(id)) next = withGroups([id], items);
       setSel(next);
       // moving a frame carries what is inside it
       const moving = new Set(next);
@@ -266,7 +268,7 @@ export function useBoardGestures(board: WithEditing) {
           return !!s && holdsPoint(s.from) && holdsPoint(s.to);
         };
         const hit = items.filter((i) => looseHit(i) || (isBox(i) && i.x >= box.x && i.y >= box.y && i.x + i.w <= box.x + box.w && i.y + i.h <= box.y + box.h)).map((i) => i.id);
-        setSel(new Set([...(d.additive ? sel : []), ...hit]));
+        setSel(withGroups([...(d.additive ? sel : []), ...hit], items));
       }
     } else if (d.mode === "pen") {
       if (d.points.length < 2) return;

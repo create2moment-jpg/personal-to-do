@@ -6,13 +6,14 @@ import { cx } from "../../lib/util";
 import { GrowToFit } from "../boardFit";
 import { ArrowControls } from "./ArrowControls";
 import { TurnIntoButton } from "./outcome/TurnInto";
+import { GroupButtons } from "./GroupControls";
 import { useFollowView } from "./useLiveView";
 import type { LoadedBoard } from "./types";
 
 /** The toolbar above the selection. */
 export function SelectionToolbar({ board }: { board: LoadedBoard }) {
   const {
-    items, sel, editing, drag, voting, liveView, vp, update, removeSelection, addComment, arrange, connectSelected, mindLayout, addColumn, topZ, tableOp, toggleHeader, duplicate,
+    items, sel, editing, drag, voting, liveView, vp, update, removeSelection, addComment, arrange, connectSelected, groupSelected, ungroupSelected, mindLayout, addColumn, topZ, tableOp, toggleHeader, duplicate,
   } = board;
   const links = items.filter((i) => i.kind === "connector");
   const selected = items.filter((i) => sel.has(i.id));
@@ -133,6 +134,7 @@ export function SelectionToolbar({ board }: { board: LoadedBoard }) {
             </>
           )}
           <span className="b-sep" />
+          <GroupButtons items={items} sel={sel} onGroup={groupSelected} onUngroup={ungroupSelected} />
           <button
             className="btn icon sm ghost"
             aria-label={selected.every(isPinned) ? "Unpin" : "Pin in place"}

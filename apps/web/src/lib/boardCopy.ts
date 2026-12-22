@@ -1,5 +1,6 @@
 /** Copies of board items (duplicate, paste, Alt+drag), under new ids (no React). */
 import { type BoardItem, isBox, newId } from "./board";
+import { regroup } from "./boardGroups";
 import { freezeArrows } from "./boardArrows";
 
 /** The chosen items, and the arrows between them: they belong to the picture that is copied. */
@@ -16,5 +17,5 @@ export function copyItems(chosen: BoardItem[], all: BoardItem[], dx: number, dy:
   const boxes = src.filter(isBox).map((i) => ({ ...moved(i), z: i.kind === "frame" ? i.z : i.z + 0.5 }));
   const has = (id: string | null) => !id || ids.has(id);
   const links = src.filter((i) => i.kind === "connector" && has(i.from_id) && has(i.to_id)).map((i) => ({ ...moved(i), from_id: i.from_id && ids.get(i.from_id)!, to_id: i.to_id && ids.get(i.to_id)! }));
-  return { items: [...boxes, ...links], ids };
+  return { items: regroup([...boxes, ...links]), ids };
 }

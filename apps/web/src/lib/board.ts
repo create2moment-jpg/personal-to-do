@@ -12,7 +12,7 @@ export interface BoardItem {
   z: number;
   text: string;
   color: string | null;
-  style: { shape?: "rect" | "ellipse" | "diamond"; size?: "s" | "m" | "l"; end?: "arrow" | "none"; start?: "arrow" | "none"; route?: "straight" | "elbow" | "curved"; line?: "solid" | "dashed"; lineColor?: string; fromAt?: [number, number]; toAt?: [number, number]; vw?: number; vh?: number; stroke?: number; pinned?: boolean; votes?: number; resolved?: boolean; colWidths?: number[]; header?: boolean } & Record<string, unknown>;
+  style: { shape?: "rect" | "ellipse" | "diamond"; size?: "s" | "m" | "l"; end?: "arrow" | "none"; start?: "arrow" | "none"; route?: "straight" | "elbow" | "curved"; line?: "solid" | "dashed"; lineColor?: string; fromAt?: [number, number]; toAt?: [number, number]; vw?: number; vh?: number; stroke?: number; pinned?: boolean; group?: string; votes?: number; resolved?: boolean; colWidths?: number[]; header?: boolean } & Record<string, unknown>;
   ref_type: "task" | "note" | null;
   ref_id: string | null;
   from_id: string | null;

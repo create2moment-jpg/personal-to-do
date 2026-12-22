@@ -6,6 +6,12 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: groups on boards (B-057)
+
+- **Ctrl/Cmd+G** (or Group in the toolbar) puts the selected items into a group: a click selects all of it, and it is moved, copied and
+  deleted as one. **Ctrl/Cmd+click** picks one item of it; double-click still edits. **Ctrl/Cmd+Shift+G** takes it apart.
+- On a phone the whole selection toolbar can be reached, and the corners of the selected item are easier to catch with a finger.
+
 ### Added: moving and resizing by hand on boards (B-054)
 
 - **Handles on all sides and corners** of the selected item; a side is pulled anywhere along its edge. A corner of a picture keeps the
