@@ -1,7 +1,7 @@
 import { Command } from "cmdk";
 import { BookOpenText, CalendarPlus, FileText, Library, Keyboard, Monitor, Moon, NotebookPen, Phone, Plus, Repeat, Search, SquareCheck, Sun, LayoutDashboard, Zap, ListChecks, Lock, PanelLeft, PanelRight, Pin, SquarePen } from "lucide-react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { toast } from "sonner";
 import { type Action, commandHint, commandPhrases, parseCommand } from "../lib/commands";
 import { invalidateTasks } from "../lib/queries";
@@ -71,7 +71,7 @@ function MenuBody({ onClose }: { onClose: () => void }) {
   // Days and times are read by the same grammar as quick capture (on the server), not re-invented here.
   const phrases = commandPhrases(q);
   const phraseKey = phrases.join("\n");
-  const { data: parsed } = useQuery({
+  const { data: parsed, isFetching: parsing } = useQuery({
     queryKey: ["dates-parse", phraseKey],
     queryFn: async () => Object.fromEntries((await api.parseDates(phrases)).results.map((r, i) => [phrases[i]!, r])),
     enabled: phrases.length > 0,
@@ -85,6 +85,14 @@ function MenuBody({ onClose }: { onClose: () => void }) {
   const today = isoDay(); // "today" is the workspace's day
   const action = parseCommand(q, tasks, today, checklists, when);
   const hint = action ? null : commandHint(q, tasks, when, tasks.length >= TASK_CAP);
+  // The selected row. The command read from the text takes it, also when it only appears once the server has read a date.
+  const [selected, setSelected] = useState("");
+  useLayoutEffect(() => {
+    if (action) setSelected(`do ${q}`.trim());
+  }, [q, action?.label]);
+  // Enter pressed while a date is still being read would run whatever row happens to be first: wait instead.
+  const waiting = parsing && phrases.some((p) => parsed?.[p] === undefined);
+
   const doAction = async (a: Action) => {
     try {
       // Remember how the task looked, so every action offers a real Undo.
@@ -164,7 +172,7 @@ function MenuBody({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <Command label="Command menu" shouldFilter loop>
+    <Command label="Command menu" shouldFilter loop value={selected} onValueChange={setSelected} onKeyDown={(e) => e.key === "Enter" && waiting && e.preventDefault()}>
       <div style={{ position: "relative" }}>
         <Search className="cmdk-search-icon" />
         <Command.Input onValueChange={setQ} placeholder="Search, or do: done …, move … to tomorrow, due … fri, timebox … 2pm, note …, board …, call …" autoFocus />
