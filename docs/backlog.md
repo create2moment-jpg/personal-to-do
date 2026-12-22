@@ -129,15 +129,15 @@ with a reason).
 | B-063 | Boards: brainstorm timer; private "write first, reveal later" mode is not needed for one user | 2026-12-21 | idea | Boards |
 | B-064 | Boards: pen tools — highlighter, eraser, thickness, pen pressure | 2026-12-21 | planned | Boards |
 | B-065 | Notes: drag handle on each block to move it, "turn into" menu, and a small toolbar on selected text (bold, highlight, link, make a task) | 2026-12-21 | planned | Notes |
-| B-066 | Notes: list with a text preview, sorting, collapsible tag area (homes: B-073, saved views: B-074) | 2026-12-21 | planned | Notes |
+| B-066 | Notes: list with a text preview, sorting, collapsible tag area (homes: B-073, saved views: B-074) | 2026-12-21 | done (`apps/web/src/components/notes/NotesBrowser.tsx`, `NotesList.tsx`, `lib/virtual.ts`) | Notes |
 | B-067 | Notes: collapsible sections (fold under a heading, toggle block) | 2026-12-21 | planned | Notes |
 | B-068 | Notes: typed properties (status, date, person) and a table / board view of notes by property, like Notion databases | 2026-12-21 | idea | Notes |
 | B-069 | Voice notes recorded in the app and transcribed locally | 2026-12-21 | idea | Notes |
 | B-070 | Code: split `BoardsView.tsx` (about 2,500 lines: gestures, sync, toolbar and drawing in one component) into gesture, render and toolbar modules before the canvas work; no visible change | 2026-12-21 | planned | Boards |
 | B-071 | Scratchpad: plain-text tabs from any page, saved while typing, clean-up tools, turn into note / task / prompt | 2026-12-21 | done | Ctrl+` panel and `#/scratch` page: `routes/scratch.py`, `application/scratch.py`, `lib/scratchStore.ts`, `components/scratch/`; migration `scratch_pads` |
 | B-072 | Start the app at login (opt-in) so it is there after a restart | 2026-12-21 | declined: the owner does not want start-up tasks on the office PC; a first version was built, reviewed and removed (see commit 6e543f0) | |
-| B-073 | Notes: every note has one home (Inbox, Projects, Areas with sub-folders, Library, Archive); finishing a project archives its notes | 2026-12-21 | planned | [plan](plans/2027-foundations.md) |
-| B-074 | Notes: saved views (Inbox, This week, By person, Not opened in 6 months, own) | 2026-12-21 | planned | [plan](plans/2027-foundations.md) |
+| B-073 | Notes: every note has one home (Inbox, Projects, Areas with sub-folders, Library, Archive); archiving a project offers to archive its notes | 2026-12-21 | done (`domain/note_homes.py`, `application/note_homes.py`, `vault_homes.py`, migration `note_homes`; UI in `apps/web/src/components/notes/`; tests `test_note_homes.py`, `test_vault_homes.py`, `e2e/note-homes.spec.ts`) | [plan](plans/2027-foundations.md) |
+| B-074 | Notes: saved views (Inbox, This week, By person, Not opened in 6 months, own) | 2026-12-21 | done (`NoteFilter` in `domain/note_homes.py`, `components/notes/HomesRail.tsx`, `ViewDialog.tsx`; test `test_note_views.py`) | [plan](plans/2027-foundations.md) |
 | B-075 | Weekly tidy: suggested home and tags for Inbox notes, approved by the owner; works without AI | 2026-12-21 | planned | [plan](plans/2027-foundations.md) |
 | B-076 | Vault: passwords and keys in a separate age-encrypted file, own passphrase, generator, clipboard clearing, idle lock; never in AI, search, exports or logs | 2026-12-21 | planned | [plan](plans/2027-foundations.md) |
 | B-077 | Vault sync to a separate private Git repository (encrypted file only; refuses anything else), recovery sheet | 2026-12-21 | planned | [plan](plans/2027-foundations.md) |

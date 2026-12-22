@@ -28,8 +28,9 @@ Step-by-step instructions, the prompts and an export cheat sheet for each tool a
   checklists, OneNote / Evernote, meeting logs):** export from the tool, cut the export into
   chunks of 30-50 items and run the prompt for that kind of data with your local model. The README
   shows a copy-paste `curl` example and how to do it in a chat window.
-- **No AI needed:** Markdown notes (Obsidian, Notion pages) go in through *Notes -> Import*, and
-  calendars through *Meetings -> Import calendar* (`.ics`).
+- **No AI needed:** Markdown notes (Obsidian, Notion pages) go in through *Notes -> Import*
+  (the folders `Projects/<name>`, `Areas/<area>/<folder>`, `Library` or `Resources`, and `Archive`
+  become the notes' homes; every other folder goes to the Inbox), and calendars through *Meetings -> Import calendar* (`.ics`).
 
 ## What the format can hold
 

@@ -33,7 +33,7 @@ export function ImportReview({ file, report, onClose }: { file: File | null; rep
     setBusy(true);
     try {
       const r = await api.importNotes(file, { newer });
-      for (const k of ["notes", "note-titles", "note-graph", "note-connections", "note"]) void qc.invalidateQueries({ queryKey: [k] });
+      for (const k of ["notes", "note-titles", "note-graph", "note-connections", "note", "projects"]) void qc.invalidateQueries({ queryKey: [k] });
       toast.success(`Imported ${r.created.length} new, updated ${r.updated.length}${r.kept_local.length ? `, kept ${r.kept_local.length} edited here` : ""}`, {
         description: [r.errors.length ? `${r.errors.length} could not be read` : "", r.attachments_imported ? `${r.attachments_imported} picture${r.attachments_imported === 1 ? "" : "s"} imported` : ""].filter(Boolean).join(" · ") || undefined,
       });
@@ -46,6 +46,7 @@ export function ImportReview({ file, report, onClose }: { file: File | null; rep
   };
   const rows: [string, string[], string][] = [
     ["New notes", shown.created, "will be created"],
+    ["New places", shown.places, "made for the notes that live there"],
     ["Updated", shown.updated, "the file is newer than your note (history is kept)"],
     ["Kept as they are", shown.kept_local, "edited here after the file was exported"],
     ["Need a decision", shown.conflicts, "different on both sides and the file has no date"],

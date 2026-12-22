@@ -91,6 +91,8 @@ export interface ImportReport {
   /** Both sides differ and the file has no date to tell which is newer. */
   conflicts: string[];
   errors: string[];
+  /** Projects and areas that are made because notes in the vault live there. */
+  places: string[];
   attachments_skipped: number;
   attachments_imported: number;
   dry_run: boolean;

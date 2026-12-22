@@ -1,7 +1,7 @@
 """Markdown vault export / import, Obsidian-compatible (B-031).
 
-Export: a zip with one ``.md`` file per note in a folder per kind, YAML front
-matter (kind, tags, dates, id) and the body with ``[[links]]`` unescaped, so
+Export: a zip with one ``.md`` file per note in the folder of its home (``vault_homes``), YAML
+front matter (kind, tags, dates, id, home) and the body with ``[[links]]`` unescaped, so
 the zip opens as an Obsidian vault. Import: a vault zip or single ``.md``
 files; titles come from front matter or the file name, links resolve by title.
 Nothing is written to disk on import except pictures (stored like pasted ones); archives
@@ -24,10 +24,13 @@ from datetime import date, datetime, timedelta, timezone
 from urllib.parse import unquote
 
 from ppos.application.notes import NoteService
-from ppos.application.ports import NoteQuery
+from ppos.application.ports import NoteQuery, UnitOfWorkFactory
+from ppos.application.vault_homes import INBOX, HomeFinder, HomeFolders, wanted_home
 from ppos.domain.boards import MAX_IMAGE, image_ext
+from ppos.domain.note_homes import Placement
 from ppos.domain.notes import Note, NoteKind, inline_tags
 from ppos.domain.wikilinks import retarget_links, title_key
+from ppos.shared.clock import Clock
 from ppos.shared.errors import ValidationError
 from ppos.shared.text import decode_text
 
@@ -35,7 +38,7 @@ MAX_ARCHIVE = 50 * 1024 * 1024
 MAX_FILE = 2 * 1024 * 1024
 MAX_FILES = 5000
 MAX_PICTURES_TOTAL = 200 * 1024 * 1024
-FOLDERS = {
+FOLDERS = {  # the folder says the kind of a file that does not (and in exports made before homes)
     NoteKind.GENERAL: "Notes",
     NoteKind.JOURNAL: "Journal",
     NoteKind.MEETING: "Meetings",
@@ -112,7 +115,12 @@ def _front_blocks(front: str) -> list[tuple[str | None, list[str]]]:
     return blocks
 
 
-def to_markdown(n: Note, body: str | None = None, aliases: list[str] | None = None) -> str:
+def to_markdown(
+    n: Note,
+    body: str | None = None,
+    aliases: list[str] | None = None,
+    home: list[str] | None = None,
+) -> str:
     """One note as a vault file. Front matter the note itself carries (aliases, cssclasses, its
     own ``created:``…) is merged with ours into exactly one block, and the person's keys are kept
     verbatim: where we would have written a key they already use, ours is written as ``ppos_<key>``
@@ -139,6 +147,7 @@ def to_markdown(n: Note, body: str | None = None, aliases: list[str] | None = No
         f"{key('updated')}: {n.updated_at.isoformat()}",
     ]
     lines.append(f"ppos_id: {n.id}")
+    lines += home or []  # where it lives (ppos_home…)
     # which plain keys above are ours: on import only these are the note's own data; a `date:`
     # (or any other key) the person wrote themselves is theirs and stays in the note
     written = [
@@ -235,6 +244,7 @@ class ImportResult:
     errors: list[str] = field(default_factory=list)
     attachments_skipped: int = 0  # files that are neither notes nor pictures (not imported)
     attachments_imported: int = 0  # pictures stored for the notes that use them
+    places: list[str] = field(default_factory=list)  # projects and areas made for the notes
     dry_run: bool = False  # nothing was written: this is what an import would do
 
 
@@ -257,6 +267,7 @@ class _Entry:
     action: str = "create"  # create | update | skip | keep | conflict
     final_title: str = ""
     body_key: str = ""
+    home: Placement = INBOX
 
 
 def layout_of(body: str) -> tuple[bool, bool]:
@@ -310,8 +321,10 @@ def _same_note(current: Note, e: _Entry) -> bool:
 
 
 class VaultService:
-    def __init__(self, notes: NoteService) -> None:
+    def __init__(self, notes: NoteService, uow_factory: UnitOfWorkFactory, clock: Clock) -> None:
         self._notes = notes
+        self._uow = uow_factory
+        self._clock = clock
 
     def export_zip(self) -> bytes:
         return self.export_zip_counted()[0]
@@ -326,9 +339,11 @@ class VaultService:
         paths: dict[str, tuple[str, str]] = {}  # note id -> (path, file stem)
         # find() lists ties newest insert first: reversed + a stable sort = creation order.
         notes = sorted(reversed(notes), key=lambda x: x.created_at)
+        with self._uow.read() as uow:
+            folders = HomeFolders(uow, file_name)
+        homes = {n.id: folders.of(n) for n in notes}
         for n in notes:
-            folder = FOLDERS.get(n.kind, "Notes")
-            base = f"{folder}/{file_name(n.title)}"
+            base = f"{homes[n.id].folder}/{file_name(n.title)}"
             path, i = f"{base}.md", 2
             while path.casefold() in used:
                 path, i = f"{base} ({i}).md", i + 1
@@ -347,15 +362,15 @@ class VaultService:
                 body = retarget_links(plain_text(n.body), lambda t: stem_for.get(title_key(t)))
                 body = self._pictures_out(body, pictures)
                 aliases = [n.title] if stem != n.title else None
-                text = to_markdown(n, obsidian_body(body), aliases)
+                text = to_markdown(n, obsidian_body(body), aliases, homes[n.id].front)
                 z.writestr(path, with_layout(text, bom, crlf).encode("utf-8"))
             for name, data in pictures.items():
                 z.writestr(f"attachments/{name}", data)
             z.writestr(
                 "README.txt",
                 "Personal OS notes\n\nExported as an Obsidian-compatible vault: one Markdown file"
-                " per note, [[links]] by file name, metadata in front matter, pictures in"
-                " attachments/.\n"
+                " per note in the folder of its place (Inbox, Projects, Areas, Library, Archive),"
+                " [[links]] by file name, metadata in front matter, pictures in attachments/.\n"
                 + (
                     f"\n{locked} locked note(s) are not included: remove their lock to export"
                     " them.\n"
@@ -439,12 +454,17 @@ class VaultService:
             (_DUP_SUFFIX.sub("", title_key(n.title)), obsidian_body(n.body).strip())
             for n in existing
         }
+        finder = HomeFinder(self._uow, self._clock)
         for e in entries:
             try:
                 self._plan(e, result, by_id, taken, same, newer)
+                if e.action == "create":  # a note that is already here stays where its owner has it
+                    want = wanted_home(e.path.split("/")[:-1], e.meta, finder.names)
+                    e.home = finder.find(want, dry_run=dry_run)
             except Exception as exc:  # one bad file must not stop the import
                 result.errors.append(f"{e.path}: {exc}")
                 e.action = "skip-error"
+        result.places = finder.made
         self._retarget_paths(entries)
         stored = self._store_pictures(pictures, dry_run, result)
         if not dry_run:
@@ -755,7 +775,13 @@ class VaultService:
             self._notes.update(current.id, changes, force_snapshot=True)
             by_id[current.id] = self._notes.get(current.id)
             return
-        fields: dict[str, object] = {"kind": e.kind, "tags": e.tags}
+        fields: dict[str, object] = {
+            "kind": e.kind,
+            "tags": e.tags,
+            "home": e.home.home,
+            "project_id": e.home.project_id,
+            "area_id": e.home.area_id,
+        }
         if e.note_date and (
             e.kind != NoteKind.JOURNAL or self._notes.journal_for(e.note_date) is None
         ):

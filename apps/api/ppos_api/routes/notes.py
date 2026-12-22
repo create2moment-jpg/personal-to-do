@@ -102,6 +102,7 @@ async def import_vault(
         "kept_local": r.kept_local,
         "conflicts": r.conflicts,
         "errors": r.errors,
+        "places": r.places,
         "attachments_skipped": r.attachments_skipped,
         "attachments_imported": r.attachments_imported,
         "dry_run": r.dry_run,

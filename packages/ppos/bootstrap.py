@@ -300,7 +300,7 @@ def build_container(
         boards=boards,
         locks=locks,
         scratch=scratch,
-        vault=VaultService(notes),
+        vault=VaultService(notes, uow, clock),
         people=PeopleService(uow, clock, notes, workspace.tz),
         checklists=ChecklistService(uow, clock, tasks),
         habits=HabitService(uow, clock),
