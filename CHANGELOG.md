@@ -6,6 +6,19 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Changed: fast with years of data (B-081)
+
+- With 20,000 tasks and 5,000 notes the links panel of a note opens in about 15 ms instead of 450 ms (120 ms instead of
+  520 ms for a note titled with one everyday word), the roadmap in 40 ms instead of 105 ms, its totals in 30 ms instead of
+  105 ms, breadcrumbs in 30 ms instead of 80 ms, the People page in 70 ms instead of 700 ms, a person in 50 ms instead of
+  500 ms and the month calendar in 40 ms instead of 110 ms. The results are the same: `tests/integration/test_same_results.py`
+  compares them with the slow versions on random data.
+- Mentions of a note's title are looked up in the full-text index. Emoji newer than 2012 and a few letters are read
+  differently there, so notes that contain one are always checked as well: migration `0041_note_unusual_characters` adds a
+  small index of those notes.
+- Fixed with more than 5,000 tasks: the month calendar showed no finished tasks and too few due ones, "Give the default
+  estimate" and its count left tasks out, and a person's follow-ups were incomplete.
+
 ### Added: boards keep what you delete, and text always fits (B-051, B-052)
 
 - **Text on stickies and shapes is never cut off silently.** It shrinks from the chosen size (S/M/L) down to a readable

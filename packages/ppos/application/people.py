@@ -3,16 +3,15 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone, tzinfo
 from typing import Any
 
 from ppos.application.notes import NoteService
-from ppos.application.ports import NoteQuery, TaskQuery, UnitOfWork, UnitOfWorkFactory
+from ppos.application.ports import NoteQuery, NoteText, TaskText, UnitOfWork, UnitOfWorkFactory
 from ppos.domain.meetings import Attendance, Meeting, MeetingSeries, Person
 from ppos.domain.notes import Note, NoteKind
-from ppos.domain.tasks import TaskStatus
 from ppos.domain.wikilinks import parse_links, snippet, title_key
 from ppos.shared.clock import Clock
 from ppos.shared.errors import ConflictError, NotFoundError, ValidationError
@@ -43,12 +42,42 @@ class PersonDetail:
     notes: list[dict[str, Any]] = field(default_factory=list)
 
 
-def _mentions(text: str, name: str) -> bool:
+def _name_pattern(name: str) -> re.Pattern[str]:
     words = [re.escape(w) for w in name.split()]
-    return (
-        bool(words)
-        and re.search(r"(?<!\w)" + r"\s+".join(words) + r"(?!\w)", text, re.I) is not None
-    )
+    return re.compile(r"(?<!\w)" + r"\s+".join(words) + r"(?!\w)", re.I)
+
+
+_DOTS = {0x130: "i", 0x131: "i"}  # the Turkish i's match a plain one when case is ignored
+
+
+def _words(text: str) -> set[str]:
+    return set(re.findall(r"\w+", text.translate(_DOTS).casefold()))
+
+
+class _FollowUps:
+    """The open tasks that name a person."""
+
+    def __init__(self, tasks: list[TaskText]) -> None:
+        self._tasks = tasks
+        self._texts = [f"{t.title} {t.description}" for t in tasks]
+        self._by_word: dict[str, set[int]] | None = None
+
+    def index(self) -> None:
+        """Split the texts into words once, so that asking for every person does not search every
+        task again for each of them."""
+        self._by_word = {}
+        for i, text in enumerate(self._texts):
+            for word in _words(text):
+                self._by_word.setdefault(word, set()).add(i)
+
+    def naming(self, name: str) -> list[TaskText]:
+        if not name.split():
+            return []
+        maybe: Iterable[int] = range(len(self._tasks))
+        if self._by_word is not None and (words := _words(name)):
+            maybe = sorted(set.intersection(*(self._by_word.get(w, set()) for w in words)))
+        pattern = _name_pattern(name)
+        return [self._tasks[i] for i in maybe if pattern.search(self._texts[i])]
 
 
 def _minutes(m: Meeting) -> int:
@@ -82,7 +111,7 @@ class PeopleService:
         p: Person,
         meetings: list[Meeting],
         series: dict[str, MeetingSeries],
-        open_tasks: list[Any],
+        open_tasks: _FollowUps,
     ) -> PersonSummary:
         now = self._clock.now()
         mine = [m for m in meetings if p.id in m.people_ids and self._attended(m, series)]
@@ -97,24 +126,14 @@ class PeopleService:
             minutes_90d=sum(_minutes(m) for m in recent),
             last_met=max((m.start_at for m in past), default=None),
             next_meeting=upcoming[0].start_at if upcoming else None,
-            follow_ups=sum(
-                1 for t in open_tasks if _mentions(f"{t.title} {t.description}", p.name)
-            ),
+            follow_ups=len(open_tasks.naming(p.name)),
         )
-
-    def _open_tasks(self, uow: UnitOfWork) -> list[Any]:
-        statuses = (
-            TaskStatus.BACKLOG,
-            TaskStatus.PLANNED,
-            TaskStatus.IN_PROGRESS,
-            TaskStatus.BLOCKED,
-        )
-        return uow.tasks.find(TaskQuery(statuses=statuses, limit=5000))
 
     def all(self) -> list[PersonSummary]:
         with self._uow.read() as uow:
             meetings, series = self._window(uow)
-            open_tasks = self._open_tasks(uow)
+            open_tasks = _FollowUps(uow.tasks.open_texts())
+            open_tasks.index()
             out = [self._summary(uow, p, meetings, series, open_tasks) for p in uow.people.find()]
         far = datetime.min.replace(tzinfo=timezone.utc)
         out.sort(key=lambda s: s.last_met or s.next_meeting or far, reverse=True)
@@ -181,10 +200,10 @@ class PeopleService:
             if p is None:
                 raise NotFoundError("person", person_id)
             meetings, series = self._window(uow)
-            open_tasks = self._open_tasks(uow)
+            open_tasks = _FollowUps(uow.tasks.open_texts())
             summary = self._summary(uow, p, meetings, series, open_tasks)
             _, points = uow.people.profile(p.id)
-            notes = uow.notes.find(NoteQuery(limit=100_000))
+            notes = self._maybe_about(uow, p.name)
         now = self._clock.now()
         mine = sorted(
             (m for m in meetings if p.id in m.people_ids), key=lambda m: m.start_at, reverse=True
@@ -209,9 +228,8 @@ class PeopleService:
         ]
         follow = [
             {"id": t.id, "title": t.title, "status": t.status.value, "due_date": t.due_date}
-            for t in open_tasks
-            if _mentions(f"{t.title} {t.description}", p.name)
-        ][:30]
+            for t in open_tasks.naming(p.name)[:30]
+        ]
         return PersonDetail(
             summary,
             points,
@@ -225,10 +243,19 @@ class PeopleService:
         )
 
     @staticmethod
-    def _note_mentions(notes: list[Note], name: str) -> list[dict[str, Any]]:
+    def _maybe_about(uow: UnitOfWork, name: str) -> list[NoteText]:
+        """Every note that may be about this person: names them, links to them, or is theirs."""
         key = title_key(name)
-        words = [re.escape(w) for w in name.split()]
-        pattern = re.compile(r"(?<!\w)" + r"\s+".join(words) + r"(?!\w)", re.I)
+        found = {t.id: t for t in uow.notes.linking_texts(key)}
+        found |= {t.id: t for t in uow.notes.mention_candidates(name)}
+        own = [i for i, title, _k, _u in uow.notes.titles() if title_key(title) == key]
+        found |= {t.id: t for t in uow.notes.texts([i for i in own if i not in found])}
+        return list(found.values())
+
+    @staticmethod
+    def _note_mentions(notes: list[NoteText], name: str) -> list[dict[str, Any]]:
+        key = title_key(name)
+        pattern = _name_pattern(name)
         out = []
         for n in sorted(notes, key=lambda x: x.updated_at, reverse=True):
             linked = any(lk.key == key for lk in parse_links(n.body))
@@ -240,7 +267,7 @@ class PeopleService:
                         "title": n.title,
                         "linked": linked,
                         "snippet": snippet(n.body, m.start(), m.end()) if m else "",
-                        "updated_at": n.updated_at.isoformat(),
+                        "updated_at": n.updated_at,
                     }
                 )
             if len(out) >= 30:

@@ -144,7 +144,7 @@ with a reason).
 | B-078 | Vault: one-time codes (TOTP) and import from other password managers | 2026-12-21 | idea | [plan](plans/2027-foundations.md) |
 | B-079 | Stronger password hashing for the lock and encrypted backups; existing locks upgrade at the next unlock | 2026-12-21 | planned | [plan](plans/2027-foundations.md) |
 | B-080 | Backend: reads no longer take the database write lock (every request does today, so reads queue) | 2026-12-21 | done (`uow.read()` in `infrastructure/sqlite_repos.py`: deferred BEGIN plus `query_only`; about 100 read methods converted; test `tests/integration/test_read_unit_of_work.py`; timing script `scripts/bench_api.py`) | [plan](plans/2027-foundations.md) |
-| B-081 | Backend: fix slow calls on large data (links panel of a note 862 ms with 5,000 notes; roadmap totals and breadcrumbs 100-170 ms with 20,000 tasks) | 2026-12-21 | planned | [plan](plans/2027-foundations.md) |
+| B-081 | Backend: fix slow calls on large data (links panel of a note 862 ms with 5,000 notes; roadmap totals and breadcrumbs 100-170 ms with 20,000 tasks) | 2026-12-21 | done (`mention_candidates`, `roadmap_items`, `nested_rows` in `infrastructure/sqlite_repos.py`, `infrastructure/mention_sql.py`, migration `note_unusual_characters`; also People and the month calendar; test `test_same_results.py`) | [plan](plans/2027-foundations.md) |
 | B-082 | Speed test on a large synthetic data set in CI | 2026-12-21 | planned | [plan](plans/2027-foundations.md) |
 | B-083 | Generate the web app's types from the API schema | 2026-12-21 | planned | [plan](plans/2027-foundations.md) |
 | B-084 | Automatic encrypted backup to a second location, with a reminder when it is overdue | 2026-12-21 | planned | [plan](plans/2027-foundations.md) |
