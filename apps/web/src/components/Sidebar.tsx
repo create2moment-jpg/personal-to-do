@@ -1,8 +1,10 @@
 import { motion } from "framer-motion";
 import { isSubtask } from "../lib/types";
-import { FlaskConical, Pin, PinOff, Plus, Search, Zap } from "lucide-react";
+import { ArrowDown, ArrowUp, Eye, EyeOff, FlaskConical, Lock as LockIcon, Pin, PinOff, Plus, Search, Zap } from "lucide-react";
 import { SETTINGS_ITEM, type NavItem } from "../lib/nav";
-import { resolveNav, useNavPrefs } from "../lib/navPrefs";
+import { moveNavItem, resolveNav, toggleNavHidden, useNavPrefs } from "../lib/navPrefs";
+import { useEditing } from "../lib/layoutStore";
+import { CATALOG } from "../lib/layoutCatalog";
 import type { SidebarMode } from "../lib/theme";
 import { useState } from "react";
 import { type DropTarget, dropProps } from "../lib/drop";
@@ -27,7 +29,8 @@ interface SidebarProps {
 }
 
 export function Sidebar({ view, mode, hoverMode, pinned, onTogglePin, counts: showCounts }: SidebarProps) {
-  const [navPrefs] = useNavPrefs();
+  const [navPrefs, setNav] = useNavPrefs();
+  const editing = useEditing();
   const rail = mode === "icons";
   const [tip, setTip] = useState<{ label: string; top: number; left: number } | null>(null);
   const showTip = (label: string, el: HTMLElement) => {
@@ -44,6 +47,39 @@ export function Sidebar({ view, mode, hoverMode, pinned, onTogglePin, counts: sh
   const counts: Partial<Record<ViewId, number>> = {
     today: today.data?.tasks.filter((t) => !isSubtask(t) && t.status !== "done").length,
     backlog: backlog.data,
+  };
+
+  /** Edit layout: every tab, hidden ones dimmed, with show / hide and move up / down in place of the link. */
+  const editItem = (n: NavItem, first: boolean, last: boolean) => {
+    const Icon = n.icon;
+    const hidden = navPrefs.hidden.includes(n.id);
+    const pinned = CATALOG.pinnedTabs.includes(n.id);
+    return (
+      <div key={n.id} className={cx("nav-item nav-edit", hidden && "off")}>
+        <Icon />
+        <span className="label">{n.label}</span>
+        <span className="nav-edit-actions">
+          <button type="button" className="nav-edit-btn" aria-label={`Move ${n.label} up`} disabled={first} onClick={() => setNav(moveNavItem(navPrefs, n.id, -1))}>
+            <ArrowUp />
+          </button>
+          <button type="button" className="nav-edit-btn" aria-label={`Move ${n.label} down`} disabled={last} onClick={() => setNav(moveNavItem(navPrefs, n.id, 1))}>
+            <ArrowDown />
+          </button>
+          <button
+            type="button"
+            className="nav-edit-btn"
+            role="switch"
+            aria-checked={!hidden}
+            aria-label={`Show ${n.label} in the sidebar`}
+            disabled={pinned}
+            title={pinned ? `${n.label} always stays in the sidebar` : hidden ? "Hidden: click to show" : "Shown: click to hide"}
+            onClick={() => setNav(toggleNavHidden(navPrefs, n.id))}
+          >
+            {pinned ? <LockIcon /> : hidden ? <EyeOff /> : <Eye />}
+          </button>
+        </span>
+      </div>
+    );
   };
 
   const item = (n: NavItem) => {
@@ -96,10 +132,10 @@ export function Sidebar({ view, mode, hoverMode, pinned, onTogglePin, counts: sh
         <Kbd>{MOD}K</Kbd>
       </button>
 
-      {resolveNav(navPrefs).map((g) => (
+      {resolveNav(navPrefs, editing).map((g) => (
         <div key={g.label} className="nav-group">
           <div className="section-label">{g.label}</div>
-          {g.items.map(item)}
+          {g.items.map((n, i) => (editing ? editItem(n, i === 0, i === g.items.length - 1) : item(n)))}
         </div>
       ))}
 

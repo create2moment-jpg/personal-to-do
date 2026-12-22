@@ -2,6 +2,9 @@ import { clampZoom } from "./zoom";
 import { sanitizeAppearance } from "./theme";
 import { sanitizeNavPrefs } from "./navPrefs";
 import { parsePrefs } from "./weekPrefs";
+import { BALANCED } from "./layoutStandard";
+import { copyLayout, isStandardId, layoutFromLegacy, newLayoutId, normalizeLayout, uniqueName, type Layout } from "./layoutModel";
+import { getLayoutStore, LAYOUT_KEYS, loadLayoutViews } from "./layoutStore";
 import { loadMisc, MISC_KEYS, type MiscPrefs, serializeMisc } from "./miscPrefs";
 
 /** Export / import of this device's preferences (never any data). The file is checked field by field on the way in. */
@@ -31,6 +34,8 @@ export interface SettingsFile {
     gadgets?: unknown;
     reminders?: unknown;
     pinned?: boolean;
+    /** The own layouts (the ones that came with the app are in the code), which is active on this device, and the screen-size choices. */
+    layouts?: { own?: unknown[]; defaultId?: string; active?: string | null; sizes?: Record<string, string> };
     /** Today's Getting started card, the board minimap, the Notes second pane, the Prompt Book spread. */
     misc?: Partial<MiscPrefs>;
   };
@@ -54,17 +59,21 @@ const json = (k: string): unknown => {
 
 export function buildSettingsFile(now = new Date()): SettingsFile {
   const zoom = get(KEYS.zoom);
+  const views = loadLayoutViews();
+  const store = getLayoutStore();
   return {
     format: SETTINGS_FORMAT,
     version: 1,
     exportedAt: now.toISOString(),
     prefs: {
-      appearance: json(KEYS.appearance),
+      appearance: { ...(json(KEYS.appearance) as object | undefined), sidebar: views.sidebarMode, dock: views.dockMode },
       zoom: zoom === null ? undefined : clampZoom(zoom),
-      nav: json(KEYS.nav),
-      week: json(KEYS.week),
+      // the sidebar, gadgets, panel and Week sizes are read from the layout in force (the old keys no longer change)
+      nav: views.nav,
+      week: { ...(json(KEYS.week) as object | undefined), ...views.week },
       focus: get(KEYS.focus) === "1",
-      gadgets: json(KEYS.gadgets),
+      gadgets: views.gadgets,
+      layouts: { own: store.doc.own, defaultId: store.doc.defaultId, active: store.deviceActive, sizes: store.sizes },
       reminders: json(KEYS.reminders),
       pinned: get(KEYS.pinned) === "1",
       misc: loadMisc(),
@@ -134,6 +143,11 @@ export function parseSettingsFile(text: string): { ok: true; writes: Record<stri
     for (const k of Object.keys(MISC_KEYS) as (keyof typeof MISC_KEYS)[]) writes[MISC_KEYS[k]] = raw[k];
     sections.push("view options");
   }
+  const lay = layoutWrites(prefs, sections);
+  if (lay) {
+    Object.assign(writes, lay.writes);
+    sections.push(lay.label);
+  }
   if (typeof prefs.pinned === "boolean") writes[KEYS.pinned] = prefs.pinned ? "1" : "0";
   if (!sections.length && !Object.keys(writes).length) return { ok: false, error: "The settings file has nothing this app can use." };
   return { ok: true, writes, sections };
@@ -150,4 +164,66 @@ export function applySettingsWrites(writes: Record<string, string | null>): bool
   } catch {
     return false;
   }
+}
+
+const strs = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+
+/**
+ * Layouts in a settings file are added to the ones here (never replacing any). A file from before layouts existed (sidebar, gadgets,
+ * Week sizes) becomes one layout, "Imported settings". The result is written as the layouts cache; the next load merges it to the server.
+ */
+function layoutWrites(prefs: Record<string, unknown>, sections: string[]): { writes: Record<string, string | null>; label: string } | null {
+  const st = getLayoutStore();
+  if (st.problem) return null; // the stored layouts could not be read: never write over them
+  const own = [...st.doc.own];
+  const writes: Record<string, string | null> = {};
+  let active: string | null | undefined;
+  const lay = prefs.layouts;
+  if (isObj(lay) && Array.isArray(lay.own)) {
+    const taken = [...own.map((l) => l.name)];
+    const idMap = new Map<string, string>();
+    for (const raw of lay.own) {
+      const l = normalizeLayout(raw);
+      if (!l || isStandardId(l.id)) continue;
+      const same = own.find((o) => o.id === l.id);
+      if (same && JSON.stringify(same) === JSON.stringify(l)) {
+        idMap.set(l.id, l.id);
+        continue;
+      }
+      const id = same ? newLayoutId() : l.id;
+      idMap.set(l.id, id);
+      const name = uniqueName(l.name, taken);
+      taken.push(name);
+      own.push({ ...copyLayout(l, name, id, l.updatedAt || new Date().toISOString()), rev: l.rev || 1 });
+    }
+    if (typeof lay.active === "string") active = idMap.get(lay.active) ?? (lay.active === "balanced" || lay.active === "focus" || lay.active === "wide" ? lay.active : undefined);
+    if (isObj(lay.sizes)) {
+      const sizes: Record<string, string> = {};
+      for (const [k, v] of Object.entries(lay.sizes)) if (["small", "medium", "large"].includes(k) && typeof v === "string") sizes[k] = idMap.get(v) ?? v;
+      writes[LAYOUT_KEYS.sizes] = JSON.stringify(sizes);
+    }
+  } else if (["sidebar items", "week view", "gadgets"].some((s) => sections.includes(s))) {
+    const app = isObj(prefs.appearance) ? prefs.appearance : {};
+    const nav = isObj(prefs.nav) ? prefs.nav : {};
+    const gad = isObj(prefs.gadgets) ? prefs.gadgets : {};
+    const col: Record<string, boolean> = isObj(gad.collapsed) ? (Object.fromEntries(Object.entries(gad.collapsed).filter(([, v]) => typeof v === "boolean")) as Record<string, boolean>) : {};
+    const l: Layout = layoutFromLegacy(
+      {
+        nav: { order: strs(nav.order), hidden: strs(nav.hidden) },
+        gadgets: { order: strs(gad.order), hidden: strs(gad.hidden), collapsed: col },
+        sidebarMode: app.sidebar === "hover" || app.sidebar === "icons" ? app.sidebar : "always",
+        dockMode: app.dock === "hover" || app.dock === "hidden" ? app.dock : "shown",
+        week: isObj(prefs.week) ? (prefs.week as never) : {},
+      },
+      BALANCED,
+      uniqueName("Imported settings", own.map((o) => o.name)),
+      newLayoutId(),
+      new Date().toISOString(),
+    );
+    own.push(l);
+    active = l.id;
+  } else return null;
+  writes[LAYOUT_KEYS.cache] = JSON.stringify({ doc: { ...st.doc, own }, base: st.base, problem: null });
+  if (active) writes[LAYOUT_KEYS.active] = active;
+  return { writes, label: "layouts" };
 }

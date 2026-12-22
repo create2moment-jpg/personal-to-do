@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { AiSettings } from "../../components/AiSettings";
 import { BackupSettings } from "../../components/BackupSettings";
 import { DurationInput } from "../../components/DurationPicker";
+import { LayoutsPane } from "./LayoutsPane";
 import { GadgetSettings } from "../../components/GadgetSettings";
 import { LockSettings } from "../../components/Lock";
 import { Keys } from "../../components/primitives";
@@ -803,6 +804,7 @@ export const PANES: Record<CategoryId, () => JSX.Element> = {
   general: GeneralPane,
   appearance: AppearancePane,
   sidebar: SidebarPane,
+  layouts: LayoutsPane,
   today: TodayPane,
   week: WeekPane,
   tasks: TasksPane,

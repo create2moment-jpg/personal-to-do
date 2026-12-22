@@ -256,6 +256,8 @@ export interface WorkspaceSettings {
   default_estimate_minutes: number;
   /** The step of the card's − / + buttons. */
   estimate_step_minutes: number;
+  /** Screen layouts (see layoutModel); one JSON document kept with the workspace settings. */
+  layouts?: Record<string, unknown>;
   work_minutes: number;
   /** false until someone chose a time zone or the browser's was adopted on first run. */
   timezone_confirmed?: boolean;

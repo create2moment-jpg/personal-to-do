@@ -1,5 +1,7 @@
 import { CalendarDays, CalendarClock, Clock, Flame, ListTodo, Phone, Sparkles, Star, Timer, type LucideIcon } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
+import type { Layout } from "./layoutModel";
+import { getEffectiveLayout, subscribeLayout, updateActive } from "./layoutStore";
 import type { ViewId } from "./ui-store";
 
 export type GadgetId = "clock" | "agenda" | "calendar" | "upnext" | "priorities" | "habits" | "calls" | "focus" | "assistant";
@@ -18,7 +20,7 @@ export const GADGETS: Record<GadgetId, { label: string; icon: LucideIcon; hint: 
 
 export const DEFAULT_ORDER: GadgetId[] = ["clock", "agenda", "calendar", "upnext", "priorities", "habits", "calls", "focus", "assistant"];
 /** Opt-in gadgets: hidden until turned on in Settings → Gadgets (also for existing setups). */
-const DEFAULT_HIDDEN: GadgetId[] = ["habits"];
+export const DEFAULT_HIDDEN: GadgetId[] = ["habits"];
 
 /** Pages with wide content start with the dock collapsed to a slim strip. */
 const WIDE_VIEWS: ViewId[] = ["notes", "week", "book", "knowledge", "career", "board", "goals", "skills", "reviews", "analytics", "ai", "workflows", "settings", "boards", "people"];
@@ -29,48 +31,35 @@ export interface GadgetPrefs {
   collapsed: Partial<Record<ViewId, boolean>>; // per page; missing = default for that page
 }
 
-const KEY = "ppos.gadgets.v1";
-const EVENT = "ppos-gadgets-changed";
+export const GADGETS_KEY = "ppos.gadgets.v1"; // the old per-device key: left in place, no longer the source of truth
 
-function load(): GadgetPrefs {
-  try {
-    const raw = localStorage.getItem(KEY);
-    if (raw) {
-      const p = JSON.parse(raw) as Partial<GadgetPrefs>;
-      const known = (p.order ?? []).filter((g): g is GadgetId => g in GADGETS);
-      // gadgets added in a later version appear at the end
-      const added = DEFAULT_ORDER.filter((g) => !known.includes(g));
-      const order = [...known, ...added];
-      const hidden = [...(p.hidden ?? []).filter((g) => g in GADGETS), ...added.filter((g) => DEFAULT_HIDDEN.includes(g))];
-      return { order, hidden, collapsed: p.collapsed ?? {} };
-    }
-  } catch {
-    /* storage unavailable or corrupt: defaults */
+const views = new WeakMap<object, GadgetPrefs>();
+
+/** The dock's part of the active layout, as the dock and Settings read it. Ids from a newer version are ignored here and kept in the layout. */
+function viewOf(l: Layout): GadgetPrefs {
+  let v = views.get(l.rightPanel);
+  if (!v) {
+    const known = l.rightPanel.widgets.filter((g) => g.id in GADGETS);
+    v = { order: known.map((g) => g.id as GadgetId), hidden: known.filter((g) => g.hidden).map((g) => g.id as GadgetId), collapsed: l.rightPanel.collapsed as GadgetPrefs["collapsed"] };
+    views.set(l.rightPanel, v);
   }
-  return { order: DEFAULT_ORDER, hidden: DEFAULT_HIDDEN, collapsed: {} };
+  return v;
 }
 
-/** Per-device preferences (a convenience, not data): shared by the dock and Settings. */
+export const loadGadgetPrefs = (): GadgetPrefs => viewOf(getEffectiveLayout());
+
+export function saveGadgetPrefs(next: GadgetPrefs) {
+  updateActive((l) => {
+    const unknown = l.rightPanel.widgets.filter((g) => !(g.id in GADGETS));
+    const widgets = [...next.order.filter((g) => g in GADGETS).map((g) => ({ id: g as string, hidden: next.hidden.includes(g) })), ...unknown];
+    for (const g of DEFAULT_ORDER) if (!widgets.some((w) => w.id === g)) widgets.push({ id: g, hidden: DEFAULT_HIDDEN.includes(g) });
+    return { ...l, rightPanel: { ...l.rightPanel, widgets, collapsed: { ...next.collapsed } as Record<string, boolean> } };
+  });
+}
+
+/** The dock's preferences (part of the active layout): shared by the dock and Settings. */
 export function useGadgetPrefs() {
-  const [prefs, setPrefs] = useState<GadgetPrefs>(load);
-  useEffect(() => {
-    const sync = () => setPrefs(load());
-    window.addEventListener(EVENT, sync);
-    window.addEventListener("storage", sync);
-    return () => {
-      window.removeEventListener(EVENT, sync);
-      window.removeEventListener("storage", sync);
-    };
-  }, []);
-  const save = useCallback((next: GadgetPrefs) => {
-    setPrefs(next);
-    try {
-      localStorage.setItem(KEY, JSON.stringify(next));
-    } catch {
-      /* not persisted this time */
-    }
-    window.dispatchEvent(new Event(EVENT));
-  }, []);
+  const prefs = useSyncExternalStore(subscribeLayout, loadGadgetPrefs, loadGadgetPrefs);
   const isCollapsed = (view: ViewId) => prefs.collapsed[view] ?? WIDE_VIEWS.includes(view);
-  return { prefs, save, isCollapsed };
+  return { prefs, save: saveGadgetPrefs, isCollapsed };
 }

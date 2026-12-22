@@ -6,6 +6,24 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: Layouts and an edit-layout mode
+
+- **Layouts.** The sidebar tabs and their order, the right panel, the Today widgets (place and size) and the Week lane sizes are
+  now one named, versioned layout. Three standard layouts are built in and cannot be broken: Balanced (as before), Focus (few tabs,
+  no side panel, one calm column) and Wide (for 2400 px and up). Changing a setting while a standard layout is on makes
+  "Balanced (mine)" with a quiet Undo. Your own layouts and the workspace default are stored in the workspace settings, so they are in
+  backups and `ppos export`; the active layout is per device and cached for a first paint without flicker. No migration.
+- **First run.** Existing sidebar, gadget, panel and Week-size preferences become "My layout" (active), so the screen looks the same.
+  The old keys stay where they are; the existing Settings controls now read and write the active layout.
+- **Edit layout mode** (Settings → Layouts → Edit, Ctrl+K "Edit layout", or the button in the Today header): drag widgets by their
+  title, resize on a 12-column grid with snapping, hide and bring back widgets, show / hide / reorder sidebar tabs and gadgets (Today
+  and Settings stay), with Undo, Redo, Reset, Save, Save as new and Cancel. Nothing is stored until Save; a reload brings the draft
+  back; leaving with changes asks. Keyboard: arrows move, Shift+arrows resize, Delete hides, with spoken announcements.
+- **Settings → Layouts**: cards with a schematic preview, Use, Edit, Duplicate, Rename, Delete (with Undo), Make default, Export and
+  Import as a file, New from any layout, and an optional layout per screen-size class. Ctrl+K switches layouts. Two windows editing the
+  same layout keep both versions. Settings export and import include layouts. Narrow windows derive a 6-column or one-column
+  arrangement from the same layout by reading order.
+
 ### Added: Roadmap, an initiative > epic > story > task outline
 
 - **Levels.** Every task now has a level: `initiative`, `epic`, `story` or `task` (default). Migration `0037_task_kind` adds

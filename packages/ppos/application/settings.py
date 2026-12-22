@@ -38,7 +38,9 @@ class SettingsService:
             uow.settings.set_many(updated.to_dict())
             if "timezone" in changes:
                 uow.settings.set_many({_TZ_MARKER: True})
-            uow.audit.record("settings", "workspace", "update", details=dict(changes))
+            # the layouts document is large and not a decision worth auditing in full
+            logged = {k: ("(layouts)" if k == "layouts" else v) for k, v in changes.items()}
+            uow.audit.record("settings", "workspace", "update", details=logged)
             uow.commit()
         self._cache = updated
         if "timezone" in changes:
