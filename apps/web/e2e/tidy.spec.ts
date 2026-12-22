@@ -1,7 +1,12 @@
 import { expect, test } from "@playwright/test";
 
 test("tidy the Inbox from the command menu: move with Enter, archive with A, undo all", async ({ page }) => {
-  test.slow(); // walks past the notes other specs left in the Inbox
+  // the notes other specs left in the Inbox go to the Library first: one sitting shows a hundred at most
+  for (;;) {
+    const { items } = (await (await page.request.get("/api/notes/tidy")).json()) as { items: { id: string }[] };
+    if (!items.length) break;
+    expect((await page.request.post("/api/notes/move", { data: { items: items.map((n) => ({ id: n.id, home: "library" })) } })).ok()).toBe(true);
+  }
   const id = Date.now();
   const area = await (await page.request.post("/api/notes/areas", { data: { name: `Zebra ${id}` } })).json();
   const titles = [`Zebra ${id} plan`, `Loose thought ${id}`];
@@ -15,13 +20,6 @@ test("tidy the Inbox from the command menu: move with Enter, archive with A, und
   await page.locator("[cmdk-input]").fill("tidy the inbox");
   await page.keyboard.press("Enter");
   const sheet = page.getByRole("dialog", { name: "Tidy the Inbox" });
-  // other specs leave notes in the Inbox: leave those, until ours is in view
-  for (let at = 1; at < 300; at++) {
-    await expect(sheet.locator(".tidy-head")).toContainText(new RegExp(`Inbox${at} of `)); // the next note is there …
-    await expect(sheet.locator(".tidy-actions button").first()).toBeFocused(); // … and takes the keys
-    if (await sheet.getByRole("heading", { name: titles[0] }).isVisible()) break;
-    await page.keyboard.press("l");
-  }
   await expect(sheet.getByText(`Areas › Zebra ${id}`, { exact: false })).toBeVisible();
   await expect(sheet.getByRole("button", { name: /^Move/ })).toBeFocused();
   await page.keyboard.press("Enter");
