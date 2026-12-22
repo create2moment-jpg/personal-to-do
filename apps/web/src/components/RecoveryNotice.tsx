@@ -2,7 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { api, ApiError } from "../lib/api";
-import { createNoteCopy, discardSeen, firstLines } from "../lib/lockedCopy";
+import { createNoteCopy, discardSeen, firstLines, keptEntries } from "../lib/lockedCopy";
 import { OUTBOX_DONE_EVENT, setSecretNote } from "../lib/noteSaver";
 import { discardWaiting, dismissWaiting, waitingOutboxes, type WaitingText } from "../lib/outboxScan";
 import { copyKey, requestRecovery } from "../lib/recoveryCopy";
@@ -158,11 +158,12 @@ export function RecoveryNotice() {
     dismissWaiting(w);
     drop(w);
     // hiding the notice does not remove the text: say so, and offer to
-    const begins = firstLines(w.entries);
+    const kept = keptEntries(w.keys);
+    const holds = firstLines(kept);
     toast("Hidden, but the text stays readable in this browser", {
-      description: begins ? `It begins ${begins}` : undefined,
+      description: holds ? `It holds ${holds}` : undefined,
       duration: 15_000,
-      action: { label: "Discard", onClick: () => discardSeen(w.entries) },
+      action: { label: "Discard", onClick: () => discardSeen(kept) },
     });
   };
   return (

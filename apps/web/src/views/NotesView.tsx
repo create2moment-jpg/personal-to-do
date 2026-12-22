@@ -1062,10 +1062,10 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
               locking.current = !note.locked;
               if (!note.locked && !((await readableCopiesGone(noteId, () => recoverRef.current())) && (await saver.flush()))) {
                 locking.current = false;
-                const kept = peekOutboxes(noteId).map((e) => ({ key: e.key, body: e.entry.pending.body }));
+                const kept = peekOutboxes(noteId).map((e) => ({ key: e.key, pending: e.entry.pending }));
                 // nothing readable may be left behind a lock: show what is in the way, and how to drop it
                 return void toast.error("Not locked: text typed earlier is still kept readable in this browser", {
-                  description: `Close other windows with this note, or wait until it is saved. You can also discard that copy${firstLines(kept) ? `, which begins ${firstLines(kept)}` : ""}.`,
+                  description: `Close other windows with this note, or wait until it is saved. You can also discard that copy${firstLines(kept) ? `, which holds ${firstLines(kept)}` : ""}.`,
                   duration: 20_000,
                   action: { label: "Discard copy", onClick: () => discardSeen(kept) },
                 });
