@@ -17,8 +17,8 @@ const make = async (page: Page, body = BODY, title = `Folds ${Date.now()}${Math.
 const shows = (page: Page, text: string) => editor(page).getByText(text, { exact: true });
 
 test("folding hides, is remembered here, and changes neither the text nor the version nor the date", async ({ page }) => {
-  const saves: string[] = [];
-  page.on("request", (r) => r.method() !== "GET" && r.url().includes("/api/notes/") && saves.push(`${r.method()} ${r.url()}`));
+  const saves: string[] = []; // "/opened" only marks when the note was last looked at
+  page.on("request", (r) => r.method() !== "GET" && r.url().includes("/api/notes/") && !r.url().endsWith("/opened") && saves.push(`${r.method()} ${r.url()}`));
   const id = await make(page);
   const before = await stored(page, id);
   await expect(shows(page, "hidden item")).toBeHidden(); // `[!note]-` starts folded
