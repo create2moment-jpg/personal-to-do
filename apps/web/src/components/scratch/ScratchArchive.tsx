@@ -1,7 +1,7 @@
 import { ArchiveRestore, Search, Trash2 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { type PadSummary, type TrashedPad, archivedPads, deleteForever, emptyTrash, scratchApi, trashedPads } from "../../lib/scratchApi";
+import { type PadSummary, ScratchHttpError, type TrashedPad, archivedPads, deleteForever, emptyTrash, scratchApi, trashedPads } from "../../lib/scratchApi";
 import { padLabel } from "../../lib/scratchClean";
 import type { ScratchStore } from "../../lib/scratchStore";
 import { errorText } from "../../lib/errors";
@@ -14,19 +14,43 @@ export function ScratchArchive({ store, onOpened }: { store: ScratchStore; onOpe
   const [tab, setTab] = useState<"archive" | "deleted">("archive");
   const [q, setQ] = useState("");
   const [items, setItems] = useState<PadSummary[] | null>(null);
+  const [total, setTotal] = useState(0);
   const [deleted, setDeleted] = useState<TrashedPad[] | null>(null);
+  const [trash, setTrash] = useState({ total: 0, snapshot: "" }); // what "Empty" names: the count and time of the list shown
   const [failed, setFailed] = useState("");
+  const seq = useRef(0); // a slow answer to an earlier search never replaces the newer one
   const [sure, setSure] = useState<{ id: string | null; name: string } | null>(null); // delete forever: one pad, or all (id null)
 
   const load = useCallback(async () => {
+    const mine = ++seq.current;
     try {
       setFailed("");
-      setItems(await archivedPads(q));
-      setDeleted(await trashedPads());
+      const [a, t] = await Promise.all([archivedPads(q), trashedPads()]);
+      if (mine !== seq.current) return;
+      setItems(a.items);
+      setTotal(a.total);
+      setDeleted(t.items);
+      setTrash({ total: t.total, snapshot: t.snapshot });
     } catch (e) {
-      setFailed(errorText(e));
+      if (mine === seq.current) setFailed(errorText(e));
     }
   }, [q]);
+
+  const more = async (what: "archive" | "deleted") => {
+    try {
+      if (what === "archive") {
+        const a = await archivedPads(q, items?.length ?? 0);
+        setItems((cur) => [...(cur ?? []), ...a.items.filter((x) => !cur?.some((y) => y.id === x.id))]);
+        setTotal(a.total);
+      } else {
+        const t = await trashedPads(deleted?.length ?? 0);
+        setDeleted((cur) => [...(cur ?? []), ...t.items.filter((x) => !cur?.some((y) => y.id === x.id))]);
+        setTrash({ total: t.total, snapshot: trash.snapshot });
+      }
+    } catch (e) {
+      toast.error(errorText(e));
+    }
+  };
 
   useEffect(() => {
     const t = setTimeout(() => void load(), q ? 150 : 0);
@@ -60,12 +84,15 @@ export function ScratchArchive({ store, onOpened }: { store: ScratchStore; onOpe
   };
   const forever = async (id: string | null) => {
     try {
-      if (id) await deleteForever(id);
-      else await emptyTrash();
+      if (id) await deleteForever(id, deleted?.find((p) => p.id === id)?.deleted_at ?? null);
+      else await emptyTrash(trash.snapshot, trash.total);
       setSure(null);
       void load();
     } catch (e) {
-      toast.error(errorText(e));
+      setSure(null);
+      void load(); // show what is there now
+      if (e instanceof ScratchHttpError && e.status === 409) toast("Recently deleted changed since you looked, so nothing was removed. Check the list and try again.");
+      else toast.error(errorText(e));
     }
   };
 
@@ -74,10 +101,10 @@ export function ScratchArchive({ store, onOpened }: { store: ScratchStore; onOpe
       <div className="scratch-archive-head">
         <div className="segmented" role="tablist" aria-label="Closed pads">
           <button type="button" role="tab" aria-selected={tab === "archive"} className={tab === "archive" ? "active" : ""} onClick={() => setTab("archive")}>
-            Archive{items ? ` (${items.length})` : ""}
+            Archive{items ? ` (${total})` : ""}
           </button>
           <button type="button" role="tab" aria-selected={tab === "deleted"} className={tab === "deleted" ? "active" : ""} onClick={() => setTab("deleted")}>
-            Recently deleted{deleted ? ` (${deleted.length})` : ""}
+            Recently deleted{deleted ? ` (${trash.total})` : ""}
           </button>
         </div>
         {tab === "archive" && (
@@ -87,7 +114,7 @@ export function ScratchArchive({ store, onOpened }: { store: ScratchStore; onOpe
           </label>
         )}
         {tab === "deleted" && deleted && deleted.length > 0 && (
-          <button type="button" className="btn sm danger" onClick={() => setSure({ id: null, name: `all ${deleted.length} pad${deleted.length === 1 ? "" : "s"}` })}>
+          <button type="button" className="btn sm danger" onClick={() => setSure({ id: null, name: `all ${trash.total} pad${trash.total === 1 ? "" : "s"}` })}>
             Empty
           </button>
         )}
@@ -111,6 +138,13 @@ export function ScratchArchive({ store, onOpened }: { store: ScratchStore; onOpe
               </button>
             </li>
           ))}
+          {items && items.length < total && (
+            <li className="scratch-more">
+              <button type="button" className="btn sm" onClick={() => void more("archive")}>
+                Show more ({total - items.length} left)
+              </button>
+            </li>
+          )}
         </ul>
       )}
       {tab === "deleted" && (
@@ -131,6 +165,13 @@ export function ScratchArchive({ store, onOpened }: { store: ScratchStore; onOpe
               </button>
             </li>
           ))}
+          {deleted && deleted.length < trash.total && (
+            <li className="scratch-more">
+              <button type="button" className="btn sm" onClick={() => void more("deleted")}>
+                Show more ({trash.total - deleted.length} left)
+              </button>
+            </li>
+          )}
         </ul>
       )}
       <ConfirmDialog open={sure !== null} title="Delete forever?" confirmLabel="Delete forever" danger onConfirm={() => forever(sure?.id ?? null)} onClose={() => setSure(null)}>

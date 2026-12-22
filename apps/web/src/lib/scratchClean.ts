@@ -15,16 +15,29 @@ export function trimLineEnds(text: string): string {
 
 /** All lines into one line, separated by one space (blank lines and surrounding spaces dropped). */
 export function joinLines(text: string): string {
-  return text
+  const joined = text
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter((l) => l !== "")
     .join(" ");
+  return joined !== "" && /\n$/.test(text) ? joined + "\n" : joined; // a selection of whole lines keeps its final break
+}
+
+/** A selection widened to whole lines: from the start of its first line to the end of its last, break included. */
+export function extendToLines(text: string, start: number, end: number): { start: number; end: number } {
+  const from = text.lastIndexOf("\n", Math.max(0, start) - 1) + 1;
+  if (end > from && text[end - 1] === "\n") return { start: from, end }; // already ends after a line break
+  const nl = text.indexOf("\n", end);
+  return { start: from, end: nl < 0 ? text.length : nl + 1 };
 }
 
 /** Shell lines ending in a backslash become one line: `a \⏎  b` -> `a b`. Other line breaks stay. */
 export function joinShellLines(text: string): string {
-  return text.replace(/[ \t]*\\[ \t]*\r?\n[ \t]*/g, " ");
+  // only an odd number of backslashes continues the line: `\\` is an escaped backslash and ends it
+  return text.replace(/([ \t]*)(\\+)[ \t]*\r?\n[ \t]*/g, (all, lead: string, slashes: string) => {
+    if (slashes.length % 2 === 0) return all;
+    return slashes.length === 1 ? " " : lead + "\\".repeat(slashes.length - 1) + " ";
+  });
 }
 
 /** Remove lines that are empty or only spaces. */
@@ -79,17 +92,24 @@ const COMMANDS = new Set(
   "sudo apt apt-get dnf yum zypper pacman systemctl journalctl service rm mkdir rmdir chmod chown chgrp mv cp ln cd ls cat grep find tar curl wget ssh scp rsync mount umount reboot shutdown useradd usermod passwd vi vim nano ip ifconfig docker kubectl git npm pip pip3 python python3 crontab ufw iptables fdisk lsblk df du ps kill top".split(" "),
 );
 
-/** One line without its shell prompt, or the line itself when it does not look like one. */
-export function stripPrompt(line: string): string {
+// A prompt that is clearly a root prompt: `user@host:path#` or `[user@host dir]#` followed by a command.
+const ROOT_PROMPT = /^\s*(?:[\w.-]+@[\w.-]+:[^\s$#]*#|\[[\w.-]+@[\w.-]+ [^\]\r\n]*\]#) ?\S/;
+
+/**
+ * One line without its shell prompt, or the line itself when it does not look like one. A `# ` prompt is only
+ * removed when `rootPrompt` says the same text has a clear root prompt (otherwise `# comment` stays a comment).
+ */
+export function stripPrompt(line: string, rootPrompt = false): string {
   const indent = /^\s*/.exec(line)![0];
   const rest = line.slice(indent.length);
   let m: RegExpExecArray | null;
-  if ((m = /^PS [^>\r\n]*> ?(.*)$/.exec(rest))) return indent + m[1];
-  // user@host:path$ cmd, [user@host path]# cmd: the shape settles it, even for #
-  if ((m = /^\[?[\w.-]+@[\w.-]+[:\s][^$#>\r\n]*?\]?[$#] ?(\S.*)$/.exec(rest))) return indent + m[1];
+  // PowerShell: a drive path (PS C:\dir>) or a slash path (PS /dir>)
+  if ((m = /^PS (?:[A-Za-z]:\\[^>\r\n]*|\/[^>\r\n]*)> ?(.*)$/.exec(rest))) return indent + m[1];
+  // user@host:path$ cmd and [user@host dir]$ cmd: a path (or bracket) and the sign must follow
+  if ((m = /^(?:[\w.-]+@[\w.-]+:[^\s$#]*|\[[\w.-]+@[\w.-]+ [^\]\r\n]*\])[$#] ?(\S.*)$/.exec(rest))) return indent + m[1];
   if ((m = /^\$ +(\S.*)$/.exec(rest))) return indent + m[1];
   if ((m = /^> +(\S.*)$/.exec(rest))) return indent + m[1];
-  if ((m = /^# +(\S.*)$/.exec(rest))) {
+  if (rootPrompt && (m = /^# +(\S.*)$/.exec(rest))) {
     const cmd = m[1]!;
     const first = cmd.split(/\s+/)[0]!;
     const commandLike = COMMANDS.has(first) || /^(\.\/|\/)\S/.test(first);
@@ -98,9 +118,11 @@ export function stripPrompt(line: string): string {
   return line;
 }
 
-/** Remove `$ ` / `> ` / `# ` / `user@host$ ` prompts where the line looks like one (a `#` comment stays a comment). */
+/** Remove `$ ` / `> ` / `user@host:path$ ` prompts where the line looks like one; `# ` only next to a root prompt. */
 export function stripPrompts(text: string): string {
-  return text.split("\n").map(stripPrompt).join("\n");
+  const rows = text.split("\n");
+  const root = rows.some((l) => ROOT_PROMPT.test(l));
+  return rows.map((l) => stripPrompt(l, root)).join("\n");
 }
 
 // A small JSON re-printer that works on the text, not on parsed values: numbers, key order, duplicate keys and
@@ -166,20 +188,22 @@ export interface CleanTool {
   id: string;
   label: string;
   hint: string;
+  /** Works on whole lines: a selection that starts or ends mid-line is widened to the lines it touches. */
+  lines?: boolean;
   run: (text: string) => CleanResult;
 }
 
 const pure = (f: (t: string) => string) => (t: string) => ok(f(t));
 
 export const CLEAN_TOOLS: CleanTool[] = [
-  { id: "trim", label: "Trim line ends", hint: "Remove spaces and tabs at the end of each line", run: pure(trimLineEnds) },
-  { id: "join", label: "Join lines into one", hint: "Put everything on one line, separated by spaces", run: pure(joinLines) },
-  { id: "join-shell", label: "Join shell lines (\\)", hint: "Lines that end in a backslash become one command", run: pure(joinShellLines) },
-  { id: "blank", label: "Remove blank lines", hint: "Delete empty lines", run: pure(removeBlankLines) },
-  { id: "sort", label: "Sort lines", hint: "A to Z, numbers by value", run: pure(sortLines) },
-  { id: "dedupe", label: "Remove duplicate lines", hint: "Keep the first of each", run: pure(removeDuplicateLines) },
+  { id: "trim", lines: true, label: "Trim line ends", hint: "Remove spaces and tabs at the end of each line", run: pure(trimLineEnds) },
+  { id: "join", lines: true, label: "Join lines into one", hint: "Put everything on one line, separated by spaces", run: pure(joinLines) },
+  { id: "join-shell", lines: true, label: "Join shell lines (\\)", hint: "Lines that end in a backslash become one command", run: pure(joinShellLines) },
+  { id: "blank", lines: true, label: "Remove blank lines", hint: "Delete empty lines", run: pure(removeBlankLines) },
+  { id: "sort", lines: true, label: "Sort lines", hint: "A to Z, numbers by value", run: pure(sortLines) },
+  { id: "dedupe", lines: true, label: "Remove duplicate lines", hint: "Keep the first of each", run: pure(removeDuplicateLines) },
   { id: "straight", label: "Straight quotes and dashes", hint: "Curly quotes, long dashes and non-breaking spaces to plain ones", run: pure(straightenText) },
-  { id: "prompts", label: "Strip prompts ($ > #)", hint: "Remove $ and > prompts; # only before a command", run: pure(stripPrompts) },
+  { id: "prompts", lines: true, label: "Strip prompts ($ > #)", hint: "Remove $ and > prompts; # only before a command", run: pure(stripPrompts) },
   { id: "json", label: "Format JSON", hint: "Indent JSON so it can be read", run: formatJson },
   { id: "json-min", label: "Minify JSON", hint: "JSON on one line", run: minifyJson },
   { id: "upper", label: "UPPER CASE", hint: "", run: pure((t) => t.toUpperCase()) },

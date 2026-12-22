@@ -4,7 +4,7 @@ import { type APIRequestContext, expect, type Page, test } from "@playwright/tes
 // so every test looks its pads up by the text it typed.
 test.use({ serviceWorkers: "block" });
 
-const KEY = "Control+Backquote";
+const KEY = "Alt+KeyP";
 const text = (page: Page) => page.getByRole("textbox", { name: /Scratchpad text/ });
 const status = (page: Page) => page.locator(".scratch-state");
 
@@ -46,12 +46,12 @@ test("opens by key over another page, keeps what was typed when the page is clos
   await expect.poll(async () => (await padWith(request, "tail -f"))?.body).toBe("ssh me@box 'tail -f /var/log/syslog'");
 });
 
-test("Esc closes the panel and gives the focus back; the bare ` key opens it when not typing", async ({ page }) => {
+test("Esc closes the panel and gives the focus back; Alt+P opens it, even from a link", async ({ page }) => {
   await page.goto("/#/backlog");
   await page.locator(".main").first().waitFor();
   const search = page.getByRole("link", { name: "Today" }).first();
   await search.focus();
-  await page.keyboard.press("`");
+  await page.keyboard.press("Alt+KeyP");
   const panel = page.getByRole("complementary", { name: "Scratchpad" });
   await expect(panel).toBeVisible();
   await expect(text(page)).toBeFocused();

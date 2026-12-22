@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import APIRouter, Query, Response, status
 from fastapi.responses import JSONResponse
@@ -48,10 +48,10 @@ class TrashedOut(BaseModel):
 
 
 class PadIn(BaseModel):
-    id: str | None = Field(default=None, min_length=1, max_length=80)
+    id: str | None = Field(default=None, min_length=1, max_length=80, pattern=r"^[A-Za-z0-9_-]+$")
     title: str = Field(default="", max_length=2000)
     body: str = ""
-    position: float | None = None  # where the tab sits; the end when left out
+    position: float | None = None  # the tab's place; the end when left out
 
 
 class PadPatch(BaseModel):
@@ -60,6 +60,14 @@ class PadPatch(BaseModel):
     position: float | None = None
     expected_rev: int | None = None  # the revision this change is based on; stale -> 409
     expected_stamp: datetime | None = None  # its updated_at: tells histories apart after a restore
+
+
+class ArchiveQuery(BaseModel):
+    """Searched in the body of a POST so the words never reach the access log."""
+
+    q: str = Field(default="", max_length=200)
+    limit: int = Field(default=100, ge=1, le=500)
+    offset: int = Field(default=0, ge=0)
 
 
 class Expect(BaseModel):
@@ -101,35 +109,54 @@ def _conflict(e: ScratchConflictError) -> JSONResponse:
     )
 
 
-@router.get("", response_model=list[PadOut] | list[PadSummary])
-def list_pads(
-    c: ContainerDep,
-    state: str = Query(default="open", pattern="^(open|archived)$"),
-    q: str = Query(default="", max_length=200),
-    limit: int = Query(default=200, ge=1, le=500),
-) -> list[PadOut] | list[PadSummary]:
-    if state == "archived":
-        return [summary(p) for p in c.scratch.archived(q, limit)]
+@router.get("", response_model=list[PadOut])
+def list_pads(c: ContainerDep) -> list[PadOut]:
+    """The open pads (the tabs)."""
     return [pad_out(p) for p in c.scratch.open_pads()]
 
 
-@router.get("/trash", response_model=list[TrashedOut])
-def trash(c: ContainerDep) -> list[TrashedOut]:
-    return [
-        TrashedOut(id=p.id, title=p.title, preview=p.preview, deleted_at=p.deleted_at)
-        for p in c.scratch.trashed()
-    ]
+@router.post("/archive/query")
+def archive_query(body: ArchiveQuery, c: ContainerDep) -> dict[str, Any]:
+    """Closed pads, newest first, one page at a time, with how many match in all."""
+    pads, total = c.scratch.archived(body.q, body.limit, body.offset)
+    return {"items": [summary(p).model_dump(mode="json") for p in pads], "total": total}
+
+
+@router.get("/trash")
+def trash(
+    c: ContainerDep,
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+) -> dict[str, Any]:
+    pads, total = c.scratch.trashed(limit, offset)
+    return {
+        "items": [
+            TrashedOut(
+                id=p.id, title=p.title, preview=p.preview, deleted_at=p.deleted_at
+            ).model_dump(mode="json")
+            for p in pads
+        ],
+        "total": total,
+        "snapshot": c.clock.now().isoformat(),
+    }
 
 
 @router.delete("/trash")
-def empty_trash(c: ContainerDep) -> dict[str, int]:
-    """Delete forever everything in Recently deleted (only when the owner asks)."""
-    return {"removed": c.scratch.empty_trash()}
+def empty_trash(
+    c: ContainerDep,
+    until: str = Query(description="the list's ``snapshot``: nothing deleted later is removed"),
+    expect: int = Query(description="the list's ``total``"),
+) -> dict[str, int]:
+    """Delete forever what the list showed (only when the owner asks). 409, and nothing is removed,
+    when the trash no longer holds exactly ``expect`` pads deleted at or before ``until``."""
+    return c.scratch.empty_trash(until, expect)
 
 
 @router.delete("/trash/{pad_id}", status_code=204)
-def delete_forever(pad_id: str, c: ContainerDep) -> Response:
-    c.scratch.delete_forever(pad_id)
+def delete_forever(
+    pad_id: str, c: ContainerDep, deleted_at: str | None = Query(default=None)
+) -> Response:
+    c.scratch.delete_forever(pad_id, deleted_at)
     return Response(status_code=204)
 
 
