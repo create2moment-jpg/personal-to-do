@@ -75,6 +75,15 @@ read back from the folder and compared. Every copy is kept unless you set a limi
 was checked. Nothing else in the folder is ever changed or deleted. Leave the small text file `personal-os-copies-....txt` there:
 it tells the app that the right disk is connected.
 
+If the passphrase is lost, the copies made with it stay closed for ever. After a change, the older copies open only with the old one.
+
+**A second computer needs its own set-up.** If you copy the whole data folder to another computer by hand, both computers think the
+copies in the folder are theirs, and with a limit one deletes the other's. Bring your data over with a restore instead (that
+leaves the set-up behind), or set the copies up again there with another folder.
+
+**If the database is damaged,** neither this copy nor the daily backup is made, the app says so, and no older one is deleted. Restore
+the newest backup from before the damage: Settings → Backup & Data. The damaged data is kept in the safety backup.
+
 **To restore, also on a new computer,** you need one file (`ppos-copy-<date>-....tar.gz.enc`) and the passphrase:
 
 - in the app: Settings → Backup & Data → Restore from a file (up to 2 GB), or

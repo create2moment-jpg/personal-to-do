@@ -6,6 +6,7 @@
 .wg-field { display: flex; flex-direction: column; gap: 0.4286rem; font-size: 0.8929rem; color: var(--text-2); font-weight: 500; }
 .wg-field textarea.input { min-height: 5.5rem; resize: vertical; font: inherit; }
 .wg-error { color: var(--red-text); font-size: 0.8929rem; }
+.sx .settings-section > p.wg-error { color: var(--red-text); font-size: 0.8929rem; } /* the grey of a section's text must not hide a failure */
 .wg-list { margin: 0; padding-left: 1.1rem; max-height: 14rem; overflow: auto; font-size: 0.8929rem; }
 .wg-list li { margin: 0.15rem 0; }
 .wg-row { display: flex; gap: 0.75rem; flex-wrap: wrap; }

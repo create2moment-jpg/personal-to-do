@@ -61,7 +61,7 @@ function SetUpForm({ folder: known, onDone, onCancel }: { folder?: string; onDon
         <input className="input" type="password" value={again} onChange={(e) => setAgain(e.target.value)} autoComplete="new-password" />
       </label>
       <div className="s-help">
-        {known === undefined ? "" : "Copies made so far keep needing the old passphrase. "}
+        {known === undefined ? "" : "Copies made so far open only with the old passphrase: keep it as long as you keep them. "}
         <b>Write the passphrase down and keep it away from this computer.</b> It is not stored here, and without it nobody can open the copies.
       </div>
       {(error || short || differ) && (
@@ -166,7 +166,7 @@ export function BackupCopy() {
                 Last good copy: <b>{relativeTime(st.last.at)}</b> ({when(st.last.at)}, {size(st.last.size)}). It was read back and compared after writing.
               </>
             ) : (
-              <b>There is no copy in this folder yet.</b>
+              <b>{st.copies > 0 ? "There is no copy with the new passphrase yet. The older ones open with the old one." : "There is no copy in this folder yet."}</b>
             )}{" "}
             {st.copies > 0 && (
               <span className="faint">
@@ -298,7 +298,7 @@ export function BackupCopy() {
               </button>
               {answer !== null && (
                 <span role="status" className={answer ? "" : "wg-error"}>
-                  {answer ? "Yes, this opens your copies." : "No, this does not open the copies. If it is lost, choose a new one now."}
+                  {answer ? "Yes, this opens your copies." : "No, this does not open the copies. If it is lost, choose a new one now, for the copies made from then on. Those made so far then stay closed for ever."}
                 </span>
               )}
             </form>

@@ -40,15 +40,25 @@ be encrypted (it leaves the computer), and nobody is there to type a passphrase 
 - Copies are kept for ever unless the owner sets a limit. Only then, and only after a newer copy was checked, are the
   oldest deleted: right name **and** this set-up's id inside the file. A renamed copy, another computer's copies and all
   other files are never touched.
+- A damaged, missing or empty database is not copied (`PRAGMA integrity_check` on the snapshot), so nothing older is deleted for
+  it. The daily backup on this computer follows the same rule; the safety backup before a restore does not, because the
+  restore is the repair. The check takes about a second for 200 MB, 3 % of making the backup.
+- Copies dated in the future (the clock was wrong) do not count for the limit until their date has come.
 - Tried once a day while a page of the app is open, again after 5 minutes (folder missing) or 15 (other problems). A note at the top
   of the app appears when the last good copy is older than the chosen number of days (7).
 
 **The set-up belongs to this computer.** It is in the data folder's `config/`, is left out of backups like the API
 token, and a restore keeps the live one. A new computer does not start writing into the old one's folder.
 
+A data folder that is **copied by hand** takes the set-up along, with its id. Both computers then see the same copies as their own,
+and a limit on one deletes the other's. The app cannot tell this by itself: `config/install_id` is copied too, and names of the machine
+change in containers and after a system update, which would stop the owner's own clean-up. The user guide says to restore instead, or to
+set the copies up again with another folder.
+
 ## Limits
 
-- **A lost passphrase means the copies are lost.** The app can check a passphrase ("Do I still know it?") but not recover it.
+- **A lost passphrase means the copies made with it are lost,** for ever. The app can check a passphrase ("Do I still know it?") but
+  not recover it; a new one is only for the copies made from then on.
 - Someone who can read this computer's data folder can read the data itself, and could make copies that look genuine. The key
   pair protects the copies, not the computer.
 - Someone who can write to the folder can delete copies, or put an older one in the place of a newer one. The app shows when it made

@@ -40,6 +40,7 @@ from ppos.infrastructure.backup import (
     MANIFEST,
     PARTIAL,
     BackupError,
+    DamagedDatabaseError,
     _create_backup,
     _sync_dir,
     _write_journal,
@@ -166,6 +167,7 @@ class BackupCopier:
         self._running = threading.Lock()  # one copy at a time
         self._started: datetime | None = None
         self._step = ""
+        self._step_since: datetime | None = None
         self._next_try: datetime | None = None
 
     # ------------------------------------------------------------------ what is stored
@@ -226,7 +228,7 @@ class BackupCopier:
             with self._hold():
                 if state != self._state():
                     _write_journal(self._state_path, state)
-        except (OSError, BackupError):
+        except (OSError, BackupError, ConflictError):
             log.warning("the state of the second copy could not be saved", exc_info=True)
 
     def _last(self, config: CopyConfig, state: dict[str, Any]) -> tuple[datetime, dict[str, Any]]:
@@ -267,9 +269,12 @@ class BackupCopier:
             at, last = None, None
         found = state if same_folder else {}
         problem = found.get("problem")
-        started = self._started
-        if started is not None and self._now() - started > SLOW:
-            problem = "The copy has been running for a long time. The folder may not be answering."
+        since = self._step_since
+        if running and since is not None and self._now() - since > SLOW:
+            problem = (
+                "One step of the copy has been running for a long time. The folder may not be "
+                "answering."
+            )
         out = {
             "configured": True,
             "enabled": config.enabled,
@@ -290,12 +295,14 @@ class BackupCopier:
         waited = self._now() - (at or config.since)
         if config.enabled and waited > timedelta(days=config.remind_days):
             days = waited.days
-            since = (
+            overdue = (
                 f"The last good copy of your data in the second place is {days} days old."
                 if at
+                else f"There is no copy with the new passphrase yet, after {days} days."
+                if out["copies"]
                 else f"There is still no copy of your data in the second place, after {days} days."
             )
-            out["reminder"] = f"{since} {problem}" if problem else since
+            out["reminder"] = f"{overdue} {problem}" if problem else overdue
         return out
 
     # ------------------------------------------------------------------ setting it up
@@ -423,7 +430,8 @@ class BackupCopier:
         try:
             if self._started is not None:
                 return
-            if self._next_try is not None and self._now() < self._next_try:
+            pause = self._next_try - self._now() if self._next_try else timedelta(0)
+            if timedelta(0) < pause <= RETRY:  # longer: the clock was wrong and is right again
                 return
             config = self._config()
             if config is not None and config.enabled and self._due(config):
@@ -438,6 +446,7 @@ class BackupCopier:
             raise ValidationError("Copies to a second place are switched off")
         if not self._running.acquire(blocking=False):
             return False
+        self._at("looking")
         self._started = self._now()
 
         def work() -> None:
@@ -460,10 +469,13 @@ class BackupCopier:
         with self._running:
             self._run()
 
+    def _at(self, step: str) -> None:
+        self._step, self._step_since = step, self._now()
+
     def _run(self) -> None:
         """One attempt. Whatever goes wrong becomes a sentence in the status."""
         state = self._state()
-        self._step = "preparing"
+        self._at("preparing")
         try:
             config = self._require()
             if state.get("folder") != str(config.folder):
@@ -490,7 +502,7 @@ class BackupCopier:
 
     def _copy(self, config: CopyConfig, state: dict[str, Any]) -> None:
         folder, keys = config.folder, config.keys
-        self._step = "looking"
+        self._at("looking")
         if not folder.is_dir():
             raise FolderMissingError(
                 "The folder is not there. Connect the disk or network share; the copy is then "
@@ -505,14 +517,17 @@ class BackupCopier:
         self._clean_leftovers(folder, state)
         state["same_disk"] = folder.stat().st_dev == self._settings.local_data_dir.stat().st_dev
 
-        self._step = "preparing"
+        self._at("preparing")
         with staging(self._settings, "copy") as tmp:
-            with self._hold():
-                plain = _create_backup(self._settings, "copy", tmp).path
+            try:
+                with self._hold():
+                    plain = _create_backup(self._settings, "copy", tmp, damaged="refuse").path
+            except DamagedDatabaseError as exc:
+                raise BackupError(_DAMAGED_DATABASE) from exc
             _checkpoint("archive")
             if not _archive_is_good(plain):
                 raise BackupError("The backup to copy did not pass its own check; trying again.")
-            self._step = "writing"
+            self._at("writing")
             copy = self._write(plain, folder, keys, state)
 
         state["last"] = {
@@ -551,6 +566,7 @@ class BackupCopier:
                 fout.flush()
                 _fsync(fout.fileno())
                 _forget_cached(fout.fileno())
+            self._at("checking")
             _checkpoint("written")
             with partial.open("rb") as fin:
                 if not copy_is_good(fin, sealed):
@@ -558,6 +574,7 @@ class BackupCopier:
                         "The copy was not the same when it was read back, so it was thrown away. "
                         "The disk may be failing."
                     )
+            self._at("finishing")
             _checkpoint("verified")
             _publish(partial, final)
             _sync_dir(folder)
@@ -588,7 +605,10 @@ class BackupCopier:
         copies = own_copies(folder, config.keys.set_id)
         state["warning"] = None
         if config.keep is not None and config.folder == folder:
-            older = [c for c in copies if c.name != newest.name]
+            # A copy from "the future" was made while the clock was wrong. It takes no place of a
+            # real one, and nobody knows how old it is, so it stays until its date has come.
+            soon = (self._now() + timedelta(minutes=5)).strftime("%Y%m%dT%H%M%S%fZ")
+            older = [c for c in copies if c.name != newest.name and c.at <= soon]
             for old in older[config.keep - 1 :]:
                 try:
                     (folder / old.name).unlink(missing_ok=True)
@@ -604,6 +624,9 @@ class BackupCopier:
 _DAMAGED = (
     "The settings for the copies in a second place are damaged, so no copies are being made. "
     "Set it up again. Copies made so far are fine and open with their passphrase."
+)
+_DAMAGED_DATABASE = (
+    "The database on this computer is damaged, so no copy was made. Older copies were kept."
 )
 _OFF: dict[str, Any] = {
     "configured": False,
@@ -722,8 +745,8 @@ def _explain(exc: OSError) -> str:
     """What went wrong in the second folder, and what to do about it."""
     if exc.errno in _FULL:
         return (
-            "There is not enough space in the folder for another copy. Free some space there, or "
-            "set how many copies to keep."
+            "There is not enough space in the folder for another copy. Delete old copies in the "
+            "folder yourself, or use a bigger disk."
         )
     if exc.errno in _NOT_ALLOWED:
         return "Personal OS is not allowed to write in that folder (no permission, or read-only)."

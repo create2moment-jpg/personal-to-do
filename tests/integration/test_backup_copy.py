@@ -15,6 +15,7 @@ import textwrap
 import threading
 import time
 from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import quote
@@ -46,6 +47,7 @@ from ppos.shared.errors import ConflictError, ValidationError
 from ppos_api.main import create_app
 from tests import sample_workspace as sample
 from tests.conftest import POSIX_MODES
+from tests.integration.test_damaged_database import damage
 
 WORDS = "synthetic copy phrase"
 
@@ -374,7 +376,8 @@ def test_a_new_folder_or_passphrase_makes_a_new_copy_at_once(
     copier.run_now()
     assert len(_copies(other)) == 1 and len(_copies(usb)) == 1
     copier.set_up(str(usb), "another synthetic phrase")
-    assert copier.status()["last"] is None
+    st = copier.status()
+    assert st["last"] is None and st["copies"] == 0  # the folder was changed: not looked at yet
     copier.run_now()
     old, new = _copies(usb)
     decrypt_file(old, tmp_path / "o", WORDS)  # each opens with the words it was made with
@@ -382,6 +385,18 @@ def test_a_new_folder_or_passphrase_makes_a_new_copy_at_once(
     with pytest.raises(BackupCryptoError):
         decrypt_file(new, tmp_path / "o", WORDS)
     assert copier.status()["copies"] == 2
+
+
+def test_a_new_passphrase_does_not_hide_the_older_copies(
+    copier: BackupCopier, usb: Path, now: Now
+) -> None:
+    copier.set_up(str(usb), WORDS)
+    copier.run_now()
+    copier.set_up(str(usb), "another synthetic phrase")
+    now.later(days=8)
+    st = copier.status()
+    assert st["last"] is None and st["copies"] == 1
+    assert "no copy with the new passphrase" in st["reminder"]
 
 
 def test_damaged_settings_are_said_and_never_read_as_off(
@@ -464,7 +479,164 @@ def test_a_failed_copy_never_deletes_an_older_one(
     assert len(_copies(usb)) == 1 and _copies(usb) != before
 
 
+@pytest.mark.parametrize("how", ["pages", "header", "missing", "empty"])
+def test_a_damaged_database_is_not_copied_and_older_copies_stay(
+    copier: BackupCopier, usb: Path, now: Now, settings: Settings, how: str
+) -> None:
+    copier.set_up(str(usb), WORDS)
+    copier.run_now()
+    _change(copier, keep=1, confirm_delete=True)
+    before, last = _copies(usb), copier.status()["last"]
+    damage(settings.db_path, how)
+    for _ in range(3):
+        now.later(days=3)
+        copier.run_now()
+    st = copier.status()
+    said = "The database on this computer is damaged, so no copy was made. Older copies were kept."
+    assert st["problem"] == said and st["last"] == last and _copies(usb) == before
+    assert "9 days old" in st["reminder"] and said in st["reminder"]
+
+
+def test_copies_dated_in_the_future_do_not_fill_the_limit(
+    copier: BackupCopier, usb: Path, now: Now
+) -> None:
+    copier.set_up(str(usb), WORDS)
+    _change(copier, keep=2, confirm_delete=True)
+    now.later(days=1000)  # a wrong clock
+    copier.run_now()
+    copier.run_now()
+    future = _copies(usb)
+    now.later(days=-1000)
+    for _ in range(4):
+        copier.run_now()
+        now.later(days=1)
+    left = _copies(usb)
+    assert left[-2:] == future and len(left) == 4  # the two newest real ones, not only one
+    now.later(days=1000)  # once their day has come they count like every other copy
+    copier.run_now()
+    assert len(_copies(usb)) == 2
+
+
+def test_a_failure_while_the_clock_was_wrong_does_not_stop_the_copies(
+    copier: BackupCopier, usb: Path, now: Now, tmp_path: Path
+) -> None:
+    copier.set_up(str(usb), WORDS)
+    away = usb.rename(tmp_path / "away")
+    now.later(days=1000)
+    copier.run_now()
+    away.rename(usb)
+    now.later(days=-1000)
+    copier.tick()
+    _wait(lambda: not copier.status()["running"])
+    assert len(_copies(usb)) == 1
+    usb.rename(away)
+    now.later(days=2)
+    copier.run_now()
+    away.rename(usb)
+    copier.tick()  # a normal pause is still kept
+    assert not copier.status()["running"] and len(_copies(usb)) == 1
+
+
 # ------------------------------------------------------------------ things that go wrong
+def test_a_change_during_a_set_up_leaves_no_keys_in_a_backup(
+    copier: BackupCopier, usb: Path, settings: Settings
+) -> None:
+    copier.set_up(str(usb), WORDS)
+    copier.run_now()
+    config = settings.local_data_dir / "config"
+    for name in ("backup-copy.json", "backup-copy-state.json"):  # killed just before the rename
+        shutil.copy(config / name, config / f"{name}.tmp")
+    with tarfile.open(create_backup(settings).path) as tar:
+        assert not [n for n in tar.getnames() if "backup-copy" in n]
+
+
+def test_a_restore_while_the_state_is_saved_does_not_fail_the_copy(
+    settings: Settings, container: Container, usb: Path, now: Now
+) -> None:
+    busy = False
+
+    @contextmanager
+    def hold() -> Iterator[None]:
+        if busy:
+            raise ConflictError("a restore is running")
+        yield
+
+    copier = BackupCopier(settings, hold, now)
+    copier.set_up(str(usb), WORDS)
+    busy = True
+    copier._save_state({"problem": "x"})  # said in the log only; the next run writes it again
+    busy = False
+    copier.run_now()
+    assert copier.status()["last"]
+
+
+def test_only_one_step_that_takes_very_long_is_called_out(
+    copier: BackupCopier, usb: Path, now: Now, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    copier.set_up(str(usb), WORDS)
+    said: list[object] = []
+
+    def slowly(step: str) -> None:
+        now.later(minutes=20 if step in ("archive", "created", "written") else 0)
+        said.append(copier.status()["problem"])
+        if step == "created":
+            now.later(minutes=20)
+            said.append(copier.status()["problem"])
+
+    monkeypatch.setattr(backup_copy, "_checkpoint", slowly)
+    copier.start()
+    _wait(lambda: not copier.status()["running"])
+    assert len(said) == 7 and [bool(x) for x in said].count(True) == 1
+    assert "One step of the copy" in str(said[2])
+
+
+def test_a_command_beside_the_running_app_leaves_its_unfinished_work_alone(
+    container: Container, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PPOS_LOCAL_DATA_DIR", str(settings.local_data_dir))
+    root = settings.local_data_dir
+    scratch = root.parent / f".{root.name}.tmp-copy-1"
+    scratch.mkdir()
+    partial = settings.backups_dir / "ppos-20261124T090000000000Z-app.tar.gz.partial"
+    partial.write_bytes(b"half")
+    journal = root.parent / f".{root.name}.restore-journal.json"
+    server = root / "config" / "server.json"
+
+    def there() -> bool:
+        assert cli.main(["migrate", "status"]) == 0
+        return scratch.exists() and partial.exists()
+
+    listen = "import socket; s = socket.create_server(('127.0.0.1', 0)); "
+    app = subprocess.Popen(
+        [sys.executable, "-c", listen + "print(s.getsockname()[1], flush=True); input()"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+    )
+    assert app.stdout is not None
+    at = {"host": "0.0.0.0", "port": int(app.stdout.readline()), "pid": app.pid}
+    try:
+        server.write_text(json.dumps(at))
+        assert there()
+        # in the middle of a restore the data folder (and server.json in it) is not in its place
+        server.unlink()
+        moves = {"version": 2, "phase": "staged", "root": str(root), "new": str(scratch),
+                 "aside": str(root.parent / "aside"), "pid": app.pid}  # fmt: skip
+        journal.write_text(json.dumps(moves))
+        assert there() and journal.exists()
+        server.write_text(json.dumps(at))
+        create_app(settings)  # a second server on the same data
+        assert scratch.exists() and partial.exists() and journal.exists()
+        # after a crash, another program can have the number of the process: its port is silent
+        journal.unlink()
+        server.write_text(json.dumps({**at, "port": 1}))
+        assert not there()
+        scratch.mkdir()
+        journal.write_text(json.dumps(moves))
+    finally:
+        app.communicate(b"\n")
+    assert not there() and not journal.exists() and not partial.exists()  # after a crash: cleaned
+
+
 @pytest.fixture
 def at_step(monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[[str, Exception], None]]:
     def arrange(step: str, error: Exception) -> None:
@@ -510,7 +682,10 @@ def test_a_full_target_is_said_before_anything_is_written(
     usage = shutil.disk_usage(usb)
     monkeypatch.setattr(shutil, "disk_usage", lambda _: type(usage)(100, 99, 1))
     copier.run_now()
-    assert "not enough space" in copier.status()["problem"] and len(list(usb.iterdir())) == 1
+    said = copier.status()["problem"]
+    assert "not enough space" in said and len(list(usb.iterdir())) == 1
+    # a limit only works after the next good copy, so it cannot help here
+    assert "how many copies to keep" not in said and "Delete old copies in the folder" in said
 
 
 def test_damage_on_the_way_to_the_disk_is_found_when_the_copy_is_read_back(

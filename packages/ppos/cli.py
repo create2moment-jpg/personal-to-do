@@ -20,7 +20,7 @@ from ppos.infrastructure.backup import (
     create_backup,
     export_json,
     read_manifest,
-    recover_interrupted_restore,
+    recover_at_start,
     restore_backup,
 )
 from ppos.infrastructure.backup_crypto import is_encrypted
@@ -40,7 +40,9 @@ def _settings(args: argparse.Namespace) -> Settings:
         if getattr(args, "data_dir", None)
         else Settings()
     )
-    recovered = recover_interrupted_restore(settings)  # a crash mid-restore is finished or undone
+    recovered = recover_at_start(
+        settings, command=True
+    )  # a crash mid-restore is finished or undone
     if recovered:
         print(
             f"note: an interrupted restore was resolved ({recovered['outcome']})", file=sys.stderr

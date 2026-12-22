@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
@@ -53,6 +53,23 @@ test("settings: set up a second place, copy, limit, check the passphrase, restor
     await box.getByRole("button", { name: "Check", exact: true }).click();
     await expect(box).toContainText("Yes, this opens your copies.");
 
+    // a failure looks like one
+    renameSync(dir, `${dir}-away`);
+    await box.getByRole("button", { name: "Copy now" }).click();
+    const problem = box.getByTestId("copy-problem");
+    await expect(problem).toContainText("The folder is not there");
+    const red = await page.evaluate(() => {
+      const el = document.body.appendChild(document.createElement("i"));
+      el.style.color = "var(--red-text)";
+      const color = getComputedStyle(el).color;
+      el.remove();
+      return color;
+    });
+    await expect(problem).toHaveCSS("color", red);
+    renameSync(`${dir}-away`, dir);
+    await box.getByRole("button", { name: "Copy now" }).click();
+    await expect(problem).toBeHidden({ timeout: 20_000 });
+
     // phone width: nothing sticks out
     await page.setViewportSize({ width: 390, height: 800 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
@@ -60,7 +77,7 @@ test("settings: set up a second place, copy, limit, check the passphrase, restor
 
     // the way back, with the file and the passphrase only
     const newest = copies(dir).sort().at(-1)!;
-    await box.getByLabel("Copy to the second place every day").uncheck();
+    await box.getByLabel("Copy to the second place every day").click(); // not uncheck(): the box changes once the server has answered
     await expect.poll(async () => ((await (await request.get("/api/backup/copy")).json()) as { enabled: boolean }).enabled).toBe(false);
     await page.getByLabel("Backup file to restore").setInputFiles(join(dir, newest));
     const restore = page.getByRole("dialog", { name: "Restore this backup?" });

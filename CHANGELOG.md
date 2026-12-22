@@ -19,6 +19,10 @@ migrations (`ppos migrate up`); a backup is taken first.
   older than 7 days (you can change that, or put it off until tomorrow).
 - **Nothing in the folder is overwritten.** Every copy is kept, with the space used shown, unless you set a limit; then only this
   app's own oldest copies go, after a newer one was checked.
+- **A damaged database is never copied over good backups.** It is checked before each copy and each automatic daily backup. If it
+  is damaged, missing or empty, no backup is made, no older one is deleted, and the app says so. A restore works
+  even then; the damaged file is kept.
+- A `ppos` command in a terminal no longer removes the unfinished files of a copy, backup or restore that the running app is making.
 - Restoring an encrypted file in the browser now works with a passphrase that has letters outside English. No migration.
 
 ### Security: stronger password hashing (B-079)
@@ -31,7 +35,8 @@ migrations (`ppos migrate up`); a backup is taken first.
   gives a clear error and cannot use up the memory; before, an altered header or chunk length could ask for gigabytes.
 - Password guesses are checked one at a time, so parallel requests cannot get around the waiting time, and a password change
   made elsewhere at the same moment is never overwritten.
-- An older version of the app cannot open a lock or an encrypted backup made by this one. Needs `cryptography` 44 or newer
+- **There is no way back to an older version of the app with an upgraded lock:** older versions cannot open a lock that was set or
+  made stronger by this one, nor an encrypted backup made by it. Needs `cryptography` 44 or newer
   (the lock file already has it). No migration.
 
 ### Added: boards keep what you delete, and text always fits (B-051, B-052)

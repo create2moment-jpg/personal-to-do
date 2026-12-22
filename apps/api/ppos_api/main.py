@@ -21,7 +21,7 @@ from ppos.ai.provider import AIOutputError, AIUnavailableError
 from ppos.bootstrap import Container, build_container
 from ppos.infrastructure.backup import (
     auto_backup_problem,
-    recover_interrupted_restore,
+    recover_at_start,
     restore_notice,
 )
 from ppos.infrastructure.backup_copy import BackupCopier
@@ -108,7 +108,7 @@ class _ImmutableAssets(StaticFiles):
 
 def create_app(settings: Settings | None = None, clock: Clock | None = None) -> FastAPI:
     settings = settings or Settings()
-    recover_interrupted_restore(settings)  # before anything opens (or creates) the data folder
+    recover_at_start(settings)  # before anything opens (or creates) the data folder
     container: Container = build_container(settings, clock)
 
     app = FastAPI(title="Personal Productivity & AI OS", version=__version__)
