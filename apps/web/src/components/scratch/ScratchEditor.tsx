@@ -214,6 +214,10 @@ export function ScratchEditor({ mode, onClose }: { mode: "panel" | "page"; onClo
         : "This browser can’t keep a copy, so keep this window open until it is saved."
       : snap.status === "error"
         ? snap.message
+        : snap.status === "saving"
+          ? snap.localOk
+            ? "Kept on this computer. Saving in Personal OS…"
+            : "Saving in Personal OS. This browser can’t keep its own copy, so keep this window open."
         : snap.localOk
           ? "Kept on this computer and saved in Personal OS."
           : "Saved in Personal OS. This browser can’t keep its own copy.";

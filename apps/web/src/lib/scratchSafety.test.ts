@@ -391,3 +391,226 @@ describe("9. clean-up undo belongs to its pad", () => {
     expect(s.undoEdit(rec)).toBe(false);
   });
 });
+
+describe("A. ordinary typing in one window never makes a copy", () => {
+  it("a refresh that overlaps saves (random delays, answers out of order) keeps one pad", async () => {
+    const server = new FakeServer();
+    server.jitter = true;
+    const notices: Notice[] = [];
+    const s = make(server, new MemStorage(), notices);
+    await boot(s);
+    const id = s.getSnapshot().activeId;
+    for (let i = 0; i < 80; i++) {
+      s.setBody(id, `text ${i}`);
+      await run(390 + (i % 7) * 5); // the save is about to start, or just did
+      void s.refresh();
+      s.setBody(id, `text ${i} more`);
+      await run(100 + (i % 11) * 20);
+    }
+    await run(3000);
+    expect(notices).toEqual([]);
+    expect(s.getSnapshot().pads).toHaveLength(1);
+    expect(server.pads.get(id)!.body).toBe("text 79 more");
+  });
+
+  it("a list that is older than a save which finished meanwhile is not read as a restored backup", async () => {
+    const server = new FakeServer();
+    const s = make(server);
+    await boot(s);
+    const id = s.getSnapshot().activeId;
+    s.setBody(id, "one");
+    await run(600);
+    const old = [...server.pads.values()].map((p) => ({ ...p })); // what a slow list would carry
+    s.setBody(id, "two");
+    await run(600); // saved: rev 2
+    server.api.list = () => new Promise((res) => setTimeout(() => res(old), 10)); // answers with the old picture
+    const p = s.refresh();
+    await run(100);
+    await p;
+    await run(1000);
+    expect(s.getSnapshot().pads).toHaveLength(1);
+    expect(bodies(s)).toEqual(["two"]);
+  });
+});
+
+describe("B. a full disk never removes the last good draft", () => {
+  it("keeps the older record when the new one cannot be written", async () => {
+    const server = new FakeServer();
+    server.down = true;
+    const st = new MemStorage();
+    const s = make(server, st);
+    await boot(s);
+    const id = s.getSnapshot().activeId;
+    s.setBody(id, "good draft");
+    st.full = true;
+    s.setBody(id, "good draft and more that cannot be stored");
+    expect(stored(st)).toContain("good draft");
+    expect(s.atRisk).toBe(true);
+  });
+  it("makes room by dropping clean records first", async () => {
+    const server = new FakeServer();
+    const st = new MemStorage();
+    const s = make(server, st);
+    await boot(s);
+    const a = s.getSnapshot().activeId;
+    s.setBody(a, "a".repeat(400));
+    await run(600); // saved, so its record is only a copy
+    const b = s.newPad();
+    server.down = true;
+    st.limit = 900;
+    s.setBody(b, "b".repeat(300));
+    s.setBody(b, "b".repeat(380));
+    expect(stored(st)).toContain("b".repeat(380));
+    expect(s.atRisk).toBe(false);
+  });
+});
+
+describe("C. Delete forever holds", () => {
+  const gone = async () => {
+    const server = new FakeServer();
+    const st = new MemStorage();
+    const a = make(server, st);
+    await boot(a);
+    const id = a.getSnapshot().activeId;
+    a.setBody(id, "will be deleted forever");
+    await run(600);
+    const b = make(server, st);
+    await boot(b);
+    server.pads.delete(id); // "Delete forever" somewhere
+    return { server, st, a, b, id };
+  };
+  it("a clean copy in another window is dropped, not put back", async () => {
+    const { server, a, b, id, st } = await gone();
+    await refresh(b);
+    await run(1000);
+    await refresh(a);
+    await run(1000);
+    expect(server.pads.has(id)).toBe(false);
+    expect(stored(st)).not.toContain("will be deleted forever");
+    expect(b.getSnapshot().pads.map((p) => p.id)).not.toContain(id);
+  });
+  it("the leftover record of a killed window is dropped too", async () => {
+    const { server, a, id, st } = await gone();
+    a.dispose();
+    const c = make(server, st);
+    await boot(c);
+    await run(2000);
+    expect(server.pads.has(id)).toBe(false);
+    expect(stored(st)).not.toContain("will be deleted forever");
+  });
+  it("text typed since is still kept as a draft", async () => {
+    const { b, id } = await gone();
+    b.setBody(id, "will be deleted forever, and I kept typing");
+    await refresh(b);
+    await run(1500);
+    expect(bodies(b)).toContain("will be deleted forever, and I kept typing");
+  });
+  it("after an older backup came back (epoch up) the pad is a draft again", async () => {
+    const { server, b, id } = await gone();
+    server.epochN++;
+    await refresh(b);
+    await run(1500);
+    expect(server.pads.get(id)?.body).toBe("will be deleted forever");
+  });
+});
+
+describe("D. an automatic archive is not undone", () => {
+  it("compares stamps as moments, whatever the spelling", async () => {
+    const server = new FakeServer();
+    const s = make(server);
+    await boot(s);
+    const keep = s.getSnapshot().activeId;
+    s.setBody(keep, "idle pad");
+    s.newPad("another");
+    await run(600);
+    server.autoArchive(keep); // the server archives it after 30 days: nothing else changes
+    await refresh(s);
+    await run(1500);
+    expect(server.pads.get(keep)!.archived_at).not.toBeNull(); // still archived
+    expect(bodies(s)).toEqual(["another"]);
+  });
+});
+
+describe("E. a third window takes over newer drafts", () => {
+  it("follows the other window's typing while it has not edited the pad itself", async () => {
+    const server = new FakeServer();
+    const st = new MemStorage();
+    const a = make(server, st);
+    await boot(a);
+    const id = a.getSnapshot().activeId;
+    a.setBody(id, "base");
+    await run(600);
+    server.down = true;
+    a.setBody(id, "draft one");
+    const c = make(server, st); // opened during the outage
+    await boot(c);
+    a.setBody(id, "draft one and two");
+    const key = [...st.data.keys()].find((k) => k.includes(`pad.${id}.`) && st.getItem(k)!.includes("and two"))!;
+    c.onStorage(key, st.getItem(key));
+    expect(c.getSnapshot().pads.find((p) => p.id === id)!.body).toBe("draft one and two");
+    server.down = false;
+    await run(8000);
+    for (const w of [a, c]) await refresh(w);
+    await run(3000);
+    expect(server.pads.get(id)!.body).toBe("draft one and two");
+    expect([...server.pads.values()].filter((p) => p.title.includes("other window"))).toEqual([]);
+  });
+});
+
+describe("F. moving a tab of a pad deleted elsewhere", () => {
+  it("does not bring its text back", async () => {
+    const server = new FakeServer();
+    const s = make(server);
+    await boot(s);
+    const one = s.getSnapshot().activeId;
+    s.setBody(one, "first");
+    const two = s.newPad("second");
+    await run(600);
+    server.pads.delete(one); // deleted forever in another window
+    s.move(two, 0);
+    await run(2000);
+    s.move(one, 0);
+    await run(2000);
+    expect(server.pads.has(one)).toBe(false);
+    expect(bodies(s)).not.toContain("first");
+  });
+});
+
+describe("G. drafts that differ only by title are both kept", () => {
+  it("merging compares the title too", async () => {
+    const server = new FakeServer();
+    const st = new MemStorage();
+    const rec = (title: string) => JSON.stringify({ id: "same1", title, body: "x", position: 1, rev: 0, baseBody: "", baseTitle: "", baseStamp: "", epoch: -1, serverPosition: null, state: "open", syncedState: "deleted", dirtyAt: 1 });
+    st.setItem("ppos.scratch.pad.same1.w1", rec("title one"));
+    st.setItem("ppos.scratch.pad.same1.w2", rec("title two"));
+    const s = make(server, st);
+    await boot(s);
+    await run(1000);
+    const titles = s.getSnapshot().pads.map((p) => p.title).join("|");
+    expect(titles).toContain("title one");
+    expect(titles).toContain("title two");
+  });
+});
+
+describe("H. a pad closed here and opened again elsewhere", () => {
+  it("comes back as a tab", async () => {
+    const server = new FakeServer();
+    const s = make(server);
+    await boot(s);
+    const id = s.getSnapshot().activeId;
+    s.setBody(id, "shared");
+    await run(600);
+    s.newPad("second");
+    await run(600);
+    s.close(id);
+    await run(600);
+    expect(bodies(s)).toEqual(["second"]);
+    const row = server.pads.get(id)!; // another window reopens it
+    row.archived_at = null;
+    row.rev += 1;
+    row.updated_at = "2026-12-22T02:00:00.000000Z";
+    await refresh(s);
+    await run(100);
+    expect(bodies(s)).toEqual(expect.arrayContaining(["shared", "second"]));
+  });
+});

@@ -5,6 +5,13 @@ import type { StorageLike } from "./scratchStore";
 export class MemStorage implements StorageLike {
   data = new Map<string, string>();
   full = false;
+  /** When set, a write that would take the stored text above this many characters throws (like a full disk). */
+  limit: number | null = null;
+  private used(except: string, add: string) {
+    let n = add.length;
+    for (const [k, v] of this.data) if (k !== except) n += k.length + v.length;
+    return n + except.length;
+  }
   get length() {
     return this.data.size;
   }
@@ -15,10 +22,13 @@ export class MemStorage implements StorageLike {
     return this.data.get(k) ?? null;
   }
   setItem(k: string, v: string) {
-    if (this.full) throw new Error("QuotaExceededError");
+    if (this.full || (this.limit !== null && this.used(k, v) > this.limit)) throw new Error("QuotaExceededError");
     this.data.set(k, v);
   }
+  /** Called with every removal (tests use it to trace who removed a record). */
+  onRemove?: (key: string) => void;
   removeItem(k: string) {
+    if (this.data.has(k)) this.onRemove?.(k);
     this.data.delete(k);
   }
 }
@@ -43,8 +53,20 @@ export class FakeServer {
   delayMs = 5;
   epochN = 0;
 
+  /** Every call takes a random time each way and answers can overtake each other (set by a model test). */
+  jitter = false;
+  private seed = 12345;
+  private rnd() {
+    this.seed = (Math.imul(this.seed, 1664525) + 1013904223) >>> 0;
+    return this.seed / 4294967296;
+  }
+  /** A stamp the way the real server prints one: UTC ISO text with microseconds and a Z. */
   private stamp() {
-    return `s${++this.stampN}`;
+    const n = ++this.stampN;
+    return new Date(Date.UTC(2026, 11, 22, 1, 0, 0) + n * 1000).toISOString().replace(".000Z", `.${String(n % 1000).padStart(3, "0")}000Z`);
+  }
+  private wait() {
+    return this.jitter ? 1 + Math.floor(this.rnd() * 40) : this.delayMs;
   }
   private guard<T>(f: () => T, write = false): Promise<T> {
     this.inflight++;
@@ -52,18 +74,24 @@ export class FakeServer {
     return new Promise<T>((res, rej) =>
       setTimeout(() => {
         this.inflight--;
-        if (this.down) return rej(new ScratchHttpError(undefined, "network"));
-        try {
-          const r = f();
-          if (write && this.loseReplies > 0) {
-            this.loseReplies--;
-            return rej(new ScratchHttpError(undefined, "lost answer"));
+        let out: { ok: true; v: T } | { ok: false; e: unknown };
+        if (this.down) out = { ok: false, e: new ScratchHttpError(undefined, "network") };
+        else {
+          try {
+            const r = f(); // the server works on it here; the answer travels back for a while
+            if (write && this.loseReplies > 0) {
+              this.loseReplies--;
+              out = { ok: false, e: new ScratchHttpError(undefined, "lost answer") };
+            } else out = { ok: true, v: r };
+          } catch (e) {
+            out = { ok: false, e };
           }
-          res(r);
-        } catch (e) {
-          rej(e);
         }
-      }, this.delayMs),
+        const back = this.jitter ? this.wait() : 0;
+        const deliver = () => (out.ok ? res(out.v) : rej(out.e));
+        if (back) setTimeout(deliver, back);
+        else deliver();
+      }, this.wait()),
     );
   }
   private live(id: string): Row {
@@ -87,7 +115,8 @@ export class FakeServer {
       this.guard(() => {
         const p = this.pads.get(id);
         const state = !p ? "missing" : p.deleted ? "deleted" : p.archived_at ? "archived" : "open";
-        return { state, rev: p?.rev ?? 0, updated_at: p?.updated_at ?? null } as const;
+        // the real /state prints the stamp like the pad's own, but a client must not rely on the spelling
+        return { state, rev: p?.rev ?? 0, updated_at: p ? p.updated_at.replace("Z", "+00:00") : null } as const;
       }),
     create: (pad, keepalive) =>
       this.guard(() => {
@@ -142,6 +171,11 @@ export class FakeServer {
         return { ...p };
       }, true),
   };
+
+  /** The server archives an untouched pad by itself: same revision, same stamp. */
+  autoArchive(id: string) {
+    this.pads.get(id)!.archived_at = "2026-12-22T01:00:00.000000Z";
+  }
 
   /** A copy of everything stored (a backup) and putting it back (restoring an older one). */
   backup(): Map<string, Row> {

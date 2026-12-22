@@ -246,3 +246,21 @@ def test_state_tells_open_archived_deleted_or_missing(client: TestClient) -> Non
     assert client.get("/api/scratch/nope/state").json()["state"] == "missing"
     again = client.get(f"/api/scratch/{pad['id']}/state").json()
     assert again["rev"] >= 1 and again["updated_at"]
+
+
+def test_state_stamp_names_the_same_moment_as_the_list(client: TestClient) -> None:
+    """The list and /state may spell a stamp differently (Z or +00:00): clients compare instants."""
+    from datetime import datetime
+
+    pad = _make(client, title="t", body="b")
+    listed = next(p for p in client.get("/api/scratch").json() if p["id"] == pad["id"])
+    where = client.get(f"/api/scratch/{pad['id']}/state").json()
+    assert where["rev"] == listed["rev"]
+    assert datetime.fromisoformat(where["updated_at"]) == datetime.fromisoformat(
+        listed["updated_at"].replace("Z", "+00:00")
+    )
+    assert client.get("/api/scratch/nothing-here/state").json() == {
+        "state": "missing",
+        "rev": 0,
+        "updated_at": None,
+    }

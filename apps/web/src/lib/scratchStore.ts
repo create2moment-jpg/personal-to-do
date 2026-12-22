@@ -48,6 +48,10 @@ export interface LocalPad {
   attempt?: { body: string; title: string };
   /** A refusal that retrying cannot fix (too large ...), shown until the next edit. */
   error?: string;
+  /** When this window last changed the pad (not stored): an older answer from the server must not judge it. */
+  chg: number;
+  /** This window has typed in the pad (not stored): otherwise it follows other windows' newer drafts. */
+  edited?: boolean;
   /** Trouble with this pad only (the server answered 5xx): when to try again. Never stored. */
   fails?: number;
   retryAt?: number;
@@ -114,6 +118,16 @@ export function makeId(): string {
   return "p" + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
 }
 
+/** Two stamps name the same moment, whatever their spelling ("...Z" or "...+00:00"). */
+export function sameStamp(a: string, b: string): boolean {
+  if (a === b) return true;
+  const x = Date.parse(a);
+  return Number.isFinite(x) && x === Date.parse(b);
+}
+const COPY_TAG = " (other window)";
+/** The same text and title. The title of a copy made for another window is only a label, so it does not count. */
+const sameText = (a: { body: string; title: string }, b: { body: string; title: string }) =>
+  a.body === b.body && (a.title === b.title || a.title.endsWith(COPY_TAG) || b.title.endsWith(COPY_TAG));
 const isBlank = (p: LocalPad) => p.body === "" && p.title === "";
 const textDirty = (p: LocalPad) => p.body !== p.baseBody || p.title !== p.baseTitle;
 /** Text the server does not hold yet (a new pad counts when it has any). */
@@ -131,6 +145,8 @@ export class ScratchStore {
   private editSeq = 0;
   private loaded = false;
   private dead = false;
+  private tick = 0;
+  private gone = new Map<string, number>();
   private epoch = -1;
   /** Records of other windows (key -> pad), until what they hold is safe in this window's own records or saved. */
   private foreign = new Map<string, LocalPad>();
@@ -248,22 +264,65 @@ export class ScratchStore {
     }
   }
 
+  /** What another window's record holds right now (the copy kept here may be older). */
+  private readForeign(key: string): LocalPad | null {
+    try {
+      const r = parsePad(this.storage?.getItem(key) ?? null);
+      if (r) this.foreign.set(key, r);
+      return r;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Take a pad out of memory, noting when: a server list older than this must not bring it back. */
+  private forget(id: string) {
+    this.pads.delete(id);
+    this.gone.set(id, ++this.tick);
+  }
+
   private persist(p: LocalPad) {
+    p.chg = ++this.tick;
     if (this.dead) return;
     // the saved copy is only stored a second time while there are unsaved changes (it can be 1 MB)
-    if (this.epoch >= 0) p.epoch = this.epoch;
-    const rec = { ...p, baseBody: p.baseBody === p.body ? null : p.baseBody, fails: undefined, retryAt: undefined, attempt: undefined };
-    if (this.write(this.key(p.id), JSON.stringify(rec))) {
+    const rec = { ...p, baseBody: p.baseBody === p.body ? null : p.baseBody, fails: undefined, retryAt: undefined, attempt: undefined, chg: undefined, edited: undefined };
+    const key = this.key(p.id);
+    let ok = this.write(key, JSON.stringify(rec));
+    if (!ok) {
+      this.dropCleanRecords(p.id); // copies of what the server holds can always be read again
+      ok = this.write(key, JSON.stringify(rec));
+    }
+    if (!ok && p.baseBody !== p.body) ok = this.write(key, JSON.stringify({ ...rec, baseBody: undefined, sent: undefined })); // smaller: without the saved text
+    if (ok) {
       this.localBad.delete(p.id);
       this.stored.add(p.id);
       return;
     }
-    this.stored.delete(p.id);
-    this.localBad.add(p.id);
-    try {
-      this.storage?.removeItem(this.key(p.id)); // an older record would only come back later as a stale draft
-    } catch {
-      /* nothing to do */
+    this.localBad.add(p.id); // the older record stays where it is: it is the last good draft
+  }
+
+  /** Make room: remove the records of pads that need nothing from this browser (saved text), here and in other windows. */
+  private dropCleanRecords(except: string) {
+    const st = this.storage;
+    if (!st || this.dead) return;
+    for (const [id, p] of this.pads) {
+      if (id === except || unsentText(p) || p.state !== "open" || !this.stored.has(id)) continue;
+      try {
+        st.removeItem(this.key(id));
+        this.stored.delete(id);
+      } catch {
+        /* nothing to do */
+      }
+    }
+    for (const [key, cached] of [...this.foreign]) {
+      const r = this.readForeign(key) ?? cached;
+      if (r.id === except || unsentText(r)) continue;
+      try {
+        st.removeItem(key);
+        this.foreign.delete(key);
+      } catch {
+        /* nothing to do */
+      }
     }
   }
 
@@ -324,13 +383,13 @@ export class ScratchStore {
         if (key !== this.key(id)) this.foreign.set(key, pad);
         if (pad === main || !unsentText(pad)) continue;
         if (pad.body === main.body && pad.title === main.title) continue;
-        if (extra.some((x) => x.body === pad.body)) continue;
+        if (extra.some((x) => sameText(x, pad))) continue;
         extra.push(pad);
       }
     }
     for (const id of found.keys()) this.persist(this.pads.get(id)!);
     for (const pad of extra) {
-      if ([...this.pads.values()].some((q) => q.body === pad.body && !isBlank(q))) continue; // already carried by a pad
+      if ([...this.pads.values()].some((q) => sameText(q, pad) && !isBlank(q))) continue; // already carried by a pad
       const from = padLabel(pad.title, pad.body, 24);
       const copy = this.addLocal(pad.body, `${from} (other window)`);
       copy.state = pad.state === "open" ? "open" : "archived";
@@ -349,16 +408,27 @@ export class ScratchStore {
    */
   private prune() {
     if (!this.storage || this.dead) return;
-    for (const [key, r] of [...this.foreign]) {
-      let covered = false;
-      for (const q of this.pads.values()) {
-        const carried = q.body === r.body && this.stored.has(q.id) && !isBlank(q);
-        if (carried) {
-          covered = true;
-          break;
+    for (const [key, cached] of [...this.foreign]) {
+      // the record may have grown since it was last seen: judge (and remove) what is stored now
+      let r = cached;
+      try {
+        const raw = this.storage.getItem(key);
+        if (raw === null) {
+          this.foreign.delete(key);
+          continue;
         }
+        const now = parsePad(raw);
+        if (!now) continue;
+        r = now;
+        this.foreign.set(key, now);
+      } catch {
+        continue;
       }
-      if (isBlank(r) && !unsentText(r)) covered = true;
+      let covered = isBlank(r) && !unsentText(r);
+      for (const q of this.pads.values()) {
+        if (covered) break;
+        covered = sameText(q, r) && this.stored.has(q.id) && !isBlank(q);
+      }
       if (!covered) continue;
       this.foreign.delete(key);
       try {
@@ -371,7 +441,7 @@ export class ScratchStore {
 
   private addLocal(body: string, title: string): LocalPad {
     const max = Math.max(0, ...[...this.pads.values()].map((p) => p.position));
-    const p: LocalPad = { id: this.newId(), title, body, position: max + 1, rev: 0, baseBody: "", baseTitle: "", baseStamp: "", epoch: this.epoch, serverPosition: null, state: "open", syncedState: "deleted", dirtyAt: null };
+    const p: LocalPad = { id: this.newId(), title, body, position: max + 1, rev: 0, baseBody: "", baseTitle: "", baseStamp: "", epoch: this.epoch, chg: 0, serverPosition: null, state: "open", syncedState: "deleted", dirtyAt: null };
     this.pads.set(p.id, p);
     if (!isBlank(p)) p.dirtyAt = this.now();
     this.persist(p);
@@ -405,6 +475,7 @@ export class ScratchStore {
   }
 
   private touch(p: LocalPad) {
+    p.edited = true;
     p.error = undefined;
     p.retryAt = undefined; // new text: try at once
     if (p.dirtyAt === null && (textDirty(p) || p.rev === 0)) p.dirtyAt = this.now();
@@ -437,7 +508,7 @@ export class ScratchStore {
     const dropped = isBlank(p) && p.rev === 0; // nothing was ever in it and the server has never seen it
     p.state = dropped ? "deleted" : "archived";
     if (dropped) {
-      this.pads.delete(id);
+      this.forget(id);
       this.unpersist(id);
     } else {
       this.persist(p);
@@ -496,7 +567,7 @@ export class ScratchStore {
       return;
     }
     const p: LocalPad = {
-      id: s.id, title: s.title, body: s.body, position: s.position, rev: s.rev, baseBody: s.body, baseTitle: s.title, baseStamp: s.updated_at, epoch: this.epoch,
+      id: s.id, title: s.title, body: s.body, position: s.position, rev: s.rev, baseBody: s.body, baseTitle: s.title, baseStamp: s.updated_at, epoch: this.epoch, chg: 0,
       serverPosition: s.position, state: "open", syncedState: s.archived_at ? "archived" : "open", dirtyAt: null,
     };
     this.pads.set(p.id, p);
@@ -648,12 +719,13 @@ export class ScratchStore {
   }
 
   private async syncOne(p: LocalPad): Promise<"ok" | "offline"> {
+    p.chg = ++this.tick; // a list asked for before this save finished must not judge the pad
     const sentBody = p.body;
     const sentTitle = p.title;
     try {
       if (p.rev === 0) {
         if (p.state !== "open" && isBlank(p)) {
-          this.pads.delete(p.id);
+          this.forget(p.id);
           this.unpersist(p.id);
           return "ok";
         }
@@ -679,7 +751,7 @@ export class ScratchStore {
       this.finish(p);
       return "ok";
     } catch (e) {
-      return this.failed(p, e);
+      return await this.failed(p, e);
     }
   }
 
@@ -722,6 +794,8 @@ export class ScratchStore {
 
   /** The server's copy `s` is now the version this window's text is based on. `base` = the text that version holds. */
   private rebase(p: LocalPad, s: ServerPad, base: { body: string; title: string } = { body: s.body, title: s.title }) {
+    p.chg = ++this.tick;
+    if (this.epoch >= 0) p.epoch = this.epoch; // in step with the server as of the last restore count seen
     p.rev = s.rev;
     p.baseStamp = s.updated_at;
     p.baseBody = base.body;
@@ -751,13 +825,14 @@ export class ScratchStore {
   }
 
   private finish(p: LocalPad) {
+    p.chg = ++this.tick;
     p.dirtyAt = textDirty(p) ? (p.dirtyAt ?? this.now()) : null;
     p.fails = undefined;
     p.retryAt = undefined;
     if (this.foreign.size) this.prune();
     if (p.state !== "open" && p.syncedState === p.state && !textDirty(p)) {
       this.unpersist(p.id); // the server has it: kept in memory only, for Undo
-      if (p.state === "deleted") this.pads.delete(p.id);
+      if (p.state === "deleted") this.forget(p.id);
       this.trimClosed();
     } else {
       this.persist(p);
@@ -766,10 +841,10 @@ export class ScratchStore {
 
   private trimClosed() {
     const closed = [...this.pads.values()].filter((p) => p.state !== "open");
-    for (const p of closed.slice(0, Math.max(0, closed.length - 20))) this.pads.delete(p.id);
+    for (const p of closed.slice(0, Math.max(0, closed.length - 20))) this.forget(p.id);
   }
 
-  private failed(p: LocalPad, e: unknown): "ok" | "offline" {
+  private async failed(p: LocalPad, e: unknown): Promise<"ok" | "offline"> {
     const status = e instanceof ScratchHttpError ? e.status : undefined;
     if (p.attempt && (status === undefined || status >= 500)) this.maybeSent(p, p.attempt); // the server may have taken it
     p.attempt = undefined;
@@ -791,11 +866,21 @@ export class ScratchStore {
       return "ok";
     }
     if (status === 404) {
-      if (isBlank(p) && p.state !== "open") {
-        this.pads.delete(p.id);
-        this.unpersist(p.id);
+      let epoch = -1;
+      if (!unsentText(p) || isBlank(p)) {
+        try {
+          epoch = await this.api.epoch();
+        } catch {
+          return "offline"; // cannot tell a restore from a deletion now
+        }
+      }
+      // gone on the server. Saved text of a pad deleted for good is let go; after a restore (the server went back
+      // to a backup) or when this window cannot tell, the text is put back from what is kept here
+      const restored = p.epoch < 0 || p.epoch < epoch;
+      if (!unsentText(p) && (!restored || isBlank(p))) {
+        this.dropEverywhere(p.id);
       } else {
-        p.rev = 0; // gone on the server: put it back from the text kept here
+        p.rev = 0;
         p.baseBody = "";
         p.baseTitle = "";
         p.baseStamp = "";
@@ -810,13 +895,29 @@ export class ScratchStore {
     return "ok";
   }
 
+  /** A pad that is gone for good: its saved copy here and every saved record of it in other windows go too. */
+  private dropEverywhere(id: string) {
+    this.forget(id);
+    this.unpersist(id);
+    for (const [key, cached] of [...this.foreign]) {
+      const r = this.readForeign(key) ?? cached;
+      if (r.id !== id || unsentText(r)) continue; // unsaved text of another window stays
+      this.foreign.delete(key);
+      try {
+        this.storage?.removeItem(key);
+      } catch {
+        /* nothing to do */
+      }
+    }
+  }
+
   /** The server holds another version of this pad than the one this window's text was based on. */
   private conflict(p: LocalPad, s: ServerPad) {
     if (s.body === p.body && s.title === p.title) return this.rebase(p, s); // nothing to choose between
     const mine = this.sentMatch(p, s);
     if (mine) return this.rebase(p, s, mine); // our own save arrived, only its answer did not
     if (s.body === p.baseBody && s.title === p.baseTitle) return this.rebase(p, s, { body: p.baseBody, title: p.baseTitle }); // only the revision moved
-    const wentBack = s.rev < p.rev || (s.rev === p.rev && p.baseStamp !== "" && s.updated_at !== p.baseStamp); // an older backup was restored
+    const wentBack = s.rev < p.rev || (s.rev === p.rev && p.baseStamp !== "" && !sameStamp(s.updated_at, p.baseStamp)); // an older backup was restored
     if ((!unsentText(p) && !wentBack) || (p.rev > 0 && isBlank(p)) || (p.rev === 0 && isBlank(p))) return this.takeServerCopy(p, s);
     this.keepBoth(p, s);
   }
@@ -845,7 +946,7 @@ export class ScratchStore {
     copy.state = p.state === "open" ? "open" : "archived";
     this.persist(copy);
     if (this.active === p.id) this.active = copy.id;
-    this.pads.delete(p.id);
+    this.forget(p.id);
     this.unpersist(p.id);
   }
 
@@ -853,6 +954,7 @@ export class ScratchStore {
   /** Read the server's pads: new ones appear, pads nobody here touched are brought up to date. */
   async refresh(): Promise<void> {
     if (this.dead) return;
+    const mark = this.tick; // what this window changes after this moment is newer than any answer asked for now
     let list: ServerPad[];
     try {
       list = await this.api.list();
@@ -867,74 +969,83 @@ export class ScratchStore {
     } catch {
       /* unknown now: the version checks below still work */
     }
+    // The answers can be older than a save that finished meanwhile: a pad touched since, or being sent, is not judged.
+    const fresh = (l: LocalPad) => l.chg <= mark && this.inflight !== l.id;
+    // and before an answer is read as "the server went back", the pad is asked for again
+    const confirmed = async (s: ServerPad) => {
+      try {
+        const w = await this.api.state(s.id);
+        return w.state === "open" && w.rev === s.rev && w.updated_at !== null && sameStamp(w.updated_at, s.updated_at);
+      } catch {
+        return false;
+      }
+    };
     const restored = (c: { epoch: number }) => c.epoch >= 0 && c.epoch < epoch; // written before the server went back to a backup
     const ids = new Set(list.map((s) => s.id));
     for (const l of this.pads.values()) {
       const sv = list.find((x) => x.id === l.id);
-      if (!restored(l) || l.rev === 0 || this.inflight === l.id || isBlank(l)) continue;
-      if (sv && sv.body === l.body && sv.title === l.title) {
+      if (!restored(l) || l.rev === 0 || !fresh(l) || isBlank(l)) continue;
+      if (sv && sameText(sv, l)) {
         if (l.state === "open") this.rebase(l, sv, { body: sv.body, title: sv.title });
         l.epoch = epoch;
         continue;
       }
       // what this window knows may no longer be on the server: it is a draft again, and the save keeps both
-      l.rev = 0;
-      l.baseBody = "";
-      l.baseTitle = "";
-      l.baseStamp = "";
-      l.serverPosition = null;
-      l.syncedState = "deleted";
-      l.dirtyAt = l.dirtyAt ?? this.now();
-      l.sent = undefined;
+      this.draftAgain(l);
       l.epoch = epoch;
     }
     for (const r of [...this.foreign.values()]) {
-      if (!restored(r) || isBlank(r) || list.some((x) => x.body === r.body)) continue;
-      if ([...this.pads.values()].some((q) => q.body === r.body && !isBlank(q))) continue;
-      const copy = this.addLocal(r.body, `${padLabel(r.title, r.body, 24)} (other window)`);
-      copy.position = r.position + 0.01;
-      copy.dirtyAt = this.now();
-      this.persist(copy);
+      if (!restored(r) || isBlank(r) || list.some((x) => sameText(x, r))) continue;
+      if ([...this.pads.values()].some((q) => sameText(q, r) && !isBlank(q))) continue;
+      this.absorb(r);
     }
     this.epoch = epoch;
     for (const s of list) {
       const l = this.pads.get(s.id);
       if (!l) {
+        if ((this.gone.get(s.id) ?? 0) > mark) continue; // let go of while this list was on its way
         this.addFromServer(s, false);
         continue;
       }
-      if (l.state !== "open" || l.rev === 0 || this.inflight === l.id) continue;
-      const same = l.rev === s.rev && (l.baseStamp === "" || l.baseStamp === s.updated_at);
+      if (!fresh(l)) continue;
+      if (l.state === "archived" && l.syncedState === "archived" && !unsentText(l) && s.rev > l.rev) {
+        this.takeServerCopy(l, s); // closed here, opened again in another window: a tab again
+        l.state = "open";
+        continue;
+      }
+      if (l.state !== "open" || l.rev === 0) continue;
+      const same = l.rev === s.rev && (l.baseStamp === "" || sameStamp(l.baseStamp, s.updated_at));
       if (same) continue;
-      const wentBack = s.rev < l.rev || (s.rev === l.rev && l.baseStamp !== "" && s.updated_at !== l.baseStamp);
-      if (wentBack || !textDirty(l)) this.conflict(l, s); // (a pad with unsaved text meets a newer server copy when it is saved)
+      const wentBack = s.rev < l.rev || (s.rev === l.rev && l.baseStamp !== "" && !sameStamp(s.updated_at, l.baseStamp));
+      if (wentBack) {
+        if (!(await confirmed(s)) || !fresh(l) || this.pads.get(l.id) !== l) continue; // the list was only old
+        this.conflict(l, s);
+      } else if (!textDirty(l)) this.conflict(l, s); // (a pad with unsaved text meets a newer server copy when it is saved)
       else if (this.sentMatch(l, s)) this.conflict(l, s);
     }
     // pads this window shows that the server's open list does not: closed or deleted elsewhere, or gone with a restore
     for (const l of [...this.pads.values()]) {
-      if (l.state !== "open" || l.rev === 0 || ids.has(l.id) || this.inflight === l.id) continue;
+      if (l.state !== "open" || l.rev === 0 || ids.has(l.id) || !fresh(l)) continue;
       let where: PadWhere;
       try {
         where = await this.api.state(l.id);
       } catch {
         continue; // cannot tell now: leave the pad alone
       }
-      if (this.pads.get(l.id) !== l || l.state !== "open") continue;
-      // closed or deleted elsewhere is fine when that version came after ours; an older or other one is a restored backup
-      const kept = where.state !== "open" && where.state !== "missing" && (where.rev > l.rev || (where.rev === l.rev && (l.baseStamp === "" || where.updated_at === l.baseStamp)));
-      if (where.state === "missing" || (where.state !== "open" && !kept && !unsentText(l))) {
-        // the server does not know it any more (an older backup came back): it is a draft again, never deleted
-        l.rev = 0;
-        l.baseBody = "";
-        l.baseTitle = "";
-        l.baseStamp = "";
-        l.serverPosition = null;
-        l.syncedState = "deleted";
-        l.dirtyAt = l.dirtyAt ?? this.now();
-        l.sent = undefined;
-        this.persist(l);
+      if (this.pads.get(l.id) !== l || l.state !== "open" || !fresh(l)) continue;
+      if (where.state === "open") continue; // made after the list was drawn up
+      const there = where.updated_at ?? "";
+      // closed or deleted elsewhere is fine when that version came after ours (or is ours)
+      const kept = where.state !== "missing" && (where.rev > l.rev || (where.rev === l.rev && (l.baseStamp === "" || sameStamp(there, l.baseStamp))));
+      if (where.state === "missing") {
+        // not on the server at all: after a restore (or when this window cannot tell) its text is a draft again;
+        // otherwise it was deleted for good, and its saved copies go with it. Text typed since is always kept.
+        if (unsentText(l) || l.epoch < 0 || restored(l)) this.draftAgain(l);
+        else this.dropEverywhere(l.id);
+      } else if (!kept && !unsentText(l)) {
+        this.draftAgain(l); // an older or other version than ours is there: a restored backup
       } else if (kept && !unsentText(l)) {
-        this.pads.delete(l.id); // archived or deleted in another window, and the server has it
+        this.forget(l.id); // archived or deleted in another window, and the server has it
         this.unpersist(l.id);
       }
     }
@@ -942,13 +1053,13 @@ export class ScratchStore {
     const byId = new Map(list.map((x) => [x.id, x]));
     for (const r of [...this.foreign.values()]) {
       const sv = byId.get(r.id);
-      if (!sv || unsentText(r) || r.body === sv.body) continue;
-      const back = sv.rev < r.rev || (sv.rev === r.rev && r.baseStamp !== "" && sv.updated_at !== r.baseStamp);
-      if (!back || [...this.pads.values()].some((q) => q.body === r.body && !isBlank(q))) continue;
-      const copy = this.addLocal(r.body, `${padLabel(r.title, r.body, 24)} (other window)`);
-      copy.position = r.position + 0.01;
-      copy.dirtyAt = this.now();
-      this.persist(copy);
+      if (!sv || unsentText(r) || sameText(r, sv)) continue;
+      const back = sv.rev < r.rev || (sv.rev === r.rev && r.baseStamp !== "" && !sameStamp(sv.updated_at, r.baseStamp));
+      if (!back || [...this.pads.values()].some((q) => sameText(q, r) && !isBlank(q))) continue;
+      const mine = this.pads.get(r.id);
+      if (mine && !fresh(mine)) continue;
+      if (!(await confirmed(sv))) continue;
+      this.absorb(r);
     }
     this.prune();
     if (!this.listed) {
@@ -956,7 +1067,7 @@ export class ScratchStore {
       this.listed = true;
       const ph = this.placeholder ? this.pads.get(this.placeholder) : undefined;
       if (ph && list.length > 0 && ph.rev === 0 && isBlank(ph) && ph.state === "open") {
-        this.pads.delete(ph.id);
+        this.forget(ph.id);
         this.unpersist(ph.id);
       }
       this.placeholder = null;
@@ -967,7 +1078,31 @@ export class ScratchStore {
     void this.pump();
   }
 
+  /** The server does not hold what this window knows: it is a draft again (the save keeps both versions). */
+  private draftAgain(l: LocalPad) {
+    l.rev = 0;
+    l.baseBody = "";
+    l.baseTitle = "";
+    l.baseStamp = "";
+    l.serverPosition = null;
+    l.syncedState = "deleted";
+    l.dirtyAt = l.dirtyAt ?? this.now();
+    l.sent = undefined;
+    this.persist(l);
+  }
+
+  /** Another window's record becomes a pad of this window. */
+  private absorb(r: LocalPad) {
+    const copy = this.addLocal(r.body, `${padLabel(r.title, r.body, 24)}${COPY_TAG}`);
+    copy.position = r.position + 0.01;
+    copy.dirtyAt = this.now();
+    this.persist(copy);
+  }
+
   private takeServerCopy(l: LocalPad, s: ServerPad) {
+    l.chg = ++this.tick;
+    if (this.epoch >= 0) l.epoch = this.epoch;
+    l.edited = false;
     l.body = l.baseBody = s.body;
     l.title = l.baseTitle = s.title;
     l.baseStamp = s.updated_at;
@@ -1003,14 +1138,27 @@ export class ScratchStore {
       return;
     }
     const other = parsePad(value);
-    if (!other || other.id !== id || other.state !== "open" || other.rev === 0 || textDirty(other)) return;
+    if (!other || other.id !== id || other.state !== "open") return;
     if (!l) {
+      if (other.rev === 0 || textDirty(other)) return; // another window's unsaved text is read when a window opens
       this.pads.set(id, other);
       this.persist(other);
       this.emit();
-    } else if (l.state === "open" && other.rev > l.rev && !textDirty(l) && this.inflight !== id) {
+      return;
+    }
+    if (l.state !== "open" || this.inflight === id) return;
+    if (other.rev > l.rev && !textDirty(other) && !textDirty(l)) {
       this.takeServerCopy(l, { id, title: other.title, body: other.body, position: other.position, rev: other.rev, archived_at: null, created_at: "", updated_at: other.baseStamp });
       this.emit();
+    } else if (this.offline && !l.edited && other.rev === l.rev && !sameText(other, l) && (!unsentText(l) || (other.body.includes(l.body) && other.title === l.title)) && (other.rev === 0 || sameStamp(other.baseStamp, l.baseStamp))) {
+      // the same pad, from the same saved version, typed on in another window while this one only looks: follow it
+      l.body = other.body;
+      l.title = other.title;
+      if (unsentText(l)) l.dirtyAt = l.dirtyAt ?? other.dirtyAt ?? this.now();
+      else l.dirtyAt = null;
+      this.persist(l);
+      this.emit();
+      this.kick();
     }
   }
 
@@ -1041,6 +1189,7 @@ function parsePad(raw: string | null): LocalPad | null {
       baseBody: p.baseBody === null ? p.body : typeof p.baseBody === "string" ? p.baseBody : "",
       baseTitle: typeof p.baseTitle === "string" ? p.baseTitle : "",
       baseStamp: typeof p.baseStamp === "string" ? p.baseStamp : "",
+      chg: 0,
       epoch: typeof p.epoch === "number" ? p.epoch : -1,
       serverPosition: typeof p.serverPosition === "number" ? p.serverPosition : null,
       state: p.state === "archived" || p.state === "deleted" ? p.state : "open",

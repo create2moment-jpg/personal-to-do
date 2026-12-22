@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Literal
 
 from fastapi import APIRouter, Query, Response, status
 from fastapi.responses import JSONResponse
@@ -179,15 +180,23 @@ def unarchive(pad_id: str, c: ContainerDep, body: Expect | None = None) -> PadOu
         return _conflict(err)
 
 
-@router.get("/{pad_id}/state")
-def pad_state(pad_id: str, c: ContainerDep) -> dict[str, object]:
+class PadWhere(BaseModel):
+    """Where a pad is now. The stamp is a datetime: clients compare moments, not text."""
+
+    state: Literal["open", "archived", "deleted", "missing"]
+    rev: int
+    updated_at: datetime | None
+
+
+@router.get("/{pad_id}/state", response_model=PadWhere)
+def pad_state(pad_id: str, c: ContainerDep) -> PadWhere:
     """open, archived, deleted or missing: where a pad is now, and which version."""
     state, pad = c.scratch.state(pad_id)
-    return {
-        "state": state,
-        "rev": pad.rev if pad else 0,
-        "updated_at": pad.updated_at.isoformat() if pad else None,
-    }
+    return PadWhere(
+        state=state,  # type: ignore[arg-type]
+        rev=pad.rev if pad else 0,
+        updated_at=pad.updated_at if pad else None,
+    )
 
 
 @router.post("/{pad_id}/restore", response_model=PadOut)

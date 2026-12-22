@@ -221,7 +221,7 @@ class ScratchService:
 
     def state(self, pad_id: str) -> tuple[str, ScratchPad | None]:
         """open, archived, deleted or missing: where a pad is now (with the pad)."""
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             pad = uow.scratch.get(pad_id)
             if pad is None:
                 return "missing", None
