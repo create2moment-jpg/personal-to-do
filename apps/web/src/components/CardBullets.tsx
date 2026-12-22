@@ -23,19 +23,15 @@ export function useDescription(task: Task) {
   server.current = task.description;
   const inflight = useRef(0);
   const chain = useRef<Promise<unknown>>(Promise.resolve());
-  // the server's text replaces ours once it is the same, or once nothing is being saved (an edit made elsewhere)
-  // texts this card saved or started from: a late answer carrying one of them is older than our newest save, never an edit made elsewhere
-  const mine = useRef(new Set<string>());
+  const savedAt = useRef(0); // when the server stored our newest save
+  // the server's text replaces ours once it is the same, or once nothing is being saved and it is not older than our newest
+  // save (an edit made elsewhere); an answer that was asked for before that save would take a tick back
   useEffect(() => {
-    if (task.description === latest.current) {
-      mine.current.clear();
-      setLocal(null);
-    } else if (inflight.current === 0 && !mine.current.has(task.description)) {
-      mine.current.clear();
+    if (task.description === latest.current || (inflight.current === 0 && Date.parse(task.updated_at) >= savedAt.current)) {
       latest.current = task.description;
       setLocal(null);
     }
-  }, [task.description]);
+  }, [task.description, task.updated_at]);
   const desc = local ?? task.description;
   latest.current = desc;
 
@@ -46,14 +42,14 @@ export function useDescription(task: Task) {
   const apply = (fn: (d: string) => string, message: string, undo: ((d: string) => string | null) | null): void => {
     const next = fn(latest.current);
     if (next === latest.current) return;
-    mine.current.add(latest.current).add(next);
     latest.current = next;
     setLocal(next);
     inflight.current++;
     chain.current = chain.current
       .then(() => api.updateTask(task.id, { description: next }))
       .then(
-        () => {
+        (saved) => {
+          savedAt.current = Date.parse(saved.updated_at);
           inflight.current--;
           invalidateTasks();
           if (!undo) return;
