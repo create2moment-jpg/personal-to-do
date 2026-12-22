@@ -1,4 +1,5 @@
 /** Links to one item of a board, `#/boards/<board>~<item>` (no React). */
+import { arrowShape } from "./boardArrows";
 import { center, clampView, commentAnchor, type BoardItem } from "./board";
 
 export function parseBoardArg(arg: string | undefined): { boardId?: string; itemId?: string } {
@@ -15,10 +16,9 @@ export function viewAt(items: BoardItem[], itemId: string, screen: { w: number; 
   if (item.kind === "comment") {
     c = commentAnchor(item, items);
   } else if (item.kind === "connector") {
-    const a = items.find((i) => i.id === item.from_id);
-    const b = items.find((i) => i.id === item.to_id);
-    if (!a || !b) return null;
-    c = { x: (center(a).x + center(b).x) / 2, y: (center(a).y + center(b).y) / 2 };
+    const s = arrowShape(item, new Map(items.map((i) => [i.id, i])));
+    if (!s) return null;
+    c = s.mid;
   } else if (item.w > 0 && item.h > 0) {
     z = Math.min(z, (screen.w * 0.9) / item.w, (screen.h * 0.9) / item.h);
   }

@@ -19,6 +19,7 @@ from ppos.domain.boards import (
     TEMPLATES,
     Board,
     BoardItem,
+    check_arrow_style,
     image_ext,
 )
 from ppos.domain.locks import SEALED_PREFIX
@@ -648,6 +649,7 @@ class BoardService:
                         item = BoardItem(
                             item_id, board_id, created_at=prev.created_at, updated_at=now, **merged
                         )
+                        check_arrow_style(item, prev.style if prev.kind == item.kind else None)
                     else:
                         if has_base and lenient:
                             result.dropped.append(item_id)  # deleted in another tab
@@ -658,6 +660,7 @@ class BoardService:
                         item = BoardItem(
                             item_id, board_id, created_at=now, updated_at=now, **values
                         )
+                        check_arrow_style(item)
                 except ValidationError as exc:
                     if not lenient:
                         raise
@@ -784,7 +787,7 @@ class BoardService:
             for item in list(keep):
                 problem: str | None = None
                 if item.kind == "connector" and any(
-                    end not in existing for end in (item.from_id, item.to_id)
+                    end and end not in existing for end in (item.from_id, item.to_id)
                 ):
                     problem = "an arrow must join items on this board"
                 elif item.kind == "comment" and item.to_id and item.to_id not in existing:

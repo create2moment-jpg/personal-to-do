@@ -1,19 +1,24 @@
-import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalSpaceAround, AlignStartHorizontal, AlignStartVertical, AlignVerticalSpaceAround, BringToFront, Circle, Copy, Diamond, LayoutGrid, ListTodo, MessageSquare, Minus, Network, Pin, PinOff, Plus, SendToBack, Square, Trash2 } from "lucide-react";
+import { AlignCenterHorizontal, ArrowUpRight, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalSpaceAround, AlignStartHorizontal, AlignStartVertical, AlignVerticalSpaceAround, BringToFront, Circle, Copy, Diamond, LayoutGrid, ListTodo, MessageSquare, Minus, Network, Pin, PinOff, Plus, SendToBack, Square, Trash2 } from "lucide-react";
 import { align, bounds, distribute, isBox, isKanbanColumn, isPinned, PALETTE, tidy } from "../../lib/board";
+import { arrowShape } from "../../lib/boardArrows";
 import { cx } from "../../lib/util";
 import { GrowToFit } from "../boardFit";
+import { ArrowControls } from "./ArrowControls";
 import { useFollowView } from "./useLiveView";
 import type { LoadedBoard } from "./types";
 
 /** The toolbar above the selection. */
 export function SelectionToolbar({ board }: { board: LoadedBoard }) {
   const {
-    items, sel, editing, drag, voting, liveView, vp, update, removeSelection, addComment, arrange, mindLayout, addColumn, topZ, tableOp, toggleHeader, duplicate,
+    items, sel, editing, drag, voting, liveView, vp, update, removeSelection, addComment, arrange, connectSelected, mindLayout, addColumn, topZ, tableOp, toggleHeader, duplicate,
     toTask,
   } = board;
   const links = items.filter((i) => i.kind === "connector");
   const selected = items.filter((i) => sel.has(i.id));
-  const selBox = bounds(selected);
+  const arrows = selected.length > 0 && selected.every((i) => i.kind === "connector") ? selected : [];
+  const byId = new Map(items.map((i) => [i.id, i]));
+  const ends = arrows.flatMap((c) => arrowShape(c, byId) ?? []).flatMap((s) => [s.from, s.to]);
+  const selBox = arrows.length ? (ends.length ? { x: Math.min(...ends.map((p) => p.x)), y: Math.min(...ends.map((p) => p.y)) } : null) : bounds(selected);
   const one = selected.length === 1 ? selected[0]! : null;
   const at = (v: typeof vp) => ({ left: selBox ? Math.max(8, selBox.x * v.zoom + v.x) : 0, top: selBox ? Math.max(8, selBox.y * v.zoom + v.y - 52) : 0 });
   const bar = useFollowView<HTMLDivElement>(liveView, at);
@@ -87,9 +92,10 @@ export function SelectionToolbar({ board }: { board: LoadedBoard }) {
               <MessageSquare />
             </button>
           )}
-          {one?.kind === "connector" && (
-            <button className="btn sm ghost" onClick={() => update(sel, (i) => ({ style: { ...i.style, end: i.style.end === "none" ? "arrow" : "none" } }))}>
-              {one.style.end === "none" ? "Add arrowhead" : "Plain line"}
+          {arrows.length > 0 && <ArrowControls arrows={arrows} onStyle={(patch) => update(sel, (i) => ({ style: { ...i.style, ...patch } }))} />}
+          {selected.length === 2 && selected.every(isBox) && (
+            <button className="btn sm ghost" title="An arrow from the item selected first to the other one" onClick={connectSelected}>
+              <ArrowUpRight /> Connect
             </button>
           )}
           {one && (one.kind === "sticky" || one.kind === "text") && one.text.trim() && (

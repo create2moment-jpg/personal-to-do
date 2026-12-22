@@ -51,7 +51,7 @@ export function BoardCanvas({ boardId }: { boardId: string }) {
         Skip to the board
       </a>
       <p id="board-kbd-hint" className="sr-only">
-        Arrow keys move between items. Page Down and Page Up step through every item, then the arrows, then the comments. Enter or F2 edits the item or an arrow label. Delete removes it. Shift with arrows moves it. N adds a sticky note in the middle of the view. Escape leaves the board.
+        Arrow keys move between items. Page Down and Page Up step through every item, then the arrows, then the comments. Enter or F2 edits the item or an arrow label. Delete removes it. Shift with arrows moves it. Control with an arrow key adds a linked item on that side. N adds a sticky note in the middle of the view. Escape leaves the board.
       </p>
       <BoardTopBar board={loaded} />
 
@@ -84,7 +84,7 @@ export function BoardCanvas({ boardId }: { boardId: string }) {
         <BoardTools board={loaded} />
         {items.length === 0 && (
           <div className="b-hint" aria-hidden>
-            Double-click anywhere for a sticky note · <b>S</b> sticky · <b>T</b> text · <b>R</b> shape · <b>F</b> frame · <b>L</b> arrow · <b>P</b> pen · <b>B</b> table · paste or drop images · Ctrl+scroll to zoom · Space+drag to pan
+            Double-click anywhere for a sticky note · <b>S</b> sticky · <b>T</b> text · <b>R</b> shape · <b>F</b> frame · <b>L</b> arrow · drag a dot at an item’s edge to connect · <b>P</b> pen · <b>B</b> table · paste or drop images · Ctrl+scroll to zoom · Space+drag to pan
           </div>
         )}
       </div>

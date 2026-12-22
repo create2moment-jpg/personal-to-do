@@ -1,4 +1,5 @@
 import { ArrowUpRight, Frame, Hand, MousePointer2, PenLine, Square, StickyNote, Table as TableIcon, Type } from "lucide-react";
+import type { End, Point, Side } from "../../lib/boardArrows";
 import { exportPdf, exportPng, exportSvg } from "../boardExtras";
 
 export type Tool = "select" | "hand" | "sticky" | "text" | "shape" | "frame" | "connector" | "pen" | "table";
@@ -9,7 +10,7 @@ export const TOOLS: { id: Tool; label: string; key: string; icon: typeof Square 
   { id: "text", label: "Text", key: "T", icon: Type },
   { id: "shape", label: "Shape", key: "R", icon: Square },
   { id: "frame", label: "Frame", key: "F", icon: Frame },
-  { id: "connector", label: "Arrow (drag from one item to another)", key: "L", icon: ArrowUpRight },
+  { id: "connector", label: "Arrow (drag from an item or from anywhere)", key: "L", icon: ArrowUpRight },
   { id: "pen", label: "Pen (draw freehand)", key: "P", icon: PenLine },
   { id: "table", label: "Table", key: "B", icon: TableIcon },
 ];
@@ -26,5 +27,8 @@ export type Drag =
   | { mode: "resize"; id: string; start: { x: number; y: number }; box: { w: number; h: number } }
   | { mode: "pan"; start: { x: number; y: number }; vp: { x: number; y: number } }
   | { mode: "marquee"; start: { x: number; y: number }; now: { x: number; y: number }; additive: boolean }
-  | { mode: "link"; from: string; now: { x: number; y: number } }
+  /** A new arrow; `side` when it began on a quick-connect dot (a plain click there adds a linked item). */
+  | { mode: "link"; from: string | Point; start: Point; now: Point; over: string | null; side?: Side }
+  /** One end of an arrow is being moved. */
+  | { mode: "end"; id: string; end: End; start: Point; now: Point; over: string | null }
   | { mode: "pen"; points: { x: number; y: number }[] };

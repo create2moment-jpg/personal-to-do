@@ -1337,11 +1337,26 @@ h1, h2, h3, h4 { margin: 0; letter-spacing: -0.02em; }
 .b-links { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; z-index: 3; pointer-events: none; }
 .b-links .b-link { pointer-events: auto; }
 .b-links marker path { fill: var(--text-2); }
-.b-link line { stroke: var(--text-2); stroke-width: 2; }
-.b-link line.hit { stroke: transparent; stroke-width: 14; cursor: pointer; pointer-events: stroke; }
-.b-link.sel line:not(.hit) { stroke: var(--accent); stroke-width: 3; }
+.b-link line, .b-link path { fill: none; stroke: var(--ln, var(--text-2)); stroke-width: var(--ln-w, 2); }
+.b-link .hit { stroke: transparent !important; stroke-width: 14; cursor: pointer; pointer-events: stroke; }
+.b-link.sel :is(line, path):not(.hit) { stroke: var(--accent); stroke-width: calc(var(--ln-w, 2) + 1); }
+.b-link.sel.own :is(line, path):not(.hit) { stroke: var(--ln); }
+.b-link.sel.own .hit { stroke: color-mix(in srgb, var(--accent) 28%, transparent) !important; }
 .b-link text { font-size: 12px; fill: var(--text-2); paint-order: stroke; stroke: var(--bg-sunken); stroke-width: 4px; }
-.b-link-draft { stroke: var(--accent); stroke-width: 2; stroke-dasharray: 6 4; }
+.b-link-end { fill: var(--surface); stroke: var(--accent); cursor: move; pointer-events: all; }
+.b-link-target { fill: none; stroke: var(--accent); stroke-width: 2; }
+.b-dot { all: unset; position: absolute; z-index: 4; width: 28px; height: 28px; cursor: crosshair; touch-action: none; }
+.b-dot::after { content: ""; position: absolute; left: 50%; top: 50%; width: 10px; height: 10px; margin: -5px; box-sizing: border-box; border-radius: 50%; background: var(--surface); border: 2px solid var(--accent); }
+.b-dot:hover::after { width: 16px; height: 16px; margin: -8px; background: var(--accent); }
+.b-dot.right { margin-top: -14px; transform-origin: left center; }
+.b-dot.left { margin: -14px 0 0 -28px; transform-origin: right center; }
+.b-dot.up { margin: -28px 0 0 -14px; transform-origin: center bottom; }
+.b-dot.down { margin-left: -14px; transform-origin: center top; }
+.b-dot.right::after { left: 11px; }
+.b-dot.left::after { left: 17px; }
+.b-dot.up::after { top: 17px; }
+.b-dot.down::after { top: 11px; }
+.b-link-draft { fill: none; stroke: var(--accent); stroke-width: 2; stroke-dasharray: 6 4; }
 .b-link-edit { position: absolute; width: 160px; z-index: 5; }
 .b-editor { all: unset; width: 100%; height: 100%; white-space: pre-wrap; word-break: break-word; resize: none; color: inherit; font: inherit; line-height: 1.35; cursor: text; }
 .b-editor.single { background: var(--surface); border: 1px solid var(--accent); border-radius: 6px; padding: 4px 6px; height: auto; min-height: 1.6em; color: var(--text); }

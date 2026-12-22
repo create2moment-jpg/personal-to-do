@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { toast } from "sonner";
 import { type BoardItem, DEFAULT_SIZE, formatTable, isBox, isPinned, MAX_TEXT, newId, snap, tableFromPaste } from "../../lib/board";
+import { freezeArrows, isLoose, type Side } from "../../lib/boardArrows";
 import { type Dir, neighbour, stepStop } from "../../lib/boardKeys";
 import { isTypingTarget } from "../../lib/util";
 import { TOOLS } from "./tools";
@@ -12,7 +13,7 @@ export function useBoardKeyboard(board: WithGestures) {
   const {
     setTool, selRef, setSel, editing, setCellBoth, announce, kbdEdit, stage, space, itemsRef, clipboard, setClip, setResultsOpen, votingRef, resultsRef,
     liveView, setFinder, setPresenting, screen, presentingRef, slideList, stopPresent, stepSlide, toWorld, zoomAt, fit, kbdItem, focusItem, focusStop, commit,
-    update, removeSelection, toggleVoting, mindAdd, undo, redo, topZ, add, startEdit, duplicate, placeImage,
+    update, removeSelection, toggleVoting, addLinked, mindAdd, undo, redo, topZ, add, startEdit, duplicate, placeImage,
   } = board;
   // ---- keyboard
   useEffect(() => {
@@ -69,9 +70,9 @@ export function useBoardKeyboard(board: WithGestures) {
         redo();
       } else if (mod && k === "a") {
         e.preventDefault();
-        setSel(new Set(items.filter(isBox).map((i) => i.id)));
+        setSel(new Set(items.filter((i) => isBox(i) || isLoose(i)).map((i) => i.id)));
       } else if (mod && k === "c" && sel.size) {
-        setClip(items.filter((i) => sel.has(i.id)));
+        setClip(freezeArrows(items.filter((i) => sel.has(i.id)), items));
         const words = boardClip.map((i) => i.text).filter((t) => t && !/^\d+(\.\d+)?,/.test(t)).join("\n");
         if (words) void navigator.clipboard?.writeText(words).catch(() => undefined); // also paste-able into a note or email
       } else if (mod && (k === "v" || k === "d") && (k === "d" ? sel.size : clipboard.current.length)) {
@@ -104,6 +105,10 @@ export function useBoardKeyboard(board: WithGestures) {
         e.preventDefault();
         const next = neighbour(items, [...sel][0]!, e.key.slice(5).toLowerCase() as Dir);
         if (next) focusItem(next.id);
+      } else if (e.key.startsWith("Arrow") && mod && !e.shiftKey && !e.altKey && sel.size === 1 && items.some((i) => sel.has(i.id) && isBox(i))) {
+        // quick connect from the keyboard: a linked item on that side
+        e.preventDefault();
+        addLinked([...sel][0]!, e.key.slice(5).toLowerCase() as Side);
       } else if (e.key.startsWith("Arrow") && sel.size) {
         e.preventDefault();
         const step = e.shiftKey ? 10 : 1;
