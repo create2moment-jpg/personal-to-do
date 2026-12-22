@@ -13,7 +13,7 @@ import { toSvg } from "../lib/board";
 import { RAW_CHANGE_EVENT, type RawChangeDetail } from "../components/noteRawMarkdown";
 import { guardMarkdown } from "../lib/noteGuard";
 import { detectLayout, editorText, joinFrontMatter, type Layout, noteExtensions, splitFrontMatter, withLayout } from "../lib/noteMarkdown";
-import { adopt, type Changes, claimOutboxes, describeSaveError, followServer, hookUnload, NoteSaver, saverFor, type SaveState, writeOutbox } from "../lib/noteSaver";
+import { adopt, type Changes, claimOutboxes, describeSaveError, followServer, hookUnload, NoteSaver, saverFor, type SaveState, setSecretNote, writeOutbox } from "../lib/noteSaver";
 import { planRecovery } from "../lib/noteRecover";
 import { copyKey, keepUntilStored, RECOVER_EVENT, retryKeeping, useKeepFailing } from "../lib/recoveryCopy";
 import { explainUnsupported, imageFiles, insertImages, unsupportedImages } from "../lib/noteImages";
@@ -395,6 +395,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
   const goHere = (id: string) => (pane.onOpenHere ? pane.onOpenHere(id) : ui.navigate("notes", id));
   const qc = useQueryClient();
   const { data: note } = useQuery({ queryKey: keys.note(noteId), queryFn: () => api.note(noteId), refetchInterval: 8000 }); // another tab or pane may change it
+  if (note) setSecretNote(noteId, !!note.locked); // before anything can be typed: a locked note's text is never stored in the browser
   const [title, setTitle] = useState<string | null>(null);
   const titleDraft = useRef<string | null>(null); // typed in the title field, not committed yet
   const titleInput = useRef<HTMLTextAreaElement>(null);
@@ -437,10 +438,12 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
       const plan = planRecovery(r.entry, note, saver.hasPending || saver.saving);
       if (plan.kind === "drop") r.done();
       else if (plan.kind === "queue") {
-        r.done();
+        // a locked note gets no new browser copy, so the old one is only removed once the text is saved
+        if (!note.locked) r.done();
         saver.setRev(note.rev, note.body);
         saver.queue(plan.changes);
         writeOutbox(noteId, saver.outboxEntry()); // in this tab's own entry right away, in case this tab is killed too
+        if (note.locked) void saver.flush().then((ok) => ok && r.done());
         toast.success("Text you typed before the page closed was restored", { description: "It is being saved now." });
       } else {
         // the entry is only removed once the copy is stored; until then it is retried (and the note says so instead of "Saved")
@@ -1047,6 +1050,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
               if (!(await ensureUnlocked())) return;
               try {
                 const n = note.locked ? await api.removeNoteLock(noteId) : await api.lockNote(noteId);
+                setSecretNote(noteId, !!n.locked);
                 qc.setQueryData(keys.note(noteId), n);
                 saver.setRev(n.rev, n.body);
                 for (const k of ["notes", "note-connections", "note-graph"]) void qc.invalidateQueries({ queryKey: [k] });
