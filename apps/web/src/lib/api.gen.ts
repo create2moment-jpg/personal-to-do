@@ -374,6 +374,7 @@ export interface ContentMoveIn {
   title?: string;
   under?: number | null;
   allow_locked?: boolean;
+  key?: string;
 }
 
 export interface ContentMovedOut {
@@ -397,6 +398,7 @@ export interface ContentUndoIO {
   created?: string | null;
   created_rev?: number;
   links?: ContentStep[];
+  key?: string;
 }
 
 export interface ContentUndoneOut {

@@ -95,7 +95,8 @@ def insert(body: str, piece: str, under: int | None = None) -> str:
     sub-headings, any other one before them, so it stays with the text of that heading."""
     crlf = "\r\n" in body
     piece = piece.replace("\r\n", "\n").strip("\n")
-    whole = bool(parts(piece)) and piece.lstrip().startswith("#")
+    first = parts(piece)
+    whole = bool(first) and not piece[: first[0].start].strip()
     at = len(body) if under is None else _end_of(body, under, whole)
     above, below = body[:at], body[at:]
     if _open_at_end(above):
@@ -103,17 +104,24 @@ def insert(body: str, piece: str, under: int | None = None) -> str:
             "the text there ends in a code block or comment that is never closed:"
             " close it first, or choose another place"
         )
-    head = above.rstrip()
+    # The piece goes right after the last line with text; what is blank after that line stays
+    # behind the piece. So every character of the note is still there, in the same order.
     front = _FRONT.match(body)
-    if front and len(head) < front.end():
-        head = above[: front.end()].rstrip("\r\n")
-    tail = above[len(head) :]
+    end = len(above.rstrip())
+    end = above.find("\n", end) if "\n" in above[end:] else len(above)
+    if front and end < front.end():
+        end = len(above[: front.end()].rstrip("\r\n"))
+    if not above.strip("\ufeff \t\r\n"):
+        end = len(above) - len(above.lstrip("\ufeff"))
+    if above[end - 1 : end + 1] == "\r\n":
+        end -= 1
+    head, blank = above[:end], above[end:]
     gap = "" if not head.strip("\ufeff") else "\n" if _same_list(head, piece) else "\n\n"
+    more = "\n" * (2 - blank.count("\n")) if below else ""
     text = gap + piece
-    end = "\n\n" if below else "\n" if "\n" in tail else ""
     if crlf:
-        text, end = text.replace("\n", "\r\n"), end.replace("\n", "\r\n")
-    out = head + text + end + below
+        text, more = text.replace("\n", "\r\n"), more.replace("\n", "\r\n")
+    out = head + text + blank + more + below
     if not front and _FRONT.match(out):  # a line across the page, not the start of front matter
         out = out.replace("---", "***", 1)
     return out

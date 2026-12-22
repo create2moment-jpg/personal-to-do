@@ -98,13 +98,16 @@ def test_the_rest_of_the_other_note_stays_byte_for_byte(crlf: bool) -> None:
     nl = "\r\n" if crlf else "\n"
     assert insert(body, "new") == body + nl + "new" + nl
     text = insert(body, "new", 0)  # with the text of One, before its sub-heading
-    assert text == body.replace(f"text  {nl}", f"text{nl}{nl}new{nl}")
+    assert text == body.replace(f"text  {nl}", f"text  {nl}{nl}new{nl}")
     text = insert(body, "## Next\n\nx", 0)  # a section goes after the sub-headings
     assert text == body.replace(f"list{nl}", f"list{nl}{nl}## Next{nl}{nl}x{nl}")
     assert insert("---\na: b\n---\n", "x") == "---\na: b\n---\n\nx\n"
     assert insert("", "a\n") == "a"
     assert insert("- [ ] a\n", "- [x] b") == "- [ ] a\n- [x] b\n"
     assert insert("- a\n", "- [ ] b") == "- a\n\n- [ ] b\n"
+    assert insert("a  \n \n\n# B\n\n\n", "x") == "a  \n \n\n# B\n\nx\n\n\n"
+    assert insert("# A\n\na \n\n\n\n# B\n", "x", 0) == "# A\n\na \n\nx\n\n\n\n# B\n"
+    assert insert("One\n===\na\nTwo\n---\nb", "x", 0) == "One\n===\n\nx\n\na\nTwo\n---\nb"
     for bad in ("```\nopen", "a\n\n<!-- open"):
         with pytest.raises(ValidationError, match="never closed"):
             insert(bad, "x")
@@ -201,6 +204,9 @@ def test_locked_notes(container: Container) -> None:
     rows = _rows(c)
     with pytest.raises(ValidationError, match="allow_locked"):
         c.note_content.move(ask)
+    with pytest.raises(ValidationError, match="would be missing") as told:
+        _move(c, secret, "keep", b, left="keep", allow_locked=True)
+    assert "hush" not in str(told.value)
     c.locks.lock()
     into = ContentMove(
         b, c.notes.get(b).rev, "open text", "", target_id=secret, target_rev=ask.source_rev
@@ -213,7 +219,7 @@ def test_locked_notes(container: Container) -> None:
     done = _move(c, secret, "hushhush", None, title="T")  # a new note from it is locked too
     into = _move(c, b, "open text", secret)
     assert done.target.locked and into.target.locked
-    assert _body(c, secret) == "keep\n\nopen text\n"
+    assert _body(c, secret) == "keep\n\nopen text\n\n\n"
     assert _body(c, done.target.id) == "hushhush"
     assert "hushhush" not in str(_rows(c))
     with sqlite3.connect(c.settings.db_path) as db:
@@ -226,6 +232,26 @@ def test_locked_notes(container: Container) -> None:
     assert (_body(c, b), _body(c, secret)) == ("open text\n", "keep\n\n\n")
     done = _move(c, secret, "keep", b, allow_locked=True)
     assert _body(c, b) == "open text\n\nkeep\n"
+
+
+def test_sent_again_after_a_lost_answer_it_is_done_once(container: Container) -> None:
+    c = container
+    a, b = c.notes.create("A", "keep\n\nmove me\n").id, c.notes.create("B", "there\n").id
+    for target in (b, None):
+        ask = _ask(c, a, "move me", target, key=f"k{target}", title="New")
+        done = c.note_content.move(ask)
+        rows = _rows(c)
+        again = c.note_content.move(ask)
+        assert (again, _rows(c)) == (done, rows)
+        c.note_content.undo(again.undo)
+        rows = _rows(c)
+        assert c.note_content.undo(again.undo) == 0
+        assert _rows(c) == rows
+        assert _body(c, a) == "keep\n\nmove me\n"
+    copy = _ask(c, a, "keep", b, left=None, key="c")
+    c.note_content.move(copy)
+    c.note_content.move(copy)
+    assert _body(c, b) == "there\n\nkeep\n"
 
 
 def test_over_the_api(client: TestClient) -> None:

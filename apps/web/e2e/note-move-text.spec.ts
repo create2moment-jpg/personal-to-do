@@ -115,7 +115,82 @@ test("text of a locked note goes into an open one only after a yes", async ({ pa
     await expect(page.getByText(`Moved to “Open ${tag}”`)).toBeVisible();
     expect(await body(page, target.id)).toBe("there\n\nhidden words\n");
     expect(await body(page, source.id)).toBe("one\n");
+    await page.getByRole("button", { name: "Undo" }).first().click();
+    await expect(page.getByText(`The text is still in the History of “Open ${tag}”, which is not locked.`)).toBeVisible();
+    expect(await body(page, target.id)).toBe("there\n");
   } finally {
     await request.post("/api/lock/lock");
   }
+});
+
+test("side by side, by keyboard: each pane moves its own text, says so, and the other one follows", async ({ page }) => {
+  const tag = `${Date.now()}`;
+  const left = await make(page, `Left ${tag}`, "left one\n\nleft two\n");
+  const right = await make(page, `Right ${tag}`, "right one\n\nright two\n");
+  await page.addInitScript((id) => localStorage.setItem("ppos-notes-beside", id), right.id);
+  await page.goto(`/#/notes/${left.id}`);
+  const pane = (which: "main" | "beside") => page.locator(`[data-note-pane="${which}"]`);
+  await expect(pane("beside").locator(".ProseMirror")).toContainText("right two");
+  for (const [which, text, to, from] of [
+    ["main", "left two", right.id, left.id],
+    ["beside", "right two", left.id, right.id],
+  ] as const) {
+    const other = which === "main" ? "beside" : "main";
+    await pane(which).locator(".ProseMirror").getByText(text, { exact: true }).click();
+    await page.keyboard.press("Alt+Shift+ArrowUp");
+    await expect(pane(which).locator(".nb-say")).toContainText("Moved up");
+    if (which === "main") await expect(pane(other).locator(".nb-say")).not.toContainText("Moved up");
+    await page.keyboard.press("Alt+Shift+M");
+    await page.keyboard.press("m"); // Move down, or Move to note
+    while (!(await page.evaluate(() => document.activeElement?.textContent ?? "")).includes("Move to note")) await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+    const title = `${which === "main" ? "Right" : "Left"} ${tag}`;
+    await expect(page.getByRole("dialog", { name: "Move to note" }).getByRole("option", { name: title, exact: true })).toBeVisible();
+    await page.keyboard.type(title);
+    await expect(page.locator("[cmdk-item][data-selected=true]")).toHaveText(title);
+    await page.keyboard.press("Enter");
+    await expect(page.getByText(`Moved to “${title}”`)).toBeVisible();
+    await expect(pane(other).locator(".ProseMirror")).toContainText(text);
+    await expect(pane(which).locator(".ProseMirror")).not.toContainText(text);
+    expect(await body(page, to)).toContain(text);
+    expect(await body(page, from)).not.toContain(text);
+  }
+});
+
+test.describe("when an answer is lost", () => {
+  test.use({ serviceWorkers: "block" });
+  test("the move is done once and said, the note cannot be typed in meanwhile, and Undo works", async ({ page }) => {
+    const tag = `${Date.now()}`;
+    const target = await make(page, `There ${tag}`, "there\n");
+    const source = await make(page, `Here ${tag}`, "one\n\ntwo\n");
+    await openNote(page, source.id);
+    const lost = { move: 0, undo: 0 };
+    let online = false;
+    await page.route("**/api/notes/content/*", async (route) => {
+      const what = route.request().url().endsWith("undo") ? "undo" : "move";
+      if (!lost[what]++) await route.fetch(); // it is done, but the answer never arrives
+      if (what === "move" ? online : lost.undo > 1) return route.continue();
+      return route.abort();
+    });
+    await menuOf(page, "two", "Move to note…");
+    const dialog = page.getByRole("dialog", { name: "Move to note" });
+    await dialog.getByRole("combobox").fill(`there ${tag}`);
+    await dialog.getByRole("option", { name: `There ${tag}`, exact: true }).click();
+    await expect(page.getByText("No answer from the app")).toBeVisible();
+    await expect(editor(page)).toHaveAttribute("contenteditable", "false");
+    online = true;
+    await expect(page.getByText(`Moved to “There ${tag}”`)).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText("No answer from the app")).toHaveCount(0);
+    expect(await body(page, target.id)).toBe("there\n\ntwo\n");
+    await expect(editor(page)).toHaveText("one");
+    await page.getByRole("button", { name: "Undo" }).first().click();
+    await expect(page.getByText("Both notes are as they were")).toBeVisible();
+    expect(await body(page, target.id)).toBe("there\n");
+    expect(await body(page, source.id)).toBe("one\n\ntwo\n");
+    await expect(editor(page)).toContainText("two");
+    await editor(page).getByText("one", { exact: true }).click();
+    await page.keyboard.press("End");
+    await page.keyboard.type(" more");
+    await expect.poll(() => body(page, source.id)).toBe("one more\n\ntwo\n");
+  });
 });

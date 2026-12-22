@@ -40,6 +40,14 @@ def test_unlinked_mentions_and_linking_them() -> None:
     assert unlinked_mentions("Evaluation harnesses", "Eval harness") == []
 
 
+def test_underlined_headings() -> None:
+    body = "---\na: b\n---\nBig\ntitle\n===\n\nSub\n---\n\n- item\n---\n\n> q\n---\n"
+    body += "\ntext\n\n---\n# X\nY\n-\n"
+    want = [(1, "Big title"), (2, "Sub"), (1, "X"), (2, "Y")]
+    assert headings(body) == headings(body.replace("\n", "\r\n")) == want
+    assert headings("```\nA\n---\n```\n| a |\n---\n") == []
+
+
 def test_outline_and_templates() -> None:
     assert headings("# A\ntext\n## B ##\n```\n# no\n```") == [(1, "A"), (2, "B")]
     assert render_template(

@@ -7,7 +7,8 @@ as a version. Undo restores exactly those texts, unless one of the two notes was
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
+from typing import Any
 
 from ppos.application.notes import NoteService
 from ppos.application.ports import NoteQuery, UnitOfWork, UnitOfWorkFactory
@@ -33,6 +34,7 @@ class ContentMove:
     title: str = ""  # of the new note
     under: int | None = None  # the number of a heading of the target; none: at the end
     allow_locked: bool = False  # yes, the text of a locked note may go into an open one
+    key: str = ""  # of this request: sent again after a lost answer, it is not done twice
 
 
 @dataclass(frozen=True)
@@ -51,6 +53,7 @@ class ContentUndo:
     created: str | None = None  # a new note, ...
     created_rev: int = 0
     links: list[Step] = field(default_factory=list)  # notes whose links follow a heading
+    key: str = ""  # of the move: an Undo sent again after a lost answer is not refused
 
 
 @dataclass
@@ -103,16 +106,21 @@ class NoteContentService:
             raise ValidationError("there is nothing to move")
         if m.target_id == m.source_id:
             raise ValidationError("this is the note itself: drag the block to move it here")
+        action = "copy_text" if m.left is None else "move_text"
         with self._uow() as uow:
+            was = m.key and uow.audit.request_details("note", m.source_id, action, m.key)
+            if was:
+                return self._again(m, was)
             source = self._at(uow, m.source_id, m.source_rev)
             if m.left is not None:
                 lost = lost_words(source.body, m.left, m.piece, added=m.link)
                 if lost:
+                    # an error can end up in a log: it never repeats what a locked note says
+                    which = "" if source.locked else f" ({', '.join(lost[:5])})"
                     raise ValidationError(
-                        "nothing was moved: some words would be missing afterwards"
-                        f" ({', '.join(lost[:5])})"
+                        f"nothing was moved: some words would be missing afterwards{which}"
                     )
-            undo = ContentUndo()
+            undo = ContentUndo(key=m.key)
             target = None
             if m.target_id is not None:
                 target = self._at(uow, m.target_id, m.target_rev)
@@ -139,8 +147,11 @@ class NoteContentService:
                 undo.source = Step(source.id, source.rev, version)
             out = ContentMoved(source, target, undo, len(links.steps), links.kept, links.locked)
             uow.audit.record(
-                "note", source.id, "copy_text" if texts.left is None else "move_text",
-                details={"to": target.id, "links": out.links_updated},
+                "note", source.id, action,
+                details={
+                    "to": target.id, "links": out.links_updated, "links_kept": out.links_kept,
+                    "links_locked": out.links_locked, "request": m.key, "undo": asdict(undo),
+                },
             )  # fmt: skip
             uow.commit()
             return out
@@ -148,7 +159,12 @@ class NoteContentService:
     def undo(self, u: ContentUndo) -> int:
         """Both notes as they were; nothing happens when one was changed since. Returns how many
         other notes keep a link that points to the new place, because they were changed since."""
+        first = u.source or u.target
+        entity = first.id if first else u.created or ""
         with self._uow() as uow:
+            was = u.key and uow.audit.request_details("note", entity, "undo_move_text", u.key)
+            if was:
+                return int(was["links_kept"])
             try:
                 back = [(self._at(uow, s.id, s.rev), s.version) for s in (u.source, u.target) if s]
                 if u.created:
@@ -173,12 +189,25 @@ class NoteContentService:
                     continue
                 text = self._notes.version_in(uow, other, s.version)
                 self._notes.rewrite_in(uow, other, text, "move undone")
-            first = u.source or u.target
-            uow.audit.record("note", first.id if first else u.created or "", "undo_move_text")
+            uow.audit.record(
+                "note", entity, "undo_move_text", details={"links_kept": kept, "request": u.key}
+            )
             uow.commit()
             return kept
 
     # ---------------------------------------------------------------- helpers
+    def _again(self, m: ContentMove, was: dict[str, Any]) -> ContentMoved:
+        """The answer to a request that was done already (its first answer was lost)."""
+        u = was["undo"]
+        source, target = (Step(**u[k]) if u[k] else None for k in ("source", "target"))
+        undo = ContentUndo(
+            source, target, u["created"], u["created_rev"], [Step(**s) for s in u["links"]], m.key
+        )
+        return ContentMoved(
+            self._notes.get(m.source_id), self._notes.get(was["to"]), undo,
+            was["links"], was["links_kept"], was["links_locked"],
+        )  # fmt: skip
+
     def _at(self, uow: UnitOfWork, note_id: str, rev: int | None) -> Note:
         """The note with its text, if it is still the one the caller saw."""
         note = self._notes.readable(uow, note_id)

@@ -1,5 +1,6 @@
-import { request } from "./api";
+import { ApiError, request } from "./api";
 import { placeScore } from "./noteHomes";
+import { isRestored } from "./restoreGuard";
 import type { Note } from "./types";
 
 /** Moving a part of a note into another one: the calls and the pure rules (no React here). */
@@ -24,6 +25,7 @@ export interface ContentUndo {
   created: string | null;
   created_rev: number;
   links: Step[];
+  key: string;
 }
 export interface ContentMoved {
   source: Note;
@@ -45,6 +47,8 @@ export interface ContentMove {
   title: string;
   under: number | null;
   allow_locked: boolean;
+  /** Sent again with the same key after a lost answer, it is done once. */
+  key: string;
 }
 
 export const contentApi = {
@@ -52,6 +56,39 @@ export const contentApi = {
   move: (m: ContentMove) => request<ContentMoved>("POST", "/api/notes/content/move", m),
   undo: (u: ContentUndo) => request<{ links_kept: number }>("POST", "/api/notes/content/undo", u),
 };
+
+/** The answer never came, and nobody can tell whether the step was done. */
+export class UnclearError extends Error {}
+
+/** No answer from the app itself: the step may have been done all the same. */
+const isLost = (e: unknown) => !(e instanceof ApiError) || e.status >= 500;
+
+/**
+ * Send a step that has a key until there is a real answer: the server does it once, and answers again with what it did.
+ * An error that comes out of here means that nothing was done; `UnclearError`: that nobody knows.
+ */
+export async function untilAnswered<T>(send: () => Promise<T>, waiting: () => void, wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))): Promise<T> {
+  let lost = 0;
+  let broken = 0; // answers that are only an error page, one after the other
+  for (;;) {
+    if (isRestored()) {
+      if (!lost) return send(); // says that the page must be loaded again; nothing goes out
+      throw new UnclearError();
+    }
+    try {
+      return await send();
+    } catch (e) {
+      if (!isLost(e)) {
+        if (lost && [401, 403, 429].includes((e as ApiError).status)) throw new UnclearError(); // refused at the door: the step itself was not looked at
+        throw e;
+      }
+      broken = e instanceof ApiError ? broken + 1 : 0;
+      if (broken >= 4) throw new UnclearError();
+      if (++lost === 2) waiting();
+      await wait(Math.min(5000, 300 * 2 ** (lost - 1)));
+    }
+  }
+}
 
 /** Where the text goes, as chosen in the dialog. */
 export type TextTarget =

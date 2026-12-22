@@ -200,11 +200,46 @@ def snippet(body: str, start: int, end: int, width: int = 70) -> str:
 def headings_at(body: str) -> list[tuple[int, int, str]]:
     """Markdown headings (position, level, text) outside code blocks."""
     code = code_ranges(body)
-    return [
+    found = [
         (m.start(), len(m.group(1)), _unescape(m.group(2)))
         for m in re.finditer(r"^(#{1,6})\s+(.+?)\s*#*\s*$", body, re.MULTILINE)
         if not _in(code, m.start())
     ]
+    under = [h for h in _underlined(body) if not _in(code, h[0])]
+    return sorted(found + under) if under else found
+
+
+_UNDERLINE = re.compile(r"^ {0,3}(=+|-+)[ \t]*\r?$", re.MULTILINE)
+_YAML = re.compile(
+    r"\A\ufeff?---[ \t]*\r?\n.*?\r?\n(?:---|\.\.\.)[ \t]*\r?$", re.DOTALL | re.MULTILINE
+)
+# a line that goes on in a list, a quote or a table: a line of dashes under it is no underline
+_INSIDE = re.compile(r" {0,3}(?:>|\||[-*+][ \t]|\d{1,9}[.)][ \t])")
+# a block of its own: a paragraph can begin right after it
+_ALONE = re.compile(r" {0,3}(?:#{1,6}(?:\s|$)|```|~~~|<|(?:[-*_][ \t]*){3,}$|=+[ \t]*$)")
+
+
+def _underlined(body: str) -> list[tuple[int, int, str]]:
+    """Headings written as text with a line of ``===`` or ``---`` under it."""
+    yaml = _YAML.match(body)
+    out = []
+    for m in _UNDERLINE.finditer(body, yaml.end() if yaml else 0):
+        lines: list[str] = []
+        start = m.start()
+        while start > 0:
+            at = body.rfind("\n", 0, start - 1) + 1
+            line = body[at : start - 1].rstrip("\r")
+            if not line.strip() or _ALONE.match(line) or (yaml and at < yaml.end()):
+                break
+            if _INSIDE.match(line):
+                lines = []
+                break
+            lines.insert(0, line)
+            start = at
+        if lines and not lines[0].startswith(("    ", "\t")):
+            text = " ".join(x.strip() for x in lines)
+            out.append((start, 1 if m.group(1)[0] == "=" else 2, _unescape(text)))
+    return out
 
 
 def headings(body: str) -> list[tuple[int, str]]:

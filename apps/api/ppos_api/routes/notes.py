@@ -254,6 +254,9 @@ class ContentMoveIn(BaseModel):
     title: str = Field(default="", max_length=500)
     under: int | None = Field(default=None, ge=0)
     allow_locked: bool = False
+    key: str = Field(
+        default="", max_length=100, description="sent again with the same key, it is done once"
+    )
 
 
 class ContentStep(Out):
@@ -273,6 +276,7 @@ class ContentUndoIO(Out):
     created: str | None = None
     created_rev: int = 0
     links: list[ContentStep] = Field(default_factory=list)
+    key: str = Field(default="", max_length=100)
 
 
 class ContentMovedOut(Out):
@@ -304,6 +308,7 @@ def undo_content(body: ContentUndoIO, c: ContainerDep) -> ContentUndoneOut:
             created=body.created,
             created_rev=body.created_rev,
             links=[s.step() for s in body.links],
+            key=body.key,
         )
     )
     return ContentUndoneOut(links_kept=kept)

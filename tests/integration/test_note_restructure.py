@@ -311,8 +311,9 @@ def test_conversions_undone_in_the_other_order(container: Container) -> None:
     first = r.area_to_project(launch)
     second = r.project_to_area(first.new_project or "")
     r.undo(first)  # beside the second "Launch", so it has a number
+    assert _tree(c) == {"Launch": 0, "Launch 2": 1}
     back = r.undo(second)
-    assert (back.inbox, back.kept, _tree(c)) == ([], [], {"Launch 2": 1})
+    assert (back.inbox, back.kept, _tree(c)) == ([], [], {"Launch": 1})  # and its own name again
     assert _place(c, n) == Placement(NoteHome.AREA, area_id=launch)
     assert _place(c, old) == Placement(NoteHome.ARCHIVE, area_id=launch)
 

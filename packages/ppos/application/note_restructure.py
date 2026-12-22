@@ -58,6 +58,9 @@ class NoteRestructureService:
     def __init__(self, uow_factory: UnitOfWorkFactory, clock: Clock) -> None:
         self._uow = uow_factory
         self._clock = clock
+        # folders an Undo gave a number, with both names: they get their own name back when an
+        # equal one is gone (forgotten when the app stops; the number then just stays)
+        self._numbered: dict[str, tuple[str, str]] = {}
 
     def move_area(
         self, area_id: str, parent_id: str | None, before: str | None = None,
@@ -216,7 +219,8 @@ class NoteRestructureService:
                     out.kept.append(areas[area_id].name)
                 else:
                     uow.note_homes.delete_area(area_id)
-            _apart(uow, now, was.areas)
+            _own_names(uow, self._numbered)
+            self._numbered |= _apart(uow, now, was.areas)
             project = uow.projects.get(was.new_project) if was.new_project else None
             if project is not None:
                 if (
@@ -362,8 +366,27 @@ def _save(uow: UnitOfWork, was: dict[str, NoteArea], areas: dict[str, NoteArea])
         uow.note_homes.save_area(a)
 
 
-def _apart(uow: UnitOfWork, was: dict[str, NoteArea], back: list[NoteArea]) -> None:
-    """A folder that came back beside one of the same name, made meanwhile, gets a number."""
+def _own_names(uow: UnitOfWork, numbered: dict[str, tuple[str, str]]) -> None:
+    """A folder that has a number from an Undo, and no equal name beside it any more."""
+    areas = {a.id: a for a in uow.note_homes.areas()}
+    for area_id, (given, own) in list(numbered.items()):
+        area = areas.get(area_id)
+        if area is None or area.name != given:  # gone, or the owner named it since
+            del numbered[area_id]
+            continue
+        beside = (a.name for a in areas.values() if a.parent_id == area.parent_id)
+        if free_name(own, beside) == own:
+            areas[area_id] = replace(area, name=own)
+            uow.note_homes.save_area(areas[area_id])
+            del numbered[area_id]
+
+
+def _apart(
+    uow: UnitOfWork, was: dict[str, NoteArea], back: list[NoteArea]
+) -> dict[str, tuple[str, str]]:
+    """A folder that came back beside one of the same name, made meanwhile, gets a number.
+    Returns those folders: the name given and their own."""
+    numbered: dict[str, tuple[str, str]] = {}
     areas = {a.id: a for a in uow.note_homes.areas()}
     for old in back:
         area, had = areas.get(old.id), was.get(old.id)
@@ -374,6 +397,8 @@ def _apart(uow: UnitOfWork, was: dict[str, NoteArea], back: list[NoteArea]) -> N
         if name != area.name:
             areas[area.id] = replace(area, name=name)
             uow.note_homes.save_area(areas[area.id])
+            numbered[area.id] = (name, area.name)
+    return numbered
 
 
 def _fits(areas: dict[str, NoteArea], area_id: str) -> bool:

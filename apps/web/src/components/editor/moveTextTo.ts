@@ -4,8 +4,8 @@ import { toast } from "sonner";
 import { api } from "../../lib/api";
 import { errorText } from "../../lib/errors";
 import { requestUnlock } from "../../lib/lock";
-import { type ContentMoved, contentApi, linkTo, type TextTarget } from "../../lib/noteContent";
-import { allSavers, setSecretNote } from "../../lib/noteSaver";
+import { type ContentMove, type ContentMoved, contentApi, linkTo, type TextTarget, UnclearError, untilAnswered } from "../../lib/noteContent";
+import { allSavers, randomId, setSecretNote } from "../../lib/noteSaver";
 import { keys } from "../../lib/queries";
 import type { Note } from "../../lib/types";
 import { sameUnit } from "./blockModel";
@@ -43,6 +43,7 @@ export async function moveTextTo(ask: TextAsk, to: TextTarget, d: MoveTextDeps):
   const move = ask.op === "move";
   const failed = move ? "Nothing was moved" : "Nothing was copied";
   const targetId = to.kind === "note" ? to.note.id : null;
+  const asking = `move-text-${randomId()}`; // the message while the app gives no answer, and the key of the request
   try {
     if (!(await d.save()) || !(await allStored(targetId ? [targetId] : []))) return void toast.error(failed, { description: "Your latest typing could not be saved first. It is kept here; try again in a moment." });
     // the dialog saw the other note a moment ago; what was typed into it here since is stored now, anything else is a conflict
@@ -63,9 +64,11 @@ export async function moveTextTo(ask: TextAsk, to: TextTarget, d: MoveTextDeps):
     if (!out) return void toast(failed, { description: "There is nothing in this block." });
 
     let done: ContentMoved;
-    editor.setEditable(false, false); // for this one request: a letter typed now would be neither here nor there (and it is no edit: nothing to save)
+    editor.setEditable(false, false); // until the answer is in: a letter typed now would be neither here nor there (and it is no edit: nothing to save)
+    let open = true;
     try {
-      done = await contentApi.move({
+      const what: ContentMove = {
+        key: asking,
         source_id: note.id,
         source_rev: rev,
         piece: out.piece,
@@ -76,10 +79,18 @@ export async function moveTextTo(ask: TextAsk, to: TextTarget, d: MoveTextDeps):
         title,
         under: to.kind === "note" ? to.under : null,
         allow_locked: to.kind === "note" && to.allowLocked,
-      });
-      if (move && !editor.isDestroyed) d.show(done.source);
+      };
+      done = await untilAnswered(
+        () => contentApi.move(what),
+        () => toast.loading("No answer from the app", { id: asking, duration: Infinity, description: `Checking whether the text was ${move ? "moved" : "copied"}. Until then this note can’t be changed.` }),
+      );
+      if (move && !editor.isDestroyed && !done.source.sealed) d.show(done.source);
+    } catch (e) {
+      open = !(e instanceof UnclearError); // typing on over a text that may be gone could double it
+      throw e;
     } finally {
-      if (!editor.isDestroyed) editor.setEditable(true, false);
+      toast.dismiss(asking);
+      if (open && !editor.isDestroyed) editor.setEditable(true, false);
     }
     if (move) qc.setQueryData(keys.note(note.id), done.source);
     setSecretNote(done.target.id, !!done.target.locked);
@@ -87,7 +98,7 @@ export async function moveTextTo(ask: TextAsk, to: TextTarget, d: MoveTextDeps):
     refresh(qc, done);
     tell(ask, note, done, !!to.link && move && !link, d);
   } catch (e) {
-    // the answer may have been lost on the way: what is stored decides
+    if (e instanceof UnclearError) return void toast.error(`It is not clear whether the text was ${move ? "moved" : "copied"}`, { duration: Infinity, description: "Nothing is lost. Reload the page: it shows what is stored. Until then this note can’t be changed." });
     for (const id of [note.id, targetId]) if (id) void qc.invalidateQueries({ queryKey: keys.note(id) });
     toast.error(failed, { description: errorText(e) });
   }
@@ -112,14 +123,21 @@ function tell(ask: TextAsk, note: Note, done: ContentMoved, noLink: boolean, d: 
 
 async function takeBackMove(done: ContentMoved, qc: QueryClient) {
   const ids = [done.source.id, done.target.id];
+  const asking = `undo-${done.undo.key}`;
   try {
     // typed since and not stored yet: that counts as edited, and must not be lost
     if (!(await allStored(ids))) return void toast.error("Not undone", { description: "Your latest typing could not be saved first. Try again in a moment." });
     if ((done.source.locked || done.target.locked) && !(await api.lockStatus()).unlocked && !(await requestUnlock("Unlock to undo this."))) return;
-    const { links_kept: kept } = await contentApi.undo(done.undo);
+    const { links_kept: kept } = await untilAnswered(() => contentApi.undo(done.undo), () => toast.loading("No answer from the app", { id: asking, duration: Infinity, description: "Checking whether it was undone." })).finally(() => toast.dismiss(asking));
     refresh(qc, done);
-    toast.success("Both notes are as they were", { description: kept ? `${kept} other note${s(kept)} changed since and still link${kept === 1 ? "s" : ""} to the new place.` : undefined });
+    const more = [
+      kept && `${kept} other note${s(kept)} changed since and still link${kept === 1 ? "s" : ""} to the new place.`,
+      done.source.locked && !done.target.locked && `The text is still in the History of “${done.target.title}”, which is not locked.`,
+    ].filter(Boolean);
+    toast.success("Both notes are as they were", { description: more.join(" ") || undefined, duration: more.length ? 15_000 : undefined });
   } catch (e) {
+    for (const id of ids) void qc.invalidateQueries({ queryKey: keys.note(id) });
+    if (e instanceof UnclearError) return void toast.error("It is not clear whether it was undone", { duration: Infinity, description: "Nothing is lost. Reload the page: it shows what is stored." });
     toast.error("Not undone", { description: errorText(e) });
   }
 }
