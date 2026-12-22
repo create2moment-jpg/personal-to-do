@@ -31,6 +31,7 @@ from ppos.application.people import PeopleService
 from ppos.application.planning import SprintService, WeekService
 from ppos.application.ports import SearchHit
 from ppos.application.reviews import ReviewService
+from ppos.application.scratch import ScratchService
 from ppos.application.settings import SettingsService
 from ppos.application.skills import SkillService
 from ppos.application.tasks import ProjectService, TaskService
@@ -93,6 +94,7 @@ class Container:
     checklists: ChecklistService
     habits: HabitService
     locks: LockService
+    scratch: ScratchService
 
     def search(self, query: str, limit: int = 20) -> list[SearchHit]:
         """Best matches, plus a few documents / pages so many notes cannot crowd them out."""
@@ -234,6 +236,8 @@ def build_container(
     meetings.top_up_series()  # open-ended series you created stay filled ahead
     notes.purge_trash()  # deleted notes are kept 30 days too
     tasks.purge_trash()  # deleted tasks are kept 30 days, then removed for good
+    scratch = ScratchService(uow, clock)
+    scratch.archive_stale()  # pads untouched for 30 days move to the archive
 
     goals = GoalService(uow, clock, tasks)
     days = DayService(
@@ -288,6 +292,7 @@ def build_container(
             uow, clock, tasks, DocumentStore(settings.local_data_dir, "boards"), locks
         ),
         locks=locks,
+        scratch=scratch,
         vault=VaultService(notes),
         people=PeopleService(uow, clock, notes, workspace.tz),
         checklists=ChecklistService(uow, clock, tasks),

@@ -21,6 +21,7 @@ export type ViewId =
   | "ai"
   | "workflows"
   | "boards"
+  | "scratch"
   | "people"
   | "analytics"
   | "settings";
