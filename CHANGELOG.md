@@ -15,20 +15,21 @@ migrations (`ppos migrate up`); a backup is taken first.
   something to sync. With 20,000 tasks and 5,000 notes a read made while another save holds the lock went from about
   1.5 s to the same time the call takes on its own. `scripts/bench_api.py` builds such a data set and times the main endpoints.
 
-### Added: start at login on Linux, opt-in (B-072)
-
-- `ppos autostart enable | disable | status` (and `commands/autostart.sh`): a systemd user service that runs
-  `ppos serve --service` with your data folder and port, restarts after a crash (not in a tight loop), logs to a size-limited
-  private file (`~/.local/state/ppos/ppos.log`) and upgrades the database with a backup first. Without a systemd user session a
-  desktop autostart entry is used. `ppos stop` really stops it, `ppos update` restarts it on the new version, `ppos uninstall`
-  turns it off. No sudo, no secrets in the files, no pairing link in the log. macOS and Windows are not supported yet.
-
 ### Changed: nothing is deleted by itself any more (B-085)
 
 - Deleted tasks, notes and Prompt Book pages and chapters used to be removed for good after 30 days (and on every start).
   They now stay in the trash until you remove them: "Delete forever" for one, or the new **Empty trash** (asks first) in the
   notes and Prompt Book trash lists; tasks already had it. Items that are already in the trash simply stay.
-  New: `DELETE /api/notes/trash` and `DELETE /api/book-trash`.
+- **Empty trash only removes what you were shown.** Every trash list (tasks, notes, one Prompt Book) sends the time of the list
+  (`until`, the list's `snapshot`) and its `total`; the server removes only items deleted at or before that time, never one
+  deleted later (reported as `skipped`), and answers 409 and changes nothing if the shown set is no longer exactly there (a
+  restore plus a new delete keeps the count the same, so a count alone is not trusted). "Delete forever" on one item sends its
+  `deleted_at` the same way. The rule lives in one place, `application/trash.py`, ready for Boards and the Scratchpad. A
+  Prompt Book empties only its own book's trash (`DELETE /api/book-trash?book_id=...`); other books are never touched.
+- **Trash lists are paged** (50 at a time, "Show more"), with the total from the server, because nothing is removed by itself and
+  the lists only grow. The Backlog no longer loads the whole trash on each visit; the task list shows what you deleted, not each subtask.
+- **Pages of a deleted book** are no longer invisible: the Deleted pages sheet lists them under "From deleted books"; Restore puts
+  one into a book called "Recovered pages", or "Remove these" removes them.
 
 ### Added: Roadmap, an initiative > epic > story > task outline
 

@@ -318,8 +318,6 @@ step for you: `commands/serve.sh` installs what is missing, rebuilds the web app
 changed, upgrades the database (after a backup) and starts the app. Run
 `commands/install-shell.sh --data-dir ~/PersonalProductivityData` once and from then on typing
 `ppos` in a new terminal does all of that; `ppos update` pulls the latest version.
-On Linux, `ppos autostart enable` starts the app at login (opt-in, no sudo) so it is simply there after a restart;
-see [`commands/README.md`](commands/README.md#start-at-login-linux-opt-in).
 
 `ppos serve` opens your browser by itself, already signed in through a **one-time pairing
 link** (see [Security](#security)); you do nothing. Then choose "Install Personal OS" from Chrome/Edge's address bar to get it as

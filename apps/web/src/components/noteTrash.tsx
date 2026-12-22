@@ -1,20 +1,27 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RotateCcw, Trash2, X } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { api } from "../lib/api";
 import { useUi } from "../lib/ui-store";
+import { emptiedMessage } from "../lib/trashToast";
 import { relativeTime } from "../lib/util";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { Sheet } from "./primitives";
+
+const PAGE = 50;
 
 /** Deleted notes stay here until you empty the trash: restore one (same note, same history) or remove it for good. */
 export function NoteTrashButton() {
   const [open, setOpen] = useState(false);
   const [emptying, setEmptying] = useState(false);
+  const [limit, setLimit] = useState(PAGE);
   const qc = useQueryClient();
   const ui = useUi();
-  const { data: deleted = [] } = useQuery({ queryKey: ["note-trash"], queryFn: api.deletedNotes, enabled: open });
+  const { data } = useQuery({ queryKey: ["note-trash", limit], queryFn: () => api.deletedNotes({ limit }), enabled: open, staleTime: 0, placeholderData: keepPreviousData });
+  const deleted = data?.items ?? [];
+  const total = data?.total ?? 0;
+  const snapshot = data?.snapshot ?? "";
   const refresh = () => {
     for (const k of ["note-trash", "notes", "note-titles", "note-graph", "note-connections"]) void qc.invalidateQueries({ queryKey: [k] });
   };
@@ -64,7 +71,7 @@ export function NoteTrashButton() {
                 onClick={async () => {
                   if (!confirm(`Delete “${n.title}” for good? Its version history goes too.`)) return;
                   try {
-                    await api.purgeDeletedNote(n.id);
+                    await api.purgeDeletedNote(n.id, n.deleted_at);
                     refresh();
                   } catch (e) {
                     toast.error((e as Error).message);
@@ -76,6 +83,16 @@ export function NoteTrashButton() {
             </div>
           ))}
         </div>
+        {deleted.length < total && (
+          <div className="trash-foot">
+            <span className="faint">
+              Showing {deleted.length} of {total}
+            </span>
+            <button className="btn sm" onClick={() => setLimit((l) => l + PAGE)}>
+              Show more
+            </button>
+          </div>
+        )}
         {deleted.length > 0 && (
           <div className="trash-foot">
             <button className="btn sm ghost danger" onClick={() => setEmptying(true)}>
@@ -91,15 +108,18 @@ export function NoteTrashButton() {
         onClose={() => setEmptying(false)}
         onConfirm={() =>
           void api
-            .emptyNoteTrash()
+            .emptyNoteTrash(snapshot, total)
             .then((r) => {
               refresh();
-              toast.success(`Deleted ${r.removed} {r.removed === 1 ? "note" : "notes"} for good`);
+              toast.success(emptiedMessage(r, "note", "notes"));
             })
-            .catch((e: Error) => toast.error(e.message))
+            .catch((e: Error) => {
+              refresh();
+              toast.error(e.message);
+            })
         }
       >
-        Everything in the trash ({deleted.length}) will be removed for good, with its version history. This can’t be undone.
+        Everything in the trash ({total} {total === 1 ? "note" : "notes"}) will be removed for good, with its version history. This can’t be undone.
       </ConfirmDialog>
     </>
   );

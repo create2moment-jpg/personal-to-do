@@ -7,7 +7,6 @@
 #   ppos build            rebuild the web app
 #   ppos setup            first-time setup
 #   ppos stop             stop the running server
-#   ppos autostart        start at login: enable | disable | status (Linux)
 #   ppos demo             the app with made-up demo data (port 8766)
 #   ppos migrate          show and apply database upgrades
 #   ppos help             this list
@@ -28,11 +27,10 @@ case "$cmd" in
   build)         exec "$here/build.sh" "$@" ;;
   setup)         exec "$here/setup.sh" "$@" ;;
   stop)          exec "$here/stop.sh" "$@" ;;
-  autostart)     exec "$here/autostart.sh" "$@" ;;
   demo)          exec "$here/demo.sh" "$@" ;;
   migrate)       if [ $# -eq 0 ]; then exec "$here/migrate.sh"; fi ;;
   help|-h|--help)
-    sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
     echo; echo "Program commands (ppos <command> --help for details):"
     exec "$PPOS_BIN" --help ;;
 esac

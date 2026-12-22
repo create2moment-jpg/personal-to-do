@@ -1,7 +1,7 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { AlarmClock, ArrowRight, CalendarDays, CheckCheck, CheckSquare, Inbox, RotateCcw, Search, SunMedium, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
-import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { DateField } from "../components/DateField";
@@ -9,6 +9,7 @@ import { EmptyState } from "../components/primitives";
 import { ProjectOptions } from "../components/ProjectOptions";
 import { TaskCard } from "../components/TaskCard";
 import { api } from "../lib/api";
+import { emptiedMessage } from "../lib/trashToast";
 import { bulkMove, planTaskFor } from "../lib/bulk";
 import { invalidateTasks, keys, useDebounced, useMoveTask, useProjectLookup, useTaskCount, useTasks, useToggleDone } from "../lib/queries";
 import { isSubtask, type Task, type Today } from "../lib/types";
@@ -264,11 +265,13 @@ export function BacklogView() {
 /** Deleted tasks stay here until you empty the trash; restore puts them (and their subtasks) back. */
 function RecentlyDeleted() {
   const qc = useQueryClient();
-  const { data: trash = [] } = useQuery({ queryKey: ["trash"], queryFn: api.trash });
+  const [limit, setLimit] = useState(50);
+  // one page, not the whole trash: it only grows now that nothing is removed by itself
+  const { data } = useQuery({ queryKey: ["trash", limit], queryFn: () => api.trash(limit), placeholderData: keepPreviousData });
   const [forever, setForever] = useState<Task | null>(null);
   const [emptying, setEmptying] = useState(false);
-  if (trash.length === 0) return null;
-  const top = trash.filter((t) => !t.parent_id || !trash.some((p) => p.id === t.parent_id));
+  if (!data || data.roots === 0) return null;
+  const top = data.items;
   const refresh = () => {
     invalidateTasks(qc);
     void qc.invalidateQueries({ queryKey: ["trash"] });
@@ -276,7 +279,7 @@ function RecentlyDeleted() {
   return (
     <details className="card panel trash-panel">
       <summary>
-        <Trash2 size={14} /> Recently deleted · {top.length}
+        <Trash2 size={14} /> Recently deleted · {data.roots}
         <span className="faint"> — kept until you empty the trash</span>
       </summary>
       {top.map((t) => (
@@ -299,6 +302,16 @@ function RecentlyDeleted() {
           </button>
         </div>
       ))}
+      {top.length < data.roots && (
+        <div className="trash-foot">
+          <span className="faint">
+            Showing {top.length} of {data.roots}
+          </span>
+          <button className="btn sm" onClick={() => setLimit((l) => l + 50)}>
+            Show more
+          </button>
+        </div>
+      )}
       <div className="trash-foot">
         <button className="btn sm ghost danger" onClick={() => setEmptying(true)}>
           <Trash2 /> Empty trash
@@ -312,7 +325,7 @@ function RecentlyDeleted() {
         onConfirm={() => {
           if (!forever) return;
           api
-            .purgeTask(forever.id)
+            .purgeTask(forever.id, forever.deleted_at)
             .then(() => {
               refresh();
               toast.success("Deleted for good", { description: forever.title });
@@ -329,15 +342,18 @@ function RecentlyDeleted() {
         onClose={() => setEmptying(false)}
         onConfirm={() =>
           void api
-            .emptyTrash()
+            .emptyTrash(data.snapshot, data.total)
             .then((r) => {
               refresh();
-              toast.success(`Deleted ${r.removed} ${r.removed === 1 ? "task" : "tasks"} for good`);
+              toast.success(emptiedMessage(r, "task", "tasks"));
             })
-            .catch((e: Error) => toast.error(e.message))
+            .catch((e: Error) => {
+              refresh();
+              toast.error(e.message);
+            })
         }
       >
-        All {top.length} deleted {top.length === 1 ? "task" : "tasks"} (with their subtasks) will be removed for good. This can’t be undone.
+        Everything in the trash ({data.total} {data.total === 1 ? "task" : "tasks"}, subtasks included) will be removed for good. This can’t be undone.
       </ConfirmDialog>
     </details>
   );

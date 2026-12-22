@@ -18,14 +18,6 @@ for a in "$@"; do
   prev="$a"
 done
 
-if ppos_service_active && ! server_running; then
-  say "the background service is starting; waiting for it"
-  for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
-    server_running && break
-    sleep 1
-  done
-fi
-
 if server_running; then
   ok "Personal OS is already running on port $PPOS_PORT"
   open_browser

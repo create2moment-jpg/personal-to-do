@@ -179,14 +179,51 @@ class SqliteBookRepository:
         self._c.execute("DELETE FROM book_nodes WHERE id = ?", (node_id,))  # children cascade
         return True
 
-    def trashed(self) -> list[dict[str, str]]:
+    @staticmethod
+    def _trash_scope(book_id: str | None, orphaned: bool) -> tuple[str, list[str]]:
+        """Which trash entries: those of one book, or those whose book no longer exists."""
+        if orphaned:
+            return "book_id NOT IN (SELECT id FROM books)", []
+        if book_id is None:
+            raise ValueError("a trash list or empty needs a book (or orphaned=True)")
+        return "book_id = ?", [book_id]
+
+    def trashed(
+        self,
+        book_id: str | None = None,
+        orphaned: bool = False,
+        limit: int = 50,
+        offset: int = 0,
+        ids: list[str] | None = None,
+    ) -> list[dict[str, str]]:
+        """Deleted pages, sections and chapters. ``ids`` looks up those entries in every book."""
+        if ids is not None:
+            where, args = f"id IN ({','.join('?' * len(ids))})", list(ids)
+        else:
+            where, args = self._trash_scope(book_id, orphaned)
         rows = self._c.execute(
-            "SELECT id, book_id, kind, title, deleted_at FROM book_trash ORDER BY deleted_at DESC"
+            "SELECT id, book_id, kind, title, deleted_at FROM book_trash"
+            f" WHERE {where} ORDER BY deleted_at DESC, id LIMIT ? OFFSET ?",
+            (*args, limit, offset),
         )
         return [
             {"id": r[0], "book_id": r[1], "kind": r[2], "title": r[3], "deleted_at": r[4]}
             for r in rows
         ]
+
+    def trash_count(self, book_id: str | None = None, orphaned: bool = False) -> int:
+        where, args = self._trash_scope(book_id, orphaned)
+        row = self._c.execute(f"SELECT count(*) FROM book_trash WHERE {where}", args).fetchone()
+        return int(row[0])
+
+    def trash_book_exists(self, node_id: str) -> bool | None:
+        """Does the book of this trash entry still exist? None when it is not in the trash."""
+        row = self._c.execute(
+            "SELECT EXISTS (SELECT 1 FROM books WHERE id = book_trash.book_id)"
+            " FROM book_trash WHERE id = ?",
+            (node_id,),
+        ).fetchone()
+        return None if row is None else bool(row[0])
 
     def trash_holding(self, node_id: str) -> dict[str, str] | None:
         """Where a deleted node is: in the trash itself, or inside a deleted chapter or section (the
@@ -214,21 +251,24 @@ class SqliteBookRepository:
                     }  # fmt: skip
         return None
 
-    def untrash_node(self, node_id: str) -> str | None:
+    def untrash_node(self, node_id: str, into_book: str | None = None) -> str | None:
         """Put a trashed node (with its children and versions) back under its ids. Returns the book id,
-        or None when it is not in the trash. A parent that no longer exists means the node comes back at the top."""
+        or None when it is not in the trash. A parent that no longer exists means the node comes back at the top.
+        ``into_book``: the book it was in is gone, so it comes back into this one."""
         row = self._c.execute(
             "SELECT book_id, payload FROM book_trash WHERE id = ?", (node_id,)
         ).fetchone()
         if row is None:
             return None
-        if (
-            self._c.execute("SELECT 1 FROM books WHERE id = ?", (row["book_id"],)).fetchone()
-            is None
-        ):
+        book_id = into_book or row["book_id"]
+        if self._c.execute("SELECT 1 FROM books WHERE id = ?", (book_id,)).fetchone() is None:
             return None
         data = json.loads(row["payload"])
         for i, rec in enumerate(data["nodes"]):
+            if into_book:
+                rec["book_id"] = into_book
+                if i == 0:
+                    rec["parent_id"] = None
             if i == 0 and rec["parent_id"] is not None:
                 found = self._c.execute(
                     "SELECT 1 FROM book_nodes WHERE id = ?", (rec["parent_id"],)
@@ -249,13 +289,29 @@ class SqliteBookRepository:
                 [rec[c] for c in cols],
             )
         self._c.execute("DELETE FROM book_trash WHERE id = ?", (node_id,))
-        return str(row["book_id"])
+        return str(book_id)
 
-    def purge_trash(self, node_id: str | None = None) -> int:
-        """Remove one trashed entry for good, or all of them. Only ever on a request."""
-        if node_id is not None:
-            return self._c.execute("DELETE FROM book_trash WHERE id = ?", (node_id,)).rowcount
-        return self._c.execute("DELETE FROM book_trash").rowcount
+    def purge_trash(self, node_id: str) -> int:
+        """Remove one trashed entry for good. Only ever on a request."""
+        return self._c.execute("DELETE FROM book_trash WHERE id = ?", (node_id,)).rowcount
+
+    def trash_stamps(
+        self, book_id: str | None = None, orphaned: bool = False
+    ) -> list[tuple[str, str]]:
+        """(id, deleted_at) of the trashed entries of ONE book (or of deleted books)."""
+        where, args = self._trash_scope(book_id, orphaned)
+        rows = self._c.execute(f"SELECT id, deleted_at FROM book_trash WHERE {where}", args)
+        return [(r[0], r[1]) for r in rows]
+
+    def purge_ids(self, ids: list[str]) -> int:
+        """Remove these trash entries for good (the ones an "Empty trash" was cleared for)."""
+        n = 0
+        for i in range(0, len(ids), 500):
+            chunk = ids[i : i + 500]
+            n += self._c.execute(
+                f"DELETE FROM book_trash WHERE id IN ({','.join('?' * len(chunk))})", chunk
+            ).rowcount
+        return n
 
     def max_position(self, book_id: str, parent_id: str | None) -> float:
         r = self._c.execute(

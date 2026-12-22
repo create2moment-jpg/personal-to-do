@@ -129,7 +129,7 @@ with a reason).
 | B-069 | Voice notes recorded in the app and transcribed locally | 2026-12-21 | idea | Notes |
 | B-070 | Code: split `BoardsView.tsx` (about 2,500 lines: gestures, sync, toolbar and drawing in one component) into gesture, render and toolbar modules before the canvas work; no visible change | 2026-12-21 | planned | Boards |
 | B-071 | Scratchpad: plain-text tabs from any page, saved while typing, clean-up tools, turn into note / task / prompt | 2026-12-21 | planned | [plan](plans/2027-foundations.md) |
-| B-072 | Start the app at login (opt-in; Linux first) so it is there after a restart | 2026-12-21 | done (Linux: systemd user service, desktop-entry fallback; `infrastructure/autostart.py`, `ppos autostart`, `commands/autostart.sh`; macOS and Windows say not supported yet) | [plan](plans/2027-foundations.md) |
+| B-072 | Start the app at login (opt-in) so it is there after a restart | 2026-12-21 | declined: the owner does not want start-up tasks on the office PC; a first version was built, reviewed and removed (see commit 6e543f0) | |
 | B-073 | Notes: every note has one home (Inbox, Projects, Areas with sub-folders, Library, Archive); finishing a project archives its notes | 2026-12-21 | planned | [plan](plans/2027-foundations.md) |
 | B-074 | Notes: saved views (Inbox, This week, By person, Not opened in 6 months, own) | 2026-12-21 | planned | [plan](plans/2027-foundations.md) |
 | B-075 | Weekly tidy: suggested home and tags for Inbox notes, approved by the owner; works without AI | 2026-12-21 | planned | [plan](plans/2027-foundations.md) |

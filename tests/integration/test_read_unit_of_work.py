@@ -127,56 +127,94 @@ def test_a_read_closes_its_connection_even_when_it_fails(container: Container) -
 
 # --- every GET endpoint, on demo data, while the write lock is held elsewhere -----------------
 
-# GET endpoints that are allowed to need the write lock. Each one needs a reason.
-WRITES_ON_GET: dict[str, str] = {}
-
-# GET endpoints that cannot be called in this test at all, with the reason.
-SKIPPED: dict[str, str] = {
-    "/api/health": "answers before any database access (nothing to check)",
+# GET endpoints that cannot succeed in this test, each with the reason. Everything else must
+# answer 2xx without waiting for the write lock.
+EXCEPTIONS: dict[str, str] = {
+    "/api/health": "answers from its own plain connection (no unit of work); checked elsewhere",
+    "/api/backup/previous/{name}/check": "needs the plaintext copy a restore leaves behind",
 }
 
-PARAM_VALUES = {
+PARAMS = {  # path parameter -> a valid value (filled in by ``_values`` from the demo data)
     "day": "2026-11-24",
+    "monday": "2026-11-23",
     "week_start": "2026-11-23",
     "any_day": "2026-11-24",
-    "year": "2026",
     "month": "2026-11",
+    "year": "2026",
     "d": "2026-11-24",
+    "version": "1",
 }
+TABLES = {  # path parameter -> table whose first row is a valid value
+    "task_id": "tasks",
+    "note_id": "notes",
+    "project_id": "projects",
+    "person_id": "people",
+    "meeting_id": "meetings",
+    "sprint_id": "sprints",
+    "goal_id": "goals",
+    "skill_id": "skills",
+    "fact_id": "facts",
+    "doc_id": "documents",
+    "node_id": "book_nodes",
+    "book_id": "books",
+    "expectation_id": "career_expectations",
+    "topic_id": "topics",
+    "link_id": "links",
+}
+QUERY = {  # endpoints with required query parameters -> the query to send
+    "/api/search": "q=planning",
+    "/api/assistant/search": "q=planning",
+    "/api/documents/search": "q=planning",
+    "/api/links": "entity_type=task&entity_id={task_id}",
+    "/api/meetings": "start=2026-11-23&end=2026-11-30",
+    "/api/book-trash": "book_id={book_id}",
+}
+PNG = bytes.fromhex(
+    "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c489"
+    "0000000d49444154789c6360f8cfc0f01f0005000201a5f645400000000049454e44ae426082"
+)
 
 
-def _ids(db_path: Path) -> dict[str, str]:
-    """One real id per table, so path parameters resolve to demo rows."""
-    conn = sqlite3.connect(str(db_path))
-    out: dict[str, str] = {}
-    for (name,) in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall():
-        try:
-            row = conn.execute(f'SELECT id FROM "{name}" LIMIT 1').fetchone()
-        except sqlite3.Error:
-            continue
+def _values(client: TestClient, settings: Settings, container: Container) -> dict[str, str]:
+    """A real id for every path parameter, made on top of the demo data where it has none."""
+    conn = sqlite3.connect(str(settings.db_path))
+    out = dict(PARAMS)
+    for param, table in TABLES.items():
+        row = conn.execute(f'SELECT id FROM "{table}" LIMIT 1').fetchone()
         if row:
-            out[name] = str(row[0])
+            out[param] = str(row[0])
     conn.close()
+    out["board_id"] = container.boards.create("Bench board").id
+    out["run_id"] = container.workflows.run("week_review").id
+    out["review_id"] = client.post(
+        "/api/reviews", json={"kind": "month", "period": "2026-11"}
+    ).json()["id"]
+    out["name"] = client.post("/api/notes/attachments", content=PNG).json()["name"]
+    out["board_image"] = client.post(f"/api/boards/{out['board_id']}/images", content=PNG).json()[
+        "name"
+    ]
     return out
 
 
-def _fill(path: str, ids: dict[str, str]) -> str:
+def _fill(path: str, values: dict[str, str]) -> str:
     def sub(m: re.Match[str]) -> str:
         name = m.group(1)
-        if name in PARAM_VALUES:
-            return PARAM_VALUES[name]
-        base = re.sub(r"_id$", "", name)
-        for table in (base + "s", base, base + "es", base.rstrip("y") + "ies", "tasks"):
-            if table in ids:
-                return ids[table]
-        return "demo"
+        if name == "name" and path.startswith("/api/boards/files"):
+            return values["board_image"]
+        if name == "name" and path.startswith("/api/backup"):
+            return values["backup"]
+        return values[name]
 
-    return re.sub(r"\{([^}:]+)(?::[^}]*)?\}", sub, path)
+    url = re.sub(r"\{([^}:]+)(?::[^}]*)?\}", sub, path)
+    if path in QUERY:
+        url += "?" + QUERY[path].format(**values)
+    return url
 
 
-def test_every_get_endpoint_answers_while_the_write_lock_is_held(
+def test_every_get_endpoint_answers_2xx_while_the_write_lock_is_held(
     settings: Settings, clock: FixedClock
 ) -> None:
+    from ppos.infrastructure.backup import create_backup
     from ppos_api.main import create_app
 
     app = create_app(settings, clock)
@@ -185,35 +223,28 @@ def test_every_get_endpoint_answers_while_the_write_lock_is_held(
         base_url="http://127.0.0.1",
         headers={"Authorization": f"Bearer {app.state.api_token}"},
     ) as client:
-        seed_demo(app.state.container)
-        gets = [
-            p
-            for p, ops in client.get("/openapi.json").json()["paths"].items()
-            if "get" in ops and p not in SKIPPED
-        ]
+        container = app.state.container
+        seed_demo(container)
+        values = _values(client, settings, container)
+        values["backup"] = create_backup(settings, label="manual").path.name
+        container.career.sync()
+        gets = [p for p, ops in client.get("/openapi.json").json()["paths"].items() if "get" in ops]
         assert len(gets) > 50  # discovery works
-        ids = _ids(settings.db_path)
-        slow: list[str] = []
-        broken: list[str] = []
+        assert set(EXCEPTIONS) <= set(gets)  # the list does not keep names that are gone
+        failed: list[str] = []
         with holding_write_lock(settings.db_path):
             for path in gets:
-                url = _fill(path, ids)
+                if path in EXCEPTIONS:
+                    continue
+                url = _fill(path, values)
                 start = time.monotonic()
-                try:
-                    r = client.get(url)
-                except Exception as exc:
-                    broken.append(f"{path}: {type(exc).__name__}: {exc}")
-                    continue
+                r = client.get(url)
                 took = time.monotonic() - start
-                if path in WRITES_ON_GET:
-                    continue
                 if took > 3:
-                    slow.append(f"{path} took {took:.1f}s (status {r.status_code})")
-                elif r.status_code >= 500:
-                    broken.append(f"{path} -> {r.status_code} {r.text[:120]}")
-        assert not slow, "GET endpoints that waited for the write lock:\n" + "\n".join(slow)
-        assert not broken, "GET endpoints that failed:\n" + "\n".join(broken)
-    assert set(WRITES_ON_GET) <= set(gets)
+                    failed.append(f"{path} waited {took:.1f}s for the write lock")
+                elif not 200 <= r.status_code < 300:
+                    failed.append(f"{path} -> {r.status_code} {r.text[:100]}  ({url})")
+        assert not failed, "GET endpoints that did not answer 2xx quickly:\n" + "\n".join(failed)
 
 
 def test_build_container_still_works_on_a_fresh_folder(tmp_path: Path, clock: FixedClock) -> None:

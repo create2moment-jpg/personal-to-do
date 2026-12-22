@@ -12,6 +12,7 @@ from typing import Any, Protocol
 from ppos.application.idempotency import RecentCreates, fit_title
 from ppos.application.locking import LockService
 from ppos.application.ports import NoteQuery, UnitOfWork, UnitOfWorkFactory
+from ppos.application.trash import plan_empty, require_same_stamp
 from ppos.domain.boards import MAX_IMAGE, image_ext
 from ppos.domain.notes import EntityType, Link, Note, NoteKind, NoteVersion
 from ppos.domain.tasks import normalize_tags
@@ -368,9 +369,16 @@ class NoteService:
             uow.commit()
             return True
 
-    def trashed(self) -> list[dict[str, str]]:
+    def trashed(
+        self, limit: int = 50, offset: int = 0, ids: list[str] | None = None
+    ) -> list[dict[str, str]]:
         with self._uow.read() as uow:
-            return [{"id": i, "title": t, "deleted_at": d} for i, t, d in uow.notes.trashed()]
+            rows = uow.notes.trashed(limit, offset, ids)
+            return [{"id": i, "title": t, "deleted_at": d} for i, t, d in rows]
+
+    def trash_count(self) -> int:
+        with self._uow.read() as uow:
+            return uow.notes.trash_count()
 
     def restore_deleted(self, note_id: str) -> Note:
         """Bring a deleted note back (same id, with its history and links)."""
@@ -384,20 +392,27 @@ class NoteService:
             uow.commit()
             return self._visible(uow, note)
 
-    def purge_deleted(self, note_id: str) -> None:
+    def purge_deleted(self, note_id: str, deleted_at: str | None = None) -> None:
+        """Delete one trashed note for good; ``deleted_at``: the stamp the list showed (409 when
+        it was restored and deleted again since)."""
         with self._uow() as uow:
-            if not uow.notes.purge_trash(note_id=note_id):
+            found = uow.notes.trashed(1, 0, [note_id])
+            if not found:
                 raise NotFoundError("deleted note", note_id)
+            require_same_stamp(note_id, found[0][2], deleted_at)
+            uow.notes.purge_trash(note_id)
             uow.commit()
 
-    def empty_trash(self) -> int:
-        """Remove every deleted note for good (the person asked; nothing does it by itself)."""
+    def empty_trash(self, until: str, expect: int) -> dict[str, int]:
+        """Remove the notes the trash list showed (see ``application.trash``): deleted at or
+        before ``until``, only if there are still ``expect`` of them; later ones are kept."""
         with self._uow() as uow:
-            n = uow.notes.purge_trash()
-            if n:
-                uow.audit.record("note", "trash", "empty", details={"removed": n})
+            plan = plan_empty(uow.notes.trash_stamps(), until, expect)
+            uow.notes.purge_ids(plan.delete)
+            if plan.delete:
+                uow.audit.record("note", "trash", "empty", details={"removed": len(plan.delete)})
             uow.commit()
-            return n
+            return {"removed": len(plan.delete), "skipped": len(plan.skipped)}
 
     # ---------------------------------------------------------------- pictures pasted into notes
     def save_attachment(self, data: bytes) -> str:

@@ -42,9 +42,9 @@ def test_a_deleted_chapter_comes_back_with_its_pages_and_history(container: Cont
     rev = book.node(pg.id).rev
     book.delete_node(ch.id)
     assert book.tree(b.id)[1] == []
-    assert [t["id"] for t in book.trashed()] == [ch.id]
+    assert [t["id"] for t in book.trashed(b.id)] == [ch.id]
     back = book.restore_deleted(ch.id)
-    assert back.id == ch.id and book.trashed() == []
+    assert back.id == ch.id and book.trashed(b.id) == []
     got = book.node(pg.id)
     assert (got.body, got.rev, got.parent_id) == ("two", rev, ch.id)
     assert len(book.versions(pg.id)) >= 1
@@ -68,10 +68,12 @@ def test_trash_api(client: TestClient) -> None:
     ).json()
     assert client.delete(f"/api/book-nodes/{pg['id']}").status_code == 204
     assert client.get(f"/api/book-nodes/{pg['id']}").status_code == 404
-    assert [t["title"] for t in client.get("/api/book-trash").json()] == ["Keep me"]
+    assert [
+        t["title"] for t in client.get(f"/api/book-trash?book_id={b['id']}").json()["items"]
+    ] == ["Keep me"]
     r = client.post(f"/api/book-trash/{pg['id']}/restore")
     assert r.status_code == 200 and r.json()["body"] == "text"
-    assert client.get("/api/book-trash").json() == []
+    assert client.get(f"/api/book-trash?book_id={b['id']}").json()["items"] == []
     assert client.post(f"/api/book-trash/{pg['id']}/restore").status_code == 404
     copy = client.post(
         "/api/book-nodes",
@@ -101,6 +103,6 @@ def test_deleted_pages_stay_until_the_trash_is_emptied(container: Container, clo
     clock.advance(days=400)
     other = book.create_node(b.id, NodeKind.PAGE, "Another")
     book.delete_node(other.id)  # deleting must not sweep older entries
-    assert {t["id"] for t in book.trashed()} == {page.id, other.id}
-    assert book.empty_trash() == 2
-    assert book.trashed() == []
+    assert {t["id"] for t in book.trashed(b.id)} == {page.id, other.id}
+    assert book.empty_trash(b.id, until=container.clock.now().isoformat(), expect=2)["removed"] == 2
+    assert book.trashed(b.id) == []

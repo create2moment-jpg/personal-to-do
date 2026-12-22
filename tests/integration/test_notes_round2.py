@@ -90,7 +90,7 @@ def test_deleted_notes_stay_until_the_trash_is_emptied(
     n.delete(b.id)  # deleting another note must not sweep the old one away
     assert {t["title"] for t in n.trashed()} == {"Old", "Later"}
     assert n.restore_deleted(a.id).id == a.id
-    assert n.empty_trash() == 1  # only on request
+    assert n.empty_trash(container.clock.now().isoformat(), 1)["removed"] == 1  # only on request
     assert n.trashed() == []
     with pytest.raises(NotFoundError):
         n.restore_deleted(b.id)
@@ -120,7 +120,7 @@ def test_trash_over_http(client: TestClient) -> None:
     note = client.post("/api/notes", json={"title": "Gone", "body": "text"}).json()
     assert client.delete(f"/api/notes/{note['id']}").status_code == 204
     assert client.get(f"/api/notes/{note['id']}").status_code == 404
-    assert [t["id"] for t in client.get("/api/notes/trash").json()] == [note["id"]]
+    assert [t["id"] for t in client.get("/api/notes/trash").json()["items"]] == [note["id"]]
     back = client.post(f"/api/notes/trash/{note['id']}/restore").json()
     assert back["body"] == "text" and back["id"] == note["id"]
     client.delete(f"/api/notes/{note['id']}")

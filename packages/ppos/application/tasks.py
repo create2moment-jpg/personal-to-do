@@ -8,6 +8,7 @@ from datetime import date, datetime
 from typing import Any
 
 from ppos.application.ports import TaskQuery, UnitOfWork, UnitOfWorkFactory
+from ppos.application.trash import plan_empty, require_same_stamp
 from ppos.domain.notes import EntityType
 from ppos.domain.projects import Project, ProjectStatus
 from ppos.domain.repeat import next_after, normalize_rule, parse_rule, repeats_from_completion
@@ -485,17 +486,24 @@ class TaskService:
             uow.commit()
             return task
 
-    def trash(self) -> list[Task]:
+    def trash(self, limit: int = 50, offset: int = 0) -> list[Task]:
+        """The deleted items, newest first, one page at a time."""
         with self._uow.read() as uow:
-            items = uow.tasks.find(TaskQuery(trashed=True, top_level_only=False, limit=2000))
-        return sorted(items, key=lambda t: t.deleted_at or t.updated_at, reverse=True)
+            return uow.tasks.trash_roots(limit, offset)
 
-    def purge(self, task_id: str) -> int:
-        """Delete a trashed task (and its trashed subtasks) for good."""
+    def trash_counts(self) -> tuple[int, int]:
+        """(items the trash list shows, every trashed row including subtasks)."""
+        with self._uow.read() as uow:
+            return uow.tasks.trash_counts()
+
+    def purge(self, task_id: str, deleted_at: str | None = None) -> int:
+        """Delete a trashed task (and its trashed subtasks) for good. ``deleted_at``: the stamp
+        the list showed; refused (409) when it was restored and deleted again since."""
         with self._uow() as uow:
             task = uow.tasks.get(task_id)
             if task is None or task.deleted_at is None:
                 raise NotFoundError("deleted task", task_id)
+            require_same_stamp(task_id, task.deleted_at, deleted_at)
             ids = [task.id, *uow.tasks.descendant_ids(task.id, trashed=True)]
             for tid in reversed(ids):
                 uow.tasks.delete(tid)
@@ -504,17 +512,18 @@ class TaskService:
             uow.commit()
             return len(ids)
 
-    def empty_trash(self) -> int:
+    def empty_trash(self, until: str, expect: int) -> dict[str, int]:
+        """Remove what the trash list showed (see ``application.trash``): rows deleted at or
+        before ``until``, only if there are still ``expect`` of them; later ones are kept."""
         with self._uow() as uow:
-            items = uow.tasks.find(TaskQuery(trashed=True, limit=100000))
-            # children first, so no row ever points at a parent that is already gone
-            for t in sorted(items, key=lambda x: x.parent_id is None):
-                uow.tasks.delete(t.id)
-                uow.links.delete_for_entity(EntityType.TASK, t.id)
-            if items:
-                uow.audit.record("task", "trash", "empty", details={"removed": len(items)})
+            plan = plan_empty(uow.tasks.trashed_stamps(), until, expect)
+            for tid in plan.delete:  # deepest first
+                uow.tasks.delete(tid)
+                uow.links.delete_for_entity(EntityType.TASK, tid)
+            if plan.delete:
+                uow.audit.record("task", "trash", "empty", details={"removed": len(plan.delete)})
             uow.commit()
-            return len(items)
+            return {"removed": len(plan.delete), "skipped": len(plan.skipped)}
 
     def add_dependency(self, task_id: str, depends_on: str) -> None:
         with self._uow() as uow:

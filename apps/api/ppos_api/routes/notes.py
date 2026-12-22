@@ -136,15 +136,31 @@ def note_file(name: str, c: ContainerDep) -> Response:
 
 
 @router.get("/api/notes/trash")
-def deleted_notes(c: ContainerDep) -> list[dict[str, str]]:
-    """Deleted notes (restorable until you empty the trash)."""
-    return c.notes.trashed()
+def deleted_notes(
+    c: ContainerDep,
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    ids: str | None = Query(default=None, description="only these notes (comma-separated)"),
+) -> dict[str, Any]:
+    """Deleted notes, newest first, one page at a time (restorable until you empty the trash)."""
+    wanted = [i for i in ids.split(",") if i][:200] if ids is not None else None
+    return {
+        "items": c.notes.trashed(limit, offset, wanted),
+        "total": c.notes.trash_count(),
+        "snapshot": c.clock.now().isoformat(),
+    }
 
 
 @router.delete("/api/notes/trash")
-def empty_note_trash(c: ContainerDep) -> dict[str, int]:
-    """Delete every trashed note for good."""
-    return {"removed": c.notes.empty_trash()}
+def empty_note_trash(
+    c: ContainerDep,
+    until: str = Query(description="the list's ``snapshot``: nothing deleted later is removed"),
+    expect: int = Query(description="the list's ``total``"),
+) -> dict[str, int]:
+    """Delete the notes the list showed for good. 409, and nothing is removed, when the trash no
+    longer holds exactly ``expect`` notes deleted at or before ``until``; ``skipped`` counts notes
+    deleted after the list was made, which stay."""
+    return c.notes.empty_trash(until, expect)
 
 
 @router.post("/api/notes/trash/{note_id}/restore", response_model=NoteOut)
@@ -153,8 +169,10 @@ def restore_deleted_note(note_id: str, c: ContainerDep) -> NoteOut:
 
 
 @router.delete("/api/notes/trash/{note_id}", status_code=status.HTTP_204_NO_CONTENT)
-def purge_deleted_note(note_id: str, c: ContainerDep) -> Response:
-    c.notes.purge_deleted(note_id)
+def purge_deleted_note(
+    note_id: str, c: ContainerDep, deleted_at: str | None = Query(default=None)
+) -> Response:
+    c.notes.purge_deleted(note_id, deleted_at)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
