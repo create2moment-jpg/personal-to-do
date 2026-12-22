@@ -1,0 +1,327 @@
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+
+// Unsaved text on a locked board is never written to browser storage, so it lives in this page only. It must survive everything
+// short of closing the page (and closing the page asks first).
+test.use({ serviceWorkers: "block" });
+
+const PASSWORD = "office secret 42"; // the same as lock.spec.ts
+const sticky = (id: string, text: string, extra: object = {}) => ({ id, kind: "sticky", x: 100, y: 100, w: 180, h: 140, text, color: "yellow", ...extra });
+const canvas = (page: Page) => page.getByRole("application", { name: "Board canvas" });
+const gone = (page: Page) => page.getByRole("alert", { name: "Board deleted" });
+const panel = (page: Page) => page.getByRole("region", { name: "Locked board" });
+const texts = async (request: APIRequestContext, id: string) => JSON.stringify(((await (await request.get(`/api/boards/${id}`)).json()).items ?? []).map((i: { text: string }) => i.text));
+const closeLock = (request: APIRequestContext) => request.post("/api/lock/lock");
+
+async function unlock(request: APIRequestContext) {
+  const s = (await (await request.get("/api/lock")).json()) as { configured: boolean };
+  await request.post(s.configured ? "/api/lock/unlock" : "/api/lock/setup", { data: { password: PASSWORD } });
+}
+async function make(request: APIRequestContext, name: string, locked = true) {
+  const title = `${name} ${Date.now().toString(36)}`;
+  const b = (await (await request.post("/api/boards", { data: { title } })).json()) as { id: string };
+  await request.post(`/api/boards/${b.id}/changes`, { data: { upserts: [sticky("a", "first")] } });
+  await unlock(request);
+  if (locked) expect((await request.post(`/api/boards/${b.id}/lock`)).status()).toBe(200);
+  return { id: b.id, title };
+}
+async function open(page: Page, id: string) {
+  await page.goto(`/#/boards/${id}`);
+  await expect(page.locator('[data-item="a"]')).toBeVisible();
+}
+/** Type into the sticky; the text box stays open. */
+async function type(page: Page, text: string) {
+  await page.locator('[data-item="a"]').dblclick();
+  await page.getByLabel("Edit text").fill(text);
+}
+async function away(page: Page) {
+  const c = (await canvas(page).boundingBox())!;
+  await page.mouse.click(c.x + c.width - 60, c.y + c.height - 60);
+}
+/** Answer the unlock dialog (it opens by itself when a save was refused, else from the panel). */
+async function unlockHere(page: Page) {
+  const dialog = page.getByRole("dialog", { name: "Unlock" });
+  if (!(await dialog.isVisible())) await panel(page).getByRole("button", { name: "Unlock" }).click();
+  await dialog.getByLabel(/^Password/).fill(PASSWORD);
+  await dialog.getByRole("button", { name: /Unlock/ }).click();
+  await expect(dialog).toBeHidden();
+}
+async function failSaves(page: Page, id: string) {
+  const state = { on: true };
+  await page.route(`**/api/boards/${id}/changes`, (r) => (state.on ? r.fulfill({ status: 500, body: "{}" }) : r.continue()));
+  return state;
+}
+const inStorage = (page: Page, text: string) =>
+  page.evaluate((t) => [localStorage, sessionStorage].some((s) => Object.keys(s).some((k) => (s.getItem(k) ?? "").includes(t))), text);
+/** Does closing or reloading this page ask first? (the reload is refused, so the page stays) */
+async function asksOnClose(page: Page): Promise<boolean> {
+  return page.evaluate(() => {
+    const e = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(e);
+    return e.defaultPrevented;
+  });
+}
+
+test.beforeEach(({ page }) => page.on("dialog", (d) => void d.dismiss().catch(() => undefined)));
+test.afterEach(async ({ request }) => void (await closeLock(request)));
+
+test("the lock closes while a text box is open: the text comes back after unlocking", async ({ page, request }) => {
+  const { id } = await make(request, "Typing");
+  await open(page, id);
+  await type(page, "SECRET half typed");
+  await closeLock(request);
+  await expect(panel(page)).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText(/could not be saved before the lock closed/)).toHaveCount(0);
+  expect(await inStorage(page, "SECRET")).toBe(false);
+  expect(await asksOnClose(page)).toBe(true);
+  await unlockHere(page);
+  await expect.poll(() => texts(request, id), { timeout: 15_000 }).toContain("SECRET half typed");
+  await expect(page.locator('[data-item="a"]')).toContainText("SECRET half typed");
+  await expect.poll(() => asksOnClose(page)).toBe(false);
+});
+
+test("a second refused save leaves the unlock dialog alone while the password is typed", async ({ page, request }) => {
+  const { id } = await make(request, "Asked twice");
+  await open(page, id);
+  await type(page, "SECRET asked twice");
+  await closeLock(request);
+  await away(page); // the save is refused: the dialog opens by itself
+  const field = page.getByRole("dialog", { name: "Unlock" }).getByLabel("Password");
+  await expect(field).toBeFocused({ timeout: 15_000 });
+  await page.keyboard.type(PASSWORD.slice(0, 6));
+  // what lib/api.ts does for every refused request; each one looks at the lock before it asks
+  const looked = page.waitForResponse((r) => r.url().endsWith("/api/lock"));
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent("ppos-unlock-ask", { detail: "" })));
+  await looked;
+  await page.waitForTimeout(300);
+  await expect(field).toBeFocused();
+  await page.keyboard.type(PASSWORD.slice(6));
+  await expect(field).toHaveValue(PASSWORD);
+  await page.keyboard.press("Enter");
+  await expect(field).toBeHidden();
+  await expect.poll(() => texts(request, id), { timeout: 15_000 }).toContain("SECRET asked twice");
+});
+
+test("the lock closes before the save: the text comes back after unlocking", async ({ page, request }) => {
+  const { id } = await make(request, "Before save");
+  await open(page, id);
+  await type(page, "SECRET not saved");
+  await closeLock(request);
+  await away(page);
+  await expect(panel(page)).toBeVisible({ timeout: 15_000 });
+  await unlockHere(page);
+  await expect.poll(() => texts(request, id), { timeout: 15_000 }).toContain("SECRET not saved");
+  expect(await inStorage(page, "SECRET")).toBe(false);
+});
+
+test("the lock closes, another view is opened and unlocked there: the text is saved", async ({ page, request }) => {
+  const { id } = await make(request, "Other view");
+  await open(page, id);
+  await type(page, "SECRET other view");
+  await closeLock(request);
+  await page.evaluate(() => (location.hash = "#/notes"));
+  await expect(page.getByRole("dialog", { name: "Unlock" })).toBeVisible({ timeout: 10_000 });
+  expect(await asksOnClose(page)).toBe(true);
+  await unlockHere(page);
+  await expect.poll(() => texts(request, id), { timeout: 15_000 }).toContain("SECRET other view");
+  await expect.poll(() => asksOnClose(page)).toBe(false);
+});
+
+test("left from the locked panel: the text waits, says so, and is saved when the board is opened again", async ({ page, request }) => {
+  const { id, title } = await make(request, "Panel");
+  await open(page, id);
+  await type(page, "SECRET from the panel");
+  await closeLock(request);
+  await expect(panel(page)).toBeVisible({ timeout: 15_000 });
+  const dialog = page.getByRole("dialog", { name: "Unlock" }); // the refused save may have asked for the password
+  await page.waitForTimeout(800);
+  if (await dialog.isVisible()) await dialog.getByRole("button", { name: "Cancel" }).click();
+  await panel(page).getByRole("button", { name: "All boards" }).click();
+  const note = page.locator("[data-sonner-toast]", { hasText: title });
+  await expect(note).toContainText("only in this page", { timeout: 10_000 });
+  expect(await asksOnClose(page)).toBe(true);
+  await unlock(request);
+  await note.getByRole("button", { name: "Open board" }).click();
+  await expect.poll(() => texts(request, id), { timeout: 15_000 }).toContain("SECRET from the panel");
+  await expect(note).toHaveCount(0);
+});
+
+for (const how of ["address", "sidebar", "All boards"] as const)
+  test(`the server is failing and the board is left (${how}): closing the page asks, and the text is saved later`, async ({ page, request }) => {
+    const { id } = await make(request, "Failing");
+    const saves = await failSaves(page, id);
+    await open(page, id);
+    await type(page, "SECRET failing");
+    await away(page);
+    await expect(page.getByText("Board not saved")).toBeVisible();
+    await expect(page.getByText(/kept in this browser/)).toHaveCount(0); // not true for a locked board
+    if (how === "address") await page.evaluate(() => (location.hash = "#/notes"));
+    else if (how === "sidebar") await page.getByRole("navigation").getByText("Notes", { exact: true }).first().click();
+    else await page.getByRole("button", { name: "All boards" }).click();
+    await expect(canvas(page)).toHaveCount(0);
+    expect(await asksOnClose(page)).toBe(true);
+    expect(await inStorage(page, "SECRET")).toBe(false);
+    // open it again while saves still fail: what was typed is on the screen
+    await open(page, id);
+    await expect(page.locator('[data-item="a"]')).toContainText("SECRET failing");
+    await page.evaluate(() => (location.hash = "#/notes"));
+    saves.on = false;
+    await expect.poll(() => texts(request, id), { timeout: 20_000 }).toContain("SECRET failing");
+    await expect.poll(() => asksOnClose(page), { timeout: 10_000 }).toBe(false);
+  });
+
+test("the board is deleted elsewhere, left by the address and restored: the text is saved when it is opened", async ({ page, request }) => {
+  const { id } = await make(request, "Deleted");
+  await open(page, id);
+  await request.delete(`/api/boards/${id}`);
+  await type(page, "SECRET deleted");
+  await away(page);
+  await expect(gone(page)).toBeVisible({ timeout: 15_000 });
+  await page.evaluate(() => (location.hash = "#/notes"));
+  await expect(gone(page)).toHaveCount(0);
+  expect(await asksOnClose(page)).toBe(true);
+  // still deleted: the screen offers it again, and it knows what was typed
+  await page.goto(`/#/boards/${id}`);
+  await expect(gone(page)).toBeVisible();
+  await expect(gone(page).getByRole("button", { name: "Restore as a new board" })).toBeVisible();
+  await page.evaluate(() => (location.hash = "#/notes"));
+  await expect(gone(page)).toHaveCount(0);
+  expect((await request.post(`/api/boards/trash/${id}/restore`)).status()).toBe(200);
+  await open(page, id);
+  await expect.poll(() => texts(request, id), { timeout: 15_000 }).toContain("SECRET deleted");
+});
+
+test("the kept text can be discarded", async ({ page, request }) => {
+  const { id, title } = await make(request, "Discard");
+  await failSaves(page, id);
+  await open(page, id);
+  await type(page, "SECRET unwanted");
+  await page.evaluate(() => (location.hash = "#/notes"));
+  const note = page.locator("[data-sonner-toast]", { hasText: title });
+  await note.getByRole("button", { name: "Discard" }).click({ timeout: 10_000 });
+  await expect.poll(() => asksOnClose(page)).toBe(false);
+  await open(page, id);
+  await expect(page.locator('[data-item="a"]')).toContainText("first");
+});
+
+test("adding a card while saves fail does not drop what was typed on a locked board", async ({ page, request }) => {
+  const { id } = await make(request, "Card");
+  const saves = await failSaves(page, id);
+  await open(page, id);
+  await type(page, "SECRET before a card");
+  await away(page);
+  await expect(page.getByText("Board not saved")).toBeVisible();
+  await page.getByRole("button", { name: "Card", exact: true }).click();
+  await page.getByRole("dialog", { name: "Add a card" }).locator("button").first().click();
+  await page.waitForTimeout(1500);
+  await expect(page.locator('[data-item="a"]')).toContainText("SECRET before a card");
+  saves.on = false;
+  await expect.poll(() => texts(request, id), { timeout: 20_000 }).toContain("SECRET before a card");
+});
+
+test("a board deleted for good can be restored as a new one after the lock closed twice", async ({ page, request }) => {
+  test.setTimeout(90_000);
+  const { id, title } = await make(request, "Twice");
+  await open(page, id);
+  await request.delete(`/api/boards/${id}`);
+  await type(page, "SECRET twice");
+  await away(page);
+  await expect(gone(page)).toBeVisible({ timeout: 15_000 });
+  const t = ((await (await request.get("/api/boards/trash")).json()) as { id: string; deleted_at: string }[]).find((b) => b.id === id)!;
+  await request.post("/api/boards/trash/purge", { data: { boards: [{ id, deleted_at: t.deleted_at }] } });
+  await expect(page.getByText(/deleted for good/)).toBeVisible({ timeout: 15_000 });
+  for (let i = 0; i < 2; i++) {
+    await closeLock(request);
+    await page.waitForTimeout(6500); // the page asks for the lock's state every 5 seconds
+    await unlock(request);
+    await page.waitForTimeout(6500);
+  }
+  await page.getByRole("button", { name: "Restore as a new board" }).click();
+  const made = async () => ((await (await request.get("/api/boards")).json()) as { id: string; title: string; locked: boolean }[]).find((b) => b.title === `${title} (restored)`);
+  await expect.poll(async () => (await made())?.locked, { timeout: 15_000 }).toBe(true);
+  await expect.poll(async () => texts(request, (await made())!.id), { timeout: 15_000 }).toContain("SECRET twice");
+  await expect.poll(() => asksOnClose(page)).toBe(false); // it is saved now: nothing is waiting any more
+});
+
+test("locking is refused while kept text waits, and Restore / Discard is shown again", async ({ page, request }) => {
+  const { id } = await make(request, "Refuse", false);
+  await page.goto("/#/boards");
+  await page.evaluate((key) => localStorage.setItem(key, JSON.stringify([{ at: 1, item: { id: "g", kind: "sticky", x: 500, y: 100, w: 180, h: 140, text: "kept words", color: "yellow", style: {} } }])), `ppos-board-gone:${id}`);
+  await open(page, id);
+  const discard = page.getByRole("button", { name: "Discard", exact: true });
+  await expect(discard).toBeVisible();
+  await page.getByRole("button", { name: "Lock", exact: true }).click();
+  await expect(page.getByText("Restore or discard the kept text first")).toBeVisible();
+  await page.waitForTimeout(1500);
+  await expect(discard).toBeVisible();
+  await discard.click();
+  await page.waitForTimeout(500);
+  await page.getByRole("button", { name: "Lock", exact: true }).click();
+  await expect(page.getByText("Board locked")).toBeVisible();
+});
+
+// ---- the board is locked in ANOTHER window: this one must stop keeping readable copies at once
+async function lockInOtherWindow(page: Page, id: string) {
+  const other = await page.context().newPage();
+  await open(other, id);
+  await other.getByRole("button", { name: "Lock", exact: true }).click();
+  await expect(other.getByRole("button", { name: "Remove lock" })).toBeVisible();
+  return other;
+}
+
+test("locked in another window while this one has unsaved text: no readable copy stays, and the text is saved", async ({ page, request }) => {
+  const { id } = await make(request, "Two windows", false);
+  const failing = await failSaves(page, id);
+  await open(page, id);
+  await type(page, "SECRET second window");
+  await away(page);
+  await expect.poll(() => inStorage(page, "SECRET")).toBe(true); // not locked yet: the browser keeps a copy
+  await lockInOtherWindow(page, id);
+  await expect.poll(() => inStorage(page, "SECRET"), { timeout: 3000 }).toBe(false);
+  await expect(page.getByRole("button", { name: "Remove lock" })).toBeVisible();
+  // typing on keeps it that way
+  await page.bringToFront();
+  await type(page, "SECRET second window, more");
+  await away(page);
+  await page.waitForTimeout(700);
+  expect(await inStorage(page, "SECRET")).toBe(false);
+  expect(await asksOnClose(page)).toBe(true);
+  failing.on = false;
+  await expect.poll(() => texts(request, id), { timeout: 20_000 }).toContain("SECRET second window, more");
+});
+
+test("locked in another window after this one left the board with unsaved text: the text waits in the page", async ({ page, request }) => {
+  const { id } = await make(request, "Two windows left", false);
+  const failing = await failSaves(page, id);
+  await open(page, id);
+  await type(page, "SECRET left behind");
+  await away(page);
+  await page.evaluate(() => (location.hash = "#/today"));
+  await expect.poll(() => inStorage(page, "SECRET")).toBe(true);
+  await lockInOtherWindow(page, id);
+  await expect.poll(() => inStorage(page, "SECRET"), { timeout: 3000 }).toBe(false);
+  await expect(page.getByText(/Not saved yet/)).toBeVisible({ timeout: 10_000 });
+  await page.waitForTimeout(7000); // a failing retry must not write it again
+  expect(await inStorage(page, "SECRET")).toBe(false);
+  failing.on = false;
+  await expect.poll(() => texts(request, id), { timeout: 20_000 }).toContain("SECRET left behind");
+});
+
+test("locked in another window, a copy left from before a reload: it is saved when the board is opened, not kept readable", async ({ page, request }) => {
+  const { id } = await make(request, "Two windows reload", false);
+  const second = await make(request, "Something else", false);
+  const failing = await failSaves(page, id);
+  await open(page, id);
+  await type(page, "SECRET before reload");
+  await away(page);
+  await expect.poll(() => inStorage(page, "SECRET")).toBe(true);
+  page.removeAllListeners("dialog");
+  page.on("dialog", (d) => void d.accept().catch(() => undefined)); // yes, leave: the browser has the copy
+  await page.goto("about:blank");
+  await open(page, second.id); // this tab is alive again, with the copy of a board it does not show
+  expect(await inStorage(page, "SECRET")).toBe(true);
+  await lockInOtherWindow(page, id);
+  await expect.poll(() => inStorage(page, "SECRET"), { timeout: 3000 }).toBe(false);
+  failing.on = false;
+  await page.getByRole("button", { name: "Open board" }).click();
+  await expect.poll(() => texts(request, id), { timeout: 20_000 }).toContain("SECRET before reload");
+});

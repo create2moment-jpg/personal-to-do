@@ -1,0 +1,30 @@
+import { ArrowUpRight, Frame, Hand, MousePointer2, PenLine, Square, StickyNote, Table as TableIcon, Type } from "lucide-react";
+import { exportPdf, exportPng, exportSvg } from "../boardExtras";
+
+export type Tool = "select" | "hand" | "sticky" | "text" | "shape" | "frame" | "connector" | "pen" | "table";
+export const TOOLS: { id: Tool; label: string; key: string; icon: typeof Square }[] = [
+  { id: "select", label: "Select", key: "V", icon: MousePointer2 },
+  { id: "hand", label: "Pan", key: "H", icon: Hand },
+  { id: "sticky", label: "Sticky note", key: "S", icon: StickyNote },
+  { id: "text", label: "Text", key: "T", icon: Type },
+  { id: "shape", label: "Shape", key: "R", icon: Square },
+  { id: "frame", label: "Frame", key: "F", icon: Frame },
+  { id: "connector", label: "Arrow (drag from one item to another)", key: "L", icon: ArrowUpRight },
+  { id: "pen", label: "Pen (draw freehand)", key: "P", icon: PenLine },
+  { id: "table", label: "Table", key: "B", icon: TableIcon },
+];
+
+export const EXPORTS = [
+  ["PNG image", exportPng],
+  ["SVG (vector)", exportSvg],
+  ["PDF: one page per frame", exportPdf],
+] as const;
+
+
+export type Drag =
+  | { mode: "move"; start: { x: number; y: number }; origin: Map<string, { x: number; y: number }>; moved: boolean }
+  | { mode: "resize"; id: string; start: { x: number; y: number }; box: { w: number; h: number } }
+  | { mode: "pan"; start: { x: number; y: number }; vp: { x: number; y: number } }
+  | { mode: "marquee"; start: { x: number; y: number }; now: { x: number; y: number }; additive: boolean }
+  | { mode: "link"; from: string; now: { x: number; y: number } }
+  | { mode: "pen"; points: { x: number; y: number }[] };

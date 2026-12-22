@@ -6,6 +6,35 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Changed: smooth zoom on boards (B-053)
+
+- **A trackpad pinch (or Ctrl+wheel) zooms by the size of the gesture**, around the pointer, instead of 10% per event. A notch of a
+  mouse wheel is still one 10% step, with a short glide; so are the zoom buttons and keys. No glide with reduced motion.
+- **Touch screens:** two fingers zoom and pan. A drag that had begun with the first finger is put back, and nothing is added.
+- The browser's own page zoom no longer reacts over a board. Scrolling a long text in an open editor no longer moves the board too.
+- Boards with many items zoom and pan with much less work: the board is no longer rendered for every step.
+
+### Changed: board code split into modules (B-070)
+
+- `BoardsView.tsx` (about 2,600 lines) is now `components/board/`: hooks for state, view, saving, conflicts, editing, gestures and
+  keyboard, and components for what is drawn. No change in behaviour.
+
+### Fixed: the unlock dialog no longer empties the password while you type
+
+- When another save was refused while the dialog was open, it asked again and cleared the field.
+
+### Fixed: unsaved text on a locked board is not lost
+
+- What you type on a locked board is never written to browser storage, so it was lost when the lock closed while you were typing
+  or before the save, when you left the board while the server was failing, or when you left a board that had been deleted
+  elsewhere. It is now kept by the page until it is saved: unlocking, or opening the board again, brings it back. The sidebar,
+  links, Back and "All boards" all behave the same and never ask; closing or reloading the page asks first.
+- If changes are still waiting after you left, a message names the board, with **Open board** and **Discard**.
+- Locking a board that still has kept text shows the Restore / Discard message again next to the reason.
+- "Restore as a new board" stays available when the lock closes more than once.
+- Locking a board in one window makes every other window drop its readable copy of unsaved text at once and keep it in the page.
+- Messages on locked boards no longer say that edits are "kept in this browser".
+
 ### Fixed: a dialog opened again right after closing
 
 - Opened again in the moment its fade-out ended, the command menu, or any dialog or side panel, stayed invisible although
