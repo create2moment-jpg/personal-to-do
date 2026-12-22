@@ -122,26 +122,45 @@ class SqliteBoardRepository:
             is not None
         )
 
-    def purge_trash(self, board_id: str | None = None) -> list[str]:
-        """Remove trashed boards for good (one by id, or all), items with them. Never touches a live board.
-        Returns the picture names they used so the caller can drop the files nobody else uses."""
-        if board_id is not None:
-            rows = self._c.execute(
-                "SELECT id FROM boards WHERE id = ? AND deleted_at IS NOT NULL", (board_id,)
-            ).fetchall()
-        else:
-            rows = self._c.execute("SELECT id FROM boards WHERE deleted_at IS NOT NULL").fetchall()
-        names: list[str] = []
-        for (bid,) in rows:
-            names += [
-                r[0]
-                for r in self._c.execute(
-                    "SELECT text FROM board_items WHERE board_id = ? AND kind = 'image'", (bid,)
-                )
-            ]
-            self._c.execute("DELETE FROM board_items WHERE board_id = ?", (bid,))
-            self._c.execute("DELETE FROM boards WHERE id = ?", (bid,))
+    def purge_trash(self, board_id: str) -> list[str]:
+        """Remove one board that is in the trash, items with it. Never touches a live board.
+        Returns the picture names it used (the caller marks them; the files go later)."""
+        row = self._c.execute(
+            "SELECT id FROM boards WHERE id = ? AND deleted_at IS NOT NULL", (board_id,)
+        ).fetchone()
+        if row is None:
+            return []
+        names = [
+            r[0]
+            for r in self._c.execute(
+                "SELECT text FROM board_items WHERE board_id = ? AND kind = 'image'", (board_id,)
+            )
+        ]
+        self._c.execute("DELETE FROM board_items WHERE board_id = ?", (board_id,))
+        self._c.execute("DELETE FROM boards WHERE id = ?", (board_id,))
         return names
+
+    def mark_images(self, names: set[str], now: datetime) -> None:
+        self._c.executemany(
+            "INSERT INTO board_image_marks (name, marked_at) VALUES (?, ?)"
+            " ON CONFLICT (name) DO UPDATE SET marked_at = excluded.marked_at",
+            [(n, now.isoformat()) for n in names],
+        )
+
+    def refresh_image_mark(self, name: str, now: datetime) -> None:
+        """An upload of a marked picture starts its grace period again."""
+        self._c.execute(
+            "UPDATE board_image_marks SET marked_at = ? WHERE name = ?", (now.isoformat(), name)
+        )
+
+    def marked_images(self, before: datetime) -> list[str]:
+        rows = self._c.execute(
+            "SELECT name FROM board_image_marks WHERE marked_at < ?", (before.isoformat(),)
+        )
+        return [r[0] for r in rows]
+
+    def clear_image_mark(self, name: str) -> None:
+        self._c.execute("DELETE FROM board_image_marks WHERE name = ?", (name,))
 
     def reindex(self, board_id: str) -> None:
         """Keep the board's words findable in global search (one entry per board).

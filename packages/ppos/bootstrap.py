@@ -239,6 +239,11 @@ def build_container(
     scratch = ScratchService(uow, clock)
     scratch.archive_stale()  # pads untouched for 30 days move to the archive
 
+    boards = BoardService(
+        uow, clock, tasks, DocumentStore(settings.local_data_dir, "boards"), locks
+    )
+    boards.sweep_images()  # pictures of boards deleted for good, once nothing refers to them
+
     goals = GoalService(uow, clock, tasks)
     days = DayService(
         uow, clock, settings.default_capacity_minutes, day_meetings,
@@ -288,9 +293,7 @@ def build_container(
         insights=InsightsService(uow, clock, meetings),
         assistant=assistant,
         reviews=reviews,
-        boards=BoardService(
-            uow, clock, tasks, DocumentStore(settings.local_data_dir, "boards"), locks
-        ),
+        boards=boards,
         locks=locks,
         scratch=scratch,
         vault=VaultService(notes),

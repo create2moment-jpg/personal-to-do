@@ -2,6 +2,36 @@
  *  export (SVG, PNG, PDF, note previews), so they agree. */
 import type { BoardItem } from "./board";
 
+/** The fonts an exported SVG (and so a PNG, a PDF or a note preview) is drawn and measured with. An exported image cannot use the
+ *  page's web fonts, so it uses only fonts every system has; the same stack is used to measure, so lines never run past the box. */
+export const EXPORT_FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
+const DEFAULT_FONT = "Inter, system-ui, sans-serif";
+
+let famCache: string | null = null;
+let famOverride: string | null = null;
+/** The font family the board's text is really drawn in (the page's computed font, so Settings choices and web fonts count). */
+export function fontFamily(): string {
+  if (famOverride) return famOverride;
+  if (famCache === null) {
+    try {
+      famCache = (typeof document !== "undefined" && getComputedStyle(document.documentElement).fontFamily) || DEFAULT_FONT;
+    } catch {
+      famCache = DEFAULT_FONT;
+    }
+  }
+  return famCache;
+}
+/** Run `fn` with text measured in `family` (the export measures with the fonts it draws with). */
+export function withFont<T>(family: string, fn: () => T): T {
+  const before = famOverride;
+  famOverride = family;
+  try {
+    return fn();
+  } finally {
+    famOverride = before;
+  }
+}
+
 let measureCtx: CanvasRenderingContext2D | null | undefined;
 /** Width of a text in px at a font size (canvas when the browser has one, else an average glyph width). */
 export function textWidth(s: string, size: number, bold = false): number {
@@ -13,12 +43,38 @@ export function textWidth(s: string, size: number, bold = false): number {
     }
   }
   if (measureCtx) {
-    measureCtx.font = `${bold ? "600 " : ""}${size}px Inter, system-ui, sans-serif`;
+    measureCtx.font = `${bold ? "600 " : ""}${size}px ${fontFamily()}`;
     const w = measureCtx.measureText(s).width;
     if (w > 0) return w;
   }
   return s.length * size * 0.56;
 }
+
+// ---- when the font changes (a web font finishes loading, or another font is chosen in Settings) the text is measured again
+let epoch = 0;
+const listeners = new Set<() => void>();
+let watching = false;
+const changed = () => {
+  clearFitCache();
+  epoch++;
+  for (const l of listeners) l();
+};
+/** For useSyncExternalStore: re-render when text measurements may have changed. */
+export function subscribeFont(cb: () => void): () => void {
+  listeners.add(cb);
+  if (!watching && typeof document !== "undefined") {
+    watching = true;
+    void document.fonts?.ready.then(changed);
+    document.fonts?.addEventListener?.("loadingdone", changed);
+    new MutationObserver(() => {
+      const old = famCache;
+      famCache = null;
+      if (fontFamily() !== old) changed();
+    }).observe(document.documentElement, { attributes: true, attributeFilter: ["style", "class", "data-font"] });
+  }
+  return () => void listeners.delete(cb);
+}
+export const fontEpoch = () => epoch;
 
 let segmenter: { segment(s: string): Iterable<{ segment: string }> } | null | undefined;
 /** The visible characters of a string (an emoji, a flag or a letter with its accents is one). Never splits a surrogate pair. */
@@ -42,35 +98,45 @@ function longestFit(g: string[], maxWidth: number, measure: (s: string) => numbe
   return lo;
 }
 
-/** Word-wrap `text` into lines no wider than `maxWidth`; breaks over-long words (between characters, never inside an emoji); at most `maxLines`, the last one ending in "…". Blank lines are kept. */
+/** Word-wrap `text` into lines no wider than `maxWidth` the way the board's `white-space: pre-wrap` does: spaces and indentation are kept,
+ *  blank lines are kept, an over-long word is broken between characters (never inside an emoji), at most `maxLines` lines (the last ends in "…"). */
 export function wrapText(text: string, maxWidth: number, size: number, maxLines = 99, measure: (s: string) => number = (s) => textWidth(s, size)): string[] {
   const lines: string[] = [];
   for (const para of text.split("\n")) {
     let line = "";
-    for (const word of para.split(/\s+/).filter(Boolean)) {
-      let w = word;
+    for (const token of para.match(/\S+|\s+/g) ?? []) {
+      if (/^\s/.test(token)) {
+        line += token; // spaces hang at the end of a line and only count when a word follows
+        continue;
+      }
+      let w = token;
       if (measure(w) > maxWidth) {
         // a word wider than the box: break it
         let g = graphemes(w);
-        while (g.length > 1 && measure(g.join("")) > maxWidth) {
-          const n = longestFit(g, maxWidth, measure);
-          if (line) {
-            lines.push(line);
+        // only the start of a long word can fit on a line (no character is narrower than about 1.5 px): never measure all of it
+        const reach = Math.ceil(maxWidth / 1.5) + 1;
+        while (g.length > 1) {
+          const head = g.length > reach ? g.slice(0, reach) : g;
+          if (head === g && measure(g.join("")) <= maxWidth) break;
+          const n = longestFit(head, maxWidth, measure);
+          if (line.trim()) {
+            lines.push(line.trimEnd());
             line = "";
           }
           lines.push(g.slice(0, n).join(""));
           g = g.slice(n);
+          line = "";
         }
         w = g.join("");
       }
-      const trial = line ? `${line} ${w}` : w;
-      if (measure(trial) <= maxWidth || !line) line = trial;
+      const trial = line + w;
+      if (measure(trial) <= maxWidth || !line.trim()) line = trial;
       else {
-        lines.push(line);
+        lines.push(line.trimEnd());
         line = w;
       }
     }
-    lines.push(line);
+    lines.push(line.trimEnd());
   }
   if (lines.length > maxLines) {
     const cut = lines.slice(0, maxLines);
@@ -157,7 +223,7 @@ export function fitInBox(text: string, w: number, h: number, base: number, bold 
 export function textSpec(i: Pick<BoardItem, "kind" | "w" | "h" | "style">): { w: number; h: number; base: number; bold: boolean; centre: boolean; inset: number } {
   const size = i.style.size ?? "m";
   const base = i.kind === "text" ? 17 : size === "s" ? 12 : size === "l" ? 22 : 15;
-  const bold = i.kind !== "text" && size === "l";
+  const bold = size === "l"; // the CSS sets weight 600 for size L on every kind
   if (i.kind === "shape") {
     const shape = i.style.shape ?? "rect";
     // an ellipse or a diamond is narrower than its box: only the rectangle inside the curve is usable
@@ -171,10 +237,15 @@ export function textSpec(i: Pick<BoardItem, "kind" | "w" | "h" | "style">): { w:
 
 const fitCache = new Map<string, Map<string, Fit>>();
 let fitCount = 0;
+/** Forget every measured layout (the font changed, or a locked board's text was wiped). */
+export function clearFitCache(): void {
+  fitCache.clear();
+  fitCount = 0;
+}
 /** How the text of a sticky, shape or text item is laid out: cached by text, size and box, so panning, dragging
  *  and re-rendering a board of thousands of items never measure text again. */
 export function fitItemText(i: Pick<BoardItem, "kind" | "w" | "h" | "style" | "text">): Fit {
-  const sig = `${i.kind}|${i.style.shape ?? ""}|${i.style.size ?? ""}|${Math.round(i.w)}|${Math.round(i.h)}`;
+  const sig = `${fontFamily()}|${i.kind}|${i.style.shape ?? ""}|${i.style.size ?? ""}|${Math.round(i.w)}|${Math.round(i.h)}`;
   let per = fitCache.get(i.text);
   const hit = per?.get(sig);
   if (hit) return hit;

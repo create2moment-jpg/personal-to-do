@@ -56,21 +56,26 @@ def deleted_boards(c: ContainerDep) -> list[DeletedBoardOut]:
     return [DeletedBoardOut(**asdict(b) | {"item_count": n}) for b, n in c.boards.trashed()]
 
 
+class ShownBoard(BaseModel):
+    id: str
+    deleted_at: datetime
+
+
 @router.post("/trash/{board_id}/restore", response_model=BoardOut)
 def restore_deleted_board(board_id: str, c: ContainerDep) -> BoardOut:
     return _board(c.boards.restore_deleted(board_id))
 
 
-@router.delete("/trash")
-def empty_board_trash(c: ContainerDep) -> dict[str, int]:
-    """Delete every deleted board for good."""
-    return {"removed": c.boards.empty_trash()}
+class PurgeIn(BaseModel):
+    boards: list[ShownBoard] = Field(max_length=1000)
 
 
-@router.delete("/trash/{board_id}", status_code=status.HTTP_204_NO_CONTENT)
-def purge_deleted_board(board_id: str, c: ContainerDep) -> Response:
-    c.boards.purge_deleted(board_id)
-    return Response(status_code=status.HTTP_204_NO_CONTENT)
+@router.post("/trash/purge")
+def purge_deleted_boards(body: PurgeIn, c: ContainerDep) -> dict[str, list[str]]:
+    """Delete the listed boards for good, each only if it is still in the trash with the same
+    ``deleted_at`` the person was shown. Answers which were purged and which were skipped."""
+    purged, skipped = c.boards.purge_deleted([(b.id, b.deleted_at) for b in body.boards])
+    return {"purged": purged, "skipped": skipped}
 
 
 class BoardIn(BaseModel):

@@ -100,8 +100,8 @@ export const inside = (outer: { x: number; y: number; w: number; h: number }, i:
 
 export const snap = (v: number, on: boolean, step = 10) => (on ? Math.round(v / step) * step : v);
 
-import { type Fit, LINE_HEIGHT, ellipsize, fitInBox, fitItemText, textDir, textSpec, textWidth, wrapText } from "./boardText";
-export { wrapText, growToFit, fitItemText, fitInBox, LINE_HEIGHT, FIT_MIN, textDir, ellipsize, textSpec } from "./boardText";
+import { EXPORT_FONT, type Fit, LINE_HEIGHT, ellipsize, fitInBox, fitItemText, textDir, textSpec, textWidth, withFont, wrapText } from "./boardText";
+export { wrapText, withFont, fontFamily, clearFitCache, subscribeFont, fontEpoch, EXPORT_FONT, growToFit, fitItemText, fitInBox, LINE_HEIGHT, FIT_MIN, textDir, ellipsize, textSpec } from "./boardText";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
@@ -150,6 +150,10 @@ function tableSvg(i: BoardItem): string {
 
 /** A standalone SVG of the board (stickies, shapes, frames, cards, arrows, text). */
 export function toSvg(items: BoardItem[], refs: Record<string, CardRef>, title: string, opts: SvgOptions = {}): string {
+  return withFont(EXPORT_FONT, () => buildSvg(items, refs, title, opts));
+}
+
+function buildSvg(items: BoardItem[], refs: Record<string, CardRef>, title: string, opts: SvgOptions): string {
   const bb = opts.box ?? bounds(items) ?? { x: 0, y: 0, w: 400, h: 300 };
   const pad = opts.box ? 0 : 40;
   const byId = new Map(items.map((i) => [i.id, i]));
@@ -168,7 +172,7 @@ export function toSvg(items: BoardItem[], refs: Record<string, CardRef>, title: 
     const top = o.centre ? r.y + (r.h - lines.length * lh) / 2 : r.y;
     const x = o.centre ? r.x + r.w / 2 : rtl ? r.x + r.w : r.x;
     const attrs = `${o.bold ? ' font-weight="600"' : ""}${o.centre ? ' text-anchor="middle"' : ""}${rtl ? ' direction="rtl" unicode-bidi="plaintext"' : ""}`;
-    const body = lines.map((line, n) => `<text x="${x}" y="${top + n * lh + lh / 2 + size * 0.35}" font-size="${size}"${attrs} fill="#1d1d22">${esc(line)}</text>`).join("");
+    const body = lines.map((line, n) => `<text x="${x}" y="${top + n * lh + lh / 2 + size * 0.35}" font-size="${size}" style="white-space:pre"${attrs} fill="#1d1d22">${esc(line)}</text>`).join("");
     return `<g clip-path="url(#${id})">${body}</g>`;
   };
   /** A sticky, shape or text item's words, fitted the way the board draws them. */
@@ -219,7 +223,7 @@ export function toSvg(items: BoardItem[], refs: Record<string, CardRef>, title: 
   }
   const top = opts.box ? 0 : 20;
   const vb = `${bb.x - pad} ${bb.y - pad - top} ${bb.w + pad * 2} ${bb.h + pad * 2 + top}`;
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb}" width="${bb.w + pad * 2}" height="${bb.h + pad * 2 + top}" font-family="Inter, system-ui, sans-serif"><title>${esc(title)}</title><defs>${clips.join("")}<marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#55555c"/></marker></defs><rect x="${bb.x - pad}" y="${bb.y - pad - top}" width="100%" height="100%" fill="#ffffff"/>${parts.join("")}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb}" width="${bb.w + pad * 2}" height="${bb.h + pad * 2 + top}" font-family="${esc(EXPORT_FONT)}"><title>${esc(title)}</title><defs>${clips.join("")}<marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#55555c"/></marker></defs><rect x="${bb.x - pad}" y="${bb.y - pad - top}" width="100%" height="100%" fill="#ffffff"/>${parts.join("")}</svg>`;
 }
 
 /** Points of a pen stroke (world coordinates) → a drawing item's box and compact path. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MAX_TEXT, addKanbanColumn, clampItem, parseDelimited, simplifyStroke, strokeToItem, clampView, clampPlace, refusedWhy, MAX_COORD, wrapText, fitInBox, fitItemText, growToFit, textDir, ellipsize, formatTable, itemText, parseTable, resizeTable, resizedTable, tableFromPaste, isVotable, addMindNode, align, bounds, kanbanDrop, mindMapLayout, mindRoot, newKanban, stackColumn, commentAnchor, commentsOf, distribute, findItems, fitBox, openComments, place, slides, tidy, toSvg, totalVotes, union, visibleBox, voteResults, type BoardItem } from "./board";
+import { MAX_TEXT, addKanbanColumn, clampItem, parseDelimited, simplifyStroke, strokeToItem, clampView, clampPlace, refusedWhy, MAX_COORD, wrapText, textSpec, withFont, fontFamily, EXPORT_FONT, fitInBox, fitItemText, growToFit, textDir, ellipsize, formatTable, itemText, parseTable, resizeTable, resizedTable, tableFromPaste, isVotable, addMindNode, align, bounds, kanbanDrop, mindMapLayout, mindRoot, newKanban, stackColumn, commentAnchor, commentsOf, distribute, findItems, fitBox, openComments, place, slides, tidy, toSvg, totalVotes, union, visibleBox, voteResults, type BoardItem } from "./board";
 
 const box = (id: string, x: number, y: number, w = 100, h = 80, style: BoardItem["style"] = {}): BoardItem => ({
   id, kind: "sticky", x, y, w, h, z: 0, text: id, color: null, style, ref_type: null, ref_id: null, from_id: null, to_id: null,
@@ -434,5 +434,31 @@ describe("fitting text into a box (B-051)", () => {
     const svg = toSvg([sticky], {}, "t");
     expect(svg).toContain("font-size=\"10\"");
     expect(svg).toContain("…");
+  });
+  it("keeps indentation and repeated spaces like the canvas (pre-wrap)", () => {
+    const m = (t: string) => Array.from(t).length;
+    expect(wrapText("Plan:\n    - one   two", 40, 14, 99, m)).toEqual(["Plan:", "    - one   two"]);
+    expect(wrapText("aaaa bbbb cccc", 9, 14, 99, m)).toEqual(["aaaa bbbb", "cccc"]); // a break drops the hanging space
+    expect(wrapText("   ", 10, 14, 99, m)).toEqual([""]);
+  });
+  it("measures size L as bold on every kind, as the CSS draws it", () => {
+    const item = (kind: "text" | "sticky") => ({ kind, w: 200, h: 100, style: { size: "l" as const } });
+    expect(textSpec(item("text")).bold).toBe(true);
+    expect(textSpec(item("sticky")).bold).toBe(true);
+    expect(textSpec({ kind: "text", w: 200, h: 100, style: {} }).bold).toBe(false);
+  });
+  it("the export is measured and drawn with the fonts an exported image has", () => {
+    expect(withFont(EXPORT_FONT, () => fontFamily())).toBe(EXPORT_FONT);
+    const svg = toSvg([{ ...box("s", 0, 0, 180, 100), text: "Hello" }], {}, "t");
+    expect(svg).toContain('font-family="system-ui');
+    expect(svg).not.toContain("Inter");
+    expect(fontFamily()).not.toBe(EXPORT_FONT); // the override ends with the export
+  });
+  it("wraps a 12,000-character word quickly", () => {
+    const t0 = performance.now();
+    const lines = wrapText("x".repeat(12_000), 156, 15, 99999, (t) => t.length * 7);
+    expect(lines.every((l) => l.length * 7 <= 156)).toBe(true);
+    expect(lines.join("")).toBe("x".repeat(12_000));
+    expect(performance.now() - t0).toBeLessThan(500);
   });
 });

@@ -16,10 +16,20 @@ migrations (`ppos migrate up`); a backup is taken first.
   are handled.
 - **Recently deleted boards.** Deleting a board is immediate and it moves to "Recently deleted" on the Boards screen
   (items, comments, pictures and locks untouched; a locked board stays encrypted and restores without unlocking). Undo in the
-  toast restores it. Boards stay there until you pick **Delete forever** or **Empty** (both ask first); nothing is removed by
-  age. A restored board whose name was taken meanwhile gets " (restored)". A board deleted in another window can be brought
-  back from the "This board was deleted" screen and the edits typed here are saved into it. Migration `0040_board_trash`
-  (reversible: the down step removes boards still in the trash). Backups and `ppos export` include them.
+  toast restores it (restoring a board that is already back just returns it). Boards stay there until you pick **Delete forever**
+  or **Empty trash** (both ask first); nothing is removed by age. Both send exactly the boards you were shown, with the time they
+  were deleted: a board that was restored, changed or deleted again since is left alone and you are told. Pictures of a board
+  deleted for good are only marked, and removed a week later if no board uses them by then (an upload or undo in between keeps
+  them). A restored board whose name was taken gets " (restored)", " (restored 2)", and so on. A board deleted in another window
+  can be brought back from the "This board was deleted" screen, which also carries on by itself when the board is restored
+  elsewhere; what was typed here, even in an open text box and even if the browser cannot store a copy, is saved into it.
+  The Boards list refreshes every few seconds and when the window gets focus. Migration `0040_board_trash` (the down step is
+  refused while the trash is not empty). Backups and `ppos export` include the trash.
+- Text is measured in the font it is drawn in (the page's own, including Settings choices and web fonts, measured again when a
+  font finishes loading); exports use system fonts for both drawing and measuring. Indentation and repeated spaces are kept.
+  "Grow to fit" skips pinned items.
+- Assistant: a question about a day ("today", "on Friday") lists every meeting of that day (up to 40), not the first five.
+  Week bullets ignore a late server answer older than the tick just saved. Three end-to-end specs no longer depend on the date.
 ### Added: Scratchpad (B-071)
 
 - **A plain pad that never loses text.** Open it over any page with `Ctrl` + `` ` `` (or a bare `` ` `` when no field has focus),

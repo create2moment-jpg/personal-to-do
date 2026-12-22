@@ -1,48 +1,58 @@
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Lock, RotateCcw, Trash2 } from "lucide-react";
+import { useState } from "react";
 import { toast } from "sonner";
 import { api } from "../lib/api";
-import type { BoardMeta } from "../lib/board";
+import type { BoardMeta, DeletedBoard } from "../lib/board";
 import { clearGone } from "../lib/boardGone";
 import { useUi } from "../lib/ui-store";
 import { relativeTime } from "../lib/util";
+import { ConfirmDialog } from "./ConfirmDialog";
 
 /** Bring a deleted board back (same board, items and pictures). Says so when its name had to change. */
 export async function restoreBoard(qc: QueryClient, id: string, quiet = false): Promise<BoardMeta> {
   const back = await api.restoreDeletedBoard(id);
   for (const k of ["board-trash", "boards"]) void qc.invalidateQueries({ queryKey: [k] });
   void qc.invalidateQueries({ queryKey: ["board", id] });
-  if (!quiet) toast.success(`Restored “${back.title}”`, back.title.endsWith(" (restored)") ? { description: "Another board already had that name." } : undefined);
+  if (!quiet) toast.success(`Restored “${back.title}”`, /\(restored( \d+)?\)$/.test(back.title) ? { description: "Another board already had that name." } : undefined);
   return back;
 }
 
-/** "Recently deleted" on the Boards screen. Boards stay here until you delete them for good; nothing is removed by age. */
+/** "Recently deleted" on the Boards screen. Boards stay here until you delete them for good; nothing is removed by age.
+ *  Delete forever and Empty trash send exactly the rows on screen (id and deletion time): a board that was restored, changed or
+ *  deleted again since is skipped, never removed. */
 export function DeletedBoards() {
   const qc = useQueryClient();
   const ui = useUi();
-  const { data: deleted = [] } = useQuery({ queryKey: ["board-trash"], queryFn: api.deletedBoards, refetchOnMount: "always" });
-  if (deleted.length === 0) return null;
+  const { data: deleted = [] } = useQuery({ queryKey: ["board-trash"], queryFn: api.deletedBoards, staleTime: 0, refetchOnMount: "always", refetchOnWindowFocus: true, refetchInterval: () => (document.visibilityState === "visible" ? 8000 : false) });
+  const [target, setTarget] = useState<DeletedBoard[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  if (deleted.length === 0 && !target) return null;
   const refresh = () => {
     for (const k of ["board-trash", "boards"]) void qc.invalidateQueries({ queryKey: [k] });
   };
+  const purge = async () => {
+    if (!target) return;
+    setBusy(true);
+    try {
+      const r = await api.purgeDeletedBoards(target.map((b) => ({ id: b.id, deleted_at: b.deleted_at })));
+      for (const id of r.purged) clearGone(id); // only what the server really removed
+      if (r.skipped.length)
+        toast.warning(`${r.skipped.length} board${r.skipped.length === 1 ? " was" : "s were"} changed since you looked and ${r.skipped.length === 1 ? "was" : "were"} left alone`, { description: "The list is up to date now. Nothing was removed that you did not see." });
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setBusy(false);
+      setTarget(null);
+      refresh(); // also after an error: the list may have changed
+    }
+  };
+  const one = target && target.length === 1 ? target[0]! : null;
   return (
     <section aria-labelledby="board-trash-h" data-testid="board-trash">
       <div className="section-label" id="board-trash-h" style={{ marginTop: 22, display: "flex", alignItems: "center", gap: 8 }}>
         Recently deleted
-        <button
-          className="btn sm ghost danger"
-          style={{ marginLeft: "auto" }}
-          onClick={async () => {
-            if (!confirm(`Empty the trash? ${deleted.length} board${deleted.length === 1 ? "" : "s"} will be deleted for good, with their items and pictures.`)) return;
-            try {
-              await api.emptyBoardTrash();
-              for (const b of deleted) clearGone(b.id);
-              refresh();
-            } catch (e) {
-              toast.error((e as Error).message);
-            }
-          }}
-        >
+        <button className="btn sm ghost danger" style={{ marginLeft: "auto" }} onClick={() => setTarget(deleted)}>
           <Trash2 /> Empty trash
         </button>
       </div>
@@ -71,25 +81,15 @@ export function DeletedBoards() {
             >
               <RotateCcw /> Restore
             </button>
-            <button
-              className="btn sm ghost danger"
-              aria-label={`Delete “${b.title}” for good`}
-              onClick={async () => {
-                if (!confirm(`Delete “${b.title}” for good? Its items and pictures go too.`)) return;
-                try {
-                  await api.purgeDeletedBoard(b.id);
-                  clearGone(b.id); // what was kept for it has nowhere to go
-                  refresh();
-                } catch (e) {
-                  toast.error((e as Error).message);
-                }
-              }}
-            >
+            <button className="btn sm ghost danger" aria-label={`Delete “${b.title}” for good`} onClick={() => setTarget([b])}>
               <Trash2 />
             </button>
           </li>
         ))}
       </ul>
+      <ConfirmDialog open={!!target} title={one ? `Delete “${one.title}” for good?` : "Empty the trash?"} confirmLabel={one ? "Delete for good" : "Empty trash"} danger busy={busy} onClose={() => !busy && setTarget(null)} onConfirm={purge}>
+        {one ? "Its items and pictures go too. This cannot be undone." : `${target?.length ?? 0} boards will be deleted for good, with their items and pictures. This cannot be undone.`}
+      </ConfirmDialog>
     </section>
   );
 }

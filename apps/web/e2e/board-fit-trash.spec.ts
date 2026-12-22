@@ -91,12 +91,13 @@ test("B-052: deleting is immediate, Undo restores, and Recently deleted lists it
   // Delete forever asks first
   await request.delete(`/api/boards/${id}`);
   await page.goto("/#/boards");
+  await page.reload();
   const again = page.getByTestId("board-trash").locator(".trash-row", { hasText: title });
-  page.once("dialog", (d) => void d.dismiss());
   await again.getByRole("button", { name: /for good/ }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
   await expect(again).toBeVisible();
-  page.once("dialog", (d) => void d.accept());
   await again.getByRole("button", { name: /for good/ }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Delete for good" }).click();
   await expect(again).toHaveCount(0);
   expect(((await (await request.get("/api/boards/trash")).json()) as { id: string }[]).some((b) => b.id === id)).toBe(false);
 });
@@ -115,4 +116,98 @@ test("B-052: a board deleted in another window can be brought back with what was
   await page.getByRole("button", { name: "Restore this board" }).click();
   await expect(page.locator(".b-sticky", { hasText: "typed after the delete" })).toBeVisible({ timeout: 10_000 });
   await expect.poll(async () => JSON.stringify((await (await request.get(`/api/boards/${id}`)).json()).items)).toContain("typed after the delete");
+});
+
+test("B-052: Empty trash only removes the boards that were on screen, and keeps the notes kept for a live board", async ({ page, request }) => {
+  const tag = Date.now().toString(36);
+  const a = await board(request, `Shown A ${tag}`, [sticky("a", "x")]);
+  const b = await board(request, `Shown B ${tag}`, [sticky("a", "x")]);
+  await request.delete(`/api/boards/${a}`);
+  await request.delete(`/api/boards/${b}`);
+  await page.goto("/#/boards");
+  await page.reload();
+  await expect(page.getByTestId("board-trash").locator(".trash-row", { hasText: `Shown A ${tag}` })).toBeVisible();
+  // behind the page's back: a third board is deleted, and B is restored, edited and deleted again
+  const c = await board(request, `NEVER SHOWN ${tag}`, [sticky("a", "precious")]);
+  await request.delete(`/api/boards/${c}`);
+  await request.post(`/api/boards/trash/${b}/restore`);
+  await request.post(`/api/boards/${b}/changes`, { data: { upserts: [sticky("n", "written after", { x: 400 })] } });
+  await page.evaluate((id) => localStorage.setItem(`ppos-board-gone:${id}`, JSON.stringify([{ at: 1, item: { id: "z", kind: "sticky", text: "kept text" } }])), b);
+  await page.getByRole("button", { name: "Empty trash" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Empty trash" }).click();
+  await expect(page.getByText(/changed since you looked/)).toBeVisible();
+  // the board nobody saw is still there, and so is the live one with its kept text
+  expect((await request.post(`/api/boards/trash/${c}/restore`)).status()).toBe(200);
+  expect((await request.get(`/api/boards/${b}`)).status()).toBe(200);
+  expect(await page.evaluate((id) => localStorage.getItem(`ppos-board-gone:${id}`), b)).toContain("kept text");
+  expect(((await (await request.get("/api/boards/trash")).json()) as { id: string }[]).some((x) => x.id === a)).toBe(false);
+});
+
+test("B-052: Restore this board keeps text typed in an open box, even when the browser cannot store a copy", async ({ page, request }) => {
+  const title = `Draft ${Date.now().toString(36)}`;
+  const id = await board(request, title, [sticky("a", "first"), sticky("b", "second", { x: 400 })]);
+  await page.goto(`/#/boards/${id}`);
+  await expect(page.locator('[data-item="a"]')).toBeVisible();
+  await page.evaluate(() => {
+    const set = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (k: string, v: string) {
+      if (k.startsWith("ppos-board-outbox") || k.startsWith("ppos-board-gone")) throw new DOMException("full", "QuotaExceededError");
+      return set.call(this, k, v);
+    };
+  });
+  await request.delete(`/api/boards/${id}`);
+  await page.locator('[data-item="a"]').dblclick();
+  await page.getByLabel("Edit text").fill("first EDITED");
+  await page.locator('[data-item="b"]').dblclick();
+  await page.getByLabel("Edit text").fill("second a long draft typed in an open box");
+  await expect(page.getByRole("alert", { name: "Board deleted" })).toBeVisible({ timeout: 15_000 });
+  await page.getByRole("button", { name: "Restore this board" }).click();
+  await expect(page.getByText("Board restored").first()).toBeVisible({ timeout: 15_000 });
+  await expect.poll(async () => JSON.stringify((await (await request.get(`/api/boards/${id}`)).json()).items.map((i: { text: string }) => i.text)), { timeout: 15_000 }).toContain("second a long draft typed in an open box");
+  expect(JSON.stringify((await (await request.get(`/api/boards/${id}`)).json()).items)).toContain("first EDITED");
+});
+
+test("B-052: the deleted-board screen carries on by itself when the board is restored elsewhere", async ({ page, request }) => {
+  const id = await board(request, `Elsewhere ${Date.now().toString(36)}`, [sticky("a", "first")]);
+  await page.goto(`/#/boards/${id}`);
+  await expect(page.locator('[data-item="a"]')).toBeVisible();
+  await request.delete(`/api/boards/${id}`);
+  const box = (await canvas(page).boundingBox())!;
+  await page.mouse.dblclick(box.x + 500, box.y + 300);
+  await page.getByLabel("Edit text").fill("typed while gone");
+  await page.mouse.click(box.x + box.width - 60, box.y + box.height - 60);
+  await expect(page.getByRole("alert", { name: "Board deleted" })).toBeVisible({ timeout: 15_000 });
+  await request.post(`/api/boards/trash/${id}/restore`); // another window, or a late Undo
+  await expect(page.getByRole("alert", { name: "Board deleted" })).toHaveCount(0, { timeout: 15_000 });
+  await expect.poll(async () => JSON.stringify((await (await request.get(`/api/boards/${id}`)).json()).items), { timeout: 15_000 }).toContain("typed while gone");
+});
+
+test("B-051: no text overflows its box without a sign, for every kind, size and shape", async ({ page, request }) => {
+  const words = "We should review the quarterly deployment pipeline results with whole platform team before Friday and agree who owns follow ups meanwhile Wm mmm illicit".split(" ");
+  let seed = 7;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const up: object[] = [];
+  for (let n = 0; n < 150; n++) {
+    const t = Array.from({ length: 6 + Math.floor(rnd() * 45) }, () => words[Math.floor(rnd() * words.length)]).join(" ");
+    const kind = ["sticky", "shape", "text"][n % 3]!;
+    up.push({ id: `f${n}`, kind, x: (n % 15) * 200, y: Math.floor(n / 15) * 160, w: 180, h: 140, text: t, color: "yellow", style: { size: ["s", "m", "l"][Math.floor(n / 3) % 3], ...(kind === "shape" ? { shape: ["rect", "ellipse", "diamond"][Math.floor(n / 9) % 3] } : {}) } });
+  }
+  up.push(sticky("ws", "Plan:\n" + Array.from({ length: 6 }, (_, i) => `        - step ${i}          done      ok`).join("\n"), { x: -400 }));
+  const id = await board(request, `Fit all ${Date.now().toString(36)}`, up);
+  await page.goto(`/#/boards/${id}`);
+  await page.locator('[data-item="f1"]').waitFor();
+  await page.evaluate(() => document.fonts.ready);
+  await page.waitForTimeout(800);
+  const bad = await page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>(".b-item > .b-text[data-fit]")].filter((el) => !el.classList.contains("more") && el.scrollHeight > el.clientHeight + 3).map((el) => el.closest<HTMLElement>("[data-item]")!.dataset.item),
+  );
+  expect(bad).toEqual([]);
+});
+
+test("B-051: Grow to fit is not offered for a pinned item", async ({ page, request }) => {
+  const id = await board(request, `Pinned ${Date.now().toString(36)}`, [sticky("p", "lots of words here ".repeat(60), { style: { pinned: true } })]);
+  await page.goto(`/#/boards/${id}`);
+  await page.locator('[data-item="p"]').click();
+  await expect(page.getByRole("toolbar", { name: "Selection" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Grow to fit" })).toHaveCount(0);
 });

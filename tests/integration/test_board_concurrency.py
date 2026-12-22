@@ -100,9 +100,16 @@ def test_api_conflict_revision_and_image_cleanup(
     assert files and client.get(f"/api/boards/files/{name}").status_code == 200
     assert client.delete(f"/api/boards/{bid}").status_code == 204
     assert list(tmp_path.rglob(name))  # a deleted board keeps its picture (it can be restored)
-    assert client.delete(f"/api/boards/trash/{bid}").status_code == 204  # Delete forever
-    assert not list(tmp_path.rglob(name))  # the picture goes with its board
-    assert client.get(f"/api/boards/files/{name}").status_code == 404
+    shown = client.get("/api/boards/trash").json()
+    r = client.post(
+        "/api/boards/trash/purge",
+        json={"boards": [{"id": shown[0]["id"], "deleted_at": shown[0]["deleted_at"]}]},
+    )
+    assert r.json()["purged"] == [bid]  # Delete forever
+    assert list(
+        tmp_path.rglob(name)
+    )  # the file waits for its grace period, in case something needs it
+    assert client.get(f"/api/boards/files/{name}").status_code == 200
 
 
 def test_image_shared_with_another_board_is_kept(client: TestClient) -> None:
