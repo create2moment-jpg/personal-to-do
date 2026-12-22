@@ -1723,6 +1723,8 @@ export interface TaskItemIn {
   id: string;
   base?: string | null;
   title?: string | null;
+  day?: string | null;
+  minutes?: number | null;
 }
 
 export type TaskKind = "initiative" | "epic" | "story" | "task";

@@ -6,6 +6,18 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: "Turn into…" and the Ideas helper on boards (B-059, B-060)
+
+- **Turn into…** in the toolbar above a selection makes **tasks, a note, or a project with its tasks** from stickies, text, shapes
+  or a whole frame. You see it first and can change the titles, the project, the day and the time (30 minutes unless you chose another
+  estimate for new tasks), or leave some out. Then a message with **Undo**. It takes the place of the **To task** button.
+- What was made has a **small link on the item**: to the note, or to the task whose live card it became.
+- From a **locked board** nothing is made before you tick that its words may be copied out.
+- **Ideas** in the bar above a board: your local model groups and names stickies, suggests next ideas, and sums up. Take, change or
+  leave each one; nothing is saved before. Without a model, or on a locked board, the panel says why, and what works without it.
+- What you wrote in a preview or a suggestion waits when you close it, in this page only. Leaving the page asks first.
+- `POST …/outcomes/tasks` takes a `day` and `minutes` for each item. No migration.
+
 ### Added: arrow styles and quick connect on boards (B-056, B-055)
 
 - **Arrows:** straight, elbow or curved; an arrowhead at the start, the end, both or neither; three widths; dashed; six colours that

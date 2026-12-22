@@ -13,6 +13,7 @@ from ppos.application.ports import UnitOfWork, UnitOfWorkFactory
 from ppos.application.tasks import TaskService
 from ppos.domain.boards import (
     IMAGE_NAME,
+    MADE_NOTE,
     MAX_IMAGE,
     MAX_ITEMS,
     SEALABLE_KINDS,
@@ -446,12 +447,14 @@ class BoardService:
             board = self._require(uow, board_id)
             items = self._items(uow, board)
             refs: dict[str, dict[str, Any]] = {}
-            for i in items:
-                if i.kind != "card" or not i.ref_id:
-                    continue
-                key = f"{i.ref_type}:{i.ref_id}"
-                if i.ref_type == "task":
-                    t = uow.tasks.get(i.ref_id)
+            shown = [(i.ref_type, i.ref_id) for i in items if i.kind == "card" and i.ref_id]
+            made = [i.style.get(MADE_NOTE) for i in items]  # the small links to notes
+            shown += [("note", n) for n in made if isinstance(n, str) and n]
+            for ref_type, ref_id in dict.fromkeys(shown):
+                assert ref_id is not None
+                key = f"{ref_type}:{ref_id}"
+                if ref_type == "task":
+                    t = uow.tasks.get(ref_id)
                     refs[key] = (
                         {
                             "title": t.title,
@@ -463,7 +466,7 @@ class BoardService:
                         else {"title": "Deleted task", "missing": True}
                     )
                 else:
-                    n = uow.notes.get(i.ref_id)
+                    n = uow.notes.get(ref_id)
                     refs[key] = (
                         {
                             "title": n.title,

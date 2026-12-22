@@ -6,6 +6,8 @@ import { BoardTools } from "./BoardTools";
 import { BoardTopBar } from "./BoardTopBar";
 import { CardPicker } from "./CardPicker";
 import { DotGrid } from "./DotGrid";
+import { IdeasPanel } from "./outcome/IdeasPanel";
+import { TurnIntoDialog } from "./outcome/TurnInto";
 import { SelectionToolbar } from "./SelectionToolbar";
 import { useBoardConflicts } from "./useBoardConflicts";
 import { useBoardEditing } from "./useBoardEditing";
@@ -83,12 +85,14 @@ export function BoardCanvas({ boardId }: { boardId: string }) {
 
         <BoardOverlays board={loaded} />
         <BoardTools board={loaded} />
+        <IdeasPanel board={loaded} />
         {items.length === 0 && (
           <div className="b-hint" aria-hidden>
             Double-click anywhere for a sticky note · <b>S</b> sticky · <b>T</b> text · <b>R</b> shape · <b>F</b> frame · <b>L</b> arrow · drag a dot at an item’s edge to connect · <b>P</b> pen · <b>B</b> table · paste or drop images · Ctrl+scroll to zoom · Space+drag to pan
           </div>
         )}
       </div>
+      <TurnIntoDialog board={loaded} />
       {cardPicker && (
         <CardPicker
           onClose={() => setCardPicker(false)}

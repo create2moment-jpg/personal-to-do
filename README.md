@@ -189,8 +189,9 @@ press `c` and type `Prep review #demo !1 ~45m @tomorrow`, press `Ctrl/⌘ K`, op
 - **Boards** (`g o`), Miro-style whiteboards: an infinite canvas with sticky
   notes, text, shapes (rectangle, ellipse, diamond), frames that carry their
   contents, and arrows that stay attached (with labels). Live **cards** show
-  your real tasks and notes (double-click to open); **To task** turns a sticky
-  into a task in place. Colours, text sizes, multi-select (Shift or drag a box),
+  your real tasks and notes (double-click to open). **Turn into…** makes tasks, a
+  note or a project from what is selected, with a preview and an undo; **Ideas** lets
+  your local model group, name and suggest. Colours, text sizes, multi-select (Shift or drag a box),
   resize, duplicate (Ctrl+D), copy/paste, undo/redo, snap to grid, Ctrl+scroll
   to zoom, Space+drag to pan, fit to content. Templates:
   retrospective, SWOT, weekly planning, mind map. Freehand **pen** (P) and

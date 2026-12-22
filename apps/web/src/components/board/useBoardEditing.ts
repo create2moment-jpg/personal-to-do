@@ -5,16 +5,15 @@ import { addKanbanColumn, addMindNode, type BoardItem, bounds, commentAnchor, DE
 import { freezeArrows, linkedCopy, newArrow, type Side } from "../../lib/boardArrows";
 import { applyStep } from "../../lib/boardHistory";
 import { focusable } from "../../lib/boardKeys";
-import { invalidateTasks } from "../../lib/queries";
 import type { CellMove } from "../boardTable";
 import type { WithConflicts } from "./useBoardConflicts";
 
 /** Changing a board: items, text, tables, comments, votes, mind maps, kanban, undo, duplicates and pictures. */
 export function useBoardEditing(board: WithConflicts) {
   const {
-    boardId, ui, qc, items, setTool, selRef, setSel, editing, setEditing, cell, cellRef, cellDraft, editDraft, commentDraft, flushDraftsRef, setCellBoth,
+    boardId, ui, items, setTool, selRef, setSel, editing, setEditing, cell, cellRef, cellDraft, editDraft, commentDraft, flushDraftsRef, setCellBoth,
     gridSnap, announce, say, editingRef, openCommentRef, kbdEdit, stage, history, staleEdit, itemsRef, setOpenComment, setVoting, setResultsOpen, liveView,
-    setFinder, screen, setVp, centerOn, toWorld, kbdItem, focusItem, load, sync, settle, commit, update,
+    setFinder, screen, setVp, centerOn, toWorld, kbdItem, focusItem, sync, commit, update,
   } = board;
   /** Delete what is selected, except pinned items (unpin them first). */
   const removeSelection = () => {
@@ -349,19 +348,6 @@ export function useBoardEditing(board: WithConflicts) {
     setSel(new Set([...boxes, ...links].map((i) => i.id)));
   };
 
-  const toTask = async (id: string) => {
-    await settle(); // a late save must not turn the new card back into a sticky
-    try {
-      await api.boardItemToTask(boardId, id);
-      await load({ keepView: true });
-      history.current.clear(); // the task now exists on the server: undo must not leave it behind
-      invalidateTasks(qc);
-      toast.success("Sticky turned into a task", { description: "It stays on the board as a live card. Delete the task from the task list to undo this." });
-    } catch (e) {
-      toast.error((e as Error).message);
-    }
-  };
-
   /** Upload an image and place it (scaled to at most 480 px) centred on a point. */
   const placeImage = async (file: Blob, at?: { x: number; y: number }) => {
     try {
@@ -388,7 +374,7 @@ export function useBoardEditing(board: WithConflicts) {
   };
   return {
     removeSelection, commitText, addComment, saveCommentText, closeComment, resolveComment, deleteComment, goToComment, vote, clearVotes, toggleVoting,
-    arrange, addLinked, connectSelected, mindAdd, mindLayout, insertKanban, addColumn, undo, redo, topZ, add, startEdit, endCell, tableOp, toggleHeader, duplicate, toTask,
+    arrange, addLinked, connectSelected, mindAdd, mindLayout, insertKanban, addColumn, undo, redo, topZ, add, startEdit, endCell, tableOp, toggleHeader, duplicate,
     placeImage,
   };
 }

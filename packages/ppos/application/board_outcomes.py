@@ -19,7 +19,7 @@ import json
 import threading
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, field, replace
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 from ppos.application.boards import ITEM_FIELDS, BoardService, merge_style
@@ -37,28 +37,38 @@ from ppos.domain.board_outcomes import (
     parse_outline,
     plain_line,
 )
-from ppos.domain.boards import MAX_ITEMS, MAX_TEXT, Board, BoardItem, inside
+from ppos.domain.boards import MADE_NOTE, MAX_ITEMS, MAX_TEXT, Board, BoardItem, inside
 from ppos.domain.notes import Note
 from ppos.domain.projects import Project
 from ppos.domain.tasks import Task, TaskKind
-from ppos.domain.wikilinks import title_key
+from ppos.domain.wikilinks import parse_links, title_key
 from ppos.shared.clock import Clock
 from ppos.shared.errors import ConflictError, NotFoundError, ValidationError
 
 TASKABLE = ("sticky", "text", "shape")
 MOVABLE = ("sticky", "text", "shape", "card")
 MAX_NODES = 300
-CARD_KEEPS = ("votes", "pinned")  # what a sticky's style says that a card shows too
+# what a sticky's style says that a card shows too
+CARD_KEEPS = ("votes", "pinned", MADE_NOTE)
 
 
 @dataclass(frozen=True)
 class ItemChoice:
     """An item to turn into a task: ``base`` is the revision the person looked at (refused when it
-    changed since), ``title`` replaces the first words of the item as the task's title."""
+    changed since), ``title`` replaces the first words of the item as the task's title, ``day``
+    plans the task and ``minutes`` is how long it takes."""
 
     id: str
     base: str | None = None
     title: str | None = None
+    day: date | None = None
+    minutes: int | None = None
+
+    def asked(self) -> dict[str, Any]:
+        """For the fingerprint of a request: the newer fields only when they are used, so a key
+        from before they existed is still recognised."""
+        new = ("day", "minutes")
+        return {k: v for k, v in asdict(self).items() if v is not None or k not in new}
 
 
 @dataclass(frozen=True)
@@ -262,7 +272,7 @@ class BoardOutcomeService:
             raise ValidationError("the new parent must be an epic or a story")
         request = {
             "what": "to_tasks",
-            "items": [asdict(c) for c in choices],
+            "items": [c.asked() for c in choices],
             "project": [project_id, new_project],
             "parent": [parent_id, asdict(new_parent) if new_parent else None],
             "tags": list(tags),
@@ -329,6 +339,8 @@ class BoardOutcomeService:
                     private=board.locked,
                     # the sticky's own words stay with the task when the title is not all of them
                     description=words if words != title else "",
+                    scheduled_date=choice.day,
+                    estimate_minutes=choice.minutes,
                     project_id=pid,
                     parent_id=under,
                     tags=["board", *tags],
@@ -395,7 +407,8 @@ class BoardOutcomeService:
         link_board: bool = True,
         allow_locked: bool = False,
     ) -> Outcome:
-        """The words of a frame (or of chosen items) as a new note. The board stays as it is."""
+        """The words of a frame (or of chosen items) as a new note. The board only gets a small
+        link to it: on the frame, or on each chosen item."""
         request = {
             "what": "to_note",
             "from": [frame_id, list(item_ids)],
@@ -415,8 +428,9 @@ class BoardOutcomeService:
             head = f"{plain_line(whole)}\n\n" if not title and name != whole and whole else ""
             body = head + md.text + (_board_line(board) if link_board else "")
             return self._new_note(
-                uow, board, made_id("note"), name, body, project_id, tags, md.left_out
-            )
+                uow, board, made_id("note"), name, body, project_id, tags, md.left_out,
+                [frame] if frame else chosen,
+            )  # fmt: skip
 
         return self._run(board_id, key, request, self._note_again(board_id), make, allow_locked)
 
@@ -461,7 +475,10 @@ class BoardOutcomeService:
                 words = " ".join((cards.get(iid) or inert(by_id[iid].text)).split())
                 lines.append(f"{n}. {plain_line(words)}")
             body = "\n".join(lines) + (_board_line(board) if link_board else "")
-            return self._new_note(uow, board, made_id("note"), title, body, project_id, tags, {})
+            return self._new_note(
+                uow, board, made_id("note"), title, body, project_id, tags, {},
+                [by_id[i] for i in numbers],
+            )  # fmt: skip
 
         return self._run(board_id, key, request, self._note_again(board_id), make, False)
 
@@ -490,6 +507,7 @@ class BoardOutcomeService:
         project_id: str | None,
         tags: Sequence[str],
         left_out: dict[str, int],
+        sources: Sequence[BoardItem],
     ) -> _Op:
         self._notes.create_in(
             uow,
@@ -503,7 +521,14 @@ class BoardOutcomeService:
         note = uow.notes.get(note_id)
         assert note is not None
         out = Outcome(board.id, note_id=note_id, title=note.title, left_out=left_out)
-        return _Op("", "", out, note=note)
+        now = self._clock.now()
+        changed = [
+            (i, replace(i, style=i.style | {MADE_NOTE: note_id}, updated_at=now))
+            for i in sources
+            if i.kind not in ("connector", "comment")
+        ]
+        self._boards.save_in(uow, board, [after for _, after in changed])
+        return _Op("", "", out, note=note, changed=changed)
 
     # ------------------------------------------------------------------ a note -> a mind map
     def to_mindmap(
@@ -690,14 +715,13 @@ class BoardOutcomeService:
                 return op.undone
             result = UndoResult(op.outcome.board_id)
             with self._uow() as uow:
+                board, items = self._boards.open_in(uow, op.outcome.board_id)
                 if op.note is not None:
-                    self._undo_note(uow, op, op.note, result)
-                if op.tasks or op.made or op.changed:
-                    board, items = self._boards.open_in(uow, op.outcome.board_id)
-                    if op.tasks:
-                        self._undo_tasks(uow, op, board, items, result)
-                    else:
-                        self._undo_items(uow, op, board, items, result)
+                    self._undo_note(uow, op, op.note, board, items, result)
+                elif op.tasks:
+                    self._undo_tasks(uow, op, board, items, result)
+                else:
+                    self._undo_items(uow, op, board, items, result)
                 uow.audit.record(
                     "board",
                     op.outcome.board_id,
@@ -709,12 +733,28 @@ class BoardOutcomeService:
         self._boards.on_change(op.outcome.board_id)
         return result
 
-    def _undo_note(self, uow: UnitOfWork, op: _Op, made: Note, result: UndoResult) -> None:
+    def _undo_note(
+        self,
+        uow: UnitOfWork,
+        op: _Op,
+        made: Note,
+        board: Board,
+        items: list[BoardItem],
+        result: UndoResult,
+    ) -> None:
         now = uow.notes.get(made.id)
         if now is None:
             result.kept.append(Kept("note", made.id, made.title, "it was already deleted"))
             return
-        uses = uow.references.find({made.id: title_key(made.title)})[made.id]
+        # the small links this put on the items are no use of the note, their own words can be
+        befores = {before.id: before for before, _ in op.changed}
+        linked = [i for i in items if i.id in befores and i.style.get(MADE_NOTE) == made.id]
+        ours = {
+            ("board_items", f"{board.id}/{i.id}")
+            for i in linked
+            if not _mentions(replace(i, style=_without(i.style, MADE_NOTE)), made)
+        }
+        uses = uow.references.find({made.id: title_key(made.title)})[made.id] - ours
         reason = None
         if asdict(now) != asdict(made):
             reason = "it was changed since"
@@ -723,7 +763,16 @@ class BoardOutcomeService:
         if reason is not None:
             result.kept.append(Kept("note", made.id, now.title, reason))
             return
-        uow.notes.trash(made.id, self._clock.now())
+        at = self._clock.now()
+        uow.notes.trash(made.id, at)
+        back = []
+        for i in linked:
+            style = _without(i.style, MADE_NOTE)
+            if earlier := befores[i.id].style.get(MADE_NOTE):  # a note made from it before
+                style[MADE_NOTE] = earlier
+            back.append(replace(i, style=style, updated_at=at))
+        if back:
+            self._boards.save_in(uow, board, back)
         details = {} if op.private else {"title": made.title}
         uow.audit.record("note", made.id, "delete", details=details)
         result.undone += 1
@@ -949,6 +998,16 @@ def _instant(a: datetime, b: str) -> bool:
         return a == datetime.fromisoformat(b)
     except ValueError:
         return False
+
+
+def _without(style: dict[str, Any], key: str) -> dict[str, Any]:
+    return {k: v for k, v in style.items() if k != key}
+
+
+def _mentions(item: BoardItem, note: Note) -> bool:
+    if item.ref_id == note.id or note.id in item.text or note.id in json.dumps(item.style):
+        return True
+    return title_key(note.title) in {link.key for link in parse_links(item.text)}
 
 
 def _still_card(card: BoardItem, after: BoardItem) -> bool:

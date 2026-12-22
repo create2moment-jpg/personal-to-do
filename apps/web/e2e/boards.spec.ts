@@ -51,7 +51,8 @@ test("boards: stickies, arrow, shape, frame, undo, to-task, saved across reloads
 
   // a sticky becomes a live task card
   await a.click();
-  await page.getByRole("button", { name: "To task" }).click();
+  await page.getByRole("button", { name: "Turn into…" }).click();
+  await page.getByRole("dialog", { name: "Turn into…" }).getByRole("button", { name: "Make 1 task" }).click();
   await expect(page.locator(".b-card", { hasText: "Ship the ADR" })).toBeVisible();
   const tasks = await (await request.get("/api/tasks?tag=board")).json();
   expect(tasks.some((t: { title: string }) => t.title === "Ship the ADR")).toBe(true);

@@ -7,6 +7,7 @@ sent again after a lost answer, it returns what the first request made.
 from __future__ import annotations
 
 from dataclasses import asdict
+from datetime import date
 from typing import Annotated, Literal
 
 from fastapi import APIRouter
@@ -31,6 +32,8 @@ class TaskItemIn(BaseModel):
     id: ItemId
     base: str | None = Field(default=None, max_length=40, description="The revision shown")
     title: Title | None = None
+    day: date | None = Field(default=None, description="Plan the task on this day")
+    minutes: int | None = Field(default=None, ge=1, le=1440, description="How long it takes")
 
 
 class NewParentIn(BaseModel):
@@ -160,7 +163,7 @@ def to_tasks(board_id: str, body: ToTasksIn, c: ContainerDep) -> TasksOut:
     o = c.board_outcomes.to_tasks(
         board_id,
         body.key,
-        [ItemChoice(i.id, i.base, i.title) for i in body.items],
+        [ItemChoice(i.id, i.base, i.title, i.day, i.minutes) for i in body.items],
         project_id=body.project_id,
         new_project=body.new_project,
         parent_id=body.parent_id,
@@ -173,7 +176,7 @@ def to_tasks(board_id: str, body: ToTasksIn, c: ContainerDep) -> TasksOut:
 
 @router.post("/{board_id}/outcomes/note", response_model=NoteMadeOut)
 def to_note(board_id: str, body: ToNoteIn, c: ContainerDep) -> NoteMadeOut:
-    """The words of a frame (or of some items) as a new note; the board does not change."""
+    """The words of a frame (or of some items) as a new note; they get a small link to it."""
     return _note(c.board_outcomes.to_note(board_id, **body.model_dump()))
 
 

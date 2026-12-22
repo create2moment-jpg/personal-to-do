@@ -1,7 +1,7 @@
 # Boards: found, turned into work, and helped by the local model
 
-What a board's ideas can become, and how the rest of the app finds them. The server side is built; the
-board screens for the other parts come later and only need the calls described here.
+What a board's ideas can become, and how the rest of the app finds them: the calls, and the screens on a board
+(at the end). A note into a mind map has no screen yet.
 
 ## Boards in the Assistant and in search by meaning (B-061)
 
@@ -35,8 +35,8 @@ All calls are `POST /api/boards/{board id}/outcomes/…`. The exact fields are i
 
 | Call | Sends (besides `key`) | Makes |
 |---|---|---|
-| `tasks` | `items: [{id, base?, title?}]`, `project_id` or `new_project`, `parent_id` or `new_parent {kind: epic or story, title, parent_id?}`, `tags`, `allow_locked` | a task per item; each item becomes the live card of its task, in its place |
-| `note` | `frame_id` or `item_ids`, `title?`, `project_id?`, `tags`, `link_board`, `allow_locked` | a note; the board does not change |
+| `tasks` | `items: [{id, base?, title?, day?, minutes?}]`, `project_id` or `new_project`, `parent_id` or `new_parent {kind: epic or story, title, parent_id?}`, `tags`, `allow_locked` | a task per item; each item becomes the live card of its task, in its place |
+| `note` | `frame_id` or `item_ids`, `title?`, `project_id?`, `tags`, `link_board`, `allow_locked` | a note; the frame, or each chosen item, gets a small link to it (`made_note` in its `style`) |
 | `mindmap` | `note_id`, `x?`, `y?`, `levels` (1 to 12), `allow_locked` | joined stickies, right of what is on the board |
 | `themes`, `ideas`, `summary` | what the person approved of a proposal (see below) | frames with the stickies moved in; stickies; a note |
 | `/api/boards/outcomes/undo` | `undo` (the token in the answer; no `key`) | nothing: takes one call's work back |
@@ -56,6 +56,8 @@ key whose work was all removed since. The history keeps a hash of the key and of
 - To find mentions, every table is looked at (`infrastructure/sqlite_references.py`, with a short list of tables that do
   not count, such as the history). A table added later counts by itself. A link inside a locked text cannot be read; then
   the note goes to the trash, where it can be brought back.
+- The small link to a note is not a mention, and goes with the note. When the item had one to an earlier note, that one
+  comes back.
 - A card turns back into its sticky with all its words. A new place, colour or vote it got meanwhile stays.
 - A new project, epic or story goes only when it is unchanged and nothing else mentions it. Projects have no trash, so
   in doubt the project stays.
@@ -116,3 +118,23 @@ cannot do anything by themselves.
 
 **Applying** follows the rules above: a `key`, all or nothing, and an undo. Themes become frames right of the board's
 content, with the stickies moved in. Undo moves back the ones that have not been moved again.
+
+## The screens on a board
+
+Everything is in `apps/web/src/components/board/outcome/`. The rest of the board only shows it: a button in the selection
+toolbar, one in the top bar, the dialog, the panel, and the small link on an item.
+
+- **Turn into…** (`TurnInto.tsx`, the rules in `model.ts`). A chosen frame stands for what is in it. A title starts as the first line
+  of the item; the task keeps all the words. Time starts at the estimate for new tasks in Settings (30 minutes), the day is empty.
+- **Before anything is made** the board's pending edits are saved; if that fails, nothing is made. An item that changed since the
+  preview (409) is shown again with its new words, and titles the person wrote stay.
+- **A lost answer** is asked for once more with the same `key`, and so is the same request pressed again (`calls.ts`).
+- **Locked board:** a line says that the result is not locked, with a box to tick. The button works only then, and the box is empty
+  each time.
+- **Undo** is in the message (15 seconds) and works after leaving the board too. Its answer shows what stays and why. When it fails,
+  the message comes back with the reason. The board's own Ctrl+Z starts anew after such a step, as half of it could come back.
+- **Ideas** (`IdeasPanel.tsx`) works on the chosen frame, on two or more chosen items, or on the whole board. Asking again
+  replaces suggestions, but never one the person changed. Leaving a changed one can be undone.
+- **Previews and suggestions live in the page's memory** (`store.ts`), never in the browser's storage, because a board may be
+  locked. They stay when the board is closed. Closing or reloading the page asks first when something written is in them.
+- **The small link** shows only while the note or task exists.
