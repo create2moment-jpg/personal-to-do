@@ -544,6 +544,9 @@ migrations (`ppos migrate up`); a backup is taken first.
   `ppos backup --encrypt`) or set `PPOS_BACKUP_PASSPHRASE`.
 
 ### Fixed
+- Scratchpad clean-up tools act on whole lines (the final line break is kept), "strip prompts" is careful with `#` and root prompts, and shell lines are joined only after an odd number of backslashes.
+- Scratchpad: long pads edit quickly (the local copy of a pad over 100,000 characters is written after a short pause, on blur and when the page hides); Alt+P (or Ctrl + the key left of 1) opens it.
+- Scratchpad archive and trash page beyond 200 with true counts, search finds "Über"/"über" and goes by POST so the words stay out of the access log, "Empty" deletes exactly the listed pads (409 if the list changed), ids allow only letters, digits, `-` and `_`, and positions must be finite numbers.
 - Restore from the command line now raises the restore number too, so open browsers no longer take newer pads for ones deleted for good; any different number counts as a restore. A pad reopened in another window stays open after a restart, and a recovered draft takes the server's number once the server agrees.
 - Scratchpad: typing in one window no longer makes "(other window)" copies when a refresh overlaps a save; a full disk keeps the last good draft; "Delete forever" holds across windows; the automatic archive is no longer undone by a date-spelling mismatch; a third window follows newer drafts during an outage; drafts that differ only by title are both kept; a pad reopened elsewhere comes back as a tab.
 - **Notes and knowledge, round 5** (a selected raw block can no longer be replaced or removed in one gesture):
