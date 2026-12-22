@@ -41,7 +41,8 @@ credentials (`config/api_token`, `config/devices.json` (which also holds each br
 `manifest.json` with SHA-256 checksums, app version and schema version.
 Archives are `0600`. **Use `--encrypt` for anything that leaves this machine**
 (USB stick, cloud drive): the archive is encrypted with AES-256-GCM using a key
-derived from your passphrase with scrypt, in authenticated 1 MiB chunks, so a
+derived from your passphrase with Argon2id (256 MiB of memory, 3 passes; the settings are in the
+file's header, and backups made with the older scrypt setting stay readable), in authenticated 1 MiB chunks, so a
 wrong passphrase, a changed byte, a cut-off file or reordered chunks are all
 detected. The unencrypted archive is never left on disk. The passphrase is
 asked twice, or read from `PPOS_BACKUP_PASSPHRASE` for scheduled jobs. There
@@ -59,6 +60,51 @@ asks you to pair the browser again.
 the archive on your USB stick or cloud drive still carries them. If it is somewhere other people could read it, delete it
 (a new backup replaces it), or at least make the old token useless: set a new one (`PPOS_API_TOKEN`, or delete
 `config/api_token` and restart) and sign every browser out with `ppos pair --reset`.
+
+## Automatic copies in a second place
+
+Settings → Backup & Data → **Copies in a second place**. Off until you set it up.
+
+1. Connect a USB disk or network share, or pick a folder that a sync program uploads. Create a folder for the copies.
+2. Enter the full path of the folder and a passphrase (at least 12 characters, best five or more random words). **Write the
+   passphrase down and keep it away from this computer**: it is not stored, and without it the copies cannot be opened.
+3. The first copy is made at once, then one a day while the app is open. If the disk is not connected, it is made when it is.
+   After 7 days without a good copy (you can change that) a note appears at the top of the app.
+
+The page says when the last good copy was made, how many there are and how much space they take. A copy counts only after it was
+read back from the folder and compared. Every copy is kept unless you set a limit; then the oldest are deleted after a newer one
+was checked. Nothing else in the folder is ever changed or deleted. Leave the small text file `personal-os-copies-....txt` there:
+it tells the app that the right disk is connected.
+
+If the passphrase is lost, the copies made with it stay closed for ever. After a change, the older copies open only with the old one.
+
+**A second computer needs its own set-up.** If you copy the whole data folder to another computer by hand, both computers think the
+copies in the folder are theirs, and with a limit one deletes the other's. Bring your data over with a restore instead (that
+leaves the set-up behind), or set the copies up again there with another folder.
+
+**If the database is damaged,** neither this copy nor the daily backup is made, the app says so, and no older one is deleted. Restore
+the newest backup from before the damage: Settings → Backup & Data. The damaged data is kept in the safety backup.
+
+**If the database file is gone or empty** although there are backups, the app does not start with an empty one (its daily backups would
+push out the good ones). It stops and says what to do: `ppos restore <file> --force`, or, to start empty on purpose, rename the data
+folder; a new one is made at the next start.
+
+An automatic daily backup deletes at most one older automatic backup, the oldest, when there are more than the number you chose. Backups
+dated in the future (the clock was wrong) do not count and are kept until their date has come.
+
+**To restore, also on a new computer,** you need one file (`ppos-copy-<date>-....tar.gz.enc`) and the passphrase:
+
+- in the app: Settings → Backup & Data → Restore from a file (up to 2 GB), or
+- in a terminal: `ppos restore <file>`, then `ppos migrate up` if the app says so.
+
+Everything comes back: notes with pictures, documents, boards, locked notes and boards (with their own lock password), the
+Scratchpad and your settings. The copies themselves have to be set up again on the new computer.
+
+Try it once: restore into an empty folder with `ppos --data-dir /tmp/try-restore restore <file>` and look at it with
+`ppos --data-dir /tmp/try-restore serve --port 8770`. Delete that folder afterwards; it is a readable copy of your data.
+
+How the app encrypts without knowing the passphrase, and what this does not protect against:
+[ADR-0008](adr/0008-copies-in-a-second-place.md).
 
 ## Restore
 

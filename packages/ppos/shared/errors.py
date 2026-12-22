@@ -9,6 +9,14 @@ class ValidationError(PposError):
     """Input violates a domain rule."""
 
 
+class KdfError(ValidationError):
+    """Stored password settings (KDF parameters) are damaged, out of bounds or unsupported."""
+
+
+class KdfUnavailableError(PposError):
+    """This computer cannot do the computation (old library, too little free memory)."""
+
+
 class NotFoundError(PposError):
     """Requested entity does not exist."""
 

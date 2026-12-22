@@ -9,6 +9,7 @@ import logging
 import os
 import shlex
 import shutil
+import sqlite3
 import sys
 import tarfile
 from pathlib import Path
@@ -17,10 +18,12 @@ from ppos import __version__
 from ppos.infrastructure import migrations as mig
 from ppos.infrastructure.api_token import load_or_create_token, token_path
 from ppos.infrastructure.backup import (
+    LostDatabaseError,
     create_backup,
     export_json,
+    lost_database,
     read_manifest,
-    recover_interrupted_restore,
+    recover_at_start,
     restore_backup,
 )
 from ppos.infrastructure.backup_crypto import is_encrypted
@@ -40,7 +43,9 @@ def _settings(args: argparse.Namespace) -> Settings:
         if getattr(args, "data_dir", None)
         else Settings()
     )
-    recovered = recover_interrupted_restore(settings)  # a crash mid-restore is finished or undone
+    recovered = recover_at_start(
+        settings, command=True
+    )  # a crash mid-restore is finished or undone
     if recovered:
         print(
             f"note: an interrupted restore was resolved ({recovered['outcome']})", file=sys.stderr
@@ -201,6 +206,9 @@ def _self_command() -> str:
 def cmd_migrate(args: argparse.Namespace) -> int:
     settings = _settings(args)
     ensure_data_dir(settings)
+    lost = lost_database(settings)
+    if lost:  # opening it would make an empty one
+        raise LostDatabaseError(lost)
     migrations = mig.discover(settings.migrations_dir)
     conn = connect(settings.db_path)
     try:
@@ -327,7 +335,10 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     announce_data_dir(settings)
     enforce_data_boundary(settings)
     print("data boundary:  OK (data dir is outside the repository)")
-    if settings.db_path.exists():
+    lost = lost_database(settings)
+    if lost:
+        print(f"database:       PROBLEM. {lost}")
+    elif settings.db_path.exists():
         conn = connect(settings.db_path)
         try:
             todo = mig.pending(conn, mig.discover(settings.migrations_dir))
@@ -626,6 +637,14 @@ def main(argv: list[str] | None = None) -> int:
         return int(args.func(args))
     except PposError as exc:
         print(f"error: {exc}", file=sys.stderr)
+        return 1
+    except sqlite3.DatabaseError as exc:  # no permission, damaged, not a file
+        print(
+            f"error: the database could not be used ({exc}). Check the permissions of the data "
+            "folder. If the file is damaged, `ppos restore <file> --force` brings a backup back "
+            "and moves the current data aside.",
+            file=sys.stderr,
+        )
         return 1
 
 

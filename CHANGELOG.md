@@ -12,9 +12,43 @@ migrations (`ppos migrate up`); a backup is taken first.
   the app thought it was open. Each opening is now a new panel, and the command menu starts empty. The same goes for the
   Scratchpad panel, which also keeps the focus when opened again.
 
-### Fixed: one automatic backup at a time
+### Added: automatic encrypted copies in a second place (B-084)
 
-- When several requests came in while the daily backup was due, each could make one, and each pushed out an older backup.
+- **Settings → Backup & Data → Copies in a second place.** Pick a folder on a USB disk, a network share or in a synced folder and a
+  passphrase; from then on one encrypted copy a day is made by itself. Off until you set it up.
+- **One file and the passphrase bring everything back,** also on a new computer: notes with pictures, documents, boards, locked
+  content, the Scratchpad and settings.
+- **The passphrase is not stored.** The computer keeps a key that can only encrypt; the one that decrypts travels in each copy,
+  locked by the passphrase. "Do I still know it?" checks a passphrase without a restore.
+- **Honest about the last good copy.** A copy counts only after it was read back and compared. A missing or full disk, or a
+  share that hangs, never holds up the app; the page says what is wrong, and a note appears at the top when the last good copy is
+  older than 7 days (you can change that, or put it off until tomorrow).
+- **Nothing in the folder is overwritten.** Every copy is kept, with the space used shown, unless you set a limit; then only this
+  app's own oldest copies go, after a newer one was checked.
+- **A damaged database is never copied over good backups.** It is checked before each copy and each automatic daily backup. If it
+  is damaged, missing or empty, no backup is made, no older one is deleted, and the app says so. A restore works
+  even then; the damaged file is kept.
+- **A lost database is not replaced by an empty one.** If the file is missing or empty but there are backups, the app does not start; it
+  names `ppos restore <file> --force` and how to start empty on purpose. A new folder starts as before.
+- **The daily backup is made once,** also when several pages or programs ask at the same moment, and deletes at most one older one. One made
+  while the clock was wrong no longer stops the later ones.
+- A restore says what to do when the current database cannot be opened. A `ppos restore` is not disturbed by another `ppos` command.
+- A `ppos` command in a terminal no longer removes the unfinished files of a copy, backup or restore that the running app is making.
+- Restoring an encrypted file in the browser now works with a passphrase that has letters outside English. No migration.
+
+### Security: stronger password hashing (B-079)
+
+- **The lock and encrypted backups now use Argon2id** (128 MiB for the lock, 256 MiB for backups, 3 passes) instead of
+  scrypt at 32 MiB. Your password, recovery key and passphrases stay the same. An existing lock is made stronger the
+  next time you unlock it (the recovery key's half when you next use the recovery key), in one database step: a crash
+  leaves the old key or the new one, never something unreadable.
+- **Encrypted backups made before stay readable.** New ones carry their settings in the header. A manipulated file or lock
+  gives a clear error and cannot use up the memory; before, an altered header or chunk length could ask for gigabytes.
+- Password guesses are checked one at a time, so parallel requests cannot get around the waiting time, and a password change
+  made elsewhere at the same moment is never overwritten.
+- **There is no way back to an older version of the app with an upgraded lock:** older versions cannot open a lock that was set or
+  made stronger by this one, nor an encrypted backup made by it. Needs `cryptography` 44 or newer
+  (the lock file already has it). No migration.
 
 ### Added: core of the password vault, not usable yet (B-076)
 

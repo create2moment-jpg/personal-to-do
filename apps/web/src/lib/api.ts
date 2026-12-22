@@ -35,6 +35,7 @@ import type {
   DocumentInfo,
   AiStatus,
   BackupStatus,
+  CopyStatus,
   RestoreResult,
   Book,
   BookNode,
@@ -407,10 +408,15 @@ export const api = {
   deleteBackup: (name: string) => request<BackupStatus>("DELETE", `/api/backup/file/${encodeURIComponent(name)}`),
   checkPreviousCopy: (name: string) => request<{ checked_backup: string | null }>("GET", `/api/backup/previous/${encodeURIComponent(name)}/check`),
   putBackPreviousCopy: (name: string) => request<RestoreResult>("POST", `/api/backup/previous/${encodeURIComponent(name)}/put-back`, { confirm: true }),
+  backupCopy: () => request<CopyStatus>("GET", "/api/backup/copy"),
+  setUpBackupCopy: (folder: string, passphrase: string) => request<CopyStatus>("POST", "/api/backup/copy", { folder, passphrase }),
+  changeBackupCopy: (c: { enabled: boolean; folder: string; keep: number | null; remind_days: number; confirm_delete?: boolean }) => request<CopyStatus>("PUT", "/api/backup/copy", c),
+  runBackupCopy: () => request<CopyStatus>("POST", "/api/backup/copy/run"),
+  checkCopyPassphrase: (passphrase: string) => request<{ opens: boolean }>("POST", "/api/backup/copy/check", { passphrase }),
   dismissRestoreNotice: () => request<BackupStatus>("DELETE", "/api/backup/notice"),
   restoreBackup: (name: string, passphrase?: string) => request<RestoreResult>("POST", "/api/backup/restore", { name, passphrase: passphrase || null, confirm: true }),
   restoreUpload: async (file: File, passphrase?: string) => {
-    const res = await apiFetch("/api/backup/restore-upload", { method: "POST", body: file, headers: { "X-Confirm-Restore": "yes", ...(passphrase ? { "X-Backup-Passphrase": passphrase } : {}) } });
+    const res = await apiFetch("/api/backup/restore-upload", { method: "POST", body: file, headers: { "X-Confirm-Restore": "yes", ...(passphrase ? { "X-Backup-Passphrase-Encoded": encodeURIComponent(passphrase) } : {}) } });
     if (!res.ok) throw await apiError(res);
     return (await res.json()) as RestoreResult;
   },

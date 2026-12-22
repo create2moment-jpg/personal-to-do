@@ -275,6 +275,23 @@ export interface CleanSafetyIn {
   names?: string[];
 }
 
+export interface CopyChangeIn {
+  enabled: boolean;
+  folder: string;
+  keep?: number | null;
+  remind_days: number;
+  confirm_delete?: boolean;
+}
+
+export interface CopyCheckIn {
+  passphrase: string;
+}
+
+export interface CopySetUpIn {
+  folder: string;
+  passphrase: string;
+}
+
 export interface CreateIn {
   passphrase?: string | null;
   suggest?: boolean;
@@ -647,6 +664,7 @@ export interface HealthOut {
   restoring: boolean;
   restore_notice: string | null;
   backup_problem: string | null;
+  copy_reminder: string | null;
 }
 
 export interface HintOut {

@@ -44,7 +44,7 @@ def test_download_refuses_anything_but_listed_backups(client: TestClient) -> Non
 def test_automatic_daily_backup_with_retention(settings: Settings, client: TestClient) -> None:
     client.get("/api/backup")  # creates the data dir
     now = datetime(2026, 12, 6, 9, tzinfo=timezone.utc)
-    assert auto_backup_if_due(settings, now) is None  # off by default
+    assert auto_backup_if_due(settings) is None  # the look above made today's
     out = client.put("/api/backup/auto", json={"enabled": True, "keep": 2}).json()
     assert out["auto"] == {"enabled": True, "keep": 2} and out["count"] == 1  # first one at once
     assert auto_backup_if_due(settings) is None  # not again within a day
