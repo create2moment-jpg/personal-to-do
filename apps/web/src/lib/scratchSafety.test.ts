@@ -1,0 +1,393 @@
+/** Text-safety rules of the Scratchpad saver, one test per way text was once at risk. */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { type Notice, ScratchStore } from "./scratchStore";
+import { FakeServer, MemStorage } from "./scratchTestKit";
+
+let ids = 0;
+function make(server: FakeServer, storage: MemStorage | null = new MemStorage(), notices?: Notice[]) {
+  const store = new ScratchStore({ api: server.api, storage, newId: () => `id${++ids}`, backoffMs: [100, 200] });
+  if (notices) store.onNotice((n) => notices.push(n));
+  return store;
+}
+async function run(ms = 50) {
+  await vi.advanceTimersByTimeAsync(ms);
+}
+async function refresh(s: ScratchStore) {
+  const p = s.refresh();
+  await run(300);
+  await p;
+}
+async function boot(s: ScratchStore) {
+  const p = s.start();
+  await run();
+  await p;
+}
+const bodies = (s: ScratchStore) => s.getSnapshot().pads.map((p) => p.body);
+const stored = (st: MemStorage) => [...st.data.values()].join("\n");
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  ids = 0;
+});
+afterEach(() => vi.useRealTimers());
+
+describe("1. drafts belong to one window", () => {
+  it("a clean window moving or closing a tab never touches another window's unsaved draft", async () => {
+    const server = new FakeServer();
+    const st = new MemStorage();
+    const a = make(server, st);
+    await boot(a);
+    const id = a.getSnapshot().activeId;
+    a.setBody(id, "base");
+    await run(600);
+    const b = make(server, st);
+    await boot(b);
+    server.down = true;
+    a.setBody(id, "base + unsaved draft from A");
+    await run(600);
+    const other = b.newPad("second");
+    b.move(other, 0);
+    b.close(id);
+    b.select(other);
+    await run(600);
+    expect(stored(st)).toContain("unsaved draft from A");
+  });
+
+  it("on load, differing unsaved drafts of one pad become separate pads", async () => {
+    const server = new FakeServer();
+    const st = new MemStorage();
+    const a = make(server, st);
+    await boot(a);
+    const id = a.getSnapshot().activeId;
+    a.setBody(id, "base");
+    await run(600);
+    const b = make(server, st);
+    await boot(b);
+    server.down = true;
+    a.setBody(id, "draft A");
+    b.setBody(id, "draft B");
+    await run(600);
+    server.down = false;
+    const c = make(server, st);
+    await boot(c);
+    await run(5000);
+    const all = [...bodies(c), ...server.texts()];
+    expect(all).toEqual(expect.arrayContaining(["draft A", "draft B"]));
+  });
+
+  it("still reads the old single-slot record", async () => {
+    const server = new FakeServer();
+    const st = new MemStorage();
+    st.setItem("ppos.scratch.pad.legacy1", JSON.stringify({ id: "legacy1", title: "", body: "from the old format", position: 1, rev: 0, baseBody: "", baseTitle: "", serverPosition: null, state: "open", syncedState: "deleted", dirtyAt: 1 }));
+    const s = make(server, st);
+    await boot(s);
+    await run(1000);
+    expect(bodies(s)).toContain("from the old format");
+    expect(server.texts()).toContain("from the old format");
+  });
+});
+
+describe("2. replies to archive / unarchive are not trusted blindly", () => {
+  it("closing a pad that changed elsewhere takes the newer text, so a reopened pad cannot overwrite it", async () => {
+    const server = new FakeServer();
+    const s = make(server);
+    await boot(s);
+    const id = s.getSnapshot().activeId;
+    s.setBody(id, "v1");
+    await run(600);
+    const row = server.pads.get(id)!; // another window saved v2
+    row.body = "v2";
+    row.rev += 1;
+    row.updated_at = "other";
+    s.close(id);
+    await run(1000);
+    await s.reopen(id);
+    await run(1000);
+    expect(bodies(s)).toContain("v2");
+    s.setBody(id, "v2 + more from here");
+    await run(1000);
+    expect(server.pads.get(id)!.body).toBe("v2 + more from here");
+    expect(server.texts()).not.toContain("v1-lost");
+  });
+});
+
+describe("3. a restored older backup", () => {
+  it("keeps both when the browser is ahead of the server", async () => {
+    const server = new FakeServer();
+    const s = make(server);
+    await boot(s);
+    const id = s.getSnapshot().activeId;
+    s.setBody(id, "one");
+    await run(600);
+    const backup = server.backup();
+    s.setBody(id, "two, typed after the backup");
+    await run(600);
+    server.restoreBackup(backup);
+    await refresh(s);
+    await run(3000);
+    expect([...bodies(s), ...server.texts()]).toEqual(expect.arrayContaining(["one", "two, typed after the backup"]));
+  });
+
+  it("keeps both when the same revision number now holds other text", async () => {
+    const server = new FakeServer();
+    const s = make(server);
+    await boot(s);
+    const id = s.getSnapshot().activeId;
+    s.setBody(id, "mine");
+    await run(600);
+    const row = server.pads.get(id)!;
+    row.body = "theirs";
+    row.updated_at = "restored-stamp"; // same rev, another history
+    await refresh(s);
+    await run(3000);
+    expect([...bodies(s), ...server.texts()]).toEqual(expect.arrayContaining(["mine", "theirs"]));
+  });
+
+  it("a save based on a rev that now means other text is refused, not applied", async () => {
+    const server = new FakeServer();
+    const s = make(server);
+    await boot(s);
+    const id = s.getSnapshot().activeId;
+    s.setBody(id, "mine");
+    await run(600);
+    const row = server.pads.get(id)!;
+    row.body = "theirs";
+    row.updated_at = "restored-stamp";
+    s.setBody(id, "mine, edited");
+    await run(3000);
+    expect([...bodies(s), ...server.texts()]).toEqual(expect.arrayContaining(["theirs", "mine, edited"]));
+  });
+
+  it("pads missing from the server become drafts again instead of being deleted", async () => {
+    const server = new FakeServer();
+    const s = make(server);
+    await boot(s);
+    const id = s.getSnapshot().activeId;
+    s.setBody(id, "only in the browser now");
+    await run(600);
+    server.restoreBackup(new Map());
+    await refresh(s);
+    await run(3000);
+    expect(bodies(s)).toContain("only in the browser now");
+    expect(server.texts()).toContain("only in the browser now");
+  });
+
+  it("a pad closed or deleted in another window is simply dropped here", async () => {
+    const server = new FakeServer();
+    const s = make(server);
+    await boot(s);
+    const keep = s.getSnapshot().activeId;
+    s.setBody(keep, "keep");
+    const gone = s.newPad("gone elsewhere");
+    await run(600);
+    server.pads.get(gone)!.archived_at = "x";
+    server.pads.get(gone)!.rev++;
+    await refresh(s);
+    await run(100);
+    expect(bodies(s)).toEqual(["keep"]);
+  });
+});
+
+describe("4. a blank pad the person made stays", () => {
+  it("refresh keeps a blank pad made with +, and the active tab", async () => {
+    const server = new FakeServer();
+    const s = make(server);
+    await boot(s);
+    s.setBody(s.getSnapshot().activeId, "first");
+    await run(600);
+    const blank = s.newPad();
+    await refresh(s);
+    await run(100);
+    expect(s.getSnapshot().activeId).toBe(blank);
+    expect(s.getSnapshot().pads.map((p) => p.id)).toContain(blank);
+    s.setBody(blank, "pasted after coming back");
+    await run(600);
+    expect(server.texts()).toContain("pasted after coming back");
+  });
+
+  it("the untouched automatic placeholder is dropped once the server shows pads", async () => {
+    const server = new FakeServer();
+    server.pads.set("srv", { id: "srv", title: "", body: "from the server", position: 1, created_at: "", updated_at: "s0", archived_at: null, rev: 1 });
+    const s = make(server);
+    await boot(s);
+    expect(bodies(s)).toEqual(["from the server"]);
+  });
+
+  it("a placeholder the person has used is kept", async () => {
+    const server = new FakeServer();
+    server.pads.set("srv", { id: "srv", title: "", body: "from the server", position: 1, created_at: "", updated_at: "s0", archived_at: null, rev: 1 });
+    const s = make(server);
+    s.setBody(s.getSnapshot().activeId, "typed at once");
+    await boot(s);
+    expect(bodies(s)).toEqual(expect.arrayContaining(["typed at once", "from the server"]));
+  });
+});
+
+describe("5. the page is going away", () => {
+  it("sends a new pad and a big pad with keepalive, and does not cancel the normal save", async () => {
+    const server = new FakeServer();
+    const s = make(server);
+    await boot(s);
+    s.setBody(s.getSnapshot().activeId, "new pad text");
+    s.flushOnHide();
+    await run(100);
+    expect(server.log.some((l) => /^create .* keepalive/.test(l))).toBe(true);
+    const id = s.getSnapshot().activeId;
+    await run(600);
+    s.setBody(id, "x".repeat(20_000));
+    s.flushOnHide();
+    await run(100);
+    expect(server.log.some((l) => /^patch .* keepalive/.test(l))).toBe(true);
+    await run(2000);
+    expect(server.pads.get(id)!.body.length).toBe(20_000);
+  });
+
+  it("a pad whose text is neither saved nor kept on this computer is a risk on leaving", async () => {
+    const server = new FakeServer();
+    const st = new MemStorage();
+    const s = make(server, st);
+    await boot(s);
+    expect(s.atRisk).toBe(false);
+    server.down = true;
+    s.setBody(s.getSnapshot().activeId, "typed");
+    expect(s.atRisk).toBe(false); // kept on this computer
+    st.full = true;
+    s.setBody(s.getSnapshot().activeId, "typed more");
+    expect(s.atRisk).toBe(true);
+  });
+});
+
+describe("6. a pad that cannot be saved stays visible", () => {
+  it("closing it is refused", async () => {
+    const server = new FakeServer();
+    const s = make(server);
+    await boot(s);
+    const id = s.getSnapshot().activeId;
+    s.setBody(id, "x");
+    await run(600);
+    server.tooLarge.add(id);
+    s.setBody(id, "xx");
+    await run(1000);
+    expect(s.getSnapshot().status).toBe("error");
+    expect(s.close(id)).toBe("refused");
+    expect(bodies(s)).toContain("xx");
+  });
+
+  it("adopting a server pad over an unsaved local one keeps both", async () => {
+    const server = new FakeServer();
+    const s = make(server);
+    await boot(s);
+    const id = s.getSnapshot().activeId;
+    s.setBody(id, "base");
+    await run(600);
+    server.down = true;
+    s.setBody(id, "unsaved local");
+    await run(500);
+    s.adopt({ id, title: "", body: "server copy", position: 1, created_at: "", updated_at: "z", archived_at: null, rev: 9 });
+    expect(bodies(s)).toEqual(expect.arrayContaining(["unsaved local", "server copy"]));
+  });
+});
+
+describe("7. a lost reply is not a conflict", () => {
+  it("the retry sees its own text and takes the revision", async () => {
+    const server = new FakeServer();
+    const notices: Notice[] = [];
+    const s = make(server, new MemStorage(), notices);
+    await boot(s);
+    const id = s.getSnapshot().activeId;
+    s.setBody(id, "one");
+    await run(600);
+    server.loseReplies = 1;
+    s.setBody(id, "one two");
+    await run(430); // sent, answer lost
+    s.setBody(id, "one two three"); // typing on before the retry
+    await run(5000);
+    expect(s.getSnapshot().pads).toHaveLength(1);
+    expect(notices).toEqual([]);
+    expect(s.getSnapshot().status).toBe("saved");
+    expect(server.pads.get(id)!.body).toBe("one two three");
+  });
+
+  it("also after the page was reloaded in between", async () => {
+    const server = new FakeServer();
+    const st = new MemStorage();
+    const a = make(server, st);
+    await boot(a);
+    const id = a.getSnapshot().activeId;
+    a.setBody(id, "one");
+    await run(600);
+    server.loseReplies = 1;
+    a.setBody(id, "one two");
+    await run(500);
+    const b = make(server, st);
+    await boot(b);
+    await run(5000);
+    expect(b.getSnapshot().pads).toHaveLength(1);
+  });
+});
+
+describe("8. one broken pad does not block the others", () => {
+  it("a pad that always answers 500 leaves the other pads saving", async () => {
+    const server = new FakeServer();
+    const s = make(server);
+    await boot(s);
+    const bad = s.getSnapshot().activeId;
+    s.setBody(bad, "bad");
+    await run(600);
+    server.broken.add(bad);
+    s.setBody(bad, "bad again");
+    const good = s.newPad("good pad text");
+    await run(3000);
+    expect(server.texts()).toContain("good pad text");
+    expect(s.getSnapshot().status).not.toBe("saved");
+    server.broken.clear();
+    await run(15000);
+    expect(server.pads.get(bad)!.body).toBe("bad again");
+    expect(good).toBeTruthy();
+  });
+
+  it("the local-copy warning follows the pad that is waiting, not any past failure", async () => {
+    const server = new FakeServer();
+    const st = new MemStorage();
+    const s = make(server, st);
+    await boot(s);
+    st.full = true;
+    s.setBody(s.getSnapshot().activeId, "no room");
+    expect(s.getSnapshot().localOk).toBe(false);
+    await run(1000);
+    expect(s.getSnapshot().status).toBe("saved");
+    expect(s.getSnapshot().localOk).toBe(true); // saved on the server: nothing depends on this browser
+  });
+});
+
+describe("9. clean-up undo belongs to its pad", () => {
+  it("undoes by pad id, after the tab changed", async () => {
+    const server = new FakeServer();
+    const s = make(server);
+    await boot(s);
+    const one = s.getSnapshot().activeId;
+    s.setBody(one, "a  \nb  \n");
+    const rec = s.recordEdit(one, 0, "a  \nb  \n", "a\nb\n");
+    s.setBody(one, "a\nb\n");
+    const two = s.newPad("other pad");
+    s.select(two);
+    expect(s.undoEdit(rec)).toBe(true);
+    const snap = s.getSnapshot().pads;
+    expect(snap.find((p) => p.id === one)!.body).toBe("a  \nb  \n");
+    expect(snap.find((p) => p.id === two)!.body).toBe("other pad");
+  });
+
+  it("refuses when the text there is no longer what the tool made", async () => {
+    const server = new FakeServer();
+    const s = make(server);
+    await boot(s);
+    const one = s.getSnapshot().activeId;
+    s.setBody(one, "ab");
+    const rec = s.recordEdit(one, 0, "AB", "ab");
+    s.setBody(one, "ab and then typed");
+    expect(s.undoEdit(rec)).toBe(true); // the replaced part is still there: only that part goes back
+    expect(s.getSnapshot().pads.find((p) => p.id === one)!.body).toBe("AB and then typed");
+    s.setBody(one, "zz");
+    expect(s.undoEdit(rec)).toBe(false);
+  });
+});

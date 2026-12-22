@@ -64,8 +64,13 @@ export function ScratchEditor({ mode, onClose }: { mode: "panel" | "page"; onClo
     el.setSelectionRange(Math.min(c?.start ?? n, n), Math.min(c?.end ?? n, n));
     el.scrollTop = c?.top ?? el.scrollHeight;
   }, []);
+  const opened = useRef(false);
   useEffect(() => {
-    if (!showArchive) placeCaret();
+    // On opening the Scratchpad the text takes the focus. Later (the open pad changed because of the server, or a
+    // tab was picked) it only does so when the focus is already inside the Scratchpad: never pulled from the page.
+    const inside = !!document.activeElement?.closest("[data-scratch-editor]");
+    if (!showArchive && (!opened.current || inside)) placeCaret();
+    opened.current = true;
     const el = ta.current;
     return () => {
       if (el && el.dataset.pad) saveCaret(el.dataset.pad, { start: el.selectionStart, end: el.selectionEnd, top: el.scrollTop });
@@ -90,7 +95,9 @@ export function ScratchEditor({ mode, onClose }: { mode: "panel" | "page"; onClo
 
   const closeTab = (tabId: string) => {
     const label = snap.pads.find((p) => p.id === tabId)?.label ?? "pad";
-    if (store.close(tabId) === "archived") toast(`Closed “${label}”`, { duration: 8000, action: { label: "Undo", onClick: () => void store.reopen(tabId) } });
+    const r = store.close(tabId);
+    if (r === "refused") toast.error("This pad can’t be saved yet, so it stays open. Copy its text somewhere safe or make it shorter.", { duration: 10_000 });
+    if (r === "archived") toast(`Closed “${label}”`, { duration: 8000, action: { label: "Undo", onClick: () => void store.reopen(tabId) } });
   };
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -130,14 +137,13 @@ export function ScratchEditor({ mode, onClose }: { mode: "panel" | "page"; onClo
     }
     replaceRange(el, start, end, r.text);
     if (whole) el.setSelectionRange(el.value.length, el.value.length); // never leave everything selected: the next key would replace it
+    // The undo lives in the store, by pad: it still works when the panel was closed or another tab is showing.
+    const rec = store.recordEdit(el.dataset.pad ?? id, start, before, r.text);
     toast(`${tool.label}: done${whole ? "" : " (selection)"}`, {
       action: {
         label: "Undo",
         onClick: () => {
-          const now = ta.current;
-          if (!now || now.value.slice(start, start + r.text.length) !== r.text) return void toast.error("The text changed since, so use Ctrl+Z.");
-          replaceRange(now, start, start + r.text.length, before);
-          if (whole) now.setSelectionRange(now.value.length, now.value.length);
+          if (!store.undoEdit(rec)) toast.error("The text changed since, so use Ctrl+Z.");
         },
       },
     });

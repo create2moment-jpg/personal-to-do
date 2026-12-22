@@ -58,6 +58,12 @@ class PadPatch(BaseModel):
     body: str | None = None
     position: float | None = None
     expected_rev: int | None = None  # the revision this change is based on; stale -> 409
+    expected_stamp: datetime | None = None  # its updated_at: tells histories apart after a restore
+
+
+class Expect(BaseModel):
+    expected_rev: int | None = None
+    expected_stamp: datetime | None = None
 
 
 def pad_out(p: ScratchPad) -> PadOut:
@@ -83,6 +89,14 @@ def summary(p: ScratchPad) -> PadSummary:
         updated_at=p.updated_at,
         archived_at=p.archived_at,
         rev=p.rev,
+    )
+
+
+def _conflict(e: ScratchConflictError) -> JSONResponse:
+    current = pad_out(e.current)
+    return JSONResponse(
+        {"detail": str(e), "error": "ConflictError", "current": current.model_dump(mode="json")},
+        status_code=409,
     )
 
 
@@ -140,28 +154,40 @@ def patch(pad_id: str, body: PadPatch, c: ContainerDep) -> PadOut | JSONResponse
                 body=body.body,
                 position=body.position,
                 expected_rev=body.expected_rev,
+                expected_stamp=body.expected_stamp,
             )
         )
     except ScratchConflictError as e:
-        current = pad_out(e.current)
-        return JSONResponse(
-            {
-                "detail": str(e),
-                "error": "ConflictError",
-                "current": current.model_dump(mode="json"),
-            },
-            status_code=409,
-        )
+        return _conflict(e)
 
 
 @router.post("/{pad_id}/archive", response_model=PadOut)
-def archive(pad_id: str, c: ContainerDep) -> PadOut:
-    return pad_out(c.scratch.archive(pad_id))
+def archive(pad_id: str, c: ContainerDep, body: Expect | None = None) -> PadOut | JSONResponse:
+    e = body or Expect()
+    try:
+        return pad_out(c.scratch.archive(pad_id, e.expected_rev, e.expected_stamp))
+    except ScratchConflictError as err:
+        return _conflict(err)
 
 
 @router.post("/{pad_id}/unarchive", response_model=PadOut)
-def unarchive(pad_id: str, c: ContainerDep) -> PadOut:
-    return pad_out(c.scratch.unarchive(pad_id))
+def unarchive(pad_id: str, c: ContainerDep, body: Expect | None = None) -> PadOut | JSONResponse:
+    e = body or Expect()
+    try:
+        return pad_out(c.scratch.unarchive(pad_id, e.expected_rev, e.expected_stamp))
+    except ScratchConflictError as err:
+        return _conflict(err)
+
+
+@router.get("/{pad_id}/state")
+def pad_state(pad_id: str, c: ContainerDep) -> dict[str, object]:
+    """open, archived, deleted or missing: where a pad is now, and which version."""
+    state, pad = c.scratch.state(pad_id)
+    return {
+        "state": state,
+        "rev": pad.rev if pad else 0,
+        "updated_at": pad.updated_at.isoformat() if pad else None,
+    }
 
 
 @router.post("/{pad_id}/restore", response_model=PadOut)

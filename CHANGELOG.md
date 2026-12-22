@@ -6,6 +6,25 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Fixed: Scratchpad text safety
+
+- **Drafts are kept per window.** Two windows no longer write over each other's unsaved text: each keeps its own
+  record, all are merged when a window opens, and drafts that differ become separate pads. Records of the older
+  one-slot format are still read.
+- **A stale window cannot overwrite newer text.** Archive, reopen, restore and move answers are compared with what
+  the window holds (taken over when nothing was typed here, otherwise both texts are kept), and archive/reopen name
+  the revision (and its stamp) they are based on. After an older backup is restored, pads the server no longer knows
+  or knows differently become drafts again and both versions are kept; nothing is deleted.
+- **Switching windows does not paste into another pad.** A blank pad you made with + stays until you close it, and
+  the Scratchpad only takes the focus when you open it or when the focus is already inside it.
+- **Leaving the page.** The normal save starts at once, new pads and large pads are sent too (as far as the browser
+  allows), and the browser asks first when text is neither saved nor kept on this computer.
+- **A pad that cannot be saved stays open** (too large, refused) instead of vanishing into the Archive.
+- **A lost answer is not a conflict.** If the server already holds exactly what was sent, the save counts as done.
+- **One failing pad no longer blocks the others,** requests time out after 20 seconds, and the "kept on this
+  computer" warning follows the pad it is about.
+- **Clean-up undo** is remembered per pad, so it works after the panel is closed or another tab is showing.
+
 ### Added: Scratchpad (B-071)
 
 - **A plain pad that never loses text.** Open it over any page with `Ctrl` + `` ` `` (or a bare `` ` `` when no field has focus),
