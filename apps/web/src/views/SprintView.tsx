@@ -8,7 +8,7 @@ import { Dialog, EmptyState } from "../components/primitives";
 import { TaskCard } from "../components/TaskCard";
 import { appendBullets, GroundedDraft } from "../components/GroundedDraft";
 import { api } from "../lib/api";
-import { useAutosave } from "../lib/autosave";
+import { useKeptField } from "../lib/useKeptField";
 import { celebrate } from "../lib/celebrate";
 import { invalidateTasks, useDebounced, useProjectLookup, useSettings, useSprints, useSprintSummary, useTaskCount, useTasks, useToggleDone } from "../lib/queries";
 import type { Sprint, Task, TaskStatus } from "../lib/types";
@@ -80,12 +80,11 @@ function SprintDetail({ sprint, sprints, onSelect }: { sprint: Sprint; sprints: 
   const { data: s } = useSprintSummary(sprint.id);
   const toggleDone = useToggleDone();
   const projectById = useProjectLookup();
-  const [goal, setGoal] = useState(sprint.goal);
+  const goal = useKeptField("sprint.goal", sprint.id, sprint.goal);
   const [completing, setCompleting] = useState(false);
   // The review notes you are typing: saved now (not 0.9 s from now) when Complete is clicked, and seeded into its dialog.
   const notes = useRef<{ text: string; flush: () => void } | null>(null);
   const [picking, setPicking] = useState(false);
-  useEffect(() => setGoal(sprint.goal), [sprint.goal]);
 
   const refresh = () => {
     invalidateTasks(qc);
@@ -151,11 +150,11 @@ function SprintDetail({ sprint, sprints, onSelect }: { sprint: Sprint; sprints: 
           <input
             className="objective-input"
             style={{ fontSize: "1.7143rem", fontWeight: 680, color: "var(--text)", letterSpacing: "-0.03em", marginTop: 4 }}
-            value={goal}
+            value={goal.value}
             placeholder="Set a sprint goal…"
             aria-label="Sprint goal"
-            onChange={(e) => setGoal(e.target.value)}
-            onBlur={() => goal !== sprint.goal && api.updateSprint(sprint.id, { goal }).then(refresh)}
+            onChange={(e) => goal.change(e.target.value)}
+            onBlur={() => void goal.flush()}
             onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
           />
         </div>
@@ -256,20 +255,18 @@ function SprintDetail({ sprint, sprints, onSelect }: { sprint: Sprint; sprints: 
 }
 
 function ReviewNotes({ sprint, live }: { sprint: Sprint; live: React.MutableRefObject<{ text: string; flush: () => void } | null> }) {
-  const qc = useQueryClient();
-  const [v, setV] = useState(sprint.review_lessons);
-  const save = (text: string) => api.updateSprint(sprint.id, { review_lessons: text }).then(() => void qc.invalidateQueries({ queryKey: ["sprints"] }));
-  const autosave = useAutosave(v, save);
-  live.current = { text: v, flush: autosave.flush };
+  const notes = useKeptField("sprint.review_lessons", sprint.id, sprint.review_lessons);
+  live.current = { text: notes.value, flush: () => void notes.flush() };
   useEffect(() => () => void (live.current = null), [live]);
   return (
     <textarea
       className="textarea"
       rows={6}
-      value={v}
+      value={notes.value}
       placeholder="Jot down what's working, what isn't, surprises… These become the sprint's lessons."
       aria-label="Notes for the review"
-      onChange={(e) => setV(e.target.value)}
+      onChange={(e) => notes.change(e.target.value)}
+      onBlur={() => void notes.flush()}
     />
   );
 }

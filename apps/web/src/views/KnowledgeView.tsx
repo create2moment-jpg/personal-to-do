@@ -1,3 +1,4 @@
+import { useKeptField } from "../lib/useKeptField";
 import { snippetParts } from "../lib/highlight";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, ChevronLeft, ExternalLink, FileText, Library, Loader2, RefreshCw, ScanText, Search, ShieldCheck, Trash2, Upload } from "lucide-react";
@@ -167,7 +168,7 @@ function DocumentReader({ doc, chunkId }: { doc: DocumentInfo; chunkId?: string 
   const ui = useUi();
   const qc = useQueryClient();
   const { data } = useQuery({ queryKey: ["document", doc.id, doc.status, doc.processed_at], queryFn: () => api.document(doc.id) });
-  const [title, setTitle] = useState(doc.title);
+  const title = useKeptField("document.title", doc.id, doc.title, { required: true });
   const target = useRef<HTMLDivElement>(null);
   useEffect(() => {
     target.current?.scrollIntoView({ block: "center", behavior: "smooth" });
@@ -228,10 +229,10 @@ function DocumentReader({ doc, chunkId }: { doc: DocumentInfo; chunkId?: string 
       <article className="doc">
         <input
           className="doc-title"
-          value={title}
+          value={title.value}
           aria-label="Document title"
-          onChange={(e) => setTitle(e.target.value)}
-          onBlur={() => title !== doc.title && api.updateDocument(doc.id, { title }).then(refresh)}
+          onChange={(e) => title.change(e.target.value)}
+          onBlur={() => void title.flush()}
         />
         <div className="doc-props">
           <select className="prop-select" value={doc.kind} aria-label="Document type" onChange={(e) => api.updateDocument(doc.id, { kind: e.target.value }).then(refresh)}>

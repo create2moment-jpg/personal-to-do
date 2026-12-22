@@ -1,7 +1,7 @@
+import { objectivesText } from "../lib/keptFields";
+import { useKeptField } from "../lib/useKeptField";
 import { ChevronDown, ChevronRight, Columns3, LayoutGrid, Maximize2, Minimize2, Pencil, Plus, RotateCcw, SlidersHorizontal, Target } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { api } from "../lib/api";
-import { queryClient } from "../lib/queries";
 import type { Meeting, WeeklyObjective, Week } from "../lib/types";
 import { clockTime, cx, formatMinutes } from "../lib/util";
 import { DEFAULT_DAY_WEIGHTS, DEFAULT_ROWS, meetingsSummary, type StatusCounts, type StripKey, TRAY_REM } from "../lib/weekModel";
@@ -167,15 +167,27 @@ const SEGMENT_NAME: Record<Segment, string> = { new: "New", sprint: "Sprint", in
 
 /* ------------------------------------------------------------------ objectives */
 
+function threeAtLeast(list: WeeklyObjective[]): WeeklyObjective[] {
+  const o = [...list];
+  while (o.length < 3) o.push({ text: "", done: false });
+  return o;
+}
+
 /** Three outcomes as one row of pills; "Edit" opens the inline editor. */
 export function ObjectivesRow({ week }: { week: Week }) {
-  const [items, setItems] = useState<WeeklyObjective[]>(() => {
-    const o = [...week.plan.objectives];
-    while (o.length < 3) o.push({ text: "", done: false });
-    return o;
-  });
+  const field = useKeptField("week.objectives", week.week_start, objectivesText(week.plan.objectives));
+  const [items, setItems] = useState(() => threeAtLeast(JSON.parse(field.value) as WeeklyObjective[]));
+  // text that arrived from elsewhere (another window, or kept from before) replaces the rows
+  useEffect(() => setItems((now) => (objectivesText(now) === field.value ? now : threeAtLeast(JSON.parse(field.value) as WeeklyObjective[]))), [field.value]);
   const [editing, setEditing] = useState(false);
-  const save = (next: WeeklyObjective[]) => api.updateWeek(week.week_start, { objectives: next.filter((o) => o.text.trim()) }).then(() => queryClient.invalidateQueries({ queryKey: ["week"] }));
+  const change = (next: WeeklyObjective[]) => {
+    setItems(next);
+    field.change(objectivesText(next));
+  };
+  const save = (next: WeeklyObjective[]) => {
+    change(next);
+    void field.flush();
+  };
   const filled = items.map((o, i) => ({ o, i })).filter(({ o }) => o.text.trim());
 
   if (editing)
@@ -198,8 +210,7 @@ export function ObjectivesRow({ week }: { week: Week }) {
                 aria-label={`Objective ${i + 1} done`}
                 onChange={() => {
                   const next = items.map((x, j) => (j === i ? { ...x, done: !x.done } : x));
-                  setItems(next);
-                  void save(next);
+                  save(next);
                 }}
               />
               <EmojiPicker
@@ -207,8 +218,7 @@ export function ObjectivesRow({ week }: { week: Week }) {
                 label={`Objective ${i + 1} emoji`}
                 onChange={(e) => {
                   const next = items.map((x, j) => (j === i ? { ...x, emoji: e } : x));
-                  setItems(next);
-                  void save(next);
+                  save(next);
                 }}
               />
               <input
@@ -216,8 +226,8 @@ export function ObjectivesRow({ week }: { week: Week }) {
                 value={o.text}
                 placeholder={["e.g. Proposal sent to the client", "e.g. Budget draft reviewed", "e.g. Quarterly goals written down"][i]}
                 aria-label={`Objective ${i + 1}`}
-                onChange={(e) => setItems(items.map((x, j) => (j === i ? { ...x, text: e.target.value } : x)))}
-                onBlur={() => void save(items)}
+                onChange={(e) => change(items.map((x, j) => (j === i ? { ...x, text: e.target.value } : x)))}
+                onBlur={() => void field.flush()}
                 onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
               />
             </div>
@@ -245,8 +255,7 @@ export function ObjectivesRow({ week }: { week: Week }) {
                 className="wk-pill-tick"
                 onClick={() => {
                   const next = items.map((x, j) => (j === i ? { ...x, done: !x.done } : x));
-                  setItems(next);
-                  void save(next);
+                  save(next);
                 }}
               >
                 <StateGlyph state={o.done ? "done" : "planned"} size={15} />

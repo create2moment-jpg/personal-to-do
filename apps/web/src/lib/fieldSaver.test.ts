@@ -199,3 +199,49 @@ describe("FieldSaver", () => {
     expect(t.server()).toBe("late words");
   });
 });
+
+describe("FieldSaver, one-line fields and reverted text", () => {
+  it("asks before replacing a text changed elsewhere, and sends nothing until answered", async () => {
+    const store = memStore();
+    let server = "theirs";
+    const asked: { mine: () => void; theirs: () => void }[] = [];
+    const make = () =>
+      new FieldSaver(
+        {
+          key: "k",
+          store,
+          send: async (v, base) => {
+            if (base !== server) throw new Err(409);
+            server = v;
+          },
+          fetchServer: async () => server,
+          onValue: () => undefined,
+          notify: () => undefined,
+          ask: (_theirs, _mine, choose) => asked.push(choose),
+        },
+        "old",
+      );
+    const first = make();
+    first.change("mine");
+    await first.flush();
+    expect(server).toBe("theirs");
+    expect(store.data.get("k")).toContain("mine");
+    asked[0]!.mine();
+    await vi.runAllTimersAsync();
+    expect(server).toBe("mine");
+    expect(store.data.has("k")).toBe(false);
+  });
+
+  it("sends the old text again when it is typed back after a save that may have arrived", async () => {
+    const t = setup("old");
+    t.saver.change("new");
+    t.setServer("new"); // it arrived, the answer did not
+    t.saver.change("new");
+    const lost = t.saver.flush();
+    await lost;
+    t.saver.change("old");
+    await t.saver.flush();
+    await vi.runAllTimersAsync();
+    expect(t.server()).toBe("old");
+  });
+});
