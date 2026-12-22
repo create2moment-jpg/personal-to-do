@@ -119,8 +119,24 @@ test("typing over a folded part says so and gives it back; an empty toggle has a
   await expect(said).toBeVisible();
   await said.getByRole("button", { name: "Undo" }).click();
   await expect.poll(async () => (await stored(page, id)).body).toMatch(/New[^]*# One\n\nalpha text\n\nbeta text/);
+  // Ctrl+Z instead of the message: the message goes away, so the text cannot come back twice
+  const twice = await make(page, "# One\n\nalpha text\n\n# Two\n\nx\n");
+  await editor(page).locator("h1", { hasText: "One" }).click();
+  await page.keyboard.press("Alt+Shift+F");
+  await page.keyboard.press("Home");
+  await page.keyboard.press("Shift+ArrowDown");
+  await page.keyboard.type("New");
+  const again = page.locator("[data-sonner-toast]").filter({ hasText: "1 hidden block deleted" });
+  await expect(again).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(again).toHaveCount(0);
+  await expect.poll(async () => (await stored(page, twice)).body.trim()).toBe("# One\n\nalpha text\n\n# Two\n\nx");
+  await page.goto(`/#/notes/${id}`);
   const box = editor(page).locator("blockquote", { hasText: "Empty" });
+  const rev = (await stored(page, id)).rev;
   await box.locator(".nb-fold").click();
+  await page.waitForTimeout(1200);
+  expect((await stored(page, id)).rev).toBe(rev);
   await page.keyboard.type("inside");
   await expect.poll(async () => (await stored(page, id)).body).toContain("> [!note]- Empty\n>\n> inside");
   const tip = editor(page).locator("blockquote", { hasText: "Mind this" });
