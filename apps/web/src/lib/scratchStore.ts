@@ -994,9 +994,10 @@ export class ScratchStore {
       return "ok";
     }
     if (status === 409 && e instanceof ScratchHttpError) {
-      if (e.current) this.conflict(p, e.current);
-      else this.reId(p); // deleted in the meantime: this text starts a new pad
-      this.finish(p);
+      if (e.current) {
+        this.conflict(p, e.current);
+        this.finish(p);
+      } else this.reId(p); // deleted in the meantime: this text starts a new pad. The old record stays gone (no finish)
       return "ok";
     }
     if (status === 404) {

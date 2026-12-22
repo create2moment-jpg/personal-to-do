@@ -916,3 +916,29 @@ describe("a pad that gets a new id keeps its text box", () => {
     expect(new Set(snap.pads.map((p) => p.key)).size).toBe(snap.pads.length);
   });
 });
+
+describe("typing in a pad that was moved to the trash elsewhere", () => {
+  it("carries on in one new pad, and no reload makes another one", async () => {
+    const server = new FakeServer();
+    const st = new MemStorage();
+    const s = make(server, st);
+    await boot(s);
+    const id = s.getSnapshot().activeId;
+    s.setBody(id, "first");
+    await run(600);
+    server.pads.get(id)!.deleted = true;
+    s.setBody(id, "first and more");
+    await run(1000);
+    s.setBody(s.getSnapshot().activeId, "first and more, typed on");
+    await run(1000);
+    s.dispose();
+    for (let i = 0; i < 3; i++) {
+      const again = make(server, st);
+      await boot(again);
+      await run(3000);
+      expect(bodies(again)).toEqual(["first and more, typed on"]);
+      again.dispose();
+    }
+    expect([...server.pads.values()].filter((p) => !p.deleted && !p.archived_at)).toHaveLength(1);
+  });
+});

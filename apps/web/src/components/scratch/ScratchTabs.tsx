@@ -106,7 +106,8 @@ function RenameField({ title, placeholder, onType, onDone }: { title: string; pl
         if (e.key === "Enter") onDone();
         else if (e.key === "Escape") {
           e.preventDefault();
-          onType(initial.current);
+          // only a name typed here is taken back, never one that came from another window
+          if (v !== initial.current && title === v) onType(initial.current);
           onDone();
         }
       }}
