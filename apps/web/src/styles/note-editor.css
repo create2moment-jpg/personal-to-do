@@ -1,0 +1,71 @@
+/* The note editor's tools (B-065, B-067): the handle beside a block and its menu, the toolbar on selected text, folding. */
+
+/* The space left of the text belongs to the handle, so it never covers a letter. The text column keeps its width. */
+.doc.with-handles { --gutter: 3.4286rem; max-width: 56.5714rem; padding-left: var(--gutter); padding-right: var(--gutter); }
+.editor-wrap.split .doc.with-handles { --gutter: 3rem; padding-right: 1.4286rem; }
+.note-body { position: relative; margin-left: calc(-1 * var(--gutter, 0px)); padding-left: var(--gutter, 0px); }
+
+.nb-handle { position: absolute; z-index: 3; left: calc(var(--gutter) - 1.7857rem); width: 1.4286rem; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-xs, 5px); background: none; color: var(--text-3); cursor: grab; opacity: 0; pointer-events: none; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; transition: opacity 0.12s, background 0.12s; }
+.nb-handle[data-foldable] { left: calc(var(--gutter) - 3.2143rem); }
+.nb-handle[data-shown] { opacity: 1; pointer-events: auto; }
+.nb-handle svg { width: 1.0714rem; height: 1.0714rem; }
+.nb-handle:hover, .nb-handle[aria-expanded="true"] { background: var(--surface-hover); color: var(--text); }
+.nb-handle:focus-visible { opacity: 1; outline: 2px solid var(--accent); outline-offset: 1px; }
+.nb-dragging, .nb-dragging * { cursor: grabbing !important; user-select: none !important; -webkit-user-select: none !important; }
+
+/* What the menu or the drag is about, where it would land, and its name beside the pointer. */
+.nb-mark { position: absolute; z-index: 0; pointer-events: none; border-radius: var(--radius-sm); background: var(--accent-soft); }
+.note-body > .tiptap, .note-body > div > .ProseMirror { position: relative; z-index: 1; }
+.nb-drop { position: absolute; z-index: 4; height: 3px; border-radius: 2px; background: var(--accent); pointer-events: none; }
+.nb-drop::before { content: ""; position: absolute; left: -4px; top: -3px; width: 9px; height: 9px; border-radius: 50%; background: var(--accent); }
+.nb-ghost { position: fixed; z-index: 90; max-width: 17rem; padding: 0.35rem 0.65rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; font-size: 0.8571rem; color: var(--text); background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); box-shadow: var(--shadow-lg); }
+.nb-say { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+.nb-menu { position: fixed; z-index: 70; width: 19rem; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); overflow-y: auto; padding: 0.4286rem; outline: none; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-lg); color: var(--text); font-size: 0.9286rem; }
+.nb-menu button { display: flex; align-items: center; gap: 0.5714rem; width: 100%; min-height: 2.1429rem; padding: 0.2857rem 0.5714rem; border: 0; border-radius: var(--radius-sm); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.nb-menu button svg { flex: none; width: 1.0714rem; height: 1.0714rem; color: var(--text-3); }
+.nb-menu button:hover:not(:disabled), .nb-menu button:focus-visible { background: var(--surface-hover); }
+.nb-menu button:focus-visible, .nb-bar button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.nb-menu button:disabled { color: var(--text-3); opacity: 0.6; cursor: default; }
+.nb-menu button.on { background: var(--accent-soft); color: var(--accent-text); }
+.nb-menu button.on svg { color: inherit; }
+.nb-menu button.danger { color: var(--red-text, var(--red)); }
+.nb-menu button.danger svg { color: inherit; }
+.nb-menu kbd { margin-left: auto; font: inherit; font-size: 0.7857rem; color: var(--text-3); background: none; border: 0; padding: 0; }
+.nb-turn { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; }
+.nb-label { padding: 0.2857rem 0.5714rem; font-size: 0.7857rem; font-weight: 600; color: var(--text-3); }
+.nb-sep { height: 1px; margin: 0.3571rem 0.2857rem; background: var(--border); }
+.nb-scope { display: flex; gap: 2px; padding: 2px; margin-bottom: 0.2857rem; border-radius: var(--radius-sm); background: var(--bg-sunken); }
+.nb-scope button { justify-content: center; min-height: 1.8571rem; }
+.nb-scope button.on { background: var(--surface); color: var(--text); box-shadow: var(--shadow-sm); }
+
+.nb-bar { position: fixed; z-index: 58; display: flex; align-items: center; gap: 2px; padding: 0.2857rem; max-width: calc(100vw - 16px); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-lg); }
+.nb-tool { display: inline-flex; align-items: center; justify-content: center; gap: 0.4286rem; min-width: 2.1429rem; height: 2.1429rem; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-2); font: inherit; font-size: 0.8929rem; white-space: nowrap; cursor: pointer; }
+.nb-tool.wide { padding: 0 0.6429rem; }
+.nb-tool svg { width: 1.0714rem; height: 1.0714rem; }
+.nb-tool:hover:not(:disabled) { background: var(--surface-hover); color: var(--text); }
+.nb-tool.on { background: var(--accent-soft); color: var(--accent-text); }
+.nb-bar-sep { width: 1px; height: 1.4286rem; margin: 0 0.2143rem; background: var(--border); }
+.nb-link { display: flex; align-items: center; flex-wrap: wrap; gap: 2px; }
+.nb-link input { width: 16rem; max-width: 60vw; height: 2.1429rem; padding: 0 0.5714rem; border: 1px solid var(--control-border, var(--border-strong)); border-radius: var(--radius-sm); background: var(--bg); color: var(--text); font: inherit; font-size: 0.9286rem; }
+.nb-link input:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+.nb-link-error { flex: 1 0 100%; padding: 0.2857rem 0.4286rem 0.1429rem; font-size: 0.8571rem; color: var(--red-text, var(--red)); }
+
+/* ==highlighted== text; the == themselves show while the cursor is in it. */
+.ProseMirror mark.hl { padding: 0.05em 0; border-radius: 3px; background: color-mix(in srgb, var(--yellow) 38%, transparent); color: inherit; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.ProseMirror .hl-mark { color: var(--text-3); }
+.ProseMirror .hl-hidden { display: none; }
+
+@media (max-width: 760px) {
+  .notes-layout[data-pane] .doc.with-handles { --gutter: 2rem; padding-left: var(--gutter); padding-right: 1.1429rem; }
+  .nb-handle { left: 0.1429rem; width: 1.7143rem; }
+}
+@media (hover: none), (pointer: coarse) {
+  /* a finger needs more room: the button reaches out over the empty margin, not over the text */
+  .nb-handle::before { content: ""; position: absolute; inset: -0.6rem 0 -0.6rem -0.5rem; }
+  .nb-menu button { min-height: 2.8571rem; }
+  .nb-scope button { min-height: 2.4286rem; }
+  .nb-tool, .nb-link input { height: 2.7143rem; min-width: 2.5714rem; }
+}
+.nb-dragging .nb-bar { display: none; }
+@media (hover: none) { .nb-menu kbd { display: none; } }

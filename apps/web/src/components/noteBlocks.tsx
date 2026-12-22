@@ -40,6 +40,7 @@ import {
 } from "lucide-react";
 import { Markdown } from "tiptap-markdown";
 import { api } from "../lib/api";
+import { Highlights } from "./editor/highlight";
 import { Diagrams } from "./noteDiagram";
 import { MATH_LANG } from "./mathScan";
 import { Maths } from "./noteMath";
@@ -241,7 +242,7 @@ function ReadOnlyMarkdown({ markdown }: { markdown: string }) {
   const editor = useEditor(
     {
       editable: false,
-      extensions: [StarterKit, TaskList, TaskItem.configure({ nested: true }), Table, TableRow, TableHeader, TableCell, Markdown.configure({ html: false }), Callouts, Diagrams, Maths],
+      extensions: [StarterKit, TaskList, TaskItem.configure({ nested: true }), Table, TableRow, TableHeader, TableCell, Markdown.configure({ html: false }), Callouts, Diagrams, Maths, Highlights],
       content: markdown,
     },
     [markdown],

@@ -1,3 +1,4 @@
+import { EDITOR_KEYS } from "../components/editor/editorKeys";
 import { ALL_NAV, GOTO_KEYS } from "./nav";
 import { MOD } from "./platform";
 
@@ -26,6 +27,7 @@ export const TASKS: [string, string][] = [
   ["Close panel (saves what you typed)", "Esc"],
   ["Prompt Book: previous / next page", "← →"],
   ["New version of note", `${MOD} S`],
+  ...EDITOR_KEYS,
 ];
 
 // Generated from the same table the G chords use, so the list can't drift from what works.

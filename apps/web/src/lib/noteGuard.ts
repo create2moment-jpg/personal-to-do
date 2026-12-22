@@ -142,6 +142,8 @@ function parts(e: Editor, text: string): { kind: string; from: number; to: numbe
   return blocks;
 }
 
+const LIST_BLOCK = /^(bullet|ordered)_list$/;
+
 /** Does this block come back from the editor as it is (or as an accepted, stable equivalent)? */
 function holds(e: Editor, src: string, kind: string, prevKind: string): boolean {
   if (src.includes(RAW_PREFIX) || src.includes(END_LINE) || src.includes(START_LINE)) return false;
@@ -169,9 +171,15 @@ export function guardMarkdown(text: string): string {
   const swaps: { from: number; to: number; raw: string }[] = [];
   let prev = "";
   if (!exact)
-    for (const b of blocks) {
+    for (const [i, b] of blocks.entries()) {
       const chunk = lines.slice(b.from, b.to).join("\n").replace(/\s+$/, "");
-      if (chunk.trim() && !holds(e, chunk, b.kind, prev)) swaps.push({ from: b.from, to: b.to, raw: chunk });
+      if (chunk.trim() && !holds(e, chunk, b.kind, prev)) {
+        // a list right above it with no blank line between (`- a`, `+ b`) is kept with it: a blank line would come between them
+        const above = blocks[i - 1];
+        if (above?.to === b.from && LIST_BLOCK.test(above.kind) && LIST_BLOCK.test(b.kind) && lines[b.from - 1]!.trim() && swaps[swaps.length - 1]?.to !== above.to)
+          swaps.push({ from: above.from, to: above.to, raw: lines.slice(above.from, above.to).join("\n") });
+        swaps.push({ from: b.from, to: b.to, raw: chunk });
+      }
       prev = b.kind;
     }
   // a block the cursor cannot enter (raw Markdown, raw HTML) that ends the note gets an empty paragraph after it
@@ -189,7 +197,7 @@ export function guardMarkdown(text: string): string {
   }
   const out = [...lines];
   for (const s of [...merged].reverse()) out.splice(s.from, s.to - s.from, "", encodeRaw(s.raw), ""); // blank lines keep it a block of its own
-  if (needsEnd) out.push(END_LINE, "");
+  if (needsEnd) out.push("", END_LINE, ""); // the blank line first: HTML runs on to the next one, and would take the marker into the note
   if (needsStart) out.unshift(START_LINE, "");
   return out.join("\n");
 }

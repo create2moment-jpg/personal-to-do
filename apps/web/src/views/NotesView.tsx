@@ -1,7 +1,9 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type Editor, EditorContent, useEditor } from "@tiptap/react";
+import { type Editor, useEditor } from "@tiptap/react";
 import { Selection } from "@tiptap/pm/state";
 import { NoteAssist } from "../components/NoteAssist";
+import { NoteBody } from "../components/editor/NoteBody";
+import { noteTools } from "../components/editor/noteTools";
 import { NoteConnections } from "../components/NoteConnections";
 import { NoteGraph } from "../components/NoteGraph";
 import { NoteTagEditor, onShowTag, TagBrowser } from "../components/NoteTags";
@@ -523,7 +525,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
   const [suggest, setSuggest] = useState<{ query: string; from: number; to: number; left: number; top: number; index: number } | null>(null);
   const editor = useEditor(
     {
-      extensions: noteExtensions({ placeholder: "Start writing… use # for headings, - for lists, [ ] for checklists" }),
+      extensions: [...noteExtensions({ placeholder: "Start writing… use # for headings, - for lists, [ ] for checklists" }), ...noteTools()],
       content: initial,
       editable: true,
       editorProps: {
@@ -1124,7 +1126,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
           </button>
         </div>
       )}
-      <motion.article className="doc" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2 }}>
+      <motion.article className="doc with-handles" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2 }}>
         <textarea
           ref={titleInput}
           className="doc-title"
@@ -1168,7 +1170,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
             <pre>{front}</pre>
           </details>
         )}
-        <EditorContent editor={editor} />
+        <NoteBody editor={editor} note={note} quiet={!!suggest || (!!slash && slashItems.length > 0)} />
         {suggest && (
           <div className="wiki-suggest" role="listbox" aria-label="Link to a note" style={{ left: suggest.left, top: suggest.top }}>
             {matches.map((t, i) => (

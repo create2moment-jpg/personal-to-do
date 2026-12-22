@@ -128,7 +128,7 @@ with a reason).
 | B-062 | Boards home: thumbnails, starred, search, folders or project; more templates (Eisenhower, 5 whys, fishbone, lean canvas, pros / cons, user journey) | 2026-12-21 | planned | Boards |
 | B-063 | Boards: brainstorm timer; private "write first, reveal later" mode is not needed for one user | 2026-12-21 | idea | Boards |
 | B-064 | Boards: pen tools — highlighter, eraser, thickness, pen pressure | 2026-12-21 | planned | Boards |
-| B-065 | Notes: drag handle on each block to move it, "turn into" menu, and a small toolbar on selected text (bold, highlight, link, make a task) | 2026-12-21 | planned | Notes |
+| B-065 | Notes: drag handle on each block to move it, "turn into" menu, and a small toolbar on selected text (bold, highlight, link, make a task) | 2026-12-21 | done: `apps/web/src/components/editor/` (`blockModel.ts` changes the note, `NoteBody.tsx` is the handle, `SelectionBar.tsx` the toolbar) | Notes |
 | B-066 | Notes: list with a text preview, sorting, collapsible tag area (homes: B-073, saved views: B-074) | 2026-12-21 | planned | Notes |
 | B-067 | Notes: collapsible sections (fold under a heading, toggle block) | 2026-12-21 | planned | Notes |
 | B-068 | Notes: typed properties (status, date, person) and a table / board view of notes by property, like Notion databases | 2026-12-21 | idea | Notes |

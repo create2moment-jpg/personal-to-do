@@ -738,6 +738,13 @@ test("Convert warns when text would be lost, refuses when the block would come b
   const statuses = await make(request, `Raw statuses ${stamp()}`, "- [-] cancelled\n- [>] deferred\n- [x] done");
   await page.goto(`/#/notes/${statuses.id}`);
   await page.locator(".raw-md").getByRole("button", { name: "Convert to rich text" }).click();
+  await page.getByRole("dialog", { name: "Convert to rich text" }).getByRole("button", { name: "Convert", exact: true }).click();
+  await expect.poll(async () => (await get(request, statuses.id)).body.trim()).toBe("- [-] cancelled\n- [>] deferred\n\n- [x] done"); // every status is kept
+
+  const touching = await make(request, `Raw touching ${stamp()}`, "- one\n+ two");
+  await page.goto(`/#/notes/${touching.id}`);
+  await expect(page.locator(".raw-md")).toContainText("two");
+  await page.locator(".raw-md").getByRole("button", { name: "Convert to rich text" }).click();
   const refusal = page.getByRole("dialog", { name: "Convert to rich text" });
   await expect(refusal).toContainText("would come back");
   await expect(refusal.getByRole("button")).toHaveCount(1);

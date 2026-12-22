@@ -6,6 +6,24 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: move and change blocks in a note (B-065)
+
+- **A handle beside each block**, in the margin, so it never covers text. Drag it to move the block: paragraphs, headings,
+  list items (with what is under them), tables, code, callouts, embeds and blocks kept as written. Works with a mouse, a pen
+  and a finger; Esc gives up.
+- **A menu on the handle** (or Alt+Shift+M): turn into text, heading 1-3, bullet or numbered list, checklist, quote, code or
+  callout; move up / down; duplicate; delete, with Undo. Only what loses no word is offered. **Alt+Shift+Up / Down** moves
+  the block the cursor is in.
+- **A toolbar on selected text**: bold, italic, highlight (`==text==`, as in Obsidian; Ctrl+Shift+H), code, link and **Make a
+  task**, which keeps a link back to the note. Alt+F10 goes to it from the keyboard, Esc puts it away.
+- Each action is one Undo step and is saved like typing. If the note changed elsewhere meanwhile, nothing is moved.
+
+### Fixed: three ways a note's Markdown could come out wrong
+
+- A quote whose later line starts with bold or italic text was written as `*> *text*`.
+- A note that ends in HTML without a line break at the end showed an internal marker in that HTML.
+- A bullet list directly above a checklist is now editable instead of being kept as written.
+
 ### Added: boards keep what you delete, and text always fits (B-051, B-052)
 
 - **Text on stickies and shapes is never cut off silently.** It shrinks from the chosen size (S/M/L) down to a readable
