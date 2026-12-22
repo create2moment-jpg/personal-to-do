@@ -2,7 +2,8 @@ import { useEffect } from "react";
 import { toast } from "sonner";
 import { api } from "../../lib/api";
 import { addKanbanColumn, addMindNode, type BoardItem, bounds, commentAnchor, DEFAULT_SIZE, fitBox, formatTable, isBox, isPinned, isVotable, mindMapLayout, newId, newKanban, parseTable, PIN, place, resizedTable, snap, totalVotes, visibleBox, votesOf } from "../../lib/board";
-import { freezeArrows, linkedCopy, newArrow, type Side } from "../../lib/boardArrows";
+import { linkedCopy, newArrow, type Side } from "../../lib/boardArrows";
+import { copyItems } from "../../lib/boardCopy";
 import { applyStep } from "../../lib/boardHistory";
 import { focusable } from "../../lib/boardKeys";
 import type { CellMove } from "../boardTable";
@@ -335,17 +336,11 @@ export function useBoardEditing(board: WithConflicts) {
     patchItem(id, () => ({ ...updated, style: { ...updated.style, header: updated.style.header === false } }));
   };
 
+  /** Copies next to the originals. */
   const duplicate = (chosen: BoardItem[]) => {
-    const src = freezeArrows(chosen, itemsRef.current); // an arrow copied without its items keeps its place, with loose ends
-    const map = new Map<string, string>();
-    const boxes = src.filter(isBox).map((i) => {
-      const id = newId();
-      map.set(i.id, id);
-      return { ...i, id, x: i.x + 30, y: i.y + 30, z: i.kind === "frame" ? i.z : i.z + 0.5 };
-    });
-    const links = src.filter((i) => i.kind === "connector" && (!i.from_id || map.has(i.from_id)) && (!i.to_id || map.has(i.to_id))).map((i) => ({ ...i, id: newId(), x: i.x + 30, y: i.y + 30, from_id: i.from_id && map.get(i.from_id)!, to_id: i.to_id && map.get(i.to_id)! }));
-    commit([...items, ...boxes, ...links]);
-    setSel(new Set([...boxes, ...links].map((i) => i.id)));
+    const made = copyItems(chosen, itemsRef.current, 30, 30).items;
+    commit([...itemsRef.current, ...made]);
+    setSel(new Set(made.map((i) => i.id)));
   };
 
   /** Upload an image and place it (scaled to at most 480 px) centred on a point. */

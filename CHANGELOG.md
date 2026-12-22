@@ -6,6 +6,15 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: moving and resizing by hand on boards (B-054)
+
+- **Handles on all sides and corners** of the selected item; a side is pulled anywhere along its edge. A corner of a picture keeps the
+  proportions (Shift frees them); for other items Shift keeps them.
+- **Alt+drag copies:** the copy moves, the original stays. Copies take the arrows between them along, also with Duplicate and paste.
+- **Guides:** while an item is moved or resized it snaps to the edges and middles of other items and to equal gaps, and lines show it.
+  Hold Ctrl (Cmd) to place it freely; with **Snap** off nothing is pulled, and what is in line is still shown.
+- Items that are moved together keep their distances (each one was put on the grid by itself before).
+
 ### Added: "Turn into…" and the Ideas helper on boards (B-059, B-060)
 
 - **Turn into…** in the toolbar above a selection makes **tasks, a note, or a project with its tasks** from stickies, text, shapes

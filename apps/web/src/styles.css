@@ -1333,7 +1333,13 @@ h1, h2, h3, h4 { margin: 0; letter-spacing: -0.02em; }
 .b-card-body strong { font-size: 14px; line-height: 1.3; }
 .b-card-body strong.done { text-decoration: line-through; color: var(--text-3); }
 .b-card-excerpt { font-size: 12px; color: var(--text-2); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-.b-resize { position: absolute; right: -6px; bottom: -6px; width: 12px; height: 12px; background: var(--surface); border: 2px solid var(--accent); border-radius: 3px; cursor: nwse-resize; }
+.b-resize { position: absolute; z-index: 4; box-sizing: border-box; cursor: nwse-resize; touch-action: none; }
+.b-resize.corner { background: var(--surface); border: 2px solid var(--accent); border-radius: 3px; }
+.b-resize:is([data-side="ne"], [data-side="sw"]) { cursor: nesw-resize; }
+.b-resize:is([data-side="n"], [data-side="s"]) { cursor: ns-resize; }
+.b-resize:is([data-side="e"], [data-side="w"]) { cursor: ew-resize; }
+.b-guide, .b-gap { fill: none; stroke: #d6336c; stroke-width: 1px; vector-effect: non-scaling-stroke; }
+.b-gap { stroke-width: 2px; }
 .b-links { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; z-index: 3; pointer-events: none; }
 .b-links .b-link { pointer-events: auto; }
 .b-links marker path { fill: var(--text-2); }

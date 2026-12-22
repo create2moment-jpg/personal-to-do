@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { toast } from "sonner";
 import { type BoardItem, DEFAULT_SIZE, formatTable, isBox, isPinned, MAX_TEXT, newId, snap, tableFromPaste } from "../../lib/board";
 import { freezeArrows, isLoose, type Side } from "../../lib/boardArrows";
+import { withArrowsBetween } from "../../lib/boardCopy";
 import { type Dir, neighbour, stepStop } from "../../lib/boardKeys";
 import { isTypingTarget } from "../../lib/util";
 import { TOOLS } from "./tools";
@@ -72,12 +73,12 @@ export function useBoardKeyboard(board: WithGestures) {
         e.preventDefault();
         setSel(new Set(items.filter((i) => isBox(i) || isLoose(i)).map((i) => i.id)));
       } else if (mod && k === "c" && sel.size) {
-        setClip(freezeArrows(items.filter((i) => sel.has(i.id)), items));
+        setClip(freezeArrows(withArrowsBetween(items.filter((i) => sel.has(i.id)), items), items));
         const words = boardClip.map((i) => i.text).filter((t) => t && !/^\d+(\.\d+)?,/.test(t)).join("\n");
         if (words) void navigator.clipboard?.writeText(words).catch(() => undefined); // also paste-able into a note or email
       } else if (mod && (k === "v" || k === "d") && (k === "d" ? sel.size : clipboard.current.length)) {
         e.preventDefault();
-        duplicate(k === "d" ? items.filter((i) => sel.has(i.id)) : clipboard.current);
+        duplicate(k === "d" ? withArrowsBetween(items.filter((i) => sel.has(i.id)), items) : clipboard.current);
       } else if ((e.key === "Delete" || e.key === "Backspace") && sel.size) {
         e.preventDefault();
         removeSelection();

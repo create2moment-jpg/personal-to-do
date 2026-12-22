@@ -11,13 +11,20 @@ import { BoardImage } from "./BoardImage";
 import { Editor } from "./Editor";
 import { MadeLink } from "./outcome/MadeLink";
 import { QuickDots } from "./QuickDots";
+import { ResizeHandles } from "./ResizeHandles";
 import { isStale, useFollowView } from "./useLiveView";
 import type { LoadedBoard } from "./types";
+
+/** An equal gap: a line across it, with an end on each side. */
+function GapHint({ x1, y1, x2, y2, tick: t }: { x1: number; y1: number; x2: number; y2: number; tick: number }) {
+  const flat = y1 === y2;
+  return <path className="b-gap" d={`M${x1},${y1} L${x2},${y2} ${[[x1, y1], [x2, y2]].map(([x, y]) => (flat ? `M${x},${y! - t} v${2 * t}` : `M${x! - t},${y} h${2 * t}`)).join(" ")}`} />;
+}
 
 /** What is on the board, drawn in board coordinates: frames, arrows, items, comment pins. */
 export function BoardItems({ board }: { board: LoadedBoard }) {
   const {
-    items, refs, sel, selRef, setSel, editing, cell, cellDraft, editDraft, drag, penColor, openComment, setOpenComment, liveView, vp, commitText, endCell,
+    items, refs, sel, selRef, setSel, editing, voting, cell, cellDraft, editDraft, drag, penColor, openComment, setOpenComment, guides, liveView, vp, commitText, endCell,
   } = board;
   const byId = new Map(items.map((i) => [i.id, i]));
   const frames = items.filter((i) => i.kind === "frame").sort((a, b) => a.z - b.z);
@@ -55,7 +62,6 @@ export function BoardItems({ board }: { board: LoadedBoard }) {
       {frames.map((f) => (
         <div key={f.id} data-item={f.id} {...itemA11y(f)} className={cx("b-frame", isKanbanColumn(f) && "kanban", sel.has(f.id) && "sel")} style={{ left: f.x, top: f.y, width: f.w, height: f.h, ["--tint" as string]: fill(f.color, "gray") }}>
           <div className="b-frame-title">{editing === f.id ? <Editor item={f} onDone={(t) => commitText(f.id, t)} onDraft={(t) => (editDraft.current = { id: f.id, text: t })} single /> : <>{f.text || "Frame"}{isKanbanColumn(f) && ` · ${cardsIn(f, items).length}`}</>}</div>
-          {sel.has(f.id) && !isPinned(f) && <span data-resize={f.id} className="b-resize" />}
           {isPinned(f) && <Pin size={12} className="b-pin" aria-label="Pinned" />}
           <MadeLink item={f} refs={refs} selected={sel.has(f.id)} />
         </div>
@@ -102,6 +108,8 @@ export function BoardItems({ board }: { board: LoadedBoard }) {
           );
         })}
         {drag?.mode === "pen" && <polyline className="b-pen-draft" points={drag.points.map((p) => `${p.x},${p.y}`).join(" ")} style={{ stroke: penColor }} />}
+        {guides?.lines.map((l) => <line key={`l${l.x1}:${l.y1}:${l.x2}`} className="b-guide" {...l} />)}
+        {guides?.gaps.map((l) => <GapHint key={`g${l.x1}:${l.y1}:${l.x2}`} {...l} tick={5 / vp.zoom} />)}
         {draft && <path className="b-link-draft" d={draft.d} />}
         {targetBox && <rect className="b-link-target" x={targetBox.x - 4} y={targetBox.y - 4} width={targetBox.w + 8} height={targetBox.h + 8} rx={8} />}
         {selected.length === 1 && selected[0]!.kind === "connector" && !isPinned(selected[0]!) && editing !== selected[0]!.id &&
@@ -151,7 +159,6 @@ export function BoardItems({ board }: { board: LoadedBoard }) {
             ) : (
               <FittedText item={i} />
             )}
-            {sel.has(i.id) && selected.length === 1 && !isPinned(i) && <span data-resize={i.id} className="b-resize" />}
             {isPinned(i) && <Pin size={12} className="b-pin" aria-label="Pinned" />}
             <VoteBadge item={i} />
             <MadeLink item={i} refs={refs} selected={sel.has(i.id)} />
@@ -161,6 +168,7 @@ export function BoardItems({ board }: { board: LoadedBoard }) {
       {comments.map((c) => (
         <CommentPin key={c.id} comment={c} at={commentAnchor(c, items)} open={openComment === c.id} onOpen={() => setOpenComment(openComment === c.id ? null : c.id)} />
       ))}
+      {selected.length === 1 && isBox(selected[0]!) && !isPinned(selected[0]!) && editing !== selected[0]!.id && !voting && <ResizeHandles item={selected[0]!} zoom={vp.zoom} />}
       <QuickDots board={board} />
       {drag?.mode === "marquee" && (
         <div className="b-marquee" style={{ left: Math.min(drag.start.x, drag.now.x), top: Math.min(drag.start.y, drag.now.y), width: Math.abs(drag.now.x - drag.start.x), height: Math.abs(drag.now.y - drag.start.y) }} />

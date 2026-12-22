@@ -1,5 +1,7 @@
 import { ArrowUpRight, Frame, Hand, MousePointer2, PenLine, Square, StickyNote, Table as TableIcon, Type } from "lucide-react";
+import type { Box } from "../../lib/board";
 import type { End, Point, Side } from "../../lib/boardArrows";
+import type { Handle } from "../../lib/boardGuides";
 import { exportPdf, exportPng, exportSvg } from "../boardExtras";
 
 export type Tool = "select" | "hand" | "sticky" | "text" | "shape" | "frame" | "connector" | "pen" | "table";
@@ -23,8 +25,8 @@ export const EXPORTS = [
 
 
 export type Drag =
-  | { mode: "move"; start: { x: number; y: number }; origin: Map<string, { x: number; y: number }>; moved: boolean }
-  | { mode: "resize"; id: string; start: { x: number; y: number }; box: { w: number; h: number } }
+  | { mode: "move"; start: { x: number; y: number }; origin: Map<string, { x: number; y: number }>; moved: boolean; box: Box | null; others: Box[]; /** Alt+drag: the copies that are being moved; the originals stay. */ copies?: Set<string> }
+  | { mode: "resize"; id: string; handle: Handle; start: { x: number; y: number }; box: Box; keep: boolean; others: Box[] }
   | { mode: "pan"; start: { x: number; y: number }; vp: { x: number; y: number } }
   | { mode: "marquee"; start: { x: number; y: number }; now: { x: number; y: number }; additive: boolean }
   /** A new arrow; `side` when it began on a quick-connect dot (a plain click there adds a linked item). */
