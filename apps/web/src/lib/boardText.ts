@@ -2,6 +2,7 @@
  *  export (SVG, PNG, PDF, note previews), so they agree. */
 import type { BoardItem } from "./board";
 import { markRoom, type Para, parseFormat, type Run } from "./boardFormat";
+import { FONTS, isFont } from "./textFormat";
 
 /** The fonts an exported SVG (and so a PNG, a PDF or a note preview) is drawn and measured with. An exported image cannot use the
  *  page's web fonts, so it uses only fonts every system has; the same stack is used to measure, so lines never run past the box. */
@@ -35,7 +36,7 @@ export function withFont<T>(family: string, fn: () => T): T {
 
 let measureCtx: CanvasRenderingContext2D | null | undefined;
 /** Width of a text in px at a font size (canvas when the browser has one, else an average glyph width). */
-export function textWidth(s: string, size: number, bold: boolean | number = false): number {
+export function textWidth(s: string, size: number, bold: boolean | number = false, italic = false): number {
   if (measureCtx === undefined) {
     try {
       measureCtx = typeof document === "undefined" ? null : document.createElement("canvas").getContext("2d");
@@ -44,7 +45,7 @@ export function textWidth(s: string, size: number, bold: boolean | number = fals
     }
   }
   if (measureCtx) {
-    measureCtx.font = `${bold ? `${bold === true ? 600 : bold} ` : ""}${size}px ${fontFamily()}`;
+    measureCtx.font = `${italic ? "italic " : ""}${bold ? `${bold === true ? 600 : bold} ` : ""}${size}px ${fontFamily()}`;
     const w = measureCtx.measureText(s).width;
     if (w > 0) return w;
   }
@@ -234,7 +235,7 @@ function fitLines(empty: boolean, h: number, base: number, min: number, run: (si
 }
 
 /** Wrap one paragraph of runs into lines no wider than `room`, each word measured in its own weight. */
-export function wrapRuns(runs: Run[], room: number, width: (s: string, bold: boolean) => number): Run[][] {
+export function wrapRuns(runs: Run[], room: number, width: (s: string, r: Run) => number): Run[][] {
   const text = runs.map((r) => r.text).join("");
   /** The part of the runs from a to b. */
   const cut = (a: number, b: number): Run[] => {
@@ -245,7 +246,7 @@ export function wrapRuns(runs: Run[], room: number, width: (s: string, bold: boo
       return e > s ? [{ ...r, text: r.text.slice(s, e) }] : [];
     });
   };
-  const measure = (a: number, b: number) => cut(a, b).reduce((n, r) => n + width(r.text, !!r.bold), 0);
+  const measure = (a: number, b: number) => cut(a, b).reduce((n, r) => n + width(r.text, r), 0);
   const out: Run[][] = [];
   let from = 0; // the line that is being filled: from..to
   let to = 0;
@@ -285,7 +286,7 @@ function fitText(text: string, w: number, h: number, base: number, bold: boolean
   if (!paras) return fitInBox(text, w, h, base, bold);
   let rich: RichLine[] = [];
   const run = (size: number) => {
-    rich = paras.flatMap((para) => wrapRuns(para.runs, Math.max(1, w - markRoom(para) * size), (s, b) => textWidth(s, size, b ? boldWeight(bold) : bold)).map((runs, n) => ({ para, first: n === 0, runs })));
+    rich = paras.flatMap((para) => wrapRuns(para.runs, Math.max(1, w - markRoom(para) * size), (s, r) => textWidth(s, size, r.bold ? boldWeight(bold) : bold, r.italic)).map((runs, n) => ({ para, first: n === 0, runs })));
     return rich.map((l) => l.runs.map((r) => r.text).join(""));
   };
   const fit = fitLines(false, h, base, FIT_MIN, run);
@@ -293,11 +294,15 @@ function fitText(text: string, w: number, h: number, base: number, bold: boolean
   return { ...fit, paras, rich };
 }
 
+type Styled = Pick<BoardItem, "style">;
+/** The size that was chosen. Plain text ignored `size` (it only became heavier), and boards made then must look the same: its size
+ *  is a setting of its own. */
+export const sizeOf = (i: Styled) => (["s", "m", "l", "xl"] as const).find((s) => s === (i.style.textSize ?? i.style.size)) ?? "m";
 /** The text's room inside an item and its starting font size, as the board's CSS draws it. */
 export function textSpec(i: Pick<BoardItem, "kind" | "w" | "h" | "style">): { w: number; h: number; base: number; bold: boolean; centre: boolean; inset: number } {
-  const size = i.style.size ?? "m";
-  const base = i.kind === "text" ? 17 : size === "s" ? 12 : size === "l" ? 22 : 15;
-  const bold = size === "l"; // the CSS sets weight 600 for size L on every kind
+  const size = sizeOf(i);
+  const base = size === "xl" ? 32 : i.kind === "text" && (size === "m" || !i.style.textSize) ? 17 : size === "s" ? 12 : size === "l" ? 22 : 15;
+  const bold = size === "l" || size === "xl"; // the CSS sets weight 600 for these on every kind
   if (i.kind === "shape") {
     const shape = i.style.shape ?? "rect";
     // an ellipse or a diamond is narrower than its box: only the rectangle inside the curve is usable
@@ -310,13 +315,24 @@ export function textSpec(i: Pick<BoardItem, "kind" | "w" | "h" | "style">): { w:
 }
 
 /** Where the text of an item was set to be; null: where its kind has it (a shape in the middle, everything else at the start). */
-export const alignOf = (i: Pick<BoardItem, "style">): "left" | "center" | "right" | null => {
-  const a = i.style.align;
-  return a === "left" || a === "center" || a === "right" ? a : null;
-};
+export const alignOf = (i: Styled) => (["left", "center", "right"] as const).find((a) => a === i.style.align) ?? null;
 /** Where its text is now. */
 export const alignNow = (i: Pick<BoardItem, "kind" | "style" | "text">) => alignOf(i) ?? defaultAlign(i);
 export const defaultAlign = (i: Pick<BoardItem, "kind" | "text">) => (i.kind === "shape" ? "center" : textDir(i.text) === "rtl" ? "right" : "left");
+/** The same from top to bottom. */
+export const defaultValign = (i: Pick<BoardItem, "kind">) => (i.kind === "shape" ? "middle" : "top");
+export const valignNow = (i: Pick<BoardItem, "kind" | "style">) => (["top", "middle", "bottom"] as const).find((a) => a === i.style.valign) ?? defaultValign(i);
+/** The font that was chosen for an item; null: the usual one. */
+export const fontOf = (i: Styled) => (isFont(i.style.font) && i.style.font !== "sans" ? i.style.font : null);
+/** The text settings of an item, for a new one that is to look like it. */
+export const textLook = ({ style: s }: Styled): BoardItem["style"] =>
+  Object.fromEntries((["size", "textSize", "font", "textColor", "align", "valign"] as const).filter((k) => s[k]).map((k) => [k, s[k]]));
+const stackOf = (i: Styled) => FONTS.find((f) => f.id === fontOf(i))?.stack;
+/** Measure and lay out with the item's own font. */
+export const inFont = <T,>(i: Styled, fn: () => T): T => {
+  const stack = stackOf(i);
+  return stack ? withFont(stack, fn) : fn();
+};
 
 const fitCache = new Map<string, Map<string, Fit>>();
 let fitCount = 0;
@@ -328,7 +344,7 @@ export function clearFitCache(): void {
 /** How the text of a sticky, shape or text item is laid out: cached by text, size and box, so panning, dragging
  *  and re-rendering a board of thousands of items never measure text again. */
 export function fitItemText(i: Pick<BoardItem, "kind" | "w" | "h" | "style" | "text">): Fit {
-  const sig = `${fontFamily()}|${i.kind}|${i.style.shape ?? ""}|${i.style.size ?? ""}|${Math.round(i.w)}|${Math.round(i.h)}`;
+  const sig = `${fontOf(i) ?? fontFamily()}|${i.kind}|${i.style.shape ?? ""}|${i.style.size ?? ""}|${i.style.textSize ?? ""}|${Math.round(i.w)}|${Math.round(i.h)}`;
   let per = fitCache.get(i.text);
   const hit = per?.get(sig);
   if (hit) return hit;
@@ -338,7 +354,7 @@ export function fitItemText(i: Pick<BoardItem, "kind" | "w" | "h" | "style" | "t
     per = undefined;
   }
   const sp = textSpec({ ...i, w: Math.round(i.w), h: Math.round(i.h) });
-  const fit = fitText(i.text, sp.w, sp.h, sp.base, sp.bold);
+  const fit = inFont(i, () => fitText(i.text, sp.w, sp.h, sp.base, sp.bold));
   if (!per) fitCache.set(i.text, (per = new Map()));
   per.set(sig, fit);
   fitCount++;
@@ -351,7 +367,7 @@ export function growToFit(i: BoardItem): { h: number } | null {
   const sp = textSpec(i);
   const now = fitItemText(i);
   if (!now.more && now.size >= sp.base) return null;
-  const need = fitText(i.text, sp.w, Number.MAX_SAFE_INTEGER, sp.base, sp.bold).height;
+  const need = inFont(i, () => fitText(i.text, sp.w, Number.MAX_SAFE_INTEGER, sp.base, sp.bold)).height;
   const k = i.kind === "shape" ? (i.style.shape === "ellipse" ? Math.SQRT1_2 : i.style.shape === "diamond" ? 0.5 : 1) : 1;
   const h = Math.min(MAX_GROWN_HEIGHT, Math.ceil((need + sp.inset * 2 + 2) / k));
   return h > i.h ? { h } : null;

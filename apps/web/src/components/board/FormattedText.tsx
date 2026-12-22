@@ -28,6 +28,8 @@ export const FormattedText = memo(function FormattedText({ paras, bold, reachabl
             <span className="b-mark" style={{ insetInlineStart: `${markIndent(p)}em` }}>
               {p.mark === "bullet" ? (
                 <i aria-hidden />
+              ) : p.mark === "number" ? (
+                <span className="b-number">{p.label}</span>
               ) : (
                 <button
                   type="button"
@@ -52,7 +54,9 @@ export const FormattedText = memo(function FormattedText({ paras, bold, reachabl
             </span>
           )}
           {p.runs.map((r, k) => {
-            const words = r.bold ? <b style={{ fontWeight: bold }}>{r.text}</b> : r.text;
+            const look = cx(r.italic && "b-f-italic", r.underline && r.strike ? "b-f-both" : r.underline ? "b-f-underline" : r.strike && "b-f-strike");
+            const plain = look ? <span className={look}>{r.text}</span> : r.text;
+            const words = r.bold ? <b style={{ fontWeight: bold }}>{plain}</b> : plain;
             if (!r.href) return <Fragment key={k}>{words}</Fragment>;
             return (
               <a key={k} data-link href={r.href} title={r.href} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer" draggable={false} tabIndex={tab} onKeyDown={ownKeys} onClick={(e) => e.detail > 0 && e.preventDefault()} onAuxClick={(e) => e.preventDefault()}>

@@ -12,7 +12,7 @@ export interface BoardItem {
   z: number;
   text: string;
   color: string | null;
-  style: { shape?: "rect" | "ellipse" | "diamond"; size?: "s" | "m" | "l"; end?: "arrow" | "none"; start?: "arrow" | "none"; route?: "straight" | "elbow" | "curved"; line?: "solid" | "dashed"; lineColor?: string; fromAt?: [number, number]; toAt?: [number, number]; vw?: number; vh?: number; stroke?: number; pinned?: boolean; group?: string; align?: "left" | "center" | "right"; votes?: number; resolved?: boolean; colWidths?: number[]; header?: boolean } & Record<string, unknown>;
+  style: { shape?: "rect" | "ellipse" | "diamond"; size?: "s" | "m" | "l" | "xl"; end?: "arrow" | "none"; start?: "arrow" | "none"; route?: "straight" | "elbow" | "curved"; line?: "solid" | "dashed"; lineColor?: string; fromAt?: [number, number]; toAt?: [number, number]; vw?: number; vh?: number; stroke?: number; pinned?: boolean; group?: string; align?: "left" | "center" | "right"; valign?: "top" | "middle" | "bottom"; font?: string; textSize?: string; textColor?: string; votes?: number; resolved?: boolean; colWidths?: number[]; header?: boolean } & Record<string, unknown>;
   ref_type: "task" | "note" | null;
   ref_id: string | null;
   from_id: string | null;
@@ -104,8 +104,9 @@ export const snap = (v: number, on: boolean, step = 10) => (on ? Math.round(v / 
 
 import { arrowLook, arrowHeads, arrowShape, isLoose, loosePoint } from "./boardArrows";
 import { markIndent, markRoom, plainWords } from "./boardFormat";
-import { alignNow, boldWeight, EXPORT_FONT, type Fit, LINE_HEIGHT, type RichLine, ellipsize, fitInBox, fitItemText, textDir, textSpec, textWidth, withFont, wrapText } from "./boardText";
-export { wrapText, withFont, fontFamily, clearFitCache, subscribeFont, fontEpoch, EXPORT_FONT, alignOf, alignNow, defaultAlign, boldWeight, growToFit, fitItemText, fitInBox, LINE_HEIGHT, FIT_MIN, textDir, ellipsize, textSpec } from "./boardText";
+import { COLORS, FONTS } from "./textFormat";
+import { alignNow, boldWeight, EXPORT_FONT, fontOf, inFont, textLook, valignNow, type Fit, LINE_HEIGHT, type RichLine, ellipsize, fitInBox, fitItemText, textDir, textSpec, textWidth, withFont, wrapText } from "./boardText";
+export { wrapText, withFont, fontFamily, clearFitCache, subscribeFont, fontEpoch, EXPORT_FONT, alignOf, alignNow, defaultAlign, defaultValign, valignNow, fontOf, sizeOf, textLook, boldWeight, growToFit, fitItemText, fitInBox, LINE_HEIGHT, FIT_MIN, textDir, ellipsize, textSpec } from "./boardText";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
@@ -152,13 +153,18 @@ function tableSvg(i: BoardItem): string {
   return `<g clip-path="url(#${id})">${out.join("")}</g>`;
 }
 
-/** The words of a formatted line: bold ones heavier, links underlined, what is done struck out. */
+/** The words of a formatted line: links underlined, what is done struck out. */
 const runsSvg = (l: RichLine, bold: boolean) =>
-  l.runs.map((t) => (t.bold || t.href || l.para.done ? `<tspan${t.bold ? ` font-weight="${boldWeight(bold)}"` : ""}${l.para.done || t.href ? ` text-decoration="${l.para.done ? "line-through" : "underline"}"` : ""}>${esc(t.text)}</tspan>` : esc(t.text))).join("");
-/** The mark before a point, 1 em wide: a dot, or a box that is ticked or not. */
-function markSvg(l: RichLine, x: number, mid: number, size: number): string {
-  if (l.para.mark === "bullet") return `<circle cx="${x + size / 2}" cy="${mid}" r="${size * 0.17}" fill="#1d1d22"/>`;
-  const line = `fill="none" stroke="#1d1d22" stroke-width="${size * 0.09}"`;
+  l.runs.map((t) => {
+    const lines = [(t.href || t.underline) && "underline", (l.para.done || t.strike) && "line-through"].filter(Boolean).join(" ");
+    const attrs = `${t.bold ? ` font-weight="${boldWeight(bold)}"` : ""}${t.italic ? ' font-style="italic"' : ""}${lines ? ` text-decoration="${lines}"` : ""}`;
+    return attrs ? `<tspan${attrs}>${esc(t.text)}</tspan>` : esc(t.text);
+  }).join("");
+/** The mark before a point: a dot, its number, or a box that is ticked or not. `x` is where it starts (`rtl`: 1 em further). */
+function markSvg(l: RichLine, x: number, mid: number, size: number, ink: string): string {
+  if (l.para.mark === "bullet") return `<circle cx="${x + size / 2}" cy="${mid}" r="${size * 0.17}" fill="${ink}"/>`;
+  if (l.para.mark === "number") return `<text x="${x}" y="${mid + size * 0.35}" font-size="${size}" fill="${ink}">${esc(l.para.label!)}</text>`;
+  const line = `fill="none" stroke="${ink}" stroke-width="${size * 0.09}"`;
   return `<rect x="${x + size * 0.08}" y="${mid - size * 0.42}" width="${size * 0.84}" height="${size * 0.84}" rx="${size * 0.15}" ${line}/>${l.para.done ? `<path d="M${x + size * 0.27},${mid} l${size * 0.17},${size * 0.17} l${size * 0.3},${size * -0.34}" ${line}/>` : ""}`;
 }
 
@@ -174,7 +180,7 @@ function buildSvg(items: BoardItem[], refs: Record<string, CardRef>, title: stri
   const clips: string[] = [];
   /** Text laid out by `fit` inside `r` (clipped to the item's box): left-aligned from the top, or centred. When it does not
    *  fit even at the smallest size the last visible line ends in "…", as the board shows a "more" sign. */
-  const draw = (i: BoardItem, fit: Fit, r: Box, o: { centre?: boolean; bold?: boolean; align?: "left" | "center" | "right" }) => {
+  const draw = (i: BoardItem, fit: Fit, r: Box, o: { bold?: boolean; align?: "left" | "center" | "right"; valign?: "top" | "middle" | "bottom"; ink?: string }) => {
     const lines = fit.lines.slice(0, fit.shown);
     if (!lines.some(Boolean)) return "";
     const size = fit.size;
@@ -183,7 +189,8 @@ function buildSvg(items: BoardItem[], refs: Record<string, CardRef>, title: stri
     const id = `tc-${i.id.replace(/[^A-Za-z0-9_-]/g, "")}`;
     clips.push(`<clipPath id="${id}"><rect x="${i.x}" y="${i.y}" width="${i.w}" height="${i.h}"/></clipPath>`);
     const rtl = textDir(i.text) === "rtl";
-    const top = o.centre ? r.y + (r.h - lines.length * lh) / 2 : r.y;
+    const top = r.y + (r.h - lines.length * lh) * (o.valign === "middle" ? 0.5 : o.valign === "bottom" ? 1 : 0);
+    const ink = o.ink ?? "#1d1d22";
     const attrs = (align: string) => `${o.bold ? ' font-weight="600"' : ""}${align === "center" ? ' text-anchor="middle"' : (align === "right") !== rtl ? ' text-anchor="end"' : ""}${rtl && align !== "center" ? ' direction="rtl" unicode-bidi="plaintext"' : ""}`;
     const body = lines.map((line, n) => {
       const l = fit.rich?.[n];
@@ -193,20 +200,21 @@ function buildSvg(items: BoardItem[], refs: Record<string, CardRef>, title: stri
       const x = align === "center" ? r.x + r.w / 2 : align === "right" ? r.x + r.w - room : r.x + room;
       const mid = top + n * lh + lh / 2;
       const words = l && !(fit.more && n === lines.length - 1) ? runsSvg(l, !!o.bold) : esc(line);
-      return `${l?.first && list ? markSvg(l, rtl ? r.x + r.w - (markIndent(l.para) + 1) * size : r.x + markIndent(l.para) * size, mid, size) : ""}<text x="${x}" y="${mid + size * 0.35}" font-size="${size}" style="white-space:pre"${attrs(align)} fill="#1d1d22">${words}</text>`;
+      return `${l?.first && list ? markSvg(l, rtl ? r.x + r.w - (markIndent(l.para) + 1) * size : r.x + markIndent(l.para) * size, mid, size, ink) : ""}<text x="${x}" y="${mid + size * 0.35}" font-size="${size}" style="white-space:pre"${attrs(align)} fill="${ink}">${words}</text>`;
     }).join("");
-    return `<g clip-path="url(#${id})">${body}</g>`;
+    const font = FONTS.find((f) => f.id === fontOf(i));
+    return `<g clip-path="url(#${id})"${font ? ` font-family="${esc(font.stack)}"` : ""}>${body}</g>`;
   };
   /** A sticky, shape or text item's words, fitted the way the board draws them. */
   const fitted = (i: BoardItem) => {
     if (!i.text.trim()) return "";
     const sp = textSpec(i);
     const r = { x: i.x + (i.w - sp.w) / 2, y: i.y + (i.h - sp.h) / 2, w: sp.w, h: sp.h };
-    return draw(i, fitItemText(i), r, { centre: sp.centre, bold: sp.bold, align: alignNow(i) });
+    return inFont(i, () => draw(i, fitItemText(i), r, { bold: sp.bold, align: alignNow(i), valign: valignNow(i), ink: COLORS.find((c) => c.id === i.style.textColor)?.light }));
   };
   const cardTitle = (i: BoardItem, title: string) => {
     const box = { x: i.x + 12, y: i.y + 26, w: Math.max(10, i.w - 24), h: Math.max(10, i.h - 36) };
-    return title.trim() ? draw({ ...i, text: title }, fitInBox(title, box.w, box.h, 14, true), box, { bold: true }) : "";
+    return title.trim() ? draw({ ...i, text: title, style: {} }, fitInBox(title, box.w, box.h, 14, true), box, { bold: true }) : "";
   };
   const parts: string[] = [];
   for (const i of [...items].sort((a, b) => (a.kind === "frame" ? -1 : 0) - (b.kind === "frame" ? -1 : 0) || a.z - b.z)) {
@@ -543,7 +551,7 @@ export function addMindNode(items: BoardItem[], id: string, mode: "child" | "sib
   const y = mode === "sibling" ? node.y + 0.5 : sibs.length ? Math.max(...sibs.map((s) => s.y)) + 1 : parent.y;
   const style: BoardItem["style"] = {};
   if (node.style.shape) style.shape = node.style.shape;
-  if (node.style.size) style.size = node.style.size;
+  Object.assign(style, textLook(node));
   const child: BoardItem = { id: newId(), kind: node.kind, x: parent.x + parent.w + 80, y, w: node.w, h: node.h, z, text: "", color: node.color, style, ref_type: null, ref_id: null, from_id: null, to_id: null };
   const arrow: BoardItem = { id: newId(), kind: "connector", x: 0, y: 0, w: 0, h: 0, z: z + 1, text: "", color: null, style: { end: "arrow" }, ref_type: null, ref_id: null, from_id: parent.id, to_id: child.id };
   const next = [...items, child, arrow];

@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext } from "@playwright/test";
+import { TEXT_TOOLS } from "../src/lib/textFormat";
 
 test.use({ serviceWorkers: "block" });
 
@@ -24,7 +25,9 @@ test("B-058: formatted text is shown, ticked, edited and linked; the stored text
 
   // opened, opened for editing and closed again: nothing is written
   await item("a").locator("b").dblclick();
-  await expect(page.getByLabel("Edit text")).toHaveValue(LIST);
+  await expect(page.getByLabel("Edit text").locator(".b-f-bold")).toHaveText("soon"); // the look is shown, the marks are not
+  await expect(page.getByLabel("Edit text").locator(".b-hid").first()).toBeHidden();
+  await page.keyboard.press("End");
   await page.keyboard.press("Escape");
   await page.waitForTimeout(1200);
   expect(await load(request, b.id)).toEqual(before);
@@ -50,27 +53,141 @@ test("B-058: formatted text is shown, ticked, edited and linked; the stored text
   expect(context.pages()).toHaveLength(1);
   await page.keyboard.press("Control+z");
 
-  // while editing: bold for the chosen word, Enter goes on with the list
+  // while editing: the keys, and Enter goes on with the list
   await item("c").dblclick();
   const box = page.getByLabel("Edit text");
-  await box.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(0, 3));
+  const bar = page.getByRole("toolbar", { name: "Text format" });
+  await expect(box).toBeFocused();
+  await page.waitForTimeout(250); // just after the focus came, the editor takes a jump to the start for the browser's own reset
+  await page.keyboard.press("Control+Home");
+  await page.keyboard.press("Shift+End");
   await page.keyboard.press("Control+b");
-  await expect(box).toHaveValue("**one**\ntwo");
-  await box.press("Control+End");
-  await page.getByRole("toolbar", { name: "Text format" }).getByRole("button", { name: "Checklist" }).click();
+  await expect(box.locator(".b-f-bold").filter({ hasText: "one" })).toHaveCount(1);
+  await expect(bar.getByRole("button", { name: "Bold" })).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("Control+End");
+  await bar.getByRole("button", { name: TEXT_TOOLS.numbers.label }).click();
   await expect(box).toBeFocused();
   await page.keyboard.press("Enter");
-  await page.keyboard.type("three");
-  await expect(box).toHaveValue("**one**\n- [ ] two\n- [ ] three");
+  await page.keyboard.type("three ");
+  await page.keyboard.press("Control+i");
+  await page.keyboard.type("now");
+  await page.keyboard.press("Control+i");
+  await page.keyboard.type(" ok");
+  await page.keyboard.press("Tab");
   await page.keyboard.press("Escape");
-  await expect.poll(() => text(2)).toBe("**one**\n- [ ] two\n- [ ] three");
+  await expect.poll(() => text(2)).toBe("**one**\n1. two\n  2. three *now* ok");
+  await page.keyboard.press("Control+z"); // on the board the whole edit is one step
+  await expect.poll(() => text(2)).toBe("one\ntwo");
 
-  // whole items: alignment is a setting, not text
-  await item("c").locator("b").click();
-  await page.getByRole("toolbar", { name: "Selection" }).getByRole("button", { name: "Text left: change to centre" }).click();
-  await expect(item("c").locator(".b-text")).toHaveCSS("text-align", "center");
-  await expect.poll(async () => (await load(request, b.id))[2]!.style.align).toBe("center");
-  expect(await text(2)).toBe("**one**\n- [ ] two\n- [ ] three");
+  // a link by its key; a bad address is refused and the words stay
+  await item("c").dblclick();
+  await page.waitForTimeout(250); // just after the focus came, the editor takes a jump to the start for the browser's own reset
+  await page.keyboard.press("Control+Home");
+  await page.keyboard.press("Shift+End");
+  await page.keyboard.press("Control+k");
+  const address = page.getByLabel("Link address");
+  await expect(address).toBeFocused();
+  await address.fill("javascript:alert(1)");
+  await page.keyboard.press("Enter");
+  await expect(bar.getByRole("alert")).toBeVisible();
+  await address.fill("x.example/one");
+  await page.keyboard.press("Enter");
+  await expect(box).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect.poll(() => text(2)).toBe("[one](https://x.example/one)\ntwo");
+});
+
+test("B-058: font, size, colour and place belong to the item, show while editing, and are cleared without touching a word", async ({ page, request }) => {
+  const b = (await (await request.post("/api/boards", { data: { title: "Look" } })).json()) as { id: string };
+  const words = "Plan **soon**\n- [x] Pay";
+  await request.post(`/api/boards/${b.id}/changes`, { data: { upserts: [sticky("a", 300, words)] } });
+  await page.goto(`/#/boards/${b.id}`);
+  const item = page.locator('[data-item="a"]');
+  const style = async () => (await load(request, b.id))[0]!.style;
+  await item.click({ position: { x: 120, y: 170 } });
+  await page.getByRole("toolbar", { name: "Selection" }).getByRole("button", { name: "Text format" }).click();
+  const panel = page.getByRole("toolbar", { name: "Text format" });
+  await panel.getByRole("button", { name: "Font Mono" }).click();
+  await panel.getByRole("button", { name: "Text size large", exact: true }).click();
+  await panel.getByRole("button", { name: "Text colour red" }).click();
+  await panel.getByRole("button", { name: TEXT_TOOLS.center.label, exact: true }).click();
+  await panel.getByRole("button", { name: TEXT_TOOLS.bottom.label, exact: true }).click();
+  await expect.poll(style).toEqual({ font: "mono", size: "l", textColor: "red", align: "center", valign: "bottom" });
+  const shown = item.locator(".b-text");
+  await expect(shown).toHaveCSS("text-align", "center");
+  await expect(shown).toHaveCSS("font-family", /mono/i);
+  expect((await shown.boundingBox())!.y).toBeGreaterThan((await item.boundingBox())!.y + 60);
+  // the same while it is edited
+  await item.dblclick({ position: { x: 120, y: 20 } });
+  const box = page.getByLabel("Edit text");
+  await expect(box).toHaveCSS("font-family", /mono/i);
+  await expect(box).toHaveCSS("color", await page.evaluate(() => {
+    const e = document.body.appendChild(Object.assign(document.createElement("i"), { className: "tf-paper" }));
+    e.style.color = "var(--tf-red)";
+    return getComputedStyle(e).color;
+  }));
+  await page.keyboard.press("Escape");
+  await page.reload();
+  await item.click({ position: { x: 120, y: 20 } });
+  await page.getByRole("toolbar", { name: "Selection" }).getByRole("button", { name: "Text format" }).click();
+  await panel.getByRole("button", { name: TEXT_TOOLS.clear.label }).click();
+  await expect.poll(async () => (await load(request, b.id))[0]).toMatchObject({ text: "Plan soon\n- [x] Pay", style: {} });
+  expect(await style()).toEqual({});
+  await page.keyboard.press("Control+z");
+  await page.keyboard.press("Control+z");
+  await expect.poll(async () => (await load(request, b.id))[0]!.text).toBe(words);
+});
+
+test("typing, deleting and pasting in a formatted text never leaves half a mark or loses a word", async ({ page, request }) => {
+  const b = (await (await request.post("/api/boards", { data: { title: "Typing" } })).json()) as { id: string };
+  await request.post(`/api/boards/${b.id}/changes`, { data: { upserts: [sticky("a", 300, "x **b**\n- one\n\n  odd  spaces ")] } });
+  await page.goto(`/#/boards/${b.id}`);
+  await page.locator('[data-item="a"]').dblclick();
+  const box = page.getByLabel("Edit text");
+  await expect(box).toBeFocused();
+  await page.waitForTimeout(250); // just after the focus came, the editor takes a jump to the start for the browser's own reset
+  await page.keyboard.press("Control+Home");
+  await page.keyboard.press("End");
+  await page.keyboard.press("Backspace"); // the bold letter goes with its marks
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Home");
+  await page.keyboard.press("Backspace"); // the point becomes an ordinary line
+  await page.keyboard.press("Control+End");
+  await page.waitForTimeout(100); // a real paste comes with a key press, which brings the caret up to date
+  await page.evaluate(() => {
+    const d = new DataTransfer();
+    d.setData("text/plain", "p1\r\np2 **p**");
+    d.setData("text/html", "<h1>other</h1>");
+    document.activeElement!.dispatchEvent(new ClipboardEvent("paste", { clipboardData: d, bubbles: true, cancelable: true }));
+  });
+  await page.keyboard.press("Escape");
+  await expect.poll(async () => (await load(request, b.id))[0]!.text).toBe("x \none\n\n  odd  spaces p1\np2 **p**");
+});
+
+test("typing a bold phrase: spaces, Backspace and Enter in it, and marks nobody used are gone again", async ({ page, request }) => {
+  const b = (await (await request.post("/api/boards", { data: { title: "Phrase" } })).json()) as { id: string };
+  await request.post(`/api/boards/${b.id}/changes`, { data: { upserts: [sticky("a", 300, "a ")] } });
+  await page.goto(`/#/boards/${b.id}`);
+  await page.locator('[data-item="a"]').dblclick();
+  const box = page.getByLabel("Edit text");
+  await expect(box).toBeFocused();
+  await page.keyboard.press("Control+End");
+  await page.keyboard.press("Control+b");
+  await page.keyboard.type("big ");
+  await expect(box.locator(".b-f-bold")).toHaveText(["big "]); // still bold while the next word is on its way
+  await page.keyboard.type("trip");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("x");
+  await page.keyboard.press("Backspace");
+  await page.keyboard.type("- [ ] y");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Control+u"); // and nothing typed
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("End");
+  await page.keyboard.press("Delete"); // joins the empty point
+  await page.keyboard.type(" *z*, big");
+  await page.keyboard.press("Escape");
+  await expect.poll(async () => (await load(request, b.id))[0]!.text).toBe("a **big trip**\n- [ ] y *z*, big");
 });
 
 test("on a phone the zoom bar does not cover the board tools", async ({ page, request }) => {

@@ -1,20 +1,23 @@
+import { useLayoutEffect, useRef, useState } from "react";
 import { AlignCenterHorizontal, ArrowUpRight, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalSpaceAround, AlignStartHorizontal, AlignStartVertical, AlignVerticalSpaceAround, BringToFront, Circle, Copy, Diamond, LayoutGrid, MessageSquare, Minus, Network, Pin, PinOff, Plus, SendToBack, Square, Trash2 } from "lucide-react";
 import { align, bounds, distribute, hasFormat, isBox, isKanbanColumn, isPinned, PALETTE, tidy } from "../../lib/board";
 import { arrowShape } from "../../lib/boardArrows";
 import { withArrowsBetween } from "../../lib/boardCopy";
+import { MORE_LABEL } from "../../lib/textFormat";
 import { cx } from "../../lib/util";
 import { GrowToFit } from "../boardFit";
 import { ArrowControls } from "./ArrowControls";
 import { TurnIntoButton } from "./outcome/TurnInto";
-import { FormatControls, formatEditor, formatItems } from "./FormatControls";
+import { EditingTools, FormatPanel, leftBar, MoreText } from "./FormatControls";
 import { GroupButtons } from "./GroupControls";
+import { activeEditor, useEditorOpen } from "./activeEditor";
 import { useFollowView } from "./useLiveView";
 import type { LoadedBoard } from "./types";
 
 /** The toolbar above the selection. */
 export function SelectionToolbar({ board }: { board: LoadedBoard }) {
   const {
-    items, sel, editing, drag, voting, liveView, vp, update, removeSelection, addComment, arrange, connectSelected, groupSelected, ungroupSelected, mindLayout, addColumn, topZ, tableOp, toggleHeader, duplicate, stage,
+    items, sel, editing, drag, voting, liveView, vp, update, removeSelection, addComment, arrange, connectSelected, groupSelected, ungroupSelected, mindLayout, addColumn, topZ, tableOp, toggleHeader, duplicate,
   } = board;
   const links = items.filter((i) => i.kind === "connector");
   const selected = items.filter((i) => sel.has(i.id));
@@ -26,13 +29,32 @@ export function SelectionToolbar({ board }: { board: LoadedBoard }) {
   const at = (v: typeof vp) => ({ left: selBox ? Math.max(8, selBox.x * v.zoom + v.x) : 0, top: selBox ? Math.max(8, selBox.y * v.zoom + v.y - 52) : 0 });
   const edited = editing ? byId.get(editing) : undefined;
   const text = edited && hasFormat(edited) ? edited : null;
-  /** Above the text that is being edited, or below it when there is no room. */
-  const atText = (v: typeof vp) => {
-    const top = text ? text.y * v.zoom + v.y - 52 : 0;
-    return { left: text ? Math.max(8, text.x * v.zoom + v.x) : 0, top: text && top < 8 ? Math.max(8, (text.y + text.h) * v.zoom + v.y + 26) : top };
+  /** How big the format buttons are, open or closed; measured after each render. */
+  const measured = useRef({ text: { w: 0, h: 44 }, panel: { w: 0, h: 200 } });
+  /** Above a box of the board, or below it when there is no room, and always all of it on the canvas. */
+  const beside = (v: typeof vp, box: { x: number; y: number; h?: number } | null, { w, h }: { w: number; h: number }, gap: number) => {
+    if (!box) return { left: 0, top: 0 };
+    const { screen } = liveView;
+    const above = box.y * v.zoom + v.y - gap - h;
+    const below = (box.y + (box.h ?? 0)) * v.zoom + v.y + 26;
+    return { left: Math.max(8, Math.min(box.x * v.zoom + v.x, screen.w - w - 12)), top: above >= 8 ? above : Math.max(8, Math.min(below, screen.h - h - 8)) };
   };
+  const atText = (v: typeof vp) => beside(v, text, measured.current.text, 8);
+  useEditorOpen(); // its buttons come with it: measure again
+  const [more, setMore] = useState(false);
   const textBar = useFollowView<HTMLDivElement>(liveView, atText);
   const bar = useFollowView<HTMLDivElement>(liveView, at);
+  /** The opened format buttons: above the toolbar, or below it when there is no room. */
+  const atPanel = (v: typeof vp) => beside(v, selBox, measured.current.panel, 58);
+  const panel = useFollowView<HTMLDivElement>(liveView, atPanel);
+  useLayoutEffect(() => {
+    for (const [el, k, place] of [[textBar.current, "text", atText], [panel.current, "panel", atPanel]] as const) {
+      if (!el) continue;
+      measured.current[k] = { w: el.offsetWidth, h: el.offsetHeight };
+      const p = place(liveView.current);
+      Object.assign(el.style, { left: `${p.left}px`, top: `${p.top}px` });
+    }
+  });
   return (
     <>
       {text && (
@@ -40,19 +62,25 @@ export function SelectionToolbar({ board }: { board: LoadedBoard }) {
           ref={textBar}
           className="b-toolbar b-text-bar"
           role="toolbar"
-          aria-label="Text format"
+          aria-label={MORE_LABEL}
           style={atText(vp)}
           onPointerDown={(e) => e.stopPropagation()}
           onMouseDown={(e) => e.preventDefault()} // the text box keeps the focus
+          onBlur={leftBar}
+          onKeyDown={(e) => {
+            e.stopPropagation(); // the board's own keys are not meant here
+            if (e.key === "Escape") activeEditor()?.focus();
+          }}
         >
-          <FormatControls
-            items={[text]}
-            onFormat={(op) => {
-              const el = stage.current?.querySelector<HTMLTextAreaElement>(".b-editor");
-              if (el) formatEditor(el, op);
-            }}
-            onStyle={(patch) => update([text.id], patch)}
-          />
+          <div className="b-tf-tools">
+            <EditingTools more={more} onMore={() => setMore(!more)} />
+          </div>
+          {more && <FormatPanel items={[text]} words={false} onStyle={(patch) => update([text.id], patch)} onItems={(patch) => update([text.id], patch)} />}
+        </div>
+      )}
+      {more && selBox && !drag && !editing && !voting && selected.some(hasFormat) && (
+        <div ref={panel} className="b-toolbar b-text-panel" role="toolbar" aria-label={MORE_LABEL} style={atPanel(vp)} onPointerDown={(e) => e.stopPropagation()}>
+          <FormatPanel items={selected} words onStyle={(patch) => update(sel, patch)} onItems={(patch) => update(sel, patch)} />
         </div>
       )}
       {selBox && !drag && !editing && !voting && (
@@ -79,12 +107,7 @@ export function SelectionToolbar({ board }: { board: LoadedBoard }) {
           {selected.some((i) => i.kind === "sticky" || i.kind === "text" || i.kind === "shape") && (
             <>
               <span className="b-sep" />
-              {(["s", "m", "l"] as const).map((s) => (
-                <button key={s} className="btn sm ghost" aria-label={`Text size ${s}`} onClick={() => update(sel, (i) => ({ style: { ...i.style, size: s } }))}>
-                  {s.toUpperCase()}
-                </button>
-              ))}
-              <FormatControls items={selected} onFormat={(op) => update(sel, formatItems(op, selected))} onStyle={(patch) => update(sel, patch)} />
+              <MoreText open={more} onClick={() => setMore(!more)} />
             </>
           )}
           <GrowToFit items={selected} onGrow={(g) => update(sel, (i) => (g.has(i.id) ? { h: g.get(i.id)! } : {}))} />

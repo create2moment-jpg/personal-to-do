@@ -38,7 +38,7 @@ test("B-057: a group is selected, moved, copied and deleted as one, and taken ap
   await item("a").click({ modifiers: ["Control"] });
   expect(await selected(page)).toEqual(["a"]);
   await item("a").dblclick();
-  await expect(page.getByLabel("Edit text")).toHaveValue("Note a");
+  await expect(page.getByLabel("Edit text")).toHaveText("Note a");
   await page.keyboard.press("Escape");
 
   // a copy is a group of its own

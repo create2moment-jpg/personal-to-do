@@ -28,6 +28,39 @@ def inert(text: str) -> str:
     return apart.replace("![", "!\\[")
 
 
+_LINK = re.compile(r"\[([^\[\]\n]+)\]\(((?:https?://|mailto:)[^\s()]+)\)", re.IGNORECASE)
+_URL = re.compile(r"(?:https?://|mailto:)[^\s<>\"]+", re.IGNORECASE)
+_LOOKS = [
+    re.compile(r"(?<!\*)\*\*\*(?=[^\s*])([^*\n]*[^\s*])\*\*\*(?!\*)"),
+    re.compile(r"(?<!\*)\*\*(?=\S)([^\n]*?\S)\*\*(?!\*)"),
+    re.compile(r"(?<![\w*])\*(?=[^\s*])([^*\n]*[^\s*])\*(?![\w*])"),
+    re.compile(r"~~(?=\S)([^\n]*?\S)~~"),
+    re.compile(r"<u>(?=\S)([^\n]*?\S)</u>", re.IGNORECASE),
+]
+
+
+def plain_words(text: str) -> str:
+    """The words of an item without the marks for bold, italic, underlined and struck out. Lists,
+    ticks and the addresses of links are content: they stay readable."""
+    text = _LINK.sub(lambda m: m[1] if m[1] == m[2] else f"{m[1]} ({m[2]})", text)
+    kept: list[str] = []
+
+    def keep(m: re.Match[str]) -> str:
+        # an address may hold any of these characters; marks at its end belong to the words
+        url = m[0].rstrip("*~")
+        kept.append(url)
+        return f"\0{len(kept) - 1}\0{m[0][len(url) :]}"
+
+    text = _URL.sub(keep, text.replace("\0", ""))
+    for look in _LOOKS:
+        text = look.sub(r"\1", text)
+    return re.sub(r"\0(\d+)\0", lambda m: kept[int(m[1])], text)
+
+
+#: The beginning of a point or an open box. A ticked box says something, so it is not dropped.
+START = re.compile(
+    r"^[ \t]*(?:[-*][ \t]+(?:\[ \](?:[ \t]+|$)|(?!\[[xX]\]))|\d{1,3}[.)][ \t]+|\[ \](?:[ \t]+|$))"
+)
 _POINT = re.compile(r"^[ \t]*[-*][ \t]+((?:\[[ xX]\][ \t]+)?)(.*)$")
 
 

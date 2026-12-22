@@ -1,6 +1,7 @@
 import { ListTodo, Pin, StickyNote } from "lucide-react";
 import { type CSSProperties, useRef } from "react";
-import { type BoardItem, cardsIn, commentAnchor, commentsOf, fill, isBox, isKanbanColumn, isPinned } from "../../lib/board";
+import { alignOf, type BoardItem, cardsIn, commentAnchor, commentsOf, fill, isBox, isKanbanColumn, isPinned, valignNow, fontOf, sizeOf, defaultValign, hasFormat } from "../../lib/board";
+import { isColor } from "../../lib/textFormat";
 import { arrowLook, arrowHeads, arrowShape, moveEnd, newArrow } from "../../lib/boardArrows";
 import { tick } from "../../lib/boardFormat";
 import { focusable, itemLabel, stopLabel } from "../../lib/boardKeys";
@@ -21,6 +22,19 @@ import type { LoadedBoard } from "./types";
 function GapHint({ x1, y1, x2, y2, tick: t }: { x1: number; y1: number; x2: number; y2: number; tick: number }) {
   const flat = y1 === y2;
   return <path className="b-gap" d={`M${x1},${y1} L${x2},${y2} ${[[x1, y1], [x2, y2]].map(([x, y]) => (flat ? `M${x},${y! - t} v${2 * t}` : `M${x! - t},${y} h${2 * t}`)).join(" ")}`} />;
+}
+
+/** Font, colour and place of an item's text, for reading and for editing it; nothing for what was never changed. */
+function textStyle(i: BoardItem): CSSProperties | undefined {
+  if (!hasFormat(i)) return undefined;
+  const font = fontOf(i);
+  const v = valignNow(i);
+  return {
+    ...(font && { fontFamily: `var(--tf-font-${font})` }),
+    ...(isColor(i.style.textColor) && { ["--ink" as string]: `var(--tf-${i.style.textColor})` }),
+    ...(alignOf(i) && { ["--text-at" as string]: alignOf(i) }),
+    ...(v !== defaultValign(i) && { alignItems: v === "top" ? "flex-start" : v === "bottom" ? "flex-end" : "center" }),
+  };
 }
 
 /** What is on the board, drawn in board coordinates: frames, arrows, items, comment pins. */
@@ -139,8 +153,8 @@ export function BoardItems({ board }: { board: LoadedBoard }) {
             key={i.id}
             data-item={i.id}
             {...itemA11y(i)}
-            className={cx("b-item", `b-${i.kind}`, i.kind === "shape" && `shape-${i.style.shape ?? "rect"}`, `size-${i.style.size ?? "m"}`, sel.has(i.id) && "sel", r?.missing && "missing")}
-            style={{ left: i.x, top: i.y, width: i.w, height: i.h, zIndex: 2, ["--fill" as string]: fill(i.color, i.kind === "shape" ? "white" : i.kind === "table" ? "gray" : "yellow") }}
+            className={cx("b-item", `b-${i.kind}`, i.kind === "sticky" && "tf-paper", i.kind === "shape" && `shape-${i.style.shape ?? "rect"}`, `size-${sizeOf(i)}`, i.kind === "text" && i.style.textSize && "sized", sel.has(i.id) && "sel", r?.missing && "missing")}
+            style={{ left: i.x, top: i.y, width: i.w, height: i.h, zIndex: 2, ["--fill" as string]: fill(i.color, i.kind === "shape" ? "white" : i.kind === "table" ? "gray" : "yellow"), ...textStyle(i) }}
           >
             {i.kind === "drawing" ? (
               <svg className="b-draw" viewBox={`0 0 ${i.style.vw || i.w} ${i.style.vh || i.h}`} preserveAspectRatio="none" aria-hidden>
