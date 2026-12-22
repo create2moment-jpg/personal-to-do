@@ -2,6 +2,7 @@ import { ListTodo, Pin, StickyNote } from "lucide-react";
 import { type CSSProperties, useRef } from "react";
 import { type BoardItem, cardsIn, commentAnchor, commentsOf, fill, isBox, isKanbanColumn, isPinned } from "../../lib/board";
 import { arrowLook, arrowHeads, arrowShape, moveEnd, newArrow } from "../../lib/boardArrows";
+import { tick } from "../../lib/boardFormat";
 import { focusable, itemLabel, stopLabel } from "../../lib/boardKeys";
 import { cx } from "../../lib/util";
 import { CommentPin, VoteBadge } from "../boardComments";
@@ -25,8 +26,10 @@ function GapHint({ x1, y1, x2, y2, tick: t }: { x1: number; y1: number; x2: numb
 /** What is on the board, drawn in board coordinates: frames, arrows, items, comment pins. */
 export function BoardItems({ board }: { board: LoadedBoard }) {
   const {
-    items, refs, sel, selRef, setSel, editing, voting, cell, cellDraft, editDraft, drag, penColor, openComment, setOpenComment, guides, liveView, vp, commitText, endCell,
+    items, refs, sel, selRef, setSel, editing, voting, cell, cellDraft, editDraft, drag, penColor, openComment, setOpenComment, guides, liveView, vp, commitText, endCell, tool, presenting, update,
   } = board;
+  /** A box in a text is ticked: only while the board is being edited with the arrow tool. */
+  const onTick = tool === "select" && !voting && presenting === null ? (id: string, at: number) => update([id], (i) => ({ text: tick(i.text, at) })) : undefined;
   const byId = new Map(items.map((i) => [i.id, i]));
   const frames = items.filter((i) => i.kind === "frame").sort((a, b) => a.z - b.z);
   const boxes = items.filter((i) => i.kind !== "frame" && isBox(i)).sort((a, b) => a.z - b.z);
@@ -158,7 +161,7 @@ export function BoardItems({ board }: { board: LoadedBoard }) {
             ) : editing === i.id ? (
               <Editor item={i} onDone={(t) => commitText(i.id, t)} onDraft={(t) => (editDraft.current = { id: i.id, text: t })} />
             ) : (
-              <FittedText item={i} />
+              <FittedText item={i} selected={sel.has(i.id)} onTick={onTick} />
             )}
             {isPinned(i) && <Pin size={12} className="b-pin" aria-label="Pinned" />}
             <VoteBadge item={i} />

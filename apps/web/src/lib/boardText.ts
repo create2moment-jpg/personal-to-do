@@ -1,6 +1,7 @@
 /** Text on the board: measuring, wrapping and fitting words into a box. One set of pure functions used by the canvas and by every
  *  export (SVG, PNG, PDF, note previews), so they agree. */
 import type { BoardItem } from "./board";
+import { markRoom, type Para, parseFormat, type Run } from "./boardFormat";
 
 /** The fonts an exported SVG (and so a PNG, a PDF or a note preview) is drawn and measured with. An exported image cannot use the
  *  page's web fonts, so it uses only fonts every system has; the same stack is used to measure, so lines never run past the box. */
@@ -34,7 +35,7 @@ export function withFont<T>(family: string, fn: () => T): T {
 
 let measureCtx: CanvasRenderingContext2D | null | undefined;
 /** Width of a text in px at a font size (canvas when the browser has one, else an average glyph width). */
-export function textWidth(s: string, size: number, bold = false): number {
+export function textWidth(s: string, size: number, bold: boolean | number = false): number {
   if (measureCtx === undefined) {
     try {
       measureCtx = typeof document === "undefined" ? null : document.createElement("canvas").getContext("2d");
@@ -43,7 +44,7 @@ export function textWidth(s: string, size: number, bold = false): number {
     }
   }
   if (measureCtx) {
-    measureCtx.font = `${bold ? "600 " : ""}${size}px ${fontFamily()}`;
+    measureCtx.font = `${bold ? `${bold === true ? 600 : bold} ` : ""}${size}px ${fontFamily()}`;
     const w = measureCtx.measureText(s).width;
     if (w > 0) return w;
   }
@@ -184,13 +185,26 @@ export interface Fit {
   more: boolean;
   /** Height of all lines at that size. */
   height: number;
+  /** Formatted text: its paragraphs, and for every line the paragraph it is in and its runs. */
+  paras?: Para[];
+  rich?: RichLine[];
 }
+export interface RichLine {
+  para: Para;
+  first: boolean;
+  runs: Run[];
+}
+/** How heavy bold words are: in a text that is bold already they are heavier still. */
+export const boldWeight = (bold: boolean) => (bold ? 800 : 700);
 
 /** Shrink the font from `base` toward `min` until the wrapped text fits in w x h; if it never does, report `more`.
  *  Pure: depends only on its arguments (and the glyph widths of the measuring function). */
 export function fitInBox(text: string, w: number, h: number, base: number, bold = false, min = FIT_MIN, measureAt: (size: number, bold: boolean) => (s: string) => number = (size, b) => (s) => textWidth(s, size, b)): Fit {
   const room = Math.max(1, w);
-  const run = (size: number): string[] => wrapText(text, room, size, Number.MAX_SAFE_INTEGER, measureAt(size, bold));
+  return fitLines(!text.trim(), h, base, min, (size) => wrapText(text, room, size, Number.MAX_SAFE_INTEGER, measureAt(size, bold)));
+}
+
+function fitLines(empty: boolean, h: number, base: number, min: number, run: (size: number) => string[]): Fit {
   const make = (size: number, lines: string[]): Fit => {
     const lh = size * LINE_HEIGHT;
     const cap = Math.max(1, Math.floor((h + 0.5) / lh));
@@ -198,7 +212,7 @@ export function fitInBox(text: string, w: number, h: number, base: number, bold 
     return { size, lines, shown: more ? cap : lines.length, more, height: lines.length * lh };
   };
   const fits = (l: string[], size: number) => l.length * size * LINE_HEIGHT <= h + 0.5;
-  if (!text.trim()) return make(base, []);
+  if (empty) return make(base, []);
   base = Math.max(base, min);
   const top = run(base);
   if (fits(top, base)) return make(base, top);
@@ -219,6 +233,66 @@ export function fitInBox(text: string, w: number, h: number, base: number, bold 
   return make(lo, best);
 }
 
+/** Wrap one paragraph of runs into lines no wider than `room`, each word measured in its own weight. */
+export function wrapRuns(runs: Run[], room: number, width: (s: string, bold: boolean) => number): Run[][] {
+  const text = runs.map((r) => r.text).join("");
+  /** The part of the runs from a to b. */
+  const cut = (a: number, b: number): Run[] => {
+    let at = 0;
+    return runs.flatMap((r) => {
+      const [s, e] = [Math.max(a, at) - at, Math.min(b, at + r.text.length) - at];
+      at += r.text.length;
+      return e > s ? [{ ...r, text: r.text.slice(s, e) }] : [];
+    });
+  };
+  const measure = (a: number, b: number) => cut(a, b).reduce((n, r) => n + width(r.text, !!r.bold), 0);
+  const out: Run[][] = [];
+  let from = 0; // the line that is being filled: from..to
+  let to = 0;
+  let used = 0;
+  for (const m of text.matchAll(/(\s*)(\S+)/g)) {
+    let word = m.index + m[1]!.length;
+    const end = word + m[2]!.length;
+    const gap = measure(to, word);
+    let w = measure(word, end);
+    if (used + gap + w > room && text.slice(from, to).trim()) {
+      out.push(cut(from, to));
+      from = word;
+      used = 0;
+    } else used += gap;
+    while (w > room) {
+      // a word wider than the box: break it between characters
+      const g = graphemes(text.slice(word, Math.min(end, word + Math.ceil(room / 1.5) + 1)));
+      if (g.length < 2) break;
+      const n = g.slice(0, longestFit(g, room, (s) => measure(word, word + s.length))).join("").length;
+      if (text.slice(from, word).trim()) out.push(cut(from, word));
+      out.push(cut(word, word + n));
+      word += n;
+      from = word;
+      used = 0;
+      w = measure(word, end);
+    }
+    used += w;
+    to = end;
+  }
+  if (from < text.length || !out.length) out.push(cut(from, to));
+  return out;
+}
+
+/** `fitInBox` for an item's text, which may be formatted. */
+function fitText(text: string, w: number, h: number, base: number, bold: boolean): Fit {
+  const paras = parseFormat(text);
+  if (!paras) return fitInBox(text, w, h, base, bold);
+  let rich: RichLine[] = [];
+  const run = (size: number) => {
+    rich = paras.flatMap((para) => wrapRuns(para.runs, Math.max(1, w - markRoom(para) * size), (s, b) => textWidth(s, size, b ? boldWeight(bold) : bold)).map((runs, n) => ({ para, first: n === 0, runs })));
+    return rich.map((l) => l.runs.map((r) => r.text).join(""));
+  };
+  const fit = fitLines(false, h, base, FIT_MIN, run);
+  run(fit.size); // the last size tried is not always the one that was chosen
+  return { ...fit, paras, rich };
+}
+
 /** The text's room inside an item and its starting font size, as the board's CSS draws it. */
 export function textSpec(i: Pick<BoardItem, "kind" | "w" | "h" | "style">): { w: number; h: number; base: number; bold: boolean; centre: boolean; inset: number } {
   const size = i.style.size ?? "m";
@@ -234,6 +308,15 @@ export function textSpec(i: Pick<BoardItem, "kind" | "w" | "h" | "style">): { w:
   const inset = i.kind === "sticky" ? 12 : 0;
   return { w: Math.max(10, i.w - inset * 2), h: Math.max(10, i.h - inset * 2), base, bold, centre: false, inset };
 }
+
+/** Where the text of an item was set to be; null: where its kind has it (a shape in the middle, everything else at the start). */
+export const alignOf = (i: Pick<BoardItem, "style">): "left" | "center" | "right" | null => {
+  const a = i.style.align;
+  return a === "left" || a === "center" || a === "right" ? a : null;
+};
+/** Where its text is now. */
+export const alignNow = (i: Pick<BoardItem, "kind" | "style" | "text">) => alignOf(i) ?? defaultAlign(i);
+export const defaultAlign = (i: Pick<BoardItem, "kind" | "text">) => (i.kind === "shape" ? "center" : textDir(i.text) === "rtl" ? "right" : "left");
 
 const fitCache = new Map<string, Map<string, Fit>>();
 let fitCount = 0;
@@ -255,7 +338,7 @@ export function fitItemText(i: Pick<BoardItem, "kind" | "w" | "h" | "style" | "t
     per = undefined;
   }
   const sp = textSpec({ ...i, w: Math.round(i.w), h: Math.round(i.h) });
-  const fit = fitInBox(i.text, sp.w, sp.h, sp.base, sp.bold);
+  const fit = fitText(i.text, sp.w, sp.h, sp.base, sp.bold);
   if (!per) fitCache.set(i.text, (per = new Map()));
   per.set(sig, fit);
   fitCount++;
@@ -268,7 +351,7 @@ export function growToFit(i: BoardItem): { h: number } | null {
   const sp = textSpec(i);
   const now = fitItemText(i);
   if (!now.more && now.size >= sp.base) return null;
-  const need = fitInBox(i.text, sp.w, Number.MAX_SAFE_INTEGER, sp.base, sp.bold).height;
+  const need = fitText(i.text, sp.w, Number.MAX_SAFE_INTEGER, sp.base, sp.bold).height;
   const k = i.kind === "shape" ? (i.style.shape === "ellipse" ? Math.SQRT1_2 : i.style.shape === "diamond" ? 0.5 : 1) : 1;
   const h = Math.min(MAX_GROWN_HEIGHT, Math.ceil((need + sp.inset * 2 + 2) / k));
   return h > i.h ? { h } : null;

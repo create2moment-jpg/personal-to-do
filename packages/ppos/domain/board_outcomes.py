@@ -28,14 +28,28 @@ def inert(text: str) -> str:
     return apart.replace("![", "!\\[")
 
 
+_POINT = re.compile(r"^[ \t]*[-*][ \t]+((?:\[[ xX]\][ \t]+)?)(.*)$")
+
+
 def _bullet(text: str, depth: int) -> list[str]:
+    """The words of an item as a point; bullets and checkboxes in it stay what they are, one level
+    below its first line (or on its level when the item is nothing but a list)."""
+    lines = [ln for ln in text.split("\n") if ln.strip()] or ["(empty)"]
     pad = "  " * depth
-    lines = [plain_line(ln) for ln in text.split("\n") if ln.strip()] or ["(empty)"]
-    # "  " at the end of a line keeps the line break of the sticky
-    return [
-        ("- " if n == 0 else "  ").join((pad, ln)) + ("  " if n < len(lines) - 1 else "")
-        for n, ln in enumerate(lines)
-    ]
+    below = "" if _POINT.match(lines[0]) else "  "
+    out: list[str] = []
+    in_point = False  # the line before belongs to the item's own words, which may go on
+    for ln in lines:
+        if mark := _POINT.match(ln):
+            out.append(f"{pad}{below}- {mark[1]}{plain_line(mark[2]) or '(empty)'}")
+            in_point = False
+        elif in_point:
+            out[-1] += "  "  # keeps the line break of the sticky
+            out.append(f"{pad}  {plain_line(ln)}")
+        else:
+            out.append(f"{pad}{below if out else ''}- {plain_line(ln)}")
+            in_point = True
+    return out
 
 
 def _md_table(text: str) -> list[str]:

@@ -6,6 +6,18 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: formatted text on boards (B-058)
+
+- Stickies, shapes and text items show **bold** words, bullets, boxes to tick and links. The text itself stays plain and readable:
+  `**bold**`, `- a point`, `- [ ] to do`, a web address or `[words](https://…)`. Opening a board changes nothing in it; text on older
+  boards that is written this way is now shown formatted.
+- **Buttons** for bold, bullets, checklist and alignment (left, centre, right) in the toolbar, for whole items or, while editing, for what
+  is selected (**Ctrl/Cmd+B**). Enter goes on with a list. A tick changes one character and can be undone.
+- **Links** open on a click in a new tab, only `http`, `https` and `mailto`; dragging by a link moves the item. Double-click beside a
+  link, or Enter, edits the text.
+- Exports and note pictures show the same. A note made from a board keeps the bullets and boxes; labels and titles leave the marks out.
+- On a phone the zoom bar stands above the board tools and no longer covers them.
+
 ### Added: groups on boards (B-057)
 
 - **Ctrl/Cmd+G** (or Group in the toolbar) puts the selected items into a group: a click selects all of it, and it is moved, copied and

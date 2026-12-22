@@ -1,11 +1,12 @@
 import { AlignCenterHorizontal, ArrowUpRight, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalSpaceAround, AlignStartHorizontal, AlignStartVertical, AlignVerticalSpaceAround, BringToFront, Circle, Copy, Diamond, LayoutGrid, MessageSquare, Minus, Network, Pin, PinOff, Plus, SendToBack, Square, Trash2 } from "lucide-react";
-import { align, bounds, distribute, isBox, isKanbanColumn, isPinned, PALETTE, tidy } from "../../lib/board";
+import { align, bounds, distribute, hasFormat, isBox, isKanbanColumn, isPinned, PALETTE, tidy } from "../../lib/board";
 import { arrowShape } from "../../lib/boardArrows";
 import { withArrowsBetween } from "../../lib/boardCopy";
 import { cx } from "../../lib/util";
 import { GrowToFit } from "../boardFit";
 import { ArrowControls } from "./ArrowControls";
 import { TurnIntoButton } from "./outcome/TurnInto";
+import { FormatControls, formatEditor, formatItems } from "./FormatControls";
 import { GroupButtons } from "./GroupControls";
 import { useFollowView } from "./useLiveView";
 import type { LoadedBoard } from "./types";
@@ -13,7 +14,7 @@ import type { LoadedBoard } from "./types";
 /** The toolbar above the selection. */
 export function SelectionToolbar({ board }: { board: LoadedBoard }) {
   const {
-    items, sel, editing, drag, voting, liveView, vp, update, removeSelection, addComment, arrange, connectSelected, groupSelected, ungroupSelected, mindLayout, addColumn, topZ, tableOp, toggleHeader, duplicate,
+    items, sel, editing, drag, voting, liveView, vp, update, removeSelection, addComment, arrange, connectSelected, groupSelected, ungroupSelected, mindLayout, addColumn, topZ, tableOp, toggleHeader, duplicate, stage,
   } = board;
   const links = items.filter((i) => i.kind === "connector");
   const selected = items.filter((i) => sel.has(i.id));
@@ -23,9 +24,37 @@ export function SelectionToolbar({ board }: { board: LoadedBoard }) {
   const selBox = arrows.length ? (ends.length ? { x: Math.min(...ends.map((p) => p.x)), y: Math.min(...ends.map((p) => p.y)) } : null) : bounds(selected);
   const one = selected.length === 1 ? selected[0]! : null;
   const at = (v: typeof vp) => ({ left: selBox ? Math.max(8, selBox.x * v.zoom + v.x) : 0, top: selBox ? Math.max(8, selBox.y * v.zoom + v.y - 52) : 0 });
+  const edited = editing ? byId.get(editing) : undefined;
+  const text = edited && hasFormat(edited) ? edited : null;
+  /** Above the text that is being edited, or below it when there is no room. */
+  const atText = (v: typeof vp) => {
+    const top = text ? text.y * v.zoom + v.y - 52 : 0;
+    return { left: text ? Math.max(8, text.x * v.zoom + v.x) : 0, top: text && top < 8 ? Math.max(8, (text.y + text.h) * v.zoom + v.y + 26) : top };
+  };
+  const textBar = useFollowView<HTMLDivElement>(liveView, atText);
   const bar = useFollowView<HTMLDivElement>(liveView, at);
   return (
     <>
+      {text && (
+        <div
+          ref={textBar}
+          className="b-toolbar b-text-bar"
+          role="toolbar"
+          aria-label="Text format"
+          style={atText(vp)}
+          onPointerDown={(e) => e.stopPropagation()}
+          onMouseDown={(e) => e.preventDefault()} // the text box keeps the focus
+        >
+          <FormatControls
+            items={[text]}
+            onFormat={(op) => {
+              const el = stage.current?.querySelector<HTMLTextAreaElement>(".b-editor");
+              if (el) formatEditor(el, op);
+            }}
+            onStyle={(patch) => update([text.id], patch)}
+          />
+        </div>
+      )}
       {selBox && !drag && !editing && !voting && (
         <div ref={bar} className="b-toolbar" role="toolbar" aria-label="Selection" style={at(vp)} onPointerDown={(e) => e.stopPropagation()}>
           <TurnIntoButton board={board} />
@@ -55,6 +84,7 @@ export function SelectionToolbar({ board }: { board: LoadedBoard }) {
                   {s.toUpperCase()}
                 </button>
               ))}
+              <FormatControls items={selected} onFormat={(op) => update(sel, formatItems(op, selected))} onStyle={(patch) => update(sel, patch)} />
             </>
           )}
           <GrowToFit items={selected} onGrow={(g) => update(sel, (i) => (g.has(i.id) ? { h: g.get(i.id)! } : {}))} />

@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { type BoardItem, MAX_TEXT } from "../../lib/board";
+import { alignOf, type BoardItem, MAX_TEXT } from "../../lib/board";
 import { cx } from "../../lib/util";
+import { enterInList, formatEditor } from "./FormatControls";
 
 /** In-place text editing: Enter for a new line (single-line: Enter saves), Esc or click away saves. */
 export function Editor({ item, onDone, onDraft, single }: { item: BoardItem; onDone: (text: string) => void; onDraft?: (text: string) => void; single?: boolean }) {
@@ -11,6 +12,7 @@ export function Editor({ item, onDone, onDraft, single }: { item: BoardItem; onD
       className={cx("b-editor", single && "single")}
       autoFocus
       value={v}
+      style={single ? undefined : { textAlign: alignOf(item) ?? undefined }}
       aria-label="Edit text"
       onChange={(e) => {
         setV(e.target.value);
@@ -21,7 +23,12 @@ export function Editor({ item, onDone, onDraft, single }: { item: BoardItem; onD
       onBlur={() => onDone(v)}
       onKeyDown={(e) => {
         e.stopPropagation();
-        if (e.key === "Escape" || (e.key === "Enter" && (single || e.metaKey || e.ctrlKey))) {
+        if (!single && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "b") {
+          e.preventDefault();
+          formatEditor(e.currentTarget, "bold");
+        } else if (!single && e.key === "Enter" && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.nativeEvent.isComposing) {
+          if (enterInList(e.currentTarget)) e.preventDefault();
+        } else if (e.key === "Escape" || (e.key === "Enter" && (single || e.metaKey || e.ctrlKey))) {
           e.preventDefault();
           (e.target as HTMLTextAreaElement).blur();
         }

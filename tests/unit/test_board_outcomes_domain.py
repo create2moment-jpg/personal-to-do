@@ -97,3 +97,13 @@ def test_mindmap_never_overlaps() -> None:
             if a is not b:
                 apart = a.x + a.w <= b.x or b.x + b.w <= a.x or a.y + a.h <= b.y or b.y + b.h <= a.y
                 assert apart, (a.point.text, b.point.text)
+
+
+def test_lists_and_bold_words_of_an_item_stay_what_they_are() -> None:
+    items = [
+        item("a", "sticky", "Trip **soon**\n- [ ] Book\n- [x] # Pay\n* Pack\nand go"),
+        item("b", "sticky", "- one\n- two", 0, 300),
+    ]
+    assert items_to_markdown(items, items, {}).text == (
+        "- Trip **soon**\n  - [ ] Book\n  - [x] \\# Pay\n  - Pack\n  - and go\n- one\n- two"
+    )
