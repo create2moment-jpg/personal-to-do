@@ -172,6 +172,7 @@ with a reason).
 | B-108 | Vault: ask before a set-aside way-back file put back by hand is used; clear the notice after a new set-up; measure the lock timer while typing with "lock after 1 minute"; sync over a real ssh server; a full walk through the screens | 2026-12-22 | idea — night review of 2026-12-22; nothing above low, the rest was not tested | — |
 | B-109 | Notes prepared again: talking points with a table or code are added as a whole when one line is new; the evidence intro stays beside the new one; say so when three objectives leave no room; "save a version" keeps the app's label | 2026-12-22 | idea — no text is lost | — |
 | B-110 | "Back up now" runs the integrity check too | 2026-12-22 | idea | — |
+| B-111 | Settings → About: "Check for updates" (asks GitHub only on a click, shows what is new) and "Update now" (saves open text, backup, update, restart, reload; on a failure the present version stays) | 2026-12-22 | planned — the owner wants it, but later: after their test | — |
 
 ## Next up (proposed order, updated 2026-12-22)
 
