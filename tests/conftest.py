@@ -137,6 +137,11 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
         items[:] = mine
 
 
+# The real tesseract starts a thread per processor, and on a busy machine they wait for each other:
+# 20 seconds for one page instead of 1.4, or a timeout.
+os.environ.setdefault("OMP_THREAD_LIMIT", "1")
+
+
 @pytest.fixture
 def clock() -> FixedClock:
     return FixedClock(NOW)
