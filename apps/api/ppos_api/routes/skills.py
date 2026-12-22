@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Literal
 
 from fastapi import APIRouter, Response, status
 from pydantic import BaseModel, ConfigDict, Field
@@ -41,7 +42,7 @@ class RatingOut(_Out):
 class EvidenceOut(_Out):
     fact: FactOut
     document_title: str
-    origin: str
+    origin: Literal["user", "suggestion"]
 
 
 class RowOut(_Out):

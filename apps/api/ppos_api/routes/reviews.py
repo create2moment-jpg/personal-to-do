@@ -20,10 +20,10 @@ Kind = Literal["month", "bimonth", "quarter", "year"]
 class ReviewOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: str
-    kind: str
+    kind: Kind
     period: str
     label: str = ""
-    status: str
+    status: Literal["draft", "final"]
     highlights: str
     challenges: str
     learnings: str
@@ -38,11 +38,11 @@ class ReviewOut(BaseModel):
 
 class DueOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
-    kind: str
+    kind: Kind
     period: str
     label: str
     review_id: str | None
-    status: str | None
+    status: Literal["draft", "final"] | None
     in_progress: bool
 
 

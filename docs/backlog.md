@@ -144,19 +144,21 @@ with a reason).
 | B-078 | Vault: one-time codes (TOTP) and import from other password managers | 2026-12-21 | idea | [plan](plans/2027-foundations.md) |
 | B-079 | Stronger password hashing for the lock and encrypted backups; existing locks upgrade at the next unlock | 2026-12-21 | planned | [plan](plans/2027-foundations.md) |
 | B-080 | Backend: reads no longer take the database write lock (every request does today, so reads queue) | 2026-12-21 | done (`uow.read()` in `infrastructure/sqlite_repos.py`: deferred BEGIN plus `query_only`; about 100 read methods converted; test `tests/integration/test_read_unit_of_work.py`; timing script `scripts/bench_api.py`) | [plan](plans/2027-foundations.md) |
-| B-081 | Backend: fix slow calls on large data (links panel of a note 862 ms with 5,000 notes; roadmap totals and breadcrumbs 100-170 ms with 20,000 tasks) | 2026-12-21 | planned | [plan](plans/2027-foundations.md) |
-| B-082 | Speed test on a large synthetic data set in CI | 2026-12-21 | planned | [plan](plans/2027-foundations.md) |
-| B-083 | Generate the web app's types from the API schema | 2026-12-21 | planned | [plan](plans/2027-foundations.md) |
+| B-081 | Backend: fix slow calls on large data (links panel of a note 862 ms with 5,000 notes; roadmap totals and breadcrumbs 100-170 ms with 20,000 tasks) | 2026-12-21 | done (`mention_candidates`, `roadmap_items`, `nested_rows` in `infrastructure/sqlite_repos.py`, `infrastructure/mention_sql.py`, migration `note_unusual_characters`; also People and the month calendar; test `test_same_results.py`) | [plan](plans/2027-foundations.md) |
+| B-082 | Speed test on a large synthetic data set in CI | 2026-12-21 | done (`tests/integration/test_speed.py` counts statements, rows and steps; data from `scripts/synthetic_data.py`; times with `scripts/bench_api.py`) | [plan](plans/2027-foundations.md) |
+| B-083 | Generate the web app's types from the API schema | 2026-12-21 | done (`scripts/web_types.py` writes `apps/web/src/lib/api.gen.ts`; `tests/api/test_web_types.py` checks that it is up to date; `lib/types.ts` takes its types from it) | [plan](plans/2027-foundations.md) |
 | B-084 | Automatic encrypted backup to a second location, with a reminder when it is overdue | 2026-12-21 | planned | [plan](plans/2027-foundations.md) |
 | B-085 | Never delete old data by itself: no 30-day purge of deleted tasks, notes or Prompt Book pages (the trash is only emptied on request) | 2026-12-21 | done (`TaskService`, `NoteService.empty_trash`, `BookService.empty_trash`, `DELETE /api/notes/trash`, `DELETE /api/book-trash`; Empty trash button in the notes and Prompt Book trash sheets) | |
 | B-086 | Layouts: a named layout is one versioned config (sidebar tabs and order, panels, widgets with place and size). Stored with the data, so it is in backups; export / import as a file. Replaces the separate sidebar, gadget and panel preferences, which are carried over as "My layout" | 2026-12-22 | done | Settings → Layouts (`lib/layoutModel.ts`, `lib/layoutStore.ts`, stored in workspace settings) |
 | B-087 | Edit layout mode on the page itself: drag widgets, resize width and height on a grid, add / hide widgets and tabs, Undo, Save / Save as new / Cancel; works by keyboard. Starts with Today and the right panel; Week keeps its own lane sizes, saved in the layout | 2026-12-22 | done | Today page: Settings → Layouts → Edit, Ctrl+K "Edit layout" (`components/WidgetGrid.tsx`, `LayoutEditBar.tsx`) |
 | B-088 | Three standard layouts (Balanced, Focus, Wide for large monitors) that cannot be broken: editing one makes a copy. Quick switch from Ctrl+K; optional layout per screen size | 2026-12-22 | done | Settings → Layouts (`lib/layoutStandard.ts`), Ctrl+K "Layout: …" |
-| B-089 | One place decides the current workspace; no workspace kept in globals; a test proves that two workspaces in one process never mix | 2026-12-22 | planned | [ADR-0007](adr/0007-one-workspace-per-person.md) |
+| B-089 | One place decides the current workspace; no workspace kept in globals; a test proves that two workspaces in one process never mix | 2026-12-22 | done (`ppos_api/workspace.py`, `deps.current_workspace`, `tests/integration/test_two_workspaces.py`); browser storage per workspace comes with B-090 | [ADR-0007](adr/0007-one-workspace-per-person.md) |
 | B-090 | Profiles on one computer (for example Private and Work), each with its own data folder, lock and backup | 2026-12-22 | idea | [ADR-0007](adr/0007-one-workspace-per-person.md) |
 | B-091 | Separate the owner's own wording and working habits from the product docs before anyone else gets access to the repository | 2026-12-22 | idea | [ADR-0007](adr/0007-one-workspace-per-person.md) |
 | B-092 | Server for several people: sign-in, HTTPS, roles, shared workspaces | 2026-12-22 | idea | [ADR-0007](adr/0007-one-workspace-per-person.md) |
 | B-093 | "Free up space" in Settings → Backup & Data: list the size of pictures no board uses any more (boards deleted for good) and remove them only when asked. Nothing is removed by time | 2026-12-22 | planned | Boards, Settings |
+| B-094 | Backend: saving a note or task searches the whole search index for its old row (about 8 ms with 25,000 items), so renaming a note that 250 others link to takes about 2 seconds. Keep the row number instead | 2026-12-22 | planned | `search_index` triggers |
+| B-095 | Answer models for the about 70 API calls that return plain dictionaries (backup, assistant, boards, people, habits, checklists), so their web types are generated too; typed request bodies in `lib/api.ts` | 2026-12-22 | planned | B-083 |
 
 ## Next up (proposed order, updated 2026-12-22)
 
@@ -165,7 +167,7 @@ Reasons, measurements and design: [plan](plans/2027-foundations.md).
 | Wave | Goal | Items |
 |---|---|---|
 | 1 (in progress) | Never lose anything | B-071, B-080, B-085, B-051, B-052 |
-| 2 | Clean, modern architecture, so everything after it is easier | B-070, B-083, B-081, B-082, B-089 |
+| 2 | Clean, modern architecture, so everything after it is easier | B-070, B-083, B-081, B-082, B-089, B-094, B-095 |
 | 3 | Vault, first version (approved), and safer backups | B-076, B-077, B-079, B-084 |
 | 4 | Notes stay organised for years | B-073, B-074, B-066, B-075 |
 | Own track (in progress) | My layout: edit mode, standard and own layouts | B-086, B-087, B-088 |
