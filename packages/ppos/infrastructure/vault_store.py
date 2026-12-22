@@ -34,6 +34,7 @@ LOCK = ".lock"
 LOCK_WAIT = 30.0  # seconds: another copy of the app may be saving
 MAX_FILE = 64 * 1024 * 1024
 _VERSION = re.compile(r"vault-(\d{6,})-(\d{8}T\d{12}Z)-([0-9a-f]{64})(\.outside)?\.age")
+_ASIDE = re.compile(r"way-back-(\d{6,})-\d{8}T\d{12}Z\.json")  # old recovery files, never read
 _TMP = re.compile(r"\.tmp-[0-9a-f]{16}")
 
 
@@ -300,6 +301,49 @@ class VaultStore:
         if problem:
             raise VaultFileError(problem)
 
+    def set_recovery_aside(self) -> str | None:
+        """Another computer turned it off: keep the file next to the versions, under a name that is
+        never read as a way back in and never used twice. Returns the name (None: no file)."""
+        problem = ""
+        with self.exclusive():
+            path = self._dir / RECOVERY
+            if self.read_recovery() is None:
+                return None
+            try:
+                now = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+                numbers = [int(p.name.split("-")[2]) for p in self._aside_files()]
+                name = f"way-back-{max(numbers, default=0) + 1:06d}-{now}.json"  # locked: no race
+                path.chmod(0o600)
+                path.rename(self._versions / name)
+                _checkpoint("recovery set aside")
+                _sync_dir(self._versions)
+                _sync_dir(self._dir)
+                return name
+            except OSError as exc:
+                problem = _explain(exc)
+        raise VaultFileError(problem)
+
+    def take_recovery_back(self, name: str) -> None:
+        """What it was set aside for did not happen."""
+        problem = ""
+        with self.exclusive():
+            path = self._versions / name
+            if not _ASIDE.fullmatch(name) or self.has_recovery() or not path.is_file():
+                return
+            try:
+                path.rename(self._dir / RECOVERY)
+                _sync_dir(self._dir)
+                _sync_dir(self._versions)
+            except OSError as exc:
+                problem = _explain(exc)
+        if problem:
+            raise VaultFileError(problem)
+
+    def _aside_files(self) -> list[Path]:
+        if not self._versions.is_dir():
+            return []
+        return [p for p in self._versions.iterdir() if _ASIDE.fullmatch(p.name)]
+
     def _carry_recovery(self, other: VaultStore, *, live: bool) -> None:
         """It belongs to the vault that stays: also when that one has none (it was turned off).
         Set aside (not ``live``) and without one: the backup's may open the backup's vault."""
@@ -353,6 +397,10 @@ class VaultStore:
             for path in self._version_files():
                 blob = self._try_read(path)
                 if blob is not None and path.name not in have:
+                    other._replace(other._versions / path.name, blob)
+            for path in self._aside_files():
+                blob = self._try_read(path)
+                if blob is not None and not (other._versions / path.name).exists():
                     other._replace(other._versions / path.name, blob)
             self._carry_recovery(other, live=mine is not None)
             if mine is not None:
