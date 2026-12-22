@@ -141,6 +141,8 @@ def _on_top(body: str, news: str, after: str) -> str:
     eol = _eol(body)
     piece = news.strip("\n").replace("\n", eol)
     if not after.strip():
+        if head and not head.endswith("\n"):  # front matter up to the very end of the note
+            head += eol
         return f"{head}{piece}{eol * 2}{rest}"
     if open_at_end(head):
         raise ValidationError("never closed")

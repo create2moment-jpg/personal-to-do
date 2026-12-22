@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone, tzinfo
 from typing import Any
 
-from ppos.application.notes import NoteService
+from ppos.application.notes import PREPARED, NoteService
 from ppos.application.ports import NoteQuery, NoteText, TaskText, UnitOfWork, UnitOfWorkFactory
 from ppos.domain.meetings import Attendance, Meeting, MeetingSeries, Person
 from ppos.domain.note_refresh import write
@@ -310,4 +310,5 @@ class PeopleService:
             body=write(fresh),
             kind=NoteKind.MEETING,
             tags=["one-on-one"],
+            reason=PREPARED,
         )

@@ -149,3 +149,40 @@ def test_objectives_typed_after_the_plan_was_made_stay(container: Container) -> 
     now = c.weeks.view(date.fromisoformat(act.params["week_start"])).plan.objectives
     assert (now[0].text, now[0].done) == ("My own", True)
     assert [o.text for o in now][1:] == act.params["objectives"][:2]
+
+
+def test_a_note_the_owner_made_or_imported_is_never_written_again(container: Container) -> None:
+    c = container
+    c.people.add("Ana Lee")
+    pid = c.people.all()[0].person.id
+    made = c.people.prep_note(pid)
+    c.notes.delete(made.id)
+    # the same title, with the owner's text from its first moment (also what an import makes)
+    mine = made.body + "\nmy own words\n"
+    own = c.notes.create(title=made.title, body=mine, kind=made.kind)
+    c.people.update(pid, "", "- Roadmap")
+    after = c.people.prep_note(pid)
+    assert after.id == own.id and all_there(mine, after.body) and "- Roadmap" in after.body
+    assert mine in {v.body for v in c.notes.versions(own.id)}
+
+
+def test_typing_never_goes_into_a_version_the_app_wrote(container: Container) -> None:
+    c = container
+    c.people.add("Ana Lee")
+    pid = c.people.all()[0].person.id
+    c.people.prep_note(pid)
+    for point in ("- Roadmap", "- Roadmap\n- Budget"):
+        c.people.update(pid, "", point)
+        note = c.people.prep_note(pid)  # each time the first save after it, in the same moment
+        typed = note.body + f"\nmine {len(point)}\n"
+        c.notes.update(note.id, {"body": typed})
+        texts = {v.body: v.reason for v in c.notes.versions(note.id)}
+        assert note.body in texts and texts[typed] == "autosave"
+    c.people.update(pid, "", "- Roadmap\n- Budget\n- May")
+    body = c.people.prep_note(pid).body
+    assert "mine 9" in body and "mine 18" in body and "- May" in body
+
+
+def test_front_matter_up_to_the_very_end_of_a_note_stays() -> None:
+    body = "---\ntags: a\n---"
+    assert add_news(body, MORE, []).startswith(body + "\n")

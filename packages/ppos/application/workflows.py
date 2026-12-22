@@ -18,7 +18,7 @@ from datetime import date, datetime, timedelta
 from typing import Any
 
 from ppos.application.career import CareerService
-from ppos.application.notes import NoteService
+from ppos.application.notes import PREPARED, NoteService
 from ppos.application.planning import WeekService
 from ppos.application.ports import NoteQuery, TaskQuery, UnitOfWorkFactory
 from ppos.application.reviews import ReviewService
@@ -281,7 +281,7 @@ class WorkflowService:
             if existing is not None:  # same level, same day: add what is new, not another note
                 self._notes.bring_up_to_date(existing, pack, ["- No evidence yet."])
             else:
-                self._notes.create(title=title, body=write(pack))
+                self._notes.create(title=title, body=write(pack), reason=PREPARED)
 
     # ------------------------------------------------------- 1. plan my week
     def _plan_week(self, params: dict[str, Any]) -> WorkflowRun:

@@ -46,8 +46,10 @@ class NoteFiles(Protocol):
     def read(self, rel: str) -> bytes: ...
 
 
-REFRESHED, ADDED = "prepared again", "news added"
-_BY_THE_APP = {"created", REFRESHED, ADDED}
+# labels of versions whose text the app wrote; what is typed next never goes into one of them
+PREPARED, REFRESHED, ADDED = "prepared", "prepared again", "news added"
+_WHOLLY_THE_APPS = {PREPARED, REFRESHED}  # "created" is also the label of the owner's own notes
+_KEPT_AS_WRITTEN = {"created", PREPARED, REFRESHED, ADDED}
 
 
 class NoteService:
@@ -184,14 +186,21 @@ class NoteService:
             return [{"tag": t, "count": n} for t, n in uow.notes.tag_counts()]
 
     def create(
-        self, title: str = "", body: str = "", *, locked: bool = False, **fields: Any
+        self,
+        title: str = "",
+        body: str = "",
+        *,
+        locked: bool = False,
+        reason: str = "created",
+        **fields: Any,
     ) -> Note:
         """``locked``: the note is encrypted from the start (a copy of a locked note), so its text
-        never reaches the database, history, search index or link index unsealed."""
+        never reaches the database, history, search index or link index unsealed. ``reason``:
+        ``PREPARED`` for a text the app wrote and may write again."""
         if locked:
             self._lock_service().key()  # must be set up and open, before anything is written
         with self._uow() as uow:
-            note = self.create_in(uow, title, body, locked=locked, **fields)
+            note = self.create_in(uow, title, body, locked=locked, reason=reason, **fields)
             uow.commit()
             return note
 
@@ -204,6 +213,7 @@ class NoteService:
         note_id: str | None = None,
         private: bool = False,
         locked: bool = False,
+        reason: str = "created",
         **fields: Any,
     ) -> Note:
         """``create`` as one step of a larger transaction: the caller commits. ``private``: the
@@ -230,11 +240,11 @@ class NoteService:
         )
         if locked:
             uow.notes.add(replace(note, body=""))  # the row never holds the plain text
-            self._save_locked(uow, note, now, "created")
+            self._save_locked(uow, note, now, reason)
             note.locked = True
         else:
             uow.notes.add(note)
-            uow.notes.add_version(_snapshot(note, now, "created"))
+            uow.notes.add_version(_snapshot(note, now, reason))
             _index_links(uow, note)
         details = {} if private else {"title": note.title}
         uow.audit.record("note", note.id, "create", details=details)
@@ -338,11 +348,11 @@ class NoteService:
                 return note
             starts_new = force_snapshot or note.needs_snapshot(now, self._interval)
             if content_changed and not starts_new and not note.locked:
-                # the text a note was created with is a version of its own: an edit within the
-                # editing window must not overwrite it
+                # the text a note was created with, or that the app wrote, is a version of its own:
+                # an edit within the editing window must not overwrite it
                 held = uow.notes.get_version(note.id, note.version)
                 starts_new = (
-                    held is not None and held.reason == "created" and bool(held.body.strip())
+                    held is not None and held.reason in _KEPT_AS_WRITTEN and bool(held.body.strip())
                 )
             if content_changed and starts_new:
                 note.version += 1
@@ -397,8 +407,8 @@ class NoteService:
             note = self.get(note.id)
             if note.sealed:
                 raise LockedError(f"the note “{note.title}” is locked: unlock it first")
-            held = [v for v in self.versions(note.id) if v.reason in _BY_THE_APP]
-            untouched = any(v.body == note.body for v in held if v.reason != ADDED)
+            held = [v for v in self.versions(note.id) if v.reason in _KEPT_AS_WRITTEN]
+            untouched = any(v.body == note.body for v in held if v.reason in _WHOLLY_THE_APPS)
             if untouched:
                 body, reason = write(fresh), REFRESHED
             else:
@@ -407,11 +417,9 @@ class NoteService:
             if body == note.body:
                 return note
             try:
-                self.update(
+                return self.update(
                     note.id, {"body": body}, force_snapshot=True, base_rev=note.rev, reason=reason
                 )
-                # what is typed next is a version of its own: this one stays as the app wrote it
-                return self.update(note.id, {}, force_snapshot=True)
             except ConflictError:  # typed in between: look at the newer text
                 if attempt == 2:
                     raise
