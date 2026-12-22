@@ -1,3 +1,4 @@
+import { SavingFields, useSaving } from "../components/saving";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Info, Target, Link2, ListPlus, Plus, Quote, Search, Sparkles, Trash2, TrendingUp, X } from "lucide-react";
 import { type ReactNode, useMemo, useState } from "react";
@@ -346,15 +347,14 @@ function AddExpectation({ levels, onDone }: { levels: string[]; onDone: () => vo
   const [level, setLevel] = useState(levels[0] ?? "L5");
   const [text, setText] = useState("");
   const [competency, setCompetency] = useState("");
+  const { saving, run } = useSaving();
   const submit = async () => {
     if (!text.trim() || !level.trim()) return;
-    try {
+    await run(async () => {
       await api.addExpectation({ level, text, competency: competency || null });
       void qc.invalidateQueries({ queryKey: ["career"] });
       onDone();
-    } catch (e) {
-      toast.error((e as Error).message);
-    }
+    });
   };
   return (
     <form
@@ -364,17 +364,19 @@ function AddExpectation({ levels, onDone }: { levels: string[]; onDone: () => vo
         void submit();
       }}
     >
-      <input className="input" list="career-levels" value={level} onChange={(e) => setLevel(e.target.value)} aria-label="Level" style={{ width: "6rem" }} />
-      <datalist id="career-levels">
-        {levels.map((l) => (
-          <option key={l} value={l} />
-        ))}
-      </datalist>
-      <input className="input" autoFocus placeholder="What is expected at this level?" value={text} onChange={(e) => setText(e.target.value)} aria-label="Expectation text" style={{ flex: 1 }} />
-      <input className="input" placeholder="Competency (optional)" value={competency} onChange={(e) => setCompetency(e.target.value)} aria-label="Competency" style={{ width: "12rem" }} />
-      <button className="btn primary" type="submit" disabled={!text.trim()}>
-        Add
-      </button>
+      <SavingFields saving={saving}>
+        <input className="input" list="career-levels" value={level} onChange={(e) => setLevel(e.target.value)} aria-label="Level" style={{ width: "6rem" }} />
+        <datalist id="career-levels">
+          {levels.map((l) => (
+            <option key={l} value={l} />
+          ))}
+        </datalist>
+        <input className="input" autoFocus placeholder="What is expected at this level?" value={text} onChange={(e) => setText(e.target.value)} aria-label="Expectation text" style={{ flex: 1 }} />
+        <input className="input" placeholder="Competency (optional)" value={competency} onChange={(e) => setCompetency(e.target.value)} aria-label="Competency" style={{ width: "12rem" }} />
+        <button className="btn primary" type="submit" disabled={!text.trim()}>
+          {saving ? "Saving…" : "Add"}
+        </button>
+      </SavingFields>
     </form>
   );
 }
