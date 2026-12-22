@@ -377,7 +377,7 @@ class BoardOutcomeService:
             uow: UnitOfWork, board: Board, items: list[BoardItem], made_id: Callable[[str], str]
         ) -> _Op:
             frame, chosen = select_items(items, frame_id, item_ids)
-            md = items_to_markdown(chosen, items, _card_words(uow, chosen), frame)
+            md = items_to_markdown(chosen, items, card_words(uow, chosen), frame)
             if not md.text:
                 raise ValidationError("there is no text to put into a note")
             name = title or (_short(frame.text, 200) if frame else "") or board.title
@@ -414,7 +414,7 @@ class BoardOutcomeService:
             uow: UnitOfWork, board: Board, items: list[BoardItem], made_id: Callable[[str], str]
         ) -> _Op:
             by_id = {i.id: i for i in items}
-            cards = _card_words(uow, items)
+            cards = card_words(uow, items)
             numbers: dict[str, int] = {}
             lines = []
             for text, ids in points:
@@ -841,7 +841,7 @@ def select_items(
     return None, [i for i in items if i.id in wanted]
 
 
-def _card_words(uow: UnitOfWork, items: Sequence[BoardItem]) -> dict[str, str]:
+def card_words(uow: UnitOfWork, items: Sequence[BoardItem]) -> dict[str, str]:
     """What each card says: a task's title, a link to a note."""
     out = {}
     for i in items:

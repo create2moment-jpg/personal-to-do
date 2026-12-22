@@ -6,6 +6,13 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: brainstorm helper, the server side (B-060)
+
+- The local model can sort stickies into themes, suggest more ideas, and summarise a frame with every point naming the
+  stickies it comes from. Points without a real sticky are left out, and figures not found in them are flagged.
+- It only proposes. Nothing on the board changes until you approve, and then it can be undone. Locked boards and notes are
+  never shown to the model. The buttons on the board come next.
+
 ### Added: ideas become work, the server side (B-059)
 
 - Several board items become tasks in one step, filed in a project and under an epic or story, each item linked to its

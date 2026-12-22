@@ -71,3 +71,35 @@ locked board needs no question: its text is encrypted there.
 
 **`base`** is the item's `updated_at` as the screen shows it. When the item changed since, the call is refused (409).
 Save pending board edits before calling, then reload the board: its version goes up by one.
+
+## Brainstorm helper (B-060)
+
+The owner's local model proposes, the owner decides. `POST /api/boards/{board id}/brainstorm/…` with a `frame_id`, or
+`item_ids`, or neither (the whole board). These calls never change the board or make a note.
+
+| Call | Answer | To approve, send to |
+|---|---|---|
+| `themes` | `themes: [{name, item_ids}]`, and `ungrouped` items that fit nowhere | `outcomes/themes` |
+| `ideas` (`count`, 1 to 12) | `ideas: [{text, item_ids}]`: the items it builds on, may be empty | `outcomes/ideas` |
+| `summary` | `title`, `points: [{text, item_ids, flag}]`, `dropped: [{text, reason}]` | `outcomes/summary` |
+
+Every answer also has `model`, `sources` (number, item and the words the model saw), `read`, `not_read` and `shortened`.
+Say it when `not_read` or `shortened` is not 0: the proposal then does not cover everything. At most 150 items and 12,000
+characters are shown to the model, in reading order, 400 characters per item.
+
+**No invented sources.** The model gets numbered items and answers with numbers. A summary point that names no item, or
+one that does not exist, is left out and listed in `dropped`. A figure found in none of its items stays, with a
+`flag` to show next to it. Made-up numbers in themes and ideas are ignored, and ideas already on the board are left
+out. The person may edit any text before approving. The note made from a summary numbers its points and quotes the
+items below, as they read at that moment.
+
+**What the model never sees:** locked boards (422, also while the lock is open), cards of locked notes, and cards of
+deleted work. Pinned items are not offered for themes, because they must not move.
+
+**No model, no fallback.** With local AI off the answer is 503 with "Local AI is off — turn it on in Settings → Local
+AI." An answer that cannot be read is a 502 and changes nothing. The prompts are in `prompts/15_boards/`. A sticky's
+text is given as material only, and since nothing is applied without approval, instructions hidden in a sticky
+cannot do anything by themselves.
+
+**Applying** follows the rules above: a `key`, all or nothing, and an undo. Themes become frames right of the board's
+content, with the stickies moved in. Undo moves back the ones that have not been moved again.

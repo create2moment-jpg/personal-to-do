@@ -15,6 +15,7 @@ from ppos.application.assistant import AssistantService
 from ppos.application.board_outcomes import BoardOutcomeService
 from ppos.application.boards import BoardService
 from ppos.application.book import BookService
+from ppos.application.brainstorm import BrainstormService
 from ppos.application.capture import CaptureService
 from ppos.application.career import CareerService
 from ppos.application.checklists import ChecklistService
@@ -91,6 +92,7 @@ class Container:
     workflows: WorkflowService
     boards: BoardService
     board_outcomes: BoardOutcomeService
+    brainstorm: BrainstormService
     vault: VaultService
     people: PeopleService
     checklists: ChecklistService
@@ -295,6 +297,7 @@ def build_container(
         reviews=reviews,
         boards=boards,
         board_outcomes=BoardOutcomeService(uow, clock, boards, tasks, notes),
+        brainstorm=BrainstormService(uow, clock, boards, run_template, lambda: ai.name != "none"),
         locks=locks,
         scratch=scratch,
         vault=VaultService(notes),

@@ -42,6 +42,19 @@ def _md_table(text: str) -> list[str]:
     return ["", row(rows[0]), "|" + " --- |" * width, *(row(r) for r in rows[1:]), ""]
 
 
+def comment_targets(items: Sequence[BoardItem]) -> list[tuple[BoardItem, str | None]]:
+    """Every comment with the item it is about; an answer to a comment is about the same item."""
+    comments = {c.id: c for c in items if c.kind == "comment"}
+    out = []
+    for c in comments.values():
+        on, seen = c.to_id, {c.id}
+        while on in comments and on not in seen:
+            seen.add(str(on))
+            on = comments[str(on)].to_id
+        out.append((c, on))
+    return out
+
+
 @dataclass
 class BoardMarkdown:
     text: str
@@ -66,12 +79,7 @@ def items_to_markdown(
     points = {i.id: i for i in boxes if i.kind in ("sticky", "text", "shape", "card")}
     notes: dict[str | None, list[str]] = {}
     chosen_ids = {i.id for i in chosen}
-    comments = {c.id: c for c in everything if c.kind == "comment"}
-    for c in comments.values():
-        on, seen = c.to_id, {c.id}
-        while on in comments and on not in seen:  # a comment on a comment: the item below both
-            seen.add(str(on))
-            on = comments[str(on)].to_id
+    for c, on in comment_targets(everything):
         if c.text.strip() and (on in ids or c.id in chosen_ids):
             notes.setdefault(on if on in ids else None, []).append(f"Comment: {c.text}")
     out_of: dict[str, list[tuple[str, str]]] = {}
