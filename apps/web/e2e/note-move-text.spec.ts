@@ -94,3 +94,28 @@ test("on a phone the dialog fits, and a copy leaves the note alone", async ({ pa
   expect(await body(page, target.id)).toBe("there\n\ntwo\n");
   expect(await body(page, source.id)).toBe("one\n\ntwo\n");
 });
+
+const PASSWORD = "office secret 42";
+test("text of a locked note goes into an open one only after a yes", async ({ page, request }) => {
+  const s = (await (await request.get("/api/lock")).json()) as { configured: boolean };
+  await request.post(s.configured ? "/api/lock/unlock" : "/api/lock/setup", { data: { password: PASSWORD } });
+  try {
+    const tag = `${Date.now()}`;
+    const target = await make(page, `Open ${tag}`, "there\n");
+    const source = await make(page, `Secret ${tag}`, "one\n\nhidden words\n", { locked: true });
+    await openNote(page, source.id);
+    await menuOf(page, "hidden words", "Move to note…");
+    const dialog = page.getByRole("dialog", { name: "Move to note" });
+    await expect(dialog.getByRole("option", { name: `New locked note from this: “Secret ${tag} (part)”` })).toBeVisible(); // not its words
+    await dialog.getByRole("combobox").fill(`open ${tag}`);
+    await dialog.getByRole("option", { name: `Open ${tag}`, exact: true }).click();
+    await expect(dialog.getByRole("alertdialog")).toContainText("unencrypted");
+    expect(await body(page, target.id)).toBe("there\n");
+    await dialog.getByRole("button", { name: "Move it unencrypted" }).click();
+    await expect(page.getByText(`Moved to “Open ${tag}”`)).toBeVisible();
+    expect(await body(page, target.id)).toBe("there\n\nhidden words\n");
+    expect(await body(page, source.id)).toBe("one\n");
+  } finally {
+    await request.post("/api/lock/lock");
+  }
+});
