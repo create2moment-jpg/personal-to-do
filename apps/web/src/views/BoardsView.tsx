@@ -62,7 +62,7 @@ import { MAX_TEXT, clearFitCache, clampItem, clampPlace, clampView, refusedWhy, 
 import { type CellMove, type CellPos, TableBody } from "../components/boardTable";
 import { CommentPin, CommentPopover, CommentsPanel, VoteBadge, VoteBanner } from "../components/boardComments";
 import { BoardSync, CHUNK, claimOutboxes, claimTabId, conflictCopy, patchOf, releaseOutboxes, replayAll, saveOutbox, takeLease, type ConflictPair, type SaveStatus, type SendError } from "../lib/boardSync";
-import { addGone, clearGone, loadGone } from "../lib/boardGone";
+import { addGone, addGoneInMemory, clearGone, loadGone, storedGone } from "../lib/boardGone";
 import { History, applyStep, diffStep, geometryStep } from "../lib/boardHistory";
 import { focusable, itemLabel, neighbour, stepStop, stopLabel, type Dir } from "../lib/boardKeys";
 import { registerUnsaved } from "../lib/unsaved";
@@ -439,6 +439,10 @@ function BoardCanvas({ boardId }: { boardId: string }) {
   /** What was unsaved when the board turned out to be deleted: kept in memory (storage may be full, or the board locked) until replayed. */
   const pendingBox = useRef<ReturnType<BoardSync["outbox"]> | null>(null);
   const persistOutbox = () => persistRef.current();
+  /** Whether this board is locked, known the moment it is read (before the next render): locked text never goes to storage. */
+  const lockedRef = useRef(false);
+  /** What was on screen when a lock closed on a deleted board, so it can still be saved as a new one. */
+  const goneCopy = useRef<BoardItem[]>([]);
   const load = useCallback(
     async (opts: { keepView?: boolean } = {}): Promise<boolean> => {
       const memory = pendingBox.current; // edits kept in memory while the board was in the trash
@@ -452,9 +456,11 @@ function BoardCanvas({ boardId }: { boardId: string }) {
         return void setLoadError((e as Error).message || "The board could not be loaded."), false;
       }
       const sync = syncRef.current;
+      lockedRef.current = !!r.board.locked;
       // Unsaved edits of this tab (before it was reloaded) and of tabs that closed or crashed come back through the same field merge as a live save.
       if (!tabRef.current) tabRef.current = await claimTabId();
-      const claimed = r.board.locked ? [] : await claimOutboxes(boardId, tabRef.current);
+      // (also for a locked board: copies stored before it was locked are saved onto it, encrypted, and then removed)
+      const claimed = await claimOutboxes(boardId, tabRef.current);
       // the edits kept in memory ARE this tab's unsaved edits: replaying its stored copy as well would count them twice
       if (memory) claimed.splice(0, claimed.length, ...claimed.filter((c) => c.tab !== tabRef.current), { key: "", tab: tabRef.current, box: memory });
       // typing or saving began while the board was being fetched: this copy is older than the screen, keep the screen
@@ -626,8 +632,12 @@ function BoardCanvas({ boardId }: { boardId: string }) {
     return saved;
   };
   /** Going to the list of boards. Edits of a locked board that only live in memory are lost then, so ask first. */
-  const leaveToBoards = () => {
-    if (meta?.locked && (pendingBox.current || sync.dirty || sync.sending.size > 0) && !window.confirm("This board is locked, so your latest changes are kept only in this page. Leave and lose them?")) return;
+  const leaveToBoards = async () => {
+    if (lockedRef.current) {
+      flushDraftsRef.current();
+      if (!boardGone && (sync.dirty || sync.sending.size > 0)) await settle().catch(() => undefined); // save first, ask only if that fails
+      if ((pendingBox.current || sync.dirty || sync.sending.size > 0) && !window.confirm("This board is locked, so your latest changes are kept only in this page. Leave and lose them?")) return;
+    }
     ui.navigate("boards");
   };
   const restoring = useRef(false);
@@ -672,8 +682,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
   useEffect(() => onUnlocked(() => (lockedOut ? void load() : flush())), [flush, load, lockedOut]);
 
   // ---- never lose typed text: a copy in this browser as soon as something is unsaved
-  const lockedRef = useRef(false);
-  lockedRef.current = !!meta?.locked;
+  if (meta) lockedRef.current = !!meta.locked;
   const writeOutbox = useCallback(() => {
     if (lockedRef.current || activeSyncs.get(boardId) !== sync) return;
     saveOutbox(boardId, sync.dirty || sync.sending.size ? sync.outbox(itemsRef.current) : null);
@@ -707,7 +716,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
       flushDraftsRef.current(); // typed text in an open editor counts as unsaved
       if (!sync.dirty && !sync.sending.size && saveStateRef.current !== "saving") return;
       const box = sync.outbox(itemsRef.current);
-      if (!meta?.locked) saveOutbox(boardId, box);
+      if (!lockedRef.current) saveOutbox(boardId, box);
       try {
         // a keepalive request may carry about 64 KB; a bigger save relies on the copy above
         const delete_bases = Object.fromEntries(box.del.filter((d) => d.rev).map((d) => [d.id, d.rev]));
@@ -775,7 +784,9 @@ function BoardCanvas({ boardId }: { boardId: string }) {
     if (sync.dirty && !boardGone) toast.error("Board locked", { description: "The last edits could not be saved before the lock closed." });
     sync.up = new Set();
     sync.del = new Set();
+    if (boardGone) goneCopy.current = itemsRef.current; // (in memory only) "Restore as a new board" still needs it
     itemsRef.current = [];
+    toast.dismiss(`board-gone-${boardId}`); // the offer comes back after unlocking
     clearFitCache(); // no decrypted text stays behind in memory
     history.current.clear();
     setClip([]);
@@ -918,7 +929,8 @@ function BoardCanvas({ boardId }: { boardId: string }) {
         setItems(next);
       }
       setSel((p) => new Set([...p].filter((id) => !ids.has(id))));
-      if (!addGone(boardId, list)) toast.error("Could not keep a copy of the deleted items in this browser", { description: "Its storage is full or blocked. Restore them now or copy their text; nothing older was removed.", duration: 20_000 });
+      if (lockedRef.current) addGoneInMemory(boardId, list);
+      else if (!addGone(boardId, list)) toast.error("Could not keep a copy of the deleted items in this browser", { description: "Its storage is full or blocked. Restore them now or copy their text; nothing older was removed.", duration: 20_000 });
       announce(`${list.length === 1 ? "An item" : `${list.length} items`} you edited ${list.length === 1 ? "was" : "were"} deleted elsewhere.`);
     }
     const all = loadGone(boardId);
@@ -928,7 +940,12 @@ function BoardCanvas({ boardId }: { boardId: string }) {
     boardToasts.current.add(`board-gone-${boardId}`);
     toast(shown.length === 1 ? "This item was deleted on another tab or device" : `${shown.length} items were deleted on another tab or device`, {
       id: `board-gone-${boardId}`,
-      description: "Your last change to it was not kept. Restore it to bring it back as you had it, or discard it. Leaving the board keeps it for later.",
+      description:
+        lockedRef.current && storedGone(boardId).length
+          ? "Its text was kept in this browser unencrypted from before the board was locked. Restore it (it is saved encrypted) or discard it; either removes that copy."
+          : lockedRef.current
+            ? "Your last change to it was not kept. Restore it or discard it. This board is locked, so it is kept only until you close or reload this page."
+            : "Your last change to it was not kept. Restore it to bring it back as you had it, or discard it. Leaving the board keeps it for later.",
       duration: Infinity,
       closeButton: false, // no way to dismiss it without choosing
       action: {
@@ -1864,7 +1881,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
           <button
             className="btn ghost"
             onClick={() => {
-              if (meta?.locked && (pendingBox.current || sync.dirty || sync.sending.size > 0)) return leaveToBoards();
+              if (meta?.locked && (pendingBox.current || sync.dirty || sync.sending.size > 0)) return void leaveToBoards();
               saveOutbox(boardId, null);
               ui.navigate("boards");
             }}
@@ -1876,13 +1893,15 @@ function BoardCanvas({ boardId }: { boardId: string }) {
               <RotateCcw /> Restore this board
             </button>
           )}
-          {itemsRef.current.length > 0 && (
+          {(itemsRef.current.length > 0 || goneCopy.current.length > 0) && (
             <button
               className="btn"
               onClick={async () => {
                 try {
+                  if (lockedRef.current && !(await ensureUnlocked())) return;
                   const nb = await api.createBoard({ title: `${meta?.title ?? "Board"} (restored)` });
-                  const whole = [...itemsRef.current].sort((a, b) => (a.kind === "connector" ? 1 : 0) - (b.kind === "connector" ? 1 : 0)).map((i) => patchOf({ ...i, updated_at: undefined }, undefined));
+                  if (lockedRef.current) await api.lockBoard(nb.id); // the copy of a locked board is locked before any text goes in
+                  const whole = [...(itemsRef.current.length ? itemsRef.current : goneCopy.current)].sort((a, b) => (a.kind === "connector" ? 1 : 0) - (b.kind === "connector" ? 1 : 0)).map((i) => patchOf({ ...i, updated_at: undefined }, undefined));
                   for (let n = 0; n < whole.length; n += CHUNK) await api.boardChanges(nb.id, whole.slice(n, n + CHUNK), []);
                   saveOutbox(boardId, null);
                   void qc.invalidateQueries({ queryKey: ["boards"] });
@@ -1905,7 +1924,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
         <h2>Locked board</h2>
         <p className="faint">This board is locked. Its text is encrypted on this computer.</p>
         <div style={{ display: "flex", gap: 8 }}>
-          <button className="btn ghost" onClick={leaveToBoards}>
+          <button className="btn ghost" onClick={() => void leaveToBoards()}>
             <ArrowLeft /> All boards
           </button>
           <button
@@ -1925,7 +1944,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
         <h2>This board could not be loaded</h2>
         <p className="faint">{loadError} Your boards are safe on this computer; this screen only could not reach them.</p>
         <div style={{ display: "flex", gap: 8 }}>
-          <button className="btn ghost" onClick={leaveToBoards}>
+          <button className="btn ghost" onClick={() => void leaveToBoards()}>
             <ArrowLeft /> All boards
           </button>
           <button className="btn primary" onClick={() => void load().catch((e: Error) => setLoadError(e.message))}>
@@ -1955,11 +1974,19 @@ function BoardCanvas({ boardId }: { boardId: string }) {
   };
   const toggleLock = async () => {
     await settle();
+    if (!meta.locked && loadGone(boardId).length) {
+      // their text is stored readable in this browser: decide about it first, then nothing readable stays behind
+      toast.error("Restore or discard the kept text first", { description: "Then lock the board." });
+      offerGoneRef.current();
+      return;
+    }
     if (!(await ensureUnlocked())) return;
     try {
       const b = meta.locked ? await api.removeBoardLock(boardId) : await api.lockBoard(boardId);
+      lockedRef.current = !!b.locked;
       setMeta(b);
       void qc.invalidateQueries({ queryKey: ["boards"] });
+      if (b.locked) await load({ keepView: true }); // saves onto the board what closed tabs left in this browser, then removes it
       toast.success(b.locked ? "Board locked" : "Lock removed");
     } catch (e) {
       toast.error((e as Error).message);
@@ -1993,7 +2020,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
         Arrow keys move between items. Page Down and Page Up step through every item, then the arrows, then the comments. Enter or F2 edits the item or an arrow label. Delete removes it. Shift with arrows moves it. N adds a sticky note in the middle of the view. Escape leaves the board.
       </p>
       <div className="board-top">
-        <button className="btn icon sm ghost" aria-label="All boards" onClick={leaveToBoards}>
+        <button className="btn icon sm ghost" aria-label="All boards" onClick={() => void leaveToBoards()}>
           <ArrowLeft />
         </button>
         <input
