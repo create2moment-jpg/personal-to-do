@@ -150,6 +150,19 @@ class SqliteTaskRepository:
     def delete(self, task_id: str) -> None:
         self._c.execute("DELETE FROM tasks WHERE id = ?", (task_id,))
 
+    def purge_ids(self, ids: list[str]) -> None:
+        """Delete exactly these tasks. Deleting a parent takes its subtasks along in the database,
+        so a subtask that is not named here is made a task of its own first."""
+        named = set(ids)
+        for tid in ids:
+            for (child,) in self._c.execute(
+                "SELECT id FROM tasks WHERE parent_id = ?", (tid,)
+            ).fetchall():
+                if child not in named:
+                    self._c.execute("UPDATE tasks SET parent_id = NULL WHERE id = ?", (child,))
+        for tid in ids:
+            self.delete(tid)
+
     @staticmethod
     def _where(query: TaskQuery) -> tuple[str, list[Any]]:
         where: list[str] = []

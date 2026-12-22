@@ -505,8 +505,8 @@ class TaskService:
                 raise NotFoundError("deleted task", task_id)
             require_same_stamp(task_id, task.deleted_at, deleted_at)
             ids = [task.id, *uow.tasks.descendant_ids(task.id, trashed=True)]
-            for tid in reversed(ids):
-                uow.tasks.delete(tid)
+            uow.tasks.purge_ids(ids)
+            for tid in ids:
                 uow.links.delete_for_entity(EntityType.TASK, tid)
             uow.audit.record("task", task_id, "purge", details={"count": len(ids)})
             uow.commit()
@@ -517,8 +517,8 @@ class TaskService:
         before ``until``, only if there are still ``expect`` of them; later ones are kept."""
         with self._uow() as uow:
             plan = plan_empty(uow.tasks.trashed_stamps(), until, expect)
-            for tid in plan.delete:  # deepest first
-                uow.tasks.delete(tid)
+            uow.tasks.purge_ids(plan.delete)
+            for tid in plan.delete:
                 uow.links.delete_for_entity(EntityType.TASK, tid)
             if plan.delete:
                 uow.audit.record("task", "trash", "empty", details={"removed": len(plan.delete)})
