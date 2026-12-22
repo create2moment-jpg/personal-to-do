@@ -167,7 +167,7 @@ function MenuBody({ onClose }: { onClose: () => void }) {
     <Command label="Command menu" shouldFilter loop>
       <div style={{ position: "relative" }}>
         <Search className="cmdk-search-icon" />
-        <Command.Input value={q} onValueChange={setQ} placeholder="Search, or do: done …, move … to tomorrow, due … fri, timebox … 2pm, note …, board …, call …" autoFocus />
+        <Command.Input onValueChange={setQ} placeholder="Search, or do: done …, move … to tomorrow, due … fri, timebox … 2pm, note …, board …, call …" autoFocus />
       </div>
       <Command.List>
         <Command.Empty>

@@ -429,9 +429,8 @@ test("New layout from an existing one, and the settings export carries layouts",
 test("keyboard only: enter edit mode from the command menu, move, resize, hide", async ({ page }) => {
   await today(page);
   await page.keyboard.press("Control+k");
-  await page.getByPlaceholder(/search|type/i).first().fill("edit layout");
-  await expect(page.getByRole("option", { name: /Edit layout/ })).toHaveAttribute("aria-selected", "true");
-  await page.keyboard.press("Enter");
+  await page.keyboard.type("edit layout");
+  await page.keyboard.press("Enter"); // at once, as a fast typist does: the command menu must already have it selected
   await expect(bar(page)).toBeVisible();
   // the bar takes the focus once it is up; only then is it safe to move the focus to a widget
   await expect(bar(page).getByRole("button", { name: "Save", exact: true })).toBeFocused();

@@ -121,6 +121,7 @@ migrations (`ppos migrate up`); a backup is taken first.
 - **An unfinished edit belongs to its tab.** A new tab does not join it; when the tab was closed, the next one asks "Resume editing?".
 - **Folding the right panel** is remembered per browser and is not part of a layout. A small change to a standard layout goes to the
   "(mine)" copy you already have instead of making another. Undo takes back only its own change.
+- **Fixed:** pressing Enter right after typing in the command menu (Ctrl+K) could do nothing; the first match is now selected at once.
 - **Polish.** A widget arranges itself by its own width (the Meetings widget stacks its title, details and buttons when narrow; the
   day header has a compact form); a fixed-height widget fills its frame and scrolls inside; the edit toolbar sits on the frame's
   edge so what you see is the real size. In edit mode: a lifted widget follows the pointer while the others slide aside (not with
