@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { errorText } from "../../lib/errors";
-import { areaRows, type DateField, DATE_RANGES, homeName, type HomeId, type Homes, homesApi, type NoteFilter, type NoteView } from "../../lib/noteHomes";
+import { areaRows, type DateField, DATE_RANGES, goneFrom, homeName, type HomeId, type Homes, homesApi, type NoteFilter, type NoteView } from "../../lib/noteHomes";
 import { usePeople } from "../../lib/queries";
 import type { NoteKind } from "../../lib/types";
 import { Dialog } from "../primitives";
@@ -23,6 +23,7 @@ function fromWhere(v: string): NoteFilter {
 export function ViewDialog({ view, start, homes, onClose, onSaved }: { view?: NoteView; start: NoteFilter; homes: Homes | undefined; onClose: () => void; onSaved: (v: NoteView) => void }) {
   const qc = useQueryClient();
   const f = view?.filter ?? start;
+  const gone = goneFrom(f, homes);
   const { data: people = [] } = usePeople();
   const [name, setName] = useState(view?.name ?? "");
   const [where, setWhere] = useState(whereOf(f));
@@ -83,6 +84,7 @@ export function ViewDialog({ view, start, homes, onClose, onSaved }: { view?: No
           <label className="wg-field">
             <span>Place</span>
             <select className="select" value={where} onChange={(e) => setWhere(e.target.value)}>
+              {gone && <option value={whereOf(f)}>(this {gone} is gone)</option>}
               <option value="">Anywhere but the {homeName(homes, "archive")}</option>
               {HOMES.map((h) => (
                 <option key={h} value={`home:${h}`}>

@@ -3,7 +3,7 @@ import { Archive, CheckSquare, ChevronLeft, FolderInput, PanelLeft, Plus, Search
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { errorText } from "../../lib/errors";
-import { filterParams, homeName, homesApi, newNotePlace, type NoteFilter, type NoteSort, type NoteView, placeFilter, type PlaceId, placeTitle, SORTS, withQuick } from "../../lib/noteHomes";
+import { filterParams, goneFrom, homeName, homesApi, newNotePlace, type NoteFilter, type NoteSort, type NoteView, placeFilter, type PlaceId, placeTitle, SORTS, withQuick } from "../../lib/noteHomes";
 import { useSettled } from "../../lib/noteList";
 import { keys, usePeople } from "../../lib/queries";
 import type { Note, NoteKind, NoteSummary } from "../../lib/types";
@@ -168,10 +168,14 @@ export function NotesBrowser({ activeId, split, onOpen, onCreate, tools, childre
   const create = () => onCreate({ ...newNotePlace(filter), kind: filter.kind ?? "general", tags: filter.tags ?? [] });
   const title = placeTitle(place, homes, people);
   const project = place.startsWith("project:") ? homes?.projects.find((p) => `project:${p.id}` === place) : undefined;
+  const ownView = place.startsWith("own:") ? homes?.views.find((v) => `own:${v.id}` === place) : undefined;
+  const gone = ownView ? goneFrom(ownView.filter, homes) : null;
   const quick = !!kind || starred || !!tag || !!text;
   const busyFilter = [settled.trim() && `with “${settled.trim()}”`, tag && `tagged #${tag}`, starred && "with a star", kind && `of the kind ${KIND_META[kind].label}`].filter(Boolean).join(", ");
 
-  const empty = busyFilter ? (
+  const empty = gone ? (
+    `This view shows a ${gone} that is gone. Nothing was deleted with the view: choose another place for it, or remove it.`
+  ) : busyFilter ? (
     <>
       No notes {busyFilter} {place === "all" ? "" : `in “${title}” `}yet.
       {place !== "all" && settled.trim() && (
@@ -291,6 +295,14 @@ export function NotesBrowser({ activeId, split, onOpen, onCreate, tools, childre
             </div>
           )}
         </div>
+        {ownView && gone && (
+          <div className="notes-offer" role="status">
+            <span>This {gone} is gone.</span>
+            <button className="btn sm" onClick={() => setViewDialog({ view: ownView })}>
+              <FolderInput /> Choose another
+            </button>
+          </div>
+        )}
         {project?.status === "archived" && project.count > 0 && (
           <div className="notes-offer">
             <span>This project is archived.</span>

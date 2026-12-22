@@ -3,6 +3,7 @@ import { type Editor, useEditor } from "@tiptap/react";
 import { Selection } from "@tiptap/pm/state";
 import { NoteAssist } from "../components/NoteAssist";
 import { NoteBody } from "../components/editor/NoteBody";
+import { moveTextTo } from "../components/editor/moveTextTo";
 import { noteTools } from "../components/editor/noteTools";
 import { askHeading, revealHeading } from "../components/editor/reveal";
 import { NoteConnections } from "../components/NoteConnections";
@@ -65,7 +66,7 @@ import { cx, relativeTime, wordDiff } from "../lib/util";
 const GRAPH = "~graph";
 
 /** Words after `#/notes/` that are pages of the API, not notes: they show "Not found" instead of trying to open a note. */
-const NOT_NOTES = new Set(["titles", "tags", "trash", "export.zip", "import", "files", "search", "connections", "homes", "areas", "views", "projects", "move"]);
+const NOT_NOTES = new Set(["titles", "tags", "trash", "export.zip", "import", "files", "search", "connections", "homes", "areas", "views", "projects", "move", "restructure", "content"]);
 
 export function NotesView({ noteId: routeId }: { noteId?: string }) {
   const noteId = routeId === "graph" ? GRAPH : routeId; // `#/notes/graph` is the graph
@@ -717,9 +718,9 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
   // The three ways out of a conflict (and "Save as new note") each take a moment on the network. The person may keep
   // typing meanwhile, so none of them throws text away at the click: what the editor holds is read again when the
   // answer is in, copied or kept, and only text that was already copied is replaced.
-  const [resolving, setResolving] = useState<null | "copy" | "theirs" | "new" | "delete">(null);
+  const [resolving, setResolving] = useState<null | "copy" | "theirs" | "new" | "delete" | "move">(null);
   const working = useRef(false);
-  const exclusive = async (what: "copy" | "theirs" | "new" | "delete", run: () => Promise<void>) => {
+  const exclusive = async (what: "copy" | "theirs" | "new" | "delete" | "move", run: () => Promise<void>) => {
     if (working.current) return; // a second click while it runs would make a second copy
     working.current = true;
     setResolving(what);
@@ -1061,7 +1062,29 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
             <pre>{front}</pre>
           </details>
         )}
-        <NoteBody editor={editor} note={note} quiet={!!suggest || (!!slash && slashItems.length > 0)} />
+        <NoteBody
+          editor={editor}
+          note={note}
+          quiet={!!suggest || (!!slash && slashItems.length > 0)}
+          onMoveText={(ask, to) =>
+            void exclusive("move", async () => {
+              if (!editor) return;
+              await moveTextTo(ask, to, {
+                qc,
+                editor,
+                note,
+                save: async () => {
+                  await commitRef.current({ confirmDup: false });
+                  return saver.flush();
+                },
+                revision: () => (saver.idle ? saver.revision : null),
+                whole: (text) => withLayout(joinFrontMatter(frontRef.current, text, tailRef.current), layoutRef.current),
+                show: showStored,
+                open: (n) => goHere(n.id),
+              });
+            })
+          }
+        />
         {suggest && (
           <div className="wiki-suggest" role="listbox" aria-label="Link to a note" style={{ left: suggest.left, top: suggest.top }}>
             {matches.map((t, i) => (

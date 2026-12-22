@@ -384,6 +384,38 @@ class NoteService:
             uow.commit()
             return note
 
+    def rewrite_in(self, uow: UnitOfWork, note: Note, body: str, reason: str) -> int:
+        """A new text as one step of a larger transaction (the caller commits; ``note`` is open).
+        The text before is kept as a version of its own: its number is returned."""
+        now = self._clock.now()
+        held = uow.notes.get_version(note.id, note.version)
+        if held is None or self._version_body(note, held).body != note.body:
+            note.version += held is not None  # that version is an older text: it stays
+            if note.locked:
+                self._save_locked(uow, note, note.updated_at)
+            else:
+                uow.notes.add_version(_snapshot(note, note.updated_at))
+        before = note.version
+        note.body = body
+        note.version += 1
+        note.last_snapshot_at = note.updated_at = now
+        note.rev += 1
+        Note.__post_init__(note)  # the size limits
+        uow.notes.update(note)
+        if note.locked:
+            self._save_locked(uow, note, now, reason)
+        else:
+            uow.notes.add_version(_snapshot(note, now, reason))
+            _index_links(uow, note)
+        return before
+
+    def version_in(self, uow: UnitOfWork, note: Note, version: int) -> str:
+        """The text of a version, in the caller's transaction."""
+        held = uow.notes.get_version(note.id, version)
+        if held is None:
+            raise NotFoundError("note version", f"{note.id}@{version}")
+        return self._version_body(note, held).body
+
     def versions(self, note_id: str) -> list[NoteVersion]:
         with self._uow.read() as uow:
             note = _require_note(uow, note_id)
