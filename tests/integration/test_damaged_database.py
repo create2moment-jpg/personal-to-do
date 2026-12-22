@@ -30,7 +30,7 @@ from ppos.infrastructure.backup import (
     staging,
 )
 from ppos.infrastructure.config import REPO_ROOT, Settings
-from ppos.infrastructure.db import connect
+from ppos.infrastructure.db import close_connections, connect
 from ppos_api.main import create_app
 
 
@@ -332,3 +332,19 @@ def test_a_command_leaves_the_unpacking_of_another_command_alone(settings: Setti
         assert str(os.getpid()) in own.name
     assert cli.main(["--data-dir", str(settings.local_data_dir), "doctor"]) == 0
     assert not scratch.exists() and not twin.exists() and not partial.exists()
+
+
+def test_a_database_lost_while_the_app_runs_is_not_replaced_at_the_next_start(
+    settings: Settings, client: TestClient
+) -> None:
+    assert client.get("/api/health").status_code == 200
+    create_backup(settings)
+    close_connections(settings.db_path)
+    for tail in ("", "-wal", "-shm"):
+        Path(f"{settings.db_path}{tail}").unlink(missing_ok=True)
+    for _ in range(2):  # an open page keeps asking, which makes a new file with one table
+        assert client.get("/api/health").status_code == 200
+    close_connections(settings.db_path)
+    assert settings.db_path.stat().st_size > 0
+    with pytest.raises(BackupError, match="ppos restore <file>"):
+        create_app(settings)

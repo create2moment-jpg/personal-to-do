@@ -382,7 +382,13 @@ def lost_database(settings: Settings) -> str | None:
             return None  # another problem, which opening it will say
         try:
             with closing(sqlite3.connect(db)) as conn:
-                if conn.execute("SELECT count(*) FROM sqlite_master").fetchone()[0]:
+                # the table of versions alone does not count: asking a missing file for its version
+                # (a page does, every few seconds) makes a new file with just that table
+                tables = conn.execute(
+                    "SELECT count(*) FROM sqlite_master"
+                    " WHERE name NOT LIKE 'sqlite_%' AND name != 'schema_migrations'"
+                ).fetchone()[0]
+                if tables:
                     return None
         except sqlite3.DatabaseError:
             return None
