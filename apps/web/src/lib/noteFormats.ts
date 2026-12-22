@@ -311,3 +311,39 @@ const Alignment = Extension.create({
 });
 
 export const NoteFormats = [Alignment, valueMark("noteFont", 1104, "tf-font"), valueMark("noteSize", 1103, "tf-size"), valueMark("noteColor", 1102, "tf-color"), Underline];
+
+type HtmlRule = (state: { src: string; pos: number }, silent: boolean) => boolean;
+interface InlineMd {
+  inline: { ruler: { __rules__: { name: string; fn: HtmlRule }[]; at: (name: string, fn: HtmlRule) => void } };
+  core: { ruler: { push: (name: string, fn: (s: { tokens: Tok[] }) => void) => void } };
+  disable: (rules: string[]) => unknown;
+}
+const only = new WeakSet<object>();
+/**
+ * For a read-only copy of a note (an embed): the formats and no other HTML. The parser runs with HTML on, but takes a tag only when it
+ * is one of the list; every other `<…>` is text on the page, as it is with HTML off, and so is a tag of ours that is not a format.
+ */
+export const FormatsOnly = [
+  ...NoteFormats,
+  Extension.create({
+    name: "noteFormatsOnly",
+    priority: 1, // after the others: its last step sees what they left
+    addStorage: () => ({
+      markdown: {
+        parse: {
+          setup: (parser: InlineMd) => {
+            if (only.has(parser)) return;
+            only.add(parser);
+            parser.disable(["html_block"]);
+            const html = parser.inline.ruler.__rules__.find((r) => r.name === "html_inline")!.fn;
+            const listed = new Set(FORMAT_TAGS);
+            parser.inline.ruler.at("html_inline", (state, silent) => FORMAT_TAGS.some((t) => state.src.startsWith(t, state.pos)) && html(state, silent));
+            parser.core.ruler.push("note_formats_only", (s) => {
+              for (const t of s.tokens) for (const c of t.children ?? []) if (c.type === "html_inline" && listed.has(c.content)) c.type = "text";
+            });
+          },
+        },
+      },
+    }),
+  }),
+];

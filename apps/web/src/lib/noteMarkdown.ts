@@ -9,7 +9,7 @@ import TableRow from "@tiptap/extension-table-row";
 import TaskItem from "@tiptap/extension-task-item";
 import TaskList from "@tiptap/extension-task-list";
 import Typography from "@tiptap/extension-typography";
-import type { Mark as PMMark, Node as PMNode } from "@tiptap/pm/model";
+import { Fragment, type Mark as PMMark, type Node as PMNode } from "@tiptap/pm/model";
 import StarterKit from "@tiptap/starter-kit";
 import { Markdown } from "tiptap-markdown";
 import { Callouts, EmbedSlots } from "../components/noteBlocks";
@@ -213,12 +213,108 @@ interface SerializerState {
   renderInline: (n: PMNode, fromBlockStart?: boolean) => void;
   ensureNewLine: () => void;
   closeBlock: (n: PMNode) => void;
+  inlines: unknown[];
   inTable?: boolean;
   inAutolink?: boolean;
 }
 
+interface Bit {
+  node: PMNode;
+  marks: readonly PMMark[];
+}
+const SIGN: Record<string, string> = { bold: "*", italic: "*", strike: "~" };
+const MIXABLE = new Set(["bold", "italic", "link"]);
+const blank = (c: string) => !c || /\s/.test(c);
+const sign = (c: string) => /[\p{P}\p{S}]/u.test(c);
+/** The first or last letter as Markdown's rules see it (a picture, code and a line break are not letters). */
+const edgeOf = (b: Bit | undefined, last: boolean) => {
+  if (!b || b.node.type.name === "hardBreak") return "";
+  const chars = b.node.isText && !b.node.marks.some((m) => m.type.name === "code") ? (last ? [...b.node.text!.slice(-2)] : [...b.node.text!.slice(0, 2)]) : ["`"];
+  return chars[last ? chars.length - 1 : 0] ?? "";
+};
+
+/**
+ * Bold, italic or struck text that starts or ends at a sign inside a word (`a**(b)**c`) is not read as such: Markdown wants the
+ * stars at a letter. The library then moved the stars in the finished text, letter by letter, also into `&amp;` and `\_` and past
+ * the end, so other characters than the typed ones were stored. Here the sign leaves the bold part before anything is written: the
+ * words stay, and where the stars were moved without harm the text comes out the same as before.
+ */
+function holdEmphasis(block: PMNode): PMNode {
+  let bits: Bit[] = [];
+  block.forEach((node) => void bits.push({ node, marks: node.marks.filter((m) => m.type.name !== "code") }));
+  if (!bits.some((b) => b.marks.some((m) => SIGN[m.type.name]))) return block;
+  let changed = false;
+  for (;;) {
+    const wrong = firstWrong(bits);
+    if (!wrong) break;
+    const { at, mark, last } = wrong;
+    const bit = bits[at]!;
+    const c = edgeOf(bit, last);
+    changed ||= !/^\s*$/.test(c) || !bit.node.isText;
+    const without = { marks: bit.marks.filter((m) => m !== mark) };
+    const size = bit.node.nodeSize;
+    const link = bit.node.isText && (last ? /\[\[[^[\]\n]*\]\]$/ : /^!?\[\[[^[\]\n]*\]\]/).exec(bit.node.text!)?.[0]; // a [[link]] is never cut
+    const length = link ? link.length : c.length;
+    if (!bit.node.isText || c === "`" || length >= size) bits[at] = { node: bit.node, ...without };
+    else {
+      const cut = last ? size - length : length;
+      const [a, b] = [bit.node.cut(0, cut), bit.node.cut(cut)];
+      bits = [...bits.slice(0, at), ...(last ? [{ node: a, marks: bit.marks }, { node: b, ...without }] : [{ node: a, ...without }, { node: b, marks: bit.marks }]), ...bits.slice(at + 1)];
+    }
+  }
+  if (!changed) return block; // blanks at the ends are moved out by the writer itself, as ever
+  return block.type.create(block.attrs, Fragment.fromArray(bits.map((b) => b.node.mark(b.node.marks.filter((m) => !SIGN[m.type.name] || m.isInSet(b.marks))))));
+}
+/** The first pair of stars that would not be read as one, in the order the writer opens and closes them. */
+function firstWrong(bits: Bit[]): { at: number; mark: PMMark; last: boolean } | null {
+  let active: readonly PMMark[] = [];
+  for (let at = 0; at <= bits.length; at++) {
+    let marks = bits[at]?.marks ?? [];
+    // the writer's own order: a mark that is open already comes first
+    outer: for (let i = 0; i < marks.length && MIXABLE.has(marks[i]!.type.name); i++)
+      for (let j = 0; j < active.length && MIXABLE.has(active[j]!.type.name); j++) {
+        const mark = marks[i]!;
+        if (!mark.eq(active[j]!)) continue;
+        if (i > j) marks = [...marks.slice(0, j), mark, ...marks.slice(j, i), ...marks.slice(i + 1)];
+        else if (j > i) marks = [...marks.slice(0, i), ...marks.slice(i + 1, j), mark, ...marks.slice(j)];
+        continue outer;
+      }
+    let keep = 0;
+    while (keep < active.length && keep < marks.length && active[keep]!.eq(marks[keep]!)) keep++;
+    const tokens = [...active.slice(keep).reverse().map((mark) => ({ mark, open: false })), ...marks.slice(keep).map((mark) => ({ mark, open: true }))].map((t) => ({ ...t, c: SIGN[t.mark.type.name] ?? (bareLink(t.mark, bits, t.open ? at : at - 1) ? "" : t.open ? "[" : ")") }));
+    active = marks;
+    const seen = tokens.filter((t) => t.c);
+    for (const [i, t] of seen.entries()) {
+      if (!SIGN[t.mark.type.name]) continue;
+      let a = i;
+      let b = i;
+      while (seen[a - 1]?.c === t.c) a--;
+      while (seen[b + 1]?.c === t.c) b++;
+      const before = seen[a - 1]?.c ?? edgeOf(bits[at - 1], true);
+      const after = seen[b + 1]?.c ?? edgeOf(bits[at], false);
+      const ok = t.open ? !blank(after) && (!sign(after) || blank(before) || sign(before)) : !blank(before) && (!sign(before) || blank(after) || sign(after));
+      if (!ok) return { at: t.open ? at : at - 1, mark: (t.open ? bits[at] : bits[at - 1])!.marks.find((m) => m.eq(t.mark))!, last: !t.open };
+    }
+  }
+  return null;
+}
+const bareLink = (mark: PMMark, bits: Bit[], at: number) => bits[at]?.node.text === mark.attrs.href;
+/** Where a sign had to leave (see `holdEmphasis`), the library does not move stars itself; every other text is written by it as ever. */
+const own = (state: SerializerState) => {
+  if (Object.prototype.hasOwnProperty.call(state, "renderInline")) return;
+  const write = state.renderInline.bind(state);
+  state.renderInline = (n, fromBlockStart) => {
+    const held = holdEmphasis(n);
+    const { inlines } = state;
+    if (held !== n) state.inlines = Object.assign([], { push: () => 0 });
+    write(held, fromBlockStart);
+    state.inlines = inlines;
+  };
+};
+
 /** One GFM table: always a header row, `|` escaped in cells, several paragraphs in a cell joined with `<br>`. */
 const serializeTable: Serialize = (state, node) => {
+  own(state);
   const rows: PMNode[][] = [];
   node.forEach((row) => {
     const cells: PMNode[] = [];
@@ -344,6 +440,7 @@ function rememberBreak(md: MdLike) {
 
 /** The empty paragraph that holds the cursor before a raw block at the start of a note is not written out. */
 const serializeParagraph: Serialize = (state, node, parent, index) => {
+  own(state);
   const next = parent.maybeChild(index + 1);
   if (!node.childCount && parent.type.name === "doc" && index === 0 && next && (next.type.name === "rawMarkdown" || next.type.name === "rawHtmlBlock")) return;
   if (node.childCount) state.write(); // the `> ` of a quote goes out before a bold or italic start is noted, or the `**` lands in front of it
@@ -351,6 +448,7 @@ const serializeParagraph: Serialize = (state, node, parent, index) => {
   state.closeBlock(node);
 };
 const serializeHeading: Serialize = (state, node) => {
+  own(state);
   state.write(`${"#".repeat(node.attrs.level as number)} `);
   writeInline(state, node, false);
   state.closeBlock(node);

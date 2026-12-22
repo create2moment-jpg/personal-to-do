@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import { SIZES, TEXT_GROUPS, type TextToolId, tip } from "../../lib/textFormat";
 import { cx } from "../../lib/util";
 import { isHighlighted, toggleHighlight } from "./highlight";
-import { align, ALIGN_TOOLS, alignOf, type AlignTool, clearFormats, inTable, NOTE_TOOLS, run, setValue, VALUE_TOOLS, valueOf, type ValueTool } from "./textFormats";
+import { ALIGN_TOOLS, alignOf, alignText, type AlignTool, clearFormats, inTable, NOTE_TOOLS, run, setValue, VALUE_TOOLS, valueOf, type ValueTool } from "./textFormats";
 
 const isValue = (id: string): id is ValueTool => id in VALUE_TOOLS;
 const isAlign = (id: string): id is AlignTool => (ALIGN_TOOLS as readonly string[]).includes(id);
@@ -23,7 +23,7 @@ export function noteTool(editor: Editor, id: Exclude<TextToolId, ValueTool>): { 
     case "numbers": return { on: editor.isActive("orderedList"), run: () => c().toggleOrderedList().run() };
     case "checks": return { on: editor.isActive("taskList"), run: () => c().toggleTaskList().run() };
     case "clear": return { on: false, run: () => void run(editor, clearFormats) };
-    default: return isAlign(id) ? { on: alignOf(editor.state) === id, run: () => void run(editor, (s) => align(s, id)) } : null;
+    default: return isAlign(id) ? { on: alignOf(editor.state) === id, run: () => void alignText(editor, id) } : null;
   }
 }
 

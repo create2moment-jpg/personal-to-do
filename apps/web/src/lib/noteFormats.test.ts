@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 import { Editor } from "@tiptap/core";
 import { DOMParser as PMDOMParser, type Mark, type Node as PMNode } from "@tiptap/pm/model";
+import StarterKit from "@tiptap/starter-kit";
+import { Markdown } from "tiptap-markdown";
 import { afterAll, describe, expect, it } from "vitest";
-import { ALIGN_VALUES, COLOR_CSS, FONT_CSS, FORMAT_MARKS, joinBlanks, SIZE_CSS, withoutFormats } from "./noteFormats";
+import { ALIGN_VALUES, COLOR_CSS, FONT_CSS, FORMAT_MARKS, FormatsOnly, joinBlanks, SIZE_CSS, withoutFormats } from "./noteFormats";
 import { guardMarkdown } from "./noteGuard";
 import { noteExtensions } from "./noteMarkdown";
 import { COLORS, FONTS, SIZES } from "./textFormat";
@@ -140,6 +142,45 @@ describe("formats in a note's Markdown", () => {
     expect(mark("a #tag b", 4, 8)).toBe("a #tag<u> b</u>");
   });
 
+  it("bold, italic and struck text that starts or ends at a sign inside a word keeps every character", () => {
+    const { schema } = ed;
+    const write = (doc: PMNode) => (ed.storage as unknown as { markdown: { serializer: { serialize: (n: PMNode) => string } } }).markdown.serializer.serialize(doc).trimEnd();
+    const doc = (before: string, middle: string, after: string, on: string[]) => {
+      const nodes = [before && schema.text(before), schema.text(middle, on.map((m) => schema.marks[m]!.create())), after && schema.text(after)].filter(Boolean) as PMNode[];
+      return schema.nodes.doc!.create(null, [schema.nodes.paragraph!.create(null, nodes)]);
+    };
+    expect(write(doc("a", "&amp;x", "b", ["bold"]))).toBe("a&amp**;x**b");
+    expect(write(doc("R", "&D", "", ["bold"]))).toBe("R&**D**");
+    expect(write(doc("a", "<b", "c", ["italic"]))).toBe("a&lt;*b*c");
+    expect(write(doc("a", "x_", "b", ["bold"]))).toBe("a**x**\\_b");
+    expect(write(doc("a", "!", "b", ["bold"]))).toBe("a!b");
+    expect(write(doc("a", "[[Garden]]", "b", ["bold"]))).toBe("a[[Garden]]b"); // a link is not cut
+    // where it was right before it is written as before
+    expect(write(doc("a", "(b)", "c", ["bold"]))).toBe("a(**b**)c");
+    expect(write(doc("a ", "(b)", " c", ["bold", "italic"]))).toBe("a ***(b)*** c");
+    expect(write(doc("a", "word", "b", ["strike"]))).toBe("a~~word~~b");
+    const signs = ["&amp;", "&amp;x", "x&amp;", "&lt;&gt;", "<b>", "<", ">", "&", "_x", "x_", "*x*", "!", "x!", "(x)", "\\x", "x\\", "[x]", "~x", "`x", "[[N]]", "&amp;, ", " <x", "“x”", "😀", "- "];
+    for (const on of [["bold"], ["italic"], ["strike"], ["bold", "italic"], ["bold", "italic", "strike"]])
+      for (const middle of signs)
+        for (const [before, after] of [["a", "b"], ["a ", "b"], ["a", " b"], ["a ", " b"], ["", "b"], ["a", ""], ["a.", "(b"]] as const) {
+          const out = write(doc(before, middle, after, on));
+          load(out);
+          expect(ed.state.doc.textContent.replace(/\s+/g, " ").trim(), out).toBe(`${before}${middle}${after}`.replace(/\s+/g, " ").trim());
+        }
+  });
+
+  it("a read-only copy shows the formats and no other HTML", () => {
+    const e = new Editor({ editable: false, extensions: [StarterKit, Markdown.configure({ html: true }), ...FormatsOnly], content: "" });
+    const html = (src: string) => (e.commands.setContent(src), e.getHTML());
+    expect(html(`# ${align("center", "Plan")}\n\n<u>a</u> <span style="color: crimson">**b**</span>`)).toBe('<h1 style="text-align: center">Plan</h1><p><u>a</u> <span class="tf-color-red" style="color: crimson"><strong>b</strong></span></p>');
+    for (const src of ['<img src="x" onerror="alert(1)">', '<span style="color: red">x</span>', "<u>never closed", '<div onclick="alert(1)">x</div>', "<b>x</b>", "**<u>x</u>**"]) {
+      html(src);
+      expect(e.state.doc.textContent, src).toBe(src.replace(/\*\*/g, ""));
+      expect(e.view.dom.querySelector("img, u, div, b, [style]"), src).toBeNull();
+    }
+    e.destroy();
+  });
+
   it("random mixes: what is written is read back the same, and no word changes", () => {
     let seed = 7;
     const rnd = (n: number) => {
@@ -149,8 +190,7 @@ describe("formats in a note's Markdown", () => {
       return ((t ^ (t >>> 14)) >>> 0) % n;
     };
     const pick = <T,>(xs: readonly T[]) => xs[rnd(xs.length)]!;
-    // (`&amp;` stands between blanks: bold that starts or ends right at such a sign was cut by the editor's writer before this, too)
-    const words = ["alpha", " ", "b", ", ", "(c)", "d-e", " two words ", "[[Garden]]", "x_y", "5 * 3", "#tag", "1. x", "- y", "“q”", "é", "a<b", " &amp; ", "[z]", "=="];
+    const words = ["alpha", " ", "b", ", ", "(c)", "d-e", " two words ", "[[Garden]]", "x_y", "5 * 3", "#tag", "1. x", "- y", "“q”", "é", "a<b", "&amp;", "&", "!", "[z]", "=="];
     const { schema } = ed;
     const line = () => {
       const nodes: PMNode[] = [];

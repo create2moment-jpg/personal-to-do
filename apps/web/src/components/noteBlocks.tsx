@@ -43,8 +43,8 @@ import { Markdown } from "tiptap-markdown";
 import { api } from "../lib/api";
 import { calloutLabel } from "./editor/calloutLabel";
 import { Highlights } from "./editor/highlight";
-import { align, ALIGN_TOOLS, clearFormats, NOTE_TOOLS, run, setValue, VALUE_TOOLS, type ValueTool } from "./editor/textFormats";
-import { withoutFormats } from "../lib/noteFormats";
+import { ALIGN_TOOLS, alignText, clearFormats, NOTE_TOOLS, run, setValue, VALUE_TOOLS, type ValueTool } from "./editor/textFormats";
+import { FormatsOnly, withoutFormats } from "../lib/noteFormats";
 import { isPlainEdit } from "./editor/plainEdit";
 import { Diagrams } from "./noteDiagram";
 import { MATH_LANG } from "./mathScan";
@@ -238,7 +238,7 @@ export const SLASH_COMMANDS: SlashCommand[] = [
     },
   },
   // for the paragraph the cursor is in, or for what is typed next
-  ...ALIGN_TOOLS.map((a): SlashCommand => ({ id: `align-${a}`, label: NOTE_TOOLS[a].label, hint: "this paragraph", keywords: "align text center centre left right justify", icon: NOTE_TOOLS[a].icon, run: (e) => void run(e, (s) => align(s, a)), onDemand: a === "left" || a === "justify" })),
+  ...ALIGN_TOOLS.map((a): SlashCommand => ({ id: `align-${a}`, label: NOTE_TOOLS[a].label, hint: "this paragraph", keywords: "align text center centre left right justify", icon: NOTE_TOOLS[a].icon, run: (e) => void alignText(e, a), onDemand: a === "left" || a === "justify" })),
   ...(["underline", "strike"] as const).map((m): SlashCommand => ({ id: m, label: NOTE_TOOLS[m].label, hint: "what you type next", keywords: "format text", icon: NOTE_TOOLS[m].icon, run: (e) => e.chain().focus().setMark(m).run(), onDemand: true })),
   ...(Object.keys(VALUE_TOOLS) as ValueTool[]).flatMap((t) =>
     VALUE_TOOLS[t].options.map((o): SlashCommand => ({ id: `${t}-${o.id}`, label: `${NOTE_TOOLS[t].label}: ${o.label}`, hint: "what you type next", keywords: `format text font size color colour ${o.label.toLowerCase()}`, icon: NOTE_TOOLS[t].icon, run: (e) => setValue(e, t, o.id), onDemand: true })),
@@ -317,7 +317,7 @@ function ReadOnlyMarkdown({ markdown }: { markdown: string }) {
   const editor = useEditor(
     {
       editable: false,
-      extensions: [StarterKit, TaskList, TaskItem.configure({ nested: true }), Table, TableRow, TableHeader, TableCell, Markdown.configure({ html: false }), Callouts, Diagrams, Maths, Highlights],
+      extensions: [StarterKit, TaskList, TaskItem.configure({ nested: true }), Table, TableRow, TableHeader, TableCell, Markdown.configure({ html: true }), ...FormatsOnly, Callouts, Diagrams, Maths, Highlights],
       content: markdown,
     },
     [markdown],
@@ -340,7 +340,7 @@ function NoteEmbed({ embed, titles, onOpen }: { embed: EmbedRef; titles: { id: s
     );
   else {
     const md = embed.heading ? section(note.body, embed.heading) : note.body;
-    content = md === null ? <div className="faint">No heading “{embed.heading}” in that note.</div> : md.trim() ? <ReadOnlyMarkdown markdown={withoutFormats(md)} /> : <div className="faint">Empty note</div>;
+    content = md === null ? <div className="faint">No heading “{embed.heading}” in that note.</div> : md.trim() ? <ReadOnlyMarkdown markdown={md} /> : <div className="faint">Empty note</div>;
   }
   return (
     <figure className="note-embed" aria-label={`Embedded note ${label}`}>
