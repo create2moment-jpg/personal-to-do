@@ -3,6 +3,7 @@ import { AlertTriangle, BookOpenText, CalendarClock, CalendarRange, FileText, Lo
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { api } from "../lib/api";
+import { keepAnswers, loadAnswers, onAnswersForgotten } from "../lib/assistantAnswers";
 import { invalidateTasks } from "../lib/queries";
 import type { AssistantAnswer, AssistantSource, DayPlanProposal } from "../lib/types";
 import type { ViewId } from "../lib/ui-store";
@@ -23,17 +24,6 @@ const KIND: Record<AssistantSource["kind"], { label: string; icon: typeof FileTe
   evidence: { label: "Career evidence", icon: FileText },
 };
 
-// Answers survive leaving the page and coming back, and a reload of this tab (session storage).
-function loadAnswers(): AssistantAnswer[] {
-  try {
-    const raw = sessionStorage.getItem("assistant-answers");
-    return raw ? (JSON.parse(raw) as AssistantAnswer[]) : [];
-  } catch {
-    return [];
-  }
-}
-let savedAnswers: AssistantAnswer[] = loadAnswers();
-
 function useOpenSource() {
   const ui = useUi();
   return (s: AssistantSource) => {
@@ -52,17 +42,14 @@ export function AssistantView({ initialQuestion }: { initialQuestion?: string } 
     if (initialQuestion) setQ(initialQuestion); // from the Assistant gadget
   }, [initialQuestion]);
   const [busy, setBusy] = useState(false);
-  const [answers, setAnswersState] = useState<AssistantAnswer[]>(savedAnswers);
+  const [answers, setAnswersState] = useState<AssistantAnswer[]>(loadAnswers);
   const setAnswers = (f: (xs: AssistantAnswer[]) => AssistantAnswer[]) =>
     setAnswersState((xs) => {
-      savedAnswers = f(xs);
-      try {
-        sessionStorage.setItem("assistant-answers", JSON.stringify(savedAnswers));
-      } catch {
-        /* private window or full storage: answers just aren't kept across a reload */
-      }
-      return savedAnswers;
+      const next = f(xs);
+      keepAnswers(next);
+      return next;
     });
+  useEffect(() => onAnswersForgotten(() => setAnswersState([])), []);
   const { data: aiStatus } = useQuery({ queryKey: ["ai-status"], queryFn: api.aiStatus, refetchInterval: 20_000 });
   const { data: people = [] } = useQuery({ queryKey: ["people-overview"], queryFn: api.peopleOverview });
   const { data: health } = useQuery({ queryKey: ["health"], queryFn: api.health, staleTime: 60_000 });
