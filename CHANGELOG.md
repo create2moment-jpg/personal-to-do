@@ -19,6 +19,8 @@ migrations (`ppos migrate up`); a backup is taken first.
   A long passphrase you made up yourself needs a separate yes.
 - **An older copy takes nothing away:** neither one put into the repository, nor an older version or backup opened here, deletes entries or
   brings an old passphrase back.
+- **A recovery code turned off or renewed on another computer:** the sync sets this computer's recovery file aside next to the previous versions
+  and says where it is. It deletes nothing, and an interruption does not lose the message.
 - **`ppos vault check-sheet`** tells whether the passphrase on your recovery sheet opens the vault.
 
 ### Fixed: Vault, found in the review of the page
