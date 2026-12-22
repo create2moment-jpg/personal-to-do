@@ -155,6 +155,8 @@ test("another passphrase there: asked for, the window stays open, and the screen
 
 test("a passphrase of my own needs a yes of its own while the sync is on", async () => {
   const { page } = two;
+  await syncNow(page); // first what the other computer sent, or two passphrases meet again
+  await upToDate(page);
   await page.getByRole("button", { name: "Change…" }).click();
   await page.getByLabel("The passphrase of now").fill(words);
   await page.getByRole("button", { name: "Use my own passphrase" }).click();

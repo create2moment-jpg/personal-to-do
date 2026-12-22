@@ -299,7 +299,8 @@ and link to the entries; after `passphrase` ask for "the passphrase used on the 
 **The screen** (`VaultSync.tsx`, `VaultStartFrom.tsx`, `lib/vaultSync.ts`). Address, "Test the connection", warnings with the box, then on. The address stays in
 the form and is gone with it. A problem with the login comes with steps and commands to copy; the app never runs them. The test only reads: whether the login may
 write shows with the first send. `/status` is asked every 1.5 s while it runs. Outside the settings, a line at the top appears only for what does not go on
-without the owner (a problem, another passphrase, a weak passphrase, both changed).
+without the owner (a problem, another passphrase, a weak passphrase, both changed, a `notice`); "I have looked at it" calls `/sync/seen`. A passphrase the owner
+made up gets its own warning and its own box, when the sync is switched on and when the passphrase is changed while it is on.
 
 ### Binding for the Git sync, each with a test in `tests/integration/test_vault_sync.py` or `tests/api/test_vault_sync_api.py`
 

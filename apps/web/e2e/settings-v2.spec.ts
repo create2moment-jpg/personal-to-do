@@ -3,6 +3,13 @@ import { expect, type Page, test } from "@playwright/test";
 // Settings (System Settings layout) and the sidebar behaviour setting. Each test starts with empty browser storage.
 test.use({ serviceWorkers: "block" });
 
+test.beforeEach(async ({ request }) => {
+  // The server and its layouts live for the whole run. A sidebar mode left there by an earlier test comes back with the first change
+  // to a standard layout (the app goes on with the existing "Balanced (mine)"), so every test starts from none.
+  const r = await request.patch("/api/settings", { data: { layouts: {} } });
+  expect(r.ok()).toBeTruthy();
+});
+
 async function open(page: Page, route: string) {
   await page.goto(`/#/${route}`);
   await page.waitForLoadState("networkidle");
