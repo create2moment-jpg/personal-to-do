@@ -60,6 +60,35 @@ the archive on your USB stick or cloud drive still carries them. If it is somewh
 (a new backup replaces it), or at least make the old token useless: set a new one (`PPOS_API_TOKEN`, or delete
 `config/api_token` and restart) and sign every browser out with `ppos pair --reset`.
 
+## Automatic copies in a second place
+
+Settings → Backup & Data → **Copies in a second place**. Off until you set it up.
+
+1. Connect a USB disk or network share, or pick a folder that a sync program uploads. Create a folder for the copies.
+2. Enter the full path of the folder and a passphrase (at least 12 characters, best five or more random words). **Write the
+   passphrase down and keep it away from this computer**: it is not stored, and without it the copies cannot be opened.
+3. The first copy is made at once, then one a day while the app is open. If the disk is not connected, it is made when it is.
+   After 7 days without a good copy (you can change that) a note appears at the top of the app.
+
+The page says when the last good copy was made, how many there are and how much space they take. A copy counts only after it was
+read back from the folder and compared. Every copy is kept unless you set a limit; then the oldest are deleted after a newer one
+was checked. Nothing else in the folder is ever changed or deleted. Leave the small text file `personal-os-copies-....txt` there:
+it tells the app that the right disk is connected.
+
+**To restore, also on a new computer,** you need one file (`ppos-copy-<date>-....tar.gz.enc`) and the passphrase:
+
+- in the app: Settings → Backup & Data → Restore from a file (up to 2 GB), or
+- in a terminal: `ppos restore <file>`, then `ppos migrate up` if the app says so.
+
+Everything comes back: notes with pictures, documents, boards, locked notes and boards (with their own lock password), the
+Scratchpad and your settings. The copies themselves have to be set up again on the new computer.
+
+Try it once: restore into an empty folder with `ppos --data-dir /tmp/try-restore restore <file>` and look at it with
+`ppos --data-dir /tmp/try-restore serve --port 8770`. Delete that folder afterwards; it is a readable copy of your data.
+
+How the app encrypts without knowing the passphrase, and what this does not protect against:
+[ADR-0008](adr/0008-copies-in-a-second-place.md).
+
 ## Restore
 
 ```bash

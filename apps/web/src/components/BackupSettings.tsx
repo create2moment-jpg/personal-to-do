@@ -397,7 +397,7 @@ export function BackupSettings() {
           </div>
         </details>
         <div className="s-help">
-          Backups are saved in <code>{st.folder}</code> — on this computer only, never in the source code folder. Copy them to another disk or a cloud drive yourself if you want an off-site copy.
+          Backups are saved in <code>{st.folder}</code> — on this computer only, never in the source code folder. For a copy on another disk, see “Copies in a second place” below.
         </div>
       </div>
       <ConfirmDialog
@@ -524,7 +524,7 @@ export function BackupSettings() {
         </label>
       </ConfirmDialog>
       <div className="ai-note">
-        <ShieldCheck /> Nothing leaves this computer unless you copy a backup yourself.
+        <ShieldCheck /> Nothing leaves this computer unless you copy a backup yourself or set up copies in a second place.
       </div>
     </section>
   );

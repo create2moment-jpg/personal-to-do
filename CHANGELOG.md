@@ -6,6 +6,21 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: automatic encrypted copies in a second place (B-084)
+
+- **Settings → Backup & Data → Copies in a second place.** Pick a folder on a USB disk, a network share or in a synced folder and a
+  passphrase; from then on one encrypted copy a day is made by itself. Off until you set it up.
+- **One file and the passphrase bring everything back,** also on a new computer: notes with pictures, documents, boards, locked
+  content, the Scratchpad and settings.
+- **The passphrase is not stored.** The computer keeps a key that can only encrypt; the one that decrypts travels in each copy,
+  locked by the passphrase. "Do I still know it?" checks a passphrase without a restore.
+- **Honest about the last good copy.** A copy counts only after it was read back and compared. A missing or full disk, or a
+  share that hangs, never holds up the app; the page says what is wrong, and a note appears at the top when the last good copy is
+  older than 7 days (you can change that, or put it off until tomorrow).
+- **Nothing in the folder is overwritten.** Every copy is kept, with the space used shown, unless you set a limit; then only this
+  app's own oldest copies go, after a newer one was checked.
+- Restoring an encrypted file in the browser now works with a passphrase that has letters outside English. No migration.
+
 ### Security: stronger password hashing (B-079)
 
 - **The lock and encrypted backups now use Argon2id** (128 MiB for the lock, 256 MiB for backups, 3 passes) instead of

@@ -47,7 +47,11 @@ OWN_TOP_LEVEL = frozenset({*DATA_SUBDIRS, "README.txt", "note-files", "DEMO"})
 # Credentials of THIS install. A backup never carries them, and a restore keeps the live ones:
 # otherwise restoring (or losing) a backup would bring revoked browsers back and put the API
 # token on a disk copy.
+# The set-up of the copies in a second place (B-084) is this computer's too: a folder on it and the
+# keys to write there. Restoring an older state must not switch it off or point it elsewhere.
+COPY_FILES = ("config/backup-copy.json", "config/backup-copy-state.json")
 LIVE_SECRETS = (
+    *COPY_FILES,
     "config/api_token",
     "config/devices.json",
     "config/install_id",  # names the device cookie: it goes with the device list
@@ -1101,10 +1105,10 @@ def _drop_foreign(stage: Path) -> None:
                 item.unlink(missing_ok=True)
 
 
-def _keep_live_secrets(root: Path, stage: Path) -> None:
+def _keep_live_secrets(root: Path, stage: Path, names: tuple[str, ...] = LIVE_SECRETS) -> None:
     """The restored folder keeps THIS install's token and paired browsers, never those of the backup
     (older backups carried them): a revoked browser stays revoked, and the token does not change."""
-    for rel in LIVE_SECRETS:
+    for rel in names:
         (stage / rel).unlink(missing_ok=True)
         live = root / rel
         if live.is_file() and not live.is_symlink():
@@ -1297,6 +1301,7 @@ def put_back_previous_copy(settings: Settings, name: str) -> dict[str, Any]:
     safety = create_backup(settings, label="before-put-back")
     root = settings.local_data_dir
     (match / PREVIOUS_MARKER).unlink(missing_ok=True)  # it is about to become live data
+    _keep_live_secrets(root, match, COPY_FILES)
     inner = swaps_contents(settings) or match.parent == root
     aside = _free_name(_previous_path(settings, inner))
     if inner and match.parent != root:

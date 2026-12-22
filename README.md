@@ -487,6 +487,8 @@ ppos export                     # everything as portable JSON
 
 The same is in the app under **Settings → Backup & Data** (back up now, restore a backup,
 daily automatic backups; automatic backups are on and keep the last 7).
+**Copies in a second place**, on the same page, puts one encrypted copy a day on a USB disk, a network share or in
+a synced folder (off until you pick a folder and a passphrase).
 For an encrypted backup (`--encrypt`) the passphrase is asked on the terminal; in a script or
 a service without a terminal pass `--passphrase-file <file>` (to `backup` and to `restore`) or
 set `PPOS_BACKUP_PASSPHRASE`. Backups on the same disk do not protect against a disk failure: set

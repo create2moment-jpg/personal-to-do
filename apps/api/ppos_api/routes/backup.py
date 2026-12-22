@@ -7,9 +7,10 @@ directory, never in the source repository. A passphrase is used once and never s
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
+from urllib.parse import unquote
 
-from fastapi import APIRouter, Header, Request
+from fastapi import APIRouter, Depends, Header, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
@@ -44,12 +45,21 @@ from ppos.infrastructure.backup import (
     staging,
     try_auto_backup,
 )
+from ppos.infrastructure.backup_copy import BackupCopier
 from ppos.infrastructure.backup_crypto import MIN_PASSPHRASE, BackupCryptoError
 from ppos.shared.errors import ConflictError, NotFoundError, ValidationError
 from ppos_api.deps import ContainerDep
 
 router = APIRouter(prefix="/api/backup", tags=["backup"])
 _LIST_CAP = 1000
+
+
+def _copier(request: Request) -> BackupCopier:
+    copier: BackupCopier = request.app.state.copier
+    return copier
+
+
+CopierDep = Annotated[BackupCopier, Depends(_copier)]
 
 
 def _previous(c: ContainerDep) -> list[dict[str, Any]]:
@@ -232,6 +242,62 @@ def put_back(name: str, body: PutBackIn, request: Request, c: ContainerDep) -> d
     return {**result, **_out(c), "restore_epoch": maintenance.epoch}
 
 
+# ------------------------------------------------------- encrypted copies in a second place (B-084)
+class CopySetUpIn(BaseModel):
+    folder: str = Field(max_length=4000)
+    passphrase: str = Field(max_length=500)
+
+
+class CopyChangeIn(BaseModel):
+    enabled: bool
+    folder: str = Field(max_length=4000)
+    keep: int | None = None  # None: keep every copy
+    remind_days: int
+    confirm_delete: bool = False  # you agreed that the oldest copies beyond ``keep`` go
+
+
+class CopyCheckIn(BaseModel):
+    passphrase: str = Field(max_length=500)
+
+
+@router.get("/copy")
+def copy_status(copier: CopierDep) -> dict[str, Any]:
+    copier.tick()
+    return copier.status()
+
+
+@router.post("/copy", status_code=201)
+def set_up_copy(body: CopySetUpIn, copier: CopierDep) -> dict[str, Any]:
+    """Switch the copies on (or start again with another passphrase) and make the first one."""
+    copier.set_up(body.folder, body.passphrase)
+    copier.start()
+    return copier.status()
+
+
+@router.put("/copy")
+def change_copy(body: CopyChangeIn, copier: CopierDep) -> dict[str, Any]:
+    copier.change(
+        enabled=body.enabled,
+        folder=body.folder,
+        keep=body.keep,
+        remind_days=body.remind_days,
+        confirm_delete=body.confirm_delete,
+    )
+    copier.tick()
+    return copier.status()
+
+
+@router.post("/copy/run", status_code=202)
+def run_copy(copier: CopierDep) -> dict[str, Any]:
+    copier.start()
+    return copier.status()
+
+
+@router.post("/copy/check")
+def check_copy_passphrase(body: CopyCheckIn, copier: CopierDep) -> dict[str, bool]:
+    return {"opens": copier.passphrase_opens(body.passphrase)}
+
+
 @router.delete("/notice")
 def dismiss_notice(c: ContainerDep) -> dict[str, Any]:
     dismiss_restore_notice(c.settings)
@@ -290,6 +356,10 @@ def restore(body: RestoreIn, request: Request, c: ContainerDep) -> dict[str, Any
 
 
 MAX_UPLOAD_BYTES = 2 * 1024**3
+_TOO_LARGE = (
+    "that file is too large to restore in the browser (2 GB at most): close the app and run "
+    "`ppos restore <file> --force` in a terminal"
+)
 
 
 @router.post("/restore-upload")
@@ -297,13 +367,18 @@ async def restore_upload(
     request: Request,
     c: ContainerDep,
     x_backup_passphrase: str | None = Header(default=None, max_length=500),
+    # percent-encoded UTF-8: a header cannot carry most letters outside English as they are
+    x_backup_passphrase_encoded: str | None = Header(default=None, max_length=6000),
     x_confirm_restore: str | None = Header(default=None),
 ) -> dict[str, Any]:
     """Same as ``/restore`` for a backup file you pick from your computer (raw request body)."""
     if x_confirm_restore != "yes":
         raise ValidationError("confirm that this replaces all current data")
     if int(request.headers.get("content-length") or 0) > MAX_UPLOAD_BYTES:
-        raise ValidationError("that file is too large to be a backup")
+        raise ValidationError(_TOO_LARGE)
+    passphrase = x_backup_passphrase
+    if x_backup_passphrase_encoded:
+        passphrase = unquote(x_backup_passphrase_encoded)
     with staging(c.settings, "upload") as tmp:  # beside the data folder, not the shared temp dir
         path = tmp / "upload.bin"
         size = 0
@@ -311,6 +386,6 @@ async def restore_upload(
             async for chunk in request.stream():
                 size += len(chunk)
                 if size > MAX_UPLOAD_BYTES:
-                    raise ValidationError("that file is too large to be a backup")
+                    raise ValidationError(_TOO_LARGE)
                 fh.write(chunk)
-        return _restore(c, request, path, x_backup_passphrase)
+        return _restore(c, request, path, passphrase)

@@ -1,0 +1,62 @@
+# ADR-0008: Encrypted copies in a second place, without storing the passphrase
+
+- Status: accepted (B-084)
+
+## Context
+
+Daily backups lie on the same computer as the data. If it breaks, is stolen or is encrypted by malicious
+software, both are gone. A copy has to be made by itself (nobody copies files by hand for years), it has to
+be encrypted (it leaves the computer), and nobody is there to type a passphrase when it is made.
+
+## Decision
+
+**A key pair.** When the owner sets it up, the app makes an X25519 key pair.
+
+- The **public** key stays on this computer. It is enough to encrypt.
+- The **private** key is encrypted with a key made from the passphrase (Argon2id, 256 MiB, 3 passes) and is written into
+  the header of every copy. So **one copy and the passphrase are enough** on a new computer; there is no key file
+  to lose.
+- A random **origin secret** is kept on this computer and, with the private key, inside the encrypted header part.
+  It goes into the key of every copy. Without it, anybody with the public key could make a file that opens
+  with the owner's passphrase, and a restore would bring in foreign data.
+- Every copy has its own content key (new key pair per file, HKDF-SHA256, AES-256-GCM in 1 MiB chunks, as for other encrypted
+  backups). The format is described in `infrastructure/backup_crypto.py`.
+
+| Instead of | Why not |
+|---|---|
+| Storing the passphrase or a key made from it on this computer | Whoever reads the data folder, or an old backup of it, could open every copy, also past ones |
+| The system keychain | Not there on every Linux desktop or server; a restored computer does not have it |
+| Asking for the passphrase at every start | Then it is not automatic, and copies stop quietly |
+| The `age` format | A public-key recipient would need a separate key file for the restore, or `age` in `age`; and it does not say who made a file. The vault uses it for other reasons |
+
+**The folder.**
+
+- The app never waits for it: one background thread touches it; pages show what the last run found. A share that hangs or a
+  missing disk does not slow anything else down, and a restore does not wait for it either.
+- At set-up a small note is left in the folder. Without the note nothing is written: an empty mount point looks like a
+  folder, but is on the wrong disk.
+- A copy is written as `.partial`, forced to the disk, **read back, decrypted and compared**, and only then gets its
+  name. The archive itself is checked before that. Existing names are never replaced.
+- Copies are kept for ever unless the owner sets a limit. Only then, and only after a newer copy was checked, are the
+  oldest deleted: right name **and** this set-up's id inside the file. A renamed copy, another computer's copies and all
+  other files are never touched.
+- Tried once a day while a page of the app is open, again after 5 minutes (folder missing) or 15 (other problems). A note at the top
+  of the app appears when the last good copy is older than the chosen number of days (7).
+
+**The set-up belongs to this computer.** It is in the data folder's `config/`, is left out of backups like the API
+token, and a restore keeps the live one. A new computer does not start writing into the old one's folder.
+
+## Limits
+
+- **A lost passphrase means the copies are lost.** The app can check a passphrase ("Do I still know it?") but not recover it.
+- Someone who can read this computer's data folder can read the data itself, and could make copies that look genuine. The key
+  pair protects the copies, not the computer.
+- Someone who can write to the folder can delete copies, or put an older one in the place of a newer one. The app shows when it made
+  the last one; compare the date in the file's name when restoring.
+- Changing the passphrase does not change copies already made. If the old one became known, delete those copies.
+- A disk that is always connected can be encrypted by malicious software together with the computer. Unplug it between copies,
+  or use a synced folder that keeps old versions.
+- "Read back" asks the system to read from the disk instead of memory. A network share or a USB case may still answer from its own memory.
+- For a synced folder the app knows that the file is in the folder, not that it was uploaded.
+- File names show when copies were made, and their sizes how much data there is.
+- The restore in the browser takes files up to 2 GB; `ppos restore <file>` has no limit.

@@ -240,6 +240,8 @@ export interface Health {
   restore_notice?: string | null;
   /** The last automatic backup failed. */
   backup_problem?: string | null;
+  /** The encrypted copy in a second place is overdue. */
+  copy_reminder?: string | null;
 }
 
 // ------------------------------------------------------------------ Phase 2/3
@@ -507,6 +509,28 @@ export interface BackupStatus {
   previous_copies?: { name: string; path: string; size: number }[];
   /** A restore a crash interrupted was finished or undone at start-up; says which. */
   restore_notice?: { outcome: string; message: string; kept: string | null } | null;
+}
+
+/** Automatic encrypted copies in a second place (off until set up). */
+export interface CopyStatus {
+  configured: boolean;
+  enabled: boolean;
+  /** Its settings cannot be read: it has to be set up again. */
+  damaged: boolean;
+  folder: string;
+  /** How many copies to keep; null keeps every one. */
+  keep: number | null;
+  remind_days: number;
+  running: boolean;
+  /** The last copy that was read back and compared. */
+  last: { at: string; name: string; size: number } | null;
+  copies: number;
+  used: number;
+  free: number | null;
+  same_disk: boolean;
+  problem: string | null;
+  warning: string | null;
+  reminder: string | null;
 }
 
 export interface RestoreResult {

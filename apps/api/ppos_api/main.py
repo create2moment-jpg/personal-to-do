@@ -5,7 +5,8 @@ from __future__ import annotations
 import logging
 import mimetypes
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterator
+from contextlib import contextmanager
 
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
@@ -23,6 +24,7 @@ from ppos.infrastructure.backup import (
     recover_interrupted_restore,
     restore_notice,
 )
+from ppos.infrastructure.backup_copy import BackupCopier
 from ppos.infrastructure.config import Settings
 from ppos.infrastructure.db import connect
 from ppos.infrastructure.migrations import current_version
@@ -123,6 +125,20 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     maintenance = Maintenance(settings.local_data_dir)
     app.state.maintenance = maintenance
 
+    @contextmanager
+    def reading_data() -> Iterator[None]:
+        """For work outside a request: a restore waits for it, and it waits for a restore."""
+        maintenance.begin_read()
+        try:
+            if maintenance.restoring:
+                raise ConflictError("a restore is running; trying again later")
+            yield
+        finally:
+            maintenance.end_read()
+
+    copier = BackupCopier(settings, reading_data)
+    app.state.copier = copier
+
     @app.middleware("http")
     async def _maintenance(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
@@ -202,6 +218,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
                 restore_epoch=maintenance.epoch,
                 restoring=True,
             )
+        copier.tick()  # an open page asks every few seconds: a due second copy starts here
         conn = connect(settings.db_path)
         try:
             version = current_version(conn)
@@ -221,6 +238,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             restore_epoch=maintenance.epoch,
             restore_notice=(restore_notice(settings) or {}).get("message"),
             backup_problem=(auto_backup_problem() or {}).get("message"),
+            copy_reminder=copier.status()["reminder"],
         )
 
     app.include_router(tasks.router)
