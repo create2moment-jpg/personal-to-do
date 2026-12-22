@@ -160,6 +160,7 @@ with a reason).
 | B-094 | Backend: saving a note or task searches the whole search index for its old row (about 8 ms with 25,000 items), so renaming a note that 250 others link to takes about 2 seconds. Keep the row number instead | 2026-12-22 | planned | `search_index` triggers |
 | B-095 | Answer models for the about 70 API calls that return plain dictionaries (backup, assistant, boards, people, habits, checklists), so their web types are generated too; typed request bodies in `lib/api.ts` | 2026-12-22 | planned | B-083 |
 | B-096 | Vault library: look again for a `pyrage` wheel without `pyo3` 0.24.2 (RUSTSEC-2026-0176) and `curve25519-dalek` 4.1.1 (RUSTSEC-2024-0344), and add the licence texts of its bundled libraries to the notices | 2026-12-22 | planned; the app uses only the passphrase functions, which are not affected | [licensing](licensing.md) |
+| B-101 | Vault: a way back in after a forgotten passphrase, with a code sent to one's own mailbox and answers to one's own questions | 2026-12-22 | in progress: core and API built; next the screens | [spec](specs/vault.md), section 14; `domain/vault_recovery.py`, `application/vault_recovery.py`, `infrastructure/vault_recovery.py` |
 
 ## Next up (proposed order, updated 2026-12-22)
 

@@ -1,7 +1,7 @@
 # Vault for passwords and keys
 
 Status: design accepted; core and API built and reviewed independently in two rounds (2026-12-22), the findings are fixed. No screen exists yet.
-Backlog: B-076 (this), B-077 (Git sync, recovery sheet), B-078 (one-time codes, import). In code it is called
+Backlog: B-076 (this), B-101 (section 14), B-077 (Git sync, recovery sheet), B-078 (one-time codes, import). In code it is called
 `secrets_vault`; `Container.vault` is the Markdown vault and is something else.
 
 "**Built**" marks what the core does today. Everything else is a requirement for the next steps.
@@ -55,6 +55,7 @@ entries [ id, kind (login | key | note), revision, created_at, updated_at, delet
           history [ revision, replaced_at, content ] ]
 ```
 
+- `version` 2 (only while the way back in is on) has one more part, `recovery`: id, mail address, public half, and which recovery file and which of its two locked passphrases belong to it.
 - **Strict reading:** a higher `version` or an unknown field is refused and the file is left alone, so an older app can
   never drop data a newer one wrote. Every format change raises `version`. Migration happens in memory at unlock; the new
   form is written at the next save, and the file as it was stays in the previous versions.
@@ -183,7 +184,7 @@ passphrase file has no other key.
 1. **403 for every route** with the API token, a signed URL, `PPOS_AUTH=false`, `PPOS_REQUIRE_PAIRING=false`, a bind that is not
    loopback, `PPOS_DEV` or `PPOS_CORS_ORIGINS`. Also for a host name or a caller that is not this computer, for a request with proxy headers, and for one with
    anything after a `?` in the address.
-2. **Vault session.** All but `status`, `create`, `unlock` and `lock` need the header `X-PPOS-Vault`: 256 random bits for each window. The server
+2. **Vault session.** All but `status`, `create`, `unlock`, `lock`, `recovery/questions` and `recovery/reset` need the header `X-PPOS-Vault`: 256 random bits for each window. The server
    keeps only hashes in memory and compares all of them in constant time. Missing or wrong: 423. It is tied to the paired browser and does not work
    in another one. It is checked when a request arrives **and again at the moment the data is read or a save starts**, so a request from before
    "Lock now" ends there, even when another window has unlocked since. Locking needs no session: every window of a paired browser can lock. It ends with lock, idle time, suspend, restart and
@@ -245,7 +246,7 @@ Saving:
 - **Once sync is on, the passphrase must be the generated words** or pass a stronger rule than section 4; setup asks for a new one if needed, before the first commit.
 - The setup screen says: the remote keeps every version for ever; **changing the passphrase later does not protect what the remote already has**;
   and the times of the commits show when each save was made.
-- **Only `vault.age` is ever committed**, in a repository of its own; anything else in it stops the sync.
+- **Only `vault.age` is ever committed** (never `vault_recovery.json`: its answers could be guessed for years), in a repository of its own; anything else in it stops the sync.
 - Before a commit: the header is one age passphrase recipient and the cost is between 2^18 and 2^22. A weaker file waits for the next save.
 - **A pulled file gets the header and cost check first, then is copied to `versions/`, before anything else happens with it.** It is treated as "changed
   outside" (section 5): never merged, never adopted silently, never unlocked by itself.
@@ -285,7 +286,7 @@ Saving:
 
 At creation; the first one has a box to tick:
 
-1. **If you forget this passphrase, everything in the vault is lost. Nobody can recover it, and there is no reset.**
+1. **If you forget this passphrase, everything in the vault is lost. Nobody can recover it, and there is no reset**, unless you set up the way back in (section 14) before.
 2. Write it on the recovery sheet and keep the paper somewhere safe, not with the laptop.
 3. While the vault is open, anyone at this computer and any malicious program can read it.
 4. Old copies open with the old passphrase, also after you change it. So choose a strong one now.
@@ -316,7 +317,7 @@ look-alikes (`0 O o 1 l I |`). Words: 4 to 12 (default 6). Reports the bits. Eve
 
 ## 14. The way back in: a code by mail and three answers
 
-Optional, **off until the owner sets it up**. It replaces a forgotten passphrase by a new one. In code: `vault_recovery`.
+**Built** (core and API, 2026-12-22; no screen yet). Optional, **off until the owner sets it up**. It replaces a forgotten passphrase by a new one. In code: `vault_recovery`.
 
 ### How it works
 
@@ -373,7 +374,7 @@ Errors, besides those of section 7:
 
 | Code, `error` | When | Counts as an attempt |
 |---|---|---|
-| 422 `RecoveryCodeError` | not a complete code: the checksum does not fit. A typing error, found without any secret, so it says nothing about the right code. Before any slow work | no |
+| 422 `RecoveryCodeError` | `confirm`: not the code that was just made. `reset` and `confirm`: not a complete code: the checksum does not fit. A typing error, found without any secret, so it says nothing about the right code. Before any slow work | no |
 | 422 `WrongRecoveryError` | code or answers are wrong. The same words and the same time for a wrong code, a wrong answer or both | **yes, together with wrong passphrases** |
 | 429 `TooManyAttemptsError`, `VaultBusyError` | as for `/unlock` | |
 | 422 `ValidationError` | the new passphrase, an address, a question or an answer is refused (`detail` says why) | no |

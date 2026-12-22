@@ -107,7 +107,8 @@ def test_any_document_survives_dump_and_load(seed: int) -> None:
 def test_a_newer_or_unknown_format_is_refused_and_quotes_nothing() -> None:
     good = json.loads(v.dump(doc_with()))
     bad = [
-        {**good, "version": 2},
+        {**good, "version": 2},  # needs the part for the way back in
+        {**good, "version": 3},
         {**good, "version": True},
         {**good, "format": "other"},
         {**good, "extra": MARK},
@@ -127,7 +128,7 @@ def test_a_newer_or_unknown_format_is_refused_and_quotes_nothing() -> None:
         assert MARK not in str(caught.value)
         assert caught.value.__context__ is None  # a JSON error would carry the whole document
     with pytest.raises(v.VaultFileError, match="newer version"):
-        v.load(raws[0])
+        v.load(raws[1])
 
 
 def test_a_vault_that_is_too_large_is_refused_before_saving(

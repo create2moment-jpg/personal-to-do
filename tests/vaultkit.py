@@ -20,6 +20,14 @@ from ppos.shared.clock import FixedClock
 PASS = "maple-orbit-canyon-violin-tundra-spoon"
 OTHER = "ladder-pigment-wharf-cobalt-raisin-dune"
 MARK = "MARKER-51d9"
+WAY_BACK = {
+    "email": "sam.example@post.example",
+    "questions": [
+        {"question": "Where did the red boat lie?", "answer": "Behind the mill"},
+        {"question": "Who fixed the clock?", "answer": "Tante Zoë"},
+        {"question": "What was in the tin?", "answer": "14 buttons"},
+    ],
+}
 POSIX = os.name == "posix"
 HEAD = b"age-encryption.org/v1\n-> scrypt " + b"A" * 22 + b" 18\n" + b"A" * 43 + b"\n--- "
 HEAD += b"A" * 43 + b"\n"

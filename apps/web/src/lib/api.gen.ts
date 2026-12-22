@@ -84,6 +84,12 @@ export interface BackupIn {
   passphrase?: string | null;
 }
 
+export interface BeginRecoveryIn {
+  passphrase: string;
+  email: string;
+  questions: QuestionIn[];
+}
+
 export interface BoardIn {
   title?: string;
   template?: string;
@@ -273,6 +279,10 @@ export interface ChunkOut {
 export interface CleanSafetyIn {
   confirm?: boolean;
   names?: string[];
+}
+
+export interface CodeIn {
+  code: string;
 }
 
 export interface CopyChangeIn {
@@ -1141,6 +1151,11 @@ export interface PutBackIn {
   confirm?: boolean;
 }
 
+export interface QuestionIn {
+  question: string;
+  answer: string;
+}
+
 export interface RankedOut {
   name: string;
   minutes: number;
@@ -1172,6 +1187,14 @@ export interface RemovableMeetingOut {
   title: string;
   start_at: string;
   keeps_notes: boolean;
+}
+
+export interface ResetIn {
+  code: string;
+  answers: string[];
+  new_passphrase: string;
+  version?: string | null;
+  open_anyway?: boolean;
 }
 
 export interface RestoreIn {

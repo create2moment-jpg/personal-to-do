@@ -40,6 +40,7 @@ from ppos.application.skills import SkillService
 from ppos.application.tasks import ProjectService, TaskService
 from ppos.application.timebox import TimelineService
 from ppos.application.vault import VaultService
+from ppos.application.vault_recovery import VaultRecovery
 from ppos.application.workflows import WorkflowService
 from ppos.domain.documents import ExtractedPage
 from ppos.domain.meetings import DayTime, Meeting, MeetingSeries, day_time
@@ -61,6 +62,7 @@ from ppos.infrastructure.migrations import prepare_database
 from ppos.infrastructure.ocr import ocr_pdf, ocr_tools, ocr_version
 from ppos.infrastructure.process_guard import protect_memory
 from ppos.infrastructure.sqlite_repos import SqliteUnitOfWorkFactory
+from ppos.infrastructure.vault_recovery import SealedBox
 from ppos.infrastructure.vault_store import VaultStore
 from ppos.infrastructure.vision_ocr import vision_ocr
 from ppos.shared.clock import Clock, ZonedClock
@@ -105,6 +107,7 @@ class Container:
     locks: LockService
     scratch: ScratchService
     secrets_vault: SecretsVaultService  # passwords; ``vault`` above is the Markdown export
+    vault_recovery: VaultRecovery  # the way back in after a forgotten passphrase
 
     def search(self, query: str, limit: int = 20) -> list[SearchHit]:
         """Best matches, plus a few documents / pages so many notes cannot crowd them out."""
@@ -290,6 +293,13 @@ def build_container(
         except Exception:
             log.warning("the audit log missed a vault entry")
 
+    secrets_vault = SecretsVaultService(
+        VaultStore(settings.local_data_dir),
+        AgeCipher(settings.local_data_dir / "config" / "vault_cost"),
+        clock,
+        protect=protect_memory,
+        note=note_vault,
+    )
     return Container(
         settings=settings,
         clock=clock,
@@ -328,13 +338,8 @@ def build_container(
         board_outcomes=BoardOutcomeService(uow, clock, boards, tasks, notes),
         brainstorm=BrainstormService(uow, clock, boards, run_template, lambda: ai.name != "none"),
         locks=locks,
-        secrets_vault=SecretsVaultService(
-            VaultStore(settings.local_data_dir),
-            AgeCipher(settings.local_data_dir / "config" / "vault_cost"),
-            clock,
-            protect=protect_memory,
-            note=note_vault,
-        ),
+        secrets_vault=secrets_vault,
+        vault_recovery=VaultRecovery(secrets_vault, SealedBox()),
         scratch=scratch,
         vault=VaultService(notes),
         people=PeopleService(uow, clock, notes, workspace.tz),

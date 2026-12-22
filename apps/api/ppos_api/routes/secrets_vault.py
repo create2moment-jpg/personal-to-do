@@ -24,6 +24,7 @@ from ppos.application.ports import VaultVersion
 from ppos.application.secrets_vault import Window
 from ppos.domain import secret_generator as generator
 from ppos.domain import secrets_vault as v
+from ppos.domain import vault_recovery as r
 from ppos.infrastructure.config import Settings
 from ppos.shared.errors import LockedError, ValidationError
 from ppos_api.deps import ContainerDep, current_workspace
@@ -33,7 +34,8 @@ log = logging.getLogger("ppos.api")
 
 PREFIX = "/api/secrets-vault"
 SESSION_HEADER = "x-ppos-vault"
-WITHOUT_SESSION = tuple(f"{PREFIX}/{name}" for name in ("status", "create", "unlock", "lock"))
+_FREE = ("status", "create", "unlock", "lock", "recovery/questions", "recovery/reset")
+WITHOUT_SESSION = tuple(f"{PREFIX}/{name}" for name in _FREE)
 MAX_BODY = 16 * 1024 * 1024
 _WINDOW = "ppos_vault_window"
 # What reverse proxies and tunnels add. One that adds nothing (or an SSH port forward) cannot be
@@ -329,6 +331,31 @@ class RevealIn(IdIn):
     revision: int | None = None
 
 
+class QuestionIn(_In):
+    question: Annotated[str, Field(max_length=1000)]
+    answer: Annotated[str, Field(max_length=1000)]
+
+
+class BeginRecoveryIn(_In):
+    passphrase: Passphrase
+    email: Annotated[str, Field(max_length=1000)]
+    questions: Annotated[list[QuestionIn], Field(max_length=10)]
+
+
+class CodeIn(_In):
+    code: Annotated[str, Field(max_length=200)]
+
+
+class ResetIn(CodeIn):
+    answers: Annotated[
+        list[Annotated[str, Field(max_length=1000)]],
+        Field(min_length=r.QUESTIONS, max_length=r.QUESTIONS),
+    ]
+    new_passphrase: Passphrase
+    version: Annotated[str, Field(max_length=200)] | None = None
+    open_anyway: bool = False
+
+
 class GenerateIn(_In):
     kind: Literal["words", "password"] = "words"
     words: int = 6
@@ -366,7 +393,8 @@ def _status(c: ContainerDep, window: Window) -> dict[str, Any]:
     return {
         "state": st.state, "this_window": st.this_window, "seconds_left": st.seconds_left,
         "idle_minutes": st.idle_minutes, "idle_choices": list(v.IDLE_CHOICES),
-        "revision": st.revision, "weak": st.weak, "versions": [_version(x) for x in st.versions],
+        "revision": st.revision, "weak": st.weak, "recovery": st.recovery,
+        "versions": [_version(x) for x in st.versions],
     }  # fmt: skip
 
 
@@ -414,6 +442,76 @@ def change_passphrase(body: PassphraseIn, c: ContainerDep, window: WindowDep) ->
     with c.secrets_vault.one_call():
         session = c.secrets_vault.change_passphrase(window, body.current, body.new)
     return {"changed": True, "session": session, **_status(c, replace(window, token=session))}
+
+
+# ------------------------------------------------ the way back in (spec, section 14)
+def _recovery(c: ContainerDep, window: Window) -> dict[str, Any]:
+    info = c.vault_recovery.info(window)
+    file = info.file
+    return {
+        "state": info.state, "email": info.email, "email_hint": file.hint if file else "",
+        "made_at": file.made_at if file else None,
+        "questions": list(file.questions) if file else [], "waiting": info.waiting,
+    }  # fmt: skip
+
+
+@router.get("/recovery")
+def recovery(c: ContainerDep, window: WindowDep) -> dict[str, Any]:
+    return _recovery(c, window)
+
+
+@router.get("/recovery/questions")
+def recovery_questions(c: ContainerDep, window: WindowDep) -> dict[str, Any]:
+    """For somebody who is locked out, so without a session."""
+    offer = c.vault_recovery.offer()
+    file = offer.file
+    return {
+        "available": file is not None, "questions": list(file.questions) if file else [],
+        "email_hint": file.hint if file else "", "made_at": file.made_at if file else None,
+        "from_elsewhere": offer.from_elsewhere,
+    }  # fmt: skip
+
+
+@router.post("/recovery/begin")
+def begin_recovery(body: BeginRecoveryIn, c: ContainerDep, window: WindowDep) -> dict[str, Any]:
+    """``code`` is shown this once. It counts after ``/recovery/confirm``."""
+    setup = r.check_setup(
+        body.email,
+        tuple(q.question for q in body.questions),
+        tuple(q.answer for q in body.questions),
+    )
+    with c.secrets_vault.one_call():
+        code = c.vault_recovery.begin(window, body.passphrase, setup)
+    return {"code": code, **_recovery(c, window)}
+
+
+@router.post("/recovery/confirm")
+def confirm_recovery(body: CodeIn, c: ContainerDep, window: WindowDep) -> dict[str, Any]:
+    with c.secrets_vault.one_call():
+        c.vault_recovery.confirm(window, body.code)
+    return _recovery(c, window)
+
+
+@router.post("/recovery/off")
+def recovery_off(c: ContainerDep, window: WindowDep) -> dict[str, Any]:
+    with c.secrets_vault.one_call():
+        c.vault_recovery.off(window)
+    return _recovery(c, window)
+
+
+@router.post("/recovery/reset")
+def reset_passphrase(body: ResetIn, c: ContainerDep, window: WindowDep) -> dict[str, Any]:
+    """``session`` null: changed, but locked in the meantime. ``code`` null: the old code stays
+    valid. An error: nothing was changed."""
+    with c.secrets_vault.one_call():
+        session, code = c.vault_recovery.reset(
+            window, body.code, tuple(body.answers), body.new_passphrase, body.version,
+            anyway=body.open_anyway,
+        )  # fmt: skip
+    return {
+        "reset": True, "session": session, "code": code,
+        **_status(c, replace(window, token=session)),
+    }  # fmt: skip
 
 
 @router.post("/idle")

@@ -130,6 +130,10 @@ without a vault gets the one from the backup.
 If you changed the vault's passphrase, forgot the new one and still know the old one: `ppos vault set-aside` moves the current
 vault file to the previous versions (it asks first and deletes nothing). Then the app lets you open an older version.
 
+If you set up the way back in (a code sent to your own mailbox and three answers), its file `vault/vault_recovery.json` is part of every
+backup. A restore keeps the one that belongs to the live vault. After you renew or turn it off, **older backups still contain the old one**:
+with the old code, the answers and that backup, the vault of that time can be opened.
+
 If `vault/` or something in it is a link, the backup stops with a message: it would otherwise miss your passwords.
 
 ## Export
