@@ -17,6 +17,9 @@ migrations (`ppos migrate up`); a backup is taken first.
   with every lock. Scripts with the API token, network binds and development settings are refused. The rules are section 7 of the design.
 - Reviewed independently and corrected: restoring an app backup keeps the live vault, every save is opened again before it counts,
   a new passphrase needs full strength, easy passphrases and links are refused, suspending locks, no core dumps.
+- Second review: a request from before "Lock now" can no longer finish after another window unlocks, the session is tied to the paired
+  browser, `ppos vault set-aside` is the way out after a forgotten new passphrase, a file from a faster computer can be opened on
+  request, a slow try no longer loses a save, and vault addresses are masked in the access log.
 - New dependency: `pyrage` (MIT). Run the installer or `pip install --require-hashes -r requirements-dev.lock` after updating.
 
 ### Changed: fast with years of data (B-081)

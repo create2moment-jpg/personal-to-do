@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import math
 import secrets
 import threading
 import time
@@ -22,8 +23,9 @@ from ppos.application.ports import VaultCipher, VaultFile, VaultFileStore, Vault
 from ppos.domain import secrets_vault as v
 from ppos.domain.secret_generator import random_words
 from ppos.shared.clock import Clock, new_id
-from ppos.shared.errors import ConflictError, LockedError, TooManyAttemptsError
+from ppos.shared.errors import ConflictError, LockedError
 
+FORGOTTEN = 3  # wrong attempts before the answer names the way out
 FREE_ATTEMPTS = 5  # then a growing wait between attempts
 MAX_WAIT = 300.0
 SLEPT = 2.0  # seconds of suspend that lock the vault
@@ -47,6 +49,23 @@ def suspended_time() -> float:
     return boot_time() - time.monotonic()
 
 
+@dataclass(frozen=True)
+class Window:
+    """Who is asking: the random token a window got when it unlocked the vault, and the paired
+    browser it runs in. A token does not work in another browser."""
+
+    token: str | None = field(default=None, repr=False)
+    browser: str = field(default="", repr=False)
+
+    def key(self) -> bytes:
+        browser = hashlib.sha256(self.browser.encode("utf-8", "surrogatepass")).digest()
+        token = (self.token or "").encode("utf-8", "surrogatepass")
+        return hashlib.sha256(browser + token).digest()
+
+
+NOBODY = Window()
+
+
 @dataclass
 class _Session:
     """What is in memory while the vault is open."""
@@ -59,9 +78,9 @@ class _Session:
     # Every window that gave the passphrase holds a random token; here only their hashes.
     windows: set[bytes] = field(default_factory=set, repr=False)
 
-    def new_window(self) -> str:
+    def new_window(self, browser: str) -> str:
         token = secrets.token_urlsafe(32)
-        self.windows.add(_hash(token))
+        self.windows.add(Window(token, browser).key())
         return token
 
     def wipe(self) -> None:
@@ -144,21 +163,28 @@ class SecretsVaultService:
         self._epoch += 1
         self._closed.set()
 
-    def _has_window(self, session: _Session | None, window: str | None) -> bool:
-        if session is None or not window:
+    def _has_window(self, session: _Session | None, window: Window) -> bool:
+        if session is None or not window.token:
             return False
-        given, found = _hash(window), False
+        given, found = window.key(), False
         for known in session.windows:  # always all of them: the time says nothing
             found |= hmac.compare_digest(known, given)
         return found
 
-    def check_window(self, window: str | None) -> None:
-        """Does this token belong to a window that unlocked the vault as it is open now?"""
-        with self._state:
-            if not self._has_window(self._alive(), window):
-                raise LockedError(_LOCKED)
+    def _of_window(self, window: Window) -> _Session:
+        """The open session, for a window that unlocked it (call with ``_state`` held). Every read
+        and change asks here at the moment it takes the data, not only when it arrives: "Lock now"
+        may have come in between."""
+        s = self._alive()
+        if s is None or not self._has_window(s, window):
+            raise LockedError(_LOCKED)
+        return s
 
-    def status(self, window: str | None = None) -> VaultStatus:
+    def check_window(self, window: Window) -> None:
+        with self._state:
+            self._of_window(window)
+
+    def status(self, window: Window = NOBODY) -> VaultStatus:
         """Does not count as use."""
         file = self._store.read()
         work = self._cipher.work_factor(file.blob) if file else None
@@ -214,7 +240,7 @@ class SecretsVaultService:
         finally:
             self._file.release()
 
-    def _try_open(self, passphrase: bytes) -> tuple[v.VaultDoc, str]:
+    def _try_open(self, passphrase: bytes, *, anyway: bool = False) -> tuple[v.VaultDoc, str]:
         """Read and decrypt the vault file. If the vault is open and the file is not a successor of
         what is open, it locks instead."""
         file = self._store.read()
@@ -222,7 +248,7 @@ class SecretsVaultService:
             if self._store.has_versions():
                 raise v.VaultFileError("the vault file is missing: open a previous version")
             raise v.VaultFileError("there is no vault yet")
-        found = self._decrypt(file, passphrase)
+        found = self._decrypt(file, passphrase, anyway=anyway)
         with self._state:
             s = self._alive()
             if s is None or found.follows(s.doc):
@@ -230,32 +256,32 @@ class SecretsVaultService:
             self._drop()
         raise LockedError(_REPLACED)
 
-    def _decrypt(self, file: VaultFile, passphrase: bytes) -> v.VaultDoc:
+    def _decrypt(self, file: VaultFile, passphrase: bytes, *, anyway: bool) -> v.VaultDoc:
         """Wrong passphrases are counted and slowed down."""
         with self._state:
             wait = self._wait_until - self._now()
         if wait > 0:
-            raise TooManyAttemptsError(f"too many wrong attempts: try again in {int(wait) + 1} s")
-        wrong = False
+            raise v.VaultWaitError(math.ceil(wait))
+        wrong = often = False
         payload = b""
         try:
-            payload = self._cipher.decrypt(file.blob, passphrase)
+            payload = self._cipher.decrypt(file.blob, passphrase, anyway=anyway)
         except v.WrongPassphraseError:
             wrong = True
         with self._state:
             if wrong:
                 self._fails += 1
+                often = self._fails >= FORGOTTEN
                 if self._fails >= FREE_ATTEMPTS:
                     grow = min(self._fails - FREE_ATTEMPTS + 1, 10)
                     self._wait_until = self._now() + min(MAX_WAIT, 2.0**grow)
             else:
                 self._fails = 0
         if wrong:
-            hint = (
-                ""
-                if self._store.knows(file.digest)
-                else " (or the file was damaged or replaced: you can open a previous version)"
-            )
+            if not self._store.knows(file.digest):
+                hint = " (or the file was damaged or replaced: you can open a previous version)"
+            else:
+                hint = f". {v.WAY_OUT}" if often else ""
             raise v.WrongPassphraseError(f"that passphrase does not open the vault{hint}")
         return v.load(payload)
 
@@ -265,6 +291,7 @@ class SecretsVaultService:
         passphrase: bytes,
         doc: v.VaultDoc,
         digest: str,
+        browser: str,
         *,
         keep_windows: bool = False,
     ) -> str | None:
@@ -289,7 +316,7 @@ class SecretsVaultService:
                 except RuntimeError:  # no thread left: without the idle timer it does not open
                     self._drop()
                     return None
-            return new.new_window()
+            return new.new_window(browser)
 
     def _watcher(self, closed: threading.Event) -> None:
         """Forget the data when the time is up, without waiting for the next request."""
@@ -321,7 +348,7 @@ class SecretsVaultService:
             raise ConflictError("there is a vault already")
         return random_words().value
 
-    def create(self, passphrase: str) -> str | None:
+    def create(self, passphrase: str, browser: str = "") -> str | None:
         """A new, empty vault. Returns the token of this window; None: made, but locked in the
         meantime."""
         secret = v.check_passphrase(passphrase)
@@ -334,55 +361,64 @@ class SecretsVaultService:
                 raise ConflictError("there are previous versions of a vault: open one of them")
             doc = v.new_doc(new_id(), _save_id(), self._clock.now())
             digest = self._write(doc, secret, None, strong=True)
-            window = self._start(epoch, secret, doc, digest)
+            token = self._start(epoch, secret, doc, digest, browser)
         self._note("changed")
-        return window
+        return token
 
-    def unlock(self, passphrase: str, version: str | None = None, window: str | None = None) -> str:
-        """Returns the token of this window. ``version``: open that previous version instead and
+    def unlock(
+        self,
+        passphrase: str,
+        version: str | None = None,
+        window: Window = NOBODY,
+        *,
+        anyway: bool = False,
+    ) -> str:
+        """Returns a token for this window. ``version``: open that previous version instead and
         make it the current file (what it replaces is kept). That needs an open window, unless the
         current file is missing or not ours: else an old passphrase would be enough to put an old
-        state in place."""
+        state in place. ``anyway``: also a file that needs much more memory than usual."""
         secret = v.normalise_passphrase(passphrase)
         self._protect()
         epoch = self._epoch_now()
         with self._one_at_a_time():
             token = (
-                self._unlock_version(epoch, secret, version, window)
+                self._unlock_version(epoch, secret, version, window, anyway=anyway)
                 if version is not None
-                else self._unlock_file(epoch, secret)
+                else self._unlock_file(epoch, secret, window.browser, anyway=anyway)
             )
         if token is None:
             raise LockedError(_LOCKED)
         self._note("unlocked")
         return token
 
-    def _unlock_file(self, epoch: int, secret: bytes) -> str | None:
-        doc, digest = self._try_open(secret)
+    def _unlock_file(self, epoch: int, secret: bytes, browser: str, *, anyway: bool) -> str | None:
+        doc, digest = self._try_open(secret, anyway=anyway)
         with self._state:
             s = self._alive()
             if s is not None and s.digest == digest and self._epoch == epoch:
                 s.last_used = self._now()  # open already: what is in memory stays
-                return s.new_window()
-        return self._start(epoch, secret, doc, digest, keep_windows=True)
+                return s.new_window(browser)
+        return self._start(epoch, secret, doc, digest, browser, keep_windows=True)
 
     def _unlock_version(
-        self, epoch: int, secret: bytes, name: str, window: str | None
+        self, epoch: int, secret: bytes, name: str, window: Window, *, anyway: bool
     ) -> str | None:
         file = self._store.read()
         if file is not None and self._store.knows(file.digest):
-            self.check_window(window)
+            with self._state:
+                if not self._has_window(self._alive(), window):
+                    raise v.VaultNeedsCurrentError
         version = self._store.read_version(name)
-        doc = self._decrypt(version, secret)
+        doc = self._decrypt(version, secret, anyway=anyway)
         with self._state:
             if self._epoch != epoch:
                 return None
             self._drop()  # the other windows showed another state
             epoch = self._epoch
         self._store.restore(name)
-        return self._start(epoch, secret, doc, version.digest)
+        return self._start(epoch, secret, doc, version.digest, window.browser)
 
-    def change_passphrase(self, current: str, new: str) -> str | None:
+    def change_passphrase(self, window: Window, current: str, new: str) -> str | None:
         """Returns a new token for this window; the other windows have to unlock again. None:
         changed, but locked in the meantime. An error always means
         that the old passphrase is still the valid one. Previous versions, backups and copies
@@ -390,75 +426,78 @@ class SecretsVaultService:
         secret = v.check_passphrase(new)
         old = v.normalise_passphrase(current)
         self._protect()
-        epoch = self._epoch_now()
         with self._one_at_a_time(), self._store.exclusive():
+            with self._state:
+                self._of_window(window)
+                epoch = self._epoch
             doc, digest = self._try_open(old)
             doc = v.next_save(doc, _save_id(), self._clock.now())
             digest = self._write(doc, secret, digest, strong=True)
-            window = self._start(epoch, secret, doc, digest)
+            token = self._start(epoch, secret, doc, digest, window.browser)
         self._note("changed")
-        return window
+        return token
 
     # --------------------------------------------------------- previous versions
-    def versions(self) -> list[VaultVersion]:
+    def versions(self, window: Window) -> list[VaultVersion]:
+        self.check_window(window)
         return self._store.versions()
 
     # ---------------------------------------------------------------- reading
-    def _open_doc(self) -> v.VaultDoc:
+    def _open_doc(self, window: Window) -> v.VaultDoc:
         with self._state:
-            s = self._alive()
-            if s is None:
-                raise LockedError(_LOCKED)
+            s = self._of_window(window)
             s.last_used = self._now()
             return s.doc
 
-    def entries(self, *, deleted: bool = False) -> list[v.EntrySummary]:
-        doc = self._open_doc()
+    def entries(self, window: Window, *, deleted: bool = False) -> list[v.EntrySummary]:
+        doc = self._open_doc(window)
         return [v.summarise(e) for e in doc.entries if (e.deleted_at is not None) == deleted]
 
-    def entry(self, entry_id: str) -> v.EntryDetail:
-        return v.describe(v.find(self._open_doc(), entry_id))
+    def entry(self, window: Window, entry_id: str) -> v.EntryDetail:
+        return v.describe(v.find(self._open_doc(window), entry_id))
 
-    def reveal(self, entry_id: str, what: str, revision: int | None = None) -> str:
+    def reveal(self, window: Window, entry_id: str, what: str, revision: int | None = None) -> str:
         """One value: ``secret``, ``notes`` or ``field:<id>``."""
-        return v.reveal(v.find(self._open_doc(), entry_id), what, revision)
+        return v.reveal(v.find(self._open_doc(window), entry_id), what, revision)
 
     # ---------------------------------------------------------------- changing
-    def add(self, entry_id: str, kind: v.EntryKind, content: v.Content) -> v.EntryDetail:
+    def add(
+        self, window: Window, entry_id: str, kind: v.EntryKind, content: v.Content
+    ) -> v.EntryDetail:
         now = self._clock.now()
-        doc = self._save(lambda d: v.add_entry(d, entry_id, kind, content, now))
+        doc = self._save(window, lambda d: v.add_entry(d, entry_id, kind, content, now))
         return v.describe(v.find(doc, entry_id))
 
-    def update(self, entry_id: str, base_revision: int, changes: v.Changes) -> v.EntryDetail:
+    def update(
+        self, window: Window, entry_id: str, base_revision: int, changes: v.Changes
+    ) -> v.EntryDetail:
         now = self._clock.now()
-        doc = self._save(lambda d: v.update_entry(d, entry_id, base_revision, changes, now))
+        doc = self._save(window, lambda d: v.update_entry(d, entry_id, base_revision, changes, now))
         return v.describe(v.find(doc, entry_id))
 
-    def delete(self, entry_id: str, base_revision: int) -> v.EntryDetail:
+    def delete(self, window: Window, entry_id: str, base_revision: int) -> v.EntryDetail:
         now = self._clock.now()
-        doc = self._save(lambda d: v.delete_entry(d, entry_id, base_revision, now))
+        doc = self._save(window, lambda d: v.delete_entry(d, entry_id, base_revision, now))
         return v.describe(v.find(doc, entry_id))
 
-    def restore(self, entry_id: str) -> v.EntryDetail:
+    def restore(self, window: Window, entry_id: str) -> v.EntryDetail:
         now = self._clock.now()
-        doc = self._save(lambda d: v.restore_entry(d, entry_id, now))
+        doc = self._save(window, lambda d: v.restore_entry(d, entry_id, now))
         return v.describe(v.find(doc, entry_id))
 
-    def delete_forever(self, entry_id: str, base_revision: int) -> None:
-        self._save(lambda d: v.purge_entry(d, entry_id, base_revision))
+    def delete_forever(self, window: Window, entry_id: str, base_revision: int) -> None:
+        self._save(window, lambda d: v.purge_entry(d, entry_id, base_revision))
 
-    def set_idle_minutes(self, minutes: int) -> None:
-        self._save(lambda d: v.set_idle(d, minutes))
+    def set_idle_minutes(self, window: Window, minutes: int) -> None:
+        self._save(window, lambda d: v.set_idle(d, minutes))
 
-    def _save(self, change: Callable[[v.VaultDoc], v.VaultDoc]) -> v.VaultDoc:
+    def _save(self, window: Window, change: Callable[[v.VaultDoc], v.VaultDoc]) -> v.VaultDoc:
         """Apply a change to the latest state, write it and return it. On any error nothing
         changed, neither on disk nor in memory."""
-        self._open_doc()  # locked: say so before waiting for another save
+        self._open_doc(window)  # locked: say so before waiting for another save
         with self._file, self._store.exclusive():
             with self._state:
-                s = self._alive()
-                if s is None:
-                    raise LockedError(_LOCKED)
+                s = self._of_window(window)
                 s.last_used = self._now()
                 passphrase, doc, digest = bytes(s.passphrase), s.doc, s.digest
             doc, digest = self._latest(passphrase, doc, digest)
@@ -507,10 +546,6 @@ class SecretsVaultService:
     ) -> str:
         blob = self._cipher.encrypt(v.dump(doc), passphrase, strong=strong)
         return self._store.write(blob, expected)
-
-
-def _hash(token: str) -> bytes:
-    return hashlib.sha256(token.encode("utf-8", "surrogatepass")).digest()
 
 
 def _save_id() -> str:

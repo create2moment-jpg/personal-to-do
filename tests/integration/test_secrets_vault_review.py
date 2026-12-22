@@ -12,7 +12,6 @@ from pathlib import Path
 
 import pytest
 
-from ppos.application.secrets_vault import SecretsVaultService
 from ppos.domain import secrets_vault as v
 from ppos.domain.secret_generator import random_words
 from ppos.infrastructure import age_cipher, age_worker, backup, vault_store
@@ -21,7 +20,7 @@ from ppos.infrastructure.config import Settings, ensure_data_dir
 from ppos.infrastructure.vault_store import VaultStore
 from ppos.shared.clock import FixedClock
 from ppos.shared.errors import LockedError, NotFoundError, PposError, ValidationError
-from tests.vaultkit import HEAD, MARK, OTHER, PASS, POSIX, QuickCipher, Rig, Time, add
+from tests.vaultkit import HEAD, MARK, OTHER, PASS, POSIX, OneWindow, QuickCipher, Rig, Time, add
 
 posix_only = pytest.mark.skipif(not POSIX, reason="Unix files")
 
@@ -85,7 +84,7 @@ def test_h1_a_vault_from_another_computer_joins_the_versions(
     assert [e.title for e in vault.entries()] == ["mine"]
     theirs = other.file.read_bytes()
     name = next(x.name for x in vault.versions() if (rig.kept / x.name).read_bytes() == theirs)
-    vault.unlock(OTHER, name, vault.unlock(PASS))
+    vault.unlock(OTHER, name)
     assert [e.title for e in vault.entries()] == ["theirs"]
 
 
@@ -190,7 +189,7 @@ def test_m2_lock_during_a_passphrase_change_or_create(tmp_path: Path, clock: Fix
             return super().encrypt(data, passphrase, strong=strong)
 
     cipher = Cipher()
-    vault = SecretsVaultService(VaultStore(tmp_path), cipher, clock, watch=False)
+    vault = OneWindow(VaultStore(tmp_path), cipher, clock, watch=False)
     cipher.during = vault.lock
     assert vault.create(PASS) is None  # made, now locked
     cipher.during = None
@@ -359,9 +358,9 @@ def test_m7_a_file_much_more_costly_than_ever_seen_here_is_refused(
     cipher.decrypt(sealed_with(20), b"")
     again = AgeCipher(note)
     monkeypatch.setattr(again, "_run", lambda *_: (0, b"ok"))
-    again.decrypt(sealed_with(21), b"")  # 20 was opened with the right passphrase: one more is fine
+    again.decrypt(sealed_with(21), b"")  # 20 was opened: up to two more is fine
     note.write_text("19")
-    for work in (21, 22, 23, 30):
+    for work in (22, 23, 30):
         with pytest.raises(v.VaultFileError, match="memory"):
             again.decrypt(sealed_with(work), b"")
     note.write_text("nonsense")
@@ -425,7 +424,7 @@ def test_l3_an_unreadable_version_is_listed_and_stops_nothing(rig: Rig) -> None:
     bad = [x for x in rig.vault.versions() if not x.readable]
     assert [x.name for x in bad] == [link.name] and not bad[0].intact
     with pytest.raises(v.VaultFileError):
-        rig.vault.unlock(PASS, link.name, rig.vault.unlock(PASS))
+        rig.vault.unlock(PASS, link.name)
 
 
 @posix_only
@@ -463,14 +462,14 @@ def test_l5_a_document_with_a_bad_id_is_refused(rig: Rig) -> None:
         v.load(v.dump(session.doc).replace(b'"id": "e1"', b'"id": "e 1"'))
 
 
-def test_l8_a_try_ends_after_a_minute() -> None:
-    assert age_cipher.TIMEOUT == 60
+def test_l8_a_try_ends() -> None:
+    assert age_cipher.TIMEOUT == 120
 
 
 # ------------------------------------------------------------------ decisions
 def test_the_vault_locks_when_the_computer_was_asleep(tmp_path: Path, clock: FixedClock) -> None:
     asleep = Time()
-    vault = SecretsVaultService(
+    vault = OneWindow(
         VaultStore(tmp_path), QuickCipher(), clock, Time(), asleep=asleep, watch=False
     )
     vault.create(PASS)

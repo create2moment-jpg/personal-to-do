@@ -198,14 +198,16 @@ def test_a_signed_url_does_not_open_the_vault(app: Any, page: Page) -> None:
 
 
 # ------------------------------------------------------------------- vault session
-def test_all_but_three_calls_need_the_session_of_this_window(app: Any, page: Page) -> None:
+def test_all_but_four_calls_need_the_session_of_this_window(app: Any, page: Page) -> None:
     session = page.http.headers["X-PPOS-Vault"]
     assert len(session) >= 32
     second = Page(app)  # another paired window
     for wrong in (None, "", "x", session[:-1], session + "x", "ä".encode()):
         headers = {} if wrong is None else {"X-PPOS-Vault": wrong}
         for path, r in every_call(second, headers=headers):
-            if path not in FREE:
+            if path == "/lock":  # open to every paired page, see test_n5
+                assert page.open().status_code == 200
+            elif path not in FREE:
                 assert r.status_code == 423, path
             second.http.headers.pop("X-PPOS-Vault", None)
     other = second.open().json()["session"]
@@ -578,6 +580,7 @@ def test_only_the_api_and_the_wiring_know_the_vault() -> None:
         "vault_store.py",
         "bootstrap.py",
         "main.py",
+        "cli.py",  # `ppos vault set-aside`, and the masked access log
         "workspace.py",  # its timer waits for a running restore
     }
 

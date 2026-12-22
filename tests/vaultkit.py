@@ -11,7 +11,7 @@ from pathlib import Path
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-from ppos.application.secrets_vault import SecretsVaultService
+from ppos.application.secrets_vault import SecretsVaultService, Window
 from ppos.domain import secrets_vault as v
 from ppos.infrastructure.age_cipher import work_factor
 from ppos.infrastructure.vault_store import VaultStore
@@ -48,7 +48,7 @@ class QuickCipher:
         key = hashlib.sha256(passphrase).digest()
         return HEAD + nonce + AESGCM(key).encrypt(nonce, data, None)
 
-    def decrypt(self, blob: bytes, passphrase: bytes) -> bytes:
+    def decrypt(self, blob: bytes, passphrase: bytes, *, anyway: bool = False) -> bytes:
         self._wait("decrypt")
         if work_factor(blob) is None:
             raise v.VaultFileError("damaged")
@@ -66,6 +66,42 @@ class Time:
         return self.t
 
 
+class OneWindow(SecretsVaultService):
+    """The service as one window sees it: remembers its token and sends it along."""
+
+    me = Window()
+
+    def _took(self, token: str | None) -> str | None:
+        self.me = Window(token)
+        return token
+
+    def create(self, *a, **kw):  # type: ignore[no-untyped-def]
+        return self._took(super().create(*a, **kw))
+
+    def unlock(self, *a, **kw):  # type: ignore[no-untyped-def]
+        return self._took(super().unlock(*a, **{"window": self.me, **kw}))
+
+    def change_passphrase(self, *a):  # type: ignore[no-untyped-def,override]
+        return self._took(super().change_passphrase(self.me, *a))
+
+    def status(self, window: Window | None = None):  # type: ignore[no-untyped-def,override]
+        return super().status(window or self.me)
+
+
+def _with_token(name: str):  # type: ignore[no-untyped-def]
+    def call(self, *a, **kw):  # type: ignore[no-untyped-def]
+        return getattr(SecretsVaultService, name)(self, self.me, *a, **kw)
+
+    return call
+
+
+for _name in (
+    "versions", "entries", "entry", "reveal", "add", "update", "delete", "restore",
+    "delete_forever", "set_idle_minutes",
+):  # fmt: skip
+    setattr(OneWindow, _name, _with_token(_name))
+
+
 class Rig:
     def __init__(self, root: Path, clock: FixedClock) -> None:
         self.root, self.clock = root, clock
@@ -74,11 +110,9 @@ class Rig:
         self.file = root / "vault" / "vault.age"
         self.kept = root / "vault" / "versions"
 
-    def another(self) -> SecretsVaultService:
+    def another(self) -> OneWindow:
         """A second running copy of the app on the same data folder."""
-        return SecretsVaultService(
-            VaultStore(self.root), self.cipher, self.clock, self.time, watch=False
-        )
+        return OneWindow(VaultStore(self.root), self.cipher, self.clock, self.time, watch=False)
 
     def titles(self) -> list[str]:
         return sorted(e.title for e in self.vault.entries())

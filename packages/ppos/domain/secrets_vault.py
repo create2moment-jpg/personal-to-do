@@ -18,6 +18,7 @@ from typing import Any, TypeVar
 
 from ppos.shared.errors import (
     ConflictError,
+    LockedError,
     NotFoundError,
     PposError,
     TooManyAttemptsError,
@@ -38,10 +39,18 @@ MIN_PASSPHRASE = 16
 MIN_DISTINCT = 8
 MAX_PASSPHRASE = 1024
 
+MAX_WORK = 22  # never opened above this (4 GB): a crafted file could stop the computer
 GOOD_WORK = 18  # log2 of the scrypt cost: age's own default, 256 MB for every guess
 
 IDLE_CHOICES = (1, 5, 10, 15, 30, 60)  # minutes
 DEFAULT_IDLE = 5
+
+
+WAY_OUT = (
+    "If its passphrase was changed and only the old one is known: run `ppos vault set-aside` on "
+    "this computer. It moves the current file to the previous versions (nothing is deleted); then "
+    "an older version opens with the old passphrase"
+)
 
 
 class WrongPassphraseError(ValidationError):
@@ -52,6 +61,25 @@ class VaultFileError(PposError):
     """The vault file is damaged, missing, from a newer version, or cannot be written."""
 
 
+class VaultCostlyError(VaultFileError):
+    """Opening needs much more memory than any vault did on this computer. That may be right (it was
+    made on a faster one), so the person may say "open anyway"."""
+
+    def __init__(self, work: int) -> None:
+        self.needs_mb = 2 ** (work - 10)  # scrypt with r=8: 1 KiB for each step
+        super().__init__(
+            f"opening this file needs about {self.needs_mb} MB of memory, much more than any vault "
+            "used on this computer: open it anyway only if it comes from a faster computer of yours"
+        )
+
+
+class VaultNeedsCurrentError(LockedError):
+    """A previous version was asked for while the current file is fine and locked."""
+
+    def __init__(self) -> None:
+        super().__init__(f"unlock the current vault first, then open a previous version. {WAY_OUT}")
+
+
 class VaultConflictError(ConflictError):
     """The entry was changed since the caller read it: nothing was written."""
 
@@ -59,6 +87,14 @@ class VaultConflictError(ConflictError):
         super().__init__("this entry was changed in another window")
         self.entry_id = entry_id
         self.revision = revision  # the current one
+
+
+class VaultWaitError(TooManyAttemptsError):
+    """Too many wrong passphrases."""
+
+    def __init__(self, seconds: int) -> None:
+        super().__init__(f"too many wrong attempts: try again in {seconds} s")
+        self.seconds = seconds
 
 
 class VaultBusyError(TooManyAttemptsError):

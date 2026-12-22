@@ -81,6 +81,9 @@ afterwards.
 keeps it, so passwords saved after the backup stay. The vault of the backup is added to its previous versions. A computer
 without a vault gets the one from the backup.
 
+If you changed the vault's passphrase, forgot the new one and still know the old one: `ppos vault set-aside` moves the current
+vault file to the previous versions (it asks first and deletes nothing). Then the app lets you open an older version.
+
 If `vault/` or something in it is a link, the backup stops with a message: it would otherwise miss your passwords.
 
 ## Export

@@ -1196,6 +1196,7 @@ export interface SecretsVaultIdleIn {
 export interface SecretsVaultUnlockIn {
   passphrase: string;
   version?: string | null;
+  open_anyway?: boolean;
 }
 
 export interface SeriesOut {

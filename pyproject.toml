@@ -50,6 +50,7 @@ ignore = ["S101", "S608", "RUF001", "RUF002", "RUF003"]  # asserts; whitelisted 
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S", "PTH"]
+"tests/api/test_secrets_vault_round2.py" = ["F811"]  # fixtures of the first vault API tests
 "packages/ppos/demo.py" = ["E501"]  # long synthetic content strings
 "packages/ppos/domain/wordlist.py" = ["SIM905"]  # 7,772 words read better as text than as a list
 "packages/ppos/infrastructure/sqlite_*.py" = ["E501"]  # SQL statements read better unbroken

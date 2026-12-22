@@ -9,14 +9,21 @@ import subprocess
 import sys
 from pathlib import Path
 
-from ppos.domain.secrets_vault import GOOD_WORK, VaultFileError, WrongPassphraseError
+from ppos.domain.secrets_vault import (
+    GOOD_WORK,
+    MAX_WORK,
+    VaultCostlyError,
+    VaultFileError,
+    WrongPassphraseError,
+)
 from ppos.infrastructure import age_worker as worker
 
 MIN_WORK = 15  # an ordinary save is never weaker than this (GOOD_WORK is what it tries for)
-MAX_WORK = 22  # never open above this (4 GB): a crafted file could stop the computer
 TRIES = 3  # opening: pyrage refuses a good file when a busy moment distorts its measurement
 SAVE_TRIES = 5  # saving: the same measurement decides how strong the file gets
-TIMEOUT = 60  # seconds for one try
+TIMEOUT = 120  # seconds for one try: a second normally, much more on a very busy computer
+LOST_TRIES = 2  # after so many timeouts say so, instead of trying for ten minutes
+TOOK_TOO_LONG, NOT_STARTED = 1000, 1001  # next to the helper's own exit codes
 
 _B64 = rb"[A-Za-z0-9+/]"
 _HEADER = re.compile(
@@ -44,9 +51,15 @@ class AgeCipher:
     def encrypt(self, data: bytes, passphrase: bytes, *, strong: bool = False) -> bytes:
         """``strong`` (a new vault or passphrase): refuse anything below ``GOOD_WORK``. Otherwise
         the best of a few tries: losing what was typed would be worse than a cheaper file."""
-        best, best_work = b"", 0
+        best, best_work, lost = b"", 0, 0
+        enough = GOOD_WORK if strong else MIN_WORK
         for _ in range(SAVE_TRIES):
             code, blob = self._run("encrypt-verified", passphrase, data)
+            if code == TOOK_TOO_LONG:
+                lost += 1
+                if best_work >= enough or lost == LOST_TRIES:
+                    break
+                continue
             if code == worker.TOO_COSTLY:
                 continue
             if code:
@@ -56,26 +69,31 @@ class AgeCipher:
                 best, best_work = blob, work
             if best_work >= GOOD_WORK:
                 break
-        if best_work < (GOOD_WORK if strong else MIN_WORK):
+        if best_work < enough:
+            if lost == LOST_TRIES:
+                raise VaultFileError(_explain(TOOK_TOO_LONG))
             raise VaultFileError(
                 "this computer is too busy to encrypt safely: nothing was saved, try again"
             )
         self._remember(best_work)
         return best
 
-    def decrypt(self, blob: bytes, passphrase: bytes) -> bytes:
+    def decrypt(self, blob: bytes, passphrase: bytes, *, anyway: bool = False) -> bytes:
+        """``anyway``: the person said that a file this costly is theirs."""
         work = work_factor(blob)
         if work is None:
             raise VaultFileError("this is not a vault file, or its first lines are damaged")
-        if work > self._limit():
+        if work > MAX_WORK:
             raise VaultFileError(
-                "this file asks for much more memory than any vault used on this computer: "
-                "it was not opened"
+                "this file asks for more memory than any vault needs: it was not opened"
             )
-        code, out = worker.TOO_COSTLY, b""
+        if work > self._limit() and not anyway:
+            raise VaultCostlyError(work)
+        code, out, lost = worker.TOO_COSTLY, b"", 0
         for _ in range(TRIES):
             code, out = self._run("decrypt", passphrase, blob)
-            if code != worker.TOO_COSTLY:
+            lost += code == TOOK_TOO_LONG
+            if code not in (worker.TOO_COSTLY, TOOK_TOO_LONG) or lost == LOST_TRIES:
                 break
         if code == worker.WRONG_PASSPHRASE:
             raise WrongPassphraseError("that passphrase does not open the vault")
@@ -94,7 +112,7 @@ class AgeCipher:
 
     def _limit(self) -> int:
         seen = self._seen()
-        return min(MAX_WORK, seen + 1) if seen > 0 else MAX_WORK
+        return min(MAX_WORK, seen + 2) if seen > 0 else MAX_WORK
 
     def _remember(self, work: int) -> None:
         if self._note is None or work <= self._seen():
@@ -110,7 +128,6 @@ class AgeCipher:
     def _run(self, op: str, passphrase: bytes, data: bytes) -> tuple[int, bytes]:
         # -I: no PYTHONPATH, user packages or current folder. The environment is not passed on.
         env = {k: v for k in ("SYSTEMROOT",) if (v := os.environ.get(k))}
-        problem = ""
         try:
             done = subprocess.run(  # noqa: S603 - our own interpreter and file, no shell
                 [sys.executable, "-I", str(Path(worker.__file__).resolve()), op],
@@ -122,15 +139,20 @@ class AgeCipher:
                 check=False,
             )
         except subprocess.TimeoutExpired:
-            problem = "encrypting took too long: nothing was changed, try again"
+            return TOOK_TOO_LONG, b""  # not raised further: the error can carry the output
         except OSError:
-            problem = "the encryption helper could not be started: nothing was changed"
-        if problem:  # outside the handler: a timeout error can carry the output
-            raise VaultFileError(problem)
+            return NOT_STARTED, b""
         return done.returncode, done.stdout
 
 
 def _explain(code: int) -> str:
+    if code == TOOK_TOO_LONG:
+        return (
+            "encrypting or decrypting took too long: nothing was changed. Try again when the "
+            "computer is less busy"
+        )
+    if code == NOT_STARTED:
+        return "the encryption helper could not be started: nothing was changed"
     if code == worker.DAMAGED:
         return "the vault file is damaged: open a previous version"
     if code == worker.NOT_VERIFIED:

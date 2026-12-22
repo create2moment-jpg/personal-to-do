@@ -1,6 +1,6 @@
 # Vault for passwords and keys
 
-Status: design accepted and core reviewed independently (2026-12-22); its findings are fixed in the core. The API is built and waits for its review. No screen exists yet.
+Status: design accepted; core and API built and reviewed independently in two rounds (2026-12-22), the findings are fixed. No screen exists yet.
 Backlog: B-076 (this), B-077 (Git sync, recovery sheet), B-078 (one-time codes, import). In code it is called
 `secrets_vault`; `Container.vault` is the Markdown vault and is something else.
 
@@ -19,7 +19,8 @@ Backlog: B-076 (this), B-077 (Git sync, recovery sheet), B-078 (one-time codes, 
 | A web page on another site or port | Yes: Origin check, SameSite cookie, bind secret, vault session (section 7) |
 | Script injected into our own pages (a flaw in how the app shows a note, board or file) | **No, while a window has the vault open**: it could call the vault like the page does. Reduced by the content security policy, by showing vault text as plain text only, and by asking for one value at a time. A locked vault stays closed |
 | The API token in `config/api_token` | It lies in a file any program of the owner can read, so the vault does not accept it at all |
-| Development and proxy settings (`PPOS_DEV`, `PPOS_CORS_ORIGINS`, `PPOS_AUTH=false`, `PPOS_REQUIRE_PAIRING=false`, a network address) | They weaken the checks above, so the vault is switched off with any of them. A reverse proxy on this computer that keeps a local host name cannot be detected: do not put one in front of the vault |
+| Development and proxy settings (`PPOS_DEV`, `PPOS_CORS_ORIGINS`, `PPOS_AUTH=false`, `PPOS_REQUIRE_PAIRING=false`, a network address) | They weaken the checks above, so the vault is switched off with any of them. A reverse proxy on this computer that keeps a local host name cannot be detected: do not put one in front of the vault. Known proxy and tunnel headers are refused |
+| An SSH port forward (`ssh -L`) to this computer | **Allowed, and it cannot be detected**: to the app it looks like a local browser. The other computer still needs a pairing link and the passphrase, and SSH encrypts the way. But then the values are shown, copied and maybe remembered **there** |
 | The browser's own password manager | **Partly.** It may offer to save the passphrase or an entry, and then holds a copy, maybe in a cloud account. Fields are marked so that it should not; browsers may ignore that. The user is told to answer "never" |
 | Someone changes the file | Detected: age authenticates every byte. Putting a **complete older copy** in place is noticed only while the vault is open; after a start it cannot be |
 | Someone looks at the screen | Partly: values are hidden until asked for. Titles, user names and web addresses are visible while open |
@@ -39,8 +40,9 @@ cost setting. Not the number of entries, titles or addresses.
   is read. A symbolic link in place of the folder, `versions/` or the file is refused with a message, and a backup then fails
   loudly instead of leaving the passwords out.
 - **Outer format:** age v1, binary, passphrase (`scrypt`) recipient. Opens with the public tool:
-  `age -d vault.age`. Before any work the header is checked: exactly one `scrypt` recipient, and a cost at most one step
+  `age -d vault.age`. Before any work the header is checked: exactly one `scrypt` recipient, and a cost at most two steps
   above the highest this install ever wrote or opened (`config/vault_cost`, not in backups), never above 2^22. A new computer starts with the limit 2^22.
+  A file above the limit may still be genuine, from a faster computer: the answer says how much memory it needs, and "open anyway" opens it, up to 2^22.
   Anything else (plain text, an age file for a public key) is refused. B-077 must use this same check before a commit.
 - **Inner format:** UTF-8 JSON padded with spaces to a multiple of 4 KiB:
 
@@ -59,7 +61,7 @@ entries [ id, kind (login | key | note), revision, created_at, updated_at, delet
   Nothing is removed by age or count, only by "Delete forever", which asks first. "Delete forever" does **not** reach
   previous versions, backups or Git.
 - Ids of entries and fields: 1 to 64 of `A-Z a-z 0-9 _ -`, checked on writing and reading. Errors never repeat an id.
-- Limits: 64 KiB per value (1,000 characters for title, user name and field name), 100 custom fields, 16 MiB in total.
+- Limits: 65,536 characters per value (characters, not bytes) (1,000 characters for title, user name and field name), 100 custom fields, 16 MiB in total.
   A change over a limit is refused with a clear message; reading never enforces them.
 
 ### Library: `pyrage` 1.4.0
@@ -75,7 +77,7 @@ entries [ id, kind (login | key | note), revision, created_at, updated_at, delet
 It fits, with three properties that shaped the design:
 
 1. **It holds Python's global lock while it works** (measured: every other thread stops for 1.2 s). It also needs 0.5 to 1 GB
-   for that time. So it runs in a **short-lived child process**: the app keeps answering, and running out of memory ends the
+   for that time (highest measured: 1,038 MB). So it runs in a **short-lived child process**: the app keeps answering, and running out of memory ends the
    child, not the server.
 2. **The cost cannot be chosen.** It aims at one second, from one very short measurement, so a busy moment can produce a
    much weaker file. The app reads the cost from the header and tries again (section 4).
@@ -96,6 +98,10 @@ A crash at any point leaves a complete old file or a complete new one. After a c
 never told about is still in the versions. Every state ever saved is there, including the current one, so replacing `vault.age`
 from outside cannot lose anything. Versions are never removed automatically. The number gives the order even when the clock was wrong; the
 checksum shows a damaged version without the passphrase. A version that cannot be read is listed as such and stops nothing.
+
+**How long it takes:** 2 to 6 seconds normally. On a very busy computer **a save can take a minute or more**. One try may take 120 seconds;
+a try that runs out of time is lost, not the save: the next one follows, or a result already in hand is used if it is strong enough. After two lost
+tries the save is refused with "took too long", nothing is changed, and the window keeps what was typed.
 
 **Damaged file:** nothing is written, and the vault stays closed with "this file is damaged". Damage in the first lines looks the same as
 a wrong passphrase, so that message mentions both when the file matches no known version. The way back is
@@ -121,6 +127,10 @@ is never answered by creating an empty vault: the state is then `versions_only`.
 - **Changing it** needs the current one and counts as an attempt. Previous versions, backups and Git still open with the old passphrase.
   If it was exposed: change the passwords **inside** the vault as well.
   Once the new file is written this is never reported as a failure: the answer is "changed", or "changed, now locked" when "Lock now" came in between.
+- **The new passphrase is forgotten, an older one is known: built.** An older version does not open with the old passphrase alone, because that would let
+  anybody with an old passphrase put an old state in place (section 7, rule 14). The way out needs a terminal on this computer:
+  `ppos vault set-aside` asks, moves the current file into the versions and deletes nothing. Then `status` says `versions_only`, and any version opens with its own passphrase.
+  The refusal, and the answer from the third wrong try on, name this command.
 
 ## 5. Two windows, two copies
 
@@ -157,7 +167,7 @@ passphrase file has no other key.
 | Call | Sends to the browser |
 |---|---|
 | `GET /status` | state (`none`, `locked`, `unlocked`, `versions_only`), `weak`, whether **this** window unlocked it and, only then, seconds left, idle minutes and revision. The versions when the file is missing or was not saved here |
-| `POST /create`, `/unlock`, `/passphrase` | status and the session token of this window (null: done, but locked in the meantime). `/create` with `suggest` only proposes random words. `/unlock` with `version` opens a previous version and makes it the current file |
+| `POST /create`, `/unlock`, `/passphrase` | status and the session token of this window (null: done, but locked in the meantime). `/create` with `suggest` only proposes random words. `/unlock` with `version` opens a previous version and makes it the current file; `open_anyway` after `VaultCostlyError` |
 | `POST /lock`, `/idle` | status |
 | `GET /entries`, `/entries/deleted` | id, kind, title, user name, web address, dates, revision, whether a secret and a note exist |
 | `POST /entries/read` | the same, custom fields (value null when hidden) and the dates of old values |
@@ -170,47 +180,78 @@ passphrase file has no other key.
 ### Binding rules, each with a test in `tests/api/test_secrets_vault_api.py`
 
 1. **403 for every route** with the API token, a signed URL, `PPOS_AUTH=false`, `PPOS_REQUIRE_PAIRING=false`, a bind that is not
-   loopback, `PPOS_DEV` or `PPOS_CORS_ORIGINS`. Also for a host name or a caller that is not this computer, and for a request with proxy headers.
-2. **Vault session.** All but `status`, `create` and `unlock` need the header `X-PPOS-Vault`: 256 random bits for each window. The server
-   keeps only hashes in memory and compares all of them in constant time. Missing or wrong: 423. It ends with lock, idle time, suspend, restart and
+   loopback, `PPOS_DEV` or `PPOS_CORS_ORIGINS`. Also for a host name or a caller that is not this computer, for a request with proxy headers, and for one with
+   anything after a `?` in the address.
+2. **Vault session.** All but `status`, `create`, `unlock` and `lock` need the header `X-PPOS-Vault`: 256 random bits for each window. The server
+   keeps only hashes in memory and compares all of them in constant time. Missing or wrong: 423. It is tied to the paired browser and does not work
+   in another one. It is checked when a request arrives **and again at the moment the data is read or a save starts**, so a request from before
+   "Lock now" ends there, even when another window has unlocked since. Locking needs no session: every window of a paired browser can lock. It ends with lock, idle time, suspend, restart and
    a restore; a new passphrase ends it for the other windows.
 3. **A change without this page's `Origin` is refused** (403), also when the header is missing.
 4. **Nothing that was sent comes back** in an error, a header or the log at any level: no validation details, no exception text, no traceback.
 5. **`Cache-Control: no-store` on every answer**, refusals and failures too.
-6. **No id, version name or value in a URL.**
+6. **No id, version name or value in a URL.** An address that is not one of the calls above is written to the logs as `/api/secrets-vault/***`.
 7. **Lists and entries never hold a secret, a note text or a hidden value**, also not from history.
 8. **`status` does not extend the idle time.**
 9. **Audit log:** exactly the words "unlocked", "locked" (also when the time was up) and "changed", without id, title or count. A wrong passphrase is not
    recorded. If the database is busy, the entry is missing; the vault call still succeeds.
 10. **Slow calls run off the event loop.** A second slow call at the same time gets 429 `VaultBusyError` at once and is never queued; the screen
-    repeats it. Too many wrong passphrases is 429 `TooManyAttemptsError`.
+    repeats it. Too many wrong passphrases is 429 `TooManyAttemptsError`. Both have `Retry-After` and `retry_after` in seconds.
 11. **Limits:** a passphrase at most 1,024 characters, a request at most 16 MiB, whatever its stated length.
 12. **409 carries the current revision.** Repeating a create or change after a lost answer changes nothing. (For `/create` of the vault: 409, then
     unlock. For `/passphrase`: "wrong passphrase", then unlock with the new one.)
 13. **`vault.age` missing, versions present:** `status` says `versions_only`, `create` gets 409.
-14. **An old passphrase alone cannot put an old state in place:** while the current file is one of ours, `/unlock` with `version` needs an open window.
-15. **After a full session** the database, search, export, backup, audit log and server log contain no trace of an entry or passphrase. No other module
+14. **An old passphrase alone cannot put an old state in place:** while the current file is one of ours, `/unlock` with `version` needs an open window. Else 423 `VaultNeedsCurrentError`, which names the way out (section 4).
+15. **Each workspace has its own vault, session and waiting time** (ADR-0007): they live in its container, nothing in a module.
+16. **After a full session** the database, search, export, backup, audit log and server log contain no trace of an entry or passphrase. No other module
     of the app refers to the vault, so search, assistant, command menu, Markdown export and diagnostics cannot reach it.
 
 ### Binding for the screens (not built; a test for each)
 
+Keeping secrets:
+
 - Values never in `localStorage`, `sessionStorage`, IndexedDB, the query cache, the URL, the page title or the service worker cache. The session token
   is kept in memory only.
 - A lock in one window, or a 423, blanks every window at once.
-- A failed save keeps what was typed, says so, and offers to try again. After a 409 both versions are shown.
+- **No request in the background but `/status`.** Anything else would extend the idle time without a person there.
 - Entries are plain text: no Markdown, no HTML, no automatic links or previews. A web address opens only on a click, only `http` and `https`, without a referrer.
-- One value is shown at a time, hidden again on lock and on leaving. Copy works without showing it.
+- One value is shown at a time, hidden again on lock and on leaving. Copy works without showing it. The clipboard rules are section 8.
 - Passphrase and value fields are marked so that password managers and spell checkers leave them alone.
-- The generated words are offered first. "If you forget it, everything is lost" is a box to tick.
+
+Passphrase:
+
+- The generated words are offered first. **An own passphrase is a separate step** with the reason against it.
+- **Bits are shown only for generated values**, never as a rating of something typed: nobody can measure that.
+- The five statements of section 11 are shown at creation; "If you forget it, everything is lost" is a box to tick.
+- A new own passphrase is asked for twice. After a change the screen says **which passphrase is valid now**, also for "changed, now locked", and that older
+  versions and backups still open with the old one.
+- After too many wrong tries it counts down `retry_after` and keeps the button off until then.
+- Forgotten new passphrase, in plain words: "Do you only know the passphrase from before the change? Then an older version can be opened: …" with the command.
+- `VaultCostlyError`, in plain words: "This file was made on a much faster computer, or somebody made it to block yours. Opening needs about N MB. Open it anyway?"
+
+Saving:
+
+- A long save shows "Saving…" and **blocks nothing else**: reading, copying, searching and "Lock now" keep working.
+- A failed save keeps what was typed, says so, and offers to try again. After a 409 both versions are shown.
+- **What was typed and not saved survives a lock and the next unlock** in that window: in memory only, not visible while locked, and gone when the window is closed.
 - `weak`: "saved with less protection than usual; the next save tries again". `VaultBusyError`: wait and repeat, not an error message.
+- **A screen of its own for `versions_only`**: says that nothing is lost, lists the versions with date and size, and asks for the passphrase each was saved with.
+  It never offers to create a new vault.
 
 ### Binding for the Git sync (B-077, not built; a test for each)
 
 - Off until the user sets it up; the vault works fully without Git.
+- **Once sync is on, the passphrase must be the generated words** or pass a stronger rule than section 4; setup asks for a new one if needed, before the first commit.
+- The setup screen says: the remote keeps every version for ever; **changing the passphrase later does not protect what the remote already has**;
+  and the times of the commits show when each save was made.
 - **Only `vault.age` is ever committed**, in a repository of its own; anything else in it stops the sync.
-- Before a commit: the header is one age passphrase recipient and the cost is at least 2^18. A weak file waits for the next save.
-- A pulled file is treated as "changed outside" (section 5): never merged, never adopted silently, never unlocked by itself.
-- The commit message and author hold no titles, counts or private name. The user is told that the remote keeps every version for ever.
+- Before a commit: the header is one age passphrase recipient and the cost is between 2^18 and 2^22. A weaker file waits for the next save.
+- **A pulled file gets the header and cost check first, then is copied to `versions/`, before anything else happens with it.** It is treated as "changed
+  outside" (section 5): never merged, never adopted silently, never unlocked by itself.
+- Git runs with a fixed list of arguments, no shell, a cleaned environment, and hooks, filters and external helpers of the repository off.
+- **The address of the remote and its credentials never appear in a log, an error or the audit log.**
+- The commit message and author hold no titles, counts or private name.
+- **"Check my sheet"** (section 11) asks for the passphrase as written on the recovery sheet and confirms that it opens the file: offered at setup and later on request.
 
 ## 8. Clipboard on Linux
 
@@ -234,7 +275,8 @@ passphrase file has no other key.
   backup cannot spoil its checksum. An unencrypted app backup still holds only the encrypted vault.
 - **Built: restoring an app backup never takes passwords back.** The live vault stays the current one; the vault file and versions of
   the backup join its previous versions, from where they can be opened. Without a live vault (a new computer) the vault of the backup is
-  used. The same for `ppos restore` and "Put back".
+  used. The same for `ppos restore` and "Put back". When the live vault has versions but no current file (set aside), it stays that way and the
+  backup's file joins the versions. A version that cannot be read does not stop a restore; it stays in the folder the restore moved aside.
 - After a restore the vault is locked (**built**).
 - Works fully without Git. Sync (B-077) is off until it is set up, commits `vault.age` only, and checks the header first.
 

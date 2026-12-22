@@ -8,9 +8,11 @@ Nothing the caller sent may come back in an answer, an address or the log.
 from __future__ import annotations
 
 import logging
+import re
+from dataclasses import replace
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Request, status
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, status
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
@@ -19,21 +21,28 @@ from starlette.datastructures import Headers, MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from ppos.application.ports import VaultVersion
+from ppos.application.secrets_vault import Window
 from ppos.domain import secret_generator as generator
 from ppos.domain import secrets_vault as v
 from ppos.infrastructure.config import Settings
 from ppos.shared.errors import LockedError, ValidationError
 from ppos_api.deps import ContainerDep, current_workspace
-from ppos_api.security import BIND_HEADER, LOCAL_HOSTS, SAFE_METHODS, is_loopback
+from ppos_api.security import BIND_HEADER, LOCAL_HOSTS, SAFE_METHODS, cookie_name, is_loopback
 
 log = logging.getLogger("ppos.api")
 
 PREFIX = "/api/secrets-vault"
 SESSION_HEADER = "x-ppos-vault"
-WITHOUT_SESSION = tuple(f"{PREFIX}/{name}" for name in ("status", "create", "unlock"))
+WITHOUT_SESSION = tuple(f"{PREFIX}/{name}" for name in ("status", "create", "unlock", "lock"))
 MAX_BODY = 16 * 1024 * 1024
-_APPROVED = "ppos_vault_approved"
-_PROXY_HEADERS = ("forwarded", "via", "x-forwarded-for", "x-forwarded-host", "x-real-ip")
+_WINDOW = "ppos_vault_window"
+# What reverse proxies and tunnels add. One that adds nothing (or an SSH port forward) cannot be
+# told from a browser on this computer: docs/specs/vault.md, section 1.
+_PROXY_HEADERS = re.compile(
+    r"via|forwarded(-.*)?|x-forwarded(-.*)?|x-original-.*|x-envoy-.*|x-amzn-.*|x-azure-.*|x-scheme"
+    r"|cf-.*|cdn-.*|fly-.*|fastly-.*|tailscale-.*|proxy-.*|x-real-ip|true-client-ip|x-client-ip"
+    r"|x-cluster-client-ip|x-proxyuser-ip|x-appengine-user-ip"
+)
 
 
 def _is_vault(scope: Scope) -> bool:
@@ -70,9 +79,11 @@ def _not_from_the_page(scope: Scope, headers: Headers) -> str | None:
     if (
         name not in LOCAL_HOSTS
         or not is_loopback(peer)
-        or any(h in headers for h in _PROXY_HEADERS)
+        or any(_PROXY_HEADERS.fullmatch(h.lower()) for h in headers)
     ):
         return "the vault is available only directly on this computer"
+    if scope.get("query_string"):  # addresses end up in logs and in the browser's history
+        return "the vault takes nothing in the address"
     if headers.get("sec-fetch-site", "same-origin") not in ("same-origin", "none"):
         return "cross-site request refused"
     if scope["method"] not in SAFE_METHODS:
@@ -103,10 +114,11 @@ class VaultGate:
         if refused:
             await _answer(403, "VaultNotAvailable", refused)(scope, receive, send)
             return
-        if scope["path"] not in WITHOUT_SESSION:
+        scope[_WINDOW] = window = _window(Request(scope))
+        if scope["path"] not in WITHOUT_SESSION:  # the service asks again when it takes the data
             vault = current_workspace(Request(scope)).container.secrets_vault
             try:
-                vault.check_window(headers.get(SESSION_HEADER))
+                vault.check_window(window)
             except LockedError as exc:
                 await _answer(423, "LockedError", str(exc))(scope, receive, send)
                 return
@@ -114,7 +126,6 @@ class VaultGate:
         if body is None:
             await _answer(413, "TooLarge", "that is too much for one request")(scope, receive, send)
             return
-        scope[_APPROVED] = True
         started = False
         sent = False
 
@@ -172,7 +183,7 @@ class NoStore:
 
 
 def _answer(code: int, error: str, detail: str, **more: Any) -> JSONResponse:
-    headers = {"Retry-After": "1"} if error == "VaultBusyError" else None
+    headers = {"Retry-After": str(more["retry_after"])} if "retry_after" in more else None
     return JSONResponse({"detail": detail, "error": error, **more}, code, headers)
 
 
@@ -193,21 +204,54 @@ def install(app: FastAPI, settings: Settings) -> None:
 
     @app.exception_handler(v.VaultBusyError)
     async def _busy(_: Request, exc: v.VaultBusyError) -> Response:
-        return _answer(429, "VaultBusyError", str(exc))
+        return _answer(429, "VaultBusyError", str(exc), retry_after=1)
+
+    @app.exception_handler(v.VaultWaitError)
+    async def _wait(_: Request, exc: v.VaultWaitError) -> Response:
+        return _answer(429, "TooManyAttemptsError", str(exc), retry_after=exc.seconds)
+
+    @app.exception_handler(v.VaultCostlyError)
+    async def _costly(_: Request, exc: v.VaultCostlyError) -> Response:
+        return _answer(422, "VaultCostlyError", str(exc), needs_mb=exc.needs_mb)
 
     @app.exception_handler(v.VaultFileError)
     async def _file(_: Request, exc: v.VaultFileError) -> Response:
         return _answer(503, "VaultFileError", str(exc))
 
 
-def _approved(request: Request) -> None:
+def _window(request: Request) -> Window:
+    """The token this window sent, and the paired browser (its own cookie, checked by the guard)."""
+    cookie = request.cookies.get(cookie_name(current_workspace(request)), "")
+    return Window(request.headers.get(SESSION_HEADER), cookie)
+
+
+def _approved(request: Request) -> Window:
     """Belt and braces: a route reached without the gate answers nothing."""
-    if not request.scope.get(_APPROVED):
+    window = request.scope.get(_WINDOW)
+    if not isinstance(window, Window):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "the vault is not available")
+    return window
 
 
 router = APIRouter(prefix=PREFIX, tags=["secrets vault"], dependencies=[Depends(_approved)])
-Window = Annotated[str | None, Header(alias=SESSION_HEADER)]
+WindowDep = Annotated[Window, Depends(_approved)]
+
+
+def shown_path(path: str) -> str:
+    """For logs: a vault address as it is only when it is one of ours, without a query."""
+    if path != PREFIX and not path.startswith((PREFIX + "/", PREFIX + "?")):
+        return path
+    known = {getattr(route, "path", "") for route in router.routes}
+    return path if path in known else f"{PREFIX}/***"
+
+
+class MaskVaultRequests(logging.Filter):
+    """The server's access log prints the whole request line."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.args, tuple):
+            record.args = tuple(shown_path(a) if isinstance(a, str) else a for a in record.args)
+        return True
 
 
 # ---------------------------------------------------------------------- what comes in
@@ -230,6 +274,7 @@ class CreateIn(_In):
 class UnlockIn(_In):
     passphrase: Passphrase
     version: Annotated[str, Field(max_length=200)] | None = None
+    open_anyway: bool = False  # after a VaultCostlyError, when the person said so
 
 
 class PassphraseIn(_In):
@@ -316,7 +361,7 @@ def _version(x: VaultVersion) -> dict[str, Any]:
     }  # fmt: skip
 
 
-def _status(c: ContainerDep, window: str | None) -> dict[str, Any]:
+def _status(c: ContainerDep, window: Window) -> dict[str, Any]:
     st = c.secrets_vault.status(window)
     return {
         "state": st.state, "this_window": st.this_window, "seconds_left": st.seconds_left,
@@ -327,90 +372,94 @@ def _status(c: ContainerDep, window: str | None) -> dict[str, Any]:
 
 # --------------------------------------------------------------------- open and close
 @router.get("/status")
-def vault_status(c: ContainerDep, window: Window = None) -> dict[str, Any]:
+def vault_status(c: ContainerDep, window: WindowDep) -> dict[str, Any]:
     """Does not extend the idle time."""
     return _status(c, window)
 
 
 @router.post("/create")
-def create(body: CreateIn, c: ContainerDep, response: Response) -> dict[str, Any]:
+def create(
+    body: CreateIn, c: ContainerDep, window: WindowDep, response: Response
+) -> dict[str, Any]:
     """``suggest``: only propose random words (there is no session yet to call ``/generate``)."""
     if body.suggest:
         return {"suggested": c.secrets_vault.suggest()}
     if body.passphrase is None:
         raise ValidationError("choose a passphrase")
     with c.secrets_vault.one_call():
-        session = c.secrets_vault.create(body.passphrase)
+        session = c.secrets_vault.create(body.passphrase, window.browser)
     response.status_code = status.HTTP_201_CREATED
-    return {"session": session, **_status(c, session)}
+    return {"session": session, **_status(c, replace(window, token=session))}
 
 
 @router.post("/unlock")
-def unlock(body: UnlockIn, c: ContainerDep, window: Window = None) -> dict[str, Any]:
+def unlock(body: UnlockIn, c: ContainerDep, window: WindowDep) -> dict[str, Any]:
     with c.secrets_vault.one_call():
-        session = c.secrets_vault.unlock(body.passphrase, body.version, window)
-    return {"session": session, **_status(c, session)}
+        session = c.secrets_vault.unlock(
+            body.passphrase, body.version, window, anyway=body.open_anyway
+        )
+    return {"session": session, **_status(c, replace(window, token=session))}
 
 
 @router.post("/lock")
 def lock(c: ContainerDep) -> dict[str, Any]:
     """For every window, also while something is being saved."""
     c.secrets_vault.lock()
-    return _status(c, None)
+    return _status(c, Window())
 
 
 @router.post("/passphrase")
-def change_passphrase(body: PassphraseIn, c: ContainerDep) -> dict[str, Any]:
+def change_passphrase(body: PassphraseIn, c: ContainerDep, window: WindowDep) -> dict[str, Any]:
     """``session`` null: changed, but locked in the meantime. An error: not changed."""
     with c.secrets_vault.one_call():
-        session = c.secrets_vault.change_passphrase(body.current, body.new)
-    return {"changed": True, "session": session, **_status(c, session)}
+        session = c.secrets_vault.change_passphrase(window, body.current, body.new)
+    return {"changed": True, "session": session, **_status(c, replace(window, token=session))}
 
 
 @router.post("/idle")
-def set_idle(body: IdleIn, c: ContainerDep, window: Window = None) -> dict[str, Any]:
+def set_idle(body: IdleIn, c: ContainerDep, window: WindowDep) -> dict[str, Any]:
     with c.secrets_vault.one_call():
-        c.secrets_vault.set_idle_minutes(body.minutes)
+        c.secrets_vault.set_idle_minutes(window, body.minutes)
     return _status(c, window)
 
 
 @router.get("/versions")
-def versions(c: ContainerDep) -> dict[str, Any]:
-    found = c.secrets_vault.versions()
+def versions(c: ContainerDep, window: WindowDep) -> dict[str, Any]:
+    found = c.secrets_vault.versions(window)
     return {"versions": [_version(x) for x in found], "total_size": sum(x.size for x in found)}
 
 
 # --------------------------------------------------------------------------- entries
 @router.get("/entries")
-def entries(c: ContainerDep) -> dict[str, Any]:
-    return {"entries": [_summary(e) for e in c.secrets_vault.entries()]}
+def entries(c: ContainerDep, window: WindowDep) -> dict[str, Any]:
+    return {"entries": [_summary(e) for e in c.secrets_vault.entries(window)]}
 
 
 @router.get("/entries/deleted")
-def deleted_entries(c: ContainerDep) -> dict[str, Any]:
-    return {"entries": [_summary(e) for e in c.secrets_vault.entries(deleted=True)]}
+def deleted_entries(c: ContainerDep, window: WindowDep) -> dict[str, Any]:
+    return {"entries": [_summary(e) for e in c.secrets_vault.entries(window, deleted=True)]}
 
 
 @router.post("/entries/read")
-def read(body: IdIn, c: ContainerDep) -> dict[str, Any]:
-    return _detail(c.secrets_vault.entry(body.id))
+def read(body: IdIn, c: ContainerDep, window: WindowDep) -> dict[str, Any]:
+    return _detail(c.secrets_vault.entry(window, body.id))
 
 
 @router.post("/entries/reveal")
-def reveal(body: RevealIn, c: ContainerDep) -> dict[str, str]:
-    return {"value": c.secrets_vault.reveal(body.id, body.what, body.revision)}
+def reveal(body: RevealIn, c: ContainerDep, window: WindowDep) -> dict[str, str]:
+    return {"value": c.secrets_vault.reveal(window, body.id, body.what, body.revision)}
 
 
 @router.post("/entries/create", status_code=status.HTTP_201_CREATED)
-def add(body: EntryIn, c: ContainerDep) -> dict[str, Any]:
+def add(body: EntryIn, c: ContainerDep, window: WindowDep) -> dict[str, Any]:
     fields = tuple(v.CustomField(f.id, f.name, f.value or "", f.hidden) for f in body.fields)
     content = v.Content(body.title, body.username, body.secret, body.url, body.notes, fields)
     with c.secrets_vault.one_call():
-        return _detail(c.secrets_vault.add(body.id, body.kind, content))
+        return _detail(c.secrets_vault.add(window, body.id, body.kind, content))
 
 
 @router.post("/entries/update")
-def update(body: ChangesIn, c: ContainerDep) -> dict[str, Any]:
+def update(body: ChangesIn, c: ContainerDep, window: WindowDep) -> dict[str, Any]:
     fields = (
         None
         if body.fields is None
@@ -418,31 +467,32 @@ def update(body: ChangesIn, c: ContainerDep) -> dict[str, Any]:
     )
     changes = v.Changes(body.title, body.username, body.secret, body.url, body.notes, fields)
     with c.secrets_vault.one_call():
-        return _detail(c.secrets_vault.update(body.id, body.base_revision, changes))
+        return _detail(c.secrets_vault.update(window, body.id, body.base_revision, changes))
 
 
 @router.post("/entries/delete")
-def delete(body: RevisionIn, c: ContainerDep) -> dict[str, Any]:
+def delete(body: RevisionIn, c: ContainerDep, window: WindowDep) -> dict[str, Any]:
     """To "Recently deleted"."""
     with c.secrets_vault.one_call():
-        return _detail(c.secrets_vault.delete(body.id, body.base_revision))
+        return _detail(c.secrets_vault.delete(window, body.id, body.base_revision))
 
 
 @router.post("/entries/restore")
-def restore(body: IdIn, c: ContainerDep) -> dict[str, Any]:
+def restore(body: IdIn, c: ContainerDep, window: WindowDep) -> dict[str, Any]:
     with c.secrets_vault.one_call():
-        return _detail(c.secrets_vault.restore(body.id))
+        return _detail(c.secrets_vault.restore(window, body.id))
 
 
 @router.post("/entries/delete-forever")
-def delete_forever(body: RevisionIn, c: ContainerDep) -> dict[str, Any]:
+def delete_forever(body: RevisionIn, c: ContainerDep, window: WindowDep) -> dict[str, Any]:
     with c.secrets_vault.one_call():
-        c.secrets_vault.delete_forever(body.id, body.base_revision)
+        c.secrets_vault.delete_forever(window, body.id, body.base_revision)
     return {"deleted": True}
 
 
 @router.post("/generate")
-def generate(body: GenerateIn) -> dict[str, Any]:
+def generate(body: GenerateIn, c: ContainerDep, window: WindowDep) -> dict[str, Any]:
+    c.secrets_vault.check_window(window)
     made = (
         generator.random_words(body.words, body.separator)
         if body.kind == "words"

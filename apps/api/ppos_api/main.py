@@ -178,7 +178,8 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         if request.url.path.startswith("/api/"):
             # Structured log; never log request bodies (private content).
             log.info(
-                "request", extra={"method": request.method, "path": request.url.path,
+                "request", extra={"method": request.method,
+                                  "path": secrets_vault.shown_path(request.url.path),
                                   "status": response.status_code, "ms": round(elapsed_ms, 1)},
             )  # fmt: skip
         return response

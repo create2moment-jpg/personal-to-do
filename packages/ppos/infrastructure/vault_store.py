@@ -238,6 +238,22 @@ class VaultStore:
             outside = name.endswith(".outside.age")
             self._write(version.blob, current.digest if current else None, outside=outside)
 
+    def set_aside(self) -> str:
+        """Move the current file into the versions, for somebody who knows only an older passphrase.
+        Returns the name of the version that has its content."""
+        with self.exclusive():
+            current = self.read()
+            if current is None:
+                raise VaultFileError("there is no vault file to set aside")
+            self._keep(current.blob, outside=not self.knows(current.digest))
+            for path in self._version_files():
+                if self._try_read(path) == current.blob:
+                    _checkpoint("set aside")
+                    self._path.unlink()
+                    _sync_dir(self._dir)
+                    return path.name
+            raise VaultFileError("the vault file could not be kept: it stays where it is")
+
     def _keep(self, blob: bytes, *, outside: bool) -> None:
         digest = _digest(blob)
         same = [p for p in self._version_files() if f"-{digest}." in p.name]
@@ -252,21 +268,26 @@ class VaultStore:
     def carry_into(self, other: VaultStore) -> None:
         """Before ``other`` (the vault folder of a backup) takes the place of this one: this vault
         stays the current one, the other's file and versions join the versions. Nothing of either is
-        lost, whenever this is interrupted. Without a vault file here, the other's stays."""
+        lost, whenever this is interrupted. Previous versions without a current file (set aside)
+        stay that way: the owner chooses. A version that cannot be read is left out here; it is
+        still in the folder this restore moves aside."""
         mine = self.read()
         if mine is None and not self.has_versions():
             return
         with other.exclusive():
-            theirs = other.read()
-            if mine is not None and theirs is not None and theirs.digest != mine.digest:
-                other._keep(theirs.blob, outside=not other.knows(theirs.digest))
+            theirs = other._try_read(other._path)
+            if theirs is not None and (mine is None or theirs != mine.blob):
+                other._keep(theirs, outside=not other.knows(_digest(theirs)))
             have = {p.name for p in other._version_files()}
             for path in self._version_files():
-                blob = self._read(path)
+                blob = self._try_read(path)
                 if blob is not None and path.name not in have:
                     other._replace(other._versions / path.name, blob)
             if mine is not None:
                 other._replace(other._path, mine.blob)
+            else:
+                other._path.unlink(missing_ok=True)  # its content is among the versions now
+                _sync_dir(other._dir)
 
     def _replace(self, path: Path, blob: bytes) -> None:
         """Temporary file, fsync, read back, rename, fsync of the folder."""
