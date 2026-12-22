@@ -1,4 +1,4 @@
-import { Copy, ExternalLink, Eye, EyeOff, Globe, KeyRound, type LucideIcon, NotebookText, Pencil, Plus, Printer, Trash2, WandSparkles, X } from "lucide-react";
+import { Copy, ExternalLink, Eye, EyeOff, Globe, KeyRound, LifeBuoy, type LucideIcon, NotebookText, Pencil, Plus, Printer, Trash2, WandSparkles, X } from "lucide-react";
 import { type FormEvent, type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { errorText } from "../../lib/errors";
@@ -119,7 +119,7 @@ function PlainRow({ label, value, children }: { label: string; value: string; ch
   );
 }
 
-export function VaultEntry() {
+export function VaultEntry({ onWayBack }: { onWayBack: () => void }) {
   const { entries, selected, detail, drafts } = useVault();
   if (!selected) {
     if (!entries) return null;
@@ -128,7 +128,7 @@ export function VaultEntry() {
         Type to search, use the arrows, and press Enter.
       </EmptyState>
     ) : (
-      <EmptyVault />
+      <EmptyVault onWayBack={onWayBack} />
     );
   }
   const draft = drafts[selected];
@@ -139,7 +139,8 @@ export function VaultEntry() {
   return <EntryView entry={entry} fields={detail?.id === entry.id ? detail.fields : null} detail={detail?.id === entry.id ? detail : null} />;
 }
 
-function EmptyVault() {
+function EmptyVault({ onWayBack }: { onWayBack: () => void }) {
+  const { status } = useVault();
   const [sheet, setSheet] = useState(false);
   return (
     <div className="vt-empty">
@@ -149,6 +150,14 @@ function EmptyVault() {
       <button type="button" className="btn" onClick={() => setSheet(true)}>
         <Printer /> Print the recovery sheet
       </button>
+      {status && !status.recovery && (
+        <div className="vt-offer">
+          <p>If you wish, set up a way back in now, for the day the passphrase is forgotten: a code in your own mailbox and three questions of your own.</p>
+          <button type="button" className="btn" onClick={onWayBack}>
+            <LifeBuoy /> Set up a way back in
+          </button>
+        </div>
+      )}
       <RecoverySheet open={sheet} onClose={() => setSheet(false)} />
     </div>
   );

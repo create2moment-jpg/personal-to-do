@@ -11,13 +11,18 @@ import { ChoosePassphrase, fileSize, PassphraseForm, PassphraseNow, versionDate 
 import { useSecond } from "./VaultClip";
 import { VaultSync } from "./VaultSync";
 import { OwnPassphrase } from "./SyncHelp";
+import { WayBack } from "./VaultRecovery";
 
-export function VaultSettings({ onPick }: { onPick: (id: string) => void }) {
+export function VaultSettings({ onPick, wayBack = false }: { onPick: (id: string) => void; wayBack?: boolean }) {
   const { status, changed } = useVault();
   const [changing, setChanging] = useState(false);
   const [sheet, setSheet] = useState(false);
   const [check, setCheck] = useState(false);
   const [saves, setSaves] = useState(0);
+  const changeNow = () => {
+    setChanging(true);
+    window.setTimeout(() => document.getElementById("vt-s-pass")?.scrollIntoView({ block: "start" }), 0);
+  };
   return (
     <section className="vt-entry vt-settings" aria-label="Vault settings">
       <h2 className="vt-entry-title">Vault settings</h2>
@@ -74,14 +79,9 @@ export function VaultSettings({ onPick }: { onPick: (id: string) => void }) {
         </div>
       </section>
 
+      <WayBack start={wayBack} onChangePassphrase={changeNow} onSaved={() => setSaves((n) => n + 1)} />
       <Versions saves={saves} />
-      <VaultSync
-        onPick={onPick}
-        onChangePassphrase={() => {
-          setChanging(true);
-          window.setTimeout(() => document.getElementById("vt-s-pass")?.scrollIntoView({ block: "start" }), 0);
-        }}
-      />
+      <VaultSync onPick={onPick} onChangePassphrase={changeNow} />
       <RecoverySheet open={sheet} onClose={() => setSheet(false)} />
       <CheckSheet open={check} onClose={() => setCheck(false)} Input={SecretInput} />
     </section>

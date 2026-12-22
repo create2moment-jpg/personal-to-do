@@ -170,7 +170,7 @@ passphrase file has no other key.
 | Call | Sends to the browser |
 |---|---|
 | `GET /status` | state (`none`, `locked`, `unlocked`, `versions_only`), `weak`, whether **this** window unlocked it and, only then, seconds left, idle minutes and revision. The versions when the file is missing or was not saved here |
-| `POST /create`, `/unlock`, `/passphrase` | status and the session token of this window (null: done, but locked in the meantime). `/create` with `suggest` only proposes random words. `/unlock` with `version` opens a previous version and makes it the current file; `open_anyway` after `VaultCostlyError` |
+| `POST /create`, `/unlock`, `/passphrase` | status and the session token of this window (null: done, but locked in the meantime). `/create` with `suggest` only proposes random words; also with a vault there, when a way back in is set up (section 14: the new passphrase). `/unlock` with `version` opens a previous version and makes it the current file; `open_anyway` after `VaultCostlyError` |
 | `POST /lock`, `/idle` | status |
 | `GET /entries`, `/entries/deleted` | id, kind, title, user name, web address, dates, revision, whether a secret and a note exist |
 | `POST /entries/read` | the same, custom fields (value null when hidden) and for each old revision its date and **what** was replaced (`secret`, `title`, `field:<id>` with the name of the field), never the value |
@@ -389,7 +389,7 @@ look-alikes (`0 O o 1 l I |`). Words: 4 to 12 (default 6). Reports the bits. Eve
 
 ## 14. The way back in: a code by mail and three answers
 
-**Built** (core and API, 2026-12-22; no screen yet). Optional, **off until the owner sets it up**. It replaces a forgotten passphrase by a new one. In code: `vault_recovery`.
+**Built** (core, API and screens, 2026-12-22). Optional, **off until the owner sets it up**. It replaces a forgotten passphrase by a new one. In code: `vault_recovery`.
 
 ### How it works
 
@@ -501,6 +501,12 @@ When the answer is lost, unlocking with the new passphrase works; repeating the 
 - The code, the answers, the address and the new passphrase follow the rules for values: component state only.
 - "Open my mail program" uses a `mailto:` link made in the page on a click; next to it "Copy". The mail holds the code and how to use it, not the questions, the answers or the name of the vault's folder.
 - Never say which part was wrong. `RecoveryCodeError` may be said at once: "this code has a typing error".
+
+**The screens** (`VaultRecovery.tsx` in the vault's settings, `VaultForgot.tsx` on the locked page, `RecoveryParts.tsx`, `lib/vaultRecovery.ts`). Set-up and renewal have five steps:
+what it is and what it cannot do, questions and answers, address and current passphrase, the code, trying it out. The last step asks for the code **and the three answers**: the page compares the
+answers with the ones just written, the server checks the code. The rules for answers are said while typing; the server decides. A copied code leaves the clipboard after 30 seconds, like every value.
+Typing in these forms counts as use of the vault (one call a minute at most), so that it does not lock under the owner's hands. "Forgot your passphrase?" is on the locked page only when this computer
+has a recovery file; without one, the page says that a code works only on the computer where it was made. After the reset the new code is shown and typed back, or the one just used is kept.
 
 ## 15. The copy in a private Git repository
 

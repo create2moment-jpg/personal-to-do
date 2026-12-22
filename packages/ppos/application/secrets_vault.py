@@ -404,7 +404,10 @@ class SecretsVaultService:
             return self._epoch
 
     def suggest(self) -> str:
-        """Random words for the first passphrase, before there is a vault."""
+        """Random words without a session: for the first passphrase, or for the one that replaces a
+        forgotten one."""
+        if self._store.read_recovery() is not None:
+            return random_words().value
         if self._store.read() is not None or self._store.has_versions():
             raise ConflictError("there is a vault already")
         return random_words().value
