@@ -30,6 +30,7 @@ from ppos.application.meaning import MeaningMatcher
 from ppos.application.meetings import MeetingService
 from ppos.application.note_homes import NoteHomeService
 from ppos.application.note_restructure import NoteRestructureService
+from ppos.application.note_tidy import NoteTidyService
 from ppos.application.notes import LinkService, NoteService
 from ppos.application.people import PeopleService
 from ppos.application.planning import SprintService, WeekService
@@ -86,6 +87,7 @@ class Container:
     notes: NoteService
     note_homes: NoteHomeService
     note_restructure: NoteRestructureService
+    note_tidy: NoteTidyService
     links: LinkService
     days: DayService
     capture: CaptureService
@@ -323,6 +325,11 @@ def build_container(
         notes=notes,
         note_homes=NoteHomeService(uow, clock, workspace.tz),
         note_restructure=NoteRestructureService(uow, clock),
+        note_tidy=NoteTidyService(
+            uow,
+            lambda: ai.name != "none",
+            lambda values: run_template("02_writing/tidy_note/v1.md", values)[0],
+        ),
         links=LinkService(uow, clock),
         days=days,
         capture=CaptureService(uow, clock, tasks, notes, meetings, workspace.tz, workspace.get),

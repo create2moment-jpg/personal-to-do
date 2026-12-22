@@ -484,6 +484,7 @@ migrations (`ppos migrate up`); a backup is taken first.
 - **Fixed:** quick add, quick capture, sub-items, habits and skills take the next line while the last one is still being saved; saves go on when you leave the page, closing the tab asks first, and a text that could not be saved is offered again.
 - **Fixed:** switching pages very quickly could leave the previous page, or nothing, on screen while the address showed the new one.
 - **Fixed:** the new project, expectation, sprint and goal forms show “Saving…” and lock their fields while saving, so nothing typed is lost when they close.
+- **Weekly tidy.** Go through the Inbox one note at a time: a suggested home and tags with the reason, Move, Other place, Leave it or Archive by key, and one Undo for all. From Notes → Inbox, Ctrl+K, and Friday's review. Works without AI.
 - **Polish.** A widget arranges itself by its own width (the Meetings widget stacks its title, details and buttons when narrow; the
   day header has a compact form); a fixed-height widget fills its frame and scrolls inside; the edit toolbar sits on the frame's
   edge so what you see is the real size. In edit mode: a lifted widget follows the pointer while the others slide aside (not with

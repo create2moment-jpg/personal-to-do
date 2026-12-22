@@ -1900,6 +1900,30 @@ export interface ThemesOut {
   ungrouped: string[];
 }
 
+export interface TidyItemOut {
+  id: string;
+  title: string;
+  snippet: string;
+  locked: boolean;
+  tags: string[];
+  suggestion: TidySuggestionOut;
+}
+
+export interface TidyOut {
+  items: TidyItemOut[];
+  total: number;
+  model: boolean;
+}
+
+export interface TidySuggestionOut {
+  home: string | null;
+  project_id: string | null;
+  area_id: string | null;
+  label: string;
+  why: string[];
+  tags: string[];
+}
+
 export interface TimeboxApplyIn {
   items: ApplyItem[];
 }
