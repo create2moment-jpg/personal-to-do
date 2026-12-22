@@ -12,7 +12,7 @@ export interface BoardItem {
   z: number;
   text: string;
   color: string | null;
-  style: { shape?: "rect" | "ellipse" | "diamond"; size?: "s" | "m" | "l"; end?: "arrow" | "none"; vw?: number; vh?: number; stroke?: number; pinned?: boolean; votes?: number; resolved?: boolean; colWidths?: number[]; header?: boolean } & Record<string, unknown>;
+  style: { shape?: "rect" | "ellipse" | "diamond"; size?: "s" | "m" | "l"; end?: "arrow" | "none"; start?: "arrow" | "none"; route?: "straight" | "elbow" | "curved"; line?: "solid" | "dashed"; lineColor?: string; fromAt?: [number, number]; toAt?: [number, number]; vw?: number; vh?: number; stroke?: number; pinned?: boolean; votes?: number; resolved?: boolean; colWidths?: number[]; header?: boolean } & Record<string, unknown>;
   ref_type: "task" | "note" | null;
   ref_id: string | null;
   from_id: string | null;
@@ -66,10 +66,10 @@ export const DEFAULT_SIZE: Record<Exclude<ItemKind, "connector" | "drawing" | "i
 let seq = 0;
 export const newId = () => `i${Date.now().toString(36)}${(seq++).toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
-export const center = (i: BoardItem) => ({ x: i.x + i.w / 2, y: i.y + i.h / 2 });
+export const center = (i: { x: number; y: number; w: number; h: number }) => ({ x: i.x + i.w / 2, y: i.y + i.h / 2 });
 
 /** Where the line from the box centre towards (tx, ty) leaves the box. */
-export function edgePoint(i: BoardItem, tx: number, ty: number) {
+export function edgePoint(i: { x: number; y: number; w: number; h: number }, tx: number, ty: number) {
   const c = center(i);
   const dx = tx - c.x;
   const dy = ty - c.y;
@@ -83,8 +83,10 @@ export function edgePoint(i: BoardItem, tx: number, ty: number) {
 /** Items that take up room on the canvas: not arrows, not review comments (pins are overlays). */
 export const isBox = (i: BoardItem) => i.kind !== "connector" && i.kind !== "comment";
 
+/** The box around some items. Arrows run between items and add nothing, but a loose end of one does. */
 export function bounds(items: BoardItem[]) {
-  const boxes = items.filter(isBox);
+  const loose = items.filter(isLoose).flatMap((c) => [loosePoint(c, "from"), loosePoint(c, "to")].filter((p) => p !== null).map((p) => ({ ...p, w: 0, h: 0 })));
+  const boxes = [...items.filter(isBox), ...loose];
   if (!boxes.length) return null;
   const x = Math.min(...boxes.map((i) => i.x));
   const y = Math.min(...boxes.map((i) => i.y));
@@ -100,6 +102,7 @@ export const inside = (outer: { x: number; y: number; w: number; h: number }, i:
 
 export const snap = (v: number, on: boolean, step = 10) => (on ? Math.round(v / step) * step : v);
 
+import { arrowLook, arrowHeads, arrowShape, isLoose, loosePoint } from "./boardArrows";
 import { EXPORT_FONT, type Fit, LINE_HEIGHT, ellipsize, fitInBox, fitItemText, textDir, textSpec, textWidth, withFont, wrapText } from "./boardText";
 export { wrapText, withFont, fontFamily, clearFitCache, subscribeFont, fontEpoch, EXPORT_FONT, growToFit, fitItemText, fitInBox, LINE_HEIGHT, FIT_MIN, textDir, ellipsize, textSpec } from "./boardText";
 
@@ -212,18 +215,19 @@ function buildSvg(items: BoardItem[], refs: Record<string, CardRef>, title: stri
     } else if (i.kind === "image") {
       parts.push(`<rect x="${i.x}" y="${i.y}" width="${i.w}" height="${i.h}" fill="#f1f1f4" stroke="#c9c9d1"/><text x="${i.x + i.w / 2}" y="${i.y + i.h / 2}" font-size="12" text-anchor="middle" fill="#8b8b93">image</text>`);
     } else if (i.kind === "connector") {
-      const a = i.from_id ? byId.get(i.from_id) : undefined;
-      const b = i.to_id ? byId.get(i.to_id) : undefined;
-      if (!a || !b) continue;
-      const p = edgePoint(a, center(b).x, center(b).y);
-      const q = edgePoint(b, center(a).x, center(a).y);
-      parts.push(`<line x1="${p.x}" y1="${p.y}" x2="${q.x}" y2="${q.y}" stroke="#55555c" stroke-width="2" ${i.style.end === "none" ? "" : 'marker-end="url(#arrow)"'}/>`);
-      if (i.text) parts.push(`<text x="${(p.x + q.x) / 2}" y="${(p.y + q.y) / 2 - 6}" font-size="12" text-anchor="middle" fill="#55555c">${esc(i.text)}</text>`);
+      const s = arrowShape(i, byId);
+      if (!s) continue;
+      const look = arrowLook(i);
+      const head = `url(#arrow${look.key && `-${look.key}`})`;
+      const line = s.straight ? `<line x1="${s.from.x}" y1="${s.from.y}" x2="${s.to.x}" y2="${s.to.y}"` : `<path d="${s.d}" fill="none"`;
+      parts.push(`${line} stroke="${look.color ?? "#55555c"}" stroke-width="${look.width}" ${look.dash ? `stroke-dasharray="${look.dash}" ` : ""}${look.start ? `marker-start="${head}"${look.end ? " " : ""}` : ""}${look.end ? `marker-end="${head}"` : ""}/>`);
+      if (i.text) parts.push(`<text x="${s.mid.x}" y="${s.mid.y - 6}"${s.straight ? "" : ' stroke="#ffffff" stroke-width="4" paint-order="stroke"'} font-size="12" text-anchor="middle" fill="#55555c">${esc(i.text)}</text>`);
     }
   }
   const top = opts.box ? 0 : 20;
+  const heads = arrowHeads(items.filter((i) => i.kind === "connector")).map(({ key, color, scale }) => `<marker id="arrow-${key}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="${8 * scale}" markerHeight="${8 * scale}" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="${color ?? "#55555c"}"/></marker>`).join("");
   const vb = `${bb.x - pad} ${bb.y - pad - top} ${bb.w + pad * 2} ${bb.h + pad * 2 + top}`;
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb}" width="${bb.w + pad * 2}" height="${bb.h + pad * 2 + top}" font-family="${esc(EXPORT_FONT)}"><title>${esc(title)}</title><defs>${clips.join("")}<marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#55555c"/></marker></defs><rect x="${bb.x - pad}" y="${bb.y - pad - top}" width="100%" height="100%" fill="#ffffff"/>${parts.join("")}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb}" width="${bb.w + pad * 2}" height="${bb.h + pad * 2 + top}" font-family="${esc(EXPORT_FONT)}"><title>${esc(title)}</title><defs>${clips.join("")}<marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#55555c"/></marker>${heads}</defs><rect x="${bb.x - pad}" y="${bb.y - pad - top}" width="100%" height="100%" fill="#ffffff"/>${parts.join("")}</svg>`;
 }
 
 /** Points of a pen stroke (world coordinates) → a drawing item's box and compact path. */
@@ -346,7 +350,7 @@ const movable = (items: BoardItem[]) => items.filter((i) => isBox(i) && !isPinne
 
 /** New positions that line the items up on one edge or centre line of their bounding box. */
 export function align(items: BoardItem[], edge: AlignEdge): Pos[] {
-  const bb = bounds(items);
+  const bb = bounds(items.filter(isBox));
   if (!bb) return [];
   return movable(items).map((i) => {
     switch (edge) {

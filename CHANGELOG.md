@@ -6,6 +6,17 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: arrow styles and quick connect on boards (B-056, B-055)
+
+- **Arrows:** straight, elbow or curved; an arrowhead at the start, the end, both or neither; three widths; dashed; six colours that
+  can be seen in the light and the dark theme. Select an arrow for its toolbar. Arrows made before look exactly as they did.
+- **Loose ends:** an arrow can begin or end anywhere. Drag the round handle at an end to put it on another item or on the canvas.
+  An arrow copied without its items keeps its place with loose ends (before, it was not copied).
+- **Quick connect:** point at an item for four dots. Drag a dot to another item to link them, or click it for an empty linked item
+  on that side, ready to type. From the keyboard: Ctrl+arrow key. Two selected items have a **Connect** button.
+- SVG, PNG and PDF exports and the pictures in notes show the new styles. No migration. An older version of the app cannot open a
+  board that has an arrow with a loose end.
+
 ### Changed: smooth zoom on boards (B-053)
 
 - **A trackpad pinch (or Ctrl+wheel) zooms by the size of the gesture**, around the pointer, instead of 10% per event. A notch of a
@@ -33,7 +44,15 @@ migrations (`ppos migrate up`); a backup is taken first.
 - Locking a board that still has kept text shows the Restore / Discard message again next to the reason.
 - "Restore as a new board" stays available when the lock closes more than once.
 - Locking a board in one window makes every other window drop its readable copy of unsaved text at once and keep it in the page.
-- Messages on locked boards no longer say that edits are "kept in this browser".
+- Messages on locked boards no longer say that edits are "kept in this browser"; one that is up when the board is locked goes.
+- **Discard** on "Not saved yet" says what was thrown away (the text only while the lock is open) and has **Undo**. Discarded text is
+  not offered again when the board is locked once more.
+- Text that a closed tab left readable in this browser, of a board that was locked later, is announced with **Open board**, which
+  saves it. It is never removed unsaved.
+
+### Fixed: a finger on a board toolbar and another on an item
+
+- The item was dragged; now nothing moves.
 
 ### Fixed: a dialog opened again right after closing
 

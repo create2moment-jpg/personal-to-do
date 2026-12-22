@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { toast } from "sonner";
 import { api } from "../../lib/api";
 import { addKanbanColumn, addMindNode, type BoardItem, bounds, commentAnchor, DEFAULT_SIZE, fitBox, formatTable, isBox, isPinned, isVotable, mindMapLayout, newId, newKanban, parseTable, PIN, place, resizedTable, snap, totalVotes, visibleBox, votesOf } from "../../lib/board";
+import { freezeArrows, linkedCopy, newArrow, type Side } from "../../lib/boardArrows";
 import { applyStep } from "../../lib/boardHistory";
 import { focusable } from "../../lib/boardKeys";
 import { invalidateTasks } from "../../lib/queries";
@@ -161,6 +162,28 @@ export function useBoardEditing(board: WithConflicts) {
     setEditing(r.id);
     return true;
   };
+  /** Quick connect: an empty item next to this one, joined by an arrow, ready to type; one undo step. */
+  const addLinked = (id: string, side: Side) => {
+    const r = linkedCopy(itemsRef.current, id, side);
+    if (!r) return;
+    commit(r.items);
+    setSel(new Set([r.id]));
+    kbdEdit.current = r.id;
+    setEditing(r.id);
+    const it = r.items.find((i) => i.id === r.id)!;
+    const seen = visibleBox(liveView.current, screen.w, screen.h);
+    if (it.x < seen.x || it.y < seen.y || it.x + it.w > seen.x + seen.w || it.y + it.h > seen.y + seen.h) centerOn(it.x + it.w / 2, it.y + it.h / 2);
+    announce("Linked item added. Type to write on it, Escape when done.");
+  };
+  /** Join the two selected items, from the one that was selected first. */
+  const connectSelected = () => {
+    const [from, to] = [...selRef.current].filter((id) => itemsRef.current.some((i) => i.id === id && isBox(i)));
+    if (!from || !to) return;
+    const c = newArrow(from, to, topZ());
+    commit([...itemsRef.current, c]);
+    setSel(new Set([c.id]));
+    announce("Items connected with an arrow.");
+  };
   const mindLayout = (id: string) => arrange(mindMapLayout(items, id));
   const insertKanban = () => {
     const r = stage.current!.getBoundingClientRect();
@@ -313,14 +336,15 @@ export function useBoardEditing(board: WithConflicts) {
     patchItem(id, () => ({ ...updated, style: { ...updated.style, header: updated.style.header === false } }));
   };
 
-  const duplicate = (src: BoardItem[]) => {
+  const duplicate = (chosen: BoardItem[]) => {
+    const src = freezeArrows(chosen, itemsRef.current); // an arrow copied without its items keeps its place, with loose ends
     const map = new Map<string, string>();
     const boxes = src.filter(isBox).map((i) => {
       const id = newId();
       map.set(i.id, id);
       return { ...i, id, x: i.x + 30, y: i.y + 30, z: i.kind === "frame" ? i.z : i.z + 0.5 };
     });
-    const links = src.filter((i) => i.kind === "connector" && map.has(i.from_id ?? "") && map.has(i.to_id ?? "")).map((i) => ({ ...i, id: newId(), from_id: map.get(i.from_id!)!, to_id: map.get(i.to_id!)! }));
+    const links = src.filter((i) => i.kind === "connector" && (!i.from_id || map.has(i.from_id)) && (!i.to_id || map.has(i.to_id))).map((i) => ({ ...i, id: newId(), x: i.x + 30, y: i.y + 30, from_id: i.from_id && map.get(i.from_id)!, to_id: i.to_id && map.get(i.to_id)! }));
     commit([...items, ...boxes, ...links]);
     setSel(new Set([...boxes, ...links].map((i) => i.id)));
   };
@@ -364,7 +388,7 @@ export function useBoardEditing(board: WithConflicts) {
   };
   return {
     removeSelection, commitText, addComment, saveCommentText, closeComment, resolveComment, deleteComment, goToComment, vote, clearVotes, toggleVoting,
-    arrange, mindAdd, mindLayout, insertKanban, addColumn, undo, redo, topZ, add, startEdit, endCell, tableOp, toggleHeader, duplicate, toTask,
+    arrange, addLinked, connectSelected, mindAdd, mindLayout, insertKanban, addColumn, undo, redo, topZ, add, startEdit, endCell, tableOp, toggleHeader, duplicate, toTask,
     placeImage,
   };
 }

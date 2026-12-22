@@ -1,4 +1,4 @@
-import type { BoardItem, BoardMeta } from "./board";
+import { type BoardItem, type BoardMeta, itemText } from "./board";
 import type { Outbox } from "./boardSync";
 import { onUnlocked } from "./lock";
 import { registerUnsaved } from "./unsaved";
@@ -17,6 +17,12 @@ export interface HeldEdits {
   retry: () => void;
   /** Somebody else holds these edits from now on (or the user discarded them): the old screen must not send them any more. */
   stop: () => void;
+}
+
+/** The words in unsaved edits, to show what a "Discard" threw away. */
+export function heldText(box: Outbox): string {
+  const texts = box.up.filter((u) => u.item.text !== (u.base?.item.text ?? "")).map((u) => itemText(u.item, {}).replace(/\s+/g, " ").trim());
+  return texts.filter(Boolean).map((t) => `“${t.length > 160 ? `${t.slice(0, 160)}…` : t}”`).join(", ");
 }
 
 const held = new Map<string, HeldEdits>();

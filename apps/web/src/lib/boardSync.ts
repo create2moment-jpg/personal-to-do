@@ -773,6 +773,16 @@ export function listOutboxes(boardId: string, store: Store = localStorage): Foun
   return out;
 }
 
+/** The boards that have an outbox in this browser. */
+export function outboxBoards(): string[] {
+  try {
+    const ids = Object.keys(localStorage).filter((k) => k.startsWith(OUTBOX)).map((k) => k.slice(OUTBOX.length).split(":")[0]!);
+    return [...new Set(ids)];
+  } catch {
+    return []; // storage unavailable
+  }
+}
+
 interface Lease {
   by: string;
   until: number;
