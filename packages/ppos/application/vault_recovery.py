@@ -22,7 +22,7 @@ from ppos.domain import secrets_vault as v
 from ppos.domain import vault_recovery as r
 from ppos.domain.vault_sync import grade
 from ppos.shared.clock import new_id
-from ppos.shared.errors import ConflictError, LockedError, PposError
+from ppos.shared.errors import ConflictError, LockedError, PposError, ValidationError
 
 log = logging.getLogger("ppos.vault")
 
@@ -62,6 +62,16 @@ class Waiting:
     email: str = field(repr=False)
     public: bytes = field(repr=False)
     code: bytes = field(repr=False)  # only its hash
+    after_reset: bool = False  # the passphrase was replaced a moment ago
+
+
+@dataclass(frozen=True)
+class Done:
+    """What a change of the way back in did."""
+
+    token: str | None = field(repr=False)  # of this window, when the passphrase changed
+    passphrase_changed: bool
+    old_code_opens: str  # none (there was no code) | current | older (vault files from before)
 
 
 def _hash(code: str) -> bytes:
@@ -136,42 +146,124 @@ class VaultRecovery:
         file = r.RecoveryFile(recovery_id, now, hint, setup.questions, locked)
         return code, Waiting(file, setup.email, self._keys.public_of(private), _hash(plain))
 
-    def confirm(self, window: Window, code: str) -> None:
+    def confirm(
+        self, window: Window, code: str, new_passphrase: str | None = None, *, own_ok: bool = False
+    ) -> Done:
         """The code was typed back: from now on it counts, and the one before does not."""
         vault = self._vault
         vault._open_doc(window)  # locked: say so first
         given = _hash(r.read_code(code))
+        new = None if new_passphrase is None else vault._new_secret(new_passphrase, own_ok=own_ok)
         with vault._file, vault._store.exclusive():
             with vault._state:
                 s = vault._of_window(window)
                 s.last_used = vault._now()
                 waiting, passphrase = s.waiting, bytes(s.passphrase)
+                doc, digest = s.doc, s.digest
             if not isinstance(waiting, Waiting):
                 raise ConflictError("no code is waiting (the vault was locked?): begin again")
             if not hmac.compare_digest(given, waiting.code):
                 raise r.RecoveryCodeError("this is not the code that was just made")
-            file = waiting.file
-            sealed = self._seal(file.id, waiting.public, passphrase)
+            doc, digest = vault._latest(passphrase, doc, digest)
+            file, before = waiting.file, vault._store.read_recovery()
+            opens = self._old_code_opens(doc, new is not None or waiting.after_reset)
+            now = self._seal(file.id, waiting.public, passphrase)
+            file = file.with_passphrase(now)
+            if new is not None:  # both: whichever the vault has after a crash, the code opens it
+                now = self._seal(file.id, waiting.public, new)
+                file = file.with_passphrase(now)
             public = base64.b64encode(waiting.public).decode("ascii")
-            note = v.RecoveryNote(file.id, waiting.email, public, file.check, sealed.id)
-            vault._save(window, lambda doc: replace(doc, recovery=note))
-            vault._store.write_recovery(r.dump(file.with_passphrase(sealed)))
+            note = v.RecoveryNote(file.id, waiting.email, public, file.check, now.id)
+            blob = r.dump(file)
+            token = self._rewrite(
+                window, replace(doc, recovery=note), digest, passphrase, new,
+                lambda: vault._store.write_recovery(blob), lambda: self._put_back(before),
+            )  # fmt: skip
+        return Done(token, new is not None, opens)
+
+    def off(
+        self,
+        window: Window,
+        current: str,
+        new_passphrase: str | None = None,
+        *,
+        own_ok: bool = False,
+    ) -> Done:
+        """Needs the passphrase, like ``begin``."""
+        vault, old = self._vault, v.normalise_passphrase(current)
+        new = None if new_passphrase is None else vault._new_secret(new_passphrase, own_ok=own_ok)
+        vault._protect()
+        with vault._one_at_a_time(), vault._store.exclusive():
+            vault._open_doc(window)
+            doc, digest = vault._try_open(old)
+            opens = self._old_code_opens(doc, new is not None)
+            if doc.recovery is None and new is None:
+                vault._store.remove_recovery()  # it belongs to another state of the vault
+                return Done(None, False, opens)
+            before = vault._store.read_recovery()
+            token = self._rewrite(
+                window, replace(doc, recovery=None), digest, old, new,
+                vault._store.remove_recovery, lambda: self._put_back(before),
+            )  # fmt: skip
+        return Done(token, new is not None, opens)
+
+    def _old_code_opens(self, doc: v.VaultDoc, new_passphrase: bool) -> str:
+        """Copies of the recovery file (every backup has one) keep the passphrase they were made
+        with: only a new one shuts them out."""
+        if doc.recovery is None and not self._vault._store.has_recovery():
+            return "none"
+        return "older" if new_passphrase else "current"
+
+    def _put_back(self, blob: bytes | None) -> None:
+        if blob is None:
+            self._vault._store.remove_recovery()
+        else:
+            self._vault._store.write_recovery(blob)
+
+    def _rewrite(
+        self,
+        window: Window,
+        doc: v.VaultDoc,
+        digest: str,
+        current: bytes,
+        new: bytes | None,
+        before: Callable[[], None],
+        undo: Callable[[], None],
+    ) -> str | None:
+        """Save the vault and, right before it takes its place, the change to the recovery file.
+        Returns a new token when the passphrase changed too (the other windows have to unlock)."""
+        vault = self._vault
+        if new is not None and hmac.compare_digest(new, current):
+            raise ValidationError("that is the passphrase the vault has now: choose another one")
+        with vault._state:
+            s, epoch = vault._of_window(window), vault._epoch
+            made_from = s.digest
+        started: list[bool] = []
+
+        def change_file() -> None:
+            started.append(True)
+            before()
+
+        doc = v.next_save(doc, save_id(), vault._clock.now())
+        try:
+            digest = vault._write(
+                doc, new or current, digest, strong=new is not None, before=change_file
+            )
+        except PposError:
+            if started:
+                with suppress(PposError):
+                    undo()
+            raise
+        token = None
+        if new is None:
+            vault._remember(s, doc, digest)
             with vault._state:
                 s.waiting = None
-
-    def off(self, window: Window) -> None:
-        """The file first: when anything fails after that, the code is useless all the same."""
-        vault = self._vault
-        with vault._file, vault._store.exclusive():
-            vault._open_doc(window)
-            vault._store.remove_recovery()
-            vault._save(
-                window,
-                lambda doc: doc if doc.recovery is None else replace(doc, recovery=None),
-            )
-            with vault._state:
-                if vault._session is not None:
-                    vault._session.waiting = None
+        else:
+            token = vault._start(epoch, new, doc, digest, window.browser)
+        vault._note("changed")
+        vault.on_file(digest, grade(new or current), made_from)  # the sync sends it
+        return token
 
     # ------------------------------------------------------- the passphrase changed
     def _seal(self, recovery_id: str, public: bytes, passphrase: bytes) -> r.Sealed:
@@ -250,7 +342,7 @@ class VaultRecovery:
                 doc, secret, current.digest if current else None, strong=True, before=before
             )
             token = vault._start(epoch, secret, doc, digest, window.browser)
-            vault._note("changed")
+            vault._note("recovered")
             made_from = current.digest if current is not None and version is None else None
             vault.on_file(digest, grade(secret), made_from)
             fresh = None
@@ -317,5 +409,5 @@ class VaultRecovery:
             if s is None or vault._alive() is not s:
                 return None
             s.last_used = vault._now()
-            s.waiting = waiting
+            s.waiting = replace(waiting, after_reset=True)
         return code

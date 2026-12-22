@@ -51,7 +51,7 @@ POSTS: dict[str, dict[str, Any]] = {
     "/sync/open-theirs": {"passphrase": PASS},
     "/recovery/begin": {"passphrase": PASS, **WAY_BACK},
     "/recovery/confirm": {"code": "x"},
-    "/recovery/off": {},
+    "/recovery/off": {"passphrase": PASS},
     "/recovery/reset": {"code": "x", "answers": ["a", "b", "c"], "new_passphrase": OTHER},
 }
 GETS = (

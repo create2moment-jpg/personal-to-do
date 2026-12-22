@@ -62,6 +62,8 @@ LIVE_SECRETS = (
     "config/install_id",  # names the device cookie: it goes with the device list
     "config/pairing_codes.json",
     "config/server.json",
+    "config/vault_attempts",  # wrong passphrases tried on this computer
+    "config/vault_attempts.tmp",
     "config/vault_cost",  # how costly this computer's vault files are (age_cipher.py)
 )
 MANIFEST = "manifest.json"

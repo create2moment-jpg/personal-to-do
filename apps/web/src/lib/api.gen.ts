@@ -351,8 +351,10 @@ export interface CleanSafetyIn {
   names?: string[];
 }
 
-export interface CodeIn {
+export interface ConfirmIn {
   code: string;
+  new_passphrase?: string | null;
+  own_passphrase_ok?: boolean;
 }
 
 export interface ConnectIn {
@@ -1352,6 +1354,12 @@ export interface RatingOut {
   level: number;
   note: string;
   rated_at: string;
+}
+
+export interface RecoveryOffIn {
+  passphrase: string;
+  new_passphrase?: string | null;
+  own_passphrase_ok?: boolean;
 }
 
 export interface RecurrenceIn {

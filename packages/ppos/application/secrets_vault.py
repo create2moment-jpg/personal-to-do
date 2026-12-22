@@ -1,7 +1,7 @@
 """Vault for passwords and keys: open, lock, read and change (docs/specs/vault.md).
 
 Not ``application/vault.py``, which exports notes as Markdown. This service writes nothing to the
-database or the application log; ``note`` gets one of three words for the audit log.
+database or the application log; ``note`` gets one of four words for the audit log.
 
 Locks: ``_file`` for whatever derives a key or writes (seconds), ``_state`` for the data in memory
 (instant). Reading and "Lock now" therefore never wait for a save. ``_file`` is taken first.
@@ -20,7 +20,13 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from typing import Protocol
 
-from ppos.application.ports import VaultCipher, VaultFile, VaultFileStore, VaultVersion
+from ppos.application.ports import (
+    VaultAttempts,
+    VaultCipher,
+    VaultFile,
+    VaultFileStore,
+    VaultVersion,
+)
 from ppos.domain import secrets_vault as v
 from ppos.domain.secret_generator import random_words
 from ppos.domain.vault_sync import VaultSyncError, check_for_sync, grade, merge
@@ -146,6 +152,7 @@ class SecretsVaultService:
         protect: Callable[[], None] = lambda: None,
         note: Callable[[str], None] = lambda _word: None,
         watch: bool = True,
+        attempts: VaultAttempts | None = None,
     ) -> None:
         self._store = store
         self._cipher = cipher
@@ -164,7 +171,7 @@ class SecretsVaultService:
         self.needs_strong: Callable[[], bool] = lambda: False  # is the sync on?
         self.way_back: WayBack | None = None
         self._timed_out = False  # locked by the clock, and not noted yet
-        self._note = note  # "unlocked", "locked" or "changed"; must not raise
+        self._note = note  # "unlocked", "locked", "changed", "recovered"; must not raise
         self._call = threading.Lock()
         self._file = threading.RLock()
         self._state = threading.Lock()
@@ -173,6 +180,8 @@ class SecretsVaultService:
         self._closed = threading.Event()
         self._fails = 0
         self._wait_until = 0.0
+        self._attempts = attempts  # keeps both over a restart
+        self._attempts_read = False
 
     # ----------------------------------------------------------------- status
     def _alive(self) -> _Session | None:
@@ -314,6 +323,10 @@ class SecretsVaultService:
 
     def _check_wait(self) -> None:
         with self._state:
+            if not self._attempts_read and self._attempts is not None:
+                self._attempts_read = True
+                self._fails, left = self._attempts.load()
+                self._wait_until = self._now() + min(left, _wait_after(self._fails))
             wait = self._wait_until - self._now()
         if wait > 0:
             raise v.VaultWaitError(math.ceil(wait))
@@ -321,13 +334,12 @@ class SecretsVaultService:
     def _count(self, *, wrong: bool) -> bool:
         """One count for passphrases and recovery codes. True: wrong often enough to say more."""
         with self._state:
-            if not wrong:
-                self._fails = 0
-                return False
-            self._fails += 1
-            if self._fails >= FREE_ATTEMPTS:
-                grow = min(self._fails - FREE_ATTEMPTS + 1, 10)
-                self._wait_until = self._now() + min(MAX_WAIT, 2.0**grow)
+            before = self._fails
+            self._fails = before + 1 if wrong else 0
+            wait = _wait_after(self._fails)
+            self._wait_until = self._now() + wait
+            if self._attempts is not None and (wrong or before):
+                self._attempts.save(self._fails, wait)
             return self._fails >= FORGOTTEN
 
     def _start(
@@ -797,6 +809,12 @@ class SecretsVaultService:
         if before is not None:
             before()
         return self._store.write(blob, expected)
+
+
+def _wait_after(fails: int) -> float:
+    if fails < FREE_ATTEMPTS:
+        return 0.0
+    return float(min(MAX_WAIT, 2.0 ** min(fails - FREE_ATTEMPTS + 1, 10)))
 
 
 def save_id() -> str:

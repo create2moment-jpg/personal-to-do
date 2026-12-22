@@ -617,6 +617,13 @@ class SyncNotesStore(Protocol):
     def change(self, **values: object) -> SyncNotes: ...
 
 
+class VaultAttempts(Protocol):
+    """How many wrong attempts, and for how many more seconds to wait. Never raises."""
+
+    def load(self) -> tuple[int, float]: ...
+    def save(self, fails: int, seconds: float) -> None: ...
+
+
 class RecoveryKeys(Protocol):
     """A key pair whose public half locks a passphrase that only the private half opens."""
 
