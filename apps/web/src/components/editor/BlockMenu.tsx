@@ -1,7 +1,7 @@
 import type { Editor } from "@tiptap/core";
 import type { Node as PMNode } from "@tiptap/pm/model";
 import type { Transaction } from "@tiptap/pm/state";
-import { ArrowDown, ArrowUp, ChevronRight, ChevronsDownUp, ChevronsUpDown, Code, CopyPlus, Heading1, Heading2, Heading3, Info, List, ListChecks, ListOrdered, type LucideIcon, Quote, Trash2, Type } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronRight, ChevronsDownUp, ChevronsUpDown, Code, Copy, CopyPlus, FileOutput, Heading1, Heading2, Heading3, Info, List, ListChecks, ListOrdered, type LucideIcon, Quote, Trash2, Type } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
@@ -9,6 +9,7 @@ import { cx } from "../../lib/util";
 import { blockAround, chunks, droppedBy, duplicate, kindOf, move, remove, sameUnit, serializerOf, turnable, turnInto, type TurnKind, type Unit } from "./blockModel";
 import { hiddenSpans, nameOf } from "./blockNames";
 import { foldableAt, foldablesOf, flip, foldAll } from "./folding";
+import type { TextAsk } from "./moveText";
 import { offerTakeBack, offerUndo } from "./undoDelete";
 
 export const TURN: { kind: TurnKind; label: string; icon: LucideIcon }[] = [
@@ -26,7 +27,7 @@ export const TURN: { kind: TurnKind; label: string; icon: LucideIcon }[] = [
 ];
 
 /** The menu of one block: what it can turn into, and what can be done with it. */
-export function BlockMenu({ editor, held, anchor, focusFirst, onUnit, onClose }: { editor: Editor; held: { unit: Unit; doc: PMNode }; anchor: HTMLElement; focusFirst: boolean; onUnit: (u: Unit) => void; onClose: () => void }) {
+export function BlockMenu({ editor, held, anchor, focusFirst, onToNote, onUnit, onClose }: { editor: Editor; held: { unit: Unit; doc: PMNode }; anchor: HTMLElement; focusFirst: boolean; onToNote?: (ask: TextAsk) => void; onUnit: (u: Unit) => void; onClose: () => void }) {
   const menu = useRef<HTMLDivElement>(null);
   const [place, setPlace] = useState<{ left: number; top: number } | null>(null);
   const { unit } = held;
@@ -181,6 +182,16 @@ export function BlockMenu({ editor, held, anchor, focusFirst, onUnit, onClose }:
       <button type="button" role="menuitem" disabled={stale} onClick={() => act(() => duplicate(editor.state, unit))}>
         <CopyPlus aria-hidden="true" /> Duplicate
       </button>
+      {onToNote && (
+        <>
+          <button type="button" role="menuitem" disabled={stale} onClick={() => act(() => (onToNote({ op: "move", unit, doc: editor.state.doc }), null))}>
+            <FileOutput aria-hidden="true" /> {fold?.folded && fold.kind === "heading" ? "Move section to note…" : "Move to note…"}
+          </button>
+          <button type="button" role="menuitem" disabled={stale} onClick={() => act(() => (onToNote({ op: "copy", unit, doc: editor.state.doc }), null))}>
+            <Copy aria-hidden="true" /> Copy to note…
+          </button>
+        </>
+      )}
       <button type="button" role="menuitem" className="danger" disabled={stale} onClick={() => act(() => remove(editor.state, unit), (before) => offerUndo(editor, before, unit, several ? "Blocks" : fold?.folded && fold.kind === "heading" ? "Section" : nameOf(node)))}>
         <Trash2 aria-hidden="true" /> {fold?.folded && fold.kind === "heading" ? `Delete with ${fold.count} hidden` : "Delete"}
       </button>

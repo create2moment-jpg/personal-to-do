@@ -52,3 +52,7 @@ also get an ADR in `docs/adr/`.
 | 44 | 2026-12-22 | A folder that becomes a project puts the notes of its sub-folders into the project too, after asking | Refusing it, or giving projects sub-folders | A project stays one simple place; Undo brings the folders back | Medium |
 | 45 | 2026-12-22 | "Move everything" to a place without folders leaves the empty sub-folders where they are | Deleting them | Nothing is deleted unless asked | Easy |
 | 46 | 2026-12-22 | Turning a project's notes into a folder keeps the project, and archived notes still remember it | Deleting or archiving the project | Its tasks and dates are not the notes' business | Easy |
+| x1 | 2026-12-22 | Text moved between notes is put between two lines of the other note's Markdown; that note is never opened and written again | Editing both in an editor | The rest of the other note stays exactly as it is | Easy |
+| x2 | 2026-12-22 | A move checks both notes' revisions and that no word is missing, and is refused as a whole otherwise | Merging with what changed meanwhile | Losing text is worse than trying again | Easy |
+| x3 | 2026-12-22 | Undo of a move is refused once one of the two notes was edited | Taking the text out of the edited note again | It could take newer words with it; the earlier texts are in History | Easy |
+| x4 | 2026-12-22 | A new note made from a locked one is locked, and its suggested title does not use the text | Suggesting the first line | Titles are not encrypted | Easy |

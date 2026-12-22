@@ -5,10 +5,13 @@ import { GripVertical } from "lucide-react";
 import { type PointerEvent as ReactPointerEvent, useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import "../../styles/note-editor.css";
+import type { TextTarget } from "../../lib/noteContent";
 import { BlockMenu } from "./BlockMenu";
 import type { BlockKeysStorage } from "./blockKeys";
 import { chunks, place, sameUnit, type Unit, unitOfSelection } from "./blockModel";
 import { hiddenSpans, nameOf, snippet } from "./blockNames";
+import type { TextAsk } from "./moveText";
+import { MoveTextDialog } from "./MoveTextDialog";
 import { foldingStorage } from "./folding";
 import { rememberFolds } from "./foldMemory";
 import { boxOf, domAt, type DropPlace, dropAt, firstLine, scrollerOf, unitAtY } from "./geometry";
@@ -21,12 +24,16 @@ export interface NoteBodyProps {
   note: { id: string; title: string; locked?: boolean };
   /** Another menu of the editor is open (the "/" menu, the [[ list): the handle and the toolbar keep out of its way. */
   quiet?: boolean;
+  /** Blocks are to go into another note (chosen in the dialog). */
+  onMoveText?: (ask: TextAsk, to: TextTarget) => void;
 }
 
 /** The note's text with its tools: a handle beside the block, its menu, and the toolbar on selected text. */
-export function NoteBody({ editor, note, quiet }: NoteBodyProps) {
+export function NoteBody({ editor, note, quiet, onMoveText }: NoteBodyProps) {
   const wrap = useRef<HTMLDivElement>(null);
   const { id, title, locked } = note;
+  const [ask, setAsk] = useState<TextAsk | null>(null);
+  const toNote = onMoveText && setAsk;
   // a locked note leaves no trace of its folds in this browser
   useEffect(() => {
     const st = editor && foldingStorage(editor);
@@ -51,9 +58,10 @@ export function NoteBody({ editor, note, quiet }: NoteBodyProps) {
   }, [editor, title]);
   return (
     <div className="note-body" ref={wrap}>
-      {editor && <BlockHandle editor={editor} wrap={wrap} quiet={!!quiet} />}
+      {editor && <BlockHandle editor={editor} wrap={wrap} quiet={!!quiet} onToNote={toNote} />}
       <EditorContent editor={editor} />
-      {editor && <SelectionBar editor={editor} note={note} quiet={!!quiet} />}
+      {editor && <SelectionBar editor={editor} note={note} quiet={!!quiet || !!ask} onToNote={toNote} />}
+      {onMoveText && <MoveTextDialog ask={ask} note={note} onPick={onMoveText} onClose={() => setAsk(null)} />}
     </div>
   );
 }
@@ -71,7 +79,7 @@ interface Spot {
 
 const coarse = () => typeof matchMedia === "function" && matchMedia("(hover: none), (pointer: coarse)").matches;
 
-function BlockHandle({ editor, wrap, quiet }: { editor: Editor; wrap: React.RefObject<HTMLDivElement>; quiet: boolean }) {
+function BlockHandle({ editor, wrap, quiet, onToNote }: { editor: Editor; wrap: React.RefObject<HTMLDivElement>; quiet: boolean; onToNote?: (ask: TextAsk) => void }) {
   const [spot, setSpot] = useState<Spot | null>(null);
   const [menu, setMenu] = useState<(Held & { focusFirst: boolean }) | null>(null);
   const [drag, setDrag] = useState<{ x: number; y: number; label: string; drop: DropPlace | null } | null>(null);
@@ -289,7 +297,7 @@ function BlockHandle({ editor, wrap, quiet }: { editor: Editor; wrap: React.RefO
       <span className="nb-say" role="status">
         {say}
       </span>
-      {menu && button.current && <BlockMenu editor={editor} held={menu} anchor={button.current} focusFirst={menu.focusFirst} onUnit={(unit) => (show(unit), setMenu((m) => m && { ...m, unit }))} onClose={() => setMenu(null)} />}
+      {menu && button.current && <BlockMenu editor={editor} held={menu} anchor={button.current} focusFirst={menu.focusFirst} onToNote={onToNote} onUnit={(unit) => (show(unit), setMenu((m) => m && { ...m, unit }))} onClose={() => setMenu(null)} />}
     </>
   );
 }
