@@ -219,3 +219,54 @@ def test_requests_that_make_no_sense(client: TestClient, ai: Container, seen: Se
     assert status("ideas", {}, "gone") == 404
     assert status("ideas", {"count": 99}) == 422
     assert seen.prompts == []
+
+
+@pytest.mark.parametrize("what", ["themes", "ideas", "summary"])
+@pytest.mark.parametrize("how", ["lock", "delete", "card"])
+def test_what_was_locked_or_deleted_while_the_model_worked_is_not_returned(
+    client: TestClient, ai: Container, monkeypatch: pytest.MonkeyPatch, what: str, how: str
+) -> None:
+    bid = _board(ai)
+    note = ai.notes.create("Surprise for Ana", "x").id
+    ai.boards.apply_changes(
+        bid, [{"id": "n", "kind": "card", "ref_type": "note", "ref_id": note, "y": 500}], []
+    )
+    ai.locks.setup("correct horse")
+    run = ai.brainstorm._run
+
+    def meanwhile(rel: str, values: dict[str, str]) -> Any:
+        answer = run(rel, values)
+        if how == "lock":
+            ai.boards.lock(bid)
+        elif how == "delete":
+            ai.boards.delete(bid)
+        else:
+            ai.notes.lock(note)
+        return answer
+
+    monkeypatch.setattr(ai.brainstorm, "_run", meanwhile)
+    r = client.post(f"/api/boards/{bid}/brainstorm/{what}", json={})
+    assert r.status_code == (404 if how == "delete" else 422), r.text
+    assert "Food" not in r.text and "Surprise" not in r.text
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        '{"%s":[{"name":"a","text":"a","notes":[' + "9" * 5000 + '],"from":[1]}]}',
+        "[" * 100_000,
+        "{" * 20_000,
+        '{"%s":' + "[" * 50_000 + "]" * 50_000 + "}",
+        '{"%s":[{"name":"\\ud800bad","text":"\\ud800bad","notes":[1,2],"from":[1]}]}',
+        '{"%s":[{"name":"a\\u0000b","text":"a\\u0000b","notes":[1,2],"from":[1]}]}',
+    ],
+    ids=["huge number", "deep list", "braces", "deep value", "half character", "zero byte"],
+)
+def test_nonsense_answers_are_a_clear_error(
+    client: TestClient, ai: Container, seen: Seen, answer: str
+) -> None:
+    bid = _board(ai)
+    for what, key in (("themes", "themes"), ("ideas", "ideas"), ("summary", "points")):
+        seen.answer = answer.replace("%s", key)
+        r = client.post(f"/api/boards/{bid}/brainstorm/{what}", json={})
+        assert r.status_code == 502 and "could not be used" in r.text, (what, r.text)

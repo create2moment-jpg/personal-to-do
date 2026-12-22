@@ -24,21 +24,24 @@ from typing import Any
 
 from ppos.application.boards import ITEM_FIELDS, BoardService, merge_style
 from ppos.application.notes import NoteService
-from ppos.application.ports import NoteQuery, TaskQuery, UnitOfWork, UnitOfWorkFactory
+from ppos.application.ports import UnitOfWork, UnitOfWorkFactory
 from ppos.application.tasks import TaskService
 from ppos.application.undo import UndoBin
 from ppos.domain.board_outcomes import (
+    comment_targets,
     free_corner,
     grid,
+    inert,
     items_to_markdown,
     layout_mindmap,
     parse_outline,
     plain_line,
 )
 from ppos.domain.boards import MAX_ITEMS, MAX_TEXT, Board, BoardItem, inside
-from ppos.domain.notes import EntityType, Note
+from ppos.domain.notes import Note
 from ppos.domain.projects import Project
 from ppos.domain.tasks import Task, TaskKind
+from ppos.domain.wikilinks import title_key
 from ppos.shared.clock import Clock
 from ppos.shared.errors import ConflictError, NotFoundError, ValidationError
 
@@ -115,6 +118,8 @@ class _Op:
     note: Note | None = None
     made: list[BoardItem] = field(default_factory=list)
     changed: list[tuple[BoardItem, BoardItem]] = field(default_factory=list)  # before, after
+    comments: set[str] = field(default_factory=set)  # on the board when it was done
+    private: bool = False  # made from a locked board: no titles in the history
     undone: UndoResult | None = None
 
 
@@ -170,8 +175,11 @@ class BoardOutcomeService:
         make: Callable[[UnitOfWork, Board, list[BoardItem], Callable[[str], str]], _Op],
         allow_locked: bool,
     ) -> Outcome:
-        asked = json.dumps([board_id, request], sort_keys=True, default=str)
+        # kept in the history (hashed, and with the key, which is not kept: nobody can guess the
+        # words from it), so that a key is still recognised after the app was restarted
+        asked = json.dumps([key, board_id, request], sort_keys=True, default=str)
         fingerprint = hashlib.sha256(asked.encode()).hexdigest()
+        key_print = hashlib.sha256(f"key {key}".encode()).hexdigest()
 
         def made_id(part: str) -> str:
             raw = json.dumps([key, board_id, request["what"], part])
@@ -181,14 +189,21 @@ class BoardOutcomeService:
             before = self._ops.by_key(key)
             if before is not None:
                 if before.print != fingerprint:
-                    raise ConflictError("this key was already used for another request")
+                    raise _other_request()
                 if before.undone is not None:
                     raise ConflictError("this was already done and undone; start again")
                 return replace(before.outcome, repeated=True)
             with self._uow() as uow:
-                again = repeat(uow, made_id)  # done before the app was restarted
+                done = uow.audit.request_print(key_print)  # before the app was restarted
+                if done is not None and done != fingerprint:
+                    raise _other_request()
+                again = repeat(uow, made_id)
                 if again is not None:
                     return replace(again, repeated=True)
+                if done is not None:
+                    raise ConflictError(
+                        "this was already done, and what it made was removed since; start again"
+                    )
                 board, items = self._boards.open_in(uow, board_id)
                 if board.locked and not allow_locked:
                     raise ValidationError(
@@ -196,7 +211,8 @@ class BoardOutcomeService:
                         "Confirm that its text may be copied (allow_locked)"
                     )
                 op = make(uow, board, items, made_id)
-                op.key, op.print = key, fingerprint
+                op.key, op.print, op.private = key, fingerprint, board.locked
+                op.comments = {i.id for i in items if i.kind == "comment"}
                 uow.audit.record(
                     "board",
                     board_id,
@@ -205,6 +221,8 @@ class BoardOutcomeService:
                         "tasks": len(op.tasks),
                         "note_id": op.outcome.note_id,
                         "items": len(op.made),
+                        "request": key_print,
+                        "print": fingerprint,
                     },
                 )
                 uow.commit()
@@ -273,7 +291,12 @@ class BoardOutcomeService:
                     id=made_id("project"), name=new_project, created_at=now, updated_at=now
                 )
                 uow.projects.add(project)
-                uow.audit.record("project", project.id, "create", details={"name": project.name})
+                uow.audit.record(
+                    "project",
+                    project.id,
+                    "create",
+                    details={} if board.locked else {"name": project.name},
+                )
                 project = uow.projects.get(project.id)
             pid = project.id if project else project_id
             parent = None
@@ -282,6 +305,7 @@ class BoardOutcomeService:
                     uow,
                     new_parent.title,
                     task_id=made_id("parent"),
+                    private=board.locked,
                     kind=new_parent.kind,
                     parent_id=new_parent.parent_id,
                     project_id=pid,
@@ -298,6 +322,7 @@ class BoardOutcomeService:
                     uow,
                     title,
                     task_id=made_id(item.id),
+                    private=board.locked,
                     # the sticky's own words stay with the task when the title is not all of them
                     description=words if words != title else "",
                     project_id=pid,
@@ -380,10 +405,13 @@ class BoardOutcomeService:
             md = items_to_markdown(chosen, items, card_words(uow, chosen), frame)
             if not md.text:
                 raise ValidationError("there is no text to put into a note")
-            name = title or (_short(frame.text, 200) if frame else "") or board.title
-            body = md.text + (_board_line(board) if link_board else "")
+            whole = " ".join(frame.text.split()) if frame else ""
+            name = title or _short(whole, 200) or board.title
+            # a frame's name that is too long for a title is not cut: all of it is in the note
+            head = f"{plain_line(whole)}\n\n" if not title and name != whole and whole else ""
+            body = head + md.text + (_board_line(board) if link_board else "")
             return self._new_note(
-                uow, board_id, made_id("note"), name, body, project_id, tags, md.left_out
+                uow, board, made_id("note"), name, body, project_id, tags, md.left_out
             )
 
         return self._run(board_id, key, request, self._note_again(board_id), make, allow_locked)
@@ -423,13 +451,13 @@ class BoardOutcomeService:
                         raise NotFoundError("board item", iid)
                     numbers.setdefault(iid, len(numbers) + 1)
                 cites = "".join(f"\\[{numbers[i]}\\]" for i in dict.fromkeys(ids))
-                lines.append(f"- {plain_line(' '.join(text.split()))} {cites}")
+                lines.append(f"- {plain_line(inert(' '.join(text.split())))} {cites}")
             lines += ["", "## Based on", ""]
             for iid, n in numbers.items():
-                words = " ".join(cards.get(iid, by_id[iid].text).split())
+                words = " ".join((cards.get(iid) or inert(by_id[iid].text)).split())
                 lines.append(f"{n}. {plain_line(words)}")
             body = "\n".join(lines) + (_board_line(board) if link_board else "")
-            return self._new_note(uow, board_id, made_id("note"), title, body, project_id, tags, {})
+            return self._new_note(uow, board, made_id("note"), title, body, project_id, tags, {})
 
         return self._run(board_id, key, request, self._note_again(board_id), make, False)
 
@@ -451,7 +479,7 @@ class BoardOutcomeService:
     def _new_note(
         self,
         uow: UnitOfWork,
-        board_id: str,
+        board: Board,
         note_id: str,
         title: str,
         body: str,
@@ -461,15 +489,16 @@ class BoardOutcomeService:
     ) -> _Op:
         self._notes.create_in(
             uow,
-            _short(title, 300),
+            title,
             body,
             note_id=note_id,
+            private=board.locked,
             project_id=project_id,
             tags=["board", *tags],
         )
         note = uow.notes.get(note_id)
         assert note is not None
-        out = Outcome(board_id, note_id=note_id, title=note.title, left_out=left_out)
+        out = Outcome(board.id, note_id=note_id, title=note.title, left_out=left_out)
         return _Op("", "", out, note=note)
 
     # ------------------------------------------------------------------ a note -> a mind map
@@ -504,6 +533,11 @@ class BoardOutcomeService:
                     f"this outline has {outline.count} points and a mind map holds {MAX_NODES}: "
                     "use fewer levels"
                 )
+            if any(len(p.text) > MAX_TEXT for p in outline.root.walk()):
+                raise ValidationError(
+                    f"one point of this note is longer than a sticky can hold ({MAX_TEXT:,} "
+                    "characters): split it first"
+                )
             left, top = free_corner(items)
             nodes = layout_mindmap(outline.root, left if x is None else x, top if y is None else y)
             z = max((i.z for i in items), default=0.0) + 1
@@ -513,7 +547,7 @@ class BoardOutcomeService:
                 made.append(
                     BoardItem(
                         made_id(f"node {n}"), board_id, "sticky", now, now,
-                        node.x, node.y, node.w, node.h, z, node.point.text[:MAX_TEXT],
+                        node.x, node.y, node.w, node.h, z, node.point.text,
                         "purple" if n == 0 else "blue" if node.depth == 1 else "yellow",
                     )
                 )  # fmt: skip
@@ -653,7 +687,7 @@ class BoardOutcomeService:
             result = UndoResult(op.outcome.board_id)
             with self._uow() as uow:
                 if op.note is not None:
-                    self._undo_note(uow, op.note, result)
+                    self._undo_note(uow, op, op.note, result)
                 if op.tasks or op.made or op.changed:
                     board, items = self._boards.open_in(uow, op.outcome.board_id)
                     if op.tasks:
@@ -671,19 +705,24 @@ class BoardOutcomeService:
         self._boards.on_change(op.outcome.board_id)
         return result
 
-    def _undo_note(self, uow: UnitOfWork, made: Note, result: UndoResult) -> None:
+    def _undo_note(self, uow: UnitOfWork, op: _Op, made: Note, result: UndoResult) -> None:
         now = uow.notes.get(made.id)
         if now is None:
             result.kept.append(Kept("note", made.id, made.title, "it was already deleted"))
-        elif (
-            asdict(now) != asdict(made)
-            or uow.links.for_entity(EntityType.NOTE, made.id)
-        ):  # fmt: skip
-            result.kept.append(Kept("note", made.id, now.title, "it was changed since"))
-        else:
-            uow.notes.trash(made.id, self._clock.now())
-            uow.audit.record("note", made.id, "delete", details={"title": made.title})
-            result.undone += 1
+            return
+        uses = uow.references.find({made.id: title_key(made.title)})[made.id]
+        reason = None
+        if asdict(now) != asdict(made):
+            reason = "it was changed since"
+        elif uses - {("notes", made.id)}:
+            reason = _used_by(uses - {("notes", made.id)})
+        if reason is not None:
+            result.kept.append(Kept("note", made.id, now.title, reason))
+            return
+        uow.notes.trash(made.id, self._clock.now())
+        details = {} if op.private else {"title": made.title}
+        uow.audit.record("note", made.id, "delete", details=details)
+        result.undone += 1
 
     def _undo_tasks(
         self,
@@ -695,19 +734,34 @@ class BoardOutcomeService:
     ) -> None:
         at = self._clock.now()
         by_id = {i.id: i for i in items}
-        needs = uow.tasks.dependencies()
-        in_use = set(needs) | {d for ds in needs.values() for d in ds}
+        commented = {
+            on for c, on in comment_targets(items) if c.id not in op.comments and on in by_id
+        }
+        names = {t.id: title_key(t.title) for t in op.tasks}
+        if op.parent is not None:
+            names[op.parent.id] = title_key(op.parent.title)
+        if op.project is not None:
+            names[op.project.id] = ""
+        uses = uow.references.find(names)
+        gone: set[tuple[str, str]] = set()  # rows that go with this undo: they use nothing
         back: list[BoardItem] = []
         for made, (before, after) in zip(op.tasks, op.changed, strict=True):
             task = uow.tasks.get(made.id)
             card = by_id.get(after.id)
+            mine = {("tasks", made.id), ("board_items", f"{board.id}/{after.id}")}
             reason = None
-            if task is not None and task.deleted_at is None:
-                reason = _task_edited(uow, task, made, in_use)
+            if task is not None and not _as_made(task, made):
+                reason = "it was changed since"
+            elif task is not None and (others := uses[made.id] - mine):
+                reason = _used_by(others)
+            if task is not None and task.deleted_at is not None and card is not None:
+                reason = None  # the owner deleted it already: only the sticky comes back
             if reason is None and card is None:
                 reason = "its card was removed from the board"
             elif reason is None and card is not None and not _still_card(card, after):
                 reason = "its card was changed since"
+            elif reason is None and after.id in commented:
+                reason = "a comment was added to its card"
             if reason is not None:
                 title = task.title if task else made.title
                 result.kept.append(Kept("task", made.id, title, reason))
@@ -728,33 +782,42 @@ class BoardOutcomeService:
                     updated_at=at,
                 )
             )
+            if task is None or _as_made(task, made):  # an edited one in the trash still counts
+                gone.add(("tasks", made.id))
             if task is not None and task.deleted_at is None:
-                _trash_task(uow, task, at)
+                _trash_task(uow, task, at, op.private)
             result.undone += 1
         if back:
             self._boards.save_in(uow, board, back)
         if op.parent is not None:
             parent = uow.tasks.get(op.parent.id)
+            others = uses[op.parent.id] - gone - {("tasks", op.parent.id)}
+            why = None
+            if parent is not None and not _as_made(parent, op.parent):
+                why = "it was changed since"
+            elif others:
+                why = _used_by(others)
+            if why is None:
+                gone.add(("tasks", op.parent.id))
             if parent is not None and parent.deleted_at is None:
-                if (why := _task_edited(uow, parent, op.parent, in_use)) is None:
-                    _trash_task(uow, parent, at)
+                if why is None:
+                    _trash_task(uow, parent, at, op.private)
                     result.undone += 1
                 else:
                     result.kept.append(Kept("task", parent.id, parent.title, why))
         if op.project is not None:
             project = uow.projects.get(op.project.id)
             if project is not None:
-                used = uow.tasks.count(TaskQuery(project_id=project.id)) or uow.notes.count(
-                    NoteQuery(project_id=project.id)
-                )
-                if project == op.project and not used:
+                # there is no trash for projects, and deleting one takes its links along: it goes
+                # only when nothing at all mentions it, what is in the trash included
+                others = uses[project.id] - gone - {("projects", project.id)}
+                if project == op.project and not others:
                     uow.projects.delete(project.id)
-                    uow.audit.record(
-                        "project", project.id, "delete", details={"name": project.name}
-                    )
+                    details = {} if op.private else {"name": project.name}
+                    uow.audit.record("project", project.id, "delete", details=details)
                     result.undone += 1
                 else:
-                    why = "it holds other work" if used else "it was changed since"
+                    why = _used_by(others) if others else "it was changed since"
                     result.kept.append(Kept("project", project.id, project.name, why))
 
     def _undo_items(
@@ -767,17 +830,21 @@ class BoardOutcomeService:
     ) -> None:
         by_id = {i.id: i for i in items}
         ours = {i.id for i in op.made}
-        moved_back: list[BoardItem] = []
-        away: set[str] = set()  # moved items that go back where they were
+        at = self._clock.now()
+        away: dict[str, BoardItem] = {}  # moved items that go back where they were
+        stays: dict[str, str] = {}  # ... and those that do not
         for before, after in op.changed:
             now = by_id.get(after.id)
             if now is None:
                 continue  # deleted since: it stays deleted
             if (now.x, now.y) != (after.x, after.y):
-                result.kept.append(Kept("item", now.id, _short(now.text), "it was moved since"))
-                continue
-            away.add(now.id)
-            moved_back.append(replace(now, x=before.x, y=before.y, updated_at=self._clock.now()))
+                stays[now.id] = "it was moved since"
+            elif now.style.get("pinned"):
+                stays[now.id] = "it is pinned"
+            elif not _same_item(now, after):
+                stays[now.id] = "it was changed since"
+            else:
+                away[now.id] = replace(now, x=before.x, y=before.y, updated_at=at)
         keep: dict[str, str] = {}
         for made in op.made:
             now = by_id.get(made.id)
@@ -804,8 +871,16 @@ class BoardOutcomeService:
         for made in op.made:  # an arrow between two kept items stays with them
             if made.kind == "connector" and {made.from_id, made.to_id} <= keep.keys():
                 keep.setdefault(made.id, "it joins items that stay")
+        for made in op.made:  # a frame that stays keeps what was put into it
+            if made.kind == "frame" and made.id in keep:
+                for _, after in op.changed:
+                    if after.id in away and inside(made, after):
+                        del away[after.id]
+                        stays[after.id] = "its frame stays"
+        moved_back = list(away.values())
         deletes = [i.id for i in op.made if i.id in by_id and i.id not in keep]
-        result.kept += [Kept("item", i, _short(by_id[i].text), why) for i, why in keep.items()]
+        for iid, why in [*stays.items(), *keep.items()]:
+            result.kept.append(Kept("item", iid, _short(by_id[iid].text), why))
         result.undone += len(deletes) + len(moved_back)
         if deletes or moved_back:
             self._boards.save_in(uow, board, moved_back, deletes)
@@ -878,18 +953,40 @@ def _still_card(card: BoardItem, after: BoardItem) -> bool:
     )
 
 
-def _task_edited(uow: UnitOfWork, task: Task, made: Task, in_use: set[str]) -> str | None:
-    """Why a task is no longer just what was made, or None."""
-    if asdict(task) != asdict(made):
-        return "it was changed since"
-    if uow.tasks.descendant_ids(task.id):
-        return "other work was filed under it"
-    if task.id in in_use or uow.links.for_entity(EntityType.TASK, task.id):
-        return "other work is linked to it"
-    return None
+def _as_made(task: Task, made: Task) -> bool:
+    """Still just what was made; being in the trash is no edit."""
+    skip = {"deleted_at"} if task.deleted_at is None else {"deleted_at", "updated_at"}
+    now, then = asdict(task), asdict(made)
+    return all(now[k] == then[k] for k in now if k not in skip)
 
 
-def _trash_task(uow: UnitOfWork, task: Task, at: datetime) -> None:
+_USES = {
+    "tasks": "a task uses it",
+    "notes": "a note mentions it",
+    "note_links": "a note links to it",
+    "note_trash": "a note in the trash mentions it",
+    "board_items": "another board item shows it",
+    "boards": "a board mentions it",
+    "goal_projects": "a goal uses it",
+    "goals": "a goal uses it",
+    "task_dependencies": "another task depends on it, or it on another",
+    "daily_plans": "it is in a day's plan",
+    "weekly_plans": "it is in a week's plan",
+    "sprint_scope_events": "it was in a sprint",
+    "links": "other work is linked to it",
+}
+
+
+def _used_by(rows: set[tuple[str, str]]) -> str:
+    return _USES.get(min(rows)[0], "it is used elsewhere")
+
+
+def _other_request() -> ConflictError:
+    return ConflictError("this key was already used for another request")
+
+
+def _trash_task(uow: UnitOfWork, task: Task, at: datetime, private: bool) -> None:
     task.deleted_at, task.updated_at = at, at
     uow.tasks.update(task)
-    uow.audit.record("task", task.id, "delete", details={"title": task.title, "count": 1})
+    details = {"count": 1} if private else {"title": task.title, "count": 1}
+    uow.audit.record("task", task.id, "delete", details=details)

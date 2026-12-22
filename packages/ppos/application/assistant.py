@@ -342,6 +342,16 @@ def _record(kind: str, oid: str, title: str, text: str, link: str) -> _Record:
     return _Record(f"{kind}:{oid}", src)
 
 
+_BoardStates = Mapping[str, tuple[int, str, str]]  # by board id, see BoardRepository.states
+_GONE = (0, "", "")
+
+
+def _board_of(key: str) -> str:
+    """The board of an index key, "" for anything else."""
+    kind, _, oid = key.partition(":")
+    return oid.partition("~")[0] if kind == "board" else ""
+
+
 def _embed_text(value: tuple[str, str]) -> tuple[str, str]:
     """What is embedded for a (title, text) pair, and its hash."""
     body = f"{value[0]}\n{value[1]}"[:2000]
@@ -356,7 +366,7 @@ def _framed(texts: list[BoardText]) -> Iterator[tuple[BoardText, str]]:
         if t.kind == "frame":
             frames.setdefault(t.board_id, []).append(t)
     for t in texts:
-        f = frame_around(t, frames.get(t.board_id, []))
+        f = frame_around(t, frames[t.board_id]) if t.board_id in frames else None
         yield t, f.words if f is not None else ""
 
 
@@ -500,7 +510,8 @@ class AssistantService:
         return out
 
     def _current(self, uow: UnitOfWork, keys: list[str]) -> dict[str, tuple[str, str]]:
-        """``_corpus`` for a few keys, as they are right now (gone or locked: absent)."""
+        """``_corpus`` for a few keys that are not on a board, as they are right now (gone or
+        locked: absent)."""
         out: dict[str, tuple[str, str]] = {}
         ids: dict[str, list[str]] = {}
         for key in keys:
@@ -517,10 +528,14 @@ class AssistantService:
                 out[f"task:{oid}"] = (t.title, f"{t.description}\n{t.notes}".strip())
         for oid, c in uow.documents.chunk_context(ids.get("chunk", [])).items():
             out[f"chunk:{oid}"] = (str(c["title"]), str(c["text"]))
-        boards = list({oid.partition("~")[0] for oid in ids.get("board", [])})
-        if boards:
-            out |= _board_corpus(uow.boards.texts(boards))
         return out
+
+    def _boards_now(
+        self, uow: UnitOfWork, board_ids: list[str] | None = None
+    ) -> tuple[dict[str, tuple[str, str]], _BoardStates]:
+        """The corpus of some boards (or all), and which state of each board it was made from."""
+        texts = uow.boards.texts(board_ids)
+        return _board_corpus(texts), uow.boards.states(sorted({t.board_id for t in texts}))
 
     # -- index (search by meaning) -------------------------------------------------
     def board_changed(self, board_id: str) -> None:
@@ -555,7 +570,7 @@ class AssistantService:
         done = 0
         try:
             with self._db_gate, self._uow.read() as uow:
-                corpus = _board_corpus(uow.boards.texts(sorted(board_ids)))
+                corpus, states = self._boards_now(uow, sorted(board_ids))
                 known: dict[str, str] = {}
                 for bid in board_ids:
                     known |= uow.embeddings.board_hashes(model, bid)
@@ -565,7 +580,7 @@ class AssistantService:
                     for key in stale:
                         uow.embeddings.delete(key)
                     uow.commit()
-            for n in self._embed_changed(model, corpus, known):
+            for n in self._embed_changed(model, corpus, known, states):
                 done += n
         except Exception as exc:  # the next change of the board, or a full update, tries again
             log.warning("board index stopped: %s", exc)
@@ -573,27 +588,56 @@ class AssistantService:
         return done
 
     def _embed_changed(
-        self, model: str, corpus: Mapping[str, tuple[str, str]], known: Mapping[str, str]
+        self,
+        model: str,
+        corpus: Mapping[str, tuple[str, str]],
+        known: Mapping[str, str],
+        states: _BoardStates,
     ) -> Iterator[int]:
         """Embed in small batches; yields how many were stored. No transaction is open while the
         model works, and a vector is stored only if its text is still there, unlocked and the same
-        (a note or board may have been locked, deleted or restored meanwhile)."""
+        (a note or board may have been locked, deleted or restored meanwhile). What a big board
+        says is worked out without the write lock; with it, only the board's state is compared."""
+        known_states = dict(states)
         todo = []
         for key, value in corpus.items():
             body, h = _embed_text(value)
             if known.get(key) != h:
                 todo.append((key, h, body))
-        for i in range(0, len(todo), EMBED_BATCH):
-            batch = todo[i : i + EMBED_BATCH]
+        while todo:
+            batch, todo = todo[:EMBED_BATCH], todo[EMBED_BATCH:]
             vectors = self._ai.embed([b for _, _, b in batch])
+            left = [(key, h, vec) for (key, h, _), vec in zip(batch, vectors, strict=True)]
             stored = 0
-            with self._db_gate, self._uow() as uow:
-                now = self._current(uow, [key for key, _, _ in batch])
-                for (key, h, _), vec in zip(batch, vectors, strict=True):
-                    if key in now and _embed_text(now[key])[1] == h:
-                        uow.embeddings.put(key, model, h, len(vec), pack(vec))
-                        stored += 1
-                uow.commit()
+            for last in (False, True):  # a board saved meanwhile is read once more
+                boards = sorted({b for key, _, _ in left if (b := _board_of(key))})
+                late = []
+                with self._db_gate, self._uow() as uow:
+                    now = self._current(uow, [key for key, _, _ in left if not _board_of(key)])
+                    live = uow.boards.states(boards)
+                    for key, h, vec in left:
+                        if b := _board_of(key):
+                            fine = b in live and live[b] == known_states.get(b)
+                            if b in live and not fine:
+                                late.append((key, h, vec))
+                        else:
+                            fine = key in now and _embed_text(now[key])[1] == h
+                        if fine:
+                            uow.embeddings.put(key, model, h, len(vec), pack(vec))
+                            stored += 1
+                    uow.commit()
+                if not late:
+                    break
+                changed = sorted({_board_of(key) for key, _, _ in late})
+                if last:  # being worked on right now: wait until it is quiet, not batch by batch
+                    todo = [x for x in todo if _board_of(x[0]) not in changed]
+                    for b in changed:
+                        self.board_changed(b)
+                    break
+                with self._db_gate, self._uow.read() as uow:
+                    again, fresh = self._boards_now(uow, changed)
+                known_states |= {b: fresh.get(b, _GONE) for b in changed}
+                left = [x for x in late if x[0] in again and _embed_text(again[x[0]])[1] == x[1]]
             yield stored
 
     def status(self) -> IndexStatus:
@@ -625,11 +669,12 @@ class AssistantService:
             # everything is read without the write lock, so saving never waits for it
             with self._db_gate, self._uow.read() as uow:
                 corpus = self._corpus(uow)
+                states = uow.boards.states([b.id for b, _ in uow.boards.all()])
                 known = uow.embeddings.hashes(model)
             with self._db_gate, self._uow() as uow:
                 uow.embeddings.prune(set(corpus))
                 uow.commit()
-            for n in self._embed_changed(model, corpus, known):
+            for n in self._embed_changed(model, corpus, known, states):
                 done += n
             return done
         except Exception as exc:  # model down, endpoint not enabled …

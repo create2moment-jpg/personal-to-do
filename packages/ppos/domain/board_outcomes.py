@@ -21,6 +21,13 @@ def plain_line(line: str) -> str:
     return _BLOCK_MARK.sub(r"\1\\\2", line)
 
 
+def inert(text: str) -> str:
+    """Words that must not become a picture or a link to a note. The app also reads ``\\[\\[`` as
+    a link, so the two brackets are set apart."""
+    apart = re.sub(r"\[(?=\\?\[)", "[ ", text)
+    return apart.replace("![", "!\\[")
+
+
 def _bullet(text: str, depth: int) -> list[str]:
     pad = "  " * depth
     lines = [plain_line(ln) for ln in text.split("\n") if ln.strip()] or ["(empty)"]
@@ -79,8 +86,11 @@ def items_to_markdown(
     points = {i.id: i for i in boxes if i.kind in ("sticky", "text", "shape", "card")}
     notes: dict[str | None, list[str]] = {}
     chosen_ids = {i.id for i in chosen}
+    arrows = {
+        a.id for a in everything if a.kind == "connector" and {a.from_id, a.to_id} <= ids
+    }  # a comment on an arrow between the items belongs to them
     for c, on in comment_targets(everything):
-        if c.text.strip() and (on in ids or c.id in chosen_ids):
+        if c.text.strip() and (on in ids or on in arrows or c.id in chosen_ids):
             notes.setdefault(on if on in ids else None, []).append(f"Comment: {c.text}")
     out_of: dict[str, list[tuple[str, str]]] = {}
     has_parent: set[str] = set()

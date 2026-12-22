@@ -1,5 +1,7 @@
 """B-059: stickies into tasks, a frame into a note, a note into a mind map; retry and undo."""
 
+import re
+import sqlite3
 import threading
 from typing import Any
 
@@ -10,6 +12,7 @@ from ppos.application.board_outcomes import ItemChoice, NewParent, Outcome
 from ppos.application.ports import NoteQuery, TaskQuery
 from ppos.bootstrap import Container, build_container
 from ppos.domain.boards import BoardItem, inside
+from ppos.domain.wikilinks import parse_links
 from ppos.infrastructure.backup import create_backup
 from ppos.infrastructure.config import Settings
 from ppos.shared.clock import FixedClock
@@ -428,10 +431,12 @@ def test_themes_move_the_stickies_into_frames_and_back(container: Container, bid
     r = c.board_outcomes.undo(o.undo or "")
     assert [(k.kind, k.title, k.reason) for k in r.kept] == [
         ("item", "Outside", "it was moved since"),
+        ("item", "Invite Ana", "its frame stays"),  # not torn out of a frame that is kept
         ("item", "People", "it holds other items"),
     ]
     now = _items(c, bid)
-    assert all((now[i].x, now[i].y) == (before[i].x, before[i].y) for i in ("a", "b"))
+    assert (now["a"].x, now["a"].y) == (before["a"].x, before["a"].y)
+    assert inside(now[frames[0].id], now["b"])
     assert frames[1].id not in now
 
 
@@ -506,3 +511,98 @@ def test_api(client: TestClient) -> None:
     assert client.post("/api/boards/outcomes/undo", json={"undo": "nope"}).status_code == 404
     gone = client.post("/api/boards/gone/outcomes/note", json={"key": KEY, "frame_id": "f"})
     assert gone.status_code == 404
+
+
+def test_undo_of_themes_leaves_pinned_edited_and_framed_stickies_alone(
+    container: Container, bid: str
+) -> None:
+    c = container
+    o = c.board_outcomes.group(bid, KEY, [("One", ["a"]), ("Two", ["b"]), ("Three", ["c"])])
+    after = _items(c, bid)
+    c.boards.apply_changes(
+        bid,
+        [
+            {"id": "a", "style": after["a"].style | {"pinned": True}},
+            {"id": "b", "text": "Invite Ana and Ben"},
+            {"id": o.item_ids[2], "text": "My own name"},
+        ],
+        [],
+    )
+    r = c.board_outcomes.undo(o.undo or "")
+    assert r.undone == 0
+    assert {(k.title.split()[0], k.reason) for k in r.kept} == {
+        ("Plan", "it is pinned"),
+        ("Invite", "it was changed since"),
+        ("Outside", "its frame stays"),
+        ("One", "it holds other items"),
+        ("Two", "it holds other items"),
+        ("My", "it was changed since"),
+    }
+    now = _items(c, bid)
+    assert all((now[i].x, now[i].y) == (after[i].x, after[i].y) for i in "abc")
+
+
+# ---------------------------------------------------------------------------- keys after a restart
+def test_a_key_is_remembered_after_a_restart(
+    container: Container, bid: str, settings: Settings, clock: FixedClock
+) -> None:
+    c = container
+    c.board_outcomes.to_note(bid, "key-note1", item_ids=["b"], title="First")
+    ideas = c.board_outcomes.add_ideas(bid, "key-idea1", ["One", "Two"])
+    late = build_container(settings, clock).board_outcomes
+    with pytest.raises(ConflictError, match="another request"):
+        late.to_note(bid, "key-note1", item_ids=["c"], title="Second")
+    with pytest.raises(ConflictError, match="another request"):
+        late.add_ideas(bid, "key-idea1", ["Something", "else"])
+    with pytest.raises(ConflictError, match="another request"):
+        late.add_ideas(c.boards.create("Other").id, "key-idea1", ["One", "Two"])
+    assert late.add_ideas(bid, "key-idea1", ["One", "Two"]).repeated
+    # all of it deleted since: not made a second time
+    c.boards.apply_changes(bid, [], ideas.item_ids)
+    with pytest.raises(ConflictError, match="removed since"):
+        late.add_ideas(bid, "key-idea1", ["One", "Two"])
+
+
+def test_the_history_never_repeats_locked_words(container: Container, bid: str) -> None:
+    c = container
+    c.locks.setup("correct horse")
+    c.boards.lock(bid)
+    o = _all(c, bid, allow_locked=True, new_project="Offsite project")
+    n = c.board_outcomes.to_note(bid, "key-note1", frame_id="f", allow_locked=True)
+    c.board_outcomes.undo(o.undo or "")
+    c.board_outcomes.undo(n.undo or "")
+    with sqlite3.connect(c.settings.db_path) as con:
+        history = " ".join(r[0] for r in con.execute("SELECT details FROM audit_log"))
+    for word in ("Invite", "offsite", "Agenda", "Offsite project", KEY):
+        assert word not in history.replace('"Offsite"', "")  # the board's own name is not locked
+
+
+# ---------------------------------------------------------------------------- no silent cuts
+def test_nothing_is_cut_without_saying_so(container: Container, bid: str) -> None:
+    c = container
+    name = "A very long frame name " * 20 + "END"
+    c.boards.apply_changes(
+        bid,
+        [
+            {"id": "f", "text": name},
+            {"id": "m", "kind": "comment", "to_id": "ab", "text": "said on the arrow"},
+        ],
+        [],
+    )
+    note = c.notes.get(c.board_outcomes.to_note(bid, KEY, frame_id="f").note_id or "")
+    assert note.title.endswith("…") and note.body.startswith(name) and "said on the" in note.body
+    long = c.notes.create("Long", "- ok\n- " + "w" * 10_001)
+    before = _items(c, bid)
+    with pytest.raises(ValidationError, match="longer than a sticky"):
+        c.board_outcomes.to_mindmap(bid, "key-map-1", long.id)
+    assert _items(c, bid) == before
+
+
+def test_points_cannot_bring_pictures_or_links(container: Container, bid: str) -> None:
+    c = container
+    text = "See ![x](http://example.invalid/p.png) and [[Other]] and \\[\\[Third\\]\\] ![[Fourth]]"
+    c.boards.apply_changes(bid, [{"id": "b", "text": "Ask [[Fifth]] ![y](http://z)"}], [])
+    o = c.board_outcomes.summary_to_note(bid, KEY, "S", [(text, ["b"])], link_board=False)
+    body = c.notes.get(o.note_id or "").body
+    assert parse_links(body) == [] and re.search(r"(?<!\\)!\[", body) is None
+    assert "Other" in body and "example.invalid" in body  # the words are still there

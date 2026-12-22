@@ -190,13 +190,16 @@ def inside(frame: Placed, item: Placed) -> bool:
 
 def frame_around(item: Placed, frames: Sequence[P]) -> P | None:
     """The smallest frame an item is in; a frame can sit in a larger one."""
-    area = item.w * item.h
-    around = [
-        f
-        for f in frames
-        if f is not item and inside(f, item) and (item.kind != "frame" or f.w * f.h > area)
-    ]
-    return min(around, key=lambda f: f.w * f.h, default=None)
+    # written out (the rule of ``inside``), because a board can have many frames and items
+    cx, cy = item.x + item.w / 2, item.y + item.h / 2
+    least = item.w * item.h if item.kind == "frame" else -1.0
+    best, best_area = None, 0.0
+    for f in frames:
+        if f.x <= cx <= f.x + f.w and f.y <= cy <= f.y + f.h and f is not item:
+            area = f.w * f.h
+            if area > least and (best is None or area < best_area):
+                best, best_area = f, area
+    return best
 
 
 def reading_order(items: Iterable[P]) -> list[P]:

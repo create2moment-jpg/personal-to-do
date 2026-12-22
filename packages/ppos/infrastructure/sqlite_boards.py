@@ -204,6 +204,16 @@ class SqliteBoardRepository:
         )
         return [BoardText(*r) for r in rows if not r[4].startswith(SEALED_PREFIX)]
 
+    def states(self, board_ids: list[str]) -> dict[str, tuple[int, str, str]]:
+        """What to compare to know that ``texts`` would still say the same: only for boards that
+        are live and not locked. One row per board, whatever its size."""
+        rows = self._c.execute(
+            "SELECT id, version, updated_at, title FROM boards WHERE locked = 0"
+            f" AND deleted_at IS NULL AND id IN ({','.join('?' * len(board_ids))})",
+            board_ids,
+        )
+        return {r[0]: (r[1], r[2], r[3]) for r in rows}
+
     def item_ids(self, board_id: str) -> set[str]:
         rows = self._c.execute("SELECT id FROM board_items WHERE board_id = ?", (board_id,))
         return {r[0] for r in rows}

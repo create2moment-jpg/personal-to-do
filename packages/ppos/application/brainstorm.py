@@ -17,7 +17,7 @@ from ppos.domain.board_outcomes import comment_targets
 from ppos.domain.boards import BoardItem, reading_order
 from ppos.domain.brainstorm import parse_ideas, parse_summary, parse_themes
 from ppos.shared.clock import Clock
-from ppos.shared.errors import ValidationError
+from ppos.shared.errors import NotFoundError, ValidationError
 
 GROUP_TEMPLATE = "15_boards/group/v1.md"
 IDEAS_TEMPLATE = "15_boards/ideas/v1.md"
@@ -79,6 +79,7 @@ class _Shown:
     sources: list[Source]
     not_read: int
     shortened: int
+    cards: list[BoardItem]  # among the sources
 
     @property
     def texts(self) -> dict[int, str]:
@@ -156,7 +157,7 @@ class BrainstormService:
         return SummaryProposal(
             board_id, model, [s for s in shown.sources if s.number in used],
             len(shown.sources), shown.not_read, shown.shortened,
-            f"Summary: {shown.topic}"[:200],
+            _title(f"Summary: {shown.topic}"),
             [Point(p.text, shown.ids(p.numbers), p.flag) for p in got.points],
             got.dropped,
         )  # fmt: skip
@@ -187,6 +188,7 @@ class BrainstormService:
             words = card_words(uow, chosen)
         # each item in reading order, followed by the comments on it
         ids = {i.id for i in chosen}
+        ids |= {i.id for i in items if i.kind == "connector" and {i.from_id, i.to_id} <= ids}
         about: dict[str | None, list[BoardItem]] = {}
         for c, on in comment_targets(items):
             if on in ids or c.id in ids:
@@ -194,7 +196,8 @@ class BrainstormService:
         order: list[BoardItem] = []
         for i in reading_order([i for i in chosen if i.kind != "comment"]):
             order += [i, *about.get(i.id, [])]
-        order += about.get(None, [])
+        placed = {i.id for i in order}
+        order += [c for cs in about.values() for c in cs if c.id not in placed]
         usable = []
         for i in order:
             if i.kind not in ("connector", "image", "drawing") and wanted(i) and i.id not in hidden:
@@ -213,7 +216,8 @@ class BrainstormService:
         if len(sources) < least:
             few = "at least three items" if least > 1 else "at least one item"
             raise ValidationError(f"this needs {few} with text")
-        return _Shown(topic, sources, len(usable) - len(sources) + len(hidden), shortened)
+        cards = [i for i, _ in usable[: len(sources)] if i.kind == "card"]
+        return _Shown(topic, sources, len(usable) - len(sources) + len(hidden), shortened, cards)
 
     def _ask(
         self, board_id: str, template: str, shown: _Shown, extra: dict[str, str]
@@ -222,6 +226,20 @@ class BrainstormService:
             template, {"topic": shown.topic, "items": shown.lines, **extra}
         )
         with self._uow() as uow:
+            # the model may have worked for minutes: what was locked or deleted meanwhile must not
+            # come back in its words
+            board = uow.boards.get(board_id)
+            if board is None:
+                raise NotFoundError("board", board_id)
+            if board.locked:
+                raise ValidationError(
+                    "this board was locked while the model was working: its answer was thrown away"
+                )
+            if _hidden_cards(uow, shown.cards):
+                raise ValidationError(
+                    "a note or task shown on this board was locked or deleted while the model was "
+                    "working: its answer was thrown away. Try again"
+                )
             uow.audit.record(
                 "board",
                 board_id,
@@ -231,6 +249,10 @@ class BrainstormService:
             )
             uow.commit()
         return text, model
+
+
+def _title(text: str) -> str:
+    return text if len(text) <= 200 else f"{text[:199].rstrip()}…"
 
 
 def _pinned(item: BoardItem) -> bool:

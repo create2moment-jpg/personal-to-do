@@ -2,15 +2,20 @@
 
 import time
 from collections.abc import Iterator
+from contextlib import contextmanager
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 
 from ppos.ai.runtime import LLMConfig
+from ppos.application.assistant import SEARCHABLE
 from ppos.bootstrap import Container, build_container
+from ppos.domain.assistant import pack
 from ppos.infrastructure.backup import create_backup
 from ppos.infrastructure.config import Settings
 from ppos.infrastructure.jobs import InlineJobRunner
+from ppos.infrastructure.sqlite_boards import SqliteBoardRepository
 from ppos.shared.clock import FixedClock
 from tests.integration.test_assistant import server  # noqa: F401 - the fake local model
 
@@ -220,3 +225,168 @@ def test_the_scratchpad_is_not_a_source(ai: Container) -> None:
     assert ai.assistant.search("zanzibar")[0] == []
     with ai.uow.read() as uow:
         assert uow.embeddings.hashes("fake-embed") == {}
+
+
+# ---------------------------------------------------------------------- the write lock
+@pytest.fixture
+def board_reads(monkeypatch: pytest.MonkeyPatch) -> list[bool]:
+    """For every time a whole board is read: was the write lock held?"""
+    seen: list[bool] = []
+    for name in ("texts", "items"):
+        real = getattr(SqliteBoardRepository, name)
+
+        def spy(self: Any, *a: Any, real: Any = real) -> Any:
+            seen.append(not self._c.execute("PRAGMA query_only").fetchone()[0])
+            return real(self, *a)
+
+        monkeypatch.setattr(SqliteBoardRepository, name, spy)
+    return seen
+
+
+def test_a_big_board_is_worked_out_before_the_write_lock(
+    ai: Container, board_reads: list[bool]
+) -> None:
+    bid = ai.boards.create("Big").id
+    sticky = {"kind": "sticky", "w": 100, "h": 100}
+    ai.boards.apply_changes(
+        bid, [sticky | {"id": f"s{n}", "text": f"sticky {n}", "x": n * 200} for n in range(100)], []
+    )
+    for index in (lambda: ai.assistant.index_boards({bid}), ai.assistant.index):
+        board_reads.clear()
+        with ai.uow() as uow:
+            uow.embeddings.delete_board(bid)
+            uow.commit()
+        assert index() == 100
+        assert board_reads == [False]  # read once for all seven batches, never under the lock
+
+
+def test_a_board_saved_while_the_model_works(
+    ai: Container, monkeypatch: pytest.MonkeyPatch, board_reads: list[bool]
+) -> None:
+    bid = _board(ai)
+    real = ai.ai.embed
+
+    def edit_meanwhile(texts: list[str]) -> list[list[float]]:
+        ai.boards.apply_changes(bid, [{"id": "s1", "text": "Something else"}], [])
+        board_reads.clear()
+        return real(texts)
+
+    monkeypatch.setattr(ai.ai, "embed", edit_meanwhile)
+    ai.assistant.index_boards({bid})
+    assert _keys(ai) == {f"board:{bid}~{i}" for i in ("f1", "s2", "t1")}  # s1 is out of date
+    assert board_reads == [False]
+    ai.assistant.board_changes.flush()  # ... and indexed after it was quiet
+    assert f"board:{bid}~s1" in _keys(ai)
+
+
+def test_a_big_board_being_edited_waits_until_it_is_quiet(
+    ai: Container, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bid = ai.boards.create("Big").id
+    sticky = {"kind": "sticky", "w": 100, "h": 100}
+    ai.boards.apply_changes(
+        bid, [sticky | {"id": f"s{n}", "text": f"sticky {n}", "x": n * 200} for n in range(100)], []
+    )
+    ai.assistant.board_changes.clear()
+    asked: list[int] = []
+    real_embed, real_read = ai.ai.embed, ai.assistant._boards_now
+
+    def edit() -> None:
+        ai.boards.apply_changes(bid, [{"id": "s99", "x": len(asked)}], [])
+
+    def embed(texts: list[str]) -> list[list[float]]:
+        asked.append(len(texts))
+        edit()
+        return real_embed(texts)
+
+    def read(*a: Any) -> Any:
+        out = real_read(*a)
+        ai.assistant._db_gate.release()  # saved again right after it was read
+        try:
+            edit()
+        finally:
+            ai.assistant._db_gate.acquire()
+        return out
+
+    with monkeypatch.context() as m:
+        m.setattr(ai.ai, "embed", embed)
+        m.setattr(ai.assistant, "_boards_now", read)
+        ai.assistant.index_boards({bid})
+    assert asked == [16] and _keys(ai) == set()  # the model did not do the other 84 for nothing
+    ai.assistant.board_changes.flush()
+    assert len(_keys(ai)) == 100
+
+
+# ---------------------------------------------------------------------- the list of sources
+# What the Assistant may read. A new kind of private text (the password vault) reaches it only when
+# somebody adds it here and in the service on purpose.
+MAY_READ = {
+    "audit", "boards", "books", "career", "days", "documents", "embeddings", "facts", "goals",
+    "meetings", "notes", "people", "projects", "reviews", "search", "settings", "skills",
+    "sprints", "tasks", "topics",
+}  # fmt: skip
+
+
+def test_a_new_kind_of_private_text_is_not_a_source(
+    ai: Container, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert SEARCHABLE == ("task", "note", "page", "chunk", "board")
+    secret = "zanzibar hunter2"
+    ai.notes.create(title="Trip", body="Zanzibar is warm in June")
+    ai.scratch.create(title="Pad", body=secret)
+    with ai.uow() as uow:
+        con = uow.conn  # type: ignore[attr-defined]
+        con.execute("CREATE TABLE vault_entries (id TEXT PRIMARY KEY, title TEXT, secret TEXT)")
+        con.execute("INSERT INTO vault_entries VALUES ('v1', ?, ?)", (secret, secret))
+        # even when it gets into the word index and the index of meaning by mistake
+        for kind in ("day", "project"):
+            con.execute(
+                "INSERT INTO search_index (entity_type, entity_id, title, body) VALUES (?,?,?,?)",
+                (kind, "v1", secret, secret),
+            )
+        vec = ai.ai.embed([secret])[0]
+        for kind in ("vault", "scratch"):
+            uow.embeddings.put(f"{kind}:v1", "fake-embed", "h", len(vec), pack(vec))
+        uow.commit()
+
+    used: set[str] = set()
+    prompts: list[str] = []
+    service, factory, run = ai.assistant, ai.assistant._uow, ai.assistant._run
+
+    class Watched:
+        def __init__(self, uow: Any) -> None:
+            self._real = uow
+
+        def __getattr__(self, name: str) -> Any:
+            if name not in ("commit", "rollback"):
+                used.add(name)
+            return getattr(self._real, name)
+
+    class Factory:
+        @contextmanager
+        def __call__(self) -> Iterator[Any]:
+            with factory() as uow:
+                yield Watched(uow)
+
+        @contextmanager
+        def read(self) -> Iterator[Any]:
+            with factory.read() as uow:
+                yield Watched(uow)
+
+    def spy(rel: str, values: dict[str, str]) -> Any:
+        prompts.append(" ".join(values.values()))
+        return run(rel, values)
+
+    monkeypatch.setattr(service, "_uow", Factory())
+    monkeypatch.setattr(service, "_run", spy)
+    question = "What do I know about zanzibar hunter2 goals meetings reviews skills evidence?"
+    for text in (question, "zanzibar", "hunter2", secret):
+        assert not [s for s in service.search(text)[0] if "hunter2" in f"{s.title} {s.text}"]
+    service.ask(question)
+    assert prompts and "hunter2" not in prompts[0].replace(question, "")
+    service.index()
+    service.status()
+    with ai.uow.read() as uow:
+        assert {k.split(":")[0] for k in uow.embeddings.hashes("fake-embed")} <= set(SEARCHABLE)
+    assert used <= MAY_READ, used - MAY_READ
+    assert not used & {"scratch", "lock_keys"}

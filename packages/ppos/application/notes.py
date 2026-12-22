@@ -182,9 +182,11 @@ class NoteService:
         body: str = "",
         *,
         note_id: str | None = None,
+        private: bool = False,
         **fields: Any,
     ) -> Note:
-        """``create`` as one step of a larger transaction: the caller commits."""
+        """``create`` as one step of a larger transaction: the caller commits. ``private``: the
+        title comes from locked text, so the history does not repeat it."""
         unknown = set(fields) - NOTE_EDITABLE_FIELDS
         if unknown:
             raise ValidationError(f"unknown note fields: {sorted(unknown)}")
@@ -203,7 +205,8 @@ class NoteService:
         uow.notes.add(note)
         uow.notes.add_version(_snapshot(note, now, "created"))
         _index_links(uow, note)
-        uow.audit.record("note", note.id, "create", details={"title": note.title})
+        details = {} if private else {"title": note.title}
+        uow.audit.record("note", note.id, "create", details=details)
         return note
 
     def create_copy(

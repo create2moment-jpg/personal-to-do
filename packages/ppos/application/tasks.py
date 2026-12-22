@@ -172,12 +172,14 @@ class TaskService:
         title: str,
         *,
         task_id: str | None = None,
+        private: bool = False,
         status: TaskStatus = TaskStatus.BACKLOG,
         scheduled_date: date | None = None,
         completed_at: datetime | None = None,
         **fields: Any,
     ) -> Task:
-        """``create`` as one step of a larger transaction: the caller commits."""
+        """``create`` as one step of a larger transaction: the caller commits. ``private``: the
+        title comes from locked text, so the history does not repeat it."""
         unknown = set(fields) - TASK_EDITABLE_FIELDS
         if unknown:
             raise ValidationError(f"unknown task fields: {sorted(unknown)}")
@@ -210,7 +212,8 @@ class TaskService:
             **fields,
         )
         uow.tasks.add(task)
-        uow.audit.record("task", task.id, "create", details={"title": task.title})
+        details = {} if private else {"title": task.title}
+        uow.audit.record("task", task.id, "create", details=details)
         return task
 
     def update(self, task_id: str, changes: Mapping[str, Any]) -> Task:

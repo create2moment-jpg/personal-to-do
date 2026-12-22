@@ -8,6 +8,7 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import date
+from itertools import islice
 from typing import Any
 
 from ppos.domain.assistant import strip_think
@@ -15,6 +16,7 @@ from ppos.domain.grounding import check_numbers, strip_cites
 
 MAX_THEMES = 12
 MAX_POINTS = 20
+MAX_STARTS = 200  # places in an answer where the list may begin
 
 
 @dataclass(frozen=True)
@@ -52,16 +54,31 @@ def _entries(raw: str, key: str) -> list[Any] | None:
     """The list under ``key`` in the model's answer; a bare list counts too. None: unreadable."""
     text = strip_think(raw)
     decoder = json.JSONDecoder()
-    for m in re.finditer(r"[{\[]", text):
+    for m in islice(re.finditer(r"[{\[]", text), MAX_STARTS):
         try:
             data, _ = decoder.raw_decode(text, m.start())
         except json.JSONDecodeError:
             continue
+        except (ValueError, RecursionError):  # a number or a nesting beyond all reason
+            return None
+        found = None
         if isinstance(data, dict) and isinstance(data.get(key), list):
-            return list(data[key])
-        if isinstance(data, list) and all(isinstance(i, dict) for i in data):
-            return data
+            found = list(data[key])
+        elif isinstance(data, list) and all(isinstance(i, dict) for i in data):
+            found = data
+        if found is not None:
+            return found if _clean(found) else None
     return None
+
+
+def _clean(data: list[Any]) -> bool:
+    """No half characters and no zero bytes: they could be neither stored nor sent."""
+    try:
+        text = json.dumps(data, ensure_ascii=False)
+        text.encode()
+    except (UnicodeEncodeError, RecursionError):
+        return False
+    return "\\u0000" not in text
 
 
 def _line(value: Any, limit: int) -> str:

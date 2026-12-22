@@ -18,7 +18,7 @@ migrations (`ppos migrate up`); a backup is taken first.
 - Several board items become tasks in one step, filed in a project and under an epic or story, each item linked to its
   task. A frame becomes a note. A note's headings and lists become a mind map. The buttons on the board come next.
 - Each of these happens completely or not at all, can be repeated safely when the answer got lost, and has an undo that
-  leaves alone whatever was edited since.
+  leaves alone whatever was edited since or is used anywhere else, from a goal to a note in the trash.
 
 ### Added: boards in the Assistant (B-061)
 
