@@ -40,14 +40,26 @@ export const SETTINGS_KEYS: [string, string][] = [
   ["Settings: back to the category list (narrow screens)", "Esc"],
 ];
 
+export const VAULT_KEYS: [string, string][] = [
+  ["Vault: search", "/ or just type"],
+  ["Vault: previous / next entry", "↑ ↓"],
+  ["Vault: open the entry", "↵"],
+  ["Vault: copy the password or key", `${MOD} C`],
+  ["Vault: copy the user name", `${MOD} B`],
+  ["Vault: save the entry", `${MOD} S`],
+  ["Vault: new entry", "Alt N"],
+  ["Vault: lock now", "Alt L"],
+];
+
 export const SHORTCUT_GROUPS: { title: string; items: [string, string][] }[] = [
   { title: "Everywhere", items: GLOBAL },
   { title: "Go to", items: GO_TO },
   { title: "Tasks and panels", items: TASKS },
   { title: "Settings", items: SETTINGS_KEYS },
+  { title: "Vault", items: VAULT_KEYS },
 ];
 
-export const SHORTCUTS: [string, string][] = [...GLOBAL, ...GO_TO, ...TASKS, ...SETTINGS_KEYS];
+export const SHORTCUTS: [string, string][] = [...GLOBAL, ...GO_TO, ...TASKS, ...SETTINGS_KEYS, ...VAULT_KEYS];
 
 /** A label as an id: lower-case words joined by hyphens. */
 export const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");

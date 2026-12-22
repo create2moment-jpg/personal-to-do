@@ -325,7 +325,9 @@ class ChangesIn(RevisionIn):
 
 
 class RevealIn(IdIn):
-    what: Annotated[str, Field(max_length=80)]  # secret | notes | field:<id>
+    what: Annotated[
+        str, Field(max_length=80)
+    ]  # secret | notes | field:<id> | title | username | url
     revision: int | None = None
 
 
@@ -349,7 +351,14 @@ def _summary(e: v.EntrySummary) -> dict[str, Any]:
 
 def _detail(e: v.EntryDetail) -> dict[str, Any]:
     fields = [{"id": f.id, "name": f.name, "hidden": f.hidden, "value": f.value} for f in e.fields]
-    old = [{"revision": revision, "replaced_at": at} for revision, at in e.old]
+    old = [
+        {
+            "revision": o.revision,
+            "replaced_at": o.replaced_at,
+            "replaced": [{"what": what, "name": name} for what, name in o.replaced],
+        }
+        for o in e.old
+    ]
     return {**_summary(e.summary), "fields": fields, "old": old}
 
 
@@ -426,7 +435,11 @@ def set_idle(body: IdleIn, c: ContainerDep, window: WindowDep) -> dict[str, Any]
 @router.get("/versions")
 def versions(c: ContainerDep, window: WindowDep) -> dict[str, Any]:
     found = c.secrets_vault.versions(window)
-    return {"versions": [_version(x) for x in found], "total_size": sum(x.size for x in found)}
+    return {
+        "versions": [_version(x) for x in found],
+        "total_size": sum(x.size for x in found),
+        "file": c.secrets_vault.file_path(window),
+    }
 
 
 # --------------------------------------------------------------------------- entries
