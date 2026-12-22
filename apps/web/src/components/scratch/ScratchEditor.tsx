@@ -44,6 +44,10 @@ export function ScratchEditor({ mode, onClose }: { mode: "panel" | "page"; onClo
   const [quiet, setQuiet] = useState<Set<string>>(() => new Set());
   const pad = snap.pads.find((p) => p.id === snap.activeId);
   const id = pad?.id ?? "";
+  const slot = pad?.key ?? ""; // the text box: it stays when the pad only gets a new id
+  // was the focus in the Scratchpad before this render takes an old box away?
+  const hadFocus = useRef(false);
+  hadFocus.current = !!document.activeElement?.closest("[data-scratch-editor]");
 
   // The text box shows the stored text; a change that came from elsewhere (another window) keeps the cursor where it was.
   useLayoutEffect(() => {
@@ -68,14 +72,14 @@ export function ScratchEditor({ mode, onClose }: { mode: "panel" | "page"; onClo
   useEffect(() => {
     // On opening the Scratchpad the text takes the focus. Later (the open pad changed because of the server, or a
     // tab was picked) it only does so when the focus is already inside the Scratchpad: never pulled from the page.
-    const inside = !!document.activeElement?.closest("[data-scratch-editor]");
+    const inside = hadFocus.current || !!document.activeElement?.closest("[data-scratch-editor]");
     if (!showArchive && (!opened.current || inside)) placeCaret();
     opened.current = true;
     const el = ta.current;
     return () => {
       if (el && el.dataset.pad) saveCaret(el.dataset.pad, { start: el.selectionStart, end: el.selectionEnd, top: el.scrollTop });
     };
-  }, [id, showArchive, placeCaret]);
+  }, [slot, showArchive, placeCaret]);
   useEffect(() => {
     const focusIt = () => (showArchive ? setShowArchive(false) : placeCaret());
     window.addEventListener("ppos-scratch-focus", focusIt);
@@ -130,7 +134,7 @@ export function ScratchEditor({ mode, onClose }: { mode: "panel" | "page"; onClo
   // ---------------------------------------------------------------- clean-up tools
   const undoClean = () => {
     const last = store.lastEdit(id);
-    if (last && !store.undoEdit(last.rec)) toast.error("The text changed since, so use Ctrl+Z.");
+    if (last && !store.undoEdit(last.rec)) toast.error("That part of the text changed since, so it was not undone.");
     ta.current?.focus({ preventScroll: true });
   };
   const runTool = (tool: CleanTool) => {
@@ -160,7 +164,7 @@ export function ScratchEditor({ mode, onClose }: { mode: "panel" | "page"; onClo
       action: {
         label: "Undo",
         onClick: () => {
-          if (!store.undoEdit(rec)) toast.error("The text changed since, so use Ctrl+Z.");
+          if (!store.undoEdit(rec)) toast.error("That part of the text changed since, so it was not undone.");
         },
       },
     });
@@ -277,7 +281,7 @@ export function ScratchEditor({ mode, onClose }: { mode: "panel" | "page"; onClo
               label="Tab"
               align="right"
               items={[
-                { label: "Rename", hint: "F2", onSelect: () => setRenaming(id) },
+                { label: "Rename", hint: "F2", onSelect: () => setRenaming(slot) },
                 { label: "Move left", hint: "Alt+Shift+←", disabled: snap.pads[0]?.id === id, onSelect: () => store.move(id, snap.pads.findIndex((p) => p.id === id) - 1) },
                 { label: "Move right", hint: "Alt+Shift+→", disabled: snap.pads[snap.pads.length - 1]?.id === id, onSelect: () => store.move(id, snap.pads.findIndex((p) => p.id === id) + 1) },
                 { label: "Close tab", hint: "Kept in the Archive", onSelect: () => closeTab(id) },
@@ -300,7 +304,7 @@ export function ScratchEditor({ mode, onClose }: { mode: "panel" | "page"; onClo
 
           {pad && (
             <textarea
-              key={pad.id}
+              key={pad.key}
               ref={ta}
               data-pad={pad.id}
               className={cx("scratch-text", !wrap && "nowrap")}
@@ -315,7 +319,7 @@ export function ScratchEditor({ mode, onClose }: { mode: "panel" | "page"; onClo
               data-enable-grammarly="false"
               wrap={wrap ? "soft" : "off"}
               placeholder="Type or paste here. It is saved as you type."
-              onChange={(e) => store.setBody(pad.id, e.currentTarget.value)}
+              onChange={(e) => store.setBody(pad.id, e.currentTarget.value, e.currentTarget.selectionStart)}
               onKeyDown={onKeyDown}
               onKeyUp={remember}
               onMouseUp={remember}

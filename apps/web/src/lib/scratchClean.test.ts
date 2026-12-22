@@ -69,7 +69,7 @@ describe("straightenText", () => {
 
 describe("stripPrompts", () => {
   it("strips $ and > prompts, keeps indentation", () => {
-    expect(stripPrompts("$ ls -la\n  $ cd /tmp\n> echo hi\nplain")).toBe("ls -la\n  cd /tmp\necho hi\nplain");
+    expect(stripPrompts("$ ls -la\n  $ cd /tmp &&\n> echo hi\nplain")).toBe("ls -la\n  cd /tmp &&\necho hi\nplain");
   });
   it("never touches a line that starts with #", () => {
     for (const l of ["# systemctl restart nginx", "# rm -rf /tmp/x", "# ./deploy.sh", "# make sure you back up", "#!/bin/bash", "## Title", "#hashtag"]) {
@@ -316,4 +316,12 @@ describe("no tool changes what it does not recognise", () => {
       }
     });
   }
+});
+
+describe("a quote below a command is not its continuation", () => {
+  it("strips > only where the line above goes on", () => {
+    expect(stripPrompts("$ make\n> quoted answer")).toBe("make\n> quoted answer");
+    expect(stripPrompts("$ ls |\n> grep a &&\n> echo\n> not this")).toBe("ls |\ngrep a &&\necho\n> not this");
+    expect(stripPrompts("$ cat <<EOF\n> hello\n> EOF\n> later")).toBe("cat <<EOF\nhello\nEOF\n> later");
+  });
 });

@@ -7,6 +7,9 @@ migrations (`ppos migrate up`); a backup is taken first.
 ## [Unreleased]
 
 ### Fixed: Scratchpad review findings
+- Typing keeps the same text box (and name box) when a pad gets a new id because it was deleted, archived or changed elsewhere: no lost keys, no page shortcuts, cursor and browser undo stay. A pad name is stored as you type it.
+- "Undo last clean-up" never searches for the text elsewhere: it follows the replaced part's place through later changes, and says so and changes nothing when that part was edited. A clean-up taken back with Ctrl+Z is forgotten.
+- "Strip prompts" keeps the `> ` of a quote below a `$` command; it is stripped only when the command goes on.
 - Steady typing is stored: the browser copy at the latest 1 s after the first unsaved key, the server at the latest 5 s.
 - "Undo last clean-up" is in the Clean up menu, and Ctrl+Z takes back a big clean-up right after it.
 - "Strip prompts" no longer cuts addresses such as `git@host:org/repo#v1` or `bob@x.com:#12`, leaves `# ...` lines and `$ 100` alone, and strips `> ` only below a command. "Join shell lines" adds no space where there was none and skips comment lines. "Remove duplicate lines" keeps blank lines.

@@ -27,7 +27,7 @@ export function ScratchTabs({ snap, store, renaming, setRenaming, onClose }: { s
       }
     } else if (e.key === "F2") {
       e.preventDefault();
-      setRenaming(id);
+      setRenaming(snap.pads[index]!.key);
     }
   };
 
@@ -37,10 +37,10 @@ export function ScratchTabs({ snap, store, renaming, setRenaming, onClose }: { s
         const selected = p.id === snap.activeId;
         return (
           <div
-            key={p.id}
+            key={p.key}
             data-pad={p.id}
             className={`scratch-tab${selected ? " active" : ""}${over === p.id && dragging !== p.id ? " drop" : ""}`}
-            draggable={renaming !== p.id}
+            draggable={renaming !== p.key}
             onDragStart={(e) => {
               setDragging(p.id);
               e.dataTransfer.effectAllowed = "move";
@@ -63,10 +63,10 @@ export function ScratchTabs({ snap, store, renaming, setRenaming, onClose }: { s
               setOver(null);
             }}
           >
-            {renaming === p.id ? (
-              <RenameField initial={p.title} placeholder={p.label} onDone={(t) => { if (t !== null) store.setTitle(p.id, t); setRenaming(null); }} />
+            {renaming === p.key ? (
+              <RenameField title={p.title} placeholder={p.label} onType={(t) => store.setTitle(p.id, t)} onDone={() => setRenaming(null)} />
             ) : (
-              <button type="button" role="tab" aria-selected={selected} tabIndex={selected ? 0 : -1} className="scratch-tab-label" title={`${p.label} (double-click to rename)`} onClick={() => store.select(p.id)} onDoubleClick={() => setRenaming(p.id)} onKeyDown={(e) => onKey(e, p.id, i)}>
+              <button type="button" role="tab" aria-selected={selected} tabIndex={selected ? 0 : -1} className="scratch-tab-label" title={`${p.label} (double-click to rename)`} onClick={() => store.select(p.id)} onDoubleClick={() => setRenaming(p.key)} onKeyDown={(e) => onKey(e, p.id, i)}>
                 {p.label}
               </button>
             )}
@@ -83,14 +83,10 @@ export function ScratchTabs({ snap, store, renaming, setRenaming, onClose }: { s
   );
 }
 
-function RenameField({ initial, placeholder, onDone }: { initial: string; placeholder: string; onDone: (title: string | null) => void }) {
-  const [v, setV] = useState(initial);
-  const done = useRef(false);
-  const finish = (t: string | null) => {
-    if (done.current) return;
-    done.current = true;
-    onDone(t);
-  };
+/** The name is stored while it is typed, like the text, so nothing is lost if the pad changes meanwhile. */
+function RenameField({ title, placeholder, onType, onDone }: { title: string; placeholder: string; onType: (title: string) => void; onDone: () => void }) {
+  const [v, setV] = useState(title);
+  const initial = useRef(title);
   return (
     <input
       className="scratch-rename"
@@ -99,15 +95,19 @@ function RenameField({ initial, placeholder, onDone }: { initial: string; placeh
       value={v}
       placeholder={placeholder}
       maxLength={200}
-      onChange={(e) => setV(e.target.value)}
+      onChange={(e) => {
+        setV(e.target.value);
+        onType(e.target.value);
+      }}
       onFocus={(e) => e.currentTarget.select()}
-      onBlur={() => finish(v)}
+      onBlur={onDone}
       onKeyDown={(e) => {
         e.stopPropagation();
-        if (e.key === "Enter") finish(v);
+        if (e.key === "Enter") onDone();
         else if (e.key === "Escape") {
           e.preventDefault();
-          finish(null);
+          onType(initial.current);
+          onDone();
         }
       }}
     />

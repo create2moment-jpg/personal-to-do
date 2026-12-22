@@ -303,3 +303,50 @@ test("on a board Alt+P opens the Scratchpad without picking the pen, and not whi
   await page.waitForTimeout(500);
   await expect(panel).toBeHidden();
 });
+
+// A save that ends in a conflict gives the text a new pad id: the text box must stay the same one.
+const WORDS = "go to the bank and get the green bag, then call ana? ";
+const CHANGES: Record<string, (request: APIRequestContext, id: string) => Promise<unknown>> = {
+  deleted: (r, id) => r.delete(`/api/scratch/${id}`),
+  "deleted for good": async (r, id) => {
+    await r.delete(`/api/scratch/${id}`);
+    await r.delete(`/api/scratch/trash/${id}`);
+  },
+  archived: (r, id) => r.post(`/api/scratch/${id}/archive`),
+  "changed elsewhere": (r, id) => r.patch(`/api/scratch/${id}`, { body: "written by another browser" }),
+};
+for (const [how, change] of Object.entries(CHANGES)) {
+  for (const field of ["text", "title"] as const) {
+    test(`typing goes on in the same ${field} box when the pad is ${how}`, async ({ page, request }) => {
+      await goPad(page);
+      await page.getByRole("button", { name: "New pad" }).click();
+      const mark = `start ${how} ${field} ${Date.now()} `;
+      await page.keyboard.type(mark);
+      await expect(status(page)).toContainText("Saved");
+      const id = (await padWith(request, mark))!.id;
+      let box = text(page);
+      let typed = mark;
+      if (field === "title") {
+        await page.getByRole("tab", { selected: true }).press("F2");
+        box = page.getByRole("textbox", { name: "Pad name" });
+        await box.fill("");
+        await box.press("End");
+        typed = "";
+      }
+      const marked = await box.elementHandle();
+      const url = page.url();
+      for (let i = 0; i < 60; i++) {
+        const c = WORDS[i % WORDS.length]!;
+        await page.keyboard.type(c);
+        typed += c;
+        if (i === 15) await change(request, id);
+        if (i === 30 && field === "title") await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+        await page.waitForTimeout(100);
+      }
+      expect(await marked!.evaluate((el) => el.isConnected && el === document.activeElement), "same box, still focused").toBe(true);
+      await expect(box).toHaveValue(typed);
+      expect(page.url()).toBe(url);
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+    });
+  }
+}

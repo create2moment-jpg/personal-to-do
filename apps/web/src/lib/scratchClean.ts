@@ -133,15 +133,19 @@ function unprompt(line: string, continued: boolean): { text: string; command: bo
   return { text: line, command: false };
 }
 
-/** Remove `$ ` and `user@host:path$ ` prompts, and the `> ` lines that continue them. */
+/** Remove `$ ` and `user@host:path$ ` prompts, and the `> ` lines that continue an unfinished command. */
 export function stripPrompts(text: string): string {
-  let continued = false;
+  let continued = false; // the line above was a command that goes on
+  let heredoc = ""; // the word that ends the here-document being typed
   return text
     .split("\n")
     .map((row) => {
       const end = row.endsWith("\r") ? "\r" : "";
       const r = unprompt(row.slice(0, row.length - end.length), continued);
-      continued = r.command;
+      // a `> ` line belongs to the command only when the line above says it is not finished; a quoted mail does not
+      if (heredoc) heredoc = r.command && r.text.trim() !== heredoc ? heredoc : "";
+      else if (r.command) heredoc = /<<-?\s*['"]?(\w+)/.exec(r.text)?.[1] ?? "";
+      continued = r.command && (heredoc !== "" || /(\\|\||&&|\(|\{)\s*$/.test(r.text));
       return r.text + end;
     })
     .join("\n");

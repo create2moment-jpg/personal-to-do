@@ -52,6 +52,11 @@ export interface LocalPad {
   chg: number;
   /** This window has typed in the pad (not stored): otherwise it follows other windows' newer drafts. */
   edited?: boolean;
+  /** What the page knows this text box by (not stored): it follows the person's text when the pad gets a new id. */
+  key?: string;
+  /** Change counter of the text in this window, and its value before the last change (not stored). */
+  ver?: number;
+  prevVer?: number;
   /** Trouble with this pad only (the server answered 5xx): when to try again. Never stored. */
   fails?: number;
   retryAt?: number;
@@ -59,6 +64,8 @@ export interface LocalPad {
 
 export interface PadView {
   id: string;
+  /** Stays the same when the pad's id changes under the person's hands: what the text box is keyed on. */
+  key: string;
   title: string;
   body: string;
   label: string;
@@ -86,8 +93,12 @@ export interface EditRecord {
   start: number;
   before: string;
   after: string;
-  /** Length of the whole pad right after the edit. */
-  size: number;
+  /** Where it was written, the pad's change counter right after it and right before it. */
+  origStart: number;
+  ver: number;
+  prevVer: number;
+  /** Something changed inside what it wrote. */
+  broken: boolean;
 }
 
 export interface StorageLike {
@@ -124,6 +135,24 @@ export function makeId(): string {
   return "p" + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
 }
 
+/**
+ * The part of `old` a change replaced, as [from, to). Where the text repeats, several places explain the same
+ * change: the cursor after the change settles it, else the range covers all of them.
+ */
+function changedRange(old: string, next: string, caret?: number): { from: number; to: number } {
+  const min = Math.min(old.length, next.length);
+  let pre = 0;
+  while (pre < min && old.charCodeAt(pre) === next.charCodeAt(pre)) pre++;
+  let suf = 0;
+  while (suf < min && old.charCodeAt(old.length - 1 - suf) === next.charCodeAt(next.length - 1 - suf)) suf++;
+  if (pre + suf < min) return { from: pre, to: old.length - suf };
+  const removed = Math.max(0, old.length - next.length);
+  const added = Math.max(0, next.length - old.length);
+  const lo = min - suf;
+  if (caret !== undefined && caret - added >= lo && caret - added <= pre) return { from: caret - added, to: caret - added + removed };
+  return { from: lo, to: pre + removed };
+}
+
 /** Two stamps name the same moment, whatever their spelling ("...Z" or "...+00:00"). */
 export function sameStamp(a: string, b: string): boolean {
   if (a === b) return true;
@@ -149,6 +178,9 @@ export class ScratchStore {
   private listed = false;
   private edits = new Map<number, EditRecord>();
   private editSeq = 0;
+  private verClock = 0;
+  private keySeq = 0;
+  private popped: EditRecord | null = null; // the record the last change took back
   private loaded = false;
   private dead = false;
   private tick = 0;
@@ -242,7 +274,7 @@ export class ScratchStore {
     const { status, message } = this.status();
     const active = open.find((p) => p.id === this.active)?.id ?? open[0]?.id ?? "";
     return {
-      pads: open.map((p) => ({ id: p.id, title: p.title, body: p.body, label: padLabel(p.title, p.body, 60), rev: p.rev })),
+      pads: open.map((p) => ({ id: p.id, key: p.key ?? p.id, title: p.title, body: p.body, label: padLabel(p.title, p.body, 60), rev: p.rev })),
       activeId: active,
       status,
       message,
@@ -297,7 +329,7 @@ export class ScratchStore {
     if (this.dead) return;
     this.lazy.delete(p.id);
     // the saved copy is only stored a second time while there are unsaved changes (it can be 1 MB)
-    const rec = { ...p, baseBody: p.baseBody === p.body ? null : p.baseBody, fails: undefined, retryAt: undefined, attempt: undefined, chg: undefined, edited: undefined };
+    const rec = { ...p, baseBody: p.baseBody === p.body ? null : p.baseBody, fails: undefined, retryAt: undefined, attempt: undefined, chg: undefined, edited: undefined, key: undefined, ver: undefined, prevVer: undefined };
     const key = this.key(p.id);
     let ok = this.write(key, JSON.stringify(rec));
     if (!ok) {
@@ -494,11 +526,13 @@ export class ScratchStore {
     this.emit();
   }
 
-  setBody(id: string, body: string) {
+  setBody(id: string, body: string, caret?: number) {
     const p = this.pads.get(id);
     if (!p || p.body === body) return;
     if (this.placeholder === id) this.placeholder = null;
+    const old = p.body;
     p.body = body;
+    this.textChanged(p, old, caret);
     this.touch(p);
   }
 
@@ -642,36 +676,82 @@ export class ScratchStore {
   // ------------------------------------------------------------------ clean-up undo
   /** Remember a clean-up that replaced `before` with `after` at `start`. */
   recordEdit(padId: string, start: number, before: string, after: string): EditRecord {
-    const rec: EditRecord = { id: ++this.editSeq, padId, start, before, after, size: this.pads.get(padId)?.body.length ?? 0 };
+    const p = this.pads.get(padId);
+    if (p && this.popped?.padId === padId) {
+      // this clean-up happens to give back the text of before the last one: it is an edit of its own
+      this.edits.set(this.popped.id, this.popped);
+      p.prevVer = this.popped.ver;
+      p.ver = ++this.verClock;
+    }
+    this.popped = null;
+    const rec: EditRecord = { id: ++this.editSeq, padId, start, origStart: start, before, after, ver: p?.ver ?? 0, prevVer: p?.prevVer ?? 0, broken: false };
     this.edits.set(rec.id, rec);
     for (const k of [...this.edits.keys()].slice(0, Math.max(0, this.edits.size - EDIT_MEMORY))) this.edits.delete(k);
     this.emit(); // the menu offers it
     return rec;
   }
 
-  /** The newest clean-up of a pad that can still be undone; `untouched` = nothing was typed or changed since. */
+  /** The newest clean-up of a pad; `untouched` = the pad's text is exactly as that clean-up left it. */
   lastEdit(padId: string): { rec: EditRecord; untouched: boolean } | null {
-    let rec: EditRecord | null = null;
-    for (const e of this.edits.values()) if (e.padId === padId) rec = e;
     const p = this.pads.get(padId);
-    if (!rec || !p) return null;
-    // the whole pad as the edit left it: the same length and the written part still in its place
-    return { rec, untouched: p.body.length === rec.size && p.body.startsWith(rec.after, rec.start) };
+    const rec = this.topEdit(padId);
+    return p && rec ? { rec, untouched: (p.ver ?? 0) === rec.ver } : null;
   }
 
-  /** Put `before` back, in the pad it came from, if what the tool wrote is still there. Never touches other text. */
+  private topEdit(padId: string): EditRecord | null {
+    let top: EditRecord | null = null;
+    for (const e of this.edits.values()) if (e.padId === padId) top = e;
+    return top;
+  }
+
+  /**
+   * Put `before` back where the clean-up wrote. Only when that is certain: nothing has changed inside what it wrote,
+   * and its place is followed through every change before it. The text is never searched for elsewhere.
+   */
   undoEdit(rec: EditRecord): boolean {
     const p = this.pads.get(rec.padId);
     if (!p || !this.edits.has(rec.id)) return false;
-    let at = p.body.startsWith(rec.after, rec.start) ? rec.start : -1;
-    if (at < 0) {
-      const first = p.body.indexOf(rec.after);
-      if (first >= 0 && first === p.body.lastIndexOf(rec.after)) at = first;
+    const exact = (p.ver ?? 0) === rec.ver;
+    const start = exact ? rec.origStart : rec.start;
+    if ((!exact && rec.broken) || !p.body.startsWith(rec.after, start)) {
+      this.edits.delete(rec.id); // it cannot be taken back any more; the one before it is offered next
+      this.emit();
+      return false;
     }
-    if (at < 0) return false;
+    const next = p.body.slice(0, start) + rec.before + p.body.slice(start + rec.after.length);
+    if (!exact) this.edits.delete(rec.id);
+    this.setBody(rec.padId, next);
+    this.popped = null;
     this.edits.delete(rec.id);
-    this.setBody(rec.padId, p.body.slice(0, at) + rec.before + p.body.slice(at + rec.after.length));
+    this.emit();
     return true;
+  }
+
+  /** The text of a pad went from `old` to `next` (typing, undo, another window): follow the clean-up records. */
+  private textChanged(p: LocalPad, old: string, caret?: number) {
+    const next = p.body;
+    this.popped = null;
+    if (old === next) return;
+    const top = this.topEdit(p.id);
+    if (top && (p.ver ?? 0) === top.ver && next.length === old.length - top.after.length + top.before.length && next === old.slice(0, top.origStart) + top.before + old.slice(top.origStart + top.after.length)) {
+      // taken back (by the browser's own undo, or from here): the pad is as before it
+      this.edits.delete(top.id);
+      this.popped = top;
+      p.ver = top.prevVer;
+      for (const r of this.edits.values()) if (r.padId === p.id && r.ver === p.ver) Object.assign(r, { start: r.origStart, broken: false });
+      return;
+    }
+    p.prevVer = p.ver ?? 0;
+    p.ver = ++this.verClock;
+    let mine: ReturnType<typeof changedRange> | undefined;
+    for (const r of this.edits.values()) {
+      if (r.padId !== p.id || r.broken) continue;
+      mine ??= changedRange(old, next, caret);
+      const end = r.start + r.after.length;
+      const empty = r.after === ""; // text put exactly where something was removed: before or after cannot be told
+      if (mine.to < r.start || (!empty && mine.to === r.start)) r.start += next.length - old.length;
+      else if (!(mine.from > end || (!empty && mine.from === end))) r.broken = true;
+    }
   }
 
   // ------------------------------------------------------------------ talking to the server
@@ -984,6 +1064,7 @@ export class ScratchStore {
     copy.dirtyAt = this.now();
     if (p.state !== "open") copy.state = "archived"; // it was closed here: its text rests in the archive too
     this.persist(copy);
+    this.handOver(p, copy);
     this.takeServerCopy(p, s);
     p.position = s.position;
     if (this.active === p.id) {
@@ -993,12 +1074,22 @@ export class ScratchStore {
     this.noticeListeners.forEach((f) => f({ kind: "conflict", from, copyId: copy.id }));
   }
 
+  /** The person's text now lives in `copy`: the text box, and what can be undone in it, go with it. */
+  private handOver(from: LocalPad, copy: LocalPad) {
+    copy.key = from.key ?? from.id;
+    from.key = `${from.id}:${++this.keySeq}`;
+    copy.ver = from.ver;
+    copy.prevVer = from.prevVer;
+    for (const r of this.edits.values()) if (r.padId === from.id) r.padId = copy.id;
+  }
+
   /** This pad's id is taken by a deleted pad: the text carries on under a new id. */
   private reId(p: LocalPad) {
     const copy = this.addLocal(p.body, p.title);
     copy.position = p.position;
     copy.state = p.state === "open" ? "open" : "archived";
     this.persist(copy);
+    this.handOver(p, copy);
     if (this.active === p.id) this.active = copy.id;
     this.forget(p.id);
     this.unpersist(p.id);
@@ -1164,7 +1255,9 @@ export class ScratchStore {
     l.chg = ++this.tick;
     if (this.epoch >= 0) l.epoch = this.epoch;
     l.edited = false;
+    const old = l.body;
     l.body = l.baseBody = s.body;
+    this.textChanged(l, old);
     l.title = l.baseTitle = s.title;
     l.baseStamp = s.updated_at;
     l.rev = s.rev;
@@ -1213,8 +1306,10 @@ export class ScratchStore {
       this.emit();
     } else if (this.offline && !l.edited && other.rev === l.rev && !sameText(other, l) && (!unsentText(l) || (other.body.includes(l.body) && other.title === l.title)) && (other.rev === 0 || sameStamp(other.baseStamp, l.baseStamp))) {
       // the same pad, from the same saved version, typed on in another window while this one only looks: follow it
+      const old = l.body;
       l.body = other.body;
       l.title = other.title;
+      this.textChanged(l, old);
       if (unsentText(l)) l.dirtyAt = l.dirtyAt ?? other.dirtyAt ?? this.now();
       else l.dirtyAt = null;
       this.persist(l);
