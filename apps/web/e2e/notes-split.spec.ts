@@ -92,3 +92,27 @@ test("notes: open two notes side by side, edit, swap, pick, link, close, restore
   await expect(titles).toHaveValue(`Delta ${s}`);
   void C;
 });
+
+test("the block keys act on the note the cursor is in, in both panes", async ({ page, request }) => {
+  const s = Date.now().toString(36);
+  const mk = async (title: string, body: string) => ((await (await request.post("/api/notes", { data: { title, body } })).json()) as { id: string }).id;
+  const L = await mk(`Left ${s}`, "la\n\nlb\n\nlc\n\nld");
+  const R = await mk(`Right ${s}`, "ra\n\nrb");
+  const body = async (id: string) => ((await (await request.get(`/api/notes/${id}`)).json()) as { body: string }).body.trim();
+  await page.goto(`/#/notes/${L}`);
+  await page.getByPlaceholder("Filter notes").fill(s);
+  await page.locator(".notes-items .note-item", { has: page.locator(".n-title", { hasText: `Right ${s}` }) }).click({ modifiers: ["Control"] });
+  await expect(page.locator(".ProseMirror")).toHaveCount(2);
+  const remove = async (pane: "main" | "beside", text: string) => {
+    await page.locator(`[data-note-pane="${pane}"] .ProseMirror p`, { hasText: text }).click();
+    await page.keyboard.press("Alt+Shift+M");
+    await page.locator(".nb-menu").getByRole("menuitem", { name: "Delete" }).click();
+    await expect(page.locator(".nb-menu")).toHaveCount(0);
+  };
+  await remove("main", "lc"); // further down than the other note is long
+  await expect.poll(() => body(L)).toBe("la\n\nlb\n\nld");
+  expect(await body(R)).toBe("ra\n\nrb");
+  await remove("beside", "rb");
+  await expect.poll(() => body(R)).toBe("ra");
+  expect(await body(L)).toBe("la\n\nlb\n\nld");
+});

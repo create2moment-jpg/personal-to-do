@@ -29,6 +29,11 @@ migrations (`ppos migrate up`); a backup is taken first.
 - SVG, PNG and PDF exports and the pictures in notes show the new styles. No migration. An older version of the app cannot open a
   board that has an arrow with a loose end.
 
+### Fixed: two notes side by side, the block keys act on the right note
+
+- With two notes open, the block menu by keyboard (Alt+Shift+M) worked on the other note: Delete could remove a block there, or the
+  Notes page failed. Every open note now has its own keys.
+
 ### Added: the vault's encrypted copy in a private Git repository (B-077)
 
 - **A repository of its own**, used for nothing else: it holds the encrypted vault file and a short README. Off until you set it up
