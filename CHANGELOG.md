@@ -6,6 +6,10 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Fixed: one automatic backup at a time
+
+- When several requests came in while the daily backup was due, each could make one, and each pushed out an older backup.
+
 ### Changed: fast with years of data (B-081)
 
 - With 20,000 tasks and 5,000 notes the links panel of a note opens in about 15 ms instead of 450 ms (120 ms instead of

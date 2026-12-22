@@ -19,6 +19,7 @@ import shutil
 import sqlite3
 import tarfile
 import tempfile
+import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
@@ -534,6 +535,7 @@ class AutoBackup:
 
     def __init__(self, settings: Settings) -> None:
         self._settings = settings
+        self._gate = threading.Lock()  # one at a time: an extra one pushes out an older one
         self.problem: dict[str, str] | None = None
 
     def clear(self) -> None:
@@ -542,7 +544,16 @@ class AutoBackup:
 
     def run_if_due(self) -> dict[str, str] | None:
         """``auto_backup_if_due`` that never raises: a failure is remembered (and returned) instead,
-        and retried at most every 15 minutes so a full disk is not hammered on every page load."""
+        and retried at most every 15 minutes so a full disk is not hammered on every page load.
+        Requests that arrive while one runs do not start another."""
+        if not self._gate.acquire(blocking=False):
+            return self.problem
+        try:
+            return self._run_if_due()
+        finally:
+            self._gate.release()
+
+    def _run_if_due(self) -> dict[str, str] | None:
         now = datetime.now(timezone.utc)
         problem = self.problem
         if problem and now - datetime.fromisoformat(problem["at"]) < _AUTO_RETRY_AFTER:
