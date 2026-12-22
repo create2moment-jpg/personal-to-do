@@ -32,6 +32,8 @@ export interface SyncState {
   last_ok: string | null;
   /** Entries where the last merge kept two versions of a value. */
   both_changed: string[];
+  /** Something to know although it went well, until it was seen. */
+  notice: string | null;
 }
 /** What "Test the connection" found. */
 export interface SyncFound {
@@ -39,7 +41,9 @@ export interface SyncFound {
   same: boolean;
   kind: "ssh" | "https" | "folder";
   public: boolean | null;
-  strong_enough: boolean;
+  /** `own`: long enough, but made up by a person: it needs a yes of its own, with `own_warning`. */
+  passphrase: "strong" | "own" | "weak";
+  own_warning: string | null;
   warnings: string[];
 }
 export interface VaultStatus {
@@ -702,10 +706,10 @@ export class VaultStore {
     await this.call("POST", "/check-sheet", { passphrase });
   }
   /** An error means: not changed. Otherwise `changed` says which passphrase is valid now, also when it is locked. */
-  async changePassphrase(current: string, next: string): Promise<void> {
+  async changePassphrase(current: string, next: string, own = false): Promise<void> {
     const epoch = this.epoch;
     this.changing = true; // a status asked in between would say that this window has no session any more
-    const { session, changed: _c, ...status } = await this.call<VaultStatus & { session: string | null; changed: boolean }>("POST", "/passphrase", { current, new: next }).finally(() => (this.changing = false));
+    const { session, changed: _c, ...status } = await this.call<VaultStatus & { session: string | null; changed: boolean }>("POST", "/passphrase", { current, new: next, own_passphrase_ok: own }).finally(() => (this.changing = false));
     this.deps.announce("changed"); // the sessions of the other windows have ended
     if (epoch !== this.epoch || !session) {
       if (epoch === this.epoch) this.lockHere(false);
@@ -728,8 +732,12 @@ export class VaultStore {
     this.takeStatus(await this.call<VaultStatus>("POST", path, body), epoch);
   }
   /** Only after the warnings were read and ticked. */
-  syncConnect(address: string): Promise<void> {
-    return this.sync("/sync/connect", { address, understood: true });
+  syncConnect(address: string, ownPassphrase = false): Promise<void> {
+    return this.sync("/sync/connect", { address, understood: true, own_passphrase_ok: ownPassphrase });
+  }
+  /** The notice and the entries changed on both were looked at. */
+  syncSeen(): Promise<void> {
+    return this.sync("/sync/seen");
   }
   syncNow(): Promise<void> {
     return this.sync("/sync/now");

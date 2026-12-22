@@ -7,7 +7,7 @@ const entry = (id: string, part: Partial<EntrySummary> = {}): EntrySummary => ({
   id, kind: "login", revision: 1, created_at: "2026-12-01T10:00:00Z", updated_at: "2026-12-01T10:00:00Z", deleted_at: null,
   title: `Entry ${id}`, username: "sam", url: "", has_secret: true, has_notes: false, ...part,
 }); // prettier-ignore
-const OPEN = { state: "unlocked", this_window: true, seconds_left: 300, idle_minutes: 5, idle_choices: [5], revision: 1, weak: false, versions: [], sync: { state: "off", reason: null, message: null, kind: null, public: null, last_ok: null, both_changed: [] } };
+const OPEN = { state: "unlocked", this_window: true, seconds_left: 300, idle_minutes: 5, idle_choices: [5], revision: 1, weak: false, versions: [], sync: { state: "off", reason: null, message: null, kind: null, public: null, last_ok: null, both_changed: [], notice: null } };
 const LOCKED = { ...OPEN, state: "locked", this_window: false, seconds_left: null, idle_minutes: null, revision: null };
 
 type Answer = [number, unknown] | Promise<[number, unknown]>;

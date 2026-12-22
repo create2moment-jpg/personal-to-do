@@ -171,6 +171,7 @@ div.vt-banner { display: flex; align-items: center; justify-content: space-betwe
 .vt-change + .vt-setting { border-top: 1px solid var(--border); }
 .vt-change { padding: 1.1429rem; }
 .vt-steps { margin: 0.5714rem 0 0; padding-left: 1.2857rem; display: grid; gap: 0.4286rem; line-height: 1.5; }
+.vt-own { margin-top: 0.7143rem; }
 .vt-command { display: block; width: fit-content; max-width: 100%; margin-top: 0.2857rem; padding: 0.2857rem 0.5714rem; border-radius: var(--radius-sm); background: var(--bg-sunken); border: 1px solid var(--border); font-family: var(--mono); overflow-wrap: anywhere; user-select: all; }
 .vt-note .vt-actions { margin-top: 0.5714rem; }
 .vt-entry-note { padding-bottom: 0; }

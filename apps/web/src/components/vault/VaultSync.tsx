@@ -5,7 +5,7 @@ import { type SyncFound, type SyncState, useVault, vault, VaultLocked } from "..
 import { relativeTime } from "../../lib/util";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { PlainInput } from "./fields";
-import { ReasonHelp, SyncGuide, SyncProblem, SyncWarnings } from "./SyncHelp";
+import { OwnPassphrase, ReasonHelp, SyncGuide, SyncProblem, SyncWarnings } from "./SyncHelp";
 import { PassphraseForm } from "./VaultGate";
 
 const STATE: Record<SyncState["state"], string> = {
@@ -53,6 +53,7 @@ function Setup({ onClose, onChangePassphrase }: { onClose: () => void; onChangeP
   const [address, setAddress] = useState(""); // never kept anywhere: git's own settings hold it once the sync is on
   const [found, setFound] = useState<SyncFound | null>(null);
   const [ticked, setTicked] = useState(false);
+  const [own, setOwn] = useState(false);
   const [busy, setBusy] = useState<"" | "test" | "connect">("");
   const [error, setError] = useState<unknown>(null);
   const run = async (what: "test" | "connect") => {
@@ -62,11 +63,12 @@ function Setup({ onClose, onChangePassphrase }: { onClose: () => void; onChangeP
     if (what === "test") {
       setFound(null);
       setTicked(false);
+      setOwn(false);
     }
     try {
       if (what === "test") setFound(await vault.syncTest(address.trim()));
       else {
-        await vault.syncConnect(address.trim());
+        await vault.syncConnect(address.trim(), own);
         onClose();
       }
     } catch (e) {
@@ -125,7 +127,7 @@ function Setup({ onClose, onChangePassphrase }: { onClose: () => void; onChangeP
                 : "There is a vault in it already. If it is this one from another computer, both are brought together. If it is a different vault, nothing is changed on either side."}{" "}
             Whether it may also write there shows with the first save that is sent.
           </p>
-          {!found.strong_enough ? (
+          {found.passphrase === "weak" ? (
             <div className="vt-warn" role="alert">
               <div>
                 <strong>Change the passphrase first.</strong> A copy outside this computer can be guessed at for years, so it needs the six generated words or something as strong. Then test the connection
@@ -147,8 +149,9 @@ function Setup({ onClose, onChangePassphrase }: { onClose: () => void; onChangeP
           ) : (
             <>
               <SyncWarnings warnings={found.warnings} ticked={ticked} onTick={setTicked} disabled={busy !== ""} />
+              {found.passphrase === "own" && <OwnPassphrase warning={found.own_warning ?? ""} ticked={own} onTick={setOwn} disabled={busy !== ""} />}
               <div className="vt-actions">
-                <button type="button" className="btn primary" disabled={!ticked || busy !== ""} onClick={() => void run("connect")}>
+                <button type="button" className="btn primary" disabled={!ticked || (found.passphrase === "own" && !own) || busy !== ""} onClick={() => void run("connect")}>
                   <CloudUpload /> {busy === "connect" ? "Switching on…" : "Switch the sync on"}
                 </button>
                 <button type="button" className="btn ghost" onClick={onClose} disabled={busy !== ""}>
@@ -230,6 +233,18 @@ function SyncOn({ sync, onPick, onChangePassphrase }: { sync: SyncState; onPick:
               </button>
             ))}
           </div>
+        </div>
+      )}
+      {sync.notice && (
+        <p className="vt-warn" role="status">
+          <span>{sync.notice}</span>
+        </p>
+      )}
+      {(both.length > 0 || sync.notice) && (
+        <div className="vt-actions">
+          <button type="button" className="btn sm" disabled={busy} onClick={() => run(vault.syncSeen())}>
+            I have looked at it
+          </button>
         </div>
       )}
       <ConfirmDialog

@@ -218,7 +218,7 @@ function OpenVault() {
       {place !== "settings" && syncNeedsMe(status?.sync) && (
         <div className="vt-banner">
           <span>
-            Sync with Git: {status!.sync.both_changed.length > 0 && !status!.sync.message ? "an entry was changed on two computers, both values are kept." : status!.sync.message}
+            Sync with Git: {status!.sync.message ?? status!.sync.notice ?? "an entry was changed on two computers, both values are kept."}
           </span>
           <button type="button" className="btn sm" onClick={() => go("settings")}>
             Look
@@ -294,7 +294,7 @@ function OpenVault() {
 }
 
 /** Said outside the settings too: it does not go on without the owner. */
-const syncNeedsMe = (s?: SyncState) => !!s && s.state !== "paused" && (s.state === "problem" || s.reason === "passphrase" || s.reason === "weak_passphrase" || s.both_changed.length > 0);
+const syncNeedsMe = (s?: SyncState) => !!s && s.state !== "paused" && (s.state === "problem" || s.reason === "passphrase" || s.reason === "weak_passphrase" || s.both_changed.length > 0 || s.notice !== null);
 
 const subline = (e: EntrySummary) => e.username || e.url.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "") || KINDS[e.kind].label;
 

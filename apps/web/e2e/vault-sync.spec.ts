@@ -116,6 +116,9 @@ test("changed on both: both values are kept, and the screen leads to the entry",
   await page.locator(".vt-note").getByRole("button", { name: /^Garden club/ }).click();
   await expect(page.locator(".vt-pane").getByRole("heading", { name: /^Garden club (one|two)$/ })).toBeVisible(SLOW);
   await expect(page.locator(".vt-pane")).toContainText("(other computer)");
+  await settings(page);
+  await page.getByRole("button", { name: "I have looked at it" }).click();
+  await expect(page.getByText("Changed on two computers: both values are kept.")).toHaveCount(0, SLOW);
 });
 
 test("another passphrase there: asked for, the window stays open, and the screen says which one is valid", async () => {
@@ -127,6 +130,7 @@ test("another passphrase there: asked for, the window stays open, and the screen
   const next = b.getByRole("group", { name: "The new passphrase: six random words" });
   await expect.poll(async () => (await next.textContent())!.split("-").length).toBe(6);
   const other = (await next.textContent())!;
+  words = other;
   await b.getByRole("button", { name: "Change the passphrase" }).click();
   await expect(b.getByText("The new passphrase is valid now.")).toBeVisible(SLOW);
   await syncNow(b);
@@ -147,6 +151,27 @@ test("another passphrase there: asked for, the window stays open, and the screen
   await lockNow(page).click();
   await unlock(page, other);
   await expect(page.getByRole("option", { name: /^Garden club/ })).toBeVisible(SLOW);
+});
+
+test("a passphrase of my own needs a yes of its own while the sync is on", async () => {
+  const { page } = two;
+  await page.getByRole("button", { name: "Change…" }).click();
+  await page.getByLabel("The passphrase of now").fill(words);
+  await page.getByRole("button", { name: "Use my own passphrase" }).click();
+  await expect(page.getByText(/At least 30 characters/)).toBeVisible();
+  const mine = "Nine quiet herons argue about a purple kettle";
+  await page.getByLabel("Your own passphrase").fill(mine);
+  await page.getByLabel("The same again").fill(mine);
+  const go = page.getByRole("button", { name: "Change the passphrase" });
+  await go.click();
+  await expect(page.getByText(/famous lines, songs and sayings are tried first/)).toBeVisible(SLOW);
+  await expect(go).toBeDisabled();
+  await page.getByRole("checkbox", { name: /Nobody else ever wrote my passphrase/ }).check();
+  await go.click();
+  await expect(page.getByText("The new passphrase is valid now.")).toBeVisible(SLOW);
+  words = mine;
+  await syncNow(page);
+  await upToDate(page);
 });
 
 test("a place that is gone is said outside the settings too; pause and disconnect delete nothing", async () => {

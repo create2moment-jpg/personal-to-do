@@ -63,6 +63,22 @@ export function ReasonHelp({ reason, kind }: { reason: string | null; kind: Plac
   ) : null;
 }
 
+/** The owner made the passphrase up: the server's warning, and a yes of its own. */
+export function OwnPassphrase({ warning, ticked, onTick, disabled }: { warning: string; ticked: boolean; onTick: (on: boolean) => void; disabled: boolean }) {
+  return (
+    <div className="vt-warn" role="alert">
+      <TriangleAlert aria-hidden />
+      <div>
+        {warning}
+        <label className="vt-tick vt-own">
+          <input type="checkbox" checked={ticked} onChange={(e) => onTick(e.target.checked)} disabled={disabled} />
+          <span>Nobody else ever wrote my passphrase. Use it.</span>
+        </label>
+      </div>
+    </div>
+  );
+}
+
 /** All warnings, and one box to tick. */
 export function SyncWarnings({ warnings, ticked, onTick, disabled }: { warnings: string[]; ticked: boolean; onTick: (on: boolean) => void; disabled: boolean }) {
   return (
