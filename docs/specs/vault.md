@@ -29,7 +29,8 @@ Backlog: B-076 (this), B-077 (Git sync, recovery sheet), B-078 (one-time codes, 
 | A browser extension with access to pages | **No.** Use a browser profile without extensions |
 | Core dumps of our own processes | Yes: switched off for the server and the helper before a passphrase is used |
 | Swap and hibernation | **No**, unless the disk is encrypted: the server's memory and the helper's large work area can be written there. Full-disk encryption is recommended |
-| Forgotten passphrase | **No recovery exists** (section 11) |
+| Forgotten passphrase | **No recovery exists**, unless the way back in was set up before (section 14) |
+| Someone has the owner's mailbox **and** the vault folder (or a backup) | **No, if the way back in is on and the answers can be guessed.** The code from the mail and the answers together open the vault. Each guess costs as much as a guess at a new passphrase, but answers about a person's life are few, and often known to family or found online. The mailbox alone, the folder alone, or the code without the answers open nothing |
 
 What an observer of the encrypted file learns: its size (rounded up to 4 KiB), when it was saved, how often, and the
 cost setting. Not the number of entries, titles or addresses.
@@ -312,3 +313,107 @@ look-alikes (`0 O o 1 l I |`). Words: 4 to 12 (default 6). Reports the bits. Eve
 | 6 | The passphrase is not printed on the recovery sheet | It is written by hand |
 | 7 | Full strength for a new passphrase, best effort for a save | Section 4 |
 | 8 | No maximum open time; suspending locks | The idle lock covers the rest. Locking together with the screen (D-Bus) can follow |
+
+## 14. The way back in: a code by mail and three answers
+
+Optional, **off until the owner sets it up**. It replaces a forgotten passphrase by a new one. In code: `vault_recovery`.
+
+### How it works
+
+- The app makes a random **recovery code**: 130 random bits and 20 bits of checksum, as six groups of five characters
+  (`7K2QD-…`, digits and capital letters without I, L, O and U). Typing it is forgiving: small letters, spaces, missing dashes, O for 0, I or L for 1.
+- The owner writes **three questions and answers of their own**. Of an answer only letters and digits count: no difference between capitals, accents,
+  spaces and punctuation.
+- **The app sends no mail and contacts nobody.** The API returns the code once; the page opens the owner's own mail program with it.
+- A recovery key pair (X25519) is made. Its **private half is locked with the code and all three answers together**, as an age file at the full cost of a new
+  passphrase (at least 2^18, never less). Neither the code nor the answers alone open anything, and nothing tells which part was wrong.
+- Its **public half is kept inside the encrypted vault only**. At every change of the passphrase it locks the new passphrase, without asking for the code or answers.
+  Because it is never read from the file outside, nobody can swap it to be handed the next passphrase.
+- **It counts only after the code was typed back once.** Until then nothing on the disk changes, and an earlier code stays valid.
+
+### The file `vault/vault_recovery.json`
+
+Mode 0600, written atomically like the vault: the id, the date, the three questions, the hint of the address (`j…@g…`), the locked private half, and the
+locked passphrase: the current one and the one before. The second makes a crash, or a backup taken during a change, harmless: one of the two always fits.
+
+- **The questions and the hint can be read without any passphrase**, by whoever has the folder or a backup, and by a paired browser: they must be shown to
+  somebody who is locked out. The page says so when they are written. The full mail address and the public half are only inside the vault.
+- Part of every backup. **Never part of the Git sync**, which commits `vault.age` only.
+- The vault remembers which recovery file belongs to it. The vault file gets `version` 2 while the way back in is on, and stays 1 without it.
+
+### Refused at setup
+
+Fewer or more than three questions, equal questions; an answer with fewer than four letters or digits; two equal answers; an answer that is contained in one of the questions or in
+the mail address; an address that is none. The message says which answer, never what it was.
+
+### API (prefix `/api/secrets-vault`)
+
+"Window" means: needs `X-PPOS-Vault` like the other calls. All rules of section 7 apply.
+
+| Call | Window | Body | Answer |
+|---|---|---|---|
+| `GET /status` | no | | as before, and `recovery`: true when this computer has a recovery file, so "Forgot the passphrase?" can be offered |
+| `GET /recovery/questions` | no | | `available`, `questions` (three texts, or none), `email_hint`, `made_at`, `from_elsewhere`. The last is true when the current vault file was not saved on this computer: if its passphrase was changed elsewhere, the code cannot open it |
+| `GET /recovery` | yes | | `state`, `email`, `email_hint`, `made_at`, `questions`, `waiting` (true: a new code waits to be typed back) |
+| `POST /recovery/begin` | yes | `passphrase` (the current one), `email`, `questions`: three of `{question, answer}` | the same as `GET /recovery`, and `code`: **shown once**. Slow (4 to 10 s). Also for a renewal: the old code stays valid until the new one is confirmed. Calling it again replaces the waiting code |
+| `POST /recovery/confirm` | yes | `code` | as `GET /recovery`, `state` is now `on`. Slow (it saves the vault). May be repeated after an error |
+| `POST /recovery/off` | yes | | as `GET /recovery`, `state` is `off`. Slow |
+| `POST /recovery/reset` | no | `code`, `answers` (three texts, in the order of the questions), `new_passphrase`, optional `version`, `open_anyway` as in `/unlock` | `reset`: true, `session`, `code`: the **new** code or null, and everything of `/status`. Slow (8 to 20 s) |
+
+`state`:
+
+| Value | Meaning | What the page offers |
+|---|---|---|
+| `off` | not set up | set up |
+| `on` | works | renew, turn off |
+| `missing` | set up, but its file is not on this computer (it does not travel with the Git sync) | "Works only on the computer where you set it up": set it up here, turn off |
+| `unfit` | the file here does not belong to the vault as it is now (an older vault was opened, or the file was changed or damaged) | "The code would not work": renew, turn off |
+
+Errors, besides those of section 7:
+
+| Code, `error` | When | Counts as an attempt |
+|---|---|---|
+| 422 `RecoveryCodeError` | not a complete code: the checksum does not fit. A typing error, found without any secret, so it says nothing about the right code. Before any slow work | no |
+| 422 `WrongRecoveryError` | code or answers are wrong. The same words and the same time for a wrong code, a wrong answer or both | **yes, together with wrong passphrases** |
+| 429 `TooManyAttemptsError`, `VaultBusyError` | as for `/unlock` | |
+| 422 `ValidationError` | the new passphrase, an address, a question or an answer is refused (`detail` says why) | no |
+| 422 `WrongPassphraseError` | `begin`: the current passphrase is wrong | yes |
+| 409 `RecoveryOutdatedError` | `reset`: code and answers are **right**, but the passphrase was changed elsewhere (another computer, an older recovery file). Nothing was changed. `detail` names the ways on | no |
+| 409 `ConflictError` | `confirm` with nothing waiting (it was locked in between: begin again); `reset` without a recovery file | no |
+| 503 `VaultFileError` | the recovery file is damaged, or something could not be written | no |
+
+### The reset
+
+1. The page shows the questions and the hint and asks for the code, the answers **and the new passphrase**, all in one call. Without a new passphrase nothing is opened.
+2. The vault is saved with the new passphrase. The window is unlocked; all other windows have to unlock again.
+3. `code` is a new code for the same questions and answers. **It counts after `/recovery/confirm`; until then the code just used stays valid**, so closing the
+   page now locks nobody out. `code` null: the passphrase was changed, but no new code could be made: the old one stays valid, offer a renewal.
+   `session` null: changed, but locked in the meantime.
+4. Previous versions and backups are not changed and open with the passphrase they were saved with.
+
+When the answer is lost, unlocking with the new passphrase works; repeating the same reset works too.
+
+`state` `versions_only`: `version` is needed, as in `/unlock`, and must be a version saved with one of the last two passphrases. While there is a current file of ours, `version` gets
+423 `VaultNeedsCurrentError`.
+
+### What happens when
+
+| Event | Result |
+|---|---|
+| The passphrase is changed here | the recovery file is written first (new and old), then the vault. The code stays valid |
+| It is changed on another computer and arrives through the sync | the code no longer fits: `reset` says so and changes nothing. **Unlocking once with the new passphrase here makes it fit again** |
+| `ppos vault set-aside` | the recovery file stays |
+| An app backup is restored over a live vault | the live vault stays, and its recovery file (or having none) with it |
+| Restored on a new computer | the vault and the recovery file of the backup are used together |
+| An older version is opened | same key pair: made to fit. Another: `unfit` |
+| A crash at any point | the passphrase valid before or the new one opens the vault, never none; a valid code stays valid until its successor is |
+| Turned off or renewed | the old code opens nothing here any more. **Backups made before still contain the old recovery file**: with the old code, the answers and that backup, the vault of that time opens |
+
+### Binding for the screens
+
+- The questions are written by the owner; suggestions may help, with the advice: "something nobody else knows and you will still know in ten years". Say that **the questions can be read
+  without the passphrase**.
+- Say before it is turned on: whoever gets into your mailbox, has this computer's files and can guess the answers, can open the vault.
+- The code, the answers, the address and the new passphrase follow the rules for values: component state only.
+- "Open my mail program" uses a `mailto:` link made in the page on a click; next to it "Copy". The mail holds the code and how to use it, not the questions, the answers or the name of the vault's folder.
+- Never say which part was wrong. `RecoveryCodeError` may be said at once: "this code has a typing error".
