@@ -141,7 +141,7 @@ test("the toolbar on selected text: formats, links, makes a task, and stays off 
   await expect(bar.getByRole("button", { name: "Bold" })).toBeFocused();
   await page.keyboard.press("ArrowLeft");
   await expect(bar.getByRole("button", { name: "Copy these blocks to a note" })).toBeFocused();
-  for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowLeft"); // past Move and Make a task, to Link
+  for (let i = 0; i < 4; i++) await page.keyboard.press("ArrowLeft"); // past Move, Make a task and Aa, to Link
   await page.keyboard.press("Enter");
   await bar.getByRole("textbox", { name: "Web address" }).fill("javascript:alert(1)");
   await page.keyboard.press("Enter");

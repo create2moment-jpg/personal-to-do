@@ -1,0 +1,51 @@
+/* Formatted text in notes (B-102): the words, and the toolbar above a note. Colours and fonts: styles/text-format.css. */
+.ProseMirror [class^="tf-color-"] a { color: inherit; }
+.ProseMirror .tf-color-gray { color: var(--tf-gray) !important; }
+.ProseMirror .tf-color-red { color: var(--tf-red) !important; }
+.ProseMirror .tf-color-orange { color: var(--tf-orange) !important; }
+.ProseMirror .tf-color-yellow { color: var(--tf-yellow) !important; }
+.ProseMirror .tf-color-green { color: var(--tf-green) !important; }
+.ProseMirror .tf-color-teal { color: var(--tf-teal) !important; }
+.ProseMirror .tf-color-blue { color: var(--tf-blue) !important; }
+.ProseMirror .tf-color-purple { color: var(--tf-purple) !important; }
+.ProseMirror .tf-color-pink { color: var(--tf-pink) !important; }
+.ProseMirror .tf-font-serif { font-family: var(--tf-font-serif) !important; }
+.ProseMirror .tf-font-mono { font-family: var(--tf-font-mono) !important; }
+.ProseMirror .tf-font-hand { font-family: var(--tf-font-hand) !important; }
+.ProseMirror [class^="tf-size-"] { line-height: 1.3; }
+.ProseMirror u { text-underline-offset: 0.15em; }
+
+/* A row of its own under the note's name and actions: it never pushes them around. Too narrow: it scrolls sideways. */
+.editor-top .format-bar { flex: 1 1 100%; flex-wrap: wrap; gap: 0.2857rem 0; width: 0; min-width: 100%; box-sizing: border-box; }
+.format-group { display: inline-flex; align-items: center; gap: 2px; }
+.format-group + .format-group { margin-left: 0.4286rem; padding-left: 0.4286rem; border-left: 1px solid var(--border); }
+.format-bar button { flex: none; }
+.format-bar button:disabled { opacity: 0.4; cursor: default; }
+.format-bar button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.format-bar .tf-pick { display: inline-flex; align-items: center; gap: 0.2857rem; width: auto; padding: 0 0.4286rem; font: inherit; font-size: 0.8571rem; white-space: nowrap; }
+.format-bar .tf-pick .tf-more { width: 0.7857rem; height: 0.7857rem; color: var(--text-3); }
+.tf-line { width: 0.9286rem; height: 0.9286rem; border-radius: 50%; background: var(--text); }
+
+.tf-menu { width: auto; min-width: 11rem; z-index: 75; }
+.tf-swatch { flex: none; width: 1.1429rem; height: 1.1429rem; border-radius: 50%; background: var(--text); }
+.tf-swatch[data-none] { background: none; border: 1.5px solid var(--text-3); }
+.tf-sample { flex: none; min-width: 1.8rem; line-height: 1; color: var(--text-2); }
+.nb-menu .tf-check { margin-left: auto; }
+.tf-colors { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; }
+.tf-panel { position: absolute; left: 0; top: calc(100% + 4px); width: 19rem; }
+.tf-panel[data-up] { top: auto; bottom: calc(100% + 4px); }
+.tf-panel .tf-list:not(.tf-colors) { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; }
+.tf-row { display: flex; align-items: center; gap: 2px; margin-top: 0.4286rem; padding-top: 0.4286rem; border-top: 1px solid var(--border); }
+.nb-menu .tf-row button { width: auto; justify-content: center; }
+.tf-aa { font-weight: 600; }
+
+@media (max-width: 760px) {
+  .editor-top .format-bar { flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+  .nb-bar { flex-wrap: wrap; }
+  .nb-bar .nb-words { display: none; }
+  .nb-bar .nb-tool.wide { padding: 0 0.4286rem; }
+}
+@media (hover: none), (pointer: coarse) {
+  .format-bar button { min-width: 2.5714rem; height: 2.5714rem; }
+}
+@media print { .editor-top .format-bar { display: none; } }

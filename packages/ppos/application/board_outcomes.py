@@ -43,6 +43,7 @@ from ppos.domain.boards import MADE_NOTE, MAX_ITEMS, MAX_TEXT, Board, BoardItem,
 from ppos.domain.notes import Note
 from ppos.domain.projects import Project
 from ppos.domain.tasks import Task, TaskKind
+from ppos.domain.text_format import words_only
 from ppos.domain.wikilinks import parse_links, title_key
 from ppos.shared.clock import Clock
 from ppos.shared.errors import ConflictError, NotFoundError, ValidationError
@@ -556,7 +557,7 @@ class BoardOutcomeService:
                     "this note is locked and the board is not. "
                     "Confirm that its text may be copied (allow_locked)"
                 )
-            outline = parse_outline(note.title, note.body, levels)
+            outline = parse_outline(note.title, words_only(note.body), levels)
             if not outline.root.children:
                 raise ValidationError("this note has no headings or lists to make a mind map from")
             if outline.count > MAX_NODES:

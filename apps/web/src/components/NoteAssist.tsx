@@ -4,6 +4,7 @@ import { AlertTriangle, Loader2, Wand2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api } from "../lib/api";
+import { withoutFormats } from "../lib/noteFormats";
 import { wordDiff } from "../lib/util";
 import { Dialog } from "./primitives";
 
@@ -91,17 +92,18 @@ export function NoteAssist({ editor, enabled, saveVersion }: { editor: Editor; e
     setOpen(false);
     const { from, to, empty } = editor.state.selection;
     const range = empty ? null : { from, to };
-    const text = range ? markdownOfRange(editor, from, to) : markdownOf(editor);
     const $from = editor.state.doc.resolve(from);
     const inline = !!range && $from.parent.isTextblock && $from.sameParent(editor.state.doc.resolve(to));
     const code = !!range && !!$from.parent.type.spec.code;
+    const original = range ? markdownOfRange(editor, from, to) : markdownOf(editor);
+    const text = code ? original : withoutFormats(original); // the model gets the words, not the tags around them
     if (!text.trim()) return toast("Write something first, or select a passage");
     anchor.current = range;
     setBusy(style);
     try {
       const r = await api.rewriteNote(text, style);
       if (r.text.trim() === text.trim()) toast("Nothing to change — it already reads well");
-      else setResult({ ...r, original: text, range, inline, code });
+      else setResult({ ...r, original, range, inline, code });
     } catch (e) {
       toast.error((e as Error).message);
     } finally {
@@ -163,6 +165,11 @@ export function NoteAssist({ editor, enabled, saveVersion }: { editor: Editor; e
                 <AlertTriangle /> The rewrite contains numbers that weren’t in your text ({result.new_numbers.join(", ")}). Check before accepting.
               </div>
             )}
+            {!result.code && withoutFormats(result.original) !== result.original && (
+              <div className="alert-strip" style={{ margin: "0 0 10px" }}>
+                <AlertTriangle /> This text has underlining, colours, fonts, sizes or alignment. The rewrite comes without them.
+              </div>
+            )}
             {(result.changes ?? []).length > 0 && (
               <div className="alert-strip" style={{ margin: "0 0 10px" }}>
                 <AlertTriangle /> Check before accepting: {(result.changes ?? []).join("; ")}.
@@ -172,7 +179,7 @@ export function NoteAssist({ editor, enabled, saveVersion }: { editor: Editor; e
               <section>
                 <div className="section-label">Your text · removed words struck through (shown as Markdown, so formatting changes show too)</div>
                 <pre>
-                  {wordDiff(result.original, result.text).map((p, i) =>
+                  {wordDiff(result.code ? result.original : withoutFormats(result.original), result.text).map((p, i) =>
                     p.kind === "add" ? null : (
                       <span key={i} className={p.kind === "del" ? "diff-del" : undefined}>
                         {p.text}
@@ -184,7 +191,7 @@ export function NoteAssist({ editor, enabled, saveVersion }: { editor: Editor; e
               <section>
                 <div className="section-label">Suggestion · changes highlighted</div>
                 <pre>
-                  {wordDiff(result.original, result.text).map((p, i) =>
+                  {wordDiff(result.code ? result.original : withoutFormats(result.original), result.text).map((p, i) =>
                     p.kind === "del" ? null : (
                       <span key={i} className={p.kind === "add" ? "diff-add" : undefined}>
                         {p.text}

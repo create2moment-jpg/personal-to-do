@@ -42,6 +42,7 @@ from ppos.domain.grounding import Sentence
 from ppos.domain.meetings import Attendance, Meeting, MeetingSeries
 from ppos.domain.reviews import period_label
 from ppos.domain.tasks import TaskKind, TaskStatus
+from ppos.domain.text_format import words_only
 from ppos.shared.clock import Clock
 from ppos.shared.errors import ValidationError
 
@@ -496,7 +497,7 @@ class AssistantService:
         out: dict[str, tuple[str, str]] = {}
         for n in uow.notes.find(NoteQuery(limit=5000)):
             if not n.locked:  # locked notes are never read by the AI
-                out[f"note:{n.id}"] = (n.title, n.body)
+                out[f"note:{n.id}"] = (n.title, words_only(n.body))
         for b in uow.books.books():
             for node in uow.books.nodes(b.id):
                 if node.body.strip():
@@ -519,7 +520,7 @@ class AssistantService:
             ids.setdefault(kind, []).append(oid)
         for oid in ids.get("note", []):
             if (n := uow.notes.get(oid)) and not n.locked:
-                out[f"note:{oid}"] = (n.title, n.body)
+                out[f"note:{oid}"] = (n.title, words_only(n.body))
         for oid in ids.get("page", []):
             if p := uow.books.get_node(oid):
                 out[f"page:{oid}"] = (p.title, p.body)
@@ -755,7 +756,7 @@ class AssistantService:
             for n in uow.notes.find(NoteQuery(limit=2000)):
                 if n.locked or not n.body.strip():
                     continue
-                body_words = _word_set(n.body) | _word_set(n.title)
+                body_words = _word_set(words_only(n.body)) | _word_set(n.title)
                 hits = sum(1 for w in words if any(_same(w, x) for x in body_words))
                 records_decisions = bool(_DECISION_BODY.search(n.body))
                 recent_sync = bool(_SYNC_TITLE.search(n.title)) and (now - n.updated_at) <= (
@@ -1053,10 +1054,10 @@ class AssistantService:
             )
         for n in notes:
             when = n.updated_at.astimezone(tz).date().isoformat()
-            text = f"Note updated {when}: {n.title or 'Untitled'}. {n.body}"
+            text = f"Note updated {when}: {n.title or 'Untitled'}. {words_only(n.body)}"
             found.append(
                 (
-                    2.0 + score(n.title, n.body, 0.0),
+                    2.0 + score(n.title, words_only(n.body), 0.0),
                     _record("note", n.id, n.title or "Untitled note", text, f"notes/{n.id}"),
                 )
             )
@@ -1072,7 +1073,9 @@ class AssistantService:
                 kind, _, oid = key.partition(":")
                 src: Source | None = None
                 if kind == "note" and (n := uow.notes.get(oid)) and not n.locked:
-                    src = Source("note", oid, n.title or "Untitled note", n.body, f"notes/{oid}")
+                    src = Source(
+                        "note", oid, n.title or "Untitled note", words_only(n.body), f"notes/{oid}"
+                    )
                 elif kind == "page" and (p := uow.books.get_node(oid)):
                     src = Source("page", oid, p.title or "Prompt", p.body, f"book/{oid}")
                 elif kind == "task" and (t := uow.tasks.get(oid)):

@@ -36,6 +36,18 @@ migrations (`ppos migrate up`); a backup is taken first.
 - Fixed: text you typed into an item that was deleted elsewhere was sometimes not offered again after a locked board was unlocked with
   the button on its page. It was still kept, but Restore and Discard did not show.
 
+### Added: full formatting in notes (B-102)
+
+- **One toolbar above the note** with everything: headings, font, text size, bold, italic, underline, strikethrough, text colour,
+  highlight, alignment (left, centre, right, justified), lists, quote, code and **Clear formatting**. On a phone it scrolls sideways.
+- **The toolbar on selected text** has underline and strikethrough too, and **Aa** for font, size, colour and alignment. The / menu
+  knows them as well: type `/centre`, `/red` or `/large`.
+- **Keys:** Ctrl/Cmd+U underline, Ctrl/Cmd+Shift+X strikethrough, Ctrl/Cmd+Shift+L left, Ctrl/Cmd+Shift+E centre, Ctrl/Cmd+`\` clears.
+- **Your notes stay Markdown files.** What Markdown has no sign for is written with a few fixed HTML tags that Obsidian shows as well;
+  a note without such formatting is written exactly as before, and any other HTML in a note stays as it was. In a table the whole
+  column is aligned, because that is what Markdown can hold.
+- Text pasted from Word or the web keeps only formatting from this list. Search, previews and the AI see the words, not the tags.
+
 ### Added: groups on boards (B-057)
 
 - **Ctrl/Cmd+G** (or Group in the toolbar) puts the selected items into a group: a click selects all of it, and it is moved, copied and
