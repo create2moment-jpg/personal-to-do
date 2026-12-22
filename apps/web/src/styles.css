@@ -1584,3 +1584,6 @@ svg.starred { color: var(--yellow, #e3a008); fill: currentColor; }
 .sheet-checklist input { accent-color: var(--accent); width: 1rem; height: 1rem; margin: 0; }
 .sheet-est { display: flex; align-items: center; gap: 0.4286rem; }
 .sheet-est > :first-child { flex: 1 1 auto; min-width: 0; }
+
+/* the fields of a form that is being saved (components/saving.tsx) */
+.saving-fields { display: contents; }

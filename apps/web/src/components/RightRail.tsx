@@ -1,3 +1,4 @@
+import { saveInTurn, useGiveBack } from "../lib/saveInTurn";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { isSubtask } from "../lib/types";
 import { motion } from "framer-motion";
@@ -435,6 +436,7 @@ function HabitsGadget() {
   const qc = useQueryClient();
   const { data: habits = [] } = useQuery({ queryKey: ["habits"], queryFn: () => api.habits() });
   const [name, setName] = useState("");
+  const giveBack = useGiveBack(name, setName);
   const refresh = () => void qc.invalidateQueries({ queryKey: ["habits"] });
   return (
     <div className="rail-card habits-card">
@@ -490,15 +492,14 @@ function HabitsGadget() {
       </ul>
       <form
         className="habit-add"
-        onSubmit={async (e) => {
+        onSubmit={(e) => {
           e.preventDefault();
           const v = name.trim();
           if (!v) return;
           const weekly = /\s+weekly$/i.test(v);
           const weekdays = /\s+weekdays$/i.test(v);
-          await api.addHabit(v.replace(/\s+(weekly|weekdays)$/i, ""), weekly ? "weekly" : weekdays ? "weekdays" : "daily");
-          setName("");
-          refresh();
+          setName(""); // at once, so what is typed next is never wiped by the save finishing
+          void saveInTurn({ lane: "habit", text: v, putBack: giveBack(v), save: () => api.addHabit(v.replace(/\s+(weekly|weekdays)$/i, ""), weekly ? "weekly" : weekdays ? "weekdays" : "daily").then(() => void refresh()) });
         }}
       >
         <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder={habits.length ? "Add a habit…" : "Add a habit, e.g. Walk 20 min"} aria-label="Add a habit" title='Daily by default; end with "weekly" or "weekdays"' />
