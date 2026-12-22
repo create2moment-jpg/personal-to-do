@@ -18,6 +18,7 @@ import "./styles.css";
 import "./styles/boards-fixes.css";
 import "./styles/themes.css";
 import "./styles/settings.css";
+import "./styles/layout.css";
 import "./styles/scratch.css";
 import "./styles/vault.css";
 

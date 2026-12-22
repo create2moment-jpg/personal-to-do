@@ -53,6 +53,8 @@ export const NOTE_KINDS: NoteKind[] = [
 /**
  * - `locked`: Encrypted with the lock password.
  * - `starred`: Kept at the top of the notes list.
+ * - `home`: Where the note lives; `project_id` / `area_id` say which one. Changed by moving (`lib/noteHomes.ts`).
+ * - `preview`: Lists only: the first words as plain text (empty for a locked note).
  */
 export type NoteSummary = Api.NoteSummaryOut;
 
@@ -108,7 +110,8 @@ export type Health = Narrow<Api.HealthOut, { ai: { enabled: boolean; note: strin
  * - `estimate_step_minutes`: The step of the card's − / + buttons.
  * - `timezone_confirmed`: false until someone chose a time zone or the browser's was adopted on first run.
  */
-export type WorkspaceSettings = Omit<Api.WorkspaceSettingsOut, "timezone_confirmed"> & Partial<Pick<Api.WorkspaceSettingsOut, "timezone_confirmed">>;
+export type WorkspaceSettings = Omit<Api.WorkspaceSettingsOut, "timezone_confirmed" | "layouts" | "layouts_rev"> &
+  Partial<Pick<Api.WorkspaceSettingsOut, "timezone_confirmed" | "layouts" | "layouts_rev">>;
 
 export type SprintStatus = Api.SprintStatus;
 

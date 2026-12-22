@@ -14,7 +14,7 @@ const minimap = (page: Page) => page.locator('[data-row-id="board-minimap"]').ge
 test("sections are grouped under headings, one category shows at a time, with a title and blurb", async ({ page }) => {
   await open(page, "settings");
   for (const g of ["Personal", "Views", "Work", "System"]) await expect(side(page).getByRole("heading", { name: g })).toBeVisible();
-  for (const c of ["Today", "Tasks", "Notes & Prompt book", "Boards", "Week view", "Sidebar & Layout"]) await expect(side(page).getByRole("button", { name: c })).toBeVisible();
+  for (const c of ["Today", "Tasks", "Notes & Prompt book", "Boards", "Week view", "Sidebar & Panels"]) await expect(side(page).getByRole("button", { name: c })).toBeVisible();
   await side(page).getByRole("button", { name: "Boards" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Boards" })).toBeVisible();
   await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);

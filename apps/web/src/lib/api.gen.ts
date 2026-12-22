@@ -63,6 +63,52 @@ export interface ArchiveQuery {
   after_id?: string;
 }
 
+export interface AreaCountOut {
+  id: string;
+  name: string;
+  parent_id: string | null;
+  position: number;
+  created_at: string;
+  updated_at: string;
+  count: number;
+}
+
+export interface AreaCreate {
+  name: string;
+  parent_id?: string | null;
+}
+
+export interface AreaDelete {
+  to?: PlaceIn | null;
+}
+
+export interface AreaDeleted {
+  moved: number;
+  before: PlacedNote[];
+  missing: string[];
+  areas: AreaOut[];
+}
+
+export interface AreaOut {
+  id: string;
+  name: string;
+  parent_id: string | null;
+  position: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AreaRestore {
+  areas: AreaOut[];
+  before: PlacedNote[];
+}
+
+export interface AreaUpdate {
+  name?: string | null;
+  parent_id?: string | null;
+  position?: number | null;
+}
+
 export interface AskIn {
   question: string;
 }
@@ -118,6 +164,11 @@ export interface BookIn {
   title?: string;
   emoji?: string | null;
   description?: string;
+}
+
+export interface BookMoveIn {
+  parent_id?: string | null;
+  position?: number | null;
 }
 
 export interface BookNodeOut {
@@ -541,6 +592,21 @@ export interface FieldIn {
   hidden?: boolean;
 }
 
+export interface FilterModel {
+  home?: NoteHome | null;
+  project_id?: string | null;
+  area_id?: string | null;
+  kind?: NoteKind | null;
+  tags?: string[];
+  person_id?: string | null;
+  text?: string | null;
+  starred?: boolean | null;
+  date_field?: string;
+  date_range?: string | null;
+  date_from?: string | null;
+  date_to?: string | null;
+}
+
 export interface FromTemplateIn {
   template_id: string;
   title?: string;
@@ -683,6 +749,20 @@ export interface HitOut {
   page_end: number | null;
   section: string | null;
   snippet: string;
+}
+
+export interface HomeOut {
+  home: NoteHome;
+  name: string;
+  standard_name: string;
+  count: number;
+}
+
+export interface HomesOut {
+  homes: HomeOut[];
+  projects: ProjectHomeOut[];
+  areas: AreaCountOut[];
+  views: ViewOut[];
 }
 
 export interface IcsImportIn {
@@ -865,9 +945,14 @@ export interface MeetingUpdate {
   clear_status?: boolean;
 }
 
-export interface MoveIn {
-  parent_id?: string | null;
-  position?: number | null;
+export interface MovedOut {
+  moved: number;
+  before: PlacedNote[];
+  missing: string[];
+}
+
+export interface NameIn {
+  name?: string;
 }
 
 export interface NamedOut {
@@ -907,12 +992,21 @@ export interface NoteCreate {
   title?: string;
   body?: string;
   kind?: NoteKind;
+  home?: NoteHome | null;
   project_id?: string | null;
+  area_id?: string | null;
   note_date?: string | null;
   tags?: string[];
   copy_label?: string | null;
   client_key?: string | null;
   locked?: boolean;
+}
+
+export type NoteHome = "inbox" | "project" | "area" | "library" | "archive";
+
+export interface NoteHomesMoveIn {
+  items: PlacedNote[];
+  undo?: boolean;
 }
 
 export type NoteKind = "general" | "journal" | "meeting" | "technical" | "project" | "idea" | "learning" | "career_evidence" | "template";
@@ -932,6 +1026,8 @@ export interface NoteOut {
   body: string;
   kind: NoteKind;
   project_id: string | null;
+  home: NoteHome;
+  area_id: string | null;
   note_date: string | null;
   tags: string[];
   version: number;
@@ -946,16 +1042,24 @@ export interface NoteOut {
   inline_tags: string[];
 }
 
+export type NoteSort = "updated" | "created" | "title";
+
 export interface NoteSummaryOut {
   id: string;
   title: string;
   kind: NoteKind;
+  home: NoteHome;
+  project_id: string | null;
+  area_id: string | null;
   note_date: string | null;
   tags: string[];
+  inline_tags: string[];
   version: number;
+  created_at: string;
   updated_at: string;
   locked: boolean;
   starred: boolean;
+  preview: string;
 }
 
 export interface NoteUpdate {
@@ -1074,6 +1178,19 @@ export interface PersonPatch {
   base_talking_points?: string | null;
 }
 
+export interface PlaceIn {
+  home: NoteHome;
+  project_id?: string | null;
+  area_id?: string | null;
+}
+
+export interface PlacedNote {
+  home: NoteHome;
+  project_id?: string | null;
+  area_id?: string | null;
+  id: string;
+}
+
 export interface PlanIn {
   day?: string | null;
 }
@@ -1102,6 +1219,19 @@ export interface ProjectCreate {
   area?: string | null;
   color?: string | null;
   emoji?: string | null;
+}
+
+export interface ProjectHomeOut {
+  id: string;
+  name: string;
+  description: string;
+  area: string | null;
+  status: ProjectStatus;
+  color: string | null;
+  created_at: string;
+  updated_at: string;
+  emoji: string | null;
+  count: number;
 }
 
 export interface ProjectOut {
@@ -1289,6 +1419,7 @@ export interface SearchHitOut {
   title: string;
   snippet: string;
   score: number;
+  home: string | null;
 }
 
 export interface SecretsVaultChangesIn {
@@ -1775,6 +1906,24 @@ export interface VersionOut {
 
 export type VersionSource = "original" | "edited" | "ai" | "used" | "restored";
 
+export interface ViewIn {
+  name: string;
+  filter: FilterModel;
+}
+
+export interface ViewOut {
+  id: string;
+  name: string;
+  filter: Record<string, unknown>;
+  position: number;
+}
+
+export interface ViewUpdate {
+  name?: string | null;
+  filter?: FilterModel | null;
+  position?: number | null;
+}
+
 export interface WeekDayOut {
   day: string;
   tasks: TaskOut[];
@@ -1870,6 +2019,8 @@ export interface WorkspaceSettingsOut {
   default_task_minutes: number;
   default_estimate_minutes: number;
   estimate_step_minutes: number;
+  layouts: Record<string, unknown>;
+  layouts_rev: string;
   work_minutes: number;
   timezone_confirmed: boolean;
 }
@@ -1884,4 +2035,6 @@ export interface WorkspaceSettingsUpdate {
   default_task_minutes?: number | null;
   default_estimate_minutes?: number | null;
   estimate_step_minutes?: number | null;
+  layouts?: Record<string, unknown> | null;
+  expected_layouts_rev?: string | null;
 }

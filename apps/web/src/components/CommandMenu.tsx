@@ -1,10 +1,11 @@
-import { Command } from "cmdk";
-import { BookOpenText, CalendarPlus, FileText, Library, Keyboard, Monitor, Moon, NotebookPen, Phone, Plus, Repeat, Search, SquareCheck, Sun, LayoutDashboard, Zap, ListChecks, Lock, KeyRound, PanelLeft, PanelRight, Pin, SquarePen } from "lucide-react";
+import { Command, defaultFilter } from "cmdk";
+import { BookOpenText, CalendarPlus, FileText, Library, Keyboard, Monitor, Moon, NotebookPen, Phone, Plus, Repeat, Search, SquareCheck, Sun, LayoutDashboard, Zap, ListChecks, Lock, KeyRound, PanelLeft, PanelRight, Pin, SquarePen, FolderInput } from "lucide-react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { type Action, commandHint, commandPhrases, parseCommand } from "../lib/commands";
 import { invalidateTasks } from "../lib/queries";
+import { askToMoveNote } from "./notes/moves";
 import { api } from "../lib/api";
 import { restoreSnapshots, snapshotWithDue } from "../lib/bulk";
 import { ALL_NAV } from "../lib/nav";
@@ -16,10 +17,26 @@ import type { DocHit, SearchHit } from "../lib/types";
 import { useUi } from "../lib/ui-store";
 import { lockNow } from "./Lock";
 import { vault } from "../lib/vault";
+import { beginLayoutEdit } from "../lib/layoutEdit";
+import { activate, allLayouts, useLayoutStore } from "../lib/layoutStore";
 import { scratchPanel } from "../lib/scratchRuntime";
 import { toggleSidebarPinned } from "../lib/sidebarState";
 import { Dialog, Keys, Kbd } from "./primitives";
 import { errorText } from "../lib/errors";
+
+const LOCK_WORDS = "lock now locked notes boards password";
+const LOCK_VAULT = "lock the vault now";
+
+/**
+ * How well a row matches what was typed. "Lock now" is offered for "lock" only: its other words must not put it under
+ * a quick Enter.
+ */
+function rank(value: string, search: string, keywords?: string[]): number {
+  const s = search.trim().toLowerCase();
+  if (value === LOCK_WORDS) return s.startsWith("lock") || (s.length >= 3 && "lock".startsWith(s)) ? 1 : 0;
+  if (value === LOCK_VAULT && !s.startsWith("lock") && !s.includes("vault")) return 0;
+  return defaultFilter!(value, search, keywords);
+}
 
 const OPEN: TaskStatus[] = ["backlog", "planned", "in_progress", "blocked"];
 /** How many open tasks ⌘K can match by name (the newest first); beyond that it says so instead of "no match". */
@@ -46,6 +63,7 @@ export function CommandMenu({ open, onClose }: { open: boolean; onClose: () => v
 
 function MenuBody({ onClose }: { onClose: () => void }) {
   const ui = useUi();
+  const layoutStore = useLayoutStore();
   const [q, setQ] = useState("");
   const [hits, setHits] = useState<SearchHit[]>([]);
   const [docHits, setDocHits] = useState<DocHit[]>([]);
@@ -69,7 +87,7 @@ function MenuBody({ onClose }: { onClose: () => void }) {
   // Days and times are read by the same grammar as quick capture (on the server), not re-invented here.
   const phrases = commandPhrases(q);
   const phraseKey = phrases.join("\n");
-  const { data: parsed } = useQuery({
+  const { data: parsed, isFetching: parsing } = useQuery({
     queryKey: ["dates-parse", phraseKey],
     queryFn: async () => Object.fromEntries((await api.parseDates(phrases)).results.map((r, i) => [phrases[i]!, r])),
     enabled: phrases.length > 0,
@@ -155,14 +173,47 @@ function MenuBody({ onClose }: { onClose: () => void }) {
     }
   };
 
+  // One choice per opening: Enter pressed again while the menu fades out must not do it twice.
+  const ran = useRef(false);
   const run = (fn: () => void) => () => {
+    if (ran.current) return;
+    ran.current = true;
+    setTimeout(() => (ran.current = false), 500); // the menu is gone by then; one opened again starts afresh
     onClose();
     // let the dialog close before opening the next surface
     requestAnimationFrame(fn);
   };
 
+  // For a moment after a keystroke no row is selected, and Enter would be lost: run the first match once it has settled.
+  // Not while a date in the command is still being read, when the first row is not yet the command.
+  const waiting = parsing && phrases.some((p) => parsed?.[p] === undefined);
+  const enterEarly = (e: KeyboardEvent<HTMLDivElement>) => {
+    const root = e.currentTarget;
+    const picked = () => root.querySelector<HTMLElement>('[cmdk-item][aria-selected="true"]');
+    if (e.key !== "Enter" || e.nativeEvent.isComposing || picked()) return;
+    e.preventDefault();
+    if (waiting) return;
+    const input = root.querySelector<HTMLInputElement>("[cmdk-input]");
+    const typed = input?.value;
+    setTimeout(() => {
+      if (input?.value !== typed) return; // the text changed since that Enter: it was not meant for this
+      (picked() ?? root.querySelector<HTMLElement>("[cmdk-group]:not([hidden]) [cmdk-item]"))?.click();
+    }, 120);
+  };
+
+  // A page whose name starts with what was typed is the first row, so "notes" or "board" and Enter open that page.
+  // It has a group of its own at the top: the rows of the other groups keep their order whatever their score.
+  const typedName = q.trim().toLowerCase();
+  const named = typedName.length >= 2 ? ALL_NAV.filter((n) => n.label.toLowerCase().startsWith(typedName)) : [];
+  const goTo = (n: (typeof ALL_NAV)[number]) => (
+    <Command.Item key={n.id} value={`go to ${n.label}`} onSelect={run(() => ui.navigate(n.id))}>
+      <n.icon /> {n.label}
+      <span className="cmd-hint">{n.phase ? n.phase : n.shortcut ? <Keys combo={n.shortcut} /> : null}</span>
+    </Command.Item>
+  );
+
   return (
-    <Command label="Command menu" shouldFilter loop>
+    <Command label="Command menu" shouldFilter filter={rank} loop onKeyDown={enterEarly}>
       <div style={{ position: "relative" }}>
         <Search className="cmdk-search-icon" />
         <Command.Input value={q} onValueChange={setQ} placeholder="Search, or do: done …, move … to tomorrow, due … fri, timebox … 2pm, note …, board …, call …" autoFocus />
@@ -172,6 +223,8 @@ function MenuBody({ onClose }: { onClose: () => void }) {
           No results for “{q}”.
           {hint && <div className="faint" style={{ marginTop: 4 }}>{hint}</div>}
         </Command.Empty>
+
+        {named.length > 0 && <Command.Group heading="Page">{named.map(goTo)}</Command.Group>}
 
         {action && (
           <Command.Group heading="Do">
@@ -195,7 +248,7 @@ function MenuBody({ onClose }: { onClose: () => void }) {
                 {h.entity_type === "task" ? <SquareCheck /> : h.entity_type === "page" ? <BookOpenText /> : h.entity_type === "board" ? <LayoutDashboard /> : <FileText />}
                 <span>{h.title}</span>
                 {(h.entity_type === "note" || h.entity_type === "board") && h.snippet.trim() && <span className="cmd-snippet"><Marked snippet={h.snippet} /></span>}
-                <span className="cmd-hint">{h.entity_type}</span>
+                <span className="cmd-hint">{h.home ?? h.entity_type}</span>
               </Command.Item>
             ))}
           </Command.Group>
@@ -227,13 +280,13 @@ function MenuBody({ onClose }: { onClose: () => void }) {
           <Command.Item value="checklists templates release onboarding" onSelect={run(() => ui.openChecklists())}>
             <ListChecks /> Checklists…
           </Command.Item>
-          <Command.Item value="lock now locked notes boards password" onSelect={run(() => void lockNow(qc).catch((e: Error) => toast.error(e.message)))}>
+          <Command.Item value={LOCK_WORDS} onSelect={run(() => void lockNow(qc).catch((e: Error) => toast.error(e.message)))}>
             <Lock /> Lock now
           </Command.Item>
           <Command.Item value="new vault entry password login key secret add" onSelect={run(() => { vault.want("new"); ui.navigate("vault"); })}>
             <KeyRound /> New vault entry
           </Command.Item>
-          <Command.Item value="lock the vault now passwords" onSelect={run(() => void vault.lock().then(() => toast("The vault is locked"), (e: Error) => toast.error(e.message)))}>
+          <Command.Item value={LOCK_VAULT} onSelect={run(() => void vault.lock().then(() => toast("The vault is locked"), (e: Error) => toast.error(e.message)))}>
             <Lock /> Lock the vault
           </Command.Item>
           <Command.Item value="scratchpad scratch pad notepad drafts commands" onSelect={run(scratchPanel.open)}>
@@ -245,18 +298,18 @@ function MenuBody({ onClose }: { onClose: () => void }) {
           <Command.Item value="new idea inbox" onSelect={run(() => ui.openCapture("idea: "))}>
             <NotebookPen /> New idea
           </Command.Item>
+          {/^#\/notes\/[0-9a-f-]{20,}/i.test(location.hash) && (
+            <Command.Item value="move this note to folder home project area archive library inbox" onSelect={run(askToMoveNote)}>
+              <FolderInput /> Move this note to…
+            </Command.Item>
+          )}
           <Command.Item value="keyboard shortcuts help" onSelect={run(ui.openShortcuts)}>
             <Keyboard /> Keyboard shortcuts <span className="cmd-hint"><Kbd>?</Kbd></span>
           </Command.Item>
         </Command.Group>
 
         <Command.Group heading="Go to">
-          {ALL_NAV.map((n) => (
-            <Command.Item key={n.id} value={`go to ${n.label}`} onSelect={run(() => ui.navigate(n.id))}>
-              <n.icon /> {n.label}
-              <span className="cmd-hint">{n.phase ? n.phase : n.shortcut ? <Keys combo={n.shortcut} /> : null}</span>
-            </Command.Item>
-          ))}
+          {ALL_NAV.filter((n) => !named.includes(n)).map(goTo)}
         </Command.Group>
 
         <Command.Group heading="Layout">
@@ -285,6 +338,18 @@ function MenuBody({ onClose }: { onClose: () => void }) {
               <PanelRight /> {label}
             </Command.Item>
           ))}
+          <Command.Item value="edit layout widgets arrange resize move customise customize grid tabs" onSelect={run(beginLayoutEdit)}>
+            <LayoutDashboard /> Edit layout…
+          </Command.Item>
+          {allLayouts(layoutStore.doc).map((l) => (
+            <Command.Item key={l.id} value={`layout switch use ${l.name} ${l.id === layoutStore.activeId ? "current active" : ""}`} onSelect={run(() => activate(l.id))}>
+              <LayoutDashboard /> Layout: {l.name}
+              {l.id === layoutStore.activeId && <span className="cmd-hint">in use</span>}
+            </Command.Item>
+          ))}
+          <Command.Item value="layouts settings manage duplicate rename export import screen size" onSelect={run(() => ui.navigate("settings", "layouts"))}>
+            <LayoutDashboard /> Layouts settings…
+          </Command.Item>
           <Command.Item value="settings sidebar layout navigation items reorder" onSelect={run(() => ui.navigate("settings", "sidebar"))}>
             <PanelLeft /> Sidebar settings…
           </Command.Item>

@@ -53,10 +53,10 @@ press `c` and type `Prep review #demo !1 ~45m @tomorrow`, press `Ctrl/⌘ K`, op
   category in): General (open at launch, export / import your preferences),
   Appearance (theme, palettes, seasonal themes, accent incl. a custom colour,
   zoom, display size, base font size, font, corner roundness, motion,
-  translucency), Sidebar & Layout, Week view, Work & Calendar, Notifications,
+  translucency), Sidebar & Panels, Week view, Work & Calendar, Notifications,
   Gadgets, AI, Privacy & Lock, Backup & Data, Keyboard and About. Each
   device-local category has "Reset this section to defaults" with an Undo.
-- **Sidebar behaviour** (Settings → Sidebar & Layout; this device only): *Always
+- **Sidebar behaviour** (Settings → Sidebar & Panels; this device only): *Always
   shown* (default), *Show on hover* (the page takes the full width; move the pointer
   to the left edge, or Tab into it, to slide the sidebar in; Esc hides it, `[` pins
   it; touch screens get a button) or *Icons only* (a 56 px rail with tooltips and
@@ -125,11 +125,15 @@ press `c` and type `Prep review #demo !1 ~45m @tomorrow`, press `Ctrl/⌘ K`, op
   and a local graph. Renaming a note updates every `[[link]]` to it (as new,
   undoable versions). **Graph** shows all notes and links. **Templates**: set a
   note's kind to Template and use `{{date}}`, `{{weekday}}`, `{{title}}`.
-  **Markdown vault:** export every note as an Obsidian-compatible zip (one
-  `.md` per note, front matter, `[[links]]` intact), or import a vault / `.md`
+  **Organised notes:** every note has one home (Inbox, a project, an area with
+  sub-folders, Library, Archive; the names are yours to change). Drag notes,
+  select several, or use *Move to…*; saved views show a week, a person, or notes
+  not opened for 6 months.
+  **Markdown vault:** export every note as an Obsidian-compatible zip (a folder
+  per home, one `.md` per note, front matter, `[[links]]` intact), or import a vault / `.md`
   files — identical notes are skipped. **Boards in notes:** `[[board:Name]]`
   shows a live preview of that board under the note. **Tags:** add tags under
-  a note's title (`parent/child` nests them); the tag list above the notes
+  a note's title (`parent/child` nests them); the tag list beside the notes
   shows every tag with its count (a parent counts its nested tags) — click to
   filter. **Star** a note to keep it at the top of the list (and under
   Starred). **Side by side:** Ctrl/Cmd+click (or Shift+click) a note in the

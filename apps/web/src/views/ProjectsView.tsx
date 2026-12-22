@@ -3,6 +3,7 @@ import { motion } from "framer-motion";
 import { Archive, ArchiveRestore, FolderKanban, Plus, Trash2 } from "lucide-react";
 import { forwardRef, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { offerToArchiveNotes } from "../components/notes/moves";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { EmojiPicker } from "../components/EmojiPicker";
 import { EmptyState } from "../components/primitives";
@@ -191,6 +192,7 @@ const ProjectDetail = forwardRef<HTMLElement, { project: Project; areas: string[
     const saved = await save({ status: archived ? "active" : "archived" }, archived ? "Project restored" : "Project archived");
     // an archived project leaves the list: close its panel so a later click on its card opens it, not closes it
     if (saved && !archived && hidesArchived) onGone();
+    if (saved && !archived) void offerToArchiveNotes(project); // only an offer: its notes stay where they are
   };
 
   return (
@@ -264,12 +266,12 @@ const ProjectDetail = forwardRef<HTMLElement, { project: Project; areas: string[
             .then(() => {
               refresh();
               onGone();
-              toast.success(`Project “${project.name}” deleted`, { description: "Its tasks and notes are kept, just without a project." });
+              toast.success(`Project “${project.name}” deleted`, { description: "Its tasks are kept without a project; its notes are in the Inbox of Notes." });
             })
             .catch((e: Error) => toast.error(e.message))
         }
       >
-        The project goes away; its {total} {total === 1 ? "task" : "tasks"} and any notes stay, without a project. Archive it instead to hide it but keep it.
+        The project goes away; its {total} {total === 1 ? "task" : "tasks"} stay, without a project, and its notes go to the Inbox of Notes. Archive it instead to hide it but keep it.
       </ConfirmDialog>
     </motion.section>
   );

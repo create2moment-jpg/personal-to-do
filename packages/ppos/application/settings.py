@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 
 from ppos.application.ports import UnitOfWorkFactory
 from ppos.domain.settings import DEFAULT_TIMEZONE, WorkspaceSettings
+from ppos.shared.errors import ConflictError
 
 # Marker kept next to the settings once a time zone was chosen or detected.
 _TZ_MARKER = "timezone_confirmed"
@@ -18,31 +19,62 @@ class SettingsService:
         self._uow = uow_factory
         self._cache: WorkspaceSettings | None = None
         self._confirmed = False
+        self._changes = 0
 
     def get(self) -> WorkspaceSettings:
-        if self._cache is None:
-            with self._uow.read() as uow:
-                stored = uow.settings.all()
-            self._confirmed = bool(stored.pop(_TZ_MARKER, False))
-            self._cache = WorkspaceSettings().merged(stored) if stored else WorkspaceSettings()
-        return self._cache
+        cached = self._cache
+        if cached is not None:
+            return cached
+        seen = self._changes
+        with self._uow.read() as uow:
+            stored = uow.settings.all()
+        confirmed = bool(stored.pop(_TZ_MARKER, False))
+        fresh = WorkspaceSettings().merged(stored) if stored else WorkspaceSettings()
+        if self._changes == seen:  # else a save finished meanwhile and is newer than what was read
+            self._confirmed = confirmed
+            self._cache = fresh
+        return fresh
 
     def reload(self) -> None:
         """Forget the cached settings (after the data was replaced by a restore)."""
+        self._changes += 1  # a read that began before the restore must not fill the cache
         self._cache = None
         self.get()
 
-    def update(self, changes: Mapping[str, Any]) -> WorkspaceSettings:
-        updated = self.get().merged(dict(changes))  # validates
+    def update(
+        self, changes: Mapping[str, Any], expected_layouts_rev: str | None = None
+    ) -> WorkspaceSettings:
+        """Change some settings. ``expected_layouts_rev`` is the ``layouts_rev`` the caller's copy
+        is based on: if the stored layouts are another version by now, nothing is changed."""
         with self._uow() as uow:
+            # what is stored now, read under the write lock: a change made meanwhile is kept
+            stored = uow.settings.all()
+            self._confirmed = bool(stored.pop(_TZ_MARKER, False))
+            current = WorkspaceSettings().merged(stored)
+            if expected_layouts_rev is not None and expected_layouts_rev != current.layouts_rev:
+                # the copy kept here may be the old one (another process saved): read it again,
+                # or the caller would be given the same outdated revision for ever
+                self._changes += 1
+                self._cache = None
+                raise ConflictError("The layouts were changed somewhere else in the meantime.")
+            updated = current.merged(dict(changes))  # validates
             uow.settings.set_many(updated.to_dict())
             if "timezone" in changes:
                 uow.settings.set_many({_TZ_MARKER: True})
-            uow.audit.record("settings", "workspace", "update", details=dict(changes))
-            uow.commit()
-        self._cache = updated
-        if "timezone" in changes:
-            self._confirmed = True
+            # the layouts document is large and not a decision worth auditing in full
+            logged = {k: ("(layouts)" if k == "layouts" else v) for k, v in changes.items()}
+            uow.audit.record("settings", "workspace", "update", details=logged)
+            # set while the write lock is held, so the last writer in the database is also the last
+            # one here; if the commit fails the cache is read again
+            self._changes += 1
+            self._cache = updated
+            try:
+                uow.commit()
+            except BaseException:
+                self._cache = None
+                raise
+            if "timezone" in changes:
+                self._confirmed = True
         return updated
 
     def timezone_confirmed(self) -> bool:

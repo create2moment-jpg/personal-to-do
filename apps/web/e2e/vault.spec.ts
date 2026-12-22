@@ -15,7 +15,7 @@ test("notes: import an Obsidian vault and export all notes as Markdown", async (
   await expect(review).toContainText("Vault import hub");
   await review.getByRole("button", { name: "Import" }).click();
   await expect(page.locator("[data-sonner-toast]", { hasText: "Imported 2 new" })).toBeVisible();
-  await page.locator(".note-item", { hasText: "Vault import leaf" }).click();
+  await page.locator(".note-item", { has: page.locator(".n-title", { hasText: "Vault import leaf" }) }).click();
   await expect(page.getByRole("region", { name: "Linked notes" })).toContainText("Vault import hub");
 
   await page.getByRole("button", { name: "Markdown vault" }).click();
