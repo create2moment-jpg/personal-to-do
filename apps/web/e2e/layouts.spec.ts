@@ -908,3 +908,18 @@ test("command menu: several quick Enters act once, and text typed after an early
   await page.waitForTimeout(500);
   await expect(page).toHaveURL(/#\/today/);
 });
+
+// Addresses changed faster than a page fades in or out: the last one is what is shown.
+test("the last address wins, however fast it changed", async ({ page }) => {
+  await today(page);
+  for (const wait of [0, 40, 100, 160]) {
+    await page.evaluate(async (ms) => {
+      location.hash = "#/week";
+      await new Promise((r) => setTimeout(r, ms));
+      location.hash = "#/today";
+    }, wait);
+    await page.waitForTimeout(600); // longer than any transition
+    await expect(page).toHaveURL(/#\/today/);
+    await expect(page.locator(".lw-grid"), `back after ${wait} ms`).toBeVisible();
+  }
+});

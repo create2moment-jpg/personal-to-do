@@ -18,7 +18,8 @@ export interface AddDefaults {
  * +project …): the text goes through the capture parser, and the row's own day or project only
  * fills what the text left out.
  */
-export async function quickAdd(text: string, defaults: AddDefaults = {}): Promise<Task | null> {
+/** null: nothing was saved. "elsewhere": saved, but not as a task (a meeting, a note). */
+export async function quickAdd(text: string, defaults: AddDefaults = {}): Promise<Task | "elsewhere" | null> {
   try {
     const r = await api.capture(text);
     r.warnings.forEach((w) => toast.warning(w));
@@ -28,7 +29,7 @@ export async function quickAdd(text: string, defaults: AddDefaults = {}): Promis
       invalidateTime();
       void queryClient.invalidateQueries({ queryKey: ["notes"] });
       toast.success(r.meeting || r.series ? "Meeting added" : "Saved", { description: "That wasn't a task, so it went where quick capture would put it." });
-      return null;
+      return "elsewhere";
     }
     if (defaults.scheduled_date && !task.scheduled_date) task = await api.moveTask(task.id, { scheduled_date: defaults.scheduled_date });
     if (defaults.project_id && !task.project_id) task = await api.updateTask(task.id, { project_id: defaults.project_id });
