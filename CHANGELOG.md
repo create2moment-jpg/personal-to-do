@@ -6,6 +6,11 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Fixed: a dialog opened again right after closing
+
+- Opened again in the moment its fade-out ended, the command menu, or any dialog or side panel, stayed invisible although
+  the app thought it was open. Each opening is now a new panel, and the command menu starts empty.
+
 ### Changed: fast with years of data (B-081)
 
 - With 20,000 tasks and 5,000 notes the links panel of a note opens in about 15 ms instead of 450 ms (120 ms instead of
