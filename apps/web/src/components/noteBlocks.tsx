@@ -43,6 +43,8 @@ import { Markdown } from "tiptap-markdown";
 import { api } from "../lib/api";
 import { calloutLabel } from "./editor/calloutLabel";
 import { Highlights } from "./editor/highlight";
+import { align, ALIGN_TOOLS, clearFormats, NOTE_TOOLS, run, setValue, VALUE_TOOLS, type ValueTool } from "./editor/textFormats";
+import { withoutFormats } from "../lib/noteFormats";
 import { isPlainEdit } from "./editor/plainEdit";
 import { Diagrams } from "./noteDiagram";
 import { MATH_LANG } from "./mathScan";
@@ -143,6 +145,8 @@ export interface SlashCommand {
   keywords: string;
   icon: LucideIcon;
   run: (editor: Editor) => void;
+  /** Shown only when something was typed after the slash: the list stays short. */
+  onDemand?: boolean;
 }
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -233,12 +237,19 @@ export const SLASH_COMMANDS: SlashCommand[] = [
       e.chain().focus().insertContent(`${pad(d.getHours())}:${pad(d.getMinutes())}`).run();
     },
   },
+  // for the paragraph the cursor is in, or for what is typed next
+  ...ALIGN_TOOLS.map((a): SlashCommand => ({ id: `align-${a}`, label: NOTE_TOOLS[a].label, hint: "this paragraph", keywords: "align text center centre left right justify", icon: NOTE_TOOLS[a].icon, run: (e) => void run(e, (s) => align(s, a)), onDemand: a === "left" || a === "justify" })),
+  ...(["underline", "strike"] as const).map((m): SlashCommand => ({ id: m, label: NOTE_TOOLS[m].label, hint: "what you type next", keywords: "format text", icon: NOTE_TOOLS[m].icon, run: (e) => e.chain().focus().setMark(m).run(), onDemand: true })),
+  ...(Object.keys(VALUE_TOOLS) as ValueTool[]).flatMap((t) =>
+    VALUE_TOOLS[t].options.map((o): SlashCommand => ({ id: `${t}-${o.id}`, label: `${NOTE_TOOLS[t].label}: ${o.label}`, hint: "what you type next", keywords: `format text font size color colour ${o.label.toLowerCase()}`, icon: NOTE_TOOLS[t].icon, run: (e) => setValue(e, t, o.id), onDemand: true })),
+  ),
+  { id: "clear", label: NOTE_TOOLS.clear.label, hint: "this paragraph as plain text", keywords: "clear remove plain format text", icon: NOTE_TOOLS.clear.icon, run: (e) => void run(e, clearFormats), onDemand: true },
 ];
 
 /** Commands matching what was typed after "/" (label first, then keywords). */
 export function filterSlash(query: string): SlashCommand[] {
   const q = query.trim().toLowerCase();
-  if (!q) return SLASH_COMMANDS;
+  if (!q) return SLASH_COMMANDS.filter((c) => !c.onDemand);
   const starts = SLASH_COMMANDS.filter((c) => c.label.toLowerCase().startsWith(q));
   const rest = SLASH_COMMANDS.filter((c) => !starts.includes(c) && (c.label.toLowerCase().includes(q) || c.keywords.split(" ").some((k) => k.startsWith(q))));
   return [...starts, ...rest];
@@ -288,7 +299,7 @@ export function findEmbeds(body: string): EmbedRef[] {
 export function section(body: string, heading: string): string | null {
   const lines = body.split("\n");
   const want = heading.trim().toLowerCase();
-  const start = lines.findIndex((l) => /^#{1,6}\s/.test(l) && l.replace(/^#{1,6}\s+/, "").replace(/\\(.)/g, "$1").trim().toLowerCase() === want);
+  const start = lines.findIndex((l) => /^#{1,6}\s/.test(l) && withoutFormats(l).replace(/^#{1,6}\s+/, "").replace(/\\(.)/g, "$1").trim().toLowerCase() === want);
   if (start < 0) return null;
   const level = /^(#+)/.exec(lines[start]!)![1]!.length;
   let end = lines.length;
@@ -329,7 +340,7 @@ function NoteEmbed({ embed, titles, onOpen }: { embed: EmbedRef; titles: { id: s
     );
   else {
     const md = embed.heading ? section(note.body, embed.heading) : note.body;
-    content = md === null ? <div className="faint">No heading “{embed.heading}” in that note.</div> : md.trim() ? <ReadOnlyMarkdown markdown={md} /> : <div className="faint">Empty note</div>;
+    content = md === null ? <div className="faint">No heading “{embed.heading}” in that note.</div> : md.trim() ? <ReadOnlyMarkdown markdown={withoutFormats(md)} /> : <div className="faint">Empty note</div>;
   }
   return (
     <figure className="note-embed" aria-label={`Embedded note ${label}`}>

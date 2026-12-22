@@ -11,6 +11,7 @@ import re
 from collections import Counter
 from dataclasses import dataclass
 
+from ppos.domain.text_format import words_only
 from ppos.domain.wikilinks import code_ranges, headings_at
 from ppos.shared.errors import ValidationError
 
@@ -130,7 +131,7 @@ def insert(body: str, piece: str, under: int | None = None) -> str:
 def words(text: str) -> Counter[str]:
     """The words of a Markdown text, each as often as it is there. The numbers of a numbered list
     are not words: they count again where the list goes."""
-    return Counter(_WORD.findall(html.unescape(_NUMBER.sub(r"\1", text)).casefold()))
+    return Counter(_WORD.findall(html.unescape(_NUMBER.sub(r"\1", words_only(text))).casefold()))
 
 
 def lost_words(before: str, *after: str, added: str = "") -> list[str]:

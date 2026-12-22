@@ -12,6 +12,7 @@ from ppos.application.notes import NoteService
 from ppos.application.ports import NoteQuery, NoteText, TaskText, UnitOfWork, UnitOfWorkFactory
 from ppos.domain.meetings import Attendance, Meeting, MeetingSeries, Person
 from ppos.domain.notes import Note, NoteKind
+from ppos.domain.text_format import words_only
 from ppos.domain.wikilinks import parse_links, snippet, title_key
 from ppos.shared.clock import Clock
 from ppos.shared.errors import ConflictError, NotFoundError, ValidationError
@@ -259,14 +260,15 @@ class PeopleService:
         out = []
         for n in sorted(notes, key=lambda x: x.updated_at, reverse=True):
             linked = any(lk.key == key for lk in parse_links(n.body))
-            m = pattern.search(n.body)
+            body = words_only(n.body)
+            m = pattern.search(body)
             if linked or m or title_key(n.title) == key:
                 out.append(
                     {
                         "id": n.id,
                         "title": n.title,
                         "linked": linked,
-                        "snippet": snippet(n.body, m.start(), m.end()) if m else "",
+                        "snippet": snippet(body, m.start(), m.end()) if m else "",
                         "updated_at": n.updated_at,
                     }
                 )

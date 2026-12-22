@@ -1,3 +1,4 @@
+import { withoutFormats } from "./noteFormats";
 import type { DragEndEvent } from "@dnd-kit/core";
 import type { DragEvent } from "react";
 import { toast } from "sonner";
@@ -93,7 +94,7 @@ export async function dropNoteOnBook(noteId: string): Promise<string | null> {
     }
     let books = await api.books();
     if (books.length === 0) books = [await api.createBook({ title: "My prompts", emoji: "📘" })];
-    const page = await api.createNode({ book_id: books[0]!.id, kind: "page", title: note.title, body: note.body });
+    const page = await api.createNode({ book_id: books[0]!.id, kind: "page", title: note.title, body: withoutFormats(note.body) });
     void queryClient.invalidateQueries({ queryKey: ["book-tree"] });
     toast.success("Added to your Prompt Book", { description: note.title });
     return page.id;

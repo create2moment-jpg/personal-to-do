@@ -24,6 +24,7 @@ from ppos.domain.boards import (
     image_ext,
 )
 from ppos.domain.locks import SEALED_PREFIX
+from ppos.domain.text_format import words_only
 from ppos.shared.clock import Clock, new_id
 from ppos.shared.errors import ConflictError, LockedError, NotFoundError, ValidationError
 
@@ -471,7 +472,7 @@ class BoardService:
                         {
                             "title": n.title,
                             "kind": n.kind.value,
-                            "excerpt": n.body[:160],
+                            "excerpt": words_only(n.body)[:160],
                             "locked": n.locked,
                         }
                         if n

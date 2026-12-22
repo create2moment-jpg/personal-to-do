@@ -3,6 +3,7 @@ import { type Editor, useEditor } from "@tiptap/react";
 import { Selection } from "@tiptap/pm/state";
 import { NoteAssist } from "../components/NoteAssist";
 import { NoteBody } from "../components/editor/NoteBody";
+import { FormatBar } from "../components/editor/FormatBar";
 import { moveTextTo } from "../components/editor/moveTextTo";
 import { noteTools } from "../components/editor/noteTools";
 import { askHeading, revealHeading } from "../components/editor/reveal";
@@ -17,6 +18,7 @@ import { toSvg } from "../lib/board";
 import { RAW_CHANGE_EVENT, type RawChangeDetail } from "../components/noteRawMarkdown";
 import { guardMarkdown } from "../lib/noteGuard";
 import { detectLayout, editorText, joinFrontMatter, type Layout, noteExtensions, splitFrontMatter, withLayout } from "../lib/noteMarkdown";
+import { withoutFormats } from "../lib/noteFormats";
 import { isHeld, onHold } from "../lib/noteHold";
 import { adopt, type Changes, claimOutboxes, describeSaveError, followServer, hookUnload, NoteSaver, peekOutboxes, saverFor, type SaveState, setSecretNote, writeOutbox } from "../lib/noteSaver";
 import { planRecovery } from "../lib/noteRecover";
@@ -30,29 +32,20 @@ import { NotesBrowser, useOpened } from "../components/notes/NotesBrowser";
 import { useOpenByTitle } from "../components/notes/useOpenByTitle";
 import { NoteTrashButton } from "../components/noteTrash";
 import "../styles/notes-fixes.css";
+import "../styles/note-formats.css";
 import { motion } from "framer-motion";
 import {
-  Bold,
-  Code,
-  Heading1,
-  Heading2,
   History,
   Lock,
   LockOpen,
-  Italic,
-  List,
-  ListChecks,
-  ListOrdered,
   NotebookPen,
   Plus,
-  Quote,
   Star,
   Trash2,
   X,
   LayoutDashboard,
   FolderSync,
   Network,
-  type LucideIcon,
 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
@@ -892,7 +885,6 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
           {note.note_date && <span>· {note.note_date}</span>}
         </div>
         <fieldset className="hold" disabled={held}>
-          {editor && <FormatBar editor={editor} />}
           {editor && <NoteAssist editor={editor} enabled={!!aiStatus?.enabled} saveVersion={saveVersion} />}
         </fieldset>
         <span className="editor-actions">
@@ -965,6 +957,9 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
             <Trash2 />
           </button>
         </span>
+        <fieldset className="hold" disabled={held}>
+          {editor && <FormatBar editor={editor} />}
+        </fieldset>
       </div>
       {state === "conflict" && (
         <div className="note-banner conflict" role="alert">
@@ -983,9 +978,10 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
           <button className="btn sm" disabled={resolving !== null} onClick={() => void saver.overwriteWithMine()}>
             Overwrite with mine
           </button>
+          {theirs !== null && editor && theirs.trim() !== bodyOf(editor).trim() && withoutFormats(theirs).trim() === withoutFormats(bodyOf(editor)).trim() && <p className="faint">The words are the same. Only their formatting is different.</p>}
           {theirs !== null && editor && (
             <pre className="version-diff note-compare" aria-label="What is stored now compared with your text">
-              {wordDiff(theirs, bodyOf(editor)).map((p, i) => (
+              {wordDiff(withoutFormats(theirs), withoutFormats(bodyOf(editor))).map((p, i) => (
                 <span key={i} className={p.kind === "add" ? "diff-add" : p.kind === "del" ? "diff-del" : undefined}>
                   {p.text}
                 </span>
@@ -1177,44 +1173,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
   );
 }
 
-function FormatBar({ editor }: { editor: Editor }) {
-  const [, force] = useState(0);
-  useEffect(() => {
-    const f = () => force((x) => x + 1);
-    editor.on("transaction", f);
-    editor.on("focus", f);
-    editor.on("blur", f);
-    return () => {
-      editor.off("transaction", f);
-      editor.off("focus", f);
-      editor.off("blur", f);
-    };
-  }, [editor]);
-  const b = (label: string, icon: LucideIcon, active: boolean, run: () => void) => {
-    const I = icon;
-    return (
-      <button key={label} className={cx(active && editor.isFocused && "on")} aria-label={label} aria-pressed={active && editor.isFocused} title={label} onMouseDown={(e) => e.preventDefault()} onClick={run}>
-        <I />
-      </button>
-    );
-  };
-  const c = () => editor.chain().focus();
-  return (
-    <div className={cx("format-bar", !editor.isFocused && "blurred")} role="toolbar" aria-label="Formatting">
-      {b("Heading 1", Heading1, editor.isActive("heading", { level: 1 }), () => c().toggleHeading({ level: 1 }).run())}
-      {b("Heading 2", Heading2, editor.isActive("heading", { level: 2 }), () => c().toggleHeading({ level: 2 }).run())}
-      {b("Bold", Bold, editor.isActive("bold"), () => c().toggleBold().run())}
-      {b("Italic", Italic, editor.isActive("italic"), () => c().toggleItalic().run())}
-      {b("Bulleted list", List, editor.isActive("bulletList"), () => c().toggleBulletList().run())}
-      {b("Numbered list", ListOrdered, editor.isActive("orderedList"), () => c().toggleOrderedList().run())}
-      {b("Checklist", ListChecks, editor.isActive("taskList"), () => c().toggleTaskList().run())}
-      {b("Quote", Quote, editor.isActive("blockquote"), () => c().toggleBlockquote().run())}
-      {b("Code block", Code, editor.isActive("codeBlock"), () => c().toggleCodeBlock().run())}
-    </div>
-  );
-}
-
-const unescapeMd = (t: string) => t.replace(/\\([\\`*_{}[\]()#+\-.!|<>~$])/g, "$1");
+const wordsOf = (t: string) => withoutFormats(t).replace(/\\([\\`*_{}[\]()#+\-.!|<>~$])/g, "$1");
 
 /** What History says about why a version was kept. */
 const REASONS: Record<string, string> = {
@@ -1310,16 +1269,17 @@ function HistorySheet({
                   </button>
                 )}
               </div>
+              {changes && !isLatest && current.body !== note.body && withoutFormats(current.body) === withoutFormats(note.body) && <p className="faint">The words are the same. Only their formatting changed.</p>}
               {changes && !isLatest ? (
                 <pre className="version-diff" aria-label="Changes between this version and the current note">
-                  {wordDiff(unescapeMd(current.body), unescapeMd(note.body)).map((p, i) => (
+                  {wordDiff(wordsOf(current.body), wordsOf(note.body)).map((p, i) => (
                     <span key={i} className={p.kind === "add" ? "diff-add" : p.kind === "del" ? "diff-del" : undefined}>
                       {p.text}
                     </span>
                   ))}
                 </pre>
               ) : (
-                <pre className="version-diff">{unescapeMd(current.body) || "(empty)"}</pre>
+                <pre className="version-diff">{wordsOf(current.body) || "(empty)"}</pre>
               )}
               {!isLatest && (
                 <button

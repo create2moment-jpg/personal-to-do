@@ -14,6 +14,7 @@ import StarterKit from "@tiptap/starter-kit";
 import { Markdown } from "tiptap-markdown";
 import { Callouts, EmbedSlots } from "../components/noteBlocks";
 import { setImgSrc } from "./bind";
+import { NoteFormats, writeInline } from "./noteFormats";
 import { Diagrams } from "../components/noteDiagram";
 import { Maths } from "../components/noteMath";
 import { inlineText, inMathAt, MATH_LANG } from "../components/mathScan";
@@ -138,6 +139,7 @@ type InlineRule = (state: InlineState, silent: boolean) => boolean;
 interface MdLike {
   inline: { ruler: { __rules__: { name: string; fn: InlineRule }[]; at: (name: string, fn: InlineRule) => void } };
   renderer: { rules: Record<string, unknown> };
+  use: (plugin: unknown, ...options: unknown[]) => unknown;
   disable: (rules: string[], ignoreInvalid?: boolean) => unknown;
   linkify: { set: (options: { fuzzyLink?: boolean; fuzzyEmail?: boolean; fuzzyIP?: boolean }) => unknown };
   core: { ruler: { push: (name: string, fn: (state: CoreState) => void) => void } };
@@ -207,7 +209,8 @@ interface SerializerState {
   out: string;
   write: (s?: string) => void;
   text: (s: string, escape?: boolean) => void;
-  renderInline: (n: PMNode) => void;
+  render: (n: PMNode, parent: PMNode, index: number) => void;
+  renderInline: (n: PMNode, fromBlockStart?: boolean) => void;
   ensureNewLine: () => void;
   closeBlock: (n: PMNode) => void;
   inTable?: boolean;
@@ -233,7 +236,7 @@ const serializeTable: Serialize = (state, node) => {
       const start = state.out.length;
       cell.forEach((block, _o, k) => {
         if (k) state.text("<br>", false);
-        if (block.inlineContent) state.renderInline(block);
+        if (block.inlineContent) writeInline(state, block.attrs.textAlign ? block.type.create(null, block.content) : block);
         else state.text(block.textContent.replace(/\s+/g, " "), true);
       });
       state.out = state.out.slice(0, start) + escapePipes(state.out.slice(start));
@@ -344,7 +347,12 @@ const serializeParagraph: Serialize = (state, node, parent, index) => {
   const next = parent.maybeChild(index + 1);
   if (!node.childCount && parent.type.name === "doc" && index === 0 && next && (next.type.name === "rawMarkdown" || next.type.name === "rawHtmlBlock")) return;
   if (node.childCount) state.write(); // the `> ` of a quote goes out before a bold or italic start is noted, or the `**` lands in front of it
-  state.renderInline(node);
+  writeInline(state, node);
+  state.closeBlock(node);
+};
+const serializeHeading: Serialize = (state, node) => {
+  state.write(`${"#".repeat(node.attrs.level as number)} `);
+  writeInline(state, node, false);
   state.closeBlock(node);
 };
 
@@ -368,6 +376,10 @@ export const NoteMarkdownRules = Extension.create({
             if (lite.has(md)) return;
             lite.add(md);
             md.disable(["reference"], true);
+            // the checklist plugin is added again at every parse: once is enough, or each parse is slower than the one before
+            const use = md.use.bind(md);
+            const has = new Set<unknown>();
+            md.use = (plugin, ...options) => (has.has(plugin) ? md : (has.add(plugin), use(plugin, ...options)));
             rememberBreak(md);
             // `config.py`, `README.md`, `setup.sh`, `main.rs` are file names that happen to be web domains: only an
             // address that says so (https://, www., mailto:, name@host) is a link, never a bare `word.tld`
@@ -416,6 +428,7 @@ export const NoteMarkdownRules = Extension.create({
     };
     patch("table", serializeTable);
     patch("paragraph", serializeParagraph);
+    patch("heading", serializeHeading);
     patch("hardBreak", serializeBreak);
     patch("codeBlock", serializeCode);
     patch("link", linkMark);
@@ -476,6 +489,7 @@ export function noteExtensions(opts: NoteExtensionOptions = {}): Extensions {
     ...(opts.placeholder ? [Placeholder.configure({ placeholder: opts.placeholder })] : []),
     TaskList,
     TaskItem.configure({ nested: true }),
+    ...NoteFormats,
     NoteLink.configure({ openOnClick: false, autolink: true }),
     NoteImage.configure({ inline: true, allowBase64: true }),
     SafeTypography,
