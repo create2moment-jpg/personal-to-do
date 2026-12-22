@@ -118,6 +118,8 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     app.state.container = workspace.container
     app.state.api_token = workspace.api_token
     app.state.maintenance = workspace.maintenance
+    if secrets_vault.switched_off(settings) is None:
+        workspace.container.vault_sync.start()  # does nothing until the owner set it up
     secrets_vault.install(app, settings)  # first, so it runs last: after the guard below
     app.add_middleware(
         CORSMiddleware,

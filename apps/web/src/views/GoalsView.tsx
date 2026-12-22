@@ -1,3 +1,4 @@
+import { SavingFields, useSaving } from "../components/saving";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { motion } from "framer-motion";
 import { CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CornerDownRight, FolderKanban, Pencil, Plus, Sprout, Target, Trash2, TrendingUp } from "lucide-react";
@@ -368,6 +369,7 @@ function GoalDialog({ state, year, all, onClose }: { state: { goal?: Goal; paren
   const [unit, setUnit] = useState(g?.metric_unit ?? "");
   const [start, setStart] = useState(String(g?.metric_start ?? 0));
   const [target, setTarget] = useState(g?.metric_target != null ? String(g.metric_target) : "");
+  const { saving, run } = useSaving();
   const rank = { year: 0, quarter: 1, month: 2 };
   const parents = all.filter((p) => rank[p.horizon] < rank[horizon] && p.id !== g?.id && p.status !== "dropped");
 
@@ -389,15 +391,13 @@ function GoalDialog({ state, year, all, onClose }: { state: { goal?: Goal; paren
       metric_start: mode === "metric" ? Number(start) || 0 : null,
       metric_target: mode === "metric" && target !== "" ? Number(target) : null,
     };
-    try {
+    await run(async () => {
       if (g) await api.updateGoal(g.id, body);
       else await api.createGoal(body);
       toast.success(g ? "Goal updated" : "Goal added 🎯", { description: title });
       invalidate(qc);
       onClose();
-    } catch (e) {
-      toast.error((e as Error).message);
-    }
+    });
   };
 
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -431,119 +431,121 @@ function GoalDialog({ state, year, all, onClose }: { state: { goal?: Goal; paren
             if (title.trim()) void save();
           }}
         >
-          <div className="lc-head">
-            <Target size={18} />
-            <h3>{g ? "Edit goal" : "New goal"}</h3>
-          </div>
-          <div className="lc-row goal-title-row">
-            <label className="lc-field" style={{ width: "5rem" }}>
-              <span>Emoji</span>
-              <input className="input" value={emoji} maxLength={4} placeholder="🎯" onChange={(e) => setEmoji(e.target.value)} />
+          <SavingFields saving={saving}>
+            <div className="lc-head">
+              <Target size={18} />
+              <h3>{g ? "Edit goal" : "New goal"}</h3>
+            </div>
+            <div className="lc-row goal-title-row">
+              <label className="lc-field" style={{ width: "5rem" }}>
+                <span>Emoji</span>
+                <input className="input" value={emoji} maxLength={4} placeholder="🎯" onChange={(e) => setEmoji(e.target.value)} />
+              </label>
+              <label className="lc-field" style={{ flex: 1 }}>
+                <span>Goal</span>
+                <input className="input" autoFocus value={title} placeholder="e.g. Lead the retrieval launch end to end" onChange={(e) => setTitle(e.target.value)} />
+              </label>
+            </div>
+            <div className="lc-row">
+              <div className="lc-field">
+                <span>Horizon</span>
+                <div className="segmented" role="group" aria-label="Horizon">
+                  {(["year", "quarter", "month"] as GoalHorizon[]).map((h) => (
+                    <button type="button" key={h} aria-pressed={horizon === h} onClick={() => pickHorizon(h)}>
+                      {HORIZON_LABEL[h]}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <label className="lc-field">
+                <span>Period</span>
+                <select className="select" value={period} onChange={(e) => setPeriod(e.target.value)} aria-label="Period">
+                  {periodOptions(horizon, year).map(([v, l]) => (
+                    <option key={v} value={v}>
+                      {l}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            {horizon !== "year" && (
+              <label className="lc-field">
+                <span>Part of</span>
+                <select className="select" value={parentId} onChange={(e) => setParentId(e.target.value)} aria-label="Parent goal">
+                  <option value="">— standalone —</option>
+                  {parents.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {HORIZON_LABEL[p.horizon]} {periodLabel(p.period)} · {p.title}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <label className="lc-field">
+              <span>Why it matters / what done looks like</span>
+              <textarea className="input" rows={2} value={description} onChange={(e) => setDescription(e.target.value)} />
             </label>
-            <label className="lc-field" style={{ flex: 1 }}>
-              <span>Goal</span>
-              <input className="input" autoFocus value={title} placeholder="e.g. Lead the retrieval launch end to end" onChange={(e) => setTitle(e.target.value)} />
-            </label>
-          </div>
-          <div className="lc-row">
             <div className="lc-field">
-              <span>Horizon</span>
-              <div className="segmented" role="group" aria-label="Horizon">
-                {(["year", "quarter", "month"] as GoalHorizon[]).map((h) => (
-                  <button type="button" key={h} aria-pressed={horizon === h} onClick={() => pickHorizon(h)}>
-                    {HORIZON_LABEL[h]}
+              <span>Measure progress by</span>
+              <div className="segmented" role="group" aria-label="Progress">
+                {(
+                  [
+                    ["auto", "Linked tasks"],
+                    ["metric", "A number"],
+                    ["manual", "My estimate"],
+                  ] as [GoalMode, string][]
+                ).map(([m, l]) => (
+                  <button type="button" key={m} aria-pressed={mode === m} onClick={() => setMode(m)}>
+                    {l}
                   </button>
                 ))}
               </div>
             </div>
-            <label className="lc-field">
-              <span>Period</span>
-              <select className="select" value={period} onChange={(e) => setPeriod(e.target.value)} aria-label="Period">
-                {periodOptions(horizon, year).map(([v, l]) => (
-                  <option key={v} value={v}>
-                    {l}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-          {horizon !== "year" && (
-            <label className="lc-field">
-              <span>Part of</span>
-              <select className="select" value={parentId} onChange={(e) => setParentId(e.target.value)} aria-label="Parent goal">
-                <option value="">— standalone —</option>
-                {parents.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {HORIZON_LABEL[p.horizon]} {periodLabel(p.period)} · {p.title}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-          <label className="lc-field">
-            <span>Why it matters / what done looks like</span>
-            <textarea className="input" rows={2} value={description} onChange={(e) => setDescription(e.target.value)} />
-          </label>
-          <div className="lc-field">
-            <span>Measure progress by</span>
-            <div className="segmented" role="group" aria-label="Progress">
-              {(
-                [
-                  ["auto", "Linked tasks"],
-                  ["metric", "A number"],
-                  ["manual", "My estimate"],
-                ] as [GoalMode, string][]
-              ).map(([m, l]) => (
-                <button type="button" key={m} aria-pressed={mode === m} onClick={() => setMode(m)}>
-                  {l}
+            {mode === "metric" && (
+              <div className="lc-row">
+                <label className="lc-field">
+                  <span>Start</span>
+                  <input className="input" type="number" step="any" value={start} onChange={(e) => setStart(e.target.value)} />
+                </label>
+                <label className="lc-field">
+                  <span>Target</span>
+                  <input className="input" type="number" step="any" value={target} placeholder="e.g. 4" onChange={(e) => setTarget(e.target.value)} aria-label="Target" />
+                </label>
+                <label className="lc-field">
+                  <span>Unit</span>
+                  <input className="input" value={unit} placeholder="e.g. talks, % recall" onChange={(e) => setUnit(e.target.value)} />
+                </label>
+              </div>
+            )}
+            <div className="lc-foot">
+              {g && (
+                <button
+                  type="button"
+                  className="btn ghost danger"
+                  style={{ marginRight: "auto" }}
+                  onClick={() => setConfirmDelete(true)}
+                >
+                  <Trash2 /> Delete
                 </button>
-              ))}
+              )}
+              {g && g.status === "active" && (
+                <button type="button" className="btn ghost" onClick={() => void api.updateGoal(g.id, { status: "paused" }).then(() => (invalidate(qc), onClose()))}>
+                  Pause
+                </button>
+              )}
+              {g && g.status === "active" && (
+                <button type="button" className="btn ghost" onClick={() => void api.updateGoal(g.id, { status: "dropped" }).then(() => (invalidate(qc), onClose()))}>
+                  Drop
+                </button>
+              )}
+              <button type="button" className="btn ghost" onClick={onClose}>
+                Cancel
+              </button>
+              <button type="submit" className="btn primary" disabled={!title.trim()}>
+                {saving ? "Saving…" : g ? "Save" : "Add goal"}
+              </button>
             </div>
-          </div>
-          {mode === "metric" && (
-            <div className="lc-row">
-              <label className="lc-field">
-                <span>Start</span>
-                <input className="input" type="number" step="any" value={start} onChange={(e) => setStart(e.target.value)} />
-              </label>
-              <label className="lc-field">
-                <span>Target</span>
-                <input className="input" type="number" step="any" value={target} placeholder="e.g. 4" onChange={(e) => setTarget(e.target.value)} aria-label="Target" />
-              </label>
-              <label className="lc-field">
-                <span>Unit</span>
-                <input className="input" value={unit} placeholder="e.g. talks, % recall" onChange={(e) => setUnit(e.target.value)} />
-              </label>
-            </div>
-          )}
-          <div className="lc-foot">
-            {g && (
-              <button
-                type="button"
-                className="btn ghost danger"
-                style={{ marginRight: "auto" }}
-                onClick={() => setConfirmDelete(true)}
-              >
-                <Trash2 /> Delete
-              </button>
-            )}
-            {g && g.status === "active" && (
-              <button type="button" className="btn ghost" onClick={() => void api.updateGoal(g.id, { status: "paused" }).then(() => (invalidate(qc), onClose()))}>
-                Pause
-              </button>
-            )}
-            {g && g.status === "active" && (
-              <button type="button" className="btn ghost" onClick={() => void api.updateGoal(g.id, { status: "dropped" }).then(() => (invalidate(qc), onClose()))}>
-                Drop
-              </button>
-            )}
-            <button type="button" className="btn ghost" onClick={onClose}>
-              Cancel
-            </button>
-            <button type="submit" className="btn primary" disabled={!title.trim()}>
-              {g ? "Save" : "Add goal"}
-            </button>
-          </div>
+          </SavingFields>
         </form>
       )}
     </Dialog>

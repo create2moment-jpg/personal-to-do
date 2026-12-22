@@ -1,3 +1,4 @@
+import { saveInTurn, useGiveBack } from "../lib/saveInTurn";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "framer-motion";
 import { AlarmClock, AlertTriangle, CalendarClock, CalendarPlus, CheckCircle2, Repeat, Clock, Flag, FolderKanban, Hash, Lightbulb, Loader2, NotebookPen, Phone, Sparkles, SquareCheck, UserRound } from "lucide-react";
@@ -40,7 +41,6 @@ function CaptureBody({ initial, onClose, onDraft, asking, onKeep }: { initial?: 
   const [text, setText] = useState(initial ?? "");
   // The syntax help starts open on a desktop and folded on a phone, where it would fill the dialog.
   const [syntaxOpen, setSyntaxOpen] = useState(() => !window.matchMedia?.("(max-width: 480px)")?.matches);
-  const submitting = useRef(false); // a second Enter while the first is still saving must not create a duplicate
   useEffect(() => {
     onDraft(text);
   }, [text]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -88,41 +88,48 @@ function CaptureBody({ initial, onClose, onDraft, asking, onKeep }: { initial?: 
     return () => clearTimeout(t);
   }, [text]);
 
-  const submit = async (keepOpen: boolean) => {
-    if (!text.trim() || submitting.current) return;
-    submitting.current = true;
-    try {
-      const r = await api.capture(text, before ?? undefined); // your own words are kept with what is created
-      const label = r.series
-        ? `Recurring meeting added · ${r.series.title} · ${r.series.cadence}`
-        : r.meeting && r.kind === "meeting"
-          ? `Meeting added · ${r.meeting.title} · ${relativeDay(isoDay(new Date(r.meeting.start_at)))} ${clockTime(r.meeting.start_at)} · ${formatMinutes(r.meeting.duration_minutes)}`
-          : r.meeting
-        ? `Call logged · ${r.meeting.people.join(", ") || r.meeting.title} · ${formatMinutes(r.meeting.duration_minutes)}`
-        : r.task
-          ? `${r.task.title} → ${r.task.scheduled_date ? relativeDay(r.task.scheduled_date) : "Backlog"}`
-          : `${r.kind === "idea" ? "Idea" : "Note"} saved`;
-      if (r.meeting || r.series) invalidateTime(qc);
-      // say which task a warning is about, and start it with a capital
-      r.warnings.forEach((w) => {
-        const sentence = w.charAt(0).toUpperCase() + w.slice(1);
-        toast.warning(r.task ? `“${r.task.title}”: ${sentence}` : sentence);
-      });
-      invalidateTasks(qc);
-      void qc.invalidateQueries({ queryKey: ["notes"] });
-      setText("");
-      setBefore(null);
-      setAiWarning(null);
-      if (keepOpen) setLog((l) => [{ id: Date.now(), text: label }, ...l].slice(0, 4));
-      else {
-        toast.success(r.task ? "Task captured" : r.series || r.kind === "meeting" ? "Meeting added 📅" : "Captured", { description: label });
-        onClose();
-      }
-    } catch (e) {
-      toast.error(errorText(e));
-    } finally {
-      submitting.current = false;
-    }
+  const giveBack = useGiveBack(text, setText);
+  const boxNow = useRef(text);
+  boxNow.current = text;
+  const submit = (keepOpen: boolean) => {
+    if (!text.trim()) return;
+    const typed = text;
+    const own = before; // your own words, when your local AI rewrote the line
+    // the box clears at once, so the next line can be typed and entered while this one is still being saved
+    setText("");
+    setBefore(null);
+    setAiWarning(null);
+    const putBack = giveBack(typed);
+    void saveInTurn({
+      lane: "capture",
+      text: typed,
+      putBack: () => putBack() && (setBefore(own), true),
+      save: async () => {
+        const r = await api.capture(typed, own ?? undefined); // your own words are kept with what is created
+        const label = r.series
+          ? `Recurring meeting added · ${r.series.title} · ${r.series.cadence}`
+          : r.meeting && r.kind === "meeting"
+            ? `Meeting added · ${r.meeting.title} · ${relativeDay(isoDay(new Date(r.meeting.start_at)))} ${clockTime(r.meeting.start_at)} · ${formatMinutes(r.meeting.duration_minutes)}`
+            : r.meeting
+          ? `Call logged · ${r.meeting.people.join(", ") || r.meeting.title} · ${formatMinutes(r.meeting.duration_minutes)}`
+          : r.task
+            ? `${r.task.title} → ${r.task.scheduled_date ? relativeDay(r.task.scheduled_date) : "Backlog"}`
+            : `${r.kind === "idea" ? "Idea" : "Note"} saved`;
+        if (r.meeting || r.series) invalidateTime(qc);
+        // say which task a warning is about, and start it with a capital
+        r.warnings.forEach((w) => {
+          const sentence = w.charAt(0).toUpperCase() + w.slice(1);
+          toast.warning(r.task ? `“${r.task.title}”: ${sentence}` : sentence);
+        });
+        invalidateTasks(qc);
+        void qc.invalidateQueries({ queryKey: ["notes"] });
+        if (keepOpen) setLog((l) => [{ id: Date.now() + Math.random(), text: label }, ...l].slice(0, 4));
+        else {
+          toast.success(r.task ? "Task captured" : r.series || r.kind === "meeting" ? "Meeting added 📅" : "Captured", { description: label });
+          if (!boxNow.current) onClose(); // something new is being typed: the box stays
+        }
+      },
+    });
   };
 
   const kindIcon = preview?.kind === "idea" ? Lightbulb : preview?.kind === "note" ? NotebookPen : preview?.kind === "call" ? Phone : preview?.kind === "meeting" ? CalendarPlus : SquareCheck;
@@ -150,7 +157,7 @@ function CaptureBody({ initial, onClose, onDraft, asking, onKeep }: { initial?: 
             }
             if (e.key === "Enter") {
               e.preventDefault();
-              void submit(e.metaKey || e.ctrlKey || e.shiftKey);
+              submit(e.metaKey || e.ctrlKey || e.shiftKey);
             }
           }}
         />
@@ -160,7 +167,7 @@ function CaptureBody({ initial, onClose, onDraft, asking, onKeep }: { initial?: 
           </button>
         )}
         <span className="capture-kbd"><Kbd>↵</Kbd></span>
-        <button className="btn sm primary capture-save" onClick={() => void submit(false)} disabled={!text.trim()} aria-label="Save capture">
+        <button className="btn sm primary capture-save" onClick={() => submit(false)} disabled={!text.trim()} aria-label="Save capture">
           Save
         </button>
       </div>

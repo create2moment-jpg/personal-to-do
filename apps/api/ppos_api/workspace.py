@@ -39,6 +39,7 @@ def open_workspace(settings: Settings, clock: Clock | None = None) -> Workspace:
     container = build_container(settings, clock)
     maintenance = Maintenance(settings.local_data_dir)
     container.secrets_vault.from_the_timer = maintenance.write_later
+    container.vault_sync.hold = maintenance.reading
     return Workspace(
         container=container,
         maintenance=maintenance,

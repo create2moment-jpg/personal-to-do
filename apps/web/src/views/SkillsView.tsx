@@ -1,3 +1,4 @@
+import { saveInTurn, useGiveBack } from "../lib/saveInTurn";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDownRight, ArrowUpRight, Brain, Check, ChevronDown, Info, Link2, Plus, Quote, Search, Sparkles, Sprout, Trash2, X } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -292,6 +293,7 @@ function SkillLine({ row, levels, categories, onLink }: { row: SkillRow; levels:
 function AddSkill({ matrix, onDone }: { matrix?: SkillMatrix; onDone: () => void }) {
   const qc = useQueryClient();
   const [name, setName] = useState("");
+  const giveBack = useGiveBack(name, setName);
   const [category, setCategory] = useState(matrix?.categories[0]?.category ?? "Engineering");
   const [level, setLevel] = useState("");
   const [target, setTarget] = useState("");
@@ -299,17 +301,22 @@ function AddSkill({ matrix, onDone }: { matrix?: SkillMatrix; onDone: () => void
   return (
     <form
       className="card add-expectation"
-      onSubmit={async (e) => {
+      onSubmit={(e) => {
         e.preventDefault();
         if (!name.trim()) return;
-        try {
-          await api.createSkill({ name, category, level: level ? Number(level) : null, target_level: target ? Number(target) : null });
-          refresh(qc);
-          setName("");
-          toast.success("Skill added", { description: name });
-        } catch (err) {
-          toast.error((err as Error).message);
-        }
+        const typed = name;
+        const skill = { name, category, level: level ? Number(level) : null, target_level: target ? Number(target) : null };
+        setName(""); // at once, so the next one can be typed and entered while this one is saved
+        void saveInTurn({
+          lane: "skill",
+          text: typed,
+          putBack: giveBack(typed),
+          save: async () => {
+            await api.createSkill(skill);
+            refresh(qc);
+            toast.success("Skill added", { description: typed });
+          },
+        });
       }}
     >
       <input className="input" autoFocus placeholder="Skill, e.g. System design" value={name} onChange={(e) => setName(e.target.value)} aria-label="Skill name" style={{ flex: 1, minWidth: "12rem" }} />

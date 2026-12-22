@@ -10,8 +10,9 @@ import { failed } from "./VaultEntry";
 import { ChoosePassphrase, fileSize, PassphraseForm, PassphraseNow, versionDate } from "./VaultGate";
 import { useSecond } from "./VaultClip";
 import { VaultSync } from "./VaultSync";
+import { OwnPassphrase } from "./SyncHelp";
 
-export function VaultSettings() {
+export function VaultSettings({ onPick }: { onPick: (id: string) => void }) {
   const { status, changed } = useVault();
   const [changing, setChanging] = useState(false);
   const [sheet, setSheet] = useState(false);
@@ -74,7 +75,13 @@ export function VaultSettings() {
       </section>
 
       <Versions saves={saves} />
-      <VaultSync />
+      <VaultSync
+        onPick={onPick}
+        onChangePassphrase={() => {
+          setChanging(true);
+          window.setTimeout(() => document.getElementById("vt-s-pass")?.scrollIntoView({ block: "start" }), 0);
+        }}
+      />
       <RecoverySheet open={sheet} onClose={() => setSheet(false)} />
       <CheckSheet open={check} onClose={() => setCheck(false)} Input={SecretInput} />
     </section>
@@ -87,21 +94,29 @@ function ChangePassphrase({ onClose }: { onClose: (done: boolean) => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [until, setUntil] = useState(0);
+  const [warning, setWarning] = useState(""); // the sync is on and the new one is made up: asked separately
+  const [own, setOwn] = useState(false);
   const now = useSecond(until > 0);
   const wait = Math.max(0, Math.ceil((until - now) / 1000));
   const words = useCallback(() => vault.generate({ kind: "words", words: 6, separator: "-", length: 20, groups: ["lower"], avoid_look_alikes: false }), []);
+  const choose = useCallback((p: string) => {
+    setNext(p);
+    setWarning(""); // another passphrase, another question
+    setOwn(false);
+  }, []);
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!current || !next || busy || wait > 0) return;
+    if (!current || !next || busy || wait > 0 || (warning && !own)) return;
     setBusy(true);
     setError("");
     try {
-      await vault.changePassphrase(current, next);
+      await vault.changePassphrase(current, next, own);
       onClose(true);
     } catch (err) {
       setBusy(false);
       if (err instanceof VaultLocked) return;
       if (err instanceof VaultError && err.code === "TooManyAttemptsError") setUntil(Date.now() + err.retryAfter * 1000);
+      else if (err instanceof VaultError && err.code === "OwnPassphraseError") setWarning(err.message);
       else if (err instanceof VaultError && err.status === 0) setError("No answer came, so it is not certain which passphrase is valid. Lock the vault and try the new one first; if it does not open, the old one is still valid.");
       else setError(`${errorText(err)} The old passphrase is still the valid one.`);
     }
@@ -112,7 +127,8 @@ function ChangePassphrase({ onClose }: { onClose: (done: boolean) => void }) {
         The passphrase of now
         <SecretInput what="current passphrase" value={current} onChange={(e) => setCurrent(e.target.value)} autoFocus readOnly={busy} />
       </label>
-      <ChoosePassphrase label="The new passphrase" busy={busy} onChoose={setNext} suggest={words} />
+      <ChoosePassphrase label="The new passphrase" busy={busy} onChoose={choose} suggest={words} />
+      {warning && <OwnPassphrase warning={warning} ticked={own} onTick={setOwn} disabled={busy} />}
       {error && (
         <p className="vt-error" role="alert">
           {error}
@@ -124,7 +140,7 @@ function ChangePassphrase({ onClose }: { onClose: (done: boolean) => void }) {
         </p>
       )}
       <div className="vt-foot">
-        <button className="btn primary" disabled={!current || !next || busy || wait > 0}>
+        <button className="btn primary" disabled={!current || !next || busy || wait > 0 || (warning !== "" && !own)}>
           {busy ? "Changing…" : wait > 0 ? `Wait ${wait} s` : "Change the passphrase"}
         </button>
         <button type="button" className="btn ghost" disabled={busy} onClick={() => onClose(false)}>

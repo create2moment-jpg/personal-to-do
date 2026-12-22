@@ -1,3 +1,4 @@
+import { saveInTurn, useGiveBack } from "../../lib/saveInTurn";
 import {
   
   
@@ -168,7 +169,21 @@ export function CapacityInput({ day, value }: { day: string; value: number }) {
 export function AddRow({ defaults, onAdd, placeholder = "Add task", autoFocus }: { defaults?: AddDefaults; placeholder?: string; autoFocus?: boolean; onAdd?: (title: string, estimate: number | null) => Promise<unknown> }) {
   const ui = useUi();
   const [value, setValue] = useState("");
-  const busy = useRef(false);
+  const giveBack = useGiveBack(value, setValue);
+  const add = async (text: string): Promise<boolean> => {
+    if (onAdd) {
+      // a list with its own way of creating (e.g. linking to a goal): only "~50m" is understood
+      const { title, minutes } = splitEstimate(text);
+      await onAdd(title, minutes);
+      return true;
+    }
+    const task = await quickAdd(text, defaults ?? {});
+    if (task && task !== "elsewhere") {
+      const went = whereItWent(task, defaults ?? {});
+      if (went) toast.success(went.label, { description: task.title, action: { label: "Open", onClick: () => ui.navigate(went.view) } });
+    }
+    return task !== null;
+  };
   return (
     <label className="add-row">
       <Plus />
@@ -178,27 +193,11 @@ export function AddRow({ defaults, onAdd, placeholder = "Add task", autoFocus }:
         aria-label={placeholder}
         autoFocus={autoFocus}
         onChange={(e) => setValue(e.target.value)}
-        onKeyDown={async (e) => {
-          if (e.key !== "Enter" || !value.trim() || busy.current) return;
-          busy.current = true; // a second Enter while this one is saving must not add a duplicate
+        onKeyDown={(e) => {
+          if (e.key !== "Enter" || e.nativeEvent.isComposing || !value.trim()) return;
           const text = value;
           setValue("");
-          try {
-            if (onAdd) {
-              // a list with its own way of creating (e.g. linking to a goal): only "~50m" is understood
-              const { title, minutes } = splitEstimate(text);
-              await onAdd(title, minutes);
-            } else {
-              const task = await quickAdd(text, defaults ?? {});
-              if (!task) setValue((v) => v || text); // not saved: give the text back
-              else {
-                const went = whereItWent(task, defaults ?? {});
-                if (went) toast.success(went.label, { description: task.title, action: { label: "Open", onClick: () => ui.navigate(went.view) } });
-              }
-            }
-          } finally {
-            busy.current = false;
-          }
+          void saveInTurn({ lane: `add:${placeholder}:${defaults?.scheduled_date ?? ""}:${defaults?.project_id ?? ""}`, text, save: () => add(text), putBack: giveBack(text) });
         }}
       />
     </label>

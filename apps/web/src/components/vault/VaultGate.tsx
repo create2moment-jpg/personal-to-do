@@ -6,7 +6,7 @@ import { cx } from "../../lib/util";
 import { SecretInput } from "./fields";
 import { useSecond } from "./VaultClip";
 
-function Gate({ icon, title, lead, children, wide }: { icon: ReactNode; title: string; lead: ReactNode; children: ReactNode; wide?: boolean }) {
+export function Gate({ icon, title, lead, children, wide }: { icon: ReactNode; title: string; lead: ReactNode; children: ReactNode; wide?: boolean }) {
   return (
     <div className="vt-gate">
       <section className={cx("card vt-gate-card", wide && "wide")} aria-label={title}>
@@ -34,6 +34,8 @@ const OTHER_STATEMENTS = [
 export function ChoosePassphrase({ suggest, busy, onChoose, label }: { suggest: () => Promise<{ value: string; bits?: number }>; busy: boolean; onChoose: (passphrase: string) => void; label: string }) {
   const [made, setMade] = useState<{ value: string; bits?: number }>({ value: "" });
   const [own, setOwn] = useState(false);
+  const sync = useVault().status?.sync?.state;
+  const synced = sync !== undefined && sync !== "off";
   const [first, setFirst] = useState("");
   const [again, setAgain] = useState("");
   const [error, setError] = useState("");
@@ -98,7 +100,7 @@ export function ChoosePassphrase({ suggest, busy, onChoose, label }: { suggest: 
       <label className="vt-field">
         Your own passphrase
         <SecretInput what="passphrase" value={first} onChange={(e) => setFirst(e.target.value)} autoFocus disabled={busy} />
-        <span className="vt-help">At least 16 characters, at least 8 different ones.</span>
+        <span className="vt-help">{synced ? "At least 30 characters that nobody else would write, because a copy is kept in the Git repository." : "At least 16 characters, at least 8 different ones."}</span>
       </label>
       <label className="vt-field">
         The same again
@@ -123,7 +125,7 @@ export function ChoosePassphrase({ suggest, busy, onChoose, label }: { suggest: 
   );
 }
 
-export function CreateVault() {
+export function CreateVault({ onOther }: { onOther: () => void }) {
   const [chosen, setChosen] = useState("");
   const [understood, setUnderstood] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -172,14 +174,28 @@ export function CreateVault() {
         </button>
         {busy && <p className="vt-help">This takes a few seconds on purpose: it is what makes guessing slow.</p>}
       </form>
+      <button type="button" className="btn ghost" disabled={busy} onClick={onOther}>
+        I have a vault on another computer
+      </button>
     </Gate>
   );
 }
 
 // ---- unlock
 
-/** Passphrase, waiting time after wrong tries, and the question about a costly file. Used for the vault and for one of its versions. */
-export function PassphraseForm({ version, label, onOpen }: { version?: string; label: string; onOpen?: () => void }) {
+interface PassphraseFormProps {
+  version?: string;
+  label: string;
+  /** The words on the button. */
+  go?: string;
+  /** Something else is still missing. */
+  blocked?: boolean;
+  /** What to do with the passphrase, when it is not for opening the vault here. */
+  run?: (passphrase: string, anyway: boolean) => Promise<void>;
+  onOpen?: () => void;
+}
+/** Passphrase, waiting time after wrong tries, and the question about a costly file. Used for the vault, its versions and a copy from elsewhere. */
+export function PassphraseForm({ version, label, go = "Open the vault", blocked = false, run, onOpen }: PassphraseFormProps) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -188,16 +204,22 @@ export function PassphraseForm({ version, label, onOpen }: { version?: string; l
   const field = useRef<HTMLInputElement>(null);
   const now = useSecond(until > 0);
   const wait = Math.max(0, Math.ceil((until - now) / 1000));
-  useEffect(() => field.current?.focus(), []);
+  useEffect(() => {
+    if (!run) field.current?.focus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   useEffect(() => setCostly(0), [version]);
 
   const open = async (anyway: boolean) => {
-    if (!text || busy || wait > 0) return;
+    if (!text || busy || blocked || wait > 0) return;
     setBusy(true);
     setError("");
     setCostly(0);
     try {
-      await vault.unlock(text, { ...(version ? { version } : {}), ...(anyway ? { open_anyway: true } : {}) });
+      if (run) {
+        await run(text, anyway);
+        setBusy(false); // the form can stay: the other place may not have answered
+      } else await vault.unlock(text, { ...(version ? { version } : {}), ...(anyway ? { open_anyway: true } : {}) });
       onOpen?.();
     } catch (e) {
       setBusy(false);
@@ -248,8 +270,8 @@ export function PassphraseForm({ version, label, onOpen }: { version?: string; l
           </div>
         </div>
       )}
-      <button className="btn primary vt-go" disabled={!text || busy || wait > 0}>
-        {busy ? "Opening…" : wait > 0 ? `Wait ${wait} s` : "Open the vault"}
+      <button className="btn primary vt-go" disabled={!text || busy || blocked || wait > 0}>
+        {busy ? "Opening…" : wait > 0 ? `Wait ${wait} s` : go}
       </button>
     </form>
   );
@@ -266,6 +288,7 @@ export function UnlockVault() {
     >
       {waiting && <p className="vt-note">What you typed and did not save is still here. You see it again after opening the vault.</p>}
       {changed && <PassphraseNow />}
+      {!changed && (status?.sync?.reason === "unlock" || status?.sync?.reason === "not_checked") && <p className="vt-note">Sync with Git: {status.sync.message}</p>}
       <PassphraseForm label="Passphrase" />
       {status && status.versions.length > 0 && (
         <details className="vt-details">
@@ -333,7 +356,7 @@ export function PassphraseNow() {
   const { changed } = useVault();
   return (
     <div className="vt-note" role="status">
-      <strong>The new passphrase is valid now.</strong>{" "}
+      <strong>{changed === "theirs" ? "The passphrase of the other computer is valid now." : "The new passphrase is valid now."}</strong>{" "}
       {changed === "locked" ? "The change was saved, and the vault was locked in the meantime: open it with the new one." : "Use it from now on, in every window."} Older versions and backups still open with
       the old passphrase. If somebody else knows the old one, change the passwords inside the vault too.
       <div className="vt-actions">
