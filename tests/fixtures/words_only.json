@@ -1,0 +1,58 @@
+[
+  [
+    "a `<u>x</u>` <u>x</u>",
+    "a `<u>x</u>` x"
+  ],
+  [
+    "``a ` <u>x</u>`` <u>x</u>",
+    "``a ` <u>x</u>`` x"
+  ],
+  [
+    "```html\n<u>x</u>\n```\n<u>x</u>",
+    "```html\n<u>x</u>\n```\nx"
+  ],
+  [
+    "~~~\n```\n<u>x</u>\n~~~\n<u>x</u>",
+    "~~~\n```\n<u>x</u>\n~~~\nx"
+  ],
+  [
+    "- a\n  ```\n  <u>x</u>\n  ```\n- <u>x</u>",
+    "- a\n  ```\n  <u>x</u>\n  ```\n- x"
+  ],
+  [
+    "> ```\n> <u>x</u>\n\n<u>x</u>",
+    "> ```\n> <u>x</u>\n\nx"
+  ],
+  [
+    "text\n\n    <u>x</u>\n\n<u>x</u>",
+    "text\n\n    <u>x</u>\n\nx"
+  ],
+  [
+    "- a\n\n    <u>x</u>",
+    "- a\n\n    x"
+  ],
+  [
+    "- a\n    - <u>x</u>",
+    "- a\n    - x"
+  ],
+  [
+    "\\`<u>x</u>\\` it's ` one <u>x</u>",
+    "\\`x\\` it's ` one x"
+  ],
+  [
+    "a ` b\n\n<u>x</u> ` c",
+    "a ` b\n\nx ` c"
+  ],
+  [
+    "```\n<u>x</u>\r\n```\r\n<u>x</u>",
+    "```\n<u>x</u>\r\n```\r\nx"
+  ],
+  [
+    "```\n<u>x</u> never closed",
+    "```\n<u>x</u> never closed"
+  ],
+  [
+    "<span style=\"color: crimson\">a `<span style=\"color: crimson\">` b</span>",
+    "a `<span style=\"color: crimson\">` b"
+  ]
+]

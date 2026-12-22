@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 
 from ppos.bootstrap import Container
@@ -46,3 +47,9 @@ def test_words_only() -> None:
         assert not re.search(r"span|style|<|u>", snippet(BODY, cut, cut + 3, 20)), cut
     assert unlinked_mentions(f"{RED}x</span> crimson", "Crimson") == [(38, 45)]
     assert lost_words(BODY, words_only(BODY)) == []
+
+
+def test_code_keeps_its_tags() -> None:
+    cases = json.loads((REPO_ROOT / "tests/fixtures/words_only.json").read_text())
+    for text, words in cases:
+        assert words_only(text) == words
