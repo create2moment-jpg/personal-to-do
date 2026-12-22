@@ -138,6 +138,9 @@ backup. A restore keeps the one that belongs to the live vault. After you renew 
 together with the old code and the answers it opens the vault of that time, and today's vault too as long as you keep the same passphrase.
 If the code may have leaked, choose a new passphrase in the same step.
 
+If the way back in was turned off or renewed on another computer, the sync moves this computer's file to `vault/versions/`, with a name that
+begins with `way-back-`. Nothing is deleted, the app does not use it any more, and backups and restores treat it like the previous versions of the vault.
+
 If `vault/` or something in it is a link, the backup stops with a message: it would otherwise miss your passwords.
 
 ## Export

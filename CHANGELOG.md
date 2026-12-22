@@ -56,6 +56,8 @@ migrations (`ppos migrate up`); a backup is taken first.
   A long passphrase you made up yourself needs a separate yes.
 - **An older copy takes nothing away:** neither one put into the repository, nor an older version or backup opened here, deletes entries or
   brings an old passphrase back.
+- **A recovery code turned off or renewed on another computer:** the sync sets this computer's recovery file aside next to the previous versions
+  and says where it is. It deletes nothing, and an interruption does not lose the message.
 - **`ppos vault check-sheet`** tells whether the passphrase on your recovery sheet opens the vault.
 
 ### Fixed: Vault, found in the review of the page
@@ -152,18 +154,22 @@ migrations (`ppos migrate up`); a backup is taken first.
   made stronger by this one, nor an encrypted backup made by it. Needs `cryptography` 44 or newer
   (the lock file already has it). No migration.
 
-### Added: a way back into the password vault, not usable yet (B-101)
+### Added: a way back into the password vault (B-101)
 
 - Optional and off by default: a random recovery code, which you send to your own mailbox, and three questions with your own answers.
   Together they replace a forgotten passphrase by a new one; the code or the answers alone open nothing. The app sends no mail itself.
-- It counts only after the code was typed back once, and it stays valid when you change the passphrase. A passphrase changed on another
+- **Set it up** in Vault → Vault settings → Way back in, or right after making the vault. It opens a message in your own mail program; you can
+  also copy or print the code. It says plainly what it cannot do, and whether an answer is too easy while you type it.
+- **"Forgot your passphrase?"** on the locked page asks for the code, the answers and a new passphrase, and then gives you a new code. It never says
+  which part was wrong. Older versions and backups still open with their old passphrase.
+- It counts only after the code and the answers were tried out once, and it stays valid when you change the passphrase. A passphrase changed on another
   computer is noticed: the app says so and changes nothing.
 - Renewing and turning off can set a new passphrase in the same step: only that shuts out old copies of the files, for example in backups.
 - The waiting time after wrong passphrases or codes survives a restart of the app.
 - With the Git sync: a code works on the computer where it was set up, and stays valid when the passphrase is changed on the other one. Turning it off or
   renewing it counts on both, and the sync says when the code of this computer does not count any more.
 - The questions can be read without the passphrase, and whoever has your mailbox, your files and the answers can open the vault: section 14 of
-  `docs/specs/vault.md`. API only; the screens follow. While it is on, an older version of the app cannot open the vault file. No migration.
+  `docs/specs/vault.md`. While it is on, an older version of the app cannot open the vault file. No migration.
 
 ### Added: the vault for passwords, keys and private notes (B-076)
 

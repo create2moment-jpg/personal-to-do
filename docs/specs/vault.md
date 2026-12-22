@@ -170,7 +170,7 @@ passphrase file has no other key.
 | Call | Sends to the browser |
 |---|---|
 | `GET /status` | state (`none`, `locked`, `unlocked`, `versions_only`), `weak`, whether **this** window unlocked it and, only then, seconds left, idle minutes and revision. The versions when the file is missing or was not saved here |
-| `POST /create`, `/unlock`, `/passphrase` | status and the session token of this window (null: done, but locked in the meantime). `/create` with `suggest` only proposes random words. `/unlock` with `version` opens a previous version and makes it the current file; `open_anyway` after `VaultCostlyError` |
+| `POST /create`, `/unlock`, `/passphrase` | status and the session token of this window (null: done, but locked in the meantime). `/create` with `suggest` only proposes random words; also with a vault there, when a way back in is set up (section 14: the new passphrase). `/unlock` with `version` opens a previous version and makes it the current file; `open_anyway` after `VaultCostlyError` |
 | `POST /lock`, `/idle` | status |
 | `GET /entries`, `/entries/deleted` | id, kind, title, user name, web address, dates, revision, whether a secret and a note exist |
 | `POST /entries/read` | the same, custom fields (value null when hidden) and for each old revision its date and **what** was replaced (`secret`, `title`, `field:<id>` with the name of the field), never the value |
@@ -271,7 +271,7 @@ Decided while building:
 | `public` | true: anybody can read the repository without signing in (show it as a warning); null: cannot be known |
 | `last_ok` | When both places last had the same |
 | `both_changed` | Ids of entries where the last merge kept two versions of a value; only for a window that has the vault open, and gone after a restart |
-| `notice` | A sentence to show until the owner has seen it, or null: one of the two copies was an older one, so nothing was deleted by the merge |
+| `notice` | A sentence to show until the owner has seen it, or null: one of the two copies was an older one, so nothing was deleted by the merge; or the recovery code of this computer does not count any more, and where its file is |
 
 `waiting`: `unlock`, `passphrase`, `weak_passphrase`, `not_checked`, `weak_file`, `offline`, `timeout`, `busy`.
 `problem`: `no_access`, `host_key`, `not_found`, `refused`, `other_content`, `other_vault`, `damaged`, `costly`, `unreadable`, `too_large`, `no_file`,
@@ -389,7 +389,7 @@ look-alikes (`0 O o 1 l I |`). Words: 4 to 12 (default 6). Reports the bits. Eve
 
 ## 14. The way back in: a code by mail and three answers
 
-**Built** (core and API, 2026-12-22; no screen yet). Optional, **off until the owner sets it up**. It replaces a forgotten passphrase by a new one. In code: `vault_recovery`.
+**Built** (core, API and screens, 2026-12-22). Optional, **off until the owner sets it up**. It replaces a forgotten passphrase by a new one. In code: `vault_recovery`.
 
 ### How it works
 
@@ -489,6 +489,7 @@ When the answer is lost, unlocking with the new passphrase works; repeating the 
 | Restored on a new computer | the vault and the recovery file of the backup are used together |
 | An older version is opened | same key pair: made to fit. Another: `unfit` |
 | A crash at any point | the passphrase valid before or the new one opens the vault, never none; a valid code stays valid until its successor is |
+| Turned off or renewed **on another computer** (sync) | the file here moves to `vault/versions/way-back-<number>-<time>.json` (mode 0600, never overwritten, never sent, in every backup like the versions). The app never reads it. Moved back by hand to `vault/vault_recovery.json`, the old code and answers work with it again until the passphrase changes |
 | Turned off or renewed | the old code does not work here any more. **An old copy of the recovery file (every backup has one) is not shut out while the passphrase stays the same**: with the old code and the answers it gives the passphrase, also of today's vault. A new passphrase in the same step (`new_passphrase`) shuts it out of everything saved from then on; versions and backups from before stay open to it |
 
 ### Binding for the screens
@@ -501,6 +502,12 @@ When the answer is lost, unlocking with the new passphrase works; repeating the 
 - The code, the answers, the address and the new passphrase follow the rules for values: component state only.
 - "Open my mail program" uses a `mailto:` link made in the page on a click; next to it "Copy". The mail holds the code and how to use it, not the questions, the answers or the name of the vault's folder.
 - Never say which part was wrong. `RecoveryCodeError` may be said at once: "this code has a typing error".
+
+**The screens** (`VaultRecovery.tsx` in the vault's settings, `VaultForgot.tsx` on the locked page, `RecoveryParts.tsx`, `lib/vaultRecovery.ts`). Set-up and renewal have five steps:
+what it is and what it cannot do, questions and answers, address and current passphrase, the code, trying it out. The last step asks for the code **and the three answers**: the page compares the
+answers with the ones just written, the server checks the code. The rules for answers are said while typing; the server decides. A copied code leaves the clipboard after 30 seconds, like every value.
+Typing in these forms counts as use of the vault (one call a minute at most), so that it does not lock under the owner's hands. "Forgot your passphrase?" is on the locked page only when this computer
+has a recovery file; without one, the page says that a code works only on the computer where it was made. After the reset the new code is shown and typed back, or the one just used is kept.
 
 ## 15. The copy in a private Git repository
 
@@ -538,9 +545,17 @@ passphrase are asked for; `--address`, `--passphrase-file` and `--yes` are for s
 | Since the last common state | After the sync |
 |---|---|
 | set up on one computer only | stays on there; `missing` on the other |
-| set up anew or turned off on one computer | that counts on both. The other one's recovery file is removed, because it would still give the passphrase; `notice` says that its code is no longer valid |
-| changed on both | the one of the copy whose passphrase stays (with the same passphrase: of the computer that merges). On the other computer the code does not count any more, and `notice` says so |
+| set up anew or turned off on one computer | that counts on both. The other one's recovery file is **set aside**, not deleted (section 14), because it would still give the passphrase; `notice` says that its code is no longer valid and where the file is |
+| turned off or set up anew on one computer, a new passphrase on the other | the new passphrase stays, and the turning off counts as well, although whoever did it may know only the older passphrase. See below |
+| changed on both | the one of the copy whose passphrase stays (with the same passphrase: of the computer that merges). On the other computer the code does not count any more, its file is set aside when that computer takes the merged vault over, and `notice` says so |
 | the other copy does not go on from the last common state | what that copy says about it does not count: whoever put it there would be handed every later passphrase |
+
+**Why turning off counts even from the side with the older passphrase.** Two cases look the same: the owner turned it off on one computer, perhaps because the code leaked, and changed the passphrase
+on the other; or somebody with an old passphrase and write access wants to take the way back in away. If it did not count, a leaked code would go on giving today's passphrase while the
+owner believes it is dead. If it counts, the second case costs little: the merge happens only while the vault is open and after the older passphrase was typed, the owner is told and can set it up
+again at once, and the file is still there.
+
+**The notice is stored before the step it tells about.** The order is notice, file set aside, vault. After a kill between them the next run does the rest; after an error all of it is taken back. A notice that was not seen yet is added to, not replaced.
 
 **Limits:** a fetch is ended at 1 GiB at set-up and at 256 MiB later, and nothing of what was refused stays here. Whoever can write to the repository can put an older copy there; it is noticed and not taken over, but a computer that starts from it for the first time cannot know that it is old.
 If git is stopped in the middle, nothing is half done: a commit counts when the other place has it.

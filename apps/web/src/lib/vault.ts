@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { apiFetch } from "./bind";
 import { friendlyMessage } from "./errors";
+import type { RecoveryDone, RecoveryInfo, RecoveryOffer } from "./vaultRecovery";
 
 /**
  * The password vault in this window (docs/specs/vault.md, "Binding for the screens").
@@ -56,6 +57,8 @@ export interface VaultStatus {
   weak: boolean;
   versions: VaultVersion[];
   sync: SyncState;
+  /** This computer has a recovery file: "Forgot your passphrase?" can be offered. */
+  recovery: boolean;
 }
 export interface EntrySummary {
   id: string;
@@ -278,6 +281,7 @@ export class VaultStore {
   /** Another window saved: the list is read again at the next key or click, not by itself. */
   private stale = false;
   private ticked = 0;
+  private typed = 0;
   private listeners = new Set<() => void>();
   constructor(private deps: VaultDeps) {}
 
@@ -519,6 +523,12 @@ export class VaultStore {
     await this.deps.writeClipboard(value);
     this.set({ clip: { label: epoch === this.epoch ? label : "", until: this.deps.now() + CLIP_SECONDS * 1000, state: "counting" } });
   }
+  /** A value the page has already (the recovery code): the same rule, gone after 30 seconds. */
+  async copyShown(value: string, label: string): Promise<void> {
+    this.copying++;
+    await this.deps.writeClipboard(value);
+    this.set({ clip: { label, until: this.deps.now() + CLIP_SECONDS * 1000, state: "counting" } });
+  }
   /** A user name or an address: no secret, so it is not cleared, and it replaces what was there. */
   async copyPlain(text: string): Promise<void> {
     this.copying++;
@@ -720,6 +730,74 @@ export class VaultStore {
     this.epoch++; // answers that were asked with the old session are dropped
     this.takeStatus(status, this.epoch);
     this.set({ changed: "open" });
+  }
+
+  // ---- the way back in. Code, answers and address stay with the form that has them.
+  /** Not a use of the vault, like `status`. */
+  async recovery(): Promise<RecoveryInfo> {
+    const epoch = this.epoch;
+    const info = await this.call<RecoveryInfo>("GET", "/recovery", undefined, false);
+    if (epoch !== this.epoch) throw new VaultLocked();
+    return info;
+  }
+  /** The questions, for somebody who is locked out. */
+  recoveryOffer(): Promise<RecoveryOffer> {
+    return this.call<RecoveryOffer>("GET", "/recovery/questions", undefined, false);
+  }
+  /** A new code. It counts after `recoveryConfirm`; until then nothing has changed. */
+  async recoveryBegin(passphrase: string, email: string, questions: { question: string; answer: string }[]): Promise<string> {
+    const epoch = this.epoch;
+    const { code } = await this.call<{ code: string }>("POST", "/recovery/begin", { passphrase, email, questions });
+    if (epoch !== this.epoch) throw new VaultLocked(); // the server has dropped it too
+    return code;
+  }
+  recoveryConfirm(code: string, next?: string, own = false): Promise<RecoveryDone> {
+    return this.recoveryDone("/recovery/confirm", { code, ...(next ? { new_passphrase: next, own_passphrase_ok: own } : {}) });
+  }
+  recoveryOff(passphrase: string, next?: string, own = false): Promise<RecoveryDone> {
+    return this.recoveryDone("/recovery/off", { passphrase, ...(next ? { new_passphrase: next, own_passphrase_ok: own } : {}) });
+  }
+  private async recoveryDone(path: string, body: object): Promise<RecoveryDone> {
+    const epoch = this.epoch;
+    this.changing = true; // as for a new passphrase: the session can be replaced
+    const { session, ...done } = await this.call<RecoveryDone & { session: string | null }>("POST", path, body).finally(() => (this.changing = false));
+    if (done.passphrase_changed) {
+      this.deps.announce("changed"); // the sessions of the other windows have ended
+      if (epoch !== this.epoch || !session) {
+        if (epoch === this.epoch) this.lockHere(false);
+        this.set({ changed: "locked" });
+        return done;
+      }
+      this.token = session;
+      this.epoch++;
+      this.set({ changed: "open" });
+    }
+    await this.refreshStatus().catch(() => undefined);
+    return done;
+  }
+  /** Code and answers for a new passphrase. An error means: not changed. Returns the new code, or null: the one just used stays valid. */
+  async recoveryReset(code: string, answers: string[], next: string, opts: { version?: string; open_anyway?: boolean; own_passphrase_ok?: boolean } = {}): Promise<string | null> {
+    const epoch = this.epoch;
+    this.changing = true;
+    const { session, code: fresh, reset: _r, ...status } = await this.call<VaultStatus & { session: string | null; code: string | null; reset: boolean }>("POST", "/recovery/reset", { code, answers, new_passphrase: next, ...opts }, false).finally(
+      () => (this.changing = false),
+    );
+    this.deps.announce("changed");
+    if (epoch !== this.epoch || !session) {
+      this.set({ changed: "locked", ...(epoch === this.epoch ? { status } : {}) });
+      return null;
+    }
+    this.epoch++;
+    this.token = session;
+    this.set({ status, open: true, changed: "open", deadline: this.deps.now() + (status.seconds_left ?? 0) * 1000, entries: null, problem: "", deleted: null, selected: null, detail: null, shown: null });
+    await this.loadEntries().catch(() => undefined); // the list says so itself
+    return fresh;
+  }
+  /** Somebody is typing in a long form: that is use, so the vault does not lock under their hands. Asked at most once a minute. */
+  typing() {
+    if (!this.snap.open || this.deps.now() - this.typed < 60_000) return;
+    this.typed = this.deps.now();
+    void this.call("GET", "/entries/deleted").catch(() => undefined);
   }
 
   // ---- the copy in a private Git repository
