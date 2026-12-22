@@ -9,6 +9,7 @@ restore verifies before touching anything.
 from __future__ import annotations
 
 import errno
+import filecmp
 import hashlib
 import io
 import json
@@ -36,6 +37,7 @@ from ppos.infrastructure.backup_crypto import (
 from ppos.infrastructure.config import DATA_SUBDIRS, Settings, ensure_data_dir
 from ppos.infrastructure.db import close_all_connections, connect
 from ppos.infrastructure.migrations import current_version
+from ppos.infrastructure.vault_store import live_vault_kept
 from ppos.shared.errors import PposError
 
 EXCLUDED_TOP_LEVEL = {"backups", "cache", "exports"}
@@ -53,6 +55,7 @@ LIVE_SECRETS = (
     "config/install_id",  # names the device cookie: it goes with the device list
     "config/pairing_codes.json",
     "config/server.json",
+    "config/vault_cost",  # how costly this computer's vault files are (age_cipher.py)
 )
 MANIFEST = "manifest.json"
 DB_REL = "db/ppos.sqlite3"
@@ -236,6 +239,16 @@ def foreign_entries(root: Path) -> list[str]:
         return []
 
 
+def _refuse_links(vault: Path) -> None:
+    """A backup must never leave the passwords out without a word."""
+    for path in (vault, *(vault.rglob("*") if not vault.is_symlink() else ())):
+        if path.is_symlink():
+            raise BackupError(
+                f"“{path.name}” in the password vault is a link, so its passwords would be missing "
+                "from the backup. Put the real file or folder there, then try again."
+            )
+
+
 def _data_files(root: Path) -> list[Path]:
     """Files a backup carries: only the app's own top-level items (``OWN_TOP_LEVEL``), not caches,
     backups, exports, the database (snapshotted apart), nor scratch and previous-data folders kept
@@ -246,6 +259,8 @@ def _data_files(root: Path) -> list[Path]:
             continue
         if top.name not in OWN_TOP_LEVEL:
             continue
+        if top.name == VAULT_DIR:
+            _refuse_links(top)
         if top.is_symlink():
             continue
         if top.is_file():
@@ -736,6 +751,14 @@ def _finish_swap(settings: Settings, aside: Path, leftover: Path | None = None) 
 def _swap_in(
     settings: Settings, new_dir: Path, aside: Path, *, staged: bool, kind: str = "restore"
 ) -> None:
+    """``_swap_folders``, but the vault that is live now stays the current one."""
+    with live_vault_kept(settings.local_data_dir, new_dir):
+        _swap_folders(settings, new_dir, aside, staged=staged, kind=kind)
+
+
+def _swap_folders(
+    settings: Settings, new_dir: Path, aside: Path, *, staged: bool, kind: str
+) -> None:
     """Make ``new_dir`` the data folder; the current one goes to ``aside``. Crash-safe.
 
     Normally two renames of whole folders. When ``new_dir`` sits inside the data folder (it is a
@@ -1062,11 +1085,13 @@ def _restore_backup(
 
     if not settings.db_path.exists():  # nothing to lose: fill the (new or empty) folder
         root.mkdir(parents=True, exist_ok=True)
+        with live_vault_kept(root, stage):
+            pass  # a vault without a database: it stays as well (the copy below brings the same)
         for item in stage.iterdir():
             dest = root / item.name
             if dest.exists():
                 if dest.is_dir():
-                    shutil.copytree(item, dest, dirs_exist_ok=True)
+                    shutil.copytree(item, dest, dirs_exist_ok=True, copy_function=_copy_changed)
                 else:
                     shutil.copy2(item, dest)
             else:
@@ -1080,6 +1105,13 @@ def _restore_backup(
     aside = _free_name(_previous_path(settings, stage.parent == root))
     _swap_in(settings, stage, aside, staged=True)
     return aside
+
+
+def _copy_changed(src: str, dst: str) -> None:
+    """A file that is there already with the same content is not rewritten (a crash in the middle
+    would damage it)."""
+    if not (Path(dst).is_file() and filecmp.cmp(src, dst, shallow=False)):
+        shutil.copy2(src, dst)
 
 
 def _previous_path(settings: Settings, inner: bool) -> Path:

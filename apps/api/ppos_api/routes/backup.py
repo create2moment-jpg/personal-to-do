@@ -275,6 +275,7 @@ def _reload(c: ContainerDep) -> None:
     UndoBin.forget_all()  # an Undo from before the restore would write old rows into the new data
     c.settings_service.reload()  # the app now reads the restored settings and lock state
     c.locks.reload()
+    c.secrets_vault.reload()
 
 
 @router.post("/restore")

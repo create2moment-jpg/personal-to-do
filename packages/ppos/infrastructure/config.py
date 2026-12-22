@@ -179,6 +179,8 @@ def ensure_data_dir(settings: Settings) -> Path:
         (root / sub).mkdir(exist_ok=True)
     if os.name == "posix":
         for path in (root, *(root / s for s in DATA_SUBDIRS)):
+            if path.name == "vault" and path.is_symlink():
+                continue  # refused by the vault itself; not our folder to change
             path.chmod(stat.S_IRWXU)  # 0o700: least privilege
     marker = root / "README.txt"
     if not marker.exists():

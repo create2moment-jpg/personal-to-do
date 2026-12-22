@@ -6,7 +6,6 @@ at the end run the library in its child process and take a few seconds each.
 
 from __future__ import annotations
 
-import hashlib
 import logging
 import os
 import shutil
@@ -15,12 +14,9 @@ import sys
 import tarfile
 import threading
 from collections.abc import Iterator
-from contextlib import suppress
 from pathlib import Path
 
 import pytest
-from cryptography.exceptions import InvalidTag
-from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from ppos.application.ports import VaultFile
 from ppos.application.secrets_vault import FREE_ATTEMPTS, SecretsVaultService
@@ -37,72 +33,7 @@ from ppos.shared.errors import (
     TooManyAttemptsError,
     ValidationError,
 )
-
-PASS = "maple-orbit-canyon-violin-tundra-spoon"
-OTHER = "ladder-pigment-wharf-cobalt-raisin-dune"
-MARK = "MARKER-51d9"
-POSIX = os.name == "posix"
-HEAD = b"age-encryption.org/v1\n-> scrypt " + b"A" * 22 + b" 18\n" + b"A" * 43 + b"\n--- "
-HEAD += b"A" * 43 + b"\n"
-
-
-class QuickCipher:
-    """Real encryption with a cheap key, behind the header of an age file."""
-
-    def __init__(self) -> None:
-        self.calls: list[str] = []
-        self.gate: threading.Event | None = None  # hold an operation until the test lets it go
-        self.entered = threading.Event()
-
-    def _wait(self, op: str) -> None:
-        self.calls.append(op)
-        self.entered.set()
-        if self.gate is not None:
-            assert self.gate.wait(10)
-
-    def work_factor(self, blob: bytes) -> int | None:
-        return work_factor(blob)
-
-    def encrypt(self, data: bytes, passphrase: bytes, *, verify: bool = False) -> bytes:
-        self._wait("verified" if verify else "encrypt")
-        nonce = os.urandom(12)
-        key = hashlib.sha256(passphrase).digest()
-        return HEAD + nonce + AESGCM(key).encrypt(nonce, data, None)
-
-    def decrypt(self, blob: bytes, passphrase: bytes) -> bytes:
-        self._wait("decrypt")
-        if work_factor(blob) is None:
-            raise v.VaultFileError("damaged")
-        body = blob[len(HEAD) :]
-        with suppress(InvalidTag, ValueError):
-            return AESGCM(hashlib.sha256(passphrase).digest()).decrypt(body[:12], body[12:], None)
-        raise v.WrongPassphraseError("wrong")
-
-
-class Time:
-    def __init__(self) -> None:
-        self.t = 1000.0
-
-    def __call__(self) -> float:
-        return self.t
-
-
-class Rig:
-    def __init__(self, root: Path, clock: FixedClock) -> None:
-        self.root, self.clock = root, clock
-        self.time, self.cipher = Time(), QuickCipher()
-        self.vault = self.another()
-        self.file = root / "vault" / "vault.age"
-        self.kept = root / "vault" / "versions"
-
-    def another(self) -> SecretsVaultService:
-        """A second running copy of the app on the same data folder."""
-        return SecretsVaultService(
-            VaultStore(self.root), self.cipher, self.clock, self.time, watch=False
-        )
-
-    def titles(self) -> list[str]:
-        return sorted(e.title for e in self.vault.entries())
+from tests.vaultkit import HEAD, MARK, OTHER, PASS, POSIX, QuickCipher, Rig, Time, add, login
 
 
 @pytest.fixture
@@ -110,14 +41,6 @@ def rig(tmp_path: Path, clock: FixedClock) -> Rig:
     r = Rig(tmp_path / "data", clock)
     r.vault.create(PASS)
     return r
-
-
-def login(title: str = "Shop", secret: str = "pw") -> v.Content:
-    return v.Content(title=title, username="sam", secret=secret)
-
-
-def add(vault: SecretsVaultService, entry_id: str, title: str = "Shop") -> None:
-    vault.add(entry_id, v.EntryKind.LOGIN, login(title))
 
 
 # ------------------------------------------------------------------ everyday use
@@ -142,7 +65,7 @@ def test_create_change_lock_and_open_again(rig: Rig) -> None:
 
 def test_status_tells_only_what_it_should(rig: Rig, tmp_path: Path, clock: FixedClock) -> None:
     empty = Rig(tmp_path / "none", clock).vault.status()
-    assert (empty.exists, empty.unlocked, empty.versions_only) == (False, False, False)
+    assert (empty.exists, empty.unlocked, empty.state) == (False, False, "none")
     st = rig.vault.status()
     assert (st.exists, st.unlocked, st.seconds_left, st.work_factor) == (True, True, 300, 18)
     rig.vault.lock()
@@ -156,7 +79,7 @@ def test_an_existing_vault_is_never_replaced_by_a_new_one(rig: Rig) -> None:
         rig.vault.create(OTHER)
     assert rig.file.read_bytes() == before
     rig.file.unlink()  # lost: the versions are still there
-    assert rig.vault.status().versions_only
+    assert rig.vault.status().state == "versions_only"
     with pytest.raises(ConflictError, match="previous versions"):
         rig.vault.create(OTHER)
     with pytest.raises(v.VaultFileError, match="missing"):
@@ -215,7 +138,7 @@ def test_changing_the_passphrase(rig: Rig) -> None:
     with pytest.raises(ValidationError):
         rig.vault.change_passphrase(PASS, "short")
     rig.vault.change_passphrase(PASS, OTHER)
-    assert rig.cipher.calls[-1] == "verified"  # opened again before it replaced the file
+    assert rig.cipher.calls[-1] == "strong"  # a new passphrase needs full strength
     add(rig.vault, "e2")
     rig.vault.lock()
     with pytest.raises(v.WrongPassphraseError):
@@ -572,7 +495,7 @@ def test_a_save_during_a_backup_does_not_spoil_it(
 @pytest.fixture(scope="module")
 def sealed() -> bytes:
     pytest.importorskip("pyrage")
-    return AgeCipher().encrypt(b"hello " + MARK.encode(), PASS.encode(), verify=True)
+    return AgeCipher().encrypt(b"hello " + MARK.encode(), PASS.encode(), strong=True)
 
 
 def test_real_age_whole_life_leaves_no_plaintext_anywhere(
@@ -636,12 +559,12 @@ def test_real_age_refuses_every_damaged_file(sealed: bytes) -> None:
 
 
 def test_the_cost_is_checked_and_tried_again(monkeypatch: pytest.MonkeyPatch) -> None:
-    works = iter([12, 16, 15])
+    works = iter([12, 16, 15, 14, 13])
     cipher = AgeCipher()
     monkeypatch.setattr(
         cipher, "_run", lambda *_: (0, HEAD.replace(b" 18", b" %d" % next(works)) + b"x")
     )
-    assert work_factor(cipher.encrypt(b"", b"")) == 16  # the strongest of three
+    assert work_factor(cipher.encrypt(b"", b"")) == 16  # the strongest of five
     monkeypatch.setattr(cipher, "_run", lambda *_: (0, HEAD.replace(b" 18", b" 14") + b"x"))
     with pytest.raises(v.VaultFileError, match="too busy"):
         cipher.encrypt(b"", b"")

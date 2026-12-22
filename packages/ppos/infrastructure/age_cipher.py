@@ -2,20 +2,21 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 import subprocess
 import sys
 from pathlib import Path
 
-from ppos.domain.secrets_vault import VaultFileError, WrongPassphraseError
+from ppos.domain.secrets_vault import GOOD_WORK, VaultFileError, WrongPassphraseError
 from ppos.infrastructure import age_worker as worker
 
-GOOD_WORK = 18  # log2 N: age's own default (256 MB per guess). Below it, try again
-MIN_WORK = 15  # never save below this
+MIN_WORK = 15  # an ordinary save is never weaker than this (GOOD_WORK is what it tries for)
 MAX_WORK = 22  # never open above this (4 GB): a crafted file could stop the computer
-TRIES = 3  # pyrage picks the cost from one tiny measurement, which a busy moment distorts
-TIMEOUT = 180
+TRIES = 3  # opening: pyrage refuses a good file when a busy moment distorts its measurement
+SAVE_TRIES = 5  # saving: the same measurement decides how strong the file gets
+TIMEOUT = 60  # seconds for one try
 
 _B64 = rb"[A-Za-z0-9+/]"
 _HEADER = re.compile(
@@ -31,15 +32,21 @@ def work_factor(blob: bytes) -> int | None:
 
 
 class AgeCipher:
-    """Implements ``ports.VaultCipher``."""
+    """Implements ``ports.VaultCipher``. ``cost_note``: a small file where this install remembers
+    the highest cost it wrote or opened, so that a crafted file cannot ask for much more."""
+
+    def __init__(self, cost_note: Path | None = None) -> None:
+        self._note = cost_note
 
     def work_factor(self, blob: bytes) -> int | None:
         return work_factor(blob)
 
-    def encrypt(self, data: bytes, passphrase: bytes, *, verify: bool = False) -> bytes:
+    def encrypt(self, data: bytes, passphrase: bytes, *, strong: bool = False) -> bytes:
+        """``strong`` (a new vault or passphrase): refuse anything below ``GOOD_WORK``. Otherwise
+        the best of a few tries: losing what was typed would be worse than a cheaper file."""
         best, best_work = b"", 0
-        for _ in range(TRIES):
-            code, blob = self._run("encrypt-verified" if verify else "encrypt", passphrase, data)
+        for _ in range(SAVE_TRIES):
+            code, blob = self._run("encrypt-verified", passphrase, data)
             if code == worker.TOO_COSTLY:
                 continue
             if code:
@@ -49,18 +56,22 @@ class AgeCipher:
                 best, best_work = blob, work
             if best_work >= GOOD_WORK:
                 break
-        if best_work < MIN_WORK:
+        if best_work < (GOOD_WORK if strong else MIN_WORK):
             raise VaultFileError(
                 "this computer is too busy to encrypt safely: nothing was saved, try again"
             )
+        self._remember(best_work)
         return best
 
     def decrypt(self, blob: bytes, passphrase: bytes) -> bytes:
         work = work_factor(blob)
         if work is None:
             raise VaultFileError("this is not a vault file, or its first lines are damaged")
-        if work > MAX_WORK:
-            raise VaultFileError("this file asks for far too much memory: it was not opened")
+        if work > self._limit():
+            raise VaultFileError(
+                "this file asks for much more memory than any vault used on this computer: "
+                "it was not opened"
+            )
         code, out = worker.TOO_COSTLY, b""
         for _ in range(TRIES):
             code, out = self._run("decrypt", passphrase, blob)
@@ -70,7 +81,31 @@ class AgeCipher:
             raise WrongPassphraseError("that passphrase does not open the vault")
         if code:
             raise VaultFileError(_explain(code))
+        self._remember(work)  # it opened with the right passphrase, so it was the owner's
         return out
+
+    # ------------------------------------------------------ the highest cost seen here
+    def _seen(self) -> int:
+        """0: nothing known yet (a new computer)."""
+        with contextlib.suppress(OSError, ValueError):
+            if self._note is not None:
+                return int(self._note.read_text(encoding="ascii"))
+        return 0
+
+    def _limit(self) -> int:
+        seen = self._seen()
+        return min(MAX_WORK, seen + 1) if seen > 0 else MAX_WORK
+
+    def _remember(self, work: int) -> None:
+        if self._note is None or work <= self._seen():
+            return
+        with contextlib.suppress(OSError):  # only a brake: never a reason to fail a save
+            self._note.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self._note.with_name(f"{self._note.name}.tmp")
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w", encoding="ascii") as fh:
+                fh.write(str(work))
+            tmp.replace(self._note)
 
     def _run(self, op: str, passphrase: bytes, data: bytes) -> tuple[int, bytes]:
         # -I: no PYTHONPATH, user packages or current folder. The environment is not passed on.
@@ -98,6 +133,8 @@ class AgeCipher:
 def _explain(code: int) -> str:
     if code == worker.DAMAGED:
         return "the vault file is damaged: open a previous version"
+    if code == worker.NOT_VERIFIED:
+        return "the encrypted vault could not be opened again: nothing was saved, try again"
     if code == worker.TOO_COSTLY:
         return "this computer is too slow or too busy to open the vault: try again in a moment"
     if code == worker.NO_LIBRARY:

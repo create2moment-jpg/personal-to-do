@@ -139,7 +139,7 @@ with a reason).
 | B-073 | Notes: every note has one home (Inbox, Projects, Areas with sub-folders, Library, Archive); finishing a project archives its notes | 2026-12-21 | planned | [plan](plans/2027-foundations.md) |
 | B-074 | Notes: saved views (Inbox, This week, By person, Not opened in 6 months, own) | 2026-12-21 | planned | [plan](plans/2027-foundations.md) |
 | B-075 | Weekly tidy: suggested home and tags for Inbox notes, approved by the owner; works without AI | 2026-12-21 | planned | [plan](plans/2027-foundations.md) |
-| B-076 | Vault: passwords and keys in a separate age-encrypted file, own passphrase, generator, clipboard clearing, idle lock; never in AI, search, exports or logs | 2026-12-21 | in progress: design and core built, security review next, then API and screen | [spec](specs/vault.md); `domain/secrets_vault.py`, `application/secrets_vault.py`, `infrastructure/vault_store.py` |
+| B-076 | Vault: passwords and keys in a separate age-encrypted file, own passphrase, generator, clipboard clearing, idle lock; never in AI, search, exports or logs | 2026-12-21 | in progress: design accepted, core built and reviewed; API, then the screen | [spec](specs/vault.md); `domain/secrets_vault.py`, `application/secrets_vault.py`, `infrastructure/vault_store.py` |
 | B-077 | Vault sync to a separate private Git repository (encrypted file only; refuses anything else), recovery sheet | 2026-12-21 | planned | [plan](plans/2027-foundations.md) |
 | B-078 | Vault: one-time codes (TOTP) and import from other password managers | 2026-12-21 | idea | [plan](plans/2027-foundations.md) |
 | B-079 | Stronger password hashing for the lock and encrypted backups; existing locks upgrade at the next unlock | 2026-12-21 | planned | [plan](plans/2027-foundations.md) |
@@ -157,6 +157,7 @@ with a reason).
 | B-091 | Separate the owner's own wording and working habits from the product docs before anyone else gets access to the repository | 2026-12-22 | idea | [ADR-0007](adr/0007-one-workspace-per-person.md) |
 | B-092 | Server for several people: sign-in, HTTPS, roles, shared workspaces | 2026-12-22 | idea | [ADR-0007](adr/0007-one-workspace-per-person.md) |
 | B-093 | "Free up space" in Settings → Backup & Data: list the size of pictures no board uses any more (boards deleted for good) and remove them only when asked. Nothing is removed by time | 2026-12-22 | planned | Boards, Settings |
+| B-094 | Vault library: look again for a `pyrage` wheel without `pyo3` 0.24.2 (RUSTSEC-2026-0176) and `curve25519-dalek` 4.1.1 (RUSTSEC-2024-0344), and add the licence texts of its bundled libraries to the notices | 2026-12-22 | planned; the app uses only the passphrase functions, which are not affected | [licensing](licensing.md) |
 
 ## Next up (proposed order, updated 2026-12-22)
 

@@ -77,6 +77,12 @@ safety backup could not be verified). While it runs, the app answers writes with
 "Restoring — try again in a moment", and other open tabs ask you to reload. If the backup is from an older schema, run `ppos migrate up`
 afterwards.
 
+**The password vault is not rolled back.** If this computer has a vault, a restore (in the app, with `ppos restore`, or Put back)
+keeps it, so passwords saved after the backup stay. The vault of the backup is added to its previous versions. A computer
+without a vault gets the one from the backup.
+
+If `vault/` or something in it is a link, the backup stops with a message: it would otherwise miss your passwords.
+
 ## Export
 
 `ppos export` writes all your data to a single JSON file — readable without

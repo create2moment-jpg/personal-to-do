@@ -8,6 +8,7 @@ every ``repr`` and no error message repeats what was typed.
 from __future__ import annotations
 
 import json
+import re
 import unicodedata
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field, replace
@@ -31,6 +32,8 @@ MIN_PASSPHRASE = 16
 MIN_DISTINCT = 8
 MAX_PASSPHRASE = 1024
 
+GOOD_WORK = 18  # log2 of the scrypt cost: age's own default, 256 MB for every guess
+
 IDLE_CHOICES = (1, 5, 10, 15, 30, 60)  # minutes
 DEFAULT_IDLE = 5
 
@@ -50,6 +53,14 @@ class VaultConflictError(ConflictError):
         super().__init__("this entry was changed in another window")
         self.entry_id = entry_id
         self.revision = revision  # the current one
+
+
+class VaultNotFoundError(NotFoundError):
+    """Says what is missing, never what was asked for."""
+
+    def __init__(self, what: str) -> None:
+        super().__init__(what, "")
+        self.args = (f"this {what} does not exist (any more)",)
 
 
 class EntryKind(str, Enum):
@@ -196,10 +207,49 @@ def check_passphrase(text: str) -> bytes:
         raise ValidationError("remove the space at the start or end of the passphrase")
     if any(unicodedata.category(ch) in ("Cc", "Zl", "Zp") for ch in text):
         raise ValidationError("the passphrase cannot contain line breaks or control characters")
+    if _too_easy(text):
+        raise ValidationError(
+            "that passphrase is easy to guess (repeats, rows of keys, years or a well-known "
+            "phrase): use the random words, or something longer that nobody else would write"
+        )
     return raw
 
 
+_ROWS: tuple[str, ...] = (
+    "abcdefghijklmnopqrstuvwxyz",
+    "01234567890",
+    "qwertyuiop",
+    "asdfghjkl",
+    "zxcvbnm",
+)
+_ROWS += ("qwertzuiop", "yxcvbnm", "azertyuiop", "qsdfghjklm", "wxcvbn")
+_KNOWN = re.compile(
+    "correcthorsebatterystaple|passphrase|password|passwort|passw0rd|letmein|welcome|iloveyou"
+    "|admin|master|secret|login|(?:19|20)[0-9][0-9]"
+)
+_MIN_LEFT = 8  # characters that must remain once everything easy is taken out
+
+
+def _too_easy(text: str) -> bool:
+    """A small list of what people type first. Not a measure of strength."""
+    size = len(text)
+    if any(all(text[i] == text[i - n] for i in range(n, size)) for n in range(1, size // 2 + 1)):
+        return True  # the same piece again and again
+    left = "".join(ch for ch in text.casefold() if ch.isalnum())
+    left = _KNOWN.sub("", left)
+    for row in _ROWS:
+        for keys in (row, row[::-1]):
+            for n in range(len(keys), 3, -1):
+                for i in range(len(keys) - n + 1):
+                    left = left.replace(keys[i : i + n], "")
+    left = re.sub(r"(.)\1{2,}", r"\1", left)
+    return len(left) < _MIN_LEFT
+
+
 # ---------------------------------------------------------------------- entries
+_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
+
+
 def _check_text(name: str, value: str, limit: int) -> None:
     if len(value) > limit:
         raise ValidationError(f"{name} is too long (at most {limit:,} characters)")
@@ -220,9 +270,8 @@ def check_content(content: Content) -> None:
     if len({f.id for f in content.fields}) != len(content.fields):
         raise ValidationError("two custom fields have the same id")
     for f in content.fields:
-        if not f.id or len(f.id) > 64:
+        if not _ID.fullmatch(f.id):
             raise ValidationError("a custom field has no valid id")
-        _check_text("field id", f.id, 64)
         if not f.name.strip():
             raise ValidationError("give the custom field a name")
         _check_text("field name", f.name, MAX_NAME)
@@ -254,7 +303,7 @@ def find(doc: VaultDoc, entry_id: str) -> Entry:
     for e in doc.entries:
         if e.id == entry_id:
             return e
-    raise NotFoundError("vault entry", entry_id)
+    raise VaultNotFoundError("entry")
 
 
 def _put(doc: VaultDoc, entry: Entry) -> VaultDoc:
@@ -272,7 +321,7 @@ def add_entry(
     doc: VaultDoc, entry_id: str, kind: EntryKind, content: Content, now: datetime
 ) -> VaultDoc:
     """The caller makes the id, so repeating a create whose answer was lost adds nothing."""
-    if not entry_id or len(entry_id) > 64 or not (entry_id.isascii() and entry_id.isalnum()):
+    if not _ID.fullmatch(entry_id):
         raise ValidationError("the entry has no valid id")
     check_content(content)
     for e in doc.entries:
@@ -370,7 +419,7 @@ def reveal(entry: Entry, what: str, revision: int | None = None) -> str:
     if revision is not None and revision != entry.revision:
         old = next((h.content for h in entry.history if h.revision == revision), None)
         if old is None:
-            raise NotFoundError("vault entry version", str(revision))
+            raise VaultNotFoundError("older value")
         content = old
     if what == "secret":
         return content.secret
@@ -379,7 +428,7 @@ def reveal(entry: Entry, what: str, revision: int | None = None) -> str:
     for f in content.fields:
         if what == f"field:{f.id}":
             return f.value
-    raise NotFoundError("vault value", entry.id)
+    raise VaultNotFoundError("value")
 
 
 # ----------------------------------------------------------------- document format
@@ -438,8 +487,15 @@ def _time(value: str) -> datetime:
     return at
 
 
+def _id(value: str) -> str:
+    if not _ID.fullmatch(value):
+        raise ValueError
+    return value
+
+
 def _read_field(data: Any) -> CustomField:
-    return CustomField(**_take(data, {"id": str, "name": str, "value": str, "hidden": bool}))
+    d = _take(data, {"id": str, "name": str, "value": str, "hidden": bool})
+    return CustomField(_id(d["id"]), d["name"], d["value"], d["hidden"])
 
 
 def _read_content(data: Any) -> Content:
@@ -464,7 +520,7 @@ def _read_entry(data: Any) -> Entry:
         },
     )  # fmt: skip
     return Entry(
-        id=d["id"],
+        id=_id(d["id"]),
         kind=EntryKind(d["kind"]),
         revision=d["revision"],
         created_at=_time(d["created_at"]),

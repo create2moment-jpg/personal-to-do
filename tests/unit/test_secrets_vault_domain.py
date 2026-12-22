@@ -246,7 +246,7 @@ def test_a_document_knows_whether_it_continues_another() -> None:
 
 # ------------------------------------------------------------------ passphrase
 def test_passphrase_rules() -> None:
-    good = "correct horse battery staple"
+    good = "brave otters paint 9 lanterns"
     assert v.check_passphrase(good) == good.encode()
     assert v.normalise_passphrase("a\u0308") == v.normalise_passphrase("ä") == "ä".encode()
     bad = [

@@ -20,11 +20,21 @@ NO_LIBRARY = 14
 NOT_VERIFIED = 15
 
 
-def _no_core_dumps() -> None:
+def _protect() -> None:
+    """Before any secret arrives: end this process first when memory runs out (not the server or
+    the desktop), no core dumps, and no reading of its memory by other programs of the user.
+    (A copy of ``process_guard``: this file runs alone, without the app's packages.)"""
+    with contextlib.suppress(OSError), open("/proc/self/oom_score_adj", "w") as fh:  # noqa: PTH123
+        fh.write("1000")
     with contextlib.suppress(ImportError, OSError, ValueError):
         import resource
 
         resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    if sys.platform == "linux":
+        with contextlib.suppress(ImportError, OSError, AttributeError):
+            import ctypes
+
+            ctypes.CDLL(None).prctl(4, 0, 0, 0, 0)  # PR_SET_DUMPABLE
 
 
 def run(op: str, passphrase: str, data: bytes) -> tuple[int, bytes]:
@@ -36,10 +46,10 @@ def run(op: str, passphrase: str, data: bytes) -> tuple[int, bytes]:
     try:
         if op == "decrypt":
             return 0, bytes(age.decrypt(data, passphrase))
+        if op != "encrypt-verified":  # there is no way to encrypt without checking
+            return FAILED, b""
         out = bytes(age.encrypt(data, passphrase))
-        if op == "encrypt-verified" and bytes(age.decrypt(out, passphrase)) != data:
-            return NOT_VERIFIED, b""
-        return 0, out
+        return (0, out) if bytes(age.decrypt(out, passphrase)) == data else (NOT_VERIFIED, b"")
     except DecryptError as exc:
         text = str(exc)
         if "xcessive" in text:
@@ -50,7 +60,7 @@ def run(op: str, passphrase: str, data: bytes) -> tuple[int, bytes]:
 
 
 def main() -> int:
-    _no_core_dumps()
+    _protect()
     raw = sys.stdin.buffer.read()
     size = int.from_bytes(raw[:4], "big")
     code, out = run(sys.argv[1], raw[4 : 4 + size].decode(), raw[4 + size :])

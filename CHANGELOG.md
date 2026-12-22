@@ -13,6 +13,8 @@ migrations (`ppos migrate up`); a backup is taken first.
   every previous version kept, revisions for two windows, an idle lock, slowed-down guessing, and a generator for
   passwords and word passphrases.
 - The new folder `vault/` in the data folder is part of every backup, always encrypted.
+- Reviewed independently and corrected: restoring an app backup keeps the live vault, every save is opened again before it counts,
+  a new passphrase needs full strength, easy passphrases and links are refused, suspending locks, no core dumps.
 - New dependency: `pyrage` (MIT). Run the installer or `pip install --require-hashes -r requirements-dev.lock` after updating.
 
 ### Added: boards keep what you delete, and text always fits (B-051, B-052)

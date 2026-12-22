@@ -32,6 +32,7 @@ from ppos.application.planning import SprintService, WeekService
 from ppos.application.ports import SearchHit
 from ppos.application.reviews import ReviewService
 from ppos.application.scratch import ScratchService
+from ppos.application.secrets_vault import SecretsVaultService
 from ppos.application.settings import SettingsService
 from ppos.application.skills import SkillService
 from ppos.application.tasks import ProjectService, TaskService
@@ -40,6 +41,7 @@ from ppos.application.vault import VaultService
 from ppos.application.workflows import WorkflowService
 from ppos.domain.documents import ExtractedPage
 from ppos.domain.meetings import DayTime, Meeting, MeetingSeries, day_time
+from ppos.infrastructure.age_cipher import AgeCipher
 from ppos.infrastructure.config import Settings, ensure_data_dir
 from ppos.infrastructure.db import connect
 from ppos.infrastructure.document_store import DocumentStore
@@ -54,7 +56,9 @@ from ppos.infrastructure.jobs import ThreadJobRunner
 from ppos.infrastructure.lock_crypto import AesGcmLockCrypto
 from ppos.infrastructure.migrations import prepare_database
 from ppos.infrastructure.ocr import ocr_pdf, ocr_tools, ocr_version
+from ppos.infrastructure.process_guard import protect_memory
 from ppos.infrastructure.sqlite_repos import SqliteUnitOfWorkFactory
+from ppos.infrastructure.vault_store import VaultStore
 from ppos.infrastructure.vision_ocr import vision_ocr
 from ppos.shared.clock import Clock, ZonedClock
 
@@ -95,6 +99,7 @@ class Container:
     habits: HabitService
     locks: LockService
     scratch: ScratchService
+    secrets_vault: SecretsVaultService  # passwords; ``vault`` above is the Markdown export
 
     def search(self, query: str, limit: int = 20) -> list[SearchHit]:
         """Best matches, plus a few documents / pages so many notes cannot crowd them out."""
@@ -292,6 +297,12 @@ def build_container(
         reviews=reviews,
         boards=boards,
         locks=locks,
+        secrets_vault=SecretsVaultService(
+            VaultStore(settings.local_data_dir),
+            AgeCipher(settings.local_data_dir / "config" / "vault_cost"),
+            clock,
+            protect=protect_memory,
+        ),
         scratch=scratch,
         vault=VaultService(notes),
         people=PeopleService(uow, clock, notes, workspace.tz),
