@@ -30,6 +30,7 @@ from ppos.application.meaning import MeaningMatcher
 from ppos.application.meetings import MeetingService
 from ppos.application.note_homes import NoteHomeService
 from ppos.application.note_restructure import NoteRestructureService
+from ppos.application.note_tidy import NoteTidyService
 from ppos.application.notes import LinkService, NoteService
 from ppos.application.people import PeopleService
 from ppos.application.planning import SprintService, WeekService
@@ -42,6 +43,8 @@ from ppos.application.skills import SkillService
 from ppos.application.tasks import ProjectService, TaskService
 from ppos.application.timebox import TimelineService
 from ppos.application.vault import VaultService
+from ppos.application.vault_recovery import VaultRecovery
+from ppos.application.vault_sync import VaultSyncService
 from ppos.application.workflows import WorkflowService
 from ppos.domain.documents import ExtractedPage
 from ppos.domain.meetings import DayTime, Meeting, MeetingSeries, day_time
@@ -64,6 +67,9 @@ from ppos.infrastructure.migrations import prepare_database
 from ppos.infrastructure.ocr import ocr_pdf, ocr_tools, ocr_version
 from ppos.infrastructure.process_guard import protect_memory
 from ppos.infrastructure.sqlite_repos import SqliteUnitOfWorkFactory
+from ppos.infrastructure.vault_attempts import AttemptFile
+from ppos.infrastructure.vault_git import SyncNotesFile, VaultGit
+from ppos.infrastructure.vault_recovery import SealedBox
 from ppos.infrastructure.vault_store import VaultStore
 from ppos.infrastructure.vision_ocr import vision_ocr
 from ppos.shared.clock import Clock, ZonedClock
@@ -81,6 +87,7 @@ class Container:
     notes: NoteService
     note_homes: NoteHomeService
     note_restructure: NoteRestructureService
+    note_tidy: NoteTidyService
     links: LinkService
     days: DayService
     capture: CaptureService
@@ -110,6 +117,8 @@ class Container:
     locks: LockService
     scratch: ScratchService
     secrets_vault: SecretsVaultService  # passwords; ``vault`` above is the Markdown export
+    vault_sync: VaultSyncService  # its copy in a private Git repository
+    vault_recovery: VaultRecovery  # the way back in after a forgotten passphrase
 
     def search(self, query: str, limit: int = 20) -> list[SearchHit]:
         """Best matches, plus a few documents / pages so many notes cannot crowd them out."""
@@ -298,6 +307,15 @@ def build_container(
         except Exception:
             log.warning("the audit log missed a vault entry")
 
+    vault_store = VaultStore(settings.local_data_dir)
+    secrets_vault = SecretsVaultService(
+        vault_store,
+        AgeCipher(settings.local_data_dir / "config" / "vault_cost"),
+        clock,
+        protect=protect_memory,
+        note=note_vault,
+        attempts=AttemptFile(settings.local_data_dir / "config" / "vault_attempts"),
+    )
     return Container(
         settings=settings,
         clock=clock,
@@ -307,6 +325,11 @@ def build_container(
         notes=notes,
         note_homes=NoteHomeService(uow, clock, workspace.tz),
         note_restructure=NoteRestructureService(uow, clock),
+        note_tidy=NoteTidyService(
+            uow,
+            lambda: ai.name != "none",
+            lambda values: run_template("02_writing/tidy_note/v1.md", values)[0],
+        ),
         links=LinkService(uow, clock),
         days=days,
         capture=CaptureService(uow, clock, tasks, notes, meetings, workspace.tz, workspace.get),
@@ -338,13 +361,15 @@ def build_container(
         board_outcomes=BoardOutcomeService(uow, clock, boards, tasks, notes),
         brainstorm=BrainstormService(uow, clock, boards, run_template, lambda: ai.name != "none"),
         locks=locks,
-        secrets_vault=SecretsVaultService(
-            VaultStore(settings.local_data_dir),
-            AgeCipher(settings.local_data_dir / "config" / "vault_cost"),
+        secrets_vault=secrets_vault,
+        vault_sync=VaultSyncService(
+            secrets_vault,
+            vault_store,
+            VaultGit(settings.local_data_dir),
+            SyncNotesFile(settings.local_data_dir),
             clock,
-            protect=protect_memory,
-            note=note_vault,
         ),
+        vault_recovery=VaultRecovery(secrets_vault, SealedBox()),
         scratch=scratch,
         vault=VaultService(notes, uow, clock),
         people=PeopleService(uow, clock, notes, workspace.tz),

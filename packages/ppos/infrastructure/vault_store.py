@@ -28,11 +28,13 @@ from ppos.shared.errors import ConflictError
 
 FOLDER = "vault"
 NAME = "vault.age"
+RECOVERY = "vault_recovery.json"  # sorts after vault.age: a backup copies it second
 VERSIONS = "versions"
 LOCK = ".lock"
 LOCK_WAIT = 30.0  # seconds: another copy of the app may be saving
 MAX_FILE = 64 * 1024 * 1024
 _VERSION = re.compile(r"vault-(\d{6,})-(\d{8}T\d{12}Z)-([0-9a-f]{64})(\.outside)?\.age")
+_ASIDE = re.compile(r"way-back-(\d{6,})-\d{8}T\d{12}Z\.json")  # old recovery files, never read
 _TMP = re.compile(r"\.tmp-[0-9a-f]{16}")
 
 
@@ -243,6 +245,114 @@ class VaultStore:
             outside = name.endswith(".outside.age")
             self._write(version.blob, current.digest if current else None, outside=outside)
 
+    def keep_outside(self, blob: bytes) -> None:
+        """Something that came from another place: among the versions first, before it is used."""
+        if work_factor(blob) is None:
+            raise VaultFileError("refused to keep: the data is not encrypted")
+        with self.exclusive():
+            problem = ""
+            try:
+                self._keep(blob, outside=True)
+            except OSError as exc:
+                problem = _explain(exc)
+            if problem:
+                raise VaultFileError(problem)
+
+    def adopt(self, blob: bytes, expected: str | None) -> str:
+        """Make a file from another place the current one. The caller opened it and found that it
+        is ours, so from now on it counts as written here."""
+        end = f"-{_digest(blob)}.outside.age"
+        with self.exclusive():
+            for path in self._version_files():
+                if path.name.endswith(end) and self._try_read(path) == blob:
+                    with contextlib.suppress(OSError):
+                        path.replace(
+                            path.with_name(path.name.removesuffix(".outside.age") + ".age")
+                        )
+            return self._write(blob, expected, outside=False)
+
+    # ------------------------------------------- the way back in (docs/specs/vault.md, 14)
+    def has_recovery(self) -> bool:
+        return (self._dir / RECOVERY).is_file()
+
+    def read_recovery(self) -> bytes | None:
+        self._check_folders()
+        return self._read(self._dir / RECOVERY)
+
+    def write_recovery(self, blob: bytes) -> None:
+        problem = ""
+        with self.exclusive():
+            try:
+                self._replace(self._dir / RECOVERY, blob)
+            except OSError as exc:
+                problem = _explain(exc)
+        if problem:
+            raise VaultFileError(problem)
+
+    def remove_recovery(self) -> None:
+        problem = ""
+        with self.exclusive():
+            try:
+                (self._dir / RECOVERY).unlink(missing_ok=True)
+                _checkpoint("recovery removed")
+                _sync_dir(self._dir)
+            except OSError as exc:
+                problem = _explain(exc)
+        if problem:
+            raise VaultFileError(problem)
+
+    def set_recovery_aside(self) -> str | None:
+        """Another computer turned it off: keep the file next to the versions, under a name that is
+        never read as a way back in and never used twice. Returns the name (None: no file)."""
+        problem = ""
+        with self.exclusive():
+            path = self._dir / RECOVERY
+            if self.read_recovery() is None:
+                return None
+            try:
+                now = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+                numbers = [int(p.name.split("-")[2]) for p in self._aside_files()]
+                name = f"way-back-{max(numbers, default=0) + 1:06d}-{now}.json"  # locked: no race
+                path.chmod(0o600)
+                path.rename(self._versions / name)
+                _checkpoint("recovery set aside")
+                _sync_dir(self._versions)
+                _sync_dir(self._dir)
+                return name
+            except OSError as exc:
+                problem = _explain(exc)
+        raise VaultFileError(problem)
+
+    def take_recovery_back(self, name: str) -> None:
+        """What it was set aside for did not happen."""
+        problem = ""
+        with self.exclusive():
+            path = self._versions / name
+            if not _ASIDE.fullmatch(name) or self.has_recovery() or not path.is_file():
+                return
+            try:
+                path.rename(self._dir / RECOVERY)
+                _sync_dir(self._dir)
+                _sync_dir(self._versions)
+            except OSError as exc:
+                problem = _explain(exc)
+        if problem:
+            raise VaultFileError(problem)
+
+    def _aside_files(self) -> list[Path]:
+        if not self._versions.is_dir():
+            return []
+        return [p for p in self._versions.iterdir() if _ASIDE.fullmatch(p.name)]
+
+    def _carry_recovery(self, other: VaultStore, *, live: bool) -> None:
+        """It belongs to the vault that stays: also when that one has none (it was turned off).
+        Set aside (not ``live``) and without one: the backup's may open the backup's vault."""
+        blob = self._try_read(self._dir / RECOVERY)
+        if blob is not None:
+            other._replace(other._dir / RECOVERY, blob)
+        elif live and not self.has_recovery():
+            (other._dir / RECOVERY).unlink(missing_ok=True)
+
     def set_aside(self) -> str:
         """Move the current file into the versions, for somebody who knows only an older passphrase.
         Returns the name of the version that has its content."""
@@ -288,6 +398,11 @@ class VaultStore:
                 blob = self._try_read(path)
                 if blob is not None and path.name not in have:
                     other._replace(other._versions / path.name, blob)
+            for path in self._aside_files():
+                blob = self._try_read(path)
+                if blob is not None and not (other._versions / path.name).exists():
+                    other._replace(other._versions / path.name, blob)
+            self._carry_recovery(other, live=mine is not None)
             if mine is not None:
                 other._replace(other._path, mine.blob)
             else:

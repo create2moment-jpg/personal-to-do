@@ -1,4 +1,4 @@
-import { Copy, ExternalLink, Eye, EyeOff, Globe, KeyRound, type LucideIcon, NotebookText, Pencil, Plus, Printer, Trash2, WandSparkles, X } from "lucide-react";
+import { Copy, ExternalLink, Eye, EyeOff, Globe, KeyRound, LifeBuoy, type LucideIcon, NotebookText, Pencil, Plus, Printer, Trash2, WandSparkles, X } from "lucide-react";
 import { type FormEvent, type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { errorText } from "../../lib/errors";
@@ -98,7 +98,7 @@ function PlainRow({ label, value, children }: { label: string; value: string; ch
   const copy = () =>
     void vault
       .copyPlain(value)
-      .then(() => toast(`${label} copied`))
+      .then(() => toast("Copied"))
       .catch(failed);
   return (
     <Row
@@ -119,7 +119,7 @@ function PlainRow({ label, value, children }: { label: string; value: string; ch
   );
 }
 
-export function VaultEntry() {
+export function VaultEntry({ onWayBack }: { onWayBack: () => void }) {
   const { entries, selected, detail, drafts } = useVault();
   if (!selected) {
     if (!entries) return null;
@@ -128,7 +128,7 @@ export function VaultEntry() {
         Type to search, use the arrows, and press Enter.
       </EmptyState>
     ) : (
-      <EmptyVault />
+      <EmptyVault onWayBack={onWayBack} />
     );
   }
   const draft = drafts[selected];
@@ -139,7 +139,8 @@ export function VaultEntry() {
   return <EntryView entry={entry} fields={detail?.id === entry.id ? detail.fields : null} detail={detail?.id === entry.id ? detail : null} />;
 }
 
-function EmptyVault() {
+function EmptyVault({ onWayBack }: { onWayBack: () => void }) {
+  const { status } = useVault();
   const [sheet, setSheet] = useState(false);
   return (
     <div className="vt-empty">
@@ -149,6 +150,14 @@ function EmptyVault() {
       <button type="button" className="btn" onClick={() => setSheet(true)}>
         <Printer /> Print the recovery sheet
       </button>
+      {status && !status.recovery && (
+        <div className="vt-offer">
+          <p>If you wish, set up a way back in now, for the day the passphrase is forgotten: a code in your own mailbox and three questions of your own.</p>
+          <button type="button" className="btn" onClick={onWayBack}>
+            <LifeBuoy /> Set up a way back in
+          </button>
+        </div>
+      )}
       <RecoverySheet open={sheet} onClose={() => setSheet(false)} />
     </div>
   );
@@ -365,7 +374,6 @@ function Conflict({ draft: d }: { draft: Draft }) {
   const { shown } = useVault();
   const theirs = d.theirs!;
   const v = d.values;
-  const fieldsText = (f: EntryField[]) => f.map((x) => `${x.name}: ${x.hidden ? "••••" : x.value}`).join("\n") || "None";
   const rows: { label: string; mine: ReactNode; other: ReactNode }[] = [];
   const plain = (label: string, mine: string, other: string) => mine !== other && rows.push({ label, mine: mine || "Empty", other: other || "Empty" });
   plain("Title", v.title, theirs.title);
@@ -383,13 +391,38 @@ function Conflict({ draft: d }: { draft: Draft }) {
       other: has ? <Peek label={`the other ${label.toLowerCase()}`} on={on(what)} text={on(what) ? shown!.value : ""} show={() => void vault.show(d.id, what).catch(failed)} /> : "Empty",
     });
   }
-  if (JSON.stringify(v.fields) !== JSON.stringify(theirs.fields)) rows.push({ label: "Fields", mine: fieldsText(v.fields), other: fieldsText(theirs.fields) });
+  const same = (a?: EntryField, b?: EntryField) => JSON.stringify(a) === JSON.stringify(b);
+  for (const id of new Set([...v.fields, ...theirs.fields].map((f) => f.id))) {
+    const [base, mine, other] = [d.base.fields, v.fields, theirs.fields].map((list) => list.find((f) => f.id === id));
+    if (same(mine, other)) continue;
+    const name = mine?.name || other?.name || "Field";
+    const what = `field:${id}` as const;
+    const on = (key: string) => shown?.id === d.id && shown.what === key;
+    const renamed = mine && other && mine.name !== other.name;
+    const cell = (f: EntryField | undefined, side: string, key: string, show: () => void) => {
+      if (!f) return base ? "Removed" : "Not there";
+      if (f.value === null && f === mine) return `${renamed ? `${f.name}: ` : ""}Not changed`;
+      const text = f.hidden ? <Peek label={`${side} ${name.toLowerCase()}`} on={on(key)} text={on(key) ? shown!.value : ""} show={show} /> : f.value || "Empty";
+      return renamed ? (
+        <>
+          {f.name}: {text}
+        </>
+      ) : (
+        text
+      );
+    };
+    rows.push({
+      label: `Field “${name}”`,
+      mine: cell(mine, "your", `mine:${what}`, () => vault.showTyped(d.id, what)),
+      other: cell(other, "the other", what, () => void vault.show(d.id, what).catch(failed)),
+    });
+  }
   return (
     <section className="vt-entry" aria-label="Two versions of this entry">
       <header className="vt-entry-head">
         <div className="vt-entry-names">
           <h2 className="vt-entry-title">{theirs.deleted_at ? "Deleted in another window" : "Changed in another window"}</h2>
-          <p className="muted">Nothing was overwritten. If you save yours, the other version stays in the history of the entry. If you keep the other one, what you typed is dropped.</p>
+          <p className="muted">Nothing was overwritten. If you save yours, the other version stays in the history of the entry. If you keep the other one, what you typed is dropped. A field that only the other window added stays in any case.</p>
         </div>
       </header>
       <div className="vt-compare" role="table" aria-label="Differences">
@@ -398,8 +431,8 @@ function Conflict({ draft: d }: { draft: Draft }) {
           <span role="columnheader">Yours, not saved</span>
           <span role="columnheader">In the vault now</span>
         </div>
-        {rows.map((r) => (
-          <div role="row" key={r.label}>
+        {rows.map((r, i) => (
+          <div role="row" key={i}>
             <span role="rowheader">{r.label}</span>
             <span role="cell" data-side="Yours, not saved" translate="no">
               {r.mine}

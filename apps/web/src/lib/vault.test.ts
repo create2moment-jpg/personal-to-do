@@ -1,13 +1,13 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { changesOf, type EntrySummary, isDirty, safeUrl, searchEntries, VaultError, VaultLocked, VaultStore } from "./vault";
+import { changesOf, type EntrySummary, isDirty, mergeFields, safeUrl, searchEntries, VaultError, VaultLocked, VaultStore } from "./vault";
 
 const PASS = "made-up-words-for-this-test-only";
 const entry = (id: string, part: Partial<EntrySummary> = {}): EntrySummary => ({
   id, kind: "login", revision: 1, created_at: "2026-12-01T10:00:00Z", updated_at: "2026-12-01T10:00:00Z", deleted_at: null,
   title: `Entry ${id}`, username: "sam", url: "", has_secret: true, has_notes: false, ...part,
 }); // prettier-ignore
-const OPEN = { state: "unlocked", this_window: true, seconds_left: 300, idle_minutes: 5, idle_choices: [5], revision: 1, weak: false, versions: [] };
+const OPEN = { state: "unlocked", this_window: true, seconds_left: 300, idle_minutes: 5, idle_choices: [5], revision: 1, weak: false, versions: [], sync: { state: "off", reason: null, message: null, kind: null, public: null, last_ok: null, both_changed: [], notice: null } };
 const LOCKED = { ...OPEN, state: "locked", this_window: false, seconds_left: null, idle_minutes: null, revision: null };
 
 type Answer = [number, unknown] | Promise<[number, unknown]>;
@@ -150,7 +150,7 @@ describe("secrets stay in memory", () => {
   });
   it("the vault's files use no query cache, no browser storage (but one flag), no title and no raw HTML", () => {
     const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
-    const files = ["./vault.ts", "../views/VaultView.tsx", "../components/vault/VaultEntry.tsx", "../components/vault/VaultGate.tsx", "../components/vault/VaultClip.tsx", "../components/vault/fields.tsx", "../components/vault/Generator.tsx", "../components/vault/VaultHistory.tsx", "../components/vault/VaultDeleted.tsx", "../components/vault/VaultSettings.tsx", "../components/vault/RecoverySheet.tsx", "../components/vault/VaultSync.tsx"];
+    const files = ["./vault.ts", "../views/VaultView.tsx", "../components/vault/VaultEntry.tsx", "../components/vault/VaultGate.tsx", "../components/vault/VaultClip.tsx", "../components/vault/fields.tsx", "../components/vault/Generator.tsx", "../components/vault/VaultHistory.tsx", "../components/vault/VaultDeleted.tsx", "../components/vault/VaultSettings.tsx", "../components/vault/RecoverySheet.tsx", "../components/vault/VaultSync.tsx", "../components/vault/SyncHelp.tsx", "../components/vault/VaultStartFrom.tsx", "./vaultSync.ts"];
     const code = files.map(read).join("\n");
     expect(code).not.toMatch(/react-query|queryClient|sessionStorage|indexedDB|document\.title|dangerouslySetInnerHTML|innerHTML|caches\.|console\./);
     expect(code.match(/localStorage\.setItem\([^)]*\)/g)).toEqual(['localStorage.setItem(NOTE, "1")']);
@@ -210,6 +210,42 @@ describe("clipboard", () => {
     store.tick();
     expect(t.clipboard).toBe("something else");
   });
+});
+
+describe("clearing what may be somebody else's", () => {
+  it("says that it was cleared only when another program was in front since", async () => {
+    const { store, t } = await opened();
+    await store.copy("a", "secret", "Password");
+    store.wentAway();
+    t.now += 30_000;
+    store.tick();
+    await Promise.resolve();
+    expect(store.get().clip).toMatchObject({ state: "cleared", label: "" });
+    t.now += 10_000;
+    store.tick();
+    expect(store.get().clip).toBeNull();
+  });
+  it("Do not clear: nothing is written any more", async () => {
+    const { store, t } = await opened();
+    await store.copy("a", "secret", "Password");
+    t.clipboard = "from another program";
+    store.keepClipboard();
+    t.now += 60_000;
+    store.tick();
+    expect(t.clipboard).toBe("from another program");
+  });
+});
+it("after sleep a shown value goes at once, before the server is asked", async () => {
+  const { store, t } = await opened();
+  store.select("a");
+  store.tick();
+  await store.show("a", "secret");
+  t.now += 1_000;
+  expect(store.tick()).toBe(false);
+  expect(store.get().shown).not.toBeNull();
+  t.now += 60_000;
+  expect(store.tick()).toBe(true);
+  expect(store.get()).toMatchObject({ open: true, shown: null });
 });
 
 describe("saving", () => {
@@ -294,6 +330,55 @@ describe("saving", () => {
     await p;
     expect(store.get().drafts.a?.values.title).toBe("Second");
   });
+  const field = (id: string, value: string | null, name = id) => ({ id, name, hidden: value === null, value });
+  it("a field the other window added stays when mine is saved, and mine is on top", async () => {
+    let n = 0;
+    const { store, t } = await editing({
+      "/entries/update": () => (++n === 1 ? [409, { error: "VaultConflictError", revision: 2 }] : [200, { ...entry("a", { revision: 3 }), fields: [], old: [] }]),
+      "/entries/read": () => [200, { ...entry("a", { revision: n + 1 }), fields: n ? [field("pin", null), field("codes", null)] : [field("pin", null)], old: [] }],
+    });
+    store.type("a", { fields: [field("pin", null), field("mine", "typed")] });
+    await store.save("a");
+    expect(await store.saveMine("a")).toBe(true);
+    expect((JSON.parse(t.calls.at(-1)!.body) as { fields: { id: string }[] }).fields.map((f) => f.id)).toEqual(["pin", "codes", "mine"]);
+  });
+  it("fields are merged one by one, and nothing typed is dropped", () => {
+    const base = [field("a", "1"), field("b", "1"), field("c", null)];
+    expect(mergeFields(base, [field("a", "mine"), field("c", null, "renamed")], [field("a", "1", "theirs"), field("b", "1"), field("c", null)])).toEqual([field("a", "mine", "theirs"), field("c", null, "renamed")]);
+    expect(mergeFields(base, [field("a", "mine"), field("b", "1")], [field("c", null)])).toEqual([field("a", "mine")]); // removed there, but changed here
+    expect(mergeFields(base, [field("a", "1"), field("c", null)], [field("a", "1"), field("b", "changed there"), field("c", null)])[1]).toEqual(field("b", "changed there"));
+  });
+  it("typed text for an entry that was deleted elsewhere stays selected and can be saved as a new entry", async () => {
+    let gone = 0;
+    const { store, t } = await editing({
+      "/entries/read": () => (gone === 2 ? [404, { error: "NotFoundError", detail: "not there" }] : [200, { ...entry("a", { deleted_at: gone ? "2026-12-02T10:00:00Z" : null }), fields: [], old: [] }]),
+      "/entries": () => [200, { entries: gone ? [entry("b")] : [entry("a"), entry("b")] }],
+      "/entries/update": () => [404, { error: "NotFoundError", detail: "not there" }],
+      "/entries/create": (b) => [200, { ...entry(String(b.id), { title: String(b.title) }), fields: [], old: [] }],
+    });
+    change(store, "Typed for hours");
+    gone = 1;
+    await store.readSelected();
+    expect(store.get()).toMatchObject({ selected: "a", drafts: { a: { values: { title: "Typed for hours" } } } });
+    gone = 2;
+    await store.readSelected();
+    expect(await store.save("a")).toBe(false);
+    const id = store.get().selected!;
+    expect(store.get().drafts[id]).toMatchObject({ isNew: true, state: "failed", values: { title: "Typed for hours" } });
+    expect(await store.save(id)).toBe(true);
+    expect(JSON.parse(t.calls.at(-1)!.body)).toMatchObject({ title: "Typed for hours", secret: "", notes: "" });
+  });
+  it("notes that were only fetched for editing are not kept over a lock; typed ones are", async () => {
+    const { store } = await editing();
+    await store.loadNotes("a");
+    change(store, "Typed");
+    store.lockHere(false);
+    expect(JSON.stringify(store.get())).not.toContain("v-a-notes");
+    expect(changesOf(store.get().drafts.a!)).toEqual({ title: "Typed" });
+    store.type("a", { notes: "my own words" });
+    store.lockHere(false);
+    expect(store.get().drafts.a!.values.notes).toBe("my own words");
+  });
   it("a form without anything typed is dropped", async () => {
     const { store } = await editing();
     expect(isDirty(store.get().drafts.a!)).toBe(false);
@@ -365,5 +450,94 @@ describe("opening", () => {
     await store.refreshStatus();
     expect(store.get().refused).toBe("only in a paired browser");
     expect(new VaultError(403, "", "x").status).toBe(403);
+  });
+});
+
+describe("the sync with Git", () => {
+  const ON = { ...OPEN.sync, state: "synced", kind: "ssh" };
+  it("keeps the address nowhere, and says why the other place did not work", async () => {
+    const { store } = await opened({ "/sync/test": () => [502, { error: "VaultSyncError", reason: "no_access", detail: "refused the login" }], "/sync/connect": () => [200, { ...OPEN, sync: ON }] });
+    await expect(store.syncTest("git@host.example:me/made-up.git")).rejects.toMatchObject({ reason: "no_access", message: "refused the login" });
+    await store.syncConnect("git@host.example:me/made-up.git");
+    expect(store.get().status?.sync.state).toBe("synced");
+    expect(JSON.stringify(store.get())).not.toContain("made-up.git");
+  });
+  it("another passphrase brings a new session: this window stays open with it, the others are told, and nobody is left guessing which one is valid", async () => {
+    const { store, t } = await opened({ "/sync/open-theirs": () => [200, { session: "token-2", ...OPEN, revision: 5, sync: ON }] });
+    await store.openTheirs("words-of-the-other-computer");
+    expect(store.get()).toMatchObject({ open: true, changed: "theirs" });
+    expect(t.said).toEqual(["changed"]);
+    expect(t.calls.at(-1)).toMatchObject({ path: "/entries", token: "token-2" });
+  });
+  it("the same session back: nothing changed for the other windows", async () => {
+    const { store, t } = await opened({ "/sync/open-theirs": () => [200, { session: "token-1", ...OPEN, sync: ON }] });
+    await store.openTheirs("words-of-the-other-computer");
+    expect(store.get()).toMatchObject({ open: true, changed: null });
+    expect(t.said).toEqual([]);
+  });
+  it("a wrong one changes nothing and leaves the vault open", async () => {
+    const { store } = await opened({ "/sync/open-theirs": () => [422, { error: "WrongPassphraseError", detail: "does not open it" }] });
+    await expect(store.openTheirs("wrong")).rejects.toMatchObject({ status: 422 });
+    expect(store.get()).toMatchObject({ open: true, changed: null });
+    await store.refreshStatus(); // status is asked again afterwards
+    expect(store.get().open).toBe(true);
+  });
+  it("locked while both are brought together: stays locked, and says that the other passphrase is valid now", async () => {
+    const g = gate();
+    const { store } = await opened({ "/sync/open-theirs": () => g.answer });
+    const p = store.openTheirs("words-of-the-other-computer");
+    store.lockHere(false);
+    g.open([200, { session: "token-2", ...OPEN, sync: ON }]);
+    await p;
+    expect(store.get()).toMatchObject({ open: false, entries: null, changed: "theirs" });
+  });
+});
+
+describe("the way back in", () => {
+  const INFO = { state: "on", email: "sam@mail.example", email_hint: "s…@m…", made_at: null, questions: [], waiting: false };
+  const A = ["one two three", "four five six", "seven eight nine"];
+  it("a new passphrase in the same step: this window goes on with its new session, the others lock", async () => {
+    const { store, t } = await opened({ "/recovery/confirm": () => [200, { ...INFO, passphrase_changed: true, session: "token-2", old_code_opens: "older" }] });
+    const done = await store.recoveryConfirm("CODE", "a new one");
+    expect(done).not.toHaveProperty("session");
+    expect(store.get()).toMatchObject({ open: true, changed: "open" });
+    expect(t.said).toEqual(["changed"]);
+    expect(t.calls.at(-1)).toMatchObject({ path: "/status", token: "token-2" });
+  });
+  it("a code that arrives after the lock is never shown", async () => {
+    const g = gate();
+    const { store } = await opened({ "/recovery/begin": () => g.answer });
+    const p = store.recoveryBegin(PASS, "sam@mail.example", []);
+    store.lockHere(false);
+    g.open([200, { ...INFO, code: "TOO-LATE" }]);
+    await expect(p).rejects.toBeInstanceOf(VaultLocked);
+  });
+  it("a reset opens this window and gives the new code; locked meanwhile, it says that the passphrase is the new one", async () => {
+    const answer = { reset: true, session: "token-9", code: "FRESH", ...OPEN };
+    const a = make({ "/status": () => [200, LOCKED], "/recovery/reset": () => [200, answer] });
+    await a.store.refreshStatus();
+    expect(await a.store.recoveryReset("CODE", A, "a new one")).toBe("FRESH");
+    expect(a.store.get()).toMatchObject({ open: true, changed: "open" });
+    expect(JSON.stringify(a.store.get())).not.toMatch(/FRESH|seven eight|token-9/);
+    const b = make({ "/status": () => [200, LOCKED], "/recovery/reset": () => [200, { ...answer, ...LOCKED, session: null, code: null }] });
+    await b.store.refreshStatus();
+    expect(await b.store.recoveryReset("CODE", A, "a new one")).toBeNull();
+    expect(b.store.get()).toMatchObject({ open: false, changed: "locked" });
+  });
+  it("a wrong code or answer changes nothing and is not kept", async () => {
+    const { store } = make({ "/status": () => [200, LOCKED], "/recovery/reset": () => [422, { error: "WrongRecoveryError", detail: "the code and the answers together do not open the vault" }] });
+    await store.refreshStatus();
+    await expect(store.recoveryReset("CODE", A, "a new one")).rejects.toMatchObject({ code: "WrongRecoveryError" });
+    expect(store.get()).toMatchObject({ open: false, changed: null });
+    expect(JSON.stringify(store.get())).not.toMatch(/CODE|seven/);
+  });
+  it("the copied code follows the 30 seconds of every value", async () => {
+    const { store, t } = await opened();
+    await store.copyShown("CODE", "Recovery code");
+    expect(t.clipboard).toBe("CODE");
+    t.now += 30_000;
+    store.tick();
+    await Promise.resolve();
+    expect(t.clipboard).toBe("");
   });
 });

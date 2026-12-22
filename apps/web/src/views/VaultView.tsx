@@ -3,18 +3,22 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { copySecret, copyUser, failed, KINDS, VaultEntry } from "../components/vault/VaultEntry";
 import { VaultDeleted } from "../components/vault/VaultDeleted";
 import { VaultSettings } from "../components/vault/VaultSettings";
+import { ForgotPassphrase } from "../components/vault/VaultForgot";
+import { StartFrom } from "../components/vault/VaultStartFrom";
 import { CreateVault, PassphraseNow, UnlockVault, VersionsOnly } from "../components/vault/VaultGate";
 import { minutesLeft, useSecond } from "../components/vault/VaultClip";
 import { PlainInput } from "../components/vault/fields";
 import { EmptyState, Kbd } from "../components/primitives";
 import { errorText } from "../lib/errors";
 import { cx } from "../lib/util";
-import { type EntryKind, type EntrySummary, isDirty, searchEntries, useVault, vault } from "../lib/vault";
+import { type EntryKind, type EntrySummary, isDirty, searchEntries, type SyncState, useVault, vault } from "../lib/vault";
 
 /** Passwords, keys and private notes. All the data is in lib/vault.ts, in memory only. */
 export function VaultView() {
   const s = useVault();
   const [problem, setProblem] = useState("");
+  const [other, setOther] = useState(false);
+  const [forgot, setForgot] = useState(false);
   useEffect(() => {
     const ask = () => {
       if (!document.hidden) vault.refreshStatus().then(() => setProblem(""), (e: unknown) => setProblem(errorText(e)));
@@ -51,10 +55,11 @@ export function VaultView() {
       </div>
     );
   }
+  if (forgot) return <ForgotPassphrase onClose={() => setForgot(false)} />; // stays after the reset: it shows the new code
   if (s.open) return <OpenVault />;
-  if (s.status.state === "none") return <CreateVault />;
-  if (s.status.state === "versions_only") return <VersionsOnly versions={s.status.versions} />;
-  return <UnlockVault />;
+  if (s.status.state === "none") return other ? <StartFrom onBack={() => setOther(false)} /> : <CreateVault onOther={() => setOther(true)} />;
+  if (s.status.state === "versions_only") return <VersionsOnly versions={s.status.versions} onForgot={s.status.recovery ? () => setForgot(true) : undefined} />;
+  return <UnlockVault onForgot={() => setForgot(true)} />;
 }
 
 const isField = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
@@ -66,7 +71,8 @@ function OpenVault() {
   const [pane, setPane] = useState<"list" | "entry">("list"); // narrow screens show one of the two
   const search = useRef<HTMLInputElement>(null);
   const now = useSecond(true);
-  const newOnes = Object.values(drafts).filter((d) => d.isNew);
+  // also what was typed for an entry that is gone (deleted in another window): it must stay in reach
+  const newOnes = Object.values(drafts).filter((d) => d.isNew || (entries && isDirty(d) && !entries.some((e) => e.id === d.id)));
   const found = useMemo(() => searchEntries(entries ?? [], query), [entries, query]);
   const ids = useMemo(() => [...newOnes.map((d) => d.id), ...found.map((e) => e.id)], [newOnes, found]);
 
@@ -102,7 +108,9 @@ function OpenVault() {
     setPlace("entries");
     setPane("entry");
   };
-  const go = (to: "deleted" | "settings") => {
+  const [wayBack, setWayBack] = useState(false); // from the empty vault: the settings open with its set-up
+  const go = (to: "deleted" | "settings", setUp = false) => {
+    setWayBack(setUp);
     vault.select(null);
     setPlace(to);
     setPane("entry");
@@ -212,6 +220,16 @@ function OpenVault() {
         </button>
       </header>
       {status?.weak && <p className="vt-banner">Saved with less protection than usual, because the computer was busy. The next save tries again.</p>}
+      {place !== "settings" && syncNeedsMe(status?.sync) && (
+        <div className="vt-banner">
+          <span>
+            Sync with Git: {status!.sync.message ?? status!.sync.notice ?? "an entry was changed on two computers, both values are kept."}
+          </span>
+          <button type="button" className="btn sm" onClick={() => go("settings")}>
+            Look
+          </button>
+        </div>
+      )}
       <div className="vt-body">
         <aside className="vt-list" aria-label="Entries">
           <div className="vt-list-top">
@@ -273,12 +291,15 @@ function OpenVault() {
               <PassphraseNow />
             </div>
           )}
-          {place === "deleted" ? <VaultDeleted /> : place === "settings" ? <VaultSettings /> : <VaultEntry />}
+          {place === "deleted" ? <VaultDeleted /> : place === "settings" ? <VaultSettings key={String(wayBack)} onPick={pick} wayBack={wayBack} /> : <VaultEntry onWayBack={() => go("settings", true)} />}
         </section>
       </div>
     </div>
   );
 }
+
+/** Said outside the settings too: it does not go on without the owner. */
+const syncNeedsMe = (s?: SyncState) => !!s && s.state !== "paused" && (s.state === "problem" || s.reason === "passphrase" || s.reason === "weak_passphrase" || s.both_changed.length > 0 || s.notice !== null);
 
 const subline = (e: EntrySummary) => e.username || e.url.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "") || KINDS[e.kind].label;
 

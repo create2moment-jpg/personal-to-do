@@ -53,6 +53,7 @@ from ppos_api.routes import (
     habits,
     lock,
     note_homes,
+    note_tidy,
     notes,
     people,
     planning,
@@ -118,6 +119,8 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     app.state.container = workspace.container
     app.state.api_token = workspace.api_token
     app.state.maintenance = workspace.maintenance
+    if secrets_vault.switched_off(settings) is None:
+        workspace.container.vault_sync.start()  # does nothing until the owner set it up
     secrets_vault.install(app, settings)  # first, so it runs last: after the guard below
     app.add_middleware(
         CORSMiddleware,
@@ -264,6 +267,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     app.include_router(checklists.router)
     app.include_router(habits.router)
     app.include_router(lock.router)
+    app.include_router(note_tidy.router)  # before notes: /api/notes/tidy is not a note id
     app.include_router(note_homes.router)  # before notes: /api/notes/homes is not a note id
     app.include_router(notes.router)
     app.include_router(planning.router)

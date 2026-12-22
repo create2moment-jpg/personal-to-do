@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { apiFetch } from "./bind";
 import { friendlyMessage } from "./errors";
+import type { RecoveryDone, RecoveryInfo, RecoveryOffer } from "./vaultRecovery";
 
 /**
  * The password vault in this window (docs/specs/vault.md, "Binding for the screens").
@@ -22,6 +23,30 @@ export interface VaultVersion {
   saved_here: boolean;
   current: boolean;
 }
+/** The copy in a private Git repository, as the server tells it with every status. The address is never sent back. */
+export interface SyncState {
+  state: "off" | "paused" | "running" | "synced" | "pending" | "waiting" | "problem";
+  reason: string | null;
+  message: string | null;
+  kind: "ssh" | "https" | "folder" | null;
+  public: boolean | null;
+  last_ok: string | null;
+  /** Entries where the last merge kept two versions of a value. */
+  both_changed: string[];
+  /** Something to know although it went well, until it was seen. */
+  notice: string | null;
+}
+/** What "Test the connection" found. */
+export interface SyncFound {
+  found: "empty" | "vault";
+  same: boolean;
+  kind: "ssh" | "https" | "folder";
+  public: boolean | null;
+  /** `own`: long enough, but made up by a person: it needs a yes of its own, with `own_warning`. */
+  passphrase: "strong" | "own" | "weak";
+  own_warning: string | null;
+  warnings: string[];
+}
 export interface VaultStatus {
   state: "none" | "locked" | "unlocked" | "versions_only";
   this_window: boolean;
@@ -31,6 +56,9 @@ export interface VaultStatus {
   revision: number | null;
   weak: boolean;
   versions: VaultVersion[];
+  sync: SyncState;
+  /** This computer has a recovery file: "Forgot your passphrase?" can be offered. */
+  recovery: boolean;
 }
 export interface EntrySummary {
   id: string;
@@ -91,8 +119,10 @@ export interface Clip {
   /** What was copied, never the value itself. */
   label: string;
   until: number;
-  /** `pending`: the time is up, but the browser did not let the page clear it. */
-  state: "counting" | "pending";
+  /** `cleared`: said for a moment, only after `away`. `pending`: the time is up, but the browser did not let the page clear it. */
+  state: "counting" | "pending" | "cleared";
+  /** Another program was in front since: something else may have been copied there. */
+  away?: boolean;
 }
 
 export interface Generated {
@@ -131,7 +161,7 @@ export interface VaultSnapshot {
   drafts: Record<string, Draft>;
   clip: Clip | null;
   /** After a new passphrase: which one is valid now. Stays on the screen after a lock. */
-  changed: "open" | "locked" | null;
+  changed: "open" | "locked" | "theirs" | null;
   /** From the command menu: start a new entry once the vault is open. */
   wanted: "new" | null;
 }
@@ -143,6 +173,8 @@ export class VaultError extends Error {
     message: string,
     public retryAfter = 0,
     public needsMb = 0,
+    /** Why the other place of the sync could not be used. */
+    public reason = "",
   ) {
     super(message);
   }
@@ -212,6 +244,26 @@ export function changesOf(d: Draft): Partial<EntryValues> {
   if (!sameFields(d.values.fields, d.base.fields)) out.fields = d.values.fields;
   return out;
 }
+/** After a conflict: what I changed in my fields goes on top of what is there now, field by field. A field the other side added stays. */
+export function mergeFields(base: EntryField[], mine: EntryField[], theirs: EntryField[]): EntryField[] {
+  const by = (list: EntryField[], id: string) => list.find((f) => f.id === id);
+  const out: EntryField[] = [];
+  for (const t of theirs) {
+    const [b, m] = [by(base, t.id), by(mine, t.id)];
+    if (!m) {
+      if (!b || !sameFields([b], [t])) out.push(t); // new there, or changed there: my removing it was about the old one
+      continue;
+    }
+    out.push({ id: t.id, name: m.name !== b?.name ? m.name : t.name, hidden: m.hidden !== b?.hidden ? m.hidden : t.hidden, value: m.value !== b?.value ? m.value : t.value });
+  }
+  for (const m of mine) {
+    if (by(theirs, m.id)) continue;
+    const b = by(base, m.id);
+    if (m.value !== null && (!b || !sameFields([b], [m]))) out.push(m); // new here, or changed here and removed there
+  }
+  return out;
+}
+const sameChanges = (a: Draft, b: Draft) => JSON.stringify(changesOf(a)) === JSON.stringify(changesOf(b));
 export const isDirty = (d: Draft) => Object.keys(changesOf(d)).length > 0;
 
 const newId = () => crypto.randomUUID();
@@ -228,6 +280,8 @@ export class VaultStore {
   private changing = false;
   /** Another window saved: the list is read again at the next key or click, not by itself. */
   private stale = false;
+  private ticked = 0;
+  private typed = 0;
   private listeners = new Set<() => void>();
   constructor(private deps: VaultDeps) {}
 
@@ -274,7 +328,7 @@ export class VaultStore {
         throw new VaultLocked();
       }
       const detail = typeof data.detail === "string" ? data.detail : res.statusText;
-      throw new VaultError(res.status, code, friendlyMessage(detail), Number(data.retry_after ?? 0), Number(data.needs_mb ?? 0));
+      throw new VaultError(res.status, code, friendlyMessage(detail), Number(data.retry_after ?? 0), Number(data.needs_mb ?? 0), String(data.reason ?? ""));
     }
   }
 
@@ -336,7 +390,12 @@ export class VaultStore {
     const drafts = Object.fromEntries(
       Object.entries(this.typedDrafts()).map(([id, d]) => [
         id,
-        { ...d, theirs: null, ...(d.state === "saving" || d.state === "conflict" ? { state: "failed" as const, error: "The vault was locked before this was confirmed. Save again: nothing is saved twice." } : {}) },
+        {
+          ...d,
+          // the notes were only fetched for editing: not typed, so not kept
+          ...(!d.isNew && d.values.notes !== null && d.values.notes === d.base.notes ? { base: { ...d.base, notes: null }, values: { ...d.values, notes: null } } : {}),
+          theirs: null, ...(d.state === "saving" || d.state === "conflict" ? { state: "failed" as const, error: "The vault was locked before this was confirmed. Save again: nothing is saved twice." } : {}),
+        },
       ]),
     );
     this.set({
@@ -347,11 +406,17 @@ export class VaultStore {
     if (tell && was) this.deps.announce("locked");
   }
 
-  /** Is the time up? Called every second, and when the page comes back to the front. */
-  tick() {
+  /** Is the time up? Called every second, and when the page comes back to the front. True after a gap: the computer slept. */
+  tick(): boolean {
+    const now = this.deps.now();
+    const slept = this.ticked > 0 && now - this.ticked > 3_000;
+    this.ticked = now;
+    if (slept) this.hide(); // the server may have locked meanwhile: first off the screen, then ask
     if (this.snap.open && this.deps.now() >= this.snap.deadline) this.lockHere(false);
     const clip = this.snap.clip;
-    if (clip?.state === "counting" && this.deps.now() >= clip.until) void this.clearClipboard();
+    if (clip?.state === "counting" && now >= clip.until) void this.clearClipboard();
+    if (clip?.state === "cleared" && now >= clip.until) this.set({ clip: null });
+    return slept;
   }
 
   /** A key or a click. */
@@ -409,7 +474,10 @@ export class VaultStore {
       const detail = await this.call<EntryDetail>("POST", "/entries/read", { id });
       if (epoch === this.epoch && mine === this.reading && this.snap.selected === id) this.take(detail);
     } catch (e) {
-      if (e instanceof VaultError && e.status === 404 && epoch === this.epoch) await this.loadEntries(); // gone in another window
+      if (e instanceof VaultError && e.status === 404 && epoch === this.epoch) {
+        await this.loadEntries(); // gone in another window
+        if (this.snap.drafts[id]) return; // what was typed stays on the screen, and saving says what happened
+      }
       throw e;
     }
   }
@@ -419,7 +487,7 @@ export class VaultStore {
     this.set({
       entries: detail.deleted_at ? rest : [...rest, summary],
       detail: this.snap.selected === detail.id ? (detail.deleted_at ? null : detail) : this.snap.detail,
-      ...(detail.deleted_at && this.snap.selected === detail.id ? { selected: null, shown: null } : {}),
+      ...(detail.deleted_at && this.snap.selected === detail.id && !this.snap.drafts[detail.id] ? { selected: null, shown: null } : {}),
     });
   }
 
@@ -434,9 +502,11 @@ export class VaultStore {
     if (epoch === this.epoch && mine === this.revealing && this.snap.selected === id) this.set({ shown: { id, what, value, ...(revision === undefined ? {} : { revision }) } });
   }
   /** The same for a value that was typed here (both versions after a 409): still only one at a time. */
-  showTyped(id: string, what: "secret" | "notes") {
+  showTyped(id: string, what: "secret" | "notes" | `field:${string}`) {
     this.revealing++;
-    this.set({ shown: { id, what: `mine:${what}`, value: this.snap.drafts[id]?.values[what] ?? "" } });
+    const v = this.snap.drafts[id]?.values;
+    const value = what === "secret" || what === "notes" ? v?.[what] : v?.fields.find((f) => `field:${f.id}` === what)?.value;
+    this.set({ shown: { id, what: `mine:${what}`, value: value ?? "" } });
   }
   hide() {
     this.revealing++;
@@ -453,6 +523,12 @@ export class VaultStore {
     await this.deps.writeClipboard(value);
     this.set({ clip: { label: epoch === this.epoch ? label : "", until: this.deps.now() + CLIP_SECONDS * 1000, state: "counting" } });
   }
+  /** A value the page has already (the recovery code): the same rule, gone after 30 seconds. */
+  async copyShown(value: string, label: string): Promise<void> {
+    this.copying++;
+    await this.deps.writeClipboard(value);
+    this.set({ clip: { label, until: this.deps.now() + CLIP_SECONDS * 1000, state: "counting" } });
+  }
   /** A user name or an address: no secret, so it is not cleared, and it replaces what was there. */
   async copyPlain(text: string): Promise<void> {
     this.copying++;
@@ -464,19 +540,28 @@ export class VaultStore {
     this.copying++;
     if (this.snap.clip) this.set({ clip: null });
   }
-  async clearClipboard(): Promise<void> {
+  /** "Do not clear": the person has copied something else, in a program this page knows nothing about. */
+  keepClipboard() {
+    this.clipReplaced();
+  }
+  /** Another program is in front now. */
+  wentAway() {
+    if (this.snap.clip && !this.snap.clip.away) this.set({ clip: { ...this.snap.clip, away: true } });
+  }
+  async clearClipboard(asked = false): Promise<void> {
     const clip = this.snap.clip;
-    if (!clip) return;
+    if (!clip || clip.state === "cleared") return;
     if (this.deps.hasFocus()) {
       try {
         await this.deps.writeClipboard("");
-        if (this.snap.clip?.until === clip.until) this.set({ clip: null });
+        const now = this.snap.clip;
+        if (now?.until === clip.until) this.set({ clip: now.away && !asked ? { label: "", until: this.deps.now() + 10_000, state: "cleared" } : null });
         return;
       } catch {
         /* the browser wants focus or a click first */
       }
     }
-    if (this.snap.clip?.until === clip.until) this.set({ clip: { ...clip, state: "pending" } });
+    if (this.snap.clip?.until === clip.until) this.set({ clip: { ...this.snap.clip, state: "pending" } });
   }
 
   // ---- editing
@@ -539,7 +624,7 @@ export class VaultStore {
     try {
       const body = d.isNew ? { id, kind: d.kind, ...d.values } : { id, base_revision: d.revision, ...changesOf(d) };
       const detail = await this.call<EntryDetail>("POST", d.isNew ? "/entries/create" : "/entries/update", body);
-      this.dropSaved(id, d.values);
+      this.dropSaved(d);
       if (epoch === this.epoch) this.take(detail);
       return true;
     } catch (e) {
@@ -548,14 +633,31 @@ export class VaultStore {
       const conflict = e instanceof VaultError && e.status === 409; // also a new entry whose first save got through without an answer
       const theirs = conflict ? await this.call<EntryDetail>("POST", "/entries/read", { id }).catch(() => null) : null;
       if (epoch !== this.epoch) throw new VaultLocked();
+      if (e instanceof VaultError && e.status === 404 && !now.isNew) {
+        this.asNew(now);
+        return false;
+      }
       this.put({ ...now, isNew: now.isNew && !theirs, state: theirs ? "conflict" : "failed", error: e instanceof Error ? e.message : String(e), theirs });
       return false;
     }
   }
+  /** The entry is not in the vault any more (deleted for good, or an older version was opened): what was typed can become a new one. */
+  private asNew(d: Draft) {
+    const id = newId();
+    const { [d.id]: _gone, ...drafts } = this.snap.drafts;
+    const v = d.values;
+    const values = { ...v, secret: v.secret ?? "", notes: v.notes ?? "", fields: v.fields.map((f) => ({ ...f, value: f.value ?? "" })) };
+    const error = "This entry is not in the vault any more: it was deleted for good, or an older version was opened. Save again to keep what is here as a new entry. Its old hidden values are not in it.";
+    this.set({
+      drafts: { ...drafts, [id]: { ...d, id, isNew: true, revision: 0, base: blank(), values, state: "failed", error, theirs: null } },
+      entries: this.snap.entries?.filter((e) => e.id !== d.id) ?? null,
+      ...(this.snap.selected === d.id ? { selected: id, detail: null, shown: null } : {}),
+    });
+  }
   /** Without touching the selection: a saved new entry stays the selected one. */
-  private dropSaved(id: string, saved: EntryValues) {
-    if (this.snap.drafts[id]?.values !== saved) return; // locked, unlocked and typed on while the save was running
-    const { [id]: _gone, ...drafts } = this.snap.drafts;
+  private dropSaved(saved: Draft) {
+    const { [saved.id]: now, ...drafts } = this.snap.drafts;
+    if (!now || !sameChanges(now, saved)) return; // locked, unlocked and typed on while the save was running
     this.set({ drafts });
   }
   /** After a 409: put my changes on top of what is there now. */
@@ -565,7 +667,8 @@ export class VaultStore {
     let theirs = d.theirs;
     if (theirs.deleted_at) theirs = await this.call<EntryDetail>("POST", "/entries/restore", { id });
     // the changes are still measured against what I started from, so what the other window changed elsewhere stays
-    this.put({ ...d, revision: theirs.revision, state: "editing", theirs: null });
+    const fields = mergeFields(d.base.fields, d.values.fields, theirs.fields);
+    this.put({ ...d, base: { ...d.base, fields: theirs.fields }, values: { ...d.values, fields }, revision: theirs.revision, state: "editing", theirs: null });
     return this.save(id);
   }
   keepTheirs(id: string) {
@@ -608,18 +711,15 @@ export class VaultStore {
     const epoch = this.epoch;
     this.takeStatus(await this.call<VaultStatus>("POST", "/idle", { minutes }), epoch);
   }
-  /** Does the passphrase on the recovery sheet open the file? Nothing else changes. */
+  /** Does the passphrase on the recovery sheet open the file? Nothing changes. */
   async check(passphrase: string): Promise<void> {
-    const epoch = this.epoch;
-    const { session } = await this.call<{ session: string | null }>("POST", "/unlock", { passphrase }, false);
-    if (epoch !== this.epoch) throw new VaultLocked();
-    if (session) this.token = session;
+    await this.call("POST", "/check-sheet", { passphrase });
   }
   /** An error means: not changed. Otherwise `changed` says which passphrase is valid now, also when it is locked. */
-  async changePassphrase(current: string, next: string): Promise<void> {
+  async changePassphrase(current: string, next: string, own = false): Promise<void> {
     const epoch = this.epoch;
     this.changing = true; // a status asked in between would say that this window has no session any more
-    const { session, changed: _c, ...status } = await this.call<VaultStatus & { session: string | null; changed: boolean }>("POST", "/passphrase", { current, new: next }).finally(() => (this.changing = false));
+    const { session, changed: _c, ...status } = await this.call<VaultStatus & { session: string | null; changed: boolean }>("POST", "/passphrase", { current, new: next, own_passphrase_ok: own }).finally(() => (this.changing = false));
     this.deps.announce("changed"); // the sessions of the other windows have ended
     if (epoch !== this.epoch || !session) {
       if (epoch === this.epoch) this.lockHere(false);
@@ -631,6 +731,126 @@ export class VaultStore {
     this.takeStatus(status, this.epoch);
     this.set({ changed: "open" });
   }
+
+  // ---- the way back in. Code, answers and address stay with the form that has them.
+  /** Not a use of the vault, like `status`. */
+  async recovery(): Promise<RecoveryInfo> {
+    const epoch = this.epoch;
+    const info = await this.call<RecoveryInfo>("GET", "/recovery", undefined, false);
+    if (epoch !== this.epoch) throw new VaultLocked();
+    return info;
+  }
+  /** The questions, for somebody who is locked out. */
+  recoveryOffer(): Promise<RecoveryOffer> {
+    return this.call<RecoveryOffer>("GET", "/recovery/questions", undefined, false);
+  }
+  /** A new code. It counts after `recoveryConfirm`; until then nothing has changed. */
+  async recoveryBegin(passphrase: string, email: string, questions: { question: string; answer: string }[]): Promise<string> {
+    const epoch = this.epoch;
+    const { code } = await this.call<{ code: string }>("POST", "/recovery/begin", { passphrase, email, questions });
+    if (epoch !== this.epoch) throw new VaultLocked(); // the server has dropped it too
+    return code;
+  }
+  recoveryConfirm(code: string, next?: string, own = false): Promise<RecoveryDone> {
+    return this.recoveryDone("/recovery/confirm", { code, ...(next ? { new_passphrase: next, own_passphrase_ok: own } : {}) });
+  }
+  recoveryOff(passphrase: string, next?: string, own = false): Promise<RecoveryDone> {
+    return this.recoveryDone("/recovery/off", { passphrase, ...(next ? { new_passphrase: next, own_passphrase_ok: own } : {}) });
+  }
+  private async recoveryDone(path: string, body: object): Promise<RecoveryDone> {
+    const epoch = this.epoch;
+    this.changing = true; // as for a new passphrase: the session can be replaced
+    const { session, ...done } = await this.call<RecoveryDone & { session: string | null }>("POST", path, body).finally(() => (this.changing = false));
+    if (done.passphrase_changed) {
+      this.deps.announce("changed"); // the sessions of the other windows have ended
+      if (epoch !== this.epoch || !session) {
+        if (epoch === this.epoch) this.lockHere(false);
+        this.set({ changed: "locked" });
+        return done;
+      }
+      this.token = session;
+      this.epoch++;
+      this.set({ changed: "open" });
+    }
+    await this.refreshStatus().catch(() => undefined);
+    return done;
+  }
+  /** Code and answers for a new passphrase. An error means: not changed. Returns the new code, or null: the one just used stays valid. */
+  async recoveryReset(code: string, answers: string[], next: string, opts: { version?: string; open_anyway?: boolean; own_passphrase_ok?: boolean } = {}): Promise<string | null> {
+    const epoch = this.epoch;
+    this.changing = true;
+    const { session, code: fresh, reset: _r, ...status } = await this.call<VaultStatus & { session: string | null; code: string | null; reset: boolean }>("POST", "/recovery/reset", { code, answers, new_passphrase: next, ...opts }, false).finally(
+      () => (this.changing = false),
+    );
+    this.deps.announce("changed");
+    if (epoch !== this.epoch || !session) {
+      this.set({ changed: "locked", ...(epoch === this.epoch ? { status } : {}) });
+      return null;
+    }
+    this.epoch++;
+    this.token = session;
+    this.set({ status, open: true, changed: "open", deadline: this.deps.now() + (status.seconds_left ?? 0) * 1000, entries: null, problem: "", deleted: null, selected: null, detail: null, shown: null });
+    await this.loadEntries().catch(() => undefined); // the list says so itself
+    return fresh;
+  }
+  /** Somebody is typing in a long form: that is use, so the vault does not lock under their hands. Asked at most once a minute. */
+  typing() {
+    if (!this.snap.open || this.deps.now() - this.typed < 60_000) return;
+    this.typed = this.deps.now();
+    void this.call("GET", "/entries/deleted").catch(() => undefined);
+  }
+
+  // ---- the copy in a private Git repository
+  /** Does the login work, and what is there? Changes nothing. The address stays with the one who typed it. */
+  syncTest(address: string): Promise<SyncFound> {
+    return this.call<SyncFound>("POST", "/sync/test", { address });
+  }
+  private async sync(path: string, body?: object): Promise<void> {
+    const epoch = this.epoch;
+    this.takeStatus(await this.call<VaultStatus>("POST", path, body), epoch);
+  }
+  /** Only after the warnings were read and ticked. */
+  syncConnect(address: string, ownPassphrase = false): Promise<void> {
+    return this.sync("/sync/connect", { address, understood: true, own_passphrase_ok: ownPassphrase });
+  }
+  /** The notice and the entries changed on both were looked at. */
+  syncSeen(): Promise<void> {
+    return this.sync("/sync/seen");
+  }
+  syncNow(): Promise<void> {
+    return this.sync("/sync/now");
+  }
+  syncPause(paused: boolean): Promise<void> {
+    return this.sync("/sync/pause", { paused });
+  }
+  /** Deletes nothing, here or there. */
+  syncDisconnect(): Promise<void> {
+    return this.sync("/sync/disconnect");
+  }
+  /** The other place has another passphrase: with it both are brought together. When it is the valid one from then on, `changed` says so. */
+  async openTheirs(passphrase: string, anyway = false): Promise<void> {
+    const [epoch, before] = [this.epoch, this.token];
+    this.changing = true; // as for a new passphrase: the session can be replaced
+    const { session, ...status } = await this.call<VaultStatus & { session: string | null }>("POST", "/sync/open-theirs", { passphrase, open_anyway: anyway }).finally(() => (this.changing = false));
+    const other = session !== before;
+    if (other) this.deps.announce("changed"); // the sessions of the other windows have ended
+    if (epoch !== this.epoch) {
+      if (other) this.set({ changed: "theirs" });
+      return;
+    }
+    if (other) {
+      this.token = session;
+      this.epoch++;
+      this.set({ changed: "theirs" });
+    }
+    this.takeStatus(status, this.epoch);
+    if (this.snap.open) await this.loadEntries().catch(() => undefined); // the list says so itself
+  }
+  /** A computer without a vault takes over the one in the repository. */
+  async startFrom(address: string, passphrase: string, anyway = false): Promise<void> {
+    await this.enter("/sync/start-from", { address, passphrase, understood: true, ...(anyway ? { open_anyway: true } : {}) });
+  }
+
   changeSeen() {
     if (this.snap.changed) this.set({ changed: null });
   }
@@ -661,11 +881,13 @@ export function runVault(): () => void {
     void vault.refreshStatus().catch(() => undefined);
   };
   const second = () => {
-    vault.tick();
+    const slept = vault.tick();
     const s = vault.get();
+    if (slept && s.open) return poll();
     if (!s.open || document.hidden) return;
-    // near the end more often: another window may have been used meanwhile
-    if (Date.now() - asked >= (s.deadline - Date.now() < 20_000 ? 4_000 : STATUS_EVERY)) poll();
+    // more often near the end, because another window may have been used meanwhile, and while a copy is on its way
+    const sync = s.status?.sync?.state;
+    if (Date.now() - asked >= (sync === "running" ? 1_500 : sync === "pending" || s.deadline - Date.now() < 20_000 ? 4_000 : STATUS_EVERY)) poll();
   };
   const onMessage = (e: MessageEvent) => {
     if (e.data === "locked" || e.data === "changed") vault.lockHere(false);
@@ -678,9 +900,11 @@ export function runVault(): () => void {
     if (e.type !== "focus") vault.used();
     if (vault.get().clip?.state === "pending") void vault.clearClipboard();
   };
+  const onAway = () => vault.wentAway();
   const onOtherCopy = () => vault.clipReplaced();
   const onHide = () => {
-    if (vault.get().clip) void navigator.clipboard?.writeText("").catch(() => undefined); // may come too late: nothing more can be done
+    const clip = vault.get().clip;
+    if (clip && clip.state !== "cleared") void navigator.clipboard?.writeText("").catch(() => undefined); // may come too late: nothing more can be done
     vault.close();
   };
   const onLeave = (e: BeforeUnloadEvent) => {
@@ -692,6 +916,7 @@ export function runVault(): () => void {
   document.addEventListener("copy", onOtherCopy);
   document.addEventListener("cut", onOtherCopy);
   window.addEventListener("focus", onFront);
+  window.addEventListener("blur", onAway);
   const uses = ["focus", "pointerdown", "keydown"] as const;
   uses.forEach((u) => window.addEventListener(u, onUse, true));
   window.addEventListener("pagehide", onHide);
@@ -703,6 +928,7 @@ export function runVault(): () => void {
     document.removeEventListener("copy", onOtherCopy);
     document.removeEventListener("cut", onOtherCopy);
     window.removeEventListener("focus", onFront);
+    window.removeEventListener("blur", onAway);
     uses.forEach((u) => window.removeEventListener(u, onUse, true));
     window.removeEventListener("pagehide", onHide);
     window.removeEventListener("beforeunload", onLeave);

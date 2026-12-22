@@ -44,6 +44,39 @@ migrations (`ppos migrate up`); a backup is taken first.
 - SVG, PNG and PDF exports and the pictures in notes show the new styles. No migration. An older version of the app cannot open a
   board that has an arrow with a loose end.
 
+### Fixed: two notes side by side, the block keys act on the right note
+
+- With two notes open, the block menu by keyboard (Alt+Shift+M) worked on the other note: Delete could remove a block there, or the
+  Notes page failed. Every open note now has its own keys.
+
+### Added: the vault's encrypted copy in a private Git repository (B-077)
+
+- **A repository of its own**, used for nothing else: it holds the encrypted vault file and a short README. Off until you set it up
+  (Vault → Vault settings → Sync with Git, or `ppos vault sync setup`). Your own SSH key or saved Git login is used; the app stores none.
+- **Saves never wait for it.** They are sent a little later, also after being offline.
+- **Test the connection** says in plain words what is wrong with the login and what to do, before anything is sent. A short guide shows how to
+  make an empty private repository.
+- **Two computers:** "I have a vault on another computer" (or `ppos vault start-from`) takes the vault over on a new one. When both changed, the entries are merged; of a value changed
+  twice the newer is shown and the other is kept in the entry. Nothing is ever overwritten there.
+- **Stricter while it is on:** the passphrase must be the generated words or as strong, because the other place keeps every version for ever.
+  A long passphrase you made up yourself needs a separate yes.
+- **An older copy takes nothing away:** neither one put into the repository, nor an older version or backup opened here, deletes entries or
+  brings an old passphrase back.
+- **A recovery code turned off or renewed on another computer:** the sync sets this computer's recovery file aside next to the previous versions
+  and says where it is. It deletes nothing, and an interruption does not lose the message.
+- **`ppos vault check-sheet`** tells whether the passphrase on your recovery sheet opens the vault.
+
+### Fixed: Vault, found in the review of the page
+
+- Text typed for an entry that another window deleted stays in the list and can be saved. After a conflict, a field that the other window added stays, and
+  each field can be looked at on both sides.
+- After sleep a shown value leaves the screen at once. Notes that were only opened for editing are not kept after a lock.
+- "Do not clear" keeps the clipboard, for when you copied something else meanwhile; the page says when it was cleared after you were in another program.
+
+### Fixed: the search button in the sidebar was squeezed in low windows
+
+- It keeps its height, and only the list below it scrolls.
+
 ### Changed: smooth zoom on boards (B-053)
 
 - **A trackpad pinch (or Ctrl+wheel) zooms by the size of the gesture**, around the pointer, instead of 10% per event. A notch of a
@@ -126,6 +159,23 @@ migrations (`ppos migrate up`); a backup is taken first.
 - **There is no way back to an older version of the app with an upgraded lock:** older versions cannot open a lock that was set or
   made stronger by this one, nor an encrypted backup made by it. Needs `cryptography` 44 or newer
   (the lock file already has it). No migration.
+
+### Added: a way back into the password vault (B-101)
+
+- Optional and off by default: a random recovery code, which you send to your own mailbox, and three questions with your own answers.
+  Together they replace a forgotten passphrase by a new one; the code or the answers alone open nothing. The app sends no mail itself.
+- **Set it up** in Vault → Vault settings → Way back in, or right after making the vault. It opens a message in your own mail program; you can
+  also copy or print the code. It says plainly what it cannot do, and whether an answer is too easy while you type it.
+- **"Forgot your passphrase?"** on the locked page asks for the code, the answers and a new passphrase, and then gives you a new code. It never says
+  which part was wrong. Older versions and backups still open with their old passphrase.
+- It counts only after the code and the answers were tried out once, and it stays valid when you change the passphrase. A passphrase changed on another
+  computer is noticed: the app says so and changes nothing.
+- Renewing and turning off can set a new passphrase in the same step: only that shuts out old copies of the files, for example in backups.
+- The waiting time after wrong passphrases or codes survives a restart of the app.
+- With the Git sync: a code works on the computer where it was set up, and stays valid when the passphrase is changed on the other one. Turning it off or
+  renewing it counts on both, and the sync says when the code of this computer does not count any more.
+- The questions can be read without the passphrase, and whoever has your mailbox, your files and the answers can open the vault: section 14 of
+  `docs/specs/vault.md`. While it is on, an older version of the app cannot open the vault file. No migration.
 
 ### Added: the vault for passwords, keys and private notes (B-076)
 
@@ -462,6 +512,7 @@ migrations (`ppos migrate up`); a backup is taken first.
 - **Fixed:** quick add, quick capture, sub-items, habits and skills take the next line while the last one is still being saved; saves go on when you leave the page, closing the tab asks first, and a text that could not be saved is offered again.
 - **Fixed:** switching pages very quickly could leave the previous page, or nothing, on screen while the address showed the new one.
 - **Fixed:** the new project, expectation, sprint and goal forms show “Saving…” and lock their fields while saving, so nothing typed is lost when they close.
+- **Weekly tidy.** Go through the Inbox one note at a time: a suggested home and tags with the reason, Move, Other place, Leave it or Archive by key, and one Undo for all. From Notes → Inbox, Ctrl+K, and Friday's review. Works without AI.
 - **Polish.** A widget arranges itself by its own width (the Meetings widget stacks its title, details and buttons when narrow; the
   day header has a compact form); a fixed-height widget fills its frame and scrolls inside; the edit toolbar sits on the frame's
   edge so what you see is the real size. In edit mode: a lifted widget follows the pointer while the others slide aside (not with
