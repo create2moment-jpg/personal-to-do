@@ -18,6 +18,9 @@ migrations (`ppos migrate up`); a backup is taken first.
   small index of those notes.
 - Fixed with more than 5,000 tasks: the month calendar showed no finished tasks and too few due ones, "Give the default
   estimate" and its count left tasks out, and a person's follow-ups were incomplete.
+- A speed test in CI (B-082, `tests/integration/test_speed.py`, about 8 seconds) builds that much data and checks how much
+  work 32 reads do: SQL statements, rows and SQLite steps, not time, so a busy machine cannot fail it.
+  `scripts/bench_api.py` prints times on the same data.
 
 ### Added: boards keep what you delete, and text always fits (B-051, B-052)
 
