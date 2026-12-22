@@ -37,10 +37,15 @@ export function useBoardGestures(board: WithEditing) {
     dragStart.current = null;
     setDrag(null);
   };
+  /** The first finger, wherever it lands: the toolbars keep it from the board, but a second finger on an item is then a pinch, not a drag. */
+  const onPointerDownCapture = (e: React.PointerEvent) => {
+    if (e.pointerType !== "touch" || !e.isPrimary) return;
+    touches.current.clear(); // anything still noted was lifted unseen
+    touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  };
   /** A second finger went down: from here on it is a pinch. Returns true while one is running. */
   const touchDown = (e: React.PointerEvent) => {
     if (e.pointerType !== "touch") return false;
-    if (e.isPrimary) touches.current.clear(); // the first finger: anything still noted was lifted unseen
     touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (touches.current.size === 2) {
       cancelDrag();
@@ -295,7 +300,7 @@ export function useBoardGestures(board: WithEditing) {
     } else setEditing(it.id);
   };
   return {
-    onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDoubleClick,
+    onPointerDownCapture, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDoubleClick,
   };
 }
 export type WithGestures = WithEditing & ReturnType<typeof useBoardGestures>;

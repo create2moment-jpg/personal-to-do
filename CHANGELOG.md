@@ -44,7 +44,15 @@ migrations (`ppos migrate up`); a backup is taken first.
 - Locking a board that still has kept text shows the Restore / Discard message again next to the reason.
 - "Restore as a new board" stays available when the lock closes more than once.
 - Locking a board in one window makes every other window drop its readable copy of unsaved text at once and keep it in the page.
-- Messages on locked boards no longer say that edits are "kept in this browser".
+- Messages on locked boards no longer say that edits are "kept in this browser"; one that is up when the board is locked goes.
+- **Discard** on "Not saved yet" says what was thrown away (the text only while the lock is open) and has **Undo**. Discarded text is
+  not offered again when the board is locked once more.
+- Text that a closed tab left readable in this browser, of a board that was locked later, is announced with **Open board**, which
+  saves it. It is never removed unsaved.
+
+### Fixed: a finger on a board toolbar and another on an item
+
+- The item was dragged; now nothing moves.
 
 ### Fixed: a dialog opened again right after closing
 

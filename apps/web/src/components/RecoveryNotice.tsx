@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { api, ApiError } from "../lib/api";
+import { watchReadable } from "../lib/boardReadable";
 import { createNoteCopy, discardSeen, firstLines, keptEntries } from "../lib/lockedCopy";
 import { OUTBOX_DONE_EVENT, setSecretNote } from "../lib/noteSaver";
 import { discardWaiting, dismissWaiting, waitingOutboxes, type WaitingText } from "../lib/outboxScan";
@@ -53,6 +54,7 @@ export function RecoveryNotice() {
   const ui = useUi();
   const qc = useQueryClient();
   const [items, setItems] = useState<Item[]>([]);
+  useEffect(() => watchReadable((id) => ui.navigate("boards", id)), []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     let live = true;
     const t = setTimeout(async () => {

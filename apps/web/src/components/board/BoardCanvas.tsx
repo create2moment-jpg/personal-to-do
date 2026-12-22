@@ -27,7 +27,7 @@ export function BoardCanvas({ boardId }: { boardId: string }) {
   const board = withGestures;
   const {
     meta, items, tool, setEditing, drag, cardPicker, setCardPicker, live, stage, commentsPanel, voting, presenting, toWorld, lockedOut, boardGone,
-    loadError, load, settle, add, placeImage, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDoubleClick,
+    loadError, load, settle, add, placeImage, onPointerDownCapture, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDoubleClick,
   } = board;
   if (boardGone) return <DeletedBoardScreen board={board} />;
   if (lockedOut) return <LockedBoardScreen board={board} />;
@@ -58,6 +58,7 @@ export function BoardCanvas({ boardId }: { boardId: string }) {
       <div
         ref={stage}
         className={cx("board-stage", `tool-${tool}`, drag?.mode === "pan" && "panning", voting && "voting", commentsPanel && "with-comments")}
+        onPointerDownCapture={onPointerDownCapture}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
