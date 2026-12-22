@@ -6,6 +6,13 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Fixed: details of reshaping the folders (B-097)
+
+- A folder made a project and then a folder again: undoing the two steps in either order brings the notes back to their folder.
+- Undo gives a folder that comes back beside a new one of the same name a number ("Plan 2").
+- A saved view of a folder or project that was deleted says so and lets you choose another place; the view is kept.
+- "That folder is gone" instead of a message with its number.
+
 ### Added: move text from one note to another (B-098)
 
 - **Move to note… and Copy to note…** in the menu of a block, for selected blocks and for a folded section. Search the notes

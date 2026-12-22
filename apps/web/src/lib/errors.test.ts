@@ -8,6 +8,9 @@ describe("friendly errors", () => {
     expect(friendlyMessage("project 'Home' already exists")).toBe("You already have a project called “Home”. Choose another name.");
     expect(errorText(new TypeError("Failed to fetch"))).toMatch(/Can't reach Personal OS/);
   });
+  it("says a folder is gone in words", () => {
+    expect(friendlyMessage("area 'dc08ab' not found")).toBe("That folder is gone.");
+  });
   it("leaves other messages alone", () => {
     expect(friendlyMessage("title is required")).toBe("title is required");
   });

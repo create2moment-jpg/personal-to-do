@@ -179,7 +179,18 @@ class NoteRestructureService:
 
             before, inbox = still_there(uow, was.before)
             there = uow.note_homes.placements(list(before))
-            out.inbox = [i for i in inbox if i in there]
+            if was.new_areas or was.new_project:
+                for i, here in there.items():
+                    # Its old place is gone, and it is not where this step put it either: another
+                    # Undo has brought it back already, so it stays there.
+                    lost = before[i] != was.before[i]
+                    ours = here.area_id in was.new_areas or (
+                        was.new_project is not None and here.project_id == was.new_project
+                    )
+                    archived = NoteHome.ARCHIVE in (here.home, was.before[i].home)
+                    if lost and not ours and (here.home == was.before[i].home or not archived):
+                        before[i] = here
+            out.inbox = [i for i in inbox if i in there and before[i].home == NoteHome.INBOX]
             for note_id, where in before.items():
                 if note_id not in there:
                     out.missing.append(note_id)
@@ -205,6 +216,7 @@ class NoteRestructureService:
                     out.kept.append(areas[area_id].name)
                 else:
                     uow.note_homes.delete_area(area_id)
+            _apart(uow, now, was.areas)
             project = uow.projects.get(was.new_project) if was.new_project else None
             if project is not None:
                 if (
@@ -348,6 +360,20 @@ def _save(uow: UnitOfWork, was: dict[str, NoteArea], areas: dict[str, NoteArea])
     changed = [a for i, a in areas.items() if was.get(i) != a]
     for a in sorted(changed, key=lambda a: len(tree.trail(a.id))):
         uow.note_homes.save_area(a)
+
+
+def _apart(uow: UnitOfWork, was: dict[str, NoteArea], back: list[NoteArea]) -> None:
+    """A folder that came back beside one of the same name, made meanwhile, gets a number."""
+    areas = {a.id: a for a in uow.note_homes.areas()}
+    for old in back:
+        area, had = areas.get(old.id), was.get(old.id)
+        if area is None or (had and (had.parent_id, had.name) == (area.parent_id, area.name)):
+            continue
+        beside = (a.name for a in areas.values() if a.parent_id == area.parent_id and a != area)
+        name = free_name(area.name, beside)
+        if name != area.name:
+            areas[area.id] = replace(area, name=name)
+            uow.note_homes.save_area(areas[area.id])
 
 
 def _fits(areas: dict[str, NoteArea], area_id: str) -> bool:
