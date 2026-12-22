@@ -75,7 +75,7 @@ def test_from_set_up_to_a_reset_without_a_trace(
     query = "SELECT DISTINCT action, entity_id, details FROM audit_log WHERE entity_type = ?"
     noted = set(conn.execute(query, ("secrets_vault",)))
     conn.close()
-    assert noted == {(w, "", "{}") for w in ("unlocked", "locked", "changed")}
+    assert noted == {(w, "", "{}") for w in ("unlocked", "locked", "changed", "recovered")}
     texts = [dump]
     for record in caplog.records:
         if record.name.split(".")[0] not in ("httpx", "httpcore"):  # the test's own client
@@ -96,7 +96,14 @@ def test_off_and_a_code_after_the_lock(page: Page) -> None:  # noqa: F811
     page.open()
     late = page.post("/recovery/confirm", {"code": code})
     assert (late.status_code, late.json()["error"]) == (409, "ConflictError")
-    assert page.post("/recovery/off").json()["state"] == "off"
+    renewed = page.post("/recovery/begin", {"passphrase": PASS, **WAY_BACK}).json()["code"]
+    done = page.post("/recovery/confirm", {"code": renewed, "new_passphrase": OTHER}).json()
+    assert done["passphrase_changed"] and done["old_code_opens"] == "older"
+    assert page.get("/recovery").status_code == 423
+    page.http.headers["X-PPOS-Vault"] = done["session"]
+    assert page.get("/recovery").json()["state"] == "on"
+    off = page.post("/recovery/off", {"passphrase": OTHER}).json()
+    assert (off["state"], off["old_code_opens"], off["session"]) == ("off", "current", None)
     page.post("/lock")
     assert page.post("/recovery/reset", resetting(code)).status_code == 409
 

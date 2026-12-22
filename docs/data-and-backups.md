@@ -132,7 +132,8 @@ vault file to the previous versions (it asks first and deletes nothing). Then th
 
 If you set up the way back in (a code sent to your own mailbox and three answers), its file `vault/vault_recovery.json` is part of every
 backup. A restore keeps the one that belongs to the live vault. After you renew or turn it off, **older backups still contain the old one**:
-with the old code, the answers and that backup, the vault of that time can be opened.
+together with the old code and the answers it opens the vault of that time, and today's vault too as long as you keep the same passphrase.
+If the code may have leaked, choose a new passphrase in the same step.
 
 If `vault/` or something in it is a link, the backup stops with a message: it would otherwise miss your passwords.
 

@@ -62,6 +62,7 @@ from ppos.infrastructure.migrations import prepare_database
 from ppos.infrastructure.ocr import ocr_pdf, ocr_tools, ocr_version
 from ppos.infrastructure.process_guard import protect_memory
 from ppos.infrastructure.sqlite_repos import SqliteUnitOfWorkFactory
+from ppos.infrastructure.vault_attempts import AttemptFile
 from ppos.infrastructure.vault_recovery import SealedBox
 from ppos.infrastructure.vault_store import VaultStore
 from ppos.infrastructure.vision_ocr import vision_ocr
@@ -299,6 +300,7 @@ def build_container(
         clock,
         protect=protect_memory,
         note=note_vault,
+        attempts=AttemptFile(settings.local_data_dir / "config" / "vault_attempts"),
     )
     return Container(
         settings=settings,

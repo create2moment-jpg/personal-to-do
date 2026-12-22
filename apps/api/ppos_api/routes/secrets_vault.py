@@ -22,6 +22,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from ppos.application.ports import VaultVersion
 from ppos.application.secrets_vault import Window
+from ppos.application.vault_recovery import Done
 from ppos.domain import secret_generator as generator
 from ppos.domain import secrets_vault as v
 from ppos.domain import vault_recovery as r
@@ -346,6 +347,15 @@ class CodeIn(_In):
     code: Annotated[str, Field(max_length=200)]
 
 
+class ConfirmIn(CodeIn):
+    new_passphrase: Passphrase | None = None  # for "my code may have leaked"
+
+
+class RecoveryOffIn(_In):
+    passphrase: Passphrase
+    new_passphrase: Passphrase | None = None
+
+
 class ResetIn(CodeIn):
     answers: Annotated[
         list[Annotated[str, Field(max_length=1000)]],
@@ -485,18 +495,34 @@ def begin_recovery(body: BeginRecoveryIn, c: ContainerDep, window: WindowDep) ->
     return {"code": code, **_recovery(c, window)}
 
 
+def _recovery_done(c: ContainerDep, window: Window, done: Done, state: str) -> dict[str, Any]:
+    """``session``: use this one from now on (the passphrase changed). It worked, whatever was
+    locked in the meantime."""
+    try:
+        now = _recovery(c, replace(window, token=done.token) if done.passphrase_changed else window)
+    except LockedError:
+        now = {
+            "state": state, "email": "", "email_hint": "", "made_at": None, "questions": [],
+            "waiting": False,
+        }  # fmt: skip
+    return {
+        **now, "passphrase_changed": done.passphrase_changed, "session": done.token,
+        "old_code_opens": done.old_code_opens,
+    }  # fmt: skip
+
+
 @router.post("/recovery/confirm")
-def confirm_recovery(body: CodeIn, c: ContainerDep, window: WindowDep) -> dict[str, Any]:
+def confirm_recovery(body: ConfirmIn, c: ContainerDep, window: WindowDep) -> dict[str, Any]:
     with c.secrets_vault.one_call():
-        c.vault_recovery.confirm(window, body.code)
-    return _recovery(c, window)
+        done = c.vault_recovery.confirm(window, body.code, body.new_passphrase)
+    return _recovery_done(c, window, done, "on")
 
 
 @router.post("/recovery/off")
-def recovery_off(c: ContainerDep, window: WindowDep) -> dict[str, Any]:
+def recovery_off(body: RecoveryOffIn, c: ContainerDep, window: WindowDep) -> dict[str, Any]:
     with c.secrets_vault.one_call():
-        c.vault_recovery.off(window)
-    return _recovery(c, window)
+        done = c.vault_recovery.off(window, body.passphrase, body.new_passphrase)
+    return _recovery_done(c, window, done, "off")
 
 
 @router.post("/recovery/reset")

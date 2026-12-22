@@ -56,6 +56,8 @@ migrations (`ppos migrate up`); a backup is taken first.
   Together they replace a forgotten passphrase by a new one; the code or the answers alone open nothing. The app sends no mail itself.
 - It counts only after the code was typed back once, and it stays valid when you change the passphrase. A passphrase changed on another
   computer is noticed: the app says so and changes nothing.
+- Renewing and turning off can set a new passphrase in the same step: only that shuts out old copies of the files, for example in backups.
+- The waiting time after wrong passphrases or codes survives a restart of the app.
 - The questions can be read without the passphrase, and whoever has your mailbox, your files and the answers can open the vault: section 14 of
   `docs/specs/vault.md`. API only; the screens follow. While it is on, an older version of the app cannot open the vault file. No migration.
 

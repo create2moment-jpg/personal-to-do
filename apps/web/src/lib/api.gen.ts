@@ -281,8 +281,9 @@ export interface CleanSafetyIn {
   names?: string[];
 }
 
-export interface CodeIn {
+export interface ConfirmIn {
   code: string;
+  new_passphrase?: string | null;
 }
 
 export interface CopyChangeIn {
@@ -1172,6 +1173,11 @@ export interface RatingOut {
   level: number;
   note: string;
   rated_at: string;
+}
+
+export interface RecoveryOffIn {
+  passphrase: string;
+  new_passphrase?: string | null;
 }
 
 export interface RecurrenceIn {

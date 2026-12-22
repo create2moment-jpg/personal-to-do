@@ -24,6 +24,7 @@ FORMAT = "ppos-vault-recovery"
 VERSION = 1
 QUESTIONS = 3
 MIN_ANSWER = 4  # letters and digits that count
+MIN_DIGITS = 8  # for an answer of digits only: a year or a PIN is tried in no time
 MAX_TEXT = 200
 MAX_EMAIL = 254
 
@@ -109,6 +110,10 @@ def check_setup(email: str, questions: tuple[str, ...], answers: tuple[str, ...]
     for i, answer in enumerate(given, 1):
         if len(answer) < MIN_ANSWER:
             raise ValidationError(f"answer {i} needs at least {MIN_ANSWER} letters or digits")
+        if len(answer) < MIN_DIGITS and all(ch.isnumeric() for ch in answer):
+            raise ValidationError(
+                f"answer {i} is only a number: use {MIN_DIGITS} digits or more, or a full sentence"
+            )
         if len(answers[i - 1]) > MAX_TEXT:
             raise ValidationError(f"answer {i} is too long")
         if any(answer in question for question in asked):
@@ -117,6 +122,9 @@ def check_setup(email: str, questions: tuple[str, ...], answers: tuple[str, ...]
             raise ValidationError(f"answer {i} is part of the e-mail address: choose another one")
     if len(set(given)) < QUESTIONS:
         raise ValidationError("two answers are the same")
+    for i, answer in enumerate(given, 1):
+        if sum(answer in other for other in given) > 1:  # itself is one of them
+            raise ValidationError(f"answer {i} is contained in another answer")
     return Setup(email, questions, answers)
 
 

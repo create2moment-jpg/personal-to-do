@@ -21,11 +21,12 @@ from ppos.domain import vault_recovery as r
 from ppos.infrastructure import backup
 from ppos.infrastructure.age_cipher import AgeCipher, work_factor
 from ppos.infrastructure.config import Settings
+from ppos.infrastructure.vault_attempts import AttemptFile
 from ppos.infrastructure.vault_recovery import SealedBox
 from ppos.infrastructure.vault_store import VaultStore
 from ppos.shared.clock import FixedClock, SystemClock
 from ppos.shared.errors import ConflictError, LockedError, ValidationError
-from tests.vaultkit import OTHER, PASS, POSIX, WAY_BACK, OneWindow, QuickCipher, Rig, add
+from tests.vaultkit import OTHER, PASS, POSIX, WAY_BACK, OneWindow, QuickCipher, Rig, Time, add
 
 THIRD = "walnut-ferry-bishop-quartz-meadow-tulip"
 QUESTIONS = tuple(q["question"] for q in WAY_BACK["questions"])
@@ -113,7 +114,7 @@ def test_it_counts_only_after_the_code_was_typed_back(rig: Rig) -> None:
     with pytest.raises(LockedError):
         back.confirm(vault.me, code)
     with pytest.raises(LockedError):
-        back.off(vault.me)
+        back.off(vault.me, PASS)
 
 
 def test_a_waiting_code_ends_with_the_lock_and_the_old_one_stays(rig: Rig) -> None:
@@ -133,11 +134,114 @@ def test_renewed_or_turned_off_the_old_code_opens_nothing(rig: Rig) -> None:
     new = turn_on(vault, back)
     with pytest.raises(r.WrongRecoveryError):
         back.reset(vault.me, old, ANSWERS, OTHER)
-    back.off(vault.me)
+    back.off(vault.me, PASS)
     assert back.info(vault.me).state == "off" and not vault.status().recovery
     assert b'"version": 1' in rig.cipher.decrypt(rig.file.read_bytes(), PASS.encode())
     with pytest.raises(ConflictError):
         back.reset(vault.me, new, ANSWERS, OTHER)
+
+
+@pytest.mark.parametrize("how", ["renew", "off"])
+def test_only_a_new_passphrase_shuts_out_an_old_copy_of_the_recovery_file(
+    rig: Rig, how: str
+) -> None:
+    vault, back = rig.vault, way(rig.vault)
+    path = rig.root / "vault" / "vault_recovery.json"
+    old = back.begin(vault.me, PASS, SETUP)
+    assert back.confirm(vault.me, old).old_code_opens == "none"
+    copy = path.read_bytes()
+
+    def finish(passphrase: str, new: str | None = None) -> tuple[bool, str]:
+        if how == "off":
+            done = back.off(vault.me, passphrase, new)
+        else:
+            done = back.confirm(vault.me, back.begin(vault.me, passphrase, SETUP), new)
+        if new:
+            assert done.token
+            vault.me = Window(done.token)
+        return done.passphrase_changed, done.old_code_opens
+
+    assert finish(PASS) == (False, "current")
+    path.write_bytes(copy)
+    vault.lock()
+    reset(vault, back, old, OTHER)  # as the spec says
+    with pytest.raises(ValidationError, match="has now"):
+        finish(OTHER, OTHER)
+    second = rig.another()
+    assert finish(OTHER, THIRD) == (True, "older")
+    with pytest.raises(v.WrongPassphraseError):
+        second.unlock(OTHER)
+    path.write_bytes(copy)
+    with pytest.raises(r.RecoveryOutdatedError):
+        back.reset(vault.me, old, ANSWERS, OTHER)
+    vault.unlock(THIRD)
+    assert rig.titles() == ["Shop"]
+
+
+def test_a_failed_renewal_puts_the_old_recovery_file_back(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    vault, back = rig.vault, way(rig.vault)
+    old = turn_on(vault, back)
+    new = back.begin(vault.me, PASS, SETUP)
+
+    def full(*_: object) -> str:
+        raise v.VaultFileError("disk full")
+
+    monkeypatch.setattr(vault._store, "write", full)
+    with pytest.raises(v.VaultFileError):
+        back.confirm(vault.me, new, OTHER)
+    monkeypatch.undo()
+    assert back.info(vault.me).state == "on" and back.info(vault.me).waiting
+    vault.lock()
+    reset(vault, back, old, OTHER)
+
+
+def test_turning_off_needs_the_passphrase(rig: Rig) -> None:
+    vault, back = rig.vault, way(rig.vault)
+    turn_on(vault, back)
+    with pytest.raises(v.WrongPassphraseError):
+        back.off(vault.me, OTHER)
+    assert back.info(vault.me).state == "on"
+
+
+def test_the_wait_survives_a_restart_and_never_locks_anybody_out(rig: Rig) -> None:
+    code = turn_on(rig.vault, way(rig.vault))
+    note, wall = rig.root / "config" / "vault_attempts", Time()
+    wall.t = 1_000_000.0
+
+    def started() -> OneWindow:
+        store, kept = VaultStore(rig.root), AttemptFile(note, wall)
+        return OneWindow(store, rig.cipher, rig.clock, Time(), watch=False, attempts=kept)
+
+    vault = started()
+    for _ in range(7):
+        vault._now.t += 300
+        with pytest.raises(v.WrongPassphraseError):
+            vault.unlock(OTHER)
+    vault = started()
+    with pytest.raises(v.VaultWaitError) as caught:
+        way(vault).reset(vault.me, code, ANSWERS, OTHER)
+    assert caught.value.seconds == 8
+    wall.t -= 900_000  # the clock was set back
+    vault = started()
+    with pytest.raises(v.VaultWaitError) as caught:
+        vault.unlock(PASS)
+    assert caught.value.seconds == 8
+    vault._now.t += 8
+    with pytest.raises(v.WrongPassphraseError):
+        vault.unlock(OTHER)
+    assert vault._wait_until - vault._now() == 16  # the count goes on
+    bad = (b"", b"[]", b"{", b"\xff", b'{"wrong": -1, "until": 1}', b'{"wrong": 9, "until": 1e999}')
+    for text in bad:
+        note.write_bytes(text)
+        started().unlock(PASS)
+    vault = started()
+    vault.unlock(PASS)
+    with pytest.raises(v.WrongPassphraseError):
+        vault.unlock(OTHER)
+    vault.unlock(PASS)
+    assert not note.exists()
 
 
 # ------------------------------------------------------------------------ the reset
@@ -278,7 +382,7 @@ def test_a_restore_keeps_the_live_way_back_and_a_new_computer_gets_the_saved_one
     archive = shutil.copy(backup.create_backup(settings).path, tmp_path.parent / f"{live}.tar.gz")
     new = turn_on(vault, back)
     if live == "off":
-        back.off(vault.me)
+        back.off(vault.me, PASS)
     backup.restore_backup(settings, Path(archive), force=True)
     again = rig.another()
     if live == "on":
@@ -307,7 +411,7 @@ vault = t.OneWindow(t.VaultStore(root), t.QuickCipher(), SystemClock(), watch=Fa
 back = t.way(vault)
 if what != "reset":
     vault.unlock(t.PASS)
-new = back.begin(vault.me, t.PASS, t.SETUP) if what == "renew" else ""
+new = back.begin(vault.me, t.PASS, t.SETUP) if what in ("renew", "leaked") else ""
 print(new, flush=True)
 def step(_):
     global left
@@ -321,13 +425,15 @@ elif what == "reset":
     back.reset(vault.me, code, t.ANSWERS, t.OTHER)
 elif what == "renew":
     back.confirm(vault.me, new)
+elif what == "leaked":
+    back.confirm(vault.me, new, t.OTHER)
 else:
-    back.off(vault.me)
+    back.off(vault.me, t.PASS)
 """
 
 
 @pytest.mark.skipif(not POSIX, reason="needs SIGKILL")
-@pytest.mark.parametrize("what", ["change", "reset", "renew", "off"])
+@pytest.mark.parametrize("what", ["change", "reset", "renew", "leaked", "off"])
 def test_killed_at_any_step_a_passphrase_and_a_code_still_work(
     rig: Rig, tmp_path: Path, what: str
 ) -> None:
@@ -364,6 +470,7 @@ def test_killed_at_any_step_a_passphrase_and_a_code_still_work(
         assert what == "off" or len(codes) == 1, step
         if done.returncode == 0:
             assert step >= 3
-            assert codes == {"off": [], "renew": [done.stdout.strip()]}.get(what, [code])
+            new = [done.stdout.strip()]
+            assert codes == {"off": [], "renew": new, "leaked": new}.get(what, [code])
             return
     raise AssertionError("never finished")

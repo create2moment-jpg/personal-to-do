@@ -54,6 +54,8 @@ def test_answers_count_without_case_spaces_accents_and_punctuation() -> None:
         (MAIL, QUESTIONS, (ANSWERS[0], "🙂🙂🙂🙂🙂", ANSWERS[2]), "answer 2"),
         (MAIL, QUESTIONS, (ANSWERS[0], "behind the MILL.", ANSWERS[2]), "answers are the same"),
         (MAIL, QUESTIONS, (ANSWERS[0], ANSWERS[1], "red boat"), "contained"),
+        (MAIL, QUESTIONS, (ANSWERS[0], ANSWERS[1], "hind the mill"), "another answer"),
+        (MAIL, QUESTIONS, (ANSWERS[0], ANSWERS[1], "24.12.98"), "only a number"),
         (MAIL, QUESTIONS, (ANSWERS[0], ANSWERS[1], "Example"), "address"),
     ],
 )

@@ -30,7 +30,7 @@ Backlog: B-076 (this), B-101 (section 14), B-077 (Git sync, recovery sheet), B-0
 | Core dumps of our own processes | Yes: switched off for the server and the helper before a passphrase is used |
 | Swap and hibernation | **No**, unless the disk is encrypted: the server's memory and the helper's large work area can be written there. Full-disk encryption is recommended |
 | Forgotten passphrase | **No recovery exists**, unless the way back in was set up before (section 14) |
-| Someone has the owner's mailbox **and** the vault folder (or a backup) | **No, if the way back in is on and the answers can be guessed.** The code from the mail and the answers together open the vault. Each guess costs as much as a guess at a new passphrase, but answers about a person's life are few, and often known to family or found online. The mailbox alone, the folder alone, or the code without the answers open nothing |
+| Someone has the owner's mailbox **and** the vault folder (or a backup) | **No, if the way back in is on and the answers can be guessed.** The code from the mail and the answers together open the vault. Each guess costs as much as a guess at a new passphrase, but they can be tried as fast as the other person's computers allow, and answers that family, friends or the internet know protect nothing. The mailbox alone, the folder alone, or the code without the answers open nothing |
 
 What an observer of the encrypted file learns: its size (rounded up to 4 KiB), when it was saved, how often, and the
 cost setting. Not the number of entries, titles or addresses.
@@ -124,8 +124,9 @@ is never answered by creating an empty vault: the state is then `versions_only`.
   An ordinary save takes the best of the five, never below 2^15: refusing would lose what was typed. `status` then says `weak`, and the next save tries
   for full strength again. Six random words are far out of reach either way.
 - **Wrong attempts:** five free, then a wait of 2, 4, 8 … up to 300 seconds, for everyone, also for the correct passphrase.
-  One attempt at a time, so many requests cannot use up the memory. This slows guessing through the app only; it resets
-  on restart and does nothing against someone who has the file.
+  One attempt at a time, so many requests cannot use up the memory. The count and the end of the wait survive a restart (`config/vault_attempts`: two
+  numbers, not in backups). A missing or damaged file counts as none, and a clock set back never makes the wait longer than it would normally be. This slows guessing
+  through the app only; it does nothing against someone who has the file.
 - **Changing it** needs the current one and counts as an attempt. Previous versions, backups and Git still open with the old passphrase.
   If it was exposed: change the passwords **inside** the vault as well.
   Once the new file is written this is never reported as a failure: the answer is "changed", or "changed, now locked" when "Lock now" came in between.
@@ -195,7 +196,7 @@ passphrase file has no other key.
 6. **No id, version name or value in a URL.** An address that is not one of the calls above is written to the logs as `/api/secrets-vault/***`.
 7. **Lists and entries never hold a secret, a note text or a hidden value**, also not from history.
 8. **`status` does not extend the idle time.**
-9. **Audit log:** exactly the words "unlocked", "locked" (also when the time was up) and "changed", without id, title or count. A wrong passphrase is not
+9. **Audit log:** exactly the words "unlocked", "locked" (also when the time was up), "changed" and "recovered" (the passphrase was replaced with the recovery code), without id, title or count. A wrong passphrase is not
    recorded. If the database is busy, the entry is missing; the vault call still succeeds.
 10. **Slow calls run off the event loop.** A second slow call at the same time gets 429 `VaultBusyError` at once and is never queued; the screen
     repeats it. Too many wrong passphrases is 429 `TooManyAttemptsError`. Both have `Retry-After` and `retry_after` in seconds.
@@ -344,8 +345,8 @@ locked passphrase: the current one and the one before. The second makes a crash,
 
 ### Refused at setup
 
-Fewer or more than three questions, equal questions; an answer with fewer than four letters or digits; two equal answers; an answer that is contained in one of the questions or in
-the mail address; an address that is none. The message says which answer, never what it was.
+Fewer or more than three questions, equal questions; an answer with fewer than four letters or digits, or of digits only with fewer than eight; an answer that is contained in one of the
+questions, in another answer or in the mail address; an address that is none. The message says which answer, never what it was.
 
 ### API (prefix `/api/secrets-vault`)
 
@@ -357,9 +358,18 @@ the mail address; an address that is none. The message says which answer, never 
 | `GET /recovery/questions` | no | | `available`, `questions` (three texts, or none), `email_hint`, `made_at`, `from_elsewhere`. The last is true when the current vault file was not saved on this computer: if its passphrase was changed elsewhere, the code cannot open it |
 | `GET /recovery` | yes | | `state`, `email`, `email_hint`, `made_at`, `questions`, `waiting` (true: a new code waits to be typed back) |
 | `POST /recovery/begin` | yes | `passphrase` (the current one), `email`, `questions`: three of `{question, answer}` | the same as `GET /recovery`, and `code`: **shown once**. Slow (4 to 10 s). Also for a renewal: the old code stays valid until the new one is confirmed. Calling it again replaces the waiting code |
-| `POST /recovery/confirm` | yes | `code` | as `GET /recovery`, `state` is now `on`. Slow (it saves the vault). May be repeated after an error |
-| `POST /recovery/off` | yes | | as `GET /recovery`, `state` is `off`. Slow |
+| `POST /recovery/confirm` | yes | `code`, optional `new_passphrase` | as `GET /recovery`, `state` is now `on`, and the three fields below. Slow (it saves the vault). May be repeated after an error |
+| `POST /recovery/off` | yes | `passphrase` (the current one), optional `new_passphrase` | as `GET /recovery`, `state` is `off`, and the three fields below. Slow |
 | `POST /recovery/reset` | no | `code`, `answers` (three texts, in the order of the questions), `new_passphrase`, optional `version`, `open_anyway` as in `/unlock` | `reset`: true, `session`, `code`: the **new** code or null, and everything of `/status`. Slow (8 to 20 s) |
+
+After `confirm` and `off`: `passphrase_changed`; `session` (the new token of this window when the passphrase changed; null when it did not, or the vault was locked in the
+meantime); and `old_code_opens`:
+
+| Value | An old code together with the answers and an **old copy** of the files (a backup) opens | What the page says |
+|---|---|---|
+| `none` | nothing: there was no code before | |
+| `current` | the vault as it is **now**, because the passphrase stayed the same | "If somebody may know the old code, choose a new passphrase as well" |
+| `older` | only vault files saved before | "Backups from before can still be opened with the old code" |
 
 `state`:
 
@@ -378,7 +388,7 @@ Errors, besides those of section 7:
 | 422 `WrongRecoveryError` | code or answers are wrong. The same words and the same time for a wrong code, a wrong answer or both | **yes, together with wrong passphrases** |
 | 429 `TooManyAttemptsError`, `VaultBusyError` | as for `/unlock` | |
 | 422 `ValidationError` | the new passphrase, an address, a question or an answer is refused (`detail` says why) | no |
-| 422 `WrongPassphraseError` | `begin`: the current passphrase is wrong | yes |
+| 422 `WrongPassphraseError` | `begin`, `off`: the current passphrase is wrong | yes |
 | 409 `RecoveryOutdatedError` | `reset`: code and answers are **right**, but the passphrase was changed elsewhere (another computer, an older recovery file). Nothing was changed. `detail` names the ways on | no |
 | 409 `ConflictError` | `confirm` with nothing waiting (it was locked in between: begin again); `reset` without a recovery file | no |
 | 503 `VaultFileError` | the recovery file is damaged, or something could not be written | no |
@@ -408,13 +418,15 @@ When the answer is lost, unlocking with the new passphrase works; repeating the 
 | Restored on a new computer | the vault and the recovery file of the backup are used together |
 | An older version is opened | same key pair: made to fit. Another: `unfit` |
 | A crash at any point | the passphrase valid before or the new one opens the vault, never none; a valid code stays valid until its successor is |
-| Turned off or renewed | the old code opens nothing here any more. **Backups made before still contain the old recovery file**: with the old code, the answers and that backup, the vault of that time opens |
+| Turned off or renewed | the old code does not work here any more. **An old copy of the recovery file (every backup has one) is not shut out while the passphrase stays the same**: with the old code and the answers it gives the passphrase, also of today's vault. A new passphrase in the same step (`new_passphrase`) shuts it out of everything saved from then on; versions and backups from before stay open to it |
 
 ### Binding for the screens
 
 - The questions are written by the owner; suggestions may help, with the advice: "something nobody else knows and you will still know in ten years". Say that **the questions can be read
   without the passphrase**.
-- Say before it is turned on: whoever gets into your mailbox, has this computer's files and can guess the answers, can open the vault.
+- Before it is turned on, in these words: "Somebody with your mailbox and a copy of these files can try answers as fast as their computers allow. Answers that family, friends or the
+  internet know protect nothing." Advise full sentences as answers.
+- Renewing and turning off offer "My code may have leaked", which asks for a new passphrase in the same step.
 - The code, the answers, the address and the new passphrase follow the rules for values: component state only.
 - "Open my mail program" uses a `mailto:` link made in the page on a click; next to it "Copy". The mail holds the code and how to use it, not the questions, the answers or the name of the vault's folder.
 - Never say which part was wrong. `RecoveryCodeError` may be said at once: "this code has a typing error".
