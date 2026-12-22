@@ -1,0 +1,50 @@
+import { Map as MapIcon, Maximize, Minus, Plus, Redo2, Undo2 } from "lucide-react";
+import { cx } from "../../lib/util";
+import { TOOLS } from "./tools";
+import type { LoadedBoard } from "./types";
+
+/** The tools at the side of the canvas, and zoom. */
+export function BoardTools({ board }: { board: LoadedBoard }) {
+  const { tool, setTool, gridSnap, setGridSnap, penColor, setPenColor, voting, vp, showMap, toggleMap, zoomAt, fit, undo, redo } = board;
+  return (
+    <>
+      <div className="b-tools" role="toolbar" aria-label="Board tools" onPointerDown={(e) => e.stopPropagation()}>
+        {TOOLS.map((t) => (
+          <button key={t.id} disabled={voting} className={cx("btn icon ghost", tool === t.id && "on")} aria-pressed={tool === t.id} aria-label={`${t.label} (${t.key})`} title={`${t.label} — ${t.key}`} onClick={() => setTool(t.id)}>
+            <t.icon />
+          </button>
+        ))}
+        {tool === "pen" &&
+          ["#3b3b45", "#d93f3f", "#2f7de1", "#2f9e60", "#db7a1f"].map((c) => (
+            <button key={c} className={cx("b-swatch pen", penColor === c && "on")} style={{ background: c }} aria-label={`Pen colour ${c}`} onClick={() => setPenColor(c)} />
+          ))}
+        <span className="b-sep h" />
+        <button className="btn icon ghost" aria-label="Undo" title="Undo — Ctrl+Z" onClick={undo}>
+          <Undo2 />
+        </button>
+        <button className="btn icon ghost" aria-label="Redo" title="Redo — Ctrl+Shift+Z" onClick={redo}>
+          <Redo2 />
+        </button>
+      </div>
+
+      <div className="b-zoom" onPointerDown={(e) => e.stopPropagation()}>
+        <label className="b-snap" title="Snap to a 10 px grid">
+          <input type="checkbox" checked={gridSnap} onChange={(e) => setGridSnap(e.target.checked)} /> Snap
+        </label>
+        <button className="btn icon sm ghost" aria-label="Zoom out" onClick={() => zoomAt(1 / 1.2)}>
+          <Minus />
+        </button>
+        <span className="b-zoom-pct">{Math.round(vp.zoom * 100)}%</span>
+        <button className="btn icon sm ghost" aria-label="Zoom in" onClick={() => zoomAt(1.2)}>
+          <Plus />
+        </button>
+        <button className="btn icon sm ghost" aria-label="Fit to content" title="Fit — Shift+1" onClick={fit}>
+          <Maximize />
+        </button>
+        <button className="btn icon sm ghost" aria-label={showMap ? "Hide minimap" : "Show minimap"} aria-pressed={showMap} onClick={toggleMap}>
+          <MapIcon />
+        </button>
+      </div>
+    </>
+  );
+}
