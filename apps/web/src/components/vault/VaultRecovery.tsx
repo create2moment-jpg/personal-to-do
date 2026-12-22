@@ -220,7 +220,7 @@ function SetUp({ info, onDone, onClose }: { info: RecoveryInfo; onDone: (d: Reco
       )}
       {step === 2 && (
         <>
-          <Field label="Your e-mail address" help="Kept inside the encrypted vault. The locked page shows only its first letters, like “j…@g…”.">
+          <Field label="Your e-mail address" help="Kept inside the encrypted vault. The locked page shows only its first letters, like “j…@g…”. Protect this mailbox well: a strong password of its own and a second step at sign-in.">
             <PlainInput inputMode="email" value={email} onChange={(e) => setEmail(e.target.value)} readOnly={busy} />
           </Field>
           <label className="vt-field">
