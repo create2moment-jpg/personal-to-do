@@ -265,13 +265,16 @@ def test_a_second_branch_or_a_link_named_like_the_vault_stops_it(one: Computer, 
 
 def test_a_file_that_only_a_merge_brought_is_found(one: Computer, repo: Path) -> None:
     one.vault.create(PASS)
+    vault = one.file.read_bytes()
     first = put(repo, {"README.md": b"x"})
     put(repo, {"README.md": b"y"})
     sha = git(repo, "hash-object", "-w", "--stdin", data=b"private")
     tree = git(repo, "mktree", data=f"100644 blob {sha}\tdiary.txt\n".encode())
     both = git(repo, "commit-tree", tree, "-p", "main", "-p", first, "-m", "x")
-    git(repo, "update-ref", "refs/heads/main", both)
-    put(repo, {"README.md": b"z"})
+    clean = put(repo, {"vault.age": vault, "README.md": b"z"})
+    # and only a merge took it away again
+    last = git(repo, "commit-tree", f"{clean}^{{tree}}", "-p", clean, "-p", both, "-m", "x")
+    git(repo, "update-ref", "refs/heads/main", last)
     with pytest.raises(VaultSyncError) as err:
         one.sync.look(one.vault.me, str(repo))
     assert err.value.reason == "other_content"
@@ -773,8 +776,9 @@ def test_a_copy_that_went_on_from_an_older_state_takes_nothing_away(
     one.sync.run()
     attacked(one, repo, tmp_path, clock)
     status = one.sync.run()
-    assert status.state == "synced" and status.notice == "older_copy"
+    assert status.state == "synced"
     assert one.titles() == ["Made later", "Shop"]
+    assert status.notice == "older_copy"
     assert status.both_changed == ("a",)  # it looks different now: worth a look
     one.sync.seen()
     assert one.sync.status(details=True).notice is None
