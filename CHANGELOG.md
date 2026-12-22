@@ -6,6 +6,32 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: the vault's encrypted copy in a private Git repository (B-077)
+
+- **A repository of its own**, used for nothing else: it holds the encrypted vault file and a short README. Off until you set it up
+  (Vault → Vault settings → Sync with Git, or `ppos vault sync setup`). Your own SSH key or saved Git login is used; the app stores none.
+- **Saves never wait for it.** They are sent a little later, also after being offline.
+- **Test the connection** says in plain words what is wrong with the login and what to do, before anything is sent. A short guide shows how to
+  make an empty private repository.
+- **Two computers:** "I have a vault on another computer" (or `ppos vault start-from`) takes the vault over on a new one. When both changed, the entries are merged; of a value changed
+  twice the newer is shown and the other is kept in the entry. Nothing is ever overwritten there.
+- **Stricter while it is on:** the passphrase must be the generated words or as strong, because the other place keeps every version for ever.
+  A long passphrase you made up yourself needs a separate yes.
+- **An older copy takes nothing away:** neither one put into the repository, nor an older version or backup opened here, deletes entries or
+  brings an old passphrase back.
+- **`ppos vault check-sheet`** tells whether the passphrase on your recovery sheet opens the vault.
+
+### Fixed: Vault, found in the review of the page
+
+- Text typed for an entry that another window deleted stays in the list and can be saved. After a conflict, a field that the other window added stays, and
+  each field can be looked at on both sides.
+- After sleep a shown value leaves the screen at once. Notes that were only opened for editing are not kept after a lock.
+- "Do not clear" keeps the clipboard, for when you copied something else meanwhile; the page says when it was cleared after you were in another program.
+
+### Fixed: the search button in the sidebar was squeezed in low windows
+
+- It keeps its height, and only the list below it scrolls.
+
 ### Changed: smooth zoom on boards (B-053)
 
 - **A trackpad pinch (or Ctrl+wheel) zooms by the size of the gesture**, around the pointer, instead of 10% per event. A notch of a
@@ -78,6 +104,19 @@ migrations (`ppos migrate up`); a backup is taken first.
 - **There is no way back to an older version of the app with an upgraded lock:** older versions cannot open a lock that was set or
   made stronger by this one, nor an encrypted backup made by it. Needs `cryptography` 44 or newer
   (the lock file already has it). No migration.
+
+### Added: a way back into the password vault, not usable yet (B-101)
+
+- Optional and off by default: a random recovery code, which you send to your own mailbox, and three questions with your own answers.
+  Together they replace a forgotten passphrase by a new one; the code or the answers alone open nothing. The app sends no mail itself.
+- It counts only after the code was typed back once, and it stays valid when you change the passphrase. A passphrase changed on another
+  computer is noticed: the app says so and changes nothing.
+- Renewing and turning off can set a new passphrase in the same step: only that shuts out old copies of the files, for example in backups.
+- The waiting time after wrong passphrases or codes survives a restart of the app.
+- With the Git sync: a code works on the computer where it was set up, and stays valid when the passphrase is changed on the other one. Turning it off or
+  renewing it counts on both, and the sync says when the code of this computer does not count any more.
+- The questions can be read without the passphrase, and whoever has your mailbox, your files and the answers can open the vault: section 14 of
+  `docs/specs/vault.md`. API only; the screens follow. While it is on, an older version of the app cannot open the vault file. No migration.
 
 ### Added: the vault for passwords, keys and private notes (B-076)
 
