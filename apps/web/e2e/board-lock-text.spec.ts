@@ -41,11 +41,8 @@ async function away(page: Page) {
 async function unlockHere(page: Page) {
   const dialog = page.getByRole("dialog", { name: "Unlock" });
   if (!(await dialog.isVisible())) await panel(page).getByRole("button", { name: "Unlock" }).click();
-  // a second refused save asks again and empties the field (components/Lock.tsx): type it again then
-  await expect(async () => {
-    await dialog.getByLabel(/^Password/).fill(PASSWORD, { timeout: 1000 });
-    await dialog.getByRole("button", { name: /Unlock/ }).click({ timeout: 1000 });
-  }).toPass({ timeout: 15_000 });
+  await dialog.getByLabel(/^Password/).fill(PASSWORD);
+  await dialog.getByRole("button", { name: /Unlock/ }).click();
   await expect(dialog).toBeHidden();
 }
 async function failSaves(page: Page, id: string) {
@@ -80,6 +77,28 @@ test("the lock closes while a text box is open: the text comes back after unlock
   await expect.poll(() => texts(request, id), { timeout: 15_000 }).toContain("SECRET half typed");
   await expect(page.locator('[data-item="a"]')).toContainText("SECRET half typed");
   await expect.poll(() => asksOnClose(page)).toBe(false);
+});
+
+test("a second refused save leaves the unlock dialog alone while the password is typed", async ({ page, request }) => {
+  const { id } = await make(request, "Asked twice");
+  await open(page, id);
+  await type(page, "SECRET asked twice");
+  await closeLock(request);
+  await away(page); // the save is refused: the dialog opens by itself
+  const field = page.getByRole("dialog", { name: "Unlock" }).getByLabel("Password");
+  await expect(field).toBeFocused({ timeout: 15_000 });
+  await page.keyboard.type(PASSWORD.slice(0, 6));
+  // what lib/api.ts does for every refused request; each one looks at the lock before it asks
+  const looked = page.waitForResponse((r) => r.url().endsWith("/api/lock"));
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent("ppos-unlock-ask", { detail: "" })));
+  await looked;
+  await page.waitForTimeout(300);
+  await expect(field).toBeFocused();
+  await page.keyboard.type(PASSWORD.slice(6));
+  await expect(field).toHaveValue(PASSWORD);
+  await page.keyboard.press("Enter");
+  await expect(field).toBeHidden();
+  await expect.poll(() => texts(request, id), { timeout: 15_000 }).toContain("SECRET asked twice");
 });
 
 test("the lock closes before the save: the text comes back after unlocking", async ({ page, request }) => {

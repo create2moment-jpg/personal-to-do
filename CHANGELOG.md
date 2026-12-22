@@ -19,6 +19,10 @@ migrations (`ppos migrate up`); a backup is taken first.
 - `BoardsView.tsx` (about 2,600 lines) is now `components/board/`: hooks for state, view, saving, conflicts, editing, gestures and
   keyboard, and components for what is drawn. No change in behaviour.
 
+### Fixed: the unlock dialog no longer empties the password while you type
+
+- When another save was refused while the dialog was open, it asked again and cleared the field.
+
 ### Fixed: unsaved text on a locked board is not lost
 
 - What you type on a locked board is never written to browser storage, so it was lost when the lock closed while you were typing
