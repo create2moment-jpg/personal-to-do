@@ -1,4 +1,4 @@
-"""`ppos vault sync | start-from | check-sheet` (docs/specs/vault.md, section 14)."""
+"""`ppos vault sync | start-from | check-sheet` (docs/specs/vault.md, section 15)."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from pathlib import Path
 
 from ppos.application.secrets_vault import Window
 from ppos.bootstrap import Container, build_container
-from ppos.domain.vault_sync import NOTICES, PUBLIC, WARNINGS
+from ppos.domain.vault_sync import NOTICES, OWN, OWN_WARNING, PUBLIC, WARNINGS
 from ppos.infrastructure.config import Settings
 from ppos.shared.errors import PposError
 
@@ -96,7 +96,14 @@ def _setup(c: Container, args: argparse.Namespace, interactive: bool) -> int:
         + ("The repository is empty." if found.found == "empty" else "There is a vault in it.")
     )
     _understood(found.warnings, args, interactive)
-    c.vault_sync.connect(window, address, understood=True)
+    own = found.passphrase == OWN
+    if own and not args.own_passphrase_ok:
+        print(f"\n{OWN_WARNING}")
+        if not interactive:
+            raise VaultCommandError("add --own-passphrase-ok if you are sure")
+        if input("Keep this passphrase? Type yes: ").strip().lower() != "yes":
+            raise VaultCommandError("nothing was changed: change the passphrase in the app first")
+    c.vault_sync.connect(window, address, understood=True, own_ok=own)
     c.vault_sync.run()
     return _tell(c)
 

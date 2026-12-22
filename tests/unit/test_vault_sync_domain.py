@@ -9,7 +9,8 @@ import pytest
 
 from ppos.domain import secrets_vault as v
 from ppos.domain.secret_generator import random_password, random_words
-from ppos.domain.vault_sync import VaultSyncError, good_for_sync, merge
+from ppos.domain.vault_sync import OwnPassphraseError, VaultSyncError, check_for_sync, grade, merge
+from ppos.shared.errors import ValidationError
 
 T0 = datetime(2026, 12, 1, 8, tzinfo=timezone.utc)
 
@@ -43,12 +44,31 @@ def both_ways(o: v.VaultDoc, t: v.VaultDoc, b: v.VaultDoc | None) -> v.VaultDoc:
     return one.doc
 
 
-def test_generated_words_and_passwords_are_strong_enough() -> None:
+def test_what_the_app_generates_is_strong_enough() -> None:
     for separator in "- ._":
-        assert good_for_sync(random_words(6, separator).value.encode())
-    for _ in range(300):
-        assert good_for_sync(random_password(20).value.encode())
-    assert good_for_sync(b"we fed eleven purple herons behind Oma's shed")
+        assert grade(random_words(6, separator).value.encode()) == "strong"
+    for groups, length in (
+        (("lower", "upper", "digits", "symbols"), 20), (("lower", "digits"), 20),
+        (("lower", "digits"), 24), (("lower", "upper", "digits"), 18), (("lower",), 24),
+    ):  # fmt: skip
+        good = [grade(random_password(length, groups).value.encode()) for _ in range(300)]
+        assert good.count("strong") >= 294, groups  # about 1 in 700 looks like language
+
+
+@pytest.mark.parametrize(
+    "own",
+    [
+        "we fed eleven purple herons behind Oma's shed",
+        "To be, or not to be, that is the question:",  # nobody can tell that this is famous
+        "mein-hund-bellt-den-mond-an-wenn-es-regnet",
+        "mydogrexbarksatthemoonwhenitrains",
+    ],
+)
+def test_what_a_person_made_up_needs_a_separate_yes(own: str) -> None:
+    assert grade(own.encode()) == "own"
+    with pytest.raises(OwnPassphraseError, match=r"every version for ever.*famous lines"):
+        check_for_sync(own.encode())
+    check_for_sync(own.encode(), own_ok=True)
 
 
 @pytest.mark.parametrize(
@@ -58,11 +78,17 @@ def test_generated_words_and_passwords_are_strong_enough() -> None:
         "maple-maple-maple-maple-maple-orbit",
         "my dog likes cheese",  # enough for section 4
         "Password2024Password2024!!",
+        "MyDogRexBarks2019!!",
+        "WirFahrenNachBerlin2024!",
+        "DerWegIstDasZiel!2023",
+        "24.12.1998-31.12.2001",
         "abcdefghijklmnopqrstuvwxyz0123456789",
     ],
 )
 def test_a_passphrase_that_is_fine_here_may_be_too_weak_to_send(weak: str) -> None:
-    assert not good_for_sync(weak.encode())
+    assert grade(weak.encode()) == "weak"
+    with pytest.raises(ValidationError, match="not strong enough"):
+        check_for_sync(weak.encode(), own_ok=True)
 
 
 def test_changes_to_different_entries_and_fields_are_both_kept() -> None:

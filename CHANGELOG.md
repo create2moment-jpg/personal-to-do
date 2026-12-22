@@ -14,6 +14,9 @@ migrations (`ppos migrate up`); a backup is taken first.
 - **Two computers:** `ppos vault start-from` takes the vault over on a new one. When both changed, the entries are merged; of a value changed
   twice the newer is shown and the other is kept in the entry. Nothing is ever overwritten there.
 - **Stricter while it is on:** the passphrase must be the generated words or as strong, because the other place keeps every version for ever.
+  A long passphrase you made up yourself needs a separate yes.
+- **An older copy takes nothing away:** neither one put into the repository, nor an older version or backup opened here, deletes entries or
+  brings an old passphrase back.
 - **`ppos vault check-sheet`** tells whether the passphrase on your recovery sheet opens the vault.
 
 ### Fixed: a dialog opened again right after closing
@@ -59,6 +62,15 @@ migrations (`ppos migrate up`); a backup is taken first.
 - **There is no way back to an older version of the app with an upgraded lock:** older versions cannot open a lock that was set or
   made stronger by this one, nor an encrypted backup made by it. Needs `cryptography` 44 or newer
   (the lock file already has it). No migration.
+
+### Added: a way back into the password vault, not usable yet (B-101)
+
+- Optional and off by default: a random recovery code, which you send to your own mailbox, and three questions with your own answers.
+  Together they replace a forgotten passphrase by a new one; the code or the answers alone open nothing. The app sends no mail itself.
+- It counts only after the code was typed back once, and it stays valid when you change the passphrase. A passphrase changed on another
+  computer is noticed: the app says so and changes nothing.
+- The questions can be read without the passphrase, and whoever has your mailbox, your files and the answers can open the vault: section 14 of
+  `docs/specs/vault.md`. API only; the screens follow. While it is on, an older version of the app cannot open the vault file. No migration.
 
 ### Added: core of the password vault, not usable yet (B-076)
 

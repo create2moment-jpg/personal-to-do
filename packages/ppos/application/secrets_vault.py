@@ -17,12 +17,13 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from typing import Protocol
 
 from ppos.application.ports import VaultCipher, VaultFile, VaultFileStore, VaultVersion
 from ppos.domain import secrets_vault as v
 from ppos.domain.secret_generator import random_words
-from ppos.domain.vault_sync import VaultSyncError, check_for_sync, good_for_sync, merge
+from ppos.domain.vault_sync import VaultSyncError, check_for_sync, grade, merge
 from ppos.shared.clock import Clock, new_id
 from ppos.shared.errors import ConflictError, LockedError, ValidationError
 
@@ -67,6 +68,15 @@ class Window:
 NOBODY = Window()
 
 
+class WayBack(Protocol):
+    """``application/vault_recovery.py``: keeps the recovery code valid for a new passphrase."""
+
+    def for_new_passphrase(
+        self, doc: v.VaultDoc, passphrase: bytes
+    ) -> tuple[v.VaultDoc, Callable[[], None] | None]: ...
+    def after_unlock(self, doc: v.VaultDoc, passphrase: bytes) -> None: ...
+
+
 @dataclass
 class _Session:
     """What is in memory while the vault is open."""
@@ -78,6 +88,7 @@ class _Session:
     asleep: float  # ``suspended_time`` when it was opened
     # Every window that gave the passphrase holds a random token; here only their hashes.
     windows: set[bytes] = field(default_factory=set, repr=False)
+    waiting: object | None = field(default=None, repr=False)  # a recovery code to be typed back
 
     def new_window(self, browser: str) -> str:
         token = secrets.token_urlsafe(32)
@@ -100,6 +111,7 @@ class VaultStatus:
     this_window: bool  # the caller unlocked it itself; else only the state is told
     versions: list[VaultVersion]  # only when the file is missing or was not written here
     weak: bool  # saved in a busy moment with less than full strength; every save tries again
+    recovery: bool  # this computer has a recovery file: a forgotten passphrase can be replaced
 
     @property
     def exists(self) -> bool:
@@ -115,10 +127,11 @@ class BroughtIn:
     """The vault file after a copy from another place was looked at."""
 
     digest: str
-    good: bool  # its passphrase is strong enough to be sent
+    grade: str  # of its passphrase (``domain/vault_sync.py``)
     both_changed: tuple[str, ...] = ()  # ids of entries that now show two versions of a value
     token: str | None = field(default=None, repr=False)  # when the passphrase is another one now
     older: bool = False  # one of the two did not go on from the last common state
+    known_there: bool = False  # the other place has a file with this passphrase already
 
 
 class SecretsVaultService:
@@ -143,10 +156,13 @@ class SecretsVaultService:
         self._watch = watch  # False in tests that move the time by hand
         # The timer writes outside of any request: the app makes it wait for a running restore.
         self.from_the_timer: Callable[[Callable[[], None]], None] = lambda write: write()
-        # The sync (application/vault_sync.py): told about every file that was saved or opened, with
-        # whether its passphrase may leave this computer. Quick, never raises.
-        self.on_file: Callable[[str, bool], None] = lambda _digest, _good: None
+        # The sync (application/vault_sync.py): told about every file that was saved or opened: its
+        # checksum, how good its passphrase is, and the checksum of the file it was made from (None:
+        # not known). Quick, never raises.
+        self.on_file: Callable[[str, str, str | None], None] = lambda _digest, _grade, _from: None
+        self.on_own_passphrase: Callable[[], None] = lambda: None  # the owner said yes to one
         self.needs_strong: Callable[[], bool] = lambda: False  # is the sync on?
+        self.way_back: WayBack | None = None
         self._timed_out = False  # locked by the clock, and not noted yet
         self._note = note  # "unlocked", "locked" or "changed"; must not raise
         self._call = threading.Lock()
@@ -206,6 +222,7 @@ class SecretsVaultService:
         work = self._cipher.work_factor(file.blob) if file else None
         without = "versions_only" if file is None and self._store.has_versions() else "none"
         ours = file is not None and self._store.knows(file.digest)
+        recovery = self._store.has_recovery()
         versions = [] if ours or (without == "none" and file is None) else self._store.versions()
         with self._state:
             s = self._alive()
@@ -220,6 +237,7 @@ class SecretsVaultService:
                 versions=versions,
                 work_factor=work,
                 weak=work is not None and work < v.GOOD_WORK,
+                recovery=recovery,
             )
 
     def lock(self) -> None:
@@ -276,25 +294,14 @@ class SecretsVaultService:
         self, file: VaultFile, passphrase: bytes, *, anyway: bool, elsewhere: bool = False
     ) -> v.VaultDoc:
         """Wrong passphrases are counted and slowed down."""
-        with self._state:
-            wait = self._wait_until - self._now()
-        if wait > 0:
-            raise v.VaultWaitError(math.ceil(wait))
-        wrong = often = False
+        self._check_wait()
+        wrong = False
         payload = b""
         try:
             payload = self._cipher.decrypt(file.blob, passphrase, anyway=anyway)
         except v.WrongPassphraseError:
             wrong = True
-        with self._state:
-            if wrong:
-                self._fails += 1
-                often = self._fails >= FORGOTTEN
-                if self._fails >= FREE_ATTEMPTS:
-                    grow = min(self._fails - FREE_ATTEMPTS + 1, 10)
-                    self._wait_until = self._now() + min(MAX_WAIT, 2.0**grow)
-            else:
-                self._fails = 0
+        often = self._count(wrong=wrong)
         if wrong:
             if elsewhere:
                 hint = " in the other place"
@@ -304,6 +311,24 @@ class SecretsVaultService:
                 hint = f". {v.WAY_OUT}" if often else ""
             raise v.WrongPassphraseError(f"that passphrase does not open the vault{hint}")
         return v.load(payload)
+
+    def _check_wait(self) -> None:
+        with self._state:
+            wait = self._wait_until - self._now()
+        if wait > 0:
+            raise v.VaultWaitError(math.ceil(wait))
+
+    def _count(self, *, wrong: bool) -> bool:
+        """One count for passphrases and recovery codes. True: wrong often enough to say more."""
+        with self._state:
+            if not wrong:
+                self._fails = 0
+                return False
+            self._fails += 1
+            if self._fails >= FREE_ATTEMPTS:
+                grow = min(self._fails - FREE_ATTEMPTS + 1, 10)
+                self._wait_until = self._now() + min(MAX_WAIT, 2.0**grow)
+            return self._fails >= FORGOTTEN
 
     def _start(
         self,
@@ -379,17 +404,19 @@ class SecretsVaultService:
                 raise ConflictError("there is a vault already")
             if self._store.has_versions():
                 raise ConflictError("there are previous versions of a vault: open one of them")
-            doc = v.new_doc(new_id(), _save_id(), self._clock.now())
+            doc = v.new_doc(new_id(), save_id(), self._clock.now())
             digest = self._write(doc, secret, None, strong=True)
             token = self._start(epoch, secret, doc, digest, browser)
         self._note("changed")
-        self.on_file(digest, good_for_sync(secret))
+        self.on_file(digest, grade(secret), None)
         return token
 
-    def _new_secret(self, passphrase: str) -> bytes:
+    def _new_secret(self, passphrase: str, *, own_ok: bool = False) -> bytes:
         secret = v.check_passphrase(passphrase)
         if self.needs_strong():
-            check_for_sync(secret)
+            check_for_sync(secret, own_ok=own_ok)
+            if own_ok:
+                self.on_own_passphrase()
         return secret
 
     def unlock(
@@ -422,17 +449,17 @@ class SecretsVaultService:
     def _tell_sync(self) -> None:
         found = self.open_file()
         if found is not None:
-            self.on_file(*found)
+            self.on_file(*found, None)
 
-    def open_file(self) -> tuple[str, bool] | None:
-        """The checksum of the open file, and whether its passphrase is good enough for the sync.
+    def open_file(self) -> tuple[str, str] | None:
+        """The checksum of the open file, and how good its passphrase is for the sync.
         None: locked. Does not count as use."""
         with self._state:
             s = self._alive()
             if s is None:
                 return None
             digest, secret = s.digest, bytes(s.passphrase)
-        return digest, good_for_sync(secret)
+        return digest, grade(secret)
 
     def _unlock_file(self, epoch: int, secret: bytes, browser: str, *, anyway: bool) -> str | None:
         doc, digest = self._try_open(secret, anyway=anyway)
@@ -441,16 +468,15 @@ class SecretsVaultService:
             if s is not None and s.digest == digest and self._epoch == epoch:
                 s.last_used = self._now()  # open already: what is in memory stays
                 return s.new_window(browser)
-        return self._start(epoch, secret, doc, digest, browser, keep_windows=True)
+        token = self._start(epoch, secret, doc, digest, browser, keep_windows=True)
+        if self.way_back is not None:
+            self.way_back.after_unlock(doc, secret)
+        return token
 
     def _unlock_version(
         self, epoch: int, secret: bytes, name: str, window: Window, *, anyway: bool
     ) -> str | None:
-        file = self._store.read()
-        if file is not None and self._store.knows(file.digest):
-            with self._state:
-                if not self._has_window(self._alive(), window):
-                    raise v.VaultNeedsCurrentError
+        self._may_open_version(self._store.read(), window)
         version = self._store.read_version(name)
         doc = self._decrypt(version, secret, anyway=anyway)
         with self._state:
@@ -459,26 +485,41 @@ class SecretsVaultService:
             self._drop()  # the other windows showed another state
             epoch = self._epoch
         self._store.restore(name)
-        return self._start(epoch, secret, doc, version.digest, window.browser)
+        token = self._start(epoch, secret, doc, version.digest, window.browser)
+        if self.way_back is not None:
+            self.way_back.after_unlock(doc, secret)
+        return token
 
-    def change_passphrase(self, window: Window, current: str, new: str) -> str | None:
+    def _may_open_version(self, current: VaultFile | None, window: Window) -> None:
+        if current is not None and self._store.knows(current.digest):
+            with self._state:
+                if not self._has_window(self._alive(), window):
+                    raise v.VaultNeedsCurrentError
+
+    def change_passphrase(
+        self, window: Window, current: str, new: str, *, own_ok: bool = False
+    ) -> str | None:
         """Returns a new token for this window; the other windows have to unlock again. None:
         changed, but locked in the meantime. An error always means
         that the old passphrase is still the valid one. Previous versions, backups and copies
-        elsewhere open with the old one for ever."""
-        secret = self._new_secret(new)
+        elsewhere open with the old one for ever. ``own_ok``: yes to one the owner made up, while
+        the sync is on."""
+        secret = self._new_secret(new, own_ok=own_ok)
         old = v.normalise_passphrase(current)
         self._protect()
         with self._one_at_a_time(), self._store.exclusive():
             with self._state:
-                self._of_window(window)
+                made_from = self._of_window(window).digest
                 epoch = self._epoch
             doc, digest = self._try_open(old)
-            doc = v.next_save(doc, _save_id(), self._clock.now())
-            digest = self._write(doc, secret, digest, strong=True)
+            before: Callable[[], None] | None = None
+            if self.way_back is not None:
+                doc, before = self.way_back.for_new_passphrase(doc, secret)
+            doc = v.next_save(doc, save_id(), self._clock.now())
+            digest = self._write(doc, secret, digest, strong=True, before=before)
             token = self._start(epoch, secret, doc, digest, window.browser)
         self._note("changed")
-        self.on_file(digest, good_for_sync(secret))
+        self.on_file(digest, grade(secret), made_from)
         return token
 
     def check_sheet(self, window: Window, passphrase: str) -> None:
@@ -509,7 +550,7 @@ class SecretsVaultService:
             digest = self._store.adopt(blob, None)
             token = self._start(epoch, secret, doc, digest, browser)
         self._note("changed")
-        self.on_file(digest, good_for_sync(secret))
+        self.on_file(digest, grade(secret), digest)
         return token
 
     def bring_in(
@@ -543,26 +584,31 @@ class SecretsVaultService:
             older = False
             if theirs.follows(doc):
                 new, keep = theirs, theirs_secret
+                older = blob == base  # ours was an older version that was opened or restored
                 digest = self._store.adopt(blob, digest)
             elif doc.follows(theirs):
                 self._remember(s, doc, digest)
-                return BroughtIn(digest, good_for_sync(secret))
+                return BroughtIn(digest, grade(secret), known_there=secret == theirs_secret)
             else:
                 before, keep = self._open_base(base, secret, theirs_secret)
+                line = theirs if keep != secret else doc
+                was = before
                 if before is not None and not (theirs.follows(before) and doc.follows(before)):
                     # An older state somebody went on from. What it lacks was not deleted, and its
                     # passphrase may be one that was given up: that of the line that goes on stays.
-                    keep = theirs_secret if theirs.follows(before) else secret
-                    before, older = None, True
-                merged = merge(doc, theirs, before, _save_id(), self._clock.now())
+                    line = theirs if theirs.follows(before) else doc
+                    keep = theirs_secret if line is theirs else secret
+                    before, was, older = None, None, True
+                merged = merge(doc, theirs, before, save_id(), self._clock.now())
                 new, both = merged.doc, merged.both_changed
+                new, first = self._with_way_back(new, keep, line, doc, theirs, was)
                 if older:  # every entry that looks different now is worth a look
                     here = {e.id: e.content for e in doc.entries}
                     both = tuple(
                         e.id for e in new.entries if here.get(e.id, e.content) != e.content
                     )
                 try:
-                    digest = self._write(new, keep, digest, strong=True)
+                    digest = self._write(new, keep, digest, strong=True, before=first)
                 except ValidationError:
                     raise VaultSyncError("too_large") from None
             token = None
@@ -571,8 +617,26 @@ class SecretsVaultService:
             else:  # as after a change of the passphrase: the other windows have to unlock again
                 browser = window.browser if window else ""
                 token = self._start(epoch, keep, new, digest, browser)
+            if self.way_back is not None:  # a new passphrase may have come from there
+                self.way_back.after_unlock(new, keep)
         self._note("changed")
-        return BroughtIn(digest, good_for_sync(keep), both, token, older)
+        return BroughtIn(digest, grade(keep), both, token, older, keep == theirs_secret)
+
+    def _with_way_back(
+        self, new: v.VaultDoc, keep: bytes, line: v.VaultDoc, ours: v.VaultDoc,
+        theirs: v.VaultDoc, was: v.VaultDoc | None,
+    ) -> tuple[v.VaultDoc, Callable[[], None] | None]:  # fmt: skip
+        """The merged vault with the way back in (section 14) of the side whose passphrase stays,
+        unless only the other side changed it. ``was`` None: the two are not equals, and what the
+        other one says about it does not count: it would be handed every later passphrase."""
+        note = line.recovery
+        other = theirs if line is ours else ours
+        if was is not None and line.recovery == was.recovery:
+            note = other.recovery
+        new = replace(new, recovery=note)
+        if note is None or note == line.recovery or self.way_back is None:
+            return new, None
+        return self.way_back.for_new_passphrase(new, keep)
 
     def _open_theirs(
         self, blob: bytes, secret: bytes, counted: bool, *, anyway: bool
@@ -671,16 +735,17 @@ class SecretsVaultService:
                 s = self._of_window(window)
                 s.last_used = self._now()
                 passphrase, doc, digest = bytes(s.passphrase), s.doc, s.digest
+                made_from = digest
             doc, digest = self._latest(passphrase, doc, digest)
             new = change(doc)
             if new is doc:
                 self._remember(s, doc, digest)
                 return doc
-            new = v.next_save(new, _save_id(), self._clock.now())
+            new = v.next_save(new, save_id(), self._clock.now())
             digest = self._write(new, passphrase, digest)
             self._remember(s, new, digest)
         self._note("changed")
-        self.on_file(digest, good_for_sync(passphrase))
+        self.on_file(digest, grade(passphrase), made_from)
         return new
 
     def _remember(self, session: _Session, doc: v.VaultDoc, digest: str) -> None:
@@ -714,11 +779,20 @@ class SecretsVaultService:
         return found, file.digest
 
     def _write(
-        self, doc: v.VaultDoc, passphrase: bytes, expected: str | None, *, strong: bool = False
+        self,
+        doc: v.VaultDoc,
+        passphrase: bytes,
+        expected: str | None,
+        *,
+        strong: bool = False,
+        before: Callable[[], None] | None = None,
     ) -> str:
+        """``before`` runs when the new file is ready, right before it takes its place."""
         blob = self._cipher.encrypt(v.dump(doc), passphrase, strong=strong)
+        if before is not None:
+            before()
         return self._store.write(blob, expected)
 
 
-def _save_id() -> str:
+def save_id() -> str:
     return secrets.token_hex(8)

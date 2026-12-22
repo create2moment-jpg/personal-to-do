@@ -1,4 +1,4 @@
-"""The vault's copy in a private Git repository of its own (docs/specs/vault.md, section 14).
+"""The vault's copy in a private Git repository of its own (docs/specs/vault.md, section 15).
 
 A save never waits for this: it is written here first, and a thread in the background sends it a
 little later. One run: look at the other place, keep what is there among the versions, bring both
@@ -56,7 +56,7 @@ class Looked:
     same: bool  # the vault there is the file that is here
     kind: str
     public: bool | None
-    strong_enough: bool  # may the current passphrase leave this computer?
+    passphrase: str  # strong | own (needs a separate yes) | weak (change it first)
     warnings: tuple[str, ...]
 
 
@@ -83,6 +83,7 @@ class VaultSyncService:
         self._running = False
         self._both: tuple[str, ...] = ()
         vault.on_file = self._on_file
+        vault.on_own_passphrase = self._own_passphrase_is_fine
         vault.needs_strong = lambda: notes.read().on
 
     # ------------------------------------------------------------------- status
@@ -128,40 +129,47 @@ class VaultSyncService:
             same=file is not None and theirs.blob == file.blob,
             kind=kind,
             public=public,
-            strong_enough=opened is not None and opened[1],
+            passphrase=opened[1] if opened else rules.WEAK,
             warnings=((rules.PUBLIC,) if public else ()) + rules.WARNINGS,
         )
 
-    def connect(self, window: Window, address: str, *, understood: bool) -> None:
-        """Switch it on. The first run follows (``run`` or ``run_soon``)."""
+    def connect(
+        self, window: Window, address: str, *, understood: bool, own_ok: bool = False
+    ) -> None:
+        """Switch it on. The first run follows (``run`` or ``run_soon``). ``own_ok``: yes to a
+        passphrase the owner made up."""
         self._vault.check_window(window)
         self._must_understand(understood)
         opened = self._vault.open_file()
         if opened is None:
             raise LockedError("the vault is locked: enter its passphrase")
-        if not opened[1]:
+        if opened[1] == rules.WEAK:
             raise ValidationError(
                 f"change the passphrase of the vault first: {rules.STRONGER}. Every version in the "
                 "other place keeps the passphrase it was sent with"
             )
+        if opened[1] == rules.OWN and not own_ok:
+            raise rules.OwnPassphraseError
         with self._remote.one_run():
             if self._notes.read().on:
                 raise ConflictError("the sync is set up already: disconnect it first")
             with self._remote.trial(address) as trial:
                 self._remote.fetch(trial, history=True)
-                self._switch_on(trial, *opened)
+                self._switch_on(trial, *opened, own_ok=own_ok)
 
     @staticmethod
     def _must_understand(understood: bool) -> None:
         if not understood:
             raise ValidationError("read the warnings and confirm them first")
 
-    def _switch_on(self, trial: Path, checked: str, good: bool, synced: str | None = None) -> None:
+    def _switch_on(
+        self, trial: Path, checked: str, grade: str, synced: str | None = None, *, own_ok: bool
+    ) -> None:
         public, kind = self._remote.is_public(trial), self._remote.kind(trial)
         self._remote.keep(trial)
         self._notes.change(
             on=True, paused=False, kind=kind, public=public, synced=synced, checked=checked,
-            good=good, reason=None, last_ok=None, last_try=None,
+            grade=grade, own_ok=own_ok, line=synced, reason=None, last_ok=None, last_try=None,
             notice=None,
         )  # fmt: skip
 
@@ -182,9 +190,9 @@ class VaultSyncService:
                 if theirs.blob is None or theirs.tip is None:
                     raise ConflictError("there is no vault in that repository yet")
                 token = self._vault.start_from(theirs.blob, passphrase, browser, anyway=anyway)
-                good = rules.good_for_sync(v.normalise_passphrase(passphrase))
+                grade = rules.grade(v.normalise_passphrase(passphrase))
                 digest = _digest(theirs.blob)
-                self._switch_on(trial, digest, good, digest)
+                self._switch_on(trial, digest, grade, digest, own_ok=True)  # it is there already
             self._remote.agreed(theirs.tip)
             self._notes.change(last_ok=self._clock.now())
         self.start()
@@ -207,7 +215,14 @@ class VaultSyncService:
     def disconnect(self) -> None:
         """Deletes nothing: not the vault, not the versions, not what is in the other place."""
         self._notes.change(
-            on=False, damaged=False, reason=None, synced=None, checked=None, notice=None
+            on=False,
+            damaged=False,
+            reason=None,
+            synced=None,
+            checked=None,
+            own_ok=False,
+            line=None,
+            notice=None,
         )
         self._remote.cancel()
         with self._remote.one_run(wait=10.0):
@@ -299,7 +314,9 @@ class VaultSyncService:
                 if exc.reason != "busy":
                     raise
                 continue  # somebody else was faster: look again
-            self._notes.change(synced=_digest(blob))
+            sent, notes = _digest(blob), self._notes.read()
+            newer = notes.line is not None and notes.checked == notes.line  # saved in between
+            self._notes.change(synced=sent, line=notes.line if newer else sent)
             return
         raise VaultSyncError("busy")
 
@@ -323,11 +340,15 @@ class VaultSyncService:
                 return self._allowed(file.blob, file.digest)
             if theirs.blob != file.blob:
                 base = self._remote.base()
-                if base == theirs.blob:  # only ours changed: nothing to open
+                # Only ours changed, and it surely goes on from there (a restored backup or an older
+                # version does not): nothing to open.
+                if base == theirs.blob and self._notes.read().line == file.digest:
                     return self._allowed(file.blob, file.digest)
                 brought = bring_in(theirs.blob, base)
                 self._both = brought.both_changed or self._both
-                self._notes.change(checked=brought.digest, good=brought.good)
+                self._notes.change(checked=brought.digest, grade=brought.grade, line=brought.digest)
+                if brought.known_there:  # a passphrase the owner said yes to elsewhere
+                    self._notes.change(own_ok=True)
                 if brought.older:
                     self._notes.change(notice="older_copy")
                 file = self._store.read()
@@ -336,19 +357,19 @@ class VaultSyncService:
                 if theirs.blob != file.blob:
                     return self._allowed(file.blob, file.digest)
             self._remote.agreed(theirs.tip)
-            self._notes.change(synced=file.digest)
+            self._notes.change(synced=file.digest, line=file.digest)
             return None
 
     def _allowed(self, blob: bytes, digest: str) -> bytes:
         """Every version in the other place stays there for ever, with the passphrase it has."""
         opened, notes = self._vault.open_file(), self._notes.read()
         if opened is not None and opened[0] == digest:
-            good = opened[1]
+            grade = opened[1]
         elif notes.checked == digest:
-            good = notes.good
+            grade = notes.grade
         else:
             raise VaultSyncError("not_checked")
-        if not good:
+        if grade != rules.STRONG and not (grade == rules.OWN and notes.own_ok):
             raise VaultSyncError("weak_passphrase")
         return blob
 
@@ -370,13 +391,17 @@ class VaultSyncService:
             raise ConflictError(_PAUSED)
         self.run_soon()
 
-    def _on_file(self, digest: str, good: bool) -> None:
+    def _own_passphrase_is_fine(self) -> None:
+        self._notes.change(own_ok=True)
+
+    def _on_file(self, digest: str, grade: str, made_from: str | None) -> None:
         """The vault was saved or opened. Never raises: the save is done."""
         try:
             notes = self._notes.read()
             if not notes.on or notes.damaged:
                 return
-            self._notes.change(checked=digest, good=good)
+            goes_on = made_from is not None and made_from in (notes.line, notes.synced)
+            self._notes.change(checked=digest, grade=grade, line=digest if goes_on else notes.line)
             self._run_in(AFTER_UNLOCK if notes.synced == digest or notes.reason else AFTER_SAVE)
         except Exception as exc:
             log.warning("the vault sync missed a save: %s", type(exc).__name__)

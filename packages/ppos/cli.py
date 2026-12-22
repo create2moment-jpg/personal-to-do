@@ -638,6 +638,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--passphrase-file", help="read the vault's passphrase from this file (default: asked)"
     )
     p.add_argument("--yes", action="store_true", help="do not ask for a confirmation")
+    p.add_argument(
+        "--own-passphrase-ok",
+        action="store_true",
+        help="setup: yes, use a passphrase I made up, although Git keeps every version for ever",
+    )
     p.set_defaults(func=cmd_vault)
 
     p = sub.add_parser(

@@ -1,4 +1,4 @@
-"""The vault's sync over the API and in the terminal (docs/specs/vault.md, sections 7 and 14)."""
+"""The vault's sync over the API and in the terminal (docs/specs/vault.md, sections 7 and 15)."""
 
 from __future__ import annotations
 
@@ -56,8 +56,8 @@ def test_from_set_up_to_disconnect(page: Page, repo: Path) -> None:
     }  # fmt: skip
     found = page.post("/sync/test", {"address": str(repo)}).json()
     assert found == {
-        "found": "empty", "same": False, "kind": "folder", "public": None, "strong_enough": True,
-        "warnings": list(WARNINGS),
+        "found": "empty", "same": False, "kind": "folder", "public": None, "passphrase": "strong",
+        "own_warning": None, "warnings": list(WARNINGS),
     }  # fmt: skip
     assert page.post("/sync/connect", {"address": str(repo)}).status_code == 422
     r = page.post("/sync/connect", {"address": str(repo), "understood": True})
@@ -125,6 +125,24 @@ def test_a_failure_says_what_to_do_and_nothing_about_the_address(
     assert r.json()["reason"] == "not_found"
     ours = [r.getMessage() for r in caplog.records if r.name.startswith("ppos")]
     assert "remote-7f3a" not in "".join(ours)
+
+
+def test_an_own_passphrase_needs_a_separate_yes(page: Page, repo: Path) -> None:
+    own = "we fed eleven purple herons behind the shed"
+    r = page.post("/passphrase", {"current": PASS, "new": own})  # no sync yet: no question
+    page.http.headers["X-PPOS-Vault"] = r.json()["session"]
+    found = page.post("/sync/test", {"address": str(repo)}).json()
+    assert found["passphrase"] == "own" and "famous lines" in found["own_warning"]
+    body = {"address": str(repo), "understood": True}
+    r = page.post("/sync/connect", body)
+    assert (r.status_code, r.json()["error"]) == (422, "OwnPassphraseError")
+    page.post("/sync/connect", {**body, "own_passphrase_ok": True})
+    assert settled(page)["state"] == "synced"
+    change = {"current": own, "new": own + " again"}
+    r = page.post("/passphrase", change)
+    assert (r.status_code, r.json()["error"]) == (422, "OwnPassphraseError")
+    r = page.post("/passphrase", {**change, "own_passphrase_ok": True})
+    assert r.status_code == 200
 
 
 def test_check_my_sheet(page: Page) -> None:

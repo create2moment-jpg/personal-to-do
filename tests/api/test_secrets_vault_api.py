@@ -22,7 +22,7 @@ from ppos.infrastructure.pairing import new_pairing_code
 from ppos.shared.clock import FixedClock
 from ppos_api.main import create_app
 from tests.integration.test_read_unit_of_work import holding_write_lock
-from tests.vaultkit import MARK, OTHER, PASS, QuickCipher, Time
+from tests.vaultkit import MARK, OTHER, PASS, WAY_BACK, QuickCipher, Time
 
 BASE = "/api/secrets-vault"
 ORIGIN = "http://127.0.0.1:8765"
@@ -49,9 +49,22 @@ POSTS: dict[str, dict[str, Any]] = {
     "/sync/pause": {"paused": True},
     "/sync/disconnect": {},
     "/sync/open-theirs": {"passphrase": PASS},
+    "/recovery/begin": {"passphrase": PASS, **WAY_BACK},
+    "/recovery/confirm": {"code": "x"},
+    "/recovery/off": {},
+    "/recovery/reset": {"code": "x", "answers": ["a", "b", "c"], "new_passphrase": OTHER},
 }
-GETS = ("/status", "/entries", "/entries/deleted", "/versions")
-FREE = ("/status", "/create", "/unlock", "/sync/start-from")
+GETS = (
+    "/status", "/entries", "/entries/deleted", "/versions", "/recovery", "/recovery/questions",
+)  # fmt: skip
+FREE = (
+    "/status",
+    "/create",
+    "/unlock",
+    "/recovery/questions",
+    "/recovery/reset",
+    "/sync/start-from",
+)
 
 
 class Page:
@@ -207,7 +220,7 @@ def test_a_signed_url_does_not_open_the_vault(app: Any, page: Page) -> None:
 
 
 # ------------------------------------------------------------------- vault session
-def test_all_but_four_calls_need_the_session_of_this_window(app: Any, page: Page) -> None:
+def test_all_but_a_few_calls_need_the_session_of_this_window(app: Any, page: Page) -> None:
     session = page.http.headers["X-PPOS-Vault"]
     assert len(session) >= 32
     second = Page(app)  # another paired window
@@ -587,6 +600,7 @@ def test_only_the_api_and_the_wiring_know_the_vault() -> None:
         "secrets_vault.py",  # domain, application, route
         "age_cipher.py",
         "vault_store.py",
+        "vault_recovery.py",  # the way back in: domain, application
         "bootstrap.py",
         "main.py",
         "cli.py",  # `ppos vault set-aside`, and the masked access log

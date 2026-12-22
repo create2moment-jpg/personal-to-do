@@ -133,6 +133,10 @@ vault file to the previous versions (it asks first and deletes nothing). Then th
 The vault can also keep an encrypted copy in a private Git repository of its own (`ppos vault sync setup`). Its set-up is in `vault-sync/` in the
 data folder; it belongs to this computer, so no backup carries it, and a restore leaves it as it is.
 
+If you set up the way back in (a code sent to your own mailbox and three answers), its file `vault/vault_recovery.json` is part of every
+backup. A restore keeps the one that belongs to the live vault. After you renew or turn it off, **older backups still contain the old one**:
+with the old code, the answers and that backup, the vault of that time can be opened.
+
 If `vault/` or something in it is a link, the backup stops with a message: it would otherwise miss your passwords.
 
 ## Export
