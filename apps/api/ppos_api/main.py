@@ -8,6 +8,8 @@ import time
 from collections.abc import Awaitable, Callable
 
 from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -157,8 +159,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         code = next((c for t, c in _STATUS.items() if isinstance(exc, t)), 400)
         return JSONResponse({"detail": str(exc), "error": type(exc).__name__}, status_code=code)
 
-    @app.exception_handler(UnicodeEncodeError)
-    async def _broken_text(_: Request, exc: UnicodeEncodeError) -> JSONResponse:
+    def _half_emoji() -> JSONResponse:
         # a lone half of an emoji (a surrogate) cannot be stored as text: a clear refusal, not a 500
         return JSONResponse(
             {
@@ -167,6 +168,22 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             },
             status_code=422,
         )
+
+    @app.exception_handler(UnicodeEncodeError)
+    async def _broken_text(_: Request, exc: UnicodeEncodeError) -> JSONResponse:
+        return _half_emoji()
+
+    @app.exception_handler(RequestValidationError)
+    async def _bad_request(request: Request, exc: RequestValidationError) -> JSONResponse:
+        try:
+            return await request_validation_exception_handler(request, exc)
+        except UnicodeEncodeError:
+            return _half_emoji()
+        except ValueError:  # the answer quotes the input, and NaN cannot be written as JSON
+            told = [
+                {"loc": list(e["loc"]), "msg": e["msg"], "type": e["type"]} for e in exc.errors()
+            ]
+            return JSONResponse({"detail": told}, status_code=422)
 
     @app.middleware("http")
     async def _timing(
