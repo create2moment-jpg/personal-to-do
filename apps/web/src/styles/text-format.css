@@ -1,0 +1,9 @@
+/* The fonts and text colours of lib/textFormat.ts. `.tf-paper` is for what stays light in the dark theme (a sticky note). */
+:root {
+  --tf-font-sans: var(--font);
+  --tf-font-serif: "Iowan Old Style", Charter, "Palatino Linotype", Palatino, Georgia, "Noto Serif", serif;
+  --tf-font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+  --tf-font-hand: "Segoe Print", "Bradley Hand", "Chalkboard SE", "Comic Sans MS", "Comic Neue", "URW Chancery L", cursive;
+}
+:root, :root[data-theme] .tf-paper { --tf-gray: #55555F; --tf-red: #A61B12; --tf-orange: #8A4200; --tf-yellow: #6B5200; --tf-green: #155C34; --tf-teal: #0B5A60; --tf-blue: #1B49AB; --tf-purple: #642AA8; --tf-pink: #9B1959; }
+:root[data-theme="dark"] { --tf-gray: #CFCFD8; --tf-red: #FFBAB3; --tf-orange: #FFC28A; --tf-yellow: #F2D45C; --tf-green: #8BE6A9; --tf-teal: #7FE0E4; --tf-blue: #B2CEFF; --tf-purple: #DBC5FF; --tf-pink: #FFB8D7; }

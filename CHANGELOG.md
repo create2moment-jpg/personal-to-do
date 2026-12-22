@@ -18,6 +18,24 @@ migrations (`ppos migrate up`); a backup is taken first.
 - **Scratchpad:** when a page was closed while the first part of a text was being saved, the next page showed two pads: the first part,
   and the whole text as "(other window)". No text was lost. Now the pad goes on as one, with all of the text.
 
+### Added: formatted text on boards (B-058)
+
+- Stickies, shapes and text items can have **bold, italic, underlined and struck out** words, bulleted and numbered lists, boxes to tick
+  and links; and as a whole a **font** (sans, serif, mono, handwriting), a **size** (S to XL), a **text colour** and a place (left,
+  centre, right; top, middle, bottom). Only fonts of the app or of your system are used, nothing is loaded.
+- **Aa** in the toolbar opens all of it. While you edit, a small bar has the buttons for the selected words, and the text looks as it will:
+  the marks show, dimmed, only around the words the caret is in. Keys: **Ctrl/Cmd+B, I, U, K** (link), **Shift+S**, **Shift+7, 8, 9** (numbers,
+  bullets, boxes); Enter goes on with a list, Tab and Shift+Tab move a point in and out; Alt+F10 goes to the buttons.
+- The text itself stays plain and readable (`**bold**`, `- a point`, `1. a step`, `- [ ] to do`), and opening a board changes nothing in it;
+  text on older boards that is written this way is now shown formatted. A tick changes one character and can be undone.
+- **Links** open on a click in a new tab, only `http`, `https` and `mailto`; dragging by a link moves the item. Double-click beside a
+  link, or Enter, edits the text.
+- Exports and note pictures show the same. A note made from a board keeps the format; tasks, labels and titles
+  get the plain words (a link keeps its address).
+- On a phone the zoom bar stands above the board tools and no longer covers them.
+- Fixed: text you typed into an item that was deleted elsewhere was sometimes not offered again after a locked board was unlocked with
+  the button on its page. It was still kept, but Restore and Discard did not show.
+
 ### Added: groups on boards (B-057)
 
 - **Ctrl/Cmd+G** (or Group in the toolbar) puts the selected items into a group: a click selects all of it, and it is moved, copied and

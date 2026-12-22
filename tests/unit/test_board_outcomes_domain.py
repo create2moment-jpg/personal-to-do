@@ -1,7 +1,13 @@
 from datetime import datetime, timezone
 from typing import Any
 
-from ppos.domain.board_outcomes import items_to_markdown, layout_mindmap, parse_outline
+from ppos.domain.board_outcomes import (
+    START,
+    items_to_markdown,
+    layout_mindmap,
+    parse_outline,
+    plain_words,
+)
 from ppos.domain.boards import BoardItem, frame_around, reading_order
 
 AT = datetime(2026, 11, 24, tzinfo=timezone.utc)
@@ -97,3 +103,29 @@ def test_mindmap_never_overlaps() -> None:
             if a is not b:
                 apart = a.x + a.w <= b.x or b.x + b.w <= a.x or a.y + a.h <= b.y or b.y + b.h <= a.y
                 assert apart, (a.point.text, b.point.text)
+
+
+def test_lists_and_bold_words_of_an_item_stay_what_they_are() -> None:
+    items = [
+        item("a", "sticky", "Trip **soon**\n- [ ] Book\n- [x] # Pay\n* Pack\nand go"),
+        item("b", "sticky", "- one\n- two", 0, 300),
+    ]
+    assert items_to_markdown(items, items, {}).text == (
+        "- Trip **soon**\n  - [ ] Book\n  - [x] \\# Pay\n  - Pack\n  - and go\n- one\n- two"
+    )
+
+
+def test_plain_words_keep_everything_but_the_marks() -> None:
+    assert plain_words("**a *b* c** ***d*** ~~e~~ <u>f</u> 2**3 5 * 3 * 2 *") == (
+        "a b c d e f 2**3 5 * 3 * 2 *"
+    )
+    assert plain_words("- [x] **Pay**\n1. go\n[the plan](https://x.org/a_*b*)") == (
+        "- [x] Pay\n1. go\nthe plan (https://x.org/a_*b*)"
+    )
+    assert [START.sub("", t) for t in ("- [ ] a", "- [x] a", "- a", "2. a", "a - b")] == [
+        "a",
+        "- [x] a",
+        "a",
+        "a",
+        "a - b",
+    ]

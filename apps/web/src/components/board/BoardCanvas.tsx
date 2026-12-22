@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { cx } from "../../lib/util";
 import { BoardItems } from "./BoardItems";
 import { BoardOverlays } from "./BoardOverlays";
@@ -5,6 +6,7 @@ import { BoardLoadErrorScreen, DeletedBoardScreen, LockedBoardScreen } from "./B
 import { BoardTools } from "./BoardTools";
 import { BoardTopBar } from "./BoardTopBar";
 import { CardPicker } from "./CardPicker";
+import { loadTextEditor } from "./Editor";
 import { DotGrid } from "./DotGrid";
 import { IdeasPanel } from "./outcome/IdeasPanel";
 import { TurnIntoDialog } from "./outcome/TurnInto";
@@ -19,6 +21,7 @@ import { useBoardView } from "./useBoardView";
 
 /** One board's canvas. The parts live next to this file: state, view, saving, conflicts, editing, gestures, keyboard and drawing. */
 export function BoardCanvas({ boardId }: { boardId: string }) {
+  useEffect(loadTextEditor, []);
   const state = useBoardState(boardId);
   const withView = { ...state, ...useBoardView(state) };
   const withSaving = { ...withView, ...useBoardSaving(withView) };
@@ -53,7 +56,7 @@ export function BoardCanvas({ boardId }: { boardId: string }) {
         Skip to the board
       </a>
       <p id="board-kbd-hint" className="sr-only">
-        Arrow keys move between items. Page Down and Page Up step through every item, then the arrows, then the comments. Enter or F2 edits the item or an arrow label. Delete removes it. Shift with arrows moves it. Control with an arrow key adds a linked item on that side. Control A selects everything, Control G groups what is selected, Control Shift G takes a group apart. N adds a sticky note in the middle of the view. Escape leaves the board.
+        Arrow keys move between items. Page Down and Page Up step through every item, then the arrows, then the comments. Enter or F2 edits the item or an arrow label. Delete removes it. Shift with arrows moves it. Control with an arrow key adds a linked item on that side. Control A selects everything, Control G groups what is selected, Control Shift G takes a group apart. While you edit a text, Control B, I and U make the selected words bold, italic or underlined, and Control Shift 7, 8 or 9 makes a list. N adds a sticky note in the middle of the view. Escape leaves the board.
       </p>
       <BoardTopBar board={loaded} />
 

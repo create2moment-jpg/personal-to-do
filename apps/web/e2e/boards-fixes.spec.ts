@@ -1147,7 +1147,7 @@ test("text typed in a sticky whose editor is still open survives a reload and le
   const editor = page.getByLabel("Edit text");
   await editor.press("End");
   await editor.pressSequentially(" OPEN-RELOAD");
-  await expect(editor).toHaveValue("S1 OPEN-RELOAD");
+  await expect(editor).toHaveText("S1 OPEN-RELOAD");
   await page.waitForTimeout(2000);
   await page.reload();
   await expect(page.locator(".b-sticky", { hasText: "S1 OPEN-RELOAD" })).toHaveCount(1, { timeout: 10_000 });

@@ -100,7 +100,7 @@ export function useBoardConflicts(board: WithSaving) {
     const all = loadGone(boardId);
     const shown = all.length ? all : list;
     if (!fresh) announce(`${shown.length === 1 ? "An item" : `${shown.length} items`} you edited here before ${shown.length === 1 ? "was" : "were"} deleted on another tab or device. Choose Restore or Discard. Leaving the board keeps ${shown.length === 1 ? "it" : "them"} for later.`);
-    toast.dismiss(`board-gone-${boardId}`);
+    // one that is up already is changed in place: dismissed and made again at once it would be swallowed, and the text never offered
     boardToasts.current.add(`board-gone-${boardId}`);
     toast(shown.length === 1 ? "This item was deleted on another tab or device" : `${shown.length} items were deleted on another tab or device`, {
       id: `board-gone-${boardId}`,
