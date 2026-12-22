@@ -32,9 +32,35 @@ export interface AppliedItem {
   stamp: string;
 }
 
+export interface ApplyIdeasIn {
+  key: string;
+  ideas: string[];
+}
+
 export interface ApplyItem {
   task_id: string;
   start?: string | null;
+}
+
+export interface ApplySummaryIn {
+  key: string;
+  title: string;
+  points: PointIn[];
+  project_id?: string | null;
+  tags?: string[];
+  link_board?: boolean;
+}
+
+export interface ApplyThemesIn {
+  key: string;
+  themes: ThemeIn[];
+}
+
+export interface ArchiveQuery {
+  q?: string;
+  limit?: number;
+  after_at?: string | null;
+  after_id?: string;
 }
 
 export interface AskIn {
@@ -377,6 +403,11 @@ export interface DraftOut {
   derived: Record<string, string>;
 }
 
+export interface DroppedOut {
+  text: string;
+  reason: string;
+}
+
 export interface DueOut {
   kind: "month" | "bimonth" | "quarter" | "year";
   period: string;
@@ -620,6 +651,27 @@ export interface IcsImportOut {
   marked_cancelled: number;
 }
 
+export interface IdeaOut {
+  text: string;
+  item_ids: string[];
+}
+
+export interface IdeasIn {
+  frame_id?: string | null;
+  item_ids?: string[];
+  count?: number;
+}
+
+export interface IdeasOut {
+  board_id: string;
+  model: string;
+  sources: SourceOut[];
+  read: number;
+  not_read: number;
+  shortened: number;
+  ideas: IdeaOut[];
+}
+
 export interface IdleIn {
   idle_minutes: number;
 }
@@ -651,6 +703,22 @@ export interface InsightsOut {
   reconsider: (Record<string, unknown>)[];
 }
 
+export interface ItemsOut {
+  board_id: string;
+  undo: string | null;
+  repeated: boolean;
+  item_ids: string[];
+  moved: string[];
+  left_out: Record<string, number>;
+}
+
+export interface KeptOut {
+  kind: "task" | "note" | "item" | "project";
+  id: string;
+  title: string;
+  reason: string;
+}
+
 export interface LevelOut {
   level: string;
   total: number;
@@ -676,6 +744,12 @@ export interface LinkOut {
   target_type: EntityType;
   target_id: string;
   created_at: string;
+}
+
+export interface MadeTask {
+  item_id: string;
+  task_id: string;
+  title: string;
 }
 
 export interface MeetingBlockOut {
@@ -740,6 +814,12 @@ export interface NamedOut {
   name: string;
 }
 
+export interface NewParentIn {
+  kind: "epic" | "story";
+  title: string;
+  parent_id?: string | null;
+}
+
 export interface NodeIn {
   book_id: string;
   kind: string;
@@ -771,9 +851,19 @@ export interface NoteCreate {
   tags?: string[];
   copy_label?: string | null;
   client_key?: string | null;
+  locked?: boolean;
 }
 
 export type NoteKind = "general" | "journal" | "meeting" | "technical" | "project" | "idea" | "learning" | "career_evidence" | "template";
+
+export interface NoteMadeOut {
+  board_id: string;
+  undo: string | null;
+  repeated: boolean;
+  note_id: string;
+  title: string;
+  left_out: Record<string, number>;
+}
 
 export interface NoteOut {
   id: string;
@@ -868,17 +958,6 @@ export interface PadPatch {
   expected_stamp?: string | null;
 }
 
-export interface PadSummary {
-  id: string;
-  title: string;
-  preview: string;
-  size: number;
-  created_at: string;
-  updated_at: string;
-  archived_at: string | null;
-  rev: number;
-}
-
 export interface PadWhere {
   state: "open" | "archived" | "deleted" | "missing";
   rev: number;
@@ -931,6 +1010,17 @@ export interface PersonPatch {
 
 export interface PlanIn {
   day?: string | null;
+}
+
+export interface PointIn {
+  text: string;
+  item_ids: string[];
+}
+
+export interface PointOut {
+  text: string;
+  item_ids: string[];
+  flag: string | null;
 }
 
 export interface ProgressOut {
@@ -1111,6 +1201,11 @@ export interface SchemasScheduleIn {
   recurrence?: RecurrenceIn | null;
 }
 
+export interface ScopeIn {
+  frame_id?: string | null;
+  item_ids?: string[];
+}
+
 export interface SearchHitOut {
   entity_type: EntityType;
   entity_id: string;
@@ -1226,6 +1321,12 @@ export interface SkillsRowOut {
   goal_ids: string[];
 }
 
+export interface SourceOut {
+  number: number;
+  item_id: string;
+  text: string;
+}
+
 export interface SpanOut {
   start: string;
   end: string;
@@ -1304,6 +1405,18 @@ export interface SuggestionOut {
   similarity: number | null;
 }
 
+export interface SummaryOut {
+  board_id: string;
+  model: string;
+  sources: SourceOut[];
+  read: number;
+  not_read: number;
+  shortened: number;
+  title: string;
+  points: PointOut[];
+  dropped: DroppedOut[];
+}
+
 export interface TaskBlockOut {
   start: string;
   end: string;
@@ -1329,6 +1442,12 @@ export interface TaskCreate {
   kind?: TaskKind;
   position?: number | null;
   outline_position?: number | null;
+}
+
+export interface TaskItemIn {
+  id: string;
+  base?: string | null;
+  title?: string | null;
 }
 
 export type TaskKind = "initiative" | "epic" | "story" | "task";
@@ -1396,6 +1515,15 @@ export interface TaskUpdate {
   kind?: TaskKind | null;
 }
 
+export interface TasksOut {
+  board_id: string;
+  undo: string | null;
+  repeated: boolean;
+  tasks: MadeTask[];
+  project_id: string | null;
+  parent_id: string | null;
+}
+
 export interface TestIn {
   enabled: boolean;
   preset: string;
@@ -1409,6 +1537,27 @@ export interface TestIn {
   timeout_seconds: number;
   embedding_model?: string;
   api_key?: string | null;
+}
+
+export interface ThemeIn {
+  name: string;
+  item_ids: string[];
+}
+
+export interface ThemeOut {
+  name: string;
+  item_ids: string[];
+}
+
+export interface ThemesOut {
+  board_id: string;
+  model: string;
+  sources: SourceOut[];
+  read: number;
+  not_read: number;
+  shortened: number;
+  themes: ThemeOut[];
+  ungrouped: string[];
 }
 
 export interface TimeboxApplyIn {
@@ -1435,6 +1584,37 @@ export interface TimezoneDetect {
   timezone: string;
 }
 
+export interface ToMindMapIn {
+  key: string;
+  note_id: string;
+  x?: number | null;
+  y?: number | null;
+  levels?: number;
+  allow_locked?: boolean;
+}
+
+export interface ToNoteIn {
+  key: string;
+  frame_id?: string | null;
+  item_ids?: string[];
+  title?: string | null;
+  project_id?: string | null;
+  tags?: string[];
+  link_board?: boolean;
+  allow_locked?: boolean;
+}
+
+export interface ToTasksIn {
+  key: string;
+  items: TaskItemIn[];
+  project_id?: string | null;
+  new_project?: string | null;
+  parent_id?: string | null;
+  new_parent?: NewParentIn | null;
+  tags?: string[];
+  allow_locked?: boolean;
+}
+
 export interface TodayOut {
   day: string;
   plan: DailyPlanOut;
@@ -1455,18 +1635,21 @@ export interface TrashPage {
   snapshot: string;
 }
 
-export interface TrashedOut {
-  id: string;
-  title: string;
-  preview: string;
-  deleted_at: string | null;
-}
-
 export interface TrendsOut {
   weeks: WeekStatOut[];
   by_project: ([string, number, number])[];
   by_topic: ([string, number, number])[];
   by_person: ([string, number, number])[];
+}
+
+export interface UndoIn {
+  undo: string;
+}
+
+export interface UndoOut {
+  board_id: string;
+  undone: number;
+  kept: KeptOut[];
 }
 
 export interface UnlockIn {
