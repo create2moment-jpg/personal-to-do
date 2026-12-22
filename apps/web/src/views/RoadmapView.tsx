@@ -420,11 +420,19 @@ function isDescendantRow(row: FlatRow, ancestorId: string, index: ReturnType<typ
   return false;
 }
 
+type Step = { key: "add"; title: string } | { key: "in" | "out" | "close" };
+
 function ComposerRow({ depth, parentId, roots, index, onCreate, onMove, onClose, cols }: { depth: number; parentId: string | null; roots: RNode[]; index: ReturnType<typeof indexTree>; onCreate: (parentId: string | null, title: string) => Promise<Task | null>; onMove: (parentId: string | null) => void; onClose: () => void; cols: number }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
+  // Keys pressed before the row before them is saved and listed wait here and then happen in order, so typing fast
+  // on a slow machine loses nothing: Enter (with its title), Tab, Shift+Tab, Esc.
+  const [queue, setQueue] = useState<Step[]>([]);
   const ref = useRef<HTMLInputElement>(null);
   const last = useRef<{ parentId: string | null; id: string } | null>(null); // the row just made, before the list has refetched
+  const unlisted = useRef<string | null>(null); // that row, until the refetched list has it
+  if (unlisted.current && index.byId.has(unlisted.current)) unlisted.current = null;
+  const ready = !busy && !unlisted.current && (!parentId || index.byId.has(parentId));
   useEffect(() => ref.current?.focus({ preventScroll: false }), [parentId]);
   const parent = parentId ? index.byId.get(parentId) : null;
   const kind: TaskKind = parent ? childKindOf(parent.task.kind) : "initiative";
@@ -432,17 +440,43 @@ function ComposerRow({ depth, parentId, roots, index, onCreate, onMove, onClose,
   const aboveId = last.current && last.current.parentId === parentId ? last.current.id : above?.task.id;
   const grand = parent ? (index.parentOf.get(parent.task.id) ?? null) : null;
 
-  const submit = async () => {
-    const title = text.trim();
-    if (!title) return onClose();
-    if (busy) return;
+  const create = async (title: string) => {
     setBusy(true);
-    setText(""); // cleared at once, so what is typed next is never wiped by the save finishing
     const made = await onCreate(parentId, title);
+    if (made) {
+      last.current = { parentId, id: made.id };
+      unlisted.current = made.id;
+    } else {
+      // not saved: every title typed since goes back into the box, and the waiting moves are dropped
+      setText((t) => [title, ...waiting.current.flatMap((q) => (q.key === "add" ? [q.title] : [])), t].filter(Boolean).join(" "));
+      waiting.current = [];
+      setQueue([]);
+    }
     setBusy(false);
-    if (made) last.current = { parentId, id: made.id };
-    else setText((t) => t || title);
     requestAnimationFrame(() => ref.current?.focus());
+  };
+  const run = (step: Step) => {
+    if (step.key === "add") void create(step.title);
+    else if (step.key === "close") onClose();
+    else if (step.key === "in") aboveId && onMove(aboveId); // one level in: under the row above
+    else if (parent) onMove(grand ? grand.task.id : null); // one level out
+  };
+  // the newest queue, also for a create that fails after more keys were pressed
+  const waiting = useRef<Step[]>([]);
+  waiting.current = queue;
+  useEffect(() => {
+    if (!ready || !queue.length) return;
+    setQueue((q) => q.slice(1));
+    run(queue[0]!);
+  }, [ready, queue]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const early = !ready || queue.length > 0;
+  const press = (step: Step) => (early ? setQueue((q) => [...q, step]) : run(step));
+  const submit = () => {
+    const title = text.trim();
+    if (!title) return press({ key: "close" });
+    setText(""); // cleared at once, so what is typed next is never wiped by the save finishing
+    press({ key: "add", title });
   };
   return (
     <div className="rm-row rm-composer" role="row" data-testid="roadmap-composer" style={{ "--rm-depth": depth } as React.CSSProperties}>
@@ -458,13 +492,12 @@ function ComposerRow({ depth, parentId, roots, index, onCreate, onMove, onClose,
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
             e.stopPropagation();
-            if (e.key === "Enter" && !e.nativeEvent.isComposing) (e.preventDefault(), void submit());
-            else if (e.key === "Escape") (e.preventDefault(), onClose());
-            else if (e.key === "Tab" && !e.shiftKey && aboveId) (e.preventDefault(), onMove(aboveId)); // one level in: under the row above
-            else if (e.key === "Tab" && e.shiftKey && parent) (e.preventDefault(), onMove(grand ? grand.task.id : null)); // one level out
+            if (e.key === "Enter" && !e.nativeEvent.isComposing) (e.preventDefault(), submit());
+            else if (e.key === "Escape") (e.preventDefault(), press({ key: "close" }));
+            else if (e.key === "Tab" && (early || (e.shiftKey ? parent : aboveId))) (e.preventDefault(), press({ key: e.shiftKey ? "out" : "in" }));
           }}
         />
-        <button type="button" className="btn sm ghost" onClick={onClose}>
+        <button type="button" className="btn sm ghost" onClick={() => press({ key: "close" })}>
           Done
         </button>
       </div>

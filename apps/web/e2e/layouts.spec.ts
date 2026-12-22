@@ -33,6 +33,8 @@ async function today(page: Page, w = 1920, h = 1080) {
 const edit = async (page: Page) => {
   await page.getByRole("button", { name: "Edit layout" }).first().click();
   await expect(page.getByRole("region", { name: "Edit layout" })).toBeVisible();
+  // the widgets slide apart to make room for their toolbars: wait until they have arrived
+  await page.waitForFunction(() => [...document.querySelectorAll(".lw-grid > .lw")].every((e) => e.getAnimations().every((a) => a.playState === "finished")));
 };
 const bar = (page: Page) => page.getByRole("region", { name: "Edit layout" });
 /** Pick an action from a layout card's "..." menu. */
@@ -47,6 +49,7 @@ const navNames = async (page: Page) => (await nav(page).locator("a.nav-item").al
 const tabNames = async (page: Page) => (await nav(page).locator(".nav-item").allInnerTexts()).map((t) => t.split("\n")[0]!.trim()).filter(Boolean);
 
 async function drag(page: Page, from: Locator, dx: number, dy: number) {
+  await from.evaluate((e) => e.scrollIntoView({ block: "center" })); // the handle may be below the fold
   const b = (await from.boundingBox())!;
   const x = b.x + b.width / 2;
   const y = b.y + b.height / 2;
@@ -471,8 +474,8 @@ test("ArrowDown and ArrowUp trade places with the widget below or above; focus o
   await widget(page, "meetings").focus();
   await page.keyboard.press("ArrowDown");
   await expect(live).toContainText("Meetings moved below Day timeline");
-  const b = await boxes(page);
-  expect(b.meetings!.y).toBeGreaterThan(b.timeline!.y);
+  // the widgets slide to their places: wait until they are there
+  await expect.poll(async () => { const b = await boxes(page); return b.meetings!.y - b.timeline!.y; }).toBeGreaterThan(0);
   expect((await order()).slice(0, 3)).toEqual(["hero", "timeline", "meetings"]); // the DOM follows what is seen
   await page.keyboard.press("ArrowUp");
   await expect(live).toContainText("Meetings moved above Day timeline");
@@ -793,6 +796,14 @@ test("Esc during a drag cancels the drag only; Cancel with changes asks; hiding 
   await expect(bar(page)).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect.poll(async () => (await widget(page, "timeline").boundingBox())!.y).toBe(before.y);
+  // each toolbar sits above its frame, clear of the frame above
+  const boxOf = async (s: string) => (await page.locator(s).boundingBox())!;
+  for (const id of ["meetings", "timeline"]) {
+    const bar_ = await boxOf(`.lw[data-widget="${id}"] .lw-bar`);
+    expect(bar_.y + bar_.height).toBeLessThanOrEqual((await boxOf(`.lw[data-widget="${id}"] .lw-body`)).y);
+  }
+  const above = await boxOf('.lw[data-widget="meetings"]');
+  expect((await boxOf('.lw[data-widget="timeline"] .lw-bar')).y).toBeGreaterThanOrEqual(above.y + above.height);
   // the bottom handle is not under the next widget's title bar
   const handle = (await widget(page, "meetings").locator(".lw-rs-s").boundingBox())!;
   expect(await page.evaluate(([x, y]) => !!document.elementFromPoint(x!, y!)?.closest(".lw-rs-s"), [handle.x + 40, handle.y + handle.height - 3])).toBe(true);
@@ -841,20 +852,30 @@ async function enter(page: Page, text: string) {
 }
 
 test("command menu: a typed page name opens the page, and only 'lock' offers Lock now", async ({ page }) => {
-  test.slow(); // four full page loads
+  await today(page);
+  // back to Today inside the app, waiting for its widgets: no new page load per word
+  const home = async () => {
+    await page.evaluate(() => (location.hash = "#/today"));
+    await expect(widget(page, "board")).toBeVisible();
+  };
   for (const [text, hash] of [["notes", "notes"], ["board", "boards"], ["week", "week"]] as const) {
-    await today(page);
+    await home();
     await enter(page, text);
     await expect(page).toHaveURL(new RegExp(`#/${hash}`));
+    // the page is there, not only its address: leaving while it still loads can be overtaken by it
+    await expect(page.locator(".lw-grid")).toHaveCount(0);
+    await expect(page.locator("#main h1").first()).toBeVisible();
   }
-  await today(page);
+  await home();
   await page.keyboard.press("Control+k");
   for (const text of ["notes", "board", "password"]) {
     await page.locator("[cmdk-input]").fill(text);
     await expect(page.getByRole("option", { name: "Lock now" })).toHaveCount(0);
   }
   await page.locator("[cmdk-input]").fill("lock");
-  await expect(page.getByRole("option", { name: "Lock now" })).toBeVisible();
+  // the exact command is the first row, above anything the search finds
+  await expect(page.locator("[cmdk-item]").first()).toHaveText(/Lock now/);
+  await expect(page.locator('[cmdk-item][aria-selected="true"]')).toHaveText(/Lock now/);
 });
 
 test("command menu: several quick Enters act once, and text typed after an early Enter does not run", async ({ page, request }) => {

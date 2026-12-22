@@ -201,6 +201,13 @@ function MenuBody({ onClose }: { onClose: () => void }) {
   // It has a group of its own at the top: the rows of the other groups keep their order whatever their score.
   const typedName = q.trim().toLowerCase();
   const named = typedName.length >= 2 ? ALL_NAV.filter((n) => n.label.toLowerCase().startsWith(typedName)) : [];
+  // the command typed exactly comes first too, also above search results
+  const lockFirst = typedName.length >= 3 && ("lock".startsWith(typedName) || typedName === "lock now");
+  const lockItem = (
+    <Command.Item value={LOCK_WORDS} onSelect={run(() => void lockNow(qc).catch((e: Error) => toast.error(e.message)))}>
+      <Lock /> Lock now
+    </Command.Item>
+  );
   const goTo = (n: (typeof ALL_NAV)[number]) => (
     <Command.Item key={n.id} value={`go to ${n.label}`} onSelect={run(() => ui.navigate(n.id))}>
       <n.icon /> {n.label}
@@ -219,6 +226,8 @@ function MenuBody({ onClose }: { onClose: () => void }) {
           No results for “{q}”.
           {hint && <div className="faint" style={{ marginTop: 4 }}>{hint}</div>}
         </Command.Empty>
+
+        {lockFirst && <Command.Group heading="Command">{lockItem}</Command.Group>}
 
         {named.length > 0 && <Command.Group heading="Page">{named.map(goTo)}</Command.Group>}
 
@@ -276,9 +285,7 @@ function MenuBody({ onClose }: { onClose: () => void }) {
           <Command.Item value="checklists templates release onboarding" onSelect={run(() => ui.openChecklists())}>
             <ListChecks /> Checklists…
           </Command.Item>
-          <Command.Item value={LOCK_WORDS} onSelect={run(() => void lockNow(qc).catch((e: Error) => toast.error(e.message)))}>
-            <Lock /> Lock now
-          </Command.Item>
+          {!lockFirst && lockItem}
           <Command.Item value="scratchpad scratch pad notepad drafts commands" onSelect={run(scratchPanel.open)}>
             <SquarePen /> Scratchpad (open over this page) <span className="cmd-hint"><Keys combo="Ctrl `" /></span>
           </Command.Item>

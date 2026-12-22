@@ -163,6 +163,7 @@ migrations (`ppos migrate up`); a backup is taken first.
 - **Fixed:** pressing Enter right after typing in the command menu (Ctrl+K) could do nothing; the first match is now selected at once.
 - **Fixed:** while Today or the Task board was still loading, task cards could slide across their column titles.
 - **Fixed:** a widget made shorter keeps its card border and scrolls inside (each Day board column on its own); Esc while dragging only cancels the drag; Cancel asks when there are changes; typing a page name in the command menu opens that page, and repeated Enter acts once.
+- **Fixed:** on a slow machine, rows typed quickly into the Roadmap's add box are no longer lost: Enter, Tab, Shift+Tab and Esc wait for the row before them.
 - **Polish.** A widget arranges itself by its own width (the Meetings widget stacks its title, details and buttons when narrow; the
   day header has a compact form); a fixed-height widget fills its frame and scrolls inside; the edit toolbar sits on the frame's
   edge so what you see is the real size. In edit mode: a lifted widget follows the pointer while the others slide aside (not with
