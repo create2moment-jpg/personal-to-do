@@ -50,7 +50,7 @@ export function UnlockDialog() {
   const unlocked = () => {
     for (const k of ["lock", "notes", "note", "boards"]) void qc.invalidateQueries({ queryKey: [k] }); // locked views reload themselves
     announceUnlocked();
-    void recoverLockedEntries(); // readable copies of locked notes left from before
+    void recoverLockedEntries((id) => void qc.invalidateQueries({ queryKey: ["note", id] })); // readable copies of locked notes left from before
   };
   const submit = async () => {
     setError("");

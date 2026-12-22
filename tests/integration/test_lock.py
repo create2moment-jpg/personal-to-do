@@ -203,3 +203,19 @@ def test_the_note_trash_says_which_notes_were_locked(container: Container) -> No
         n.id: True,
         plain.id: False,
     }
+
+
+def test_a_retried_copy_is_locked_when_the_note_was_locked_in_between(container: Container) -> None:
+    notes, locks = container.notes, container.locks
+    locks.setup(PW)
+    first = notes.create_copy("N", "unsaved copy", "SECRET1", client_key="key-12345678")
+    locks.lock()
+    with pytest.raises(LockedError):
+        notes.create_copy("N", "unsaved copy", "SECRET1", client_key="key-12345678", locked=True)
+    locks.unlock(password=PW)
+    again = notes.create_copy(
+        "N", "unsaved copy", "SECRET1", client_key="key-12345678", locked=True
+    )
+    assert again.id == first.id and again.locked
+    assert "SECRET1" not in str(_raw(container, "SELECT * FROM notes"))
+    assert "SECRET1" not in str(_raw(container, "SELECT * FROM note_versions"))

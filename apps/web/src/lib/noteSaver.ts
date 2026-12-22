@@ -469,7 +469,25 @@ const keyOf = (id: string, owner: string) => `${OUTBOX}${id}.${owner}`;
 
 /** Locked notes: their text is never written to browser storage (older entries stay until the text is saved). */
 const secretNotes = new Set<string>();
+/** "This note was locked", kept in this browser (the flag only, no text): still known after the note is deleted for good. */
+const LOCKED_FLAG = "ppos.locked-note.";
+export function wasLockedNote(id: string): boolean {
+  try {
+    return store()?.getItem(LOCKED_FLAG + id) === "1";
+  } catch {
+    return false;
+  }
+}
+function rememberLocked(id: string, locked: boolean) {
+  try {
+    if (locked) store()?.setItem(LOCKED_FLAG + id, "1");
+    else store()?.removeItem(LOCKED_FLAG + id);
+  } catch {
+    /* storage blocked */
+  }
+}
 export function setSecretNote(id: string, locked: boolean) {
+  rememberLocked(id, locked);
   if (locked) {
     // first learnt of the lock while holding unsaved text: the readable copy of it goes (the saver still has it)
     const saver = secretNotes.has(id) ? undefined : registry.get(id);

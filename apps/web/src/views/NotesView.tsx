@@ -15,8 +15,7 @@ import { guardMarkdown } from "../lib/noteGuard";
 import { detectLayout, editorText, joinFrontMatter, type Layout, noteExtensions, splitFrontMatter, withLayout } from "../lib/noteMarkdown";
 import { adopt, type Changes, claimOutboxes, describeSaveError, followServer, hookUnload, NoteSaver, peekOutboxes, saverFor, type SaveState, setSecretNote, writeOutbox } from "../lib/noteSaver";
 import { planRecovery } from "../lib/noteRecover";
-import { createNoteCopy, readableCopiesGone } from "../lib/lockedCopy";
-import { discardWaiting } from "../lib/outboxScan";
+import { createNoteCopy, discardSeen, firstLines, readableCopiesGone, showNote, stillKept } from "../lib/lockedCopy";
 import { copyKey, keepUntilStored, RECOVER_EVENT, retryKeeping, useKeepFailing } from "../lib/recoveryCopy";
 import { explainUnsupported, imageFiles, insertImages, unsupportedImages } from "../lib/noteImages";
 import { ImportReview } from "../components/noteImport";
@@ -340,6 +339,8 @@ interface PaneProps {
 function NoteGate({ noteId, ...pane }: { noteId: string } & PaneProps) {
   const qc = useQueryClient();
   const { data: note, isError } = useQuery({ queryKey: keys.note(noteId), queryFn: () => api.note(noteId), retry: false });
+  useEffect(() => showNote(noteId), [noteId]);
+  if (note?.locked) setSecretNote(noteId, true); // the locked panel learns it too
   if (isError && !note)
     return (
       <div className="doc" role="alert">
@@ -434,6 +435,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
   const bodyOf = (ed: Editor) => withLayout(joinFrontMatter(frontRef.current, markdownOf(ed), tailRef.current), layoutRef.current);
   // Text left in the outbox by another tab that closed or crashed, or by an earlier load of this one: put back into the
   // note when the note is still as it was typed on top of; otherwise kept as a note of its own. Never silently dropped.
+  const locking = useRef(false); // "Lock" was pressed: a copy made from now on is locked too
   const recover = () => {
     if (!note || note.sealed) return;
     const idle = !saver.hasPending && !saver.saving && saver.state === "saved";
@@ -451,11 +453,16 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
         toast.success("Text you typed before the page closed was restored", { description: "It is being saved now." });
       } else {
         // the entry is only removed once the copy is stored; until then it is retried (and the note says so instead of "Saved")
+        let lockIt = false; // once a try asked for a locked copy, every later one does
         void keepUntilStored({
+          cancelled: () => !stillKept(r.key),
           id: `recover:${r.key}`,
           scope: noteId,
           what: "a new note",
-          create: () => createNoteCopy(noteId, { title: note.title, copy_label: "unsaved copy", body: plan.body, client_key: copyKey(`recover:${r.key}`, plan.body) }),
+          create: () => {
+            lockIt ||= locking.current;
+            return createNoteCopy(noteId, { title: note.title, copy_label: "unsaved copy", body: plan.body, client_key: copyKey(`recover:${r.key}`, plan.body), ...(lockIt ? { locked: true } : {}) });
+          },
         }).then((stored) => {
           if (!stored) return r.release();
           r.done();
@@ -1052,12 +1059,15 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
               await commitRef.current();
               if (!(await saver.flush())) return void toast.error("Your latest edits aren’t saved yet — try again in a moment.");
               if (!(await ensureUnlocked())) return;
+              locking.current = !note.locked;
               if (!note.locked && !((await readableCopiesGone(noteId, () => recoverRef.current())) && (await saver.flush()))) {
+                locking.current = false;
+                const kept = peekOutboxes(noteId).map((e) => ({ key: e.key, body: e.entry.pending.body }));
                 // nothing readable may be left behind a lock: show what is in the way, and how to drop it
                 return void toast.error("Not locked: text typed earlier is still kept readable in this browser", {
-                  description: "Close other windows with this note, or wait until it is saved. You can also discard that copy.",
+                  description: `Close other windows with this note, or wait until it is saved. You can also discard that copy${firstLines(kept) ? `, which begins ${firstLines(kept)}` : ""}.`,
                   duration: 20_000,
-                  action: { label: "Discard copy", onClick: () => discardWaiting({ keys: peekOutboxes(noteId).map((e) => e.key) }) },
+                  action: { label: "Discard copy", onClick: () => discardSeen(kept) },
                 });
               }
               try {
@@ -1069,6 +1079,8 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
                 toast.success(n.locked ? "Note locked" : "Lock removed", { description: n.locked ? "Encrypted. It opens with your password, and locks again when idle." : undefined });
               } catch (e) {
                 toast.error((e as Error).message);
+              } finally {
+                locking.current = false;
               }
             }}
           >
