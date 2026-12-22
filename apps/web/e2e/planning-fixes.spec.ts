@@ -331,11 +331,11 @@ test("NEW-1 typing a date saves it once, never a half-typed year", async ({ page
   await expect(sheet).toBeVisible();
 
   await sheet.getByLabel("Scheduled date").focus();
-  await page.keyboard.type("01152027", { delay: 120 });
+  await page.keyboard.type("01152031", { delay: 120 });
   await sheet.getByLabel("Due date").focus(); // leaving the field saves
   await page.keyboard.type("12202027", { delay: 120 });
   await page.keyboard.press("Enter");
-  await expect.poll(async () => (await getTask(page, t.id)).scheduled_date, { timeout: 6000 }).toBe("2027-01-15");
+  await expect.poll(async () => (await getTask(page, t.id)).scheduled_date, { timeout: 6000 }).toBe("2031-01-15");
   await expect.poll(async () => (await getTask(page, t.id)).due_date, { timeout: 6000 }).toBe("2027-12-20");
   expect(writes.filter((w) => /"(0\d{3}|1\d{3})-/.test(w))).toEqual([]); // no year 0002, 0020, 0202 …
   await expect(sheet.getByLabel("Due date")).toHaveValue("2027-12-20");
