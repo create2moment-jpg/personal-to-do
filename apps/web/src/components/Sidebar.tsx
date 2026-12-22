@@ -14,6 +14,7 @@ import { useUi, type ViewId } from "../lib/ui-store";
 import { MOD } from "../lib/platform";
 import { cx, isoDay } from "../lib/util";
 import { LockIndicator } from "./Lock";
+import { VaultIndicator } from "./vault/VaultClip";
 import { Kbd, spring } from "./primitives";
 
 const DROP_TARGETS: Partial<Record<ViewId, DropTarget>> = { today: "today", backlog: "backlog", sprint: "sprint", book: "book" };
@@ -130,6 +131,7 @@ export function Sidebar({ view, mode, hoverMode, pinned, onTogglePin, counts: sh
 
       <div className="sidebar-foot">
         <LockIndicator />
+        {view !== "vault" && <VaultIndicator />}
         {health.data?.demo && (
           <div className="demo-badge" title="Synthetic data created with `ppos demo`">
             <FlaskConical /> <span>Demo data — nothing here is real</span>

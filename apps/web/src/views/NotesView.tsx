@@ -1,10 +1,13 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type Editor, EditorContent, useEditor } from "@tiptap/react";
+import { type Editor, useEditor } from "@tiptap/react";
 import { Selection } from "@tiptap/pm/state";
 import { NoteAssist } from "../components/NoteAssist";
+import { NoteBody } from "../components/editor/NoteBody";
+import { noteTools } from "../components/editor/noteTools";
+import { askHeading, revealHeading } from "../components/editor/reveal";
 import { NoteConnections } from "../components/NoteConnections";
 import { NoteGraph } from "../components/NoteGraph";
-import { NoteTagEditor, onShowTag, TagBrowser } from "../components/NoteTags";
+import { NoteTagEditor } from "../components/NoteTags";
 import { filterSlash, NoteEmbeds, slashQuery, type SlashCommand } from "../components/noteBlocks";
 import { BesidePicker, NotesSplit } from "../components/NotesSplit";
 import { effectiveBeside, loadBeside, saveBeside, wantsBeside } from "../components/notesSplit";
@@ -13,43 +16,37 @@ import { toSvg } from "../lib/board";
 import { RAW_CHANGE_EVENT, type RawChangeDetail } from "../components/noteRawMarkdown";
 import { guardMarkdown } from "../lib/noteGuard";
 import { detectLayout, editorText, joinFrontMatter, type Layout, noteExtensions, splitFrontMatter, withLayout } from "../lib/noteMarkdown";
-import { adopt, type Changes, claimOutboxes, describeSaveError, followServer, hookUnload, NoteSaver, saverFor, type SaveState, setSecretNote, writeOutbox } from "../lib/noteSaver";
+import { adopt, type Changes, claimOutboxes, describeSaveError, followServer, hookUnload, NoteSaver, peekOutboxes, saverFor, type SaveState, setSecretNote, writeOutbox } from "../lib/noteSaver";
 import { planRecovery } from "../lib/noteRecover";
+import { createNoteCopy, discardSeen, firstLines, readableCopiesGone, showNote, stillKept } from "../lib/lockedCopy";
 import { copyKey, keepUntilStored, RECOVER_EVENT, retryKeeping, useKeepFailing } from "../lib/recoveryCopy";
 import { explainUnsupported, imageFiles, insertImages, unsupportedImages } from "../lib/noteImages";
-import { ImportReview } from "../components/noteImport";
+import { KIND_META } from "../components/notes/kinds";
+import { NoteHomeButton } from "../components/notes/MoveDialog";
+import { TemplateMenu, VaultMenu } from "../components/notes/NoteMenus";
+import { NotesBrowser, useOpened } from "../components/notes/NotesBrowser";
+import { useOpenByTitle } from "../components/notes/useOpenByTitle";
 import { NoteTrashButton } from "../components/noteTrash";
 import "../styles/notes-fixes.css";
 import { motion } from "framer-motion";
 import {
   Bold,
-  BookOpen,
-  ChevronLeft,
-  Briefcase,
   Code,
-  FileText,
   Heading1,
   Heading2,
   History,
   Lock,
   LockOpen,
   Italic,
-  Lightbulb,
   List,
   ListChecks,
   ListOrdered,
   NotebookPen,
   Plus,
   Quote,
-  Search,
   Star,
   Trash2,
-  Users,
-  Wrench,
   X,
-  FolderKanban,
-  GraduationCap,
-  LayoutTemplate,
   LayoutDashboard,
   FolderSync,
   Network,
@@ -58,77 +55,23 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import { EmptyState, Sheet } from "../components/primitives";
-import { api, type ImportReport } from "../lib/api";
-import { startNoteDrag } from "../lib/drop";
+import { api } from "../lib/api";
 import { ensureUnlocked, onUnlocked, requestUnlock } from "../lib/lock";
-import { useNoteList, useSettled } from "../lib/noteList";
-import { keys, useNotes } from "../lib/queries";
+import { keys } from "../lib/queries";
 import type { Note, NoteKind, NoteVersion } from "../lib/types";
 import { useUi } from "../lib/ui-store";
 import { cx, relativeTime, wordDiff } from "../lib/util";
-import { apiFetch } from "../lib/bind";
-
-export const KIND_META: Record<NoteKind, { label: string; icon: LucideIcon }> = {
-  general: { label: "Note", icon: FileText },
-  journal: { label: "Journal", icon: BookOpen },
-  meeting: { label: "Meeting", icon: Users },
-  technical: { label: "Technical", icon: Wrench },
-  project: { label: "Project", icon: FolderKanban },
-  idea: { label: "Idea", icon: Lightbulb },
-  learning: { label: "Learning", icon: GraduationCap },
-  career_evidence: { label: "Career evidence", icon: Briefcase },
-  template: { label: "Template", icon: LayoutTemplate },
-};
 
 const GRAPH = "~graph";
 
-/** Open a note by title — or create it, like clicking an unresolved [[link]] in Obsidian. */
-function useOpenByTitle() {
-  const ui = useUi();
-  const qc = useQueryClient();
-  return async (title: string, open?: (id: string) => void) => {
-    const go = open ?? ((id: string) => ui.navigate("notes", id));
-    if (title.toLowerCase().startsWith("board:")) {
-      const name = title.slice(6).trim();
-      const boards = qc.getQueryData<{ id: string; title: string }[]>(["boards"]) ?? (await api.boards());
-      const b = boards.find((x) => titleKey(x.title) === titleKey(name));
-      if (b) return ui.navigate("boards", b.id);
-      toast.error(`No board called “${name}”`, { description: "Create it in Boards, or fix the link." });
-      return;
-    }
-    // asked of the server now: a note made a moment ago (here or in another tab) is not in an older list
-    const titles = await api.noteTitles().catch(() => qc.getQueryData<{ id: string; title: string }[]>(["note-titles"]) ?? []);
-    const hit = titles.find((t) => titleKey(t.title) === titleKey(title));
-    if (hit) return go(hit.id);
-    if (!window.confirm(`There is no note called “${title}” yet. Create it?`)) return; // a click on a link must not make notes by accident
-    let n: Note;
-    try {
-      n = await api.createNote({ title, kind: "general" });
-    } catch (e) {
-      return void toast.error(`Couldn’t create “${title}”`, { description: e instanceof Error ? e.message : undefined });
-    }
-    for (const k of ["notes", "note-titles", "note-graph", "note-connections"]) void qc.invalidateQueries({ queryKey: [k] });
-    toast.success(`Created “${title}”`);
-    go(n.id);
-  };
-}
-
 /** Words after `#/notes/` that are pages of the API, not notes: they show "Not found" instead of trying to open a note. */
-const NOT_NOTES = new Set(["titles", "tags", "trash", "export.zip", "import", "files", "search", "connections"]);
+const NOT_NOTES = new Set(["titles", "tags", "trash", "export.zip", "import", "files", "search", "connections", "homes", "areas", "views", "projects", "move"]);
 
 export function NotesView({ noteId: routeId }: { noteId?: string }) {
   const noteId = routeId === "graph" ? GRAPH : routeId; // `#/notes/graph` is the graph
   const notFound = !!routeId && NOT_NOTES.has(routeId);
   const ui = useUi();
   const qc = useQueryClient();
-  const [kind, setKind] = useState<NoteKind | undefined>();
-  const [filter, setFilter] = useState("");
-  const [tag, setTag] = useState<string | undefined>();
-  const [starredOnly, setStarredOnly] = useState(false);
-  const settledFilter = useSettled(filter);
-  const list = useNoteList(kind, tag, starredOnly, settledFilter);
-  const shown = list.notes;
-  useEffect(() => onShowTag((t) => (setTag(t), setKind(undefined), setStarredOnly(false))), []);
   const openByTitle = useOpenByTitle();
 
   // The note shown beside the main one (the main one lives in the URL). Remembered per browser.
@@ -145,24 +88,15 @@ export function NotesView({ noteId: routeId }: { noteId?: string }) {
   const canBeside = !!noteId && noteId !== GRAPH;
   const openBeside = (id: string) => id !== noteId && setBeside(id);
   const onGone = useCallback(() => setBeside(null), []);
+  useOpened(canBeside && !notFound ? noteId : undefined);
+  useOpened(besideId ?? undefined);
 
-  // the next page loads when the end of the list scrolls into view
-  const more = useRef<HTMLDivElement>(null);
-  const { hasNextPage, isFetchingNextPage, fetchNextPage } = list;
-  useEffect(() => {
-    const el = more.current;
-    if (!el || !hasNextPage || typeof IntersectionObserver === "undefined") return;
-    const io = new IntersectionObserver((hits) => hits.some((h) => h.isIntersecting) && !isFetchingNextPage && void fetchNextPage(), { rootMargin: "200px" });
-    io.observe(el);
-    return () => io.disconnect();
-  }, [hasNextPage, isFetchingNextPage, fetchNextPage, shown.length]);
-
-  const [creating, setCreating] = useState(false);
-  const create = async () => {
-    if (creating) return;
-    setCreating(true);
+  const creating = useRef(false);
+  const create = async (start: Partial<Note> = {}) => {
+    if (creating.current) return;
+    creating.current = true;
     try {
-      const n = await api.createNote({ title: "", kind: kind ?? "general", tags: tag ? [tag] : [] });
+      const n = await api.createNote({ title: "", kind: "general", ...start });
       freshNotes.set(n.id, Date.now());
       focusTitleFor = n.id; // the title field takes focus, so typing goes into the note (not onto the button)
       void qc.invalidateQueries({ queryKey: ["notes"] });
@@ -170,97 +104,27 @@ export function NotesView({ noteId: routeId }: { noteId?: string }) {
     } catch (e) {
       toast.error((e as Error).message);
     } finally {
-      setCreating(false);
+      creating.current = false;
     }
   };
 
   return (
-    <div className="notes-layout" data-pane={noteId ? "detail" : "list"}>
-      <button className="notes-back btn sm ghost" aria-label="Back to the notes list" onClick={() => ui.navigate("notes")}>
-        <ChevronLeft /> Notes
-      </button>
-      <aside className="notes-sidebar">
-        <div className="notes-sidebar-head">
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 6 }}>
-            <h1 className="page-title" style={{ fontSize: "1.4286rem" }}>
-              Notes
-            </h1>
-            <div style={{ display: "flex", gap: 4, flexWrap: "wrap", justifyContent: "flex-end", marginLeft: "auto" }}>
-              <button className={cx("btn sm", noteId === GRAPH ? "primary" : "ghost")} onClick={() => ui.navigate("notes", GRAPH)} title="Graph of linked notes">
-                <Network /> Graph
-              </button>
-              <TemplateMenu />
-              <NoteTrashButton />
-              <VaultMenu />
-              <button className="btn sm primary" style={{ whiteSpace: "nowrap", flexShrink: 0 }} onClick={create}>
-                <Plus /> New
-              </button>
-            </div>
-          </div>
-          <div className="search-input" style={{ maxWidth: "none" }}>
-            <Search />
-            <input className="input" aria-label="Filter notes" placeholder="Filter notes" value={filter} onChange={(e) => setFilter(e.target.value)} />
-          </div>
-        </div>
-        <div className="notes-filter" role="group" aria-label="Filter by kind">
-          <button className="filter-chip" aria-pressed={!kind && !starredOnly && !tag} onClick={() => (setKind(undefined), setStarredOnly(false), setTag(undefined))}>
-            All
+    <NotesBrowser
+      activeId={noteId}
+      split={!!besideId}
+      onOpen={(n, e) => (canBeside && wantsBeside(e, true) ? openBeside(n.id) : ui.navigate("notes", n.id))}
+      onCreate={create}
+      tools={
+        <>
+          <button className={cx("btn sm", noteId === GRAPH ? "primary" : "ghost")} onClick={() => ui.navigate("notes", GRAPH)} title="Graph of linked notes">
+            <Network /> Graph
           </button>
-          <button className="filter-chip" aria-pressed={starredOnly} onClick={() => setStarredOnly(!starredOnly)}>
-            <Star /> Starred
-          </button>
-          {(["idea", "journal", "meeting", "technical", "learning", "career_evidence", "template"] as NoteKind[]).map((k) => {
-            const M = KIND_META[k];
-            return (
-              <button key={k} className="filter-chip" aria-pressed={kind === k} onClick={() => setKind(kind === k ? undefined : k)}>
-                <M.icon /> {k === "idea" ? "Ideas" : M.label}
-              </button>
-            );
-          })}
-        </div>
-        <TagBrowser value={tag} onChange={setTag} />
-        <div className="notes-items">
-          {shown.map((n) => {
-            const M = KIND_META[n.kind];
-            return (
-              <button
-                key={n.id}
-                className={cx("note-item", n.id === noteId && "active")}
-                onClick={(e) => (canBeside && wantsBeside(e, true) ? openBeside(n.id) : ui.navigate("notes", n.id))}
-                draggable
-                onDragStart={(e) => startNoteDrag(e, n.id, n.title)}
-                title="Ctrl/Cmd+click to open beside the current note. Drag onto Prompt Book in the sidebar to turn it into a prompt page"
-              >
-                <span className="n-title">
-                  {n.starred && <Star size={12} className="n-star" aria-label="Starred" />}
-                  {n.locked && <Lock size={12} className="n-lock" aria-label="Locked" />}
-                  {n.title}
-                </span>
-                <span className="n-meta">
-                  <M.icon /> {M.label} · {relativeTime(n.updated_at)}
-                </span>
-              </button>
-            );
-          })}
-          {hasNextPage && (
-            <div ref={more} className="notes-more">
-              <button className="btn sm ghost" disabled={isFetchingNextPage} onClick={() => void fetchNextPage()}>
-                {isFetchingNextPage ? "Loading…" : `Load more (${shown.length} of ${list.total})`}
-              </button>
-            </div>
-          )}
-          {shown.length > 0 && !hasNextPage && list.total > 12 && (
-            <div className="faint notes-count" aria-live="polite">
-              {list.total} note{list.total === 1 ? "" : "s"}
-            </div>
-          )}
-          {shown.length === 0 && !list.isFetching && (
-            <div className="faint" style={{ padding: 14, fontSize: "0.9286rem" }}>
-              {settledFilter.trim() ? `No notes titled like “${settledFilter.trim()}”.` : tag ? `No notes tagged #${tag}.` : starredOnly ? "Star a note (☆ in its toolbar) to keep it here." : "No notes here yet."}
-            </div>
-          )}
-        </div>
-      </aside>
+          <TemplateMenu />
+          <NoteTrashButton />
+          <VaultMenu />
+        </>
+      }
+    >
       {noteId === GRAPH ? (
         <div className="editor-wrap">
           <div className="doc graph-page">
@@ -319,7 +183,7 @@ export function NotesView({ noteId: routeId }: { noteId?: string }) {
           </div>
         </div>
       )}
-    </div>
+    </NotesBrowser>
   );
 }
 
@@ -338,6 +202,8 @@ interface PaneProps {
 function NoteGate({ noteId, ...pane }: { noteId: string } & PaneProps) {
   const qc = useQueryClient();
   const { data: note, isError } = useQuery({ queryKey: keys.note(noteId), queryFn: () => api.note(noteId), retry: false });
+  useEffect(() => showNote(noteId), [noteId]);
+  if (note?.locked) setSecretNote(noteId, true); // the locked panel learns it too
   if (isError && !note)
     return (
       <div className="doc" role="alert">
@@ -413,6 +279,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
         noteId,
         () =>
           new NoteSaver<Note>(noteId, {
+            stored: () => api.note(noteId),
             send: (changes, o) => api.updateNote(noteId, { ...(changes as Partial<Note>), snapshot: o.snapshot || undefined, base_rev: o.baseRev, reason: o.reason }, o.unloading),
             onSaved: (n) => afterSave(qc, n),
           }),
@@ -431,6 +298,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
   const bodyOf = (ed: Editor) => withLayout(joinFrontMatter(frontRef.current, markdownOf(ed), tailRef.current), layoutRef.current);
   // Text left in the outbox by another tab that closed or crashed, or by an earlier load of this one: put back into the
   // note when the note is still as it was typed on top of; otherwise kept as a note of its own. Never silently dropped.
+  const locking = useRef(false); // "Lock" was pressed: a copy made from now on is locked too
   const recover = () => {
     if (!note || note.sealed) return;
     const idle = !saver.hasPending && !saver.saving && saver.state === "saved";
@@ -440,18 +308,24 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
       else if (plan.kind === "queue") {
         // a locked note gets no new browser copy, so the old one is only removed once the text is saved
         if (!note.locked) r.done();
+        else saver.whenSaved(r.done); // however many tries it takes
         saver.setRev(note.rev, note.body);
         saver.queue(plan.changes);
         writeOutbox(noteId, saver.outboxEntry()); // in this tab's own entry right away, in case this tab is killed too
-        if (note.locked) void saver.flush().then((ok) => ok && r.done());
+        if (note.locked) void saver.flush();
         toast.success("Text you typed before the page closed was restored", { description: "It is being saved now." });
       } else {
         // the entry is only removed once the copy is stored; until then it is retried (and the note says so instead of "Saved")
+        let lockIt = false; // once a try asked for a locked copy, every later one does
         void keepUntilStored({
+          cancelled: () => !stillKept(r.key),
           id: `recover:${r.key}`,
           scope: noteId,
           what: "a new note",
-          create: () => api.createNote({ title: note.title, copy_label: "unsaved copy", body: plan.body, client_key: copyKey(`recover:${r.key}`, plan.body) }),
+          create: () => {
+            lockIt ||= locking.current;
+            return createNoteCopy(noteId, { title: note.title, copy_label: "unsaved copy", body: plan.body, client_key: copyKey(`recover:${r.key}`, plan.body), ...(lockIt ? { locked: true } : {}) });
+          },
         }).then((stored) => {
           if (!stored) return r.release();
           r.done();
@@ -461,7 +335,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
       }
     }
   };
-  useMemo(recover, [note?.id, saver]); // eslint-disable-line react-hooks/exhaustive-deps
+  useMemo(recover, [note?.id, note?.sealed, saver]); // eslint-disable-line react-hooks/exhaustive-deps
   const [leftSource, setLeftSource] = useState(0); // bumped when the cursor leaves a raw block's source field: a remote change that waited can be loaded now
   const recoverRef = useRef(recover);
   recoverRef.current = recover;
@@ -526,7 +400,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
   const [suggest, setSuggest] = useState<{ query: string; from: number; to: number; left: number; top: number; index: number } | null>(null);
   const editor = useEditor(
     {
-      extensions: noteExtensions({ placeholder: "Start writing… use # for headings, - for lists, [ ] for checklists" }),
+      extensions: [...noteExtensions({ placeholder: "Start writing… use # for headings, - for lists, [ ] for checklists" }), ...noteTools(note)],
       content: initial,
       editable: true,
       editorProps: {
@@ -684,7 +558,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
       void saver.flush();
       const rescue = (unsaved: Changes, why: "conflict" | "deleted") => {
         const was = qc.getQueryData<Note>(keys.note(noteId))?.title ?? "Note";
-        return api.createNote({ title: unsaved.title ?? was, copy_label: "unsaved copy", body: unsaved.body ?? "", client_key: copyKey(`rescue:${noteId}`, unsaved.title ?? was, unsaved.body ?? "") }).then(() => {
+        return createNoteCopy(noteId, { title: unsaved.title ?? was, copy_label: "unsaved copy", body: unsaved.body ?? "", client_key: copyKey(`rescue:${noteId}`, unsaved.title ?? was, unsaved.body ?? "") }).then(() => {
           void qc.invalidateQueries({ queryKey: ["notes"] });
           toast.warning(`“${was}” was ${why === "deleted" ? "deleted" : "changed"} elsewhere; your latest text was kept as a new note`, { duration: 10_000 });
         });
@@ -707,8 +581,9 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
   useEffect(() => {
     if (!editor) return;
     const st = (editor.storage as unknown as { wikiLink: WikiLinkStorage }).wikiLink;
-    st.onOpen = (title, _heading, besideClick) => {
+    st.onOpen = (title, heading, besideClick) => {
       flushRef.current();
+      askHeading(title, heading);
       const p = paneRef.current;
       void openRef.current(title, besideClick && p.onOpenBeside ? p.onOpenBeside : p.onOpenHere); // Ctrl/Cmd+click opens beside
     };
@@ -891,7 +766,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
   /** Make a note of what is typed here and keep it up to date with anything typed while that goes on; resolves when the copy holds exactly what the editor holds (nothing awaited after the check). */
   const copyUntilSettled = async (title: string, then: (copy: Note, stored: Note | null) => void, fetchStored: boolean, copyLabel?: string) => {
     let sent = mineNow();
-    let copy = await api.createNote({ title, body: sent.body, kind: sent.kind as NoteKind, tags: sent.tags, ...(copyLabel ? { copy_label: copyLabel, client_key: copyKey(`copy:${noteId}`, title, sent.body) } : {}) }); // the server numbers a copy's title, so two copies never share one
+    let copy = await createNoteCopy(noteId, { title, body: sent.body, kind: sent.kind as NoteKind, tags: sent.tags, ...(copyLabel ? { copy_label: copyLabel, client_key: copyKey(`copy:${noteId}`, title, sent.body) } : {}) }, { ask: true }); // the server numbers a copy's title, so two copies never share one
     void qc.invalidateQueries({ queryKey: ["notes"] });
     for (let round = 0; round < 25; round++) {
       const stored = fetchStored ? await api.note(noteId) : null;
@@ -965,7 +840,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
         await commitRef.current({ confirmDup: false });
         if (!(await saver.flush()) && editor) {
           // offline, refused or in conflict: the latest text could not be stored, so it is kept as a note of its own
-          await api.createNote({ title: note.title, copy_label: "unsaved copy", body: bodyOf(editor), kind: note.kind });
+          await createNoteCopy(noteId, { title: note.title, copy_label: "unsaved copy", body: bodyOf(editor), kind: note.kind }, { ask: true });
           void qc.invalidateQueries({ queryKey: ["notes"] });
           toast.warning("Your latest text could not be saved first, so it was kept as a new note");
         }
@@ -1048,6 +923,17 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
               await commitRef.current();
               if (!(await saver.flush())) return void toast.error("Your latest edits aren’t saved yet — try again in a moment.");
               if (!(await ensureUnlocked())) return;
+              locking.current = !note.locked;
+              if (!note.locked && !((await readableCopiesGone(noteId, () => recoverRef.current())) && (await saver.flush()))) {
+                locking.current = false;
+                const kept = peekOutboxes(noteId).map((e) => ({ key: e.key, pending: e.entry.pending }));
+                // nothing readable may be left behind a lock: show what is in the way, and how to drop it
+                return void toast.error("Not locked: text typed earlier is still kept readable in this browser", {
+                  description: `Close other windows with this note, or wait until it is saved. You can also discard that copy${firstLines(kept) ? `, which holds ${firstLines(kept)}` : ""}.`,
+                  duration: 20_000,
+                  action: { label: "Discard copy", onClick: () => discardSeen(kept) },
+                });
+              }
               try {
                 const n = note.locked ? await api.removeNoteLock(noteId) : await api.lockNote(noteId);
                 setSecretNote(noteId, !!n.locked);
@@ -1057,6 +943,8 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
                 toast.success(n.locked ? "Note locked" : "Lock removed", { description: n.locked ? "Encrypted. It opens with your password, and locks again when idle." : undefined });
               } catch (e) {
                 toast.error((e as Error).message);
+              } finally {
+                locking.current = false;
               }
             }}
           >
@@ -1128,7 +1016,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
           </button>
         </div>
       )}
-      <motion.article className="doc" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2 }}>
+      <motion.article className="doc with-handles" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2 }}>
         <textarea
           ref={titleInput}
           className="doc-title"
@@ -1161,6 +1049,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
               </option>
             ))}
           </select>
+          <NoteHomeButton note={note} />
           <NoteTagEditor tags={note.tags} inline={note.inline_tags ?? []} onChange={(tags) => void saver.commit({ tags })} />
           <span className="faint" style={{ fontSize: "0.8571rem" }}>
             Edited {relativeTime(note.updated_at)}
@@ -1172,7 +1061,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
             <pre>{front}</pre>
           </details>
         )}
-        <EditorContent editor={editor} />
+        <NoteBody editor={editor} note={note} quiet={!!suggest || (!!slash && slashItems.length > 0)} />
         {suggest && (
           <div className="wiki-suggest" role="listbox" aria-label="Link to a note" style={{ left: suggest.left, top: suggest.top }}>
             {matches.map((t, i) => (
@@ -1216,7 +1105,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
             goHere(id);
           }}
           onOpenTitle={(t) => void openByTitle(t, pane.onOpenHere)}
-          onJumpHeading={(i) => editor?.view.dom.querySelectorAll("h1, h2, h3, h4, h5, h6")[i]?.scrollIntoView({ behavior: "smooth", block: "center" })}
+          onJumpHeading={(i) => editor && revealHeading(editor, i)}
         />
       </motion.article>
       <HistorySheet
@@ -1430,112 +1319,6 @@ function HistorySheet({
 }
 
 /** New note from a template (notes of kind “Template”; {{date}}, {{time}}, {{weekday}}, {{title}} are filled in). */
-function TemplateMenu() {
-  const ui = useUi();
-  const qc = useQueryClient();
-  const [open, setOpen] = useState(false);
-  const { data: templates = [] } = useNotes("template");
-  return (
-    <span style={{ position: "relative" }}>
-      <button className="btn sm ghost" aria-expanded={open} aria-label="New note from a template" title="New note from a template" onClick={() => setOpen((o) => !o)}>
-        <LayoutTemplate />
-      </button>
-      {open && (
-        <div className="menu-pop" role="menu" aria-label="Templates" onMouseLeave={() => setOpen(false)}>
-          {templates.map((t) => (
-            <button
-              key={t.id}
-              role="menuitem"
-              onClick={async () => {
-                setOpen(false);
-                const name = prompt("Title for the new note", `${t.title.replace(/\s*template$/i, "")} ${new Date().toISOString().slice(0, 10)}`.trim());
-                if (name === null) return;
-                const n = await api.noteFromTemplate(t.id, name);
-                void qc.invalidateQueries({ queryKey: ["notes"] });
-                ui.navigate("notes", n.id);
-              }}
-            >
-              {t.title}
-            </button>
-          ))}
-          {templates.length === 0 && (
-            <div className="faint" style={{ padding: "6px 8px", fontSize: "0.82rem", maxWidth: 230 }}>
-              No templates yet. Set a note’s kind to <b>Template</b>; use {"{{date}}"}, {"{{weekday}}"}, {"{{title}}"} inside.
-            </div>
-          )}
-        </div>
-      )}
-    </span>
-  );
-}
-
-/** Export all notes as an Obsidian-compatible vault, or import one (.zip or .md). */
-function VaultMenu() {
-  const [open, setOpen] = useState(false);
-  const [review, setReview] = useState<{ file: File; report: ImportReport } | null>(null);
-  const file = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    const go = () => file.current?.click();
-    window.addEventListener("ppos-notes-import", go);
-    return () => window.removeEventListener("ppos-notes-import", go);
-  }, []);
-  return (
-    <span style={{ position: "relative" }}>
-      <button className="btn sm ghost" aria-expanded={open} aria-label="Markdown vault" title="Export or import Markdown (Obsidian vault)" onClick={() => setOpen((o) => !o)}>
-        <FolderSync />
-      </button>
-      <input
-        ref={file}
-        type="file"
-        hidden
-        accept=".zip,.md,application/zip,text/markdown"
-        aria-label="Import Markdown notes"
-        onChange={async (e) => {
-          const f = e.target.files?.[0];
-          e.target.value = "";
-          if (!f) return;
-          try {
-            setReview({ file: f, report: await api.importNotes(f, { dryRun: true }) }); // read only: nothing is written until the person confirms
-          } catch (err) {
-            toast.error((err as Error).message);
-          }
-        }}
-      />
-      <ImportReview key={review ? `${review.file.name}|${review.file.size}|${review.file.lastModified}` : "none"} file={review?.file ?? null} report={review?.report ?? null} onClose={() => setReview(null)} />
-      {open && (
-        <div className="menu-pop" role="menu" aria-label="Markdown vault" onMouseLeave={() => setOpen(false)}>
-          <button
-            role="menuitem"
-            onClick={async () => {
-              setOpen(false);
-              try {
-                const r = await apiFetch("/api/notes/export.zip");
-                if (!r.ok) throw new Error(`The export failed (${r.status}).`);
-                const skipped = Number(r.headers.get("X-Locked-Notes-Skipped") ?? 0);
-                const url = URL.createObjectURL(await r.blob());
-                const a = document.createElement("a");
-                a.href = url;
-                a.download = "personal-os-notes.zip";
-                a.click();
-                setTimeout(() => URL.revokeObjectURL(url), 10_000);
-                if (skipped > 0)
-                  toast.warning(`${skipped} locked note${skipped === 1 ? " was" : "s were"} left out of the export`, { description: "Locked notes stay encrypted here. Remove their lock first to include them.", duration: 12_000 });
-              } catch (err) {
-                toast.error((err as Error).message);
-              }
-            }}
-          >
-            Export all notes (.zip, opens in Obsidian)
-          </button>
-          <button role="menuitem" onClick={() => { setOpen(false); file.current?.click(); }}>
-            Import a vault (.zip) or .md file…
-          </button>
-        </div>
-      )}
-    </span>
-  );
-}
-
 /** [[board:Title]] in a note: a live, clickable preview of that board under the text. */
 function BoardEmbeds({ body }: { body: string }) {
   const ui = useUi();

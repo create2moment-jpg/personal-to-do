@@ -1,15 +1,17 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Copy, KeyRound, Loader2, Lock, LockOpen, ShieldAlert } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api } from "../lib/api";
 import { announceUnlocked, finishUnlock, forgetLockedContent, onUnlockAsked, requestUnlock, useLockStatus } from "../lib/lock";
+import { recoverLockedEntries } from "../lib/lockedCopy";
 import { Dialog } from "./primitives";
 
 /** One global dialog: unlock with the password (or recovery key), or set the password the first time. */
 export function UnlockDialog() {
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
+  const isOpen = useRef(false); // known at once, also to two requests that come in together
   const [reason, setReason] = useState("");
   const [configured, setConfigured] = useState(true);
   const [useRecovery, setUseRecovery] = useState(false);
@@ -26,6 +28,8 @@ export function UnlockDialog() {
           .lockStatus()
           .then((s) => {
             if (s.unlocked) return finishUnlock(true);
+            if (isOpen.current) return; // asked already: leave what is being typed alone, one answer serves every request
+            isOpen.current = true;
             setConfigured(s.configured);
             setReason(why);
             setSecret("");
@@ -35,20 +39,24 @@ export function UnlockDialog() {
             setRecovery(null);
             setOpen(true);
           })
-          .catch(() => finishUnlock(false));
+          .catch(() => {
+            if (!isOpen.current) finishUnlock(false); // else the open dialog still gives the answer
+          });
       }),
     [],
   );
 
   const close = (ok: boolean) => {
+    isOpen.current = false;
     setOpen(false);
     setSecret("");
     setRepeat("");
     finishUnlock(ok);
   };
   const unlocked = () => {
-    for (const k of ["lock", "notes", "boards"]) void qc.invalidateQueries({ queryKey: [k] }); // locked views reload themselves
+    for (const k of ["lock", "notes", "note", "boards"]) void qc.invalidateQueries({ queryKey: [k] }); // locked views reload themselves
     announceUnlocked();
+    void recoverLockedEntries((id) => void qc.invalidateQueries({ queryKey: ["note", id] })); // readable copies of locked notes left from before
   };
   const submit = async () => {
     setError("");

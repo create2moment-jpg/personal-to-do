@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 
 from ppos.ai.output import clean_improved, parse_change_notes
@@ -12,8 +12,10 @@ from ppos.ai.prompts import load_template
 from ppos.ai.provider import build_provider
 from ppos.ai.runtime import AIRuntime, env_config
 from ppos.application.assistant import AssistantService
+from ppos.application.board_outcomes import BoardOutcomeService
 from ppos.application.boards import BoardService
 from ppos.application.book import BookService
+from ppos.application.brainstorm import BrainstormService
 from ppos.application.capture import CaptureService
 from ppos.application.career import CareerService
 from ppos.application.checklists import ChecklistService
@@ -26,12 +28,15 @@ from ppos.application.insights import InsightsService
 from ppos.application.locking import LockService
 from ppos.application.meaning import MeaningMatcher
 from ppos.application.meetings import MeetingService
+from ppos.application.note_homes import NoteHomeService
+from ppos.application.note_restructure import NoteRestructureService
 from ppos.application.notes import LinkService, NoteService
 from ppos.application.people import PeopleService
 from ppos.application.planning import SprintService, WeekService
 from ppos.application.ports import SearchHit
 from ppos.application.reviews import ReviewService
 from ppos.application.scratch import ScratchService
+from ppos.application.secrets_vault import SecretsVaultService
 from ppos.application.settings import SettingsService
 from ppos.application.skills import SkillService
 from ppos.application.tasks import ProjectService, TaskService
@@ -40,6 +45,9 @@ from ppos.application.vault import VaultService
 from ppos.application.workflows import WorkflowService
 from ppos.domain.documents import ExtractedPage
 from ppos.domain.meetings import DayTime, Meeting, MeetingSeries, day_time
+from ppos.domain.notes import EntityType
+from ppos.infrastructure.age_cipher import AgeCipher
+from ppos.infrastructure.backup import LostDatabaseError, lost_database
 from ppos.infrastructure.config import Settings, ensure_data_dir
 from ppos.infrastructure.db import connect
 from ppos.infrastructure.document_store import DocumentStore
@@ -54,7 +62,9 @@ from ppos.infrastructure.jobs import ThreadJobRunner
 from ppos.infrastructure.lock_crypto import AesGcmLockCrypto
 from ppos.infrastructure.migrations import prepare_database
 from ppos.infrastructure.ocr import ocr_pdf, ocr_tools, ocr_version
+from ppos.infrastructure.process_guard import protect_memory
 from ppos.infrastructure.sqlite_repos import SqliteUnitOfWorkFactory
+from ppos.infrastructure.vault_store import VaultStore
 from ppos.infrastructure.vision_ocr import vision_ocr
 from ppos.shared.clock import Clock, ZonedClock
 
@@ -69,6 +79,8 @@ class Container:
     tasks: TaskService
     projects: ProjectService
     notes: NoteService
+    note_homes: NoteHomeService
+    note_restructure: NoteRestructureService
     links: LinkService
     days: DayService
     capture: CaptureService
@@ -89,12 +101,15 @@ class Container:
     assistant: AssistantService
     workflows: WorkflowService
     boards: BoardService
+    board_outcomes: BoardOutcomeService
+    brainstorm: BrainstormService
     vault: VaultService
     people: PeopleService
     checklists: ChecklistService
     habits: HabitService
     locks: LockService
     scratch: ScratchService
+    secrets_vault: SecretsVaultService  # passwords; ``vault`` above is the Markdown export
 
     def search(self, query: str, limit: int = 20) -> list[SearchHit]:
         """Best matches, plus a few documents / pages so many notes cannot crowd them out."""
@@ -104,19 +119,27 @@ class Container:
             for kind in ("chunk", "page"):
                 if kind not in have:
                     hits += uow.search.search(query, 3, entity_types=(kind,))
-            return hits
+        homes = self.note_homes.labels(
+            [h.entity_id for h in hits if h.entity_type == EntityType.NOTE]
+        )
+        return [replace(h, home=homes.get(h.entity_id)) for h in hits]
 
     def data_replaced(self) -> None:
         """A restore swapped the data folder: forget what was kept in memory about the old data."""
         for service in (self.goals, self.career, self.meetings, self.skills):
             service.undo_bin.forget()  # an Undo from before would write old rows into the new data
+        self.board_outcomes.data_replaced()
         self.settings_service.reload()
         self.locks.reload()
         self.notes.data_replaced()
+        self.secrets_vault.reload()  # locks it: the file is another one now
 
 
 def init_database(settings: Settings) -> list[int]:
     ensure_data_dir(settings)
+    lost = lost_database(settings)
+    if lost:
+        raise LostDatabaseError(lost)
     conn = connect(settings.db_path)
     try:
         applied = prepare_database(conn, settings.migrations_dir, settings.auto_migrate)
@@ -256,6 +279,7 @@ def build_container(
         workdays=lambda: workspace.get().workdays,
     )  # fmt: skip
     assistant = AssistantService(uow, clock, ai, run_template, job_runner, days, workspace.tz)
+    boards.on_change = assistant.board_changed
     weeks = WeekService(uow, clock, workspace, meetings, sprints)
     career = CareerService(uow, clock, tasks, meaning)
     reviews = ReviewService(
@@ -264,6 +288,16 @@ def build_container(
     if ai.embedding_model:
         assistant.start_index()  # keep search by meaning fresh in the background
 
+    def note_vault(word: str) -> None:
+        """Only that something happened: no name, id or count. The vault file is written already,
+        so a busy database must not turn that into an error."""
+        try:
+            with uow() as work:
+                work.audit.record("secrets_vault", "", word)
+                work.commit()
+        except Exception:
+            log.warning("the audit log missed a vault entry")
+
     return Container(
         settings=settings,
         clock=clock,
@@ -271,6 +305,8 @@ def build_container(
         tasks=tasks,
         projects=ProjectService(uow, clock),
         notes=notes,
+        note_homes=NoteHomeService(uow, clock, workspace.tz),
+        note_restructure=NoteRestructureService(uow, clock),
         links=LinkService(uow, clock),
         days=days,
         capture=CaptureService(uow, clock, tasks, notes, meetings, workspace.tz, workspace.get),
@@ -299,9 +335,18 @@ def build_container(
         assistant=assistant,
         reviews=reviews,
         boards=boards,
+        board_outcomes=BoardOutcomeService(uow, clock, boards, tasks, notes),
+        brainstorm=BrainstormService(uow, clock, boards, run_template, lambda: ai.name != "none"),
         locks=locks,
+        secrets_vault=SecretsVaultService(
+            VaultStore(settings.local_data_dir),
+            AgeCipher(settings.local_data_dir / "config" / "vault_cost"),
+            clock,
+            protect=protect_memory,
+            note=note_vault,
+        ),
         scratch=scratch,
-        vault=VaultService(notes),
+        vault=VaultService(notes, uow, clock),
         people=PeopleService(uow, clock, notes, workspace.tz),
         checklists=ChecklistService(uow, clock, tasks),
         habits=HabitService(uow, clock),

@@ -6,6 +6,7 @@ import hashlib
 import re
 import threading
 from collections.abc import Mapping
+from dataclasses import replace
 from datetime import date, timedelta
 from typing import Any, Protocol
 
@@ -14,7 +15,8 @@ from ppos.application.locking import LockService
 from ppos.application.ports import NoteQuery, UnitOfWork, UnitOfWorkFactory
 from ppos.application.trash import plan_empty, require_same_stamp
 from ppos.domain.boards import MAX_IMAGE, image_ext
-from ppos.domain.notes import EntityType, Link, Note, NoteKind, NoteVersion
+from ppos.domain.note_homes import NoteHome, Placement, placement
+from ppos.domain.notes import EntityType, Link, Note, NoteKind, NoteSummary, NoteVersion
 from ppos.domain.tasks import normalize_tags
 from ppos.domain.wikilinks import (
     headings,
@@ -31,6 +33,7 @@ from ppos.shared.errors import ConflictError, LockedError, NotFoundError, Valida
 
 BOARD_PREFIX = "board:"  # [[board:Title]] embeds a whiteboard in a note
 NOTE_EDITABLE_FIELDS = frozenset({"title", "body", "kind", "project_id", "note_date", "tags"})
+NOTE_CREATE_FIELDS = NOTE_EDITABLE_FIELDS | {"home", "area_id"}  # later: NoteHomeService.move
 _FILE_NAME = re.compile(r"^[0-9a-f]{64}\.(png|jpg|gif|webp)$")
 _MIME = {"png": "image/png", "jpg": "image/jpeg", "gif": "image/gif", "webp": "image/webp"}
 
@@ -78,6 +81,10 @@ class NoteService:
         if note.locked and self._locks is not None and self._locks.is_unlocked():
             return self._open(uow, note)
         return note
+
+    def readable(self, uow: UnitOfWork, note_id: str) -> Note:
+        """A note with its text, in the caller's transaction (locked: the lock must be open)."""
+        return self._open(uow, _require_note(uow, note_id))
 
     def _version_body(self, note: Note, v: NoteVersion) -> NoteVersion:
         if not note.locked:
@@ -150,6 +157,12 @@ class NoteService:
         with self._uow.read() as uow:
             return uow.notes.count(query)
 
+    def page(self, query: NoteQuery) -> tuple[list[NoteSummary], int]:
+        """One page of a list (without the texts) and how many notes match in all."""
+        self._fill_inline_tags()
+        with self._uow.read() as uow:
+            return uow.notes.page(query), uow.notes.count(query)
+
     def star(self, note_id: str, starred: bool = True) -> Note:
         """Star a note so it stays at the top of the list (no new version)."""
         with self._uow() as uow:
@@ -165,29 +178,62 @@ class NoteService:
         with self._uow.read() as uow:
             return [{"tag": t, "count": n} for t, n in uow.notes.tag_counts()]
 
-    def create(self, title: str = "", body: str = "", **fields: Any) -> Note:
-        unknown = set(fields) - NOTE_EDITABLE_FIELDS
+    def create(
+        self, title: str = "", body: str = "", *, locked: bool = False, **fields: Any
+    ) -> Note:
+        """``locked``: the note is encrypted from the start (a copy of a locked note), so its text
+        never reaches the database, history, search index or link index unsealed."""
+        if locked:
+            self._lock_service().key()  # must be set up and open, before anything is written
+        with self._uow() as uow:
+            note = self.create_in(uow, title, body, locked=locked, **fields)
+            uow.commit()
+            return note
+
+    def create_in(
+        self,
+        uow: UnitOfWork,
+        title: str = "",
+        body: str = "",
+        *,
+        note_id: str | None = None,
+        private: bool = False,
+        locked: bool = False,
+        **fields: Any,
+    ) -> Note:
+        """``create`` as one step of a larger transaction: the caller commits. ``private``: the
+        title comes from locked text, so the history does not repeat it."""
+        unknown = set(fields) - NOTE_CREATE_FIELDS
         if unknown:
             raise ValidationError(f"unknown note fields: {sorted(unknown)}")
         now = self._clock.now()
-        with self._uow() as uow:
-            if fields.get("project_id") and uow.projects.get(fields["project_id"]) is None:
-                raise NotFoundError("project", fields["project_id"])
-            note = Note(
-                id=new_id(),
-                title=title or _title_from_body(body),
-                body=body,
-                created_at=now,
-                updated_at=now,
-                last_snapshot_at=now,
-                **fields,
-            )
+        where = placement(
+            fields.pop("home", None), fields.pop("project_id", None), fields.pop("area_id", None)
+        )
+        require_place(uow, where)
+        note = Note(
+            id=note_id or new_id(),
+            title=title or ("Untitled" if locked else _title_from_body(body)),
+            body=body,
+            created_at=now,
+            updated_at=now,
+            last_snapshot_at=now,
+            home=where.home.value,
+            project_id=where.project_id,
+            area_id=where.area_id,
+            **fields,
+        )
+        if locked:
+            uow.notes.add(replace(note, body=""))  # the row never holds the plain text
+            self._save_locked(uow, note, now, "created")
+            note.locked = True
+        else:
             uow.notes.add(note)
             uow.notes.add_version(_snapshot(note, now, "created"))
             _index_links(uow, note)
-            uow.audit.record("note", note.id, "create", details={"title": note.title})
-            uow.commit()
-            return note
+        details = {} if private else {"title": note.title}
+        uow.audit.record("note", note.id, "create", details=details)
+        return note
 
     def create_copy(
         self,
@@ -196,6 +242,7 @@ class NoteService:
         body: str = "",
         *,
         client_key: str | None = None,
+        locked: bool = False,
         **fields: Any,
     ) -> Note:
         """A copy titled "Title (label)", "Title (label 2)"…: the first one no other note has.
@@ -210,7 +257,8 @@ class NoteService:
                 try:
                     first = self.get(again)
                     if first.body == body:  # the same text: this is the retry, not a new copy
-                        return first
+                        # locked between the two tries: the first answer must not stay readable
+                        return self.lock(first.id) if locked and not first.locked else first
                 except NotFoundError:
                     pass
             with self._uow.read() as uow:
@@ -218,7 +266,7 @@ class NoteService:
             name, n = fit_title(base, f" ({label})"), 2
             while title_key(name) in taken:
                 name, n = fit_title(base, f" ({label} {n})"), n + 1
-            made = self.create(name, body, **fields)
+            made = self.create(name, body, locked=locked, **fields)
             self._recent.remember(client_key, made.id)
             return made
 
@@ -302,6 +350,13 @@ class NoteService:
                 elif key == "title":
                     value = " ".join(str(value).split()) or "Untitled"
                 setattr(note, key, value)
+            if "project_id" in changes:  # a note given a project lives there; without one: Inbox
+                if note.project_id:
+                    where = placement(NoteHome.PROJECT, note.project_id)
+                    require_place(uow, where)
+                    note.home, note.area_id = where.home.value, None
+                elif note.home == NoteHome.PROJECT.value:
+                    note.home = NoteHome.INBOX.value
             note.updated_at = now
             note.rev += 1
             Note.__post_init__(note)  # re-validate size limits etc.
@@ -371,10 +426,10 @@ class NoteService:
 
     def trashed(
         self, limit: int = 50, offset: int = 0, ids: list[str] | None = None
-    ) -> list[dict[str, str]]:
+    ) -> list[dict[str, Any]]:
         with self._uow.read() as uow:
             rows = uow.notes.trashed(limit, offset, ids)
-            return [{"id": i, "title": t, "deleted_at": d} for i, t, d in rows]
+            return [{"id": i, "title": t, "deleted_at": d, "locked": k} for i, t, d, k in rows]
 
     def trash_count(self) -> int:
         with self._uow.read() as uow:
@@ -686,6 +741,14 @@ def _require_note(uow: UnitOfWork, note_id: str) -> Note:
     if note is None:
         raise NotFoundError("note", note_id)
     return note
+
+
+def require_place(uow: UnitOfWork, where: Placement) -> None:
+    """The project or area a note is to go to exists."""
+    if where.project_id and uow.projects.get(where.project_id) is None:
+        raise NotFoundError("project", where.project_id)
+    if where.area_id and all(a.id != where.area_id for a in uow.note_homes.areas()):
+        raise NotFoundError("area", where.area_id)
 
 
 def _require_entity(uow: UnitOfWork, etype: EntityType, eid: str) -> None:

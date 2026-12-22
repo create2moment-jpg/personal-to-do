@@ -24,8 +24,11 @@ import { InsightsView } from "./views/InsightsView";
 import { ScheduledWorkflowRunner, WorkflowsView } from "./views/WorkflowsView";
 import { RecoveryNotice } from "./components/RecoveryNotice";
 import { UnlockDialog } from "./components/Lock";
-import { BoardsView } from "./views/BoardsView";
+import { BoardAt } from "./components/boardAt";
 import { PeopleView } from "./views/PeopleView";
+import { VaultView } from "./views/VaultView";
+import { VaultClip } from "./components/vault/VaultClip";
+import { runVault } from "./lib/vault";
 import { useGadgetPrefs } from "./lib/gadgets";
 import { ReminderRunner } from "./components/Reminders";
 import { ReviewsView } from "./views/ReviewsView";
@@ -191,13 +194,16 @@ export function App() {
         setPaletteOpen((o) => !o);
         return;
       }
-      // Scratchpad: Ctrl+` works everywhere (even while typing); a bare ` only when no field has focus
-      const backtick = e.code === "Backquote" || e.key === "`";
-      const scratchKey = backtick && !e.metaKey && !e.altKey && (e.ctrlKey || (!e.shiftKey && !isTypingTarget(e.target)));
-      if (scratchKey && !document.querySelector('[role="dialog"]')) {
+      // Scratchpad: Alt+P, or Ctrl and the key left of 1. Matched by physical key (code), so it also works on
+      // other keyboard layouts; a held key does not toggle it again and again.
+      const plain = !e.metaKey && !e.shiftKey;
+      const scratchKey = plain && ((e.altKey && !e.ctrlKey && e.code === "KeyP") || (e.ctrlKey && !e.altKey && e.code === "Backquote"));
+      if (scratchKey) {
         e.preventDefault();
-        if (view === "scratch") window.dispatchEvent(new Event("ppos-scratch-focus"));
-        else scratchPanel.toggle();
+        if (!e.repeat && !document.querySelector('[role="dialog"], .board-shell.presenting')) {
+          if (view === "scratch") window.dispatchEvent(new Event("ppos-scratch-focus"));
+          else scratchPanel.toggle();
+        }
         return;
       }
       const overlayOpen = moreOpen || capture.open || paletteOpen || shortcutsOpen || taskId !== null || callDraft !== null || schedule !== null;
@@ -259,6 +265,8 @@ export function App() {
     return () => window.removeEventListener("keydown", onEsc, true);
   }, []);
 
+  useEffect(() => runVault(), []);
+
   const gadgets = useGadgetPrefs();
   const current = ALL_NAV.find((n) => n.id === view)!;
   let page: JSX.Element;
@@ -279,8 +287,9 @@ export function App() {
   else if (view === "analytics") page = <InsightsView />;
   else if (view === "ai") page = <AssistantView initialQuestion={arg} />;
   else if (view === "workflows") page = <WorkflowsView runId={arg} />;
-  else if (view === "boards") page = <BoardsView boardId={arg} />;
+  else if (view === "boards") page = <BoardAt arg={arg} />;
   else if (view === "people") page = <PeopleView personId={arg} />;
+  else if (view === "vault") page = <VaultView />;
   else if (view === "backlog") page = <BacklogView />;
   else if (view === "projects") page = <ProjectsView />;
   else if (view === "notes") page = <NotesView noteId={arg} />;
@@ -396,6 +405,7 @@ export function App() {
         <ScheduledWorkflowRunner />
         <UnlockDialog />
         <RecoveryNotice />
+        <VaultClip />
       </div>
       <SeasonDecor />
       {view !== "scratch" && <ScratchPanel />}

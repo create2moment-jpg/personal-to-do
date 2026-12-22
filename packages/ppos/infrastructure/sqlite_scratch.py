@@ -36,6 +36,10 @@ def _pad(r: sqlite3.Row) -> ScratchPad:
 class SqliteScratchRepository:
     def __init__(self, conn: sqlite3.Connection) -> None:
         self._c = conn
+        # SQLite's own LIKE folds ASCII only; this folds every script ("Über" is found by "über")
+        conn.create_function(
+            "fold", 1, lambda s: s.casefold() if isinstance(s, str) else s, deterministic=True
+        )
 
     def get(self, pad_id: str) -> ScratchPad | None:
         r = self._c.execute("SELECT * FROM scratch_pads WHERE id = ?", (pad_id,)).fetchone()
@@ -48,26 +52,68 @@ class SqliteScratchRepository:
         )
         return [_pad(r) for r in rows]
 
-    def archived(self, query: str, limit: int) -> list[ScratchPad]:
-        sql = "SELECT * FROM scratch_pads WHERE deleted_at IS NULL AND archived_at IS NOT NULL"
+    @staticmethod
+    def _archive_where(query: str) -> tuple[str, list[object]]:
+        sql = "deleted_at IS NULL AND archived_at IS NOT NULL"
         args: list[object] = []
         if query.strip():
-            like = (
-                "%"
-                + query.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-                + "%"
-            )
-            sql += " AND (title LIKE ? ESCAPE '\\' OR body LIKE ? ESCAPE '\\')"
+            q = query.strip().casefold()
+            like = "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+            sql += " AND (fold(title) LIKE ? ESCAPE '\\' OR fold(body) LIKE ? ESCAPE '\\')"
             args += [like, like]
-        sql += " ORDER BY archived_at DESC, id LIMIT ?"
-        args.append(limit)
-        return [_pad(r) for r in self._c.execute(sql, args)]
+        return sql, args
 
-    def trashed(self) -> list[ScratchPad]:
+    @staticmethod
+    def _after(column: str, after: tuple[datetime, str] | None) -> tuple[str, list[object]]:
+        """Rows that come after the last one shown (newest first, then by id): rows leaving the list
+        meanwhile do not shift the next page, as they would with an offset."""
+        if after is None:
+            return "", []
+        at, pad_id = _ts(after[0]), after[1]
+        return f" AND ({column} < ? OR ({column} = ? AND id > ?))", [at, at, pad_id]
+
+    def archived(
+        self, query: str, limit: int, after: tuple[datetime, str] | None = None
+    ) -> list[ScratchPad]:
+        where, args = self._archive_where(query)
+        more, more_args = self._after("archived_at", after)
         rows = self._c.execute(
-            "SELECT * FROM scratch_pads WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC, id"
+            f"SELECT * FROM scratch_pads WHERE {where}{more} ORDER BY archived_at DESC, id LIMIT ?",
+            [*args, *more_args, limit],
         )
         return [_pad(r) for r in rows]
+
+    def archived_count(self, query: str) -> int:
+        where, args = self._archive_where(query)
+        return int(
+            self._c.execute(f"SELECT count(*) FROM scratch_pads WHERE {where}", args).fetchone()[0]
+        )
+
+    def trashed(self, limit: int, after: tuple[datetime, str] | None = None) -> list[ScratchPad]:
+        more, args = self._after("deleted_at", after)
+        rows = self._c.execute(
+            f"SELECT * FROM scratch_pads WHERE deleted_at IS NOT NULL{more} "
+            "ORDER BY deleted_at DESC, id LIMIT ?",
+            [*args, limit],
+        )
+        return [_pad(r) for r in rows]
+
+    def trash_count(self) -> int:
+        return int(
+            self._c.execute(
+                "SELECT count(*) FROM scratch_pads WHERE deleted_at IS NOT NULL"
+            ).fetchone()[0]
+        )
+
+    def trash_stamps(self) -> list[tuple[str, str]]:
+        rows = self._c.execute(
+            "SELECT id, deleted_at FROM scratch_pads WHERE deleted_at IS NOT NULL"
+        )
+        return [(r["id"], r["deleted_at"]) for r in rows]
+
+    def purge_ids(self, ids: list[str]) -> None:
+        for i in ids:
+            self._c.execute("DELETE FROM scratch_pads WHERE id = ?", (i,))
 
     def add(self, pad: ScratchPad) -> None:
         self._c.execute(
@@ -118,6 +164,3 @@ class SqliteScratchRepository:
 
     def purge(self, pad_id: str) -> None:
         self._c.execute("DELETE FROM scratch_pads WHERE id = ?", (pad_id,))
-
-    def purge_deleted(self) -> int:
-        return self._c.execute("DELETE FROM scratch_pads WHERE deleted_at IS NOT NULL").rowcount

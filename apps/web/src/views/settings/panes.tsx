@@ -3,6 +3,7 @@ import { Check, ChevronDown, ChevronUp, Eye, EyeOff, HardDrive, Monitor, Moon, S
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { AiSettings } from "../../components/AiSettings";
+import { BackupCopy } from "../../components/BackupCopy";
 import { BackupSettings } from "../../components/BackupSettings";
 import { DurationInput } from "../../components/DurationPicker";
 import { LayoutsPane } from "./LayoutsPane";
@@ -732,6 +733,9 @@ export function BackupPane() {
     <>
       <Block id="backup">
         <BackupSettings />
+      </Block>
+      <Block id="backup-copy">
+        <BackupCopy />
       </Block>
       <Group title="Command line" footer="Archives are verified and checksummed. A restore moves your current data aside and saves a safety backup first; nothing is deleted without you choosing it.">
         <Row id="import-data" help="Todoist, Trello, Notion, Jira, Microsoft To Do and Planner, Excel, Markdown, OneNote or Evernote exports, meeting logs. A dry run is the default; --apply backs up first." stack>

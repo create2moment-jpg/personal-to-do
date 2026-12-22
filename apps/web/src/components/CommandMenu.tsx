@@ -1,10 +1,11 @@
 import { Command, defaultFilter } from "cmdk";
-import { BookOpenText, CalendarPlus, FileText, Library, Keyboard, Monitor, Moon, NotebookPen, Phone, Plus, Repeat, Search, SquareCheck, Sun, LayoutDashboard, Zap, ListChecks, Lock, PanelLeft, PanelRight, Pin, SquarePen } from "lucide-react";
+import { BookOpenText, CalendarPlus, FileText, Library, Keyboard, Monitor, Moon, NotebookPen, Phone, Plus, Repeat, Search, SquareCheck, Sun, LayoutDashboard, Zap, ListChecks, Lock, KeyRound, PanelLeft, PanelRight, Pin, SquarePen, FolderInput } from "lucide-react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { type Action, commandHint, commandPhrases, parseCommand } from "../lib/commands";
 import { invalidateTasks } from "../lib/queries";
+import { askToMoveNote } from "./notes/moves";
 import { api } from "../lib/api";
 import { restoreSnapshots, snapshotWithDue } from "../lib/bulk";
 import { ALL_NAV } from "../lib/nav";
@@ -15,6 +16,7 @@ import { DARK_PALETTES, type DarkPalette, loadAppearance, setAppearance } from "
 import type { DocHit, SearchHit } from "../lib/types";
 import { useUi } from "../lib/ui-store";
 import { lockNow } from "./Lock";
+import { vault } from "../lib/vault";
 import { beginLayoutEdit } from "../lib/layoutEdit";
 import { activate, allLayouts, useLayoutStore } from "../lib/layoutStore";
 import { scratchPanel } from "../lib/scratchRuntime";
@@ -23,6 +25,7 @@ import { Dialog, Keys, Kbd } from "./primitives";
 import { errorText } from "../lib/errors";
 
 const LOCK_WORDS = "lock now locked notes boards password";
+const LOCK_VAULT = "lock the vault now";
 
 /**
  * How well a row matches what was typed. "Lock now" is offered for "lock" only: its other words must not put it under
@@ -31,6 +34,7 @@ const LOCK_WORDS = "lock now locked notes boards password";
 function rank(value: string, search: string, keywords?: string[]): number {
   const s = search.trim().toLowerCase();
   if (value === LOCK_WORDS) return s.startsWith("lock") || (s.length >= 3 && "lock".startsWith(s)) ? 1 : 0;
+  if (value === LOCK_VAULT && !s.startsWith("lock") && !s.includes("vault")) return 0;
   return defaultFilter!(value, search, keywords);
 }
 
@@ -253,7 +257,7 @@ function MenuBody({ onClose }: { onClose: () => void }) {
                 {h.entity_type === "task" ? <SquareCheck /> : h.entity_type === "page" ? <BookOpenText /> : h.entity_type === "board" ? <LayoutDashboard /> : <FileText />}
                 <span>{h.title}</span>
                 {(h.entity_type === "note" || h.entity_type === "board") && h.snippet.trim() && <span className="cmd-snippet"><Marked snippet={h.snippet} /></span>}
-                <span className="cmd-hint">{h.entity_type}</span>
+                <span className="cmd-hint">{h.home ?? h.entity_type}</span>
               </Command.Item>
             ))}
           </Command.Group>
@@ -286,8 +290,14 @@ function MenuBody({ onClose }: { onClose: () => void }) {
             <ListChecks /> Checklists…
           </Command.Item>
           {!lockFirst && lockItem}
+          <Command.Item value="new vault entry password login key secret add" onSelect={run(() => { vault.want("new"); ui.navigate("vault"); })}>
+            <KeyRound /> New vault entry
+          </Command.Item>
+          <Command.Item value={LOCK_VAULT} onSelect={run(() => void vault.lock().then(() => toast("The vault is locked"), (e: Error) => toast.error(e.message)))}>
+            <Lock /> Lock the vault
+          </Command.Item>
           <Command.Item value="scratchpad scratch pad notepad drafts commands" onSelect={run(scratchPanel.open)}>
-            <SquarePen /> Scratchpad (open over this page) <span className="cmd-hint"><Keys combo="Ctrl `" /></span>
+            <SquarePen /> Scratchpad (open over this page) <span className="cmd-hint"><Keys combo="Alt P" /></span>
           </Command.Item>
           <Command.Item value="log a call" onSelect={run(() => ui.openLogCall())}>
             <Phone /> Log a call
@@ -295,6 +305,11 @@ function MenuBody({ onClose }: { onClose: () => void }) {
           <Command.Item value="new idea inbox" onSelect={run(() => ui.openCapture("idea: "))}>
             <NotebookPen /> New idea
           </Command.Item>
+          {/^#\/notes\/[0-9a-f-]{20,}/i.test(location.hash) && (
+            <Command.Item value="move this note to folder home project area archive library inbox" onSelect={run(askToMoveNote)}>
+              <FolderInput /> Move this note to…
+            </Command.Item>
+          )}
           <Command.Item value="keyboard shortcuts help" onSelect={run(ui.openShortcuts)}>
             <Keyboard /> Keyboard shortcuts <span className="cmd-hint"><Kbd>?</Kbd></span>
           </Command.Item>

@@ -1292,7 +1292,7 @@ function ImproveDialog({ open, pageId, body, onClose, onAccepted, beforeAccept }
             </span>
           )}
         </div>
-        {busy && (
+        {busy && !result && (
           <div className="compare">
             <section>
               <div className="section-label">Original</div>

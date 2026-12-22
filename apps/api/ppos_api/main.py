@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import logging
 import mimetypes
+import sqlite3
 import time
 from collections.abc import Awaitable, Callable
+from contextlib import closing
 
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.exception_handlers import request_validation_exception_handler
@@ -40,19 +42,23 @@ from ppos_api.routes import (
     ai,
     assistant,
     backup,
+    board_outcomes,
     boards,
     book,
+    brainstorm,
     career,
     checklists,
     documents,
     goals,
     habits,
     lock,
+    note_homes,
     notes,
     people,
     planning,
     reviews,
     scratch,
+    secrets_vault,
     skills,
     sprints,
     tasks,
@@ -112,6 +118,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     app.state.container = workspace.container
     app.state.api_token = workspace.api_token
     app.state.maintenance = workspace.maintenance
+    secrets_vault.install(app, settings)  # first, so it runs last: after the guard below
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.trusted_origins,
@@ -171,7 +178,9 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         return _half_emoji()
 
     @app.exception_handler(RequestValidationError)
-    async def _bad_request(request: Request, exc: RequestValidationError) -> JSONResponse:
+    async def _bad_request(request: Request, exc: RequestValidationError) -> Response:
+        if (vault := secrets_vault.refused_request(request)) is not None:
+            return vault  # never repeats what was sent
         try:
             return await request_validation_exception_handler(request, exc)
         except UnicodeEncodeError:
@@ -193,10 +202,13 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         if request.url.path.startswith("/api/"):
             # Structured log; never log request bodies (private content).
             log.info(
-                "request", extra={"method": request.method, "path": request.url.path,
+                "request", extra={"method": request.method,
+                                  "path": secrets_vault.shown_path(request.url.path),
                                   "status": response.status_code, "ms": round(elapsed_ms, 1)},
             )  # fmt: skip
         return response
+
+    app.add_middleware(secrets_vault.NoStore)  # outermost: also on what the guard refuses
 
     @app.get("/healthz", include_in_schema=False)
     def healthz() -> dict[str, str]:
@@ -217,11 +229,14 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
                 restore_epoch=maintenance.epoch,
                 restoring=True,
             )
-        conn = connect(settings.db_path)
+        ws.copier.tick()  # an open page asks every few seconds: a due second copy starts here
         try:
-            version = current_version(conn)
-        finally:
-            conn.close()
+            with closing(connect(settings.db_path)) as conn:
+                version = current_version(conn)
+        except sqlite3.OperationalError:
+            raise
+        except sqlite3.DatabaseError:
+            version = 0  # unreadable: the page still has to say so (``backup_problem``)
         return HealthOut(
             status="ok",
             version=__version__,
@@ -236,21 +251,26 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             restore_epoch=maintenance.epoch,
             restore_notice=(restore_notice(settings) or {}).get("message"),
             backup_problem=(ws.auto_backup.problem or {}).get("message"),
+            copy_reminder=ws.copier.status()["reminder"],
         )
 
     app.include_router(tasks.router)
     app.include_router(timebox.router)
     app.include_router(workflows.router)
+    app.include_router(board_outcomes.router)
+    app.include_router(brainstorm.router)
     app.include_router(boards.router)
     app.include_router(people.router)
     app.include_router(checklists.router)
     app.include_router(habits.router)
     app.include_router(lock.router)
+    app.include_router(note_homes.router)  # before notes: /api/notes/homes is not a note id
     app.include_router(notes.router)
     app.include_router(planning.router)
     app.include_router(sprints.router)
     app.include_router(book.router)
     app.include_router(scratch.router)
+    app.include_router(secrets_vault.router)
     app.include_router(documents.router)
     app.include_router(career.router)
     app.include_router(ai.router)

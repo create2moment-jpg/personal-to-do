@@ -161,6 +161,19 @@ def test_backups_and_their_problems_stay_apart(two: tuple[TestClient, TestClient
     assert a.get("/api/backup").json()["count"] == 0
 
 
+def test_copies_in_a_second_place_stay_apart(
+    two: tuple[TestClient, TestClient], tmp_path: Path
+) -> None:
+    a, b = two
+    (tmp_path / "usb").mkdir()
+    words = {"folder": str(tmp_path / "usb"), "passphrase": "synthetic copy phrase"}
+    assert a.post("/api/backup/copy", json=words).status_code == 201
+    assert a.get("/api/backup/copy").json()["configured"] is True
+    assert b.get("/api/backup/copy").json()["configured"] is False
+    with _workspace(b).maintenance.exclusive(), _workspace(a).copier._hold():
+        pass  # a restore of B does not hold up a copy of A
+
+
 def test_tokens_and_paired_browsers_open_one_workspace_only(
     two: tuple[TestClient, TestClient],
 ) -> None:
@@ -214,6 +227,8 @@ SHARED_ON_PURPOSE = {
     "packages/ppos/domain/settings.py:_ZONES",  # the names of the world's time zones
     "packages/ppos/infrastructure/db.py:_open",  # open connections, each with its own file
     "packages/ppos/infrastructure/db.py:_open_lock",
+    # one password check at a time: it limits the memory of the whole computer, not of one workspace
+    "packages/ppos/infrastructure/kdf.py:_one_at_a_time",
     "packages/ppos/infrastructure/pairing.py:_FILE_LOCK",  # one writer at a time, of any file
 }
 

@@ -119,6 +119,7 @@ export const ROWS: RowMeta[] = [
   r("privacy", "lock", "Lock", "Protect notes and boards behind a password, and lock again after a while.", "password encrypt secure auto-lock"),
   r("privacy", "privacy-workspace", "Workspace", "Everything runs on this machine. No telemetry, no cloud calls, no account.", "private demo telemetry local offline"),
   r("backup", "backup", "Backup and restore", "Verified, checksummed archives. A restore moves your current data aside and saves a safety backup first.", "archive export restore safety encrypted keep"),
+  r("backup", "backup-copy", "Copies in a second place", "One encrypted copy a day on a USB disk, a network share or in a synced folder, with a reminder when it is overdue.", "automatic encrypted off-site second usb disk external cloud nas sync passphrase reminder overdue"),
   r("backup", "import-data", "Move data in from other tools", "Todoist, Trello, Notion, Jira, Excel, Markdown and more, with the `ppos import` command.", "import migrate todoist trello notion jira csv markdown onenote evernote"),
   r("backup", "backup-cli", "Back up, restore, export (command line)", "The same archives the buttons make: ppos backup, ppos restore, ppos export.", "terminal cli command"),
   r("keyboard", "shortcuts", "Keyboard shortcuts", "Every action is reachable from the keyboard.", "dialog list help all shortcuts"),

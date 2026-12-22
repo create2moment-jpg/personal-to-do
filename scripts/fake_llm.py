@@ -154,6 +154,38 @@ def plan_answer(user_message: str) -> str:
     return json.dumps({"top": top, "note": "Front-load the deep work before meetings."})
 
 
+def _stickies(user_message: str) -> list[tuple[int, str]]:
+    return [(int(n), t) for n, t in re.findall(r"^\[(\d+)\] (.+)$", user_message, re.MULTILINE)]
+
+
+def board_themes(user_message: str) -> str:
+    """Stickies with the same first word are a theme, plus a number that does not exist."""
+    by_word: dict[str, list[int]] = {}
+    for n, text in _stickies(user_message):
+        by_word.setdefault(text.split()[0].strip(".,:").capitalize(), []).append(n)
+    themes = [{"name": w, "notes": ns} for w, ns in by_word.items() if len(ns) > 1]
+    themes.append({"name": "Invented", "notes": [999]})
+    return f"```json\n{json.dumps({'themes': themes})}\n```"
+
+
+def board_ideas(user_message: str) -> str:
+    """One idea per sticky, plus a repeat of the first sticky (must be left out)."""
+    notes = _stickies(user_message)
+    ideas = [{"text": f"Try the opposite of: {t}", "from": [n]} for n, t in notes[:3]]
+    return json.dumps({"ideas": [{"text": notes[0][1], "from": []}, *ideas]})
+
+
+def board_summary(user_message: str) -> str:
+    """Two points taken from the stickies, one with an invented number (kept, but flagged), and two
+    without a real sticky behind them (must be left out)."""
+    notes = _stickies(user_message)
+    points = [{"text": t, "from": [n]} for n, t in notes[:2]]
+    points.append({"text": "It costs 98765 euros", "from": [notes[0][0]]})
+    points.append({"text": "Everybody agrees", "from": []})
+    points.append({"text": "The mayor will come", "from": [999]})
+    return json.dumps({"points": points})
+
+
 def review_draft(user_message: str) -> str:
     """Cite the first items verbatim, plus one bullet that invents a number (kept, but flagged) and
     one that cites nothing (must be left out)."""
@@ -229,6 +261,12 @@ class Handler(BaseHTTPRequestHandler):
             answer = explain_changes(user)
         elif user.startswith("Rewrite my note text"):
             answer = rewrite_note(user)
+        elif user.startswith("Sort these sticky notes into themes"):
+            answer = board_themes(user)
+        elif re.match(r"Suggest \d+ more ideas for this brainstorm", user):
+            answer = board_ideas(user)
+        elif user.startswith("Summarise these sticky notes"):
+            answer = board_summary(user)
         elif user.startswith("Plan my day"):
             answer = plan_answer(user)
         elif 'Allowed "kind" values' in user:

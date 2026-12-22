@@ -17,6 +17,7 @@ test("notes: add tags, browse by tag (nested too), star notes to the top", async
   await expect.poll(async () => (await (await request.get(`/api/notes/${a.id}`)).json()).tags).toEqual([`prj${s}`, "q3-plan"]);
 
   // tag browser: the parent tag counts its nested tag too and filters to both notes
+  await page.getByRole("button", { name: /^Tags/ }).click(); // the tag area starts folded
   const browser = page.getByRole("group", { name: "Filter by tag" });
   const parent = browser.getByRole("button", { name: new RegExp(`^prj${s}\\s*2$`) });
   await expect(parent).toBeVisible();

@@ -1,0 +1,320 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { Archive, CheckSquare, ChevronLeft, FolderInput, PanelLeft, Plus, Search, Star, X } from "lucide-react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
+import { errorText } from "../../lib/errors";
+import { filterParams, homeName, homesApi, newNotePlace, type NoteFilter, type NoteSort, type NoteView, placeFilter, type PlaceId, placeTitle, SORTS, withQuick } from "../../lib/noteHomes";
+import { useSettled } from "../../lib/noteList";
+import { keys, usePeople } from "../../lib/queries";
+import type { Note, NoteKind, NoteSummary } from "../../lib/types";
+import { useUi } from "../../lib/ui-store";
+import { cx } from "../../lib/util";
+import { onShowTag } from "../NoteTags";
+import { HomesRail } from "./HomesRail";
+import { KIND_META } from "./kinds";
+import { MoveDialog, useHomes } from "./MoveDialog";
+import { archiveProjectNotes, moveNotes, onAskToMoveNote } from "./moves";
+import { allIds, NotesList } from "./NotesList";
+import { ViewDialog } from "./ViewDialog";
+
+/** A choice remembered in this browser only (which place, sorting, the left column). */
+function useKept(key: string, initial: string): [string, (v: string) => void] {
+  const [value, setValue] = useState(() => {
+    try {
+      return localStorage.getItem(key) ?? initial;
+    } catch {
+      return initial;
+    }
+  });
+  const set = useCallback(
+    (v: string) => {
+      setValue(v);
+      try {
+        localStorage.setItem(key, v);
+      } catch {
+        /* storage can be blocked: it just is not remembered */
+      }
+    },
+    [key],
+  );
+  return [value, set];
+}
+
+function useMedia(query: string): boolean {
+  const [hit, setHit] = useState(() => window.matchMedia?.(query).matches ?? false);
+  useEffect(() => {
+    const m = window.matchMedia?.(query);
+    if (!m) return;
+    const on = () => setHit(m.matches);
+    on();
+    m.addEventListener("change", on);
+    return () => m.removeEventListener("change", on);
+  }, [query]);
+  return hit;
+}
+
+/** Remember that a note was opened (for "Not opened in 6 months"). It changes nothing in the note itself. */
+export function useOpened(id: string | undefined) {
+  useEffect(() => {
+    if (id) void homesApi.opened(id).catch(() => undefined); // offline or gone: nothing the owner needs to know
+  }, [id]);
+}
+
+const isId = (id: string | undefined): id is string => !!id && /^[0-9a-f-]{20,}$/i.test(id);
+
+export interface NotesBrowserProps {
+  /** The open note (or a page like the graph). */
+  activeId?: string;
+  /** Two notes are open side by side: the left column makes room earlier. */
+  split: boolean;
+  onOpen: (n: NoteSummary, e: { ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }) => void;
+  onCreate: (start: Partial<Note>) => Promise<void>;
+  /** Buttons at the foot of the left column (graph, templates, trash, import and export). */
+  tools: ReactNode;
+  children: ReactNode;
+}
+
+/** The Notes page around the editor: places on the left, the list in the middle. It never touches a note's text. */
+export function NotesBrowser({ activeId, split, onOpen, onCreate, tools, children }: NotesBrowserProps) {
+  const ui = useUi();
+  const qc = useQueryClient();
+  const { data: homes } = useHomes();
+  const { data: people } = usePeople();
+  const [place, setPlaceRaw] = useKept("ppos-notes-place", "all");
+  const [sortRaw, setSort] = useKept("ppos-notes-sort", "updated");
+  const sort: NoteSort = SORTS.some(([id]) => id === sortRaw) ? (sortRaw as NoteSort) : "updated";
+  const [kind, setKind] = useState<NoteKind | undefined>();
+  const [starred, setStarred] = useState(false);
+  const [tag, setTag] = useState<string | undefined>();
+  const [text, setText] = useState("");
+  const settled = useSettled(text);
+
+  // the left column: shown or hidden on wide screens (remembered), a panel over the list on narrow ones
+  const [rail, setRail] = useKept("ppos-notes-rail", "open");
+  const narrow = useMedia(split ? "(max-width: 1699px)" : "(max-width: 1199px)");
+  const [drawer, setDrawer] = useState(false);
+  const railButton = useRef<HTMLButtonElement>(null);
+  const shown = narrow ? drawer : rail === "open";
+  const closeDrawer = useCallback(() => {
+    setDrawer(false);
+    railButton.current?.focus();
+  }, []);
+  useEffect(() => setDrawer(false), [narrow, activeId]);
+  const slot = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (drawer) slot.current?.querySelector<HTMLElement>('[aria-current="page"], .rail-place')?.focus(); // the keyboard follows into the panel
+  }, [drawer]);
+
+  const setPlace = (id: PlaceId) => {
+    setPlaceRaw(id);
+    setKind(undefined);
+    setStarred(false);
+    setTag(undefined);
+    setText("");
+    if (narrow) closeDrawer();
+    if (activeId && window.matchMedia?.("(max-width: 860px)").matches) ui.navigate("notes"); // a phone shows the list
+  };
+  const base = placeFilter(place, homes, people);
+  useEffect(() => {
+    if (base !== null) return;
+    // that project, area, person or view is gone; a moment later, because after a merge the folder it went into is shown instead
+    const t = window.setTimeout(() => setPlaceRaw("all"), 150);
+    return () => window.clearTimeout(t);
+  }, [base, setPlaceRaw]);
+  useEffect(
+    () =>
+      onShowTag((t) => {
+        setPlaceRaw("all");
+        setKind(undefined);
+        setStarred(false);
+        setText("");
+        setTag(t);
+      }),
+    [setPlaceRaw],
+  );
+
+  const filter = useMemo<NoteFilter>(() => withQuick(base ?? {}, { kind, tag, starred, text: settled }), [JSON.stringify(base), kind, tag, starred, settled]); // eslint-disable-line react-hooks/exhaustive-deps
+  const listKey = filterParams(filter);
+  const [total, setTotal] = useState<number | null>(null);
+
+  // ---------------------------------------------------------------- choosing several
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const [selecting, setSelecting] = useState(false);
+  useEffect(() => {
+    setSelected(new Set()); // never act on notes that are no longer in the list on screen
+    setSelecting(false);
+  }, [listKey]);
+  const onSelect = useCallback(
+    (ids: string[], on: boolean) =>
+      setSelected((old) => {
+        const next = new Set(old);
+        for (const id of ids) if (on) next.add(id); else next.delete(id);
+        return next;
+      }),
+    [],
+  );
+  const clear = () => {
+    setSelected(new Set());
+    setSelecting(false);
+  };
+  const [moving, setMoving] = useState<{ ids: string[]; title?: string } | null>(null);
+  const askMove = useCallback((ids: string[], title?: string) => setMoving({ ids, title }), []);
+  useEffect(() => onAskToMoveNote(() => isId(activeId) && setMoving({ ids: [activeId], title: qc.getQueryData<Note>(keys.note(activeId))?.title })), [activeId, qc]);
+  const move = async (ids: string[], to: Parameters<typeof moveNotes>[1], where: string, title?: string) => {
+    if (await moveNotes(ids, to, where, title)) clear();
+  };
+
+  const [viewDialog, setViewDialog] = useState<null | { view?: NoteView }>(null);
+  const create = () => onCreate({ ...newNotePlace(filter), kind: filter.kind ?? "general", tags: filter.tags ?? [] });
+  const title = placeTitle(place, homes, people);
+  const project = place.startsWith("project:") ? homes?.projects.find((p) => `project:${p.id}` === place) : undefined;
+  const quick = !!kind || starred || !!tag || !!text;
+  const busyFilter = [settled.trim() && `with “${settled.trim()}”`, tag && `tagged #${tag}`, starred && "with a star", kind && `of the kind ${KIND_META[kind].label}`].filter(Boolean).join(", ");
+
+  const empty = busyFilter ? (
+    <>
+      No notes {busyFilter} {place === "all" ? "" : `in “${title}” `}yet.
+      {place !== "all" && settled.trim() && (
+        <button
+          className="btn sm"
+          onClick={() => {
+            const words = text;
+            setPlace("all");
+            setText(words);
+          }}
+        >
+          Search all notes
+        </button>
+      )}
+    </>
+  ) : place === "home:inbox" ? (
+    "The Inbox is empty. New notes arrive here; move them to where they belong."
+  ) : place === "home:archive" ? (
+    "Nothing is archived. Archived notes stay readable and can be searched; they are only out of the way."
+  ) : place === "view:unopened" ? (
+    "Every note was opened or changed in the last 6 months."
+  ) : place.startsWith("area:") || place.startsWith("project:") || place === "home:library" ? (
+    "No notes here yet. Drag notes onto this place, or press New."
+  ) : (
+    "No notes here yet."
+  );
+
+  return (
+    <div className={cx("notes-layout notes-three", split && "is-split")} data-pane={activeId ? "detail" : "list"} data-rail={shown ? (narrow ? "over" : "open") : "closed"}>
+      <button className="notes-back btn sm ghost" aria-label="Back to the notes list" onClick={() => ui.navigate("notes")}>
+        <ChevronLeft /> Notes
+      </button>
+      {narrow && drawer && <div className="notes-rail-shade" aria-hidden onClick={closeDrawer} />}
+      <div
+        ref={slot}
+        className="notes-rail-slot"
+        onKeyDown={(e) => {
+          if (e.key === "Escape" && narrow && !e.defaultPrevented) (e.stopPropagation(), closeDrawer());
+        }}
+      >
+        <HomesRail homes={homes} place={place} onPlace={setPlace} tag={tag} onTag={setTag} onNewView={() => setViewDialog({})} onEditView={(view) => setViewDialog({ view })} footer={tools} />
+      </div>
+      <aside className="notes-sidebar" aria-label="List of notes">
+        <div className="notes-sidebar-head">
+          <div className="notes-head-row">
+            <button ref={railButton} className="btn icon sm ghost" aria-label={shown ? "Hide places" : "Show places"} title={shown ? "Hide places" : "Show places: homes, views and tags"} aria-expanded={shown} onClick={() => (narrow ? setDrawer(!drawer) : setRail(shown ? "closed" : "open"))}>
+              <PanelLeft />
+            </button>
+            <h1 className="page-title" title={title}>
+              {title}
+            </h1>
+            <span className="notes-total faint" aria-live="polite">
+              {total ?? ""}
+              <span className="sr-only"> notes</span>
+            </span>
+            <button className="btn icon sm ghost" aria-label={selecting || selected.size ? "Stop selecting" : "Select several notes"} title={selecting || selected.size ? "Stop selecting (Esc)" : "Select several notes (or press X on a note)"} aria-pressed={selecting || selected.size > 0} onClick={() => (selecting || selected.size ? clear() : setSelecting(true))}>
+              <CheckSquare />
+            </button>
+            <button className="btn sm primary" onClick={() => void create()}>
+              <Plus /> New
+            </button>
+          </div>
+          <div className="search-input">
+            <Search />
+            <input className="input" aria-label="Filter notes" placeholder="Filter notes" value={text} onChange={(e) => setText(e.target.value)} />
+          </div>
+          {selecting || selected.size > 0 ? (
+            <div className="notes-filter selection" role="group" aria-label="Selected notes">
+              <span aria-live="polite">{selected.size} selected</span>
+              <button className="btn sm" disabled={!selected.size} onClick={() => askMove([...selected])}>
+                <FolderInput /> Move to…
+              </button>
+              <button className="btn sm ghost" disabled={!selected.size} aria-label="Archive the selected notes" title="Archive" onClick={() => void move([...selected], { home: "archive" }, homeName(homes, "archive"))}>
+                <Archive />
+              </button>
+              <button className="btn sm ghost" onClick={() => void allIds(filter, sort).then((ids) => onSelect(ids, true)).catch((e: unknown) => toast.error(errorText(e)))}>
+                All {total ?? ""}
+              </button>
+            </div>
+          ) : (
+            <div className="notes-filter" role="group" aria-label="Filter by kind">
+              <button
+                className="filter-chip"
+                aria-pressed={!quick}
+                onClick={() => {
+                  setKind(undefined);
+                  setStarred(false);
+                  setTag(undefined);
+                  setText("");
+                }}
+              >
+                All
+              </button>
+              <button className="filter-chip" aria-pressed={starred} aria-label="Starred" title="Only starred notes" onClick={() => setStarred(!starred)}>
+                <Star />
+              </button>
+              <select className={cx("filter-chip", kind && "on")} aria-label="Kind of note" value={kind ?? ""} onChange={(e) => setKind((e.target.value || undefined) as NoteKind | undefined)}>
+                <option value="">Any kind</option>
+                {(Object.keys(KIND_META) as NoteKind[]).map((k) => (
+                  <option key={k} value={k}>
+                    {KIND_META[k].label}
+                  </option>
+                ))}
+              </select>
+              {tag && (
+                <button className="filter-chip on" aria-label={`Stop filtering by #${tag}`} onClick={() => setTag(undefined)}>
+                  #{tag} <X />
+                </button>
+              )}
+              <select className="notes-sort" aria-label="Sort notes" value={sort} onChange={(e) => setSort(e.target.value)}>
+                {SORTS.map(([id, label]) => (
+                  <option key={id} value={id}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+        </div>
+        {project?.status === "archived" && project.count > 0 && (
+          <div className="notes-offer">
+            <span>This project is archived.</span>
+            <button className="btn sm" onClick={() => void archiveProjectNotes(project.id)}>
+              <Archive /> Archive its {project.count === 1 ? "note" : `${project.count} notes`}
+            </button>
+          </div>
+        )}
+        <NotesList filter={filter} sort={sort} homes={homes} showHome={!place.startsWith("home:inbox") && !place.startsWith("project:") && !place.startsWith("area:") && place !== "home:library"} activeId={activeId} selected={selected} selecting={selecting} onSelect={onSelect} onOpen={onOpen} onMove={askMove} onTotal={setTotal} empty={empty} />
+      </aside>
+      {children}
+      <MoveDialog open={!!moving} title={moving && moving.ids.length > 1 ? `Move ${moving.ids.length} notes to` : "Move to"} onClose={() => setMoving(null)} onPick={(d) => moving && void move(moving.ids, d.to, d.path, moving.title)} />
+      {viewDialog && (
+        <ViewDialog
+          view={viewDialog.view}
+          start={filter}
+          homes={homes}
+          onClose={() => setViewDialog(null)}
+          onSaved={(v) => {
+            setViewDialog(null);
+            setPlace(`own:${v.id}`);
+          }}
+        />
+      )}
+    </div>
+  );
+}

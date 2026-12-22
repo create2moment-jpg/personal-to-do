@@ -14,6 +14,8 @@ import { addDays, isoDay, relativeDay } from "./util";
 
 export const TASK_MIME = "application/x-ppos-task";
 export const NOTE_MIME = "application/x-ppos-note";
+export const NOTES_MIME = "application/x-ppos-notes";
+export const FOLDER_MIME = "application/x-ppos-note-folder";
 
 export type DropTarget = "today" | "tomorrow" | "backlog" | "sprint" | "book" | `day:${string}` | `project:${string}` | `goal:${string}`;
 
@@ -23,10 +25,22 @@ export function startTaskDrag(e: DragEvent, taskId: string, title: string) {
   e.dataTransfer.effectAllowed = "move";
 }
 
-export function startNoteDrag(e: DragEvent, noteId: string, title: string) {
+/** Drag a note, or every selected one (`ids`): homes in Notes take them all, the Prompt Book takes the one that was grabbed. */
+export function startNoteDrag(e: DragEvent, noteId: string, title: string, ids: string[] = [noteId]) {
   e.dataTransfer.setData(NOTE_MIME, noteId);
+  e.dataTransfer.setData(NOTES_MIME, JSON.stringify(ids));
   e.dataTransfer.setData("text/plain", title);
-  e.dataTransfer.effectAllowed = "copy";
+  e.dataTransfer.effectAllowed = "copyMove";
+}
+
+/** The notes being dropped, or none when something else was dragged. */
+export function droppedNotes(e: DragEvent): string[] {
+  try {
+    const ids: unknown = JSON.parse(e.dataTransfer.getData(NOTES_MIME) || "[]");
+    return Array.isArray(ids) ? ids.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
 }
 
 export async function dropTask(target: DropTarget, taskId: string): Promise<void> {

@@ -139,42 +139,67 @@ class TaskService:
     ) -> Task:
         """``completed_at`` only matters for a task created as done (an import keeps the day it
         was really finished); otherwise a done task counts as finished now."""
+        with self._uow() as uow:
+            task = self.create_in(
+                uow,
+                title,
+                status=status,
+                scheduled_date=scheduled_date,
+                completed_at=completed_at,
+                **fields,
+            )
+            uow.commit()
+            return task
+
+    def create_in(
+        self,
+        uow: UnitOfWork,
+        title: str,
+        *,
+        task_id: str | None = None,
+        private: bool = False,
+        status: TaskStatus = TaskStatus.BACKLOG,
+        scheduled_date: date | None = None,
+        completed_at: datetime | None = None,
+        **fields: Any,
+    ) -> Task:
+        """``create`` as one step of a larger transaction: the caller commits. ``private``: the
+        title comes from locked text, so the history does not repeat it."""
         unknown = set(fields) - TASK_EDITABLE_FIELDS
         if unknown:
             raise ValidationError(f"unknown task fields: {sorted(unknown)}")
         now = self._clock.now()
-        with self._uow() as uow:
-            if fields.get("project_id"):
-                _require_project(uow, fields["project_id"])
-            if fields.get("goal_id") and uow.goals.get(fields["goal_id"]) is None:
-                raise NotFoundError("goal", fields["goal_id"])
-            if "recurrence" in fields:
-                fields["recurrence"] = normalize_rule(fields["recurrence"])
-                if fields["recurrence"] and scheduled_date is not None:
-                    fields.setdefault("repeat_anchor", scheduled_date)
-            kind = _kind(fields.get("kind", TaskKind.TASK))
-            fields["kind"] = kind
-            if fields.get("parent_id"):
-                parent = _require_task(uow, fields["parent_id"])
-                check_nesting(kind, parent.kind)
-                fields["parent_kind"] = parent.kind
-            if scheduled_date is not None and status == TaskStatus.BACKLOG:
-                status = TaskStatus.PLANNED
-            fields.setdefault("position", uow.tasks.max_position(status, scheduled_date) + 1)
-            task = Task(
-                id=new_id(),
-                title=title,
-                created_at=now,
-                updated_at=now,
-                status=status,
-                scheduled_date=scheduled_date,
-                completed_at=(completed_at or now) if status == TaskStatus.DONE else None,
-                **fields,
-            )
-            uow.tasks.add(task)
-            uow.audit.record("task", task.id, "create", details={"title": task.title})
-            uow.commit()
-            return task
+        if fields.get("project_id"):
+            _require_project(uow, fields["project_id"])
+        if fields.get("goal_id") and uow.goals.get(fields["goal_id"]) is None:
+            raise NotFoundError("goal", fields["goal_id"])
+        if "recurrence" in fields:
+            fields["recurrence"] = normalize_rule(fields["recurrence"])
+            if fields["recurrence"] and scheduled_date is not None:
+                fields.setdefault("repeat_anchor", scheduled_date)
+        kind = _kind(fields.get("kind", TaskKind.TASK))
+        fields["kind"] = kind
+        if fields.get("parent_id"):
+            parent = _require_task(uow, fields["parent_id"])
+            check_nesting(kind, parent.kind)
+            fields["parent_kind"] = parent.kind
+        if scheduled_date is not None and status == TaskStatus.BACKLOG:
+            status = TaskStatus.PLANNED
+        fields.setdefault("position", uow.tasks.max_position(status, scheduled_date) + 1)
+        task = Task(
+            id=task_id or new_id(),
+            title=title,
+            created_at=now,
+            updated_at=now,
+            status=status,
+            scheduled_date=scheduled_date,
+            completed_at=(completed_at or now) if status == TaskStatus.DONE else None,
+            **fields,
+        )
+        uow.tasks.add(task)
+        details = {} if private else {"title": task.title}
+        uow.audit.record("task", task.id, "create", details=details)
+        return task
 
     def update(self, task_id: str, changes: Mapping[str, Any]) -> Task:
         unknown = set(changes) - TASK_EDITABLE_FIELDS

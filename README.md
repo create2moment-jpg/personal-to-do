@@ -125,11 +125,16 @@ press `c` and type `Prep review #demo !1 ~45m @tomorrow`, press `Ctrl/⌘ K`, op
   and a local graph. Renaming a note updates every `[[link]]` to it (as new,
   undoable versions). **Graph** shows all notes and links. **Templates**: set a
   note's kind to Template and use `{{date}}`, `{{weekday}}`, `{{title}}`.
-  **Markdown vault:** export every note as an Obsidian-compatible zip (one
-  `.md` per note, front matter, `[[links]]` intact), or import a vault / `.md`
+  **Organised notes:** every note has one home (Inbox, a project, an area with
+  sub-folders, Library, Archive; the names are yours to change). Drag notes,
+  select several, or use *Move to…*; drag, merge and convert whole folders to
+  reshape them over time, with Undo; saved views show a week, a person, or notes
+  not opened for 6 months.
+  **Markdown vault:** export every note as an Obsidian-compatible zip (a folder
+  per home, one `.md` per note, front matter, `[[links]]` intact), or import a vault / `.md`
   files — identical notes are skipped. **Boards in notes:** `[[board:Name]]`
   shows a live preview of that board under the note. **Tags:** add tags under
-  a note's title (`parent/child` nests them); the tag list above the notes
+  a note's title (`parent/child` nests them); the tag list beside the notes
   shows every tag with its count (a parent counts its nested tags) — click to
   filter. **Star** a note to keep it at the top of the list (and under
   Starred). **Side by side:** Ctrl/Cmd+click (or Shift+click) a note in the
@@ -487,6 +492,8 @@ ppos export                     # everything as portable JSON
 
 The same is in the app under **Settings → Backup & Data** (back up now, restore a backup,
 daily automatic backups; automatic backups are on and keep the last 7).
+**Copies in a second place**, on the same page, puts one encrypted copy a day on a USB disk, a network share or in
+a synced folder (off until you pick a folder and a passphrase).
 For an encrypted backup (`--encrypt`) the passphrase is asked on the terminal; in a script or
 a service without a terminal pass `--passphrase-file <file>` (to `backup` and to `restore`) or
 set `PPOS_BACKUP_PASSPHRASE`. Backups on the same disk do not protect against a disk failure: set
@@ -543,6 +550,7 @@ Conventions for contributors are in [CONTRIBUTING.md](CONTRIBUTING.md).
 - [Decisions (ADRs)](docs/adr/)
 - [Threat model](docs/threat-model.md)
 - [Board saving: merge, outbox, deletes](docs/specs/board-sync.md)
+- [Boards: found by the Assistant, turned into work](docs/specs/board-outcomes.md)
 - [Licensing review notes](docs/licensing.md)
 - [Data, backups and upgrades](docs/data-and-backups.md)
 - [Moving from another tool (import)](docs/importing.md)

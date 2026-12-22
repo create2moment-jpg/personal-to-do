@@ -6,6 +6,145 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Changed: smooth zoom on boards (B-053)
+
+- **A trackpad pinch (or Ctrl+wheel) zooms by the size of the gesture**, around the pointer, instead of 10% per event. A notch of a
+  mouse wheel is still one 10% step, with a short glide; so are the zoom buttons and keys. No glide with reduced motion.
+- **Touch screens:** two fingers zoom and pan. A drag that had begun with the first finger is put back, and nothing is added.
+- The browser's own page zoom no longer reacts over a board. Scrolling a long text in an open editor no longer moves the board too.
+- Boards with many items zoom and pan with much less work: the board is no longer rendered for every step.
+
+### Changed: board code split into modules (B-070)
+
+- `BoardsView.tsx` (about 2,600 lines) is now `components/board/`: hooks for state, view, saving, conflicts, editing, gestures and
+  keyboard, and components for what is drawn. No change in behaviour.
+
+### Fixed: the unlock dialog no longer empties the password while you type
+
+- When another save was refused while the dialog was open, it asked again and cleared the field.
+
+### Fixed: unsaved text on a locked board is not lost
+
+- What you type on a locked board is never written to browser storage, so it was lost when the lock closed while you were typing
+  or before the save, when you left the board while the server was failing, or when you left a board that had been deleted
+  elsewhere. It is now kept by the page until it is saved: unlocking, or opening the board again, brings it back. The sidebar,
+  links, Back and "All boards" all behave the same and never ask; closing or reloading the page asks first.
+- If changes are still waiting after you left, a message names the board, with **Open board** and **Discard**.
+- Locking a board that still has kept text shows the Restore / Discard message again next to the reason.
+- "Restore as a new board" stays available when the lock closes more than once.
+- Locking a board in one window makes every other window drop its readable copy of unsaved text at once and keep it in the page.
+- Messages on locked boards no longer say that edits are "kept in this browser".
+
+### Fixed: a dialog opened again right after closing
+
+- Opened again in the moment its fade-out ended, the command menu, or any dialog or side panel, stayed invisible although
+  the app thought it was open. Each opening is now a new panel, and the command menu starts empty. The same goes for the
+  Scratchpad panel, which also keeps the focus when opened again.
+
+### Added: automatic encrypted copies in a second place (B-084)
+
+- **Settings → Backup & Data → Copies in a second place.** Pick a folder on a USB disk, a network share or in a synced folder and a
+  passphrase; from then on one encrypted copy a day is made by itself. Off until you set it up.
+- **One file and the passphrase bring everything back,** also on a new computer: notes with pictures, documents, boards, locked
+  content, the Scratchpad and settings.
+- **The passphrase is not stored.** The computer keeps a key that can only encrypt; the one that decrypts travels in each copy,
+  locked by the passphrase. "Do I still know it?" checks a passphrase without a restore.
+- **Honest about the last good copy.** A copy counts only after it was read back and compared. A missing or full disk, or a
+  share that hangs, never holds up the app; the page says what is wrong, and a note appears at the top when the last good copy is
+  older than 7 days (you can change that, or put it off until tomorrow).
+- **Nothing in the folder is overwritten.** Every copy is kept, with the space used shown, unless you set a limit; then only this
+  app's own oldest copies go, after a newer one was checked.
+- **A damaged database is never copied over good backups.** It is checked before each copy and each automatic daily backup. If it
+  is damaged, missing or empty, no backup is made, no older one is deleted, and the app says so. A restore works
+  even then; the damaged file is kept.
+- **A lost database is not replaced by an empty one.** If the file is missing or empty but there are backups, the app does not start; it
+  names `ppos restore <file> --force` and how to start empty on purpose. A new folder starts as before.
+- **The daily backup is made once,** also when several pages or programs ask at the same moment, and deletes at most one older one. One made
+  while the clock was wrong no longer stops the later ones.
+- A restore says what to do when the current database cannot be opened. A `ppos restore` is not disturbed by another `ppos` command.
+- A `ppos` command in a terminal no longer removes the unfinished files of a copy, backup or restore that the running app is making.
+- Restoring an encrypted file in the browser now works with a passphrase that has letters outside English. No migration.
+
+### Security: stronger password hashing (B-079)
+
+- **The lock and encrypted backups now use Argon2id** (128 MiB for the lock, 256 MiB for backups, 3 passes) instead of
+  scrypt at 32 MiB. Your password, recovery key and passphrases stay the same. An existing lock is made stronger the
+  next time you unlock it (the recovery key's half when you next use the recovery key), in one database step: a crash
+  leaves the old key or the new one, never something unreadable.
+- **Encrypted backups made before stay readable.** New ones carry their settings in the header. A manipulated file or lock
+  gives a clear error and cannot use up the memory; before, an altered header or chunk length could ask for gigabytes.
+- Password guesses are checked one at a time, so parallel requests cannot get around the waiting time, and a password change
+  made elsewhere at the same moment is never overwritten.
+- **There is no way back to an older version of the app with an upgraded lock:** older versions cannot open a lock that was set or
+  made stronger by this one, nor an encrypted backup made by it. Needs `cryptography` 44 or newer
+  (the lock file already has it). No migration.
+
+### Added: the vault for passwords, keys and private notes (B-076)
+
+- **New page "Vault"** in the sidebar (G Y). Creating it offers six random words as the passphrase first; an own passphrase is a second step, typed twice.
+  Nobody can recover a forgotten passphrase, and the page says so before you start.
+- **Everything by keyboard:** type or press / to search titles and addresses, arrows to choose, Ctrl+C copies the password without showing it.
+  The clipboard is cleared after 30 seconds, and the page says so when the browser did not allow it.
+- **Entries** with user name, password or key, address, notes and own fields; a generator for passwords and words; the history of every entry;
+  Recently deleted, which never empties itself.
+- **Lock now** is always in reach and blanks every window at once; it also locks by itself after 1 to 60 minutes. What you typed and did not save is
+  back after unlocking.
+- **Settings of the vault:** idle time, a new passphrase, earlier versions of the file, and a recovery sheet to print with a line for writing the passphrase by hand.
+- The command menu can start an entry and lock the vault. It never finds an entry.
+
+### Added: core of the password vault (B-076)
+
+- Design in `docs/specs/vault.md`. The core keeps logins, keys and
+  notes in one file in the open age format with its own passphrase (names and addresses encrypted too), with atomic saves,
+  every previous version kept, revisions for two windows, an idle lock, slowed-down guessing, and a generator for
+  passwords and word passphrases.
+- The new folder `vault/` in the data folder is part of every backup, always encrypted.
+- API `/api/secrets-vault`: only for the app's own page in a paired browser on this computer, with a session for each window that ends
+  with every lock. Scripts with the API token, network binds and development settings are refused. The rules are section 7 of the design.
+- Reviewed independently and corrected: restoring an app backup keeps the live vault, every save is opened again before it counts,
+  a new passphrase needs full strength, easy passphrases and links are refused, suspending locks, no core dumps.
+- Second review: a request from before "Lock now" can no longer finish after another window unlocks, the session is tied to the paired
+  browser, `ppos vault set-aside` is the way out after a forgotten new passphrase, a file from a faster computer can be opened on
+  request, a slow try no longer loses a save, and vault addresses are masked in the access log.
+- New dependency: `pyrage` (MIT). Run the installer or `pip install --require-hashes -r requirements-dev.lock` after updating.
+
+### Added: reshape the folders of your notes (B-097)
+
+- **Drag a folder** onto another one, or onto "Areas", to put it inside with everything in it; between two folders to change the
+  order. A line or a highlight and a few words beside the row say what a drop would do, also when it is not possible (too many
+  levels, its own sub-folders counted, or into itself). A closed folder opens when something is held over it for a moment.
+- **A folder of the same name is there already:** merge them or keep both (the moved one gets a number).
+- **From the menu of a folder:** *Move to…* (also `M`, with search), *Merge into…*, *Move everything in here to…* (with the number
+  of notes, and "only the notes, not the sub-folders") and *Turn into a project*. A project and the Inbox can be emptied the same
+  way, and the notes of a project can get a folder of their own; the project stays, with its tasks.
+- **Every step is one transaction with an exact Undo.** No text, date, version or lock changes; locked notes move sealed, and an
+  open note keeps saving. Archived notes and saved views that point to a merged folder follow it.
+- **Fixed:** Undo of a move brings back every note it can; one whose old place is gone goes to the Inbox, and the message says
+  so. A long Shift selection includes rows that were never on screen. More than 5,000 notes move in one step. Accented folder
+  names from a zip made on a Mac find the folder that is already there.
+
+### Added: organised notes (B-073, B-074, B-066)
+
+- **Every note has one home:** Inbox (new notes), a project, an area with sub-folders (four levels), Library or Archive.
+  The five names can be changed. Existing notes: a note with a project goes to that project, every other note to the Inbox;
+  nothing else about them changes. If a project or area disappears in any way, the database puts its notes in the Inbox, so a
+  home is never lost. Moving changes no text, date, version or revision: an open editor keeps saving, and a locked note moves
+  without its password.
+- **Move notes** by dragging them (one or all selected) onto a place, with *Move to…* (searchable; it can make a new area on the
+  way) from the note, from the list (`M`) or from the command menu, always with Undo. Deleting an area asks where its notes go;
+  Undo brings back the folders and the notes. Archiving a project offers to archive its notes; nothing happens by itself.
+- **The Notes page has three parts:** places and views, the list (title, two lines of text, date, home, tags), the editor. Sort
+  by last change, creation or title; filter by star, kind, tag or words in the title and text. The keyboard works in the list
+  (arrows, Page Up/Down, Home/End, `X` selects, `M` moves). The left part can be hidden, and is a panel on small screens. Only the
+  rows on screen are drawn and loaded, so 5,000 notes behave like 50.
+- **Saved views:** This week, By person, Not opened in 6 months, and your own (place, kind, tags, person, words, date), stored
+  with your data. "Opened" is recorded from this version on; until then the last change counts.
+- **Markdown vault:** the export has a folder per home (`Projects/<name>/`, `Areas/<area>/<folder>/`; before: a folder per
+  kind) and the front matter names the home exactly. The import puts notes back in their homes, makes a missing project or
+  area (the review lists them first), follows a file you moved to another folder, and understands `Projects`, `Areas`,
+  `Resources` and `Archive` folders of other vaults. It never moves a note that is already here. Search results in the command
+  menu show the home. Migration `0042_note_homes` (reversible; going back removes areas, own names and views).
+
 ### Changed: fast with years of data (B-081)
 
 - With 20,000 tasks and 5,000 notes the links panel of a note opens in about 15 ms instead of 450 ms (120 ms instead of
@@ -40,6 +179,89 @@ migrations (`ppos migrate up`); a backup is taken first.
   is now a compile error in the web app.
 - The API's schema names the possible values of a status, kind or source (28 more fields) instead of "text". The answers
   themselves are the same.
+
+### Added: brainstorm helper, the server side (B-060)
+
+- The local model can sort stickies into themes, suggest more ideas, and summarise a frame with every point naming the
+  stickies it comes from. Points without a real sticky are left out, and figures not found in them are flagged.
+- It only proposes. Nothing on the board changes until you approve, and then it can be undone. Locked boards and notes are
+  never shown to the model. The buttons on the board come next.
+
+### Added: ideas become work, the server side (B-059)
+
+- Several board items become tasks in one step, filed in a project and under an epic or story, each item linked to its
+  task. A frame becomes a note. A note's headings and lists become a mind map. The buttons on the board come next.
+- Each of these happens completely or not at all, can be repeated safely when the answer got lost, and has an undo that
+  leaves alone whatever was edited since or is used anywhere else, from a goal to a note in the trash.
+
+### Added: boards in the Assistant (B-061)
+
+- The Assistant and search by meaning find what is written on boards. Each sticky, text, frame or table is a source of its
+  own, and a click opens the board at that item. Locked and deleted boards are never found, and what was indexed of them is
+  removed at once. Indexing happens in the background after a board has been quiet for a while, so editing stays fast.
+- The search index no longer holds up saving while it reads your data, no longer stores a note that was locked while the
+  model was working on it, and is brought up to date after a restore.
+
+### Fixed: copies of a locked note stay locked, and nothing readable is left behind
+
+- **A copy of a locked note is locked too**: "Keep mine as a copy", "Save as new note", text kept when you leave a note,
+  and text restored from an earlier session. It is encrypted from the start, so it never reaches the database, history,
+  search or links as plain text. If the lock is closed, the text waits and you are told; it is saved once you unlock.
+- A restored entry is removed once it is really saved, even after failed tries, so no extra copy appears later.
+- Locking a note first puts back what a closed tab left. If that cannot be done, the note is not locked and you are told
+  why, with a way to discard the kept copy.
+- Unlocking deals with old kept text of all locked notes. Dismissing the notice says the text stays in this browser and
+  offers to discard it. Assistant answers are cleared when something is locked or the lock closes, and other windows stop
+  keeping readable copies at once.
+- A save is no longer called a conflict when the stored text is already what you typed.
+- A copy made while you press Lock is locked too, and so is a retried copy whose first answer was lost.
+- Typing right after unlocking no longer shows a false conflict.
+- Before you discard kept text you see its title, tags and first lines, and a copy being made from it stops. Text that
+  changed since it was shown is not discarded.
+- Text of a locked note that was deleted for good is saved as a locked note.
+
+### Fixed: Scratchpad review findings
+- Typing keeps the same text box (and name box) when a pad gets a new id because it was deleted, archived or changed elsewhere: no lost keys, no page shortcuts, cursor and browser undo stay. A pad name is stored as you type it.
+- "Undo last clean-up" never searches for the text elsewhere: it follows the replaced part's place through later changes, and says so and changes nothing when that part was edited. A clean-up taken back with Ctrl+Z is forgotten.
+- "Strip prompts" keeps the `> ` of a quote below a `$` command; it is stripped only when the command goes on.
+- Steady typing is stored: the browser copy at the latest 1 s after the first unsaved key, the server at the latest 5 s.
+- "Undo last clean-up" is in the Clean up menu, and Ctrl+Z takes back a big clean-up right after it.
+- "Strip prompts" no longer cuts addresses such as `git@host:org/repo#v1` or `bob@x.com:#12`, leaves `# ...` lines and `$ 100` alone, and strips `> ` only below a command. "Join shell lines" adds no space where there was none and skips comment lines. "Remove duplicate lines" keeps blank lines.
+- Alt+P no longer picks the pen on a board; the Scratchpad shortcuts do nothing while presenting. Alt or Ctrl with X no longer ticks a task card.
+- Archive and Recently deleted page from the last row shown, so changes elsewhere do not skip rows.
+
+### Added: move and change blocks in a note (B-065)
+
+- **A handle beside each block**, in the margin, so it never covers text. Drag it to move the block: paragraphs, headings,
+  list items (with what is under them), tables, code, callouts, embeds and blocks kept as written. Works with a mouse, a pen
+  and a finger; Esc gives up.
+- **A menu on the handle** (or Alt+Shift+M): turn into text, heading 1-3, bullet or numbered list, checklist, quote, code or
+  callout; move up / down; duplicate; delete, with Undo. Only what loses no word is offered. **Alt+Shift+Up / Down** moves
+  the block the cursor is in.
+- **A toolbar on selected text**: bold, italic, highlight (`==text==`, as in Obsidian; Ctrl+Shift+H), code, link and **Make a
+  task**, which keeps a link back to the note. Alt+F10 goes to it from the keyboard, Esc puts it away.
+- "Turn into" says what it drops (ticks, the language of code), with Undo. Code with indents or columns is not offered as
+  text, a list or a heading; a quote, callout or toggle keeps it whole. With "This item" only that item changes.
+- Callouts show an icon and a name; the `[!tip]` behind it shows while the cursor is in that line.
+- Each action is one Undo step and is saved like typing. If the note changed elsewhere meanwhile, nothing is moved.
+
+### Added: fold parts of a note (B-067)
+
+- **Fold everything under a heading** with the arrow beside it, Alt+Shift+F or the block menu (also Fold all / Unfold all).
+  A folded section shows how many blocks it hides, and moves, copies and deletes as one.
+- **Toggle** in the `/` menu and under "Turn into": a line that stays, with text folded away under it. It is stored as
+  `> [!note]- Title`, which Obsidian folds too; GitHub shows it as a quote with all of its text.
+- What is folded is remembered in this browser only. Folding never changes the note, its version or its date.
+- Folded text is never out of reach: search, the browser's Ctrl+F, the outline, links to a heading, export and printing all
+  get to it. The cursor never sits in hidden text, and an edit never hides what was visible. Typing over a folded part
+  says how many hidden blocks were deleted, with Undo.
+- A link to a heading (`[[Note#Heading]]`) now scrolls to that heading. Printing a note prints the note, without the app.
+
+### Fixed: three ways a note's Markdown could come out wrong
+
+- A quote whose later line starts with bold or italic text was written as `*> *text*`.
+- A note that ends in HTML without a line break at the end showed an internal marker in that HTML.
+- A bullet list directly above a checklist is now editable instead of being kept as written.
 
 ### Added: boards keep what you delete, and text always fits (B-051, B-052)
 
@@ -90,6 +312,31 @@ migrations (`ppos migrate up`); a backup is taken first.
   locked note, are kept in the page only (it asks before you close it). Unencrypted copies left from before are kept until
   saved, restored or discarded, then removed. A board with kept copies is locked only after you decide about them. Leaving a
   locked board saves first and asks only if that fails; a locked board deleted for good can be saved as a new locked board.
+
+### Added: boards keep what you delete, and text always fits (B-051, B-052)
+
+- **Text on stickies and shapes is never cut off silently.** It shrinks from the chosen size (S/M/L) down to a readable
+  minimum; if it still does not fit, the end fades with a "..." sign. Double-click shows all of it, scrollable, and
+  **Grow to fit** makes the box tall enough (one undo step). Display only: opening a board never changes or saves anything.
+  Diamonds and ellipses use the room inside the curve. One pure function (`lib/boardText.ts`) is used by the canvas, the
+  SVG/PNG/PDF export and the previews in notes, so they agree. Long unbroken words, blank lines, emoji and right-to-left text
+  are handled.
+- **Recently deleted boards.** Deleting a board is immediate and it moves to "Recently deleted" on the Boards screen
+  (items, comments, pictures and locks untouched; a locked board stays encrypted and restores without unlocking). Undo in the
+  toast restores it (restoring a board that is already back just returns it). Boards stay there until you pick **Delete forever**
+  or **Empty trash** (both ask first); nothing is removed by age. Both send exactly the boards you were shown, with the time they
+  were deleted: a board that was restored, changed or deleted again since is left alone and you are told. Pictures of a board
+  deleted for good stay on disk (nothing is removed by time; a "Free up space" action is B-093). A restored board whose name was taken gets " (restored)", " (restored 2)", and so on. A board deleted in another window
+  can be brought back from the "This board was deleted" screen, which also carries on by itself when the board is restored
+  elsewhere (and stops waiting if the board is deleted for good); what was typed here, even in an open text box and even if the browser
+  cannot store a copy, is saved into it once, and only if the board could be read again. Empty trash is sent in chunks.
+  The Boards list refreshes every few seconds and when the window gets focus. Migration `0040_board_trash` (the down step is
+  refused while the trash is not empty). Backups and `ppos export` include the trash.
+- Text is measured in the font it is drawn in (the page's own, including Settings choices and web fonts, measured again when a
+  font finishes loading); exports use system fonts for both drawing and measuring. Indentation and repeated spaces are kept.
+  "Grow to fit" skips pinned items.
+- Assistant: a question about a day ("today", "on Friday") lists every meeting of that day (up to 40), not the first five.
+  Week bullets ignore a late server answer older than the tick just saved. Three end-to-end specs no longer depend on the date.
 ### Added: Scratchpad (B-071)
 
 - **A plain pad that never loses text.** Open it over any page with `Ctrl` + `` ` `` (or a bare `` ` `` when no field has focus),
@@ -652,6 +899,9 @@ migrations (`ppos migrate up`); a backup is taken first.
   `ppos backup --encrypt`) or set `PPOS_BACKUP_PASSPHRASE`.
 
 ### Fixed
+- Scratchpad clean-up tools act on whole lines (the final line break is kept), "strip prompts" is careful with `#` and root prompts, and shell lines are joined only after an odd number of backslashes.
+- Scratchpad: long pads edit quickly (the local copy of a pad over 100,000 characters is written after a short pause, on blur and when the page hides); Alt+P (or Ctrl + the key left of 1) opens it.
+- Scratchpad archive and trash page beyond 200 with true counts, search finds "Über"/"über" and goes by POST so the words stay out of the access log, "Empty" deletes exactly the listed pads (409 if the list changed), ids allow only letters, digits, `-` and `_`, and positions must be finite numbers.
 - Restore from the command line now raises the restore number too, so open browsers no longer take newer pads for ones deleted for good; any different number counts as a restore. A pad reopened in another window stays open after a restart, and a recovered draft takes the server's number once the server agrees.
 - Scratchpad: typing in one window no longer makes "(other window)" copies when a refresh overlaps a save; a full disk keeps the last good draft; "Delete forever" holds across windows; the automatic archive is no longer undone by a date-spelling mismatch; a third window follows newer drafts during an outage; drafts that differ only by title are both kept; a pad reopened elsewhere comes back as a tab.
 - **Notes and knowledge, round 5** (a selected raw block can no longer be replaced or removed in one gesture):
