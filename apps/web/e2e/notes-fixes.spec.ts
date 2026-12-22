@@ -460,13 +460,17 @@ test("the notes list reaches every note, not only the first hundred", async ({ p
   // and without a filter, scrolling the list reaches past the first hundred
   await page.getByLabel("Filter notes").fill("");
   await expect.poll(async () => page.locator(".notes-items .note-item").count(), { timeout: 15_000 }).toBeGreaterThan(0);
-  await page.locator(".notes-items").evaluate(async (el) => {
-    for (let i = 0; i < 8; i++) {
-      el.scrollTop = el.scrollHeight;
-      await new Promise((r) => setTimeout(r, 400));
-    }
-  });
-  await expect.poll(async () => page.locator(".notes-items .note-item").count(), { timeout: 15_000 }).toBeGreaterThan(100);
+  // (only the rows on screen are drawn, so the last row is looked for by its place in the list)
+  const count = Number((await request.get("/api/notes?limit=1&hide_archived=true")).headers()["x-total-count"]);
+  await expect(page.locator(".notes-total")).toContainText(String(count));
+  await expect
+    .poll(async () => {
+      await page.locator(".notes-items").evaluate((el) => (el.scrollTop = el.scrollHeight));
+      return page.locator(`.note-row[aria-posinset="${count}"] .note-item`).count();
+    }, { timeout: 15_000 })
+    .toBe(1);
+  expect(count).toBeGreaterThan(100);
+  expect(await page.locator(".notes-items .note-item").count()).toBeLessThan(60);
 });
 
 // ---- cycle 4: raw blocks you can see, select and type around; Prompt Book text restored after a reload ----
@@ -511,7 +515,7 @@ test("Backspace next to a raw block selects it first; the second press deletes i
   const note = await make(request, `Raw delete ${s}`, `Intro ${s}\n\n${TABLE}\n\nOutro ${s}`);
   await page.goto(`/#/notes/${note.id}`);
   await expect(page.locator(".raw-md")).toBeVisible();
-  await page.getByText(`Outro ${s}`).click();
+  await page.locator(".ProseMirror").getByText(`Outro ${s}`).click();
   await page.keyboard.press("Home");
   await page.keyboard.press("Backspace");
   await expect(page.locator(".raw-md.ProseMirror-selectednode")).toBeVisible(); // selected, not gone
@@ -737,6 +741,13 @@ test("Convert warns when text would be lost, refuses when the block would come b
 
   const statuses = await make(request, `Raw statuses ${stamp()}`, "- [-] cancelled\n- [>] deferred\n- [x] done");
   await page.goto(`/#/notes/${statuses.id}`);
+  await page.locator(".raw-md").getByRole("button", { name: "Convert to rich text" }).click();
+  await page.getByRole("dialog", { name: "Convert to rich text" }).getByRole("button", { name: "Convert", exact: true }).click();
+  await expect.poll(async () => (await get(request, statuses.id)).body.trim()).toBe("- [-] cancelled\n- [>] deferred\n\n- [x] done"); // every status is kept
+
+  const touching = await make(request, `Raw touching ${stamp()}`, "- one\n+ two");
+  await page.goto(`/#/notes/${touching.id}`);
+  await expect(page.locator(".raw-md")).toContainText("two");
   await page.locator(".raw-md").getByRole("button", { name: "Convert to rich text" }).click();
   const refusal = page.getByRole("dialog", { name: "Convert to rich text" });
   await expect(refusal).toContainText("would come back");

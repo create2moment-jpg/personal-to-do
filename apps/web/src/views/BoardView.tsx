@@ -207,8 +207,8 @@ export function BoardView() {
                 )}
                 <SortableContext id={status} items={tasks.map((t) => t.id)} strategy={verticalListSortingStrategy}>
                   <AnimatePresence initial={false}>
-                    {tasks.slice(0, limit).map((t) => (
-                      <motion.div key={t.id} layout="position" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, scale: 0.96 }} transition={{ duration: 0.18 }}>
+                    {tasks.slice(0, limit).map((t, i) => (
+                      <motion.div key={t.id} layout="position" layoutDependency={`${status}:${i}`} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, scale: 0.96 }} transition={{ duration: 0.18 }}>
                         <SortableTaskCard containerId={status} task={t} project={t.project_id ? projectById.get(t.project_id) : undefined} onOpen={ui.openTask} showSchedule={status !== "backlog"} onToggleDone={toggleDone} />
                       </motion.div>
                     ))}

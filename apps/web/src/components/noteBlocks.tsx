@@ -9,12 +9,13 @@ import TaskItem from "@tiptap/extension-task-item";
 import TaskList from "@tiptap/extension-task-list";
 import { Extension, type Editor } from "@tiptap/core";
 import type { Node as PMNode } from "@tiptap/pm/model";
-import { Plugin, PluginKey } from "@tiptap/pm/state";
+import { Plugin, PluginKey, TextSelection } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import {
   AlertTriangle,
+  ChevronRight,
   CalendarDays,
   CheckSquare,
   Clock,
@@ -40,6 +41,9 @@ import {
 } from "lucide-react";
 import { Markdown } from "tiptap-markdown";
 import { api } from "../lib/api";
+import { calloutLabel } from "./editor/calloutLabel";
+import { Highlights } from "./editor/highlight";
+import { isPlainEdit } from "./editor/plainEdit";
 import { Diagrams } from "./noteDiagram";
 import { MATH_LANG } from "./mathScan";
 import { Maths } from "./noteMath";
@@ -49,38 +53,82 @@ import { titleKey } from "./wikilink";
 
 /** Obsidian callout types we style; others fall back to "note". */
 export const CALLOUTS = ["note", "info", "tip", "success", "question", "warning", "danger", "important", "example", "quote"] as const;
-const CALLOUT_RE = /^\[!([a-zA-Z]+)\][+-]?/;
-const calloutKey = new PluginKey("callouts");
+const CALLOUT_RE = /^(\[!([a-zA-Z]+)\][+-]?)[ \t]*/;
+const calloutKey = new PluginKey<CalloutState>("callouts");
 
-function calloutDecos(doc: PMNode): DecorationSet {
-  const decos: Decoration[] = [];
-  doc.descendants((node, pos) => {
-    if (node.type.name !== "blockquote") return true;
-    const first = node.firstChild;
-    const m = first?.type.name === "paragraph" ? CALLOUT_RE.exec(first.textContent) : null;
-    if (m) {
-      const kind = (CALLOUTS as readonly string[]).includes(m[1]!.toLowerCase()) ? m[1]!.toLowerCase() : "note";
-      decos.push(Decoration.node(pos, pos + node.nodeSize, { class: `callout callout-${kind}`, "data-callout": kind }));
-      // the [!type] marker shows as a small label
-      decos.push(Decoration.inline(pos + 2, pos + 2 + m[0].length, { class: "callout-marker" }));
-    }
-    return false;
-  });
-  return DecorationSet.create(doc, decos);
+interface CalloutBox {
+  pos: number;
+  end: number;
+  kind: string;
+  /** Its name as the label says it; "" when the title is the name. */
+  name: string;
+  /** Lengths in its first line: the `[!tip]`, that with the blanks after it, and the whole line. */
+  mark: number;
+  skip: number;
+  line: number;
+}
+interface CalloutState {
+  boxes: CalloutBox[];
+  /** The callout with the cursor in its first line: it shows what is written there, `[!tip]` and all. */
+  at: number | null;
+  focused: boolean;
+  set: DecorationSet;
 }
 
-/** Blockquotes that start with [!note], [!tip], [!warning] … render as callouts (Obsidian syntax). */
+function calloutBoxes(doc: PMNode): CalloutBox[] {
+  const out: CalloutBox[] = [];
+  doc.descendants((node, pos) => {
+    if (node.type.name !== "blockquote") return !node.isTextblock;
+    const first = node.firstChild;
+    const m = first?.type.name === "paragraph" && first.firstChild?.isText ? CALLOUT_RE.exec(first.firstChild.text!) : null;
+    if (m) {
+      const word = m[2]!.toLowerCase();
+      const title = first!.textBetween(m[0].length, first!.content.size, "", (n) => (n.type.name === "hardBreak" ? "\n" : " ")).split("\n")[0]!;
+      let line = first!.content.size;
+      first!.forEach((n, at) => void (n.type.name === "hardBreak" && at < line && (line = at)));
+      out.push({ pos, end: pos + node.nodeSize, kind: (CALLOUTS as readonly string[]).includes(word) ? word : "note", name: title.trim().toLowerCase() === word ? "" : word[0]!.toUpperCase() + word.slice(1), mark: m[1]!.length, skip: m[0].length, line });
+    }
+    return true;
+  });
+  return out;
+}
+
+function drawCallouts(doc: PMNode, boxes: CalloutBox[], at: number | null): DecorationSet {
+  return DecorationSet.create(
+    doc,
+    boxes.flatMap((b) => {
+      const start = b.pos + 2;
+      const box = Decoration.node(b.pos, b.end, { class: `callout callout-${b.kind}`, "data-callout": b.kind });
+      if (b.pos === at) return [box, Decoration.inline(start, start + b.mark, { class: "callout-marker" })];
+      return [box, Decoration.inline(start, start + b.skip, { class: "callout-marker hl-hidden" }), Decoration.widget(start, () => calloutLabel(b.kind, b.name), { side: -1, key: `callout|${b.kind}|${b.name}`, ignoreSelection: true })];
+    }),
+  );
+}
+
+/** Blockquotes that start with [!note], [!tip], [!warning] … render as callouts (Obsidian syntax), with an icon and a name for the `[!…]`. */
 export const Callouts = Extension.create({
   name: "callouts",
   addProseMirrorPlugins() {
+    const cursor = (boxes: CalloutBox[], focused: boolean, { from, to }: { from: number; to: number }) => (focused ? (boxes.find((b) => from <= b.pos + 2 + b.line && to >= b.pos + 2)?.pos ?? null) : null);
     return [
-      new Plugin({
+      new Plugin<CalloutState>({
         key: calloutKey,
         state: {
-          init: (_, state) => calloutDecos(state.doc),
-          apply: (tr, old) => (tr.docChanged ? calloutDecos(tr.doc) : old),
+          init: (_, state) => {
+            const boxes = calloutBoxes(state.doc);
+            return { boxes, at: null, focused: false, set: drawCallouts(state.doc, boxes, null) };
+          },
+          apply: (tr, old) => {
+            const focused = tr.getMeta("focus") ? true : tr.getMeta("blur") ? false : old.focused;
+            const along = tr.docChanged && isPlainEdit(tr);
+            const boxes = !tr.docChanged ? old.boxes : along ? old.boxes.map((b) => ({ ...b, pos: tr.mapping.map(b.pos), end: tr.mapping.map(b.end) })) : calloutBoxes(tr.doc);
+            const at = cursor(boxes, focused, tr.selection);
+            const was = old.at === null ? null : tr.mapping.map(old.at);
+            if (at === was && !tr.docChanged) return focused === old.focused ? old : { ...old, focused };
+            return { boxes, at, focused, set: along && at === was ? old.set.map(tr.mapping, tr.doc) : drawCallouts(tr.doc, boxes, at) };
+          },
         },
-        props: { decorations: (state) => calloutKey.getState(state) as DecorationSet },
+        props: { decorations: (state) => calloutKey.getState(state)?.set },
       }),
     ];
   },
@@ -113,6 +161,22 @@ const callout = (kind: string) => (e: Editor) => {
     .run();
 };
 
+/** A toggle: a line that stays, and what is folded away under it. The cursor goes to that line, where its name is typed. */
+const toggle = (e: Editor) => {
+  e.chain()
+    .focus()
+    .insertContent({ type: "blockquote", content: [{ type: "paragraph", content: [{ type: "text", text: "[!note]- Toggle" }] }, { type: "paragraph" }] })
+    .command(({ tr, state }) => {
+      const $at = tr.selection.$from;
+      if ($at.depth < 2) return true;
+      const start = $at.before($at.depth - 1) + 2;
+      const name = "[!note]- ".length;
+      if (state.doc.textBetween(start, start + name) === "[!note]- ") tr.setSelection(TextSelection.create(tr.doc, start + name, start + name + "Toggle".length));
+      return true;
+    })
+    .run();
+};
+
 /** Insert maths delimiters and put the cursor `back` characters from the end, between them. */
 function insertMath(e: Editor, source: string, back: number) {
   e.chain().focus().insertContent({ type: "text", text: source }).run(); // not a string: that would be parsed as Markdown, collapsing the spaces
@@ -129,6 +193,7 @@ export const SLASH_COMMANDS: SlashCommand[] = [
   { id: "quote", label: "Quote", hint: "> quote", keywords: "quote blockquote", icon: Quote, run: (e) => e.chain().focus().toggleBlockquote().run() },
   { id: "note", label: "Callout: note", hint: "> [!note]", keywords: "callout note box", icon: Info, run: callout("note") },
   { id: "tip", label: "Callout: tip", hint: "> [!tip]", keywords: "callout tip idea hint box", icon: Lightbulb, run: callout("tip") },
+  { id: "toggle", label: "Toggle", hint: "> [!note]-", keywords: "toggle fold collapse details collapsible section", icon: ChevronRight, run: toggle },
   { id: "warning", label: "Callout: warning", hint: "> [!warning]", keywords: "callout warning caution risk box", icon: AlertTriangle, run: callout("warning") },
   { id: "code", label: "Code block", hint: "```", keywords: "code snippet pre", icon: Code, run: (e) => e.chain().focus().toggleCodeBlock().run() },
   {
@@ -241,7 +306,7 @@ function ReadOnlyMarkdown({ markdown }: { markdown: string }) {
   const editor = useEditor(
     {
       editable: false,
-      extensions: [StarterKit, TaskList, TaskItem.configure({ nested: true }), Table, TableRow, TableHeader, TableCell, Markdown.configure({ html: false }), Callouts, Diagrams, Maths],
+      extensions: [StarterKit, TaskList, TaskItem.configure({ nested: true }), Table, TableRow, TableHeader, TableCell, Markdown.configure({ html: false }), Callouts, Diagrams, Maths, Highlights],
       content: markdown,
     },
     [markdown],

@@ -100,7 +100,11 @@ const MAP_W = 180;
 const MAP_H = 120;
 
 /** The whole board in miniature; the box is what the screen shows. Click or drag to move there. */
-export function Minimap({ items, vp, screen, onCenter }: { items: BoardItem[]; vp: { x: number; y: number; zoom: number }; screen: { w: number; h: number }; onCenter: (wx: number, wy: number) => void }) {
+export function Minimap({ items, vp, screen, onCenter, follow }: { items: BoardItem[]; vp: { x: number; y: number; zoom: number }; screen: { w: number; h: number }; onCenter: (wx: number, wy: number) => void; /** Calls back while the view moves between two renders. */ follow?: (paint: (vp: { x: number; y: number; zoom: number }) => void) => () => void }) {
+  const view = useRef<SVGRectElement>(null);
+  const place = useRef<(vp: { x: number; y: number; zoom: number }) => void>(() => undefined);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => follow?.((v) => place.current(v)), []);
   const seen = visibleBox(vp, screen.w, screen.h);
   const bb = bounds(items);
   if (!bb) return null;
@@ -114,6 +118,10 @@ export function Minimap({ items, vp, screen, onCenter }: { items: BoardItem[]; v
   const oy = (MAP_H - w.h * k) / 2;
   const sx = (x: number) => ox + (x - w.x) * k;
   const sy = (y: number) => oy + (y - w.y) * k;
+  place.current = (v) => {
+    const s = visibleBox(v, screen.w, screen.h);
+    for (const [name, n] of [["x", sx(s.x)], ["y", sy(s.y)], ["width", s.w * k], ["height", s.h * k]] as const) view.current?.setAttribute(name, String(n));
+  };
   const go = (e: React.PointerEvent<SVGSVGElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
     onCenter(w.x + (e.clientX - r.left - ox) / k, w.y + (e.clientY - r.top - oy) / k);
@@ -147,7 +155,7 @@ export function Minimap({ items, vp, screen, onCenter }: { items: BoardItem[]; v
             opacity={i.kind === "sticky" || i.kind === "frame" ? 0.9 : 0.5}
           />
         ))}
-      <rect className="b-minimap-view" x={sx(seen.x)} y={sy(seen.y)} width={seen.w * k} height={seen.h * k} />
+      <rect ref={view} className="b-minimap-view" x={sx(seen.x)} y={sy(seen.y)} width={seen.w * k} height={seen.h * k} />
     </svg>
   );
 }

@@ -304,6 +304,10 @@ def test_lists_and_entries_hold_no_secret_and_reveal_gives_one(page: Page) -> No
     assert entry["has_secret"] and entry["has_notes"] and entry["username"] == "sam"
     assert [f["value"] for f in entry["fields"]] == [None, "shown"]
     assert [o["revision"] for o in entry["old"]] == [1]
+    replaced = entry["old"][0]["replaced"]  # what was replaced, not its value
+    assert {"what": "secret", "name": ""} in replaced
+    assert {"what": "field:f1", "name": "PIN"} in replaced
+    assert "username" not in [x["what"] for x in replaced]
 
     def reveal(what: str, revision: int | None = None) -> Any:
         body = {"id": "e1", "what": what, "revision": revision}
@@ -312,6 +316,7 @@ def test_lists_and_entries_hold_no_secret_and_reveal_gives_one(page: Page) -> No
     assert reveal("secret") == {"value": "SECRET-2"}
     assert reveal("notes", 1) == {"value": "NOTE-1"}
     assert reveal("field:f1", 1) == {"value": "HIDDEN-1"}
+    assert reveal("username", 1) == {"value": "sam"}
 
 
 def test_a_refused_request_never_repeats_what_was_sent(page: Page) -> None:

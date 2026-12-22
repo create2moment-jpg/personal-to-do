@@ -24,6 +24,7 @@ export type ViewId =
   | "scratch"
   | "people"
   | "analytics"
+  | "vault"
   | "settings";
 
 /** App-wide UI actions, provided once by the shell. */

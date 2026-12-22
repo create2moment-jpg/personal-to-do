@@ -144,7 +144,7 @@ def test_export_and_import_carry_pictures(container: Container) -> None:
     container.notes.create(title="Shots", body=f"look ![shot](/api/notes/files/{name})")
     z = zipfile.ZipFile(io.BytesIO(container.vault.export_zip()))
     assert f"attachments/{name}" in z.namelist()
-    text = z.read("Notes/Shots.md").decode()
+    text = z.read("Inbox/Shots.md").decode()
     assert f"![shot](attachments/{name})" in text
     # an Obsidian vault with an image next to the note, used two ways
     vault = _zip(
@@ -190,7 +190,7 @@ def test_file_edited_in_obsidian_after_export_updates_the_note(container: Contai
     n, v = container.notes, container.vault
     note = n.create(title="Topic", body="exported text")
     z = zipfile.ZipFile(io.BytesIO(v.export_zip()))
-    path = "Notes/Topic.md"
+    path = "Inbox/Topic.md"
     edited = z.read(path).decode().replace("exported text", "edited in Obsidian")
     r = v.import_files("t.md", edited.encode())
     assert r.updated == ["Topic"] and n.get(note.id).body.strip() == "edited in Obsidian"
@@ -226,7 +226,7 @@ def test_export_merges_into_the_users_front_matter(container: Container) -> None
         tags=["own"],
     )
     z = zipfile.ZipFile(io.BytesIO(v.export_zip()))
-    text = z.read("Notes/FM.md").decode()
+    text = z.read("Inbox/FM.md").decode()
     assert text.count("---\n") == 2  # exactly one front-matter block
     meta, body = parse_markdown(text)
     assert meta["tags"] == ["own", "a", "b"]

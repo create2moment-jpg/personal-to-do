@@ -207,10 +207,19 @@ class FieldInfo:
 
 
 @dataclass(frozen=True)
+class OldInfo:
+    """An older revision: what was replaced (as ``reveal`` names it, with a label), no value."""
+
+    revision: int
+    replaced_at: datetime
+    replaced: tuple[tuple[str, str], ...] = field(repr=False)
+
+
+@dataclass(frozen=True)
 class EntryDetail:
     summary: EntrySummary
     fields: tuple[FieldInfo, ...]
-    old: tuple[tuple[int, datetime], ...]  # revision and when it was replaced, oldest first
+    old: tuple[OldInfo, ...]  # oldest first
 
 
 @dataclass(frozen=True)
@@ -452,28 +461,46 @@ def summarise(entry: Entry) -> EntrySummary:
 
 
 def describe(entry: Entry) -> EntryDetail:
+    states = [*(h.content for h in entry.history), entry.content]
     return EntryDetail(
         summarise(entry),
         tuple(
             FieldInfo(f.id, f.name, f.hidden, None if f.hidden else f.value)
             for f in entry.content.fields
         ),
-        tuple((h.revision, h.replaced_at) for h in entry.history),
+        tuple(
+            OldInfo(h.revision, h.replaced_at, _replaced(h.content, after))
+            for h, after in zip(entry.history, states[1:], strict=True)
+        ),
     )
 
 
+def _replaced(old: Content, new: Content) -> tuple[tuple[str, str], ...]:
+    """What the older content had that is different or gone in the one after it."""
+    kept = {f.id: f.value for f in new.fields}
+    return (
+        *(
+            (what, "")
+            for what in _PLAIN
+            if getattr(old, what) and getattr(old, what) != getattr(new, what)
+        ),
+        *((f"field:{f.id}", f.name) for f in old.fields if f.value and kept.get(f.id) != f.value),
+    )
+
+
+_PLAIN = ("title", "username", "secret", "url", "notes")
+
+
 def reveal(entry: Entry, what: str, revision: int | None = None) -> str:
-    """One value: ``secret``, ``notes`` or ``field:<id>``, of now or of an older revision."""
+    """One value, of now or of an older revision: one of ``_PLAIN`` or ``field:<id>``."""
     content = entry.content
     if revision is not None and revision != entry.revision:
         old = next((h.content for h in entry.history if h.revision == revision), None)
         if old is None:
             raise VaultNotFoundError("older value")
         content = old
-    if what == "secret":
-        return content.secret
-    if what == "notes":
-        return content.notes
+    if what in _PLAIN:
+        return str(getattr(content, what))
     for f in content.fields:
         if what == f"field:{f.id}":
             return f.value

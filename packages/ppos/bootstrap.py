@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 
 from ppos.ai.output import clean_improved, parse_change_notes
@@ -28,6 +28,8 @@ from ppos.application.insights import InsightsService
 from ppos.application.locking import LockService
 from ppos.application.meaning import MeaningMatcher
 from ppos.application.meetings import MeetingService
+from ppos.application.note_homes import NoteHomeService
+from ppos.application.note_restructure import NoteRestructureService
 from ppos.application.notes import LinkService, NoteService
 from ppos.application.people import PeopleService
 from ppos.application.planning import SprintService, WeekService
@@ -43,6 +45,7 @@ from ppos.application.vault import VaultService
 from ppos.application.workflows import WorkflowService
 from ppos.domain.documents import ExtractedPage
 from ppos.domain.meetings import DayTime, Meeting, MeetingSeries, day_time
+from ppos.domain.notes import EntityType
 from ppos.infrastructure.age_cipher import AgeCipher
 from ppos.infrastructure.backup import LostDatabaseError, lost_database
 from ppos.infrastructure.config import Settings, ensure_data_dir
@@ -76,6 +79,8 @@ class Container:
     tasks: TaskService
     projects: ProjectService
     notes: NoteService
+    note_homes: NoteHomeService
+    note_restructure: NoteRestructureService
     links: LinkService
     days: DayService
     capture: CaptureService
@@ -114,7 +119,10 @@ class Container:
             for kind in ("chunk", "page"):
                 if kind not in have:
                     hits += uow.search.search(query, 3, entity_types=(kind,))
-            return hits
+        homes = self.note_homes.labels(
+            [h.entity_id for h in hits if h.entity_type == EntityType.NOTE]
+        )
+        return [replace(h, home=homes.get(h.entity_id)) for h in hits]
 
     def data_replaced(self) -> None:
         """A restore swapped the data folder: forget what was kept in memory about the old data."""
@@ -297,6 +305,8 @@ def build_container(
         tasks=tasks,
         projects=ProjectService(uow, clock),
         notes=notes,
+        note_homes=NoteHomeService(uow, clock, workspace.tz),
+        note_restructure=NoteRestructureService(uow, clock),
         links=LinkService(uow, clock),
         days=days,
         capture=CaptureService(uow, clock, tasks, notes, meetings, workspace.tz, workspace.get),
@@ -336,7 +346,7 @@ def build_container(
             note=note_vault,
         ),
         scratch=scratch,
-        vault=VaultService(notes),
+        vault=VaultService(notes, uow, clock),
         people=PeopleService(uow, clock, notes, workspace.tz),
         checklists=ChecklistService(uow, clock, tasks),
         habits=HabitService(uow, clock),

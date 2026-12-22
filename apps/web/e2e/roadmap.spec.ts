@@ -129,6 +129,40 @@ test("Tab and Shift+Tab in the add box move the new row one level in or out", as
   expect([e2!.kind, e2!.parent_id]).toEqual(["epic", i!.id]);
 });
 
+// A slow machine: every key of the add box is pressed long before the row before it has been saved and listed.
+test.describe("typing ahead of a slow save", () => {
+  test.use({ serviceWorkers: "block" });
+  test("Enter, Tab, Shift+Tab and Esc pressed early all count, in order", async ({ page }) => {
+    const id = uid();
+    await openRoadmap(page);
+    await page.route(/\/api\/tasks(\?|$)/, async (route) => {
+      await new Promise((r) => setTimeout(r, 700));
+      await route.continue();
+    });
+    await page.getByRole("button", { name: "Initiative", exact: true }).click();
+    const box = () => page.getByLabel(/^New /);
+    await box().fill(`I-${id}`);
+    await box().press("Enter");
+    await box().fill(`E-${id}`);
+    await box().press("Tab");
+    await box().press("Enter");
+    await box().fill(`S-${id}`);
+    await box().press("Tab");
+    await box().press("Enter");
+    await box().fill(`E2-${id}`);
+    await box().press("Shift+Tab");
+    await box().press("Enter");
+    await box().press("Escape");
+    await expect(box()).toHaveCount(0, { timeout: 20_000 });
+    const names = [`I-${id}`, `E-${id}`, `S-${id}`, `E2-${id}`];
+    await expect.poll(async () => (await Promise.all(names.map((n) => byTitle(page, n)))).filter(Boolean).length).toBe(4);
+    const [i, e, s, e2] = await Promise.all(names.map((n) => byTitle(page, n)));
+    expect([e!.kind, e!.parent_id]).toEqual(["epic", i!.id]);
+    expect([s!.kind, s!.parent_id]).toEqual(["story", e!.id]);
+    expect([e2!.kind, e2!.parent_id]).toEqual(["epic", i!.id]);
+  });
+});
+
 test("Tab and Shift+Tab on a row indent and outdent it, fixing the level", async ({ page }) => {
   const id = uid();
   const ini = await make(page, `I-${id}`, "initiative");

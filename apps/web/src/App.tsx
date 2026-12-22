@@ -26,6 +26,9 @@ import { RecoveryNotice } from "./components/RecoveryNotice";
 import { UnlockDialog } from "./components/Lock";
 import { BoardAt } from "./components/boardAt";
 import { PeopleView } from "./views/PeopleView";
+import { VaultView } from "./views/VaultView";
+import { VaultClip } from "./components/vault/VaultClip";
+import { runVault } from "./lib/vault";
 import { useGadgetPrefs } from "./lib/gadgets";
 import { ReminderRunner } from "./components/Reminders";
 import { ReviewsView } from "./views/ReviewsView";
@@ -37,6 +40,9 @@ import { WeekView } from "./views/WeekView";
 import { LogCallDialog, type CallDraft } from "./components/meetings";
 import { ScheduleMeetingDialog } from "./components/ScheduleMeeting";
 import { toggleFocusMode, useFocusMode } from "./lib/weekPrefs";
+import { LeftoverDraftBar } from "./components/LeftoverDraftBar";
+import { adoptServerLayouts, cancelEdit, draftChanged, getLayoutStore, isEditing, useEditing } from "./lib/layoutStore";
+import { LayoutEditBar, LeaveEditDialog } from "./components/LayoutEditBar";
 import { loadAppearance, setAppearance, useAppearance } from "./lib/theme";
 import { panelHeld, useEdgeReveal } from "./lib/edgeReveal";
 import { toggleSidebarPinned, useSidebarPinned } from "./lib/sidebarState";
@@ -68,6 +74,26 @@ function routeFromHash(): { view: ViewId; arg?: string } {
   return { view: found ? found.id : "today", arg };
 }
 
+/** The edit bar, told whether the grid is down to one column (a narrow window) so it can say why widgets cannot be moved. */
+function LayoutEditBarHost() {
+  const [narrow, setNarrow] = useState(false);
+  const [fewer, setFewer] = useState(false);
+  useEffect(() => {
+    const main = document.getElementById("main");
+    if (!main) return;
+    const read = () => {
+      const g = document.querySelector<HTMLElement>(".lw-grid");
+      setNarrow(g?.dataset.cols !== "12");
+      setFewer(!!g && g.dataset.cols !== g.dataset.realCols);
+    };
+    read();
+    const ro = new ResizeObserver(read);
+    ro.observe(main);
+    return () => ro.disconnect();
+  }, []);
+  return <LayoutEditBar narrow={narrow} fewer={fewer} />;
+}
+
 export function App() {
   const [{ view, arg }, setRoute] = useState(routeFromHash);
   const [taskId, setTaskId] = useState<string | null>(null);
@@ -81,13 +107,22 @@ export function App() {
   useZoomShortcuts(); // Ctrl/Cmd+Alt+= / - / 0
   const [appearance] = useAppearance();
   const pinned = useSidebarPinned();
-  // "Show on hover": the sidebar is an overlay unless it is pinned; a pinned sidebar is docked like "Always shown"
-  const sidebarMode = appearance.sidebar === "hover" && pinned ? "always" : appearance.sidebar;
+  const editingLayout = useEditing();
+  const [leaveTo, setLeaveTo] = useState<string | null>(null);
+  // "Show on hover": the sidebar is an overlay unless it is pinned; a pinned sidebar is docked like "Always shown". Edit layout shows both in full.
+  const sidebarMode = editingLayout || (appearance.sidebar === "hover" && pinned) ? "always" : appearance.sidebar;
   const sb = useEdgeReveal(sidebarMode === "hover", () => panelHeld(".sidebar"));
-  const dock = useEdgeReveal(appearance.dock === "hover", () => panelHeld(".rail"));
+  const dockMode = editingLayout ? "shown" : appearance.dock;
+  const dock = useEdgeReveal(dockMode === "hover", () => panelHeld(".rail"));
   const shellRef = useRef<HTMLDivElement>(null);
   const { data: settings, isPending: settingsPending } = useSettings();
   if (settings) setWorkspaceTimeZone(settings.timezone);
+  const serverLayouts = settings?.layouts;
+  useEffect(() => {
+    // the stored layouts arrived (or changed after a restore): a reason to compare them with what this window has
+    if (settings) adoptServerLayouts(serverLayouts ?? {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settings === undefined, JSON.stringify(serverLayouts ?? null)]);
   // no remembered zone and the settings are not here yet: "today" would be the browser's day, so wait for them
   const zoneKnown = !!settings || !settingsPending || cachedTimeZone() !== undefined;
   const confirmedZone = settings?.timezone_confirmed;
@@ -132,8 +167,23 @@ export function App() {
   );
 
   useEffect(() => {
-    const onHash = () => setRoute(routeFromHash());
+    const onHash = () => {
+      const next = routeFromHash();
+      // Edit layout lives on Today: going anywhere else asks what to do with the changes first
+      if (isEditing() && next.view !== "today") {
+        const target = window.location.hash;
+        window.history.replaceState(null, "", "#/today");
+        if (draftChanged(getLayoutStore().draft)) setLeaveTo(target);
+        else {
+          cancelEdit();
+          window.location.hash = target;
+        }
+        return;
+      }
+      setRoute(next);
+    };
     window.addEventListener("hashchange", onHash);
+    if (isEditing() && routeFromHash().view !== "today") window.location.hash = "#/today"; // a reload in edit mode comes back to the page being edited
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
 
@@ -215,6 +265,8 @@ export function App() {
     return () => window.removeEventListener("keydown", onEsc, true);
   }, []);
 
+  useEffect(() => runVault(), []);
+
   const gadgets = useGadgetPrefs();
   const current = ALL_NAV.find((n) => n.id === view)!;
   let page: JSX.Element;
@@ -237,13 +289,14 @@ export function App() {
   else if (view === "workflows") page = <WorkflowsView runId={arg} />;
   else if (view === "boards") page = <BoardAt arg={arg} />;
   else if (view === "people") page = <PeopleView personId={arg} />;
+  else if (view === "vault") page = <VaultView />;
   else if (view === "backlog") page = <BacklogView />;
   else if (view === "projects") page = <ProjectsView />;
   else if (view === "notes") page = <NotesView noteId={arg} />;
   else if (view === "scratch") page = <ScratchView />;
   else page = <SettingsView section={arg} />;
 
-  const slimRail = gadgets.isCollapsed(view);
+  const slimRail = !editingLayout && gadgets.isCollapsed(view);
   const focusMode = useFocusMode();
 
   // the dock's scrollbar-free edge: the hot zone on the right must not cover the page's own scrollbar
@@ -261,14 +314,14 @@ export function App() {
       ro.disconnect();
       window.clearTimeout(t);
     };
-  }, [view, appearance.dock]);
+  }, [view, dockMode]);
 
   // The edges are found from the pointer position, not from covering elements, so clicks, drags, the wheel and the page's own
   // scrollbar are never blocked. A mouse at the left edge (4 px) or on the panel keeps the sidebar open; the right edge is the last
   // pixels of the window (the page's scrollbar sits just inside them).
   const track = (clientX: number, el: Element | null, immediate = false) => {
     if (sidebarMode === "hover") (clientX <= 4 || el?.closest(".sidebar") ? sb.enter(immediate) : sb.leave());
-    if (appearance.dock === "hover") {
+    if (dockMode === "hover") {
       const sbw = parseFloat(shellRef.current?.style.getPropertyValue("--main-sb") || "0") || 0;
       const edge = sbw > 0 ? 2 : 4;
       (clientX >= window.innerWidth - edge || el?.closest(".rail") ? dock.enter() : dock.leave());
@@ -289,12 +342,12 @@ export function App() {
   const onShellFocus = (e: React.FocusEvent) => {
     const el = e.target instanceof Element ? e.target : null;
     if (sidebarMode === "hover" && el?.closest(".sidebar")) sb.show();
-    if (appearance.dock === "hover" && el?.closest(".rail")) dock.show();
+    if (dockMode === "hover" && el?.closest(".rail")) dock.show();
   };
   const onShellBlur = (e: React.FocusEvent) => {
     const to = e.relatedTarget instanceof Element ? e.relatedTarget : null;
     if (sidebarMode === "hover" && e.target instanceof Element && e.target.closest(".sidebar") && !to?.closest(".sidebar")) sb.leave();
-    if (appearance.dock === "hover" && e.target instanceof Element && e.target.closest(".rail") && !to?.closest(".rail")) dock.leave();
+    if (dockMode === "hover" && e.target instanceof Element && e.target.closest(".rail") && !to?.closest(".rail")) dock.leave();
   };
 
   return (
@@ -313,7 +366,7 @@ export function App() {
         data-focus={view === "week" && focusMode ? "true" : undefined}
         data-sidebar={sidebarMode}
         data-sbw={appearance.sidebarWidth}
-        data-dock={appearance.dock}
+        data-dock={dockMode}
         data-sb-open={sb.open ? "true" : undefined}
         data-dock-open={dock.open ? "true" : undefined}
         onPointerMove={onShellMove}
@@ -329,7 +382,7 @@ export function App() {
         onBlur={onShellBlur}
       >
         {sidebarMode === "hover" && <div className="edge-hot edge-hot-left" aria-hidden />}
-        {appearance.dock === "hover" && <div className="edge-hot edge-hot-right" aria-hidden />}
+        {dockMode === "hover" && <div className="edge-hot edge-hot-right" aria-hidden />}
         {sidebarMode === "hover" && (
           <button type="button" className="sb-toggle" aria-label="Show navigation" aria-expanded={sb.open} onClick={sb.toggle}>
             <PanelLeft />
@@ -337,6 +390,8 @@ export function App() {
         )}
         <Sidebar view={view} mode={sidebarMode} hoverMode={appearance.sidebar === "hover"} pinned={pinned} onTogglePin={toggleSidebarPinned} counts={appearance.navCounts} />
         <main className="main" id="main" tabIndex={-1}>
+          {editingLayout && <LayoutEditBarHost />}
+          {view === "today" && !editingLayout && <LeftoverDraftBar />}
           <AnimatePresence mode="wait" initial={false}>
             <motion.div key={view} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.14 }} style={{ height: "100%" }}>
               <ErrorBoundary inline resetKey={`${view}/${arg ?? ""}`}>
@@ -350,6 +405,7 @@ export function App() {
         <ScheduledWorkflowRunner />
         <UnlockDialog />
         <RecoveryNotice />
+        <VaultClip />
       </div>
       <SeasonDecor />
       {view !== "scratch" && <ScratchPanel />}
@@ -377,6 +433,7 @@ export function App() {
         </button>
       </nav>
 
+      <LeaveEditDialog open={leaveTo !== null} onClose={() => setLeaveTo(null)} onDone={() => { const t = leaveTo; setLeaveTo(null); if (t) window.location.hash = t; }} />
       <MoreMenu open={moreOpen} view={view} onClose={() => setMoreOpen(false)} onNavigate={navigate} />
       <QuickCapture open={capture.open} initial={capture.initial} onClose={() => setCapture({ open: false })} />
       <CommandMenu open={paletteOpen} onClose={() => setPaletteOpen(false)} />

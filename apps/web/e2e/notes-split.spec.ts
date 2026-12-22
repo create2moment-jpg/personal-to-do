@@ -20,7 +20,7 @@ test("notes: open two notes side by side, edit, swap, pick, link, close, restore
   await page.getByPlaceholder("Filter notes").fill(s);
 
   // Ctrl+click in the list opens it beside; a plain click would replace the main note
-  await list.locator(".note-item", { hasText: `Bravo ${s}` }).click({ modifiers: ["Control"] });
+  await list.locator(".note-item", { has: page.locator(".n-title", { hasText: `Bravo ${s}` }) }).click({ modifiers: ["Control"] });
   await expect(titles).toHaveCount(2);
   await expect(titles.nth(0)).toHaveValue(`Alpha ${s}`);
   await expect(titles.nth(1)).toHaveValue(`Bravo ${s}`);
@@ -78,7 +78,7 @@ test("notes: open two notes side by side, edit, swap, pick, link, close, restore
 
   // the beside note is remembered across a reload
   await page.getByPlaceholder("Filter notes").fill(s);
-  await list.locator(".note-item", { hasText: `Alpha ${s}` }).click({ modifiers: ["Shift"] });
+  await list.locator(".note-item", { has: page.locator(".n-title", { hasText: `Alpha ${s}` }) }).click({ modifiers: ["Shift"] });
   await expect(titles).toHaveCount(2);
   await page.reload();
   await expect(titles).toHaveCount(2);

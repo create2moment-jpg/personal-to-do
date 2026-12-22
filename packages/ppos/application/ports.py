@@ -19,7 +19,15 @@ from ppos.domain.goals import Goal
 from ppos.domain.habits import Habit
 from ppos.domain.locks import LockKeys
 from ppos.domain.meetings import Meeting, MeetingSeries, Person, Topic
-from ppos.domain.notes import EntityType, Link, Note, NoteKind, NoteVersion
+from ppos.domain.note_homes import (
+    HomeCounts,
+    NoteArea,
+    NoteHome,
+    NoteSort,
+    NoteView,
+    Placement,
+)
+from ppos.domain.notes import EntityType, Link, Note, NoteKind, NoteSummary, NoteVersion
 from ppos.domain.planning import ScopeEvent, Sprint, WeeklyPlan
 from ppos.domain.projects import Project
 from ppos.domain.reviews import Review
@@ -69,6 +77,16 @@ class NoteQuery:
     title_contains: str | None = (
         None  # case-insensitive, on the title only (locked text is never read)
     )
+    home: NoteHome | None = None
+    area_id: str | None = None  # with its sub-folders
+    hide_archived: bool = False
+    tags: tuple[str, ...] = ()  # all of them (a tag also matches its children)
+    person_name: str | None = None  # links to the person, or names them
+    text: str | None = None  # in the title or the text (a locked note: only its title)
+    time_field: str = "updated"  # updated | created | opened
+    time_from: datetime | None = None
+    time_before: datetime | None = None
+    sort: NoteSort = NoteSort.UPDATED  # starred notes always come first
     limit: int = 100
     offset: int = 0
 
@@ -101,6 +119,7 @@ class SearchHit:
     title: str
     snippet: str
     score: float
+    home: str | None = None  # where a note lives, in words ("Areas › Career")
 
 
 class TaskRepository(Protocol):
@@ -150,6 +169,7 @@ class NoteRepository(Protocol):
     def delete(self, note_id: str) -> None: ...
     def find(self, query: NoteQuery) -> list[Note]: ...
     def count(self, query: NoteQuery) -> int: ...  # every match, ignoring limit/offset
+    def page(self, query: NoteQuery) -> list[NoteSummary]: ...  # without the texts
     def add_version(self, version: NoteVersion) -> None: ...
     def versions(self, note_id: str) -> list[NoteVersion]: ...
     def get_version(self, note_id: str, version: int) -> NoteVersion | None: ...
@@ -184,6 +204,30 @@ class NoteRepository(Protocol):
     def purge_ids(self, ids: list[str]) -> int: ...
     def untrash(self, note_id: str) -> bool: ...
     def purge_trash(self, note_id: str) -> int: ...
+
+
+class NoteHomeRepository(Protocol):
+    """Homes of notes, areas, home names and saved views (B-073, B-074)."""
+
+    def areas(self) -> list[NoteArea]: ...
+    def save_area(self, area: NoteArea) -> None: ...  # insert or update
+    def delete_area(self, area_id: str) -> None: ...  # with its sub-folders
+    def names(self) -> dict[str, str]: ...
+    def set_name(self, home: str, name: str | None) -> None: ...
+    def counts(self) -> HomeCounts: ...
+    def placements(self, note_ids: list[str]) -> dict[str, Placement]: ...
+    def place(self, note_id: str, where: Placement) -> None: ...  # no new version or revision
+    def notes_in(
+        self, *, project_id: str | None = None, area_ids: list[str] | None = None
+    ) -> dict[str, Placement]: ...
+    def notes_at(
+        self, home: NoteHome, project_id: str | None, area_ids: list[str]
+    ) -> dict[str, Placement]: ...  # only those that live there now
+    def project_used(self, project_id: str) -> bool: ...  # by a task, note or goal
+    def mark_opened(self, note_id: str, at: datetime) -> bool: ...
+    def views(self) -> list[NoteView]: ...
+    def save_view(self, view: NoteView) -> None: ...  # insert or update
+    def delete_view(self, view_id: str) -> bool: ...
 
 
 class DailyPlanRepository(Protocol):
@@ -508,6 +552,8 @@ class VaultCipher(Protocol):
 
 
 class VaultFileStore(Protocol):
+    @property
+    def path(self) -> str: ...
     def read(self) -> VaultFile | None: ...
     def exclusive(self) -> AbstractContextManager[None]: ...
     def write(self, blob: bytes, expected: str | None) -> str: ...
@@ -562,6 +608,8 @@ class UnitOfWork(Protocol):
     def projects(self) -> ProjectRepository: ...
     @property
     def notes(self) -> NoteRepository: ...
+    @property
+    def note_homes(self) -> NoteHomeRepository: ...
     @property
     def days(self) -> DailyPlanRepository: ...
     @property

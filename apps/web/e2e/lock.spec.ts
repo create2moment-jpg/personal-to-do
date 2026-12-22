@@ -65,7 +65,9 @@ test("lock: a board opens only with the password", async ({ page, request }) => 
   if (await page.getByRole("dialog").isVisible()) await answerLockDialog(page);
   await expect(page.getByText("Board locked")).toBeVisible();
 
+  const lockedNow = page.waitForResponse((r) => r.url().endsWith("/api/lock/lock") && r.ok());
   await page.locator(".lock-indicator").click();
+  await lockedNow; // a reload would cut the request off
   await page.reload();
   await expect(page.getByRole("region", { name: "Locked board" })).toBeVisible();
   await page.getByRole("region", { name: "Locked board" }).getByRole("button", { name: "Unlock" }).click();

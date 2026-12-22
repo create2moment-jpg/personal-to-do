@@ -120,9 +120,9 @@ def test_crlf_and_bom_are_kept_on_import_and_export(container: Container) -> Non
     assert bodies["Win"].count("\r\n") == 4 and "\n" not in bodies["Win"].replace("\r\n", "")
     assert bodies["Bom"].startswith("﻿# With BOM")
     z = zipfile.ZipFile(io.BytesIO(v.export_zip()))
-    win = z.read("Notes/Win.md")
+    win = z.read("Inbox/Win.md")
     assert b"\r\n" in win and b"\n" not in win.replace(b"\r\n", b"")
-    assert z.read("Notes/Bom.md").startswith(b"\xef\xbb\xbf")
+    assert z.read("Inbox/Bom.md").startswith(b"\xef\xbb\xbf")
     # putting the untouched export back in changes nothing and reports nothing as updated
     again = v.import_files("e.zip", v.export_zip())
     assert again.updated == [] and again.created == []
