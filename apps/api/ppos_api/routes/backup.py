@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote
 
 from fastapi import APIRouter, Header, Request
 from fastapi.responses import FileResponse
@@ -222,7 +223,7 @@ def put_back(name: str, body: PutBackIn, ws: WorkspaceDep) -> dict[str, Any]:
     if not body.confirm:
         raise ValidationError("confirm that this replaces all current data")
     maintenance = ws.maintenance
-    with maintenance.exclusive():
+    with maintenance.exclusive(), ws.container.assistant.index_held():
         try:
             result = put_back_previous_copy(ws.settings, name)
         except BackupError as exc:
@@ -231,6 +232,62 @@ def put_back(name: str, body: PutBackIn, ws: WorkspaceDep) -> dict[str, Any]:
             raise  # a real reason (the folder could not be swapped, a full disk): say it as it is
         _reload(ws)
     return {**result, **_out(ws), "restore_epoch": maintenance.epoch}
+
+
+# ------------------------------------------------------- encrypted copies in a second place (B-084)
+class CopySetUpIn(BaseModel):
+    folder: str = Field(max_length=4000)
+    passphrase: str = Field(max_length=500)
+
+
+class CopyChangeIn(BaseModel):
+    enabled: bool
+    folder: str = Field(max_length=4000)
+    keep: int | None = None  # None: keep every copy
+    remind_days: int
+    confirm_delete: bool = False  # you agreed that the oldest copies beyond ``keep`` go
+
+
+class CopyCheckIn(BaseModel):
+    passphrase: str = Field(max_length=500)
+
+
+@router.get("/copy")
+def copy_status(ws: WorkspaceDep) -> dict[str, Any]:
+    ws.copier.tick()
+    return ws.copier.status()
+
+
+@router.post("/copy", status_code=201)
+def set_up_copy(body: CopySetUpIn, ws: WorkspaceDep) -> dict[str, Any]:
+    """Switch the copies on (or start again with another passphrase) and make the first one."""
+    ws.copier.set_up(body.folder, body.passphrase)
+    ws.copier.start()
+    return ws.copier.status()
+
+
+@router.put("/copy")
+def change_copy(body: CopyChangeIn, ws: WorkspaceDep) -> dict[str, Any]:
+    ws.copier.change(
+        enabled=body.enabled,
+        folder=body.folder,
+        keep=body.keep,
+        remind_days=body.remind_days,
+        confirm_delete=body.confirm_delete,
+    )
+    ws.copier.tick()
+    return ws.copier.status()
+
+
+@router.post("/copy/run", status_code=202)
+def run_copy(ws: WorkspaceDep) -> dict[str, Any]:
+    ws.copier.start()
+    return ws.copier.status()
+
+
+@router.post("/copy/check")
+def check_copy_passphrase(body: CopyCheckIn, ws: WorkspaceDep) -> dict[str, bool]:
+    return {"opens": ws.copier.passphrase_opens(body.passphrase)}
 
 
 @router.delete("/notice")
@@ -250,7 +307,8 @@ def download(name: str, ws: WorkspaceDep) -> FileResponse:
 
 def _restore(ws: Workspace, archive: Path, passphrase: str | None) -> dict[str, Any]:
     maintenance = ws.maintenance
-    with maintenance.exclusive():  # no writes from the safety backup until the swap is done
+    # no writes from the safety backup until the swap is done, the search index included
+    with maintenance.exclusive(), ws.container.assistant.index_held():
         result = _swap(ws, archive, passphrase)
     return {**result, **_out(ws), "restore_epoch": maintenance.epoch}
 
@@ -284,6 +342,10 @@ def restore(body: RestoreIn, ws: WorkspaceDep) -> dict[str, Any]:
 
 
 MAX_UPLOAD_BYTES = 2 * 1024**3
+_TOO_LARGE = (
+    "that file is too large to restore in the browser (2 GB at most): close the app and run "
+    "`ppos restore <file> --force` in a terminal"
+)
 
 
 @router.post("/restore-upload")
@@ -291,13 +353,18 @@ async def restore_upload(
     request: Request,
     ws: WorkspaceDep,
     x_backup_passphrase: str | None = Header(default=None, max_length=500),
+    # percent-encoded UTF-8: a header cannot carry most letters outside English as they are
+    x_backup_passphrase_encoded: str | None = Header(default=None, max_length=6000),
     x_confirm_restore: str | None = Header(default=None),
 ) -> dict[str, Any]:
     """Same as ``/restore`` for a backup file you pick from your computer (raw request body)."""
     if x_confirm_restore != "yes":
         raise ValidationError("confirm that this replaces all current data")
     if int(request.headers.get("content-length") or 0) > MAX_UPLOAD_BYTES:
-        raise ValidationError("that file is too large to be a backup")
+        raise ValidationError(_TOO_LARGE)
+    passphrase = x_backup_passphrase
+    if x_backup_passphrase_encoded:
+        passphrase = unquote(x_backup_passphrase_encoded)
     with staging(ws.settings, "upload") as tmp:  # beside the data folder, not the shared temp dir
         path = tmp / "upload.bin"
         size = 0
@@ -305,6 +372,6 @@ async def restore_upload(
             async for chunk in request.stream():
                 size += len(chunk)
                 if size > MAX_UPLOAD_BYTES:
-                    raise ValidationError("that file is too large to be a backup")
+                    raise ValidationError(_TOO_LARGE)
                 fh.write(chunk)
-        return _restore(ws, path, x_backup_passphrase)
+        return _restore(ws, path, passphrase)

@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import logging
 import mimetypes
+import sqlite3
 import time
 from collections.abc import Awaitable, Callable
+from contextlib import closing
 
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
@@ -38,8 +40,10 @@ from ppos_api.routes import (
     ai,
     assistant,
     backup,
+    board_outcomes,
     boards,
     book,
+    brainstorm,
     career,
     checklists,
     documents,
@@ -205,11 +209,14 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
                 restore_epoch=maintenance.epoch,
                 restoring=True,
             )
-        conn = connect(settings.db_path)
+        ws.copier.tick()  # an open page asks every few seconds: a due second copy starts here
         try:
-            version = current_version(conn)
-        finally:
-            conn.close()
+            with closing(connect(settings.db_path)) as conn:
+                version = current_version(conn)
+        except sqlite3.OperationalError:
+            raise
+        except sqlite3.DatabaseError:
+            version = 0  # unreadable: the page still has to say so (``backup_problem``)
         return HealthOut(
             status="ok",
             version=__version__,
@@ -224,11 +231,14 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             restore_epoch=maintenance.epoch,
             restore_notice=(restore_notice(settings) or {}).get("message"),
             backup_problem=(ws.auto_backup.problem or {}).get("message"),
+            copy_reminder=ws.copier.status()["reminder"],
         )
 
     app.include_router(tasks.router)
     app.include_router(timebox.router)
     app.include_router(workflows.router)
+    app.include_router(board_outcomes.router)
+    app.include_router(brainstorm.router)
     app.include_router(boards.router)
     app.include_router(people.router)
     app.include_router(checklists.router)

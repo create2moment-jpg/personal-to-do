@@ -17,15 +17,17 @@ import logging
 import os
 import re
 import shutil
+import socket
 import sqlite3
 import tarfile
 import tempfile
+import threading
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager, suppress
+from contextlib import closing, contextmanager, suppress
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath
-from typing import Any
+from typing import Any, Literal
 
 from ppos import __version__
 from ppos.infrastructure.backup_crypto import (
@@ -49,7 +51,12 @@ OWN_TOP_LEVEL = frozenset({*DATA_SUBDIRS, "README.txt", "note-files", "DEMO"})
 # Credentials of THIS install. A backup never carries them, and a restore keeps the live ones:
 # otherwise restoring (or losing) a backup would bring revoked browsers back and put the API
 # token on a disk copy.
+# The set-up of the copies in a second place (B-084) is this computer's too: a folder on it and the
+# keys to write there. Restoring an older state must not switch it off or point it elsewhere.
+COPY_FILES = ("config/backup-copy.json", "config/backup-copy-state.json")
 LIVE_SECRETS = (
+    *COPY_FILES,
+    *(f"{name}.tmp" for name in COPY_FILES),  # left by a crash in the middle of saving them
     "config/api_token",
     "config/devices.json",
     "config/install_id",  # names the device cookie: it goes with the device list
@@ -67,12 +74,31 @@ class BackupError(PposError):
     pass
 
 
+class DamagedDatabaseError(BackupError):
+    """The live database is damaged, empty or gone: a backup of it would only look like one."""
+
+
+class DatabaseNotOpenError(BackupError):
+    """The live database cannot be opened now (permissions, busy, full disk)."""
+
+
+class LostDatabaseError(BackupError):
+    """There were data here, and the database is gone. Never start with an empty one instead."""
+
+
+# What a backup does with a damaged database. "refuse": backups the app makes by itself, because
+# older ones are deleted after them. "keep": the safety backup before a restore, which is how a
+# damaged database is repaired, so it takes the file as it is. "unchecked": all others.
+Damaged = Literal["refuse", "keep", "unchecked"]
+
+
 @dataclass(frozen=True)
 class BackupInfo:
     path: Path
     files: int
     schema_version: int
     created_at: str
+    raw_database: bool = False  # it could not be read, so the bare file was taken as it was
 
 
 def _sha256(path: Path) -> str:
@@ -118,6 +144,27 @@ def swaps_contents(settings: Settings) -> bool:
     return os.path.ismount(root) or not _parent_writable(root.parent)
 
 
+def _process_tag(pid: int) -> str:
+    """Names one process: its number and when it started, as numbers are used again."""
+    started = "0"
+    with suppress(OSError, IndexError):  # Linux only; elsewhere the number has to do
+        text = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="replace")
+        started = text.rpartition(")")[2].split()[19]
+    return f"{pid}-{started}"
+
+
+_SCRATCH_OWNER = re.compile(r"-(\d+)-(\d+)-[^-]+$")
+
+
+def _in_use(scratch: Path) -> bool:
+    """Is this the scratch folder of ANOTHER process that is still at work?"""
+    owner = _SCRATCH_OWNER.search(scratch.name)
+    if os.name != "posix" or owner is None:
+        return False
+    pid = int(owner[1])
+    return _alive(pid) and _process_tag(pid) == f"{owner[1]}-{owner[2]}"
+
+
 def explain_os_error(exc: OSError, what: str = "the backup") -> str:
     """A readable sentence for the errors people actually meet (a full disk, no permission)."""
     code = exc.errno
@@ -149,17 +196,18 @@ def stage_dir(settings: Settings, kind: str) -> Path:
     not cleaned after a crash); ``recover_interrupted_restore`` removes what a crash left.
     """
     root = settings.local_data_dir
+    kind_by = f"{kind}-{_process_tag(os.getpid())}-"  # who is at work: see ``_in_use``
     try:
         configured = os.environ.get(STAGING_ENV)
         if configured and kind != "restore-new":
             base = Path(configured)
             base.mkdir(parents=True, exist_ok=True)
-            return Path(tempfile.mkdtemp(prefix=f"{_tmp_prefix(settings)}{kind}-", dir=base))
+            return Path(tempfile.mkdtemp(prefix=f"{_tmp_prefix(settings)}{kind_by}", dir=base))
         if swaps_contents(settings):
-            return Path(tempfile.mkdtemp(prefix=f"{STAGING_PREFIX}{kind}-", dir=root))
+            return Path(tempfile.mkdtemp(prefix=f"{STAGING_PREFIX}{kind_by}", dir=root))
         parent = root.parent
         parent.mkdir(parents=True, exist_ok=True)
-        return Path(tempfile.mkdtemp(prefix=f"{_tmp_prefix(settings)}{kind}-", dir=parent))
+        return Path(tempfile.mkdtemp(prefix=f"{_tmp_prefix(settings)}{kind_by}", dir=parent))
     except OSError as exc:
         raise BackupError(explain_os_error(exc, "temporary files for the backup")) from exc
 
@@ -182,8 +230,9 @@ def create_backup(
     label: str = "manual",
     dest_dir: Path | None = None,
     passphrase: str | None = None,
+    damaged: Damaged = "unchecked",
 ) -> BackupInfo:
-    return _create_backup_file(settings, label, dest_dir, passphrase)
+    return _create_backup_file(settings, label, dest_dir, passphrase, damaged)
 
 
 def _create_backup_file(
@@ -191,20 +240,22 @@ def _create_backup_file(
     label: str = "manual",
     dest_dir: Path | None = None,
     passphrase: str | None = None,
+    damaged: Damaged = "unchecked",
 ) -> BackupInfo:
-    """Write a verified archive; with a passphrase it is encrypted (AES-256-GCM, scrypt).
+    """Write a verified archive; with a passphrase it is encrypted (AES-256-GCM, Argon2id).
 
     The archive is written to a ``.partial`` file (0600) and renamed only when complete, so a
     crash never leaves something that looks like a backup but is cut short.
     """
     try:
         if passphrase is None:
-            return _create_backup(settings, label, dest_dir)
-        plain = _create_backup(settings, label, dest_dir, keep_partial=True)
+            return _create_backup(settings, label, dest_dir, damaged=damaged)
+        plain = _create_backup(settings, label, dest_dir, keep_partial=True, damaged=damaged)
         final = plain.path.with_name(plain.path.name[: -len(PARTIAL)] + ".enc")
         partial = final.with_name(final.name + PARTIAL)
         try:
-            encrypt_file(plain.path, partial, passphrase)
+            with staging(settings, "encrypt"):  # says that this process is at work
+                encrypt_file(plain.path, partial, passphrase)
             _sync(partial)
             partial.replace(final)
         finally:
@@ -288,11 +339,81 @@ def _data_files(root: Path) -> list[Path]:
     return found
 
 
+def _snapshot(db: Path, snap: Path, damaged: Damaged) -> tuple[int, bool]:
+    """Copy the live database to ``snap``; returns its schema version and whether only the bare
+    file could be taken. The check runs on the copy, so nothing waits for it to use the data."""
+    if not db.exists():  # opening it would make an empty one
+        raise DamagedDatabaseError(_DAMAGED_DATABASE)
+    try:
+        with closing(connect(db)) as src, closing(sqlite3.connect(snap)) as dst:
+            src.backup(dst)
+            version = current_version(dst)
+            if damaged == "refuse" and (
+                version < 1 or dst.execute("PRAGMA integrity_check(1)").fetchone()[0] != "ok"
+            ):
+                raise DamagedDatabaseError(_DAMAGED_DATABASE)
+            return version, False
+    except sqlite3.OperationalError as exc:  # says nothing about what is in the database
+        raise DatabaseNotOpenError(
+            f"Personal OS could not read the database {db} ({exc}). Check the permissions of this "
+            "file and its folder, and that it is a file, then try again."
+        ) from exc
+    except sqlite3.DatabaseError as exc:
+        if damaged != "keep":
+            raise DamagedDatabaseError(_DAMAGED_DATABASE) from exc
+        shutil.copyfile(db, snap)
+        return 0, True
+
+
+_DAMAGED_DATABASE = (
+    "The database on this computer is damaged, so no backup was made. Older backups were kept."
+)
+
+
+def lost_database(settings: Settings) -> str | None:
+    """What to say when the database is gone although there was one: its file is missing, empty or
+    has no tables, but there are backups, or copies in a second place were set up. A new, empty
+    database would look normal, and its daily backups would push out the good ones."""
+    if not (list_backups(settings) or (settings.local_data_dir / COPY_FILES[0]).exists()):
+        return None
+    db = settings.db_path
+    if db.exists():
+        if not db.is_file():
+            return None  # another problem, which opening it will say
+        try:
+            with closing(sqlite3.connect(db)) as conn:
+                # the table of versions alone does not count: asking a missing file for its version
+                # (a page does, every few seconds) makes a new file with just that table
+                tables = conn.execute(
+                    "SELECT count(*) FROM sqlite_master"
+                    " WHERE name NOT LIKE 'sqlite_%' AND name != 'schema_migrations'"
+                ).fetchone()[0]
+                if tables:
+                    return None
+        except sqlite3.DatabaseError:
+            return None
+    where = [settings.local_data_dir]
+    if not settings.backups_dir.resolve().is_relative_to(settings.local_data_dir.resolve()):
+        where.append(settings.backups_dir)
+    folders = " and ".join(f"“{p}”" for p in where)
+    return (
+        f"The database {db} is missing or empty, but there are backups of your data. Nothing was "
+        "changed, and no empty database was made in its place.\n"
+        "  To get your data back: ppos restore <file> --force, with the newest good backup from "
+        f"“{settings.backups_dir}” or a copy from your second place.\n"
+        f"  To start empty on purpose: rename {folders}; a new folder is made at the next start, "
+        "and your old backups stay safe under the new name.\n"
+        "  (If you start the app with --data-dir, use it here too: ppos --data-dir "
+        f'"{settings.local_data_dir}" restore <file> --force)'
+    )
+
+
 def _create_backup(
     settings: Settings,
     label: str = "manual",
     dest_dir: Path | None = None,
     keep_partial: bool = False,
+    damaged: Damaged = "unchecked",
 ) -> BackupInfo:
     """``keep_partial``: leave the finished plaintext archive under its ``.partial`` name, for
     the caller to encrypt (the returned path is that file)."""
@@ -306,17 +427,10 @@ def _create_backup(
 
     with staging(settings, "backup") as tmp:
         files: dict[str, str] = {}
-        schema_version = 0
-        if settings.db_path.exists():
+        schema_version, bare = 0, False
+        if damaged == "refuse" or settings.db_path.exists():
             snap = tmp / "ppos.sqlite3"
-            src = connect(settings.db_path)
-            dst = sqlite3.connect(snap)
-            try:
-                src.backup(dst)
-                schema_version = current_version(dst)
-            finally:
-                dst.close()
-                src.close()
+            schema_version, bare = _snapshot(settings.db_path, snap, damaged)
             files[DB_REL] = _sha256(snap)
 
         others: list[tuple[str, Path]] = []
@@ -369,7 +483,7 @@ def _create_backup(
         except BaseException:
             partial.unlink(missing_ok=True)
             raise
-    return BackupInfo(out, len(files), schema_version, manifest["created_at"])
+    return BackupInfo(out, len(files), schema_version, manifest["created_at"], bare)
 
 
 def clean_partial_backups(settings: Settings, older_than_seconds: float = 60.0) -> int:
@@ -481,14 +595,22 @@ def set_auto_settings(settings: Settings, enabled: bool, keep: int) -> dict[str,
     return auto_settings(settings)
 
 
+def _automatic(settings: Settings, now: datetime | None = None) -> list[BackupFile]:
+    """The automatic backups, newest first, without those "from the future" (made while the clock
+    was wrong): they count for nothing, and stay, until their date has come."""
+    soon = (now or datetime.now(timezone.utc)) + timedelta(minutes=5)
+    return [b for b in list_backups(settings) if b.automatic and b.created_at <= soon]
+
+
 def auto_backups_beyond(settings: Settings, keep: int) -> int:
     """How many automatic backups keeping only ``keep`` would delete."""
-    return max(0, sum(1 for b in list_backups(settings) if b.automatic) - keep)
+    return max(0, len(_automatic(settings)) - keep)
 
 
 def prune_auto_backups(settings: Settings, keep: int) -> int:
-    """Delete the oldest automatic backups beyond ``keep``; manual ones are never touched."""
-    old = [b for b in list_backups(settings) if b.automatic][keep:]
+    """Delete the oldest automatic backups beyond ``keep``; manual ones are never touched. Only
+    after the person agreed to a lower number: the daily backup takes ``_make_room``."""
+    old = _automatic(settings)[keep:]
     for b in old:
         (settings.backups_dir / b.name).unlink(missing_ok=True)
     return len(old)
@@ -533,18 +655,48 @@ def delete_backup(settings: Settings, name: str) -> None:
         raise BackupError(explain_os_error(exc, "that backup")) from exc
 
 
+def _make_room(settings: Settings, keep: int, made: BackupInfo, now: datetime) -> None:
+    """After one automatic backup: the oldest one goes if there are more than ``keep``. Only ever
+    one, so no mistake anywhere else can empty the history in one go."""
+    others = [b for b in _automatic(settings, now) if b.name != made.path.name]
+    if len(others) >= keep:
+        (settings.backups_dir / others[-1].name).unlink(missing_ok=True)
+
+
+@contextmanager
+def _only_process(path: Path) -> Iterator[bool]:
+    """False when another process (or thread) holds this lock file now."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a") as fh:
+        try:
+            import fcntl
+
+            fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)  # a killed process lets go too
+        except BlockingIOError:
+            yield False
+            return
+        except (ImportError, OSError):
+            pass  # Windows, or a file system without locks
+        yield True
+
+
 def auto_backup_if_due(settings: Settings, now: datetime | None = None) -> BackupInfo | None:
     """Daily automatic backup (unencrypted — it has no passphrase to use), then prune."""
     cfg = auto_settings(settings)
-    if not cfg["enabled"] or not settings.db_path.exists():
+    if not cfg["enabled"]:
         return None
-    now = now or datetime.now(timezone.utc)
-    last = next((b for b in list_backups(settings) if b.automatic), None)
-    if last and now - last.created_at < timedelta(hours=AUTO_EVERY_HOURS):
-        return None
-    info = create_backup(settings, label=AUTO_LABEL)
-    prune_backups(settings, cfg["keep"])
-    return info
+    if not settings.db_path.exists() and not any(b.automatic for b in list_backups(settings)):
+        return None  # a new, still empty data folder
+    with _only_process(settings.local_data_dir / "cache" / "auto-backup.lock") as mine:
+        if not mine:
+            return None  # it is being made
+        now = now or datetime.now(timezone.utc)
+        last = next(iter(_automatic(settings, now)), None)
+        if last and now - last.created_at < timedelta(hours=AUTO_EVERY_HOURS):
+            return None
+        info = create_backup(settings, label=AUTO_LABEL, damaged="refuse")  # or nothing is deleted
+        _make_room(settings, cfg["keep"], info, now)
+        return info
 
 
 _AUTO_RETRY_AFTER = timedelta(minutes=15)
@@ -558,6 +710,7 @@ class AutoBackup:
 
     def __init__(self, settings: Settings) -> None:
         self._settings = settings
+        self._gate = threading.Lock()  # one at a time: an extra one pushes out an older one
         self.problem: dict[str, str] | None = None
 
     def clear(self) -> None:
@@ -566,7 +719,16 @@ class AutoBackup:
 
     def run_if_due(self) -> dict[str, str] | None:
         """``auto_backup_if_due`` that never raises: a failure is remembered (and returned) instead,
-        and retried at most every 15 minutes so a full disk is not hammered on every page load."""
+        and retried at most every 15 minutes so a full disk is not hammered on every page load.
+        Requests that arrive while one runs do not start another."""
+        if not self._gate.acquire(blocking=False):
+            return self.problem
+        try:
+            return self._run_if_due()
+        finally:
+            self._gate.release()
+
+    def _run_if_due(self) -> dict[str, str] | None:
         now = datetime.now(timezone.utc)
         problem = self.problem
         if problem and now - datetime.fromisoformat(problem["at"]) < _AUTO_RETRY_AFTER:
@@ -773,6 +935,7 @@ def _swap_folders(
         "new": str(new_dir),
         "new_is_staging": staged,
         "aside": str(aside),
+        "pid": os.getpid(),
         "started": datetime.now(timezone.utc).isoformat(),
     }
     if inner:
@@ -826,6 +989,55 @@ def _stamp() -> str:
     return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
 
 
+def _alive(pid: Any) -> bool:
+    """Is that ANOTHER process that runs now?"""
+    try:
+        if int(pid) in (0, os.getpid()):
+            return False
+        os.kill(int(pid), 0)
+    except PermissionError:  # it runs, as another user
+        return True
+    except (OSError, ValueError, TypeError, OverflowError):
+        return False
+    return True
+
+
+def _app_is_running(settings: Settings) -> bool:
+    """Does another ``ppos serve`` use this data folder now? The number of a process that crashed
+    may belong to something else by now, so its port has to answer too."""
+    try:
+        path = settings.local_data_dir / "config" / "server.json"
+        info = json.loads(path.read_text(encoding="utf-8"))
+        host = {"0.0.0.0": "127.0.0.1", "::": "::1"}.get(info["host"], info["host"])  # noqa: S104
+        if not _alive(info["pid"]):
+            return False
+        with socket.create_connection((host, int(info["port"])), timeout=2):
+            return True
+    except (OSError, ValueError, KeyError, TypeError, OverflowError):
+        return False
+
+
+def _restore_is_running(settings: Settings) -> bool:
+    """In the middle of a swap the data folder, and ``server.json`` in it, are not in place: the
+    journal says who is at work."""
+    for path in (_outer_journal(settings), settings.local_data_dir / INNER_JOURNAL):
+        with suppress(OSError, ValueError, KeyError, TypeError):
+            if _alive(json.loads(path.read_text(encoding="utf-8"))["pid"]):
+                return True
+    return False
+
+
+def recover_at_start(settings: Settings, *, command: bool = False) -> dict[str, Any] | None:
+    """``recover_interrupted_restore``, unless the running app is at work in this data folder: its
+    copy, backup or restore is not finished, but not interrupted either. ``command``: a short
+    ``ppos`` command, which also leaves a restore alone that seems to be running."""
+    if os.name == "posix" and (
+        _app_is_running(settings) or (command and _restore_is_running(settings))
+    ):
+        return None
+    return recover_interrupted_restore(settings)
+
+
 def recover_interrupted_restore(
     settings: Settings, *, notify: bool = True
 ) -> dict[str, Any] | None:
@@ -865,14 +1077,18 @@ def recover_interrupted_restore(
         root / INNER_JOURNAL,
     ):  # a kill while a journal was written
         jp.with_name(jp.name + ".tmp").unlink(missing_ok=True)
-    prefix = _tmp_prefix(settings)
-    for leftover in root.parent.glob(f"{prefix}*") if root.parent.is_dir() else []:
-        if leftover.is_dir():
+    prefix = f"{_tmp_prefix(settings)}*"
+    left = list(root.parent.glob(prefix)) if root.parent.is_dir() else []
+    left += root.glob(f"{STAGING_PREFIX}*") if root.is_dir() else []
+    elsewhere = os.environ.get(STAGING_ENV)
+    at_work = any(_in_use(p) for p in Path(elsewhere).glob(prefix)) if elsewhere else False
+    for leftover in left:
+        if _in_use(leftover):  # another command unpacks or packs there now
+            at_work = True
+        elif leftover.is_dir():
             shutil.rmtree(leftover, ignore_errors=True)
-    for leftover in root.glob(f"{STAGING_PREFIX}*") if root.is_dir() else []:
-        if leftover.is_dir():
-            shutil.rmtree(leftover, ignore_errors=True)
-    clean_partial_backups(settings, older_than_seconds=0)
+    if not at_work:
+        clean_partial_backups(settings, older_than_seconds=0)
     if result and notify:
         _write_notice(settings, result)
     return result
@@ -1139,10 +1355,10 @@ def _drop_foreign(stage: Path) -> None:
                 item.unlink(missing_ok=True)
 
 
-def _keep_live_secrets(root: Path, stage: Path) -> None:
+def _keep_live_secrets(root: Path, stage: Path, names: tuple[str, ...] = LIVE_SECRETS) -> None:
     """The restored folder keeps THIS install's token and paired browsers, never those of the backup
     (older backups carried them): a revoked browser stays revoked, and the token does not change."""
-    for rel in LIVE_SECRETS:
+    for rel in names:
         (stage / rel).unlink(missing_ok=True)
         live = root / rel
         if live.is_file() and not live.is_symlink():
@@ -1181,7 +1397,15 @@ def restore_into_running_app(
     safety: list[BackupInfo] = []
 
     def take_safety_backup() -> None:  # after the archive proved sound, before anything changes
-        safety.append(create_backup(settings, label="before-restore"))  # the way back
+        try:
+            made = create_backup(settings, label="before-restore", damaged="keep")  # the way back
+        except DatabaseNotOpenError as exc:
+            raise BackupError(
+                f"{exc} The current data could not be backed up first, so nothing was changed. "
+                "Or close the app and restore in a terminal, which moves the current data aside: "
+                f'ppos --data-dir "{settings.local_data_dir}" restore <file> --force'
+            ) from exc
+        safety.append(made)
 
     try:
         aside = restore_backup(
@@ -1193,7 +1417,7 @@ def restore_into_running_app(
         raise BackupError("that file is not a usable Personal OS backup") from exc
     except (tarfile.TarError, EOFError, KeyError, ValueError) as exc:
         raise BackupError("that file is not a usable Personal OS backup") from exc
-    result = _after_swap(settings, manifest.get("created_at"), safety[0].path, aside)
+    result = _after_swap(settings, manifest.get("created_at"), safety[0], aside)
     left_out = foreign_in_manifest(manifest)
     if left_out:
         shown = ", ".join(left_out[:6]) + (" …" if len(left_out) > 6 else "")
@@ -1207,10 +1431,11 @@ def restore_into_running_app(
 
 
 def _after_swap(
-    settings: Settings, restored_from: Any, safety: Path, aside: Path | None
+    settings: Settings, restored_from: Any, made: BackupInfo, aside: Path | None
 ) -> dict[str, Any]:
     from ppos.infrastructure.migrations import discover, upgrade
 
+    safety = made.path
     # On record while the safety backup is checked: a kill in here is noticed at the next start
     # (the journal is already gone, so nothing else would say that the restore did not finish).
     pending = _pending_path(settings)
@@ -1228,7 +1453,8 @@ def _after_swap(
     # is proven readable it holds the same thing, so the copy goes; if that cannot be shown it
     # is kept and reported (Settings lists it with Put back / Delete, `ppos uninstall` names it).
     kept = aside
-    if aside is not None and _safety_is_good(safety, settings):
+    # A database that could not be read is kept too: the bare file lacks its newest changes.
+    if aside is not None and not made.raw_database and _safety_is_good(safety, settings):
         shutil.rmtree(aside, ignore_errors=True)
         kept = aside if aside.exists() else None
     if kept is not None:
@@ -1332,9 +1558,20 @@ def put_back_previous_copy(settings: Settings, name: str) -> dict[str, Any]:
         raise BackupError("no such previous-data folder")
     if not (match / DB_REL).is_file():
         raise BackupError("that folder holds no Personal OS database")
-    safety = create_backup(settings, label="before-put-back")
+    try:
+        with closing(sqlite3.connect(match / DB_REL)) as conn:
+            current_version(conn)
+    except sqlite3.OperationalError:
+        pass  # busy, no space: says nothing about the database
+    except sqlite3.DatabaseError as exc:
+        raise BackupError(
+            "The database in that folder is damaged, so it cannot be put back. Your data and the "
+            "folder were left as they were."
+        ) from exc
+    safety = create_backup(settings, label="before-put-back", damaged="keep")
     root = settings.local_data_dir
     (match / PREVIOUS_MARKER).unlink(missing_ok=True)  # it is about to become live data
+    _keep_live_secrets(root, match, (*COPY_FILES, "config/server.json"))
     inner = swaps_contents(settings) or match.parent == root
     aside = _free_name(_previous_path(settings, inner))
     if inner and match.parent != root:
@@ -1349,7 +1586,7 @@ def put_back_previous_copy(settings: Settings, name: str) -> dict[str, Any]:
         shutil.rmtree(match, ignore_errors=True)
     else:
         _swap_in(settings, match, aside, staged=False, kind="put_back")
-    return _after_swap(settings, None, safety.path, aside)
+    return _after_swap(settings, None, safety, aside)
 
 
 # Derived data, rebuilt from the rest: never exported (and binary vectors aren't JSON).

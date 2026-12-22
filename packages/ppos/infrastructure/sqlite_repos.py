@@ -36,6 +36,7 @@ from ppos.infrastructure.sqlite_planning import (
     SqliteTopicRepository,
     SqliteWeeklyPlanRepository,
 )
+from ppos.infrastructure.sqlite_references import SqliteReferences
 from ppos.infrastructure.sqlite_reviews import SqliteReviewRepository
 from ppos.infrastructure.sqlite_scratch import SqliteScratchRepository
 from ppos.infrastructure.sqlite_skills import SqliteSkillRepository
@@ -671,16 +672,17 @@ class SqliteNoteRepository:
 
     def trashed(
         self, limit: int = 50, offset: int = 0, ids: list[str] | None = None
-    ) -> list[tuple[str, str, str]]:
+    ) -> list[tuple[str, str, str, bool]]:
         where, args = ("", [])
         if ids is not None:
             where, args = f" WHERE id IN ({','.join('?' * len(ids))})", list(ids)
         rows = self._c.execute(
-            f"SELECT id, title, deleted_at FROM note_trash{where}"
+            "SELECT id, title, deleted_at, coalesce(json_extract(payload, '$.note.locked'), 0)"
+            f" FROM note_trash{where}"
             " ORDER BY deleted_at DESC, id LIMIT ? OFFSET ?",
             (*args, limit, offset),
         )
-        return [(r[0], r[1], r[2]) for r in rows]
+        return [(r[0], r[1], r[2], bool(r[3])) for r in rows]
 
     def trash_count(self) -> int:
         return int(self._c.execute("SELECT count(*) FROM note_trash").fetchone()[0])
@@ -966,6 +968,14 @@ class SqliteAuditLog:
              json.dumps(details or {}, default=str)),
         )  # fmt: skip
 
+    def request_print(self, request: str) -> str | None:
+        r = self._c.execute(
+            "SELECT json_extract(details, '$.print') FROM audit_log WHERE entity_type = 'board'"
+            " AND instr(details, ?) AND json_extract(details, '$.request') = ? LIMIT 1",
+            (request, request),
+        ).fetchone()
+        return str(r[0]) if r else None
+
 
 class ReadOnlyUnitOfWorkError(RuntimeError):
     """A read unit of work was asked to commit."""
@@ -982,6 +992,7 @@ class SqliteUnitOfWork:
         self.links = SqliteLinkRepository(conn)
         self.search = SqliteSearchIndex(conn)
         self.audit = SqliteAuditLog(conn)
+        self.references = SqliteReferences(conn)
         self.settings = SqliteSettingsRepository(conn)
         self.sprints = SqliteSprintRepository(conn)
         self.weeks = SqliteWeeklyPlanRepository(conn)

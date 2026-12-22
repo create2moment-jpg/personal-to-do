@@ -487,6 +487,8 @@ ppos export                     # everything as portable JSON
 
 The same is in the app under **Settings → Backup & Data** (back up now, restore a backup,
 daily automatic backups; automatic backups are on and keep the last 7).
+**Copies in a second place**, on the same page, puts one encrypted copy a day on a USB disk, a network share or in
+a synced folder (off until you pick a folder and a passphrase).
 For an encrypted backup (`--encrypt`) the passphrase is asked on the terminal; in a script or
 a service without a terminal pass `--passphrase-file <file>` (to `backup` and to `restore`) or
 set `PPOS_BACKUP_PASSPHRASE`. Backups on the same disk do not protect against a disk failure: set
@@ -543,6 +545,7 @@ Conventions for contributors are in [CONTRIBUTING.md](CONTRIBUTING.md).
 - [Decisions (ADRs)](docs/adr/)
 - [Threat model](docs/threat-model.md)
 - [Board saving: merge, outbox, deletes](docs/specs/board-sync.md)
+- [Boards: found by the Assistant, turned into work](docs/specs/board-outcomes.md)
 - [Licensing review notes](docs/licensing.md)
 - [Data, backups and upgrades](docs/data-and-backups.md)
 - [Moving from another tool (import)](docs/importing.md)

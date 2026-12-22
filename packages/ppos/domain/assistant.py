@@ -46,7 +46,8 @@ def keyword_terms(question: str) -> list[str]:
 class Source:
     """One retrieved passage, numbered for citation in an answer."""
 
-    kind: str  # note | page | chunk | task | meeting | person | goal | review | skill | evidence
+    # note | page | chunk | board | task | meeting | person | goal | review | skill | evidence
+    kind: str
     id: str
     title: str
     text: str

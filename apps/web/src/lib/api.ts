@@ -1,3 +1,4 @@
+import { sendLockSignal } from "./lockSignal";
 import { RESTORED_MESSAGE, isRestored } from "./restoreGuard";
 import type {
   Crumb,
@@ -34,6 +35,7 @@ import type {
   DocumentInfo,
   AiStatus,
   BackupStatus,
+  CopyStatus,
   RestoreResult,
   Book,
   BookNode,
@@ -280,7 +282,7 @@ export const api = {
   noteTags: () => request<{ tag: string; count: number }[]>("GET", "/api/notes/tags"),
   starNote: (id: string, starred: boolean) => request<Note>(starred ? "PUT" : "DELETE", `/api/notes/${id}/star`),
   note: (id: string) => request<Note>("GET", `/api/notes/${id}`),
-  createNote: (data: Partial<Note> & { copy_label?: string; client_key?: string }) => request<Note>("POST", "/api/notes", data),
+  createNote: (data: Partial<Note> & { copy_label?: string; client_key?: string; locked?: boolean }) => request<Note>("POST", "/api/notes", data),
   noteTitles: () => request<{ id: string; title: string; kind: string; updated_at: string }[]>("GET", "/api/notes/titles"),
   noteConnections: (id: string) => request<NoteConnections>("GET", `/api/notes/${id}/connections`),
   noteGraph: (focus?: string, depth = 1) => request<NoteGraphData>("GET", `/api/notes/graph${focus ? `?note=${encodeURIComponent(focus)}&depth=${depth}` : ""}`),
@@ -292,7 +294,7 @@ export const api = {
   /** Moves the note to the trash (kept until you empty it). `ifEmpty`: only while it is still empty and untitled. */
   deleteNote: (id: string, ifEmpty = false) => request<void>("DELETE", `/api/notes/${id}${ifEmpty ? "?if_empty=true" : ""}`),
   deletedNotes: (o: { limit?: number; ids?: string[] } = {}) =>
-    request<TrashPage<{ id: string; title: string; deleted_at: string }>>("GET", `/api/notes/trash${qs({ limit: o.limit, ids: o.ids?.join(",") })}`),
+    request<TrashPage<{ id: string; title: string; deleted_at: string; locked?: boolean }>>("GET", `/api/notes/trash${qs({ limit: o.limit, ids: o.ids?.join(",") })}`),
   restoreDeletedNote: (id: string) => request<Note>("POST", `/api/notes/trash/${id}/restore`),
   emptyNoteTrash: (until: string, expect: number) => request<EmptyResult>("DELETE", `/api/notes/trash${qs({ until, expect })}`),
   purgeDeletedNote: (id: string, deletedAt?: string) => request<void>("DELETE", `/api/notes/trash/${id}${qs({ deleted_at: deletedAt })}`),
@@ -406,10 +408,15 @@ export const api = {
   deleteBackup: (name: string) => request<BackupStatus>("DELETE", `/api/backup/file/${encodeURIComponent(name)}`),
   checkPreviousCopy: (name: string) => request<{ checked_backup: string | null }>("GET", `/api/backup/previous/${encodeURIComponent(name)}/check`),
   putBackPreviousCopy: (name: string) => request<RestoreResult>("POST", `/api/backup/previous/${encodeURIComponent(name)}/put-back`, { confirm: true }),
+  backupCopy: () => request<CopyStatus>("GET", "/api/backup/copy"),
+  setUpBackupCopy: (folder: string, passphrase: string) => request<CopyStatus>("POST", "/api/backup/copy", { folder, passphrase }),
+  changeBackupCopy: (c: { enabled: boolean; folder: string; keep: number | null; remind_days: number; confirm_delete?: boolean }) => request<CopyStatus>("PUT", "/api/backup/copy", c),
+  runBackupCopy: () => request<CopyStatus>("POST", "/api/backup/copy/run"),
+  checkCopyPassphrase: (passphrase: string) => request<{ opens: boolean }>("POST", "/api/backup/copy/check", { passphrase }),
   dismissRestoreNotice: () => request<BackupStatus>("DELETE", "/api/backup/notice"),
   restoreBackup: (name: string, passphrase?: string) => request<RestoreResult>("POST", "/api/backup/restore", { name, passphrase: passphrase || null, confirm: true }),
   restoreUpload: async (file: File, passphrase?: string) => {
-    const res = await apiFetch("/api/backup/restore-upload", { method: "POST", body: file, headers: { "X-Confirm-Restore": "yes", ...(passphrase ? { "X-Backup-Passphrase": passphrase } : {}) } });
+    const res = await apiFetch("/api/backup/restore-upload", { method: "POST", body: file, headers: { "X-Confirm-Restore": "yes", ...(passphrase ? { "X-Backup-Passphrase-Encoded": encodeURIComponent(passphrase) } : {}) } });
     if (!res.ok) throw await apiError(res);
     return (await res.json()) as RestoreResult;
   },
@@ -474,9 +481,11 @@ export const api = {
   lockNow: () => request<void>("POST", "/api/lock/lock"),
   changeLockPassword: (body: { new_password: string; current_password?: string; recovery_key?: string }) => request<LockStatus>("POST", "/api/lock/password", body),
   setLockIdle: (idle_minutes: number) => request<LockStatus>("PATCH", "/api/lock", { idle_minutes }),
-  lockNote: (id: string) => request<Note>("POST", `/api/notes/${id}/lock`),
+  lockNote: (id: string) =>
+    request<Note>("POST", `/api/notes/${id}/lock`).then((n) => (sendLockSignal({ type: "item-locked", kind: "note", id }), n)),
   removeNoteLock: (id: string) => request<Note>("DELETE", `/api/notes/${id}/lock`),
-  lockBoard: (id: string) => request<BoardMeta>("POST", `/api/boards/${id}/lock`),
+  lockBoard: (id: string) =>
+    request<BoardMeta>("POST", `/api/boards/${id}/lock`).then((b) => (sendLockSignal({ type: "item-locked", kind: "board", id }), b)),
   removeBoardLock: (id: string) => request<BoardMeta>("DELETE", `/api/boards/${id}/lock`),
   boardImage: async (id: string, file: Blob) => {
     const res = await apiFetch(`/api/boards/${id}/images`, { method: "POST", body: file });

@@ -13,8 +13,9 @@ import { toSvg } from "../lib/board";
 import { RAW_CHANGE_EVENT, type RawChangeDetail } from "../components/noteRawMarkdown";
 import { guardMarkdown } from "../lib/noteGuard";
 import { detectLayout, editorText, joinFrontMatter, type Layout, noteExtensions, splitFrontMatter, withLayout } from "../lib/noteMarkdown";
-import { adopt, type Changes, claimOutboxes, describeSaveError, followServer, hookUnload, NoteSaver, saverFor, type SaveState, setSecretNote, writeOutbox } from "../lib/noteSaver";
+import { adopt, type Changes, claimOutboxes, describeSaveError, followServer, hookUnload, NoteSaver, peekOutboxes, saverFor, type SaveState, setSecretNote, writeOutbox } from "../lib/noteSaver";
 import { planRecovery } from "../lib/noteRecover";
+import { createNoteCopy, discardSeen, firstLines, readableCopiesGone, showNote, stillKept } from "../lib/lockedCopy";
 import { copyKey, keepUntilStored, RECOVER_EVENT, retryKeeping, useKeepFailing } from "../lib/recoveryCopy";
 import { explainUnsupported, imageFiles, insertImages, unsupportedImages } from "../lib/noteImages";
 import { ImportReview } from "../components/noteImport";
@@ -338,6 +339,8 @@ interface PaneProps {
 function NoteGate({ noteId, ...pane }: { noteId: string } & PaneProps) {
   const qc = useQueryClient();
   const { data: note, isError } = useQuery({ queryKey: keys.note(noteId), queryFn: () => api.note(noteId), retry: false });
+  useEffect(() => showNote(noteId), [noteId]);
+  if (note?.locked) setSecretNote(noteId, true); // the locked panel learns it too
   if (isError && !note)
     return (
       <div className="doc" role="alert">
@@ -413,6 +416,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
         noteId,
         () =>
           new NoteSaver<Note>(noteId, {
+            stored: () => api.note(noteId),
             send: (changes, o) => api.updateNote(noteId, { ...(changes as Partial<Note>), snapshot: o.snapshot || undefined, base_rev: o.baseRev, reason: o.reason }, o.unloading),
             onSaved: (n) => afterSave(qc, n),
           }),
@@ -431,6 +435,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
   const bodyOf = (ed: Editor) => withLayout(joinFrontMatter(frontRef.current, markdownOf(ed), tailRef.current), layoutRef.current);
   // Text left in the outbox by another tab that closed or crashed, or by an earlier load of this one: put back into the
   // note when the note is still as it was typed on top of; otherwise kept as a note of its own. Never silently dropped.
+  const locking = useRef(false); // "Lock" was pressed: a copy made from now on is locked too
   const recover = () => {
     if (!note || note.sealed) return;
     const idle = !saver.hasPending && !saver.saving && saver.state === "saved";
@@ -440,18 +445,24 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
       else if (plan.kind === "queue") {
         // a locked note gets no new browser copy, so the old one is only removed once the text is saved
         if (!note.locked) r.done();
+        else saver.whenSaved(r.done); // however many tries it takes
         saver.setRev(note.rev, note.body);
         saver.queue(plan.changes);
         writeOutbox(noteId, saver.outboxEntry()); // in this tab's own entry right away, in case this tab is killed too
-        if (note.locked) void saver.flush().then((ok) => ok && r.done());
+        if (note.locked) void saver.flush();
         toast.success("Text you typed before the page closed was restored", { description: "It is being saved now." });
       } else {
         // the entry is only removed once the copy is stored; until then it is retried (and the note says so instead of "Saved")
+        let lockIt = false; // once a try asked for a locked copy, every later one does
         void keepUntilStored({
+          cancelled: () => !stillKept(r.key),
           id: `recover:${r.key}`,
           scope: noteId,
           what: "a new note",
-          create: () => api.createNote({ title: note.title, copy_label: "unsaved copy", body: plan.body, client_key: copyKey(`recover:${r.key}`, plan.body) }),
+          create: () => {
+            lockIt ||= locking.current;
+            return createNoteCopy(noteId, { title: note.title, copy_label: "unsaved copy", body: plan.body, client_key: copyKey(`recover:${r.key}`, plan.body), ...(lockIt ? { locked: true } : {}) });
+          },
         }).then((stored) => {
           if (!stored) return r.release();
           r.done();
@@ -461,7 +472,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
       }
     }
   };
-  useMemo(recover, [note?.id, saver]); // eslint-disable-line react-hooks/exhaustive-deps
+  useMemo(recover, [note?.id, note?.sealed, saver]); // eslint-disable-line react-hooks/exhaustive-deps
   const [leftSource, setLeftSource] = useState(0); // bumped when the cursor leaves a raw block's source field: a remote change that waited can be loaded now
   const recoverRef = useRef(recover);
   recoverRef.current = recover;
@@ -684,7 +695,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
       void saver.flush();
       const rescue = (unsaved: Changes, why: "conflict" | "deleted") => {
         const was = qc.getQueryData<Note>(keys.note(noteId))?.title ?? "Note";
-        return api.createNote({ title: unsaved.title ?? was, copy_label: "unsaved copy", body: unsaved.body ?? "", client_key: copyKey(`rescue:${noteId}`, unsaved.title ?? was, unsaved.body ?? "") }).then(() => {
+        return createNoteCopy(noteId, { title: unsaved.title ?? was, copy_label: "unsaved copy", body: unsaved.body ?? "", client_key: copyKey(`rescue:${noteId}`, unsaved.title ?? was, unsaved.body ?? "") }).then(() => {
           void qc.invalidateQueries({ queryKey: ["notes"] });
           toast.warning(`“${was}” was ${why === "deleted" ? "deleted" : "changed"} elsewhere; your latest text was kept as a new note`, { duration: 10_000 });
         });
@@ -891,7 +902,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
   /** Make a note of what is typed here and keep it up to date with anything typed while that goes on; resolves when the copy holds exactly what the editor holds (nothing awaited after the check). */
   const copyUntilSettled = async (title: string, then: (copy: Note, stored: Note | null) => void, fetchStored: boolean, copyLabel?: string) => {
     let sent = mineNow();
-    let copy = await api.createNote({ title, body: sent.body, kind: sent.kind as NoteKind, tags: sent.tags, ...(copyLabel ? { copy_label: copyLabel, client_key: copyKey(`copy:${noteId}`, title, sent.body) } : {}) }); // the server numbers a copy's title, so two copies never share one
+    let copy = await createNoteCopy(noteId, { title, body: sent.body, kind: sent.kind as NoteKind, tags: sent.tags, ...(copyLabel ? { copy_label: copyLabel, client_key: copyKey(`copy:${noteId}`, title, sent.body) } : {}) }, { ask: true }); // the server numbers a copy's title, so two copies never share one
     void qc.invalidateQueries({ queryKey: ["notes"] });
     for (let round = 0; round < 25; round++) {
       const stored = fetchStored ? await api.note(noteId) : null;
@@ -965,7 +976,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
         await commitRef.current({ confirmDup: false });
         if (!(await saver.flush()) && editor) {
           // offline, refused or in conflict: the latest text could not be stored, so it is kept as a note of its own
-          await api.createNote({ title: note.title, copy_label: "unsaved copy", body: bodyOf(editor), kind: note.kind });
+          await createNoteCopy(noteId, { title: note.title, copy_label: "unsaved copy", body: bodyOf(editor), kind: note.kind }, { ask: true });
           void qc.invalidateQueries({ queryKey: ["notes"] });
           toast.warning("Your latest text could not be saved first, so it was kept as a new note");
         }
@@ -1048,6 +1059,17 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
               await commitRef.current();
               if (!(await saver.flush())) return void toast.error("Your latest edits aren’t saved yet — try again in a moment.");
               if (!(await ensureUnlocked())) return;
+              locking.current = !note.locked;
+              if (!note.locked && !((await readableCopiesGone(noteId, () => recoverRef.current())) && (await saver.flush()))) {
+                locking.current = false;
+                const kept = peekOutboxes(noteId).map((e) => ({ key: e.key, pending: e.entry.pending }));
+                // nothing readable may be left behind a lock: show what is in the way, and how to drop it
+                return void toast.error("Not locked: text typed earlier is still kept readable in this browser", {
+                  description: `Close other windows with this note, or wait until it is saved. You can also discard that copy${firstLines(kept) ? `, which holds ${firstLines(kept)}` : ""}.`,
+                  duration: 20_000,
+                  action: { label: "Discard copy", onClick: () => discardSeen(kept) },
+                });
+              }
               try {
                 const n = note.locked ? await api.removeNoteLock(noteId) : await api.lockNote(noteId);
                 setSecretNote(noteId, !!n.locked);
@@ -1057,6 +1079,8 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
                 toast.success(n.locked ? "Note locked" : "Lock removed", { description: n.locked ? "Encrypted. It opens with your password, and locks again when idle." : undefined });
               } catch (e) {
                 toast.error((e as Error).message);
+              } finally {
+                locking.current = false;
               }
             }}
           >

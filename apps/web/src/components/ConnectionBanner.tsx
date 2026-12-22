@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { markRestored } from "../lib/restoreGuard";
 import { apiFetch } from "../lib/bind";
+import "../styles/work-growth.css";
 
 type State = "ok" | "down" | "expired" | "unpaired" | "restored";
 
@@ -16,6 +17,15 @@ const wasPaired = () => {
   }
 };
 
+const LATER = "ppos-copy-reminder-later";
+const remindLater = () => {
+  try {
+    return Number(localStorage.getItem(LATER)) || 0;
+  } catch {
+    return 0;
+  }
+};
+
 /** Watches the local server. While it is unreachable the app says so (instead of "Loading…" for ever)
  *  and comes back by itself when `ppos serve` is running again. */
 export function ConnectionBanner() {
@@ -25,6 +35,8 @@ export function ConnectionBanner() {
   const was = useRef<State>("ok");
   const [notice, setNotice] = useState<string | null>(null); // an interrupted restore was resolved at start
   const [backupProblem, setBackupProblem] = useState<string | null>(null); // the automatic backup is failing
+  const [copyReminder, setCopyReminder] = useState<string | null>(null); // the copy in a second place is overdue
+  const [later, setLater] = useState(remindLater);
   const epoch = useRef<number | null>(null); // the restore generation this tab loaded with
   useEffect(() => {
     let stop = false;
@@ -41,10 +53,11 @@ export function ConnectionBanner() {
             /* optional */
           }
           if (res.ok) {
-            const h = (await res.json().catch(() => null)) as { restore_epoch?: number; restoring?: boolean; restore_notice?: string | null; backup_problem?: string | null } | null;
+            const h = (await res.json().catch(() => null)) as { restore_epoch?: number; restoring?: boolean; restore_notice?: string | null; backup_problem?: string | null; copy_reminder?: string | null } | null;
             if (h) {
               setNotice(h.restore_notice ?? null);
               setBackupProblem(h.backup_problem ?? null);
+              setCopyReminder(h.copy_reminder ?? null);
             }
             if (h && typeof h.restore_epoch === "number" && !h.restoring) {
               if (epoch.current === null) epoch.current = h.restore_epoch;
@@ -97,6 +110,29 @@ export function ConnectionBanner() {
           }}
         >
           Dismiss
+        </button>
+      </div>
+    );
+  if (state === "ok" && copyReminder && Date.now() > later)
+    return (
+      <div className="conn-banner calm" role="status" data-testid="copy-reminder">
+        {copyReminder}{" "}
+        <a className="btn sm" href="#/settings/backup-copy">
+          Open settings
+        </a>{" "}
+        <button
+          className="btn sm"
+          onClick={() => {
+            const until = Date.now() + 20 * 3_600_000;
+            setLater(until);
+            try {
+              localStorage.setItem(LATER, String(until));
+            } catch {
+              /* then only this page remembers it */
+            }
+          }}
+        >
+          Remind me tomorrow
         </button>
       </div>
     );

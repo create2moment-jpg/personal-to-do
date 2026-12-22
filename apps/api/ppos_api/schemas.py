@@ -206,6 +206,7 @@ class NoteCreate(BaseModel):
     # "my copy": the title is a base; the server numbers it ("Title (my copy 2)")
     copy_label: str | None = Field(default=None, min_length=1, max_length=40)
     client_key: str | None = Field(default=None, min_length=8, max_length=80)  # retry-safe copy
+    locked: bool = False  # encrypted from the start (needs the lock open; 423 otherwise)
 
 
 NoteVersionReason = Literal[
@@ -386,6 +387,7 @@ class HealthOut(BaseModel):
     restoring: bool = False
     restore_notice: str | None = None  # an interrupted restore was finished/undone at start
     backup_problem: str | None = None  # the last automatic backup failed (full disk, permissions)
+    copy_reminder: str | None = None  # the encrypted copy in a second place is overdue
 
 
 # --------------------------------------------------------------------------- Phase 2/3

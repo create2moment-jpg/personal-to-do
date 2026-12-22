@@ -1,6 +1,7 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { useRef } from "react";
 import { scratchPanel, useScratchPanelOpen } from "../../lib/scratchRuntime";
+import { useOpening } from "../primitives";
 import { ScratchEditor } from "./ScratchEditor";
 
 /**
@@ -11,11 +12,17 @@ export function ScratchPanel() {
   const open = useScratchPanelOpen();
   const opener = useRef<HTMLElement | null>(null);
   const was = useRef(false);
-  if (open && !was.current) opener.current = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
+  const opening = useOpening(open);
+  if (open && !was.current) {
+    const now = document.activeElement;
+    // opened again while the old panel still slides away: the focus is in that one, so keep the earlier place
+    if (!now?.closest(".scratch-panel")) opener.current = now instanceof HTMLElement && now !== document.body ? now : null;
+  }
   was.current = open;
 
   // once the panel has slid away: the focus goes back to where it was (unless the person has already moved it elsewhere)
   const giveBack = () => {
+    if (was.current) return; // opened again meanwhile: the focus belongs to the new panel
     const back = opener.current;
     opener.current = null;
     const now = document.activeElement;
@@ -23,7 +30,7 @@ export function ScratchPanel() {
   };
 
   return (
-    <AnimatePresence onExitComplete={giveBack}>
+    <AnimatePresence key={opening} onExitComplete={giveBack}>
       {open && (
         <motion.aside
           className="scratch-panel"

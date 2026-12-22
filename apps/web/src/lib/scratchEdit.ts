@@ -6,10 +6,14 @@ export function replaceRange(ta: HTMLTextAreaElement, start: number, end: number
   ta.focus({ preventScroll: true });
   ta.setSelectionRange(start, end);
   let done = false;
-  try {
-    done = document.execCommand("insertText", false, text);
-  } catch {
-    done = false;
+  // The browser's own edit takes seconds for thousands of lines (6 s for 2,500, 27 s for 5,000): big edits are
+  // set directly, and the Scratchpad's own Undo (kept in the store) takes them back.
+  if (!isBig(ta.value.slice(start, end)) && !isBig(text)) {
+    try {
+      done = document.execCommand("insertText", false, text);
+    } catch {
+      done = false;
+    }
   }
   if (!done || ta.value.slice(start, start + text.length) !== text) {
     // no native edit available: still change the text (the app's own Undo toast covers it)
@@ -18,6 +22,14 @@ export function replaceRange(ta: HTMLTextAreaElement, start: number, end: number
   }
   ta.setSelectionRange(start, start + text.length);
   return true;
+}
+
+/** More than this many lines is "big": the native single-step undo is not worth waiting for. */
+export const BIG_LINES = 300;
+export function isBig(text: string): boolean {
+  let n = 0;
+  for (let i = text.indexOf("\n"); i >= 0; i = text.indexOf("\n", i + 1)) if (++n > BIG_LINES) return true;
+  return false;
 }
 
 /** The part a clean-up tool works on: the selection, or everything when nothing is selected. */

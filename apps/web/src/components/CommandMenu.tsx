@@ -230,7 +230,7 @@ function MenuBody({ onClose }: { onClose: () => void }) {
             <Lock /> Lock now
           </Command.Item>
           <Command.Item value="scratchpad scratch pad notepad drafts commands" onSelect={run(scratchPanel.open)}>
-            <SquarePen /> Scratchpad (open over this page) <span className="cmd-hint"><Keys combo="Ctrl `" /></span>
+            <SquarePen /> Scratchpad (open over this page) <span className="cmd-hint"><Keys combo="Alt P" /></span>
           </Command.Item>
           <Command.Item value="log a call" onSelect={run(() => ui.openLogCall())}>
             <Phone /> Log a call
