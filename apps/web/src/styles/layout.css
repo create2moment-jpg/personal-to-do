@@ -58,7 +58,7 @@
 .lw.is-dragging { z-index: 30; outline-color: var(--accent); box-shadow: 0 14px 36px rgb(0 0 0 / 0.22); cursor: grabbing; will-change: transform; }
 .lw.is-dragging .lw-body { opacity: 0.85; }
 .lw-slot { z-index: 0; margin-bottom: var(--lgap); border-radius: var(--radius-lg, 12px); outline: 2px dashed var(--accent); outline-offset: 2px; background: var(--accent-soft); }
-.lw-bar { position: absolute; z-index: 3; top: -17px; left: 6px; max-width: calc(100% - 12px); display: flex; align-items: center; gap: 4px; padding: 3px; border-radius: 9px; background: color-mix(in srgb, var(--surface) 94%, transparent); border: 1px solid var(--border); box-shadow: var(--shadow-sm); backdrop-filter: blur(6px); }
+.lw-bar { position: absolute; z-index: 3; top: -36px; left: 6px; max-width: calc(100% - 12px); display: flex; align-items: center; gap: 4px; padding: 3px; border-radius: 9px; background: color-mix(in srgb, var(--surface) 94%, transparent); border: 1px solid var(--border); box-shadow: var(--shadow-sm); backdrop-filter: blur(6px); }
 .lw-grip { display: inline-flex; align-items: center; gap: 6px; flex: 1 1 auto; min-width: 0; padding: 4px 8px 4px 4px; border: 0; border-radius: 7px; background: transparent; color: var(--text); font: inherit; font-weight: 600; font-size: 0.8571rem; cursor: grab; text-align: left; touch-action: none; }
 .lw-grip:active { cursor: grabbing; }
 .lw-grip:hover { background: var(--surface-hover, var(--bg-sunken)); }
