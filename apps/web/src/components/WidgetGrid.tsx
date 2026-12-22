@@ -245,7 +245,8 @@ export function WidgetGrid({ page, registry }: { page: string; registry: Record<
   /** How far the dragged frame is from the slot it would drop into: it follows the pointer, the slot shows where it will land. */
   const liftOf = (p: Placement) => {
     if (!drag) return undefined;
-    const start = drag.start.find((q) => q.id === p.id) ?? p;
+    const from = barRows ? compact(drag.start.filter((q) => !q.hidden), tall) : drag.start;
+    const start = from.find((q) => q.id === p.id) ?? p;
     return { x: drag.dx - (p.x - start.x) * pitch(), y: drag.dy - (p.y - start.y) * metrics.row };
   };
 
@@ -268,7 +269,12 @@ export function WidgetGrid({ page, registry }: { page: string; registry: Record<
     seen.current = next;
   });
 
-  const bottom = shown.reduce((m, p) => Math.max(m, p.y + hOf(p)), 0);
+  // In edit mode each frame gets room above it for its toolbar, so the toolbar covers none of the widget. This is how
+  // the frames are drawn only: the places and heights that are edited and saved are those of the real page.
+  const barRows = editable ? Math.ceil((BAR_PX * (vw >= 3200 ? 1.5 : vw >= 2560 ? 1.25 : 1)) / metrics.row) : 0;
+  const tall = (p: Placement) => hOf(p) + (hOf(p) > 0 ? barRows : 0);
+  const drawnAt = barRows ? compact(shown, tall) : shown;
+  const bottom = drawnAt.reduce((m, p) => Math.max(m, p.y + tall(p)), 0);
 
   if (!placed.length && !editing) {
     return (
@@ -294,10 +300,11 @@ export function WidgetGrid({ page, registry }: { page: string; registry: Record<
           ))}
         </div>
       )}
-      {drag?.kind === "move" && shown.some((p) => p.id === drag.id) && (
-        <div className="lw-slot" aria-hidden style={cellStyle(shown.find((p) => p.id === drag.id)!, cols, hOf(shown.find((p) => p.id === drag.id)!))} />
+      {drag?.kind === "move" && drawnAt.some((p) => p.id === drag.id) && (
+        <div className="lw-slot" aria-hidden style={cellStyle(drawnAt.find((p) => p.id === drag.id)!, cols, tall(drawnAt.find((p) => p.id === drag.id)!), barRows)} />
       )}
-      {[...shown].sort((a, b) => a.y - b.y || a.x - b.x).map((p) => {
+      {[...drawnAt].sort((a, b) => a.y - b.y || a.x - b.x).map((q) => {
+        const p = shown.find((w) => w.id === q.id)!;
         const def = specs[p.id];
         if (!def) return null;
         const h = hOf(p);
@@ -307,10 +314,10 @@ export function WidgetGrid({ page, registry }: { page: string; registry: Record<
             p={p}
             def={def}
             h={h}
-            cols={cols}
+            cell={cellStyle(q, cols, tall(p), barRows)}
             editing={editable}
             dragging={drag?.id === p.id}
-            lift={drag?.kind === "move" && drag.id === p.id ? liftOf(p) : undefined}
+            lift={drag?.kind === "move" && drag.id === p.id ? liftOf(q) : undefined}
             onMeasure={onMeasure}
             onHide={() => {
               hide(p, `${def.title} hidden.`, false);
@@ -338,13 +345,18 @@ export function addWidgetToDraft(page: string, spec: WidgetDef, hOf?: HeightOf) 
   editDraft((l) => setPage(l, page, showWidget(l.pages[page]?.widgets ?? [], spec, hOf)));
 }
 
-function cellStyle(p: Placement, cols: number, h: number): CSSProperties {
-  return cols === 1 ? { gridColumn: "1 / -1", gridRow: `${p.y + 1} / span ${Math.max(1, h)}` } : { gridColumn: `${p.x + 1} / span ${Math.min(p.w, cols)}`, gridRow: `${p.y + 1} / span ${Math.max(1, h)}` };
+/** The height of the edit toolbar and its gap, in px at the normal zoom. */
+const BAR_PX = 30;
+
+function cellStyle(p: Placement, cols: number, h: number, pad = 0): CSSProperties {
+  const room: CSSProperties = pad && h > 0 ? { marginTop: `calc(${pad} * var(--lrow))` } : {};
+  const area: CSSProperties = cols === 1 ? { gridColumn: "1 / -1", gridRow: `${p.y + 1} / span ${Math.max(1, h)}` } : { gridColumn: `${p.x + 1} / span ${Math.min(p.w, cols)}`, gridRow: `${p.y + 1} / span ${Math.max(1, h)}` };
+  return { ...area, ...room };
 }
 
-function Frame({ p, def, h, cols, editing, dragging, lift, onMeasure, onHide, onToggleFit, onKeyDown, children }: { p: Placement; def: WidgetDef; h: number; cols: number; editing: boolean; dragging: boolean; lift?: { x: number; y: number }; onMeasure: (id: string, px: number) => void; onHide: () => void; onToggleFit: () => void; onKeyDown: (e: ReactKeyboardEvent) => void; children: ReactNode }) {
+function Frame({ p, def, h, cell, editing, dragging, lift, onMeasure, onHide, onToggleFit, onKeyDown, children }: { p: Placement; def: WidgetDef; h: number; cell: CSSProperties; editing: boolean; dragging: boolean; lift?: { x: number; y: number }; onMeasure: (id: string, px: number) => void; onHide: () => void; onToggleFit: () => void; onKeyDown: (e: ReactKeyboardEvent) => void; children: ReactNode }) {
   const empty = p.fit && h === 0;
-  const style: CSSProperties = { ...cellStyle(p, cols, h), ...(lift ? { transform: `translate(${lift.x}px, ${lift.y}px)` } : null) };
+  const style: CSSProperties = { ...cell, ...(lift ? { transform: `translate(${lift.x}px, ${lift.y}px)` } : null) };
   const Icon = def.icon;
   const frame = useRef<HTMLDivElement>(null);
   const [wb, setWb] = useState<"l" | "m" | "s" | "x">("l");
