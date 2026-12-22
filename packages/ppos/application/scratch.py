@@ -10,7 +10,7 @@ indexed, searched globally or sent to AI.
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from ppos.application.ports import UnitOfWork, UnitOfWorkFactory
 from ppos.domain.scratch import (
@@ -100,6 +100,7 @@ class ScratchService:
         body: str | None = None,
         position: float | None = None,
         expected_rev: int | None = None,
+        expected_stamp: datetime | None = None,
     ) -> ScratchPad:
         """Change the text, the title or the place of a pad. Text and title need ``expected_rev``
         (the revision the caller's copy is based on); a stale one raises ScratchConflictError."""
@@ -110,8 +111,7 @@ class ScratchService:
             check_body(body)
         with self._uow() as uow:
             pad = self._live(uow, pad_id)
-            if expected_rev is not None and expected_rev != pad.rev:
-                raise ScratchConflictError(pad)
+            self._check(pad, expected_rev, expected_stamp)
             changed = False
             if title is not None and clean_title(title) != pad.title:
                 pad.title = clean_title(title)
@@ -131,9 +131,12 @@ class ScratchService:
                 uow.commit()
             return pad
 
-    def archive(self, pad_id: str) -> ScratchPad:
+    def archive(
+        self, pad_id: str, expected_rev: int | None = None, expected_stamp: datetime | None = None
+    ) -> ScratchPad:
         with self._uow() as uow:
             pad = self._live(uow, pad_id)
+            self._check(pad, expected_rev, expected_stamp)
             if pad.archived_at is None:
                 pad.archived_at = self._clock.now()
                 pad.rev += 1
@@ -141,9 +144,12 @@ class ScratchService:
                 uow.commit()
             return pad
 
-    def unarchive(self, pad_id: str) -> ScratchPad:
+    def unarchive(
+        self, pad_id: str, expected_rev: int | None = None, expected_stamp: datetime | None = None
+    ) -> ScratchPad:
         with self._uow() as uow:
             pad = self._live(uow, pad_id)
+            self._check(pad, expected_rev, expected_stamp)
             if pad.archived_at is not None:
                 pad.archived_at = None
                 pad.updated_at = (
@@ -213,7 +219,22 @@ class ScratchService:
             uow.commit()
             return n
 
+    def state(self, pad_id: str) -> tuple[str, ScratchPad | None]:
+        """open, archived, deleted or missing: where a pad is now (with the pad)."""
+        with self._uow.read() as uow:
+            pad = uow.scratch.get(pad_id)
+            if pad is None:
+                return "missing", None
+            return ("deleted" if pad.deleted_at else "archived" if pad.archived_at else "open"), pad
+
     # internals ----------------------------------------------------------
+    @staticmethod
+    def _check(pad: ScratchPad, rev: int | None, stamp: datetime | None) -> None:
+        """The caller's copy must be the one stored: the revision, and (when given) the stamp, which
+        also tells apart two histories that reached the same revision (a restored older backup)."""
+        if (rev is not None and rev != pad.rev) or (stamp is not None and stamp != pad.updated_at):
+            raise ScratchConflictError(pad)
+
     @staticmethod
     def _live(uow: UnitOfWork, pad_id: str) -> ScratchPad:
         pad = uow.scratch.get(pad_id)

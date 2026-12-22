@@ -1,94 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { type ScratchApi, ScratchHttpError, type ServerPad } from "./scratchApi";
-import { type Notice, ScratchStore, type StorageLike } from "./scratchStore";
-
-class MemStorage implements StorageLike {
-  data = new Map<string, string>();
-  full = false;
-  get length() {
-    return this.data.size;
-  }
-  key(i: number) {
-    return [...this.data.keys()][i] ?? null;
-  }
-  getItem(k: string) {
-    return this.data.get(k) ?? null;
-  }
-  setItem(k: string, v: string) {
-    if (this.full) throw new Error("QuotaExceededError");
-    this.data.set(k, v);
-  }
-  removeItem(k: string) {
-    this.data.delete(k);
-  }
-}
-
-/** A tiny server with the same rules as the real one: revisions, 409 with the current pad, idempotent create. */
-class FakeServer {
-  pads = new Map<string, ServerPad & { deleted?: boolean }>();
-  down = false;
-  log: string[] = [];
-  inflight = 0;
-  maxParallel = 0;
-  private n = 0;
-  private guard<T>(f: () => T): Promise<T> {
-    this.inflight++;
-    this.maxParallel = Math.max(this.maxParallel, this.inflight);
-    return new Promise<T>((res, rej) =>
-      setTimeout(() => {
-        this.inflight--;
-        if (this.down) return rej(new ScratchHttpError(undefined, "network"));
-        try {
-          res(f());
-        } catch (e) {
-          rej(e);
-        }
-      }, 5),
-    );
-  }
-  private get(id: string) {
-    const p = this.pads.get(id);
-    if (!p || p.deleted) throw new ScratchHttpError(404, "gone");
-    return p;
-  }
-  api: ScratchApi = {
-    list: () => this.guard(() => [...this.pads.values()].filter((p) => !p.deleted && !p.archived_at).map((p) => ({ ...p }))),
-    create: (pad) =>
-      this.guard(() => {
-        this.log.push(`create ${pad.id}`);
-        const have = this.pads.get(pad.id);
-        if (have?.deleted) throw new ScratchHttpError(409, "deleted");
-        if (have) return { ...have };
-        const p: ServerPad = { id: pad.id, title: pad.title, body: pad.body, position: pad.position ?? ++this.n, created_at: "", updated_at: "", archived_at: null, rev: 1 };
-        this.pads.set(p.id, p);
-        return { ...p };
-      }),
-    patch: (id, c) =>
-      this.guard(() => {
-        this.log.push(`patch ${id} ${JSON.stringify(c)}`);
-        const p = this.get(id);
-        if (c.expected_rev !== undefined && c.expected_rev !== p.rev) throw new ScratchHttpError(409, "changed", { ...p });
-        if (c.body !== undefined && c.body !== p.body) (p.body = c.body), (p.rev += 1), (p.archived_at = null);
-        if (c.title !== undefined && c.title !== p.title) (p.title = c.title), (p.rev += 1);
-        if (c.position !== undefined) p.position = c.position;
-        return { ...p };
-      }),
-    archive: (id) => this.guard(() => ((this.get(id).archived_at = "x"), this.get(id).rev++, { ...this.get(id) })),
-    unarchive: (id) => this.guard(() => ((this.get(id).archived_at = null), this.get(id).rev++, { ...this.get(id) })),
-    remove: (id) => this.guard(() => void (this.get(id).deleted = true)),
-    restore: (id) =>
-      this.guard(() => {
-        const p = this.pads.get(id)!;
-        p.deleted = false;
-        p.rev++;
-        return { ...p };
-      }),
-  };
-}
+import { ScratchHttpError } from "./scratchApi";
+import { type Notice, ScratchStore } from "./scratchStore";
+import { FakeServer, MemStorage } from "./scratchTestKit";
 
 let ids = 0;
 function make(server: FakeServer, storage: MemStorage | null = new MemStorage(), notices?: Notice[]) {
-  const store = new ScratchStore({ api: server.api, storage, newId: () => `id${++ids}`, backoffMs: [100, 200] });
+  const store = new ScratchStore({ api: server.api, storage, newId: () => `id${++ids}`, backoffMs: [100, 200], windowId: "w1" });
   if (notices) store.onNotice((n) => notices.push(n));
   return store;
 }
@@ -113,7 +30,7 @@ describe("ScratchStore", () => {
     await boot(s);
     const id = s.getSnapshot().activeId;
     s.setBody(id, "a");
-    expect(JSON.parse(storage.getItem(`ppos.scratch.pad.${id}`)!).body).toBe("a"); // before any request
+    expect(JSON.parse(storage.getItem(`ppos.scratch.pad.${id}.w1`)!).body).toBe("a"); // before any request
     expect(server.log).toEqual([]);
     s.setBody(id, "ab");
     s.setBody(id, "abc");
@@ -382,10 +299,10 @@ describe("ScratchStore", () => {
     const id = a.getSnapshot().activeId;
     a.setBody(id, "v1");
     await vi.advanceTimersByTimeAsync(500);
-    const rec = JSON.parse(storage.getItem(`ppos.scratch.pad.${id}`)!);
-    a.onStorage(`ppos.scratch.pad.${id}`, JSON.stringify({ ...rec, body: "v2", baseBody: null, rev: rec.rev + 1 }));
+    const rec = JSON.parse(storage.getItem(`ppos.scratch.pad.${id}.w1`)!);
+    a.onStorage(`ppos.scratch.pad.${id}.w2`, JSON.stringify({ ...rec, body: "v2", baseBody: null, rev: rec.rev + 1 }));
     expect(active(a).body).toBe("v2");
-    a.onStorage(`ppos.scratch.pad.${id}`, JSON.stringify({ ...rec, body: "typing...", baseBody: "v1", rev: rec.rev + 2 }));
+    a.onStorage(`ppos.scratch.pad.${id}.w2`, JSON.stringify({ ...rec, body: "typing...", baseBody: "v1", rev: rec.rev + 2 }));
     expect(active(a).body).toBe("v2");
   });
 });

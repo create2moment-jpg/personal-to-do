@@ -625,14 +625,30 @@ function BoardCanvas({ boardId }: { boardId: string }) {
     const saved = !sync.dirty && sync.sending.size === 0 && saveStateRef.current === "saved";
     return saved;
   };
+  /** Going to the list of boards. Edits of a locked board that only live in memory are lost then, so ask first. */
+  const leaveToBoards = () => {
+    if (meta?.locked && (pendingBox.current || sync.dirty || sync.sending.size > 0) && !window.confirm("This board is locked, so your latest changes are kept only in this page. Leave and lose them?")) return;
+    ui.navigate("boards");
+  };
+  const restoring = useRef(false);
   const bringBack = async () => {
+    if (restoring.current) return; // a second click while the first is still working
+    restoring.current = true;
+    try {
+      await bringBackOnce();
+    } finally {
+      restoring.current = false;
+    }
+  };
+  const bringBackOnce = async () => {
     try {
       await restoreBoard(qc, boardId, true);
     } catch (e) {
       toast.error("Could not bring the board back", { description: e instanceof ApiError && e.status === 404 ? "It was deleted for good. Use “Restore as a new board” to keep what is on screen." : (e as Error).message });
       return;
     }
-    if (await resume()) toast.success("Board restored", { description: "Your changes here are saved again." });
+    const hadEdits = sync.dirty || sync.sending.size > 0 || (pendingBox.current?.up.length ?? 0) + (pendingBox.current?.del.length ?? 0) > 0 || sync.outbox(itemsRef.current).up.length > 0;
+    if (await resume()) toast.success("Board restored", hadEdits ? { description: "Your changes here are saved again." } : undefined);
     else toast.warning("Board restored, but your latest changes are not saved yet", { description: "They are kept and sent again in a few seconds." });
   };
   // the deleted-board screen: if the board is restored elsewhere (another window, Undo), carry on here with what was typed
@@ -674,7 +690,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
   const outboxDirty = useRef(false);
   // other screens (the error boundary) ask whether a reload would lose anything
   useEffect(
-    () => registerUnsaved(() => sync.dirty || sync.sending.size > 0 || saveStateRef.current === "error" || flushDraftsRef.current()),
+    () => registerUnsaved(() => sync.dirty || sync.sending.size > 0 || pendingBox.current !== null || saveStateRef.current === "error" || flushDraftsRef.current()),
     [sync],
   );
   // leaving this board (another screen, or an error screen): keep what is unsaved
@@ -704,7 +720,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
     const onHide = () => document.visibilityState === "hidden" && onLeave();
     const onBefore = (e: BeforeUnloadEvent) => {
       const typed = flushDraftsRef.current();
-      if (saveStateRef.current === "saved" && !typed && !sync.dirty && !sync.sending.size) return;
+      if (saveStateRef.current === "saved" && !typed && !sync.dirty && !sync.sending.size && !pendingBox.current) return;
       onLeave();
       e.preventDefault(); // the browser asks "leave site?" while changes are not yet on the server
       e.returnValue = "";
@@ -754,7 +770,9 @@ function BoardCanvas({ boardId }: { boardId: string }) {
   const lockedNow = !!meta?.locked && !!lock && lock.configured && !lock.unlocked;
   useEffect(() => {
     if (!lockedNow) return;
-    if (sync.dirty) toast.error("Board locked", { description: "The last edits could not be saved before the lock closed." });
+    // a board deleted elsewhere: what was typed here only lives in memory (never in browser storage for a locked board)
+    if (boardGone && (sync.dirty || sync.sending.size > 0)) pendingBox.current ??= sync.outbox(itemsRef.current);
+    if (sync.dirty && !boardGone) toast.error("Board locked", { description: "The last edits could not be saved before the lock closed." });
     sync.up = new Set();
     sync.del = new Set();
     itemsRef.current = [];
@@ -1838,12 +1856,15 @@ function BoardCanvas({ boardId }: { boardId: string }) {
         <p className="faint">
           {goneForGood
             ? "It was deleted for good in another tab or on another device. Your changes here are kept; “Restore as a new board” saves them in a new board."
-            : "It was deleted in another tab or on another device. Your changes here are kept; bring the board back to save them."}
+            : meta?.locked
+              ? "It was deleted in another tab or on another device. Your changes here are kept in this page only, not in the browser, because the board is locked. Bring the board back to save them."
+              : "It was deleted in another tab or on another device. Your changes here are kept; bring the board back to save them."}
         </p>
         <div style={{ display: "flex", gap: 8 }}>
           <button
             className="btn ghost"
             onClick={() => {
+              if (meta?.locked && (pendingBox.current || sync.dirty || sync.sending.size > 0)) return leaveToBoards();
               saveOutbox(boardId, null);
               ui.navigate("boards");
             }}
@@ -1884,7 +1905,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
         <h2>Locked board</h2>
         <p className="faint">This board is locked. Its text is encrypted on this computer.</p>
         <div style={{ display: "flex", gap: 8 }}>
-          <button className="btn ghost" onClick={() => ui.navigate("boards")}>
+          <button className="btn ghost" onClick={leaveToBoards}>
             <ArrowLeft /> All boards
           </button>
           <button
@@ -1904,7 +1925,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
         <h2>This board could not be loaded</h2>
         <p className="faint">{loadError} Your boards are safe on this computer; this screen only could not reach them.</p>
         <div style={{ display: "flex", gap: 8 }}>
-          <button className="btn ghost" onClick={() => ui.navigate("boards")}>
+          <button className="btn ghost" onClick={leaveToBoards}>
             <ArrowLeft /> All boards
           </button>
           <button className="btn primary" onClick={() => void load().catch((e: Error) => setLoadError(e.message))}>
@@ -1972,7 +1993,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
         Arrow keys move between items. Page Down and Page Up step through every item, then the arrows, then the comments. Enter or F2 edits the item or an arrow label. Delete removes it. Shift with arrows moves it. N adds a sticky note in the middle of the view. Escape leaves the board.
       </p>
       <div className="board-top">
-        <button className="btn icon sm ghost" aria-label="All boards" onClick={() => ui.navigate("boards")}>
+        <button className="btn icon sm ghost" aria-label="All boards" onClick={leaveToBoards}>
           <ArrowLeft />
         </button>
         <input

@@ -612,6 +612,25 @@ def _read_manifest(archive: Path) -> dict[str, Any]:
         return manifest
 
 
+def read_restore_epoch(root: Path) -> int:
+    try:
+        return int((root / RESTORE_EPOCH_FILE).read_text(encoding="utf-8").strip() or 0)
+    except (OSError, ValueError):
+        return 0
+
+
+def bump_restore_epoch(root: Path, was: int | None = None) -> int:
+    """Count one more restore. Open browsers compare this number to tell "the server went back
+    to an older backup" from "deleted for good", so every route that restores raises it."""
+    n = (read_restore_epoch(root) if was is None else max(was, read_restore_epoch(root))) + 1
+    try:
+        root.mkdir(parents=True, exist_ok=True)
+        (root / RESTORE_EPOCH_FILE).write_text(str(n), encoding="utf-8")
+    except OSError:
+        pass  # the in-memory number still tells every open tab
+    return n
+
+
 def restore_backup(
     settings: Settings,
     archive: Path,
@@ -621,9 +640,13 @@ def restore_backup(
     before_swap: Callable[[], None] | None = None,
 ) -> Path | None:
     """``before_swap`` runs once the archive is verified and nothing has changed yet (the
-    in-app restore takes its safety backup there, so a corrupt file costs nothing)."""
+    in-app restore takes its safety backup there, so a corrupt file costs nothing). Raises the
+    restore epoch, so the command line and the app behave alike."""
+    was = read_restore_epoch(settings.local_data_dir)  # the swap may take the old file along
     with _plain_archive(archive, passphrase, settings) as plain:
-        return _restore_backup(settings, plain, force=force, before_swap=before_swap)
+        aside = _restore_backup(settings, plain, force=force, before_swap=before_swap)
+    bump_restore_epoch(settings.local_data_dir, was)
+    return aside
 
 
 # ---------------------------------------------------------------- crash-safe swap
