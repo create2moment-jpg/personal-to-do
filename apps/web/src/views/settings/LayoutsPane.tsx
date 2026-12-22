@@ -9,6 +9,7 @@ import { compact, drawn, isStandardId, type Layout, STANDARD_IDS } from "../../l
 import { STANDARD_BLURB } from "../../lib/layoutStandard";
 import {
   activate,
+  syncText,
   allLayouts,
   createFrom,
   deleteLayout,
@@ -25,6 +26,7 @@ import {
   useLayoutStore,
   useWorkspaceDefaultHere,
 } from "../../lib/layoutStore";
+import { LeftoverDraftBar } from "../../components/LeftoverDraftBar";
 import { cx } from "../../lib/util";
 import { downloadJson } from "./panes";
 
@@ -116,8 +118,7 @@ function Card({ layout, active, isDefault, onDelete }: { layout: Layout; active:
   const [name, setName] = useState(layout.name);
   const sub = own ? (layout.base ? `Based on ${allLayouts().find((l) => l.id === layout.base)?.name ?? "another layout"}` : "Your own layout") : STANDARD_BLURB[layout.id as (typeof STANDARD_IDS)[number]];
   const edit = () => {
-    activate(layout.id);
-    beginLayoutEdit();
+    beginLayoutEdit(layout.id);
   };
   const share = () => {
     const t = layoutFileText(layout.id);
@@ -227,12 +228,13 @@ export function LayoutsPane() {
           </div>
         </div>
       )}
+      <LeftoverDraftBar />
       <section className="sx-group" aria-label="Layouts" data-row-id="layouts-list">
         <h2 className="sx-group-title">Your layouts</h2>
         <p className="lay-status" role="status" aria-live="polite">
           In use here: <strong>{activeName}</strong>
           {st.viaSize && <span className="faint"> (set for this screen size)</span>}
-          <span className={cx("lay-sync", st.sync)}>{st.sync === "saving" ? "Saving…" : st.sync === "offline" ? "Saved in this browser, will sync when the server is back" : "Saved"}</span>
+          <span className={cx("lay-sync", st.sync)}>{syncText(st)}</span>
         </p>
         <ul className="lay-grid">
           {layouts.map((l) => (

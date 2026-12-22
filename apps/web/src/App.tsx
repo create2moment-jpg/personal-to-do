@@ -37,6 +37,7 @@ import { WeekView } from "./views/WeekView";
 import { LogCallDialog, type CallDraft } from "./components/meetings";
 import { ScheduleMeetingDialog } from "./components/ScheduleMeeting";
 import { toggleFocusMode, useFocusMode } from "./lib/weekPrefs";
+import { LeftoverDraftBar } from "./components/LeftoverDraftBar";
 import { adoptServerLayouts, cancelEdit, draftChanged, getLayoutStore, isEditing, useEditing } from "./lib/layoutStore";
 import { LayoutEditBar, LeaveEditDialog } from "./components/LayoutEditBar";
 import { loadAppearance, setAppearance, useAppearance } from "./lib/theme";
@@ -115,7 +116,7 @@ export function App() {
   if (settings) setWorkspaceTimeZone(settings.timezone);
   const serverLayouts = settings?.layouts;
   useEffect(() => {
-    // the stored layouts arrived (or changed after a restore): merge them with what this window has
+    // the stored layouts arrived (or changed after a restore): a reason to compare them with what this window has
     if (settings) adoptServerLayouts(serverLayouts ?? {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settings === undefined, JSON.stringify(serverLayouts ?? null)]);
@@ -381,6 +382,7 @@ export function App() {
         <Sidebar view={view} mode={sidebarMode} hoverMode={appearance.sidebar === "hover"} pinned={pinned} onTogglePin={toggleSidebarPinned} counts={appearance.navCounts} />
         <main className="main" id="main" tabIndex={-1}>
           {editingLayout && <LayoutEditBarHost />}
+          {view === "today" && !editingLayout && <LeftoverDraftBar />}
           <AnimatePresence mode="wait" initial={false}>
             <motion.div key={view} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.14 }} style={{ height: "100%" }}>
               <ErrorBoundary inline resetKey={`${view}/${arg ?? ""}`}>

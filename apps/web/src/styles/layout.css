@@ -115,7 +115,7 @@
 .lay-status { margin: 0 0 0.8571rem; font-size: 0.9286rem; color: var(--text-2); display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.4286rem; }
 .lay-status strong { color: var(--text); }
 .lay-sync { margin-left: auto; font-size: 0.8214rem; color: var(--text-3); }
-.lay-sync.offline { color: var(--orange-text, var(--orange)); }
+.lay-sync.refused, .lay-sync.offline { color: var(--orange-text, var(--orange)); }
 .lay-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(21rem, 30rem)); gap: 1rem; }
 .lay-card { display: flex; flex-direction: column; gap: 0.7143rem; padding: 0.8571rem; border: 1px solid var(--sx-hair, var(--border)); border-radius: var(--sx-r, 12px); background: var(--sx-group, var(--surface)); box-shadow: var(--shadow-sm); min-width: 0; transition: border-color 0.12s, box-shadow 0.12s; }
 .lay-card:hover { border-color: var(--border-strong); }
@@ -205,3 +205,5 @@
 .sx-inner:has(.lay-grid) { max-width: 96rem; }
 /* the cards use the whole width of the pane (the other groups flow in columns beside each other on a wide screen) */
 .sx-group[data-row-id="layouts-list"] { column-span: all; }
+.lay-leftover { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5714rem 0.8571rem; margin: 0 0 0.8571rem; padding: 0.5714rem 0.8571rem; border: 1px solid var(--border); border-radius: var(--radius, 8px); background: var(--surface-2, var(--surface)); font-size: 0.9286rem; color: var(--text-2); }
+.lay-leftover strong { color: var(--text); }

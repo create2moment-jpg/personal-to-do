@@ -38,6 +38,7 @@ def _settings_out(c: ContainerDep) -> WorkspaceSettingsOut:
     s = c.settings_service.get()
     return WorkspaceSettingsOut(
         **s.to_dict(),
+        layouts_rev=s.layouts_rev,
         work_minutes=s.work_minutes,
         timezone_confirmed=c.settings_service.timezone_confirmed(),
     )
@@ -57,7 +58,8 @@ def detect_timezone(body: TimezoneDetect, c: ContainerDep) -> WorkspaceSettingsO
 
 @router.patch("/api/settings", response_model=WorkspaceSettingsOut)
 def update_settings(body: WorkspaceSettingsUpdate, c: ContainerDep) -> WorkspaceSettingsOut:
-    c.settings_service.update(body.model_dump(exclude_none=True))
+    changes = body.model_dump(exclude_none=True, exclude={"expected_layouts_rev"})
+    c.settings_service.update(changes, expected_layouts_rev=body.expected_layouts_rev)
     return _settings_out(c)
 
 

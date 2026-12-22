@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from dataclasses import asdict, dataclass, field
 from datetime import time
@@ -49,6 +50,13 @@ class WorkspaceSettings:
         _check_layouts(self.layouts)
 
     @property
+    def layouts_rev(self) -> str:
+        """A fingerprint of the layouts document. A save says which one it is based on, so two
+        windows or devices saving at the same moment cannot overwrite each other unseen."""
+        text = json.dumps(self.layouts, sort_keys=True, separators=(",", ":"))
+        return hashlib.sha256(text.encode()).hexdigest()[:32]
+
+    @property
     def tz(self) -> ZoneInfo:
         return ZoneInfo(self.timezone)
 
@@ -77,18 +85,44 @@ class WorkspaceSettings:
         return WorkspaceSettings(**data)
 
 
+# The web app checks the same limits before it adds a layout (apps/web/src/lib/layoutModel.ts).
 MAX_LAYOUTS_BYTES = 600_000
 MAX_OWN_LAYOUTS = 60
+MAX_LAYOUTS_DEPTH = 64  # a layout needs about 8; much deeper than this cannot be copied or stored
 
 
 def _check_layouts(doc: Any) -> None:
     if not isinstance(doc, dict):
         raise ValidationError("layouts must be an object")
+    _check_depth(doc)
     own = doc.get("own", [])
     if not isinstance(own, list) or len(own) > MAX_OWN_LAYOUTS:
         raise ValidationError(f"at most {MAX_OWN_LAYOUTS} own layouts are kept")
-    if len(json.dumps(doc, separators=(",", ":"))) > MAX_LAYOUTS_BYTES:
+    try:
+        text = json.dumps(doc, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+        size = len(text.encode("utf-8"))
+    except UnicodeEncodeError as exc:
+        raise ValidationError(
+            "a name in the layouts has half an emoji: remove it and save again"
+        ) from exc
+    except (ValueError, TypeError) as exc:
+        raise ValidationError("the layouts hold a value that cannot be stored") from exc
+    if size > MAX_LAYOUTS_BYTES:
         raise ValidationError("the layouts are too large to store")
+
+
+def _check_depth(doc: Any) -> None:
+    """Level by level, not recursively: a document made to be deep must not exhaust the stack."""
+    level = [doc]
+    for _ in range(MAX_LAYOUTS_DEPTH):
+        inner: list[Any] = []
+        for v in level:
+            children = v.values() if isinstance(v, dict) else v
+            inner.extend(c for c in children if isinstance(c, dict | list))
+        if not inner:
+            return
+        level = inner
+    raise ValidationError("the layouts are nested too deeply to store")
 
 
 def parse_hhmm(value: str) -> time:

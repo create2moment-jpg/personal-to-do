@@ -91,7 +91,8 @@ export function LayoutEditBar({ page = "today", narrow, fewer }: { page?: string
   const hidden = (d.layout.pages[page]?.widgets ?? []).filter((w) => w.hidden && WIDGETS[page]?.[w.id]);
   const finish = (r: SaveResult, what: string) => {
     if (r.ok) toast.success(what);
-    else setConflict(true);
+    else if (r.conflict) setConflict(true);
+    else toast(r.message);
   };
   const save = async (opts?: { asNew?: string; force?: boolean }) => {
     setBusy(true);
@@ -294,7 +295,8 @@ export function LeaveEditDialog({ open, onClose, onDone }: { open: boolean; onCl
                 const r = await saveDraft();
                 setBusy(false);
                 if (r.ok) onDone();
-                else toast("This layout was changed in another window. Use Save in the edit bar to choose what to do.");
+                else if (r.conflict) toast("This layout was changed in another window. Use Save in the edit bar to choose what to do.");
+                else toast(r.message);
               }}
             >
               <Check /> Save

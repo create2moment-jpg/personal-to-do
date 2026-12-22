@@ -6,31 +6,6 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
-### Added: Layouts and an edit-layout mode
-
-- **Layouts.** The sidebar tabs and their order, the right panel, the Today widgets (place and size) and the Week lane sizes are
-  now one named, versioned layout. Three standard layouts are built in and cannot be broken: Balanced (as before), Focus (few tabs,
-  no side panel, one calm column) and Wide (for 2400 px and up). Changing a setting while a standard layout is on makes
-  "Balanced (mine)" with a quiet Undo. Your own layouts and the workspace default are stored in the workspace settings, so they are in
-  backups and `ppos export`; the active layout is per device and cached for a first paint without flicker. No migration.
-- **First run.** Existing sidebar, gadget, panel and Week-size preferences become "My layout" (active), so the screen looks the same.
-  The old keys stay where they are; the existing Settings controls now read and write the active layout.
-- **Edit layout mode** (Settings → Layouts → Edit, Ctrl+K "Edit layout", or the button in the Today header): drag widgets by their
-  title, resize on a 12-column grid with snapping, hide and bring back widgets, show / hide / reorder sidebar tabs and gadgets (Today
-  and Settings stay), with Undo, Redo, Reset, Save, Save as new and Cancel. Nothing is stored until Save; a reload brings the draft
-  back; leaving with changes asks. Keyboard: arrows move, Shift+arrows resize, Delete hides, with spoken announcements.
-- **Settings → Layouts**: cards with a schematic preview, Use, Edit, Duplicate, Rename, Delete (with Undo), Make default, Export and
-  Import as a file, New from any layout, and an optional layout per screen-size class. Ctrl+K switches layouts. Two windows editing the
-  same layout keep both versions. Settings export and import include layouts. Narrow windows derive a 6-column or one-column
-  arrangement from the same layout by reading order.
-- **Polish.** A widget arranges itself by its own width (the Meetings widget stacks its title, details and buttons when narrow; the
-  day header has a compact form); a fixed-height widget fills its frame and scrolls inside; the edit toolbar sits on the frame's
-  edge so what you see is the real size. In edit mode: a lifted widget follows the pointer while the others slide aside (not with
-  reduced motion), Arrow Up / Down swap places, Ctrl+Z / Ctrl+Shift+Z undo and redo, Esc leaves (asking first), the app's other
-  shortcuts are paused with a short reason, the page is edited in 12 columns whenever there is room (the bar says when the real page
-  uses fewer) and shows the page width, and at laptop widths the gadget list is a drawer. Sidebar tabs and gadgets can be dragged
-  (the arrows appear on hover and focus). Layout cards keep Use and Edit in view and put the rest in a "..." menu. Settings →
-  "Sidebar & Layout" is now "Sidebar & Panels".
 ### Added: Scratchpad (B-071)
 
 - **A plain pad that never loses text.** Open it over any page with `Ctrl` + `` ` `` (or a bare `` ` `` when no field has focus),
@@ -73,6 +48,42 @@ migrations (`ppos migrate up`); a backup is taken first.
   the lists only grow. The Backlog no longer loads the whole trash on each visit; the task list shows what you deleted, not each subtask.
 - **Pages of a deleted book** are no longer invisible: the Deleted pages sheet lists them under "From deleted books"; Restore puts
   one into a book called "Recovered pages", or "Remove these" removes them.
+
+### Added: Layouts and an edit-layout mode
+
+- **Layouts.** The sidebar tabs and their order, the right panel, the Today widgets (place and size) and the Week lane sizes are
+  now one named, versioned layout. Three standard layouts are built in and cannot be broken: Balanced (as before), Focus (few tabs,
+  no side panel, one calm column) and Wide (for 2400 px and up). Changing a setting while a standard layout is on makes
+  "Balanced (mine)" with a quiet Undo. Your own layouts and the workspace default are stored in the workspace settings, so they are in
+  backups and `ppos export`; the active layout is per device and cached for a first paint without flicker. No migration.
+- **First run.** Existing sidebar, gadget, panel and Week-size preferences become "My layout" (active), so the screen looks the same.
+  The old keys stay where they are; the existing Settings controls now read and write the active layout.
+- **Edit layout mode** (Settings → Layouts → Edit, Ctrl+K "Edit layout", or the button in the Today header): drag widgets by their
+  title, resize on a 12-column grid with snapping, hide and bring back widgets, show / hide / reorder sidebar tabs and gadgets (Today
+  and Settings stay), with Undo, Redo, Reset, Save, Save as new and Cancel. Nothing is stored until Save; a reload brings the draft
+  back; leaving with changes asks. Keyboard: arrows move, Shift+arrows resize, Delete hides, with spoken announcements.
+- **Settings → Layouts**: cards with a schematic preview, Use, Edit, Duplicate, Rename, Delete (with Undo), Make default, Export and
+  Import as a file, New from any layout, and an optional layout per screen-size class. Ctrl+K switches layouts. Two windows editing the
+  same layout keep both versions. Settings export and import include layouts. Narrow windows derive a 6-column or one-column
+  arrangement from the same layout by reading order.
+- **Safe with more windows and devices.** All windows of one browser follow each other, also without a connection. Every save says which
+  version of the layouts it is based on (`layouts_rev`, sent back as `expected_layouts_rev`); if another device saved in between the
+  server answers 409 and the app merges and saves again. The same layout changed in two places at once keeps both versions. A layout
+  is only removed because you deleted it: one that is missing after restoring an older backup is put back, and if the backup holds an
+  older version, the newer one stays as "... (before the restore)". Data of a newer version of the app survives every save.
+- **No room is said beforehand** (60 layouts or 600 KB), and a refusal by the server is no longer shown as "will sync later". The server
+  answers 422 for text or nesting it cannot store, in every settings field, and two settings saved at the same moment no longer undo each other.
+- **An unfinished edit belongs to its tab.** A new tab does not join it; when the tab was closed, the next one asks "Resume editing?".
+- **Folding the right panel** is remembered per browser and is not part of a layout. A small change to a standard layout goes to the
+  "(mine)" copy you already have instead of making another. Undo takes back only its own change.
+- **Polish.** A widget arranges itself by its own width (the Meetings widget stacks its title, details and buttons when narrow; the
+  day header has a compact form); a fixed-height widget fills its frame and scrolls inside; the edit toolbar sits on the frame's
+  edge so what you see is the real size. In edit mode: a lifted widget follows the pointer while the others slide aside (not with
+  reduced motion), Arrow Up / Down swap places, Ctrl+Z / Ctrl+Shift+Z undo and redo, Esc leaves (asking first), the app's other
+  shortcuts are paused with a short reason, the page is edited in 12 columns whenever there is room (the bar says when the real page
+  uses fewer) and shows the page width, and at laptop widths the gadget list is a drawer. Sidebar tabs and gadgets can be dragged
+  (the arrows appear on hover and focus). Layout cards keep Use and Edit in view and put the rest in a "..." menu. Settings →
+  "Sidebar & Layout" is now "Sidebar & Panels".
 
 ### Added: Roadmap, an initiative > epic > story > task outline
 
