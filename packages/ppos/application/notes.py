@@ -224,7 +224,8 @@ class NoteService:
                 try:
                     first = self.get(again)
                     if first.body == body:  # the same text: this is the retry, not a new copy
-                        return first
+                        # locked between the two tries: the first answer must not stay readable
+                        return self.lock(first.id) if locked and not first.locked else first
                 except NotFoundError:
                     pass
             with self._uow.read() as uow:

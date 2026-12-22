@@ -18,6 +18,10 @@ migrations (`ppos migrate up`); a backup is taken first.
   offers to discard it. Assistant answers are cleared when something is locked or the lock closes, and other windows stop
   keeping readable copies at once.
 - A save is no longer called a conflict when the stored text is already what you typed.
+- A copy made while you press Lock is locked too, and so is a retried copy whose first answer was lost.
+- Typing right after unlocking no longer shows a false conflict.
+- Before you discard kept text you see how it begins, and a copy being made from it stops.
+- Text of a locked note that was deleted for good is saved as a locked note.
 
 ### Added: boards keep what you delete, and text always fits (B-051, B-052)
 

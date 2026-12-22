@@ -9,6 +9,7 @@ async function unlock(request: APIRequestContext) {
   await request.post("/api/lock/setup", { data: { password: PASSWORD } });
   await request.post("/api/lock/unlock", { data: { password: PASSWORD } });
 }
+const unlockOnly = (request: APIRequestContext) => request.post("/api/lock/unlock", { data: { password: PASSWORD } });
 const uid = () => `${Date.now()}${Math.floor(Math.random() * 1000)}`;
 async function makeNote(request: APIRequestContext, title: string, locked = true) {
   await unlock(request);
@@ -156,5 +157,81 @@ test("lock copies: dismissing the notice says the text stays, and can discard it
   await page.getByRole("button", { name: /Dismiss the notice about Dismiss/ }).click();
   await expect(page.getByText("stays readable in this browser")).toBeVisible();
   await page.getByRole("button", { name: "Discard", exact: true }).click();
+  await expect.poll(() => readable(page)).toEqual([]);
+});
+
+test("lock copies: pressing Lock with a kept text that differs makes a locked copy", async ({ page, request }) => {
+  const title = `Differs ${uid()}`;
+  const id = await makeNote(request, title, false);
+  await open(page, id);
+  await page.waitForTimeout(500);
+  await putOut(page, id, "other SECRETOLD", "zzz");
+  await page.getByRole("button", { name: "Lock", exact: true }).click();
+  await expect(page.getByText("Note locked")).toBeVisible({ timeout: 15_000 });
+  expect((await copiesOf(request, title)).map((n) => n.locked)).toEqual([true]);
+  await expect.poll(() => readable(page)).toEqual([]);
+});
+
+test("lock copies: typing right after unlocking is no conflict", async ({ page, request }) => {
+  const title = `Sealed ${uid()}`;
+  const id = await makeNote(request, title);
+  await page.goto("/#/tasks");
+  await request.post("/api/lock/lock");
+  await putOut(page, id, "start SECRETOLD");
+  await page.goto(`/#/notes/${id}`);
+  const dialog = page.getByRole("dialog", { name: "Unlock" });
+  await page.getByRole("region", { name: "Locked note" }).getByRole("button", { name: /Unlock/ }).click();
+  // slow saves: a background one for this note would race what is typed
+  await page.route(`**/api/notes/${id}`, async (r) => {
+    if (r.request().method() === "PATCH") await new Promise((res) => setTimeout(res, 1500));
+    await r.continue();
+  });
+  await dialog.getByLabel("Password").fill(PASSWORD);
+  await dialog.getByRole("button", { name: "Unlock" }).click();
+  await expect(page.locator(".ProseMirror")).toBeVisible();
+  await type(page, " TYPED");
+  await expect.poll(() => bodyOf(request, id), { timeout: 20_000 }).toContain("TYPED");
+  expect(await bodyOf(request, id)).toContain("SECRETOLD");
+  await page.waitForTimeout(2000);
+  await expect(page.getByRole("button", { name: "Keep mine as a copy" })).toHaveCount(0);
+  expect(await copiesOf(request, title)).toEqual([]);
+});
+
+test("lock copies: “Discard copy” shows the text first and stops the copy being made", async ({ page, request }) => {
+  test.setTimeout(90_000);
+  const title = `Dead ${uid()}`;
+  const id = await makeNote(request, title, false);
+  await open(page, id);
+  await page.waitForTimeout(500);
+  await putOut(page, id, "other SECRETOLD", "zzz");
+  const fail = { on: true };
+  await page.route("**/api/notes", (r) => (fail.on && r.request().method() === "POST" ? r.fulfill({ status: 500, body: "{}" }) : r.continue()));
+  await page.getByRole("button", { name: "Lock", exact: true }).click();
+  const toast = page.locator("[data-sonner-toast]", { hasText: "Not locked" });
+  await expect(toast).toContainText("other SECRETOLD", { timeout: 15_000 });
+  await toast.getByRole("button", { name: "Discard copy" }).click();
+  await expect.poll(() => readable(page)).toEqual([]);
+  fail.on = false;
+  await page.waitForTimeout(33_000); // past the longest wait between tries
+  expect(await copiesOf(request, title)).toEqual([]);
+});
+
+test("lock copies: text of a locked note deleted for good is saved as a locked note", async ({ page, request }) => {
+  const title = `Purged ${uid()}`;
+  const id = await makeNote(request, title);
+  await page.goto("/#/tasks");
+  await putOut(page, id, "start SECRETOLD");
+  await request.post("/api/lock/lock");
+  await open(page, id).catch(() => undefined); // this browser sees that the note is locked
+  await expect(page.getByRole("region", { name: "Locked note" }).or(page.getByRole("dialog")).first()).toBeVisible();
+  await page.goto("/#/tasks");
+  await unlockOnly(request);
+  await request.delete(`/api/notes/${id}`);
+  const trash = (await (await request.get("/api/notes/trash")).json()) as { snapshot: string; total: number };
+  await request.delete(`/api/notes/trash?until=${encodeURIComponent(trash.snapshot)}&expect=${trash.total}`);
+  await page.reload();
+  const notice = page.getByRole("region", { name: /Unsaved text/ }).locator("li", { hasText: "no longer exists" });
+  await notice.getByRole("button", { name: "Save as a new note" }).first().click();
+  await expect.poll(async () => ((await (await request.get("/api/notes")).json()) as Listed[]).filter((n) => n.title.includes("(recovered")).map((n) => n.locked), { timeout: 15_000 }).toContain(true);
   await expect.poll(() => readable(page)).toEqual([]);
 });
