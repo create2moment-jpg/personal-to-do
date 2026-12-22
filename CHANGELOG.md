@@ -6,6 +6,25 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Fixed: Scratchpad text safety
+
+- **Drafts are kept per window.** Two windows no longer write over each other's unsaved text: each keeps its own
+  record, all are merged when a window opens, and drafts that differ become separate pads. Records of the older
+  one-slot format are still read.
+- **A stale window cannot overwrite newer text.** Archive, reopen, restore and move answers are compared with what
+  the window holds (taken over when nothing was typed here, otherwise both texts are kept), and archive/reopen name
+  the revision (and its stamp) they are based on. After an older backup is restored, pads the server no longer knows
+  or knows differently become drafts again and both versions are kept; nothing is deleted.
+- **Switching windows does not paste into another pad.** A blank pad you made with + stays until you close it, and
+  the Scratchpad only takes the focus when you open it or when the focus is already inside it.
+- **Leaving the page.** The normal save starts at once, new pads and large pads are sent too (as far as the browser
+  allows), and the browser asks first when text is neither saved nor kept on this computer.
+- **A pad that cannot be saved stays open** (too large, refused) instead of vanishing into the Archive.
+- **A lost answer is not a conflict.** If the server already holds exactly what was sent, the save counts as done.
+- **One failing pad no longer blocks the others,** requests time out after 20 seconds, and the "kept on this
+  computer" warning follows the pad it is about.
+- **Clean-up undo** is remembered per pad, so it works after the panel is closed or another tab is showing.
+
 ### Added: Scratchpad (B-071)
 
 - **A plain pad that never loses text.** Open it over any page with `Ctrl` + `` ` `` (or a bare `` ` `` when no field has focus),
@@ -525,6 +544,8 @@ migrations (`ppos migrate up`); a backup is taken first.
   `ppos backup --encrypt`) or set `PPOS_BACKUP_PASSPHRASE`.
 
 ### Fixed
+- Restore from the command line now raises the restore number too, so open browsers no longer take newer pads for ones deleted for good; any different number counts as a restore. A pad reopened in another window stays open after a restart, and a recovered draft takes the server's number once the server agrees.
+- Scratchpad: typing in one window no longer makes "(other window)" copies when a refresh overlaps a save; a full disk keeps the last good draft; "Delete forever" holds across windows; the automatic archive is no longer undone by a date-spelling mismatch; a third window follows newer drafts during an outage; drafts that differ only by title are both kept; a pad reopened elsewhere comes back as a tab.
 - **Notes and knowledge, round 5** (a selected raw block can no longer be replaced or removed in one gesture):
   - Paste over a selected kept-as-written block now goes to a new line **after** it, ⌘/Ctrl+Enter no longer turns it into a hard
     break, and cut, select-all + Delete, a typed replacement or any other change that would remove a block waits until the note

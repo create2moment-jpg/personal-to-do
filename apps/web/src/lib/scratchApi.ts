@@ -26,6 +26,8 @@ export interface PadSummary {
   rev: number;
 }
 
+const TIMEOUT_MS = 20_000;
+
 export class ScratchHttpError extends Error {
   constructor(
     readonly status: number | undefined,
@@ -37,28 +39,50 @@ export class ScratchHttpError extends Error {
   }
 }
 
+/** The version of the pad the caller's copy is based on: the revision, and its stamp (told apart even after a restore). */
+export interface Expect {
+  expected_rev?: number;
+  expected_stamp?: string;
+}
+
+/** Where a pad is on the server, and which version of it. */
+export interface PadWhere {
+  state: "open" | "archived" | "deleted" | "missing";
+  rev: number;
+  updated_at: string | null;
+}
+
 export interface ScratchApi {
   list(): Promise<ServerPad[]>;
   create(pad: { id: string; title: string; body: string; position?: number }, keepalive?: boolean): Promise<ServerPad>;
-  patch(id: string, changes: { title?: string; body?: string; position?: number; expected_rev?: number }, keepalive?: boolean): Promise<ServerPad>;
-  archive(id: string): Promise<ServerPad>;
-  unarchive(id: string): Promise<ServerPad>;
+  patch(id: string, changes: { title?: string; body?: string; position?: number; expected_rev?: number; expected_stamp?: string }, keepalive?: boolean): Promise<ServerPad>;
+  archive(id: string, expect?: Expect): Promise<ServerPad>;
+  unarchive(id: string, expect?: Expect): Promise<ServerPad>;
+  /** What became of a pad this window holds: still open, archived, deleted, or not on the server at all. */
+  state(id: string): Promise<PadWhere>;
   remove(id: string): Promise<void>;
   restore(id: string): Promise<ServerPad>;
+  /** Counts the restores of an older backup the server went through (a pad's records from before one are suspect). */
+  epoch(): Promise<number>;
 }
 
 async function call<T>(method: string, path: string, body?: unknown, keepalive = false): Promise<T> {
   if (method !== "GET" && isRestored()) throw new ScratchHttpError(undefined, RESTORED_MESSAGE);
   let res: Response;
+  const ctl = new AbortController();
+  const timer = keepalive ? undefined : setTimeout(() => ctl.abort(), TIMEOUT_MS); // a request that never answers must not block the others
   try {
     res = await apiFetch(path, {
       method,
       headers: body === undefined ? undefined : { "Content-Type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body),
       keepalive,
+      signal: ctl.signal,
     });
   } catch (e) {
     throw new ScratchHttpError(undefined, e instanceof Error ? e.message : "network error"); // no status: the server could not be reached
+  } finally {
+    clearTimeout(timer);
   }
   if (!res.ok) {
     let message = res.statusText;
@@ -79,10 +103,12 @@ export const scratchApi: ScratchApi = {
   list: () => call("GET", "/api/scratch?state=open"),
   create: (pad, keepalive) => call("POST", "/api/scratch", pad, keepalive),
   patch: (id, changes, keepalive) => call("PATCH", `/api/scratch/${encodeURIComponent(id)}`, changes, keepalive),
-  archive: (id) => call("POST", `/api/scratch/${encodeURIComponent(id)}/archive`),
-  unarchive: (id) => call("POST", `/api/scratch/${encodeURIComponent(id)}/unarchive`),
+  archive: (id, expect) => call("POST", `/api/scratch/${encodeURIComponent(id)}/archive`, expect ?? {}),
+  unarchive: (id, expect) => call("POST", `/api/scratch/${encodeURIComponent(id)}/unarchive`, expect ?? {}),
+  state: (id) => call<PadWhere>("GET", `/api/scratch/${encodeURIComponent(id)}/state`),
   remove: (id) => call("DELETE", `/api/scratch/${encodeURIComponent(id)}`),
   restore: (id) => call("POST", `/api/scratch/${encodeURIComponent(id)}/restore`),
+  epoch: async () => (await call<{ restore_epoch?: number }>("GET", "/api/health")).restore_epoch ?? 0,
 };
 
 export const archivedPads = (q: string) => call<PadSummary[]>("GET", `/api/scratch?state=archived&q=${encodeURIComponent(q)}`);
