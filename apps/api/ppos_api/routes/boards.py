@@ -46,6 +46,38 @@ def templates() -> dict[str, str]:
     return {k: v[0] for k, v in TEMPLATES.items()}
 
 
+class DeletedBoardOut(BoardOut):
+    deleted_at: datetime
+
+
+@router.get("/trash", response_model=list[DeletedBoardOut])
+def deleted_boards(c: ContainerDep) -> list[DeletedBoardOut]:
+    """Deleted boards, newest first. They stay until deleted for good."""
+    return [DeletedBoardOut(**asdict(b) | {"item_count": n}) for b, n in c.boards.trashed()]
+
+
+class ShownBoard(BaseModel):
+    id: str
+    deleted_at: datetime
+
+
+@router.post("/trash/{board_id}/restore", response_model=BoardOut)
+def restore_deleted_board(board_id: str, c: ContainerDep) -> BoardOut:
+    return _board(c.boards.restore_deleted(board_id))
+
+
+class PurgeIn(BaseModel):
+    boards: list[ShownBoard] = Field(max_length=1000)
+
+
+@router.post("/trash/purge")
+def purge_deleted_boards(body: PurgeIn, c: ContainerDep) -> dict[str, list[str]]:
+    """Delete the listed boards for good, each only if it is still in the trash with the same
+    ``deleted_at`` the person was shown. Answers which were purged and which were skipped."""
+    purged, skipped = c.boards.purge_deleted([(b.id, b.deleted_at) for b in body.boards])
+    return {"purged": purged, "skipped": skipped}
+
+
 class BoardIn(BaseModel):
     title: str = Field(default="", max_length=200)
     template: str = "blank"

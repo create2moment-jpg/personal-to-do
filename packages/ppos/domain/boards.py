@@ -68,6 +68,7 @@ class Board:
     viewport: dict[str, float] = field(default_factory=dict)
     version: int = 1
     locked: bool = False  # item text encrypted with the lock password
+    deleted_at: datetime | None = None  # in the trash since (restorable for 30 days)
 
     def __post_init__(self) -> None:
         self.title = " ".join(self.title.split())[:200] or "Untitled board"

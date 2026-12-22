@@ -42,13 +42,16 @@ shows the real state.
   The saved copy is cleared only for what the server has confirmed; a failed save keeps it, retries by itself, and a second
   Restore reuses the items already made (no duplicates), also after a reload: before a copy or note is made, the board is
   checked for one with exactly that text. After a failed save the choice is offered again (a moment after the dismissed toast
-  has left). Stashes of boards that no longer exist, or older than 30 days, are swept when the boards list opens, but only
-  against a list fetched at that moment: a board missing from it is swept only if `GET /api/boards/<id>` answers 404, never
-  for a board this page has had open, and never on a network error. The command menu refreshes `["boards"]` after making a board.
+  has left). The stash is never removed by age or because its board is gone: it stays until Restore or Discard (or the board is
+  deleted for good). A board in the trash keeps its stash, which is offered again after the board is restored. If the browser's
+  storage is full or blocked, nothing older is dropped; the user is told and can restore the items right away. The command menu
+  refreshes `["boards"]` after making a board.
 - **Limits:** the view and every new or moved item stay within +/-1,000,000 (`MAX_COORD`); an item the server still refuses
   for that reason is moved to the edge and saved again.
-- **Board deleted elsewhere:** the board closes with a clear message; **Restore as a new board** re-uploads
-  what is on screen. No retry loop. Opening a board during its 8 second delete window cancels the delete.
+- **Board deleted elsewhere:** the board closes with a clear message. A deleted board is in the trash (`boards.deleted_at`), so
+  saves to it answer 404 and change nothing; **Restore this board** brings it back and replays what was typed here through the
+  normal merge, **Restore as a new board** re-uploads what is on screen. No retry loop. Deleting is immediate on the server;
+  Undo is a restore. Trashed boards are never purged by age, only by Delete forever / Empty.
 - **Outbox:** while anything is unsaved, a copy (items plus their base copies) is kept in the browser's
   local storage, refreshed on every change (throttled), when the screen is left, and before the page closes.
   The next visit replays it through the same merge: newer edits made elsewhere are kept, items deleted

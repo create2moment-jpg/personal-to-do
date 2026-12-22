@@ -33,6 +33,11 @@ export interface BoardMeta {
   locked?: boolean;
 }
 
+/** A board in the trash: it stays until it is deleted for good. */
+export interface DeletedBoard extends BoardMeta {
+  deleted_at: string;
+}
+
 export type CardRef = { title: string; status?: string; kind?: string; excerpt?: string; due_date?: string | null; missing?: boolean };
 
 /** Sticky and shape fills; light colours keep text readable in both themes (as on paper). */
@@ -95,6 +100,9 @@ export const inside = (outer: { x: number; y: number; w: number; h: number }, i:
 
 export const snap = (v: number, on: boolean, step = 10) => (on ? Math.round(v / step) * step : v);
 
+import { EXPORT_FONT, type Fit, LINE_HEIGHT, ellipsize, fitInBox, fitItemText, textDir, textSpec, textWidth, withFont, wrapText } from "./boardText";
+export { wrapText, withFont, fontFamily, clearFitCache, subscribeFont, fontEpoch, EXPORT_FONT, growToFit, fitItemText, fitInBox, LINE_HEIGHT, FIT_MIN, textDir, ellipsize, textSpec } from "./boardText";
+
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 export interface Box {
@@ -108,62 +116,6 @@ export interface SvgOptions {
   box?: Box;
   /** Image file name → data URL, so images are embedded (needed for PNG/PDF). */
   images?: Record<string, string>;
-}
-
-let measureCtx: CanvasRenderingContext2D | null | undefined;
-/** Width of a text in px at a font size (canvas when the browser has one, else an average glyph width). */
-function textWidth(s: string, size: number, bold = false): number {
-  if (measureCtx === undefined) {
-    try {
-      measureCtx = typeof document === "undefined" ? null : document.createElement("canvas").getContext("2d");
-    } catch {
-      measureCtx = null;
-    }
-  }
-  if (measureCtx) {
-    measureCtx.font = `${bold ? "600 " : ""}${size}px Inter, system-ui, sans-serif`;
-    const w = measureCtx.measureText(s).width;
-    if (w > 0) return w;
-  }
-  return s.length * size * 0.56;
-}
-
-/** Word-wrap `text` into lines no wider than `maxWidth`; breaks over-long words; at most `maxLines`, the last one ending in "…". */
-export function wrapText(text: string, maxWidth: number, size: number, maxLines = 99, measure: (s: string) => number = (s) => textWidth(s, size)): string[] {
-  const lines: string[] = [];
-  for (const para of text.split("\n")) {
-    let line = "";
-    const push = (l: string) => lines.push(l);
-    for (const word of para.split(/\s+/).filter(Boolean)) {
-      let w = word;
-      while (measure(w) > maxWidth && w.length > 1) {
-        // a word wider than the box: break it
-        let n = w.length - 1;
-        while (n > 1 && measure(w.slice(0, n)) > maxWidth) n--;
-        if (line) {
-          push(line);
-          line = "";
-        }
-        push(w.slice(0, n));
-        w = w.slice(n);
-      }
-      const trial = line ? `${line} ${w}` : w;
-      if (measure(trial) <= maxWidth || !line) line = trial;
-      else {
-        push(line);
-        line = w;
-      }
-    }
-    push(line);
-  }
-  if (lines.length > maxLines) {
-    const cut = lines.slice(0, maxLines);
-    let last = cut[maxLines - 1]!;
-    while (last.length > 1 && measure(`${last}…`) > maxWidth) last = last.slice(0, -1);
-    cut[maxLines - 1] = `${last}…`;
-    return cut;
-  }
-  return lines;
 }
 
 /** A table as a grid of cells with clipped text (header row tinted and bold). */
@@ -198,41 +150,58 @@ function tableSvg(i: BoardItem): string {
 
 /** A standalone SVG of the board (stickies, shapes, frames, cards, arrows, text). */
 export function toSvg(items: BoardItem[], refs: Record<string, CardRef>, title: string, opts: SvgOptions = {}): string {
+  return withFont(EXPORT_FONT, () => buildSvg(items, refs, title, opts));
+}
+
+function buildSvg(items: BoardItem[], refs: Record<string, CardRef>, title: string, opts: SvgOptions): string {
   const bb = opts.box ?? bounds(items) ?? { x: 0, y: 0, w: 400, h: 300 };
   const pad = opts.box ? 0 : 40;
   const byId = new Map(items.map((i) => [i.id, i]));
   const clips: string[] = [];
-  /** Wrapped text inside a box (clipped to it), left-aligned from the top or centred in the middle. */
-  const text = (i: BoardItem, s: string, size = 14, o: { center?: boolean; inset?: number; bold?: boolean } = {}) => {
-    const pad = o.inset ?? 12;
-    const lh = size + 5;
-    const bw = Math.max(10, i.w - pad * 2);
-    const bh = Math.max(lh, i.h - (o.center ? pad : 24 - size + 10));
-    const lines = wrapText(s, bw, size, Math.max(1, Math.floor(bh / lh)), (t) => textWidth(t, size, o.bold));
+  /** Text laid out by `fit` inside `r` (clipped to the item's box): left-aligned from the top, or centred. When it does not
+   *  fit even at the smallest size the last visible line ends in "…", as the board shows a "more" sign. */
+  const draw = (i: BoardItem, fit: Fit, r: Box, o: { centre?: boolean; bold?: boolean }) => {
+    const lines = fit.lines.slice(0, fit.shown);
     if (!lines.some(Boolean)) return "";
+    const size = fit.size;
+    const lh = size * LINE_HEIGHT;
+    if (fit.more) lines[lines.length - 1] = ellipsize(lines[lines.length - 1]!, r.w, (t) => textWidth(t, size, o.bold));
     const id = `tc-${i.id.replace(/[^A-Za-z0-9_-]/g, "")}`;
     clips.push(`<clipPath id="${id}"><rect x="${i.x}" y="${i.y}" width="${i.w}" height="${i.h}"/></clipPath>`);
-    const y0 = o.center ? i.y + i.h / 2 - ((lines.length - 1) * lh) / 2 + size * 0.35 : i.y + 10 + size;
-    const x = o.center ? i.x + i.w / 2 : i.x + pad;
-    const body = lines.map((line, n) => `<text x="${x}" y="${y0 + n * lh}" font-size="${size}"${o.bold ? ' font-weight="600"' : ""}${o.center ? ' text-anchor="middle"' : ""} fill="#1d1d22">${esc(line)}</text>`).join("");
+    const rtl = textDir(i.text) === "rtl" && !o.centre;
+    const top = o.centre ? r.y + (r.h - lines.length * lh) / 2 : r.y;
+    const x = o.centre ? r.x + r.w / 2 : rtl ? r.x + r.w : r.x;
+    const attrs = `${o.bold ? ' font-weight="600"' : ""}${o.centre ? ' text-anchor="middle"' : ""}${rtl ? ' direction="rtl" unicode-bidi="plaintext"' : ""}`;
+    const body = lines.map((line, n) => `<text x="${x}" y="${top + n * lh + lh / 2 + size * 0.35}" font-size="${size}" style="white-space:pre"${attrs} fill="#1d1d22">${esc(line)}</text>`).join("");
     return `<g clip-path="url(#${id})">${body}</g>`;
+  };
+  /** A sticky, shape or text item's words, fitted the way the board draws them. */
+  const fitted = (i: BoardItem) => {
+    if (!i.text.trim()) return "";
+    const sp = textSpec(i);
+    const r = { x: i.x + (i.w - sp.w) / 2, y: i.y + (i.h - sp.h) / 2, w: sp.w, h: sp.h };
+    return draw(i, fitItemText(i), r, { centre: sp.centre, bold: sp.bold });
+  };
+  const cardTitle = (i: BoardItem, title: string) => {
+    const box = { x: i.x + 12, y: i.y + 26, w: Math.max(10, i.w - 24), h: Math.max(10, i.h - 36) };
+    return title.trim() ? draw({ ...i, text: title }, fitInBox(title, box.w, box.h, 14, true), box, { bold: true }) : "";
   };
   const parts: string[] = [];
   for (const i of [...items].sort((a, b) => (a.kind === "frame" ? -1 : 0) - (b.kind === "frame" ? -1 : 0) || a.z - b.z)) {
     if (i.kind === "frame") parts.push(`<rect x="${i.x}" y="${i.y}" width="${i.w}" height="${i.h}" rx="10" fill="#fafafa" stroke="#c9c9d1"/><text x="${i.x + 10}" y="${i.y - 8}" font-size="14" font-weight="600" fill="#55555c">${esc(wrapText(i.text, Math.max(40, i.w - 20), 14, 1, (t) => textWidth(t, 14, true))[0] ?? "")}</text>`);
     else if (i.kind === "table") parts.push(tableSvg(i));
-    else if (i.kind === "sticky") parts.push(`<rect x="${i.x}" y="${i.y}" width="${i.w}" height="${i.h}" rx="4" fill="${fill(i.color)}"/>${text(i, i.text)}`);
+    else if (i.kind === "sticky") parts.push(`<rect x="${i.x}" y="${i.y}" width="${i.w}" height="${i.h}" rx="4" fill="${fill(i.color)}"/>${fitted(i)}`);
     else if (i.kind === "shape") {
       const f = fill(i.color, "white");
       const shape = i.style.shape ?? "rect";
       if (shape === "ellipse") parts.push(`<ellipse cx="${i.x + i.w / 2}" cy="${i.y + i.h / 2}" rx="${i.w / 2}" ry="${i.h / 2}" fill="${f}" stroke="#55555c"/>`);
       else if (shape === "diamond") parts.push(`<polygon points="${i.x + i.w / 2},${i.y} ${i.x + i.w},${i.y + i.h / 2} ${i.x + i.w / 2},${i.y + i.h} ${i.x},${i.y + i.h / 2}" fill="${f}" stroke="#55555c"/>`);
       else parts.push(`<rect x="${i.x}" y="${i.y}" width="${i.w}" height="${i.h}" rx="8" fill="${f}" stroke="#55555c"/>`);
-      parts.push(text({ ...i, x: i.x + i.w * (shape === "rect" ? 0 : 0.15), w: i.w * (shape === "rect" ? 1 : 0.7), y: i.y + (shape === "diamond" ? i.h * 0.2 : 0), h: i.h * (shape === "diamond" ? 0.6 : 1) }, i.text, 14, { center: true, inset: 8 }));
-    } else if (i.kind === "text") parts.push(text(i, i.text, 16));
+      parts.push(fitted(i));
+    } else if (i.kind === "text") parts.push(fitted(i));
     else if (i.kind === "card") {
       const r = refs[`${i.ref_type}:${i.ref_id}`];
-      parts.push(`<rect x="${i.x}" y="${i.y}" width="${i.w}" height="${i.h}" rx="8" fill="#ffffff" stroke="#c9c9d1"/><text x="${i.x + 12}" y="${i.y + 20}" font-size="11" fill="#8b8b93">${i.ref_type === "task" ? `Task · ${esc(r?.status ?? "")}` : "Note"}</text>${text({ ...i, y: i.y + 26, h: i.h - 26 }, r?.title ?? "", 14, { bold: true })}`);
+      parts.push(`<rect x="${i.x}" y="${i.y}" width="${i.w}" height="${i.h}" rx="8" fill="#ffffff" stroke="#c9c9d1"/><text x="${i.x + 12}" y="${i.y + 20}" font-size="11" fill="#8b8b93">${i.ref_type === "task" ? `Task · ${esc(r?.status ?? "")}` : "Note"}</text>${cardTitle(i, r?.title ?? "")}`);
     } else if (i.kind === "drawing") {
       const sx = i.w / (i.style.vw || i.w || 1);
       const sy = i.h / (i.style.vh || i.h || 1);
@@ -254,7 +223,7 @@ export function toSvg(items: BoardItem[], refs: Record<string, CardRef>, title: 
   }
   const top = opts.box ? 0 : 20;
   const vb = `${bb.x - pad} ${bb.y - pad - top} ${bb.w + pad * 2} ${bb.h + pad * 2 + top}`;
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb}" width="${bb.w + pad * 2}" height="${bb.h + pad * 2 + top}" font-family="Inter, system-ui, sans-serif"><title>${esc(title)}</title><defs>${clips.join("")}<marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#55555c"/></marker></defs><rect x="${bb.x - pad}" y="${bb.y - pad - top}" width="100%" height="100%" fill="#ffffff"/>${parts.join("")}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb}" width="${bb.w + pad * 2}" height="${bb.h + pad * 2 + top}" font-family="${esc(EXPORT_FONT)}"><title>${esc(title)}</title><defs>${clips.join("")}<marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#55555c"/></marker></defs><rect x="${bb.x - pad}" y="${bb.y - pad - top}" width="100%" height="100%" fill="#ffffff"/>${parts.join("")}</svg>`;
 }
 
 /** Points of a pen stroke (world coordinates) → a drawing item's box and compact path. */
