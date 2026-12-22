@@ -46,6 +46,33 @@ def templates() -> dict[str, str]:
     return {k: v[0] for k, v in TEMPLATES.items()}
 
 
+class DeletedBoardOut(BoardOut):
+    deleted_at: datetime
+
+
+@router.get("/trash", response_model=list[DeletedBoardOut])
+def deleted_boards(c: ContainerDep) -> list[DeletedBoardOut]:
+    """Deleted boards, newest first. They stay until deleted for good."""
+    return [DeletedBoardOut(**asdict(b) | {"item_count": n}) for b, n in c.boards.trashed()]
+
+
+@router.post("/trash/{board_id}/restore", response_model=BoardOut)
+def restore_deleted_board(board_id: str, c: ContainerDep) -> BoardOut:
+    return _board(c.boards.restore_deleted(board_id))
+
+
+@router.delete("/trash")
+def empty_board_trash(c: ContainerDep) -> dict[str, int]:
+    """Delete every deleted board for good."""
+    return {"removed": c.boards.empty_trash()}
+
+
+@router.delete("/trash/{board_id}", status_code=status.HTTP_204_NO_CONTENT)
+def purge_deleted_board(board_id: str, c: ContainerDep) -> Response:
+    c.boards.purge_deleted(board_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 class BoardIn(BaseModel):
     title: str = Field(default="", max_length=200)
     template: str = "blank"

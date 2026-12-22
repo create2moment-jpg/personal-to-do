@@ -134,7 +134,7 @@ def test_boards_api(client: TestClient) -> None:
     ).json()
     assert [r["id"] for r in bad["rejected"]] == ["z"] and "ok" in bad["revisions"]
     assert client.delete(f"/api/boards/{bid}").status_code == 204
-    assert client.get(f"/api/boards/{bid}").status_code == 404
+    assert client.get(f"/api/boards/{bid}").status_code == 404  # in the trash: not reachable
 
 
 PNG = (

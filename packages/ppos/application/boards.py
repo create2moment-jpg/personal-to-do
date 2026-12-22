@@ -460,15 +460,59 @@ class BoardService:
             return b
 
     def delete(self, board_id: str) -> None:
+        """Move a board to the trash (kept until you delete it for good). Its items, comments and
+        pictures stay where they are; it leaves lists, search and links until restored."""
+        now = self._clock.now()
         with self._uow() as uow:
             b = self._require(uow, board_id)
             if b.locked:
                 self._lock_service().key()  # deleting locked content needs the password too
-            images = {i.text for i in uow.boards.items(board_id) if i.kind == "image"}
-            uow.boards.delete(board_id)
+            uow.boards.trash(board_id, now)
             uow.audit.record("board", board_id, "delete", details={"title": b.title})
             uow.commit()
-        self._drop_unused_images(images)
+
+    def trashed(self) -> list[tuple[Board, int]]:
+        with self._uow() as uow:
+            return uow.boards.all(trashed=True)
+
+    def restore_deleted(self, board_id: str) -> Board:
+        """Bring a deleted board back, same id, items and pictures. A locked board stays locked
+        (its text was never decrypted). A title a live board took meanwhile gets ' (restored)'."""
+        with self._uow() as uow:
+            b = uow.boards.get(board_id, trashed=True)
+            if b is None:
+                raise NotFoundError("deleted board", board_id)
+            uow.boards.untrash(board_id)
+            b.deleted_at = None
+            if uow.boards.title_taken(b.title, board_id):
+                b.title = f"{b.title[:190]} (restored)"
+            b.version += 1  # tabs that polled this board see a change
+            b.updated_at = self._clock.now()
+            uow.boards.update(b)
+            uow.boards.reindex(b.id)
+            uow.audit.record("board", board_id, "restore", details={"title": b.title})
+            uow.commit()
+            return b
+
+    def purge_deleted(self, board_id: str) -> None:
+        with self._uow() as uow:
+            if uow.boards.get(board_id, trashed=True) is None:
+                raise NotFoundError("deleted board", board_id)
+            names = uow.boards.purge_trash(board_id=board_id)
+            uow.audit.record("board", board_id, "purge")
+            uow.commit()
+        self._drop_unused_images(set(names))
+
+    def empty_trash(self) -> int:
+        """Delete every board in the trash for good (the person asked for it)."""
+        with self._uow() as uow:
+            n = len(uow.boards.all(trashed=True))
+            names = uow.boards.purge_trash()
+            if n:
+                uow.audit.record("board", "trash", "empty", details={"boards": n})
+            uow.commit()
+        self._drop_unused_images(set(names))
+        return n
 
     def _drop_unused_images(self, names: set[str]) -> None:
         """Remove image files that no board refers to any more (a deleted board's pictures)."""

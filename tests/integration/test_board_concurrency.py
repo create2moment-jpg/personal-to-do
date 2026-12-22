@@ -99,6 +99,8 @@ def test_api_conflict_revision_and_image_cleanup(
     files = list(tmp_path.rglob(name))
     assert files and client.get(f"/api/boards/files/{name}").status_code == 200
     assert client.delete(f"/api/boards/{bid}").status_code == 204
+    assert list(tmp_path.rglob(name))  # a deleted board keeps its picture (it can be restored)
+    assert client.delete(f"/api/boards/trash/{bid}").status_code == 204  # Delete forever
     assert not list(tmp_path.rglob(name))  # the picture goes with its board
     assert client.get(f"/api/boards/files/{name}").status_code == 404
 

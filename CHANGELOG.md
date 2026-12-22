@@ -6,6 +6,21 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: boards keep what you delete, and text always fits (B-051, B-052)
+
+- **Text on stickies and shapes is never cut off silently.** It shrinks from the chosen size (S/M/L) down to a readable
+  minimum; if it still does not fit, the end fades with a "..." sign. Double-click shows all of it, scrollable, and
+  **Grow to fit** makes the box tall enough (one undo step). Display only: opening a board never changes or saves anything.
+  Diamonds and ellipses use the room inside the curve. One pure function (`lib/boardText.ts`) is used by the canvas, the
+  SVG/PNG/PDF export and the previews in notes, so they agree. Long unbroken words, blank lines, emoji and right-to-left text
+  are handled.
+- **Recently deleted boards.** Deleting a board is immediate and it moves to "Recently deleted" on the Boards screen
+  (items, comments, pictures and locks untouched; a locked board stays encrypted and restores without unlocking). Undo in the
+  toast restores it. Boards stay there until you pick **Delete forever** or **Empty** (both ask first); nothing is removed by
+  age. A restored board whose name was taken meanwhile gets " (restored)". A board deleted in another window can be brought
+  back from the "This board was deleted" screen and the edits typed here are saved into it. Migration `0039_board_trash`
+  (reversible: the down step removes boards still in the trash). Backups and `ppos export` include them.
+
 ### Added: Roadmap, an initiative > epic > story > task outline
 
 - **Levels.** Every task now has a level: `initiative`, `epic`, `story` or `task` (default). Migration `0037_task_kind` adds

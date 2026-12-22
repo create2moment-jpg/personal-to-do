@@ -73,7 +73,7 @@ import type {
   TaskStatus,
   Today,
 } from "./types";
-import type { BoardItem, BoardMeta, CardRef } from "./board";
+import type { BoardItem, BoardMeta, CardRef, DeletedBoard } from "./board";
 import type { ChangesResult } from "./boardSync";
 import type { LockStatus } from "./lock";
 import { friendlyMessage } from "./errors";
@@ -400,6 +400,10 @@ export const api = {
   board: (id: string) => request<{ board: BoardMeta; items: BoardItem[]; refs: Record<string, CardRef> }>("GET", `/api/boards/${id}`),
   updateBoard: (id: string, changes: { title?: string; emoji?: string | null; viewport?: { x: number; y: number; zoom: number } }) => request<BoardMeta>("PATCH", `/api/boards/${id}`, changes),
   deleteBoard: (id: string) => request<void>("DELETE", `/api/boards/${id}`),
+  deletedBoards: () => request<DeletedBoard[]>("GET", "/api/boards/trash"),
+  restoreDeletedBoard: (id: string) => request<BoardMeta>("POST", `/api/boards/trash/${id}/restore`),
+  emptyBoardTrash: () => request<{ removed: number }>("DELETE", "/api/boards/trash"),
+  purgeDeletedBoard: (id: string) => request<void>("DELETE", `/api/boards/trash/${id}`),
   boardChanges: async (id: string, upserts: Record<string, unknown>[], deletes: string[], deleteBases: Record<string, string> = {}) => {
     const res = await apiFetch(`/api/boards/${id}/changes`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ upserts, deletes, delete_bases: deleteBases }) });
     if (res.status === 409) {
