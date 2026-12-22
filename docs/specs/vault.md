@@ -428,8 +428,8 @@ questions, in another answer or in the mail address; an address that is none. Th
 | `GET /recovery/questions` | no | | `available`, `questions` (three texts, or none), `email_hint`, `made_at`, `from_elsewhere`. The last is true when the current vault file was not saved on this computer: if its passphrase was changed elsewhere, the code cannot open it |
 | `GET /recovery` | yes | | `state`, `email`, `email_hint`, `made_at`, `questions`, `waiting` (true: a new code waits to be typed back) |
 | `POST /recovery/begin` | yes | `passphrase` (the current one), `email`, `questions`: three of `{question, answer}` | the same as `GET /recovery`, and `code`: **shown once**. Slow (4 to 10 s). Also for a renewal: the old code stays valid until the new one is confirmed. Calling it again replaces the waiting code |
-| `POST /recovery/confirm` | yes | `code`, optional `new_passphrase` and `own_passphrase_ok` (as for `/passphrase`) | as `GET /recovery`, `state` is now `on`, and the three fields below. Slow (it saves the vault). May be repeated after an error |
-| `POST /recovery/off` | yes | `passphrase` (the current one), optional `new_passphrase` and `own_passphrase_ok` | as `GET /recovery`, `state` is `off`, and the three fields below. Slow |
+| `POST /recovery/confirm` | yes | `code`, optional `new_passphrase`, `own_passphrase_ok` as in `/passphrase` | as `GET /recovery`, `state` is now `on`, and the three fields below. Slow (it saves the vault). May be repeated after an error |
+| `POST /recovery/off` | yes | `passphrase` (the current one), optional `new_passphrase`, `own_passphrase_ok` | as `GET /recovery`, `state` is `off`, and the three fields below. Slow |
 | `POST /recovery/reset` | no | `code`, `answers` (three texts, in the order of the questions), `new_passphrase`, optional `version`, `open_anyway` as in `/unlock` | `reset`: true, `session`, `code`: the **new** code or null, and everything of `/status`. Slow (8 to 20 s) |
 
 After `confirm` and `off`: `passphrase_changed`; `session` (the new token of this window when the passphrase changed; null when it did not, or the vault was locked in the
@@ -448,7 +448,7 @@ meantime); and `old_code_opens`:
 | `off` | not set up | set up |
 | `on` | works | renew, turn off |
 | `missing` | set up, but its file is not on this computer (it does not travel with the Git sync) | "Works only on the computer where you set it up": set it up here, turn off |
-| `unfit` | the file here does not belong to the vault as it is now (an older vault was opened, or the file was changed or damaged) | "The code would not work": renew, turn off |
+| `unfit` | the file here does not belong to the vault as it is now (an older vault was opened, another computer has its own, or the file was changed or damaged) | "Do not rely on this code": renew, turn off |
 
 Errors, besides those of section 7:
 
@@ -532,7 +532,14 @@ another save.
 **Terminal:** `ppos vault sync` (now), `sync status | setup | pause | resume | disconnect`, `vault start-from` on a new computer, `vault check-sheet`. Address and
 passphrase are asked for; `--address`, `--passphrase-file` and `--yes` are for scripts.
 
-**The way back in** (section 14) stays the one of the copy whose passphrase stays, unless only the other copy changed it since the last common state. Its file is never sent.
+**The way back in** (section 14): its file is never sent, so a code works on the computer where it was set up. A new passphrase from the other computer keeps it valid: after the sync the file here fits again.
+
+| Since the last common state | After the sync |
+|---|---|
+| set up on one computer only | stays on there; `missing` on the other |
+| set up anew or turned off on one computer | that counts on both. The other one's recovery file is removed, because it would still give the passphrase; `notice` says that its code is no longer valid |
+| changed on both | the one of the copy whose passphrase stays (with the same passphrase: of the computer that merges). On the other computer the code does not count any more, and `notice` says so |
+| the other copy does not go on from the last common state | what that copy says about it does not count: whoever put it there would be handed every later passphrase |
 
 **Limits:** a fetch is ended at 1 GiB at set-up and at 256 MiB later, and nothing of what was refused stays here. Whoever can write to the repository can put an older copy there; it is noticed and not taken over, but a computer that starts from it for the first time cannot know that it is old.
 If git is stopped in the middle, nothing is half done: a commit counts when the other place has it.

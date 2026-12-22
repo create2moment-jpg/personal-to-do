@@ -351,6 +351,9 @@ class VaultSyncService:
                     self._notes.change(own_ok=True)
                 if brought.older:
                     self._notes.change(notice="older_copy")
+                if brought.way_back_lost:
+                    both = "older_copy_way_back" if brought.older else "way_back"
+                    self._notes.change(notice=both)
                 file = self._store.read()
                 if file is None:
                     raise VaultSyncError("no_file")

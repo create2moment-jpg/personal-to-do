@@ -147,13 +147,20 @@ class VaultRecovery:
         return code, Waiting(file, setup.email, self._keys.public_of(private), _hash(plain))
 
     def confirm(
-        self, window: Window, code: str, new_passphrase: str | None = None, *, own_ok: bool = False
+        self,
+        window: Window,
+        code: str,
+        new_passphrase: str | None = None,
+        *,
+        own_ok: bool = False,
     ) -> Done:
         """The code was typed back: from now on it counts, and the one before does not."""
         vault = self._vault
         vault._open_doc(window)  # locked: say so first
         given = _hash(r.read_code(code))
-        new = None if new_passphrase is None else vault._new_secret(new_passphrase, own_ok=own_ok)
+        new = None
+        if new_passphrase is not None:
+            new = vault._new_secret(new_passphrase, own_ok=own_ok)
         with vault._file, vault._store.exclusive():
             with vault._state:
                 s = vault._of_window(window)
@@ -191,7 +198,9 @@ class VaultRecovery:
     ) -> Done:
         """Needs the passphrase, like ``begin``."""
         vault, old = self._vault, v.normalise_passphrase(current)
-        new = None if new_passphrase is None else vault._new_secret(new_passphrase, own_ok=own_ok)
+        new = None
+        if new_passphrase is not None:
+            new = vault._new_secret(new_passphrase, own_ok=own_ok)
         vault._protect()
         with vault._one_at_a_time(), vault._store.exclusive():
             vault._open_doc(window)
@@ -237,7 +246,6 @@ class VaultRecovery:
             raise ValidationError("that is the passphrase the vault has now: choose another one")
         with vault._state:
             s, epoch = vault._of_window(window), vault._epoch
-            made_from = s.digest
         started: list[bool] = []
 
         def change_file() -> None:
@@ -246,9 +254,8 @@ class VaultRecovery:
 
         doc = v.next_save(doc, save_id(), vault._clock.now())
         try:
-            digest = vault._write(
-                doc, new or current, digest, strong=new is not None, before=change_file
-            )
+            made_from, secret = digest, new or current
+            digest = vault._write(doc, secret, digest, strong=new is not None, before=change_file)
         except PposError:
             if started:
                 with suppress(PposError):
@@ -262,7 +269,7 @@ class VaultRecovery:
         else:
             token = vault._start(epoch, new, doc, digest, window.browser)
         vault._note("changed")
-        vault.on_file(digest, grade(new or current), made_from)  # the sync sends it
+        vault.on_file(digest, grade(secret), made_from)
         return token
 
     # ------------------------------------------------------- the passphrase changed
@@ -304,6 +311,24 @@ class VaultRecovery:
                 )
         except (PposError, ValueError) as exc:
             log.warning("the recovery file could not be brought up to date: %s", type(exc).__name__)
+
+    def after_sync(
+        self, before: v.VaultDoc, now: v.VaultDoc, passphrase: bytes, *, on_purpose: bool
+    ) -> bool:
+        """The vault was brought together with the one of another computer. True: the code of this
+        computer does not count any more, which the owner has to know. ``on_purpose``: it was
+        turned off or renewed there, so the file here goes too: it would still give the
+        passphrase. Else (set up on both) it stays, better than nothing until the owner acts."""
+        file = self._read_if_good()
+        if file is None or not file.fits(before.recovery) or file.fits(now.recovery):
+            self.after_unlock(now, passphrase)
+            return False
+        if on_purpose:
+            try:
+                self._vault._store.remove_recovery()
+            except PposError as exc:
+                log.warning("an old recovery file was not removed: %s", type(exc).__name__)
+        return True
 
     # ----------------------------------------------------------------------- the reset
     def reset(

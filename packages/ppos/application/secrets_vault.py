@@ -81,6 +81,9 @@ class WayBack(Protocol):
         self, doc: v.VaultDoc, passphrase: bytes
     ) -> tuple[v.VaultDoc, Callable[[], None] | None]: ...
     def after_unlock(self, doc: v.VaultDoc, passphrase: bytes) -> None: ...
+    def after_sync(
+        self, before: v.VaultDoc, now: v.VaultDoc, passphrase: bytes, *, on_purpose: bool
+    ) -> bool: ...
 
 
 @dataclass
@@ -138,6 +141,7 @@ class BroughtIn:
     token: str | None = field(default=None, repr=False)  # when the passphrase is another one now
     older: bool = False  # one of the two did not go on from the last common state
     known_there: bool = False  # the other place has a file with this passphrase already
+    way_back_lost: bool = False  # the recovery code of this computer does not count any more
 
 
 class SecretsVaultService:
@@ -594,6 +598,7 @@ class SecretsVaultService:
                 raise VaultSyncError("other_vault")
             both: tuple[str, ...] = ()
             older = False
+            on_purpose = True  # they knew our state when they changed the way back in
             if theirs.follows(doc):
                 new, keep = theirs, theirs_secret
                 older = blob == base  # ours was an older version that was opened or restored
@@ -613,7 +618,9 @@ class SecretsVaultService:
                     before, was, older = None, None, True
                 merged = merge(doc, theirs, before, save_id(), self._clock.now())
                 new, both = merged.doc, merged.both_changed
-                new, first = self._with_way_back(new, keep, line, doc, theirs, was)
+                equals = was is None and not older and secret == theirs_secret
+                new, first = self._with_way_back(new, keep, line, doc, theirs, was, equals)
+                on_purpose = was is not None and same_way_back(doc, was)
                 if older:  # every entry that looks different now is worth a look
                     here = {e.id: e.content for e in doc.entries}
                     both = tuple(
@@ -629,21 +636,25 @@ class SecretsVaultService:
             else:  # as after a change of the passphrase: the other windows have to unlock again
                 browser = window.browser if window else ""
                 token = self._start(epoch, keep, new, digest, browser)
-            if self.way_back is not None:  # a new passphrase may have come from there
-                self.way_back.after_unlock(new, keep)
+            lost = self.way_back is not None and self.way_back.after_sync(
+                doc, new, keep, on_purpose=on_purpose
+            )
         self._note("changed")
-        return BroughtIn(digest, grade(keep), both, token, older, keep == theirs_secret)
+        return BroughtIn(digest, grade(keep), both, token, older, keep == theirs_secret, lost)
 
     def _with_way_back(
         self, new: v.VaultDoc, keep: bytes, line: v.VaultDoc, ours: v.VaultDoc,
-        theirs: v.VaultDoc, was: v.VaultDoc | None,
+        theirs: v.VaultDoc, was: v.VaultDoc | None, equals: bool,
     ) -> tuple[v.VaultDoc, Callable[[], None] | None]:  # fmt: skip
         """The merged vault with the way back in (section 14) of the side whose passphrase stays,
         unless only the other side changed it. ``was`` None: the two are not equals, and what the
-        other one says about it does not count: it would be handed every later passphrase."""
+        other one says about it does not count: it would be handed every later passphrase.
+        ``equals``: no common state is known, but both have the same passphrase."""
         note = line.recovery
         other = theirs if line is ours else ours
-        if was is not None and line.recovery == was.recovery:
+        if (was is not None and same_way_back(line, was) and not same_way_back(other, was)) or (
+            equals and note is None
+        ):
             note = other.recovery
         new = replace(new, recovery=note)
         if note is None or note == line.recovery or self.way_back is None:
@@ -809,6 +820,13 @@ class SecretsVaultService:
         if before is not None:
             before()
         return self._store.write(blob, expected)
+
+
+def same_way_back(a: v.VaultDoc, b: v.VaultDoc) -> bool:
+    """The same recovery code. A new passphrase alone does not make it another one."""
+    return (a.recovery and (a.recovery.id, a.recovery.check)) == (
+        b.recovery and (b.recovery.id, b.recovery.check)
+    )
 
 
 def _wait_after(fails: int) -> float:

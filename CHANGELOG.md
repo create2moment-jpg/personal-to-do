@@ -113,6 +113,8 @@ migrations (`ppos migrate up`); a backup is taken first.
   computer is noticed: the app says so and changes nothing.
 - Renewing and turning off can set a new passphrase in the same step: only that shuts out old copies of the files, for example in backups.
 - The waiting time after wrong passphrases or codes survives a restart of the app.
+- With the Git sync: a code works on the computer where it was set up, and stays valid when the passphrase is changed on the other one. Turning it off or
+  renewing it counts on both, and the sync says when the code of this computer does not count any more.
 - The questions can be read without the passphrase, and whoever has your mailbox, your files and the answers can open the vault: section 14 of
   `docs/specs/vault.md`. API only; the screens follow. While it is on, an older version of the app cannot open the vault file. No migration.
 

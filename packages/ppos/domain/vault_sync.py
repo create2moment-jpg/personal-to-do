@@ -77,11 +77,20 @@ PROBLEMS = {
 }
 REASONS = {**WAITING, **PROBLEMS}
 # Something the owner should know, although it went well.
-NOTICES = {
-    "older_copy": "One of the two copies did not go on from the last one both places had: an older "
+_WAY_BACK = (
+    "The way back in was turned off or set up anew on another computer, so do not rely on the "
+    "recovery code of this computer any more. To have one here, set it up again on this computer."
+)
+_OLDER = (
+    "One of the two copies did not go on from the last one both places had: an older "
     "version was opened or restored, or somebody put an older copy into the repository. Both were "
     "brought together and nothing was taken away. Look through the entries: one you deleted may be "
-    "back. If you did not do this yourself, check who can write to the repository.",
+    "back. If you did not do this yourself, check who can write to the repository."
+)
+NOTICES = {
+    "older_copy": _OLDER,
+    "way_back": _WAY_BACK,
+    "older_copy_way_back": f"{_OLDER} {_WAY_BACK}",
 }
 RETRIED = frozenset({"offline", "timeout", "busy", "failed"})  # by itself, a while later
 
