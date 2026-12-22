@@ -1,11 +1,15 @@
 """Back up from Settings: same archives as the CLI, listed, downloadable, daily automatic."""
 
+import os
+import threading
 from datetime import datetime, timedelta, timezone
 
 from fastapi.testclient import TestClient
 
 from ppos.infrastructure.backup import (
+    AutoBackup,
     auto_backup_if_due,
+    create_backup,
     list_backups,
     read_manifest,
     set_auto_settings,
@@ -45,8 +49,6 @@ def test_automatic_daily_backup_with_retention(settings: Settings, client: TestC
     assert out["auto"] == {"enabled": True, "keep": 2} and out["count"] == 1  # first one at once
     assert auto_backup_if_due(settings) is None  # not again within a day
     manual = client.post("/api/backup", json={}).json()["created"]
-    import os
-
     for i, b in enumerate(list_backups(settings)):  # age the automatic ones
         if b.automatic:
             t = (now - timedelta(days=3 + i)).timestamp()
@@ -141,3 +143,31 @@ def test_in_app_restore_from_upload_and_encrypted(client: TestClient, settings: 
 def test_automatic_backups_are_on_by_default(client: TestClient) -> None:
     st = client.get("/api/backup").json()
     assert st["auto"]["enabled"] is True and st["auto"]["keep"] == 7
+
+
+def test_requests_at_the_same_moment_make_one_automatic_backup(
+    settings: Settings, client: TestClient
+) -> None:
+    """Each extra one would push out an older, healthy backup."""
+    client.put("/api/backup/auto", json={"enabled": False, "keep": 3})
+    old = []
+    for day in range(3):
+        info = create_backup(settings, label="auto")
+        t = (datetime.now(timezone.utc) - timedelta(days=2 + day)).timestamp()
+        os.utime(info.path, (t, t))
+        old.append(info.path)
+    set_auto_settings(settings, True, 3)
+    auto = AutoBackup(settings)
+    start = threading.Barrier(6)
+
+    def look() -> None:
+        start.wait()
+        auto.run_if_due()
+
+    threads = [threading.Thread(target=look) for _ in range(6)]
+    for th in threads:
+        th.start()
+    for th in threads:
+        th.join()
+    assert auto.problem is None
+    assert [p.exists() for p in old] == [True, True, False]  # only the oldest made room
