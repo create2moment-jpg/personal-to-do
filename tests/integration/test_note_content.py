@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from ppos.application.note_content import ContentMove, ContentMoved
 from ppos.bootstrap import Container
 from ppos.domain.note_content import insert, lost_words, words
-from ppos.shared.errors import ConflictError, LockedError, NotFoundError, ValidationError
+from ppos.shared.errors import ConflictError, GoneError, LockedError, NotFoundError, ValidationError
 
 PW = "correct horse"
 BLOCKS = [
@@ -252,6 +252,9 @@ def test_sent_again_after_a_lost_answer_it_is_done_once(container: Container) ->
     c.note_content.move(copy)
     c.note_content.move(copy)
     assert _body(c, b) == "there\n\nkeep\n"
+    c.notes.delete(b)
+    with pytest.raises(GoneError, match="deleted note"):  # it was done: never "nothing was moved"
+        c.note_content.move(copy)
 
 
 def test_over_the_api(client: TestClient) -> None:

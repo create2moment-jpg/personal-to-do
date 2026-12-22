@@ -17,6 +17,7 @@ import { toSvg } from "../lib/board";
 import { RAW_CHANGE_EVENT, type RawChangeDetail } from "../components/noteRawMarkdown";
 import { guardMarkdown } from "../lib/noteGuard";
 import { detectLayout, editorText, joinFrontMatter, type Layout, noteExtensions, splitFrontMatter, withLayout } from "../lib/noteMarkdown";
+import { isHeld, onHold } from "../lib/noteHold";
 import { adopt, type Changes, claimOutboxes, describeSaveError, followServer, hookUnload, NoteSaver, peekOutboxes, saverFor, type SaveState, setSecretNote, writeOutbox } from "../lib/noteSaver";
 import { planRecovery } from "../lib/noteRecover";
 import { createNoteCopy, discardSeen, firstLines, readableCopiesGone, showNote, stillKept } from "../lib/lockedCopy";
@@ -53,7 +54,7 @@ import {
   Network,
   type LucideIcon,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import { EmptyState, Sheet } from "../components/primitives";
 import { api } from "../lib/api";
@@ -463,6 +464,12 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
   );
 
   editorRef.current = editor;
+
+  // its text is on its way to or from another note: nothing here can be changed until the answer is in
+  const held = useSyncExternalStore(onHold, () => isHeld(noteId));
+  useLayoutEffect(() => {
+    if (editor && editor.isEditable === held) editor.setEditable(!held, false); // no edit: nothing to save
+  }, [editor, held]);
 
   // Was this note read back exactly as stored? If not, the first edit will rewrite it: arm the "keep the original in History" snapshot.
   useEffect(() => {
@@ -884,8 +891,10 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
           <M.icon /> {M.label}
           {note.note_date && <span>· {note.note_date}</span>}
         </div>
-        {editor && <FormatBar editor={editor} />}
-        {editor && <NoteAssist editor={editor} enabled={!!aiStatus?.enabled} saveVersion={saveVersion} />}
+        <fieldset className="hold" disabled={held}>
+          {editor && <FormatBar editor={editor} />}
+          {editor && <NoteAssist editor={editor} enabled={!!aiStatus?.enabled} saveVersion={saveVersion} />}
+        </fieldset>
         <span className="editor-actions">
           <span className="save-indicator" aria-live="polite">
             <span className="dot" style={{ background: warnKept ? "var(--red)" : shownState === "saved" ? "var(--green)" : shownState === "error" || shownState === "conflict" || shownState === "deleted" ? "var(--red)" : "var(--orange)" }} />
@@ -914,11 +923,12 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
             <Star className={note.starred ? "starred" : undefined} />
           </button>
           {pane.onOpenBeside && <BesidePicker currentId={noteId} onPick={pane.onOpenBeside} />}
-          <button className="btn sm ghost" onClick={() => setHistoryOpen(true)} title="Version history">
+          <button className="btn sm ghost" disabled={held} onClick={() => setHistoryOpen(true)} title="Version history">
             <History /> History
           </button>
           <button
             className="btn sm ghost"
+            disabled={held}
             title={note.locked ? "Store this note unencrypted again" : "Encrypt this note with your lock password; it is left out of search, the AI and exports"}
             onClick={async () => {
               await commitRef.current();
@@ -951,7 +961,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
           >
             {note.locked ? <LockOpen /> : <Lock />} {note.locked ? "Remove lock" : "Lock"}
           </button>
-          <button className="btn icon sm ghost danger" aria-label="Delete note" disabled={resolving !== null} onClick={() => void remove()}>
+          <button className="btn icon sm ghost danger" aria-label="Delete note" disabled={held || resolving !== null} onClick={() => void remove()}>
             <Trash2 />
           </button>
         </span>
@@ -1025,6 +1035,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
           value={title ?? ""}
           placeholder="Untitled"
           aria-label="Title"
+          readOnly={held}
           onChange={(e) => {
             setTitle(e.target.value.replace(/\n/g, " "));
             titleDraft.current = e.target.value.replace(/\n/g, " ");
@@ -1043,6 +1054,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
           }}
         />
         <div className="doc-props">
+          <fieldset className="hold" disabled={held}>
           <select className="prop-select" value={note.kind} aria-label="Kind" onChange={(e) => void saver.commit({ kind: e.target.value })}>
             {(Object.keys(KIND_META) as NoteKind[]).map((k) => (
               <option key={k} value={k}>
@@ -1052,6 +1064,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
           </select>
           <NoteHomeButton note={note} />
           <NoteTagEditor tags={note.tags} inline={note.inline_tags ?? []} onChange={(tags) => void saver.commit({ tags })} />
+          </fieldset>
           <span className="faint" style={{ fontSize: "0.8571rem" }}>
             Edited {relativeTime(note.updated_at)}
           </span>

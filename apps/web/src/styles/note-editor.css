@@ -123,3 +123,6 @@
 .move-sure p { margin: 0 0 1rem; }
 .move-sure svg { vertical-align: -0.15em; }
 .move-sure-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.5714rem; }
+
+/* only there to switch its buttons off while the note waits */
+.hold { display: contents; }

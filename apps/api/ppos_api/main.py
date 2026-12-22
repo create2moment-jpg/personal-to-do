@@ -29,6 +29,7 @@ from ppos.shared.clock import Clock
 from ppos.shared.errors import (
     ConflictError,
     DataBoundaryError,
+    GoneError,
     LockedError,
     NotFoundError,
     PposError,
@@ -79,6 +80,7 @@ _STATUS: dict[type[Exception], int] = {
     NotFoundError: 404,
     ValidationError: 422,
     ConflictError: 409,
+    GoneError: 410,
     LockedError: 423,
     TooManyAttemptsError: 429,
     DataBoundaryError: 500,

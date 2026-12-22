@@ -129,7 +129,8 @@ migrations (`ppos migrate up`); a backup is taken first.
 - **Nothing is lost on the way.** Unsaved typing is stored first, then both notes change in one step and each keeps its earlier
   text in History. If one of them was changed meanwhile, nothing happens and the app says so.
 - **One Undo puts both back,** unless one was edited since; then nothing changes and the app says so.
-- **A lost answer is asked for again,** and the text is moved once. Until it is known what happened, the note waits and says so.
+- **A lost answer is asked for again,** and the text is moved once. Until it is known what happened, both notes are read-only
+  (text, title, tags and kind), also after leaving and coming back, and the app says so.
 - Leave a link where the text was, if you like (remembered). Links in other notes to a heading that moved now point to its new
   place; when that is not clear, and for locked notes, the message says how many to check.
 - Text of a locked note goes into an open one only after an explicit yes, and a new note made from it is locked too. Nothing goes

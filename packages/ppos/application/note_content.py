@@ -17,7 +17,7 @@ from ppos.domain.note_homes import NoteHome
 from ppos.domain.notes import EntityType, Note
 from ppos.domain.wikilinks import heading_key, headings, linkable, move_heading_links, title_key
 from ppos.shared.clock import Clock
-from ppos.shared.errors import ConflictError, NotFoundError, ValidationError
+from ppos.shared.errors import ConflictError, GoneError, NotFoundError, ValidationError
 
 CHANGED = "one of the two notes was changed meanwhile, so nothing was done: try again"
 
@@ -203,8 +203,19 @@ class NoteContentService:
         undo = ContentUndo(
             source, target, u["created"], u["created_rev"], [Step(**s) for s in u["links"]], m.key
         )
+        try:
+            new_target = self._notes.get(was["to"])
+        except NotFoundError as e:
+            here = "still here" if m.left is None else "in this note's History"
+            raise GoneError(
+                f"The text is in that deleted note, in the trash, and it is {here}."
+            ) from e
+        try:
+            new_source = self._notes.get(m.source_id)
+        except NotFoundError as e:
+            raise GoneError("The text is in the other note.") from e
         return ContentMoved(
-            self._notes.get(m.source_id), self._notes.get(was["to"]), undo,
+            new_source, new_target, undo,
             was["links"], was["links_kept"], was["links_locked"],
         )  # fmt: skip
 

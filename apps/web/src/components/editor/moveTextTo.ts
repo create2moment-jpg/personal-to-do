@@ -1,10 +1,11 @@
 import type { Editor } from "@tiptap/core";
 import type { QueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { api } from "../../lib/api";
+import { api, ApiError } from "../../lib/api";
 import { errorText } from "../../lib/errors";
 import { requestUnlock } from "../../lib/lock";
 import { type ContentMove, type ContentMoved, contentApi, linkTo, type TextTarget, UnclearError, untilAnswered } from "../../lib/noteContent";
+import { holdNote } from "../../lib/noteHold";
 import { allSavers, randomId, setSecretNote } from "../../lib/noteSaver";
 import { keys } from "../../lib/queries";
 import type { Note } from "../../lib/types";
@@ -44,6 +45,12 @@ export async function moveTextTo(ask: TextAsk, to: TextTarget, d: MoveTextDeps):
   const failed = move ? "Nothing was moved" : "Nothing was copied";
   const targetId = to.kind === "note" ? to.note.id : null;
   const asking = `move-text-${randomId()}`; // the message while the app gives no answer, and the key of the request
+  if (editor.isDestroyed || !editor.isEditable) return void toast(failed, { description: "This note can’t be changed right now. Try again in a moment." });
+  // from before the last save until the answer is in: a letter typed meanwhile (text, title, tags) would be neither here nor there
+  const release = holdNote(note.id);
+  const releaseTarget = targetId ? holdNote(targetId) : null;
+  let known = true;
+  let title = to.kind === "new" ? to.title : to.note.title;
   try {
     if (!(await d.save()) || !(await allStored(targetId ? [targetId] : []))) return void toast.error(failed, { description: "Your latest typing could not be saved first. It is kept here; try again in a moment." });
     // the dialog saw the other note a moment ago; what was typed into it here since is stored now, anything else is a conflict
@@ -52,10 +59,10 @@ export async function moveTextTo(ask: TextAsk, to: TextTarget, d: MoveTextDeps):
       return void toast.error(failed, { description: `“${target.title}” was changed meanwhile. Choose the place again.` });
     const titles = to.link ? await api.noteTitles() : [];
     const rev = d.revision();
-    if (editor.isDestroyed || !editor.isEditable || !sameUnit(ask.doc, editor.state.doc, ask.unit) || rev === null) return void toast(failed, { description: "This note changed meanwhile. Open the menu again on the block you mean." });
+    if (editor.isDestroyed || !sameUnit(ask.doc, editor.state.doc, ask.unit) || rev === null) return void toast(failed, { description: "This note changed meanwhile. Open the menu again on the block you mean." });
 
     const { heading } = aboutPiece(ask.doc, ask.unit);
-    const title = target?.title ?? (to as { title: string }).title;
+    title = target?.title ?? title;
     const twice = target?.headings.some((h) => h.text.toLowerCase() === heading?.toLowerCase());
     const locked = target ? target.locked : !!note.locked;
     // a link in an open note must not repeat words that are in a locked one now
@@ -64,8 +71,6 @@ export async function moveTextTo(ask: TextAsk, to: TextTarget, d: MoveTextDeps):
     if (!out) return void toast(failed, { description: "There is nothing in this block." });
 
     let done: ContentMoved;
-    editor.setEditable(false, false); // until the answer is in: a letter typed now would be neither here nor there (and it is no edit: nothing to save)
-    let open = true;
     try {
       const what: ContentMove = {
         key: asking,
@@ -82,15 +87,11 @@ export async function moveTextTo(ask: TextAsk, to: TextTarget, d: MoveTextDeps):
       };
       done = await untilAnswered(
         () => contentApi.move(what),
-        () => toast.loading("No answer from the app", { id: asking, duration: Infinity, description: `Checking whether the text was ${move ? "moved" : "copied"}. Until then this note can’t be changed.` }),
+        () => toast.loading("No answer from the app", { id: asking, duration: Infinity, description: `Checking whether the text was ${move ? "moved" : "copied"}. Until then ${targetId ? "both notes" : "this note"} can’t be changed.` }),
       );
       if (move && !editor.isDestroyed && !done.source.sealed) d.show(done.source);
-    } catch (e) {
-      open = !(e instanceof UnclearError); // typing on over a text that may be gone could double it
-      throw e;
     } finally {
       toast.dismiss(asking);
-      if (open && !editor.isDestroyed) editor.setEditable(true, false);
     }
     if (move) qc.setQueryData(keys.note(note.id), done.source);
     setSecretNote(done.target.id, !!done.target.locked);
@@ -98,9 +99,19 @@ export async function moveTextTo(ask: TextAsk, to: TextTarget, d: MoveTextDeps):
     refresh(qc, done);
     tell(ask, note, done, !!to.link && move && !link, d);
   } catch (e) {
-    if (e instanceof UnclearError) return void toast.error(`It is not clear whether the text was ${move ? "moved" : "copied"}`, { duration: Infinity, description: "Nothing is lost. Reload the page: it shows what is stored. Until then this note can’t be changed." });
+    known = !(e instanceof UnclearError); // typing on over a text that may be gone could double it
+    if (!known) return void toast.error(`It is not clear whether the text was ${move ? "moved" : "copied"}`, { duration: Infinity, description: "Nothing is lost. Reload the page: it shows what is stored. Until then this note can’t be changed." });
     for (const id of [note.id, targetId]) if (id) void qc.invalidateQueries({ queryKey: keys.note(id) });
+    if (e instanceof ApiError && e.status === 410) {
+      // it was done, and one of the two notes was deleted before the answer came
+      const now = move ? await api.note(note.id).catch(() => null) : null;
+      if (now && !editor.isDestroyed && !now.sealed) d.show(now);
+      return void toast.warning(`${move ? "Moved" : "Copied"} to “${title}”, but a note was deleted since`, { duration: Infinity, description: errorText(e) });
+    }
     toast.error(failed, { description: errorText(e) });
+  } finally {
+    releaseTarget?.();
+    if (known) release();
   }
 }
 

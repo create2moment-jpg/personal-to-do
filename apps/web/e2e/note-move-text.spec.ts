@@ -193,4 +193,57 @@ test.describe("when an answer is lost", () => {
     await page.keyboard.type(" more");
     await expect.poll(() => body(page, source.id)).toBe("one more\n\ntwo\n");
   });
+
+  test("title, tags and kind of both notes wait too, also after leaving and coming back", async ({ page }) => {
+    const tag = `${Date.now()}`;
+    const target = await make(page, `Right ${tag}`, "there\n");
+    const source = await make(page, `Left ${tag}`, "one\n\ntwo\n");
+    const third = await make(page, `Third ${tag}`, "third\n");
+    await page.addInitScript((id) => localStorage.setItem("ppos-notes-beside", id), target.id);
+    await page.goto(`/#/notes/${source.id}`);
+    const pane = (name: string) => page.locator(`[data-note-pane="${name}"]`);
+    const readOnly = async (name: string, yes: boolean) => {
+      await expect(pane(name).getByLabel("Title", { exact: true })).toHaveJSProperty("readOnly", yes);
+      await expect(pane(name).getByLabel("Kind", { exact: true })).toBeEnabled({ enabled: !yes });
+      await expect(pane(name).getByRole("button", { name: "Add tag" })).toBeEnabled({ enabled: !yes });
+      await expect(pane(name).locator(".note-body .ProseMirror")).toHaveAttribute("contenteditable", `${!yes}`);
+    };
+    await readOnly("beside", false);
+    let sent = 0;
+    let online = false;
+    await page.route("**/api/notes/content/move", async (route) => {
+      if (!sent++) await route.fetch(); // done, but the answer never arrives
+      return online ? route.continue() : route.abort();
+    });
+    await pane("main").locator(".ProseMirror").getByText("two", { exact: true }).click();
+    await page.keyboard.press("Alt+Shift+M");
+    await page.getByRole("menuitem", { name: "Move to note…" }).click();
+    const dialog = page.getByRole("dialog", { name: "Move to note" });
+    await dialog.getByRole("combobox").fill(`right ${tag}`);
+    await dialog.getByRole("option", { name: `Right ${tag}`, exact: true }).click();
+    await expect(page.getByText("No answer from the app")).toBeVisible();
+    await readOnly("main", true);
+    await readOnly("beside", true);
+    await pane("main").getByLabel("Title", { exact: true }).click();
+    await page.keyboard.type("lost?");
+    await expect(pane("main").getByLabel("Title", { exact: true })).toHaveValue(`Left ${tag}`);
+    await page.evaluate((id) => void (location.hash = `#/notes/${id}`), third.id);
+    await expect(pane("main").getByLabel("Title", { exact: true })).toHaveValue(`Third ${tag}`);
+    await readOnly("main", false);
+    await page.evaluate((id) => void (location.hash = `#/notes/${id}`), source.id);
+    await expect(pane("main").getByLabel("Title", { exact: true })).toHaveValue(`Left ${tag}`);
+    await readOnly("main", true);
+    online = true;
+    await expect(page.getByText(`Moved to “Right ${tag}”`)).toBeVisible({ timeout: 15_000 });
+    await readOnly("main", false);
+    await readOnly("beside", false);
+    await expect(pane("main").locator(".ProseMirror")).toHaveText("one");
+    await pane("main").getByLabel("Title", { exact: true }).click();
+    await page.keyboard.press("End");
+    await page.keyboard.type(" kept");
+    await page.keyboard.press("Enter");
+    await expect.poll(async () => ((await (await page.request.get(`/api/notes/${source.id}`)).json()) as { title: string }).title).toBe(`Left ${tag} kept`);
+    expect(await body(page, source.id)).toBe("one\n");
+    expect(await body(page, target.id)).toBe("there\n\ntwo\n");
+  });
 });
