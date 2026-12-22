@@ -50,6 +50,7 @@ DATA_SUBDIRS = (
     "backups",
     "config",
     "exports",
+    "vault",  # passwords and keys, age-encrypted (docs/specs/vault.md)
 )
 
 

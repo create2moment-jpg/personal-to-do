@@ -57,6 +57,7 @@ LIVE_SECRETS = (
 MANIFEST = "manifest.json"
 DB_REL = "db/ppos.sqlite3"
 PARTIAL = ".partial"
+VAULT_DIR = "vault"  # passwords and keys: always encrypted, also inside a plain backup
 
 
 class BackupError(PposError):
@@ -267,6 +268,8 @@ def _data_files(root: Path) -> list[Path]:
             dirnames.sort()
             for name in sorted(filenames):
                 path = Path(dirpath) / name
+                if top.name == VAULT_DIR and name.startswith("."):
+                    continue  # its lock and temporary files: they come and go during a save
                 if path.is_file() and not path.is_symlink():
                     found.append(path)
     return found
@@ -308,8 +311,14 @@ def _create_backup(
             rel = path.relative_to(root)
             if rel.as_posix() in LIVE_SECRETS:
                 continue
-            others.append((rel.as_posix(), path))
             try:
+                if rel.parts[0] == VAULT_DIR:
+                    # A save can replace the vault between the checksum and the archive: copy first.
+                    copy = tmp / f"vault-{len(others)}"
+                    shutil.copyfile(path, copy)
+                    copy.chmod(0o600)
+                    path = copy
+                others.append((rel.as_posix(), path))
                 files[rel.as_posix()] = _sha256(path)
             except OSError as exc:  # reading OUR file failed: not a write problem, say which file
                 raise BackupError(

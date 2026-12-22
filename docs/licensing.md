@@ -37,6 +37,13 @@ copyleft licence: it applies to `elkjs` itself, not to the code that loads it. T
 unmodified. Nothing else in the product is combined with it into one work. If the review is not
 comfortable with it, the ELK layout is the only Mermaid feature that needs it; the other layouts do not.
 
+## `pyrage` (MIT) and the EFF word list (CC BY 3.0 US)
+
+`pyrage` encrypts the password vault. Its wheel contains compiled Rust libraries; according to the
+component list inside the wheel all of them are available under permissive licences (MIT, Apache-2.0, BSD,
+BSL, Unicode). Their texts are not reproduced in the notices yet. The word list for generated passphrases
+needs the attribution that is in the notices and in `packages/ppos/domain/wordlist.py`.
+
 ## How to refresh this list
 
 `python scripts/third_party_notices.py` regenerates the notices; `--check` fails the build when they are

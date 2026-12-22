@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from contextlib import AbstractContextManager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Any, Literal, Protocol
 
@@ -431,6 +431,38 @@ class LockCrypto(Protocol):
     def seal(self, key: bytes, label: str, text: str) -> str: ...
     def open(self, key: bytes, label: str, token: str) -> str: ...
     def recovery_key(self) -> str: ...
+
+
+@dataclass(frozen=True)
+class VaultFile:
+    """The encrypted vault file as it is on disk."""
+
+    blob: bytes = field(repr=False)
+    digest: str
+
+
+@dataclass(frozen=True)
+class VaultVersion:
+    name: str
+    saved_at: datetime
+    size: int
+    intact: bool
+    saved_here: bool
+
+
+class VaultCipher(Protocol):
+    def work_factor(self, blob: bytes) -> int | None: ...
+    def encrypt(self, data: bytes, passphrase: bytes, *, verify: bool = False) -> bytes: ...
+    def decrypt(self, blob: bytes, passphrase: bytes) -> bytes: ...
+
+
+class VaultFileStore(Protocol):
+    def read(self) -> VaultFile | None: ...
+    def exclusive(self) -> AbstractContextManager[None]: ...
+    def write(self, blob: bytes, expected: str | None) -> str: ...
+    def versions(self) -> list[VaultVersion]: ...
+    def knows(self, digest: str) -> bool: ...
+    def restore(self, name: str) -> None: ...
 
 
 class BoardRepository(Protocol):

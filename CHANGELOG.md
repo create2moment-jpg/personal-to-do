@@ -6,6 +6,15 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: core of the password vault, not usable yet (B-076)
+
+- Design in `docs/specs/vault.md`; there is no screen and no API until it has been reviewed. The core keeps logins, keys and
+  notes in one file in the open age format with its own passphrase (names and addresses encrypted too), with atomic saves,
+  every previous version kept, revisions for two windows, an idle lock, slowed-down guessing, and a generator for
+  passwords and word passphrases.
+- The new folder `vault/` in the data folder is part of every backup, always encrypted.
+- New dependency: `pyrage` (MIT). Run the installer or `pip install --require-hashes -r requirements-dev.lock` after updating.
+
 ### Added: boards keep what you delete, and text always fits (B-051, B-052)
 
 - **Text on stickies and shapes is never cut off silently.** It shrinks from the chosen size (S/M/L) down to a readable

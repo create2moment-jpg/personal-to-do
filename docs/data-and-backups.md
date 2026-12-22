@@ -13,6 +13,7 @@ PersonalProductivityData/
 ├── indexes/  cache/     derived, rebuildable (indexes/ is reserved)
 ├── ai/                  reserved (currently empty)
 ├── config/              private configuration
+├── vault/               passwords and keys, always encrypted (age), with all previous versions
 ├── backups/             verified backup archives
 └── exports/             JSON exports
 ```
@@ -35,7 +36,7 @@ ppos backup --encrypt                # passphrase-encrypted: ...tar.gz.enc
 ```
 
 The archive holds a consistent SQLite snapshot (online backup API — safe while
-the app runs), every file except `cache/`, `backups/`, `exports/` and this install's
+the app runs), the encrypted password vault (`vault/`, still encrypted inside a plain backup), every file except `cache/`, `backups/`, `exports/` and this install's
 credentials (`config/api_token`, `config/devices.json` (which also holds each browser's hashed bind secret), `config/pairing_codes.json`), and a
 `manifest.json` with SHA-256 checksums, app version and schema version.
 Archives are `0600`. **Use `--encrypt` for anything that leaves this machine**
