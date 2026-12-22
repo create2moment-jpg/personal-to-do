@@ -1,7 +1,7 @@
 import { Command } from "cmdk";
 import { BookOpenText, CalendarPlus, FileText, Library, Keyboard, Monitor, Moon, NotebookPen, Phone, Plus, Repeat, Search, SquareCheck, Sun, LayoutDashboard, Zap, ListChecks, Lock, PanelLeft, PanelRight, Pin, SquarePen } from "lucide-react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useLayoutEffect, useState } from "react";
+import { type KeyboardEvent, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { type Action, commandHint, commandPhrases, parseCommand } from "../lib/commands";
 import { invalidateTasks } from "../lib/queries";
@@ -85,14 +85,6 @@ function MenuBody({ onClose }: { onClose: () => void }) {
   const today = isoDay(); // "today" is the workspace's day
   const action = parseCommand(q, tasks, today, checklists, when);
   const hint = action ? null : commandHint(q, tasks, when, tasks.length >= TASK_CAP);
-  // The selected row. The command read from the text takes it, also when it only appears once the server has read a date.
-  const [selected, setSelected] = useState("");
-  useLayoutEffect(() => {
-    if (action) setSelected(`do ${q}`.trim());
-  }, [q, action?.label]);
-  // Enter pressed while a date is still being read would run whatever row happens to be first: wait instead.
-  const waiting = parsing && phrases.some((p) => parsed?.[p] === undefined);
-
   const doAction = async (a: Action) => {
     try {
       // Remember how the task looked, so every action offers a real Undo.
@@ -171,11 +163,23 @@ function MenuBody({ onClose }: { onClose: () => void }) {
     requestAnimationFrame(fn);
   };
 
+  // For a moment after a keystroke no row is selected, and Enter would be lost: run the first match once it has settled.
+  // Not while a date in the command is still being read, when the first row is not yet the command.
+  const waiting = parsing && phrases.some((p) => parsed?.[p] === undefined);
+  const enterEarly = (e: KeyboardEvent<HTMLDivElement>) => {
+    const root = e.currentTarget;
+    const picked = () => root.querySelector<HTMLElement>('[cmdk-item][aria-selected="true"]');
+    if (e.key !== "Enter" || e.nativeEvent.isComposing || picked()) return;
+    e.preventDefault();
+    if (waiting) return;
+    setTimeout(() => (picked() ?? root.querySelector<HTMLElement>("[cmdk-group]:not([hidden]) [cmdk-item]"))?.click(), 120);
+  };
+
   return (
-    <Command label="Command menu" shouldFilter loop value={selected} onValueChange={setSelected} onKeyDown={(e) => e.key === "Enter" && waiting && e.preventDefault()}>
+    <Command label="Command menu" shouldFilter loop onKeyDown={enterEarly}>
       <div style={{ position: "relative" }}>
         <Search className="cmdk-search-icon" />
-        <Command.Input onValueChange={setQ} placeholder="Search, or do: done …, move … to tomorrow, due … fri, timebox … 2pm, note …, board …, call …" autoFocus />
+        <Command.Input value={q} onValueChange={setQ} placeholder="Search, or do: done …, move … to tomorrow, due … fri, timebox … 2pm, note …, board …, call …" autoFocus />
       </div>
       <Command.List>
         <Command.Empty>
