@@ -30,10 +30,14 @@ class Part:
     start: int
 
 
+def front_matter_end(body: str) -> int:
+    front = _FRONT.match(body)
+    return front.end() if front else 0
+
+
 def parts(body: str) -> list[Part]:
     """The headings a piece can go under (not the comments of the front matter)."""
-    front = _FRONT.match(body)
-    first = front.end() if front else 0
+    first = front_matter_end(body)
     return [Part(lv, text, at) for at, lv, text in headings_at(body) if at >= first]
 
 
@@ -48,7 +52,7 @@ def _end_of(body: str, under: int, whole: bool) -> int:
     return next(after, len(body))
 
 
-def _open_at_end(text: str) -> bool:
+def open_at_end(text: str) -> bool:
     """A code block or a comment that is never closed would swallow whatever comes after it."""
     fence = ""
     for line in text.splitlines():
@@ -79,7 +83,7 @@ def _same_list(above: str, piece: str) -> bool:
     """Two tight lists of one kind that meet become one tight list, not one with gaps."""
     block: list[str] = []
     for line in reversed(above.splitlines()):
-        if not line.strip():
+        if not line.strip() or re.match(r" {0,3}#{1,6}\s", line):
             break
         block.insert(0, line)
     first = _list_kind(block[0]) if block else ""
@@ -99,7 +103,7 @@ def insert(body: str, piece: str, under: int | None = None) -> str:
     whole = bool(first) and not piece[: first[0].start].strip()
     at = len(body) if under is None else _end_of(body, under, whole)
     above, below = body[:at], body[at:]
-    if _open_at_end(above):
+    if open_at_end(above):
         raise ValidationError(
             "the text there ends in a code block or comment that is never closed:"
             " close it first, or choose another place"

@@ -6,6 +6,13 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Fixed: a prepared 1:1 note could lose your own text
+
+- **Prepare a 1:1** again on the same day, and the evidence pack written again, only **add what is new**. Every line you typed, ticked
+  or moved stays where it is, also when a heading was formatted, renamed, deleted or is there twice. A line you took out does not come back.
+- When nothing is new, nothing is saved. The text before is always in History.
+- "Plan my week" no longer replaces weekly objectives you typed after the plan was made.
+
 ### Added: groups on boards (B-057)
 
 - **Ctrl/Cmd+G** (or Group in the toolbar) puts the selected items into a group: a click selects all of it, and it is moved, copied and

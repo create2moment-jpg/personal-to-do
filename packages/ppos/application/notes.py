@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import re
 import threading
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from datetime import date, timedelta
 from typing import Any, Protocol
@@ -16,6 +16,7 @@ from ppos.application.ports import NoteQuery, UnitOfWork, UnitOfWorkFactory
 from ppos.application.trash import plan_empty, require_same_stamp
 from ppos.domain.boards import MAX_IMAGE, image_ext
 from ppos.domain.note_homes import NoteHome, Placement, placement
+from ppos.domain.note_refresh import Fresh, add_news, write
 from ppos.domain.notes import EntityType, Link, Note, NoteKind, NoteSummary, NoteVersion
 from ppos.domain.tasks import normalize_tags
 from ppos.domain.wikilinks import (
@@ -43,6 +44,10 @@ class NoteFiles(Protocol):
 
     def save(self, sha256: str, ext: str, data: bytes) -> str: ...
     def read(self, rel: str) -> bytes: ...
+
+
+REFRESHED, ADDED = "prepared again", "news added"
+_BY_THE_APP = {"created", REFRESHED, ADDED}
 
 
 class NoteService:
@@ -383,6 +388,34 @@ class NoteService:
             )
             uow.commit()
             return note
+
+    def bring_up_to_date(self, note: Note, fresh: Fresh, nothing: Sequence[str] = ()) -> Note:
+        """A note the app wrote (``write(fresh)``) with what is new since. Text nobody touched is
+        written again; in any other text every line stays and only news is added. Without news
+        nothing is saved. The text before is always kept in History."""
+        for attempt in range(3):
+            note = self.get(note.id)
+            if note.sealed:
+                raise LockedError(f"the note “{note.title}” is locked: unlock it first")
+            held = [v for v in self.versions(note.id) if v.reason in _BY_THE_APP]
+            untouched = any(v.body == note.body for v in held if v.reason != ADDED)
+            if untouched:
+                body, reason = write(fresh), REFRESHED
+            else:
+                body = add_news(note.body, fresh, [v.body for v in held], nothing)
+                reason = ADDED
+            if body == note.body:
+                return note
+            try:
+                self.update(
+                    note.id, {"body": body}, force_snapshot=True, base_rev=note.rev, reason=reason
+                )
+                # what is typed next is a version of its own: this one stays as the app wrote it
+                return self.update(note.id, {}, force_snapshot=True)
+            except ConflictError:  # typed in between: look at the newer text
+                if attempt == 2:
+                    raise
+        return note
 
     def rewrite_in(self, uow: UnitOfWork, note: Note, body: str, reason: str) -> int:
         """A new text as one step of a larger transaction (the caller commits; ``note`` is open).
