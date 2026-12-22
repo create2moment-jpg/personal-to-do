@@ -1,6 +1,7 @@
 import { AlignCenterHorizontal, ArrowUpRight, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalSpaceAround, AlignStartHorizontal, AlignStartVertical, AlignVerticalSpaceAround, BringToFront, Circle, Copy, Diamond, LayoutGrid, MessageSquare, Minus, Network, Pin, PinOff, Plus, SendToBack, Square, Trash2 } from "lucide-react";
 import { align, bounds, distribute, isBox, isKanbanColumn, isPinned, PALETTE, tidy } from "../../lib/board";
 import { arrowShape } from "../../lib/boardArrows";
+import { withArrowsBetween } from "../../lib/boardCopy";
 import { cx } from "../../lib/util";
 import { GrowToFit } from "../boardFit";
 import { ArrowControls } from "./ArrowControls";
@@ -149,7 +150,7 @@ export function SelectionToolbar({ board }: { board: LoadedBoard }) {
           <button className="btn icon sm ghost" aria-label="Send to back" onClick={() => update(sel, (i) => ({ z: Math.min(...items.map((x) => x.z)) - (i.kind === "frame" ? 2 : 1) }))}>
             <SendToBack />
           </button>
-          <button className="btn icon sm ghost" aria-label="Duplicate" onClick={() => duplicate(selected)}>
+          <button className="btn icon sm ghost" aria-label="Duplicate" onClick={() => duplicate(withArrowsBetween(selected, items))}>
             <Copy />
           </button>
           <button className="btn icon sm ghost danger" aria-label="Delete selection" onClick={removeSelection}>

@@ -89,6 +89,9 @@ def check_arrow_style(item: BoardItem, before: Mapping[str, Any] | None = None) 
     already must never keep a board from opening, and words this version does not know are kept."""
     if item.kind != "connector":
         return
+    for end, at in ((item.from_id, "fromAt"), (item.to_id, "toAt")):
+        if not end and not _is_point(item.style.get(at)):
+            raise ValidationError("each end of an arrow is on an item or has a place")
     changed = {k: v for k, v in item.style.items() if before is None or before.get(k) != v}
     for key, words in _ARROW_WORDS.items():
         if key in changed and changed[key] not in words:
@@ -186,9 +189,8 @@ class BoardItem:
         if self.kind == "image" and not IMAGE_NAME.match(self.text):
             raise ValidationError("an image refers to an uploaded file")
         if self.kind == "connector":
-            for end, at in ((self.from_id, "fromAt"), (self.to_id, "toAt")):
-                if not end and not _is_point(self.style.get(at)):
-                    raise ValidationError("each end of an arrow is on an item or has a place")
+            # an end without a place is refused when it is saved (check_arrow_style), not here: a
+            # stored one must not keep the whole board from opening
             if self.from_id and self.from_id == self.to_id:
                 raise ValidationError("an arrow joins two different items")
         elif self.kind == "comment":

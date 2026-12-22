@@ -6,6 +6,15 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: moving and resizing by hand on boards (B-054)
+
+- **Handles on all sides and corners** of the selected item; a side is pulled anywhere along its edge. A corner of a picture keeps the
+  proportions (Shift frees them); for other items Shift keeps them.
+- **Alt+drag copies:** the copy moves, the original stays. Copies take the arrows between them along, also with Duplicate and paste.
+- **Guides:** while an item is moved or resized it snaps to the edges and middles of other items and to equal gaps, and lines show it.
+  Hold Ctrl (Cmd) to place it freely; with **Snap** off nothing is pulled, and what is in line is still shown.
+- Items that are moved together keep their distances (each one was put on the grid by itself before).
+
 ### Added: "Turn into…" and the Ideas helper on boards (B-059, B-060)
 
 - **Turn into…** in the toolbar above a selection makes **tasks, a note, or a project with its tasks** from stickies, text, shapes
@@ -89,9 +98,11 @@ migrations (`ppos migrate up`); a backup is taken first.
 - Locking a board in one window makes every other window drop its readable copy of unsaved text at once and keep it in the page.
 - Messages on locked boards no longer say that edits are "kept in this browser"; one that is up when the board is locked goes.
 - **Discard** on "Not saved yet" says what was thrown away (the text only while the lock is open) and has **Undo**. Discarded text is
-  not offered again when the board is locked once more.
+  not offered again when the board is locked once more. When the lock closes meanwhile the text goes and the Undo stays; closing or
+  reloading the page asks first as long as there is an Undo. A closed tab's copy that is newer than what was discarded stays.
 - Text that a closed tab left readable in this browser, of a board that was locked later, is announced with **Open board**, which
-  saves it. It is never removed unsaved.
+  saves it. It is never removed unsaved. There is one message per board, also when changes of this page wait too.
+- An arrow with a loose end whose place cannot be read no longer keeps the whole board from opening; it is drawn beside its other end.
 
 ### Fixed: a finger on a board toolbar and another on an item
 

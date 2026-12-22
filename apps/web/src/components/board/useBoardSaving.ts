@@ -4,11 +4,11 @@ import { toast } from "sonner";
 import { api, ApiError } from "../../lib/api";
 import { apiFetch } from "../../lib/bind";
 import { type BoardItem, clampItem, clampPlace, clearFitCache, MAX_TEXT, refusedWhy } from "../../lib/board";
-import { holds } from "../../lib/boardArrows";
-import { readableGone, showBoard } from "../../lib/boardReadable";
-import { checkHeldEdits, heldText, holdEdits, isHeld, onHeldReleased, takeHeldEdits } from "../../lib/boardHeld";
+import { holds, mendArrow } from "../../lib/boardArrows";
+import { leftBehind, readableGone, showBoard } from "../../lib/boardReadable";
+import { checkHeldEdits, heldText, holdEdits, isHeld, onHeldReleased, setUndoable, takeHeldEdits } from "../../lib/boardHeld";
 import { diffStep } from "../../lib/boardHistory";
-import { BoardSync, claimOutboxes, claimTabId, listOutboxes, releaseOutboxes, replayAll, saveOutbox, type SendError, tabId, takeLease } from "../../lib/boardSync";
+import { BoardSync, claimOutboxes, claimTabId, listOutboxes, type Outbox, releaseOutboxes, replayAll, saveOutbox, type SendError, tabId, takeLease } from "../../lib/boardSync";
 import { onUnlocked } from "../../lib/lock";
 import { onLockSignal } from "../../lib/lockSignal";
 import { registerUnsaved } from "../../lib/unsaved";
@@ -21,8 +21,10 @@ const activeSyncs = new Map<string, BoardSync>();
 
 /** A locked board was left with changes that are not saved yet: say so (a save that is just running gets a moment first). */
 function sayHeld(boardId: string, title: string, open: () => void) {
-  setTimeout(() => {
+  setTimeout(async () => {
+    const readable = await leftBehind(boardId).catch(() => false); // a closed tab's copy, which is part of it or waits as well
     if (!isHeld(boardId)) return;
+    readableGone(boardId); // one message for this board
     const id = `board-held-${boardId}`;
     const off = onHeldReleased((b) => {
       if (b !== boardId) return;
@@ -31,7 +33,9 @@ function sayHeld(boardId: string, title: string, open: () => void) {
     });
     toast(`Not saved yet: “${title}”`, {
       id,
-      description: "This board is locked, so your latest changes are kept only in this page. Open the board to save them. Closing or reloading this page would lose them.",
+      description: readable
+        ? "This board is locked, and your latest changes wait in this page. Text from a closed tab is also still readable in this browser. Open the board to save both. Closing or reloading this page would lose your latest changes."
+        : "This board is locked, so your latest changes are kept only in this page. Open the board to save them. Closing or reloading this page would lose them.",
       duration: Infinity,
       closeButton: false, // it stays until they are saved or discarded
       action: { label: "Open board", onClick: open },
@@ -40,34 +44,61 @@ function sayHeld(boardId: string, title: string, open: () => void) {
   }, 1500);
 }
 
+const UNDO_MS = 20_000;
+/** What was discarded a moment ago and can still be brought back, per board. */
+const discards = new Map<string, { hide: () => void; end: () => void }>();
 /** "Discard": the edits are thrown away, with what they held (only while the lock is open: locked text is not shown) and Undo. */
 async function discardHeld(boardId: string, title: string, open: () => void) {
   const left = takeHeldEdits(boardId);
   if (!left) return;
   releaseOutboxes(boardId, tabId(), left.adopted); // stored copies of closed tabs that are part of it, or they would come back
-  const unlocked = await api.lockStatus().then((s) => s.unlocked, () => false);
+  readableGone(boardId);
+  const id = `board-discarded-${boardId}`;
   const n = left.box.up.length + left.box.del.length;
   const text = heldText(left.box);
-  toast(`Discarded: ${n} unsaved change${n === 1 ? "" : "s"} to “${title}”`, {
-    id: discardedToast(boardId),
-    description: !text ? undefined : unlocked ? `The text was ${text.length > 600 ? `${text.slice(0, 600)}…` : text}` : "The text is not shown here, because the lock is closed. Undo and open the board to see it.",
-    duration: 20_000,
-    action: {
-      label: "Undo",
-      onClick: () => {
-        holdEdits(boardId, { box: () => left.box, meta: left.meta, items: () => left.items, adopted: [], retry: () => undefined, stop: () => undefined });
-        sayHeld(boardId, title, open);
+  let shown: boolean | null = null;
+  const show = (visible: boolean) => {
+    if (shown === visible || discards.get(boardId) !== me) return;
+    shown = visible;
+    toast(`Discarded: ${n} unsaved change${n === 1 ? "" : "s"} to “${title}”`, {
+      id,
+      description: !text ? undefined : visible ? `The text was ${text.length > 600 ? `${text.slice(0, 600)}…` : text}` : "The text is not shown here, because the lock is closed. Undo and open the board to see it.",
+      duration: Infinity, // it ends with the Undo (below)
+      onDismiss: () => me.end(),
+      action: {
+        label: "Undo",
+        onClick: () => {
+          me.end();
+          holdEdits(boardId, { box: () => left.box, meta: left.meta, items: () => left.items, adopted: [], retry: () => undefined, stop: () => undefined });
+          sayHeld(boardId, title, open);
+        },
       },
+    });
+  };
+  const isOpen = () => api.lockStatus().then((s) => s.unlocked, () => false);
+  const timer = setTimeout(() => me.end(), UNDO_MS);
+  // the lock can close by itself, or in another browser
+  const watch = setInterval(() => shown && void isOpen().then((o) => !o && me.hide()), 2000);
+  const me = {
+    /** The lock closed: the text goes, the Undo stays. */
+    hide: () => show(false),
+    end: () => {
+      if (discards.get(boardId) !== me) return;
+      clearTimeout(timer);
+      clearInterval(watch);
+      discards.delete(boardId);
+      setUndoable(boardId, false);
+      toast.dismiss(id);
     },
-  });
-  shownDiscards.add(boardId);
+  };
+  discards.get(boardId)?.end();
+  discards.set(boardId, me);
+  setUndoable(boardId, true);
+  const visible = await isOpen();
+  if (shown === null) show(visible); // (else the lock closed meanwhile)
 }
-const discardedToast = (boardId: string) => `board-discarded-${boardId}`;
-const shownDiscards = new Set<string>();
 onLockSignal((s) => {
-  if (s.type !== "lock-closed") return;
-  for (const id of shownDiscards) toast.dismiss(discardedToast(id)); // it may show text of a locked board
-  shownDiscards.clear();
+  if (s.type === "lock-closed") for (const d of discards.values()) d.hide();
 });
 
 /** What to do when a board is locked, per board: set by the screen that shows it, or showed it last and may still be saving. */
@@ -102,7 +133,7 @@ export function useBoardSaving(board: WithView) {
   const [loadError, setLoadError] = useState<string | null>(null);
   /** This browser tab's id and the outboxes of closed or crashed tabs this one has taken over (removed once the server has them). */
   const tabRef = useRef("");
-  const adopted = useRef<{ key: string; tab: string }[]>([]);
+  const adopted = useRef<{ key: string; tab: string; box?: Outbox | null }[]>([]);
   const announceRef = useRef<(r: ReturnType<typeof replayAll>) => void>(() => undefined);
   const announceReplay = (r: ReturnType<typeof replayAll>) => announceRef.current(r);
   const persistRef = useRef<() => void>(() => undefined);
@@ -129,7 +160,7 @@ export function useBoardSaving(board: WithView) {
   };
   const load = useCallback(
     async (opts: { keepView?: boolean; restoring?: boolean } = {}): Promise<boolean> => {
-      toast.dismiss(discardedToast(boardId)); // the board is on screen: an Undo for what was discarded before would come too late
+      discards.get(boardId)?.end(); // the board is on screen: an Undo for what was discarded before would come too late
       // this locked board was left with unsaved edits, which waited in memory: they belong to this screen again
       const left = takeHeldEdits(boardId);
       if (left) {
@@ -580,6 +611,11 @@ export function useBoardSaving(board: WithView) {
       });
       if (moved) toast("Moved back onto the board", { id: "board-far", description: `${moved === 1 ? "That item was" : `${moved} items were`} too far from the rest of the board, so ${moved === 1 ? "it was" : "they were"} placed at its edge.` });
       if (cut) toast.warning("Text shortened", { description: `Items can hold ${MAX_TEXT.toLocaleString()} characters; the rest was cut off.` });
+      // an arrow that is saved has a readable place for each loose end (one that is not touched stays as it is stored)
+      if (next.some((i) => i.kind === "connector" && prevById.get(i.id) !== i)) {
+        const byId = new Map(next.map((i) => [i.id, i]));
+        next = next.map((i) => (prevById.get(i.id) === i ? i : mendArrow(i, byId)));
+      }
       const nextIds = new Set(next.map((i) => i.id));
       for (const i of next) if (prevById.get(i.id) !== i) sync.up.add(i.id);
       for (const i of prev) if (!nextIds.has(i.id)) sync.del.add(i.id);

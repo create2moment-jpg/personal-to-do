@@ -73,7 +73,7 @@ test("B-056: an arrow stays attached when its item is moved, resized, deleted an
   await drag(page, b, { x: b.x + 100, y: b.y + 50 });
   await expect.poll(() => line(page, "l")).toEqual([260, 200, 600, 250]);
   // resized
-  const grip = await centre(page, '[data-resize="b"]');
+  const grip = await centre(page, '[data-resize="b"][data-side="se"]');
   await drag(page, grip, { x: grip.x + 40, y: grip.y + 60 });
   await expect.poll(() => line(page, "l")).toEqual([260, 200, 600, 280]);
   await saved(page);
