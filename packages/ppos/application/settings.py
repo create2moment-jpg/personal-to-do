@@ -49,9 +49,13 @@ class SettingsService:
         with self._uow() as uow:
             # what is stored now, read under the write lock: a change made meanwhile is kept
             stored = uow.settings.all()
-            stored.pop(_TZ_MARKER, None)
+            self._confirmed = bool(stored.pop(_TZ_MARKER, False))
             current = WorkspaceSettings().merged(stored)
             if expected_layouts_rev is not None and expected_layouts_rev != current.layouts_rev:
+                # the copy kept here may be the old one (another process saved): read it again,
+                # or the caller would be given the same outdated revision for ever
+                self._changes += 1
+                self._cache = None
                 raise ConflictError("The layouts were changed somewhere else in the meantime.")
             updated = current.merged(dict(changes))  # validates
             uow.settings.set_many(updated.to_dict())

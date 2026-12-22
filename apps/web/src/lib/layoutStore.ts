@@ -19,8 +19,8 @@ import {
   type LegacyPrefs,
   LAYOUT_SCHEMA,
   limitProblem,
-  MAX_DELETED,
   mergeDocs,
+  nameWith,
   newerThan,
   newLayoutId,
   normalizeLayout,
@@ -241,6 +241,7 @@ export function createLayoutStore(env: LayoutEnv) {
   let flushTimer: ReturnType<typeof setTimeout> | undefined;
   let beatTimer: ReturnType<typeof setInterval> | undefined;
   let retry = 0;
+  let clashes = 0; // rounds in a row in which every save was refused because the server had another version
   let said: string | null = null; // the last refusal shown, so it is said once
   let tail: Promise<void> = Promise.resolve(); // the last sync asked for; the next one starts when it is done
   let queued: Promise<void> | null = null; // asked for, not started yet
@@ -356,7 +357,7 @@ export function createLayoutStore(env: LayoutEnv) {
 
   const withState = (doc: LayoutsDoc, id: string, s: { layout?: Layout; gone?: Deleted }): LayoutsDoc => {
     const own = s.layout ? (doc.own.some((l) => l.id === id) ? doc.own.map((l) => (l.id === id ? s.layout! : l)) : [...doc.own, s.layout]) : doc.own.filter((l) => l.id !== id);
-    const deleted = [...(doc.deleted ?? []).filter((d) => d.id !== id), ...(s.gone ? [s.gone] : [])].slice(-MAX_DELETED);
+    const deleted = [...(doc.deleted ?? []).filter((d) => d.id !== id), ...(s.gone ? [s.gone] : [])];
     const { deleted: _d, ...rest } = doc;
     return { ...rest, own, ...(deleted.length ? { deleted } : {}) };
   };
@@ -473,7 +474,7 @@ export function createLayoutStore(env: LayoutEnv) {
     pull();
     const src = findIn(store.doc, id);
     if (!src) return null;
-    const copy = fresh(src, uniqueName(name ?? `${src.name} (copy)`, namesIn(store.doc)));
+    const copy = fresh(src, uniqueName(name ?? nameWith(src.name, " (copy)"), namesIn(store.doc)));
     const doc = put(store.doc, copy);
     if (!roomFor(doc)) return null;
     commit(doc);
@@ -587,7 +588,8 @@ export function createLayoutStore(env: LayoutEnv) {
   async function round(): Promise<void> {
     const my = life;
     try {
-      for (let i = 0; i < 6; i++) {
+      let refused = 0;
+      for (let i = 0; i < 6 && refused < 3; i++) {
         pull();
         let moves = baseMoves;
         if (dirty() && store.sync !== "refused") emit({ sync: "saving" });
@@ -616,7 +618,10 @@ export function createLayoutStore(env: LayoutEnv) {
         try {
           saved = await answer(env.save({ layouts: wireDoc(merged, { raw: got.layouts, doc: read.doc }), expected_layouts_rev: got.layouts_rev }));
         } catch (e) {
-          if (my === life && statusOf(e) === 409) continue; // someone saved in between: read and merge again
+          if (my === life && statusOf(e) === 409) {
+            refused++; // someone saved in between: read and merge again
+            continue;
+          }
           throw e;
         }
         if (my !== life) return;
@@ -628,7 +633,10 @@ export function createLayoutStore(env: LayoutEnv) {
         settle(now_, mergeDocs(merged, store.doc, now_).doc); // with what was changed while this was going on
         return done();
       }
-      scheduleFlush(1000); // very busy: let the others finish
+      if (refused < 3) return scheduleFlush(1000); // the other windows are busy: let them finish
+      clashes++;
+      if (clashes > 1) refuse("Your layouts cannot be saved because they keep changing on the server. Is the app running twice on the same data folder?");
+      scheduleFlush(1000 * 2 ** Math.min(clashes, 6));
     } catch (e) {
       if (my !== life) return;
       const status = statusOf(e);
@@ -652,6 +660,7 @@ export function createLayoutStore(env: LayoutEnv) {
 
   function done() {
     retry = 0;
+    clashes = 0;
     said = null;
     emit({ sync: "idle", syncMessage: null });
     if (dirty()) scheduleFlush(300);
@@ -902,6 +911,7 @@ export function createLayoutStore(env: LayoutEnv) {
     tail = Promise.resolve();
     queued = null;
     retry = 0;
+    clashes = 0;
     said = null;
     known = undefined;
     mine = new Set();

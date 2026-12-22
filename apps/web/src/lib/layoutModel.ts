@@ -22,8 +22,6 @@ export const MAX_ROWS = 400;
 /** What the server stores at most (packages/ppos/domain/settings.py has the same numbers). */
 export const MAX_OWN_LAYOUTS = 60;
 export const MAX_LAYOUTS_BYTES = 600_000;
-/** How many deletions are remembered (each is about 100 bytes); the oldest are forgotten first. */
-export const MAX_DELETED = 200;
 
 export type SidebarMode = "always" | "hover" | "icons";
 export type DockMode = "shown" | "hover" | "hidden";
@@ -77,7 +75,7 @@ export interface Layout {
   extra?: Record<string, unknown>;
 }
 
-/** A layout the person deleted. Only an entry here means "deleted": a layout that is merely missing somewhere is put back. */
+/** A layout the person deleted. Only an entry here means "deleted": a layout that is merely missing somewhere is put back. The entries (about 100 bytes each) are never removed: a device that was away for long would bring the layout back. */
 export interface Deleted {
   id: string;
   rev: number;
@@ -129,16 +127,21 @@ export function newLayoutId(): string {
   return `u${r.slice(0, 10)}`;
 }
 
+/** A name with something behind it ("Desk (copy)"), at most 60 characters: the name gives way, not what is behind it. */
+export const nameWith = (name: string, suffix: string): string => Array.from(cleanName(name)).slice(0, 60 - Array.from(suffix).length).join("").trim() + suffix;
+
 /** "Name", "Name (2)", "Name (3)"... : the first one not taken. */
 export function uniqueName(name: string, taken: readonly string[]): string {
   const base = cleanName(name) || "Layout";
   const used = new Set(taken.map((n) => n.toLowerCase()));
   if (!used.has(base.toLowerCase())) return base;
+  const kind = /(?: \([^()]{1,20}\)){0,2}$/.exec(base)![0]; // "(copy)", "(before the restore)": stays readable in a long name
+  const plain = base.slice(0, base.length - kind.length);
   for (let i = 2; i < 500; i++) {
-    const c = `${base} (${i})`;
+    const c = nameWith(plain, `${kind} (${i})`);
     if (!used.has(c.toLowerCase())) return c;
   }
-  return `${base} ${Date.now()}`;
+  return nameWith(base, ` ${Date.now()}`);
 }
 
 /* ------------------------------------------------------------------ the grid */
@@ -646,12 +649,10 @@ export function mergeDocs(base: LayoutsDoc, local: LayoutsDoc, server: LayoutsDo
   const deleted: Deleted[] = [];
   const conflicts: string[] = [];
   const restored: string[] = [];
-  const copies: Layout[] = [];
+  const copies = new Map<string, Layout>();
   const keepCopy = (x: Layout, why: string) => {
-    if (copies.some((o) => o.id === copyId(x)) || l.get(copyId(x))?.layout || s.get(copyId(x))?.layout) return; // already kept
     const { seen: _seen, ...rest } = clone(x);
-    const id = copyId(x);
-    copies.push({ ...rest, id: l.get(id) || s.get(id) ? newLayoutId() : id, name: `${x.name} (${why})`, base: x.base ?? x.id });
+    copies.set(copyId(x), { ...rest, id: copyId(x), name: nameWith(x.name, ` (${why})`), base: x.base ?? x.id });
   };
   // the server's order; one it does not have goes behind the one it follows here
   const order = server.own.map((x) => x.id);
@@ -671,7 +672,7 @@ export function mergeDocs(base: LayoutsDoc, local: LayoutsDoc, server: LayoutsDo
       if (ls.layout && ss.gone && !contains(ss.gone, ls.layout)) pick = ls; // brought back after that deletion: an old document
       else if (ls.layout && ss.layout && !contains(ss.layout, ls.layout) && !sameContent(ls.layout, ss.layout)) {
         restored.push(ls.layout.name);
-        if (![...server.own, ...local.own].some((o) => o.id !== id && sameContent({ ...o, id, name: "", base: null }, { ...ls.layout, name: "", base: null }))) keepCopy(ls.layout, "before the restore");
+        keepCopy(ls.layout, "before the restore");
       }
     } else if (same(ss, bs)) pick = ls;
     else if (ls.layout && ss.layout) {
@@ -694,7 +695,8 @@ export function mergeDocs(base: LayoutsDoc, local: LayoutsDoc, server: LayoutsDo
     if (pick?.layout) own.push(pick.layout);
     else if (pick?.gone) deleted.push(pick.gone);
   }
-  own.push(...copies);
+  // unless this very copy is there already; one that was deleted before is made anew
+  for (const [id, copy] of copies) if (!own.some((x) => x.id === id)) own.push(deleted.some((d) => d.id === id) ? { ...copy, id: newLayoutId() } : copy);
   const place = (d: Deleted) => server.deleted?.findIndex((x) => x.id === d.id) ?? -1;
   deleted.sort((x, y) => (place(x) < 0 ? Infinity : place(x)) - (place(y) < 0 ? Infinity : place(y)) || 0);
   // a layout added on both sides under the same name: tell them apart (counts as an edit, so it is not taken for a second version)

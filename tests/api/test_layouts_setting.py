@@ -7,7 +7,12 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from ppos.bootstrap import Container
+from ppos.application.settings import SettingsService
+from ppos.bootstrap import Container, build_container
+from ppos.domain.settings import WorkspaceSettings
+from ppos.infrastructure.config import Settings
+from ppos.shared.clock import FixedClock
+from ppos.shared.errors import ConflictError
 
 JSON = {"Content-Type": "application/json"}
 
@@ -67,8 +72,6 @@ def test_a_refused_save_changes_nothing_else(client: TestClient) -> None:
 
 def test_saves_at_the_same_moment_keep_every_layout(container: Container) -> None:
     """Many windows: read, add one layout, save with the revision, retry on a conflict."""
-    from ppos.shared.errors import ConflictError
-
     svc = container.settings_service
 
     def add(name: str) -> None:
@@ -106,6 +109,30 @@ def test_two_changes_at_the_same_moment_do_not_undo_each_other(container: Contai
         svc.reload()
         assert svc.get().buffer_percent == i
         assert svc.get().layouts == {"own": [{"id": f"n{i}"}]}
+
+
+def test_after_a_conflict_the_real_revision_is_read(settings: Settings, clock: FixedClock) -> None:
+    """Two servers on one data folder: the one with the old copy must not refuse for ever."""
+    one = build_container(settings, clock).settings_service
+    two = build_container(settings, clock).settings_service
+    old = two.get().layouts_rev
+    one.update({"layouts": {"own": [{"id": "a"}]}})
+    with pytest.raises(ConflictError):
+        two.update({"layouts": {"own": [{"id": "b"}]}}, expected_layouts_rev=old)
+    assert two.get().layouts == {"own": [{"id": "a"}]}
+    two.update({"layouts": {"own": []}}, expected_layouts_rev=two.get().layouts_rev)
+
+
+def test_a_chosen_time_zone_stays_chosen_when_another_setting_is_saved_first(
+    settings: Settings, clock: FixedClock
+) -> None:
+    zone = WorkspaceSettings().timezone  # the default one, chosen on purpose
+    build_container(settings, clock).settings_service.update({"timezone": zone})
+    # a fresh service that has read nothing yet
+    after_restart = SettingsService(build_container(settings, clock).settings_service._uow)
+    after_restart.update({"buffer_percent": 20})
+    assert after_restart.timezone_confirmed()
+    assert after_restart.detect_timezone("Asia/Tokyo").timezone == zone
 
 
 def _nested(levels: int) -> str:

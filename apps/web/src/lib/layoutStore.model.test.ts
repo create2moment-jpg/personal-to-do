@@ -315,6 +315,8 @@ describe("random use of the layouts", () => {
     ["two windows and a second device", 500, 10, { devices: 2, windows: 2, faults: true, restore: false, steps: 50 }],
     ["two devices and restored backups", 600, 10, { devices: 2, windows: 2, faults: true, restore: true, steps: 50 }],
   ];
+  // found by a longer run: an edit lived on only in a duplicate, which was then deleted
+  it("seed 880065: a restored backup and a duplicate", () => run(880065, cases[5]![3]), 30_000);
   it.each(cases)("%s: nothing is lost and nothing appears by itself", async (_name, from, n, rules) => {
     for (const seed of seeds(Number(process.env.LAYOUT_SEED ?? from), Number(process.env.LAYOUT_RUNS ?? n))) await run(seed, rules);
   }, process.env.LAYOUT_RUNS ? 900_000 : 30_000);
