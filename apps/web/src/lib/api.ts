@@ -73,7 +73,7 @@ import type {
   TaskStatus,
   Today,
 } from "./types";
-import type { BoardItem, BoardMeta, CardRef } from "./board";
+import type { BoardItem, BoardMeta, CardRef, DeletedBoard } from "./board";
 import type { ChangesResult } from "./boardSync";
 import type { LockStatus } from "./lock";
 import { friendlyMessage } from "./errors";
@@ -229,6 +229,7 @@ export interface DayRollOverResult {
   undo: RollOverUndoItem[];
 }
 
+export const PURGE_CHUNK = 500;
 export const api = {
   today: (day?: string) => request<Today>("GET", `/api/today${qs({ day })}`),
   updateDay: (day: string, changes: Partial<Pick<DailyPlan, "objective" | "capacity_minutes" | "top_priority_ids" | "capacity_mode">>) =>
@@ -428,6 +429,19 @@ export const api = {
   board: (id: string) => request<{ board: BoardMeta; items: BoardItem[]; refs: Record<string, CardRef> }>("GET", `/api/boards/${id}`),
   updateBoard: (id: string, changes: { title?: string; emoji?: string | null; viewport?: { x: number; y: number; zoom: number } }) => request<BoardMeta>("PATCH", `/api/boards/${id}`, changes),
   deleteBoard: (id: string) => request<void>("DELETE", `/api/boards/${id}`),
+  deletedBoards: () => request<DeletedBoard[]>("GET", "/api/boards/trash"),
+  restoreDeletedBoard: (id: string) => request<BoardMeta>("POST", `/api/boards/trash/${id}/restore`),
+  /** Delete boards for good, each only if it is still in the trash with the `deleted_at` that was shown. */
+  /** Delete boards for good, exactly as shown, in requests of at most PURGE_CHUNK (the server accepts 1000 at a time). */
+  purgeDeletedBoards: async (boards: { id: string; deleted_at: string }[]) => {
+    const out = { purged: [] as string[], skipped: [] as string[] };
+    for (let n = 0; n < boards.length; n += PURGE_CHUNK) {
+      const r = await request<{ purged: string[]; skipped: string[] }>("POST", "/api/boards/trash/purge", { boards: boards.slice(n, n + PURGE_CHUNK) });
+      out.purged.push(...r.purged);
+      out.skipped.push(...r.skipped);
+    }
+    return out;
+  },
   boardChanges: async (id: string, upserts: Record<string, unknown>[], deletes: string[], deleteBases: Record<string, string> = {}) => {
     const res = await apiFetch(`/api/boards/${id}/changes`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ upserts, deletes, delete_bases: deleteBases }) });
     if (res.status === 409) {

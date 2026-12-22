@@ -77,9 +77,12 @@ def test_downgrade_refused_while_comments_exist(container: Container, settings: 
     finally:
         conn.close()
 
-    container.boards.apply_changes(b.id, [], ["c1"])
-    conn = sqlite3.connect(settings.db_path)
+    conn = sqlite3.connect(
+        settings.db_path
+    )  # newer migrations are reverted: no app code from here on
     try:
+        conn.execute("DELETE FROM board_items WHERE board_id = ? AND id = 'c1'", (b.id,))
+        conn.commit()
         downgrade(
             conn, mig, 1
         )  # the later ones are already reverted; with no comments left, 0026 reverts cleanly

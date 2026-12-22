@@ -114,8 +114,8 @@ with a reason).
 | B-049 | Miro: mind-map with automatic layout, and kanban / table widgets on a board | 2026-11-28 | done (mind map auto layout with Tab / Enter; kanban columns; table widget with paste from Excel / Markdown, migration 0027) | Boards |
 | B-050 | Bug (found while building the lock): note autosave sent one save per keystroke; saves could land out of order and drop the last characters | 2026-11-28 | done — one save at a time, in order; regression test | Notes |
 | B-037 | Verify AI features (incl. vision OCR) against the owner's own llama.cpp server | 2026-11-28 | waiting on the owner's test | — |
-| B-051 | Boards: sticky text always fits (shrinks to fit, or the sticky grows). Today long text is cut off at the bottom with no hint | 2026-12-21 | planned | Boards |
-| B-052 | Boards: recently deleted boards, kept until the owner removes them. Today a board is gone for good about 8 seconds after deleting | 2026-12-21 | planned | Boards |
+| B-051 | Boards: sticky text always fits (shrinks to fit, or the sticky grows). Today long text is cut off at the bottom with no hint | 2026-12-21 | done — `lib/boardText.ts` (pure `fitInBox`, cached), `components/boardFit.tsx`; same function in SVG/PNG/PDF export and note previews | Boards |
+| B-052 | Boards: recently deleted boards. Today a board is gone for good about 8 seconds after deleting | 2026-12-21 | done — `boards.deleted_at` (migration 0040), `components/boardTrash.tsx`; kept until Delete forever or Empty, never purged by age (owner rule) | Boards |
 | B-053 | Boards: smooth trackpad pinch zoom (follow the gesture size). Today every zoom event is a fixed 10% step; also two-finger zoom on touch screens | 2026-12-21 | planned | Boards |
 | B-054 | Boards: handles on all sides and corners (today bottom-right only), Alt+drag to copy, alignment guides and equal-gap hints while dragging | 2026-12-21 | planned | Boards |
 | B-055 | Boards: quick connect — hover an item for dots, drag to link, or click to add a linked copy next to it | 2026-12-21 | planned | Boards |
@@ -156,6 +156,7 @@ with a reason).
 | B-090 | Profiles on one computer (for example Private and Work), each with its own data folder, lock and backup | 2026-12-22 | idea | [ADR-0007](adr/0007-one-workspace-per-person.md) |
 | B-091 | Separate the owner's own wording and working habits from the product docs before anyone else gets access to the repository | 2026-12-22 | idea | [ADR-0007](adr/0007-one-workspace-per-person.md) |
 | B-092 | Server for several people: sign-in, HTTPS, roles, shared workspaces | 2026-12-22 | idea | [ADR-0007](adr/0007-one-workspace-per-person.md) |
+| B-093 | "Free up space" in Settings → Backup & Data: list the size of pictures no board uses any more (boards deleted for good) and remove them only when asked. Nothing is removed by time | 2026-12-22 | planned | Boards, Settings |
 
 ## Next up (proposed order, updated 2026-12-22)
 

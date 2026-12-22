@@ -235,9 +235,9 @@ test("deleting a board can be undone", async ({ page }) => {
   await saved(page);
   await page.getByRole("button", { name: "Delete board" }).click();
   await expect(page.getByText(`Deleted “${name}”`)).toBeVisible();
-  await expect(page.getByRole("button", { name: new RegExp(name) })).toHaveCount(0);
+  await expect(page.locator(".board-tile", { hasText: name })).toHaveCount(0);
   await page.getByRole("button", { name: "Undo", exact: true }).click();
-  await expect(page.getByRole("button", { name: new RegExp(name) })).toBeVisible();
+  await expect(page.locator(".board-tile", { hasText: name })).toBeVisible();
 });
 
 test("a screen whose app file cannot load shows a message with Reload instead of a blank page", async ({ page }) => {
@@ -1037,14 +1037,14 @@ test("NB8-1: a board made from the command menu keeps the 'deleted elsewhere' te
   expect(await stash()).toContain("owners typed here");
   await page.getByRole("button", { name: /All boards/ }).first().click();
   await expect(page.locator(".board-templates")).toBeVisible();
-  await page.waitForTimeout(3500); // the sweep has run against a fresh list by now
+  await page.waitForTimeout(1000);
   expect(await stash()).toContain("owners typed here");
   // and it is offered again on the board
   await page.goto(`/#/boards/${id}`);
   await expect(page.getByText("This item was deleted on another tab or device")).toBeVisible({ timeout: 10_000 });
 });
 
-test("NB8-1: the stash of a board that really is gone is still swept, and only that one", async ({ page }) => {
+test("NB8-1: the stash of a board that is gone is kept, never swept", async ({ page }) => {
   await page.goto("/#/boards");
   const made = await page.request.post("/api/boards", { data: { title: "Sweep keep", template: "blank" } });
   const keep = ((await made.json()) as { id: string }).id;
@@ -1058,7 +1058,8 @@ test("NB8-1: the stash of a board that really is gone is still swept, and only t
   );
   await page.reload();
   await expect(page.locator(".board-templates")).toBeVisible();
-  await expect.poll(() => page.evaluate(() => localStorage.getItem("ppos-board-gone:no-such-board")), { timeout: 10_000 }).toBeNull();
+  await page.waitForTimeout(3000); // time enough for any housekeeping: there is none
+  expect(await page.evaluate(() => localStorage.getItem("ppos-board-gone:no-such-board"))).toContain("kept");
   expect(await page.evaluate((k) => localStorage.getItem(`ppos-board-gone:${k}`), keep)).toContain("kept");
 });
 

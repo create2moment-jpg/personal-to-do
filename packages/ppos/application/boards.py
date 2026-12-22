@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import contextlib
 import hashlib
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
@@ -25,6 +24,8 @@ from ppos.domain.boards import (
 from ppos.domain.locks import SEALED_PREFIX
 from ppos.shared.clock import Clock, new_id
 from ppos.shared.errors import ConflictError, LockedError, NotFoundError, ValidationError
+
+# a picture of a board deleted for good is removed this long afterwards, if no board uses it by then
 
 
 class FileStore(Protocol):
@@ -328,7 +329,11 @@ class BoardService:
             self._require(uow, board_id)
         sha = hashlib.sha256(data).hexdigest()
         self._files.save(sha, ext, data)
-        return f"{sha}{ext}"
+        name = f"{sha}{ext}"
+        with self._uow() as uow:  # a picture that was about to be removed gets a fresh grace period
+            uow.boards.refresh_image_mark(name, self._clock.now())
+            uow.commit()
+        return name
 
     def image(self, name: str) -> tuple[bytes, str]:
         if self._files is None or not IMAGE_NAME.match(name):
@@ -460,28 +465,68 @@ class BoardService:
             return b
 
     def delete(self, board_id: str) -> None:
+        """Move a board to the trash (kept until you delete it for good). Its items, comments and
+        pictures stay where they are; it leaves lists, search and links until restored."""
+        now = self._clock.now()
         with self._uow() as uow:
             b = self._require(uow, board_id)
             if b.locked:
                 self._lock_service().key()  # deleting locked content needs the password too
-            images = {i.text for i in uow.boards.items(board_id) if i.kind == "image"}
-            uow.boards.delete(board_id)
+            uow.boards.trash(board_id, now)
             uow.audit.record("board", board_id, "delete", details={"title": b.title})
             uow.commit()
-        self._drop_unused_images(images)
 
-    def _drop_unused_images(self, names: set[str]) -> None:
-        """Remove image files that no board refers to any more (a deleted board's pictures)."""
-        if self._files is None:
-            return
-        for name in names:
-            if not IMAGE_NAME.match(name):
-                continue
-            with self._uow.read() as uow:
-                if uow.boards.image_in_use(name):
+    def trashed(self) -> list[tuple[Board, int]]:
+        with self._uow.read() as uow:
+            return uow.boards.all(trashed=True)
+
+    def restore_deleted(self, board_id: str) -> Board:
+        """Bring a deleted board back, same id, items and pictures. A locked board stays locked
+        (its text was never decrypted). A title a live board took meanwhile gets ' (restored)'.
+        Restoring a board that is already back (a late Undo, another window) just returns it."""
+        with self._uow() as uow:
+            b = uow.boards.get(board_id, trashed=True)
+            if b is None:
+                live = uow.boards.get(board_id)
+                if live is not None:
+                    return live
+                raise NotFoundError("deleted board", board_id)
+            uow.boards.untrash(board_id)
+            b.deleted_at = None
+            if uow.boards.title_taken(b.title, board_id):
+                base, n = b.title[:180], 1
+                b.title = f"{base} (restored)"
+                while uow.boards.title_taken(b.title, board_id):
+                    n += 1
+                    b.title = f"{base} (restored {n})"
+            b.version += 1  # tabs that polled this board see a change
+            b.updated_at = self._clock.now()
+            uow.boards.update(b)
+            uow.boards.reindex(b.id)
+            uow.audit.record("board", board_id, "restore", details={"title": b.title})
+            uow.commit()
+            return b
+
+    def purge_deleted(self, shown: Sequence[tuple[str, datetime]]) -> tuple[list[str], list[str]]:
+        """Delete boards for good, but only those exactly as the person saw them: a board counts
+        only if it is still in the trash with the same deletion time (one restored, edited and
+        deleted again is a different deletion). Returns (purged, skipped) ids; one transaction."""
+        purged: list[str] = []
+        skipped: list[str] = []
+        names: set[str] = set()
+        now = self._clock.now()
+        with self._uow() as uow:
+            for board_id, stamp in shown:
+                b = uow.boards.get(board_id, trashed=True)
+                if b is None or b.deleted_at is None or b.deleted_at != stamp:
+                    skipped.append(board_id)
                     continue
-            with contextlib.suppress(OSError):  # gone already or not removable: never block
-                self._files.delete(f"{self._files_folder}/{name[:2]}/{name}")
+                names |= set(uow.boards.purge_trash(board_id))
+                uow.audit.record("board", board_id, "purge", details={"title": b.title})
+                purged.append(board_id)
+            uow.boards.mark_images(names, now)
+            uow.commit()
+        return purged, skipped
 
     def apply_changes(
         self, board_id: str, upserts: Sequence[Mapping[str, Any]], deletes: Sequence[str]

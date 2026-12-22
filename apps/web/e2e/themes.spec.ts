@@ -142,10 +142,12 @@ test.describe("Seasonal (auto)", () => {
     expect(await page.locator(".season-fall").evaluate((el) => getComputedStyle(el).pointerEvents)).toBe("none");
   });
 
-  test("at Full the snow falls in front of the content, lets clicks through and sits below dialogs", async ({ page }) => {
+  test("at Full the snow falls in front of the content, lets clicks through and sits below dialogs", async ({ page, request }) => {
     await page.clock.setFixedTime(new Date("2026-12-12T10:00:00Z"));
+    // a task that is on the backlog whatever today's date is (the demo tasks sit on the real date, the page clock on 12 December)
+    await request.post("/api/tasks", { data: { title: `Snow click ${Date.now()}` } });
     await seed(page, { season: "auto" });
-    await open(page, "today");
+    await open(page, "backlog");
     const layer = page.locator(".season-fall.front");
     await expect(layer).toBeVisible();
     const style = await layer.evaluate((el) => { const c = getComputedStyle(el); return { pos: c.position, z: c.zIndex, pe: c.pointerEvents, bf: c.backdropFilter, bm: c.mixBlendMode }; });

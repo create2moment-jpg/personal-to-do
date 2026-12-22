@@ -584,3 +584,18 @@ def test_rewrite_changes_flag_currency_weekday_before_after_and_hedge_changes() 
         src, src.replace("about", "exactly").replace("thinks", "knows"), "grammar"
     )
     assert any("how sure or exact" in n for n in notes)
+
+
+def test_a_busy_day_lists_every_meeting_of_that_day(c: Container) -> None:
+    """A schedule question is about that day's meetings, all of them (not the first five)."""
+    from datetime import datetime, timezone
+
+    now = datetime(2026, 11, 24, 9, tzinfo=timezone.utc)
+    for i in range(14):
+        c.meetings.log_call(f"Busy day meeting {i:02d}", now + timedelta(minutes=10 * i), 10)
+    got = {
+        s.title
+        for s in c.assistant.search("What meetings did I have today?")[0]
+        if s.kind == "meeting"
+    }
+    assert got == {f"Busy day meeting {i:02d}" for i in range(14)}

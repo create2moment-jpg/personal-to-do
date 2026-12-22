@@ -332,7 +332,7 @@ test.describe("navigation items", () => {
     await page.getByRole("switch", { name: "Show Sprint in the sidebar" }).click();
     await expect(nav(page).getByRole("link", { name: "Sprint" })).toHaveCount(0);
     await page.reload();
-    expect((await navNames(page)).slice(0, 3)).toEqual(["Today", "Week", "Task board"]);
+    await expect.poll(async () => (await navNames(page)).slice(0, 3)).toEqual(["Today", "Week", "Task board"]); // the sidebar draws after the reload
     await expect(nav(page).getByRole("link", { name: "Sprint" })).toHaveCount(0);
     // still reachable from the keyboard chord, and the list in Settings keeps it (dimmed)
     await expect(page.getByRole("switch", { name: "Show Sprint in the sidebar" })).toHaveAttribute("aria-checked", "false");
