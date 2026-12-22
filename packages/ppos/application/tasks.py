@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import asdict
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 from typing import Any
 
 from ppos.application.ports import TaskQuery, UnitOfWork, UnitOfWorkFactory
@@ -53,9 +53,6 @@ TASK_EDITABLE_FIELDS = frozenset(
 PROJECT_EDITABLE_FIELDS = frozenset({"name", "description", "area", "status", "color", "emoji"})
 
 
-TRASH_DAYS = 30
-
-
 class _Unset:
     """Marks an argument that was not given (None means "clear it")."""
 
@@ -70,27 +67,27 @@ class TaskService:
 
     # -- queries ---------------------------------------------------------
     def get(self, task_id: str) -> Task:
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             return _require_task(uow, task_id)
 
     def find(self, query: TaskQuery) -> list[Task]:
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             return uow.tasks.find(query)
 
     def count(self, query: TaskQuery) -> int:
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             return uow.tasks.count(query)
 
     def rollups(self) -> dict[str, Rollup]:
         """What the work below each item adds up to (only items that have something below)."""
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             rows = uow.tasks.tree_rows()
         return compute_rollups(rows, self._clock.today())
 
     def roadmap(self, include_loose: bool = False) -> list[Task]:
         """Everything the roadmap outline shows: initiatives, epics and stories, whatever sits
         below them, and (optionally) the open tasks that are filed under nothing."""
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             rows = uow.tasks.tree_rows()
             kids: dict[str, list[str]] = {}
             for r in rows:
@@ -115,22 +112,22 @@ class TaskService:
 
     def trails(self) -> dict[str, list[Crumb]]:
         """The initiative / epic / story an item sits under, outermost first."""
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             return compute_trails(uow.tasks.tree_rows())
 
     def blocked_ids(self) -> set[str]:
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             return uow.tasks.blocked_ids()
 
     def dependencies_of(self, task_id: str) -> list[str]:
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             _require_task(uow, task_id)
             return uow.tasks.dependencies_of(task_id)
 
     def dependents_of(self, task_id: str) -> list[str]:
         """Every task that waits (directly or through others) on this one: none of them can be
         made a blocker of it without a cycle."""
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             _require_task(uow, task_id)
             edges = uow.tasks.dependencies()
         found: set[str] = set()
@@ -440,7 +437,7 @@ class TaskService:
         return follow
 
     def delete(self, task_id: str) -> list[str]:
-        """Move a task and its subtasks to the trash (restorable for TRASH_DAYS days)."""
+        """Move a task and its subtasks to the trash (kept in the trash until you empty it)."""
         now = self._clock.now()
         with self._uow() as uow:
             task = _require_task(uow, task_id)
@@ -489,7 +486,7 @@ class TaskService:
             return task
 
     def trash(self) -> list[Task]:
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             items = uow.tasks.find(TaskQuery(trashed=True, top_level_only=False, limit=2000))
         return sorted(items, key=lambda t: t.deleted_at or t.updated_at, reverse=True)
 
@@ -518,23 +515,6 @@ class TaskService:
                 uow.audit.record("task", "trash", "empty", details={"removed": len(items)})
             uow.commit()
             return len(items)
-
-    def purge_trash(self, days: int = TRASH_DAYS) -> int:
-        """Delete for good what has been in the trash longer than ``days``."""
-        cutoff = self._clock.now() - timedelta(days=days)
-        removed = 0
-        with self._uow() as uow:
-            for t in uow.tasks.find(TaskQuery(trashed=True, limit=10000)):
-                if t.deleted_at is not None and t.deleted_at < cutoff:
-                    uow.tasks.delete(t.id)
-                    uow.links.delete_for_entity(EntityType.TASK, t.id)
-                    removed += 1
-            if removed:
-                uow.audit.record(
-                    "task", "trash", "purge", actor="system", details={"removed": removed}
-                )
-            uow.commit()
-        return removed
 
     def add_dependency(self, task_id: str, depends_on: str) -> None:
         with self._uow() as uow:
@@ -565,11 +545,11 @@ class ProjectService:
         self._clock = clock
 
     def find(self, include_archived: bool = False) -> list[Project]:
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             return uow.projects.find(include_archived)
 
     def stats(self) -> dict[str, tuple[int, int]]:
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             return uow.tasks.project_stats()
 
     def delete(self, project_id: str) -> None:

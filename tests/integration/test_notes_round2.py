@@ -79,16 +79,21 @@ def test_deleted_note_can_be_restored_with_its_history(
     assert n.trashed() == []
 
 
-def test_trash_keeps_notes_30_days(container: Container, clock: FixedClock) -> None:
+def test_deleted_notes_stay_until_the_trash_is_emptied(
+    container: Container, clock: FixedClock
+) -> None:
     n = container.notes
     a = n.create(title="Old", body="x")
     n.delete(a.id)
-    clock.advance(days=29)
-    assert n.purge_trash() == 0
-    clock.advance(days=2)
-    assert n.purge_trash() == 1
+    clock.advance(days=400)
+    b = n.create(title="Later", body="y")
+    n.delete(b.id)  # deleting another note must not sweep the old one away
+    assert {t["title"] for t in n.trashed()} == {"Old", "Later"}
+    assert n.restore_deleted(a.id).id == a.id
+    assert n.empty_trash() == 1  # only on request
+    assert n.trashed() == []
     with pytest.raises(NotFoundError):
-        n.restore_deleted(a.id)
+        n.restore_deleted(b.id)
 
 
 def test_trashed_note_is_out_of_search(container: Container) -> None:

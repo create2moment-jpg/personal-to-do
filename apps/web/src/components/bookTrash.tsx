@@ -5,11 +5,13 @@ import { toast } from "sonner";
 import { api } from "../lib/api";
 import { useUi } from "../lib/ui-store";
 import { relativeTime } from "../lib/util";
+import { ConfirmDialog } from "./ConfirmDialog";
 import { Sheet } from "./primitives";
 
-/** Deleted Prompt Book pages (and sections, chapters) wait here for 30 days: restore one with its history, or remove it for good. */
+/** Deleted Prompt Book pages (and sections, chapters) stay here until you empty the trash: restore one with its history, or remove it for good. */
 export function BookTrashButton({ bookId }: { bookId: string | null }) {
   const [open, setOpen] = useState(false);
+  const [emptying, setEmptying] = useState(false);
   const qc = useQueryClient();
   const ui = useUi();
   const { data: deleted = [] } = useQuery({ queryKey: ["book-trash"], queryFn: api.deletedNodes, enabled: open, staleTime: 0, refetchOnMount: "always" }); // always the list as it is now (a delete or Undo just changed it)
@@ -19,7 +21,7 @@ export function BookTrashButton({ bookId }: { bookId: string | null }) {
   };
   return (
     <>
-      <button className="btn sm ghost" aria-label="Deleted pages" title="Deleted pages (kept for 30 days)" onClick={() => setOpen(true)}>
+      <button className="btn sm ghost" aria-label="Deleted pages" title="Deleted pages (kept until you empty the trash)" onClick={() => setOpen(true)}>
         <Trash2 />
       </button>
       <Sheet open={open} onClose={() => setOpen(false)} label="Deleted pages">
@@ -27,7 +29,7 @@ export function BookTrashButton({ bookId }: { bookId: string | null }) {
           <Trash2 size={16} />
           <strong style={{ fontWeight: 600 }}>Deleted pages</strong>
           <span className="faint" style={{ fontSize: "0.8571rem" }}>
-            kept for 30 days, then removed for good
+            kept until you empty the trash
           </span>
           <button className="btn icon ghost" style={{ marginLeft: "auto" }} aria-label="Close" onClick={() => setOpen(false)}>
             <X />
@@ -78,7 +80,31 @@ export function BookTrashButton({ bookId }: { bookId: string | null }) {
             </div>
           ))}
         </div>
+        {mine.length > 0 && (
+          <div className="trash-foot">
+            <button className="btn sm ghost danger" onClick={() => setEmptying(true)}>
+              <Trash2 /> Empty trash
+            </button>
+          </div>
+        )}
       </Sheet>
+      <ConfirmDialog
+        open={emptying}
+        title="Empty the trash?"
+        confirmLabel="Empty trash"
+        onClose={() => setEmptying(false)}
+        onConfirm={() =>
+          void api
+            .emptyBookTrash()
+            .then((r) => {
+              refresh();
+              toast.success(`Deleted ${r.removed} {r.removed === 1 ? "page" : "pages"} for good`);
+            })
+            .catch((e: Error) => toast.error(e.message))
+        }
+      >
+        Everything in the trash ({mine.length}) will be removed for good, with its version history. This can’t be undone.
+      </ConfirmDialog>
     </>
   );
 }

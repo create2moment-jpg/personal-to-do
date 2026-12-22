@@ -23,7 +23,6 @@ from ppos.domain.book import (
 from ppos.shared.clock import Clock, new_id
 from ppos.shared.errors import ConflictError, NotFoundError, ValidationError
 
-TRASH_DAYS = 30
 EDIT_WINDOW_MINUTES = 2  # edits within this long of the last version share it
 
 IMPROVE_STYLES: dict[str, str] = {
@@ -88,7 +87,7 @@ class BookService:
 
     # books --------------------------------------------------------------
     def books(self) -> list[Book]:
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             return uow.books.books()
 
     def create_book(self, title: str, emoji: str | None = None, description: str = "") -> Book:
@@ -120,12 +119,12 @@ class BookService:
             uow.commit()
 
     def tree(self, book_id: str) -> tuple[Book, list[BookNode]]:
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             return self._book(uow, book_id), uow.books.nodes(book_id)
 
     # nodes --------------------------------------------------------------
     def node(self, node_id: str) -> BookNode:
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             return self._node(uow, node_id)
 
     def create_node(
@@ -269,23 +268,23 @@ class BookService:
             return n
 
     def delete_node(self, node_id: str) -> None:
-        """Move a page (or a section or chapter with everything in it) to the trash (30 days)."""
+        """Move a page (or a section or chapter with everything in it) to the trash, where it
+        stays until you empty it."""
         now = self._clock.now()
         with self._uow() as uow:
             n = self._node(uow, node_id)
             uow.books.trash_node(node_id, now)  # children go with it
-            uow.books.purge_trash(now - timedelta(days=TRASH_DAYS))
             uow.audit.record("book_node", node_id, "delete", details={"title": n.title})
             uow.commit()
 
     def trashed(self) -> list[dict[str, str]]:
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             return uow.books.trashed()
 
     def where_is(self, node_id: str) -> dict[str, str]:
         """``live``, ``trashed`` (deleted itself, or inside a deleted chapter or section:
         ``root_*`` name the trash entry that brings it back) or ``gone`` (purged). Never fails."""
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             n = uow.books.get_node(node_id)
             if n is not None:
                 return {"state": "live", "id": n.id, "title": n.title, "kind": n.kind.value,
@@ -306,6 +305,15 @@ class BookService:
             uow.commit()
             return n
 
+    def empty_trash(self) -> int:
+        """Remove every deleted page for good (the person asked; nothing does it by itself)."""
+        with self._uow() as uow:
+            n = uow.books.purge_trash()
+            if n:
+                uow.audit.record("book_node", "trash", "empty", details={"removed": n})
+            uow.commit()
+            return n
+
     def purge_deleted(self, node_id: str) -> None:
         with self._uow() as uow:
             if not uow.books.purge_trash(node_id=node_id):
@@ -314,7 +322,7 @@ class BookService:
 
     # versions -----------------------------------------------------------
     def versions(self, node_id: str) -> list[PromptVersion]:
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             self._node(uow, node_id)
             return uow.books.versions(node_id)
 
@@ -359,7 +367,7 @@ class BookService:
     def _improve_input(self, node_id: str, style: str, body: str | None) -> str:
         if style not in IMPROVE_STYLES:
             raise ValidationError(f"style must be one of {sorted(IMPROVE_STYLES)}")
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             original = body if body is not None else self._page(uow, node_id).body
         if not original.strip():
             raise ValidationError("write something first — there is nothing to improve")

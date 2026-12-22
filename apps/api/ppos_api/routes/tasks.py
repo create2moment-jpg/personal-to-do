@@ -203,7 +203,7 @@ def undo_default_estimate(body: DefaultEstimateBody, c: ContainerDep) -> dict[st
 
 @router.get("/trash", response_model=list[TaskOut])
 def trash(c: ContainerDep) -> list[TaskOut]:
-    """Deleted tasks, newest first; kept for 30 days."""
+    """Deleted tasks, newest first; kept until you empty the trash."""
     return [TaskOut.model_validate(t) for t in c.tasks.trash()]
 
 

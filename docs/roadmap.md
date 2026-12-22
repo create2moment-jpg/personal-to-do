@@ -345,7 +345,7 @@ product bar above.
 | Calendar timeline with drag-to-timebox | 3 |
 | Natural-language dates in capture ("next Tuesday 3pm") | 3 |
 | Bulk select & multi-drag on boards and lists | 2 |
-| Undo for delete (soft delete with 30-day trash) | 2 |
+| Undo for delete (soft delete; the trash is only emptied on request) | 2 |
 | Inline `[[links]]` and backlinks between notes and tasks | 4 |
 | Writing studio with side-by-side original / rewrite and diff | 5 |
 | Streaming AI responses with source citations | 5–6 |

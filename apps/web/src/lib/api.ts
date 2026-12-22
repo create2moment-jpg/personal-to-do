@@ -267,10 +267,11 @@ export const api = {
   /** `base_rev` is the revision the edit is based on (a stale one is refused with 409); `snapshot` closes the version window. */
   updateNote: (id: string, changes: Partial<Note> & { snapshot?: boolean; base_rev?: number | null; reason?: string }, keepalive = false) =>
     request<Note>("PATCH", `/api/notes/${id}`, changes, keepalive),
-  /** Moves the note to the trash (30 days). `ifEmpty`: only while it is still empty and untitled. */
+  /** Moves the note to the trash (kept until you empty it). `ifEmpty`: only while it is still empty and untitled. */
   deleteNote: (id: string, ifEmpty = false) => request<void>("DELETE", `/api/notes/${id}${ifEmpty ? "?if_empty=true" : ""}`),
   deletedNotes: () => request<{ id: string; title: string; deleted_at: string }[]>("GET", "/api/notes/trash"),
   restoreDeletedNote: (id: string) => request<Note>("POST", `/api/notes/trash/${id}/restore`),
+  emptyNoteTrash: () => request<{ removed: number }>("DELETE", "/api/notes/trash"),
   purgeDeletedNote: (id: string) => request<void>("DELETE", `/api/notes/trash/${id}`),
   /** Store a picture pasted or dropped into a note; the url goes into the note as ![](url). */
   uploadNoteImage: async (file: Blob) => {
@@ -341,6 +342,7 @@ export const api = {
     request<Page>("POST", "/api/book-nodes", data),
   deletedNodes: () => request<{ id: string; book_id: string; kind: string; title: string; deleted_at: string }[]>("GET", "/api/book-trash"),
   restoreDeletedNode: (id: string) => request<Page>("POST", `/api/book-trash/${id}/restore`),
+  emptyBookTrash: () => request<{ removed: number }>("DELETE", "/api/book-trash"),
   purgeDeletedNode: (id: string) => request<void>("DELETE", `/api/book-trash/${id}`),
   node: (id: string) => request<Page>("GET", `/api/book-nodes/${id}`),
   /** Is the page there, in the trash (itself, or inside a deleted chapter: `root_*` is what brings it back) or gone? Always answers 200, so asking again and again leaves no 404 in the console. */

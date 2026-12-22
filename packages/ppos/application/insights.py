@@ -58,7 +58,7 @@ class InsightsService:
         end = last + timedelta(days=6)
         frm = datetime.combine(first, time.min, tzinfo=timezone.utc)
         to = datetime.combine(end + timedelta(days=1), time.min, tzinfo=timezone.utc)
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             done = uow.tasks.find(
                 TaskQuery(
                     statuses=(TaskStatus.DONE,),

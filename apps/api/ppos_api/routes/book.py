@@ -230,8 +230,14 @@ def delete_node(node_id: str, c: ContainerDep) -> Response:
 
 @router.get("/api/book-trash")
 def deleted_nodes(c: ContainerDep) -> list[dict[str, str]]:
-    """Pages, sections and chapters deleted in the last 30 days (restorable)."""
+    """Deleted pages, sections and chapters (restorable until you empty the trash)."""
     return c.book.trashed()
+
+
+@router.delete("/api/book-trash")
+def empty_book_trash(c: ContainerDep) -> dict[str, int]:
+    """Delete every trashed page for good."""
+    return {"removed": c.book.empty_trash()}
 
 
 @router.post("/api/book-trash/{node_id}/restore", response_model=PageOut)

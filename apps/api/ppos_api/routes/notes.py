@@ -137,8 +137,14 @@ def note_file(name: str, c: ContainerDep) -> Response:
 
 @router.get("/api/notes/trash")
 def deleted_notes(c: ContainerDep) -> list[dict[str, str]]:
-    """Notes deleted in the last 30 days (restorable)."""
+    """Deleted notes (restorable until you empty the trash)."""
     return c.notes.trashed()
+
+
+@router.delete("/api/notes/trash")
+def empty_note_trash(c: ContainerDep) -> dict[str, int]:
+    """Delete every trashed note for good."""
+    return {"removed": c.notes.empty_trash()}
 
 
 @router.post("/api/notes/trash/{note_id}/restore", response_model=NoteOut)

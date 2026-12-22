@@ -93,7 +93,7 @@ export function BacklogView() {
     unpick(targets.map((t) => t.id));
     if (!ok.length) return toast.error("Nothing could be deleted");
     toast(`Moved ${ok.length} ${ok.length === 1 ? "task" : "tasks"} to the trash`, {
-      description: "Kept for 30 days — restore them below, under Recently deleted.",
+      description: "Kept in the trash until you empty it — restore them below, under Recently deleted.",
       action: { label: "Undo", onClick: () => void Promise.allSettled(ok.map((t) => api.restoreTask(t.id))).then(() => (invalidateTasks(qc), void qc.invalidateQueries({ queryKey: ["trash"] }))) },
     });
   };
@@ -104,7 +104,7 @@ export function BacklogView() {
       invalidateTasks(qc);
       void qc.invalidateQueries({ queryKey: ["trash"] });
       toast(`Moved “${t.title}” to the trash`, {
-        description: "Kept for 30 days — restore it below, under Recently deleted.",
+        description: "Kept in the trash until you empty it — restore it below, under Recently deleted.",
         action: {
           label: "Undo",
           onClick: () =>
@@ -261,7 +261,7 @@ export function BacklogView() {
   );
 }
 
-/** Deleted tasks stay here for 30 days; restore puts them (and their subtasks) back. */
+/** Deleted tasks stay here until you empty the trash; restore puts them (and their subtasks) back. */
 function RecentlyDeleted() {
   const qc = useQueryClient();
   const { data: trash = [] } = useQuery({ queryKey: ["trash"], queryFn: api.trash });
@@ -277,7 +277,7 @@ function RecentlyDeleted() {
     <details className="card panel trash-panel">
       <summary>
         <Trash2 size={14} /> Recently deleted · {top.length}
-        <span className="faint"> — kept for 30 days</span>
+        <span className="faint"> — kept until you empty the trash</span>
       </summary>
       {top.map((t) => (
         <div key={t.id} className="trash-row">

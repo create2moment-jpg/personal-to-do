@@ -251,12 +251,11 @@ class SqliteBookRepository:
         self._c.execute("DELETE FROM book_trash WHERE id = ?", (node_id,))
         return str(row["book_id"])
 
-    def purge_trash(self, older_than: datetime | None = None, node_id: str | None = None) -> int:
+    def purge_trash(self, node_id: str | None = None) -> int:
+        """Remove one trashed entry for good, or all of them. Only ever on a request."""
         if node_id is not None:
             return self._c.execute("DELETE FROM book_trash WHERE id = ?", (node_id,)).rowcount
-        return self._c.execute(
-            "DELETE FROM book_trash WHERE deleted_at < ?", (_ts(older_than) if older_than else "",)
-        ).rowcount
+        return self._c.execute("DELETE FROM book_trash").rowcount
 
     def max_position(self, book_id: str, parent_id: str | None) -> float:
         r = self._c.execute(

@@ -41,8 +41,9 @@ def test_trashed_dependency_does_not_block_and_purge(
     c.tasks.add_dependency(b.id, a.id)
     c.tasks.delete(a.id)
     c.tasks.move(b.id, status=TaskStatus.DONE)  # no longer blocked by a deleted task
-    clock.advance(days=31)
-    assert c.tasks.purge_trash() == 1
+    clock.advance(days=400)
+    assert [t.id for t in c.tasks.trash()] == [a.id]  # nothing is removed by itself
+    assert c.tasks.empty_trash() == 1
     assert c.tasks.trash() == []
     with pytest.raises(NotFoundError):
         c.tasks.restore(a.id)
@@ -56,3 +57,19 @@ def test_trash_api(client: TestClient) -> None:
     assert client.get(f"/api/tasks/{t['id']}").status_code == 404
     assert client.post(f"/api/tasks/{t['id']}/restore").json()["title"] == "Oops"
     assert client.get(f"/api/tasks/{t['id']}").status_code == 200
+
+
+def test_empty_trash_for_notes_and_pages_asks_nothing_by_itself(client: TestClient) -> None:
+    n = client.post("/api/notes", json={"title": "Bye", "body": "x"}).json()
+    client.delete(f"/api/notes/{n['id']}")
+    book = client.post("/api/books", json={"title": "B"}).json()
+    page = client.post(
+        "/api/book-nodes", json={"book_id": book["id"], "kind": "page", "title": "P", "body": "t"}
+    ).json()
+    client.delete(f"/api/book-nodes/{page['id']}")
+    assert len(client.get("/api/notes/trash").json()) == 1
+    assert len(client.get("/api/book-trash").json()) == 1
+    assert client.delete("/api/notes/trash").json() == {"removed": 1}
+    assert client.delete("/api/book-trash").json() == {"removed": 1}
+    assert client.get("/api/notes/trash").json() == []
+    assert client.get("/api/book-trash").json() == []

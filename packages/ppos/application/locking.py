@@ -59,7 +59,7 @@ class LockService:
 
     # ---------------------------------------------------------------- status
     def _keys(self) -> LockKeys | None:
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             return uow.lock_keys.get()
 
     def _idle_seconds(self) -> float:

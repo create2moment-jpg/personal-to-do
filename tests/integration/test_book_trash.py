@@ -91,3 +91,16 @@ def test_migration_book_trash_reverses(tmp_path: Path) -> None:
     assert not conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'book_trash'").fetchone()
     mig.upgrade(conn, migrations)  # and forward again
     assert conn.execute("SELECT count(*) FROM book_trash").fetchone()[0] == 0
+
+
+def test_deleted_pages_stay_until_the_trash_is_emptied(container: Container, clock) -> None:  # type: ignore[no-untyped-def]
+    book = container.book
+    b = book.create_book("B")
+    page = book.create_node(b.id, NodeKind.PAGE, "Old page")
+    book.delete_node(page.id)
+    clock.advance(days=400)
+    other = book.create_node(b.id, NodeKind.PAGE, "Another")
+    book.delete_node(other.id)  # deleting must not sweep older entries
+    assert {t["id"] for t in book.trashed()} == {page.id, other.id}
+    assert book.empty_trash() == 2
+    assert book.trashed() == []

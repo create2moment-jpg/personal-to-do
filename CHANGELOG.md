@@ -6,6 +6,30 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Changed: reads no longer take the database write lock (B-080)
+
+- Reading screens no longer wait for each other or for a save. Every read now runs in its own read-only unit
+  (`uow.read()`: a plain `BEGIN` plus `PRAGMA query_only`, so one consistent snapshot, no write lock, and a write by mistake
+  fails loudly). About 100 read-only methods were converted; anything that can write on some path stays a write unit.
+  The career matrix used to take the write lock on every view only to sync expectations; it now writes only when there is
+  something to sync. With 20,000 tasks and 5,000 notes a read made while another save holds the lock went from about
+  1.5 s to the same time the call takes on its own. `scripts/bench_api.py` builds such a data set and times the main endpoints.
+
+### Added: start at login on Linux, opt-in (B-072)
+
+- `ppos autostart enable | disable | status` (and `commands/autostart.sh`): a systemd user service that runs
+  `ppos serve --service` with your data folder and port, restarts after a crash (not in a tight loop), logs to a size-limited
+  private file (`~/.local/state/ppos/ppos.log`) and upgrades the database with a backup first. Without a systemd user session a
+  desktop autostart entry is used. `ppos stop` really stops it, `ppos update` restarts it on the new version, `ppos uninstall`
+  turns it off. No sudo, no secrets in the files, no pairing link in the log. macOS and Windows are not supported yet.
+
+### Changed: nothing is deleted by itself any more (B-085)
+
+- Deleted tasks, notes and Prompt Book pages and chapters used to be removed for good after 30 days (and on every start).
+  They now stay in the trash until you remove them: "Delete forever" for one, or the new **Empty trash** (asks first) in the
+  notes and Prompt Book trash lists; tasks already had it. Items that are already in the trash simply stay.
+  New: `DELETE /api/notes/trash` and `DELETE /api/book-trash`.
+
 ### Added: Roadmap, an initiative > epic > story > task outline
 
 - **Levels.** Every task now has a level: `initiative`, `epic`, `story` or `task` (default). Migration `0037_task_kind` adds

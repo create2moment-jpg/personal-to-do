@@ -131,6 +131,11 @@ server_running() {
   curl -fsS --max-time 1 "http://127.0.0.1:$PPOS_PORT/healthz" 2>/dev/null | grep -q '"status":"ok"'
 }
 
+# The "start at login" service (`ppos autostart enable`), a systemd user unit named ppos.service.
+ppos_service_active() {
+  command -v systemctl >/dev/null 2>&1 && systemctl --user is-active --quiet ppos.service 2>/dev/null
+}
+
 open_browser() {
   local url="http://127.0.0.1:$PPOS_PORT/"
   if command -v open >/dev/null 2>&1; then open "$url"

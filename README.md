@@ -112,7 +112,8 @@ press `c` and type `Prep review #demo !1 ~45m @tomorrow`, press `Ctrl/⌘ K`, op
 - **Roadmap** (`g h`): an initiative → epic → story → task outline above the week, with progress rolled up from the work
   below, inline add, drag and keyboard re-filing with Undo, and a breadcrumb and an "Epic › Story" chip on tasks.
 - **Backlog** and **Projects & Areas** views (projects can carry an emoji). Deleting a task is undoable:
-  it stays in *Recently deleted* (bottom of Backlog) for 30 days.
+  it stays in *Recently deleted* (bottom of Backlog) until you empty the trash. Nothing is
+  ever removed by itself.
 - **Notes**: a rich-text editor (headings, lists, checklists, tables, code)
   that stores plain Markdown, with autosave and version history (restore is
   non-destructive), kinds incl. journal, meeting, technical, learning,
@@ -317,6 +318,8 @@ step for you: `commands/serve.sh` installs what is missing, rebuilds the web app
 changed, upgrades the database (after a backup) and starts the app. Run
 `commands/install-shell.sh --data-dir ~/PersonalProductivityData` once and from then on typing
 `ppos` in a new terminal does all of that; `ppos update` pulls the latest version.
+On Linux, `ppos autostart enable` starts the app at login (opt-in, no sudo) so it is simply there after a restart;
+see [`commands/README.md`](commands/README.md#start-at-login-linux-opt-in).
 
 `ppos serve` opens your browser by itself, already signed in through a **one-time pairing
 link** (see [Security](#security)); you do nothing. Then choose "Install Personal OS" from Chrome/Edge's address bar to get it as

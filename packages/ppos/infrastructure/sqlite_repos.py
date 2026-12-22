@@ -582,12 +582,11 @@ class SqliteNoteRepository:
         self._c.execute("DELETE FROM note_trash WHERE id = ?", (note_id,))
         return True
 
-    def purge_trash(self, older_than: datetime | None = None, note_id: str | None = None) -> int:
+    def purge_trash(self, note_id: str | None = None) -> int:
+        """Remove one trashed note for good, or all of them. Only ever on a request."""
         if note_id is not None:
             return self._c.execute("DELETE FROM note_trash WHERE id = ?", (note_id,)).rowcount
-        return self._c.execute(
-            "DELETE FROM note_trash WHERE deleted_at < ?", (_ts(older_than) if older_than else "",)
-        ).rowcount
+        return self._c.execute("DELETE FROM note_trash").rowcount
 
     @staticmethod
     def _where(query: NoteQuery) -> tuple[str, list[Any]]:
@@ -835,9 +834,14 @@ class SqliteAuditLog:
         )  # fmt: skip
 
 
+class ReadOnlyUnitOfWorkError(RuntimeError):
+    """A read unit of work was asked to commit."""
+
+
 class SqliteUnitOfWork:
-    def __init__(self, conn: sqlite3.Connection) -> None:
+    def __init__(self, conn: sqlite3.Connection, *, read_only: bool = False) -> None:
         self.conn = conn
+        self.read_only = read_only
         self.tasks = SqliteTaskRepository(conn)
         self.projects = SqliteProjectRepository(conn)
         self.notes = SqliteNoteRepository(conn)
@@ -866,6 +870,8 @@ class SqliteUnitOfWork:
         self.lock_keys = SqliteLockKeyRepository(conn)
 
     def commit(self) -> None:
+        if self.read_only:
+            raise ReadOnlyUnitOfWorkError("commit() inside a read unit of work")
         if self.conn.in_transaction:
             self.conn.execute("COMMIT")
         # Keep later work in this unit transactional and serialised too.
@@ -899,4 +905,16 @@ class SqliteUnitOfWorkFactory:
             yield uow
         finally:
             uow.rollback()  # anything not explicitly committed is discarded
+            conn.close()
+
+    @contextmanager
+    def read(self) -> Iterator[SqliteUnitOfWork]:
+        conn = connect(self._db_path)
+        uow = SqliteUnitOfWork(conn, read_only=True)
+        try:
+            conn.execute("PRAGMA query_only = ON")
+            conn.execute("BEGIN")
+            yield uow
+        finally:
+            uow.rollback()
             conn.close()

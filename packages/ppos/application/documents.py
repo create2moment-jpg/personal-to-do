@@ -99,7 +99,7 @@ class DocumentService:
         safe_name = filename.replace("\\", "/").rsplit("/", 1)[-1][:255] or "document"
         mime = self._x.sniff(safe_name, data)  # validates type by content
         sha = hashlib.sha256(data).hexdigest()
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             existing = uow.documents.by_sha(sha)
         if existing is not None:
             return IngestResult(existing, duplicate=True)
@@ -144,7 +144,7 @@ class DocumentService:
 
     def resume_pending(self) -> int:
         """After a restart, re-queue anything that was not finished."""
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             pending = uow.documents.find((DocStatus.QUEUED, DocStatus.PROCESSING))
         for d in pending:
             self._enqueue(d.id)
@@ -213,15 +213,15 @@ class DocumentService:
 
     # ------------------------------------------------------------------ queries / edits
     def find(self) -> list[Document]:
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             return uow.documents.find()
 
     def get(self, doc_id: str) -> tuple[Document, list[dict[str, object]]]:
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             return self._require(uow, doc_id), uow.documents.chunks(doc_id)
 
     def original(self, doc_id: str) -> tuple[Document, bytes]:
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             doc = self._require(uow, doc_id)
         return doc, self._store.read(doc.storage_path)
 
@@ -241,7 +241,7 @@ class DocumentService:
 
     def reindex(self, doc_id: str | None = None, only_outdated: bool = False) -> int:
         """Re-run extraction/chunking (e.g. after the extractor improves)."""
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             docs = [self._require(uow, doc_id)] if doc_id else uow.documents.find()
         todo = [
             d
@@ -265,7 +265,7 @@ class DocumentService:
         self._store.delete(d.storage_path)
 
     def search(self, query: str, limit: int = 20) -> list[DocumentHit]:
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             # only document chunks, filtered inside the index: however many notes match the words
             # (the old "top N of everything, then keep chunks" found no document among 60 notes)
             hits = uow.search.search(query, limit, entity_types=("chunk",), marks=_MARKS)

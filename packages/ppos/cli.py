@@ -11,11 +11,13 @@ import shlex
 import shutil
 import sys
 import tarfile
+from collections.abc import Sequence
 from pathlib import Path
 
 from ppos import __version__
 from ppos.infrastructure import migrations as mig
 from ppos.infrastructure.api_token import load_or_create_token, token_path
+from ppos.infrastructure.autostart import EXIT_NOT_RETRYABLE, Autostart
 from ppos.infrastructure.backup import (
     create_backup,
     export_json,
@@ -101,6 +103,68 @@ def _port_free(host: str, port: int) -> bool:
     return True
 
 
+class _RotatingStream:
+    """A text stream that appends to a size-limited log (about 1 MiB, three older files)."""
+
+    def __init__(self, path: Path) -> None:
+        from logging.handlers import RotatingFileHandler
+
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if os.name != "nt":
+            path.parent.chmod(0o700)
+        self._handler = RotatingFileHandler(
+            path, maxBytes=1024 * 1024, backupCount=3, encoding="utf-8"
+        )
+        self._handler.terminator = ""
+        if os.name != "nt":
+            path.chmod(0o600)
+        self.encoding = "utf-8"
+
+    def write(self, text: str) -> int:
+        if text:
+            self._handler.emit(logging.makeLogRecord({"msg": text}))
+        return len(text)
+
+    def flush(self) -> None:
+        self._handler.flush()
+
+    def isatty(self) -> bool:
+        return False
+
+
+def _log_to_file(path: Path) -> None:
+    """Send everything the server prints (and uvicorn logs) to one size-limited file."""
+    stream = _RotatingStream(path)
+    sys.stdout = sys.stderr = stream
+
+
+def _prepare_service(args: argparse.Namespace) -> int:
+    """What ``commands/serve.sh`` does before serving, for a start nobody is watching: apply
+    pending migrations (a backup is written first), unless PPOS_NO_AUTO_MIGRATE=1."""
+    settings = _settings(args)
+    ensure_data_dir(settings)
+    conn = connect(settings.db_path)
+    try:
+        todo = mig.pending(conn, mig.discover(settings.migrations_dir))
+    finally:
+        conn.close()
+    if not todo:
+        return 0
+    if os.environ.get("PPOS_NO_AUTO_MIGRATE") == "1":
+        print(
+            f"error: {len(todo)} pending database upgrade(s) and PPOS_NO_AUTO_MIGRATE=1 is set. "
+            "Run `ppos migrate up` yourself, then `ppos`.",
+            file=sys.stderr,
+        )
+        return EXIT_NOT_RETRYABLE
+    print(f"upgrading the database ({len(todo)} migration(s)); a backup is written first")
+    return cmd_migrate(
+        argparse.Namespace(
+            data_dir=args.data_dir, action="up", target=None, steps=1, yes=False, no_backup=False
+        )
+    )
+
+
 def cmd_serve(args: argparse.Namespace) -> int:
     import copy
     import json
@@ -112,9 +176,13 @@ def cmd_serve(args: argparse.Namespace) -> int:
     from ppos_api.main import create_app
     from ppos_api.security import is_loopback, pairing_urls
 
+    if args.log_file:
+        _log_to_file(Path(args.log_file))
     settings = _settings(args)
     announce_data_dir(settings)
     host, port = args.host or settings.host, args.port or settings.port
+    if args.service and (code := _prepare_service(args)):
+        return code
     if not _port_free(host, port):
         # Nothing was started, no browser is opened and the other server's files are left alone.
         print(
@@ -123,7 +191,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
             "  for a browser that is not paired yet. To run a second copy, pass --port <number>.",
             file=sys.stderr,
         )
-        return 1
+        return EXIT_NOT_RETRYABLE if args.service else 1
     # the bound address, not the Host header, decides whether the page gets its cookie
     settings.host = host
     settings.port = port
@@ -131,6 +199,8 @@ def cmd_serve(args: argparse.Namespace) -> int:
     # the browser opens by itself on a normal desktop start (a terminal, a loopback server);
     # --open / --no-open decide
     want = args.open if args.open is not None else (is_loopback(host) and _interactive())
+    if args.service:
+        want = False  # a background start never opens a window or makes a pairing link
     # A live pairing code is shown only to someone who is looking (a terminal): never written to a
     # service log or a container log, nor made for `--no-open`. `ppos pair` makes one on demand.
     watched = sys.stderr is not None and sys.stderr.isatty()
@@ -434,6 +504,17 @@ def cmd_uninstall(args: argparse.Namespace) -> int:
     if venv.is_dir() and Path(sys.prefix).resolve() == venv.resolve():
         targets.append(venv)
     print("Uninstalling Personal OS")
+    from ppos.infrastructure.autostart import AutostartError
+
+    svc = _autostart_service()
+    try:
+        if svc.supported() and svc.status().enabled:
+            if args.yes:
+                print("  start at login: " + " ".join(svc.disable()))
+            else:
+                print("  start at login is on: it would be turned off (`ppos autostart disable`)")
+    except AutostartError:
+        pass
     print(f"  your data stays where it is:  {settings.local_data_dir}")
     print("  (delete that folder yourself only if you no longer want your notes and tasks;")
     print("   make a backup first with `ppos backup`)")
@@ -459,9 +540,62 @@ def cmd_uninstall(args: argparse.Namespace) -> int:
         if os.name == "nt":
             print("On Windows, close this window and delete the .venv folder if it is still there.")
     print(f"Finally, delete the program folder to finish: {REPO_ROOT}")
-    print(
-        "Also remove the app from your browser (Install Personal OS) and any autostart you added."
+    print("Also remove the app from your browser (Install Personal OS).")
+    return 0
+
+
+def _autostart_service() -> Autostart:
+    import subprocess
+
+    from ppos.infrastructure.autostart import RunResult
+
+    def run(cmd: Sequence[str]) -> RunResult:
+        try:
+            r = subprocess.run(  # noqa: S603
+                list(cmd),
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            return RunResult(127, "", str(exc))
+        return RunResult(r.returncode, r.stdout, r.stderr)
+
+    svc = Autostart(
+        home=Path.home(),
+        env=os.environ,
+        runner=run,
+        port_free=lambda port: _port_free("127.0.0.1", port),
+        have_systemctl=lambda: shutil.which("systemctl") is not None,
     )
+    return svc
+
+
+def cmd_autostart(args: argparse.Namespace) -> int:
+    """Start the app at login (opt-in), Linux only."""
+    from ppos.infrastructure.autostart import AutostartError, make_plan
+
+    svc = _autostart_service()
+    settings = _settings(args)
+    plan = make_plan(
+        repo_root=REPO_ROOT,
+        data_dir=settings.local_data_dir,
+        port=args.port or settings.port,
+        env=os.environ,
+        home=Path.home(),
+    )
+    try:
+        if args.action == "enable":
+            lines = svc.enable(plan)
+        elif args.action == "disable":
+            lines = svc.disable()
+        else:
+            lines = svc.status(plan).lines()
+    except AutostartError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    print("\n".join(lines))
     return 0
 
 
@@ -495,7 +629,19 @@ def build_parser() -> argparse.ArgumentParser:
         help="open the app in your browser (the default when started from a terminal)",
     )
     p.add_argument("--no-open", dest="open", action="store_false", help="do not open a browser")
+    p.add_argument("--log-file", help="write what the server prints to this size-limited file")
+    p.add_argument(
+        "--service",
+        action="store_true",
+        help="background start (used by `ppos autostart`): no browser, no pairing link, upgrades "
+        "the database first (backup written) unless PPOS_NO_AUTO_MIGRATE=1",
+    )
     p.set_defaults(func=cmd_serve)
+
+    p = sub.add_parser("autostart", help="start the app at login (opt-in, Linux)")
+    p.add_argument("action", choices=["enable", "disable", "status"])
+    p.add_argument("--port", type=int, help="enable: port to use (default: the usual one)")
+    p.set_defaults(func=cmd_autostart)
 
     p = sub.add_parser("migrate", help="inspect or apply schema migrations")
     p.add_argument("action", choices=["status", "up", "down"])
