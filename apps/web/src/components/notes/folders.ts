@@ -1,0 +1,58 @@
+import { toast } from "sonner";
+import { errorText } from "../../lib/errors";
+import { HOMES_KEY, type Homes, homesApi, type PlaceId, type Restructured } from "../../lib/noteHomes";
+import { countNotes } from "../../lib/noteTree";
+import { queryClient } from "../../lib/queries";
+import { refreshHomes } from "./moves";
+
+/** The left column and every note's home again; what is being typed in an open note belongs to the editor. */
+async function refresh(): Promise<Homes | undefined> {
+  await queryClient.refetchQueries({ queryKey: HOMES_KEY });
+  refreshHomes();
+  void queryClient.invalidateQueries({ queryKey: ["note"] });
+  return queryClient.getQueryData<Homes>(HOMES_KEY);
+}
+
+export interface StepText {
+  title: string;
+  description?: string;
+}
+
+/** One step that reshapes the folders: do it, say it (toasts are read out by screen readers), and offer Undo.
+ * `place`: what is chosen on the left now; when that folder goes, `to` is shown instead, and after an Undo the folder again. */
+export async function reshape(run: () => Promise<Restructured>, say: (r: Restructured) => StepText, view: { place: () => PlaceId; show: (id: PlaceId) => void; to?: (r: Restructured) => PlaceId }): Promise<Restructured | null> {
+  const was = view.place();
+  let r: Restructured;
+  try {
+    r = await run();
+  } catch (e) {
+    toast.error(errorText(e));
+    refreshHomes(); // the folders may have changed elsewhere
+    return null;
+  }
+  const homes = await refresh();
+  const gone = was.startsWith("area:") && !homes?.areas.some((a) => `area:${a.id}` === was);
+  const next = gone ? view.to?.(r) : undefined;
+  if (next) view.show(next);
+  const text = say(r);
+  toast.success(text.title, {
+    description: text.description,
+    duration: 12_000,
+    action: {
+      label: "Undo",
+      onClick: () =>
+        void homesApi
+          .undo(r)
+          .then(async (back) => {
+            await refresh();
+            if (next && (view.place() === next || view.place() === "all")) view.show(was);
+            toast("Undone: everything is back where it was", {
+              duration: 4000,
+              description: [back.kept.length && `“${back.kept.join("”, “")}” stays, because it is in use now.`, back.missing.length && `${countNotes(back.missing.length)} could not be put back: deleted meanwhile.`].filter(Boolean).join(" ") || undefined,
+            });
+          })
+          .catch((e: unknown) => toast.error(errorText(e))),
+    },
+  });
+  return r;
+}

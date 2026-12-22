@@ -159,6 +159,7 @@ with a reason).
 | B-093 | "Free up space" in Settings → Backup & Data: list the size of pictures no board uses any more (boards deleted for good) and remove them only when asked. Nothing is removed by time | 2026-12-22 | planned | Boards, Settings |
 | B-094 | Backend: saving a note or task searches the whole search index for its old row (about 8 ms with 25,000 items), so renaming a note that 250 others link to takes about 2 seconds. Keep the row number instead | 2026-12-22 | planned | `search_index` triggers |
 | B-095 | Answer models for the about 70 API calls that return plain dictionaries (backup, assistant, boards, people, habits, checklists), so their web types are generated too; typed request bodies in `lib/api.ts` | 2026-12-22 | planned | B-083 |
+| B-097 | Notes: reshape the folders over time: drag, order, merge, move everything, turn a folder into a project and back, each with Undo (moving a section from one note to another comes with the editor) | 2026-12-22 | done (`application/note_restructure.py`; rules in `apps/web/src/lib/noteTree.ts`, UI in `components/notes/HomesRail.tsx`, `FolderDialogs.tsx`, `folders.ts`; tests `test_note_restructure.py`, `e2e/note-folders.spec.ts`) | B-073 |
 
 ## Next up (proposed order, updated 2026-12-22)
 
@@ -169,7 +170,7 @@ Reasons, measurements and design: [plan](plans/2027-foundations.md).
 | 1 (in progress) | Never lose anything | B-071, B-080, B-085, B-051, B-052 |
 | 2 | Clean, modern architecture, so everything after it is easier | B-070, B-083, B-081, B-082, B-089, B-094, B-095 |
 | 3 | Vault, first version (approved), and safer backups | B-076, B-077, B-079, B-084 |
-| 4 | Notes stay organised for years | B-073, B-074, B-066, B-075 |
+| 4 | Notes stay organised for years | B-073, B-074, B-066, B-097, B-075 |
 | Own track (in progress) | My layout: edit mode, standard and own layouts | B-086, B-087, B-088 |
 | 5 | Canvas and editor feel as quick as the best apps | B-053, B-054, B-055, B-056, B-057, B-058, B-065, B-067 |
 | 6 | Ideas become work | B-059, B-061, B-060 |

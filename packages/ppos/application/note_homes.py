@@ -171,7 +171,14 @@ class NoteHomeService:
         now = self._clock.now()
         with self._uow() as uow:
             areas = uow.note_homes.areas()
-            area = NoteArea(new_id(), name, now, now, parent_id, _after(areas, parent_id))
+            area = NoteArea(
+                new_id(),
+                name,
+                now,
+                now,
+                parent_id,
+                after_last(a for a in areas if a.parent_id == parent_id),
+            )
             AreaTree(areas).check_place(area.name, parent_id)
             uow.note_homes.save_area(area)
             uow.audit.record("note_area", area.id, "create", details={"name": area.name})
@@ -189,14 +196,14 @@ class NoteHomeService:
             new = replace(area, **changes, updated_at=self._clock.now())
             tree.check_place(new.name, new.parent_id, moving=area_id)
             if new.parent_id != area.parent_id and "position" not in changes:
-                new.position = _after(areas, new.parent_id)
+                new.position = after_last(a for a in areas if a.parent_id == new.parent_id)
             uow.note_homes.save_area(new)
             uow.commit()
             return new
 
     def delete_area(self, area_id: str, to: Placement | None) -> tuple[list[NoteArea], Moved]:
         """Remove an area with its sub-folders. Its notes go to ``to``, which must be given when
-        there are any. Returns the removed areas and the notes' old homes, for ``restore_areas``."""
+        there are any. Returns the removed areas and the notes' old homes, for Undo."""
         with self._uow() as uow:
             tree = AreaTree(uow.note_homes.areas())
             if area_id not in tree.by_id:
@@ -220,21 +227,6 @@ class NoteHomeService:
             )  # fmt: skip
             uow.commit()
             return [tree.by_id[i] for i in gone], Moved(before=there)
-
-    def restore_areas(self, areas: list[NoteArea], notes: dict[str, Placement]) -> Moved:
-        """Undo of ``delete_area``: the folders under their old ids, and their notes back in them.
-        A note that was moved again since the delete is still put back: that is what Undo said."""
-        with self._uow() as uow:
-            have = {a.id for a in uow.note_homes.areas()}
-            for a in areas:  # parents first
-                if a.id in have:
-                    continue
-                if a.parent_id is not None and a.parent_id not in have:
-                    a.parent_id = None  # its parent was deleted meanwhile
-                uow.note_homes.save_area(a)
-                have.add(a.id)
-            uow.commit()
-        return self.move(notes.items(), exact=True)
 
     # ---------------------------------------------------------------- views
     def add_view(self, name: str, f: NoteFilter) -> NoteView:
@@ -286,5 +278,5 @@ def _names(uow: UnitOfWork) -> dict[NoteHome, str]:
     return {h: own.get(h.value, n) for h, n in HOME_NAMES.items()}
 
 
-def _after(areas: list[NoteArea], parent_id: str | None) -> float:
-    return max((a.position for a in areas if a.parent_id == parent_id), default=0.0) + 1
+def after_last(siblings: Iterable[NoteArea]) -> float:
+    return max((a.position for a in siblings), default=0.0) + 1

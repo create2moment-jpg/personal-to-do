@@ -64,6 +64,26 @@ export interface Moved {
 }
 export type AreaDeleted = Moved & { areas: NoteArea[] };
 
+/** A step that reshaped the folders, as what was there before; sent back, it is undone. */
+export interface Restructured {
+  /** What the folder or project is called now. */
+  name: string;
+  moved: number;
+  before: PlacedNote[];
+  areas: Omit<NoteArea, "count">[];
+  views: NoteView[];
+  renamed: Record<string, string>;
+  new_areas: string[];
+  new_project: string | null;
+}
+export interface Undone {
+  moved: number;
+  missing: string[];
+  /** Made by the step, but in use by now: they stay. */
+  kept: string[];
+}
+export type SameName = "refuse" | "merge" | "keep";
+
 export type NoteSort = "updated" | "created" | "title";
 export const SORTS: [NoteSort, string][] = [
   ["updated", "Last changed"],
@@ -100,9 +120,15 @@ export const homesApi = {
   move: (items: PlacedNote[], undo = false) => request<Moved>("POST", "/api/notes/move", { items, undo }),
   archiveProject: (id: string) => request<Moved>("POST", `/api/notes/projects/${id}/archive`),
   addArea: (name: string, parent_id: string | null = null) => request<NoteArea>("POST", "/api/notes/areas", { name, parent_id }),
-  updateArea: (id: string, changes: { name?: string; parent_id?: string | null; position?: number }) => request<NoteArea>("PATCH", `/api/notes/areas/${id}`, changes),
+  updateArea: (id: string, changes: { name?: string }) => request<NoteArea>("PATCH", `/api/notes/areas/${id}`, changes),
   deleteArea: (id: string, to: Placement | null) => request<AreaDeleted>("POST", `/api/notes/areas/${id}/delete`, { to }),
-  restoreAreas: (d: AreaDeleted) => request<Moved>("POST", "/api/notes/areas/restore", { areas: d.areas, before: d.before }),
+  moveArea: (id: string, to: { parent_id: string | null; before: string | null; same_name?: SameName }) => request<Restructured>("POST", `/api/notes/areas/${id}/move`, to),
+  mergeArea: (id: string, into: string) => request<Restructured>("POST", `/api/notes/areas/${id}/merge`, { into }),
+  areaToProject: (id: string) => request<Restructured>("POST", `/api/notes/areas/${id}/project`),
+  projectToArea: (id: string) => request<Restructured>("POST", `/api/notes/projects/${id}/area`, {}),
+  moveAll: (source: Placement, to: Placement, sub_folders: boolean) => request<Restructured>("POST", "/api/notes/move-all", { source, to, sub_folders }),
+  undo: (was: Restructured) => request<Undone>("POST", "/api/notes/restructure/undo", was),
+  restoreAreas: (d: AreaDeleted) => request<Undone>("POST", "/api/notes/areas/restore", { areas: d.areas, before: d.before }),
   addView: (name: string, filter: NoteFilter) => request<NoteView>("POST", "/api/notes/views", { name, filter }),
   updateView: (id: string, changes: { name?: string; filter?: NoteFilter; position?: number }) => request<NoteView>("PATCH", `/api/notes/views/${id}`, changes),
   deleteView: (id: string) => request<void>("DELETE", `/api/notes/views/${id}`),
@@ -197,21 +223,6 @@ export function areaRows(areas: NoteArea[]): AreaRow[] {
       return [{ ...a, depth, path: [...path, a.name], total: a.count + direct.reduce((n, b) => n + b.total, 0), hasChildren: direct.length > 0 }, ...below];
     });
   return walk(null, 0, []);
-}
-
-/** The position that puts an area one step up or down among its siblings; null at the end of the row. */
-export function nudge(areas: NoteArea[], id: string, step: -1 | 1): { id: string; position: number }[] | null {
-  const me = areas.find((a) => a.id === id);
-  if (!me) return null;
-  const siblings = areas.filter((a) => a.parent_id === me.parent_id);
-  const i = siblings.indexOf(me);
-  const j = i + step;
-  if (j < 0 || j >= siblings.length) return null;
-  const order = [...siblings];
-  order.splice(i, 1);
-  order.splice(j, 0, me);
-  // renumber only what changed: equal positions (made at the same time elsewhere) sort themselves out too
-  return order.map((a, n) => ({ id: a.id, position: n + 1, was: a.position })).filter((a) => a.position !== a.was).map(({ id: x, position }) => ({ id: x, position }));
 }
 
 // ------------------------------------------------------------------ destinations of "Move to…"

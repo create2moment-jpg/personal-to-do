@@ -6,6 +6,18 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: reshape the folders of your notes (B-097)
+
+- **Drag a folder** onto another one, or onto "Areas", to put it inside with everything in it; between two folders to change the
+  order. A line or a highlight and a few words beside the row say what a drop would do, also when it is not possible (too many
+  levels, its own sub-folders counted, or into itself). A closed folder opens when something is held over it for a moment.
+- **A folder of the same name is there already:** merge them or keep both (the moved one gets a number).
+- **From the menu of a folder:** *Move to…* (also `M`, with search), *Merge into…*, *Move everything in here to…* (with the number
+  of notes, and "only the notes, not the sub-folders") and *Turn into a project*. A project and the Inbox can be emptied the same
+  way, and the notes of a project can get a folder of their own; the project stays, with its tasks.
+- **Every step is one transaction with an exact Undo.** No text, date, version or lock changes; locked notes move sealed, and an
+  open note keeps saving. Archived notes and saved views that point to a merged folder follow it.
+
 ### Added: organised notes (B-073, B-074, B-066)
 
 - **Every note has one home:** Inbox (new notes), a project, an area with sub-folders (four levels), Library or Archive.

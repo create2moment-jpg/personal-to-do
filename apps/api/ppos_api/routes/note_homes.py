@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Query, Response, status
 from pydantic import BaseModel, Field
 
 from ppos.application.note_homes import HomesOverview, Moved
+from ppos.application.note_restructure import Restructured, SameName, Undone
 from ppos.domain.note_homes import (
     HOME_NAMES,
     NoteArea,
@@ -81,6 +82,26 @@ class AreaRestore(BaseModel):
     before: list[PlacedNote] = Field(max_length=100_000)
 
 
+class AreaMove(BaseModel):
+    parent_id: str | None = None  # none: a top area
+    before: str | None = None  # the folder it goes in front of; none: last
+    same_name: SameName = "refuse"  # a folder of this name is there: refuse, merge, or keep both
+
+
+class AreaMerge(BaseModel):
+    into: str
+
+
+class MoveAllIn(BaseModel):
+    source: PlaceIn
+    to: PlaceIn
+    sub_folders: bool = True  # a folder's sub-folders come too
+
+
+class ProjectToArea(BaseModel):
+    parent_id: str | None = None
+
+
 class FilterModel(BaseModel):
     """What a list or a saved view shows; every part that is set must match."""
 
@@ -119,6 +140,46 @@ class ViewOut(BaseModel):
     position: float
 
 
+class RestructuredOut(BaseModel):
+    """What a step did; send it back to ``/api/notes/restructure/undo`` to reverse it."""
+
+    name: str  # what the folder or project is called now
+    moved: int
+    before: list[PlacedNote]
+    areas: list[AreaOut]
+    views: list[ViewOut]
+    renamed: dict[str, str]
+    new_areas: list[str]
+    new_project: str | None
+
+
+class UndoIn(BaseModel):
+    before: list[PlacedNote] = Field(default=[], max_length=100_000)
+    areas: list[AreaOut] = Field(default=[], max_length=5000)
+    views: list[ViewOut] = Field(default=[], max_length=5000)
+    renamed: dict[str, str] = {}
+    new_areas: list[str] = []
+    new_project: str | None = None
+
+    def was(self) -> Restructured:
+        epoch = datetime.fromtimestamp(0, timezone.utc)  # a view's own dates are not touched
+        return Restructured(
+            before={n.id: n.place() for n in self.before},
+            areas=[NoteArea(**a.model_dump()) for a in self.areas],
+            views=[
+                NoteView(v.id, v.name, NoteFilter.from_json(v.filter), epoch, epoch, v.position)
+                for v in self.views
+            ],
+            renamed=self.renamed, new_areas=self.new_areas, new_project=self.new_project,
+        )  # fmt: skip
+
+
+class UndoneOut(Out):
+    moved: int
+    missing: list[str]
+    kept: list[str]  # made by the step, but in use now: they stay
+
+
 class HomeOut(BaseModel):
     home: NoteHome
     name: str
@@ -141,15 +202,23 @@ class HomesOut(BaseModel):
     views: list[ViewOut]
 
 
-def _placed(moved: Moved) -> list[PlacedNote]:
+def _placed(before: dict[str, Placement]) -> list[PlacedNote]:
     return [
         PlacedNote(id=i, home=p.home, project_id=p.project_id, area_id=p.area_id)
-        for i, p in moved.before.items()
+        for i, p in before.items()
     ]
 
 
 def _moved(moved: Moved) -> MovedOut:
-    return MovedOut(moved=len(moved.before), before=_placed(moved), missing=moved.missing)
+    return MovedOut(moved=len(moved.before), before=_placed(moved.before), missing=moved.missing)
+
+
+def _restructured(r: Restructured) -> RestructuredOut:
+    return RestructuredOut(
+        name=r.name, moved=r.moved, before=_placed(r.before),
+        areas=[AreaOut.model_validate(a) for a in r.areas], views=[_view(v) for v in r.views],
+        renamed=r.renamed, new_areas=r.new_areas, new_project=r.new_project,
+    )  # fmt: skip
 
 
 def _view(v: NoteView) -> ViewOut:
@@ -215,11 +284,52 @@ def add_area(body: AreaCreate, c: ContainerDep) -> NoteArea:
     return c.note_homes.add_area(body.name, body.parent_id)
 
 
-@router.post("/api/notes/areas/restore", response_model=MovedOut)
-def restore_areas(body: AreaRestore, c: ContainerDep) -> MovedOut:
+@router.post("/api/notes/areas/restore", response_model=UndoneOut)
+def restore_areas(body: AreaRestore, c: ContainerDep) -> Undone:
     """Undo of deleting an area: send back what the delete returned."""
     areas = [NoteArea(**a.model_dump()) for a in body.areas]
-    return _moved(c.note_homes.restore_areas(areas, {n.id: n.place() for n in body.before}))
+    before = {n.id: n.place() for n in body.before}
+    return c.note_restructure.undo(Restructured(areas=areas, before=before))
+
+
+@router.post("/api/notes/areas/{area_id}/move", response_model=RestructuredOut)
+def move_area(area_id: str, body: AreaMove, c: ContainerDep) -> RestructuredOut:
+    """Put a folder with everything in it into another one, or somewhere else in the order."""
+    return _restructured(
+        c.note_restructure.move_area(area_id, body.parent_id, body.before, body.same_name)
+    )
+
+
+@router.post("/api/notes/areas/{area_id}/merge", response_model=RestructuredOut)
+def merge_area(area_id: str, body: AreaMerge, c: ContainerDep) -> RestructuredOut:
+    """Notes and sub-folders move into the other folder; the empty one goes."""
+    return _restructured(c.note_restructure.merge_area(area_id, body.into))
+
+
+@router.post("/api/notes/areas/{area_id}/project", response_model=RestructuredOut)
+def area_to_project(area_id: str, c: ContainerDep) -> RestructuredOut:
+    """Turn a folder into a project, notes included."""
+    return _restructured(c.note_restructure.area_to_project(area_id))
+
+
+@router.post("/api/notes/projects/{project_id}/area", response_model=RestructuredOut)
+def project_to_area(project_id: str, body: ProjectToArea, c: ContainerDep) -> RestructuredOut:
+    """Give a project's notes a folder of its name; the project and its tasks stay."""
+    return _restructured(c.note_restructure.project_to_area(project_id, body.parent_id))
+
+
+@router.post("/api/notes/move-all", response_model=RestructuredOut)
+def move_all(body: MoveAllIn, c: ContainerDep) -> RestructuredOut:
+    """Move every note of a folder, a project or the Inbox."""
+    return _restructured(
+        c.note_restructure.move_all(body.source.place(), body.to.place(), body.sub_folders)
+    )
+
+
+@router.post("/api/notes/restructure/undo", response_model=UndoneOut)
+def undo_restructure(body: UndoIn, c: ContainerDep) -> Undone:
+    """Reverse one of the steps above: folders, notes and saved views are as they were."""
+    return c.note_restructure.undo(body.was())
 
 
 @router.patch("/api/notes/areas/{area_id}", response_model=AreaOut)

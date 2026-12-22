@@ -53,6 +53,14 @@ def clean_name(name: str) -> str:
     return name
 
 
+def free_name(name: str, taken: Iterable[str]) -> str:
+    """The name itself, or with the first number that is free ("Feedback 2")."""
+    used, new, n = {t.casefold() for t in taken}, name, 2
+    while new.casefold() in used:
+        new, n = f"{name[: MAX_NAME - len(str(n)) - 1].rstrip()} {n}", n + 1
+    return new
+
+
 @dataclass(frozen=True)
 class Placement:
     """One note's home, complete: which project or area goes with it."""

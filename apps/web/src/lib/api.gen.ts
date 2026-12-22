@@ -63,6 +63,16 @@ export interface AreaDeleted {
   areas: AreaOut[];
 }
 
+export interface AreaMerge {
+  into: string;
+}
+
+export interface AreaMove {
+  parent_id?: string | null;
+  before?: string | null;
+  same_name?: "refuse" | "merge" | "keep";
+}
+
 export interface AreaOut {
   id: string;
   name: string;
@@ -810,6 +820,12 @@ export interface MeetingUpdate {
   clear_status?: boolean;
 }
 
+export interface MoveAllIn {
+  source: PlaceIn;
+  to: PlaceIn;
+  sub_folders?: boolean;
+}
+
 export interface MovedOut {
   moved: number;
   before: PlacedNote[];
@@ -1092,6 +1108,10 @@ export interface ProjectOut {
 
 export type ProjectStatus = "active" | "paused" | "archived";
 
+export interface ProjectToArea {
+  parent_id?: string | null;
+}
+
 export interface ProjectUpdate {
   name?: string | null;
   description?: string | null;
@@ -1152,6 +1172,17 @@ export interface RestoreIn {
   name: string;
   passphrase?: string | null;
   confirm?: boolean;
+}
+
+export interface RestructuredOut {
+  name: string;
+  moved: number;
+  before: PlacedNote[];
+  areas: AreaOut[];
+  views: ViewOut[];
+  renamed: Record<string, string>;
+  new_areas: string[];
+  new_project: string | null;
 }
 
 export interface ReviewOut {
@@ -1598,6 +1629,21 @@ export interface TrendsOut {
   by_project: ([string, number, number])[];
   by_topic: ([string, number, number])[];
   by_person: ([string, number, number])[];
+}
+
+export interface UndoIn {
+  before?: PlacedNote[];
+  areas?: AreaOut[];
+  views?: ViewOut[];
+  renamed?: Record<string, string>;
+  new_areas?: string[];
+  new_project?: string | null;
+}
+
+export interface UndoneOut {
+  moved: number;
+  missing: string[];
+  kept: string[];
 }
 
 export interface UnlockIn {
