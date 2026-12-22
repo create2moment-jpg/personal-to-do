@@ -294,6 +294,28 @@ class BoardService:
             item = replace(item, text=self._lock_service().seal(label, item.text))
         uow.boards.upsert_item(item)
 
+    # -- steps of a larger transaction (the caller commits, then calls ``on_change``)
+    def open_in(self, uow: UnitOfWork, board_id: str) -> tuple[Board, list[BoardItem]]:
+        """A live board and its items with readable text (a locked board needs the lock open)."""
+        board = self._require(uow, board_id)
+        return board, self._items(uow, board)
+
+    def save_in(
+        self,
+        uow: UnitOfWork,
+        board: Board,
+        items: Sequence[BoardItem],
+        deletes: Sequence[str] = (),
+    ) -> None:
+        if deletes:
+            uow.boards.delete_items(board.id, list(deletes))
+        for item in items:
+            self._store(uow, board, item)
+        board.version += 1  # open editors see that the board changed and fetch it
+        board.updated_at = self._clock.now()
+        uow.boards.update(board)
+        uow.boards.reindex(board.id)
+
     def _set_locked(self, board_id: str, locked: bool) -> Board:
         self._lock_service().key()  # must be set up and open
         with self._uow() as uow:

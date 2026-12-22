@@ -6,6 +6,13 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: ideas become work, the server side (B-059)
+
+- Several board items become tasks in one step, filed in a project and under an epic or story, each item linked to its
+  task. A frame becomes a note. A note's headings and lists become a mind map. The buttons on the board come next.
+- Each of these happens completely or not at all, can be repeated safely when the answer got lost, and has an undo that
+  leaves alone whatever was edited since.
+
 ### Added: boards in the Assistant (B-061)
 
 - The Assistant and search by meaning find what is written on boards. Each sticky, text, frame or table is a source of its

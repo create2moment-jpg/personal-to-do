@@ -79,6 +79,10 @@ class NoteService:
             return self._open(uow, note)
         return note
 
+    def readable(self, uow: UnitOfWork, note_id: str) -> Note:
+        """A note with its text, in the caller's transaction (locked: the lock must be open)."""
+        return self._open(uow, _require_note(uow, note_id))
+
     def _version_body(self, note: Note, v: NoteVersion) -> NoteVersion:
         if not note.locked:
             return v
@@ -166,28 +170,41 @@ class NoteService:
             return [{"tag": t, "count": n} for t, n in uow.notes.tag_counts()]
 
     def create(self, title: str = "", body: str = "", **fields: Any) -> Note:
+        with self._uow() as uow:
+            note = self.create_in(uow, title, body, **fields)
+            uow.commit()
+            return note
+
+    def create_in(
+        self,
+        uow: UnitOfWork,
+        title: str = "",
+        body: str = "",
+        *,
+        note_id: str | None = None,
+        **fields: Any,
+    ) -> Note:
+        """``create`` as one step of a larger transaction: the caller commits."""
         unknown = set(fields) - NOTE_EDITABLE_FIELDS
         if unknown:
             raise ValidationError(f"unknown note fields: {sorted(unknown)}")
         now = self._clock.now()
-        with self._uow() as uow:
-            if fields.get("project_id") and uow.projects.get(fields["project_id"]) is None:
-                raise NotFoundError("project", fields["project_id"])
-            note = Note(
-                id=new_id(),
-                title=title or _title_from_body(body),
-                body=body,
-                created_at=now,
-                updated_at=now,
-                last_snapshot_at=now,
-                **fields,
-            )
-            uow.notes.add(note)
-            uow.notes.add_version(_snapshot(note, now, "created"))
-            _index_links(uow, note)
-            uow.audit.record("note", note.id, "create", details={"title": note.title})
-            uow.commit()
-            return note
+        if fields.get("project_id") and uow.projects.get(fields["project_id"]) is None:
+            raise NotFoundError("project", fields["project_id"])
+        note = Note(
+            id=note_id or new_id(),
+            title=title or _title_from_body(body),
+            body=body,
+            created_at=now,
+            updated_at=now,
+            last_snapshot_at=now,
+            **fields,
+        )
+        uow.notes.add(note)
+        uow.notes.add_version(_snapshot(note, now, "created"))
+        _index_links(uow, note)
+        uow.audit.record("note", note.id, "create", details={"title": note.title})
+        return note
 
     def create_copy(
         self,

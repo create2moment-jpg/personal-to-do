@@ -12,6 +12,7 @@ from ppos.ai.prompts import load_template
 from ppos.ai.provider import build_provider
 from ppos.ai.runtime import AIRuntime, env_config
 from ppos.application.assistant import AssistantService
+from ppos.application.board_outcomes import BoardOutcomeService
 from ppos.application.boards import BoardService
 from ppos.application.book import BookService
 from ppos.application.capture import CaptureService
@@ -89,6 +90,7 @@ class Container:
     assistant: AssistantService
     workflows: WorkflowService
     boards: BoardService
+    board_outcomes: BoardOutcomeService
     vault: VaultService
     people: PeopleService
     checklists: ChecklistService
@@ -292,6 +294,7 @@ def build_container(
         assistant=assistant,
         reviews=reviews,
         boards=boards,
+        board_outcomes=BoardOutcomeService(uow, clock, boards, tasks, notes),
         locks=locks,
         scratch=scratch,
         vault=VaultService(notes),
