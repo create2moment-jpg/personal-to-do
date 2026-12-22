@@ -15,6 +15,7 @@ import { addDays, isoDay, relativeDay } from "./util";
 export const TASK_MIME = "application/x-ppos-task";
 export const NOTE_MIME = "application/x-ppos-note";
 export const NOTES_MIME = "application/x-ppos-notes";
+export const FOLDER_MIME = "application/x-ppos-note-folder";
 
 export type DropTarget = "today" | "tomorrow" | "backlog" | "sprint" | "book" | `day:${string}` | `project:${string}` | `goal:${string}`;
 

@@ -236,6 +236,25 @@ class SqliteNoteHomeRepository:
         ids = area_ids or []
         return self._placed(f"area_id IN ({','.join('?' * len(ids))})", list(ids))
 
+    def notes_at(
+        self, home: NoteHome, project_id: str | None, area_ids: list[str]
+    ) -> dict[str, Placement]:
+        """Notes that live in this home now: of this project, or of these areas."""
+        if home == NoteHome.AREA:
+            marks = ",".join("?" * len(area_ids))
+            return self._placed(f"home = 'area' AND area_id IN ({marks})", list(area_ids))
+        if home == NoteHome.PROJECT:
+            return self._placed("home = 'project' AND project_id = ?", [project_id])
+        return self._placed("home = ?", [home.value])
+
+    def project_used(self, project_id: str) -> bool:
+        return any(
+            self._c.execute(
+                f"SELECT 1 FROM {t} WHERE project_id = ? LIMIT 1", (project_id,)
+            ).fetchone()
+            for t in ("tasks", "notes", "goal_projects")
+        )
+
     def place(self, note_id: str, where: Placement) -> None:
         self._c.execute(
             "UPDATE notes SET home = ?, project_id = ?, area_id = ? WHERE id = ?",

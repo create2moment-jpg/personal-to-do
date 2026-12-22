@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { areaRows, describeHome, destinations, filterParams, hidesArchived, type Homes, newNotePlace, type NoteArea, nudge, placeFilter, placeScore, placeTitle, rankPlaces, withQuick } from "./noteHomes";
+import { areaRows, describeHome, destinations, filterParams, hidesArchived, type Homes, newNotePlace, type NoteArea, placeFilter, placeScore, placeTitle, rankPlaces, withQuick } from "./noteHomes";
 
 const area = (id: string, name: string, parent_id: string | null = null, position = 1, count = 0): NoteArea => ({ id, name, parent_id, position, count, created_at: "", updated_at: "" });
 const homes: Homes = {
@@ -25,12 +25,6 @@ describe("areas", () => {
   });
   it("an area whose parent is missing is still shown", () => {
     expect(areaRows([area("x", "Lost", "gone")]).map((r) => r.name)).toEqual(["Lost"]);
-  });
-  it("move one step among their siblings", () => {
-    const same = [area("a", "A", null, 1), area("b", "B", null, 1), area("c", "C", null, 1)];
-    expect(nudge(same, "c", -1)).toEqual([{ id: "c", position: 2 }, { id: "b", position: 3 }]);
-    expect(nudge(same, "a", -1)).toBeNull();
-    expect(nudge(homes.areas, "c", 1)).toBeNull(); // no sibling: it stays inside its parent
   });
 });
 

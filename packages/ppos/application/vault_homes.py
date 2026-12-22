@@ -9,6 +9,7 @@ vault is imported. A file that was put into another folder since then goes where
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -38,6 +39,15 @@ _ALIASES = {
 }
 _NUMBERED = re.compile(r"^[\d\s._()-]+")  # "1 - Projects", "02_Areas"
 INBOX = Placement(NoteHome.INBOX)
+
+
+def _nfc(text: str) -> str:
+    """One spelling for "é": a zip made on a Mac may write it as "e" and an accent."""
+    return unicodedata.normalize("NFC", text)
+
+
+def _key(name: str) -> str:
+    return _nfc(name).casefold()
 
 
 @dataclass(frozen=True)
@@ -114,15 +124,15 @@ def wanted_home(
     """The home a file asks for: what its front matter says, unless it was put elsewhere since."""
     raw = str(meta.get("ppos_home") or "")
     if raw in NoteHome._value2member_map_:
-        written = [p.casefold() for p in str(meta.get("ppos_folder") or "").split("/") if p]
-        here = [p.casefold() for p in folders]
+        written = [_key(p) for p in str(meta.get("ppos_folder") or "").split("/") if p]
+        here = [_key(p) for p in folders]
         # a zip may hold the vault inside a folder of its own; a single file has no folders at all
         if not written or not folders or here[-len(written) :] == written:
             path = meta.get("ppos_home_path")
             origin = str(meta.get("ppos_home_from") or "")
             return WantedHome(
                 NoteHome(raw),
-                tuple(str(p) for p in path) if isinstance(path, list) else (),
+                tuple(_nfc(str(p)) for p in path) if isinstance(path, list) else (),
                 str(meta["ppos_home_id"]) if meta.get("ppos_home_id") else None,
                 NoteHome(origin) if origin in ("project", "area") else None,
             )
@@ -132,13 +142,13 @@ def wanted_home(
 def _from_folders(folders: list[str], names: dict[NoteHome, str]) -> WantedHome:
     """``Projects/<name>/…``, ``Areas/<a>/<b>/…``, ``Library/…``: also in a vault made elsewhere.
     Anything else goes to the Inbox, to be sorted by its owner."""
-    known = {**_ALIASES, **{name.casefold(): home for home, name in names.items()}}
+    known = {**_ALIASES, **{_key(name): home for home, name in names.items()}}
     for i, folder in enumerate(folders[:2]):  # the vault may sit inside a folder of its own
-        key = folder.strip().casefold()
+        key = _key(folder.strip())
         home = known.get(key) or known.get(_NUMBERED.sub("", key))
         if home is None:
             continue
-        below = tuple(" ".join(f.split())[:MAX_NAME] for f in folders[i + 1 :] if f.strip())
+        below = tuple(_nfc(" ".join(f.split()))[:MAX_NAME] for f in folders[i + 1 :] if f.strip())
         if home == NoteHome.PROJECT:
             return WantedHome(home, below[:1]) if below else WantedHome(NoteHome.INBOX)
         if home == NoteHome.AREA:
@@ -178,10 +188,10 @@ class HomeFinder:
     def _project(self, want: WantedHome, *, make: bool, dry_run: bool) -> str | None:
         if any(p.id == want.id for p in self._projects):
             return want.id
-        name = " ".join(want.path[0].split()) if want.path else ""
+        name = _nfc(" ".join(want.path[0].split())) if want.path else ""
         if not name:
             return None
-        same = [p for p in self._projects if p.name.casefold() == name.casefold()]
+        same = [p for p in self._projects if _key(p.name) == _key(name)]
         same.sort(key=lambda p: p.status.value == "archived")  # an active one first
         if same or not make:
             return same[0].id if same else None
@@ -201,9 +211,9 @@ class HomeFinder:
             return want.id
         parent: str | None = None
         for raw in want.path[:MAX_AREA_DEPTH]:
-            name = " ".join(raw.split())[:MAX_NAME]
+            name = _nfc(" ".join(raw.split()))[:MAX_NAME]
             beside = [a for a in self._areas if a.parent_id == parent]
-            found = next((a for a in beside if a.name.casefold() == name.casefold()), None)
+            found = next((a for a in beside if _key(a.name) == _key(name)), None)
             if found is None:
                 if not make or not name:
                     return None

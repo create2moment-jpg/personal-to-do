@@ -127,7 +127,8 @@ press `c` and type `Prep review #demo !1 ~45m @tomorrow`, press `Ctrl/⌘ K`, op
   note's kind to Template and use `{{date}}`, `{{weekday}}`, `{{title}}`.
   **Organised notes:** every note has one home (Inbox, a project, an area with
   sub-folders, Library, Archive; the names are yours to change). Drag notes,
-  select several, or use *Move to…*; saved views show a week, a person, or notes
+  select several, or use *Move to…*; drag, merge and convert whole folders to
+  reshape them over time, with Undo; saved views show a week, a person, or notes
   not opened for 6 months.
   **Markdown vault:** export every note as an Obsidian-compatible zip (a folder
   per home, one `.md` per note, front matter, `[[links]]` intact), or import a vault / `.md`

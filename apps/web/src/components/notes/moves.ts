@@ -15,7 +15,11 @@ function placeInCache(items: PlacedNote[], qc: QueryClient) {
   for (const p of items) qc.setQueryData<Note>(["note", p.id], (old) => (old ? { ...old, home: p.home as HomeId, project_id: p.project_id ?? null, area_id: p.area_id ?? null } : old));
 }
 
+const MOST = 100_000; // in one step, as on the server
 const count = (n: number) => `${n} note${n === 1 ? "" : "s"}`;
+
+/** An Undo could not put these back: the project or folder they were in is gone. */
+export const sayInbox = (n: number) => void (n && toast.warning(`${count(n)} ${n === 1 ? "is" : "are"} in the Inbox now: the old place is gone`, { description: "Everything else is back where it was.", duration: 10_000 }));
 
 /** Tell what moved, with an Undo that puts every note back where it was. */
 export function announceMoved(r: Moved, where: string, title?: string, qc: QueryClient = queryClient) {
@@ -30,8 +34,10 @@ export function announceMoved(r: Moved, where: string, title?: string, qc: Query
         void homesApi
           .move(r.before, true)
           .then((back) => {
-            placeInCache(r.before, qc);
+            const lost = new Set(back.inbox);
+            placeInCache(r.before.map((p) => (lost.has(p.id) ? { id: p.id, home: "inbox" } : p)), qc);
             refreshHomes(qc);
+            sayInbox(back.inbox.length);
             if (back.missing.length) toast.warning(`${count(back.missing.length)} could not be put back: deleted meanwhile`);
           })
           .catch((e: unknown) => toast.error(errorText(e))),
@@ -41,6 +47,10 @@ export function announceMoved(r: Moved, where: string, title?: string, qc: Query
 
 export async function moveNotes(ids: string[], to: Placement, where: string, title?: string, qc: QueryClient = queryClient): Promise<boolean> {
   if (!ids.length) return false;
+  if (ids.length > MOST) {
+    toast.error(`Move at most ${MOST.toLocaleString("en")} notes at a time`);
+    return false;
+  }
   try {
     const items = ids.map((id) => ({ id, ...to }));
     const r = await homesApi.move(items);

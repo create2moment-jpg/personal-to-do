@@ -149,6 +149,29 @@ def test_a_move_is_all_or_nothing(client: TestClient) -> None:
     assert _where(client, a) == ("inbox", None, None)
 
 
+def test_undo_brings_back_all_it_can(client: TestClient) -> None:
+    """One old place is gone: that note goes to the Inbox, the others go back."""
+    area = client.post("/api/notes/areas", json={"name": "Gone"}).json()["id"]
+    a, b = _make(client, "a", home="area", area_id=area), _make(client, "b", home="library")
+    old = _make(client, "old", home="area", area_id=area)
+    _move(client, [old], home="archive")
+    done = _move(client, [a, b, old], home="inbox")
+    client.post(f"/api/notes/areas/{area}/delete", json={})
+    r = client.post("/api/notes/move", json={"items": done["before"], "undo": True})
+    assert r.status_code == 200, r.text
+    assert r.json()["inbox"] == [a]
+    assert _where(client, a) == ("inbox", None, None)
+    assert _where(client, b) == ("library", None, None)
+    assert _where(client, old) == ("archive", None, None)
+
+
+def test_more_than_5000_notes_move_in_one_step(client: TestClient) -> None:
+    n = _make(client, "n")
+    items = [{"id": f"gone{i}", "home": "library"} for i in range(6000)]
+    r = client.post("/api/notes/move", json={"items": [*items, {"id": n, "home": "library"}]})
+    assert r.status_code == 200 and r.json()["moved"] == 1 and len(r.json()["missing"]) == 6000
+
+
 def test_typing_in_an_open_editor_survives_a_move(client: TestClient) -> None:
     n = client.post("/api/notes", json={"title": "Draft", "body": "one"}).json()
     _move(client, [n["id"]], home="library")
