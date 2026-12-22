@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { CORPUS, CORPUS_QA3, CORPUS_QA4 } from "../../lib/noteCorpus";
 import { guardMarkdown } from "../../lib/noteGuard";
 import { editorText, noteExtensions, splitFrontMatter } from "../../lib/noteMarkdown";
-import { chunks, duplicate, isRawBlock, keepsWords, move, place, remove, serializerOf, turnInto, type TurnKind, type Unit, unitAt } from "./blockModel";
+import { chunks, droppedBy, duplicate, type Gap, isList, isRawBlock, keepsWords, move, place, remove, serializerOf, turnInto, type TurnKind, type Unit, unitAt } from "./blockModel";
 
 const editors: Editor[] = [];
 afterEach(() => editors.splice(0).forEach((e) => e.destroy()));
@@ -169,7 +169,10 @@ describe("list items", () => {
     run(e, turnInto(e.state, unit(e, "b"), "h2", serializerOf(e)));
     expect(md(e)).toBe("1. a\n\n## b\n\n2. c");
     e.commands.undo();
-    run(e, turnInto(e.state, unit(e, "b"), "todo", serializerOf(e))); // a list has one kind: all of it changes
+    run(e, turnInto(e.state, unit(e, "b"), "todo", serializerOf(e))); // "This item": the others keep their numbers
+    expect(md(e)).toBe("1. a\n\n- [ ] b\n\n2. c");
+    e.commands.undo();
+    run(e, turnInto(e.state, block(e, 0), "todo", serializerOf(e))); // "Whole list"
     expect(md(e)).toBe("- [ ] a\n- [ ] b\n- [ ] c");
     expect(turnInto(open(LIST).state, unit(open(LIST), "b1"), "text", serializerOf(e))).toBeNull();
   });
@@ -216,7 +219,7 @@ describe("turn into", () => {
     expect(turn("> [!tip] Mind\n>\n> this", "quote")).toBe("> Mind\n>\n> this");
     expect(turn("see [x](https://e.org) and `y`", "code")).toBe("```\nsee [x](https://e.org) and `y`\n```");
     expect(turn("a * b_c", "code")).toBe("```\na * b_c\n```");
-    expect(turn("```js\n  a\n\n  b\n```", "text")).toBe("a\n\nb");
+    expect(turn("```js\na\n\nb\n```", "text")).toBe("a\n\nb");
     expect(turn("| a |\n| --- |\n| 1 |", "code")).toBe("```\n| a |\n| --- |\n| 1 |\n```");
   });
   it("is not offered where it would lose something", () => {
@@ -224,6 +227,12 @@ describe("turn into", () => {
     no("| a |\n| --- |\n| 1 |", "text");
     no("---\n\nx", "quote");
     no("```\na\nb\n```", "h1");
+    for (const k of ["text", "h1", "h2", "h3", "bullets", "numbers", "todo"] as const) {
+      no("```py\nif x:\n    y\n```", k); // its layout is part of it
+      no("```\n\tone\n```", k);
+      no("```\na    b\n```", k);
+    }
+    for (const k of ["quote", "callout", "toggle"] as const) expect(turn("```py\nif x:\n    y\n```", k)).toContain("> ```py\n> if x:\n>     y\n> ```");
     no("- [-] odd\n- [ ] x\n+ y", "text");
   });
   it("keeps the cursor at the same letter", () => {
@@ -259,5 +268,103 @@ describe("blocks kept as written", () => {
     expect(md(e)).toBe(RAW);
     go();
     expect(md(e)).toBe("before\n\nafter");
+  });
+});
+
+/** Every place something could be put: between blocks, and between the items of every list. */
+const gaps = (doc: PMNode): Gap[] => {
+  const out: Gap[] = [];
+  for (let p = 0, i = 0; i <= doc.childCount; p += doc.maybeChild(i)?.nodeSize ?? 0, i++) out.push({ kind: "block", pos: p });
+  doc.descendants((n, pos) => {
+    if (isList(n)) for (let p = pos + 1, i = 0; i <= n.childCount; p += n.maybeChild(i)?.nodeSize ?? 0, i++) out.push({ kind: "item", pos: p });
+    return !n.isTextblock;
+  });
+  return out;
+};
+const units = (doc: PMNode): Unit[] => {
+  const out: Unit[] = chunks(doc).map((c) => ({ kind: "block", ...c }));
+  doc.descendants((n, pos, parent) => {
+    if (isList(parent)) out.push({ kind: "item", from: pos, to: pos + n.nodeSize });
+    return !n.isTextblock && n.type.name !== "blockquote";
+  });
+  return out;
+};
+const sorted = (doc: PMNode) => said(doc).split(/\s+/).filter(Boolean).sort().join(" ");
+
+describe("every block and item into every gap", () => {
+  const NOTES = [
+    "- a\n  - sub\n- b",
+    "intro\n\n- [x] only\n\nend",
+    "- only",
+    "- a\n  - b\n    - c\n      - d",
+    "1. a\n   1. x\n2. b\n\ntext\n\n1. c",
+    "- [ ] a\n  - [x] b\n  - [ ] c\n\n- p\n  - q",
+    "- a\n  - [ ] t\n- b\n\n- [ ] u",
+    "# H\n\n- a\n\n> - q\n>   - r\n\n- b",
+    "- a\n\n  more of a\n\n  - n\n\n- b\n\n```\ncode\n```\n\n- z",
+    "| a |\n| --- |\n| 1 | 2 | 3 |\n\n- a\n\n![[E]]\n\n<div>raw</div>\n",
+    "- one\n\ntext\n\n- two\n\n- [ ] three\n\n1. four",
+  ];
+  for (const src of NOTES)
+    it(JSON.stringify(src), () => {
+      const e = open(src);
+      const { doc } = e.state;
+      const was = sorted(doc);
+      const ticks = (d: PMNode) => { let n = 0; d.descendants((c) => void (c.attrs.checked === true && n++)); return n; };
+      let moved = 0;
+      for (const u of units(doc))
+        for (const g of gaps(doc)) {
+          const tr = place(e.state, u, g);
+          if (!tr) continue;
+          moved++;
+          tr.doc.check();
+          const where = `${JSON.stringify(u)} to ${JSON.stringify(g)}`;
+          expect(sorted(tr.doc), where).toBe(was);
+          expect(ticks(tr.doc), where).toBe(ticks(doc));
+        }
+      if (src !== "- only") expect(moved).toBeGreaterThan(0);
+      expect(e.state.doc).toBe(doc);
+    });
+  it("the only item of a list dropped a few pixels away stays", () => {
+    const e = open("- a\n  - sub\n- b");
+    const u = unit(e, "sub");
+    expect(place(e.state, u, { kind: "item", pos: u.from })).toBeNull();
+    expect(place(e.state, u, { kind: "item", pos: u.to })).toBeNull();
+  });
+});
+
+describe("Turn into with one item chosen", () => {
+  it("changes only that item, in every list of the shapes, and reads back the same", () => {
+    const bad: string[] = [];
+    for (const src of [SHAPES.nested!, SHAPES.numbered!, SHAPES.tasks!, SHAPES.lists!, SHAPES.mixed!, "- a\n- b\n\n  more\n- c", "1. a\n   - x\n2. b"]) {
+      const e = open(src);
+      const before = md(e);
+      const was = { doc: e.state.doc, said: said(e.state.doc), raw: false };
+      const items = (d: PMNode) => { const out: string[] = []; d.descendants((n, _p, parent) => void (isList(parent) && out.push(`${n.type.name}|${n.attrs.checked}|${n.firstChild!.textContent}`))); return out; };
+      for (const u of units(e.state.doc).filter((x) => x.kind === "item"))
+        for (const k of KINDS) {
+          const own = e.state.doc.nodeAt(u.from)!.firstChild!.textContent;
+          const others = items(e.state.doc).filter((i) => !i.endsWith(`|${own}`));
+          if (!run(e, turnInto(e.state, u, k, serializerOf(e)))) continue;
+          const now = items(e.state.doc);
+          if (["bullets", "numbers", "todo"].includes(k) && others.some((o) => !now.includes(o))) bad.push(`${src} ${own} to ${k}: another item changed`);
+          bad.push(...check(`${JSON.stringify(src)} ${own} to ${k}`, before, e, was, false));
+        }
+    }
+    expect(bad.filter((b) => !EMPTY.test(b))).toEqual([]);
+  });
+  it("says what a change drops: ticks and the language of code", () => {
+    const say = (src: string, kind: TurnKind, i = 0) => {
+      const e = open(src);
+      const tr = turnInto(e.state, block(e, i), kind, serializerOf(e))!;
+      return droppedBy(e.state.doc, tr.doc, kind);
+    };
+    expect(say("- [x] a\n- [x] b\n- [ ] c", "bullets")).toBe("2 ticks removed");
+    expect(say("- [x] a", "text")).toBe("1 tick removed");
+    expect(say("- [x] a", "quote")).toBeNull(); // still a checklist, in a quote
+    expect(say("- [x] a", "code")).toBeNull(); // written as [x]
+    expect(say("- [ ] a", "bullets")).toBeNull();
+    expect(say("```js\na()\n```", "text")).toBe("code language “js” removed");
+    expect(say("```js\na()\n```", "callout")).toBeNull();
   });
 });

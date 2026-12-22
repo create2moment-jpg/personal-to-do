@@ -138,10 +138,13 @@ function settleLists(tr: Transaction, before: PMNode) {
   for (const pos of loosen) tr.setNodeAttribute(pos, "tight", false);
 }
 
+/** Set on every block action: the menu tells about them itself (see the "hidden blocks deleted" message in folding). */
+export const BLOCK_ACTION = "blockAction";
+
 const finish = (state: EditorState, tr: Transaction): Transaction | null => {
   settleLists(tr, state.doc);
   if (tr.doc.eq(state.doc)) return null;
-  return closeHistory(tr).scrollIntoView(); // one step of its own for Undo
+  return closeHistory(tr.setMeta(BLOCK_ACTION, true)).scrollIntoView(); // one step of its own for Undo
 };
 
 /** The unit, or the whole list when it takes every item with it (an empty list cannot stay behind). */
@@ -152,10 +155,27 @@ function wholeList(doc: PMNode, unit: Unit): Span {
 
 // ---------------------------------------------------------------- move
 
+/** The same lines and kept-as-written blocks, each as often as before, in any order. */
+function sameText(a: PMNode, b: PMNode): boolean {
+  const count = new Map<string, number>();
+  const each = (doc: PMNode, by: number) =>
+    doc.descendants((n) => {
+      if (n.isInline) return false;
+      const text = n.isTextblock ? `${n.textContent}|${n.childCount}` : n.isLeaf ? `${n.type.name}|${(n.attrs.raw as string | undefined) ?? ""}` : null;
+      if (text !== null && text !== "|0") count.set(text, (count.get(text) ?? 0) + by);
+      return !n.isTextblock;
+    });
+  each(a, 1);
+  each(b, -1);
+  return [...count.values()].every((n) => n === 0);
+}
+
 /** Put a unit into a gap. Null when nothing would change (or it cannot go there). */
 export function place(state: EditorState, unit: Unit, gap: Gap): Transaction | null {
   const { doc, selection } = state;
   if (gap.pos > unit.from && gap.pos < unit.to) return null; // into itself
+  const own = wholeList(doc, unit);
+  if (gap.pos > own.from && gap.pos < own.to) return null; // the only item of a list, dropped in that same list
   if (unit.kind === "block" && gap.kind !== "block") return null;
   const $from = doc.resolve(unit.from);
   const list = unit.kind === "item" ? $from.parent : null;
@@ -169,7 +189,7 @@ export function place(state: EditorState, unit: Unit, gap: Gap): Transaction | n
   // Insert first and delete after: the note is never without the text, not even between two steps.
   tr.insert(gap.pos, content);
   const inserted = gap.pos;
-  const cut = wholeList(doc, unit);
+  const cut = own;
   const cutFrom = tr.mapping.map(cut.from, 1);
   const cutTo = tr.mapping.map(cut.to, -1);
   tr.delete(cutFrom, cutTo);
@@ -184,6 +204,7 @@ export function place(state: EditorState, unit: Unit, gap: Gap): Transaction | n
     const to = (p: number) => tr.mapping.slice(afterCut).map(at + (wrap ? 1 : 0) + p - unit.from);
     settleSelection(tr, selection, to);
   }
+  if (!sameText(doc, tr.doc)) return null; // a move only moves: whatever went wrong, nothing is lost
   return finish(state, tr);
 }
 
@@ -310,7 +331,10 @@ const spread = (parent: PMNode) => {
   return out;
 };
 
-/** Code as paragraphs: a blank line starts a new one. Indents and runs of blanks mean nothing in running text and would vanish when the note is opened again, so they go now, where it can be seen. */
+/** Indents and columns in code mean something, and running text cannot hold them. */
+const hasLayout = (code: string) => code.split("\n").some((l) => /^[ \t]+\S|\S(\t| {2,})\S/.test(l));
+
+/** Code as paragraphs: a blank line starts a new one (only for code without a layout, see above). */
 function codeToText(schema: Schema, code: string): PMNode[] {
   const groups = code
     .split(/\n[ \t]*\n/)
@@ -363,9 +387,11 @@ function convert(schema: Schema, node: PMNode, kind: TurnKind, serialize: (doc: 
   const now = kindOf(node);
   if (now === kind || holdsRaw(node) || node.type.name === "horizontalRule") return null;
   const list = LIST_KIND[kind];
+  if (now === "code" && (list || kind === "text" || LEVEL[kind]) && hasLayout(node.textContent)) return null;
   if (list) {
+    if (isItem(node)) return [schema.nodes[list[0]]!.create({ tight: true }, schema.nodes[list[1]]!.create(null, node.content))]; // what is under it stays as it is
     if (isList(node)) return [retype(schema, node, list)];
-    if (now === null && !isItem(node) && node.type.name !== "heading") return null; // a table
+    if (now === null && node.type.name !== "heading") return null; // a table
     const made = toItems(schema, unwrap(schema, node), list);
     return made && [made];
   }
@@ -429,11 +455,24 @@ const spoken = (nodes: PMNode[]) =>
     .join("\n")
     .replace(/^\[![A-Za-z]+\][+-]?/gm, "");
 
-/** The list a "Turn into: list" acts on for an item: Markdown lists have one kind, so the list changes as a whole. */
-const listAround = (doc: PMNode, unit: Unit): Unit => {
-  const $from = doc.resolve(unit.from);
-  return { kind: "block", from: $from.before(), to: $from.after() };
-};
+/** What a "Turn into" drops besides words, for the message after it (null: nothing). `kind` "code" writes ticks as `[x]`. */
+export function droppedBy(before: PMNode, after: PMNode, kind: TurnKind): string | null {
+  const count = (doc: PMNode) => {
+    let ticks = 0;
+    const languages: string[] = [];
+    doc.descendants((n) => {
+      if (n.type.name === "taskItem" && n.attrs.checked) ticks++;
+      if (n.type.name === "codeBlock" && n.attrs.language) languages.push(n.attrs.language as string);
+      return !n.isTextblock;
+    });
+    return { ticks, languages };
+  };
+  const a = count(before);
+  const b = count(after);
+  const ticks = kind === "code" ? 0 : a.ticks - b.ticks;
+  const language = a.languages.length > b.languages.length ? a.languages.find((l, i) => b.languages[i] !== l) : undefined;
+  return [ticks > 0 && `${ticks} ${ticks === 1 ? "tick" : "ticks"} removed`, language && `code language “${language}” removed`].filter(Boolean).join(", ") || null;
+}
 
 /**
  * Change what a block is, keeping everything in it. Null when that makes no sense for it (or would drop a word).
@@ -442,17 +481,14 @@ const listAround = (doc: PMNode, unit: Unit): Unit => {
 export function turnInto(state: EditorState, unit: Unit, kind: TurnKind, serialize: (doc: PMNode) => string): Transaction | null {
   const { doc, schema, selection } = state;
   let span: Unit = unit;
-  let node = doc.nodeAt(unit.from);
-  if (unit.kind === "item" && LIST_KIND[kind]) {
-    span = listAround(doc, unit);
-    node = doc.nodeAt(span.from);
-  }
+  const node = doc.nodeAt(unit.from);
   if (!node) return null;
   if (node.nodeSize < span.to - span.from) span = { ...span, to: span.from + node.nodeSize }; // a folded section: only its heading changes
   let made: PMNode[] | null;
   if (span.kind === "item") {
     const $from = doc.resolve(span.from);
     if ($from.depth !== 1) return null; // an item of a sub-list: it has to leave the list above it first
+    if (LIST_KIND[kind]?.[0] === $from.parent.type.name) return null; // it is one
     made = convert(schema, node, kind, serialize);
     if (!made) return null;
     // take the item out of its list: the items before and after stay lists
@@ -475,8 +511,8 @@ export function turnInto(state: EditorState, unit: Unit, kind: TurnKind, seriali
   const end = span.from + made.reduce((n, m) => n + m.nodeSize, 0);
   const cursor = inside ? posBeforeText(tr.doc, span.from, end, textAfter) : null;
   const steps = tr.steps.length;
-  joinLists(tr, end);
-  joinLists(tr, span.from);
+  // every seam, last one first: also between what was under an item and the rest of its list
+  for (let i = made.length, p = end; i >= 0; p -= made[--i]?.nodeSize ?? 0) joinLists(tr, p);
   if (cursor !== null) tr.setSelection(Selection.near(tr.doc.resolve(tr.mapping.slice(steps).map(cursor)), 1));
   return finish(state, tr);
 }

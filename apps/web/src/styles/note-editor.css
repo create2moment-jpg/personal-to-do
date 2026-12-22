@@ -109,3 +109,7 @@
   .nb-handle, .nb-bar, .nb-menu, .nb-mark, .ProseMirror .nb-fold, .doc.with-handles > :not(.note-body, .doc-title, .note-frontmatter) { display: none !important; }
   .ProseMirror .nb-is-folded[data-hidden-blocks]::after { content: none; }
 }
+
+/* A callout says what it is with an icon and a name; the [!tip] behind it shows while the cursor is in that line. */
+.ProseMirror .callout-label { display: inline-flex; align-items: center; gap: 0.3em; margin-right: 0.5em; color: color-mix(in srgb, var(--c) 60%, var(--text)); font-size: 0.8571em; font-weight: 600; vertical-align: baseline; user-select: none; -webkit-user-select: none; cursor: text; }
+.ProseMirror .callout-label svg { width: 1.2em; height: 1.2em; flex: none; align-self: center; }

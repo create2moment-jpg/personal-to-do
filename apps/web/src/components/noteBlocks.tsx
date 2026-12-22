@@ -41,7 +41,9 @@ import {
 } from "lucide-react";
 import { Markdown } from "tiptap-markdown";
 import { api } from "../lib/api";
+import { calloutLabel } from "./editor/calloutLabel";
 import { Highlights } from "./editor/highlight";
+import { isPlainEdit } from "./editor/plainEdit";
 import { Diagrams } from "./noteDiagram";
 import { MATH_LANG } from "./mathScan";
 import { Maths } from "./noteMath";
@@ -51,38 +53,82 @@ import { titleKey } from "./wikilink";
 
 /** Obsidian callout types we style; others fall back to "note". */
 export const CALLOUTS = ["note", "info", "tip", "success", "question", "warning", "danger", "important", "example", "quote"] as const;
-const CALLOUT_RE = /^\[!([a-zA-Z]+)\][+-]?/;
-const calloutKey = new PluginKey("callouts");
+const CALLOUT_RE = /^(\[!([a-zA-Z]+)\][+-]?)[ \t]*/;
+const calloutKey = new PluginKey<CalloutState>("callouts");
 
-function calloutDecos(doc: PMNode): DecorationSet {
-  const decos: Decoration[] = [];
-  doc.descendants((node, pos) => {
-    if (node.type.name !== "blockquote") return true;
-    const first = node.firstChild;
-    const m = first?.type.name === "paragraph" ? CALLOUT_RE.exec(first.textContent) : null;
-    if (m) {
-      const kind = (CALLOUTS as readonly string[]).includes(m[1]!.toLowerCase()) ? m[1]!.toLowerCase() : "note";
-      decos.push(Decoration.node(pos, pos + node.nodeSize, { class: `callout callout-${kind}`, "data-callout": kind }));
-      // the [!type] marker shows as a small label
-      decos.push(Decoration.inline(pos + 2, pos + 2 + m[0].length, { class: "callout-marker" }));
-    }
-    return false;
-  });
-  return DecorationSet.create(doc, decos);
+interface CalloutBox {
+  pos: number;
+  end: number;
+  kind: string;
+  /** Its name as the label says it; "" when the title is the name. */
+  name: string;
+  /** Lengths in its first line: the `[!tip]`, that with the blanks after it, and the whole line. */
+  mark: number;
+  skip: number;
+  line: number;
+}
+interface CalloutState {
+  boxes: CalloutBox[];
+  /** The callout with the cursor in its first line: it shows what is written there, `[!tip]` and all. */
+  at: number | null;
+  focused: boolean;
+  set: DecorationSet;
 }
 
-/** Blockquotes that start with [!note], [!tip], [!warning] … render as callouts (Obsidian syntax). */
+function calloutBoxes(doc: PMNode): CalloutBox[] {
+  const out: CalloutBox[] = [];
+  doc.descendants((node, pos) => {
+    if (node.type.name !== "blockquote") return !node.isTextblock;
+    const first = node.firstChild;
+    const m = first?.type.name === "paragraph" && first.firstChild?.isText ? CALLOUT_RE.exec(first.firstChild.text!) : null;
+    if (m) {
+      const word = m[2]!.toLowerCase();
+      const title = first!.textBetween(m[0].length, first!.content.size, "", (n) => (n.type.name === "hardBreak" ? "\n" : " ")).split("\n")[0]!;
+      let line = first!.content.size;
+      first!.forEach((n, at) => void (n.type.name === "hardBreak" && at < line && (line = at)));
+      out.push({ pos, end: pos + node.nodeSize, kind: (CALLOUTS as readonly string[]).includes(word) ? word : "note", name: title.trim().toLowerCase() === word ? "" : word[0]!.toUpperCase() + word.slice(1), mark: m[1]!.length, skip: m[0].length, line });
+    }
+    return true;
+  });
+  return out;
+}
+
+function drawCallouts(doc: PMNode, boxes: CalloutBox[], at: number | null): DecorationSet {
+  return DecorationSet.create(
+    doc,
+    boxes.flatMap((b) => {
+      const start = b.pos + 2;
+      const box = Decoration.node(b.pos, b.end, { class: `callout callout-${b.kind}`, "data-callout": b.kind });
+      if (b.pos === at) return [box, Decoration.inline(start, start + b.mark, { class: "callout-marker" })];
+      return [box, Decoration.inline(start, start + b.skip, { class: "callout-marker hl-hidden" }), Decoration.widget(start, () => calloutLabel(b.kind, b.name), { side: -1, key: `callout|${b.kind}|${b.name}`, ignoreSelection: true })];
+    }),
+  );
+}
+
+/** Blockquotes that start with [!note], [!tip], [!warning] … render as callouts (Obsidian syntax), with an icon and a name for the `[!…]`. */
 export const Callouts = Extension.create({
   name: "callouts",
   addProseMirrorPlugins() {
+    const cursor = (boxes: CalloutBox[], focused: boolean, { from, to }: { from: number; to: number }) => (focused ? (boxes.find((b) => from <= b.pos + 2 + b.line && to >= b.pos + 2)?.pos ?? null) : null);
     return [
-      new Plugin({
+      new Plugin<CalloutState>({
         key: calloutKey,
         state: {
-          init: (_, state) => calloutDecos(state.doc),
-          apply: (tr, old) => (tr.docChanged ? calloutDecos(tr.doc) : old),
+          init: (_, state) => {
+            const boxes = calloutBoxes(state.doc);
+            return { boxes, at: null, focused: false, set: drawCallouts(state.doc, boxes, null) };
+          },
+          apply: (tr, old) => {
+            const focused = tr.getMeta("focus") ? true : tr.getMeta("blur") ? false : old.focused;
+            const along = tr.docChanged && isPlainEdit(tr);
+            const boxes = !tr.docChanged ? old.boxes : along ? old.boxes.map((b) => ({ ...b, pos: tr.mapping.map(b.pos), end: tr.mapping.map(b.end) })) : calloutBoxes(tr.doc);
+            const at = cursor(boxes, focused, tr.selection);
+            const was = old.at === null ? null : tr.mapping.map(old.at);
+            if (at === was && !tr.docChanged) return focused === old.focused ? old : { ...old, focused };
+            return { boxes, at, focused, set: along && at === was ? old.set.map(tr.mapping, tr.doc) : drawCallouts(tr.doc, boxes, at) };
+          },
         },
-        props: { decorations: (state) => calloutKey.getState(state) as DecorationSet },
+        props: { decorations: (state) => calloutKey.getState(state)?.set },
       }),
     ];
   },

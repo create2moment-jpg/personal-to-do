@@ -55,8 +55,8 @@ export function foldablesIn(doc: PMNode): Foldable[] {
       split = true;
       head = pos + 2 + at;
     });
-    const count = node.childCount - 1 + (split ? 1 : 0);
-    if (count) add({ kind: "toggle", pos, head, hide: { from: head, to: pos + node.nodeSize - 1 }, count, start: m.fold === "-" }, `t|${first.textBetween(0, head - pos - 2, " ").replace(/^\[![^\]]+\][+-]?\s*/, "")}`);
+    const count = node.childCount - 1 + (split ? 1 : 0); // 0: nothing is written under it yet; its arrow makes a line for that
+    add({ kind: "toggle", pos, head, hide: { from: head, to: pos + node.nodeSize - 1 }, count, start: m.fold === "-" }, `t|${first.textBetween(0, head - pos - 2, " ").replace(/^\[![^\]]+\][+-]?\s*/, "")}`);
     return true;
   }
   return out.sort((a, b) => a.pos - b.pos);

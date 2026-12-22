@@ -1,9 +1,10 @@
 import { type Editor, Extension } from "@tiptap/core";
-import type { Node as PMNode } from "@tiptap/pm/model";
+import { Fragment, type Node as PMNode } from "@tiptap/pm/model";
 import { type EditorState, Plugin, PluginKey, Selection, TextSelection, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
-import type { Span } from "./blockModel";
+import { BLOCK_ACTION, type Span } from "./blockModel";
 import { type Foldable, foldablesIn } from "./folds";
+import { isPlainEdit } from "./plainEdit";
 import { brief, recallFolds, rememberFolds } from "./foldMemory";
 
 /**
@@ -14,6 +15,12 @@ import { brief, recallFolds, rememberFolds } from "./foldMemory";
  * Two rules keep text from disappearing on someone: the cursor is never inside a folded part (going there opens it), and an edit
  * never hides what was visible (deleting a heading below a folded one opens the folded one).
  */
+/** Hidden blocks that an edit deleted (typing over a selection that ran over a folded part, for example). */
+export interface LostFold {
+  count: number;
+  /** What to put back, and where (a position after the edit). */
+  parts: { pos: number; content: Fragment }[];
+}
 export interface FoldState {
   list: Foldable[];
   /** Positions of the foldables whose state the person chose. */
@@ -22,14 +29,15 @@ export interface FoldState {
   memory: Map<string, boolean>;
   hidden: Span[];
   decos: DecorationSet;
+  lost: LostFold | null;
 }
 type FoldMeta = { set: [number, boolean][] };
 
 export const foldKey = new PluginKey<FoldState>("folding");
-const none: FoldState = { list: [], chosen: new Map(), memory: new Map(), hidden: [], decos: DecorationSet.empty };
+const none: FoldState = { list: [], chosen: new Map(), memory: new Map(), hidden: [], decos: DecorationSet.empty, lost: null };
 const stateOf = (state: EditorState): FoldState => foldKey.getState(state) ?? none;
 
-export const isFolded = (s: FoldState, f: Foldable) => s.chosen.get(f.pos) ?? f.start;
+export const isFolded = (s: Pick<FoldState, "chosen">, f: Foldable) => f.count > 0 && (s.chosen.get(f.pos) ?? f.start);
 /** The parts of the note that are folded away right now. */
 export const foldedSpans = (state: EditorState): Span[] => stateOf(state).hidden;
 export const foldablesOf = (state: EditorState): (Foldable & { folded: boolean })[] => {
@@ -62,6 +70,13 @@ export function openAt(state: EditorState, pos: number): Transaction | null {
   return over.length ? setFolds(state, over.map((f) => [f.pos, false])) : null;
 }
 
+/** Fold or unfold; a toggle with nothing in it gets an empty line to write in (which is not stored until something is written). */
+export function flip(state: EditorState, f: Foldable & { folded: boolean }): Transaction {
+  if (f.count) return setFolds(state, [[f.pos, !f.folded]]);
+  const tr = state.tr.insert(f.hide.to, state.schema.nodes.paragraph!.create());
+  return tr.setSelection(TextSelection.create(tr.doc, f.hide.to + 1)).scrollIntoView();
+}
+
 function chevron(view: EditorView, getPos: () => number | undefined, folded: boolean, count: number): HTMLElement {
   const b = document.createElement("button");
   b.type = "button";
@@ -69,14 +84,16 @@ function chevron(view: EditorView, getPos: () => number | undefined, folded: boo
   b.contentEditable = "false";
   b.tabIndex = -1; // from the keyboard: Alt+Shift+F, or the block menu
   b.setAttribute("aria-hidden", "true");
-  b.title = folded ? `Show ${count} hidden ${count === 1 ? "block" : "blocks"}` : "Fold";
+  b.title = !count ? "Write something under this line" : folded ? `Show ${count} hidden ${count === 1 ? "block" : "blocks"}` : "Fold";
   b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>';
   b.addEventListener("mousedown", (e) => e.preventDefault());
   b.addEventListener("click", (e) => {
     e.preventDefault();
     const at = getPos();
     const f = at === undefined ? null : foldablesOf(view.state).filter((x) => x.pos < at && at <= x.head).pop();
-    if (f) view.dispatch(setFolds(view.state, [[f.pos, !f.folded]]));
+    if (!f) return;
+    view.dispatch(flip(view.state, f));
+    if (!f.count) view.focus();
   });
   return b;
 }
@@ -106,8 +123,8 @@ function draw(doc: PMNode, list: Foldable[], folded: (f: Foldable) => boolean): 
   return { hidden, decos: DecorationSet.create(doc, decos) };
 }
 
-function build(doc: PMNode, list: Foldable[], chosen: Map<number, boolean>, memory: Map<string, boolean>): FoldState {
-  return { list, chosen, memory, ...draw(doc, list, (f) => chosen.get(f.pos) ?? f.start) };
+function build(doc: PMNode, list: Foldable[], chosen: Map<number, boolean>, memory: Map<string, boolean>, lost: LostFold | null = null): FoldState {
+  return { list, chosen, memory, lost, ...draw(doc, list, (f) => isFolded({ chosen }, f)) };
 }
 
 /** Blocks of the note that lie in folded parts, by identity. */
@@ -117,13 +134,75 @@ function hiddenNodes(doc: PMNode, spans: Span[]): Set<PMNode> {
   return out;
 }
 
+/** Which hidden blocks this edit deleted. */
+function lostBy(tr: Transaction, old: FoldState): LostFold | null {
+  const outer = old.list.filter((f) => isFolded(old, f) && !old.hidden.some((h) => h !== f.hide && f.pos >= h.from && f.pos < h.to));
+  if (!outer.length) return null;
+  let there: Set<PMNode> | null = null;
+  const still = (n: PMNode) => {
+    if (!there) {
+      const all = (there = new Set<PMNode>());
+      tr.doc.descendants((c) => (all.add(c), !c.isTextblock));
+    }
+    return there.has(n);
+  };
+  const out: LostFold = { count: 0, parts: [] };
+  for (const f of outer) {
+    const gone: PMNode[] = [];
+    const at = tr.mapping.mapResult(f.hide.from + 1);
+    if (!at.deleted && !tr.mapping.mapResult(f.hide.to - 1).deleted && tr.mapping.map(f.hide.to) - tr.mapping.map(f.hide.from) >= f.hide.to - f.hide.from) continue;
+    const box = tr.before.nodeAt(f.pos)!;
+    const check = (n: PMNode, pos: number) => {
+      const hit = n.isLeaf ? tr.mapping.mapResult(pos).deletedAfter : tr.mapping.mapResult(pos + 1).deletedAcross;
+      if (hit && (n.content.size || n.type.name !== "paragraph") && !still(n)) gone.push(n);
+    };
+    let count: number;
+    if (f.kind === "heading") {
+      tr.before.nodesBetween(f.hide.from, f.hide.to, (n, pos) => (check(n, pos), false));
+      count = gone.length;
+    } else {
+      box.forEach((n, off, i) => void (i && check(n, f.pos + 1 + off)));
+      count = gone.length;
+      if (f.head < f.pos + 1 + box.firstChild!.nodeSize - 1 && tr.mapping.mapResult(f.head + 1).deletedAcross) count++; // the rest of its first paragraph
+    }
+    if (!count) continue;
+    const top = tr.mapping.mapResult(f.pos, 1);
+    const now = top.pos < tr.doc.content.size ? tr.doc.nodeAt(top.pos) : null;
+    const kept = f.kind === "heading" && now?.type === box.type && now.textContent === box.textContent;
+    out.count += count;
+    out.parts.push({ pos: tr.mapping.map(f.hide.from), content: Fragment.from(f.kind === "toggle" ? box : kept ? gone : [box, ...gone]) });
+  }
+  return out.count ? out : null;
+}
+
+/** Typing in a line of text: the folds are where they were, only further down. */
+function moveAlong(tr: Transaction, old: FoldState): FoldState {
+  const to = (p: number) => tr.mapping.map(p);
+  const span = (s: Span) => ({ from: to(s.from), to: to(s.to) });
+  return {
+    list: old.list.map((f) => ({ ...f, pos: to(f.pos), head: to(f.head), hide: span(f.hide) })),
+    chosen: new Map([...old.chosen].map(([p, on]) => [to(p), on])),
+    memory: old.memory,
+    hidden: old.hidden.map(span),
+    decos: old.decos.map(tr.mapping, tr.doc),
+    lost: null,
+  };
+}
+
 function apply(tr: Transaction, old: FoldState): FoldState {
   const meta = tr.getMeta(foldKey) as FoldMeta | undefined;
   if (!tr.docChanged && !meta) return old;
+  if (!meta && isPlainEdit(tr) && !tr.mapping.maps.some((m) => {
+    let hit = false;
+    m.forEach((from, to) => (hit ||= old.hidden.some((h) => tr.steps.length > 1 || (to >= h.from && from <= h.to))));
+    return hit;
+  })) return moveAlong(tr, old);
   let { list, memory } = old;
   let chosen = new Map(old.chosen);
+  let lost: LostFold | null = null;
   if (tr.docChanged) {
     const loaded = tr.getMeta("preventUpdate") === true; // the stored note was put in: nothing the person did
+    if (!loaded && !tr.getMeta("history$") && !tr.getMeta(BLOCK_ACTION)) lost = lostBy(tr, old);
     list = foldablesIn(tr.doc);
     const byPos = new Map(list.map((f) => [f.pos, f]));
     const next = new Map<number, boolean>();
@@ -136,6 +215,7 @@ function apply(tr: Transaction, old: FoldState): FoldState {
         claimed.add(now.pos);
         const was = old.chosen.get(f.pos);
         if (was !== undefined) next.set(now.pos, was);
+        else if (!f.count && now.count && now.start && !loaded) next.set(now.pos, false); // the first line written in an empty toggle
       } else memory.set(f.key, old.chosen.get(f.pos) ?? f.start);
     }
     const known = hiddenNodes(tr.before, old.hidden);
@@ -165,16 +245,18 @@ function apply(tr: Transaction, old: FoldState): FoldState {
   }
   for (const [pos, on] of meta?.set ?? []) {
     const f = list.find((x) => x.pos === pos);
-    if (!f) continue;
+    if (!f?.count) continue;
     if (on === f.start) chosen.delete(pos);
     else chosen.set(pos, on);
   }
-  return build(tr.doc, list, chosen, memory);
+  return build(tr.doc, list, chosen, memory, lost);
 }
 
 export interface FoldingStorage {
   /** The note is locked: what is folded is only remembered while it is open. */
   locked: boolean;
+  /** Told when an edit deleted hidden blocks. */
+  lost: ((lost: LostFold) => void) | null;
   /** Told to screen readers. */
   say: ((text: string) => void) | null;
 }
@@ -186,7 +268,7 @@ export const Folding = Extension.create<{ noteId: string | null; locked: boolean
     return { noteId: null, locked: false };
   },
   addStorage() {
-    return { locked: false, say: null };
+    return { locked: false, lost: null, say: null };
   },
   onBeforeCreate() {
     this.storage.locked = this.options.locked;
@@ -198,8 +280,8 @@ export const Folding = Extension.create<{ noteId: string | null; locked: boolean
         const f = foldableAround(state);
         if (!f) this.storage.say?.("Nothing to fold here");
         else {
-          view.dispatch(setFolds(state, [[f.pos, !f.folded]]).scrollIntoView());
-          this.storage.say?.(f.folded ? "Unfolded" : `Folded, ${f.count} hidden`);
+          view.dispatch(flip(state, f).scrollIntoView());
+          this.storage.say?.(!f.count ? "A line to write in was added" : f.folded ? "Unfolded" : `Folded, ${f.count} hidden`);
         }
         return true;
       },
@@ -247,6 +329,7 @@ export const Folding = Extension.create<{ noteId: string | null; locked: boolean
         },
         appendTransaction: (trs, _old, state) => {
           if (!trs.some((t) => (t.selectionSet || t.docChanged) && !t.getMeta("preventUpdate"))) return null;
+          if (!foldedSpans(state).length) return null;
           const { from, to, empty } = state.selection;
           const text = (a: number, b: number) => state.doc.textBetween(a, b, "", "x");
           // the cursor (or an end of the selected text) in a folded part opens it; a selection that runs over all of it does not
@@ -258,7 +341,10 @@ export const Folding = Extension.create<{ noteId: string | null; locked: boolean
           return {
             update: (v, prev) => {
               const s = stateOf(v.state);
-              if (!noteId || s === foldKey.getState(prev)) return;
+              const was = foldKey.getState(prev);
+              if (s === was) return;
+              if (s.lost && s.lost !== was?.lost) storage.lost?.(s.lost);
+              if (!noteId) return;
               const now = stored(s);
               const text = JSON.stringify([...now]);
               if (text === last) return;

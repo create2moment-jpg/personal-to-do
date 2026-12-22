@@ -6,10 +6,10 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { cx } from "../../lib/util";
-import { blockAround, chunks, duplicate, kindOf, move, remove, sameUnit, serializerOf, turnable, turnInto, type TurnKind, type Unit } from "./blockModel";
+import { blockAround, chunks, droppedBy, duplicate, kindOf, move, remove, sameUnit, serializerOf, turnable, turnInto, type TurnKind, type Unit } from "./blockModel";
 import { hiddenSpans, nameOf } from "./blockNames";
-import { foldableAt, foldablesOf, foldAll, setFolds } from "./folding";
-import { offerUndo } from "./undoDelete";
+import { foldableAt, foldablesOf, flip, foldAll } from "./folding";
+import { offerTakeBack, offerUndo } from "./undoDelete";
 
 export const TURN: { kind: TurnKind; label: string; icon: LucideIcon }[] = [
   { kind: "text", label: "Text", icon: Type },
@@ -40,7 +40,7 @@ export function BlockMenu({ editor, held, anchor, focusFirst, onUnit, onClose }:
   const down = !stale && move(editor.state, unit, 1, hidden);
   const whole = unit.kind === "item" ? blockAround(held.doc, unit, hidden) : null;
   const fold = !stale && !several && unit.kind === "block" ? foldableAt(editor.state, unit.from) : null;
-  const others = stale ? [] : foldablesOf(editor.state).filter((f) => f.pos !== fold?.pos);
+  const others = stale ? [] : foldablesOf(editor.state).filter((f) => f.count && f.pos !== fold?.pos);
   const now = node && (unit.kind === "item" ? kindOf(held.doc.resolve(unit.from).parent) : kindOf(node));
 
   useLayoutEffect(() => {
@@ -79,15 +79,16 @@ export function BlockMenu({ editor, held, anchor, focusFirst, onUnit, onClose }:
     if (!editor.isDestroyed) editor.view.focus();
   };
   /** Do it, if the block is still what it was when the menu opened (another tab may have changed the note meanwhile). */
-  const act = (make: () => Transaction | null, after?: (before: PMNode) => void) => {
+  const act = (make: () => Transaction | null, first?: (before: PMNode) => void, then?: (before: PMNode) => void) => {
     const before = editor.state.doc;
     if (!editor.isEditable || !sameUnit(held.doc, before, unit)) {
       toast("The note changed meanwhile, so nothing was done", { description: "Open the menu again on the block you mean." });
       return close();
     }
     const tr = make();
-    after?.(before);
+    first?.(before);
     if (tr) editor.view.dispatch(tr);
+    if (tr) then?.(before);
     close();
   };
   const step = (by: number | "first" | "last") => {
@@ -140,7 +141,10 @@ export function BlockMenu({ editor, held, anchor, focusFirst, onUnit, onClose }:
           </div>
           <div className="nb-turn" role="group" aria-labelledby="nb-turn-label">
             {turning.map((t) => (
-              <button key={t.kind} type="button" role="menuitemradio" aria-checked={t.kind === now} className={cx(t.kind === now && "on")} onClick={() => (t.kind === now ? close() : act(() => turnInto(editor.state, unit, t.kind, serializerOf(editor))))}>
+              <button key={t.kind} type="button" role="menuitemradio" aria-checked={t.kind === now} className={cx(t.kind === now && "on")} onClick={() => (t.kind === now ? close() : act(() => turnInto(editor.state, unit, t.kind, serializerOf(editor)), undefined, (before) => {
+                  const dropped = droppedBy(before, editor.state.doc, t.kind);
+                  if (dropped) offerTakeBack(editor, before, `Turned into ${t.label.toLowerCase()}: ${dropped}`);
+                }))}>
                 <t.icon aria-hidden="true" /> {t.label}
               </button>
             ))}
@@ -151,8 +155,8 @@ export function BlockMenu({ editor, held, anchor, focusFirst, onUnit, onClose }:
       {(fold || others.length > 0) && (
         <>
           {fold && (
-            <button type="button" role="menuitem" onClick={() => act(() => setFolds(editor.state, [[fold.pos, !fold.folded]]))}>
-              <ChevronRight aria-hidden="true" /> {fold.folded ? `Unfold (${fold.count} hidden)` : "Fold"} <kbd>Alt ⇧ F</kbd>
+            <button type="button" role="menuitem" onClick={() => act(() => flip(editor.state, fold))}>
+              <ChevronRight aria-hidden="true" /> {fold.folded ? `Unfold (${fold.count} hidden)` : fold.count ? "Fold" : "Write under it"} <kbd>Alt ⇧ F</kbd>
             </button>
           )}
           {others.some((f) => !f.folded) && (

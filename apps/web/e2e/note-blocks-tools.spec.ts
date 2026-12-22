@@ -171,6 +171,28 @@ test("the toolbar on selected text: formats, links, makes a task, and stays off 
   await expect(bar).toHaveCount(0);
 });
 
+test("the only item of a sub-list stays when it is dragged a few pixels; ticks dropped by Turn into are said and come back", async ({ page }) => {
+  const id = await make(page, "- a\n  - sub\n- b\n\ntext\n\n- [x] done\n- [x] too\n");
+  const before = (await stored(page, id)).body;
+  await editor(page).locator("li li", { hasText: "sub" }).hover();
+  const h = (await handle(page).boundingBox())!;
+  await page.mouse.move(h.x + 8, h.y + 8);
+  await page.mouse.down();
+  await page.mouse.move(h.x + 14, h.y + 13, { steps: 4 });
+  await expect(page.locator(".nb-ghost")).toBeVisible();
+  await page.mouse.up();
+  await page.waitForTimeout(1200);
+  expect((await stored(page, id)).body).toBe(before);
+  await editor(page).locator("li", { hasText: "done" }).hover();
+  await handle(page).click();
+  await menu(page).getByRole("menuitemradio", { name: "Whole list" }).click();
+  await menu(page).getByRole("menuitemradio", { name: "Bullet list" }).click();
+  await expect.poll(async () => (await stored(page, id)).body).toContain("- done\n- too");
+  const said = page.locator("[data-sonner-toast]").filter({ hasText: "2 ticks removed" });
+  await said.getByRole("button", { name: "Undo" }).click();
+  await expect.poll(async () => (await stored(page, id)).body).toBe(before);
+});
+
 test.describe("with the note changing elsewhere", () => {
 test.use({ serviceWorkers: "block" });
 test("a note changed elsewhere while a block is held: nothing is moved, nothing is overwritten; an action on an older text is a conflict", async ({ page, context }) => {

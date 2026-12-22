@@ -106,6 +106,33 @@ test("a link to a heading, the outline and the browser's search open what is fol
   expect(found).toContain(title);
 });
 
+test("typing over a folded part says so and gives it back; an empty toggle has a line to write in; a callout shows its name", async ({ page }) => {
+  const id = await make(page, "# One\n\nalpha text\n\nbeta text\n\n# Two\n\n> [!note]- Empty\n\n> [!tip] Mind this\n> well\n");
+  await editor(page).locator("h1", { hasText: "One" }).click();
+  await page.keyboard.press("Alt+Shift+F");
+  await page.keyboard.press("Home");
+  await page.keyboard.press("Shift+ArrowDown");
+  await page.keyboard.press("Shift+End");
+  await expect(shows(page, "alpha text")).toBeHidden();
+  await page.keyboard.type("New");
+  const said = page.locator("[data-sonner-toast]").filter({ hasText: "2 hidden blocks deleted" });
+  await expect(said).toBeVisible();
+  await said.getByRole("button", { name: "Undo" }).click();
+  await expect.poll(async () => (await stored(page, id)).body).toMatch(/New[^]*# One\n\nalpha text\n\nbeta text/);
+  const box = editor(page).locator("blockquote", { hasText: "Empty" });
+  await box.locator(".nb-fold").click();
+  await page.keyboard.type("inside");
+  await expect.poll(async () => (await stored(page, id)).body).toContain("> [!note]- Empty\n>\n> inside");
+  const tip = editor(page).locator("blockquote", { hasText: "Mind this" });
+  await expect(tip.locator(".callout-label")).toHaveText("Tip");
+  await expect(tip.locator(".callout-marker")).toBeHidden();
+  await tip.getByText("Mind this").click();
+  await expect(tip.locator(".callout-marker")).toBeVisible();
+  await page.keyboard.press("End");
+  await page.keyboard.type("!");
+  await expect.poll(async () => (await stored(page, id)).body).toContain("> [!tip] Mind this!\n> well");
+});
+
 test("printing shows the whole note, folded parts too, without the app around it", async ({ page }) => {
   await make(page, `${BODY}\n${"line of a long note\n\n".repeat(120)}LASTWORD\n`, "Printed note");
   await editor(page).locator("h1", { hasText: "One" }).hover();

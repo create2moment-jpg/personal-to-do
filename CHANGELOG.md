@@ -16,6 +16,9 @@ migrations (`ppos migrate up`); a backup is taken first.
   the block the cursor is in.
 - **A toolbar on selected text**: bold, italic, highlight (`==text==`, as in Obsidian; Ctrl+Shift+H), code, link and **Make a
   task**, which keeps a link back to the note. Alt+F10 goes to it from the keyboard, Esc puts it away.
+- "Turn into" says what it drops (ticks, the language of code), with Undo. Code with indents or columns is not offered as
+  text, a list or a heading; a quote, callout or toggle keeps it whole. With "This item" only that item changes.
+- Callouts show an icon and a name; the `[!tip]` behind it shows while the cursor is in that line.
 - Each action is one Undo step and is saved like typing. If the note changed elsewhere meanwhile, nothing is moved.
 
 ### Added: fold parts of a note (B-067)
@@ -26,7 +29,8 @@ migrations (`ppos migrate up`); a backup is taken first.
   `> [!note]- Title`, which Obsidian folds too; GitHub shows it as a quote with all of its text.
 - What is folded is remembered in this browser only. Folding never changes the note, its version or its date.
 - Folded text is never out of reach: search, the browser's Ctrl+F, the outline, links to a heading, export and printing all
-  get to it. The cursor never sits in hidden text, and an edit never hides what was visible.
+  get to it. The cursor never sits in hidden text, and an edit never hides what was visible. Typing over a folded part
+  says how many hidden blocks were deleted, with Undo.
 - A link to a heading (`[[Note#Heading]]`) now scrolls to that heading. Printing a note prints the note, without the app.
 
 ### Fixed: three ways a note's Markdown could come out wrong

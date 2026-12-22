@@ -23,10 +23,16 @@ export interface Range {
   to: number;
 }
 const HIGHLIGHT = /(?<!=)==(?=[^\s=])(?:(?!==)[^\n])*?(?<=[^\s=])==(?!=)/g;
+const known = new WeakMap<PMNode, Range[]>(); // a line that did not change is the same object: it is looked at once
 /** The `==…==` ranges of one textblock (offsets in it, the marks included). */
 export const highlightsIn = (block: PMNode): Range[] => {
-  const s = flat(block);
-  return s.includes("==") ? [...s.matchAll(HIGHLIGHT)].map((m) => ({ from: m.index!, to: m.index! + m[0].length })) : [];
+  let found = known.get(block);
+  if (!found) {
+    const s = flat(block);
+    found = s.includes("==") ? [...s.matchAll(HIGHLIGHT)].map((m) => ({ from: m.index!, to: m.index! + m[0].length })) : [];
+    known.set(block, found);
+  }
+  return found;
 };
 
 /** The parts of a selection in ordinary text, one per textblock, without the blanks at their ends. */
@@ -111,6 +117,8 @@ export function toggleHighlight(state: EditorState): Transaction | null {
 
 interface Shown {
   all: Range[]; // positions in the document
+  /** Drawn with every `==` hidden; kept and moved along while typing elsewhere. */
+  set: DecorationSet;
 }
 const key = new PluginKey<Shown>("highlights");
 function scan(doc: PMNode): Range[] {
@@ -123,6 +131,22 @@ function scan(doc: PMNode): Range[] {
   return out;
 }
 
+const signs = (h: Range, shown: boolean) => {
+  const mark = { class: shown ? "hl-mark" : "hl-mark hl-hidden" };
+  return [Decoration.inline(h.from, h.from + 2, mark), Decoration.inline(h.to - 2, h.to, mark)];
+};
+const draw = (doc: PMNode, all: Range[]): DecorationSet =>
+  all.length ? DecorationSet.create(doc, all.flatMap((h) => [...signs(h, false), Decoration.inline(h.from + 2, h.to - 2, { class: "hl", nodeName: "mark" })])) : DecorationSet.empty;
+function next(tr: Transaction, old: Shown): Shown {
+  if (!tr.docChanged) return old;
+  const all = scan(tr.doc);
+  if (!all.length) return { all, set: DecorationSet.empty };
+  // moved along when no highlight was touched and none came or went
+  let same = tr.steps.length === 1 && all.length === old.all.length && all.every((h, i) => h.from === tr.mapping.map(old.all[i]!.from) && h.to === tr.mapping.map(old.all[i]!.to));
+  if (same) tr.mapping.maps[0]!.forEach((from, to) => old.all.some((h) => to >= h.from && from <= h.to) && (same = false));
+  return { all, set: same ? old.set.map(tr.mapping, tr.doc) : draw(tr.doc, all) };
+}
+
 /** Shows `==text==` as highlighted text; the `==` themselves show while the cursor is in it, so they can be edited. */
 export const Highlights = Extension.create({
   name: "highlights",
@@ -131,19 +155,15 @@ export const Highlights = Extension.create({
     return [
       new Plugin<Shown>({
         key,
-        state: { init: (_c, s) => ({ all: scan(s.doc) }), apply: (tr, old) => (tr.docChanged ? { all: scan(tr.doc) } : old) },
+        state: { init: (_c, s) => ({ all: scan(s.doc), set: draw(s.doc, scan(s.doc)) }), apply: next },
         props: {
           decorations(state) {
-            const all = key.getState(state)?.all ?? [];
-            if (!all.length) return DecorationSet.empty;
+            const shown = key.getState(state);
+            if (!shown?.all.length) return DecorationSet.empty;
             const { from, to } = state.selection;
-            return DecorationSet.create(
-              state.doc,
-              all.flatMap((h) => {
-                const mark = { class: editor.isEditable && from <= h.to && to >= h.from ? "hl-mark" : "hl-mark hl-hidden" };
-                return [Decoration.inline(h.from, h.from + 2, mark), Decoration.inline(h.from + 2, h.to - 2, { class: "hl", nodeName: "mark" }), Decoration.inline(h.to - 2, h.to, mark)];
-              }),
-            );
+            const at = editor.isEditable ? shown.all.filter((h) => from <= h.to && to >= h.from) : [];
+            // the highlight with the cursor in it shows its `==`
+            return at.reduce((set, h) => set.remove(set.find(h.from, h.to, () => true).filter((d) => (d.to === h.from + 2 && d.from === h.from) || (d.from === h.to - 2 && d.to === h.to))).add(state.doc, signs(h, true)), shown.set);
           },
         },
       }),

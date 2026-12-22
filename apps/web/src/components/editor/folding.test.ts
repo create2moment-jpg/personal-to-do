@@ -6,8 +6,9 @@ import { guardMarkdown } from "../../lib/noteGuard";
 import { CORPUS, CORPUS_QA3, CORPUS_QA4 } from "../../lib/noteCorpus";
 import { noteExtensions } from "../../lib/noteMarkdown";
 import { chunks, move, place, remove, serializerOf, turnInto, unitAt } from "./blockModel";
-import { foldablesOf, foldAll, foldedSpans, openAt, setFolds } from "./folding";
+import { foldablesOf, foldAll, foldedSpans, foldingStorage, foldKey, type LostFold, openAt, setFolds } from "./folding";
 import { noteTools } from "./noteTools";
+import { putFoldBack } from "./undoDelete";
 import { askHeading, findPlace, takeHeading } from "./reveal";
 import { SLASH_COMMANDS } from "../noteBlocks";
 
@@ -65,7 +66,7 @@ describe("what folds", () => {
   });
   it("`+` starts open, headings and callouts with nothing under them have nothing to fold", () => {
     expect(foldablesOf(open("> [!note]+ Open\n> text").state).map((f) => f.folded)).toEqual([false]);
-    expect(foldablesOf(open("# A\n\n# B\n\n> [!note]- only\n\n> [!note] plain\n> text").state).map((f) => f.kind)).toEqual(["heading"]);
+    expect(foldablesOf(open("# A\n\n# B\n\n> [!note]- only\n\n> [!note] plain\n> text").state).filter((f) => f.count).map((f) => f.kind)).toEqual(["heading"]);
   });
   it("hidden blocks stay in the page, marked for the browser's search, and its find opens them", () => {
     const e = open(NOTE);
@@ -275,5 +276,105 @@ describe("links to headings reach folded text", () => {
     expect(takeHeading("Other")).toBeNull();
     expect(takeHeading("my  note")).toBe("Part");
     expect(takeHeading("my note")).toBeNull();
+  });
+});
+
+describe("folded text that is deleted", () => {
+  const lost = (e: Editor) => {
+    const out: LostFold[] = [];
+    foldingStorage(e)!.lost = (l) => void out.push(l);
+    return out;
+  };
+  it("is said, with its number of blocks, and comes back whole, also after more typing", () => {
+    const e = open("# A\n\nh1\n\n- h2\n- h3\n\n# B\n\nb");
+    const got = lost(e);
+    fold(e, "A");
+    e.view.dispatch(e.state.tr.insertText("X", at(e, "A"), at(e, "B") + 1));
+    expect(md(e)).toBe("# X\n\nb");
+    expect(got.map((g) => g.count)).toEqual([2]);
+    const maps = e.state.tr.mapping;
+    const more = e.state.tr.insertText("yz", 2);
+    maps.appendMapping(more.mapping);
+    e.view.dispatch(more);
+    e.view.dispatch(putFoldBack(e.state.tr, got[0]!, maps));
+    expect(md(e)).toBe("# Xyz\n\n# A\n\nh1\n\n- h2\n- h3\n\nb");
+  });
+  it("a toggle comes back as a toggle; deleting everything tells all of it", () => {
+    const e = open("x\n\n> [!note]- T\n> one\n>\n> two\n\ny\n\n# H\n\nz");
+    const got = lost(e);
+    fold(e, "H");
+    e.commands.selectAll();
+    e.commands.deleteSelection();
+    expect(got.map((g) => g.count)).toEqual([3]);
+    e.view.dispatch(putFoldBack(e.state.tr, got[0]!, e.state.tr.mapping));
+    expect(md(e)).toContain("> [!note]- T\n> one\n>\n> two");
+    expect(md(e)).toContain("# H\n\nz");
+  });
+  it("is not said for what is still there, was visible, or was deleted by the menu, Undo or a reload", () => {
+    const e = open("# A\n\nh1\n\n# B\n\nb");
+    const got = lost(e);
+    e.view.dispatch(e.state.tr.delete(at(e, "h1"), at(e, "B")));
+    e.commands.undo();
+    fold(e, "A");
+    e.commands.insertContentAt(at(e, "B"), "new ");
+    e.view.dispatch(move(e.state, unit(e, "A"), 1, foldedSpans(e.state))!);
+    e.view.dispatch(remove(e.state, unit(e, "A"))!);
+    e.commands.undo();
+    e.commands.setContent("other", false);
+    expect(got).toEqual([]);
+  });
+});
+
+describe("a toggle with nothing under it", () => {
+  it("has its arrow after reopening: using it gives a line to write in, and the stored text is the same until something is written", () => {
+    const e = open("> [!note]- Title");
+    const before = md(e);
+    expect(foldablesOf(e.state).map((f) => [f.count, f.folded])).toEqual([[0, false]]);
+    e.view.dispatch(foldAll(e.state, true));
+    expect(updates).toBe(0);
+    e.commands.setTextSelection(at(e, "Title"));
+    key(e, "F", 70, { altKey: true, shiftKey: true });
+    expect(md(e)).toBe(before);
+    e.commands.insertContent("body");
+    expect(md(e)).toBe("> [!note]- Title\n>\n> body");
+    expect(seen(e)).toContain("body");
+    fold(e, "Title");
+    expect(seen(e)).not.toContain("body");
+  });
+  it("opens for what Enter adds", () => {
+    const e = open("> [!note]- Title");
+    e.commands.setTextSelection(at(e, "Title") + 5);
+    key(e, "Enter", 13);
+    e.commands.insertContent("body");
+    expect(md(e)).toBe("> [!note]- Title\n>\n> body");
+    expect(seen(e)).toContain("body");
+  });
+});
+
+describe("while typing", () => {
+  it("what folds and what is hidden is always what a fresh look at the note would give", () => {
+    const e = open(NOTE);
+    fold(e, "Sub");
+    const view = (x: Editor) => {
+      const s = foldKey.getState(x.state)!;
+      return JSON.stringify([s.list, s.hidden, s.decos.find().map((d) => [d.from, d.to, (d.spec as { key?: string }).key ?? ""]).sort()]);
+    };
+    let seed = 11;
+    const rnd = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+    for (let i = 0; i < 400; i++) {
+      const p = 1 + rnd(e.state.doc.content.size - 1);
+      const $p = e.state.doc.resolve(p);
+      if (!$p.parent.isTextblock) continue;
+      const tr = e.state.tr;
+      if (rnd(3) === 0 && p < $p.end()) tr.delete(p, p + 1);
+      else if (rnd(9) === 0) tr.split(p);
+      else tr.insertText("ab ", p);
+      e.view.dispatch(tr);
+      const chosen = foldKey.getState(e.state)!.chosen;
+      const fresh = new Editor({ extensions: [...noteExtensions(), ...noteTools(null)], content: e.getJSON() });
+      fresh.view.dispatch(setFolds(fresh.state, foldablesOf(fresh.state).map((f) => [f.pos, chosen.get(f.pos) ?? f.start])));
+      expect(view(e)).toBe(view(fresh));
+      fresh.destroy();
+    }
   });
 });

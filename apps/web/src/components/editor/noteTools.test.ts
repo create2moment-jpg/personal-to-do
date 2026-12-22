@@ -9,7 +9,7 @@ import { chunks, duplicate, move, remove, sameUnit, turnInto, serializerOf, unit
 import { isHighlighted, toggleHighlight } from "./highlight";
 import { noteTools } from "./noteTools";
 import { linkAddress, readable, taskFrom } from "./selectionText";
-import { putBack } from "./undoDelete";
+import { putBack, takeBack } from "./undoDelete";
 
 const editors: Editor[] = [];
 afterEach(() => editors.splice(0).forEach((e) => e.destroy()));
@@ -200,5 +200,81 @@ describe("saving", () => {
     expect(sameUnit(before, e.state.doc, u)).toBe(false);
     e.commands.setContent("x", false);
     expect(sameUnit(before, e.state.doc, u)).toBe(false);
+  });
+});
+
+describe("Undo in the message about dropped ticks", () => {
+  const setup = () => {
+    const e = open("top\n\n- [x] a\n- [ ] b\n\nend");
+    const before = e.state.doc;
+    e.view.dispatch(turnInto(e.state, { kind: "block", ...chunks(before)[1]! }, "bullets", serializerOf(e))!);
+    return { e, before, after: e.state.doc };
+  };
+  it("brings the ticks back also after typing elsewhere, and never over text changed since", () => {
+    const { e, before, after } = setup();
+    const tr1 = e.state.tr.insertText("Z", 1);
+    e.view.dispatch(tr1);
+    e.view.dispatch(takeBack(e.state.tr, before, after, tr1.mapping)!);
+    expect(md(e)).toBe("Ztop\n\n- [x] a\n- [ ] b\n\nend");
+    const f = setup();
+    const tr2 = f.e.state.tr.insertText("new", f.e.state.doc.content.size - 10);
+    f.e.view.dispatch(tr2);
+    expect(takeBack(f.e.state.tr, f.before, f.after, tr2.mapping)).toBeNull();
+  });
+});
+
+describe("a callout's label", () => {
+  const box = (e: Editor) => e.view.dom.querySelector("blockquote")!;
+  const label = (e: Editor) => box(e).querySelector(".callout-label");
+  const hidden = (e: Editor) => box(e).querySelector(".callout-marker")!.classList.contains("hl-hidden");
+  const focus = (e: Editor, on: boolean) => e.view.dispatch(e.state.tr.setMeta(on ? "focus" : "blur", {}));
+  it("shows a name and an icon, and the raw text only while the cursor is in its line", () => {
+    const e = open("> [!tip] Mind\n> body\n\nafter");
+    const before = md(e);
+    expect(label(e)!.textContent).toBe("Tip");
+    expect(label(e)!.querySelector("svg")).not.toBeNull();
+    expect(hidden(e)).toBe(true);
+    focus(e, true);
+    e.commands.setTextSelection(4);
+    expect(hidden(e)).toBe(false);
+    expect(label(e)).toBeNull();
+    e.commands.setTextSelection(2 + "[!tip] Mind".length + 2);
+    expect(hidden(e)).toBe(true); // the second line of the same paragraph
+    e.commands.setTextSelection(4);
+    focus(e, false);
+    expect(hidden(e)).toBe(true);
+    expect(md(e)).toBe(before);
+  });
+  it("does not say the name twice, names kinds it does not know, and follows what is typed", () => {
+    expect(label(open("> [!warning] Warning\n> x"))!.textContent).toBe("");
+    expect(label(open("> [!recipe]- Soup\n> x"))!.textContent).toBe("Recipe");
+    const e = open("x\n\n> [!tip] Mind\n>\n> body");
+    e.view.dispatch(e.state.tr.insertText("abc", 2));
+    select(e, "body");
+    e.view.dispatch(e.state.tr.insertText("more", e.state.selection.from));
+    expect(label(e)!.textContent).toBe("Tip");
+    e.view.dispatch(e.state.tr.delete(e.state.doc.child(0).nodeSize + 2, e.state.doc.child(0).nodeSize + 8));
+    expect(label(e)).toBeNull();
+  });
+});
+
+describe("highlights while typing", () => {
+  it("are always what a fresh look at the text would show", () => {
+    const e = open("one ==two== three\n\nfour ==five six== end\n\n`==no==`");
+    const marks = (x: Editor) => [...x.view.dom.querySelectorAll("mark.hl")].map((m) => m.textContent).join("|");
+    let seed = 7;
+    const rnd = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+    for (let i = 0; i < 300; i++) {
+      const at = 1 + rnd(e.state.doc.content.size - 1);
+      const $at = e.state.doc.resolve(at);
+      if (!$at.parent.isTextblock) continue;
+      const tr = e.state.tr;
+      if (rnd(3) && at < $at.end()) tr.delete(at, at + 1);
+      else tr.insertText(["=", "==", "a", " ", "b"][rnd(5)]!, at);
+      e.view.dispatch(tr);
+      const fresh = new Editor({ extensions: [...noteExtensions(), ...noteTools()], content: e.getJSON() });
+      expect(marks(e)).toBe(marks(fresh));
+      fresh.destroy();
+    }
   });
 });

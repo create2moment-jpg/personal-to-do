@@ -13,6 +13,7 @@ import { foldingStorage } from "./folding";
 import { rememberFolds } from "./foldMemory";
 import { boxOf, domAt, type DropPlace, dropAt, firstLine, scrollerOf, unitAtY } from "./geometry";
 import { findPlace, onHeadingAsked, reveal, takeHeading } from "./reveal";
+import { offerFold } from "./undoDelete";
 import { SelectionBar } from "./SelectionBar";
 
 export interface NoteBodyProps {
@@ -31,6 +32,7 @@ export function NoteBody({ editor, note, quiet }: NoteBodyProps) {
     const st = editor && foldingStorage(editor);
     if (!st) return;
     st.locked = !!locked;
+    st.lost = (lost) => offerFold(editor, lost);
     if (locked) rememberFolds(id, new Map());
   }, [editor, id, locked]);
   // a link to a heading of this note was followed
