@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import asdict
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
@@ -33,7 +33,7 @@ class RunOut(BaseModel):
     summary: str
     actions: list[ActionOut]
     notes: list[str]
-    status: str
+    status: Literal["proposed", "applied", "dismissed"]
     applied_at: datetime | None
 
 

@@ -1,4 +1,4 @@
-.PHONY: setup dev api web check test lint typecheck build backup doctor demo e2e
+.PHONY: setup dev api web types check test lint typecheck build backup doctor demo e2e
 
 PY ?= .venv/bin/python
 BIN := .venv/bin
@@ -18,6 +18,9 @@ web:              ## run the Vite dev server (proxies /api to :8765)
 
 build:            ## build the web UI so `ppos serve` serves it
 	cd apps/web && npm run build
+
+types:            ## write the web app's types from the API schema
+	$(PY) scripts/web_types.py
 
 lint:
 	$(BIN)/ruff check . && $(BIN)/ruff format --check .

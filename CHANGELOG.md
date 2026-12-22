@@ -33,6 +33,14 @@ migrations (`ppos migrate up`); a backup is taken first.
   also fails when a new cache or lock is put in a module.
 - Fixed: after restoring a very old backup, the #tags and links of its notes were only filled in at the next start.
 
+### Changed: the web app's types come from the API (B-083)
+
+- `python scripts/web_types.py` (or `make types`) writes `apps/web/src/lib/api.gen.ts` from the API's schema. A test fails
+  when it is out of date. `lib/types.ts` keeps its names and takes 70 of its types from there, so a renamed or removed field
+  is now a compile error in the web app.
+- The API's schema names the possible values of a status, kind or source (28 more fields) instead of "text". The answers
+  themselves are the same.
+
 ### Added: boards keep what you delete, and text always fits (B-051, B-052)
 
 - **Text on stickies and shapes is never cut off silently.** It shrinks from the chosen size (S/M/L) down to a readable

@@ -12,6 +12,7 @@ from ppos.application.tasks import TaskService
 from ppos.application.undo import UndoBin
 from ppos.domain.goals import (
     Goal,
+    GoalPace,
     Progress,
     check_parent,
     combine,
@@ -34,7 +35,7 @@ EDITABLE = {
 class GoalNode:
     goal: Goal
     progress: Progress
-    pace: str
+    pace: GoalPace
     expectation_ids: list[str] = field(default_factory=list)
     project_ids: list[str] = field(default_factory=list)
     skill_ids: list[str] = field(default_factory=list)
