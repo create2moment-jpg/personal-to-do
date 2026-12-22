@@ -33,14 +33,29 @@ export function takeBack(tr: Transaction, before: PMNode, after: PMNode, since: 
   return tr.replace(from, to, before.slice(start, a));
 }
 
+/** Is deleted text in the note again (Ctrl+Z, a paste)? `after` is the note right after the deletion: the same text may be elsewhere too. */
+export function isBack(now: PMNode, after: PMNode, nodes: readonly PMNode[]): boolean {
+  const count = (doc: PMNode, n: PMNode) => {
+    let found = 0;
+    doc.descendants((c) => (c.eq(n) && found++, !c.isTextblock));
+    return found;
+  };
+  const real = nodes.filter((n) => n.content.size || n.isAtom);
+  return real.length > 0 && real.every((n) => count(now, n) > count(after, n));
+}
+
 /**
  * A message with Undo about what was just done. Undo right away is the ordinary Undo; after more typing only `back` is done,
  * so nothing typed since is lost.
  */
-function offer(editor: Editor, text: string, back: (tr: Transaction, since: Mapping) => Transaction | null) {
+function offer(editor: Editor, text: string, back: (tr: Transaction, since: Mapping) => Transaction | null, done: (now: PMNode, after: PMNode) => boolean) {
   const after = editor.state.doc;
   const since = new Mapping();
-  const follow = ({ transaction }: { transaction: Transaction }) => transaction.docChanged && since.appendMapping(transaction.mapping);
+  const follow = ({ transaction }: { transaction: Transaction }) => {
+    if (!transaction.docChanged) return;
+    since.appendMapping(transaction.mapping);
+    if (transaction.getMeta("history$") && done(editor.state.doc, after)) gone(); // Ctrl+Z did it already
+  };
   const stop = () => {
     editor.off("transaction", follow);
     editor.off("destroy", gone);
@@ -49,6 +64,7 @@ function offer(editor: Editor, text: string, back: (tr: Transaction, since: Mapp
   const undo = () => {
     stop();
     if (editor.isDestroyed || !editor.isEditable) return void toast.error("The note is not open for editing any more", { description: "The earlier text is in the note’s History." });
+    if (done(editor.state.doc, after)) return;
     if (editor.state.doc.eq(after)) editor.commands.undo();
     else {
       const tr = back(editor.state.tr, since);
@@ -64,12 +80,12 @@ function offer(editor: Editor, text: string, back: (tr: Transaction, since: Mapp
 
 export const offerTakeBack = (editor: Editor, before: PMNode, text: string) => {
   const after = editor.state.doc;
-  offer(editor, text, (tr, since) => takeBack(tr, before, after, since));
+  offer(editor, text, (tr, since) => takeBack(tr, before, after, since), (now) => now.eq(before));
 };
 
 /** Text that could not be seen was deleted (called while the editor is still drawing: the message waits for that). */
 export const offerFold = (editor: Editor, lost: LostFold) => {
-  queueMicrotask(() => !editor.isDestroyed && offer(editor, `${lost.count} hidden ${lost.count === 1 ? "block" : "blocks"} deleted`, (tr, since) => putFoldBack(tr, lost, since)));
+  queueMicrotask(() => !editor.isDestroyed && offer(editor, `${lost.count} hidden ${lost.count === 1 ? "block" : "blocks"} deleted`, (tr, since) => putFoldBack(tr, lost, since), (now, after) => isBack(now, after, lost.parts.flatMap((p) => [...p.content.content]))));
 };
 
 /**
@@ -88,7 +104,7 @@ export function offerUndo(editor: Editor, before: PMNode, unit: Unit, name: stri
     stop();
     if (transaction.before !== before && !transaction.before.eq(before)) return;
     const pos = transaction.mapping.map(unit.from, -1);
-    offer(editor, `${name} deleted`, (tr, since) => putBack(tr, content, since.map(pos, -1), list));
+    offer(editor, `${name} deleted`, (tr, since) => putBack(tr, content, since.map(pos, -1), list), (now, after) => isBack(now, after, content.content));
   };
   const late = setTimeout(stop, 15_000);
   editor.on("transaction", follow);
