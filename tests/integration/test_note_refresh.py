@@ -186,3 +186,18 @@ def test_typing_never_goes_into_a_version_the_app_wrote(container: Container) ->
 def test_front_matter_up_to_the_very_end_of_a_note_stays() -> None:
     body = "---\ntags: a\n---"
     assert add_news(body, MORE, []).startswith(body + "\n")
+
+
+def test_a_line_typed_while_the_note_was_locked_stays(container: Container) -> None:
+    c = container
+    c.people.add("Ana Lee")
+    pid = c.people.all()[0].person.id
+    note = c.people.prep_note(pid)
+    c.locks.setup("correct horse battery")
+    c.notes.lock(note.id)
+    c.notes.update(note.id, {"body": note.body + "\nmine\n"})
+    c.notes.remove_lock(note.id)
+    assert {note.body, note.body + "\nmine\n"} <= {v.body for v in c.notes.versions(note.id)}
+    c.people.update(pid, "", "- Roadmap")
+    after = c.people.prep_note(pid)
+    assert after.id == note.id and "\nmine\n" in after.body and "- Roadmap" in after.body

@@ -347,12 +347,14 @@ class NoteService:
                     uow.commit()
                 return note
             starts_new = force_snapshot or note.needs_snapshot(now, self._interval)
-            if content_changed and not starts_new and not note.locked:
+            if content_changed and not starts_new:
                 # the text a note was created with, or that the app wrote, is a version of its own:
                 # an edit within the editing window must not overwrite it
                 held = uow.notes.get_version(note.id, note.version)
                 starts_new = (
-                    held is not None and held.reason in _KEPT_AS_WRITTEN and bool(held.body.strip())
+                    held is not None
+                    and held.reason in _KEPT_AS_WRITTEN
+                    and bool(self._version_body(note, held).body.strip())
                 )
             if content_changed and starts_new:
                 note.version += 1
