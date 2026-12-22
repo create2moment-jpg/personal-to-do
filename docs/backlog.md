@@ -63,6 +63,7 @@ with a reason).
 | R-049 | "Modern design pattern is more important than individual features" | 2026-12-22 | planned — architecture work moved ahead of canvas features (wave 2) | [plan](plans/2027-foundations.md) |
 | R-050 | "A layout editor in settings: change the layout, enable / disable tabs, adjust width and length of widgets in an edit layout mode; the default saved as a config, 2-3 standard layouts, and easily create new ones" | 2026-12-22 | planned — B-086, B-087, B-088 | Settings → Layouts |
 | R-051 | "In case of doubt, do what you think makes sense; after phase 6/7 let me know your design choices and why you chose A over B" | 2026-12-22 | in progress — choices are logged as they are made; summary for the owner after phases 6 and 7 | [decisions](decisions.md) |
+| R-052 | "Think of what goes to GitHub and how the personal data is separated from the codebase, so that multi-user support can be explored" | 2026-12-22 | answered — design proposed: one workspace folder per person; preparation in wave 2 | [ADR-0007](adr/0007-one-workspace-per-person.md) |
 | B-013 | Periodic reviews: monthly, bi-monthly, quarterly, annual — from own data, optional grounded AI draft | 2026-11-27 | done (numbers snapshot, your four sections, AI bullets must cite records and only use their numbers, finalize/reopen, copy as Markdown) | Reviews (`g v`) |
 | B-014 | Insights: week-by-week trends from own records | 2026-11-27 | done (tasks per week, meetings vs focus, planned work done, estimate accuracy, work by project, meeting time by topic, table view) | Insights (`g i`) |
 | B-015 | Assistant: ask questions answered from own records with citations; plan my day as an approvable proposal | 2026-11-27 | done (answers cite numbered sources, invalid/no citations flagged; plan ids not in your list dropped; nothing changes until you approve) | Assistant (`g j`) |
@@ -151,6 +152,10 @@ with a reason).
 | B-086 | Layouts: a named layout is one versioned config (sidebar tabs and order, panels, widgets with place and size). Stored with the data, so it is in backups; export / import as a file. Replaces the separate sidebar, gadget and panel preferences, which are carried over as "My layout" | 2026-12-22 | planned | Settings → Layouts |
 | B-087 | Edit layout mode on the page itself: drag widgets, resize width and height on a grid, add / hide widgets and tabs, Undo, Save / Save as new / Cancel; works by keyboard. Starts with Today and the right panel; Week keeps its own lane sizes, saved in the layout | 2026-12-22 | planned | Settings → Layouts |
 | B-088 | Three standard layouts (Balanced, Focus, Wide for large monitors) that cannot be broken: editing one makes a copy. Quick switch from Ctrl+K; optional layout per screen size | 2026-12-22 | planned | Settings → Layouts |
+| B-089 | One place decides the current workspace; no workspace kept in globals; a test proves that two workspaces in one process never mix | 2026-12-22 | planned | [ADR-0007](adr/0007-one-workspace-per-person.md) |
+| B-090 | Profiles on one computer (for example Private and Work), each with its own data folder, lock and backup | 2026-12-22 | idea | [ADR-0007](adr/0007-one-workspace-per-person.md) |
+| B-091 | Separate the owner's own wording and working habits from the product docs before anyone else gets access to the repository | 2026-12-22 | idea | [ADR-0007](adr/0007-one-workspace-per-person.md) |
+| B-092 | Server for several people: sign-in, HTTPS, roles, shared workspaces | 2026-12-22 | idea | [ADR-0007](adr/0007-one-workspace-per-person.md) |
 
 ## Next up (proposed order, updated 2026-12-22)
 
@@ -159,13 +164,13 @@ Reasons, measurements and design: [plan](plans/2027-foundations.md).
 | Wave | Goal | Items |
 |---|---|---|
 | 1 (in progress) | Never lose anything | B-071, B-072, B-080, B-085, B-051, B-052 |
-| 2 | Clean, modern architecture, so everything after it is easier | B-070, B-083, B-081, B-082 |
+| 2 | Clean, modern architecture, so everything after it is easier | B-070, B-083, B-081, B-082, B-089 |
 | 3 | Vault, first version (approved), and safer backups | B-076, B-077, B-079, B-084 |
 | 4 | Notes stay organised for years | B-073, B-074, B-066, B-075 |
 | Own track (in progress) | My layout: edit mode, standard and own layouts | B-086, B-087, B-088 |
 | 5 | Canvas and editor feel as quick as the best apps | B-053, B-054, B-055, B-056, B-057, B-058, B-065, B-067 |
 | 6 | Ideas become work | B-059, B-061, B-060 |
-| Later | Nice to have, or only if missed | B-062, B-063, B-064, B-068, B-069, B-078 |
+| Later | Nice to have, or only if missed | B-062, B-063, B-064, B-068, B-069, B-078, B-090, B-091, B-092 |
 
 Not planned: real-time collaboration (D-003), a plugin marketplace, a web clipper.
 
