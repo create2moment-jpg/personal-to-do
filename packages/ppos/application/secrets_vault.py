@@ -442,6 +442,11 @@ class SecretsVaultService:
         self.check_window(window)
         return self._store.versions()
 
+    def file_path(self, window: Window) -> str:
+        """For the recovery sheet."""
+        self.check_window(window)
+        return self._store.path
+
     # ---------------------------------------------------------------- reading
     def _open_doc(self, window: Window) -> v.VaultDoc:
         with self._state:
@@ -457,7 +462,7 @@ class SecretsVaultService:
         return v.describe(v.find(self._open_doc(window), entry_id))
 
     def reveal(self, window: Window, entry_id: str, what: str, revision: int | None = None) -> str:
-        """One value: ``secret``, ``notes`` or ``field:<id>``."""
+        """One value, also an old one: ``secret``, ``notes``, ``field:<id>``, ``title`` ..."""
         return v.reveal(v.find(self._open_doc(window), entry_id), what, revision)
 
     # ---------------------------------------------------------------- changing

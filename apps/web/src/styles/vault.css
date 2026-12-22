@@ -137,3 +137,60 @@
   .vt-gate-card { padding: 1.4286rem 1.1429rem; }
   .vt-clip { bottom: 5rem; width: calc(100vw - 1.7143rem); }
 }
+
+/* generator, history, deleted entries, settings */
+.vt-generator .segmented { justify-self: start; }
+.vt-made { display: block; font-size: 1.1429rem; font-weight: 500; color: var(--text); overflow-wrap: anywhere; min-height: 1.6rem; line-height: 1.5; }
+.vt-range { display: grid; grid-template-columns: 8.5rem minmax(0, 1fr); gap: 0.8571rem; align-items: center; font-weight: 400; }
+.vt-range input { accent-color: var(--accent); min-width: 0; }
+.vt-range .select { justify-self: start; }
+.vt-range b { color: var(--text); font-variant-numeric: tabular-nums; }
+.vt-checks { display: flex; flex-wrap: wrap; gap: 0.5714rem 1.1429rem; }
+.vt-checks input, .vt-mini input { accent-color: var(--accent); }
+.vt-history { border-top: 1px solid var(--border); padding-top: 1rem; }
+.vt-history summary { cursor: pointer; font-weight: 550; color: var(--text-2); }
+.vt-history ol { list-style: none; margin: 0.7143rem 0 0; padding: 0; display: grid; gap: 1rem; }
+.vt-history-date { color: var(--text-3); font-size: 0.8571rem; }
+.vt-old { display: grid; grid-template-columns: 8.5rem minmax(0, 1fr) auto; gap: 0.8571rem; align-items: center; padding: 0.2857rem 0; }
+.vt-deleted { list-style: none; margin: 0; padding: 0; }
+.vt-deleted li { display: flex; align-items: center; gap: 0.7143rem; padding: 0.7143rem 0.8571rem 0.7143rem 1.1429rem; }
+.vt-deleted li + li { border-top: 1px solid var(--border); }
+.vt-entry header p { margin: 0.2857rem 0 0; }
+.vt-places { display: grid; gap: 2px; padding: 0.5714rem; border-top: 1px solid var(--border); flex: none; }
+.vt-places .btn { justify-content: flex-start; }
+.vt-places .btn[aria-current] { background: var(--surface); color: var(--text); box-shadow: var(--shadow-sm); }
+.vt-set { display: grid; gap: 0.5714rem; }
+.vt-set h3 { margin: 0; font-size: 1rem; font-weight: 600; }
+.vt-settings { gap: 2rem; }
+.vt-setting { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.8571rem 1.1429rem; flex-wrap: wrap; }
+.vt-setting > :first-child { flex: 1 1 14rem; min-width: 0; }
+.vt-setting .select { width: auto; }
+.vt-setting .vt-help { display: block; margin-top: 0.1429rem; }
+.vt-rows > .vt-setting + .vt-setting, .vt-change { border-top: 1px solid var(--border); }
+.vt-change + .vt-setting { border-top: 1px solid var(--border); }
+.vt-change { padding: 1.1429rem; }
+.vt-note .vt-actions { margin-top: 0.5714rem; }
+.vt-entry-note { padding-bottom: 0; }
+.vt-empty { display: grid; justify-items: center; padding-top: 12vh; }
+.vt-items .vt-warn { display: grid; justify-items: start; }
+
+/* the recovery sheet: a preview in the dialog, and alone on the paper */
+.vt-paper { background: #fff; color: #111; border: 1px solid var(--border-strong); border-radius: var(--radius); padding: 1.7143rem; max-height: 55vh; overflow-y: auto; }
+.vt-paper h1, .vt-print h1 { font-size: 1.4286rem; margin: 0 0 0.5rem; }
+.vt-paper h2, .vt-print h2 { font-size: 1.0714rem; margin: 1.1429rem 0 0.2857rem; }
+.vt-paper p, .vt-print p { margin: 0.2857rem 0; line-height: 1.5; }
+.vt-paper code, .vt-print code { font-family: var(--mono); overflow-wrap: anywhere; }
+.vt-paper .line, .vt-print .line { height: 2.8571rem; border-bottom: 1px solid #555; }
+.vt-print { display: none; }
+@media print {
+  body:has(> .vt-print) > :not(.vt-print) { display: none !important; }
+  body:has(> .vt-print) { background: #fff !important; }
+  .vt-print { display: block; color: #000; font-size: 12pt; padding: 0; }
+}
+@media (max-width: 860px) {
+  .vt-items { padding-bottom: 0.8571rem; }
+  .vt-places { padding-bottom: 5.5rem; }
+  .vt-field .vt-line { flex-wrap: wrap; }
+  .vt-old { grid-template-columns: minmax(0, 1fr) auto; row-gap: 0; }
+  .vt-old .vt-row-actions { grid-column: 2; grid-row: 1 / span 2; }
+}

@@ -1,70 +1,33 @@
-import { execFileSync, spawn, type ChildProcess } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
+import { lockNow, SLOW, startVaultServer, unlock as open, type VaultServer } from "./vaultServer";
 
-// The password vault answers only the app's own page in a paired browser, so this spec runs its OWN server with pairing on
-// (like pairing-bind.spec.ts). All entries are made up. The rules are docs/specs/vault.md, "Binding for the screens".
+// The screens of the password vault. All entries are made up. The rules are docs/specs/vault.md, "Binding for the screens".
 // (vault.spec.ts is about the Markdown export of the notes, which is called a vault too.)
-const PORT = Number(process.env.PPOS_E2E_VAULT_PORT ?? 8794);
-const BASE = `http://127.0.0.1:${PORT}`;
-const ppos = process.env.PPOS_BIN ?? resolve(fileURLToPath(new URL(".", import.meta.url)), "../../../.venv/bin/ppos");
 const TYPED = "kestrel seven made up";
 const NOTES = "# not a heading <b>not bold</b> https://notes.example/x";
 
-test.use({ baseURL: BASE, extraHTTPHeaders: {} });
-test.describe.configure({ mode: "serial", timeout: 240_000 }); // the passphrase is slow on purpose, more so on a busy computer
-const SLOW = { timeout: 120_000 };
+test.describe.configure({ mode: "serial", timeout: 240_000 });
 
-let data = "";
-let server: ChildProcess | undefined;
+let v: VaultServer;
 let ctx: BrowserContext;
 let page: Page;
 let words = "";
 const calls: string[] = [];
 const errors: string[] = [];
 
-const pairingLink = () =>
-  execFileSync(ppos, ["--data-dir", data, "pair", "--host", "127.0.0.1", "--port", String(PORT)], { encoding: "utf8" })
-    .split("\n")
-    .map((l) => l.trim())
-    .find((l) => l.startsWith("http"))!;
-
 test.beforeAll(async ({ browser }) => {
-  data = mkdtempSync(join(tmpdir(), "ppos-vault-page-"));
-  server = spawn(ppos, ["--data-dir", data, "serve", "--port", String(PORT), "--no-open"], { stdio: "ignore", env: { ...process.env, PPOS_REQUIRE_PAIRING: "true" } });
-  for (let i = 0; i < 120; i++) {
-    try {
-      if ((await fetch(`${BASE}/healthz`)).ok) break;
-    } catch {
-      /* not up yet */
-    }
-    await new Promise((r) => setTimeout(r, 500));
-  }
-  ctx = await browser.newContext({ baseURL: BASE, viewport: { width: 1366, height: 900 } });
-  await ctx.grantPermissions(["clipboard-read", "clipboard-write"], { origin: BASE });
-  page = await ctx.newPage();
+  test.setTimeout(180_000);
+  v = await startVaultServer(browser, Number(process.env.PPOS_E2E_VAULT_PORT ?? 8794));
+  ({ ctx, page } = v);
   page.on("pageerror", (e) => errors.push(e.message));
-  page.on("request", (r) => r.url().includes("/api/secrets-vault") && calls.push(`${r.method()} ${r.url().replace(BASE, "")}`));
-  await page.goto(pairingLink());
-  await page.locator(".main").first().waitFor();
+  page.on("request", (r) => r.url().includes("/api/secrets-vault") && calls.push(`${r.method()} ${r.url().replace(v.base, "")}`));
 });
-test.afterAll(async () => {
-  await ctx?.close();
-  server?.kill();
-  if (data) rmSync(data, { recursive: true, force: true });
-});
+test.afterAll(() => v?.stop());
 
 const clipboard = () => page.evaluate(() => navigator.clipboard.readText());
 const shown = () => page.getByTestId("vault-shown");
 const option = (name: string) => page.getByRole("option", { name });
-async function unlock(p = page) {
-  await p.getByLabel("Passphrase", { exact: true }).fill(words);
-  await p.getByRole("button", { name: "Open the vault" }).click();
-  await expect(p.getByRole("button", { name: "Lock now", exact: true })).toBeVisible(SLOW);
-}
+const unlock = (p = page) => open(p, words);
 
 test("create: six random words first, the statements, a box to tick; an own passphrase is a second step, typed twice", async () => {
   await page.goto("/#/vault");
@@ -97,16 +60,16 @@ test("create: six random words first, the statements, a box to tick; an own pass
   words = (await shownWords.textContent())!;
   await go.click();
   await expect(page.getByText("Your vault is empty")).toBeVisible(SLOW);
-  await expect(page.getByRole("button", { name: "Lock now", exact: true })).toBeVisible();
+  await expect(lockNow(page)).toBeVisible();
 });
 
 test("add a login, a key and a note; the values are plain text", async () => {
   await page.keyboard.press("Alt+n");
   await page.getByLabel("Title", { exact: true }).fill("Harbour library");
   await page.getByLabel("User name").fill("sam.reader");
-  await page.getByLabel("Password", { exact: true }).fill(TYPED);
+  await page.getByRole("textbox", { name: "Password", exact: true }).fill(TYPED);
   await page.getByLabel("Web address").fill("https://library.example/login");
-  await page.getByLabel("Notes").fill(NOTES);
+  await page.getByLabel("Notes", { exact: true }).fill(NOTES);
   await page.getByRole("button", { name: "Add a field" }).click();
   await page.getByLabel("Field name").fill("Card PIN");
   await page.getByLabel("Field value").fill("0000-made-up");
@@ -125,7 +88,7 @@ test("add a login, a key and a note; the values are plain text", async () => {
     await page.getByRole("group", { name: "New entry" }).getByRole("button", { name: kind }).click();
     await page.getByLabel("Title", { exact: true }).fill(title);
     if (kind === "Key") await page.getByLabel("Key", { exact: true }).fill("made-up-key-0001");
-    else await page.getByLabel("Notes").fill("made-up note");
+    else await page.getByLabel("Notes", { exact: true }).fill("made-up note");
     await page.getByRole("button", { name: /^Save/ }).click();
     await expect(page.getByRole("heading", { name: title })).toBeVisible(SLOW);
   }
@@ -164,7 +127,7 @@ test("keyboard: typing and / search, arrows and Enter pick, Ctrl+C copies withou
 
 test("one value at a time, plain text only, hidden on leaving; an address opens only on a click", async () => {
   await option("Harbour library").click();
-  await page.getByRole("button", { name: "Show password" }).click();
+  await page.getByRole("button", { name: "Show password", exact: true }).click();
   await expect(shown()).toHaveText(TYPED);
   await page.getByRole("button", { name: "Show card pin" }).click();
   await expect(shown()).toHaveText("0000-made-up"); // and the password is hidden again
@@ -181,6 +144,7 @@ test("one value at a time, plain text only, hidden on leaving; an address opens 
   await popup.close();
 
   await page.goto("/#/today");
+  await expect(page.locator(".vt")).toHaveCount(0);
   await expect(page.getByRole("button", { name: /Vault open/ })).toBeVisible(); // it can be locked from every page
   await page.goto("/#/vault");
   await expect(page.getByRole("heading", { name: "Harbour library" })).toBeVisible();
@@ -201,7 +165,7 @@ test("a login with an address that is not http(s) cannot be opened", async () =>
 
 test("nothing of the vault in browser storage, the address, the title or a cache", async () => {
   await option("Harbour library").click();
-  await page.getByRole("button", { name: "Show password" }).click();
+  await page.getByRole("button", { name: "Show password", exact: true }).click();
   await expect(shown()).toHaveText(TYPED);
   const kept = await page.evaluate(async () => {
     const out = [JSON.stringify({ ...localStorage }), JSON.stringify({ ...sessionStorage }), location.href, document.title, document.cookie];
@@ -221,7 +185,7 @@ test("nothing of the vault in browser storage, the address, the title or a cache
     return out.join("\n");
   });
   for (const word of [TYPED, "Harbour", "sam.reader", "library.example", "made-up", words, "secrets-vault"]) expect(kept).not.toContain(word);
-  expect(page.url()).toBe(`${BASE}/#/vault`);
+  expect(page.url()).toBe(`${v.base}/#/vault`);
 });
 
 test("in the background only /status is asked, and the time runs down", async () => {
@@ -277,9 +241,9 @@ test("a long save blocks nothing, a failed one keeps what was typed, and after a
   await page.keyboard.press("Control+s");
   await expect(page.locator(".vt-bar").getByText("Saving…")).toBeVisible();
   await option("Harbour library").click();
-  await page.getByRole("button", { name: "Show password" }).click();
+  await page.getByRole("button", { name: "Show password", exact: true }).click();
   await expect(shown()).toHaveText(TYPED);
-  await expect(page.getByRole("button", { name: "Lock now", exact: true })).toBeEnabled();
+  await expect(lockNow(page)).toBeEnabled();
   release();
   await expect(page.locator(".vt-bar").getByText("Saving…")).toHaveCount(0, SLOW);
   await page.unroute("**/entries/update");
@@ -322,7 +286,7 @@ test("a lock in one window blanks every window; what was typed comes back after 
   await page.bringToFront();
   await page.getByRole("button", { name: "Edit" }).click();
   await page.getByLabel("User name").fill("half finished");
-  await other.getByRole("button", { name: "Lock now", exact: true }).click();
+  await lockNow(other).click();
   await expect(page.getByRole("heading", { name: "The vault is locked" })).toBeVisible({ timeout: 3_000 });
   for (const p of [page, other]) {
     await expect(p.locator("body")).not.toContainText("Harbour library");
@@ -358,9 +322,9 @@ test("wrong tries: a countdown with the button off; a costly file is explained a
   await field.fill(words);
   const [asked] = await Promise.all([page.waitForRequest("**/unlock"), page.getByRole("button", { name: "Open it anyway" }).click()]);
   expect(asked.postDataJSON()).toMatchObject({ open_anyway: true });
-  await expect(page.getByRole("button", { name: "Lock now", exact: true })).toBeVisible(SLOW);
+  await expect(lockNow(page)).toBeVisible(SLOW);
 
-  await page.getByRole("button", { name: "Lock now", exact: true }).click();
+  await lockNow(page).click();
   await page.getByText("I do not know the passphrase").click();
   await expect(page.getByText("ppos vault set-aside")).toBeVisible();
 });
@@ -375,9 +339,9 @@ test("less protection than usual is said in a line", async () => {
 });
 
 test("no current file, but versions: says that nothing is lost, and never offers a new vault", async () => {
-  await page.getByRole("button", { name: "Lock now", exact: true }).click();
+  await lockNow(page).click();
   await expect(page.getByRole("heading", { name: "The vault is locked" })).toBeVisible();
-  execFileSync(ppos, ["--data-dir", data, "vault", "set-aside", "--yes"], { encoding: "utf8" });
+  v.ppos("vault", "set-aside", "--yes");
   await page.reload();
   await expect(page.getByRole("heading", { name: "Nothing is lost" })).toBeVisible();
   await expect(page.getByText("Make your vault")).toHaveCount(0);
@@ -388,12 +352,169 @@ test("no current file, but versions: says that nothing is lost, and never offers
   await expect(option("Harbour library")).toBeVisible(SLOW);
 });
 
+test("generator: passwords and words, with bits only for what it made; the choice goes into the form", async () => {
+  await option("Harbour library").click();
+  await page.getByRole("button", { name: "Edit" }).click();
+  await page.getByRole("button", { name: "Change password" }).click();
+  await page.getByRole("textbox", { name: "Password", exact: true }).fill("typed by hand");
+  await expect(page.locator(".vt-pane")).not.toContainText(/\bbits\b/); // nobody can measure what somebody typed
+  await page.getByRole("button", { name: "Generate" }).click();
+  const made = page.getByLabel("Generated", { exact: true });
+  await expect.poll(async () => (await made.textContent())!.length).toBe(20);
+  await expect(page.getByText(/Drawn at random: \d+ bits/)).toBeVisible();
+  await page.getByRole("slider").fill("32");
+  await expect.poll(async () => (await made.textContent())!.length).toBe(32);
+  await page.getByLabel("!#%").uncheck();
+  await expect(made).toHaveText(/^[A-Za-z0-9]{32}$/);
+  await page.getByRole("button", { name: "Words", exact: true }).click();
+  await expect.poll(async () => (await made.textContent())!.split("-").length).toBe(5);
+  const value = (await made.textContent())!;
+  await page.getByRole("button", { name: "Another" }).click();
+  await expect(made).not.toHaveText(value);
+  const used = (await made.textContent())!;
+  await page.getByRole("button", { name: "Use this" }).click();
+  await expect(page.getByRole("textbox", { name: "Password", exact: true })).toHaveValue(used);
+  await page.keyboard.press("Control+s");
+  await expect(page.getByRole("heading", { name: "Harbour library" })).toBeVisible(SLOW);
+});
+
+test("history: what was replaced and when; an old value is shown on demand and can be used again", async () => {
+  await page.getByText(/^History/).click();
+  await page.getByRole("button", { name: "Show old password" }).first().click();
+  await expect(shown()).toHaveText(TYPED);
+  await expect(shown()).toHaveCount(1);
+  await page.getByRole("button", { name: "Show password", exact: true }).click();
+  await expect(shown()).not.toHaveText(TYPED); // one at a time
+  await page.getByRole("button", { name: "Copy old password" }).first().click();
+  await expect.poll(clipboard).toBe(TYPED);
+  await page.getByRole("button", { name: "Use old password again" }).first().click();
+  await expect(page.getByRole("textbox", { name: "Password", exact: true })).toHaveValue(TYPED);
+  await page.keyboard.press("Control+s");
+  await expect(page.getByRole("heading", { name: "Harbour library" })).toBeVisible(SLOW);
+  await page.getByRole("button", { name: "Show password", exact: true }).click();
+  await expect(shown()).toHaveText(TYPED);
+});
+
+test("Recently deleted: undo, restore, and delete for good only after a question", async () => {
+  await option("Alarm at the cabin").click();
+  await page.getByRole("button", { name: "Delete entry" }).click();
+  await page.getByRole("button", { name: "Undo" }).click(SLOW);
+  await expect(option("Alarm at the cabin")).toBeVisible(SLOW);
+  await option("Alarm at the cabin").click();
+  await page.getByRole("button", { name: "Delete entry" }).click();
+  await expect(option("Alarm at the cabin")).toHaveCount(0, SLOW);
+  await page.getByRole("button", { name: "Recently deleted" }).click();
+  const list = page.getByRole("region", { name: "Recently deleted" });
+  await expect(list).toContainText("Alarm at the cabin");
+  await expect(list).toContainText("Nothing is removed by itself");
+  const row = list.getByRole("listitem").filter({ hasText: "Alarm at the cabin" });
+  await row.getByRole("button", { name: "Delete for good" }).click();
+  const ask = page.getByRole("dialog", { name: "Delete this entry for good?" });
+  await expect(ask).toContainText("backups still contain it");
+  await ask.getByRole("button", { name: "Cancel" }).click();
+  await expect(row).toBeVisible();
+  await row.getByRole("button", { name: "Delete for good" }).click();
+  await ask.getByRole("button", { name: "Delete for good" }).click();
+  await expect(row).toHaveCount(0, SLOW);
+});
+
+test("settings: idle time, versions, the recovery sheet without the passphrase, and checking it", async () => {
+  await page.getByRole("button", { name: "Vault settings" }).click();
+  await page.getByLabel(/Lock by itself after/).selectOption("30");
+  await expect(page.locator(".vt-bar-left b")).toHaveText(/^(30:00|29:\d\d)$/, SLOW);
+  await expect(page.getByText("Now", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Sync with Git" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Print…" }).click();
+  const sheet = page.getByTestId("recovery-sheet");
+  await expect(sheet).toContainText("vault.age");
+  await expect(sheet).toContainText("age -d vault.age");
+  await page.emulateMedia({ media: "print" });
+  const paper = page.locator(".vt-print");
+  await expect(paper).toBeVisible();
+  await expect(page.locator("#root")).toBeHidden();
+  await expect(page.getByRole("dialog")).toBeHidden();
+  for (const word of [...new Set(words.split("-"))].filter((w) => w.length > 5)) expect(await paper.textContent()).not.toContain(word);
+  await page.emulateMedia({ media: "screen" });
+  await page.keyboard.press("Escape");
+
+  await page.getByRole("button", { name: "Check my sheet" }).click();
+  const check = page.getByRole("dialog", { name: "Check my sheet" });
+  await check.getByLabel(/exactly as it is on the paper/).fill("not what is on the paper");
+  await check.getByRole("button", { name: "Check", exact: true }).click();
+  await expect(check.getByRole("alert")).toBeVisible(SLOW);
+  await check.getByLabel(/exactly as it is on the paper/).fill(words);
+  await check.getByRole("button", { name: "Check", exact: true }).click();
+  await expect(check.getByText("Your sheet is right.")).toBeVisible(SLOW);
+  await page.keyboard.press("Escape");
+  await expect(option("Harbour library")).toBeVisible(); // still open
+});
+
+test("a new passphrase: a wrong one of now changes nothing; afterwards the screen says which one is valid", async () => {
+  await page.getByRole("button", { name: "Change…" }).click();
+  await page.getByLabel("The passphrase of now").fill("not the passphrase of now");
+  const next = page.getByRole("group", { name: "The new passphrase: six random words" });
+  await expect.poll(async () => (await next.textContent())!.split("-").length).toBe(6);
+  await page.getByRole("button", { name: "Change the passphrase" }).click();
+  await expect(page.getByRole("alert")).toContainText("The old passphrase is still the valid one.", SLOW);
+  await page.getByLabel("The passphrase of now").fill(words);
+  const old = words;
+  words = (await next.textContent())!;
+  await page.getByRole("button", { name: "Change the passphrase" }).click();
+  await expect(page.getByText("The new passphrase is valid now.")).toBeVisible(SLOW);
+  await expect(page.getByText(/Older versions and backups still open with\s+the old passphrase/)).toBeVisible();
+  await page.getByRole("button", { name: "Understood" }).click();
+
+  // going back to a version needs the passphrase it was saved with
+  await page.getByRole("button", { name: "Go back to this" }).first().click();
+  const dialog = page.getByRole("dialog", { name: "Go back to a version" });
+  await dialog.getByLabel("The passphrase this version was saved with").fill(old);
+  await dialog.getByRole("button", { name: "Open the vault" }).click();
+  await expect(dialog).toHaveCount(0, SLOW);
+  await expect(option("Harbour library")).toBeVisible();
+  words = old;
+});
+
+test("the command menu locks the vault and starts an entry, and never finds one", async () => {
+  await page.keyboard.press("Control+k");
+  const menu = page.getByRole("dialog", { name: "Command menu" });
+  await menu.getByRole("combobox").fill("Harbour");
+  await page.waitForTimeout(600);
+  await expect(menu).not.toContainText("Harbour library");
+  await menu.getByRole("combobox").fill("lock the vault");
+  await menu.getByRole("option", { name: "Lock the vault" }).click();
+  await expect(page.getByRole("heading", { name: "The vault is locked" })).toBeVisible();
+  await page.goto("/#/today");
+  await page.keyboard.press("Control+k");
+  await menu.getByRole("combobox").fill("new vault entry");
+  await menu.getByRole("option", { name: "New vault entry" }).click();
+  await unlock();
+  await expect(page.getByRole("form", { name: "New login" })).toBeVisible();
+  await page.getByRole("button", { name: "Discard" }).click();
+});
+
+test("the time is up: every value goes from the screen by itself", async () => {
+  await option("Harbour library").click();
+  await page.getByRole("button", { name: "Show password", exact: true }).click();
+  await expect(shown()).toHaveText(TYPED);
+  await expect(page.getByRole("button", { name: "Edit" })).toBeEnabled(); // everything asked for has arrived: that was use
+  await page.route("**/secrets-vault/status", async (r) => {
+    const res = await r.fetch();
+    await r.fulfill({ response: res, json: { ...(await res.json()), seconds_left: 2 } });
+  });
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(page.getByRole("heading", { name: "The vault is locked" })).toBeVisible({ timeout: 6_000 });
+  await expect(page.locator("body")).not.toContainText(TYPED);
+  await page.unroute("**/secrets-vault/status");
+  await unlock();
+});
+
 test("fits 390 px: the list and the entry are two steps, and nothing scrolls sideways", async () => {
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.locator(".vt-pane")).toBeHidden();
   await option("Harbour library").click();
   await expect(page.locator(".vt-list")).toBeHidden();
-  await expect(page.getByRole("button", { name: "Lock now", exact: true })).toBeVisible();
+  await expect(lockNow(page)).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await page.getByRole("button", { name: "All entries" }).click();
   await expect(option("Harbour library")).toBeVisible();

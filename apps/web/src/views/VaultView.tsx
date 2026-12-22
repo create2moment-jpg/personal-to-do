@@ -1,7 +1,9 @@
-import { ArrowLeft, Lock, Plus, Search, ShieldOff } from "lucide-react";
+import { ArrowLeft, Lock, Settings2, Trash2, Plus, Search, ShieldOff } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { copySecret, copyUser, failed, KINDS, VaultEntry } from "../components/vault/VaultEntry";
-import { CreateVault, UnlockVault, VersionsOnly } from "../components/vault/VaultGate";
+import { VaultDeleted } from "../components/vault/VaultDeleted";
+import { VaultSettings } from "../components/vault/VaultSettings";
+import { CreateVault, PassphraseNow, UnlockVault, VersionsOnly } from "../components/vault/VaultGate";
 import { minutesLeft, useSecond } from "../components/vault/VaultClip";
 import { PlainInput } from "../components/vault/fields";
 import { EmptyState, Kbd } from "../components/primitives";
@@ -34,7 +36,21 @@ export function VaultView() {
       </div>
     );
   }
-  if (!s.status) return problem ? <EmptyState icon={ShieldOff} title="The vault does not answer">{problem}</EmptyState> : null;
+  if (!s.status) {
+    return (
+      <div className="vt-gate">
+        {problem ? (
+          <EmptyState icon={ShieldOff} title="The vault does not answer">
+            {problem}
+          </EmptyState>
+        ) : (
+          <p className="faint" role="status">
+            Looking for the vault…
+          </p>
+        )}
+      </div>
+    );
+  }
   if (s.open) return <OpenVault />;
   if (s.status.state === "none") return <CreateVault />;
   if (s.status.state === "versions_only") return <VersionsOnly versions={s.status.versions} />;
@@ -44,7 +60,8 @@ export function VaultView() {
 const isField = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
 
 function OpenVault() {
-  const { entries, selected, drafts, status, deadline } = useVault();
+  const { entries, selected, drafts, status, deadline, problem, changed, wanted } = useVault();
+  const [place, setPlace] = useState<"entries" | "deleted" | "settings">("entries");
   const [query, setQuery] = useState("");
   const [pane, setPane] = useState<"list" | "entry">("list"); // narrow screens show one of the two
   const search = useRef<HTMLInputElement>(null);
@@ -71,17 +88,32 @@ function OpenVault() {
 
   const find = (q: string) => {
     setQuery(q);
+    setPlace("entries");
     const hits = searchEntries(vault.get().entries ?? [], q);
     if (q.trim() && !hits.some((e) => e.id === selected)) vault.select(hits[0]?.id ?? null);
   };
   const add = (kind: EntryKind) => {
     vault.startNew(kind);
+    setPlace("entries");
     setPane("entry");
   };
   const pick = (id: string) => {
     vault.select(id);
+    setPlace("entries");
     setPane("entry");
   };
+  const go = (to: "deleted" | "settings") => {
+    vault.select(null);
+    setPlace(to);
+    setPane("entry");
+  };
+  useEffect(() => {
+    if (wanted !== "new") return;
+    vault.want(null);
+    vault.startNew("login");
+    setPlace("entries");
+    setPane("entry");
+  }, [wanted]);
 
   const keys = useRef<(e: KeyboardEvent) => void>(() => undefined);
   keys.current = (e) => {
@@ -94,12 +126,16 @@ function OpenVault() {
     const typing = isField(e.target) && !inSearch;
     const inPage = e.target === document.body || (e.target instanceof Element && e.target.closest("#main") !== null);
     if (!inPage) return;
+    const loose = inSearch || e.target === document.body || (e.target instanceof Element && (e.target.id === "main" || e.target.closest(".vt-items") !== null));
     if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === "KeyL") {
       own();
       void vault.lock().catch(failed);
     } else if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === "KeyN") {
       own();
       add("login");
+    } else if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "s" && selected && drafts[selected]) {
+      own(); // wherever the focus is: the form is on the screen
+      if (drafts[selected]!.state !== "conflict") void vault.save(selected).catch(failed);
     } else if (typing) {
       return;
     } else if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey) {
@@ -114,11 +150,14 @@ function OpenVault() {
       }
     } else if (e.ctrlKey || e.metaKey || e.altKey) {
       return;
+    } else if (!loose && (place !== "entries" || e.key.startsWith("Arrow"))) {
+      return;
     } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       if (ids.length === 0) return;
       own();
       const at = selected ? ids.indexOf(selected) : -1;
       const next = at < 0 ? (e.key === "ArrowDown" ? 0 : ids.length - 1) : Math.min(ids.length - 1, Math.max(0, at + (e.key === "ArrowDown" ? 1 : -1)));
+      setPlace("entries");
       vault.select(ids[next]!);
       document.getElementById(`vault-${ids[next]}`)?.scrollIntoView({ block: "nearest" });
     } else if (e.key === "Enter" && selected && (inSearch || e.target === document.body || (e.target as Element).id === "main")) {
@@ -200,15 +239,41 @@ function OpenVault() {
             {found.map((e) => (
               <Item key={e.id} id={e.id} kind={e.kind} title={e.title} sub={subline(e)} unsaved={!!drafts[e.id] && isDirty(drafts[e.id]!)} active={selected === e.id} onPick={pick} />
             ))}
+            {!entries &&
+              (problem ? (
+                <div className="vt-warn" role="alert">
+                  <span>The entries could not be loaded. {problem}</span>
+                  <button type="button" className="btn sm" onClick={() => void vault.loadEntries().catch(() => undefined)}>
+                    Try again
+                  </button>
+                </div>
+              ) : (
+                <p className="vt-nothing" role="status">
+                  Loading…
+                </p>
+              ))}
             {entries && query && found.length === 0 && <p className="vt-nothing">Nothing found in titles and addresses.</p>}
             {entries && !query && ids.length === 0 && <p className="vt-nothing">No entries yet.</p>}
           </div>
+          <nav className="vt-places" aria-label="Vault">
+            <button type="button" className="btn ghost" aria-current={place === "deleted" ? "page" : undefined} onClick={() => go("deleted")}>
+              <Trash2 /> Recently deleted
+            </button>
+            <button type="button" className="btn ghost" aria-current={place === "settings" ? "page" : undefined} onClick={() => go("settings")}>
+              <Settings2 /> Vault settings
+            </button>
+          </nav>
         </aside>
         <section className="vt-pane" aria-label="Entry">
           <button type="button" className="btn sm ghost vt-back" onClick={() => setPane("list")}>
             <ArrowLeft /> All entries
           </button>
-          <VaultEntry />
+          {changed && place !== "settings" && (
+            <div className="vt-entry vt-entry-note">
+              <PassphraseNow />
+            </div>
+          )}
+          {place === "deleted" ? <VaultDeleted /> : place === "settings" ? <VaultSettings /> : <VaultEntry />}
         </section>
       </div>
     </div>

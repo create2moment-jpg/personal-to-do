@@ -106,7 +106,7 @@ export function Sidebar({ view, mode, hoverMode, pinned, onTogglePin, counts: sh
 
       <div className="sidebar-foot">
         <LockIndicator />
-        <VaultIndicator />
+        {view !== "vault" && <VaultIndicator />}
         {health.data?.demo && (
           <div className="demo-badge" title="Synthetic data created with `ppos demo`">
             <FlaskConical /> <span>Demo data — nothing here is real</span>

@@ -1,11 +1,14 @@
-import { Copy, ExternalLink, Eye, EyeOff, Globe, KeyRound, type LucideIcon, NotebookText, Pencil, Plus, Trash2, X } from "lucide-react";
-import { type FormEvent, type KeyboardEvent, type ReactNode, useEffect, useRef } from "react";
+import { Copy, ExternalLink, Eye, EyeOff, Globe, KeyRound, type LucideIcon, NotebookText, Pencil, Plus, Printer, Trash2, WandSparkles, X } from "lucide-react";
+import { type FormEvent, type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { errorText } from "../../lib/errors";
 import { MOD } from "../../lib/platform";
 import { relativeTime, cx } from "../../lib/util";
-import { type Draft, type EntryField, type EntryKind, type EntrySummary, isDirty, safeUrl, useVault, vault, VaultLocked } from "../../lib/vault";
+import { type Draft, type EntryDetail, type EntryField, type EntryKind, type EntrySummary, isDirty, safeUrl, useVault, vault, VaultLocked } from "../../lib/vault";
 import { EmptyState, Keys } from "../primitives";
+import { Generator } from "./Generator";
+import { RecoverySheet } from "./RecoverySheet";
+import { VaultHistory } from "./VaultHistory";
 import { PlainArea, PlainInput, SecretInput } from "./fields";
 
 export const KINDS: Record<EntryKind, { label: string; icon: LucideIcon; secret: string }> = {
@@ -54,7 +57,7 @@ function Row({ label, children, actions, stacked }: { label: string; children: R
 /** One value that is hidden until asked for. Showing it hides the one shown before. */
 function HiddenRow({ id, what, label, stacked }: { id: string; what: string; label: string; stacked?: boolean }) {
   const { shown } = useVault();
-  const value = shown?.id === id && shown.what === what ? shown.value : null;
+  const value = shown?.id === id && shown.what === what && shown.revision === undefined ? shown.value : null;
   const low = label.toLowerCase();
   return (
     <Row
@@ -119,14 +122,13 @@ function PlainRow({ label, value, children }: { label: string; value: string; ch
 export function VaultEntry() {
   const { entries, selected, detail, drafts } = useVault();
   if (!selected) {
+    if (!entries) return null;
     return entries?.length ? (
       <EmptyState icon={KeyRound} title="Choose an entry">
         Type to search, use the arrows, and press Enter.
       </EmptyState>
     ) : (
-      <EmptyState icon={KeyRound} title="Your vault is empty">
-        Add a login, a key or a private note with “New”.
-      </EmptyState>
+      <EmptyVault />
     );
   }
   const draft = drafts[selected];
@@ -134,10 +136,25 @@ export function VaultEntry() {
   if (draft) return <EntryForm key={draft.id} draft={draft} />;
   const entry = entries?.find((e) => e.id === selected);
   if (!entry) return null;
-  return <EntryView entry={entry} fields={detail?.id === entry.id ? detail.fields : null} />;
+  return <EntryView entry={entry} fields={detail?.id === entry.id ? detail.fields : null} detail={detail?.id === entry.id ? detail : null} />;
 }
 
-function EntryView({ entry: e, fields }: { entry: EntrySummary; fields: EntryField[] | null }) {
+function EmptyVault() {
+  const [sheet, setSheet] = useState(false);
+  return (
+    <div className="vt-empty">
+      <EmptyState icon={KeyRound} title="Your vault is empty">
+        Add a login, a key or a private note with “New”. Before that, put the passphrase on paper.
+      </EmptyState>
+      <button type="button" className="btn" onClick={() => setSheet(true)}>
+        <Printer /> Print the recovery sheet
+      </button>
+      <RecoverySheet open={sheet} onClose={() => setSheet(false)} />
+    </div>
+  );
+}
+
+function EntryView({ entry: e, fields, detail }: { entry: EntrySummary; fields: EntryField[] | null; detail: EntryDetail | null }) {
   const kind = KINDS[e.kind];
   const href = safeUrl(e.url);
   const remove = () =>
@@ -189,6 +206,7 @@ function EntryView({ entry: e, fields }: { entry: EntrySummary; fields: EntryFie
         {e.has_notes && <HiddenRow id={e.id} what="notes" label="Notes" stacked />}
         {!e.username && !e.has_secret && !e.url && !e.has_notes && fields?.length === 0 && <p className="vt-nothing">Only a title so far.</p>}
       </div>
+      {detail && <VaultHistory entry={detail} />}
     </article>
   );
 }
@@ -199,6 +217,8 @@ function EntryForm({ draft: d }: { draft: Draft }) {
   const stored = entries?.find((e) => e.id === d.id);
   const v = d.values;
   const saving = d.state === "saving";
+  const [making, setMaking] = useState(false);
+  const secretField = useRef<HTMLInputElement>(null);
   const title = useRef<HTMLInputElement>(null);
   useEffect(() => title.current?.focus(), []);
   const set = (part: Partial<Draft["values"]>) => vault.type(d.id, part);
@@ -208,10 +228,7 @@ function EntryForm({ draft: d }: { draft: Draft }) {
     void vault.save(d.id).catch(failed);
   };
   const onKey = (e: KeyboardEvent) => {
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
-      e.preventDefault();
-      save();
-    } else if (e.key === "Escape" && !saving && !isDirty(d)) {
+    if (e.key === "Escape" && !saving && !isDirty(d)) {
       e.stopPropagation();
       vault.dropDraft(d.id);
     }
@@ -254,13 +271,26 @@ function EntryForm({ draft: d }: { draft: Draft }) {
               <Kept has={!!stored?.has_secret} what={kind.secret.toLowerCase()} onChange={() => set({ secret: "" })} />
             ) : (
               <span className="vt-line">
-                <SecretInput what={kind.secret.toLowerCase()} aria-labelledby="vt-secret" value={v.secret} onChange={(e) => set({ secret: e.target.value })} />
+                <SecretInput ref={secretField} what={kind.secret.toLowerCase()} aria-labelledby="vt-secret" value={v.secret} onChange={(e) => set({ secret: e.target.value })} />
+                <button type="button" className="btn sm" aria-expanded={making} onClick={() => setMaking(!making)}>
+                  <WandSparkles /> Generate
+                </button>
                 {!d.isNew && (
                   <button type="button" className="btn sm ghost" onClick={() => set({ secret: null })}>
                     Keep the old one
                   </button>
                 )}
               </span>
+            )}
+            {making && v.secret !== null && (
+              <Generator
+                onClose={() => setMaking(false)}
+                onUse={(secret) => {
+                  set({ secret });
+                  setMaking(false);
+                  secretField.current?.focus();
+                }}
+              />
             )}
           </div>
         )}

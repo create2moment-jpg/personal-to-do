@@ -20,7 +20,7 @@ function make(answers: Record<string, (body: Record<string, unknown>) => Answer>
     "/status": () => [200, OPEN],
     "/entries": () => [200, { entries: [entry("a"), entry("b")] }],
     "/entries/read": (b) => [200, { ...entry(String(b.id)), fields: [], old: [] }],
-    "/entries/reveal": (b) => [200, { value: `value-of-${b.id}-${b.what}` }],
+    "/entries/reveal": (b) => [200, { value: `v-${b.id}-${b.what}` }],
     ...answers,
   };
   const store = new VaultStore({
@@ -78,7 +78,7 @@ describe("locking", () => {
     const { store, t } = await opened({ "/lock": () => g.answer });
     store.select("a");
     await store.show("a", "secret");
-    expect(store.get().shown?.value).toBe("value-of-a-secret");
+    expect(store.get().shown?.value).toBe("v-a-secret");
     const p = store.lock();
     expect(store.get()).toMatchObject({ open: false, entries: null, selected: null, detail: null, shown: null });
     expect(t.said).toEqual(["locked"]);
@@ -150,7 +150,7 @@ describe("secrets stay in memory", () => {
   });
   it("the vault's files use no query cache, no browser storage (but one flag), no title and no raw HTML", () => {
     const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
-    const files = ["./vault.ts", "../views/VaultView.tsx", "../components/vault/VaultEntry.tsx", "../components/vault/VaultGate.tsx", "../components/vault/VaultClip.tsx", "../components/vault/fields.tsx"];
+    const files = ["./vault.ts", "../views/VaultView.tsx", "../components/vault/VaultEntry.tsx", "../components/vault/VaultGate.tsx", "../components/vault/VaultClip.tsx", "../components/vault/fields.tsx", "../components/vault/Generator.tsx", "../components/vault/VaultHistory.tsx", "../components/vault/VaultDeleted.tsx", "../components/vault/VaultSettings.tsx", "../components/vault/RecoverySheet.tsx", "../components/vault/VaultSync.tsx"];
     const code = files.map(read).join("\n");
     expect(code).not.toMatch(/react-query|queryClient|sessionStorage|indexedDB|document\.title|dangerouslySetInnerHTML|innerHTML|caches\.|console\./);
     expect(code.match(/localStorage\.setItem\([^)]*\)/g)).toEqual(['localStorage.setItem(NOTE, "1")']);
@@ -160,7 +160,7 @@ describe("secrets stay in memory", () => {
     store.select("a");
     await store.show("a", "secret");
     await store.show("a", "notes");
-    expect(store.get().shown).toEqual({ id: "a", what: "notes", value: "value-of-a-notes" });
+    expect(store.get().shown).toEqual({ id: "a", what: "notes", value: "v-a-notes" });
     store.select("b");
     expect(store.get().shown).toBeNull();
   });
@@ -170,12 +170,12 @@ describe("clipboard", () => {
   it("copies without showing, and clears after 30 seconds", async () => {
     const { store, t } = await opened();
     await store.copy("a", "secret", "Password");
-    expect(t.clipboard).toBe("value-of-a-secret");
+    expect(t.clipboard).toBe("v-a-secret");
     expect(store.get().shown).toBeNull();
-    expect(JSON.stringify(store.get())).not.toContain("value-of-a-secret");
+    expect(JSON.stringify(store.get())).not.toContain("v-a-secret");
     t.now += 29_000;
     store.tick();
-    expect(t.clipboard).toBe("value-of-a-secret");
+    expect(t.clipboard).toBe("v-a-secret");
     t.now += 1_000;
     store.tick();
     await Promise.resolve();
@@ -189,7 +189,7 @@ describe("clipboard", () => {
     t.focus = false;
     store.tick();
     expect(store.get().clip?.state).toBe("pending");
-    expect(t.clipboard).toBe("value-of-a-secret");
+    expect(t.clipboard).toBe("v-a-secret");
     t.focus = true;
     t.clipFails = true;
     await store.clearClipboard();
@@ -238,7 +238,7 @@ describe("saving", () => {
     expect(store.get().drafts.a?.state).toBe("saving");
     store.select("b");
     await store.copy("b", "secret", "Password");
-    expect(t.clipboard).toBe("value-of-b-secret");
+    expect(t.clipboard).toBe("v-b-secret");
     await store.lock();
     expect(store.get().open).toBe(false);
     g.open([200, { ...entry("a", { title: "Slow", revision: 2 }), fields: [], old: [] }]);
@@ -299,6 +299,56 @@ describe("saving", () => {
     expect(isDirty(store.get().drafts.a!)).toBe(false);
     store.select("b");
     expect(store.get().drafts).toEqual({});
+  });
+});
+
+describe("the vault itself", () => {
+  it("what another window saved is read at the next key or click, never by itself", async () => {
+    let revision = 1;
+    const { store, t } = await opened({ "/status": () => [200, { ...OPEN, revision }] });
+    revision = 2;
+    const n = t.calls.length;
+    await store.refreshStatus();
+    expect(t.calls.slice(n).map((c) => c.path)).toEqual(["/status"]);
+    store.used();
+    store.used();
+    expect(t.calls.slice(n).map((c) => c.path)).toEqual(["/status", "/entries"]);
+  });
+  it("a new passphrase: open with the new session, and the other windows are told", async () => {
+    const { store, t } = await opened({ "/passphrase": () => [200, { changed: true, session: "token-2", ...OPEN }] });
+    await store.changePassphrase("old", "new");
+    expect(store.get()).toMatchObject({ open: true, changed: "open" });
+    expect(t.said).toEqual(["changed"]);
+    await store.loadEntries();
+    expect(t.calls.at(-1)!.token).toBe("token-2");
+  });
+  it("changed, but locked in the meantime: says so and is not reported as a failure", async () => {
+    const { store } = await opened({ "/passphrase": () => [200, { changed: true, session: null, ...LOCKED }] });
+    await store.changePassphrase("old", "new");
+    expect(store.get()).toMatchObject({ open: false, entries: null, changed: "locked" });
+    const g = gate();
+    const m = await opened({ "/passphrase": () => g.answer });
+    const p = m.store.changePassphrase("old", "new");
+    await m.store.lock();
+    g.open([200, { changed: true, session: "token-2", ...OPEN }]);
+    await p;
+    expect(m.store.get()).toMatchObject({ open: false, changed: "locked" });
+  });
+  it("an old value goes into the form and is sent only as that change", async () => {
+    const { store } = await opened({ "/entries/read": () => [200, { ...entry("a", { revision: 3 }), fields: [], old: [{ revision: 1, replaced_at: "2026-12-01T10:00:00Z", replaced: [{ what: "field:f1", name: "PIN" }] }] }] });
+    store.select("a");
+    await store.readSelected();
+    await store.useOld("a", "secret", 1);
+    expect(changesOf(store.get().drafts.a!)).toEqual({ secret: "v-a-secret" });
+    await store.useOld("a", "field:f1", 1);
+    expect(store.get().drafts.a!.values.fields).toEqual([{ id: "f1", name: "PIN", hidden: true, value: "v-a-field:f1" }]);
+  });
+  it("a list that cannot be loaded says so and can be asked again", async () => {
+    let n = 0;
+    const { store } = await opened({ "/entries": () => (++n === 1 ? [503, { error: "VaultFileError", detail: "cannot be read" }] : [200, { entries: [] }]) });
+    expect(store.get()).toMatchObject({ open: true, entries: null, problem: "cannot be read" });
+    await store.loadEntries();
+    expect(store.get()).toMatchObject({ entries: [], problem: "" });
   });
 });
 
