@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any, Protocol
@@ -266,6 +266,8 @@ class BoardService:
         self._tasks = tasks
         self._files = files
         self._locks = locks
+        # told after a board's words changed (saved, imported, restored, unlocked); must be quick
+        self.on_change: Callable[[str], None] = lambda board_id: None
 
     # ---------------------------------------------------------------- locking
     def _lock_service(self) -> LockService:
@@ -292,6 +294,28 @@ class BoardService:
             item = replace(item, text=self._lock_service().seal(label, item.text))
         uow.boards.upsert_item(item)
 
+    # -- steps of a larger transaction (the caller commits, then calls ``on_change``)
+    def open_in(self, uow: UnitOfWork, board_id: str) -> tuple[Board, list[BoardItem]]:
+        """A live board and its items with readable text (a locked board needs the lock open)."""
+        board = self._require(uow, board_id)
+        return board, self._items(uow, board)
+
+    def save_in(
+        self,
+        uow: UnitOfWork,
+        board: Board,
+        items: Sequence[BoardItem],
+        deletes: Sequence[str] = (),
+    ) -> None:
+        if deletes:
+            uow.boards.delete_items(board.id, list(deletes))
+        for item in items:
+            self._store(uow, board, item)
+        board.version += 1  # open editors see that the board changed and fetch it
+        board.updated_at = self._clock.now()
+        uow.boards.update(board)
+        uow.boards.reindex(board.id)
+
     def _set_locked(self, board_id: str, locked: bool) -> Board:
         self._lock_service().key()  # must be set up and open
         with self._uow() as uow:
@@ -305,9 +329,13 @@ class BoardService:
             board.version += 1
             uow.boards.update(board)
             uow.boards.reindex(board.id)
+            if locked:
+                uow.embeddings.delete_board(board.id)  # search by meaning forgets it at once
             uow.audit.record("board", board.id, "lock" if locked else "unlock")
             uow.commit()
-            return board
+        if not locked:
+            self.on_change(board_id)
+        return board
 
     def lock(self, board_id: str) -> Board:
         """Encrypt the board's text; it is found by its title only until unlocked."""
@@ -380,6 +408,7 @@ class BoardService:
             uow.boards.reindex(board.id)
             uow.audit.record("board", board.id, "create", details={"template": template})
             uow.commit()
+        self.on_change(board.id)
         return board
 
     def import_board(self, title: str, items: Sequence[Mapping[str, Any]], source: str) -> Board:
@@ -408,6 +437,7 @@ class BoardService:
                 "board", board.id, "import", details={"source": source, "items": len(items)}
             )
             uow.commit()
+        self.on_change(board.id)
         return board
 
     def get(self, board_id: str) -> BoardView:
@@ -460,7 +490,9 @@ class BoardService:
             uow.boards.update(b)
             uow.boards.reindex(b.id)
             uow.commit()
-            return b
+        if "title" in changes:
+            self.on_change(board_id)
+        return b
 
     def delete(self, board_id: str) -> None:
         """Move a board to the trash (kept until you delete it for good). Its items, comments and
@@ -471,6 +503,7 @@ class BoardService:
             if b.locked:
                 self._lock_service().key()  # deleting locked content needs the password too
             uow.boards.trash(board_id, now)
+            uow.embeddings.delete_board(board_id)
             uow.audit.record("board", board_id, "delete", details={"title": b.title})
             uow.commit()
 
@@ -503,7 +536,8 @@ class BoardService:
             uow.boards.reindex(b.id)
             uow.audit.record("board", board_id, "restore", details={"title": b.title})
             uow.commit()
-            return b
+        self.on_change(board_id)
+        return b
 
     def purge_deleted(self, shown: Sequence[tuple[str, datetime]]) -> tuple[list[str], list[str]]:
         """Delete boards for good, but only those exactly as the person saw them: a board counts
@@ -652,7 +686,9 @@ class BoardService:
             uow.commit()
             result.version = board.version
             result.base_version = base_version
-            return result
+        if new_items or deletes:
+            self.on_change(board_id)
+        return result
 
     def _refuse_stale_deletes(
         self,
@@ -810,6 +846,7 @@ class BoardService:
             uow.boards.reindex(board_id)
             uow.audit.record("board", board_id, "sticky_to_task", details={"task_id": task.id})
             uow.commit()
+        self.on_change(board_id)
         return card
 
     @staticmethod

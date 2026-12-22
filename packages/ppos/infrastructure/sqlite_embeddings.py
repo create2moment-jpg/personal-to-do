@@ -35,6 +35,21 @@ class SqliteEmbeddingStore:
     def delete(self, key: str) -> None:
         self._c.execute("DELETE FROM embeddings WHERE key = ?", (key,))
 
+    # Board items are keyed "board:<board>~<item>": the keys of one board are a range of the primary key
+    def board_hashes(self, model: str, board_id: str) -> dict[str, str]:
+        rows = self._c.execute(
+            "SELECT key, text_hash FROM embeddings WHERE key >= ? AND key < ? AND model = ?",
+            (f"board:{board_id}~", f"board:{board_id}\x7f", model),
+        )
+        return {r[0]: r[1] for r in rows}
+
+    def delete_board(self, board_id: str) -> None:
+        """Forget every item of a board (it was locked or deleted)."""
+        self._c.execute(
+            "DELETE FROM embeddings WHERE key >= ? AND key < ?",
+            (f"board:{board_id}~", f"board:{board_id}\x7f"),
+        )
+
     def count(self, model: str) -> int:
         return int(
             self._c.execute("SELECT COUNT(*) FROM embeddings WHERE model = ?", (model,)).fetchone()[

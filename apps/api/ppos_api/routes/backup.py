@@ -222,7 +222,7 @@ def put_back(name: str, body: PutBackIn, ws: WorkspaceDep) -> dict[str, Any]:
     if not body.confirm:
         raise ValidationError("confirm that this replaces all current data")
     maintenance = ws.maintenance
-    with maintenance.exclusive():
+    with maintenance.exclusive(), ws.container.assistant.index_held():
         try:
             result = put_back_previous_copy(ws.settings, name)
         except BackupError as exc:
@@ -250,7 +250,8 @@ def download(name: str, ws: WorkspaceDep) -> FileResponse:
 
 def _restore(ws: Workspace, archive: Path, passphrase: str | None) -> dict[str, Any]:
     maintenance = ws.maintenance
-    with maintenance.exclusive():  # no writes from the safety backup until the swap is done
+    # no writes from the safety backup until the swap is done, the search index included
+    with maintenance.exclusive(), ws.container.assistant.index_held():
         result = _swap(ws, archive, passphrase)
     return {**result, **_out(ws), "restore_epoch": maintenance.epoch}
 

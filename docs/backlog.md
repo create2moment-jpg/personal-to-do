@@ -122,9 +122,9 @@ with a reason).
 | B-056 | Boards: arrow styles — elbow and curved routes, colour, dashed, arrowheads on both ends, loose ends (today straight lines between two items only) | 2026-12-21 | planned | Boards |
 | B-057 | Boards: group / ungroup items (Ctrl/Cmd+G) | 2026-12-21 | planned | Boards |
 | B-058 | Boards: formatted text on items — bold, bullets, checkboxes, clickable links, alignment (today `**bold**` and URLs show as plain text) | 2026-12-21 | planned | Boards |
-| B-059 | Board to outcomes: turn several stickies into tasks at once with a project and an epic / story; a frame into a note; a note outline into a mind map (today one sticky → one task) | 2026-12-21 | planned | Boards |
-| B-060 | Brainstorm helper with the local model: group stickies into themes, suggest more ideas, summarise a frame into a note. Proposals only, each summary point cites its stickies | 2026-12-21 | planned | Boards |
-| B-061 | Boards included in the Assistant and in search by meaning (today global word search only) | 2026-12-21 | planned | Boards |
+| B-059 | Board to outcomes: turn several stickies into tasks at once with a project and an epic / story; a frame into a note; a note outline into a mind map (today one sticky → one task) | 2026-12-21 | in progress | Server side done: `application/board_outcomes.py`, [spec](specs/board-outcomes.md). Open: the board screens |
+| B-060 | Brainstorm helper with the local model: group stickies into themes, suggest more ideas, summarise a frame into a note. Proposals only, each summary point cites its stickies | 2026-12-21 | in progress | Server side done: `application/brainstorm.py`, `prompts/15_boards/`, [spec](specs/board-outcomes.md). Open: the board screens |
+| B-061 | Boards included in the Assistant and in search by meaning (today global word search only) | 2026-12-21 | done | Assistant; `application/assistant.py`, `components/boardAt.tsx`, [spec](specs/board-outcomes.md) |
 | B-062 | Boards home: thumbnails, starred, search, folders or project; more templates (Eisenhower, 5 whys, fishbone, lean canvas, pros / cons, user journey) | 2026-12-21 | planned | Boards |
 | B-063 | Boards: brainstorm timer; private "write first, reveal later" mode is not needed for one user | 2026-12-21 | idea | Boards |
 | B-064 | Boards: pen tools — highlighter, eraser, thickness, pen pressure | 2026-12-21 | planned | Boards |

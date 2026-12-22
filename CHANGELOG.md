@@ -41,6 +41,28 @@ migrations (`ppos migrate up`); a backup is taken first.
 - The API's schema names the possible values of a status, kind or source (28 more fields) instead of "text". The answers
   themselves are the same.
 
+### Added: brainstorm helper, the server side (B-060)
+
+- The local model can sort stickies into themes, suggest more ideas, and summarise a frame with every point naming the
+  stickies it comes from. Points without a real sticky are left out, and figures not found in them are flagged.
+- It only proposes. Nothing on the board changes until you approve, and then it can be undone. Locked boards and notes are
+  never shown to the model. The buttons on the board come next.
+
+### Added: ideas become work, the server side (B-059)
+
+- Several board items become tasks in one step, filed in a project and under an epic or story, each item linked to its
+  task. A frame becomes a note. A note's headings and lists become a mind map. The buttons on the board come next.
+- Each of these happens completely or not at all, can be repeated safely when the answer got lost, and has an undo that
+  leaves alone whatever was edited since or is used anywhere else, from a goal to a note in the trash.
+
+### Added: boards in the Assistant (B-061)
+
+- The Assistant and search by meaning find what is written on boards. Each sticky, text, frame or table is a source of its
+  own, and a click opens the board at that item. Locked and deleted boards are never found, and what was indexed of them is
+  removed at once. Indexing happens in the background after a board has been quiet for a while, so editing stays fast.
+- The search index no longer holds up saving while it reads your data, no longer stores a note that was locked while the
+  model was working on it, and is brought up to date after a restore.
+
 ### Added: boards keep what you delete, and text always fits (B-051, B-052)
 
 - **Text on stickies and shapes is never cut off silently.** It shrinks from the chosen size (S/M/L) down to a readable

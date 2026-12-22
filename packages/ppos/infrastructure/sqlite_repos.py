@@ -36,6 +36,7 @@ from ppos.infrastructure.sqlite_planning import (
     SqliteTopicRepository,
     SqliteWeeklyPlanRepository,
 )
+from ppos.infrastructure.sqlite_references import SqliteReferences
 from ppos.infrastructure.sqlite_reviews import SqliteReviewRepository
 from ppos.infrastructure.sqlite_scratch import SqliteScratchRepository
 from ppos.infrastructure.sqlite_skills import SqliteSkillRepository
@@ -966,6 +967,14 @@ class SqliteAuditLog:
              json.dumps(details or {}, default=str)),
         )  # fmt: skip
 
+    def request_print(self, request: str) -> str | None:
+        r = self._c.execute(
+            "SELECT json_extract(details, '$.print') FROM audit_log WHERE entity_type = 'board'"
+            " AND instr(details, ?) AND json_extract(details, '$.request') = ? LIMIT 1",
+            (request, request),
+        ).fetchone()
+        return str(r[0]) if r else None
+
 
 class ReadOnlyUnitOfWorkError(RuntimeError):
     """A read unit of work was asked to commit."""
@@ -982,6 +991,7 @@ class SqliteUnitOfWork:
         self.links = SqliteLinkRepository(conn)
         self.search = SqliteSearchIndex(conn)
         self.audit = SqliteAuditLog(conn)
+        self.references = SqliteReferences(conn)
         self.settings = SqliteSettingsRepository(conn)
         self.sprints = SqliteSprintRepository(conn)
         self.weeks = SqliteWeeklyPlanRepository(conn)
