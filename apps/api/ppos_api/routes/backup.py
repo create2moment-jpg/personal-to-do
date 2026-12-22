@@ -221,7 +221,7 @@ def put_back(name: str, body: PutBackIn, request: Request, c: ContainerDep) -> d
     if not body.confirm:
         raise ValidationError("confirm that this replaces all current data")
     maintenance = request.app.state.maintenance
-    with maintenance.exclusive():
+    with maintenance.exclusive(), c.assistant.index_held():
         try:
             result = put_back_previous_copy(c.settings, name)
         except BackupError as exc:
@@ -251,7 +251,8 @@ def _restore(
     c: ContainerDep, request: Request, archive: Path, passphrase: str | None
 ) -> dict[str, Any]:
     maintenance = request.app.state.maintenance
-    with maintenance.exclusive():  # no writes from the safety backup until the swap is done
+    # no writes from the safety backup until the swap is done, the search index included
+    with maintenance.exclusive(), c.assistant.index_held():
         result = _swap(c, request, archive, passphrase)
     return {**result, **_out(c), "restore_epoch": maintenance.epoch}
 

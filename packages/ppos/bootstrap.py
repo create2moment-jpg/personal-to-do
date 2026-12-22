@@ -248,6 +248,7 @@ def build_container(
         workdays=lambda: workspace.get().workdays,
     )  # fmt: skip
     assistant = AssistantService(uow, clock, ai, run_template, job_runner, days, workspace.tz)
+    boards.on_change = assistant.board_changed
     weeks = WeekService(uow, clock, workspace, meetings, sprints)
     career = CareerService(uow, clock, tasks, meaning)
     reviews = ReviewService(

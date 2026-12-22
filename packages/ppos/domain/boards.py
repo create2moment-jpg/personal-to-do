@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import math
 import re
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any
+from typing import Any, Protocol, TypeVar
 
 from ppos.domain.book import clean_emoji
 from ppos.domain.locks import SEALED_PREFIX
@@ -147,6 +148,91 @@ class BoardItem:
                 raise ValidationError("a comment is attached to another item or to nothing")
         elif self.from_id or self.to_id:
             raise ValidationError("only arrows join items")
+
+
+# Kinds whose text is worth finding (a card's words belong to its task or note)
+TEXT_KINDS = ("sticky", "text", "shape", "frame", "connector", "comment", "table")
+KIND_NAMES = {
+    "sticky": "Sticky note",
+    "text": "Text",
+    "shape": "Shape",
+    "frame": "Frame",
+    "connector": "Arrow",
+    "comment": "Comment",
+    "table": "Table",
+    "card": "Card",
+}
+
+
+class Placed(Protocol):
+    """Anything with a place on a board."""
+
+    @property
+    def kind(self) -> str: ...
+    @property
+    def x(self) -> float: ...
+    @property
+    def y(self) -> float: ...
+    @property
+    def w(self) -> float: ...
+    @property
+    def h(self) -> float: ...
+
+
+P = TypeVar("P", bound=Placed)
+
+
+def inside(frame: Placed, item: Placed) -> bool:
+    """An item belongs to a frame when its middle is in it (the rule the editor uses)."""
+    cx, cy = item.x + item.w / 2, item.y + item.h / 2
+    return frame.x <= cx <= frame.x + frame.w and frame.y <= cy <= frame.y + frame.h
+
+
+def frame_around(item: Placed, frames: Sequence[P]) -> P | None:
+    """The smallest frame an item is in; a frame can sit in a larger one."""
+    area = item.w * item.h
+    around = [
+        f
+        for f in frames
+        if f is not item and inside(f, item) and (item.kind != "frame" or f.w * f.h > area)
+    ]
+    return min(around, key=lambda f: f.w * f.h, default=None)
+
+
+def reading_order(items: Iterable[P]) -> list[P]:
+    """Top to bottom, then left to right; items that start at about the same height are a row."""
+    rows: list[list[P]] = []
+    for i in sorted(items, key=lambda i: (i.y, i.x)):
+        if rows and i.y - rows[-1][0].y <= rows[-1][0].h / 2:
+            rows[-1].append(i)
+        else:
+            rows.append([i])
+    return [i for row in rows for i in sorted(row, key=lambda i: (i.x, i.y))]
+
+
+@dataclass(frozen=True)
+class BoardText:
+    """The words of one item of a live, unlocked board (what search and the Assistant may read)."""
+
+    board_id: str
+    board_title: str
+    item_id: str
+    kind: str
+    text: str
+    x: float
+    y: float
+    w: float
+    h: float
+
+    @property
+    def words(self) -> str:
+        """The text on one line; a table's cells are separated."""
+        text = self.text
+        if self.kind == "table":
+            text = "; ".join(
+                " | ".join(c for c in row.split("\t") if c.strip()) for row in text.split("\n")
+            )
+        return " ".join(text.split())
 
 
 # Templates: (kind, x, y, w, h, text, color, style)

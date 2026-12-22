@@ -24,7 +24,7 @@ import { InsightsView } from "./views/InsightsView";
 import { ScheduledWorkflowRunner, WorkflowsView } from "./views/WorkflowsView";
 import { RecoveryNotice } from "./components/RecoveryNotice";
 import { UnlockDialog } from "./components/Lock";
-import { BoardsView } from "./views/BoardsView";
+import { BoardAt } from "./components/boardAt";
 import { PeopleView } from "./views/PeopleView";
 import { useGadgetPrefs } from "./lib/gadgets";
 import { ReminderRunner } from "./components/Reminders";
@@ -232,7 +232,7 @@ export function App() {
   else if (view === "analytics") page = <InsightsView />;
   else if (view === "ai") page = <AssistantView initialQuestion={arg} />;
   else if (view === "workflows") page = <WorkflowsView runId={arg} />;
-  else if (view === "boards") page = <BoardsView boardId={arg} />;
+  else if (view === "boards") page = <BoardAt arg={arg} />;
   else if (view === "people") page = <PeopleView personId={arg} />;
   else if (view === "backlog") page = <BacklogView />;
   else if (view === "projects") page = <ProjectsView />;

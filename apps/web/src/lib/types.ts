@@ -900,7 +900,7 @@ export interface Trends {
 
 // ------------------------------------------------------------------ Assistant
 export interface AssistantSource {
-  kind: "note" | "page" | "chunk" | "task" | "meeting" | "person" | "goal" | "review" | "skill" | "evidence";
+  kind: "note" | "page" | "chunk" | "board" | "task" | "meeting" | "person" | "goal" | "review" | "skill" | "evidence";
   id: string;
   title: string;
   text: string;

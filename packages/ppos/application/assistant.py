@@ -10,8 +10,10 @@ from __future__ import annotations
 import hashlib
 import logging
 import re
+import threading
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, tzinfo
 from typing import Any
@@ -19,6 +21,7 @@ from typing import Any
 from ppos.ai.output import clean_improved
 from ppos.ai.runtime import AIRuntime
 from ppos.application.daily import DayService
+from ppos.application.debounce import Debouncer
 from ppos.application.documents import JobRunner
 from ppos.application.ports import NoteQuery, TaskQuery, UnitOfWork, UnitOfWorkFactory
 from ppos.domain.assistant import (
@@ -32,6 +35,7 @@ from ppos.domain.assistant import (
     rrf,
     strip_think,
 )
+from ppos.domain.boards import KIND_NAMES, BoardText, frame_around, reading_order
 from ppos.domain.career import EVIDENCE_KINDS
 from ppos.domain.documents import DocStatus
 from ppos.domain.grounding import Sentence
@@ -59,7 +63,10 @@ MAX_REWRITE_CHARS = 12_000
 PLAN_TEMPLATE = "03_daily/plan_day/v1.md"
 MAX_SOURCE_CHARS = 1500
 EMBED_BATCH = 16
-SEARCHABLE = ("task", "note", "page", "chunk")
+SEARCHABLE = ("task", "note", "page", "chunk", "board")
+BOARD_QUIET_S = 20.0  # a board is indexed once it has not changed for this long ...
+BOARD_LONGEST_S = 180.0  # ... or this long after the first change, when edits keep coming
+MAX_PER_BOARD = 3  # items of one board among the sources: many stickies must not hide the notes
 # words that say "look at my goals / meetings / reviews" rather than matching text
 _GOAL_WORDS = frozenset({"goal", "goals", "objective", "objectives", "okr", "okrs"})
 _MEETING_WORDS = frozenset(
@@ -335,6 +342,95 @@ def _record(kind: str, oid: str, title: str, text: str, link: str) -> _Record:
     return _Record(f"{kind}:{oid}", src)
 
 
+def _embed_text(value: tuple[str, str]) -> tuple[str, str]:
+    """What is embedded for a (title, text) pair, and its hash."""
+    body = f"{value[0]}\n{value[1]}"[:2000]
+    return body, hashlib.sha256(body.encode()).hexdigest()[:16]
+
+
+# -- boards: each item with words is its own source, "board:<board id>~<item id>" ----------------
+def _framed(texts: list[BoardText]) -> Iterator[tuple[BoardText, str]]:
+    """Each text with the name of the frame it is in ("" when in none)."""
+    frames: dict[str, list[BoardText]] = {}
+    for t in texts:
+        if t.kind == "frame":
+            frames.setdefault(t.board_id, []).append(t)
+    for t in texts:
+        f = frame_around(t, frames.get(t.board_id, []))
+        yield t, f.words if f is not None else ""
+
+
+def _board_corpus(texts: list[BoardText]) -> dict[str, tuple[str, str]]:
+    return {
+        f"board:{t.board_id}~{t.item_id}": (
+            f"{t.board_title}: {frame}" if frame else t.board_title,
+            t.words,
+        )
+        for t, frame in _framed(texts)
+        if len(re.findall(r"\w", t.text)) >= 3
+    }
+
+
+def _board_sources(texts: list[BoardText]) -> dict[str, Source]:
+    """The items as sources by "<board>~<item>", and each board as a whole by "<board>"."""
+    out: dict[str, Source] = {}
+    whole: dict[str, list[BoardText]] = {}
+    for t, frame in _framed(texts):
+        short = t.words if len(t.words) <= 60 else f"{t.words[:59].rstrip()}…"
+        where = f' in "{frame}"' if frame else ""
+        oid = f"{t.board_id}~{t.item_id}"
+        out[oid] = Source(
+            "board",
+            oid,
+            f"{t.board_title} › {short}",
+            f'{KIND_NAMES[t.kind]}{where} on the board "{t.board_title}": {t.words}',
+            f"boards/{oid}",
+        )
+        whole.setdefault(t.board_id, []).append(t)
+    for bid, items in whole.items():
+        words = ". ".join(t.words for t in reading_order(items))
+        title = items[0].board_title
+        out[bid] = Source("board", bid, title, f'Board "{title}": {words}', f"boards/{bid}")
+    return out
+
+
+def _board_items_for(uow: UnitOfWork, keys: list[str], terms: list[str]) -> list[str]:
+    """Word search finds a board as a whole: put the items that have the words in its place
+    (the board itself when only its name matches)."""
+    boards = [k.split(":", 1)[1] for k in keys if k.startswith("board:")]
+    if not boards:
+        return keys
+    found: dict[str, list[tuple[int, str]]] = {}
+    for t in uow.boards.texts(boards):
+        words = _word_set(t.words)
+        hits = sum(1 for term in terms if any(w.startswith(term) or _same(term, w) for w in words))
+        found.setdefault(t.board_id, []).append((hits, t.item_id))
+    out: list[str] = []
+    for key in keys:
+        bid = key.split(":", 1)[1]
+        if not key.startswith("board:"):
+            out.append(key)
+        elif bid in found:  # a locked board is found by its title in the app, never here
+            best = sorted((x for x in found[bid] if x[0]), key=lambda x: -x[0])[:MAX_PER_BOARD]
+            out += [f"board:{bid}~{item}" for _, item in best] or [key]
+    return out
+
+
+def _cap_boards(keys: list[str]) -> list[str]:
+    """At most ``MAX_PER_BOARD`` items of a board, and not the whole board next to its items."""
+    out: list[str] = []
+    seen: Counter[str] = Counter()
+    split = {k.split(":", 1)[1].partition("~")[0] for k in keys if k[:6] == "board:" and "~" in k}
+    for key in keys:
+        if key.startswith("board:"):
+            bid, _, item = key.split(":", 1)[1].partition("~")
+            seen[bid] += 1
+            if seen[bid] > MAX_PER_BOARD or (not item and bid in split):
+                continue
+        out.append(key)
+    return out
+
+
 def _word_set(text: str) -> set[str]:
     return set(re.findall(r"[\w#@+-]{2,}", text.lower()))
 
@@ -381,6 +477,8 @@ class AssistantService:
         self._tz = tz
         self._indexing = False
         self._index_error: str | None = None
+        self._db_gate = threading.RLock()  # held by the indexer for each short database step
+        self.board_changes = Debouncer(self._boards_quiet, BOARD_QUIET_S, BOARD_LONGEST_S)
 
     # -- corpus -------------------------------------------------------------------
     def _corpus(self, uow: UnitOfWork) -> dict[str, tuple[str, str]]:
@@ -398,9 +496,106 @@ class AssistantService:
                 out[f"chunk:{ch['id']}"] = (d.title, str(ch["text"]))
         for t in uow.tasks.find(TaskQuery(top_level_only=True, limit=5000)):
             out[f"task:{t.id}"] = (t.title, f"{t.description}\n{t.notes}".strip())
+        out |= _board_corpus(uow.boards.texts())
+        return out
+
+    def _current(self, uow: UnitOfWork, keys: list[str]) -> dict[str, tuple[str, str]]:
+        """``_corpus`` for a few keys, as they are right now (gone or locked: absent)."""
+        out: dict[str, tuple[str, str]] = {}
+        ids: dict[str, list[str]] = {}
+        for key in keys:
+            kind, _, oid = key.partition(":")
+            ids.setdefault(kind, []).append(oid)
+        for oid in ids.get("note", []):
+            if (n := uow.notes.get(oid)) and not n.locked:
+                out[f"note:{oid}"] = (n.title, n.body)
+        for oid in ids.get("page", []):
+            if p := uow.books.get_node(oid):
+                out[f"page:{oid}"] = (p.title, p.body)
+        for oid in ids.get("task", []):
+            if (t := uow.tasks.get(oid)) and t.deleted_at is None:
+                out[f"task:{oid}"] = (t.title, f"{t.description}\n{t.notes}".strip())
+        for oid, c in uow.documents.chunk_context(ids.get("chunk", [])).items():
+            out[f"chunk:{oid}"] = (str(c["title"]), str(c["text"]))
+        boards = list({oid.partition("~")[0] for oid in ids.get("board", [])})
+        if boards:
+            out |= _board_corpus(uow.boards.texts(boards))
         return out
 
     # -- index (search by meaning) -------------------------------------------------
+    def board_changed(self, board_id: str) -> None:
+        """A board was saved: index it in the background once it is quiet (cheap to call)."""
+        if self._ai.embedding_model:
+            self.board_changes.touch(board_id)
+
+    def _boards_quiet(self, board_ids: set[str]) -> None:
+        def job() -> None:
+            self.index_boards(board_ids)
+
+        self._jobs.submit("embed-boards", job)
+
+    @contextmanager
+    def index_held(self) -> Iterator[None]:
+        """Nothing is written to the index while the data is being replaced (a restore);
+        afterwards everything is compared with the restored data."""
+        try:
+            with self._db_gate:
+                yield
+        finally:
+            self.board_changes.clear()  # part of the full update below
+            if self._ai.embedding_model:
+                self._jobs.submit("embed-index", self._index_job)
+
+    def index_boards(self, board_ids: set[str]) -> int:
+        """Embed the new and changed items of some boards; forget the ones that are gone."""
+        model = self._ai.embedding_model
+        if not model:
+            return 0
+        self._index_error = None
+        done = 0
+        try:
+            with self._db_gate, self._uow.read() as uow:
+                corpus = _board_corpus(uow.boards.texts(sorted(board_ids)))
+                known: dict[str, str] = {}
+                for bid in board_ids:
+                    known |= uow.embeddings.board_hashes(model, bid)
+            stale = [key for key in known if key not in corpus]
+            if stale:
+                with self._db_gate, self._uow() as uow:
+                    for key in stale:
+                        uow.embeddings.delete(key)
+                    uow.commit()
+            for n in self._embed_changed(model, corpus, known):
+                done += n
+        except Exception as exc:  # the next change of the board, or a full update, tries again
+            log.warning("board index stopped: %s", exc)
+            self._index_error = str(exc)[:300]
+        return done
+
+    def _embed_changed(
+        self, model: str, corpus: Mapping[str, tuple[str, str]], known: Mapping[str, str]
+    ) -> Iterator[int]:
+        """Embed in small batches; yields how many were stored. No transaction is open while the
+        model works, and a vector is stored only if its text is still there, unlocked and the same
+        (a note or board may have been locked, deleted or restored meanwhile)."""
+        todo = []
+        for key, value in corpus.items():
+            body, h = _embed_text(value)
+            if known.get(key) != h:
+                todo.append((key, h, body))
+        for i in range(0, len(todo), EMBED_BATCH):
+            batch = todo[i : i + EMBED_BATCH]
+            vectors = self._ai.embed([b for _, _, b in batch])
+            stored = 0
+            with self._db_gate, self._uow() as uow:
+                now = self._current(uow, [key for key, _, _ in batch])
+                for (key, h, _), vec in zip(batch, vectors, strict=True):
+                    if key in now and _embed_text(now[key])[1] == h:
+                        uow.embeddings.put(key, model, h, len(vec), pack(vec))
+                        stored += 1
+                uow.commit()
+            yield stored
+
     def status(self) -> IndexStatus:
         model = self._ai.embedding_model
         with self._uow.read() as uow:
@@ -427,25 +622,15 @@ class AssistantService:
         try:
             if not model:
                 return 0
-            with self._uow() as uow:
+            # everything is read without the write lock, so saving never waits for it
+            with self._db_gate, self._uow.read() as uow:
                 corpus = self._corpus(uow)
                 known = uow.embeddings.hashes(model)
+            with self._db_gate, self._uow() as uow:
                 uow.embeddings.prune(set(corpus))
                 uow.commit()
-            todo = []
-            for key, (title, text) in corpus.items():
-                body = f"{title}\n{text}"[:2000]
-                h = hashlib.sha256(body.encode()).hexdigest()[:16]
-                if known.get(key) != h:
-                    todo.append((key, h, body))
-            for i in range(0, len(todo), EMBED_BATCH):
-                batch = todo[i : i + EMBED_BATCH]
-                vectors = self._ai.embed([b for _, _, b in batch])
-                with self._uow() as uow:
-                    for (key, h, _), vec in zip(batch, vectors, strict=True):
-                        uow.embeddings.put(key, model, h, len(vec), pack(vec))
-                    uow.commit()
-                done += len(batch)
+            for n in self._embed_changed(model, corpus, known):
+                done += n
             return done
         except Exception as exc:  # model down, endpoint not enabled …
             log.warning("embedding index stopped: %s", exc)
@@ -471,6 +656,7 @@ class AssistantService:
                 keyword = [key for key, _ in rrf(per_term)][:30]
             else:
                 keyword = [f"{h.entity_type.value}:{h.entity_id}" for h in hits]
+            keyword = _board_items_for(uow, keyword, terms)
             vectors = (
                 uow.embeddings.vectors(self._ai.embedding_model) if self._ai.embedding_model else []
             )
@@ -489,17 +675,21 @@ class AssistantService:
                 meaning = [key for key, score in top if score >= cutoff]
             except Exception as exc:  # fall back to keywords only
                 log.info("search by meaning unavailable: %s", exc)
-        fused = [key for key, _ in rrf([decisions, decisions, keyword, meaning, extra])][:k]
+        fused = _cap_boards(
+            [key for key, _ in rrf([decisions, decisions, keyword, meaning, extra])]
+        )
         pinned = [x.key for x in records if x.pinned][
             :MAX_PINNED
         ]  # "today", "on Friday": that day's meetings
         if pinned:
-            fused = pinned + [f for f in fused if f not in pinned][: max(0, k - len(pinned))]
+            fused = pinned + [f for f in fused if f not in pinned]
+        wanted = max(k, len(pinned))
+        fused = fused[: wanted * 3]  # some may be gone since they were indexed: look a bit further
         by_key = {x.key: x.source for x in records}
         loaded = {f"{x.kind}:{x.id}": x for x in self._load([f for f in fused if f not in by_key])}
         sources = [
             by_key.get(key) or loaded[key] for key in fused if key in by_key or key in loaded
-        ]
+        ][:wanted]
         for s in sources:
             key = f"{s.kind}:{s.id}"
             s.via = [
@@ -831,6 +1021,8 @@ class AssistantService:
         with self._uow.read() as uow:
             chunk_ids = [k.split(":", 1)[1] for k in keys if k.startswith("chunk:")]
             chunks = uow.documents.chunk_context(chunk_ids)
+            board_ids = {k.split(":", 1)[1].partition("~")[0] for k in keys if k[:6] == "board:"}
+            boards = _board_sources(uow.boards.texts(sorted(board_ids))) if board_ids else {}
             for key in keys:
                 kind, _, oid = key.partition(":")
                 src: Source | None = None
@@ -841,6 +1033,8 @@ class AssistantService:
                 elif kind == "task" and (t := uow.tasks.get(oid)):
                     text = f"Task ({t.status.value}): {t.title}. {t.description} {t.notes}".strip()
                     src = Source("task", oid, t.title, text, f"task/{oid}")
+                elif kind == "board":
+                    src = boards.get(oid)
                 elif kind == "chunk" and (c := chunks.get(oid)):
                     page = f", p. {c['page_start']}" if c.get("page_start") else ""
                     src = Source(
@@ -870,8 +1064,8 @@ class AssistantService:
         if not sources:
             return Answer(
                 question,
-                "I couldn't find anything about that in your notes, documents, tasks, meetings, "
-                "people, goals or prompts.",
+                "I couldn't find anything about that in your notes, documents, boards, tasks, "
+                "meetings, people, goals or prompts.",
                 [],
                 [],
                 [],

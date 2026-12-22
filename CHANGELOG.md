@@ -6,6 +6,14 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: boards in the Assistant (B-061)
+
+- The Assistant and search by meaning find what is written on boards. Each sticky, text, frame or table is a source of its
+  own, and a click opens the board at that item. Locked and deleted boards are never found, and what was indexed of them is
+  removed at once. Indexing happens in the background after a board has been quiet for a while, so editing stays fast.
+- The search index no longer holds up saving while it reads your data, no longer stores a note that was locked while the
+  model was working on it, and is brought up to date after a restore.
+
 ### Added: boards keep what you delete, and text always fits (B-051, B-052)
 
 - **Text on stickies and shapes is never cut off silently.** It shrinks from the chosen size (S/M/L) down to a readable

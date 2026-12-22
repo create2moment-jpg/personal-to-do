@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, BookOpenText, CalendarClock, CalendarRange, FileText, Loader2, NotebookPen, RefreshCw, Search, ShieldCheck, Sparkles, SquareCheck, Star, Target, Users, Wand2 } from "lucide-react";
+import { AlertTriangle, BookOpenText, CalendarClock, CalendarRange, FileText, LayoutDashboard, Loader2, NotebookPen, RefreshCw, Search, ShieldCheck, Sparkles, SquareCheck, Star, Target, Users, Wand2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { api } from "../lib/api";
@@ -14,6 +14,7 @@ const KIND: Record<AssistantSource["kind"], { label: string; icon: typeof FileTe
   note: { label: "Note", icon: NotebookPen },
   page: { label: "Prompt", icon: BookOpenText },
   chunk: { label: "Document", icon: FileText },
+  board: { label: "Board", icon: LayoutDashboard },
   task: { label: "Task", icon: SquareCheck },
   meeting: { label: "Meeting", icon: CalendarClock },
   person: { label: "Person", icon: Users },
@@ -111,7 +112,7 @@ export function AssistantView({ initialQuestion }: { initialQuestion?: string } 
       <header className="page-head">
         <div>
           <h1 className="page-title">Assistant</h1>
-          <div className="page-sub">Answers from your own notes, documents, tasks, meetings, people, goals and prompts — the model is asked to cite its sources, and you check them. Runs on your local model only.</div>
+          <div className="page-sub">Answers from your own notes, documents, boards, tasks, meetings, people, goals and prompts — the model is asked to cite its sources, and you check them. Runs on your local model only.</div>
         </div>
         <div className="assistant-status">
           <span className={cx("chip", ai && !unreachable ? "green" : unreachable ? "orange" : "")} title={unreachable ? "The model server isn't answering — start it, or check Settings → Local AI" : undefined}>
@@ -157,7 +158,7 @@ export function AssistantView({ initialQuestion }: { initialQuestion?: string } 
               className="ask-input"
               rows={2}
               value={q}
-              placeholder={ai ? "Ask about your work — e.g. What did I decide last week?" : "Search everything you've written — notes, documents, tasks, meetings, prompts"}
+              placeholder={ai ? "Ask about your work — e.g. What did I decide last week?" : "Search everything you've written — notes, documents, boards, tasks, meetings, prompts"}
               aria-label="Ask the assistant"
               onChange={(e) => setQ(e.target.value)}
               onKeyDown={(e) => {
