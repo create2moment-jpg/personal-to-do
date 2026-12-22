@@ -33,6 +33,7 @@ export default defineConfig({
     url: `http://127.0.0.1:${basePort + shift(worker)}/healthz`,
     env: { PPOS_E2E_PORT: String(basePort + shift(worker)), PPOS_E2E_LLM_PORT: String(baseLlmPort + shift(worker)) },
     reuseExistingServer: false,
+    gracefulShutdown: { signal: "SIGTERM", timeout: 5000 }, // lets the script remove its data folder
     timeout: 60_000,
   })),
 });

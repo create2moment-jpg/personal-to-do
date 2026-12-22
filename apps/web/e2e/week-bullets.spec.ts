@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { nextWeeks } from "./weeks";
 
 // Bullet points of a task's description on the Week cards (both layouts): shown, ticked, added, undone.
 test.use({ serviceWorkers: "block" });
@@ -14,10 +15,7 @@ async function weekAhead(page: Page, weeks: number, layout: "lanes" | "cards"): 
   const monday = addDaysIso(mondayOf(today), weeks * 7);
   await page.goto("/#/week");
   await page.waitForLoadState("networkidle");
-  for (let i = 0; i < weeks; i++) {
-    await page.getByRole("button", { name: "Next week", exact: true }).click();
-    await page.waitForTimeout(100);
-  }
+  await nextWeeks(page, weeks);
   return monday;
 }
 const getTask = async (page: Page, id: string) => (await (await page.request.get(`/api/tasks/${id}`)).json()) as { description: string };
@@ -49,7 +47,7 @@ for (const layout of ["lanes", "cards"] as const) {
     await expect.poll(async () => (await getTask(page, t.id)).description).toBe("Some context\n- first\n- [x] second\n- [x] third\n- fourth");
     await page.reload();
     await page.waitForLoadState("networkidle");
-    for (let i = 0; i < (layout === "lanes" ? 30 : 31); i++) await page.getByRole("button", { name: "Next week", exact: true }).click();
+    await nextWeeks(page, layout === "lanes" ? 30 : 31);
     await expect(page.locator(`[data-task-id="${t.id}"]`).first().getByRole("checkbox", { name: /second/ })).toBeChecked();
     // add a point from the card: focus it and press .
     const c2 = page.locator(`[data-task-id="${t.id}"]`).first();

@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { nextWeeks } from "./weeks";
 
 // The default estimate of new tasks and the - / + buttons on a Week card.
 test.use({ serviceWorkers: "block" });
@@ -14,10 +15,7 @@ async function weekAhead(page: Page, weeks: number): Promise<string> {
   const monday = addDaysIso(mondayOf(await workspaceToday(page)), weeks * 7);
   await page.goto("/#/week");
   await page.waitForLoadState("networkidle");
-  for (let i = 0; i < weeks; i++) {
-    await page.getByRole("button", { name: "Next week", exact: true }).click();
-    await page.waitForTimeout(100);
-  }
+  await nextWeeks(page, weeks);
   return monday;
 }
 
@@ -44,7 +42,7 @@ test("+ twice makes 30m into 1h, saved once; it survives a reload; - goes back; 
   const t = (await r.json()) as { id: string };
   await page.reload();
   await page.waitForLoadState("networkidle");
-  for (let i = 0; i < 15; i++) await page.getByRole("button", { name: "Next week", exact: true }).click();
+  await nextWeeks(page, 15);
   const card = page.locator(`.wkl-grid [data-task-id="${t.id}"]`).first();
   await expect(card.locator(".duration-chip")).toContainText("30m");
   await card.focus();
@@ -55,7 +53,7 @@ test("+ twice makes 30m into 1h, saved once; it survives a reload; - goes back; 
   await expect(page.locator("[data-sonner-toast]", { hasText: "Estimate 1h" })).toHaveCount(1); // one save, one toast
   await page.reload();
   await page.waitForLoadState("networkidle");
-  for (let i = 0; i < 15; i++) await page.getByRole("button", { name: "Next week", exact: true }).click();
+  await nextWeeks(page, 15);
   const again = page.locator(`.wkl-grid [data-task-id="${t.id}"]`).first();
   await expect(again.locator(".duration-chip")).toContainText("1h");
   await again.hover();
