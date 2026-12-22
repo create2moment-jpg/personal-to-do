@@ -1338,6 +1338,7 @@ h1, h2, h3, h4 { margin: 0; letter-spacing: -0.02em; }
 .b-resize:is([data-side="ne"], [data-side="sw"]) { cursor: nesw-resize; }
 .b-resize:is([data-side="n"], [data-side="s"]) { cursor: ns-resize; }
 .b-resize:is([data-side="e"], [data-side="w"]) { cursor: ew-resize; }
+.b-group { position: absolute; z-index: 3; box-sizing: border-box; border: 1.5px dashed var(--accent); border-radius: 8px; pointer-events: none; }
 @media (pointer: coarse) { .b-resize.corner::after { content: ""; position: absolute; inset: -12px; } }
 .board-world { --guide: #d6336c; }
 :root[data-theme="dark"] .board-world { --guide: #ff7aa8; }
