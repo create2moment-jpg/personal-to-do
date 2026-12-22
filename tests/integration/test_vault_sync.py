@@ -452,12 +452,14 @@ def test_a_git_that_hangs_is_ended_with_everything_it_started(
     fake = tmp_path / "bin"
     fake.mkdir()
     pid = tmp_path / "pid"
-    (fake / "git").write_text(f"#!/bin/sh\nsleep 60 &\necho $! > {pid}\nwait\n", encoding="utf-8")
+    # only our own call is noted: a background thread of an earlier test may find this git as well
+    script = f'#!/bin/sh\nsleep 60 &\ncase "$*" in *our-own-call*) echo $! > {pid};; esac\nwait\n'
+    (fake / "git").write_text(script, encoding="utf-8")
     (fake / "git").chmod(0o700)
     monkeypatch.setenv("PATH", f"{fake}:{os.environ['PATH']}")
     started = time.monotonic()
     with pytest.raises(VaultSyncError) as err:
-        one.remote._git.run(["fetch"], timeout=0.5)
+        one.remote._git.run(["fetch", "our-own-call"], timeout=0.5)
     assert err.value.reason == "timeout" and time.monotonic() - started < 10
     child = int(pid.read_text())
     for _ in range(50):  # a zombie may stay until init collects it

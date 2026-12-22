@@ -2,20 +2,12 @@
 // The QA review's real-world Markdown samples (see noteCorpus.ts): opened, edited and saved, none may lose a word.
 // Most come back byte for byte; the ones below are rewritten to an equivalent form (listed in full, so any new
 // difference shows up as a failing test).
-import { Editor } from "@tiptap/core";
-import { afterEach, describe, expect, it } from "vitest";
-import { CORPUS, CORPUS_QA3, CORPUS_QA4 } from "./noteCorpus";
-import { guardMarkdown } from "./noteGuard";
-import { detectLayout, editorText, fenceFor, joinFrontMatter, noteExtensions, splitFrontMatter, withLayout } from "./noteMarkdown";
+import type { Editor } from "@tiptap/core";
+import { describe, expect, it } from "vitest";
+import { CORPUS, CORPUS_QA3 } from "./noteCorpus";
+import { md, missing, MK, open, typeAtEnd } from "./noteCorpusKit";
+import { fenceFor, joinFrontMatter, splitFrontMatter } from "./noteMarkdown";
 
-const editors: Editor[] = [];
-afterEach(() => editors.splice(0).forEach((e) => e.destroy()));
-const md = (e: Editor) => (e.storage as { markdown: { getMarkdown: () => string } }).markdown.getMarkdown();
-const open = (text: string) => {
-  const e = new Editor({ extensions: noteExtensions(), content: guardMarkdown(text) }); // as the app opens a note
-  editors.push(e);
-  return e;
-};
 /** The position of the first text in the document. */
 const firstText = (e: Editor) => {
   let at = -1;
@@ -24,10 +16,6 @@ const firstText = (e: Editor) => {
     return at < 0;
   });
   return Math.max(at, 1);
-};
-const typeAtEnd = (text: string) => (e: Editor) => {
-  e.commands.focus("end");
-  e.commands.insertContent([{ type: "text", text }]);
 };
 /** What a note holds after it is opened and saved (front matter is kept outside the editor, as the app does). */
 const save = (src: string, edit?: (e: Editor) => void) => {
@@ -195,19 +183,6 @@ describe("headings, links, tables", () => {
 });
 
 // ---- the third review's 47 real-world notes: no word lost, a second save changes nothing, most byte for byte ----
-const MK = "¤";
-const words = (s: string) => s.match(/[\p{L}\p{N}]+/gu) ?? [];
-const missing = (a: string, b: string) => {
-  const have = new Map<string, number>();
-  for (const w of words(b)) have.set(w, (have.get(w) ?? 0) + 1);
-  const out: string[] = [];
-  for (const w of words(a)) {
-    const c = have.get(w) ?? 0;
-    if (c > 0) have.set(w, c - 1);
-    else out.push(w);
-  }
-  return out;
-};
 const saveRaw = (src: string, type: boolean) => {
   const sp = splitFrontMatter(src.replace(/\r\n/g, "\n"));
   const e = open(sp.text);
@@ -278,65 +253,6 @@ describe("what the third review found", () => {
       expect(save(src)).toBe(src);
     }
   });
-});
-
-// ---- the fourth review's 48 notes (Notion, Bear, Joplin, Jupyter, RFC, CRLF, BOM, 200 KB…): fewer raw blocks, nothing lost ----
-const rawBlocks = (e: Editor) => e.state.doc.children.filter((n) => n.type.name === "rawMarkdown").length;
-/** Open, optionally type at the end, save: as the app does, with the note's own front matter, line endings and byte-order mark. */
-const saveLayout = (src: string, type: boolean) => {
-  const layout = detectLayout(src);
-  const sp = splitFrontMatter(editorText(src));
-  const e = open(sp.text);
-  if (type) typeAtEnd(MK)(e);
-  return withLayout(joinFrontMatter(sp.front, md(e), sp.tail), layout);
-};
-
-describe("the fourth review's corpus", () => {
-  const names = Object.keys(CORPUS_QA4);
-  it("has the 48 notes", () => expect(names.length).toBe(48));
-
-  for (const name of names) {
-    const src = CORPUS_QA4[name]!;
-    it(`${name}: no word lost, and a second save changes nothing`, () => {
-      expect(missing(src, saveLayout(src, false))).toEqual([]);
-      const once = saveLayout(src, true);
-      expect(missing(src, once)).toEqual([]);
-      expect(once).toContain(MK);
-      const twice = saveLayout(once.replace(MK, ""), true);
-      expect(twice.replace(MK, "").trimEnd()).toBe(once.replace(MK, "").trimEnd());
-    });
-  }
-
-  it("keeps a note's line endings and byte-order mark", () => {
-    for (const name of names) {
-      const src = CORPUS_QA4[name]!;
-      const out = saveLayout(src, true);
-      expect(detectLayout(out)).toEqual(detectLayout(src));
-      if (detectLayout(src).crlf) expect(out.replace(/\r\n/g, "")).not.toContain("\n"); // no bare newline mixed in
-    }
-  });
-
-  it("fewer notes need a raw block (was 28 of 48 in the review)", () => {
-    const withRaw = names.filter((n) => rawBlocks(open(splitFrontMatter(editorText(CORPUS_QA4[n]!)).text))).length;
-    expect(withRaw).toBeLessThanOrEqual(17);
-  });
-});
-
-// ---- a second save changes nothing, for every sample of every review (no typing needed to show it) ----
-describe("every corpus is stable: saving what was saved changes nothing", () => {
-  const all: [string, string][] = [...Object.entries(CORPUS), ...Object.entries(CORPUS_QA3), ...Object.entries(CORPUS_QA4)];
-  it("has the samples of all reviews", () => expect(all.length).toBeGreaterThanOrEqual(48 + Object.keys(CORPUS).length));
-
-  for (const [name, src] of all) {
-    it(`${name}: save, save again, and again with typing: the same text`, () => {
-      const once = saveLayout(src, false);
-      expect(missing(src, once)).toEqual([]);
-      const twice = saveLayout(once, false);
-      expect(twice.trimEnd()).toBe(once.trimEnd());
-      const typed = saveLayout(once, true);
-      expect(saveLayout(typed.replace(MK, ""), true).replace(MK, "").trimEnd()).toBe(typed.replace(MK, "").trimEnd());
-    });
-  }
 });
 
 describe("<https://…> and <me@x.org> keep their angle brackets", () => {

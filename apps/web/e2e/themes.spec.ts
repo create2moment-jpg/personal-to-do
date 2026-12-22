@@ -235,8 +235,14 @@ test.describe("Seasonal (auto)", () => {
     }
     await open(page, "today");
     const check = page.locator("input.check:not(:checked)").first();
+    // the flakes live for about 600 ms: noted as they appear, because a busy machine can look too late
+    await page.evaluate(() => {
+      new MutationObserver(() => {
+        if (document.querySelector("body > div[aria-hidden] > i")) document.documentElement.dataset.sawFlakes = "yes";
+      }).observe(document.body, { childList: true, subtree: true });
+    });
     await check.click();
-    await expect(page.locator("body > div[aria-hidden] > i").first()).toBeAttached();
+    await expect(page.locator("html")).toHaveAttribute("data-saw-flakes", "yes");
     await expect(page.locator("body > div[aria-hidden] > i")).toHaveCount(0, { timeout: 1500 }); // gone within ~600 ms
     await open(page, "settings/appearance");
     await page.getByRole("group", { name: "Seasonal celebration" }).getByRole("button", { name: "Off" }).click();

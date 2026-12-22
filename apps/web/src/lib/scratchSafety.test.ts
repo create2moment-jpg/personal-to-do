@@ -326,6 +326,46 @@ describe("7. a lost reply is not a conflict", () => {
   });
 });
 
+describe("7b. the page closes while a save is on its way", () => {
+  /** What was typed first is being saved, more is typed, and the page is gone before the answer (`tells` = the browser says so first). */
+  const cases = [
+    { what: "a new pad", saved: false, tells: true },
+    { what: "a new pad, no goodbye from the browser", saved: false, tells: false },
+    { what: "a pad saved before", saved: true, tells: true },
+    { what: "a pad saved before, no goodbye from the browser", saved: true, tells: false },
+  ];
+  it.each(cases)("$what: the next page goes on with one pad and all of the text", async ({ saved, tells }) => {
+    // the next page opens before or after that save reaches the server
+    for (const gap of [10, 1000]) {
+      const server = new FakeServer();
+      const st = new MemStorage();
+      const a = make(server, st);
+      await boot(a);
+      const id = a.getSnapshot().activeId;
+      if (saved) {
+        a.setBody(id, "note: ");
+        await run(600);
+      }
+      server.delayMs = 300;
+      a.setBody(id, "note: first");
+      await run(420); // the pause in the typing: this much is on its way
+      a.setBody(id, "note: first and the rest");
+      if (tells) a.flushOnHide();
+      a.dispose();
+      await run(gap);
+      const notices: Notice[] = [];
+      const b = make(server, st, notices);
+      const started = b.start();
+      await run(8000);
+      await started;
+      expect(bodies(b)).toEqual(["note: first and the rest"]);
+      expect(server.texts()).toEqual(["note: first and the rest"]);
+      expect(notices).toEqual([]);
+      expect(b.getSnapshot().status).toBe("saved");
+    }
+  });
+});
+
 describe("8. one broken pad does not block the others", () => {
   it("a pad that always answers 500 leaves the other pads saving", async () => {
     const server = new FakeServer();

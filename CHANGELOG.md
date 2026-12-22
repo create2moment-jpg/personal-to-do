@@ -13,6 +13,11 @@ migrations (`ppos migrate up`); a backup is taken first.
 - When nothing is new, nothing is saved. The text before is always in History.
 - "Plan my week" no longer replaces weekly objectives you typed after the plan was made.
 
+### Fixed: one pad became two when the page was closed during a save
+
+- **Scratchpad:** when a page was closed while the first part of a text was being saved, the next page showed two pads: the first part,
+  and the whole text as "(other window)". No text was lost. Now the pad goes on as one, with all of the text.
+
 ### Added: groups on boards (B-057)
 
 - **Ctrl/Cmd+G** (or Group in the toolbar) puts the selected items into a group: a click selects all of it, and it is moved, copied and
