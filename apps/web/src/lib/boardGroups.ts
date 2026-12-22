@@ -18,7 +18,10 @@ export function groupsOf(ids: ReadonlySet<string>, items: BoardItem[]): BoardIte
   const groups = new Map<string, BoardItem[]>();
   for (const i of items) {
     const g = groupOf(i);
-    if (g) groups.set(g, [...(groups.get(g) ?? []), i]);
+    if (!g) continue;
+    const members = groups.get(g);
+    if (members) members.push(i);
+    else groups.set(g, [i]);
   }
   return [...groups.values()].filter((m) => m.length > 1 && m.some((i) => ids.has(i.id)));
 }
