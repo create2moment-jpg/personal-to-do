@@ -103,7 +103,8 @@ migrations (`ppos migrate up`); a backup is taken first.
 - A save is no longer called a conflict when the stored text is already what you typed.
 - A copy made while you press Lock is locked too, and so is a retried copy whose first answer was lost.
 - Typing right after unlocking no longer shows a false conflict.
-- Before you discard kept text you see how it begins, and a copy being made from it stops.
+- Before you discard kept text you see its title, tags and first lines, and a copy being made from it stops. Text that
+  changed since it was shown is not discarded.
 - Text of a locked note that was deleted for good is saved as a locked note.
 
 ### Fixed: Scratchpad review findings

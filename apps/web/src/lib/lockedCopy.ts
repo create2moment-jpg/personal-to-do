@@ -6,7 +6,7 @@ import { api } from "./api";
 import { requestUnlock } from "./lock";
 import { onLockSignal } from "./lockSignal";
 import { planRecovery } from "./noteRecover";
-import { allSavers, claimOutboxes, isSecretNote, peekOutboxes, setSecretNote, wasLockedNote } from "./noteSaver";
+import { allSavers, type Changes, claimOutboxes, isSecretNote, peekOutboxes, setSecretNote, wasLockedNote } from "./noteSaver";
 import { copyKey, retryKeeping } from "./recoveryCopy";
 import type { Note } from "./types";
 
@@ -75,27 +75,53 @@ export function stillKept(key: string): boolean {
   }
 }
 
-export type Kept = { key: string; body?: string | undefined };
+export type Kept = { key: string; pending: Changes };
 
-/** The first lines of kept texts, to show before the person discards them. */
-export function firstLines(kept: Kept[]): string {
-  const texts = [...new Set(kept.map((k) => k.body?.trim()).filter((b): b is string => !!b))];
-  return texts
-    .map((t) => {
-      const head = t.split("\n").filter((l) => l.trim()).slice(0, 3).join(" / ");
-      return `“${head.length > 160 ? `${head.slice(0, 160)}…` : head}”`;
-    })
-    .join(", ");
+/** The entries under these keys as they are now: what gets shown, and so what may be discarded. */
+export function keptEntries(keys: string[]): Kept[] {
+  const out: Kept[] = [];
+  for (const key of keys) {
+    try {
+      const raw = localStorage.getItem(key);
+      const pending = raw ? (JSON.parse(raw) as { pending?: Changes }).pending : undefined;
+      if (pending) out.push({ key, pending });
+    } catch {
+      /* unreadable or blocked: not shown, so not discarded */
+    }
+  }
+  return out;
 }
 
-/** Discard what was shown: an entry whose text changed since then is left alone. A copy still being made from it stops. */
+const SHOWN_LINES = 3;
+function describeKept({ title, tags, kind, body }: Changes): string {
+  const parts: string[] = [];
+  if (title !== undefined) parts.push(`title “${title}”`);
+  if (tags !== undefined) parts.push(tags.length ? `tags ${tags.join(", ")}` : "no tags");
+  if (kind !== undefined) parts.push(`type ${kind}`);
+  const lines = (body ?? "").split("\n").filter((l) => l.trim());
+  if (lines.length) {
+    const head = lines.slice(0, SHOWN_LINES).join(" / ");
+    const more = lines.length - SHOWN_LINES;
+    const rest = more > 0 ? ` … and ${more} more line${more === 1 ? "" : "s"}` : "";
+    parts.push(`“${head.length > 160 ? `${head.slice(0, 160)}…` : head}${rest}”`);
+  }
+  return parts.join(", ");
+}
+
+/** What kept entries hold (title, tags, first lines), to show before the person discards them. */
+export function firstLines(kept: Kept[]): string {
+  return [...new Set(kept.map((k) => describeKept(k.pending)).filter(Boolean))].join("; ");
+}
+
+/** Discard what was shown: an entry that changed in any way since then is left alone. A copy still being made from it stops. */
 export function discardSeen(kept: Kept[]) {
   for (const k of kept) {
+    const now = keptEntries([k.key])[0];
+    if (!now || JSON.stringify(now.pending) !== JSON.stringify(k.pending)) continue;
     try {
-      const raw = localStorage.getItem(k.key);
-      if (raw && (JSON.parse(raw) as { pending?: { body?: string } }).pending?.body === k.body) localStorage.removeItem(k.key);
+      localStorage.removeItem(k.key);
     } catch {
-      /* unreadable or blocked: left alone */
+      /* storage blocked: left alone */
     }
   }
   retryKeeping(); // the jobs see that their entry is gone
