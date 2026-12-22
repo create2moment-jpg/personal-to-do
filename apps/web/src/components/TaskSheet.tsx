@@ -1,3 +1,4 @@
+import { saveInTurn, useGiveBack } from "../lib/saveInTurn";
 import { sanitizeStep, stepEstimate } from "../lib/estimate";
 import { continueList, parseBullets, toggleBullet } from "../lib/bullets";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -69,6 +70,7 @@ function TaskSheetContent({ task, onClose, onOpenTask }: { task: Task; onClose: 
   const update = useUpdateTask();
   const move = useMoveTask();
   const [newSub, setNewSub] = useState("");
+  const giveBack = useGiveBack(newSub, setNewSub);
   const titleRef = useRef<HTMLTextAreaElement>(null);
 
   // Title, area and tags save a moment after you stop typing, like the description (see TaskTextFields).
@@ -381,11 +383,12 @@ function TaskSheetContent({ task, onClose, onOpenTask }: { task: Task; onClose: 
               value={newSub}
               placeholder={`Add ${KIND_META[task.kind].addChild.toLowerCase()}`}
               onChange={(e) => setNewSub(e.target.value)}
-              onKeyDown={async (e) => {
-                if (e.key === "Enter" && newSub.trim()) {
-                  await api.createTask({ title: newSub.trim(), parent_id: task.id, kind: childKindOf(task.kind), ...(task.project_id ? { project_id: task.project_id } : {}) });
-                  setNewSub("");
-                  invalidateTasks(qc);
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.nativeEvent.isComposing && newSub.trim()) {
+                  const typed = newSub;
+                  setNewSub(""); // at once, so what is typed next is never wiped by the save finishing
+                  const child = { title: typed.trim(), parent_id: task.id, kind: childKindOf(task.kind), ...(task.project_id ? { project_id: task.project_id } : {}) };
+                  void saveInTurn({ lane: `sub:${task.id}`, text: typed, putBack: giveBack(typed), save: () => api.createTask(child).then(() => void invalidateTasks(qc)) });
                 }
               }}
             />

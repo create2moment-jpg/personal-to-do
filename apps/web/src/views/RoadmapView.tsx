@@ -7,7 +7,7 @@ import { DropHint, RoadmapRow } from "../components/RoadmapRow";
 import { KindBadge } from "../components/RoadmapParts";
 import { api } from "../lib/api";
 import { errorText } from "../lib/errors";
-import { invalidateTasks, useProjectLookup, useProjects, useRollups, useToggleDone } from "../lib/queries";
+import { invalidateTasks, queryClient, useProjectLookup, useProjects, useRollups, useToggleDone } from "../lib/queries";
 import {
   applyFilters,
   buildTree,
@@ -30,6 +30,7 @@ import {
   type RoadmapFilters,
   type RNode,
 } from "../lib/roadmap";
+import { holdUnload, offerAgain } from "../lib/saveInTurn";
 import { COLUMNS, type ColId, clampRem, MIN_COL_REM, useRoadmapPrefs } from "../lib/roadmapPrefs";
 import type { Task, TaskKind } from "../lib/types";
 import { useUi } from "../lib/ui-store";
@@ -89,12 +90,8 @@ export function RoadmapView() {
   };
 
   const create = async (parentId: string | null, title: string) => {
-    const parent = parentId ? index.byId.get(parentId) : null;
-    const kind: TaskKind = parent ? childKindOf(parent.task.kind) : "initiative";
-    const sibs = parent ? parent.children : roots;
-    const outline_position = sibs.length ? Math.max(...sibs.map((s) => s.task.outline_position)) + 1 : 1;
     try {
-      const made = await api.createTask({ title, kind, ...(parentId ? { parent_id: parentId } : {}), ...(parent?.task.project_id ? { project_id: parent.task.project_id } : {}), outline_position });
+      const made = await api.createTask(newRow(parentId, title, roots, index));
       invalidateTasks(qc);
       return made;
     } catch (e) {
@@ -257,7 +254,18 @@ export function RoadmapView() {
   const clearFilters = () => (setQ(""), setPrefs({ kinds: [...KINDS], hideDone: false, onlyOpen: false, project: "" }));
   const dragTask = dragId ? index.byId.get(dragId)?.task : undefined;
 
-  const composerRow = (parentId: string | null, depth: number) => <ComposerRow key="composer" depth={depth} parentId={parentId} roots={roots} index={index} onCreate={create} onMove={(id) => setComposer({ parentId: id })} onClose={() => setComposer(null)} cols={cols.length} />;
+  const loose = prefs.loose;
+  const leave = async (current: { title: string; made: Promise<Task | null> } | null, steps: Step[], parentId: string | null, last: Made) => {
+    const release = holdUnload();
+    const made = current ? await current.made : null;
+    release();
+    if (current && !made) {
+      const all: Step[] = [{ key: "add", title: current.title }, ...steps];
+      return offerAgain(all.flatMap((q) => (q.key === "add" ? [q.title] : [])), () => void finishAdding(all, parentId, last, loose));
+    }
+    await finishAdding(steps, parentId, made ? { parentId, id: made.id } : last, loose);
+  };
+  const composerRow = (parentId: string | null, depth: number) => <ComposerRow leave={leave} key="composer" depth={depth} parentId={parentId} roots={roots} index={index} onCreate={create} onMove={(id) => setComposer({ parentId: id })} onClose={() => setComposer(null)} cols={cols.length} />;
 
   // The composer sits after the last visible descendant of its parent
   const body: JSX.Element[] = [];
@@ -421,8 +429,49 @@ function isDescendantRow(row: FlatRow, ancestorId: string, index: ReturnType<typ
 }
 
 type Step = { key: "add"; title: string } | { key: "in" | "out" | "close" };
+type Made = { parentId: string | null; id: string } | null;
 
-function ComposerRow({ depth, parentId, roots, index, onCreate, onMove, onClose, cols }: { depth: number; parentId: string | null; roots: RNode[]; index: ReturnType<typeof indexTree>; onCreate: (parentId: string | null, title: string) => Promise<Task | null>; onMove: (parentId: string | null) => void; onClose: () => void; cols: number }) {
+/** A new row as the last child of `parentId` (null: a new initiative). */
+function newRow(parentId: string | null, title: string, roots: RNode[], index: ReturnType<typeof indexTree>) {
+  const parent = parentId ? index.byId.get(parentId) : null;
+  const kind: TaskKind = parent ? childKindOf(parent.task.kind) : "initiative";
+  const sibs = parent ? parent.children : roots;
+  const outline_position = sibs.length ? Math.max(...sibs.map((s) => s.task.outline_position)) + 1 : 1;
+  return { title, kind, ...(parentId ? { parent_id: parentId } : {}), ...(parent?.task.project_id ? { project_id: parent.task.project_id } : {}), outline_position };
+}
+
+/** The keys still waiting when the Roadmap is left happen here, on the outline as the server has it. */
+async function finishAdding(steps: Step[], parentId: string | null, last: Made, loose: boolean) {
+  const release = holdUnload();
+  let i = 0;
+  try {
+    for (; i < steps.length; i++) {
+      const step = steps[i]!;
+      if (step.key === "close") continue;
+      const roots = buildTree(await api.roadmap(loose), {});
+      const index = indexTree(roots);
+      const parent = parentId ? index.byId.get(parentId) : null;
+      if (step.key === "in") {
+        const above = last && last.parentId === parentId ? last.id : (parent ? parent.children : roots).at(-1)?.task.id;
+        parentId = above ?? parentId;
+      } else if (step.key === "out") {
+        parentId = (parent && index.parentOf.get(parent.task.id)?.task.id) ?? null;
+      } else if (step.key === "add") {
+        const made = await api.createTask(newRow(parentId, step.title, roots, index));
+        last = { parentId, id: made.id };
+        invalidateTasks(queryClient);
+      }
+    }
+  } catch (e) {
+    toast.error(errorText(e));
+    const rest = steps.slice(i);
+    offerAgain(rest.flatMap((s) => (s.key === "add" ? [s.title] : [])), () => void finishAdding(rest, parentId, last, loose));
+  } finally {
+    release();
+  }
+}
+
+function ComposerRow({ depth, parentId, roots, index, onCreate, onMove, onClose, cols, leave }: { leave: (current: { title: string; made: Promise<Task | null> } | null, steps: Step[], parentId: string | null, last: Made) => Promise<void>; depth: number; parentId: string | null; roots: RNode[]; index: ReturnType<typeof indexTree>; onCreate: (parentId: string | null, title: string) => Promise<Task | null>; onMove: (parentId: string | null) => void; onClose: () => void; cols: number }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   // Keys pressed before the row before them is saved and listed wait here and then happen in order, so typing fast
@@ -430,6 +479,8 @@ function ComposerRow({ depth, parentId, roots, index, onCreate, onMove, onClose,
   const [queue, setQueue] = useState<Step[]>([]);
   const ref = useRef<HTMLInputElement>(null);
   const last = useRef<{ parentId: string | null; id: string } | null>(null); // the row just made, before the list has refetched
+  const inflight = useRef<{ title: string; made: Promise<Task | null> } | null>(null);
+  const mounted = useRef(true);
   const unlisted = useRef<string | null>(null); // that row, until the refetched list has it
   if (unlisted.current && index.byId.has(unlisted.current)) unlisted.current = null;
   const ready = !busy && !unlisted.current && (!parentId || index.byId.has(parentId));
@@ -442,7 +493,11 @@ function ComposerRow({ depth, parentId, roots, index, onCreate, onMove, onClose,
 
   const create = async (title: string) => {
     setBusy(true);
-    const made = await onCreate(parentId, title);
+    const saving = onCreate(parentId, title);
+    inflight.current = { title, made: saving };
+    const made = await saving;
+    if (!mounted.current) return; // the page was left: onLeave has taken over
+    inflight.current = null;
     if (made) {
       last.current = { parentId, id: made.id };
       unlisted.current = made.id;
@@ -469,6 +524,20 @@ function ComposerRow({ depth, parentId, roots, index, onCreate, onMove, onClose,
     setQueue((q) => q.slice(1));
     run(queue[0]!);
   }, [ready, queue]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Leaving the page with rows on their way: they are still saved, from outside the page (finishAdding).
+  const parentNow = useRef(parentId);
+  parentNow.current = parentId;
+  const hasRows = busy || queue.some((q) => q.key === "add");
+  useEffect(() => (hasRows ? holdUnload() : undefined), [hasRows]);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      const current = inflight.current;
+      if (current || waiting.current.some((q) => q.key === "add")) void leave(current, waiting.current, parentNow.current, last.current);
+    };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const early = !ready || queue.length > 0;
   const press = (step: Step) => (early ? setQueue((q) => [...q, step]) : run(step));

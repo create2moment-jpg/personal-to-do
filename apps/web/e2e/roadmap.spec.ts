@@ -467,3 +467,48 @@ test("a drop the server would refuse is not offered: an epic holding a story can
   expect((await get(page, holder.id)).parent_id).toBe(ini.id);
   expect((await get(page, holder.id)).kind).toBe("epic");
 });
+
+test.describe("leaving while rows wait", () => {
+  test.use({ serviceWorkers: "block" });
+  test("rows typed into the add box are saved after the page is left", async ({ page }) => {
+    const id = uid();
+    await openRoadmap(page);
+    await page.route(/\/api\/tasks(\?|$)/, async (route) => {
+      await new Promise((r) => setTimeout(r, 700));
+      await route.continue();
+    });
+    await page.getByRole("button", { name: "Initiative", exact: true }).click();
+    const box = () => page.getByLabel(/^New /);
+    await box().fill(`I-${id}`);
+    await box().press("Enter");
+    await box().fill(`E-${id}`);
+    await box().press("Tab");
+    await box().press("Enter");
+    await box().fill(`S-${id}`);
+    await box().press("Tab");
+    await box().press("Enter");
+    await page.evaluate(() => (location.hash = "#/today"));
+    await expect(box()).toHaveCount(0);
+    const names = [`I-${id}`, `E-${id}`, `S-${id}`];
+    await expect.poll(async () => (await Promise.all(names.map((n) => byTitle(page, n)))).filter(Boolean).length, { timeout: 15_000 }).toBe(3);
+    const [i, e, s] = await Promise.all(names.map((n) => byTitle(page, n)));
+    expect([e!.kind, e!.parent_id]).toEqual(["epic", i!.id]);
+    expect([s!.kind, s!.parent_id]).toEqual(["story", e!.id]);
+  });
+
+  test("quick add takes the next line while the one before is still being saved", async ({ page }) => {
+    const id = uid();
+    await page.goto("/#/backlog");
+    await page.route(/\/api\/capture$/, async (route) => {
+      await new Promise((r) => setTimeout(r, 700));
+      await route.continue();
+    });
+    const box = page.getByLabel("Add to backlog — press Enter");
+    for (const n of ["one", "two", "three"]) {
+      await box.fill(`Q-${id} ${n}`);
+      await box.press("Enter");
+    }
+    await page.evaluate(() => (location.hash = "#/today"));
+    await expect.poll(async () => (await Promise.all(["one", "two", "three"].map((n) => byTitle(page, `Q-${id} ${n}`)))).filter(Boolean).length, { timeout: 15_000 }).toBe(3);
+  });
+});
