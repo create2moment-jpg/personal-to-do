@@ -544,6 +544,7 @@ migrations (`ppos migrate up`); a backup is taken first.
   `ppos backup --encrypt`) or set `PPOS_BACKUP_PASSPHRASE`.
 
 ### Fixed
+- Restore from the command line now raises the restore number too, so open browsers no longer take newer pads for ones deleted for good; any different number counts as a restore. A pad reopened in another window stays open after a restart, and a recovered draft takes the server's number once the server agrees.
 - Scratchpad: typing in one window no longer makes "(other window)" copies when a refresh overlaps a save; a full disk keeps the last good draft; "Delete forever" holds across windows; the automatic archive is no longer undone by a date-spelling mismatch; a third window follows newer drafts during an outage; drafts that differ only by title are both kept; a pad reopened elsewhere comes back as a tab.
 - **Notes and knowledge, round 5** (a selected raw block can no longer be replaced or removed in one gesture):
   - Paste over a selected kept-as-written block now goes to a new line **after** it, ⌘/Ctrl+Enter no longer turns it into a hard

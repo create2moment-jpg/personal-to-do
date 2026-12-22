@@ -876,7 +876,7 @@ export class ScratchStore {
       }
       // gone on the server. Saved text of a pad deleted for good is let go; after a restore (the server went back
       // to a backup) or when this window cannot tell, the text is put back from what is kept here
-      const restored = p.epoch < 0 || p.epoch < epoch;
+      const restored = p.epoch < 0 || p.epoch !== epoch;
       if (!unsentText(p) && (!restored || isBlank(p))) {
         this.dropEverywhere(p.id);
       } else {
@@ -965,7 +965,7 @@ export class ScratchStore {
     }
     let epoch = this.epoch;
     try {
-      epoch = Math.max(epoch, await this.api.epoch());
+      epoch = await this.api.epoch();
     } catch {
       /* unknown now: the version checks below still work */
     }
@@ -980,7 +980,7 @@ export class ScratchStore {
         return false;
       }
     };
-    const restored = (c: { epoch: number }) => c.epoch >= 0 && c.epoch < epoch; // written before the server went back to a backup
+    const restored = (c: { epoch: number }) => c.epoch >= 0 && c.epoch !== epoch; // written before the server went back to a backup
     const ids = new Set(list.map((s) => s.id));
     for (const l of this.pads.values()) {
       const sv = list.find((x) => x.id === l.id);
@@ -1009,13 +1009,20 @@ export class ScratchStore {
       }
       if (!fresh(l)) continue;
       if (l.state === "archived" && l.syncedState === "archived" && !unsentText(l) && s.rev > l.rev) {
+        l.state = "open"; // before the copy is stored: the record must say it is open
+        l.syncedState = "open";
         this.takeServerCopy(l, s); // closed here, opened again in another window: a tab again
-        l.state = "open";
         continue;
       }
       if (l.state !== "open" || l.rev === 0) continue;
       const same = l.rev === s.rev && (l.baseStamp === "" || sameStamp(l.baseStamp, s.updated_at));
-      if (same) continue;
+      if (same) {
+        if (l.epoch !== epoch && !unsentText(l)) {
+          l.epoch = epoch; // the server agrees with this copy: it is in step with this epoch now
+          this.persist(l);
+        }
+        continue;
+      }
       const wentBack = s.rev < l.rev || (s.rev === l.rev && l.baseStamp !== "" && !sameStamp(s.updated_at, l.baseStamp));
       if (wentBack) {
         if (!(await confirmed(s)) || !fresh(l) || this.pads.get(l.id) !== l) continue; // the list was only old

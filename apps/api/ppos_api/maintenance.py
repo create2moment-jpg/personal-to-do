@@ -15,6 +15,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
+from ppos.infrastructure.backup import read_restore_epoch
 from ppos.shared.errors import ConflictError
 
 EPOCH_FILE = "restore-epoch"
@@ -31,10 +32,7 @@ class Maintenance:
         self._epoch = self._read_epoch()
 
     def _read_epoch(self) -> int:
-        try:
-            return int((self._dir / EPOCH_FILE).read_text(encoding="utf-8").strip() or 0)
-        except (OSError, ValueError):
-            return 0
+        return read_restore_epoch(self._dir)
 
     @property
     def restoring(self) -> bool:
@@ -42,6 +40,10 @@ class Maintenance:
 
     @property
     def epoch(self) -> int:
+        """Read from the file each time: a command-line restore changes it under a running app."""
+        on_disk = self._read_epoch()
+        if on_disk > self._epoch:
+            self._epoch = on_disk
         return self._epoch
 
     # -- requests ---------------------------------------------------------------------
@@ -92,7 +94,7 @@ class Maintenance:
         finally:
             with self._cond:
                 if ok:
-                    self._epoch += 1
+                    self._epoch = max(self._epoch, self._read_epoch()) + 1
                     self._write_epoch()
                 self._restoring = False
                 self._cond.notify_all()

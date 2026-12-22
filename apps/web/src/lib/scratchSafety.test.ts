@@ -614,3 +614,59 @@ describe("H. a pad closed here and opened again elsewhere", () => {
     expect(bodies(s)).toEqual(expect.arrayContaining(["shared", "second"]));
   });
 });
+
+describe("recheck: restore epochs and recovered drafts", () => {
+  const savedPad = async () => {
+    const server = new FakeServer();
+    server.epochN = 5;
+    const st = new MemStorage();
+    const a = make(server, st);
+    await boot(a);
+    const id = a.getSnapshot().activeId;
+    a.setBody(id, "kept text");
+    await run(600);
+    return { server, st, a, id };
+  };
+  it("any different epoch is a restore, a lower one too", async () => {
+    const { server, a, id } = await savedPad();
+    server.pads.delete(id); // a restored older backup does not hold it
+    server.epochN = 2; // (a data folder copied back by hand: the number went down)
+    await refresh(a);
+    await run(1500);
+    expect(server.pads.get(id)?.body).toBe("kept text");
+  });
+  it("a pad reopened in another window is still open after a restart", async () => {
+    const { server, st, a, id } = await savedPad();
+    a.newPad("second");
+    await run(600);
+    a.close(id);
+    await run(600);
+    const row = server.pads.get(id)!;
+    row.archived_at = null;
+    row.rev += 1;
+    row.updated_at = "2026-12-22T02:00:00.000000Z";
+    await refresh(a);
+    await run(100);
+    a.dispose();
+    const b = make(server, st);
+    await boot(b);
+    await run(600);
+    expect(bodies(b)).toContain("kept text");
+    expect(server.pads.get(id)!.archived_at).toBeNull();
+  });
+  it("a recovered draft (no epoch) takes the server's epoch once the server agrees, so Delete forever holds", async () => {
+    const { server, st, a, id } = await savedPad();
+    a.dispose();
+    for (const [k, v] of [...st.data]) if (k.includes(`pad.${id}.`)) st.setItem(k, v.replace(/"epoch":\d+/, '"epoch":-1'));
+    const b = make(server, st);
+    await boot(b);
+    await run(1500);
+    await refresh(b);
+    await run(500);
+    server.pads.delete(id); // delete forever elsewhere
+    await refresh(b);
+    await run(1500);
+    expect(server.pads.has(id)).toBe(false);
+    expect(bodies(b)).not.toContain("kept text");
+  });
+});
