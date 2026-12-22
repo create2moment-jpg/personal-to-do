@@ -1,10 +1,11 @@
 import { Command } from "cmdk";
-import { BookOpenText, CalendarPlus, FileText, Library, Keyboard, Monitor, Moon, NotebookPen, Phone, Plus, Repeat, Search, SquareCheck, Sun, LayoutDashboard, Zap, ListChecks, Lock, PanelLeft, PanelRight, Pin, SquarePen } from "lucide-react";
+import { BookOpenText, CalendarPlus, FileText, FolderInput, Library, Keyboard, Monitor, Moon, NotebookPen, Phone, Plus, Repeat, Search, SquareCheck, Sun, LayoutDashboard, Zap, ListChecks, Lock, PanelLeft, PanelRight, Pin, SquarePen } from "lucide-react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { type Action, commandHint, commandPhrases, parseCommand } from "../lib/commands";
 import { invalidateTasks } from "../lib/queries";
+import { askToMoveNote } from "./notes/moves";
 import { api } from "../lib/api";
 import { restoreSnapshots, snapshotWithDue } from "../lib/bulk";
 import { ALL_NAV } from "../lib/nav";
@@ -194,7 +195,7 @@ function MenuBody({ onClose }: { onClose: () => void }) {
                 {h.entity_type === "task" ? <SquareCheck /> : h.entity_type === "page" ? <BookOpenText /> : h.entity_type === "board" ? <LayoutDashboard /> : <FileText />}
                 <span>{h.title}</span>
                 {(h.entity_type === "note" || h.entity_type === "board") && h.snippet.trim() && <span className="cmd-snippet"><Marked snippet={h.snippet} /></span>}
-                <span className="cmd-hint">{h.entity_type}</span>
+                <span className="cmd-hint">{h.home ?? h.entity_type}</span>
               </Command.Item>
             ))}
           </Command.Group>
@@ -238,6 +239,11 @@ function MenuBody({ onClose }: { onClose: () => void }) {
           <Command.Item value="new idea inbox" onSelect={run(() => ui.openCapture("idea: "))}>
             <NotebookPen /> New idea
           </Command.Item>
+          {/^#\/notes\/[0-9a-f-]{20,}/i.test(location.hash) && (
+            <Command.Item value="move this note to folder home project area archive library inbox" onSelect={run(askToMoveNote)}>
+              <FolderInput /> Move this note to…
+            </Command.Item>
+          )}
           <Command.Item value="keyboard shortcuts help" onSelect={run(ui.openShortcuts)}>
             <Keyboard /> Keyboard shortcuts <span className="cmd-hint"><Kbd>?</Kbd></span>
           </Command.Item>

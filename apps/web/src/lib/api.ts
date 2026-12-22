@@ -271,12 +271,6 @@ export const api = {
   emptyTrash: (until: string, expect: number) => request<EmptyResult>("DELETE", `/api/tasks/trash${qs({ until, expect })}`),
 
   notes: (params: { kind?: NoteKind; tag?: string; starred?: boolean } = {}) => request<NoteSummary[]>("GET", `/api/notes${qs(params)}`),
-  /** One page of notes (starred first, then newest) with how many match in all: the list pages on from `offset`; `q` filters by title on the server. */
-  notePage: async (params: { kind?: NoteKind; tag?: string; starred?: boolean; q?: string; limit?: number; offset?: number }) => {
-    const res = await apiFetch(`/api/notes${qs(params)}`);
-    if (!res.ok) throw await apiError(res);
-    return { items: (await res.json()) as NoteSummary[], total: Number(res.headers.get("X-Total-Count") ?? 0) };
-  },
   noteTags: () => request<{ tag: string; count: number }[]>("GET", "/api/notes/tags"),
   starNote: (id: string, starred: boolean) => request<Note>(starred ? "PUT" : "DELETE", `/api/notes/${id}/star`),
   note: (id: string) => request<Note>("GET", `/api/notes/${id}`),
