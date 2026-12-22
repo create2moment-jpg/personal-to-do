@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date
 from typing import Any
 
@@ -7,9 +8,10 @@ from fastapi import APIRouter, Query, Request, Response, status
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
-from ppos.application.ports import NoteQuery
-from ppos.domain.notes import EntityType, NoteKind
+from ppos.domain.note_homes import NoteSort
+from ppos.domain.notes import EntityType
 from ppos_api.deps import ContainerDep
+from ppos_api.routes.note_homes import ListFilter
 from ppos_api.schemas import (
     LinkCreate,
     LinkOut,
@@ -27,29 +29,23 @@ router = APIRouter(tags=["notes"])
 def list_notes(
     response: Response,
     c: ContainerDep,
-    kind: NoteKind | None = None,
-    project_id: str | None = None,
+    f: ListFilter,
     note_date: date | None = None,
-    tag: str | None = Query(default=None, max_length=80),
-    starred: bool | None = None,
-    q: str | None = Query(default=None, max_length=200),
+    q: str | None = Query(default=None, max_length=200, description="in the title only"),
+    hide_archived: bool = False,
+    sort: NoteSort = NoteSort.UPDATED,
     limit: int = Query(default=100, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
 ) -> list[NoteSummaryOut]:
-    """One page of notes (starred first, then newest). ``q`` filters by title on the server;
+    """One page of notes (starred first, then by ``sort``) with the start of their text.
     ``X-Total-Count`` is every match, so a list can say how many notes there are and page on."""
-    query = NoteQuery(
-        kind=kind,
-        project_id=project_id,
+    query = replace(
+        c.note_homes.query(f, hide_archived=hide_archived, sort=sort, limit=limit, offset=offset),
         note_date=note_date,
-        tag=tag.strip().lstrip("#").lower() if tag else None,
-        starred=starred,
         title_contains=q.strip() if q and q.strip() else None,
-        limit=limit,
-        offset=offset,
     )
-    notes = c.notes.find(query)
-    response.headers["X-Total-Count"] = str(c.notes.count(query))
+    notes, total = c.notes.page(query)
+    response.headers["X-Total-Count"] = str(total)
     return [NoteSummaryOut.model_validate(n) for n in notes]
 
 

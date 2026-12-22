@@ -110,6 +110,13 @@ export interface NoteSummary {
   locked?: boolean;
   /** Kept at the top of the notes list. */
   starred?: boolean;
+  /** Where the note lives; `project_id` / `area_id` say which one. Changed by moving (`lib/noteHomes.ts`). */
+  home?: "inbox" | "project" | "area" | "library" | "archive";
+  project_id?: string | null;
+  area_id?: string | null;
+  created_at?: string;
+  /** Lists only: the first words as plain text (empty for a locked note). */
+  preview?: string;
 }
 
 export interface Note extends NoteSummary {
@@ -197,6 +204,8 @@ export interface SearchHit {
   entity_id: string;
   title: string;
   snippet: string;
+  /** Where a note lives, in words ("Areas › Career"). */
+  home?: string | null;
 }
 
 export interface CaptureResult {

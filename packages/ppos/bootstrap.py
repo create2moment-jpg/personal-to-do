@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 
 from ppos.ai.output import clean_improved, parse_change_notes
@@ -26,6 +26,7 @@ from ppos.application.insights import InsightsService
 from ppos.application.locking import LockService
 from ppos.application.meaning import MeaningMatcher
 from ppos.application.meetings import MeetingService
+from ppos.application.note_homes import NoteHomeService
 from ppos.application.notes import LinkService, NoteService
 from ppos.application.people import PeopleService
 from ppos.application.planning import SprintService, WeekService
@@ -40,6 +41,7 @@ from ppos.application.vault import VaultService
 from ppos.application.workflows import WorkflowService
 from ppos.domain.documents import ExtractedPage
 from ppos.domain.meetings import DayTime, Meeting, MeetingSeries, day_time
+from ppos.domain.notes import EntityType
 from ppos.infrastructure.config import Settings, ensure_data_dir
 from ppos.infrastructure.db import connect
 from ppos.infrastructure.document_store import DocumentStore
@@ -69,6 +71,7 @@ class Container:
     tasks: TaskService
     projects: ProjectService
     notes: NoteService
+    note_homes: NoteHomeService
     links: LinkService
     days: DayService
     capture: CaptureService
@@ -104,7 +107,10 @@ class Container:
             for kind in ("chunk", "page"):
                 if kind not in have:
                     hits += uow.search.search(query, 3, entity_types=(kind,))
-            return hits
+        homes = self.note_homes.labels(
+            [h.entity_id for h in hits if h.entity_type == EntityType.NOTE]
+        )
+        return [replace(h, home=homes.get(h.entity_id)) for h in hits]
 
 
 def init_database(settings: Settings) -> list[int]:
@@ -263,6 +269,7 @@ def build_container(
         tasks=tasks,
         projects=ProjectService(uow, clock),
         notes=notes,
+        note_homes=NoteHomeService(uow, clock, workspace.tz),
         links=LinkService(uow, clock),
         days=days,
         capture=CaptureService(uow, clock, tasks, notes, meetings, workspace.tz, workspace.get),

@@ -7,6 +7,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
+from ppos.domain.note_homes import NoteHome
 from ppos.domain.notes import EntityType, NoteKind
 from ppos.domain.projects import ProjectStatus
 from ppos.domain.tasks import TaskKind, TaskStatus
@@ -167,6 +168,8 @@ class NoteOut(Out):
     body: str
     kind: NoteKind
     project_id: str | None
+    home: NoteHome  # moved with POST /api/notes/move
+    area_id: str | None
     note_date: date | None
     tags: list[str]
     version: int
@@ -185,19 +188,27 @@ class NoteSummaryOut(Out):
     id: str
     title: str
     kind: NoteKind
+    home: NoteHome
+    project_id: str | None
+    area_id: str | None
     note_date: date | None
     tags: list[str]
+    inline_tags: list[str] = []
     version: int
+    created_at: datetime
     updated_at: datetime
     locked: bool = False
     starred: bool = False
+    preview: str = ""  # the first words as plain text; empty for a locked note
 
 
 class NoteCreate(BaseModel):
     title: str = ""
     body: str = ""
     kind: NoteKind = NoteKind.GENERAL
+    home: NoteHome | None = None  # left out: the project if one is given, else the Inbox
     project_id: str | None = None
+    area_id: str | None = None
     note_date: date | None = None
     tags: list[str] = []
     # "my copy": the title is a base; the server numbers it ("Title (my copy 2)")
@@ -370,6 +381,7 @@ class SearchHitOut(Out):
     title: str
     snippet: str
     score: float
+    home: str | None = None  # where a note lives, in words
 
 
 class HealthOut(BaseModel):

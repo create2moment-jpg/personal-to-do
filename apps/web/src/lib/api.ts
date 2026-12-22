@@ -107,7 +107,7 @@ export class ApiError extends Error {
   }
 }
 
-async function apiError(res: Response): Promise<ApiError> {
+export async function apiError(res: Response): Promise<ApiError> {
   let message = res.statusText;
   try {
     const data = (await res.json()) as { detail?: unknown };
@@ -161,7 +161,7 @@ export interface TrashedNode {
   deleted_at: string;
 }
 
-async function request<T>(method: string, path: string, body?: unknown, keepalive = false): Promise<T> {
+export async function request<T>(method: string, path: string, body?: unknown, keepalive = false): Promise<T> {
   if (method !== "GET" && isRestored() && !path.startsWith("/api/backup")) throw new Error(RESTORED_MESSAGE);
   const res = await apiFetch(path, {
     method,

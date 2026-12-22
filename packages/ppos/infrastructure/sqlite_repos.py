@@ -13,7 +13,15 @@ from typing import Any, ClassVar
 
 from ppos.application.ports import Actor, NoteQuery, SearchHit, TaskQuery
 from ppos.domain.daily import DailyPlan, DailyReview
-from ppos.domain.notes import EntityType, Link, Note, NoteKind, NoteVersion, inline_tags
+from ppos.domain.notes import (
+    EntityType,
+    Link,
+    Note,
+    NoteKind,
+    NoteSummary,
+    NoteVersion,
+    inline_tags,
+)
 from ppos.domain.projects import Project, ProjectStatus
 from ppos.domain.tasks import Priority, Task, TaskKind, TaskStatus, TreeRow
 from ppos.infrastructure.db import connect
@@ -27,6 +35,13 @@ from ppos.infrastructure.sqlite_facts import SqliteFactRepository
 from ppos.infrastructure.sqlite_goals import SqliteGoalRepository
 from ppos.infrastructure.sqlite_habits import SqliteHabitRepository
 from ppos.infrastructure.sqlite_locks import SqliteLockKeyRepository
+from ppos.infrastructure.sqlite_note_homes import (
+    SqliteNoteHomeRepository,
+    note_order,
+    note_page,
+    note_where,
+    rehome_payload,
+)
 from ppos.infrastructure.sqlite_planning import (
     SqliteMeetingRepository,
     SqlitePeopleRepository,
@@ -497,6 +512,7 @@ class SqliteNoteRepository:
             kind=NoteKind(row["kind"]), locked=locked, sealed=locked,
             starred=bool(row["starred"]), rev=row["rev"],
             project_id=row["project_id"], note_date=_d(row["note_date"]),
+            home=row["home"], area_id=row["area_id"],
             tags=json.loads(row["tags"]), version=row["version"],
             inline_tags=json.loads(row["inline_tags"] or "[]"),
             last_snapshot_at=_dt(row["last_snapshot_at"]), created_at=created, updated_at=updated,
@@ -510,11 +526,12 @@ class SqliteNoteRepository:
     def add(self, note: Note) -> None:
         self._c.execute(
             "INSERT INTO notes (id, title, body, kind, project_id, note_date, tags, version,"
-            " last_snapshot_at, created_at, updated_at, inline_tags) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+            " last_snapshot_at, created_at, updated_at, inline_tags, home, area_id)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (note.id, note.title, note.body, note.kind.value, note.project_id,
              _ds(note.note_date), json.dumps(note.tags), note.version,
              _ts(note.last_snapshot_at), _ts(note.created_at), _ts(note.updated_at),
-             self._inline_json(note)),
+             self._inline_json(note), note.home, note.area_id),
         )  # fmt: skip
 
     def get(self, note_id: str) -> Note | None:
@@ -525,11 +542,12 @@ class SqliteNoteRepository:
         # A locked note's body column holds ciphertext and changes only through set_body.
         body = "" if note.locked else ", body=?, inline_tags=?"
         self._c.execute(
-            f"UPDATE notes SET title=?{body}, kind=?, project_id=?, note_date=?, tags=?,"
-            " version=?, last_snapshot_at=?, updated_at=?, rev=? WHERE id=? AND locked = ?",
+            f"UPDATE notes SET title=?{body}, kind=?, project_id=?, home=?, area_id=?, note_date=?,"
+            " tags=?, version=?, last_snapshot_at=?, updated_at=?, rev=? WHERE id=? AND locked = ?",
             (note.title, *(() if note.locked else (note.body, self._inline_json(note))),
              note.kind.value,
-             note.project_id, _ds(note.note_date), json.dumps(note.tags), note.version,
+             note.project_id, note.home, note.area_id, _ds(note.note_date),
+             json.dumps(note.tags), note.version,
              _ts(note.last_snapshot_at), _ts(note.updated_at), note.rev, note.id,
              int(note.locked)),
         )  # fmt: skip
@@ -627,6 +645,7 @@ class SqliteNoteRepository:
         if row is None:
             return False
         data = json.loads(row[0])
+        rehome_payload(self._c, data["note"])
         for table, rec in [
             ("notes", data["note"]),
             *[("note_versions", v) for v in data["versions"]],
@@ -654,49 +673,19 @@ class SqliteNoteRepository:
             ).rowcount
         return n
 
-    @staticmethod
-    def _where(query: NoteQuery) -> tuple[str, list[Any]]:
-        where: list[str] = []
-        args: list[Any] = []
-        if query.kind is not None:
-            where.append("kind = ?")
-            args.append(query.kind.value)
-        if query.project_id is not None:
-            where.append("project_id = ?")
-            args.append(query.project_id)
-        if query.note_date is not None:
-            where.append("note_date = ?")
-            args.append(query.note_date.isoformat())
-        if query.tag is not None:
-            # a tag also matches its children: "work" finds "work/1on1"
-            where.append(
-                "(EXISTS (SELECT 1 FROM json_each(notes.tags)"
-                " WHERE value = ? OR value LIKE ? ESCAPE '\\')"
-                " OR EXISTS (SELECT 1 FROM json_each(COALESCE(notes.inline_tags, '[]'))"
-                " WHERE value = ? OR value LIKE ? ESCAPE '\\'))"
-            )
-            escaped = query.tag.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-            args += [query.tag, escaped + "/%", query.tag, escaped + "/%"]
-        if query.starred is not None:
-            where.append("starred = ?")
-            args.append(int(query.starred))
-        if query.title_contains:
-            where.append("lower(title) LIKE ? ESCAPE '\\'")
-            needle = query.title_contains.lower()
-            needle = needle.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-            args.append(f"%{needle}%")
-        return (f"WHERE {' AND '.join(where)}" if where else ""), args
-
     def find(self, query: NoteQuery) -> list[Note]:
-        clause, args = self._where(query)
+        clause, args = note_where(query)
         rows = self._c.execute(
-            f"SELECT * FROM notes {clause} ORDER BY starred DESC, updated_at DESC, rowid DESC LIMIT ? OFFSET ?",
+            f"SELECT * FROM notes {clause} ORDER BY {note_order(query)} LIMIT ? OFFSET ?",
             (*args, query.limit, query.offset),
         ).fetchall()
         return [self._from(r) for r in rows]
 
+    def page(self, query: NoteQuery) -> list[NoteSummary]:
+        return note_page(self._c, query)
+
     def count(self, query: NoteQuery) -> int:
-        clause, args = self._where(query)
+        clause, args = note_where(query)
         return int(self._c.execute(f"SELECT count(*) FROM notes {clause}", args).fetchone()[0])
 
     def add_version(self, version: NoteVersion) -> None:
@@ -911,6 +900,7 @@ class SqliteUnitOfWork:
         self.tasks = SqliteTaskRepository(conn)
         self.projects = SqliteProjectRepository(conn)
         self.notes = SqliteNoteRepository(conn)
+        self.note_homes = SqliteNoteHomeRepository(conn)
         self.days = SqliteDailyPlanRepository(conn)
         self.links = SqliteLinkRepository(conn)
         self.search = SqliteSearchIndex(conn)
