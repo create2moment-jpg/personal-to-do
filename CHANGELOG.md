@@ -18,6 +18,17 @@ migrations (`ppos migrate up`); a backup is taken first.
   task**, which keeps a link back to the note. Alt+F10 goes to it from the keyboard, Esc puts it away.
 - Each action is one Undo step and is saved like typing. If the note changed elsewhere meanwhile, nothing is moved.
 
+### Added: fold parts of a note (B-067)
+
+- **Fold everything under a heading** with the arrow beside it, Alt+Shift+F or the block menu (also Fold all / Unfold all).
+  A folded section shows how many blocks it hides, and moves, copies and deletes as one.
+- **Toggle** in the `/` menu and under "Turn into": a line that stays, with text folded away under it. It is stored as
+  `> [!note]- Title`, which Obsidian folds too; GitHub shows it as a quote with all of its text.
+- What is folded is remembered in this browser only. Folding never changes the note, its version or its date.
+- Folded text is never out of reach: search, the browser's Ctrl+F, the outline, links to a heading, export and printing all
+  get to it. The cursor never sits in hidden text, and an edit never hides what was visible.
+- A link to a heading (`[[Note#Heading]]`) now scrolls to that heading. Printing a note prints the note, without the app.
+
 ### Fixed: three ways a note's Markdown could come out wrong
 
 - A quote whose later line starts with bold or italic text was written as `*> *text*`.

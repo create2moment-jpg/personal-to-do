@@ -1,10 +1,10 @@
 import type { Editor } from "@tiptap/core";
 import type { Node as PMNode } from "@tiptap/pm/model";
 import { kindOf, type Span } from "./blockModel";
+import { foldedSpans } from "./folding";
 
-const noFolds: Span[] = [];
 /** The parts of the note that are folded away right now. */
-export const hiddenSpans = (_editor: Editor): Span[] => noFolds;
+export const hiddenSpans = (editor: Editor): Span[] => foldedSpans(editor.state);
 
 /** What each kind of block is called on the screen. */
 const NAMES: Record<string, string> = { paragraph: "Text", heading: "Heading", bulletList: "Bullet list", orderedList: "Numbered list", taskList: "Checklist", listItem: "List item", taskItem: "Checklist item", codeBlock: "Code", blockquote: "Quote", table: "Table", horizontalRule: "Divider", rawMarkdown: "Kept as written", rawHtmlBlock: "HTML" };

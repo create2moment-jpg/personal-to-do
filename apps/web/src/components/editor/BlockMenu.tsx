@@ -1,13 +1,14 @@
 import type { Editor } from "@tiptap/core";
 import type { Node as PMNode } from "@tiptap/pm/model";
 import type { Transaction } from "@tiptap/pm/state";
-import { ArrowDown, ArrowUp, Code, CopyPlus, Heading1, Heading2, Heading3, Info, List, ListChecks, ListOrdered, type LucideIcon, Quote, Trash2, Type } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronRight, ChevronsDownUp, ChevronsUpDown, Code, CopyPlus, Heading1, Heading2, Heading3, Info, List, ListChecks, ListOrdered, type LucideIcon, Quote, Trash2, Type } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { cx } from "../../lib/util";
 import { blockAround, chunks, duplicate, kindOf, move, remove, sameUnit, serializerOf, turnable, turnInto, type TurnKind, type Unit } from "./blockModel";
 import { hiddenSpans, nameOf } from "./blockNames";
+import { foldableAt, foldablesOf, foldAll, setFolds } from "./folding";
 import { offerUndo } from "./undoDelete";
 
 export const TURN: { kind: TurnKind; label: string; icon: LucideIcon }[] = [
@@ -21,6 +22,7 @@ export const TURN: { kind: TurnKind; label: string; icon: LucideIcon }[] = [
   { kind: "quote", label: "Quote", icon: Quote },
   { kind: "code", label: "Code", icon: Code },
   { kind: "callout", label: "Callout", icon: Info },
+  { kind: "toggle", label: "Toggle", icon: ChevronRight },
 ];
 
 /** The menu of one block: what it can turn into, and what can be done with it. */
@@ -37,6 +39,8 @@ export function BlockMenu({ editor, held, anchor, focusFirst, onUnit, onClose }:
   const up = !stale && move(editor.state, unit, -1, hidden);
   const down = !stale && move(editor.state, unit, 1, hidden);
   const whole = unit.kind === "item" ? blockAround(held.doc, unit, hidden) : null;
+  const fold = !stale && !several && unit.kind === "block" ? foldableAt(editor.state, unit.from) : null;
+  const others = stale ? [] : foldablesOf(editor.state).filter((f) => f.pos !== fold?.pos);
   const now = node && (unit.kind === "item" ? kindOf(held.doc.resolve(unit.from).parent) : kindOf(node));
 
   useLayoutEffect(() => {
@@ -144,6 +148,26 @@ export function BlockMenu({ editor, held, anchor, focusFirst, onUnit, onClose }:
           <div className="nb-sep" role="separator" />
         </>
       ) : null}
+      {(fold || others.length > 0) && (
+        <>
+          {fold && (
+            <button type="button" role="menuitem" onClick={() => act(() => setFolds(editor.state, [[fold.pos, !fold.folded]]))}>
+              <ChevronRight aria-hidden="true" /> {fold.folded ? `Unfold (${fold.count} hidden)` : "Fold"} <kbd>Alt ⇧ F</kbd>
+            </button>
+          )}
+          {others.some((f) => !f.folded) && (
+            <button type="button" role="menuitem" onClick={() => act(() => foldAll(editor.state, true))}>
+              <ChevronsDownUp aria-hidden="true" /> Fold all
+            </button>
+          )}
+          {others.some((f) => f.folded) && (
+            <button type="button" role="menuitem" onClick={() => act(() => foldAll(editor.state, false))}>
+              <ChevronsUpDown aria-hidden="true" /> Unfold all
+            </button>
+          )}
+          <div className="nb-sep" role="separator" />
+        </>
+      )}
       <button type="button" role="menuitem" disabled={!up} onClick={() => act(() => move(editor.state, unit, -1, hidden))}>
         <ArrowUp aria-hidden="true" /> Move up <kbd>Alt ⇧ ↑</kbd>
       </button>
@@ -153,8 +177,8 @@ export function BlockMenu({ editor, held, anchor, focusFirst, onUnit, onClose }:
       <button type="button" role="menuitem" disabled={stale} onClick={() => act(() => duplicate(editor.state, unit))}>
         <CopyPlus aria-hidden="true" /> Duplicate
       </button>
-      <button type="button" role="menuitem" className="danger" disabled={stale} onClick={() => act(() => remove(editor.state, unit), (before) => offerUndo(editor, before, unit, several ? "Blocks" : nameOf(node)))}>
-        <Trash2 aria-hidden="true" /> Delete
+      <button type="button" role="menuitem" className="danger" disabled={stale} onClick={() => act(() => remove(editor.state, unit), (before) => offerUndo(editor, before, unit, several ? "Blocks" : fold?.folded && fold.kind === "heading" ? "Section" : nameOf(node)))}>
+        <Trash2 aria-hidden="true" /> {fold?.folded && fold.kind === "heading" ? `Delete with ${fold.count} hidden` : "Delete"}
       </button>
     </div>,
     document.body,

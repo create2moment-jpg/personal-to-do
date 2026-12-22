@@ -1,5 +1,6 @@
 import { Extension } from "@tiptap/core";
 import { type Unit, move, unitOfSelection } from "./blockModel";
+import { foldedSpans } from "./folding";
 import { toggleHighlight } from "./highlight";
 
 export interface BlockKeysStorage {
@@ -18,8 +19,9 @@ export const BlockKeys = Extension.create<Record<string, never>, BlockKeysStorag
     const go = (dir: -1 | 1) => () => {
       const { editor, storage } = this;
       if (!editor.isEditable) return false;
-      const unit = unitOfSelection(editor.state);
-      const tr = unit && move(editor.state, unit, dir);
+      const hidden = foldedSpans(editor.state); // a folded section goes along with its heading
+      const unit = unitOfSelection(editor.state, hidden);
+      const tr = unit && move(editor.state, unit, dir, hidden);
       if (tr) editor.view.dispatch(tr);
       storage.moved?.(dir, !!tr);
       return true; // also at the end of the road: the keys must not start selecting text there
@@ -28,7 +30,7 @@ export const BlockKeys = Extension.create<Record<string, never>, BlockKeysStorag
       "Alt-Shift-ArrowUp": go(-1),
       "Alt-Shift-ArrowDown": go(1),
       "Alt-Shift-m": () => {
-        const unit = unitOfSelection(this.editor.state);
+        const unit = unitOfSelection(this.editor.state, foldedSpans(this.editor.state));
         if (!unit || !this.storage.openMenu) return false;
         this.storage.openMenu(unit);
         return true;

@@ -9,12 +9,13 @@ import TaskItem from "@tiptap/extension-task-item";
 import TaskList from "@tiptap/extension-task-list";
 import { Extension, type Editor } from "@tiptap/core";
 import type { Node as PMNode } from "@tiptap/pm/model";
-import { Plugin, PluginKey } from "@tiptap/pm/state";
+import { Plugin, PluginKey, TextSelection } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import {
   AlertTriangle,
+  ChevronRight,
   CalendarDays,
   CheckSquare,
   Clock,
@@ -114,6 +115,22 @@ const callout = (kind: string) => (e: Editor) => {
     .run();
 };
 
+/** A toggle: a line that stays, and what is folded away under it. The cursor goes to that line, where its name is typed. */
+const toggle = (e: Editor) => {
+  e.chain()
+    .focus()
+    .insertContent({ type: "blockquote", content: [{ type: "paragraph", content: [{ type: "text", text: "[!note]- Toggle" }] }, { type: "paragraph" }] })
+    .command(({ tr, state }) => {
+      const $at = tr.selection.$from;
+      if ($at.depth < 2) return true;
+      const start = $at.before($at.depth - 1) + 2;
+      const name = "[!note]- ".length;
+      if (state.doc.textBetween(start, start + name) === "[!note]- ") tr.setSelection(TextSelection.create(tr.doc, start + name, start + name + "Toggle".length));
+      return true;
+    })
+    .run();
+};
+
 /** Insert maths delimiters and put the cursor `back` characters from the end, between them. */
 function insertMath(e: Editor, source: string, back: number) {
   e.chain().focus().insertContent({ type: "text", text: source }).run(); // not a string: that would be parsed as Markdown, collapsing the spaces
@@ -130,6 +147,7 @@ export const SLASH_COMMANDS: SlashCommand[] = [
   { id: "quote", label: "Quote", hint: "> quote", keywords: "quote blockquote", icon: Quote, run: (e) => e.chain().focus().toggleBlockquote().run() },
   { id: "note", label: "Callout: note", hint: "> [!note]", keywords: "callout note box", icon: Info, run: callout("note") },
   { id: "tip", label: "Callout: tip", hint: "> [!tip]", keywords: "callout tip idea hint box", icon: Lightbulb, run: callout("tip") },
+  { id: "toggle", label: "Toggle", hint: "> [!note]-", keywords: "toggle fold collapse details collapsible section", icon: ChevronRight, run: toggle },
   { id: "warning", label: "Callout: warning", hint: "> [!warning]", keywords: "callout warning caution risk box", icon: AlertTriangle, run: callout("warning") },
   { id: "code", label: "Code block", hint: "```", keywords: "code snippet pre", icon: Code, run: (e) => e.chain().focus().toggleCodeBlock().run() },
   {

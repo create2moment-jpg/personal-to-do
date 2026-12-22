@@ -9,7 +9,10 @@ import { BlockMenu } from "./BlockMenu";
 import type { BlockKeysStorage } from "./blockKeys";
 import { chunks, place, sameUnit, type Unit, unitOfSelection } from "./blockModel";
 import { hiddenSpans, nameOf, snippet } from "./blockNames";
+import { foldingStorage } from "./folding";
+import { rememberFolds } from "./foldMemory";
 import { boxOf, domAt, type DropPlace, dropAt, firstLine, scrollerOf, unitAtY } from "./geometry";
+import { findPlace, onHeadingAsked, reveal, takeHeading } from "./reveal";
 import { SelectionBar } from "./SelectionBar";
 
 export interface NoteBodyProps {
@@ -22,6 +25,28 @@ export interface NoteBodyProps {
 /** The note's text with its tools: a handle beside the block, its menu, and the toolbar on selected text. */
 export function NoteBody({ editor, note, quiet }: NoteBodyProps) {
   const wrap = useRef<HTMLDivElement>(null);
+  const { id, title, locked } = note;
+  // a locked note leaves no trace of its folds in this browser
+  useEffect(() => {
+    const st = editor && foldingStorage(editor);
+    if (!st) return;
+    st.locked = !!locked;
+    if (locked) rememberFolds(id, new Map());
+  }, [editor, id, locked]);
+  // a link to a heading of this note was followed
+  useEffect(() => {
+    if (!editor) return;
+    const go = () => {
+      const heading = takeHeading(title);
+      if (!heading) return;
+      const pos = findPlace(editor, heading);
+      if (pos !== null) reveal(editor, pos);
+      else toast(`“${title}” has no heading “${heading}”`);
+    };
+    const raf = requestAnimationFrame(go);
+    const off = onHeadingAsked(go);
+    return () => (cancelAnimationFrame(raf), off());
+  }, [editor, title]);
   return (
     <div className="note-body" ref={wrap}>
       {editor && <BlockHandle editor={editor} wrap={wrap} quiet={!!quiet} />}
@@ -132,7 +157,10 @@ function BlockHandle({ editor, wrap, quiet }: { editor: Editor; wrap: React.RefO
     if (!keys) return;
     keys.openMenu = (unit) => openMenu(unit, true);
     keys.moved = (dir, ok) => setSay((s) => `${ok ? (dir < 0 ? "Moved up" : "Moved down") : dir < 0 ? "Already at the top" : "Already at the end"}${s.endsWith(".") ? "" : "."}`);
+    const folds = foldingStorage(editor);
+    if (folds) folds.say = (text) => setSay((s) => `${text}${s.endsWith(".") ? "" : "."}`); // a different text each time, or it is not read out
     return () => {
+      if (folds) folds.say = null;
       keys.openMenu = null;
       keys.moved = null;
     };

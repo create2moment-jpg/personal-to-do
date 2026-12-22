@@ -130,7 +130,7 @@ with a reason).
 | B-064 | Boards: pen tools — highlighter, eraser, thickness, pen pressure | 2026-12-21 | planned | Boards |
 | B-065 | Notes: drag handle on each block to move it, "turn into" menu, and a small toolbar on selected text (bold, highlight, link, make a task) | 2026-12-21 | done: `apps/web/src/components/editor/` (`blockModel.ts` changes the note, `NoteBody.tsx` is the handle, `SelectionBar.tsx` the toolbar) | Notes |
 | B-066 | Notes: list with a text preview, sorting, collapsible tag area (homes: B-073, saved views: B-074) | 2026-12-21 | planned | Notes |
-| B-067 | Notes: collapsible sections (fold under a heading, toggle block) | 2026-12-21 | planned | Notes |
+| B-067 | Notes: collapsible sections (fold under a heading, toggle block) | 2026-12-21 | done: `apps/web/src/components/editor/folding.ts` (what folds: `folds.ts`; remembered per browser: `foldMemory.ts`; links to headings: `reveal.ts`) | Notes |
 | B-068 | Notes: typed properties (status, date, person) and a table / board view of notes by property, like Notion databases | 2026-12-21 | idea | Notes |
 | B-069 | Voice notes recorded in the app and transcribed locally | 2026-12-21 | idea | Notes |
 | B-070 | Code: split `BoardsView.tsx` (about 2,500 lines: gestures, sync, toolbar and drawing in one component) into gesture, render and toolbar modules before the canvas work; no visible change | 2026-12-21 | planned | Boards |

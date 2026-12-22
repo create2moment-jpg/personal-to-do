@@ -69,3 +69,43 @@
 }
 .nb-dragging .nb-bar { display: none; }
 @media (hover: none) { .nb-menu kbd { display: none; } }
+
+/* ---- Folding (B-067). What is folded stays in the page for the browser's own search; it only takes no room. */
+.ProseMirror .nb-foldable { position: relative; }
+.ProseMirror .nb-fold { position: absolute; left: -1.5714rem; top: 0; width: 1.4286rem; height: 1lh; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-xs, 5px); background: none; color: var(--text-3); font: inherit; cursor: pointer; opacity: 0; user-select: none; -webkit-user-select: none; transition: opacity 0.12s; }
+.ProseMirror .nb-fold svg { width: 1.0714rem; height: 1.0714rem; transform: rotate(90deg); transition: transform 0.12s; }
+.ProseMirror .nb-is-folded > .nb-fold svg { transform: none; }
+.ProseMirror .nb-fold:hover { background: var(--surface-hover); color: var(--text); }
+.ProseMirror .nb-foldable:hover > .nb-fold, .ProseMirror .nb-is-folded > .nb-fold, .ProseMirror .nb-toggle > .nb-fold { opacity: 1; }
+.ProseMirror .nb-is-folded[data-hidden-blocks]::after { content: attr(data-hidden-blocks); margin-left: 0.7143rem; padding: 0.1429rem 0.5rem; border-radius: 999px; background: var(--bg-sunken); color: var(--text-3); font-size: 0.7857rem; font-weight: 500; letter-spacing: 0; vertical-align: middle; white-space: nowrap; }
+.ProseMirror .nb-toggle { padding-left: 1.7143rem; }
+.ProseMirror .nb-toggle > .nb-fold { left: 0; }
+@media screen {
+  .ProseMirror .nb-folded { content-visibility: hidden; height: 0; min-height: 0; margin: 0 !important; padding: 0 !important; border: 0 !important; overflow: hidden; }
+  .ProseMirror .nb-folded-inline { display: inline-block; width: 0; vertical-align: top; }
+  .ProseMirror table.nb-folded { display: block; } /* a table box cannot be hidden this way */
+  .ProseMirror br.nb-folded, .ProseMirror .nb-folded-inline > br { display: none; }
+  .ProseMirror .nb-folded + :is(.note-embed-slot, figure), .ProseMirror .nb-folded + :is(.note-embed-slot, figure) + :is(.note-embed-slot, figure) { display: none; }
+}
+@media (max-width: 760px) {
+  /* no room for two buttons in the margin: the arrow of a heading goes to the right end of its line */
+  .ProseMirror .nb-foldable:not(.nb-toggle) { padding-right: 2.1429rem; }
+  .ProseMirror .nb-foldable:not(.nb-toggle) > .nb-fold { left: auto; right: 0; width: 2.1429rem; opacity: 1; }
+  .nb-handle[data-foldable] { left: 0.1429rem; }
+}
+@media (hover: none), (pointer: coarse) {
+  .ProseMirror .nb-foldable > .nb-fold { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nb-handle, .ProseMirror .nb-fold, .ProseMirror .nb-fold svg { transition: none; }
+}
+
+/* Printing a note: the note alone, all of it, nothing folded, none of the tools. */
+@media print {
+  body:has(.doc.with-handles) *:not(:has(.doc.with-handles), .doc.with-handles, .doc.with-handles *) { display: none !important; }
+  html:has(.doc.with-handles), body:has(.doc.with-handles), body *:has(.doc.with-handles) { display: block !important; position: static !important; overflow: visible !important; width: auto !important; height: auto !important; min-height: 0 !important; max-height: none !important; margin: 0 !important; padding: 0 !important; transform: none !important; contain: none !important; }
+  .doc.with-handles { max-width: none; padding: 0; margin: 0; transform: none !important; opacity: 1 !important; }
+  .ProseMirror .nb-folded { content-visibility: visible !important; }
+  .nb-handle, .nb-bar, .nb-menu, .nb-mark, .ProseMirror .nb-fold, .doc.with-handles > :not(.note-body, .doc-title, .note-frontmatter) { display: none !important; }
+  .ProseMirror .nb-is-folded[data-hidden-blocks]::after { content: none; }
+}
