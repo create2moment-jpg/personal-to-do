@@ -9,6 +9,7 @@ const WORDS = "żółty synthetic phrase";
 const copies = (dir: string) => readdirSync(dir).filter((n) => n.endsWith(".enc"));
 
 test("settings: set up a second place, copy, limit, check the passphrase, restore from the copy", async ({ page, request }) => {
+  test.setTimeout(120_000); // six copies and a restore, each with the real password hashing
   const dir = mkdtempSync(join(tmpdir(), "ppos-e2e-usb-"));
   try {
     const mark = `copied ${Date.now()}`;
@@ -83,8 +84,9 @@ test("settings: set up a second place, copy, limit, check the passphrase, restor
     const restore = page.getByRole("dialog", { name: "Restore this backup?" });
     await restore.getByLabel("Passphrase of this backup").fill(WORDS);
     await restore.getByLabel("Type restore to confirm").fill("restore");
+    const restored = page.waitForResponse((r) => r.url().endsWith("/api/backup/restore-upload"), { timeout: 60_000 });
     await restore.getByRole("button", { name: "Replace all my data" }).click();
-    await expect(page.getByText("Restored — reloading")).toBeVisible({ timeout: 30_000 });
+    expect((await restored).status()).toBe(200); // not the note on the page: it goes with the reload a second later
     const found = (await (await request.get(`/api/search?q=${encodeURIComponent(mark)}`)).json()) as unknown[];
     expect(found.length).toBeGreaterThan(0);
   } finally {
