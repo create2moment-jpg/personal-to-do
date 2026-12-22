@@ -482,6 +482,11 @@ class NoteService:
             )
         return changed
 
+    def data_replaced(self) -> None:
+        """After a restore: an old backup may hold notes from before links and #tags were kept."""
+        self._inline_ready = False
+        self.ensure_link_index()
+
     def ensure_link_index(self) -> int:
         """Build the [[link]] index once for notes written before it existed."""
         with self._uow() as uow:

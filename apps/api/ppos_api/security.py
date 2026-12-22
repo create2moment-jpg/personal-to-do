@@ -53,18 +53,18 @@ from urllib.parse import unquote, urlencode, urlparse
 from fastapi import APIRouter, FastAPI, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse
 
-from ppos.infrastructure.api_token import load_or_create_token, token_path
+from ppos.infrastructure.api_token import token_path
 from ppos.infrastructure.config import Settings
 from ppos.infrastructure.pairing import (
     DEVICE_COOKIE_MAX_AGE,
     MAX_DEVICES,
     SIGNED_URL_TTL,
-    Devices,
     TooManyDevicesError,
-    install_id,
     redeem_pairing,
     redeem_pairing_code,
 )
+from ppos_api.deps import current_workspace
+from ppos_api.workspace import Workspace
 
 __all__ = [
     "BIND_HEADER",
@@ -74,7 +74,6 @@ __all__ = [
     "install",
     "is_loopback",
     "lan_addresses",
-    "load_or_create_token",
     "pairing_url",
     "pairing_urls",
     "token_path",
@@ -270,14 +269,18 @@ def allowed_hosts(settings: Settings) -> set[str]:
     return hosts
 
 
-def install(app: FastAPI, settings: Settings, token: str) -> None:
-    """Register the guard as an HTTP middleware on the app (see create_app)."""
+def cookie_name(ws: Workspace) -> str:
+    return f"{DEVICE_COOKIE}_{ws.install_id}"
+
+
+def install(app: FastAPI, settings: Settings) -> None:
+    """Register the guard as an HTTP middleware on the app (see create_app).
+
+    ``settings`` are the server's (address, port, pairing on or off). Tokens, cookies and paired
+    browsers belong to the workspace of the request."""
     hosts = allowed_hosts(settings)
     dev_origins = {o.rstrip("/") for o in settings.trusted_origins}
     network_bind = not bound_to_loopback(settings)
-    devices = Devices(settings)
-    iid = install_id(settings)
-    cookie_name = f"{DEVICE_COOKIE}_{iid}"
     bad_pairs: dict[str, list[float]] = {}  # per client: recent wrong pairing codes (a brake)
 
     def secure(response: Response, path: str) -> Response:
@@ -294,14 +297,16 @@ def install(app: FastAPI, settings: Settings, token: str) -> None:
         The unscoped ``ppos_device`` cookie of earlier versions is NOT accepted on API calls (it
         goes to every port of this host); loading the app page swaps it for this install's own
         cookie (see ``guard``), so a browser paired long ago stays signed in."""
-        raw = request.cookies.get(cookie_name, "")
+        ws = current_workspace(request)
+        raw = request.cookies.get(cookie_name(ws), "")
         prefix, _, key = raw.partition(".")
-        return key if raw and prefix == iid else ""
+        return key if raw and prefix == ws.install_id else ""
 
     def give_cookie(response: Response, request: Request, key: str) -> None:
+        ws = current_workspace(request)
         response.set_cookie(
-            cookie_name,
-            f"{iid}.{key}",
+            cookie_name(ws),
+            f"{ws.install_id}.{key}",
             max_age=DEVICE_COOKIE_MAX_AGE,
             httponly=True,
             samesite="strict",
@@ -333,12 +338,13 @@ def install(app: FastAPI, settings: Settings, token: str) -> None:
     def signed_ok(request: Request, row: dict[str, object]) -> bool:
         """A GET whose URL was signed for this device (and path) a moment ago: for pictures and
         downloads, which a browser fetches without our header. Needs the device cookie as well."""
+        ws = current_workspace(request)
         if request.method not in ("GET", "HEAD"):
             return False
         q = request.query_params
-        return devices.verify_signature(
+        return ws.devices.verify_signature(
             q.get("_dev", ""), request.scope.get("path", ""), q.get("_exp", ""), q.get("_sig", "")
-        ) and q.get("_dev") == devices.row_id(row)
+        ) and q.get("_dev") == ws.devices.row_id(row)
 
     def strict_same_origin(request: Request) -> bool:
         """The request comes from a page of THIS server: Origin == scheme://Host exactly."""
@@ -356,10 +362,11 @@ def install(app: FastAPI, settings: Settings, token: str) -> None:
     @router.get("/api/pair/status")
     def pair_status(request: Request) -> dict[str, bool]:
         """What this browser still needs (no secrets): the page decides what to show from it."""
+        ws = current_workspace(request)
         if not settings.require_pairing:
             return {"required": False, "paired": False, "bound": False, "can_confirm": False}
-        row = devices.lookup(device_key(request))
-        bound = bool(row) and devices.bind_ok(row or {}, request.headers.get(BIND_HEADER, ""))
+        row = ws.devices.lookup(device_key(request))
+        bound = bool(row) and ws.devices.bind_ok(row or {}, request.headers.get(BIND_HEADER, ""))
         return {
             "required": True,
             "paired": row is not None,
@@ -372,6 +379,7 @@ def install(app: FastAPI, settings: Settings, token: str) -> None:
         """One-time migration of a browser paired before bind secrets existed ("Confirm this
         browser"). Only a same-origin browser request, and only for a device with no bind secret.
         After that a new secret needs a new pairing link (`ppos pair`)."""
+        ws = current_workspace(request)
         if not settings.require_pairing:
             return JSONResponse({"detail": "pairing is off", "code": "not_needed"}, 409)
         if not strict_same_origin(request):
@@ -380,9 +388,9 @@ def install(app: FastAPI, settings: Settings, token: str) -> None:
                 status_code=403,
             )
         key = device_key(request)
-        if not devices.check(key):
+        if not ws.devices.check(key):
             return _deny("unauthorized", "this browser is not paired — run `ppos pair`")
-        secret = devices.set_bind(key, only_if_unbound=True)
+        secret = ws.devices.set_bind(key, only_if_unbound=True)
         if secret is None:
             return JSONResponse(
                 {
@@ -397,7 +405,8 @@ def install(app: FastAPI, settings: Settings, token: str) -> None:
     @router.post("/api/pair/sign")
     async def pair_sign(request: Request) -> Response:
         """Signed, short-lived URLs for pictures and downloads (a header cannot be sent by them)."""
-        row = devices.lookup(device_key(request))
+        ws = current_workspace(request)
+        row = ws.devices.lookup(device_key(request))
         if row is None or not row.get("bind_hash"):
             return _deny("bind_required", "no pairing secret: this call is for paired browsers")
         try:
@@ -411,10 +420,11 @@ def install(app: FastAPI, settings: Settings, token: str) -> None:
             parsed = urlparse(str(raw)) if isinstance(raw, str) else None
             if not parsed or parsed.scheme or parsed.netloc or not parsed.path.startswith("/api/"):
                 return JSONResponse({"detail": "only /api/ paths can be signed"}, 422)
-            signed = devices.sign(row, unquote(parsed.path))
+            signed = ws.devices.sign(row, unquote(parsed.path))
             assert signed is not None
             mac, expires = signed
-            extra = urlencode({"_dev": devices.row_id(row), "_exp": expires, "_sig": mac})
+            device = ws.devices.row_id(row)
+            extra = urlencode({"_dev": device, "_exp": expires, "_sig": mac})
             out.append(f"{raw}{'&' if parsed.query else '?'}{extra}")
         return JSONResponse({"urls": out, "ttl": SIGNED_URL_TTL})
 
@@ -422,19 +432,20 @@ def install(app: FastAPI, settings: Settings, token: str) -> None:
 
     def pair_link(request: Request, path: str, code: str) -> Response:
         """`/?pair=<code>`: pair this browser (or recognise it) and continue on the clean URL."""
+        ws = current_workspace(request)
         wants_json = _wants_json(request)
         rest = [(k, v) for k, v in request.query_params.multi_items() if k != "pair"]
         target = path + (f"?{urlencode(rest)}" if rest else "")
         client = request.client.host if request.client else "?"
-        already = devices.check(device_key(request))
+        already = ws.devices.check(device_key(request))
         if already:
             # This browser is paired: a (new or old) link just takes it to the app. A valid code is
             # still used up, and no second device is created for the same browser. Whoever holds a
             # valid code (the person at the terminal) also gets a NEW bind secret for this device:
             # that is how a browser that lost its secret, or was paired before bind secrets
             # existed, is bound again without a second device.
-            if redeem_pairing_code(settings, code):
-                bind = devices.set_bind(device_key(request))
+            if redeem_pairing_code(ws.settings, code):
+                bind = ws.devices.set_bind(device_key(request))
                 if bind:
                     return Response(
                         status_code=303, headers={"Location": f"{target}#{BIND_FRAGMENT}={bind}"}
@@ -448,7 +459,7 @@ def install(app: FastAPI, settings: Settings, token: str) -> None:
             if wants_json:
                 return JSONResponse({"detail": detail}, status_code=429)
             return _page("Too many tries", f"<p>{detail}.</p>", 429)
-        if devices.full():  # never sign another browser out to make room
+        if ws.devices.full():  # never sign another browser out to make room
             detail = (
                 f"{MAX_DEVICES} browsers are paired already. Sign one out first: "
                 "`ppos pair --list`, then `ppos pair --revoke <id>`"
@@ -463,7 +474,7 @@ def install(app: FastAPI, settings: Settings, token: str) -> None:
                 "<code>ppos pair</code>.</p>",
                 409,
             )
-        given = redeem_pairing(settings, code)
+        given = redeem_pairing(ws.settings, code)
         if given is None:
             recent.append(now)
             bad_pairs[client] = recent
@@ -487,7 +498,7 @@ def install(app: FastAPI, settings: Settings, token: str) -> None:
                 403,
             )
         try:
-            key, bind = devices.register_bound(
+            key, bind = ws.devices.register_bound(
                 label=given or _device_label(request.headers.get("user-agent", ""))
             )
         except TooManyDevicesError:  # filled up between the check and now
@@ -511,6 +522,7 @@ def install(app: FastAPI, settings: Settings, token: str) -> None:
     async def guard(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
+        ws = current_workspace(request)
         if not settings.auth:
             return secure(await call_next(request), request.url.path)
         host = _hostname(request.headers.get("host", ""))
@@ -534,9 +546,9 @@ def install(app: FastAPI, settings: Settings, token: str) -> None:
             auth = request.headers.get("authorization", "")
             if auth.lower().startswith("bearer "):
                 supplied = auth[7:].strip()
-            if supplied and hmac.compare_digest(supplied, token):
+            if supplied and hmac.compare_digest(supplied, ws.api_token):
                 return secure(await call_next(request), path)
-            row = devices.lookup(device_key(request))
+            row = ws.devices.lookup(device_key(request))
             if row is None and path != "/api/pair/status":
                 return _deny(
                     "unauthorized",
@@ -547,7 +559,7 @@ def install(app: FastAPI, settings: Settings, token: str) -> None:
                 # A device cookie alone is not enough: it is sent to every port of this host.
                 got = request.headers.get(BIND_HEADER, "")
                 if got:
-                    if not devices.bind_ok(row, got):
+                    if not ws.devices.bind_ok(row, got):
                         return _deny(
                             "bind_invalid",
                             "this browser's pairing secret is wrong or out of date — "
@@ -571,9 +583,9 @@ def install(app: FastAPI, settings: Settings, token: str) -> None:
         response = await call_next(request)
         if settings.require_pairing and COOKIE in request.cookies:
             response.delete_cookie(COOKIE, path="/")  # an older version's token cookie: no key
-        if settings.require_pairing and cookie_name not in request.cookies:
+        if settings.require_pairing and cookie_name(ws) not in request.cookies:
             old = request.cookies.get(DEVICE_COOKIE, "")
-            if old and devices.check(
+            if old and ws.devices.check(
                 old
             ):  # paired by an earlier version: move to this install's own cookie
                 give_cookie(response, request, old)
@@ -592,7 +604,7 @@ def install(app: FastAPI, settings: Settings, token: str) -> None:
             # loopback-only server and a loopback name in the Host header (a reverse proxy that
             # forwards a remote client sends its own name): the page gets its token as a cookie
             # that other sites cannot read.
-            response.set_cookie(COOKIE, token, httponly=True, samesite="strict", path="/")
+            response.set_cookie(COOKIE, ws.api_token, httponly=True, samesite="strict", path="/")
         return secure(response, path)
 
     app.middleware("http")(guard)

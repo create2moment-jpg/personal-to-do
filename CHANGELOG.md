@@ -22,6 +22,17 @@ migrations (`ppos migrate up`); a backup is taken first.
   work 32 reads do: SQL statements, rows and SQLite steps, not time, so a busy machine cannot fail it.
   `scripts/bench_api.py` prints times on the same data.
 
+### Changed: one place decides the current workspace (B-089, ADR-0007)
+
+- Nothing to see: the app still opens one workspace. Inside, everything it keeps in memory for a data folder now lives in
+  one `Workspace` object, and `deps.current_workspace` is the only place that says which one a request is for. This is the
+  preparation for more than one profile.
+- What was shared by the whole process before: a restore closed the database connections of every open data folder, undo
+  was forgotten everywhere, and a failed automatic backup and the id in the device cookie were kept in modules.
+- `tests/integration/test_two_workspaces.py` opens two data folders in one process and checks that nothing crosses over. It
+  also fails when a new cache or lock is put in a module.
+- Fixed: after restoring a very old backup, the #tags and links of its notes were only filled in at the next start.
+
 ### Added: boards keep what you delete, and text always fits (B-051, B-052)
 
 - **Text on stickies and shapes is never cut off silently.** It shrinks from the chosen size (S/M/L) down to a readable

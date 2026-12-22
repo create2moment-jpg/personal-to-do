@@ -24,7 +24,7 @@ from ppos.infrastructure.backup import (
     restore_into_running_app,
 )
 from ppos.infrastructure.config import Settings
-from ppos.infrastructure.db import close_all_connections
+from ppos.infrastructure.db import close_connections
 
 
 @pytest.fixture
@@ -48,7 +48,7 @@ def test_restore_epoch_is_part_of_personal_os(settings: Settings) -> None:
     names = create_backup(settings, label="t").path
     with tarfile.open(names) as tar:
         assert not [n for n in tar.getnames() if n.startswith((".Trash", "restore-epoch"))]
-    close_all_connections()
+    close_connections(settings.db_path)
 
 
 def test_an_unreadable_subfolder_stops_the_backup_with_its_name(
@@ -72,7 +72,7 @@ def test_an_unreadable_subfolder_stops_the_backup_with_its_name(
     monkeypatch.setattr(backup_mod.os, "walk", walk)
     with pytest.raises(BackupError, match=r"folder .documents/rootdir.*Permission denied"):
         create_backup(settings, label="t")
-    close_all_connections()
+    close_connections(settings.db_path)
 
 
 def _with_foreign(archive: Path, out: Path) -> Path:
@@ -117,7 +117,7 @@ def test_restoring_an_older_backup_skips_foreign_entries_and_says_so(
     assert (root / "notes" / "a.md").read_text(encoding="utf-8") == "alpha"
     assert set(result["skipped"]) == {".Trash-0", "lost+found"}
     assert "left out" in result["note"]
-    close_all_connections()
+    close_connections(settings.db_path)
 
 
 def _event(uid: str, day: str, lines: str) -> str:
@@ -184,11 +184,11 @@ def test_command_line_restore_raises_the_restore_epoch_too(settings: Settings) -
     root = settings.local_data_dir
     archive = create_backup(settings, label="before").path
     (root / "restore-epoch").write_text("4", encoding="utf-8")
-    close_all_connections()
+    close_connections(settings.db_path)
     code = main(["--data-dir", str(root), "restore", str(archive), "--force"])
     assert code == 0
     assert int((root / "restore-epoch").read_text(encoding="utf-8")) == 5
-    close_all_connections()
+    close_connections(settings.db_path)
 
 
 def test_a_running_app_sees_an_epoch_raised_by_the_command_line(settings: Settings) -> None:

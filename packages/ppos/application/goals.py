@@ -52,7 +52,7 @@ class GoalService:
         self._uow = uow
         self._clock = clock
         self._tasks = tasks
-        self._undo = UndoBin()
+        self.undo_bin = UndoBin()
 
     # -- commands -------------------------------------------------------------
     def create(self, title: str, horizon: str, period: str | None = None, **fields: Any) -> Goal:
@@ -118,14 +118,14 @@ class GoalService:
             uow.goals.delete(goal_id)
             uow.audit.record("goal", goal_id, "delete")
             uow.commit()
-        return self._undo.put(snap)
+        return self.undo_bin.put(snap)
 
     def undo_delete(self, token: str) -> Goal:
         return self.undo_delete_report(token)[0]
 
     def undo_delete_report(self, token: str) -> tuple[Goal, list[str]]:
         """Undo, and say which links were left alone because they changed since the delete."""
-        snap = self._undo.take(token)
+        snap = self.undo_bin.take(token)
         with self._uow() as uow:
             skipped = uow.goals.reinstate(snap)
             uow.audit.record("goal", snap["id"], "restore", details={"skipped": len(skipped)})

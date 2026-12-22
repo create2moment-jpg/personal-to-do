@@ -80,7 +80,7 @@ class SkillService:
         self._clock = clock
         self._goals = goals
         self._meaning = meaning
-        self._undo = UndoBin()
+        self.undo_bin = UndoBin()
 
     @staticmethod
     def _query(s: Skill) -> str:
@@ -147,13 +147,13 @@ class SkillService:
             uow.skills.delete(skill_id)
             uow.audit.record("skill", skill_id, "delete")
             uow.commit()
-        return self._undo.put(snap)
+        return self.undo_bin.put(snap)
 
     def undo_delete(self, token: str) -> Skill:
         return self.undo_delete_report(token)[0]
 
     def undo_delete_report(self, token: str) -> tuple[Skill, list[str]]:
-        snap = self._undo.take(token)
+        snap = self.undo_bin.take(token)
         with self._uow() as uow:
             skipped = uow.skills.reinstate(snap)
             uow.audit.record("skill", snap["id"], "restore", details={"skipped": len(skipped)})

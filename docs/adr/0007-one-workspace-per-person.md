@@ -43,6 +43,7 @@ mix two people's rows. Moving, backing up or removing one person is one folder.
    and nothing keeps a workspace in a global. One workspace stays the default, so nothing changes to look at.
    A test runs two workspaces in one process and proves that nothing crosses over: database, files, search,
    caches, background jobs, browser storage and paired browsers.
+   Done 2026-12-22, except browser storage: it has no workspace in its keys yet and needs one before step 2.
 2. **Later (B-090):** profiles on one computer, for example "Private" and "Work", each with its own lock and backup.
 3. **Only if needed (B-092):** a server for several people: sign-in (company single sign-on where possible),
    HTTPS, roles, shared workspaces, administration without access to private content.
