@@ -67,9 +67,11 @@ migrations (`ppos migrate up`); a backup is taken first.
 - Locking a board in one window makes every other window drop its readable copy of unsaved text at once and keep it in the page.
 - Messages on locked boards no longer say that edits are "kept in this browser"; one that is up when the board is locked goes.
 - **Discard** on "Not saved yet" says what was thrown away (the text only while the lock is open) and has **Undo**. Discarded text is
-  not offered again when the board is locked once more.
+  not offered again when the board is locked once more. When the lock closes meanwhile the text goes and the Undo stays; closing or
+  reloading the page asks first as long as there is an Undo. A closed tab's copy that is newer than what was discarded stays.
 - Text that a closed tab left readable in this browser, of a board that was locked later, is announced with **Open board**, which
-  saves it. It is never removed unsaved.
+  saves it. It is never removed unsaved. There is one message per board, also when changes of this page wait too.
+- An arrow with a loose end whose place cannot be read no longer keeps the whole board from opening; it is drawn beside its other end.
 
 ### Fixed: a finger on a board toolbar and another on an item
 

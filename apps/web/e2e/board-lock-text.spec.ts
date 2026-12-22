@@ -191,6 +191,7 @@ test("the board is deleted elsewhere, left by the address and restored: the text
 });
 
 test("the kept text can be discarded", async ({ page, request }) => {
+  test.setTimeout(90_000);
   const { id, title } = await make(request, "Discard");
   await failSaves(page, id);
   await open(page, id);
@@ -208,7 +209,7 @@ test("the kept text can be discarded", async ({ page, request }) => {
   await page.locator("[data-sonner-toast]", { hasText: "Not saved yet" }).getByRole("button", { name: "Discard" }).click({ timeout: 10_000 });
   await expect(page.locator("[data-sonner-toast]", { hasText: "the lock is closed" })).toBeVisible();
   await expect(page.getByText("SECRET unwanted")).toHaveCount(0);
-  await expect.poll(() => asksOnClose(page)).toBe(false);
+  await expect.poll(() => asksOnClose(page), { timeout: 25_000 }).toBe(false); // once the Undo is over
   // locked once more in another window: what was discarded is not offered again
   await page.evaluate((b) => new Promise<void>((done) => {
     const f = document.createElement("iframe"); // another context: a channel does not hear itself
@@ -368,4 +369,56 @@ test("text of a closed tab, and the board is locked elsewhere: it says that the 
   await expect.poll(() => texts(request, id), { timeout: 20_000 }).toContain("SECRET closed tab");
   await expect.poll(() => inStorage(other, "SECRET")).toBe(false);
   await expect(warning).toHaveCount(0);
+});
+
+/** A copy that a closed tab left in this browser. */
+const orphan = (page: Page, id: string, text: string) =>
+  page.evaluate(([key, t]) => localStorage.setItem(key!, JSON.stringify({ v: 2, at: 1, up: [{ item: { id: "o", kind: "sticky", x: 500, y: 100, w: 180, h: 140, z: 1, text: t, color: "yellow", style: {}, ref_type: null, ref_id: null, from_id: null, to_id: null }, base: null }], del: [] })), [`ppos-board-outbox:${id}:closedtab`, text]);
+
+test("the lock closes while a Discard can be undone: the text goes, the Undo stays, and closing the page asks", async ({ page, request }) => {
+  const { id, title } = await make(request, "Undo locked");
+  const failing = await failSaves(page, id);
+  await open(page, id);
+  await type(page, "SECRET second thoughts");
+  await page.evaluate(() => (location.hash = "#/notes"));
+  await page.locator("[data-sonner-toast]", { hasText: "Not saved yet" }).getByRole("button", { name: "Discard" }).click({ timeout: 10_000 });
+  const thrown = page.locator("[data-sonner-toast]", { hasText: `to “${title}”` });
+  await expect(thrown).toContainText("SECRET second thoughts");
+  await closeLock(request);
+  await expect(thrown).toContainText("the lock is closed", { timeout: 8000 });
+  await expect(page.getByText("SECRET second thoughts")).toHaveCount(0);
+  expect(await asksOnClose(page)).toBe(true);
+  await thrown.getByRole("button", { name: "Undo" }).click();
+  await page.locator("[data-sonner-toast]", { hasText: "Not saved yet" }).getByRole("button", { name: "Open board" }).click({ timeout: 10_000 });
+  failing.on = false;
+  await unlockHere(page);
+  await expect.poll(() => texts(request, id), { timeout: 20_000 }).toContain("SECRET second thoughts");
+});
+
+test("Discard leaves a closed tab's copy that is newer than what was taken over; one message per board", async ({ page, request }) => {
+  const { id, title } = await make(request, "Newer copy", false);
+  await page.goto("/#/boards");
+  await orphan(page, id, "SECRET taken over");
+  const failing = await failSaves(page, id);
+  await open(page, id);
+  await expect(page.getByText("SECRET taken over")).toBeVisible();
+  expect((await request.post(`/api/boards/${id}/lock`)).status()).toBe(200);
+  const other = await page.context().newPage();
+  await other.goto("/#/today");
+  await other.evaluate((b) => new BroadcastChannel("ppos-lock").postMessage({ type: "item-locked", kind: "board", id: b }), id);
+  await page.bringToFront();
+  await page.evaluate(() => (location.hash = "#/notes"));
+  const held = page.locator("[data-sonner-toast]", { hasText: "Not saved yet" });
+  await expect(held).toContainText("still readable", { timeout: 10_000 });
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await page.waitForTimeout(3500);
+  await expect(page.locator("[data-sonner-toast]", { hasText: title })).toHaveCount(1);
+  await orphan(page, id, "SECRET written since");
+  await held.getByRole("button", { name: "Discard" }).click();
+  await expect(page.locator("[data-sonner-toast]", { hasText: "Discarded" })).toBeVisible();
+  expect(await inStorage(page, "SECRET written since")).toBe(true);
+  failing.on = false;
+  await open(page, id);
+  await expect.poll(() => texts(request, id), { timeout: 20_000 }).toContain("SECRET written since");
+  await expect.poll(() => inStorage(page, "SECRET")).toBe(false);
 });

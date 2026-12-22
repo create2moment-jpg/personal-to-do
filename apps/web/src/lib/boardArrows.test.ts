@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { type BoardItem, bounds, toSvg } from "./board";
-import { arrowShape, freezeArrows, holds, isLoose, linkedCopy, LINE_COLORS, looseEnd } from "./boardArrows";
+import { arrowShape, freezeArrows, holds, isLoose, linkedCopy, LINE_COLORS, looseEnd, mendArrow } from "./boardArrows";
 import { applyStep, diffStep } from "./boardHistory";
 
 const box = (id: string, x: number, y: number, w = 100, h = 60, extra: Partial<BoardItem> = {}): BoardItem => ({ id, kind: "sticky", x, y, w, h, z: 1, text: id, color: null, style: {}, ref_type: null, ref_id: null, from_id: null, to_id: null, ...extra });
@@ -38,8 +38,22 @@ describe("board arrows", () => {
     const has = (id: string) => id === "a";
     expect(holds(c, has)).toBe(true);
     expect(holds(arrow("a", "gone"), has)).toBe(false);
-    expect(holds(arrow("a", null, {}), has)).toBe(false); // nowhere to draw it
     expect(arrowShape(arrow("a", "gone"), mapOf([box("a", 0, 0)]))).toBeNull();
+  });
+
+  it("draws an end without a readable place beside the other end, and gives it a place when the arrow is saved", () => {
+    const at = mapOf([box("a", 0, 0)]);
+    for (const toAt of [undefined, "new", { x: 1 }, [1, 2, 3], [9e9, 1]]) {
+      const c = arrow("a", null, { toAt } as unknown as BoardItem["style"]);
+      expect(arrowShape(c, at)!.to).toEqual({ x: 220, y: 30 });
+      expect(holds(c, (id) => id === "a")).toBe(true); // it is kept
+      expect(mendArrow(c, at).style.toAt).toEqual([220, 30]);
+      expect(freezeArrows([c], [...at.values(), c])[0]!.style.toAt).toEqual([220, 30]);
+    }
+    expect(arrowShape(arrow(null, "a", {}), at)!.from).toEqual({ x: -120, y: 30 });
+    expect(arrowShape(arrow(null, null, {}), at)).not.toBeNull();
+    const fine = arrow("a", null, { toAt: [1, 2] });
+    expect(mendArrow(fine, at)).toBe(fine);
   });
 
   it("copies an arrow without its items as an arrow with loose ends in the same place", () => {

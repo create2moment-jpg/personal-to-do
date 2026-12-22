@@ -2,6 +2,7 @@
  *  reloaded, left it there. It is not removed (it may be the only copy); the person is told, and opening the board saves it. */
 import { toast } from "sonner";
 import { api } from "./api";
+import { isHeld } from "./boardHeld";
 import { listOutboxes, outboxBoards, tabAlive, tabId } from "./boardSync";
 import { onLockSignal } from "./lockSignal";
 
@@ -13,7 +14,7 @@ export function showBoard(id: string, takeOver: () => Promise<unknown>): () => v
 }
 
 /** Copies no open page looks after. A board on screen here writes and removes this tab's own copy itself. */
-async function leftBehind(id: string): Promise<boolean> {
+export async function leftBehind(id: string): Promise<boolean> {
   for (const o of listOutboxes(id)) {
     if (o.tab === tabId() ? !screens.has(id) : !(await tabAlive(o.tab))) return true;
   }
@@ -31,6 +32,7 @@ export async function warnReadable(open: (id: string) => void): Promise<void> {
   const boards = await api.boards().catch(() => []); // offline: looked for again later
   for (const b of boards) {
     if (!b.locked || !left.includes(b.id)) continue;
+    if (isHeld(b.id)) continue; // "Not saved yet" is up for it and says this too
     await screens.get(b.id)?.();
     if (!(await leftBehind(b.id))) continue;
     toast.warning(`“${b.title}” is locked, but some of its text is not`, {

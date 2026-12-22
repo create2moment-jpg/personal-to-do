@@ -1,6 +1,7 @@
 import { ArrowLeft, Lock, LockOpen, RotateCcw, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "../../lib/api";
+import { mendArrow } from "../../lib/boardArrows";
 import { CHUNK, patchOf, saveOutbox } from "../../lib/boardSync";
 import { ensureUnlocked, requestUnlock } from "../../lib/lock";
 import type { Board } from "./types";
@@ -43,7 +44,7 @@ export function DeletedBoardScreen({ board }: { board: Board }) {
                 if (lockedRef.current && !(await ensureUnlocked())) return;
                 const nb = await api.createBoard({ title: `${meta?.title ?? "Board"} (restored)` });
                 if (lockedRef.current) await api.lockBoard(nb.id); // the copy of a locked board is locked before any text goes in
-                const whole = [...(itemsRef.current.length ? itemsRef.current : goneCopy.current.length ? goneCopy.current : (pendingBox.current?.up ?? []).map((u) => u.item))].sort((a, b) => (a.kind === "connector" ? 1 : 0) - (b.kind === "connector" ? 1 : 0)).map((i) => patchOf({ ...i, updated_at: undefined }, undefined));
+                const whole = [...(itemsRef.current.length ? itemsRef.current : goneCopy.current.length ? goneCopy.current : (pendingBox.current?.up ?? []).map((u) => u.item))].sort((a, b) => (a.kind === "connector" ? 1 : 0) - (b.kind === "connector" ? 1 : 0)).map((i, _n, all) => patchOf({ ...mendArrow(i, new Map(i.kind === "connector" ? all.map((x) => [x.id, x]) : [])), updated_at: undefined }, undefined));
                 for (let n = 0; n < whole.length; n += CHUNK) await api.boardChanges(nb.id, whole.slice(n, n + CHUNK), []);
                 saveOutbox(boardId, null);
                 if (lockedRef.current) {

@@ -85,6 +85,29 @@ def test_an_unknown_look_that_is_stored_never_blocks_the_board(
     assert _get(container, board_id, "a").style == {"end": "circle", "route": "loop", "stroke": 4}
 
 
+@pytest.mark.parametrize("at", [None, "new", {"x": 1, "y": 2}, [1, 2, 3], [9e9, 1]])
+def test_a_stored_end_without_a_readable_place_never_blocks_the_board(
+    container: Container, board_id: str, at: Any
+) -> None:
+    container.boards.save_changes(board_id, [_arrow()], [])
+    style = {} if at is None else {"toAt": at}
+    with container.uow() as uow:
+        item = next(i for i in uow.boards.items(board_id) if i.id == "a")
+        item.to_id, item.style = None, style
+        uow.boards.upsert_item(item)
+        uow.commit()
+    cur = _get(container, board_id, "a")
+    assert (cur.to_id, cur.style) == (None, style)
+    # other changes are saved and leave it as it is; saving the arrow itself like this is refused
+    assert not container.boards.save_changes(board_id, [_sticky("s3", 900)], []).rejected
+    assert (_get(container, board_id, "a").to_id, _get(container, board_id, "a").style) == (
+        None,
+        style,
+    )
+    again = _arrow(to_id=None, style=style | {"stroke": 4}, base=cur.updated_at.isoformat())
+    assert container.boards.save_changes(board_id, [again], []).rejected
+
+
 def test_loose_ends(container: Container, board_id: str) -> None:
     b = container.boards
     both = {"fromAt": [0, 0], "toAt": [120.5, -40]}

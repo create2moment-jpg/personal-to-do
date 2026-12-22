@@ -28,7 +28,7 @@ const idOf = (c: BoardItem, end: End) => (end === "from" ? c.from_id : c.to_id);
 export function loosePoint(c: BoardItem, end: End): Point | null {
   if (idOf(c, end)) return null;
   const at = c.style[AT[end]];
-  return Array.isArray(at) && at.length === 2 && at.every((v) => typeof v === "number" && Number.isFinite(v)) ? { x: c.x + (at[0] as number), y: c.y + (at[1] as number) } : null;
+  return Array.isArray(at) && at.length === 2 && at.every((v) => typeof v === "number" && Math.abs(v) <= 2 * MAX_COORD) ? { x: c.x + (at[0] as number), y: c.y + (at[1] as number) } : null;
 }
 export const isLoose = (c: BoardItem) => c.kind === "connector" && (!!loosePoint(c, "from") || !!loosePoint(c, "to"));
 /** What to store for a loose end at a point of the board. */
@@ -36,15 +36,34 @@ export function looseEnd(c: { x: number; y: number }, p: Point): [number, number
   const r = (v: number, o: number) => Math.round((Math.max(-MAX_COORD, Math.min(MAX_COORD, v)) - o) * 10) / 10;
   return [r(p.x, c.x), r(p.y, c.y)];
 }
-/** Both ends are on an item that is there, or have a place of their own. */
-export const holds = (c: BoardItem, has: (id: string) => boolean) => (["from", "to"] as const).every((e) => (idOf(c, e) ? has(idOf(c, e)!) : !!loosePoint(c, e)));
+/** Each end is on an item that is there, or on none. */
+export const holds = (c: BoardItem, has: (id: string) => boolean) => (["from", "to"] as const).every((e) => !idOf(c, e) || has(idOf(c, e)!));
 
-/** The box an end is on; a loose end is a box without a size. */
+/** An end that is on no item and whose place cannot be read (a newer version, a damaged value). */
+const isLost = (c: BoardItem, end: End) => !idOf(c, end) && !loosePoint(c, end);
+
+/** The box an end is on; a loose end is a box without a size. One without a readable place is drawn a little beside the other end. */
 function endBox(c: BoardItem, end: End, byId: ReadonlyMap<string, BoardItem>): Box | null {
   const id = idOf(c, end);
   if (id) return byId.get(id) ?? null;
   const p = loosePoint(c, end);
-  return p && { ...p, w: 0, h: 0 };
+  if (p) return { ...p, w: 0, h: 0 };
+  if (end === "from") {
+    const to = c.to_id ? byId.get(c.to_id) : null;
+    const at = to ? { x: to.x, y: to.y + to.h / 2 } : loosePoint(c, "to");
+    return at ? { x: at.x - 120, y: at.y, w: 0, h: 0 } : { x: c.x, y: c.y, w: 0, h: 0 };
+  }
+  const from = endBox(c, "from", byId);
+  return from && { x: from.x + from.w + 120, y: from.y + from.h / 2, w: 0, h: 0 };
+}
+/** An arrow that is about to be saved: an end whose place cannot be read gets the place where it is drawn. */
+export function mendArrow(c: BoardItem, byId: ReadonlyMap<string, BoardItem>): BoardItem {
+  if (c.kind !== "connector" || !(isLost(c, "from") || isLost(c, "to"))) return c;
+  const s = arrowShape(c, byId);
+  if (!s) return c;
+  const style = { ...c.style };
+  for (const e of ["from", "to"] as const) if (isLost(c, e)) style[AT[e]] = looseEnd(c, s[e]);
+  return { ...c, style };
 }
 
 export interface ArrowShape {
@@ -148,7 +167,7 @@ export function freezeArrows(chosen: BoardItem[], all: BoardItem[]): BoardItem[]
   return chosen.map((c) => {
     if (c.kind !== "connector") return c;
     const s = arrowShape(c, byId);
-    const loosen = (["from", "to"] as const).filter((e) => idOf(c, e) && !ids.has(idOf(c, e)!));
+    const loosen = (["from", "to"] as const).filter((e) => (idOf(c, e) ? !ids.has(idOf(c, e)!) : isLost(c, e)));
     if (!s || !loosen.length) return c;
     const next = { ...c, style: { ...c.style } };
     for (const e of loosen) {

@@ -846,10 +846,12 @@ export async function claimOutboxes(boardId: string, me: string, opts: { store?:
   return got;
 }
 /** After the replayed items reached the server (or this tab's own outbox rewrote them): the orphans can go. */
-export function releaseOutboxes(boardId: string, me: string, claimed: { key: string; tab: string }[], store: Store = localStorage) {
+export function releaseOutboxes(boardId: string, me: string, claimed: { key: string; tab: string; box?: Outbox | null }[], store: Store = localStorage) {
   for (const c of claimed) {
     try {
-      if (c.tab !== me) {
+      // written again since it was taken over: that text is nowhere else, so it stays
+      const newer = !!c.box && ![null, JSON.stringify(c.box)].includes(store.getItem(c.key));
+      if (c.tab !== me && !newer) {
         store.removeItem(c.key);
         if (store === globalThis.localStorage) mirrorDelete(c.key);
       }
