@@ -1,0 +1,292 @@
+import { ArchiveRestore, KeyRound, Lock, RefreshCw, ShieldAlert } from "lucide-react";
+import { type FormEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { errorText } from "../../lib/errors";
+import { isDirty, useVault, vault, VaultError, VaultLocked, type VaultVersion } from "../../lib/vault";
+import { cx } from "../../lib/util";
+import { SecretInput } from "./fields";
+import { useSecond } from "./VaultClip";
+
+function Gate({ icon, title, lead, children, wide }: { icon: ReactNode; title: string; lead: ReactNode; children: ReactNode; wide?: boolean }) {
+  return (
+    <div className="vt-gate">
+      <section className={cx("card vt-gate-card", wide && "wide")} aria-label={title}>
+        <span className="vt-gate-icon" aria-hidden>
+          {icon}
+        </span>
+        <h1 className="vt-gate-title">{title}</h1>
+        <p className="vt-gate-lead">{lead}</p>
+        {children}
+      </section>
+    </div>
+  );
+}
+
+// ---- create
+
+const OTHER_STATEMENTS = [
+  "Write the passphrase on paper and keep it somewhere safe, not with the laptop.",
+  "While the vault is open, anyone at this computer and any malicious program can read it.",
+  "Old copies open with the old passphrase, also after you change it. So choose a strong one now.",
+  "This vault has not been audited like established password managers. Bank and main e-mail logins are better kept there.",
+];
+
+export function CreateVault() {
+  const [words, setWords] = useState("");
+  const [own, setOwn] = useState(false);
+  const [first, setFirst] = useState("");
+  const [again, setAgain] = useState("");
+  const [understood, setUnderstood] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const suggest = useCallback(() => {
+    setError("");
+    vault.suggest().then(setWords, (e: unknown) => setError(errorText(e)));
+  }, []);
+  useEffect(suggest, [suggest]);
+
+  const differ = own && again !== "" && first !== again;
+  const ready = understood && !busy && (own ? first !== "" && first === again : words !== "");
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!ready) return;
+    setBusy(true);
+    setError("");
+    try {
+      await vault.create(own ? first : words);
+    } catch (err) {
+      setBusy(false);
+      setError(errorText(err));
+      if (err instanceof VaultError && err.status === 409) await vault.refreshStatus(); // made after all: the answer got lost
+    }
+  };
+
+  return (
+    <Gate
+      wide
+      icon={<KeyRound />}
+      title="Make your vault"
+      lead="Passwords, keys and private notes in one encrypted file on this computer. Search, the assistant, exports and logs never see it."
+    >
+      <form onSubmit={(e) => void submit(e)} className="vt-form">
+        {!own ? (
+          <div className="vt-block">
+            <div className="vt-label" id="vt-words">
+              Your passphrase: six random words
+            </div>
+            <div className="vt-words" role="group" aria-labelledby="vt-words">
+              {words ? (
+                words.split("-").map((w, i, all) => (
+                  <span key={i} className="vt-word">
+                    {w}
+                    {i < all.length - 1 && <i>-</i>}
+                  </span>
+                ))
+              ) : (
+                <span className="faint">…</span>
+              )}
+            </div>
+            <p className="vt-help">Write the words down with the hyphens between them. You type them each time you open the vault.</p>
+            <div className="vt-actions">
+              <button type="button" className="btn sm" onClick={suggest} disabled={busy}>
+                <RefreshCw /> Other words
+              </button>
+              <button type="button" className="btn sm ghost" onClick={() => setOwn(true)} disabled={busy}>
+                Use my own passphrase
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="vt-block">
+            <p className="vt-warn">
+              <ShieldAlert aria-hidden />
+              <span>
+                People choose what others can guess: names, quotes, keyboard rows. If the file is ever copied, a program can try millions of such guesses. Random words do not have this
+                weakness.
+              </span>
+            </p>
+            <label className="vt-field">
+              Your own passphrase
+              <SecretInput what="passphrase" value={first} onChange={(e) => setFirst(e.target.value)} autoFocus disabled={busy} />
+              <span className="vt-help">At least 16 characters, at least 8 different ones.</span>
+            </label>
+            <label className="vt-field">
+              The same again
+              <SecretInput what="repeated passphrase" value={again} onChange={(e) => setAgain(e.target.value)} disabled={busy} aria-invalid={differ} />
+              {differ && <span className="vt-error">The two are not the same yet.</span>}
+            </label>
+            <div className="vt-actions">
+              <button
+                type="button"
+                className="btn sm"
+                disabled={busy}
+                onClick={() => {
+                  setOwn(false);
+                  setFirst("");
+                  setAgain("");
+                }}
+              >
+                Back to the random words
+              </button>
+            </div>
+          </div>
+        )}
+
+        <label className="vt-tick">
+          <input type="checkbox" checked={understood} onChange={(e) => setUnderstood(e.target.checked)} disabled={busy} />
+          <span>
+            <strong>If I forget this passphrase, everything in the vault is lost.</strong> Nobody can recover it, and there is no reset.
+          </span>
+        </label>
+        <ul className="vt-statements">
+          {OTHER_STATEMENTS.map((s) => (
+            <li key={s}>{s}</li>
+          ))}
+        </ul>
+
+        {error && (
+          <p className="vt-error" role="alert">
+            {error}
+          </p>
+        )}
+        <button className="btn primary vt-go" disabled={!ready}>
+          {busy ? "Making the vault…" : "Make the vault"}
+        </button>
+        {busy && <p className="vt-help">This takes a few seconds on purpose: it is what makes guessing slow.</p>}
+      </form>
+    </Gate>
+  );
+}
+
+// ---- unlock
+
+/** Passphrase, waiting time after wrong tries, and the question about a costly file. Used for the vault and for one of its versions. */
+function PassphraseForm({ version, label }: { version?: string; label: string }) {
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [until, setUntil] = useState(0);
+  const [costly, setCostly] = useState(0);
+  const field = useRef<HTMLInputElement>(null);
+  const now = useSecond(until > 0);
+  const wait = Math.max(0, Math.ceil((until - now) / 1000));
+  useEffect(() => field.current?.focus(), []);
+  useEffect(() => setCostly(0), [version]);
+
+  const open = async (anyway: boolean) => {
+    if (!text || busy || wait > 0) return;
+    setBusy(true);
+    setError("");
+    setCostly(0);
+    try {
+      await vault.unlock(text, { ...(version ? { version } : {}), ...(anyway ? { open_anyway: true } : {}) });
+    } catch (e) {
+      setBusy(false);
+      if (e instanceof VaultError && e.code === "TooManyAttemptsError") setUntil(Date.now() + e.retryAfter * 1000);
+      else if (e instanceof VaultError && e.code === "VaultCostlyError") setCostly(e.needsMb);
+      else if (e instanceof VaultLocked) setError("The vault was locked in another window just now. Open it again.");
+      else {
+        setError(errorText(e));
+        field.current?.select();
+      }
+    }
+  };
+  return (
+    <form
+      className="vt-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void open(false);
+      }}
+    >
+      <label className="vt-field">
+        {label}
+        <SecretInput ref={field} what="passphrase" value={text} onChange={(e) => setText(e.target.value)} readOnly={busy} aria-invalid={error !== ""} />
+      </label>
+      {error && (
+        <p className="vt-error" role="alert">
+          {error}
+        </p>
+      )}
+      {wait > 0 && (
+        <p className="vt-error" role="alert">
+          Too many wrong tries. You can try again in {wait} s.
+        </p>
+      )}
+      {costly > 0 && (
+        <div className="vt-warn" role="alert">
+          <ShieldAlert aria-hidden />
+          <div>
+            This file was made on a much faster computer, or somebody made it to block yours. Opening needs about {costly.toLocaleString("en")} MB of memory. Open it anyway?
+            <div className="vt-actions">
+              <button type="button" className="btn sm" onClick={() => void open(true)}>
+                Open it anyway
+              </button>
+              <button type="button" className="btn sm ghost" onClick={() => setCostly(0)}>
+                Leave it closed
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      <button className="btn primary vt-go" disabled={!text || busy || wait > 0}>
+        {busy ? "Opening…" : wait > 0 ? `Wait ${wait} s` : "Open the vault"}
+      </button>
+    </form>
+  );
+}
+
+export function UnlockVault() {
+  const { status, drafts } = useVault();
+  const waiting = Object.values(drafts).some(isDirty);
+  return (
+    <Gate
+      icon={<Lock />}
+      title="The vault is locked"
+      lead={status?.state === "unlocked" ? "It is open in another window. Each window asks for the passphrase once." : "Type your passphrase to open it in this window."}
+    >
+      {waiting && <p className="vt-note">What you typed and did not save is still here. You see it again after opening the vault.</p>}
+      <PassphraseForm label="Passphrase" />
+      <details className="vt-details">
+        <summary>I do not know the passphrase</summary>
+        <p>There is no reset. Look at the paper you wrote it on, and check the hyphens and spaces.</p>
+        <p>
+          Do you only know the passphrase from <strong>before the change</strong>? Then an older version can be opened: run <code>ppos vault set-aside</code> in a terminal on this computer. It deletes
+          nothing. Then this page lists the older versions.
+        </p>
+      </details>
+    </Gate>
+  );
+}
+
+// ---- vault.age is not there, but versions are
+
+const when = (v: VaultVersion) => (v.saved_at ? new Date(v.saved_at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "Date unknown");
+const size = (n: number) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
+
+export function VersionsOnly({ versions }: { versions: VaultVersion[] }) {
+  const newest = [...versions].sort((a, b) => b.number - a.number);
+  const [picked, setPicked] = useState(() => newest.find((v) => v.readable)?.name ?? "");
+  return (
+    <Gate
+      wide
+      icon={<ArchiveRestore />}
+      title="Nothing is lost"
+      lead="The current vault file is not in its place, but its earlier versions are here. Choose one and type the passphrase it was saved with. It becomes the current vault again; the others stay."
+    >
+      <fieldset className="vt-versions">
+        <legend className="vt-label">Earlier versions</legend>
+        {newest.map((v, i) => (
+          <label key={v.name} className={cx("vt-version", picked === v.name && "active")}>
+            <input type="radio" name="vault-version" value={v.name} checked={picked === v.name} disabled={!v.readable} onChange={() => setPicked(v.name)} />
+            <span>
+              {when(v)}
+              {i === 0 && <span className="chip">Newest</span>}
+            </span>
+            <span className="faint">{v.readable ? size(v.size) : "Cannot be read"}</span>
+          </label>
+        ))}
+      </fieldset>
+      {picked && <PassphraseForm version={picked} label="The passphrase this version was saved with" />}
+    </Gate>
+  );
+}

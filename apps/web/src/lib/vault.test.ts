@@ -1,0 +1,319 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { changesOf, type EntrySummary, isDirty, safeUrl, searchEntries, VaultError, VaultLocked, VaultStore } from "./vault";
+
+const PASS = "made-up-words-for-this-test-only";
+const entry = (id: string, part: Partial<EntrySummary> = {}): EntrySummary => ({
+  id, kind: "login", revision: 1, created_at: "2026-12-01T10:00:00Z", updated_at: "2026-12-01T10:00:00Z", deleted_at: null,
+  title: `Entry ${id}`, username: "sam", url: "", has_secret: true, has_notes: false, ...part,
+}); // prettier-ignore
+const OPEN = { state: "unlocked", this_window: true, seconds_left: 300, idle_minutes: 5, idle_choices: [5], revision: 1, weak: false, versions: [] };
+const LOCKED = { ...OPEN, state: "locked", this_window: false, seconds_left: null, idle_minutes: null, revision: null };
+
+type Answer = [number, unknown] | Promise<[number, unknown]>;
+/** A store with a made-up server, clock and clipboard. */
+function make(answers: Record<string, (body: Record<string, unknown>) => Answer> = {}) {
+  const t = { now: 1_000_000, focus: true, clipboard: "before", clipFails: false, waits: [] as number[], said: [] as string[], calls: [] as { path: string; body: string; url: string; token: string | null }[] };
+  const all: typeof answers = {
+    "/unlock": () => [200, { session: "token-1", ...OPEN }],
+    "/lock": () => [200, LOCKED],
+    "/status": () => [200, OPEN],
+    "/entries": () => [200, { entries: [entry("a"), entry("b")] }],
+    "/entries/read": (b) => [200, { ...entry(String(b.id)), fields: [], old: [] }],
+    "/entries/reveal": (b) => [200, { value: `value-of-${b.id}-${b.what}` }],
+    ...answers,
+  };
+  const store = new VaultStore({
+    now: () => t.now,
+    wait: async (ms) => void t.waits.push(ms),
+    announce: (w) => t.said.push(w),
+    hasFocus: () => t.focus,
+    writeClipboard: async (text) => {
+      if (t.clipFails) throw new Error("not allowed");
+      t.clipboard = text;
+    },
+    fetch: async (url, init) => {
+      const path = url.replace("/api/secrets-vault", "");
+      const body = String(init.body ?? "");
+      t.calls.push({ path, body, url, token: new Headers(init.headers).get("X-PPOS-Vault") });
+      const [status, data] = await all[path]!(body ? (JSON.parse(body) as Record<string, unknown>) : {});
+      return new Response(JSON.stringify(data), { status });
+    },
+  });
+  return { store, t };
+}
+async function opened(answers: Parameters<typeof make>[0] = {}) {
+  const m = make(answers);
+  await m.store.refreshStatus();
+  await m.store.unlock(PASS);
+  return m;
+}
+const gate = () => {
+  let open!: (a: [number, unknown]) => void;
+  return { answer: new Promise<[number, unknown]>((r) => (open = r)), open };
+};
+
+describe("safeUrl", () => {
+  it("allows http and https only, and adds https when there is no scheme", () => {
+    expect(safeUrl("https://example.com/a")).toBe("https://example.com/a");
+    expect(safeUrl("example.com:8080/x")).toBe("https://example.com:8080/x");
+    expect(safeUrl("http://127.0.0.1:3000")).toBe("http://127.0.0.1:3000/");
+    for (const bad of ["javascript:alert(1)", "javascript://x/%0aalert(1)", "data:text/html,x", "file:///etc/passwd", "mailto:a@example.com", "https://user:pw@example.com", "", "two words"]) expect(safeUrl(bad), bad).toBeNull();
+  });
+});
+
+describe("searchEntries", () => {
+  const all = [entry("1", { title: "Zürich library", url: "https://lib.example" }), entry("2", { title: "Mail", url: "https://zurich.example", username: "findme" }), entry("3", { title: "Bank" })];
+  it("looks in titles and addresses, not in user names, and puts titles first", () => {
+    expect(searchEntries(all, "zurich").map((e) => e.id)).toEqual(["1", "2"]);
+    expect(searchEntries(all, "findme")).toEqual([]);
+    expect(searchEntries(all, "lib zür").map((e) => e.id)).toEqual(["1"]);
+    expect(searchEntries(all, "").map((e) => e.id)).toEqual(["3", "2", "1"]);
+  });
+});
+
+describe("locking", () => {
+  it("blanks everything at once, before the server has answered, and tells the other windows only the word", async () => {
+    const g = gate();
+    const { store, t } = await opened({ "/lock": () => g.answer });
+    store.select("a");
+    await store.show("a", "secret");
+    expect(store.get().shown?.value).toBe("value-of-a-secret");
+    const p = store.lock();
+    expect(store.get()).toMatchObject({ open: false, entries: null, selected: null, detail: null, shown: null });
+    expect(t.said).toEqual(["locked"]);
+    g.open([200, LOCKED]);
+    await p;
+    expect(store.get().status?.state).toBe("locked");
+  });
+  it("a 423 on any call blanks this window and tells the others", async () => {
+    const { store, t } = await opened({ "/entries/reveal": () => [423, { error: "LockedError", detail: "locked" }] });
+    store.select("a");
+    await expect(store.show("a", "secret")).rejects.toBeInstanceOf(VaultLocked);
+    expect(store.get().entries).toBeNull();
+    expect(t.said).toEqual(["locked"]);
+  });
+  it("an answer that arrives after the lock is never shown", async () => {
+    const g = gate();
+    const { store } = await opened({ "/entries/reveal": () => g.answer });
+    store.select("a");
+    const p = store.show("a", "secret");
+    store.lockHere(false);
+    await store.unlock(PASS);
+    store.select("a");
+    g.open([200, { value: "too late" }]);
+    await p;
+    expect(store.get().shown).toBeNull();
+  });
+  it("copying that is overtaken by a lock puts nothing on the clipboard", async () => {
+    const g = gate();
+    const { store, t } = await opened({ "/entries/reveal": () => g.answer });
+    const p = store.copy("a", "secret", "Password");
+    store.lockHere(false);
+    g.open([200, { value: "too late" }]);
+    await expect(p).rejects.toBeInstanceOf(VaultLocked);
+    expect(t.clipboard).toBe("before");
+  });
+  it("ends by the clock of this window, and `status` corrects it but does not extend it", async () => {
+    const { store, t } = await opened({ "/status": () => [200, { ...OPEN, seconds_left: 100 }] });
+    const before = t.now;
+    t.now += 10_000;
+    await store.refreshStatus();
+    expect(store.get().deadline).toBe(before + 110_000);
+    await store.loadEntries(); // real use starts the time again
+    expect(store.get().deadline).toBe(t.now + 300_000);
+    t.now += 299_000;
+    store.tick();
+    expect(store.get().open).toBe(true);
+    t.now += 1_000;
+    store.tick();
+    expect(store.get()).toMatchObject({ open: false, entries: null });
+  });
+  it("a status that says locked blanks the window; the token is forgotten", async () => {
+    const answers = { "/status": () => [200, OPEN] as [number, unknown] };
+    const { store, t } = await opened({ "/status": () => answers["/status"]() });
+    answers["/status"] = () => [200, LOCKED];
+    await store.refreshStatus();
+    expect(store.get()).toMatchObject({ open: false, entries: null });
+    await store.refreshStatus();
+    expect(t.calls.at(-1)!.token).toBeNull();
+  });
+});
+
+describe("secrets stay in memory", () => {
+  it("nothing sent to the vault is in the address", async () => {
+    const { store, t } = await opened();
+    store.select("a");
+    await store.readSelected();
+    await store.show("a", "secret");
+    for (const c of t.calls) expect(c.url).toMatch(/^\/api\/secrets-vault\/[a-z/-]+$/);
+  });
+  it("the vault's files use no query cache, no browser storage (but one flag), no title and no raw HTML", () => {
+    const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
+    const files = ["./vault.ts", "../views/VaultView.tsx", "../components/vault/VaultEntry.tsx", "../components/vault/VaultGate.tsx", "../components/vault/VaultClip.tsx", "../components/vault/fields.tsx"];
+    const code = files.map(read).join("\n");
+    expect(code).not.toMatch(/react-query|queryClient|sessionStorage|indexedDB|document\.title|dangerouslySetInnerHTML|innerHTML|caches\.|console\./);
+    expect(code.match(/localStorage\.setItem\([^)]*\)/g)).toEqual(['localStorage.setItem(NOTE, "1")']);
+  });
+  it("only one value is shown at a time, and choosing another entry hides it", async () => {
+    const { store } = await opened();
+    store.select("a");
+    await store.show("a", "secret");
+    await store.show("a", "notes");
+    expect(store.get().shown).toEqual({ id: "a", what: "notes", value: "value-of-a-notes" });
+    store.select("b");
+    expect(store.get().shown).toBeNull();
+  });
+});
+
+describe("clipboard", () => {
+  it("copies without showing, and clears after 30 seconds", async () => {
+    const { store, t } = await opened();
+    await store.copy("a", "secret", "Password");
+    expect(t.clipboard).toBe("value-of-a-secret");
+    expect(store.get().shown).toBeNull();
+    expect(JSON.stringify(store.get())).not.toContain("value-of-a-secret");
+    t.now += 29_000;
+    store.tick();
+    expect(t.clipboard).toBe("value-of-a-secret");
+    t.now += 1_000;
+    store.tick();
+    await Promise.resolve();
+    expect(t.clipboard).toBe("");
+    expect(store.get().clip).toBeNull();
+  });
+  it("without focus it says so and clears when the focus is back; a refusal by the browser is the same", async () => {
+    const { store, t } = await opened();
+    await store.copy("a", "secret", "Password");
+    t.now += 30_000;
+    t.focus = false;
+    store.tick();
+    expect(store.get().clip?.state).toBe("pending");
+    expect(t.clipboard).toBe("value-of-a-secret");
+    t.focus = true;
+    t.clipFails = true;
+    await store.clearClipboard();
+    expect(store.get().clip?.state).toBe("pending");
+    t.clipFails = false;
+    await store.clearClipboard();
+    expect(t.clipboard).toBe("");
+    expect(store.get().clip).toBeNull();
+  });
+  it("goes on after a lock, and leaves alone what was copied afterwards", async () => {
+    const { store, t } = await opened();
+    await store.copy("a", "secret", "Password");
+    store.lockHere(false);
+    expect(store.get().clip?.state).toBe("counting");
+    store.clipReplaced(); // the person copied something else in this page
+    t.clipboard = "something else";
+    t.now += 60_000;
+    store.tick();
+    expect(t.clipboard).toBe("something else");
+  });
+});
+
+describe("saving", () => {
+  const change = (store: VaultStore, title: string) => store.type("a", { title });
+  async function editing(answers: Parameters<typeof make>[0] = {}) {
+    const m = await opened(answers);
+    m.store.select("a");
+    await m.store.readSelected();
+    m.store.startEdit();
+    return m;
+  }
+  it("sends only what changed; a value that never arrived is never sent as blank", async () => {
+    const { store, t } = await editing({ "/entries/update": (b) => [200, { ...entry("a", { title: String(b.title), revision: 2 }), fields: [], old: [] }] });
+    change(store, "New name");
+    expect(changesOf(store.get().drafts.a!)).toEqual({ title: "New name" });
+    expect(await store.save("a")).toBe(true);
+    expect(JSON.parse(t.calls.at(-1)!.body)).toEqual({ id: "a", base_revision: 1, title: "New name" });
+    expect(store.get().drafts).toEqual({});
+    expect(store.get().entries?.find((e) => e.id === "a")?.title).toBe("New name");
+  });
+  it("a slow save blocks nothing: reading, copying and locking go on", async () => {
+    const g = gate();
+    const { store, t } = await editing({ "/entries/update": () => g.answer });
+    change(store, "Slow");
+    const saving = store.save("a");
+    expect(store.get().drafts.a?.state).toBe("saving");
+    store.select("b");
+    await store.copy("b", "secret", "Password");
+    expect(t.clipboard).toBe("value-of-b-secret");
+    await store.lock();
+    expect(store.get().open).toBe(false);
+    g.open([200, { ...entry("a", { title: "Slow", revision: 2 }), fields: [], old: [] }]);
+    expect(await saving).toBe(true);
+    expect(store.get()).toMatchObject({ open: false, entries: null, drafts: {} }); // saved, and still blank
+  });
+  it("a busy vault is waited for and asked again, not reported", async () => {
+    let n = 0;
+    const { store, t } = await editing({ "/entries/update": () => (++n < 3 ? [429, { error: "VaultBusyError", retry_after: 1 }] : [200, { ...entry("a", { revision: 2 }), fields: [], old: [] }]) });
+    change(store, "Busy");
+    expect(await store.save("a")).toBe(true);
+    expect(t.waits).toEqual([1000, 1000]);
+  });
+  it("a failure keeps what was typed and can be tried again", async () => {
+    let n = 0;
+    const { store } = await editing({ "/entries/update": () => (++n === 1 ? [503, { error: "VaultFileError", detail: "the disk is full" }] : [200, { ...entry("a", { title: "Kept", revision: 2 }), fields: [], old: [] }]) });
+    change(store, "Kept");
+    expect(await store.save("a")).toBe(false);
+    expect(store.get().drafts.a).toMatchObject({ state: "failed", error: "the disk is full", values: { title: "Kept" } });
+    expect(await store.save("a")).toBe(true);
+  });
+  it("after a 409 both versions are there, and saving mine is based on the new one", async () => {
+    let n = 0;
+    const { store, t } = await editing({
+      "/entries/update": () => (++n === 1 ? [409, { error: "VaultConflictError", revision: 4 }] : [200, { ...entry("a", { title: "Mine", revision: 5 }), fields: [], old: [] }]),
+      "/entries/read": () => [200, { ...entry("a", n ? { title: "Theirs", username: "other", revision: 4 } : {}), fields: [], old: [] }],
+    });
+    change(store, "Mine");
+    expect(await store.save("a")).toBe(false);
+    expect(store.get().drafts.a).toMatchObject({ state: "conflict", values: { title: "Mine" }, theirs: { title: "Theirs", revision: 4 } });
+    expect(await store.saveMine("a")).toBe(true);
+    expect(JSON.parse(t.calls.at(-1)!.body)).toEqual({ id: "a", base_revision: 4, title: "Mine" }); // the other's user name stays
+  });
+  it("what was typed survives a lock and the next unlock, and is gone when the window closes", async () => {
+    const { store } = await editing();
+    change(store, "Half finished");
+    store.lockHere(false);
+    expect(store.get().open).toBe(false);
+    await store.unlock(PASS);
+    expect(store.get().drafts.a?.values.title).toBe("Half finished");
+    store.close();
+    expect(store.get().drafts).toEqual({});
+  });
+  it("a save that ends after lock and unlock never throws away what was typed since", async () => {
+    const g = gate();
+    const { store } = await editing({ "/entries/update": () => g.answer });
+    change(store, "First");
+    const p = store.save("a");
+    store.lockHere(false);
+    await store.unlock(PASS);
+    change(store, "Second");
+    g.open([200, { ...entry("a", { title: "First", revision: 2 }), fields: [], old: [] }]);
+    await p;
+    expect(store.get().drafts.a?.values.title).toBe("Second");
+  });
+  it("a form without anything typed is dropped", async () => {
+    const { store } = await editing();
+    expect(isDirty(store.get().drafts.a!)).toBe(false);
+    store.select("b");
+    expect(store.get().drafts).toEqual({});
+  });
+});
+
+describe("opening", () => {
+  it("passes on how long to wait and how much memory is needed", async () => {
+    const { store } = make({ "/unlock": (b) => (b.open_anyway ? [200, { session: "x", ...OPEN }] : b.passphrase === "a" ? [429, { error: "TooManyAttemptsError", retry_after: 8 }] : [422, { error: "VaultCostlyError", needs_mb: 2048 }]) });
+    await expect(store.unlock("a")).rejects.toMatchObject({ code: "TooManyAttemptsError", retryAfter: 8 });
+    await expect(store.unlock("b")).rejects.toMatchObject({ code: "VaultCostlyError", needsMb: 2048 });
+    await store.unlock("b", { open_anyway: true });
+    expect(store.get().open).toBe(true);
+  });
+  it("a refusal (no paired browser) is a state of its own", async () => {
+    const { store } = make({ "/status": () => [403, { error: "VaultNotAvailable", detail: "only in a paired browser" }] });
+    await store.refreshStatus();
+    expect(store.get().refused).toBe("only in a paired browser");
+    expect(new VaultError(403, "", "x").status).toBe(403);
+  });
+});
