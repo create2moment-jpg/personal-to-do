@@ -73,6 +73,10 @@ migrations (`ppos migrate up`); a backup is taken first.
   computer" warning follows the pad it is about.
 - **Clean-up undo** is remembered per pad, so it works after the panel is closed or another tab is showing.
 
+- **Locked text stays out of browser storage.** Items of a locked board that another window deleted, and text typed in a
+  locked note, are kept in the page only (it asks before you close it). Unencrypted copies left from before are kept until
+  saved, restored or discarded, then removed. A board with kept copies is locked only after you decide about them. Leaving a
+  locked board saves first and asks only if that fails; a locked board deleted for good can be saved as a new locked board.
 ### Added: Scratchpad (B-071)
 
 - **A plain pad that never loses text.** Open it over any page with `Ctrl` + `` ` `` (or a bare `` ` `` when no field has focus),

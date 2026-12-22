@@ -433,7 +433,15 @@ function startPresence() {
 
 const keyOf = (id: string, owner: string) => `${OUTBOX}${id}.${owner}`;
 
+/** Locked notes: their text is never written to browser storage (older entries stay until the text is saved). */
+const secretNotes = new Set<string>();
+export function setSecretNote(id: string, locked: boolean) {
+  if (locked) secretNotes.add(id);
+  else secretNotes.delete(id);
+}
+export const isSecretNote = (id: string) => secretNotes.has(id);
 export function writeOutbox(id: string, entry: OutboxEntry) {
+  if (secretNotes.has(id)) return;
   try {
     store()?.setItem(keyOf(id, tabId()), JSON.stringify(entry));
   } catch {
@@ -583,7 +591,8 @@ export function flushAllForUnload(): boolean {
     const big = (s.unsaved.body?.length ?? 0) > KEEPALIVE_LIMIT;
     // always: the closing request below may be refused (the note moved on) and nobody sees its answer
     writeOutbox(s.noteId, s.outboxEntry());
-    if (s.saving || s.state === "error" || s.state === "conflict" || s.state === "deleted" || big) unsafe = true;
+    // a locked note has no copy in the browser to fall back on, so ask before leaving
+    if (s.saving || s.state === "error" || s.state === "conflict" || s.state === "deleted" || big || isSecretNote(s.noteId)) unsafe = true;
     if (!s.saving && !big && s.state !== "conflict" && s.state !== "deleted") void s.flush(true);
   }
   return unsafe;
