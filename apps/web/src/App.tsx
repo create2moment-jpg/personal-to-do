@@ -26,6 +26,9 @@ import { RecoveryNotice } from "./components/RecoveryNotice";
 import { UnlockDialog } from "./components/Lock";
 import { BoardAt } from "./components/boardAt";
 import { PeopleView } from "./views/PeopleView";
+import { VaultView } from "./views/VaultView";
+import { VaultClip } from "./components/vault/VaultClip";
+import { runVault } from "./lib/vault";
 import { useGadgetPrefs } from "./lib/gadgets";
 import { ReminderRunner } from "./components/Reminders";
 import { ReviewsView } from "./views/ReviewsView";
@@ -262,6 +265,8 @@ export function App() {
     return () => window.removeEventListener("keydown", onEsc, true);
   }, []);
 
+  useEffect(() => runVault(), []);
+
   const gadgets = useGadgetPrefs();
   const current = ALL_NAV.find((n) => n.id === view)!;
   let page: JSX.Element;
@@ -284,6 +289,7 @@ export function App() {
   else if (view === "workflows") page = <WorkflowsView runId={arg} />;
   else if (view === "boards") page = <BoardAt arg={arg} />;
   else if (view === "people") page = <PeopleView personId={arg} />;
+  else if (view === "vault") page = <VaultView />;
   else if (view === "backlog") page = <BacklogView />;
   else if (view === "projects") page = <ProjectsView />;
   else if (view === "notes") page = <NotesView noteId={arg} />;
@@ -399,6 +405,7 @@ export function App() {
         <ScheduledWorkflowRunner />
         <UnlockDialog />
         <RecoveryNotice />
+        <VaultClip />
       </div>
       <SeasonDecor />
       {view !== "scratch" && <ScratchPanel />}

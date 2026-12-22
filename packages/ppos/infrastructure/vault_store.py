@@ -73,6 +73,11 @@ class VaultStore:
         self._mutex = threading.RLock()
         self._held = False
 
+    @property
+    def path(self) -> str:
+        """For the recovery sheet: where the file is."""
+        return str(self._path)
+
     # ---------------------------------------------------------------- reading
     def read(self) -> VaultFile | None:
         self._check_folders()

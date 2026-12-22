@@ -50,9 +50,22 @@ migrations (`ppos migrate up`); a backup is taken first.
   made stronger by this one, nor an encrypted backup made by it. Needs `cryptography` 44 or newer
   (the lock file already has it). No migration.
 
-### Added: core of the password vault, not usable yet (B-076)
+### Added: the vault for passwords, keys and private notes (B-076)
 
-- Design in `docs/specs/vault.md`; there is no screen yet. The core keeps logins, keys and
+- **New page "Vault"** in the sidebar (G Y). Creating it offers six random words as the passphrase first; an own passphrase is a second step, typed twice.
+  Nobody can recover a forgotten passphrase, and the page says so before you start.
+- **Everything by keyboard:** type or press / to search titles and addresses, arrows to choose, Ctrl+C copies the password without showing it.
+  The clipboard is cleared after 30 seconds, and the page says so when the browser did not allow it.
+- **Entries** with user name, password or key, address, notes and own fields; a generator for passwords and words; the history of every entry;
+  Recently deleted, which never empties itself.
+- **Lock now** is always in reach and blanks every window at once; it also locks by itself after 1 to 60 minutes. What you typed and did not save is
+  back after unlocking.
+- **Settings of the vault:** idle time, a new passphrase, earlier versions of the file, and a recovery sheet to print with a line for writing the passphrase by hand.
+- The command menu can start an entry and lock the vault. It never finds an entry.
+
+### Added: core of the password vault (B-076)
+
+- Design in `docs/specs/vault.md`. The core keeps logins, keys and
   notes in one file in the open age format with its own passphrase (names and addresses encrypted too), with atomic saves,
   every previous version kept, revisions for two windows, an idle lock, slowed-down guessing, and a generator for
   passwords and word passphrases.

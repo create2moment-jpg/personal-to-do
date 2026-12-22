@@ -1,7 +1,7 @@
 # Vault for passwords and keys
 
-Status: design accepted; core and API built and reviewed independently in two rounds (2026-12-22), the findings are fixed. No screen exists yet.
-Backlog: B-076 (this), B-077 (Git sync, recovery sheet), B-078 (one-time codes, import). In code it is called
+Status: core and API built and reviewed independently in two rounds (2026-12-22), the findings are fixed. The page "Vault" is built (G Y) and not reviewed yet.
+Backlog: B-076 (this, with the recovery sheet), B-077 (Git sync), B-078 (one-time codes, import). In code it is called
 `secrets_vault`; `Container.vault` is the Markdown vault and is something else.
 
 "**Built**" marks what the core does today. Everything else is a requirement for the next steps.
@@ -170,12 +170,12 @@ passphrase file has no other key.
 | `POST /create`, `/unlock`, `/passphrase` | status and the session token of this window (null: done, but locked in the meantime). `/create` with `suggest` only proposes random words. `/unlock` with `version` opens a previous version and makes it the current file; `open_anyway` after `VaultCostlyError` |
 | `POST /lock`, `/idle` | status |
 | `GET /entries`, `/entries/deleted` | id, kind, title, user name, web address, dates, revision, whether a secret and a note exist |
-| `POST /entries/read` | the same, custom fields (value null when hidden) and the dates of old values |
-| `POST /entries/reveal` | **one** value: `secret`, `notes` or `field:<id>`, current or of an old revision |
+| `POST /entries/read` | the same, custom fields (value null when hidden) and for each old revision its date and **what** was replaced (`secret`, `title`, `field:<id>` with the name of the field), never the value |
+| `POST /entries/reveal` | **one** value: `secret`, `notes`, `title`, `username`, `url` or `field:<id>`, current or of an old revision |
 | `POST /entries/create`, `/update`, `/delete`, `/restore` | the entry as in `read` |
 | `POST /entries/delete-forever` | only that it is done |
 | `POST /generate` | one generated value and its bits |
-| `GET /versions` | name, number, time, size, intact, readable, current; the total size |
+| `GET /versions` | name, number, time, size, intact, readable, current; the total size; where the vault file is (for the recovery sheet) |
 
 ### Binding rules, each with a test in `tests/api/test_secrets_vault_api.py`
 
@@ -206,7 +206,9 @@ passphrase file has no other key.
 16. **After a full session** the database, search, export, backup, audit log and server log contain no trace of an entry or passphrase. No other module
     of the app refers to the vault, so search, assistant, command menu, Markdown export and diagnostics cannot reach it.
 
-### Binding for the screens (not built; a test for each)
+### Binding for the screens (built; tests: `apps/web/e2e/vault-page.spec.ts`, `vault-whole-way.spec.ts`, `src/lib/vault.test.ts`)
+
+All data of the vault in the browser is in `apps/web/src/lib/vault.ts`: one object in memory, apart from the query cache every other page uses.
 
 Keeping secrets:
 
@@ -237,6 +239,16 @@ Saving:
 - `weak`: "saved with less protection than usual; the next save tries again". `VaultBusyError`: wait and repeat, not an error message.
 - **A screen of its own for `versions_only`**: says that nothing is lost, lists the versions with date and size, and asks for the passphrase each was saved with.
   It never offers to create a new vault.
+
+Decided while building:
+
+- **On this page letters search**, so the "G" and "C" shortcuts of the app do not work there; Ctrl+K, `?` and `[` do. The password is copied with
+  Ctrl+C when nothing is marked, the user name with Ctrl+B. Alt+N adds an entry, Alt+L locks.
+- **Fields for secrets are text fields drawn as dots**, not `type="password"`: the browser would offer to keep the value in its own password store.
+- **When another window saved**, the list is read again at the next key or click, because a read by itself would count as use.
+- **Copying a user name or an address** replaces the password on the clipboard, so the countdown ends. The same for anything else copied in the page.
+- **Going to another site or closing the window** with something typed and not saved: the browser asks first. Then it is gone.
+- **The command menu** can open the page, start an entry and lock. It never sees an entry.
 
 ### Binding for the Git sync (B-077, not built; a test for each)
 
@@ -290,9 +302,9 @@ At creation; the first one has a box to tick:
 4. Old copies open with the old passphrase, also after you change it. So choose a strong one now.
 5. This vault has not been audited like established password managers. Bank and main e-mail logins are better kept there.
 
-**Recovery sheet** (B-077): one printed page with the name of the file and where it is, how to open it without this app
+**Recovery sheet** (built): one printed page with the name of the file and where it is, how to open it without this app
 (`age -d vault.age`), and **an empty line to write the passphrase by hand**. The app does not print the passphrase: it would pass through
-the print queue and maybe a PDF. After setup, and later on request, "Check my sheet" asks for the passphrase and
+the print queue and maybe a PDF. It is offered after setup and in the vault's settings. There, "Check my sheet" asks for the passphrase and
 confirms it opens the file.
 
 ## 12. Generator

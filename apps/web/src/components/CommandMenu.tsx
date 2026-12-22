@@ -1,5 +1,5 @@
 import { Command, defaultFilter } from "cmdk";
-import { BookOpenText, CalendarPlus, FileText, Library, Keyboard, Monitor, Moon, NotebookPen, Phone, Plus, Repeat, Search, SquareCheck, Sun, LayoutDashboard, Zap, ListChecks, Lock, PanelLeft, PanelRight, Pin, SquarePen, FolderInput } from "lucide-react";
+import { BookOpenText, CalendarPlus, FileText, Library, Keyboard, Monitor, Moon, NotebookPen, Phone, Plus, Repeat, Search, SquareCheck, Sun, LayoutDashboard, Zap, ListChecks, Lock, KeyRound, PanelLeft, PanelRight, Pin, SquarePen, FolderInput } from "lucide-react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -16,6 +16,7 @@ import { DARK_PALETTES, type DarkPalette, loadAppearance, setAppearance } from "
 import type { DocHit, SearchHit } from "../lib/types";
 import { useUi } from "../lib/ui-store";
 import { lockNow } from "./Lock";
+import { vault } from "../lib/vault";
 import { beginLayoutEdit } from "../lib/layoutEdit";
 import { activate, allLayouts, useLayoutStore } from "../lib/layoutStore";
 import { scratchPanel } from "../lib/scratchRuntime";
@@ -24,6 +25,7 @@ import { Dialog, Keys, Kbd } from "./primitives";
 import { errorText } from "../lib/errors";
 
 const LOCK_WORDS = "lock now locked notes boards password";
+const LOCK_VAULT = "lock the vault now";
 
 /**
  * How well a row matches what was typed. "Lock now" is offered for "lock" only: its other words must not put it under
@@ -32,6 +34,7 @@ const LOCK_WORDS = "lock now locked notes boards password";
 function rank(value: string, search: string, keywords?: string[]): number {
   const s = search.trim().toLowerCase();
   if (value === LOCK_WORDS) return s.startsWith("lock") || (s.length >= 3 && "lock".startsWith(s)) ? 1 : 0;
+  if (value === LOCK_VAULT && !s.startsWith("lock") && !s.includes("vault")) return 0;
   return defaultFilter!(value, search, keywords);
 }
 
@@ -279,6 +282,12 @@ function MenuBody({ onClose }: { onClose: () => void }) {
           </Command.Item>
           <Command.Item value={LOCK_WORDS} onSelect={run(() => void lockNow(qc).catch((e: Error) => toast.error(e.message)))}>
             <Lock /> Lock now
+          </Command.Item>
+          <Command.Item value="new vault entry password login key secret add" onSelect={run(() => { vault.want("new"); ui.navigate("vault"); })}>
+            <KeyRound /> New vault entry
+          </Command.Item>
+          <Command.Item value={LOCK_VAULT} onSelect={run(() => void vault.lock().then(() => toast("The vault is locked"), (e: Error) => toast.error(e.message)))}>
+            <Lock /> Lock the vault
           </Command.Item>
           <Command.Item value="scratchpad scratch pad notepad drafts commands" onSelect={run(scratchPanel.open)}>
             <SquarePen /> Scratchpad (open over this page) <span className="cmd-hint"><Keys combo="Alt P" /></span>
