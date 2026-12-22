@@ -147,6 +147,7 @@ PARAMS = {  # path parameter -> a valid value (filled in by ``_values`` from the
 TABLES = {  # path parameter -> table whose first row is a valid value
     "task_id": "tasks",
     "note_id": "notes",
+    "pad_id": "scratch_pads",
     "project_id": "projects",
     "person_id": "people",
     "meeting_id": "meetings",
@@ -225,6 +226,7 @@ def test_every_get_endpoint_answers_2xx_while_the_write_lock_is_held(
     ) as client:
         container = app.state.container
         seed_demo(container)
+        client.post("/api/scratch", json={"id": "pad-for-read-test", "body": "x"})
         values = _values(client, settings, container)
         values["backup"] = create_backup(settings, label="manual").path.name
         container.career.sync()

@@ -54,10 +54,16 @@ with a reason).
 | R-029 | "Do we have Miro features? Can we import a Miro backup too?" | 2026-11-28 | done — Miro CSV and board JSON import; .rtb is imported when it holds readable JSON, otherwise a clear "export CSV" message (it is Miro's private format); pasted text becomes stickies. Not included: real-time collaboration, comments, voting | Boards → Import from Miro |
 | R-041 | "I would also like to have an initiative -> epic -> story -> task kind of view, where we have different layers of tasks (not necessarily in the weekly view)." | 2026-12-13 | done — every task has a level (initiative, epic, story or task; migration 0037, reversible, existing tasks stay tasks); new **Roadmap** view (Plan group, `g h`): an outline table with expand to level, inline add (Enter, Tab, Shift+Tab), drag and keyboard re-filing with Undo, filters, resizable and hideable columns, server-computed rollups (progress, estimate, dates, overdue); breadcrumb, level and parent in the task sheet; "Epic › Story" chip on Week cards and Backlog rows; import files may set `kind`. Hierarchy is advisory (an initiative cannot sit under a task, an epic only under an initiative, ...). Review fixes: containers stay out of planning lists and sprints, the outline has its own order (migration 0038, `outline_position`), unscheduled containers are searchable, delete/restore cover whole trees. Not included: the Miller-column board mode, a `parent` field in import files | Roadmap (`g h`) |
 | R-042 | "From whatever is implemented, are we happy with the design pattern? Or are there missing features compared to Miro or the best note-taking / brainstorming apps? Think about it, update the backlog and let's prioritize" | 2026-12-21 | answered — reviewed in the running app; gaps are B-051…B-070, ranked under "Next up" below | this file |
-| R-043 | "I write to someone or reformat copied commands in Notepad and lose everything when I shut down the PC; do this in our tool" | 2026-12-21 | planned | [plan](plans/2027-foundations.md) |
+| R-043 | "I write to someone or reformat copied commands in Notepad and lose everything when I shut down the PC; do this in our tool" | 2026-12-21 | done | [plan](plans/2027-foundations.md) |
 | R-044 | "A vault for passwords and keys in our tool; push it to git encrypted so it is not tied to the laptop" | 2026-12-21 | planned | [plan](plans/2027-foundations.md) |
 | R-045 | "Is the way we store personal data the most modern way? Improve the backend: speed, modern design principles" | 2026-12-21 | planned | [plan](plans/2027-foundations.md) |
 | R-046 | "I need a way to organize notes, else it will be cumbersome after some weeks; something we can maintain for years, easy to upgrade and extend" | 2026-12-21 | planned | [plan](plans/2027-foundations.md) |
+| R-047 | "Don't delete any old data unless requested, so no 30-day policy" | 2026-12-22 | in progress — B-085; applies to every new feature too | [plan](plans/2027-foundations.md) |
+| R-048 | "Linux is our target" | 2026-12-22 | accepted — Linux is built and tested first; other systems keep what already works | [plan](plans/2027-foundations.md) |
+| R-049 | "Modern design pattern is more important than individual features" | 2026-12-22 | planned — architecture work moved ahead of canvas features (wave 2) | [plan](plans/2027-foundations.md) |
+| R-050 | "A layout editor in settings: change the layout, enable / disable tabs, adjust width and length of widgets in an edit layout mode; the default saved as a config, 2-3 standard layouts, and easily create new ones" | 2026-12-22 | planned — B-086, B-087, B-088 | Settings → Layouts |
+| R-051 | "In case of doubt, do what you think makes sense; after phase 6/7 let me know your design choices and why you chose A over B" | 2026-12-22 | in progress — choices are logged as they are made; summary for the owner after phases 6 and 7 | [decisions](decisions.md) |
+| R-052 | "Think of what goes to GitHub and how the personal data is separated from the codebase, so that multi-user support can be explored" | 2026-12-22 | answered — design proposed: one workspace folder per person; preparation in wave 2 | [ADR-0007](adr/0007-one-workspace-per-person.md) |
 | B-013 | Periodic reviews: monthly, bi-monthly, quarterly, annual — from own data, optional grounded AI draft | 2026-11-27 | done (numbers snapshot, your four sections, AI bullets must cite records and only use their numbers, finalize/reopen, copy as Markdown) | Reviews (`g v`) |
 | B-014 | Insights: week-by-week trends from own records | 2026-11-27 | done (tasks per week, meetings vs focus, planned work done, estimate accuracy, work by project, meeting time by topic, table view) | Insights (`g i`) |
 | B-015 | Assistant: ask questions answered from own records with citations; plan my day as an approvable proposal | 2026-11-27 | done (answers cite numbered sources, invalid/no citations flagged; plan ids not in your list dropped; nothing changes until you approve) | Assistant (`g j`) |
@@ -109,7 +115,7 @@ with a reason).
 | B-050 | Bug (found while building the lock): note autosave sent one save per keystroke; saves could land out of order and drop the last characters | 2026-11-28 | done — one save at a time, in order; regression test | Notes |
 | B-037 | Verify AI features (incl. vision OCR) against the owner's own llama.cpp server | 2026-11-28 | waiting on the owner's test | — |
 | B-051 | Boards: sticky text always fits (shrinks to fit, or the sticky grows). Today long text is cut off at the bottom with no hint | 2026-12-21 | planned | Boards |
-| B-052 | Boards: recently deleted boards, kept 30 days like notes and tasks. Today a board is gone for good about 8 seconds after deleting | 2026-12-21 | planned | Boards |
+| B-052 | Boards: recently deleted boards, kept until the owner removes them. Today a board is gone for good about 8 seconds after deleting | 2026-12-21 | planned | Boards |
 | B-053 | Boards: smooth trackpad pinch zoom (follow the gesture size). Today every zoom event is a fixed 10% step; also two-finger zoom on touch screens | 2026-12-21 | planned | Boards |
 | B-054 | Boards: handles on all sides and corners (today bottom-right only), Alt+drag to copy, alignment guides and equal-gap hints while dragging | 2026-12-21 | planned | Boards |
 | B-055 | Boards: quick connect — hover an item for dots, drag to link, or click to add a linked copy next to it | 2026-12-21 | planned | Boards |
@@ -128,7 +134,7 @@ with a reason).
 | B-068 | Notes: typed properties (status, date, person) and a table / board view of notes by property, like Notion databases | 2026-12-21 | idea | Notes |
 | B-069 | Voice notes recorded in the app and transcribed locally | 2026-12-21 | idea | Notes |
 | B-070 | Code: split `BoardsView.tsx` (about 2,500 lines: gestures, sync, toolbar and drawing in one component) into gesture, render and toolbar modules before the canvas work; no visible change | 2026-12-21 | planned | Boards |
-| B-071 | Scratchpad: plain-text tabs from any page, saved while typing, clean-up tools, turn into note / task / prompt | 2026-12-21 | planned | [plan](plans/2027-foundations.md) |
+| B-071 | Scratchpad: plain-text tabs from any page, saved while typing, clean-up tools, turn into note / task / prompt | 2026-12-21 | done | Ctrl+` panel and `#/scratch` page: `routes/scratch.py`, `application/scratch.py`, `lib/scratchStore.ts`, `components/scratch/`; migration `scratch_pads` |
 | B-072 | Start the app at login (opt-in) so it is there after a restart | 2026-12-21 | declined: the owner does not want start-up tasks on the office PC; a first version was built, reviewed and removed (see commit 6e543f0) | |
 | B-073 | Notes: every note has one home (Inbox, Projects, Areas with sub-folders, Library, Archive); finishing a project archives its notes | 2026-12-21 | planned | [plan](plans/2027-foundations.md) |
 | B-074 | Notes: saved views (Inbox, This week, By person, Not opened in 6 months, own) | 2026-12-21 | planned | [plan](plans/2027-foundations.md) |
@@ -143,19 +149,28 @@ with a reason).
 | B-083 | Generate the web app's types from the API schema | 2026-12-21 | planned | [plan](plans/2027-foundations.md) |
 | B-084 | Automatic encrypted backup to a second location, with a reminder when it is overdue | 2026-12-21 | planned | [plan](plans/2027-foundations.md) |
 | B-085 | Never delete old data by itself: no 30-day purge of deleted tasks, notes or Prompt Book pages (the trash is only emptied on request) | 2026-12-21 | done (`TaskService`, `NoteService.empty_trash`, `BookService.empty_trash`, `DELETE /api/notes/trash`, `DELETE /api/book-trash`; Empty trash button in the notes and Prompt Book trash sheets) | |
+| B-086 | Layouts: a named layout is one versioned config (sidebar tabs and order, panels, widgets with place and size). Stored with the data, so it is in backups; export / import as a file. Replaces the separate sidebar, gadget and panel preferences, which are carried over as "My layout" | 2026-12-22 | planned | Settings → Layouts |
+| B-087 | Edit layout mode on the page itself: drag widgets, resize width and height on a grid, add / hide widgets and tabs, Undo, Save / Save as new / Cancel; works by keyboard. Starts with Today and the right panel; Week keeps its own lane sizes, saved in the layout | 2026-12-22 | planned | Settings → Layouts |
+| B-088 | Three standard layouts (Balanced, Focus, Wide for large monitors) that cannot be broken: editing one makes a copy. Quick switch from Ctrl+K; optional layout per screen size | 2026-12-22 | planned | Settings → Layouts |
+| B-089 | One place decides the current workspace; no workspace kept in globals; a test proves that two workspaces in one process never mix | 2026-12-22 | planned | [ADR-0007](adr/0007-one-workspace-per-person.md) |
+| B-090 | Profiles on one computer (for example Private and Work), each with its own data folder, lock and backup | 2026-12-22 | idea | [ADR-0007](adr/0007-one-workspace-per-person.md) |
+| B-091 | Separate the owner's own wording and working habits from the product docs before anyone else gets access to the repository | 2026-12-22 | idea | [ADR-0007](adr/0007-one-workspace-per-person.md) |
+| B-092 | Server for several people: sign-in, HTTPS, roles, shared workspaces | 2026-12-22 | idea | [ADR-0007](adr/0007-one-workspace-per-person.md) |
 
-## Next up (proposed order, updated 2026-12-21, waiting for the owner)
+## Next up (proposed order, updated 2026-12-22)
 
 Reasons, measurements and design: [plan](plans/2027-foundations.md).
 
 | Wave | Goal | Items |
 |---|---|---|
-| 1 | Never lose anything | B-071, B-072, B-080, B-051, B-052 |
-| 2 | Notes stay organised for years | B-073, B-074, B-066, B-075, B-081 |
-| 3 | Vault and safer backups | B-076, B-077, B-079, B-084 |
-| 4 | Canvas and editor feel as quick as the best apps | B-070 (first), B-053, B-054, B-055, B-056, B-057, B-058, B-065, B-067 |
-| 5 | Ideas become work | B-059, B-061, B-060, B-082, B-083 |
-| Later | Nice to have, or only if missed | B-062, B-063, B-064, B-068, B-069, B-078 |
+| 1 (in progress) | Never lose anything | B-071, B-080, B-085, B-051, B-052 |
+| 2 | Clean, modern architecture, so everything after it is easier | B-070, B-083, B-081, B-082, B-089 |
+| 3 | Vault, first version (approved), and safer backups | B-076, B-077, B-079, B-084 |
+| 4 | Notes stay organised for years | B-073, B-074, B-066, B-075 |
+| Own track (in progress) | My layout: edit mode, standard and own layouts | B-086, B-087, B-088 |
+| 5 | Canvas and editor feel as quick as the best apps | B-053, B-054, B-055, B-056, B-057, B-058, B-065, B-067 |
+| 6 | Ideas become work | B-059, B-061, B-060 |
+| Later | Nice to have, or only if missed | B-062, B-063, B-064, B-068, B-069, B-078, B-090, B-091, B-092 |
 
 Not planned: real-time collaboration (D-003), a plugin marketplace, a web clipper.
 
@@ -174,3 +189,4 @@ Not planned: real-time collaboration (D-003), a plugin marketplace, a web clippe
 3. When delivered, status becomes `done` with a pointer to where it lives.
 4. Nothing is removed; scope changes are recorded as new rows or in the
    deferred table with the reason.
+

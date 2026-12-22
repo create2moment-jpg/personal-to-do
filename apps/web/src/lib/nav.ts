@@ -22,6 +22,7 @@ import {
   Workflow,
   Users,
   LayoutDashboard,
+  SquarePen,
 } from "lucide-react";
 import type { ViewId } from "./ui-store";
 
@@ -57,6 +58,7 @@ export const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
       { id: "knowledge", label: "Knowledge", icon: Library, shortcut: "G D" },
       { id: "ai", label: "Assistant", icon: Sparkles, shortcut: "G J" },
       { id: "boards", label: "Boards", icon: LayoutDashboard, shortcut: "G O" },
+      { id: "scratch", label: "Scratchpad", icon: SquarePen, shortcut: "G X" },
       { id: "workflows", label: "Workflows", icon: Workflow, shortcut: "G F" },
     ],
   },
@@ -98,6 +100,7 @@ export const GOTO_KEYS: Record<string, ViewId> = {
   j: "ai",
   f: "workflows",
   o: "boards",
+  x: "scratch",
   e: "people",
   s: "settings",
 };
