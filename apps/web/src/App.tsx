@@ -150,7 +150,7 @@ export function App() {
       const scratchKey = plain && ((e.altKey && !e.ctrlKey && e.code === "KeyP") || (e.ctrlKey && !e.altKey && e.code === "Backquote"));
       if (scratchKey) {
         e.preventDefault();
-        if (!e.repeat && !document.querySelector('[role="dialog"]')) {
+        if (!e.repeat && !document.querySelector('[role="dialog"], .board-shell.presenting')) {
           if (view === "scratch") window.dispatchEvent(new Event("ppos-scratch-focus"));
           else scratchPanel.toggle();
         }

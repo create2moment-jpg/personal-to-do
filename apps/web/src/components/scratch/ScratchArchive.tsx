@@ -39,11 +39,13 @@ export function ScratchArchive({ store, onOpened }: { store: ScratchStore; onOpe
   const more = async (what: "archive" | "deleted") => {
     try {
       if (what === "archive") {
-        const a = await archivedPads(q, items?.length ?? 0);
+        const last = items?.[items.length - 1];
+        const a = await archivedPads(q, last?.archived_at ? { at: last.archived_at, id: last.id } : undefined);
         setItems((cur) => [...(cur ?? []), ...a.items.filter((x) => !cur?.some((y) => y.id === x.id))]);
         setTotal(a.total);
       } else {
-        const t = await trashedPads(deleted?.length ?? 0);
+        const last = deleted?.[deleted.length - 1];
+        const t = await trashedPads(last?.deleted_at ? { at: last.deleted_at, id: last.id } : undefined);
         setDeleted((cur) => [...(cur ?? []), ...t.items.filter((x) => !cur?.some((y) => y.id === x.id))]);
         setTrash({ total: t.total, snapshot: trash.snapshot });
       }

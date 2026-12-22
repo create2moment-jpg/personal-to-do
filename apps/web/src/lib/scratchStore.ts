@@ -86,6 +86,8 @@ export interface EditRecord {
   start: number;
   before: string;
   after: string;
+  /** Length of the whole pad right after the edit. */
+  size: number;
 }
 
 export interface StorageLike {
@@ -112,6 +114,8 @@ const KEEPALIVE_MAX = 60_000; // all requests that outlive the page together are
 const EDIT_MEMORY = 30;
 const BIG_BODY = 100_000; // a pad this long is written to this browser after a short pause, not on every key
 const BIG_PAUSE_MS = 150;
+const LOCAL_MAX_WAIT_MS = 1000; // steady typing is written to this browser at least this often
+const SERVER_MAX_WAIT_MS = 5000; // and sent to the server at least this often
 const utf8 = (s: string) => new TextEncoder().encode(s).length;
 
 export function makeId(): string {
@@ -151,6 +155,8 @@ export class ScratchStore {
   private gone = new Map<string, number>();
   private lazy = new Set<string>();
   private lazyTimer: ReturnType<typeof setTimeout> | undefined;
+  private lazySince: number | null = null; // the first key not yet written to this browser
+  private saveSince: number | null = null; // the first key not yet given to the saver
   private epoch = -1;
   /** Records of other windows (key -> pad), until what they hold is safe in this window's own records or saved. */
   private foreign = new Map<string, LocalPad>();
@@ -335,13 +341,20 @@ export class ScratchStore {
   /** Writing 1 MB on every key is slow: a big pad is written after a short pause, and at once on blur or hide. */
   private persistLater(p: LocalPad) {
     this.lazy.add(p.id);
+    this.lazySince ??= this.now();
     clearTimeout(this.lazyTimer);
-    this.lazyTimer = setTimeout(() => this.flushLocal(), BIG_PAUSE_MS);
+    this.lazyTimer = setTimeout(() => this.flushLocal(), this.pause(BIG_PAUSE_MS, this.lazySince, LOCAL_MAX_WAIT_MS));
+  }
+
+  /** Wait for a pause in the typing, but never longer than `max` after the first key. */
+  private pause(ms: number, since: number, max: number): number {
+    return Math.max(0, Math.min(ms, since + max - this.now()));
   }
 
   /** Write the pads that wait for their pause now (the text box lost the focus, or the page is going). */
   flushLocal() {
     clearTimeout(this.lazyTimer);
+    this.lazySince = null;
     for (const id of [...this.lazy]) {
       const p = this.pads.get(id);
       if (p) this.persist(p);
@@ -508,7 +521,11 @@ export class ScratchStore {
     else this.persist(p); // before anything else: the text is on this computer now
     this.emit();
     clearTimeout(this.debounce);
-    this.debounce = setTimeout(() => void this.pump(), this.debounceMs);
+    this.saveSince ??= this.now();
+    this.debounce = setTimeout(() => {
+      this.saveSince = null;
+      void this.pump();
+    }, this.pause(this.debounceMs, this.saveSince, SERVER_MAX_WAIT_MS));
   }
 
   newPad(body = "", title = ""): string {
@@ -625,10 +642,21 @@ export class ScratchStore {
   // ------------------------------------------------------------------ clean-up undo
   /** Remember a clean-up that replaced `before` with `after` at `start`. */
   recordEdit(padId: string, start: number, before: string, after: string): EditRecord {
-    const rec: EditRecord = { id: ++this.editSeq, padId, start, before, after };
+    const rec: EditRecord = { id: ++this.editSeq, padId, start, before, after, size: this.pads.get(padId)?.body.length ?? 0 };
     this.edits.set(rec.id, rec);
     for (const k of [...this.edits.keys()].slice(0, Math.max(0, this.edits.size - EDIT_MEMORY))) this.edits.delete(k);
+    this.emit(); // the menu offers it
     return rec;
+  }
+
+  /** The newest clean-up of a pad that can still be undone; `untouched` = nothing was typed or changed since. */
+  lastEdit(padId: string): { rec: EditRecord; untouched: boolean } | null {
+    let rec: EditRecord | null = null;
+    for (const e of this.edits.values()) if (e.padId === padId) rec = e;
+    const p = this.pads.get(padId);
+    if (!rec || !p) return null;
+    // the whole pad as the edit left it: the same length and the written part still in its place
+    return { rec, untouched: p.body.length === rec.size && p.body.startsWith(rec.after, rec.start) };
   }
 
   /** Put `before` back, in the pad it came from, if what the tool wrote is still there. Never touches other text. */

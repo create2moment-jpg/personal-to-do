@@ -6,7 +6,7 @@ import { api } from "../../lib/api";
 import { errorText } from "../../lib/errors";
 import { invalidateTasks } from "../../lib/queries";
 import { type CleanTool, CLEAN_TOOLS, countText, extendToLines, looksLikeSecret } from "../../lib/scratchClean";
-import { replaceRange, targetRange } from "../../lib/scratchEdit";
+import { isBig, replaceRange, targetRange } from "../../lib/scratchEdit";
 import { getCaret, saveCaret, useScratch } from "../../lib/scratchRuntime";
 import { useUi } from "../../lib/ui-store";
 import { cx } from "../../lib/util";
@@ -117,9 +117,22 @@ export function ScratchEditor({ mode, onClose }: { mode: "panel" | "page"; onClo
       return;
     }
     escArmed.current = false;
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "z") {
+      // A big clean-up is not in the browser's own undo: right after one, Ctrl+Z takes it back from here.
+      const last = store.lastEdit(e.currentTarget.dataset.pad ?? id);
+      if (last?.untouched && (isBig(last.rec.before) || isBig(last.rec.after))) {
+        e.preventDefault();
+        store.undoEdit(last.rec);
+      }
+    }
   };
 
   // ---------------------------------------------------------------- clean-up tools
+  const undoClean = () => {
+    const last = store.lastEdit(id);
+    if (last && !store.undoEdit(last.rec)) toast.error("The text changed since, so use Ctrl+Z.");
+    ta.current?.focus({ preventScroll: true });
+  };
   const runTool = (tool: CleanTool) => {
     const el = ta.current;
     if (!el) return;
@@ -245,7 +258,10 @@ export function ScratchEditor({ mode, onClose }: { mode: "panel" | "page"; onClo
       ) : (
         <>
           <div className="scratch-bar" role="toolbar" aria-label="Pad tools">
-            <ScratchMenu label="Clean up" icon={<Sparkles />} items={CLEAN_TOOLS.map((t) => ({ label: t.label, hint: t.hint, onSelect: () => runTool(t) }))} />
+            <ScratchMenu label="Clean up" icon={<Sparkles />} items={[
+              ...CLEAN_TOOLS.map((t) => ({ label: t.label, hint: t.hint, onSelect: () => runTool(t) })),
+              { label: "Undo last clean-up", hint: "Puts back what it changed", disabled: !store.lastEdit(id), onSelect: undoClean },
+            ]} />
             <button type="button" className="btn sm" onClick={() => void copyAll()}>
               <Copy /> Copy all
             </button>

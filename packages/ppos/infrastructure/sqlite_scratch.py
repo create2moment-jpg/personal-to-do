@@ -63,11 +63,23 @@ class SqliteScratchRepository:
             args += [like, like]
         return sql, args
 
-    def archived(self, query: str, limit: int, offset: int = 0) -> list[ScratchPad]:
+    @staticmethod
+    def _after(column: str, after: tuple[datetime, str] | None) -> tuple[str, list[object]]:
+        """Rows that come after the last one shown (newest first, then by id): rows leaving the list
+        meanwhile do not shift the next page, as they would with an offset."""
+        if after is None:
+            return "", []
+        at, pad_id = _ts(after[0]), after[1]
+        return f" AND ({column} < ? OR ({column} = ? AND id > ?))", [at, at, pad_id]
+
+    def archived(
+        self, query: str, limit: int, after: tuple[datetime, str] | None = None
+    ) -> list[ScratchPad]:
         where, args = self._archive_where(query)
+        more, more_args = self._after("archived_at", after)
         rows = self._c.execute(
-            f"SELECT * FROM scratch_pads WHERE {where} ORDER BY archived_at DESC, id LIMIT ? OFFSET ?",
-            [*args, limit, offset],
+            f"SELECT * FROM scratch_pads WHERE {where}{more} ORDER BY archived_at DESC, id LIMIT ?",
+            [*args, *more_args, limit],
         )
         return [_pad(r) for r in rows]
 
@@ -77,11 +89,12 @@ class SqliteScratchRepository:
             self._c.execute(f"SELECT count(*) FROM scratch_pads WHERE {where}", args).fetchone()[0]
         )
 
-    def trashed(self, limit: int, offset: int) -> list[ScratchPad]:
+    def trashed(self, limit: int, after: tuple[datetime, str] | None = None) -> list[ScratchPad]:
+        more, args = self._after("deleted_at", after)
         rows = self._c.execute(
-            "SELECT * FROM scratch_pads WHERE deleted_at IS NOT NULL "
-            "ORDER BY deleted_at DESC, id LIMIT ? OFFSET ?",
-            (limit, offset),
+            f"SELECT * FROM scratch_pads WHERE deleted_at IS NOT NULL{more} "
+            "ORDER BY deleted_at DESC, id LIMIT ?",
+            [*args, limit],
         )
         return [_pad(r) for r in rows]
 

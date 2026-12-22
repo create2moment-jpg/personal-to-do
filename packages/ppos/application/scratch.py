@@ -55,12 +55,12 @@ class ScratchService:
             return uow.scratch.open_pads()
 
     def archived(
-        self, query: str = "", limit: int = 200, offset: int = 0
+        self, query: str = "", limit: int = 200, after: tuple[datetime, str] | None = None
     ) -> tuple[list[ScratchPad], int]:
         """A page of closed pads (newest first) and how many match in all."""
         with self._uow.read() as uow:
             return (
-                uow.scratch.archived(query, max(1, min(limit, 500)), max(0, offset)),
+                uow.scratch.archived(query, max(1, min(limit, 500)), after),
                 uow.scratch.archived_count(query),
             )
 
@@ -68,10 +68,12 @@ class ScratchService:
         with self._uow.read() as uow:
             return self._live(uow, pad_id)
 
-    def trashed(self, limit: int = 50, offset: int = 0) -> tuple[list[ScratchPad], int]:
+    def trashed(
+        self, limit: int = 50, after: tuple[datetime, str] | None = None
+    ) -> tuple[list[ScratchPad], int]:
         with self._uow.read() as uow:
             return (
-                uow.scratch.trashed(max(1, min(limit, 200)), max(0, offset)),
+                uow.scratch.trashed(max(1, min(limit, 200)), after),
                 uow.scratch.trash_count(),
             )
 

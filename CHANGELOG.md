@@ -6,6 +6,13 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Fixed: Scratchpad review findings
+- Steady typing is stored: the browser copy at the latest 1 s after the first unsaved key, the server at the latest 5 s.
+- "Undo last clean-up" is in the Clean up menu, and Ctrl+Z takes back a big clean-up right after it.
+- "Strip prompts" no longer cuts addresses such as `git@host:org/repo#v1` or `bob@x.com:#12`, leaves `# ...` lines and `$ 100` alone, and strips `> ` only below a command. "Join shell lines" adds no space where there was none and skips comment lines. "Remove duplicate lines" keeps blank lines.
+- Alt+P no longer picks the pen on a board; the Scratchpad shortcuts do nothing while presenting. Alt or Ctrl with X no longer ticks a task card.
+- Archive and Recently deleted page from the last row shown, so changes elsewhere do not skip rows.
+
 ### Fixed: Scratchpad text safety
 
 - **Drafts are kept per window.** Two windows no longer write over each other's unsaved text: each keeps its own

@@ -34,7 +34,7 @@ describe("line tools", () => {
     const text = "docker run \\\n  -p 80:80 \\   \n  --name x \\\n  img\nnext line\n";
     expect(joinShellLines(text)).toBe("docker run -p 80:80 --name x img\nnext line\n");
     expect(joinShellLines("a\nb")).toBe("a\nb");
-    expect(joinShellLines("path C:\\dir\\\nrest")).toBe("path C:\\dir rest");
+    expect(joinShellLines("path C:\\dir\\\nrest")).toBe("path C:\\dirrest"); // no space around the break: none is added
   });
 
   it("removes blank lines and keeps a final line break", () => {
@@ -52,7 +52,7 @@ describe("line tools", () => {
   it("removes duplicate lines keeping the first", () => {
     expect(removeDuplicateLines("a\nb\na\nc\nb\n")).toBe("a\nb\nc\n");
     expect(removeDuplicateLines("A\na\nA")).toBe("A\na"); // exact match
-    expect(removeDuplicateLines("x\n\n\ny")).toBe("x\n\ny");
+    expect(removeDuplicateLines("x\n\n\ny\nx")).toBe("x\n\n\ny"); // blank lines stay
   });
 });
 
@@ -71,16 +71,10 @@ describe("stripPrompts", () => {
   it("strips $ and > prompts, keeps indentation", () => {
     expect(stripPrompts("$ ls -la\n  $ cd /tmp\n> echo hi\nplain")).toBe("ls -la\n  cd /tmp\necho hi\nplain");
   });
-  it("only touches a # that is followed by a command", () => {
-    expect(stripPrompt("# systemctl restart nginx", true)).toBe("systemctl restart nginx");
-    expect(stripPrompt("# rm -rf /tmp/x", true)).toBe("rm -rf /tmp/x");
-    expect(stripPrompt("# ./deploy.sh", true)).toBe("./deploy.sh");
-    expect(stripPrompt("# make sure you back up")).toBe("# make sure you back up");
-    expect(stripPrompt("# install the package")).toBe("# install the package");
-    expect(stripPrompt("# cd to the folder first.")).toBe("# cd to the folder first.");
-    expect(stripPrompt("#!/bin/bash")).toBe("#!/bin/bash");
-    expect(stripPrompt("## Title")).toBe("## Title");
-    expect(stripPrompt("#hashtag")).toBe("#hashtag");
+  it("never touches a line that starts with #", () => {
+    for (const l of ["# systemctl restart nginx", "# rm -rf /tmp/x", "# ./deploy.sh", "# make sure you back up", "#!/bin/bash", "## Title", "#hashtag"]) {
+      expect(stripPrompt(l)).toBe(l);
+    }
   });
   it("does not touch money, shell variables or a bare >", () => {
     expect(stripPrompt("$5 for lunch")).toBe("$5 for lunch");
@@ -191,9 +185,9 @@ describe("strip prompts is careful", () => {
     expect(stripPrompts("# install the thing\nsudo apt install x")).toBe("# install the thing\nsudo apt install x");
     expect(stripPrompts("# ls -la")).toBe("# ls -la"); // no clear root prompt in this text
   });
-  it("strips # only when the same text has a clear root prompt", () => {
-    expect(stripPrompts("[root@box etc]# ls\n# systemctl restart x")).toBe("ls\nsystemctl restart x");
-    expect(stripPrompts("root@box:/etc# ls\n# cd /tmp")).toBe("ls\ncd /tmp");
+  it("strips a root prompt on its own line and leaves # comments next to it", () => {
+    expect(stripPrompts("[root@box etc]# ls\n# systemctl restart x")).toBe("ls\n# systemctl restart x");
+    expect(stripPrompts("root@box:/etc# ls\n# cd /tmp")).toBe("ls\n# cd /tmp");
   });
   it("leaves ordinary text with @, $ and # alone", () => {
     for (const t of ["anna@example.com owes me $50", "git@github.com:org/repo.git #main", "PS use the menu File > Save as"]) {
@@ -216,4 +210,110 @@ describe("join shell lines only after an odd number of backslashes", () => {
     expect(joinShellLines("a \\\\\nb")).toBe("a \\\\\nb");
     expect(joinShellLines("a \\\\\\\nb")).toBe("a \\\\ b");
   });
+});
+
+describe("strip prompts needs a space after the sign and a path at ~ or /", () => {
+  it("leaves addresses that only look like a prompt", () => {
+    for (const t of ["git@github.com:org/repo.git#v1.2.0", "deploy@web1:$HOME/backup/", "user@host:/srv/$APP/data", "bob@example.com:#12 is done", "me@box:~$ls", "$ 100", "$ 100 for lunch"]) {
+      expect(stripPrompts(t)).toBe(t);
+    }
+  });
+  it("accepts a (name) before user@host and strips > only under a stripped $ or user@host line", () => {
+    expect(stripPrompts("(venv) me@box:~/app$ pip list")).toBe("pip list");
+    expect(stripPrompts("$ docker run \\\n> -p 80:80 \\\n> nginx")).toBe("docker run \\\n-p 80:80 \\\nnginx");
+    expect(stripPrompts("> quoted mail line\n> another")).toBe("> quoted mail line\n> another");
+    expect(stripPrompts("PS C:\\x> dir\n> quoted")).toBe("dir\n> quoted");
+  });
+});
+
+describe("join shell lines is careful", () => {
+  it("adds a space only where there was one, and never joins a comment line", () => {
+    expect(joinShellLines("abc\\\ndef")).toBe("abcdef");
+    expect(joinShellLines("a \\\nb")).toBe("a b");
+    expect(joinShellLines("a\\\n  b")).toBe("a b");
+    expect(joinShellLines("# a comment \\\necho hi")).toBe("# a comment \\\necho hi");
+    expect(joinShellLines("last \\\n")).toBe("last \\\n"); // nothing follows: left as it is
+    expect(joinShellLines("a \\\r\n  b\r\nc")).toBe("a b\r\nc");
+  });
+});
+
+// Ordinary texts: a tool must leave what it does not recognise exactly as it was. Every tool is run on every text;
+// a tool not listed for a text must return it unchanged (the two JSON tools must refuse it).
+describe("no tool changes what it does not recognise", () => {
+  const same = <T>(x: T) => x;
+  const texts: { name: string; text: string; changes: Record<string, string> }[] = [
+    {
+      name: "a mail",
+      text: "Hi Bob,\n> did you pay the $ 100?\nYes, # 4 is done.\n\nbob@example.com:#12 is done",
+      changes: {
+        join: "Hi Bob, > did you pay the $ 100? Yes, # 4 is done. bob@example.com:#12 is done",
+        blank: "Hi Bob,\n> did you pay the $ 100?\nYes, # 4 is done.\nbob@example.com:#12 is done",
+        sort: "\n> did you pay the $ 100?\nbob@example.com:#12 is done\nHi Bob,\nYes, # 4 is done.",
+      },
+    },
+    {
+      name: "Markdown",
+      text: "# Notes\n\n> a quote\n- item\n- item\n",
+      changes: {
+        join: "# Notes > a quote - item - item\n",
+        blank: "# Notes\n> a quote\n- item\n- item\n",
+        sort: "\n- item\n- item\n# Notes\n> a quote\n",
+        dedupe: "# Notes\n\n> a quote\n- item\n",
+      },
+    },
+    {
+      name: "YAML",
+      text: "services:\n  web:\n    image: nginx # latest\n",
+      changes: {
+        join: "services: web: image: nginx # latest\n",
+        sort: "    image: nginx # latest\n  web:\nservices:\n",
+      },
+    },
+    {
+      name: "a Makefile",
+      text: "all:\n\t# build it\n\t$(CC) -o app main.c\n",
+      changes: {
+        join: "all: # build it $(CC) -o app main.c\n",
+        sort: "\t# build it\n\t$(CC) -o app main.c\nall:\n",
+      },
+    },
+    {
+      name: "Python",
+      text: "def f(x):\n    # keep \\\n    return x > 1\n>>> f(2)\n",
+      changes: {
+        join: "def f(x): # keep \\ return x > 1 >>> f(2)\n",
+        sort: "    # keep \\\n    return x > 1\n>>> f(2)\ndef f(x):\n",
+      },
+    },
+    {
+      name: "a shell script",
+      text: "#!/bin/sh\n# restart the service\nsystemctl restart app\necho \"$HOME\" > out.log\n",
+      changes: {
+        join: "#!/bin/sh # restart the service systemctl restart app echo \"$HOME\" > out.log\n",
+        sort: "# restart the service\n#!/bin/sh\necho \"$HOME\" > out.log\nsystemctl restart app\n",
+      },
+    },
+    {
+      name: "a German letter",
+      text: "Sehr geehrte Frau Müller,\n\nviele Grüße – „Hallo“\n",
+      changes: {
+        join: "Sehr geehrte Frau Müller, viele Grüße – „Hallo“\n",
+        blank: "Sehr geehrte Frau Müller,\nviele Grüße – „Hallo“\n",
+        sort: "\nSehr geehrte Frau Müller,\nviele Grüße – „Hallo“\n",
+        straight: "Sehr geehrte Frau Müller,\n\nviele Grüße - \"Hallo\"\n",
+      },
+    },
+  ];
+  for (const t of texts) {
+    it(t.name, () => {
+      for (const tool of CLEAN_TOOLS) {
+        const r = tool.run(t.text);
+        if (tool.id === "json" || tool.id === "json-min") expect(r.ok, tool.id).toBe(false);
+        else {
+          const want = tool.id === "upper" ? t.text.toUpperCase() : tool.id === "lower" ? t.text.toLowerCase() : same(t.changes[tool.id] ?? t.text);
+          expect(r, tool.id).toEqual({ ok: true, text: want });
+        }
+      }
+    });
+  }
 });

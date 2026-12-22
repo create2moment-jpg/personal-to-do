@@ -31,13 +31,34 @@ export function extendToLines(text: string, start: number, end: number): { start
   return { start: from, end: nl < 0 ? text.length : nl + 1 };
 }
 
-/** Shell lines ending in a backslash become one line: `a \⏎  b` -> `a b`. Other line breaks stay. */
+/**
+ * Shell lines ending in a backslash become one line: `a \⏎  b` -> `a b`. A space is only put where there was one
+ * around the break, comment lines are left alone, and so are all other line breaks.
+ */
 export function joinShellLines(text: string): string {
-  // only an odd number of backslashes continues the line: `\\` is an escaped backslash and ends it
-  return text.replace(/([ \t]*)(\\+)[ \t]*\r?\n[ \t]*/g, (all, lead: string, slashes: string) => {
-    if (slashes.length % 2 === 0) return all;
-    return slashes.length === 1 ? " " : lead + "\\".repeat(slashes.length - 1) + " ";
-  });
+  const parts = text.split(/(\r?\n)/); // lines at even places, their breaks at odd ones
+  let out = "";
+  let joining: { spaced: boolean } | null = null;
+  for (let k = 0; k < parts.length; k += 2) {
+    let line = parts[k]!;
+    const br = parts[k + 1] ?? "";
+    const comment = !joining && /^\s*#/.test(line);
+    if (joining) {
+      const lead = /^[ \t]*/.exec(line)![0];
+      line = line.slice(lead.length);
+      if ((joining.spaced || lead !== "") && line !== "") out += " ";
+      joining = null;
+    }
+    const m = /([ \t]*)(\\+)[ \t]*$/.exec(line);
+    const last = k + 2 === parts.length - 1 && parts[k + 2] === ""; // nothing follows the break
+    // only an odd number of backslashes continues the line: `\\` is an escaped backslash and ends it
+    if (br && !comment && !last && m && m[2]!.length % 2 === 1) {
+      out += line.slice(0, m.index);
+      if (m[2]!.length > 1) out += m[1]! + "\\".repeat(m[2]!.length - 1);
+      joining = { spaced: m[1] !== "" };
+    } else out += line + br;
+  }
+  return out;
 }
 
 /** Remove lines that are empty or only spaces. */
@@ -64,11 +85,11 @@ export function sortLines(text: string): string {
   return sorted.join("\n") + (trailing ? "\n" : "");
 }
 
-/** Remove repeated lines, keeping the first of each (exact match). */
+/** Remove repeated lines, keeping the first of each (exact match). Blank lines stay. */
 export function removeDuplicateLines(text: string): string {
   const { rows, trailing } = lines(text);
   const seen = new Set<string>();
-  const kept = rows.filter((l) => (seen.has(l) ? false : (seen.add(l), true)));
+  const kept = rows.filter((l) => l.trim() === "" || (seen.has(l) ? false : (seen.add(l), true)));
   return kept.join("\n") + (trailing ? "\n" : "");
 }
 
@@ -87,42 +108,43 @@ export function straightenText(text: string): string {
     .replace(/[\u200b\u200c\ufeff]/g, "");
 }
 
-// Words that start a command (a `# ` before one of these is a root prompt; before anything else it is a comment).
-const COMMANDS = new Set(
-  "sudo apt apt-get dnf yum zypper pacman systemctl journalctl service rm mkdir rmdir chmod chown chgrp mv cp ln cd ls cat grep find tar curl wget ssh scp rsync mount umount reboot shutdown useradd usermod passwd vi vim nano ip ifconfig docker kubectl git npm pip pip3 python python3 crontab ufw iptables fdisk lsblk df du ps kill top".split(" "),
-);
-
-// A prompt that is clearly a root prompt: `user@host:path#` or `[user@host dir]#` followed by a command.
-const ROOT_PROMPT = /^\s*(?:[\w.-]+@[\w.-]+:[^\s$#]*#|\[[\w.-]+@[\w.-]+ [^\]\r\n]*\]#) ?\S/;
+// `(venv) user@host:~/path$ cmd` and `[user@host dir]# cmd`. The path must start at `~` or `/` and a space must
+// follow the sign: `git@github.com:org/repo#v1`, `me@web:$HOME` and `bob@x.com:#12` are not prompts.
+const HOST_PROMPT = /^(?:\([^()\r\n]*\) )?(?:[\w.-]+@[\w.-]+:[~/][^\s$#]*|\[[\w.-]+@[\w.-]+ [^\]\r\n]*\])[$#] +(\S.*)$/;
 
 /**
- * One line without its shell prompt, or the line itself when it does not look like one. A `# ` prompt is only
- * removed when `rootPrompt` says the same text has a clear root prompt (otherwise `# comment` stays a comment).
+ * One line without its shell prompt, or the line itself when it does not look like one. `> ` is only a prompt
+ * when `continued` says the line above was a `$` or `user@host` command. A line starting with `#` is never touched.
  */
-export function stripPrompt(line: string, rootPrompt = false): string {
+export function stripPrompt(line: string, continued = false): string {
+  return unprompt(line, continued).text;
+}
+
+function unprompt(line: string, continued: boolean): { text: string; command: boolean } {
   const indent = /^\s*/.exec(line)![0];
   const rest = line.slice(indent.length);
   let m: RegExpExecArray | null;
   // PowerShell: a drive path (PS C:\dir>) or a slash path (PS /dir>)
-  if ((m = /^PS (?:[A-Za-z]:\\[^>\r\n]*|\/[^>\r\n]*)> ?(.*)$/.exec(rest))) return indent + m[1];
-  // user@host:path$ cmd and [user@host dir]$ cmd: a path (or bracket) and the sign must follow
-  if ((m = /^(?:[\w.-]+@[\w.-]+:[^\s$#]*|\[[\w.-]+@[\w.-]+ [^\]\r\n]*\])[$#] ?(\S.*)$/.exec(rest))) return indent + m[1];
-  if ((m = /^\$ +(\S.*)$/.exec(rest))) return indent + m[1];
-  if ((m = /^> +(\S.*)$/.exec(rest))) return indent + m[1];
-  if (rootPrompt && (m = /^# +(\S.*)$/.exec(rest))) {
-    const cmd = m[1]!;
-    const first = cmd.split(/\s+/)[0]!;
-    const commandLike = COMMANDS.has(first) || /^(\.\/|\/)\S/.test(first);
-    if (commandLike && !/[.:]$/.test(cmd.trimEnd())) return indent + cmd;
-  }
-  return line;
+  if ((m = /^PS (?:[A-Za-z]:\\[^>\r\n]*|\/[^>\r\n]*)> ?(.*)$/.exec(rest))) return { text: indent + m[1], command: false };
+  if ((m = HOST_PROMPT.exec(rest))) return { text: indent + m[1], command: true };
+  // `$ cmd`, but not an amount of money (`$ 100`)
+  if ((m = /^\$ +(?!\d[\d.,]*(?:\s|$))(\S.*)$/.exec(rest))) return { text: indent + m[1], command: true };
+  if (continued && (m = /^> +(\S.*)$/.exec(rest))) return { text: indent + m[1], command: true };
+  return { text: line, command: false };
 }
 
-/** Remove `$ ` / `> ` / `user@host:path$ ` prompts where the line looks like one; `# ` only next to a root prompt. */
+/** Remove `$ ` and `user@host:path$ ` prompts, and the `> ` lines that continue them. */
 export function stripPrompts(text: string): string {
-  const rows = text.split("\n");
-  const root = rows.some((l) => ROOT_PROMPT.test(l));
-  return rows.map((l) => stripPrompt(l, root)).join("\n");
+  let continued = false;
+  return text
+    .split("\n")
+    .map((row) => {
+      const end = row.endsWith("\r") ? "\r" : "";
+      const r = unprompt(row.slice(0, row.length - end.length), continued);
+      continued = r.command;
+      return r.text + end;
+    })
+    .join("\n");
 }
 
 // A small JSON re-printer that works on the text, not on parsed values: numbers, key order, duplicate keys and
@@ -201,9 +223,9 @@ export const CLEAN_TOOLS: CleanTool[] = [
   { id: "join-shell", lines: true, label: "Join shell lines (\\)", hint: "Lines that end in a backslash become one command", run: pure(joinShellLines) },
   { id: "blank", lines: true, label: "Remove blank lines", hint: "Delete empty lines", run: pure(removeBlankLines) },
   { id: "sort", lines: true, label: "Sort lines", hint: "A to Z, numbers by value", run: pure(sortLines) },
-  { id: "dedupe", lines: true, label: "Remove duplicate lines", hint: "Keep the first of each", run: pure(removeDuplicateLines) },
+  { id: "dedupe", lines: true, label: "Remove duplicate lines", hint: "Keep the first of each; blank lines stay", run: pure(removeDuplicateLines) },
   { id: "straight", label: "Straight quotes and dashes", hint: "Curly quotes, long dashes and non-breaking spaces to plain ones", run: pure(straightenText) },
-  { id: "prompts", lines: true, label: "Strip prompts ($ > #)", hint: "Remove $ and > prompts; # only before a command", run: pure(stripPrompts) },
+  { id: "prompts", lines: true, label: "Strip prompts ($ user@host)", hint: "Remove $ and user@host prompts, and the > lines below them", run: pure(stripPrompts) },
   { id: "json", label: "Format JSON", hint: "Indent JSON so it can be read", run: formatJson },
   { id: "json-min", label: "Minify JSON", hint: "JSON on one line", run: minifyJson },
   { id: "upper", label: "UPPER CASE", hint: "", run: pure((t) => t.toUpperCase()) },

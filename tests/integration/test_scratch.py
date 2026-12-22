@@ -287,8 +287,12 @@ def test_archive_pages_beyond_200_and_counts(client: TestClient) -> None:
         client.post(f"/api/scratch/{pad['id']}/archive")
     first = _archive(client, limit=200)
     assert len(first["items"]) == 200 and first["total"] == 230
-    rest = _archive(client, limit=200, offset=200)
-    assert len(rest["items"]) == 30 and rest["total"] == 230
+    last = first["items"][-1]
+    cursor = {"after_at": last["archived_at"], "after_id": last["id"]}
+    # a row already shown goes away meanwhile: the next page still starts where this one ended
+    client.post(f"/api/scratch/{first['items'][0]['id']}/unarchive")
+    rest = _archive(client, limit=200, **cursor)
+    assert len(rest["items"]) == 30 and rest["total"] == 229
     ids = {p["id"] for p in first["items"]} | {p["id"] for p in rest["items"]}
     assert len(ids) == 230
     assert _archive(client, "n22", limit=5)["total"] == 11  # n22, n220..n229
@@ -336,8 +340,20 @@ def test_delete_forever_refuses_a_pad_deleted_again_since(
 def test_trash_pages(client: TestClient) -> None:
     for i in range(7):
         client.delete(f"/api/scratch/{_make(client, body=str(i))['id']}")
-    page = _trash(client, limit=3, offset=6)
-    assert len(page["items"]) == 1 and page["total"] == 7
+    first = _trash(client, limit=3)
+    last = first["items"][-1]
+    client.post(f"/api/scratch/{first['items'][0]['id']}/restore")
+    page = _trash(client, limit=3, after_at=last["deleted_at"], after_id=last["id"])
+    seen = {p["id"] for p in first["items"]}
+    assert len(page["items"]) == 3 and page["total"] == 6
+    assert not seen & {p["id"] for p in page["items"]}
+    rest = _trash(
+        client,
+        limit=3,
+        after_at=page["items"][-1]["deleted_at"],
+        after_id=page["items"][-1]["id"],
+    )
+    assert len(rest["items"]) == 1
 
 
 def test_ids_are_plain_and_positions_finite(client: TestClient) -> None:

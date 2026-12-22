@@ -112,8 +112,13 @@ export const scratchApi: ScratchApi = {
 };
 
 /** A page of closed pads; the words are searched in the body of a POST, so they never reach an access log. */
-export const archivedPads = (q: string, offset = 0, limit = 100) =>
-  call<{ items: PadSummary[]; total: number }>("POST", "/api/scratch/archive/query", { q, offset, limit });
+/** Where the next page starts: after the last row already shown. */
+export interface Cursor {
+  at: string;
+  id: string;
+}
+export const archivedPads = (q: string, after?: Cursor, limit = 100) =>
+  call<{ items: PadSummary[]; total: number }>("POST", "/api/scratch/archive/query", { q, limit, after_at: after?.at, after_id: after?.id });
 export const getPad = (id: string) => call<ServerPad>("GET", `/api/scratch/${encodeURIComponent(id)}`);
 
 export interface TrashedPad {
@@ -123,8 +128,8 @@ export interface TrashedPad {
   deleted_at: string | null;
 }
 /** `snapshot` and `total` are what "Empty" names, so the server removes exactly what was shown. */
-export const trashedPads = (offset = 0, limit = 50) =>
-  call<{ items: TrashedPad[]; total: number; snapshot: string }>("GET", `/api/scratch/trash?limit=${limit}&offset=${offset}`);
+export const trashedPads = (after?: Cursor, limit = 50) =>
+  call<{ items: TrashedPad[]; total: number; snapshot: string }>("GET", `/api/scratch/trash?limit=${limit}${after ? `&after_at=${encodeURIComponent(after.at)}&after_id=${encodeURIComponent(after.id)}` : ""}`);
 export const deleteForever = (id: string, deletedAt: string | null) =>
   call<void>("DELETE", `/api/scratch/trash/${encodeURIComponent(id)}${deletedAt ? `?deleted_at=${encodeURIComponent(deletedAt)}` : ""}`);
 export const emptyTrash = (until: string, expect: number) =>

@@ -81,7 +81,7 @@ export function TaskCard(props: TaskCardProps) {
       onKeyDown={(e) => {
         dragKeyDown?.(e); // Space picks the card up for keyboard drag/drop
         if (e.key === "Enter") onOpen(task.id);
-        if ((e.key === "x" || e.key === "X") && onToggleDone) {
+        if ((e.key === "x" || e.key === "X") && onToggleDone && !e.metaKey && !e.ctrlKey && !e.altKey) {
           e.preventDefault();
           onToggleDone(task);
         }

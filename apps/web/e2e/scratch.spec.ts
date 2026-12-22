@@ -266,3 +266,40 @@ test.describe("narrow screen and dark theme", () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   });
 });
+
+test("a big clean-up is undone with Ctrl+Z and from the menu", async ({ page }) => {
+  await goPad(page);
+  const before = Array.from({ length: 400 }, (_, i) => `line ${400 - i}`).join("\n");
+  await text(page).fill(before);
+  const sort = async () => {
+    await page.getByRole("button", { name: "Clean up" }).click();
+    await page.getByRole("menuitem", { name: /Sort lines/ }).click();
+    await expect(text(page)).toHaveValue(/^line 1\nline 2\n/);
+  };
+  await sort();
+  await page.keyboard.press("Control+z");
+  await expect(text(page)).toHaveValue(before);
+  await sort();
+  await page.getByRole("button", { name: "Clean up" }).click();
+  await page.getByRole("menuitem", { name: /Undo last clean-up/ }).click();
+  await expect(text(page)).toHaveValue(before);
+});
+
+test("on a board Alt+P opens the Scratchpad without picking the pen, and not while presenting", async ({ page, request }) => {
+  const board = await (await request.post("/api/boards", { data: { title: `Keys ${Date.now()}` } })).json();
+  await request.post(`/api/boards/${board.id}/changes`, { data: { upserts: [{ id: "f1", kind: "frame", x: 0, y: 0, w: 600, h: 400, text: "One" }], deletes: [] } });
+  await page.goto(`/#/boards/${board.id}`);
+  await page.locator(".board-stage").click({ position: { x: 5, y: 5 } });
+  await page.keyboard.press("Alt+p");
+  const panel = page.getByRole("complementary", { name: "Scratchpad" });
+  await expect(panel).toBeVisible();
+  await expect(page.getByRole("button", { name: "Pen (draw freehand) (P)" })).toHaveAttribute("aria-pressed", "false");
+  await page.keyboard.press("Escape");
+  await expect(panel).toBeHidden();
+  await page.getByRole("button", { name: "Present" }).click();
+  await expect(page.getByRole("toolbar", { name: "Presentation" })).toBeVisible();
+  await page.keyboard.press("Alt+p");
+  await page.keyboard.press("Control+Backquote");
+  await page.waitForTimeout(500);
+  await expect(panel).toBeHidden();
+});

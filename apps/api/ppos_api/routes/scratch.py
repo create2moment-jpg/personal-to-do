@@ -67,7 +67,8 @@ class ArchiveQuery(BaseModel):
 
     q: str = Field(default="", max_length=200)
     limit: int = Field(default=100, ge=1, le=500)
-    offset: int = Field(default=0, ge=0)
+    after_at: datetime | None = None  # the last row already shown: its stamp and id
+    after_id: str = Field(default="", max_length=80)
 
 
 class Expect(BaseModel):
@@ -118,7 +119,8 @@ def list_pads(c: ContainerDep) -> list[PadOut]:
 @router.post("/archive/query")
 def archive_query(body: ArchiveQuery, c: ContainerDep) -> dict[str, Any]:
     """Closed pads, newest first, one page at a time, with how many match in all."""
-    pads, total = c.scratch.archived(body.q, body.limit, body.offset)
+    after = (body.after_at, body.after_id) if body.after_at else None
+    pads, total = c.scratch.archived(body.q, body.limit, after)
     return {"items": [summary(p).model_dump(mode="json") for p in pads], "total": total}
 
 
@@ -126,9 +128,10 @@ def archive_query(body: ArchiveQuery, c: ContainerDep) -> dict[str, Any]:
 def trash(
     c: ContainerDep,
     limit: int = Query(default=50, ge=1, le=200),
-    offset: int = Query(default=0, ge=0),
+    after_at: datetime | None = None,
+    after_id: str = Query(default="", max_length=80),
 ) -> dict[str, Any]:
-    pads, total = c.scratch.trashed(limit, offset)
+    pads, total = c.scratch.trashed(limit, (after_at, after_id) if after_at else None)
     return {
         "items": [
             TrashedOut(

@@ -720,3 +720,58 @@ describe("slow answers", () => {
     expect(server.texts()).toContain("made while the list was coming");
   });
 });
+
+describe("steady typing is still stored", () => {
+  const typeFor = async (s: ScratchStore, id: string, base: string, ms: number, check?: (t: number, typed: number) => void) => {
+    for (let t = 100; t <= ms; t += 100) {
+      s.setBody(id, base + "x".repeat(t / 100));
+      await run(100); // faster than both pauses
+      check?.(t, t / 100);
+    }
+  };
+  it("a big pad reaches this browser within 1 s and the server within 5 s while the typing goes on", async () => {
+    const server = new FakeServer();
+    const st = new MemStorage();
+    const s = make(server, st);
+    await boot(s);
+    const id = s.getSnapshot().activeId;
+    const base = "a".repeat(100_001);
+    await typeFor(s, id, base, 11_000, (t) => {
+      if (t === 1100 || t === 6000) expect(stored(st), `browser at ${t}`).toContain(base + "x");
+      if (t === 5300) expect(server.pads.get(id)?.body.startsWith(base + "x"), "server at 5 s").toBe(true);
+      if (t === 10_600) expect(server.pads.get(id)!.body.length, "server again").toBeGreaterThan(base.length + 50);
+    });
+  });
+  it("a small pad reaches the server within 5 s too", async () => {
+    const server = new FakeServer();
+    const s = make(server);
+    await boot(s);
+    const id = s.getSnapshot().activeId;
+    await typeFor(s, id, "", 5300);
+    expect(server.pads.get(id)?.body.startsWith("x")).toBe(true);
+  });
+});
+
+describe("Undo last clean-up", () => {
+  it("offers the last edit of a pad while its result is still there, one after the other", async () => {
+    const s = make(new FakeServer());
+    await boot(s);
+    const id = s.getSnapshot().activeId;
+    const apply = (start: number, before: string, after: string) => {
+      s.setBody(id, s.getSnapshot().pads.find((p) => p.id === id)!.body.replace(before, after));
+      s.recordEdit(id, start, before, after);
+    };
+    s.setBody(id, "b\na");
+    expect(s.lastEdit(id)).toBeNull();
+    apply(0, "b\na", "a\nb");
+    apply(0, "a\nb", "A\nB");
+    expect(s.lastEdit(id)?.untouched).toBe(true);
+    expect(s.undoEdit(s.lastEdit(id)!.rec)).toBe(true);
+    expect(bodies(s)).toEqual(["a\nb"]);
+    expect(s.lastEdit(id)?.untouched).toBe(true); // the one before
+    s.setBody(id, "a\nb typed on");
+    expect(s.lastEdit(id)?.untouched).toBe(false); // Ctrl+Z is the browser's again
+    expect(s.undoEdit(s.lastEdit(id)!.rec)).toBe(true); // the menu entry still finds the text
+    expect(bodies(s)).toEqual(["b\na typed on"]);
+  });
+});
