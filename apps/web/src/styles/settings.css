@@ -66,6 +66,7 @@
 /* Icons only: a 56 px rail, tooltips on hover and focus, counts as badges */
 .shell[data-sidebar="icons"] > .sidebar { padding: 0.8571rem 0.5rem; align-items: center; overflow-x: hidden; }
 .shell[data-sidebar="icons"] .workspace { padding: 0.4286rem 0 0.8571rem; justify-content: center; }
+.shell[data-sidebar="icons"] .nav-groups { width: calc(100% + 1rem); margin: 0 -0.5rem; padding: 2px 0.5rem 0; }
 .shell[data-sidebar="icons"] .workspace-text, .shell[data-sidebar="icons"] .sb-pin { display: none; }
 .shell[data-sidebar="icons"] .search-trigger { width: 2.5rem; padding: 0; justify-content: center; margin: 0 0 0.8571rem; }
 .shell[data-sidebar="icons"] .search-trigger .label, .shell[data-sidebar="icons"] .search-trigger .kbd { display: none; }

@@ -287,6 +287,11 @@ A second sync call at the same time is 429 `VaultBusyError`. While the state is 
 For the screen: show the four `warnings` before `connect` and `start-from` with a box to tick; for `both_changed` say "changed on two computers: both values are kept"
 and link to the entries; after `passphrase` ask for "the passphrase used on the other computer".
 
+**The screen** (`VaultSync.tsx`, `VaultStartFrom.tsx`, `lib/vaultSync.ts`). Address, "Test the connection", warnings with the box, then on. The address stays in
+the form and is gone with it. A problem with the login comes with steps and commands to copy; the app never runs them. The test only reads: whether the login may
+write shows with the first send. `/status` is asked every 1.5 s while it runs. Outside the settings, a line at the top appears only for what does not go on
+without the owner (a problem, another passphrase, a weak passphrase, both changed).
+
 ### Binding for the Git sync, each with a test in `tests/integration/test_vault_sync.py` or `tests/api/test_vault_sync_api.py`
 
 **Built.** How it works is in section 14.

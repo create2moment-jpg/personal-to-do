@@ -6,15 +6,21 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
-### Added: the vault's encrypted copy in a private Git repository (B-077, server and commands)
+### Added: the vault's encrypted copy in a private Git repository (B-077)
 
 - **A repository of its own**, used for nothing else: it holds the encrypted vault file and a short README. Off until you set it up
-  (`ppos vault sync setup`; the page follows). Your own SSH key or saved Git login is used; the app stores none.
+  (Vault → Vault settings → Sync with Git, or `ppos vault sync setup`). Your own SSH key or saved Git login is used; the app stores none.
 - **Saves never wait for it.** They are sent a little later, also after being offline.
-- **Two computers:** `ppos vault start-from` takes the vault over on a new one. When both changed, the entries are merged; of a value changed
+- **Test the connection** says in plain words what is wrong with the login and what to do, before anything is sent. A short guide shows how to
+  make an empty private repository.
+- **Two computers:** "I have a vault on another computer" (or `ppos vault start-from`) takes the vault over on a new one. When both changed, the entries are merged; of a value changed
   twice the newer is shown and the other is kept in the entry. Nothing is ever overwritten there.
 - **Stricter while it is on:** the passphrase must be the generated words or as strong, because the other place keeps every version for ever.
 - **`ppos vault check-sheet`** tells whether the passphrase on your recovery sheet opens the vault.
+
+### Fixed: the search button in the sidebar was squeezed in low windows
+
+- It keeps its height, and only the list below it scrolls.
 
 ### Fixed: a dialog opened again right after closing
 

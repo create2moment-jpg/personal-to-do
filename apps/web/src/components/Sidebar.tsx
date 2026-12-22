@@ -116,18 +116,20 @@ export function Sidebar({ view, mode, hoverMode, pinned, onTogglePin, counts: sh
         <Kbd>{MOD}K</Kbd>
       </button>
 
-      {resolveNav(navPrefs, editing).map((g) => (
-        <div key={g.label} className="nav-group">
-          <div className="section-label">{g.label}</div>
-          {editing ? (
-            <SortableList ids={g.items.map((n) => n.id)} onMove={(id, to) => setNav(reorderNavItem(navPrefs, id, to))}>
-              {g.items.map((n, i) => editItem(n, i === 0, i === g.items.length - 1))}
-            </SortableList>
-          ) : (
-            g.items.map((n) => item(n))
-          )}
-        </div>
-      ))}
+      <div className="nav-groups">
+        {resolveNav(navPrefs, editing).map((g) => (
+          <div key={g.label} className="nav-group">
+            <div className="section-label">{g.label}</div>
+            {editing ? (
+              <SortableList ids={g.items.map((n) => n.id)} onMove={(id, to) => setNav(reorderNavItem(navPrefs, id, to))}>
+                {g.items.map((n, i) => editItem(n, i === 0, i === g.items.length - 1))}
+              </SortableList>
+            ) : (
+              g.items.map((n) => item(n))
+            )}
+          </div>
+        ))}
+      </div>
 
       <div className="sidebar-foot">
         <LockIndicator />

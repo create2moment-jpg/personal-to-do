@@ -22,6 +22,26 @@ export interface VaultVersion {
   saved_here: boolean;
   current: boolean;
 }
+/** The copy in a private Git repository, as the server tells it with every status. The address is never sent back. */
+export interface SyncState {
+  state: "off" | "paused" | "running" | "synced" | "pending" | "waiting" | "problem";
+  reason: string | null;
+  message: string | null;
+  kind: "ssh" | "https" | "folder" | null;
+  public: boolean | null;
+  last_ok: string | null;
+  /** Entries where the last merge kept two versions of a value. */
+  both_changed: string[];
+}
+/** What "Test the connection" found. */
+export interface SyncFound {
+  found: "empty" | "vault";
+  same: boolean;
+  kind: "ssh" | "https" | "folder";
+  public: boolean | null;
+  strong_enough: boolean;
+  warnings: string[];
+}
 export interface VaultStatus {
   state: "none" | "locked" | "unlocked" | "versions_only";
   this_window: boolean;
@@ -31,6 +51,7 @@ export interface VaultStatus {
   revision: number | null;
   weak: boolean;
   versions: VaultVersion[];
+  sync: SyncState;
 }
 export interface EntrySummary {
   id: string;
@@ -131,7 +152,7 @@ export interface VaultSnapshot {
   drafts: Record<string, Draft>;
   clip: Clip | null;
   /** After a new passphrase: which one is valid now. Stays on the screen after a lock. */
-  changed: "open" | "locked" | null;
+  changed: "open" | "locked" | "theirs" | null;
   /** From the command menu: start a new entry once the vault is open. */
   wanted: "new" | null;
 }
@@ -143,6 +164,8 @@ export class VaultError extends Error {
     message: string,
     public retryAfter = 0,
     public needsMb = 0,
+    /** Why the other place of the sync could not be used. */
+    public reason = "",
   ) {
     super(message);
   }
@@ -274,7 +297,7 @@ export class VaultStore {
         throw new VaultLocked();
       }
       const detail = typeof data.detail === "string" ? data.detail : res.statusText;
-      throw new VaultError(res.status, code, friendlyMessage(detail), Number(data.retry_after ?? 0), Number(data.needs_mb ?? 0));
+      throw new VaultError(res.status, code, friendlyMessage(detail), Number(data.retry_after ?? 0), Number(data.needs_mb ?? 0), String(data.reason ?? ""));
     }
   }
 
@@ -608,12 +631,9 @@ export class VaultStore {
     const epoch = this.epoch;
     this.takeStatus(await this.call<VaultStatus>("POST", "/idle", { minutes }), epoch);
   }
-  /** Does the passphrase on the recovery sheet open the file? Nothing else changes. */
+  /** Does the passphrase on the recovery sheet open the file? Nothing changes. */
   async check(passphrase: string): Promise<void> {
-    const epoch = this.epoch;
-    const { session } = await this.call<{ session: string | null }>("POST", "/unlock", { passphrase }, false);
-    if (epoch !== this.epoch) throw new VaultLocked();
-    if (session) this.token = session;
+    await this.call("POST", "/check-sheet", { passphrase });
   }
   /** An error means: not changed. Otherwise `changed` says which passphrase is valid now, also when it is locked. */
   async changePassphrase(current: string, next: string): Promise<void> {
@@ -631,6 +651,54 @@ export class VaultStore {
     this.takeStatus(status, this.epoch);
     this.set({ changed: "open" });
   }
+
+  // ---- the copy in a private Git repository
+  /** Does the login work, and what is there? Changes nothing. The address stays with the one who typed it. */
+  syncTest(address: string): Promise<SyncFound> {
+    return this.call<SyncFound>("POST", "/sync/test", { address });
+  }
+  private async sync(path: string, body?: object): Promise<void> {
+    const epoch = this.epoch;
+    this.takeStatus(await this.call<VaultStatus>("POST", path, body), epoch);
+  }
+  /** Only after the warnings were read and ticked. */
+  syncConnect(address: string): Promise<void> {
+    return this.sync("/sync/connect", { address, understood: true });
+  }
+  syncNow(): Promise<void> {
+    return this.sync("/sync/now");
+  }
+  syncPause(paused: boolean): Promise<void> {
+    return this.sync("/sync/pause", { paused });
+  }
+  /** Deletes nothing, here or there. */
+  syncDisconnect(): Promise<void> {
+    return this.sync("/sync/disconnect");
+  }
+  /** The other place has another passphrase: with it both are brought together. When it is the valid one from then on, `changed` says so. */
+  async openTheirs(passphrase: string, anyway = false): Promise<void> {
+    const [epoch, before] = [this.epoch, this.token];
+    this.changing = true; // as for a new passphrase: the session can be replaced
+    const { session, ...status } = await this.call<VaultStatus & { session: string | null }>("POST", "/sync/open-theirs", { passphrase, open_anyway: anyway }).finally(() => (this.changing = false));
+    const other = session !== before;
+    if (other) this.deps.announce("changed"); // the sessions of the other windows have ended
+    if (epoch !== this.epoch) {
+      if (other) this.set({ changed: "theirs" });
+      return;
+    }
+    if (other) {
+      this.token = session;
+      this.epoch++;
+      this.set({ changed: "theirs" });
+    }
+    this.takeStatus(status, this.epoch);
+    if (this.snap.open) await this.loadEntries().catch(() => undefined); // the list says so itself
+  }
+  /** A computer without a vault takes over the one in the repository. */
+  async startFrom(address: string, passphrase: string, anyway = false): Promise<void> {
+    await this.enter("/sync/start-from", { address, passphrase, understood: true, ...(anyway ? { open_anyway: true } : {}) });
+  }
+
   changeSeen() {
     if (this.snap.changed) this.set({ changed: null });
   }
@@ -664,8 +732,9 @@ export function runVault(): () => void {
     vault.tick();
     const s = vault.get();
     if (!s.open || document.hidden) return;
-    // near the end more often: another window may have been used meanwhile
-    if (Date.now() - asked >= (s.deadline - Date.now() < 20_000 ? 4_000 : STATUS_EVERY)) poll();
+    // more often near the end, because another window may have been used meanwhile, and while a copy is on its way
+    const sync = s.status?.sync?.state;
+    if (Date.now() - asked >= (sync === "running" ? 1_500 : sync === "pending" || s.deadline - Date.now() < 20_000 ? 4_000 : STATUS_EVERY)) poll();
   };
   const onMessage = (e: MessageEvent) => {
     if (e.data === "locked" || e.data === "changed") vault.lockHere(false);

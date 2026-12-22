@@ -11,7 +11,7 @@ import { ChoosePassphrase, fileSize, PassphraseForm, PassphraseNow, versionDate 
 import { useSecond } from "./VaultClip";
 import { VaultSync } from "./VaultSync";
 
-export function VaultSettings() {
+export function VaultSettings({ onPick }: { onPick: (id: string) => void }) {
   const { status, changed } = useVault();
   const [changing, setChanging] = useState(false);
   const [sheet, setSheet] = useState(false);
@@ -74,7 +74,13 @@ export function VaultSettings() {
       </section>
 
       <Versions saves={saves} />
-      <VaultSync />
+      <VaultSync
+        onPick={onPick}
+        onChangePassphrase={() => {
+          setChanging(true);
+          window.setTimeout(() => document.getElementById("vt-s-pass")?.scrollIntoView({ block: "start" }), 0);
+        }}
+      />
       <RecoverySheet open={sheet} onClose={() => setSheet(false)} />
       <CheckSheet open={check} onClose={() => setCheck(false)} Input={SecretInput} />
     </section>

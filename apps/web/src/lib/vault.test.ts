@@ -7,7 +7,7 @@ const entry = (id: string, part: Partial<EntrySummary> = {}): EntrySummary => ({
   id, kind: "login", revision: 1, created_at: "2026-12-01T10:00:00Z", updated_at: "2026-12-01T10:00:00Z", deleted_at: null,
   title: `Entry ${id}`, username: "sam", url: "", has_secret: true, has_notes: false, ...part,
 }); // prettier-ignore
-const OPEN = { state: "unlocked", this_window: true, seconds_left: 300, idle_minutes: 5, idle_choices: [5], revision: 1, weak: false, versions: [] };
+const OPEN = { state: "unlocked", this_window: true, seconds_left: 300, idle_minutes: 5, idle_choices: [5], revision: 1, weak: false, versions: [], sync: { state: "off", reason: null, message: null, kind: null, public: null, last_ok: null, both_changed: [] } };
 const LOCKED = { ...OPEN, state: "locked", this_window: false, seconds_left: null, idle_minutes: null, revision: null };
 
 type Answer = [number, unknown] | Promise<[number, unknown]>;
@@ -150,7 +150,7 @@ describe("secrets stay in memory", () => {
   });
   it("the vault's files use no query cache, no browser storage (but one flag), no title and no raw HTML", () => {
     const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
-    const files = ["./vault.ts", "../views/VaultView.tsx", "../components/vault/VaultEntry.tsx", "../components/vault/VaultGate.tsx", "../components/vault/VaultClip.tsx", "../components/vault/fields.tsx", "../components/vault/Generator.tsx", "../components/vault/VaultHistory.tsx", "../components/vault/VaultDeleted.tsx", "../components/vault/VaultSettings.tsx", "../components/vault/RecoverySheet.tsx", "../components/vault/VaultSync.tsx"];
+    const files = ["./vault.ts", "../views/VaultView.tsx", "../components/vault/VaultEntry.tsx", "../components/vault/VaultGate.tsx", "../components/vault/VaultClip.tsx", "../components/vault/fields.tsx", "../components/vault/Generator.tsx", "../components/vault/VaultHistory.tsx", "../components/vault/VaultDeleted.tsx", "../components/vault/VaultSettings.tsx", "../components/vault/RecoverySheet.tsx", "../components/vault/VaultSync.tsx", "../components/vault/SyncHelp.tsx", "../components/vault/VaultStartFrom.tsx", "./vaultSync.ts"];
     const code = files.map(read).join("\n");
     expect(code).not.toMatch(/react-query|queryClient|sessionStorage|indexedDB|document\.title|dangerouslySetInnerHTML|innerHTML|caches\.|console\./);
     expect(code.match(/localStorage\.setItem\([^)]*\)/g)).toEqual(['localStorage.setItem(NOTE, "1")']);
@@ -365,5 +365,45 @@ describe("opening", () => {
     await store.refreshStatus();
     expect(store.get().refused).toBe("only in a paired browser");
     expect(new VaultError(403, "", "x").status).toBe(403);
+  });
+});
+
+describe("the sync with Git", () => {
+  const ON = { ...OPEN.sync, state: "synced", kind: "ssh" };
+  it("keeps the address nowhere, and says why the other place did not work", async () => {
+    const { store } = await opened({ "/sync/test": () => [502, { error: "VaultSyncError", reason: "no_access", detail: "refused the login" }], "/sync/connect": () => [200, { ...OPEN, sync: ON }] });
+    await expect(store.syncTest("git@host.example:me/made-up.git")).rejects.toMatchObject({ reason: "no_access", message: "refused the login" });
+    await store.syncConnect("git@host.example:me/made-up.git");
+    expect(store.get().status?.sync.state).toBe("synced");
+    expect(JSON.stringify(store.get())).not.toContain("made-up.git");
+  });
+  it("another passphrase brings a new session: this window stays open with it, the others are told, and nobody is left guessing which one is valid", async () => {
+    const { store, t } = await opened({ "/sync/open-theirs": () => [200, { session: "token-2", ...OPEN, revision: 5, sync: ON }] });
+    await store.openTheirs("words-of-the-other-computer");
+    expect(store.get()).toMatchObject({ open: true, changed: "theirs" });
+    expect(t.said).toEqual(["changed"]);
+    expect(t.calls.at(-1)).toMatchObject({ path: "/entries", token: "token-2" });
+  });
+  it("the same session back: nothing changed for the other windows", async () => {
+    const { store, t } = await opened({ "/sync/open-theirs": () => [200, { session: "token-1", ...OPEN, sync: ON }] });
+    await store.openTheirs("words-of-the-other-computer");
+    expect(store.get()).toMatchObject({ open: true, changed: null });
+    expect(t.said).toEqual([]);
+  });
+  it("a wrong one changes nothing and leaves the vault open", async () => {
+    const { store } = await opened({ "/sync/open-theirs": () => [422, { error: "WrongPassphraseError", detail: "does not open it" }] });
+    await expect(store.openTheirs("wrong")).rejects.toMatchObject({ status: 422 });
+    expect(store.get()).toMatchObject({ open: true, changed: null });
+    await store.refreshStatus(); // status is asked again afterwards
+    expect(store.get().open).toBe(true);
+  });
+  it("locked while both are brought together: stays locked, and says that the other passphrase is valid now", async () => {
+    const g = gate();
+    const { store } = await opened({ "/sync/open-theirs": () => g.answer });
+    const p = store.openTheirs("words-of-the-other-computer");
+    store.lockHere(false);
+    g.open([200, { session: "token-2", ...OPEN, sync: ON }]);
+    await p;
+    expect(store.get()).toMatchObject({ open: false, entries: null, changed: "theirs" });
   });
 });
