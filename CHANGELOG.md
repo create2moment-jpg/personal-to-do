@@ -6,6 +6,17 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: arrow styles and quick connect on boards (B-056, B-055)
+
+- **Arrows:** straight, elbow or curved; an arrowhead at the start, the end, both or neither; three widths; dashed; six colours that
+  can be seen in the light and the dark theme. Select an arrow for its toolbar. Arrows made before look exactly as they did.
+- **Loose ends:** an arrow can begin or end anywhere. Drag the round handle at an end to put it on another item or on the canvas.
+  An arrow copied without its items keeps its place with loose ends (before, it was not copied).
+- **Quick connect:** point at an item for four dots. Drag a dot to another item to link them, or click it for an empty linked item
+  on that side, ready to type. From the keyboard: Ctrl+arrow key. Two selected items have a **Connect** button.
+- SVG, PNG and PDF exports and the pictures in notes show the new styles. No migration. An older version of the app cannot open a
+  board that has an arrow with a loose end.
+
 ### Changed: smooth zoom on boards (B-053)
 
 - **A trackpad pinch (or Ctrl+wheel) zooms by the size of the gesture**, around the pointer, instead of 10% per event. A notch of a

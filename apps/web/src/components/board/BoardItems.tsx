@@ -1,6 +1,7 @@
 import { ListTodo, Pin, StickyNote } from "lucide-react";
-import { useRef } from "react";
-import { type BoardItem, cardsIn, center, commentAnchor, commentsOf, edgePoint, fill, isBox, isKanbanColumn, isPinned } from "../../lib/board";
+import { type CSSProperties, useRef } from "react";
+import { type BoardItem, cardsIn, commentAnchor, commentsOf, fill, isBox, isKanbanColumn, isPinned } from "../../lib/board";
+import { arrowLook, arrowHeads, arrowShape, moveEnd, newArrow } from "../../lib/boardArrows";
 import { focusable, itemLabel, stopLabel } from "../../lib/boardKeys";
 import { cx } from "../../lib/util";
 import { CommentPin, VoteBadge } from "../boardComments";
@@ -8,6 +9,7 @@ import { FittedText } from "../boardFit";
 import { TableBody } from "../boardTable";
 import { BoardImage } from "./BoardImage";
 import { Editor } from "./Editor";
+import { QuickDots } from "./QuickDots";
 import { isStale, useFollowView } from "./useLiveView";
 import type { LoadedBoard } from "./types";
 
@@ -21,6 +23,11 @@ export function BoardItems({ board }: { board: LoadedBoard }) {
   const boxes = items.filter((i) => i.kind !== "frame" && isBox(i)).sort((a, b) => a.z - b.z);
   const links = items.filter((i) => i.kind === "connector");
   const selected = items.filter((i) => sel.has(i.id));
+  /** An arrow as it is drawn now (one end may be on its way to somewhere else). */
+  const shown = (c: BoardItem) => (drag?.mode === "end" && drag.id === c.id ? moveEnd(c, drag.end, drag.over ?? drag.now) : c);
+  const draft = drag?.mode === "link" && (!drag.side || drag.now !== drag.start) ? arrowShape(newArrow(drag.from, drag.over ?? drag.now, 0), byId) : null;
+  const target = drag?.mode === "link" || drag?.mode === "end" ? drag.over : null;
+  const targetBox = target ? byId.get(target) : undefined;
   const comments = commentsOf(items);
   const rovingId = sel.size === 1 ? [...sel][0]! : (focusable(items)[0]?.id ?? "");
   /** Props that make an item a keyboard stop with a spoken name. */
@@ -56,18 +63,25 @@ export function BoardItems({ board }: { board: LoadedBoard }) {
           <marker id="b-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
             <path d="M0,0 L10,5 L0,10 z" />
           </marker>
+          {arrowHeads(links).map(({ key, color, scale }) => (
+            <marker key={key} id={`b-arrow-${key}`} viewBox="0 0 10 10" refX="9" refY="5" markerWidth={7 * scale} markerHeight={7 * scale} orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 z" style={{ fill: color ?? undefined }} />
+            </marker>
+          ))}
         </defs>
         {links.map((c) => {
-          const a = byId.get(c.from_id ?? "");
-          const b = byId.get(c.to_id ?? "");
-          if (!a || !b) return null;
-          const p = edgePoint(a, center(b).x, center(b).y);
-          const q = edgePoint(b, center(a).x, center(a).y);
+          const s = arrowShape(shown(c), byId);
+          if (!s) return null;
+          const look = arrowLook(c);
+          const head = `url(#b-arrow${look.key && `-${look.key}`})`;
+          const paint = { markerStart: look.start ? head : undefined, markerEnd: look.end ? head : undefined, strokeDasharray: look.dash };
+          const ends = { x1: s.from.x, y1: s.from.y, x2: s.to.x, y2: s.to.y };
           return (
             <g
               key={c.id}
               data-item={c.id}
-              className={cx("b-link", sel.has(c.id) && "sel")}
+              className={cx("b-link", sel.has(c.id) && "sel", look.color && "own")}
+              style={look.color || look.width !== 2 ? ({ "--ln": look.color ?? undefined, "--ln-w": look.width } as CSSProperties) : undefined}
               tabIndex={-1}
               role="group"
               aria-roledescription="board item"
@@ -75,10 +89,10 @@ export function BoardItems({ board }: { board: LoadedBoard }) {
               aria-describedby="board-kbd-hint"
               onFocus={(e) => e.target === e.currentTarget && !selRef.current.has(c.id) && setSel(new Set([c.id]))}
             >
-              <line x1={p.x} y1={p.y} x2={q.x} y2={q.y} className="hit" />
-              <line x1={p.x} y1={p.y} x2={q.x} y2={q.y} markerEnd={c.style.end === "none" ? undefined : "url(#b-arrow)"} />
+              {s.straight ? <line {...ends} className="hit" /> : <path d={s.d} className="hit" />}
+              {s.straight ? <line {...ends} {...paint} /> : <path d={s.d} {...paint} />}
               {c.text && editing !== c.id && (
-                <text x={(p.x + q.x) / 2} y={(p.y + q.y) / 2 - 6} textAnchor="middle">
+                <text x={s.mid.x} y={s.mid.y - 6} textAnchor="middle">
                   {c.text}
                 </text>
               )}
@@ -86,15 +100,20 @@ export function BoardItems({ board }: { board: LoadedBoard }) {
           );
         })}
         {drag?.mode === "pen" && <polyline className="b-pen-draft" points={drag.points.map((p) => `${p.x},${p.y}`).join(" ")} style={{ stroke: penColor }} />}
-        {drag?.mode === "link" && byId.get(drag.from) && <line className="b-link-draft" x1={center(byId.get(drag.from)!).x} y1={center(byId.get(drag.from)!).y} x2={drag.now.x} y2={drag.now.y} />}
+        {draft && <path className="b-link-draft" d={draft.d} />}
+        {targetBox && <rect className="b-link-target" x={targetBox.x - 4} y={targetBox.y - 4} width={targetBox.w + 8} height={targetBox.h + 8} rx={8} />}
+        {selected.length === 1 && selected[0]!.kind === "connector" && !isPinned(selected[0]!) && editing !== selected[0]!.id &&
+          (["from", "to"] as const).map((end) => {
+            const at = arrowShape(shown(selected[0]!), byId)?.[end];
+            return at && <circle key={end} className="b-link-end" data-end={end} data-end-of={selected[0]!.id} cx={at.x} cy={at.y} r={6 / vp.zoom} strokeWidth={2 / vp.zoom} />;
+          })}
       </svg>
       {links
         .filter((c) => editing === c.id)
         .map((c) => {
-          const a = byId.get(c.from_id ?? "")!;
-          const b = byId.get(c.to_id ?? "")!;
+          const at = arrowShape(c, byId)?.mid ?? { x: c.x, y: c.y };
           return (
-            <div key={c.id} className="b-link-edit" style={{ left: (center(a).x + center(b).x) / 2 - 80, top: (center(a).y + center(b).y) / 2 - 18 }}>
+            <div key={c.id} className="b-link-edit" style={{ left: at.x - 80, top: at.y - 18 }}>
               <Editor item={c} single onDone={(t) => commitText(c.id, t)} onDraft={(t) => (editDraft.current = { id: c.id, text: t })} />
             </div>
           );
@@ -139,6 +158,7 @@ export function BoardItems({ board }: { board: LoadedBoard }) {
       {comments.map((c) => (
         <CommentPin key={c.id} comment={c} at={commentAnchor(c, items)} open={openComment === c.id} onOpen={() => setOpenComment(openComment === c.id ? null : c.id)} />
       ))}
+      <QuickDots board={board} />
       {drag?.mode === "marquee" && (
         <div className="b-marquee" style={{ left: Math.min(drag.start.x, drag.now.x), top: Math.min(drag.start.y, drag.now.y), width: Math.abs(drag.now.x - drag.start.x), height: Math.abs(drag.now.y - drag.start.y) }} />
       )}

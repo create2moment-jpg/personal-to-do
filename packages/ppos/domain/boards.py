@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 import re
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Protocol, TypeVar
@@ -57,6 +57,50 @@ def image_ext(data: bytes) -> str:
 
 
 _COLOR = re.compile(r"^#[0-9a-fA-F]{6}$|^[a-z]{3,12}$")
+
+
+# How an arrow looks, kept in its style. An end that is on no item has its place in ``fromAt`` or
+# ``toAt``, as [x, y] from the arrow's own x and y (so moving the arrow moves its loose ends).
+_ARROW_WORDS = {
+    "route": ("straight", "elbow", "curved"),
+    "start": ("none", "arrow"),
+    "end": ("none", "arrow"),
+    "line": ("solid", "dashed"),
+}
+
+
+def _is_point(value: object) -> bool:
+    return (
+        isinstance(value, (list, tuple))
+        and len(value) == 2
+        and all(
+            isinstance(v, (int, float))
+            and not isinstance(v, bool)
+            and math.isfinite(v)
+            and abs(v) <= 2 * MAX_COORD
+            for v in value
+        )
+    )
+
+
+def check_arrow_style(item: BoardItem, before: Mapping[str, Any] | None = None) -> None:
+    """Refuse a wrong look for an arrow. Only for what a save sets or changes: what is stored
+    already must never keep a board from opening, and words this version does not know are kept."""
+    if item.kind != "connector":
+        return
+    changed = {k: v for k, v in item.style.items() if before is None or before.get(k) != v}
+    for key, words in _ARROW_WORDS.items():
+        if key in changed and changed[key] not in words:
+            raise ValidationError(f"an arrow's {key} is one of {', '.join(words)}")
+    width = changed.get("stroke", 2)
+    if isinstance(width, bool) or not isinstance(width, (int, float)) or not 1 <= width <= 20:
+        raise ValidationError("an arrow's thickness is a number from 1 to 20")
+    color = changed.get("lineColor", "gray")
+    if not isinstance(color, str) or not _COLOR.match(color):
+        raise ValidationError("an arrow's colour must be #rrggbb or a colour name")
+    for key in ("fromAt", "toAt"):
+        if key in changed and not _is_point(changed[key]):
+            raise ValidationError("the loose end of an arrow is a point [x, y]")
 
 
 @dataclass
@@ -141,7 +185,10 @@ class BoardItem:
         if self.kind == "image" and not IMAGE_NAME.match(self.text):
             raise ValidationError("an image refers to an uploaded file")
         if self.kind == "connector":
-            if not self.from_id or not self.to_id or self.from_id == self.to_id:
+            for end, at in ((self.from_id, "fromAt"), (self.to_id, "toAt")):
+                if not end and not _is_point(self.style.get(at)):
+                    raise ValidationError("each end of an arrow is on an item or has a place")
+            if self.from_id and self.from_id == self.to_id:
                 raise ValidationError("an arrow joins two different items")
         elif self.kind == "comment":
             if self.from_id or self.to_id == self.id:

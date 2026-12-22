@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { api, ApiError } from "../../lib/api";
 import { apiFetch } from "../../lib/bind";
 import { type BoardItem, clampItem, clampPlace, clearFitCache, MAX_TEXT, refusedWhy } from "../../lib/board";
+import { holds } from "../../lib/boardArrows";
 import { checkHeldEdits, holdEdits, isHeld, onHeldReleased, takeHeldEdits } from "../../lib/boardHeld";
 import { diffStep } from "../../lib/boardHistory";
 import { BoardSync, claimOutboxes, claimTabId, listOutboxes, releaseOutboxes, replayAll, saveOutbox, type SendError, tabId, takeLease } from "../../lib/boardSync";
@@ -542,7 +543,7 @@ export function useBoardSaving(board: WithView) {
       for (const i of prev) if (!nextIds.has(i.id)) sync.del.add(i.id);
       // arrows whose ends are gone go too
       // and so do comments attached to an item that is gone
-      const filtered = next.filter((i) => (i.kind !== "connector" || (nextIds.has(i.from_id ?? "") && nextIds.has(i.to_id ?? ""))) && (i.kind !== "comment" || !i.to_id || nextIds.has(i.to_id)));
+      const filtered = next.filter((i) => (i.kind !== "connector" || holds(i, (id) => nextIds.has(id))) && (i.kind !== "comment" || !i.to_id || nextIds.has(i.to_id)));
       for (const i of next) if (!filtered.includes(i)) sync.del.add(i.id);
       if (opts.record !== false) history.current.record(diffStep(prev, filtered)); // only this editor's own changes can be undone
       itemsRef.current = filtered;
