@@ -73,7 +73,8 @@ export function openAt(state: EditorState, pos: number): Transaction | null {
 /** Fold or unfold; a toggle with nothing in it gets an empty line to write in (which is not stored until something is written). */
 export function flip(state: EditorState, f: Foldable & { folded: boolean }): Transaction {
   if (f.count) return setFolds(state, [[f.pos, !f.folded]]);
-  const tr = state.tr.insert(f.hide.to, state.schema.nodes.paragraph!.create());
+  // not an update: an empty line is not stored, so there is nothing to save before something is typed in it
+  const tr = state.tr.insert(f.hide.to, state.schema.nodes.paragraph!.create()).setMeta("preventUpdate", true).setMeta(foldKey, { set: [[f.pos, false]] } satisfies FoldMeta);
   return tr.setSelection(TextSelection.create(tr.doc, f.hide.to + 1)).scrollIntoView();
 }
 
@@ -206,13 +207,13 @@ function apply(tr: Transaction, old: FoldState): FoldState {
     list = foldablesIn(tr.doc);
     const byPos = new Map(list.map((f) => [f.pos, f]));
     const next = new Map<number, boolean>();
-    const claimed = new Set<number>();
+    const claimed = new Map<number, Foldable>(); // by its new position: what it was
     memory = new Map(memory);
     for (const f of old.list) {
       const at = tr.mapping.mapResult(f.pos, 1);
       const now = at.deletedAfter ? undefined : byPos.get(at.pos);
       if (now?.kind === f.kind && !claimed.has(now.pos)) {
-        claimed.add(now.pos);
+        claimed.set(now.pos, f);
         const was = old.chosen.get(f.pos);
         if (was !== undefined) next.set(now.pos, was);
         else if (!f.count && now.count && now.start && !loaded) next.set(now.pos, false); // the first line written in an empty toggle
@@ -230,15 +231,25 @@ function apply(tr: Transaction, old: FoldState): FoldState {
           memory.delete(f.key);
         } else if (!loaded && f.start) next.set(f.pos, false); // a toggle just made is open: something is about to be written in it
       }
-      if (loaded || !(next.get(f.pos) ?? f.start) || f.kind !== "heading") continue;
+      if (loaded || !(next.get(f.pos) ?? f.start) || !f.count) continue;
       // an edit never hides what was visible (a list may have been joined with one that was: look at its items), nor what is new under a
       // heading that stayed; a section that comes back folded (moved, or its deletion undone) brings its own text along
       let news = false;
-      tr.doc.nodesBetween(f.hide.from, f.hide.to, (n) => {
+      const look = (n: PMNode) => {
         if (n.type.name === "paragraph" && !n.content.size) return false;
         if (claimed.has(f.pos) ? !known.has(n) : wasSeen(n) || (!known.has(n) && n.children.some(wasSeen))) news = true;
         return false;
-      });
+      };
+      if (f.kind === "heading") tr.doc.nodesBetween(f.hide.from, f.hide.to, look);
+      else {
+        // a toggle: the blocks under its first paragraph, and what that paragraph holds after its first line
+        const box = tr.doc.nodeAt(f.pos)!;
+        box.forEach((n, _at, i) => void (i && look(n)));
+        const rest = (doc: PMNode, x: Foldable) => doc.slice(x.head, x.pos + 1 + doc.nodeAt(x.pos)!.firstChild!.nodeSize - 1).content;
+        const was = claimed.get(f.pos);
+        const now = rest(tr.doc, f);
+        if (now.size && (was ? !now.eq(rest(tr.before, was)) : !before.has(box.firstChild!) && !tr.getMeta("history$"))) news = true;
+      }
       if (news) next.set(f.pos, false);
     }
     chosen = next;
