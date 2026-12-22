@@ -313,7 +313,7 @@ export const api = {
     request<Project>("POST", "/api/projects", data),
 
   settings: () => request<WorkspaceSettings>("GET", "/api/settings"),
-  updateSettings: (changes: Partial<WorkspaceSettings>) => request<WorkspaceSettings>("PATCH", "/api/settings", changes),
+  updateSettings: (changes: Partial<WorkspaceSettings> & { expected_layouts_rev?: string }) => request<WorkspaceSettings>("PATCH", "/api/settings", changes),
 
   sprints: () => request<Sprint[]>("GET", "/api/sprints"),
   currentSprint: () => request<Sprint | null>("GET", "/api/sprints/current"),

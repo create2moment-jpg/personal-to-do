@@ -1870,6 +1870,8 @@ export interface WorkspaceSettingsOut {
   default_task_minutes: number;
   default_estimate_minutes: number;
   estimate_step_minutes: number;
+  layouts: Record<string, unknown>;
+  layouts_rev: string;
   work_minutes: number;
   timezone_confirmed: boolean;
 }
@@ -1884,4 +1886,6 @@ export interface WorkspaceSettingsUpdate {
   default_task_minutes?: number | null;
   default_estimate_minutes?: number | null;
   estimate_step_minutes?: number | null;
+  layouts?: Record<string, unknown> | null;
+  expected_layouts_rev?: string | null;
 }

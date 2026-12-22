@@ -1,4 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { getEffectiveLayout, subscribeLayout, updateActive } from "./layoutStore";
+import { normalizeWeek } from "./layoutModel";
 import { clampGridRem, clampTray, DEFAULT_DAY_WEIGHTS, DEFAULT_ROWS, sanitizeDayWeights, sanitizeRows, TRAY_REM, type RowWeights, type WeekendMode } from "./weekModel";
 
 /** Per-viewer conveniences of the Week view. They live in localStorage only; every read and write is guarded. */
@@ -77,11 +79,17 @@ export function parsePrefs(raw: string | null): WeekPrefs {
 }
 
 /* The preferences are one module-level store: a write lands in localStorage at once (not inside a React updater), and
-   the Week view and Settings both subscribe, so neither can lose or overwrite the other's change. */
+   the Week view and Settings both subscribe, so neither can lose or overwrite the other's change.
+   The sizes (lane heights, day widths, tray height, hidden segments) belong to the active layout: they are read from it and
+   written to it. The old keys keep their last values and are no longer read for those fields. */
 const prefListeners = new Set<() => void>();
 let prefCache: { raw: string | null; value: WeekPrefs } | null = null;
+let combined: { legacy: WeekPrefs; sizes: unknown; value: WeekPrefs } | null = null;
 
-function read(): WeekPrefs {
+/** The fields of the Week preferences that are part of a layout. */
+const LAYOUT_FIELDS = ["laneRows", "dayWeights", "trayRem", "gridRem", "segmentsOff", "panelHidden"] as const;
+
+function readLegacy(): WeekPrefs {
   let raw: string | null = null;
   try {
     raw = localStorage.getItem(KEY);
@@ -94,17 +102,34 @@ function read(): WeekPrefs {
   return prefCache.value;
 }
 
+function read(): WeekPrefs {
+  const legacy = readLegacy();
+  const sizes = getEffectiveLayout().week;
+  if (combined && combined.legacy === legacy && combined.sizes === sizes) return combined.value;
+  combined = { legacy, sizes, value: { ...legacy, ...sizes } };
+  return combined.value;
+}
+
 export const loadWeekPrefs = read;
 
 export function updateWeekPrefs(patch: Partial<WeekPrefs>) {
-  const next = { ...read(), ...patch };
-  let raw: string | null = JSON.stringify(next);
-  try {
-    localStorage.setItem(KEY, raw);
-  } catch {
-    raw = null; // private window or blocked storage: the choice lasts until the page closes
+  const sizes: Record<string, unknown> = {};
+  const rest: Partial<WeekPrefs> = {};
+  for (const [k, v] of Object.entries(patch)) {
+    if ((LAYOUT_FIELDS as readonly string[]).includes(k)) sizes[k] = v;
+    else (rest as Record<string, unknown>)[k] = v;
   }
-  prefCache = { raw, value: next };
+  if (Object.keys(sizes).length) updateActive((l) => ({ ...l, week: normalizeWeek({ ...l.week, ...sizes }) }));
+  if (Object.keys(rest).length) {
+    const next = { ...readLegacy(), ...rest };
+    let raw: string | null = JSON.stringify(next);
+    try {
+      localStorage.setItem(KEY, raw);
+    } catch {
+      raw = null; // private window or blocked storage: the choice lasts until the page closes
+    }
+    prefCache = { raw, value: next };
+  }
   prefListeners.forEach((l) => l());
 }
 
@@ -112,9 +137,11 @@ export function useWeekPrefs(): [WeekPrefs, (patch: Partial<WeekPrefs>) => void]
   const prefs = useSyncExternalStore(
     (l) => {
       prefListeners.add(l);
+      const off = subscribeLayout(l);
       window.addEventListener("storage", l);
       return () => {
         prefListeners.delete(l);
+        off();
         window.removeEventListener("storage", l);
       };
     },

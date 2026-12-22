@@ -1,7 +1,10 @@
 import { useSyncExternalStore } from "react";
+import { CATALOG } from "./layoutCatalog";
+import type { Layout } from "./layoutModel";
+import { getEffectiveLayout, subscribeLayout, updateActive } from "./layoutStore";
 import { NAV_GROUPS, type NavItem } from "./nav";
 
-/** Which sidebar items are shown and in what order (per device; a convenience, never data). Hidden items stay reachable from ⌘K and the G chords. */
+/** Which sidebar items are shown and in what order (part of the active layout). Hidden items stay reachable from ⌘K and the G chords. */
 export interface NavPrefs {
   /** Item ids in the order the user wants (within each group; groups keep their place). Unknown ids are dropped, new items go last. */
   order: string[];
@@ -59,61 +62,51 @@ export function moveNavItem(prefs: NavPrefs, id: string, by: -1 | 1, groups = NA
   return { ...prefs, order };
 }
 
+/** Put an item at `to` (an index inside its own group): what dragging a row does. */
+export function reorderNavItem(prefs: NavPrefs, id: string, to: number, groups = NAV_GROUPS): NavPrefs {
+  const resolved = resolveNav(prefs, true, groups);
+  const g = resolved.find((x) => x.items.some((i) => i.id === id));
+  if (!g) return prefs;
+  const ids = g.items.map((i) => i.id as string);
+  const from = ids.indexOf(id);
+  if (from === to || to < 0 || to >= ids.length) return prefs;
+  ids.splice(to, 0, ids.splice(from, 1)[0]!);
+  return { ...prefs, order: resolved.flatMap((x) => (x === g ? ids : x.items.map((i) => i.id as string))) };
+}
+
 export function toggleNavHidden(prefs: NavPrefs, id: string): NavPrefs {
   return { ...prefs, hidden: prefs.hidden.includes(id) ? prefs.hidden.filter((x) => x !== id) : [...prefs.hidden, id] };
 }
 
-/* ---- the store ---- */
-const listeners = new Set<() => void>();
-let cache: { raw: string | null; value: NavPrefs } | null = null;
+/* ---- the store: the sidebar part of the active layout (the old per-device key stays untouched, nothing is deleted) ---- */
+const views = new WeakMap<object, NavPrefs>();
 
-function read(): NavPrefs {
-  let raw: string | null = null;
-  try {
-    raw = localStorage.getItem(KEY);
-  } catch {
-    /* storage blocked: the last value written in this page */
+function viewOf(l: Layout): NavPrefs {
+  let v = views.get(l.sidebar);
+  if (!v) {
+    v = sanitizeNavPrefs({ order: l.sidebar.order, hidden: l.sidebar.hidden });
+    views.set(l.sidebar, v);
   }
-  if (cache && cache.raw === raw) return cache.value;
-  let value = DEFAULT_NAV_PREFS;
-  try {
-    if (raw) value = sanitizeNavPrefs(JSON.parse(raw));
-  } catch {
-    /* corrupt: defaults */
-  }
-  cache = { raw, value };
-  return value;
+  return v;
 }
 
 export function loadNavPrefs(): NavPrefs {
-  return read();
+  return viewOf(getEffectiveLayout());
 }
+
+/** Ids this version does not know (from a newer one) stay in the layout, behind the known ones. */
+const withUnknown = (old: string[], known: string[]) => [...known, ...old.filter((x) => !KNOWN.has(x) && !known.includes(x))];
 
 export function setNavPrefs(next: NavPrefs) {
   const value = sanitizeNavPrefs(next);
-  let raw: string | null = JSON.stringify(value);
-  try {
-    localStorage.setItem(KEY, raw);
-  } catch {
-    raw = null; // not persisted: keep it for this page only
-  }
-  cache = { raw, value };
-  listeners.forEach((l) => l());
+  updateActive((l) => ({
+    ...l,
+    sidebar: { ...l.sidebar, order: withUnknown(l.sidebar.order, value.order), hidden: withUnknown(l.sidebar.hidden, value.hidden.filter((id) => !CATALOG.pinnedTabs.includes(id))) },
+  }));
 }
 
 export function useNavPrefs(): [NavPrefs, (next: NavPrefs) => void] {
-  const prefs = useSyncExternalStore(
-    (l) => {
-      listeners.add(l);
-      window.addEventListener("storage", l);
-      return () => {
-        listeners.delete(l);
-        window.removeEventListener("storage", l);
-      };
-    },
-    read,
-    () => DEFAULT_NAV_PREFS,
-  );
+  const prefs = useSyncExternalStore(subscribeLayout, loadNavPrefs, () => DEFAULT_NAV_PREFS);
   return [prefs, setNavPrefs];
 }
 

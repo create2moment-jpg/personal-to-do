@@ -403,6 +403,8 @@ class WorkspaceSettingsOut(BaseModel):
     default_task_minutes: int
     default_estimate_minutes: int = 30
     estimate_step_minutes: int = 15
+    layouts: dict[str, Any] = Field(default_factory=dict)
+    layouts_rev: str = ""  # fingerprint of `layouts`; a save sends it back
     work_minutes: int
     timezone_confirmed: bool = True
 
@@ -421,6 +423,9 @@ class WorkspaceSettingsUpdate(BaseModel):
     default_task_minutes: int | None = Field(default=None, ge=0, le=480)
     default_estimate_minutes: int | None = Field(default=None, ge=0, le=480)
     estimate_step_minutes: int | None = Field(default=None, ge=5, le=30)
+    layouts: dict[str, Any] | None = None
+    # the `layouts_rev` this change is based on: 409 when the stored one is another by now
+    expected_layouts_rev: str | None = None
 
 
 class SprintOut(Out):

@@ -267,6 +267,45 @@ migrations (`ppos migrate up`); a backup is taken first.
 - **Pages of a deleted book** are no longer invisible: the Deleted pages sheet lists them under "From deleted books"; Restore puts
   one into a book called "Recovered pages", or "Remove these" removes them.
 
+### Added: Layouts and an edit-layout mode
+
+- **Layouts.** The sidebar tabs and their order, the right panel, the Today widgets (place and size) and the Week lane sizes are
+  now one named, versioned layout. Three standard layouts are built in and cannot be broken: Balanced (as before), Focus (few tabs,
+  no side panel, one calm column) and Wide (for 2400 px and up). Changing a setting while a standard layout is on makes
+  "Balanced (mine)" with a quiet Undo. Your own layouts and the workspace default are stored in the workspace settings, so they are in
+  backups and `ppos export`; the active layout is per device and cached for a first paint without flicker. No migration.
+- **First run.** Existing sidebar, gadget, panel and Week-size preferences become "My layout" (active), so the screen looks the same.
+  The old keys stay where they are; the existing Settings controls now read and write the active layout.
+- **Edit layout mode** (Settings → Layouts → Edit, Ctrl+K "Edit layout", or the button in the Today header): drag widgets by their
+  title, resize on a 12-column grid with snapping, hide and bring back widgets, show / hide / reorder sidebar tabs and gadgets (Today
+  and Settings stay), with Undo, Redo, Reset, Save, Save as new and Cancel. Nothing is stored until Save; a reload brings the draft
+  back; leaving with changes asks. Keyboard: arrows move, Shift+arrows resize, Delete hides, with spoken announcements.
+- **Settings → Layouts**: cards with a schematic preview, Use, Edit, Duplicate, Rename, Delete (with Undo), Make default, Export and
+  Import as a file, New from any layout, and an optional layout per screen-size class. Ctrl+K switches layouts. Two windows editing the
+  same layout keep both versions. Settings export and import include layouts. Narrow windows derive a 6-column or one-column
+  arrangement from the same layout by reading order.
+- **Safe with more windows and devices.** All windows of one browser follow each other, also without a connection. Every save says which
+  version of the layouts it is based on (`layouts_rev`, sent back as `expected_layouts_rev`); if another device saved in between the
+  server answers 409 and the app merges and saves again. The same layout changed in two places at once keeps both versions. A layout
+  is only removed because you deleted it: one that is missing after restoring an older backup is put back, and if the backup holds an
+  older version, the newer one stays as "... (before the restore)". Data of a newer version of the app survives every save.
+- **No room is said beforehand** (60 layouts or 600 KB), and a refusal by the server is no longer shown as "will sync later". The server
+  answers 422 for text or nesting it cannot store, in every settings field, and two settings saved at the same moment no longer undo each other.
+- **An unfinished edit belongs to its tab.** A new tab does not join it; when the tab was closed, the next one asks "Resume editing?".
+- **Folding the right panel** is remembered per browser and is not part of a layout. A small change to a standard layout goes to the
+  "(mine)" copy you already have instead of making another. Undo takes back only its own change.
+- **Fixed:** pressing Enter right after typing in the command menu (Ctrl+K) could do nothing; the first match is now selected at once.
+- **Fixed:** while Today or the Task board was still loading, task cards could slide across their column titles.
+- **Fixed:** a widget made shorter keeps its card border and scrolls inside (each Day board column on its own); Esc while dragging only cancels the drag; Cancel asks when there are changes; typing a page name in the command menu opens that page, and repeated Enter acts once.
+- **Polish.** A widget arranges itself by its own width (the Meetings widget stacks its title, details and buttons when narrow; the
+  day header has a compact form); a fixed-height widget fills its frame and scrolls inside; the edit toolbar sits on the frame's
+  edge so what you see is the real size. In edit mode: a lifted widget follows the pointer while the others slide aside (not with
+  reduced motion), Arrow Up / Down swap places, Ctrl+Z / Ctrl+Shift+Z undo and redo, Esc leaves (asking first), the app's other
+  shortcuts are paused with a short reason, the page is edited in 12 columns whenever there is room (the bar says when the real page
+  uses fewer) and shows the page width, and at laptop widths the gadget list is a drawer. Sidebar tabs and gadgets can be dragged
+  (the arrows appear on hover and focus). Layout cards keep Use and Edit in view and put the rest in a "..." menu. Settings →
+  "Sidebar & Layout" is now "Sidebar & Panels".
+
 ### Added: Roadmap, an initiative > epic > story > task outline
 
 - **Levels.** Every task now has a level: `initiative`, `epic`, `story` or `task` (default). Migration `0037_task_kind` adds
@@ -355,7 +394,7 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 - **Settings is rebuilt** as two panes, like macOS System Settings: a category list with a search field and coloured icon tiles (General, Appearance, Sidebar & Layout, Week view, Work & Calendar, Notifications, Gadgets, AI, Privacy & Lock, Backup & Data, Keyboard, About), and grouped inset lists on the right with iOS-style switches (`role="switch"`), segmented controls, steppers, popup menus and colour swatches. Every device-local change applies at once (no Save button); the workspace settings (time zone, hours, backups, AI, lock) save as before. Search matches labels, help text and keywords across all categories, groups the results by category and, on a click, opens the category and flashes the row; `/` or Ctrl/⌘+F focuses it. Each category has an address (`#/settings/<category>`; the old `gadgets` and `lock` sections still work). Below 900 px the category list is the first screen and a category pushes in with a "‹ Settings" button. Each device-local category ends with "Reset this section to defaults" and an Undo toast.
 - **New appearance settings** (this browser only, validated when read, so old or garbage values fall back to defaults): accent colours Green, Pink, Orange and Graphite and a custom colour picker (the colour is nudged until white text on it reaches 4.5:1, and in dark mode 3:1 against the surface); font (System, Inter, Serif, Mono); base font size (12–20 px, or Auto from Display size); corner roundness (Sharp, Default, Round); motion (System, Reduced, Full, which also drives the animations and confetti); translucency (the blur behind dialogs, the hover sidebar and sticky headers).
-- **Sidebar behaviour** (Settings → Sidebar & Layout): *Always shown* (default), *Show on hover* or *Icons only*. Show on hover hides the sidebar off-canvas so the page uses the full width; an 8 px hot zone at the left edge slides it in as an overlay after 120 ms and it closes 300 ms after the pointer leaves (it stays while the keyboard is inside it). It opens when focus enters it (Tab, or the new "Skip to navigation" link), Escape hides it, `[` pins it open (docked) and unpins it, and a task dragged to the edge opens it. On touch screens (`hover: none`) a small button opens it. No slide animation with reduced motion; it sits above the page and the snow, below dialogs and toasts. Icons only is a 56 px rail with tooltips on hover and focus and counts as badges. The sidebar can also be Narrow / Default / Wide, show or hide its count badges, and its items can be shown, hidden and reordered (up and down buttons; hidden items stay reachable from ⌘K and the `g` shortcuts). `[` also collapses Always shown to Icons only and back.
+- **Sidebar behaviour** (Settings → Sidebar & Panels): *Always shown* (default), *Show on hover* or *Icons only*. Show on hover hides the sidebar off-canvas so the page uses the full width; an 8 px hot zone at the left edge slides it in as an overlay after 120 ms and it closes 300 ms after the pointer leaves (it stays while the keyboard is inside it). It opens when focus enters it (Tab, or the new "Skip to navigation" link), Escape hides it, `[` pins it open (docked) and unpins it, and a task dragged to the edge opens it. On touch screens (`hover: none`) a small button opens it. No slide animation with reduced motion; it sits above the page and the snow, below dialogs and toasts. Icons only is a 56 px rail with tooltips on hover and focus and counts as badges. The sidebar can also be Narrow / Default / Wide, show or hide its count badges, and its items can be shown, hidden and reordered (up and down buttons; hidden items stay reachable from ⌘K and the `g` shortcuts). `[` also collapses Always shown to Icons only and back.
 - **Right dock**: Always shown, Show on hover (right edge) or Hidden. Both options are also commands in ⌘K ("Sidebar: show on hover", "Right dock: hidden", "Sidebar: pin / unpin").
 - **Week view** options (density, weekend, hide done, Topics panel, default topic list, focus mode) are in Settings too; **Open at launch** chooses the start view (Today by default); **Export / Import settings** saves this device's preferences as a JSON file and checks it field by field on the way in; Keyboard lists the same shortcuts as the `?` dialog (one shared list).
 

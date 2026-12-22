@@ -108,7 +108,8 @@ export type Health = Narrow<Api.HealthOut, { ai: { enabled: boolean; note: strin
  * - `estimate_step_minutes`: The step of the card's − / + buttons.
  * - `timezone_confirmed`: false until someone chose a time zone or the browser's was adopted on first run.
  */
-export type WorkspaceSettings = Omit<Api.WorkspaceSettingsOut, "timezone_confirmed"> & Partial<Pick<Api.WorkspaceSettingsOut, "timezone_confirmed">>;
+export type WorkspaceSettings = Omit<Api.WorkspaceSettingsOut, "timezone_confirmed" | "layouts" | "layouts_rev"> &
+  Partial<Pick<Api.WorkspaceSettingsOut, "timezone_confirmed" | "layouts" | "layouts_rev">>;
 
 export type SprintStatus = Api.SprintStatus;
 
