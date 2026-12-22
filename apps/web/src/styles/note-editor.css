@@ -113,3 +113,16 @@
 /* A callout says what it is with an icon and a name; the [!tip] behind it shows while the cursor is in that line. */
 .ProseMirror .callout-label { display: inline-flex; align-items: center; gap: 0.3em; margin-right: 0.5em; color: color-mix(in srgb, var(--c) 60%, var(--text)); font-size: 0.8571em; font-weight: 600; vertical-align: baseline; user-select: none; -webkit-user-select: none; cursor: text; }
 .ProseMirror .callout-label svg { width: 1.2em; height: 1.2em; flex: none; align-self: center; }
+
+/* "Move to note…": the tick, the chosen note, and the question for text of a locked note */
+.move-link { display: flex; align-items: center; gap: 0.5714rem; padding: 0.5714rem 1rem; border-bottom: 1px solid var(--border); color: var(--text-2); font-size: 0.9286rem; cursor: pointer; }
+.move-into { display: flex; align-items: center; gap: 0.5714rem; padding: 0.5714rem 0.7143rem 0; min-width: 0; }
+.move-into strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.move-into .btn { flex: none; }
+.move-sure { padding: 1.1429rem; }
+.move-sure p { margin: 0 0 1rem; }
+.move-sure svg { vertical-align: -0.15em; }
+.move-sure-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.5714rem; }
+
+/* only there to switch its buttons off while the note waits */
+.hold { display: contents; }

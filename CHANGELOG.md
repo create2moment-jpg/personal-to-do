@@ -128,6 +128,33 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 - The item was dragged; now nothing moves.
 
+### Fixed: details of reshaping the folders (B-097)
+
+- A folder made a project and then a folder again: undoing the two steps in either order brings the notes back to their folder.
+- Undo gives a folder that comes back beside a new one of the same name a number ("Plan 2"); it gets its
+  own name back when undoing another step removes the new one.
+- A saved view of a folder or project that was deleted says so and lets you choose another place; the view is kept.
+- "That folder is gone" instead of a message with its number.
+
+### Changed: underlined headings
+
+- Headings written as text with a line of `===` or `---` under it are in the outline of a note, too.
+
+### Added: move text from one note to another (B-098)
+
+- **Move to note… and Copy to note…** in the menu of a block, for selected blocks and for a folded section. Search the notes
+  (recent ones first) or make a new note from the text; it goes to the end or under a heading you choose.
+- **Nothing is lost on the way.** Unsaved typing is stored first, then both notes change in one step and each keeps its earlier
+  text in History. If one of them was changed meanwhile, nothing happens and the app says so.
+- **One Undo puts both back,** unless one was edited since; then nothing changes and the app says so.
+- **A lost answer is asked for again,** and the text is moved once. Until it is known what happened, both notes are read-only
+  (text, title, tags and kind), also after leaving and coming back, and the app says so.
+- Leave a link where the text was, if you like (remembered). Links in other notes to a heading that moved now point to its new
+  place; when that is not clear, and for locked notes, the message says how many to check.
+- Text of a locked note goes into an open one only after an explicit yes, and a new note made from it is locked too. Nothing goes
+  into a locked note while the lock is closed.
+  When text of a locked note was moved into an open one and is taken back, the message says that it is still in that note's History.
+
 ### Fixed: a dialog opened again right after closing
 
 - Opened again in the moment its fade-out ended, the command menu, or any dialog or side panel, stayed invisible although

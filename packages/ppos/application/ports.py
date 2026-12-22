@@ -264,6 +264,10 @@ class AuditLog(Protocol):
     ) -> None: ...
     # what the board request with this (hashed) key asked for, hashed too; None: never seen
     def request_print(self, request: str) -> str | None: ...
+    # the details kept with ``request`` for this entity and action; None: it never happened
+    def request_details(
+        self, entity_type: str, entity_id: str, action: str, request: str
+    ) -> dict[str, Any] | None: ...
 
 
 class References(Protocol):

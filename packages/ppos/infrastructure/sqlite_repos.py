@@ -965,6 +965,16 @@ class SqliteAuditLog:
         ).fetchone()
         return str(r[0]) if r else None
 
+    def request_details(
+        self, entity_type: str, entity_id: str, action: str, request: str
+    ) -> dict[str, Any] | None:
+        r = self._c.execute(
+            "SELECT details FROM audit_log WHERE entity_type = ? AND entity_id = ? AND action = ?"
+            " AND json_extract(details, '$.request') = ? LIMIT 1",
+            (entity_type, entity_id, action, request),
+        ).fetchone()
+        return dict(json.loads(r[0])) if r else None
+
 
 class ReadOnlyUnitOfWorkError(RuntimeError):
     """A read unit of work was asked to commit."""

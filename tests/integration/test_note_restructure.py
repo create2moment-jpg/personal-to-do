@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
+from ppos.application.note_restructure import Restructured
 from ppos.bootstrap import Container
 from ppos.domain.note_homes import MAX_AREA_DEPTH, AreaTree, NoteFilter, NoteHome, Placement
 from ppos.shared.errors import NotFoundError, ValidationError
@@ -300,6 +301,38 @@ def test_undo_puts_a_note_in_the_inbox_when_its_place_is_gone(container: Contain
     c.projects.delete(p.id)
     assert r.undo(done).inbox == [n]
     assert _place(c, n) == Placement(NoteHome.INBOX)
+
+
+def test_conversions_undone_in_the_other_order(container: Container) -> None:
+    c, r = container, container.note_restructure
+    n, old = _note(c, "n", "Launch"), _note(c, "old", "Launch")
+    c.note_homes.move([(old, Placement(NoteHome.ARCHIVE))])
+    launch = _area(c, "Launch")
+    first = r.area_to_project(launch)
+    second = r.project_to_area(first.new_project or "")
+    r.undo(first)  # beside the second "Launch", so it has a number
+    assert _tree(c) == {"Launch": 0, "Launch 2": 1}
+    back = r.undo(second)
+    assert (back.inbox, back.kept, _tree(c)) == ([], [], {"Launch": 1})  # and its own name again
+    assert _place(c, n) == Placement(NoteHome.AREA, area_id=launch)
+    assert _place(c, old) == Placement(NoteHome.ARCHIVE, area_id=launch)
+
+
+def test_a_folder_that_comes_back_beside_its_name_gets_a_number(container: Container) -> None:
+    c, r = container, container.note_restructure
+    n = _note(c, "n", "Top/Plan")
+    top = _area(c, "Top")
+    done = r.merge_area(_area(c, "Top/Plan"), _area(c, "Other"))
+    c.note_homes.add_area("plan", top)
+    r.undo(done)
+    assert _tree(c) == {"Top": 0, "Top/plan": 0, "Top/Plan 2": 1, "Other": 0}
+    assert c.note_homes.labels([n]) == {n: "Areas › Top › Plan 2"}
+    gone, moved = c.note_homes.delete_area(_area(c, "Other"), None)
+    _area(c, "Other")
+    r.undo(Restructured(areas=gone, before=moved.before))  # Undo of deleting a folder
+    assert sorted(a.name for a in c.note_homes.overview().areas if not a.parent_id) == [
+        "Other", "Other 2", "Top",
+    ]  # fmt: skip
 
 
 def test_locked_notes_move_sealed_and_an_open_editor_still_saves(client: TestClient) -> None:

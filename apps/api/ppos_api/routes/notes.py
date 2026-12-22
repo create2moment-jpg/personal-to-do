@@ -8,6 +8,7 @@ from fastapi import APIRouter, Query, Request, Response, status
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
+from ppos.application.note_content import ContentMove, ContentMoved, ContentUndo, Outline, Step
 from ppos.domain.note_homes import NoteSort
 from ppos.domain.notes import EntityType
 from ppos_api.deps import ContainerDep
@@ -20,6 +21,7 @@ from ppos_api.schemas import (
     NoteSummaryOut,
     NoteUpdate,
     NoteVersionOut,
+    Out,
 )
 
 router = APIRouter(tags=["notes"])
@@ -217,6 +219,99 @@ def from_template(body: FromTemplateIn, c: ContainerDep) -> NoteOut:
 def connections(note_id: str, c: ContainerDep) -> dict[str, Any]:
     """Outgoing links, backlinks, unlinked mentions and the outline of a note."""
     return c.notes.connections(note_id)
+
+
+class PartOut(Out):
+    level: int
+    text: str
+
+
+class NoteOutlineOut(Out):
+    id: str
+    title: str
+    rev: int
+    locked: bool
+    sealed: bool
+    headings: list[PartOut]
+
+
+@router.get("/api/notes/{note_id}/outline", response_model=NoteOutlineOut)
+def note_outline(note_id: str, c: ContainerDep) -> Outline:
+    """The headings of a note, to choose where text goes (``under``: the number in this list)."""
+    return c.note_content.outline(note_id)
+
+
+class ContentMoveIn(BaseModel):
+    source_id: str
+    source_rev: int
+    piece: str = Field(max_length=5_000_000)
+    left: str | None = Field(
+        default=None, max_length=5_000_000, description="the source without the piece; none: copy"
+    )
+    link: str = Field(default="", max_length=2000)
+    target_id: str | None = None
+    target_rev: int | None = None
+    title: str = Field(default="", max_length=500)
+    under: int | None = Field(default=None, ge=0)
+    allow_locked: bool = False
+    key: str = Field(
+        default="", max_length=100, description="sent again with the same key, it is done once"
+    )
+
+
+class ContentStep(Out):
+    id: str
+    rev: int
+    version: int
+
+    def step(self) -> Step:
+        return Step(self.id, self.rev, self.version)
+
+
+class ContentUndoIO(Out):
+    """What a move did; send it back to ``/api/notes/content/undo`` to reverse it."""
+
+    source: ContentStep | None = None
+    target: ContentStep | None = None
+    created: str | None = None
+    created_rev: int = 0
+    links: list[ContentStep] = Field(default_factory=list)
+    key: str = Field(default="", max_length=100)
+
+
+class ContentMovedOut(Out):
+    source: NoteOut
+    target: NoteOut
+    undo: ContentUndoIO
+    links_updated: int
+    links_kept: int
+    links_locked: int
+
+
+class ContentUndoneOut(Out):
+    links_kept: int
+
+
+@router.post("/api/notes/content/move", response_model=ContentMovedOut)
+def move_content(body: ContentMoveIn, c: ContainerDep) -> ContentMoved:
+    """Move (or copy) a part of a note into another one: both change, or none does."""
+    return c.note_content.move(ContentMove(**body.model_dump()))
+
+
+@router.post("/api/notes/content/undo", response_model=ContentUndoneOut)
+def undo_content(body: ContentUndoIO, c: ContainerDep) -> ContentUndoneOut:
+    """Both notes as they were, unless one was changed since (409: nothing happens)."""
+    kept = c.note_content.undo(
+        ContentUndo(
+            source=body.source.step() if body.source else None,
+            target=body.target.step() if body.target else None,
+            created=body.created,
+            created_rev=body.created_rev,
+            links=[s.step() for s in body.links],
+            key=body.key,
+        )
+    )
+    return ContentUndoneOut(links_kept=kept)
 
 
 class LinkMentionIn(BaseModel):

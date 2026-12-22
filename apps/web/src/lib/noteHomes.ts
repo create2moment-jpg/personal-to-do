@@ -171,6 +171,13 @@ export function placeFilter(place: PlaceId, homes: Homes | undefined, people?: {
   return null;
 }
 
+/** What a view points to and is not there any more (null: all is well, or not known yet). */
+export function goneFrom(f: NoteFilter, homes: Homes | undefined): "folder" | "project" | null {
+  if (f.area_id && homes && !homes.areas.some((a) => a.id === f.area_id)) return "folder";
+  if (f.project_id && homes && !homes.projects.some((p) => p.id === f.project_id)) return "project";
+  return null;
+}
+
 export const homeName = (homes: Homes | undefined, home: HomeId): string => homes?.homes.find((h) => h.home === home)?.name ?? { inbox: "Inbox", project: "Projects", area: "Areas", library: "Library", archive: "Archive" }[home];
 
 export function placeTitle(place: PlaceId, homes: Homes | undefined, people: { id: string; name: string }[] = []): string {
