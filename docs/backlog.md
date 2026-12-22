@@ -61,6 +61,7 @@ with a reason).
 | R-047 | "Don't delete any old data unless requested, so no 30-day policy" | 2026-12-22 | in progress — B-085; applies to every new feature too | [plan](plans/2027-foundations.md) |
 | R-048 | "Linux is our target" | 2026-12-22 | accepted — Linux is built and tested first; other systems keep what already works | [plan](plans/2027-foundations.md) |
 | R-049 | "Modern design pattern is more important than individual features" | 2026-12-22 | planned — architecture work moved ahead of canvas features (wave 2) | [plan](plans/2027-foundations.md) |
+| R-050 | "A layout editor in settings: change the layout, enable / disable tabs, adjust width and length of widgets in an edit layout mode; the default saved as a config, 2-3 standard layouts, and easily create new ones" | 2026-12-22 | planned — B-086, B-087, B-088 | Settings → Layouts |
 | B-013 | Periodic reviews: monthly, bi-monthly, quarterly, annual — from own data, optional grounded AI draft | 2026-11-27 | done (numbers snapshot, your four sections, AI bullets must cite records and only use their numbers, finalize/reopen, copy as Markdown) | Reviews (`g v`) |
 | B-014 | Insights: week-by-week trends from own records | 2026-11-27 | done (tasks per week, meetings vs focus, planned work done, estimate accuracy, work by project, meeting time by topic, table view) | Insights (`g i`) |
 | B-015 | Assistant: ask questions answered from own records with citations; plan my day as an approvable proposal | 2026-11-27 | done (answers cite numbered sources, invalid/no citations flagged; plan ids not in your list dropped; nothing changes until you approve) | Assistant (`g j`) |
@@ -146,6 +147,9 @@ with a reason).
 | B-083 | Generate the web app's types from the API schema | 2026-12-21 | planned | [plan](plans/2027-foundations.md) |
 | B-084 | Automatic encrypted backup to a second location, with a reminder when it is overdue | 2026-12-21 | planned | [plan](plans/2027-foundations.md) |
 | B-085 | Remove automatic purges: deleted items stay until the owner chooses "Delete forever" or "Empty" | 2026-12-22 | in progress | [plan](plans/2027-foundations.md) |
+| B-086 | Layouts: a named layout is one versioned config (sidebar tabs and order, panels, widgets with place and size). Stored with the data, so it is in backups; export / import as a file. Replaces the separate sidebar, gadget and panel preferences, which are carried over as "My layout" | 2026-12-22 | planned | Settings → Layouts |
+| B-087 | Edit layout mode on the page itself: drag widgets, resize width and height on a grid, add / hide widgets and tabs, Undo, Save / Save as new / Cancel; works by keyboard. Starts with Today and the right panel; Week keeps its own lane sizes, saved in the layout | 2026-12-22 | planned | Settings → Layouts |
+| B-088 | Three standard layouts (Balanced, Focus, Wide for large monitors) that cannot be broken: editing one makes a copy. Quick switch from Ctrl+K; optional layout per screen size | 2026-12-22 | planned | Settings → Layouts |
 
 ## Next up (proposed order, updated 2026-12-22)
 
@@ -157,8 +161,9 @@ Reasons, measurements and design: [plan](plans/2027-foundations.md).
 | 2 | Clean, modern architecture, so everything after it is easier | B-070, B-083, B-081, B-082 |
 | 3 | Vault, first version (approved), and safer backups | B-076, B-077, B-079, B-084 |
 | 4 | Notes stay organised for years | B-073, B-074, B-066, B-075 |
-| 5 | Canvas and editor feel as quick as the best apps | B-053, B-054, B-055, B-056, B-057, B-058, B-065, B-067 |
-| 6 | Ideas become work | B-059, B-061, B-060 |
+| 5 | My layout: edit mode, standard and own layouts | B-086, B-087, B-088 |
+| 6 | Canvas and editor feel as quick as the best apps | B-053, B-054, B-055, B-056, B-057, B-058, B-065, B-067 |
+| 7 | Ideas become work | B-059, B-061, B-060 |
 | Later | Nice to have, or only if missed | B-062, B-063, B-064, B-068, B-069, B-078 |
 
 Not planned: real-time collaboration (D-003), a plugin marketplace, a web clipper.
