@@ -76,7 +76,9 @@ export function keepUntilStored(job: KeepJob): Promise<boolean> {
   let busy = false;
   let finish: (ok: boolean) => void = () => undefined;
   const done = new Promise<boolean>((res) => (finish = res));
+  let over = false;
   const end = (ok: boolean) => {
+    over = true;
     clearTimeout(timer);
     running.delete(job.id);
     setFailing(job, false);
@@ -84,7 +86,7 @@ export function keepUntilStored(job: KeepJob): Promise<boolean> {
     finish(ok);
   };
   const attempt = () => {
-    if (busy) return;
+    if (busy || over) return;
     clearTimeout(timer);
     if (job.cancelled?.()) return end(false);
     busy = true;
@@ -93,6 +95,8 @@ export function keepUntilStored(job: KeepJob): Promise<boolean> {
       .then(() => end(true))
       .catch((e: unknown) => {
         busy = false;
+        if (over) return;
+        if (job.cancelled?.()) return end(false);
         failures++;
         if (isRefusal(e)) {
           // the server will say the same every time (a refused request, not a connection that is down): trying on its own again would never end

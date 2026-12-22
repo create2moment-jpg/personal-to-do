@@ -6,8 +6,8 @@ import { api } from "./api";
 import { requestUnlock } from "./lock";
 import { onLockSignal } from "./lockSignal";
 import { planRecovery } from "./noteRecover";
-import { allSavers, claimOutboxes, isSecretNote, peekOutboxes, setSecretNote } from "./noteSaver";
-import { copyKey } from "./recoveryCopy";
+import { allSavers, type Changes, claimOutboxes, isSecretNote, peekOutboxes, setSecretNote, wasLockedNote } from "./noteSaver";
+import { copyKey, retryKeeping } from "./recoveryCopy";
 import type { Note } from "./types";
 
 onLockSignal((s) => {
@@ -23,7 +23,7 @@ export async function noteIsLocked(id: string): Promise<boolean> {
   } catch (e) {
     if ((e as { status?: number }).status !== 404) throw e; // not knowing is not "unlocked"
     const trash = await api.deletedNotes({ ids: [id] });
-    return trash.items.some((n) => !!n.locked);
+    return trash.items.some((n) => !!n.locked) || wasLockedNote(id); // deleted for good: what this browser remembers
   }
 }
 
@@ -66,9 +66,81 @@ function storedNoteIds(): string[] {
   }
 }
 
+/** True while this stored entry is still there (a discarded one must not be turned into a note later). */
+export function stillKept(key: string): boolean {
+  try {
+    return localStorage.getItem(key) !== null;
+  } catch {
+    return true;
+  }
+}
+
+export type Kept = { key: string; pending: Changes };
+
+/** The entries under these keys as they are now: what gets shown, and so what may be discarded. */
+export function keptEntries(keys: string[]): Kept[] {
+  const out: Kept[] = [];
+  for (const key of keys) {
+    try {
+      const raw = localStorage.getItem(key);
+      const pending = raw ? (JSON.parse(raw) as { pending?: Changes }).pending : undefined;
+      if (pending) out.push({ key, pending });
+    } catch {
+      /* unreadable or blocked: not shown, so not discarded */
+    }
+  }
+  return out;
+}
+
+const SHOWN_LINES = 3;
+function describeKept({ title, tags, kind, body }: Changes): string {
+  const parts: string[] = [];
+  if (title !== undefined) parts.push(`title “${title}”`);
+  if (tags !== undefined) parts.push(tags.length ? `tags ${tags.join(", ")}` : "no tags");
+  if (kind !== undefined) parts.push(`type ${kind}`);
+  const lines = (body ?? "").split("\n").filter((l) => l.trim());
+  if (lines.length) {
+    const head = lines.slice(0, SHOWN_LINES).join(" / ");
+    const more = lines.length - SHOWN_LINES;
+    const rest = more > 0 ? ` … and ${more} more line${more === 1 ? "" : "s"}` : "";
+    parts.push(`“${head.length > 160 ? `${head.slice(0, 160)}…` : head}${rest}”`);
+  }
+  return parts.join(", ");
+}
+
+/** What kept entries hold (title, tags, first lines), to show before the person discards them. */
+export function firstLines(kept: Kept[]): string {
+  return [...new Set(kept.map((k) => describeKept(k.pending)).filter(Boolean))].join("; ");
+}
+
+/** Discard what was shown: an entry that changed in any way since then is left alone. A copy still being made from it stops. */
+export function discardSeen(kept: Kept[]) {
+  for (const k of kept) {
+    const now = keptEntries([k.key])[0];
+    if (!now || JSON.stringify(now.pending) !== JSON.stringify(k.pending)) continue;
+    try {
+      localStorage.removeItem(k.key);
+    } catch {
+      /* storage blocked: left alone */
+    }
+  }
+  retryKeeping(); // the jobs see that their entry is gone
+}
+
+/** Notes on screen (locked panel or editor): their editor restores their entry itself. */
+const shown = new Map<string, number>();
+export function showNote(id: string): () => void {
+  shown.set(id, (shown.get(id) ?? 0) + 1);
+  return () => {
+    const n = (shown.get(id) ?? 1) - 1;
+    if (n) shown.set(id, n);
+    else shown.delete(id);
+  };
+}
+
 let running = false;
 /** The lock was opened: old readable entries of locked notes that are not open are put back (or kept as locked copies). */
-export async function recoverLockedEntries(): Promise<void> {
+export async function recoverLockedEntries(changed: (id: string) => void): Promise<void> {
   if (running) return;
   running = true;
   try {
@@ -81,12 +153,15 @@ export async function recoverLockedEntries(): Promise<void> {
       } catch {
         continue; // deleted or unreachable: the start-up notice offers it
       }
-      if (!note.locked || note.sealed) continue;
+      if (!note.locked || note.sealed || shown.has(id)) continue; // shown: opened since the list was made
       setSecretNote(id, true);
       for (const r of claimOutboxes(id, { ownIsLeftover: true })) {
         try {
           const plan = planRecovery(r.entry, note, false);
-          if (plan.kind === "queue") note = await api.updateNote(id, { ...(plan.changes as Partial<Note>), base_rev: note.rev });
+          if (plan.kind === "queue") {
+            note = await api.updateNote(id, { ...(plan.changes as Partial<Note>), base_rev: note.rev });
+            changed(id);
+          }
           else if (plan.kind === "copy") await createNoteCopy(id, { title: note.title, copy_label: "unsaved copy", body: plan.body, client_key: copyKey(`recover:${r.key}`, plan.body) });
           r.done();
         } catch {

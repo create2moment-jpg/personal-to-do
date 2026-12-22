@@ -15,8 +15,8 @@ type RestoreTarget = { name: string; encrypted: boolean; file?: File };
 /** An encrypted backup starts with this marker, whatever the file is called. */
 async function isEncryptedFile(f: File): Promise<boolean> {
   try {
-    const head = new Uint8Array(await f.slice(0, 8).arrayBuffer());
-    return new TextDecoder().decode(head) === "PPOSENC1";
+    const head = new Uint8Array(await f.slice(0, 7).arrayBuffer());
+    return new TextDecoder().decode(head) === "PPOSENC"; // the character after it is the format's version
   } catch {
     return f.name.endsWith(".enc"); // unreadable here: fall back to the name, the server still checks
   }
@@ -397,7 +397,7 @@ export function BackupSettings() {
           </div>
         </details>
         <div className="s-help">
-          Backups are saved in <code>{st.folder}</code> — on this computer only, never in the source code folder. Copy them to another disk or a cloud drive yourself if you want an off-site copy.
+          Backups are saved in <code>{st.folder}</code> — on this computer only, never in the source code folder. For a copy on another disk, see “Copies in a second place” below.
         </div>
       </div>
       <ConfirmDialog
@@ -524,7 +524,7 @@ export function BackupSettings() {
         </label>
       </ConfirmDialog>
       <div className="ai-note">
-        <ShieldCheck /> Nothing leaves this computer unless you copy a backup yourself.
+        <ShieldCheck /> Nothing leaves this computer unless you copy a backup yourself or set up copies in a second place.
       </div>
     </section>
   );

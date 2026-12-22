@@ -63,6 +63,52 @@ export interface ArchiveQuery {
   after_id?: string;
 }
 
+export interface AreaCountOut {
+  id: string;
+  name: string;
+  parent_id: string | null;
+  position: number;
+  created_at: string;
+  updated_at: string;
+  count: number;
+}
+
+export interface AreaCreate {
+  name: string;
+  parent_id?: string | null;
+}
+
+export interface AreaDelete {
+  to?: PlaceIn | null;
+}
+
+export interface AreaDeleted {
+  moved: number;
+  before: PlacedNote[];
+  missing: string[];
+  areas: AreaOut[];
+}
+
+export interface AreaOut {
+  id: string;
+  name: string;
+  parent_id: string | null;
+  position: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AreaRestore {
+  areas: AreaOut[];
+  before: PlacedNote[];
+}
+
+export interface AreaUpdate {
+  name?: string | null;
+  parent_id?: string | null;
+  position?: number | null;
+}
+
 export interface AskIn {
   question: string;
 }
@@ -108,10 +154,21 @@ export interface BoardPatch {
   viewport?: Record<string, number> | null;
 }
 
+export interface BoardsChangesIn {
+  upserts?: (Record<string, unknown>)[];
+  deletes?: string[];
+  delete_bases?: Record<string, string>;
+}
+
 export interface BookIn {
   title?: string;
   emoji?: string | null;
   description?: string;
+}
+
+export interface BookMoveIn {
+  parent_id?: string | null;
+  position?: number | null;
 }
 
 export interface BookNodeOut {
@@ -237,12 +294,6 @@ export interface CategoryOut {
   rows: SkillsRowOut[];
 }
 
-export interface ChangesIn {
-  upserts?: (Record<string, unknown>)[];
-  deletes?: string[];
-  delete_bases?: Record<string, string>;
-}
-
 export interface CheckIn {
   done?: boolean;
   day?: string | null;
@@ -273,6 +324,28 @@ export interface ChunkOut {
 export interface CleanSafetyIn {
   confirm?: boolean;
   names?: string[];
+}
+
+export interface CopyChangeIn {
+  enabled: boolean;
+  folder: string;
+  keep?: number | null;
+  remind_days: number;
+  confirm_delete?: boolean;
+}
+
+export interface CopyCheckIn {
+  passphrase: string;
+}
+
+export interface CopySetUpIn {
+  folder: string;
+  passphrase: string;
+}
+
+export interface CreateIn {
+  passphrase?: string | null;
+  suggest?: boolean;
 }
 
 export interface CrumbOut {
@@ -419,6 +492,19 @@ export interface DueOut {
 
 export type EntityType = "task" | "note" | "project" | "day" | "page" | "chunk" | "board";
 
+export interface EntryIn {
+  id: string;
+  kind: EntryKind;
+  title: string;
+  username?: string;
+  secret?: string;
+  url?: string;
+  notes?: string;
+  fields?: FieldIn[];
+}
+
+export type EntryKind = "login" | "key" | "note";
+
 export interface Expect {
   expected_rev?: number | null;
   expected_stamp?: string | null;
@@ -499,9 +585,40 @@ export interface FactsOut {
   facts: FactOut[];
 }
 
+export interface FieldIn {
+  id: string;
+  name: string;
+  value?: string | null;
+  hidden?: boolean;
+}
+
+export interface FilterModel {
+  home?: NoteHome | null;
+  project_id?: string | null;
+  area_id?: string | null;
+  kind?: NoteKind | null;
+  tags?: string[];
+  person_id?: string | null;
+  text?: string | null;
+  starred?: boolean | null;
+  date_field?: string;
+  date_range?: string | null;
+  date_from?: string | null;
+  date_to?: string | null;
+}
+
 export interface FromTemplateIn {
   template_id: string;
   title?: string;
+}
+
+export interface GenerateIn {
+  kind?: "words" | "password";
+  words?: number;
+  separator?: string;
+  length?: number;
+  groups?: string[];
+  avoid_look_alikes?: boolean;
 }
 
 export interface GoalIn {
@@ -613,6 +730,7 @@ export interface HealthOut {
   restoring: boolean;
   restore_notice: string | null;
   backup_problem: string | null;
+  copy_reminder: string | null;
 }
 
 export interface HintOut {
@@ -633,6 +751,20 @@ export interface HitOut {
   snippet: string;
 }
 
+export interface HomeOut {
+  home: NoteHome;
+  name: string;
+  standard_name: string;
+  count: number;
+}
+
+export interface HomesOut {
+  homes: HomeOut[];
+  projects: ProjectHomeOut[];
+  areas: AreaCountOut[];
+  views: ViewOut[];
+}
+
 export interface IcsImportIn {
   filename?: string;
   content: string;
@@ -649,6 +781,10 @@ export interface IcsImportOut {
   window_end: string;
   removable: RemovableMeetingOut[];
   marked_cancelled: number;
+}
+
+export interface IdIn {
+  id: string;
 }
 
 export interface IdeaOut {
@@ -670,10 +806,6 @@ export interface IdeasOut {
   not_read: number;
   shortened: number;
   ideas: IdeaOut[];
-}
-
-export interface IdleIn {
-  idle_minutes: number;
 }
 
 export interface ImproveIn {
@@ -746,6 +878,15 @@ export interface LinkOut {
   created_at: string;
 }
 
+export interface LockIdleIn {
+  idle_minutes: number;
+}
+
+export interface LockUnlockIn {
+  password?: string | null;
+  recovery_key?: string | null;
+}
+
 export interface MadeTask {
   item_id: string;
   task_id: string;
@@ -804,9 +945,14 @@ export interface MeetingUpdate {
   clear_status?: boolean;
 }
 
-export interface MoveIn {
-  parent_id?: string | null;
-  position?: number | null;
+export interface MovedOut {
+  moved: number;
+  before: PlacedNote[];
+  missing: string[];
+}
+
+export interface NameIn {
+  name?: string;
 }
 
 export interface NamedOut {
@@ -846,12 +992,21 @@ export interface NoteCreate {
   title?: string;
   body?: string;
   kind?: NoteKind;
+  home?: NoteHome | null;
   project_id?: string | null;
+  area_id?: string | null;
   note_date?: string | null;
   tags?: string[];
   copy_label?: string | null;
   client_key?: string | null;
   locked?: boolean;
+}
+
+export type NoteHome = "inbox" | "project" | "area" | "library" | "archive";
+
+export interface NoteHomesMoveIn {
+  items: PlacedNote[];
+  undo?: boolean;
 }
 
 export type NoteKind = "general" | "journal" | "meeting" | "technical" | "project" | "idea" | "learning" | "career_evidence" | "template";
@@ -871,6 +1026,8 @@ export interface NoteOut {
   body: string;
   kind: NoteKind;
   project_id: string | null;
+  home: NoteHome;
+  area_id: string | null;
   note_date: string | null;
   tags: string[];
   version: number;
@@ -885,16 +1042,24 @@ export interface NoteOut {
   inline_tags: string[];
 }
 
+export type NoteSort = "updated" | "created" | "title";
+
 export interface NoteSummaryOut {
   id: string;
   title: string;
   kind: NoteKind;
+  home: NoteHome;
+  project_id: string | null;
+  area_id: string | null;
   note_date: string | null;
   tags: string[];
+  inline_tags: string[];
   version: number;
+  created_at: string;
   updated_at: string;
   locked: boolean;
   starred: boolean;
+  preview: string;
 }
 
 export interface NoteUpdate {
@@ -990,6 +1155,11 @@ export interface ParsedWhenOut {
   deadline: boolean;
 }
 
+export interface PassphraseIn {
+  current: string;
+  new: string;
+}
+
 export interface PasswordIn {
   new_password: string;
   current_password?: string | null;
@@ -1006,6 +1176,19 @@ export interface PersonPatch {
   role?: string | null;
   talking_points?: string | null;
   base_talking_points?: string | null;
+}
+
+export interface PlaceIn {
+  home: NoteHome;
+  project_id?: string | null;
+  area_id?: string | null;
+}
+
+export interface PlacedNote {
+  home: NoteHome;
+  project_id?: string | null;
+  area_id?: string | null;
+  id: string;
 }
 
 export interface PlanIn {
@@ -1036,6 +1219,19 @@ export interface ProjectCreate {
   area?: string | null;
   color?: string | null;
   emoji?: string | null;
+}
+
+export interface ProjectHomeOut {
+  id: string;
+  name: string;
+  description: string;
+  area: string | null;
+  status: ProjectStatus;
+  color: string | null;
+  created_at: string;
+  updated_at: string;
+  emoji: string | null;
+  count: number;
 }
 
 export interface ProjectOut {
@@ -1114,6 +1310,12 @@ export interface RestoreIn {
   confirm?: boolean;
 }
 
+export interface RevealIn {
+  id: string;
+  what: string;
+  revision?: number | null;
+}
+
 export interface ReviewOut {
   id: string;
   kind: "month" | "bimonth" | "quarter" | "year";
@@ -1140,6 +1342,11 @@ export interface ReviewPatch {
   ai_model?: string | null;
   ai_template?: string | null;
   base?: Record<string, string> | null;
+}
+
+export interface RevisionIn {
+  id: string;
+  base_revision: number;
 }
 
 export interface RewriteIn {
@@ -1212,6 +1419,28 @@ export interface SearchHitOut {
   title: string;
   snippet: string;
   score: number;
+  home: string | null;
+}
+
+export interface SecretsVaultChangesIn {
+  id: string;
+  base_revision: number;
+  title?: string | null;
+  username?: string | null;
+  secret?: string | null;
+  url?: string | null;
+  notes?: string | null;
+  fields?: FieldIn[] | null;
+}
+
+export interface SecretsVaultIdleIn {
+  minutes: number;
+}
+
+export interface SecretsVaultUnlockIn {
+  passphrase: string;
+  version?: string | null;
+  open_anyway?: boolean;
 }
 
 export interface SeriesOut {
@@ -1652,11 +1881,6 @@ export interface UndoOut {
   kept: KeptOut[];
 }
 
-export interface UnlockIn {
-  password?: string | null;
-  recovery_key?: string | null;
-}
-
 export interface UseIn {
   values?: Record<string, string>;
   body?: string | null;
@@ -1681,6 +1905,24 @@ export interface VersionOut {
 }
 
 export type VersionSource = "original" | "edited" | "ai" | "used" | "restored";
+
+export interface ViewIn {
+  name: string;
+  filter: FilterModel;
+}
+
+export interface ViewOut {
+  id: string;
+  name: string;
+  filter: Record<string, unknown>;
+  position: number;
+}
+
+export interface ViewUpdate {
+  name?: string | null;
+  filter?: FilterModel | null;
+  position?: number | null;
+}
 
 export interface WeekDayOut {
   day: string;
@@ -1777,6 +2019,8 @@ export interface WorkspaceSettingsOut {
   default_task_minutes: number;
   default_estimate_minutes: number;
   estimate_step_minutes: number;
+  layouts: Record<string, unknown>;
+  layouts_rev: string;
   work_minutes: number;
   timezone_confirmed: boolean;
 }
@@ -1791,4 +2035,6 @@ export interface WorkspaceSettingsUpdate {
   default_task_minutes?: number | null;
   default_estimate_minutes?: number | null;
   estimate_step_minutes?: number | null;
+  layouts?: Record<string, unknown> | null;
+  expected_layouts_rev?: string | null;
 }

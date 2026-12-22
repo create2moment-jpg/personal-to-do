@@ -53,6 +53,8 @@ export const NOTE_KINDS: NoteKind[] = [
 /**
  * - `locked`: Encrypted with the lock password.
  * - `starred`: Kept at the top of the notes list.
+ * - `home`: Where the note lives; `project_id` / `area_id` say which one. Changed by moving (`lib/noteHomes.ts`).
+ * - `preview`: Lists only: the first words as plain text (empty for a locked note).
  */
 export type NoteSummary = Api.NoteSummaryOut;
 
@@ -97,6 +99,7 @@ export type CapturePreview = Api.CapturePreviewOut;
  * - `restore_epoch`: Bumped by every in-app restore; a tab that sees it change must reload.
  * - `restore_notice`: Set when an interrupted restore was finished or undone at start-up.
  * - `backup_problem`: The last automatic backup failed.
+ * - `copy_reminder`: The encrypted copy in a second place is overdue.
  */
 export type Health = Narrow<Api.HealthOut, { ai: { enabled: boolean; note: string } }>;
 
@@ -107,7 +110,8 @@ export type Health = Narrow<Api.HealthOut, { ai: { enabled: boolean; note: strin
  * - `estimate_step_minutes`: The step of the card's − / + buttons.
  * - `timezone_confirmed`: false until someone chose a time zone or the browser's was adopted on first run.
  */
-export type WorkspaceSettings = Omit<Api.WorkspaceSettingsOut, "timezone_confirmed"> & Partial<Pick<Api.WorkspaceSettingsOut, "timezone_confirmed">>;
+export type WorkspaceSettings = Omit<Api.WorkspaceSettingsOut, "timezone_confirmed" | "layouts" | "layouts_rev"> &
+  Partial<Pick<Api.WorkspaceSettingsOut, "timezone_confirmed" | "layouts" | "layouts_rev">>;
 
 export type SprintStatus = Api.SprintStatus;
 
@@ -220,6 +224,28 @@ export interface BackupStatus {
   previous_copies?: { name: string; path: string; size: number }[];
   /** A restore a crash interrupted was finished or undone at start-up; says which. */
   restore_notice?: { outcome: string; message: string; kept: string | null } | null;
+}
+
+/** Automatic encrypted copies in a second place (off until set up). */
+export interface CopyStatus {
+  configured: boolean;
+  enabled: boolean;
+  /** Its settings cannot be read: it has to be set up again. */
+  damaged: boolean;
+  folder: string;
+  /** How many copies to keep; null keeps every one. */
+  keep: number | null;
+  remind_days: number;
+  running: boolean;
+  /** The last copy that was read back and compared. */
+  last: { at: string; name: string; size: number } | null;
+  copies: number;
+  used: number;
+  free: number | null;
+  same_disk: boolean;
+  problem: string | null;
+  warning: string | null;
+  reminder: string | null;
 }
 
 export interface RestoreResult {

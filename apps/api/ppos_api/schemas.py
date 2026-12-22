@@ -9,6 +9,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from ppos.domain.capture import CaptureKind
 from ppos.domain.meetings import Attendance, MeetingKind
+from ppos.domain.note_homes import NoteHome
 from ppos.domain.notes import EntityType, NoteKind
 from ppos.domain.planning import SprintStatus
 from ppos.domain.projects import ProjectStatus
@@ -170,6 +171,8 @@ class NoteOut(Out):
     body: str
     kind: NoteKind
     project_id: str | None
+    home: NoteHome  # moved with POST /api/notes/move
+    area_id: str | None
     note_date: date | None
     tags: list[str]
     version: int
@@ -188,19 +191,27 @@ class NoteSummaryOut(Out):
     id: str
     title: str
     kind: NoteKind
+    home: NoteHome
+    project_id: str | None
+    area_id: str | None
     note_date: date | None
     tags: list[str]
+    inline_tags: list[str] = []
     version: int
+    created_at: datetime
     updated_at: datetime
     locked: bool = False
     starred: bool = False
+    preview: str = ""  # the first words as plain text; empty for a locked note
 
 
 class NoteCreate(BaseModel):
     title: str = ""
     body: str = ""
     kind: NoteKind = NoteKind.GENERAL
+    home: NoteHome | None = None  # left out: the project if one is given, else the Inbox
     project_id: str | None = None
+    area_id: str | None = None
     note_date: date | None = None
     tags: list[str] = []
     # "my copy": the title is a base; the server numbers it ("Title (my copy 2)")
@@ -374,6 +385,7 @@ class SearchHitOut(Out):
     title: str
     snippet: str
     score: float
+    home: str | None = None  # where a note lives, in words
 
 
 class HealthOut(BaseModel):
@@ -387,6 +399,7 @@ class HealthOut(BaseModel):
     restoring: bool = False
     restore_notice: str | None = None  # an interrupted restore was finished/undone at start
     backup_problem: str | None = None  # the last automatic backup failed (full disk, permissions)
+    copy_reminder: str | None = None  # the encrypted copy in a second place is overdue
 
 
 # --------------------------------------------------------------------------- Phase 2/3
@@ -402,6 +415,8 @@ class WorkspaceSettingsOut(BaseModel):
     default_task_minutes: int
     default_estimate_minutes: int = 30
     estimate_step_minutes: int = 15
+    layouts: dict[str, Any] = Field(default_factory=dict)
+    layouts_rev: str = ""  # fingerprint of `layouts`; a save sends it back
     work_minutes: int
     timezone_confirmed: bool = True
 
@@ -420,6 +435,9 @@ class WorkspaceSettingsUpdate(BaseModel):
     default_task_minutes: int | None = Field(default=None, ge=0, le=480)
     default_estimate_minutes: int | None = Field(default=None, ge=0, le=480)
     estimate_step_minutes: int | None = Field(default=None, ge=5, le=30)
+    layouts: dict[str, Any] | None = None
+    # the `layouts_rev` this change is based on: 409 when the stored one is another by now
+    expected_layouts_rev: str | None = None
 
 
 class SprintOut(Out):

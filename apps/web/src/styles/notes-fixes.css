@@ -91,8 +91,6 @@ textarea.doc-title { resize: none; overflow: hidden; display: block; font-family
 .sheet-actions .sheet-actions-end .sheet-meta { margin-left: 0; }
 
 /* The notes list loads on as it is scrolled; the count says how many there really are. */
-.notes-more { display: flex; justify-content: center; padding: 0.5714rem 0; }
-.notes-count { padding: 0.5714rem 0.8571rem; font-size: 0.8571rem; text-align: center; }
 /* A note whose Markdown the editor cannot hold exactly: its source, kept as written, editable as text. */
 .raw-md { margin: 0.5714rem 0; border: 1px dashed var(--border); border-radius: var(--radius-sm); background: var(--surface); }
 .raw-md.ProseMirror-selectednode { outline: 2px solid var(--accent, currentColor); outline-offset: 2px; border-style: solid; }

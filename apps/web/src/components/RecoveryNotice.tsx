@@ -2,8 +2,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { api, ApiError } from "../lib/api";
-import { createNoteCopy } from "../lib/lockedCopy";
-import { OUTBOX_DONE_EVENT } from "../lib/noteSaver";
+import { createNoteCopy, discardSeen, firstLines, keptEntries } from "../lib/lockedCopy";
+import { OUTBOX_DONE_EVENT, setSecretNote } from "../lib/noteSaver";
 import { discardWaiting, dismissWaiting, waitingOutboxes, type WaitingText } from "../lib/outboxScan";
 import { copyKey, requestRecovery } from "../lib/recoveryCopy";
 import { useUi } from "../lib/ui-store";
@@ -35,6 +35,7 @@ async function resolve(w: WaitingText, trashed: Map<string, string> | null, tras
       return { ...w, label, bookId: page?.book_id, where: "gone" };
     }
     const found = await api.note(w.id);
+    if (found.locked) setSecretNote(w.id, true); // remembered, should the note be deleted for good
     return { ...w, label: found.title?.trim() || fallback, where: "here" };
   } catch (e) {
     if (e instanceof ApiError && e.status === 404) return { ...w, label: fallback, bookId: page?.book_id, where: (w.kind === "note" ? trashed?.has(w.id) : !!page) ? "trashed" : "gone" };
@@ -61,7 +62,7 @@ export function RecoveryNotice() {
       let trashedPages: Map<string, { title: string; book_id: string }> | null = null;
       try {
         const ids = waiting.filter((w) => w.kind === "note").map((w) => w.id);
-        trashed = new Map((ids.length ? (await api.deletedNotes({ ids })).items : []).map((n) => [n.id, n.title] as const));
+        trashed = new Map((ids.length ? (await api.deletedNotes({ ids })).items : []).map((n) => (n.locked && setSecretNote(n.id, true), [n.id, n.title] as const)));
       } catch {
         /* offline: the notes are treated as present */
       }
@@ -157,7 +158,13 @@ export function RecoveryNotice() {
     dismissWaiting(w);
     drop(w);
     // hiding the notice does not remove the text: say so, and offer to
-    toast("Hidden, but the text stays readable in this browser", { duration: 15_000, action: { label: "Discard", onClick: () => discardWaiting({ keys: w.keys }) } });
+    const kept = keptEntries(w.keys);
+    const holds = firstLines(kept);
+    toast("Hidden, but the text stays readable in this browser", {
+      description: holds ? `It holds ${holds}` : undefined,
+      duration: 15_000,
+      action: { label: "Discard", onClick: () => discardSeen(kept) },
+    });
   };
   return (
     <section className="recovery-notice" role="region" aria-label="Unsaved text from an earlier session">

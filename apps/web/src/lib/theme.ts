@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { DecorLevel } from "./seasonFx";
 import { safeAccent } from "./contrast";
+import { getEffectiveLayout, subscribeLayout, updateActive } from "./layoutStore";
 import { ALL_NAV } from "./nav";
 import { dayOf, deviceZone, type HemisphereChoice, type Hemisphere, resolveHemisphere, resolveSeason, SEASON_LABELS, type SeasonChoice, type SeasonalTheme, isSeasonalTheme } from "./season";
 
@@ -137,13 +138,23 @@ export const DEFAULTS: Appearance = {
 };
 
 // UI preferences only (per browser). Never personal content.
-export function loadAppearance(): Appearance {
+function loadStored(): Appearance {
   try {
     const raw = localStorage.getItem(KEY);
     return raw ? sanitizeAppearance(JSON.parse(raw)) : DEFAULTS;
   } catch {
     return DEFAULTS;
   }
+}
+
+/** The sidebar mode and the right dock's mode belong to the active layout; the old stored values stay as they were. */
+function withLayout(a: Appearance): Appearance {
+  const l = getEffectiveLayout();
+  return a.sidebar === l.sidebar.mode && a.dock === l.rightPanel.mode ? a : { ...a, sidebar: l.sidebar.mode, dock: l.rightPanel.mode };
+}
+
+export function loadAppearance(): Appearance {
+  return withLayout(loadStored());
 }
 
 const oneOf = <T extends string>(v: unknown, allowed: readonly T[], fallback: T): T => (allowed.includes(v as T) ? (v as T) : fallback);
@@ -234,25 +245,31 @@ export function applyAppearance(a: Appearance) {
 const listeners = new Set<(a: Appearance) => void>();
 
 export function setAppearance(a: Appearance) {
+  const stored = loadStored();
+  const cur = withLayout(stored);
+  if (a.sidebar !== cur.sidebar || a.dock !== cur.dock) updateActive((l) => ({ ...l, sidebar: { ...l.sidebar, mode: a.sidebar }, rightPanel: { ...l.rightPanel, mode: a.dock } }));
   try {
-    localStorage.setItem(KEY, JSON.stringify(a));
+    localStorage.setItem(KEY, JSON.stringify({ ...a, sidebar: stored.sidebar, dock: stored.dock }));
   } catch {
     /* storage unavailable: still apply for this session */
   }
-  applyAppearance(a);
-  listeners.forEach((l) => l(a));
+  const shown = withLayout(a);
+  applyAppearance(shown);
+  listeners.forEach((l) => l(shown));
 }
 
 export function useAppearance(): [Appearance, (patch: Partial<Appearance>) => void] {
   const [value, setValue] = useState(loadAppearance);
   useEffect(() => {
     listeners.add(setValue);
+    const offLayout = subscribeLayout(() => setValue(loadAppearance())); // another layout became active
     const mq = window.matchMedia("(prefers-color-scheme: dark)");
     const onChange = () => applyAppearance(loadAppearance());
     mq.addEventListener("change", onChange);
     window.addEventListener("focus", onChange); // "Seasonal (auto)": pick up a new day when the tab comes back
     return () => {
       listeners.delete(setValue);
+      offLayout();
       mq.removeEventListener("change", onChange);
       window.removeEventListener("focus", onChange);
     };

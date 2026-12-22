@@ -54,7 +54,7 @@ test("task dropped on a project card moves into that project", async ({ page, re
 
 test("note dropped on Prompt Book becomes a page", async ({ page }) => {
   await open(page, "notes");
-  await page.locator(".note-item", { hasText: "Hybrid retrieval" }).dragTo(nav(page, "Prompt Book"));
+  await page.locator(".note-item", { has: page.locator(".n-title", { hasText: "Hybrid retrieval" }) }).dragTo(nav(page, "Prompt Book"));
   await expect(page.locator("[data-sonner-toast]", { hasText: "Added to your Prompt Book" })).toBeVisible();
   await expect(page.locator("input.page-title")).toHaveValue("Hybrid retrieval — design notes");
 });

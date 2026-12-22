@@ -1,8 +1,8 @@
-import { Bell, DatabaseBackup, Info, Keyboard, LayoutGrid, ListChecks, type LucideIcon, NotebookPen, Palette, PanelLeft, CalendarRange, Clock3, Settings as Gear, ShieldCheck, SquareKanban, Sparkles, Sun } from "lucide-react";
+import { Bell, LayoutDashboard, DatabaseBackup, Info, Keyboard, LayoutGrid, ListChecks, type LucideIcon, NotebookPen, Palette, PanelLeft, CalendarRange, Clock3, Settings as Gear, ShieldCheck, SquareKanban, Sparkles, Sun } from "lucide-react";
 import { SHORTCUTS, shortcutRowId } from "./shortcuts";
 
 /** Settings, as data: the categories (left list) and every row, with its words. Search and the jump-to-row links read this. */
-export type CategoryId = "general" | "appearance" | "sidebar" | "today" | "week" | "tasks" | "notes" | "boards" | "work" | "notifications" | "gadgets" | "ai" | "privacy" | "backup" | "keyboard" | "about";
+export type CategoryId = "general" | "appearance" | "sidebar" | "layouts" | "today" | "week" | "tasks" | "notes" | "boards" | "work" | "notifications" | "gadgets" | "ai" | "privacy" | "backup" | "keyboard" | "about";
 
 /** The left list is grouped under small headings, like System Settings. */
 export const GROUPS = ["Personal", "Views", "Work", "System"] as const;
@@ -26,7 +26,8 @@ export interface Category {
 export const CATEGORIES: Category[] = [
   { id: "general", label: "General", group: "Personal", blurb: "Start-up and moving your preferences between devices.", icon: Gear, tile: "#6b7280", local: true },
   { id: "appearance", label: "Appearance", group: "Personal", blurb: "Colour, text, shape and motion. Changes apply as you make them and are kept in this browser only.", icon: Palette, tile: "#2f6fe0", local: true },
-  { id: "sidebar", label: "Sidebar & Layout", group: "Personal", blurb: "Where the navigation lives, what it lists, and the gadget dock.", icon: PanelLeft, tile: "#0f87a8", local: true },
+  { id: "sidebar", label: "Sidebar & Panels", group: "Personal", blurb: "Where the navigation lives, what it lists, and the gadget dock.", icon: PanelLeft, tile: "#0f87a8", local: true },
+  { id: "layouts", label: "Layouts", group: "Personal", blurb: "Which tabs and widgets show, where they sit and how big they are. Pick a standard layout or make your own.", icon: LayoutDashboard, tile: "#0b7a5e", local: false },
   { id: "today", label: "Today", group: "Views", blurb: "What the Today view shows.", icon: Sun, tile: "#e08a00", local: true },
   { id: "week", label: "Week view", group: "Views", blurb: "Lanes or Cards, the weekend, the tray of unscheduled work. The same options are in the view itself.", icon: CalendarRange, tile: "#d63a3a", local: true },
   { id: "tasks", label: "Tasks", group: "Views", blurb: "Defaults for new tasks and the quick-add language.", icon: ListChecks, tile: "#1f9d6b", local: false },
@@ -80,6 +81,9 @@ export const ROWS: RowMeta[] = [
   r("sidebar", "nav-counts", "Count badges", "The numbers next to Today and Backlog.", "badge number counter"),
   r("sidebar", "nav-items", "Navigation items", "Show, hide and reorder what the sidebar lists. Hidden items stay reachable from the command menu and the G shortcuts.", "reorder order hide show menu items views move drag"),
 
+  r("layouts", "layouts-list", "Layouts", "Balanced, Focus and Wide come with the app and stay as they are: changing one makes your own copy. Edit, duplicate, rename, share or delete your own.", "layout editor edit widgets grid arrange tabs sidebar panel balanced focus wide standard custom duplicate rename delete export import"),
+  r("layouts", "layouts-sizes", "Layout for each screen size", "Use a different layout on a large monitor than on a laptop or a smaller screen. This device only.", "monitor screen size 4k 24 32 inch resolution different per display"),
+  r("layouts", "layouts-new", "New layout", "Start from any layout and give it a name.", "create add copy from"),
   r("today", "today-getting-started", "Getting started card", "Show the first-steps card on Today while the workspace has no tasks. Dismissing it on Today hides it for good; turn this on to bring it back.", "welcome first steps onboarding dismiss empty"),
 
   r("week", "week-layout", "Layout", "Lanes: status rows by day, filling the screen. Cards: one column of cards per day.", "lanes cards grid status rows columns"),
@@ -115,6 +119,7 @@ export const ROWS: RowMeta[] = [
   r("privacy", "lock", "Lock", "Protect notes and boards behind a password, and lock again after a while.", "password encrypt secure auto-lock"),
   r("privacy", "privacy-workspace", "Workspace", "Everything runs on this machine. No telemetry, no cloud calls, no account.", "private demo telemetry local offline"),
   r("backup", "backup", "Backup and restore", "Verified, checksummed archives. A restore moves your current data aside and saves a safety backup first.", "archive export restore safety encrypted keep"),
+  r("backup", "backup-copy", "Copies in a second place", "One encrypted copy a day on a USB disk, a network share or in a synced folder, with a reminder when it is overdue.", "automatic encrypted off-site second usb disk external cloud nas sync passphrase reminder overdue"),
   r("backup", "import-data", "Move data in from other tools", "Todoist, Trello, Notion, Jira, Excel, Markdown and more, with the `ppos import` command.", "import migrate todoist trello notion jira csv markdown onenote evernote"),
   r("backup", "backup-cli", "Back up, restore, export (command line)", "The same archives the buttons make: ppos backup, ppos restore, ppos export.", "terminal cli command"),
   r("keyboard", "shortcuts", "Keyboard shortcuts", "Every action is reachable from the keyboard.", "dialog list help all shortcuts"),
@@ -130,7 +135,8 @@ export const categoryOf = (id: CategoryId): Category => CATEGORIES.find((c) => c
 
 /** Old and friendly section names in addresses (#/settings/<section>): kept working. */
 const ALIASES: Record<string, { cat: SectionId; row?: string }> = {
-  layout: { cat: "sidebar" },
+  layout: { cat: "layouts" },
+  layouts: { cat: "layouts" },
   navigation: { cat: "sidebar" },
   reminders: { cat: "notifications", row: "reminders" },
   lock: { cat: "privacy", row: "lock" },

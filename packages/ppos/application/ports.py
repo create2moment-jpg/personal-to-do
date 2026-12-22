@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from contextlib import AbstractContextManager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Any, Literal, Protocol
 
@@ -19,7 +19,15 @@ from ppos.domain.goals import Goal
 from ppos.domain.habits import Habit
 from ppos.domain.locks import LockKeys
 from ppos.domain.meetings import Meeting, MeetingSeries, Person, Topic
-from ppos.domain.notes import EntityType, Link, Note, NoteKind, NoteVersion
+from ppos.domain.note_homes import (
+    HomeCounts,
+    NoteArea,
+    NoteHome,
+    NoteSort,
+    NoteView,
+    Placement,
+)
+from ppos.domain.notes import EntityType, Link, Note, NoteKind, NoteSummary, NoteVersion
 from ppos.domain.planning import ScopeEvent, Sprint, WeeklyPlan
 from ppos.domain.projects import Project
 from ppos.domain.reviews import Review
@@ -69,6 +77,16 @@ class NoteQuery:
     title_contains: str | None = (
         None  # case-insensitive, on the title only (locked text is never read)
     )
+    home: NoteHome | None = None
+    area_id: str | None = None  # with its sub-folders
+    hide_archived: bool = False
+    tags: tuple[str, ...] = ()  # all of them (a tag also matches its children)
+    person_name: str | None = None  # links to the person, or names them
+    text: str | None = None  # in the title or the text (a locked note: only its title)
+    time_field: str = "updated"  # updated | created | opened
+    time_from: datetime | None = None
+    time_before: datetime | None = None
+    sort: NoteSort = NoteSort.UPDATED  # starred notes always come first
     limit: int = 100
     offset: int = 0
 
@@ -101,6 +119,7 @@ class SearchHit:
     title: str
     snippet: str
     score: float
+    home: str | None = None  # where a note lives, in words ("Areas › Career")
 
 
 class TaskRepository(Protocol):
@@ -150,6 +169,7 @@ class NoteRepository(Protocol):
     def delete(self, note_id: str) -> None: ...
     def find(self, query: NoteQuery) -> list[Note]: ...
     def count(self, query: NoteQuery) -> int: ...  # every match, ignoring limit/offset
+    def page(self, query: NoteQuery) -> list[NoteSummary]: ...  # without the texts
     def add_version(self, version: NoteVersion) -> None: ...
     def versions(self, note_id: str) -> list[NoteVersion]: ...
     def get_version(self, note_id: str, version: int) -> NoteVersion | None: ...
@@ -184,6 +204,26 @@ class NoteRepository(Protocol):
     def purge_ids(self, ids: list[str]) -> int: ...
     def untrash(self, note_id: str) -> bool: ...
     def purge_trash(self, note_id: str) -> int: ...
+
+
+class NoteHomeRepository(Protocol):
+    """Homes of notes, areas, home names and saved views (B-073, B-074)."""
+
+    def areas(self) -> list[NoteArea]: ...
+    def save_area(self, area: NoteArea) -> None: ...  # insert or update
+    def delete_area(self, area_id: str) -> None: ...  # with its sub-folders
+    def names(self) -> dict[str, str]: ...
+    def set_name(self, home: str, name: str | None) -> None: ...
+    def counts(self) -> HomeCounts: ...
+    def placements(self, note_ids: list[str]) -> dict[str, Placement]: ...
+    def place(self, note_id: str, where: Placement) -> None: ...  # no new version or revision
+    def notes_in(
+        self, *, project_id: str | None = None, area_ids: list[str] | None = None
+    ) -> dict[str, Placement]: ...
+    def mark_opened(self, note_id: str, at: datetime) -> bool: ...
+    def views(self) -> list[NoteView]: ...
+    def save_view(self, view: NoteView) -> None: ...  # insert or update
+    def delete_view(self, view_id: str) -> bool: ...
 
 
 class DailyPlanRepository(Protocol):
@@ -466,16 +506,56 @@ class ChecklistRepository(Protocol):
 class LockKeyRepository(Protocol):
     def get(self) -> LockKeys | None: ...
     def put(self, keys: LockKeys) -> None: ...
+    def set_idle_minutes(self, minutes: int) -> None: ...
 
 
 class LockCrypto(Protocol):
     def random(self, n: int) -> bytes: ...
-    def derive(self, secret: str, salt: bytes, kdf: dict[str, int]) -> bytes: ...
+    def default_kdf(self) -> dict[str, Any]: ...
+    def is_weaker(self, params: dict[str, Any], than: dict[str, Any]) -> bool: ...
+    def derive(self, secret: str, salt: bytes, params: dict[str, Any]) -> bytes: ...
     def wrap(self, kek: bytes, key: bytes) -> bytes: ...
     def unwrap(self, kek: bytes, blob: bytes) -> bytes | None: ...
     def seal(self, key: bytes, label: str, text: str) -> str: ...
     def open(self, key: bytes, label: str, token: str) -> str: ...
     def recovery_key(self) -> str: ...
+
+
+@dataclass(frozen=True)
+class VaultFile:
+    """The encrypted vault file as it is on disk."""
+
+    blob: bytes = field(repr=False)
+    digest: str
+
+
+@dataclass(frozen=True)
+class VaultVersion:
+    name: str
+    saved_at: datetime
+    number: int
+    size: int
+    readable: bool
+    intact: bool
+    saved_here: bool
+    current: bool  # the same as the vault file now
+
+
+class VaultCipher(Protocol):
+    def work_factor(self, blob: bytes) -> int | None: ...
+    def encrypt(self, data: bytes, passphrase: bytes, *, strong: bool = False) -> bytes: ...
+    def decrypt(self, blob: bytes, passphrase: bytes, *, anyway: bool = False) -> bytes: ...
+
+
+class VaultFileStore(Protocol):
+    def read(self) -> VaultFile | None: ...
+    def exclusive(self) -> AbstractContextManager[None]: ...
+    def write(self, blob: bytes, expected: str | None) -> str: ...
+    def versions(self) -> list[VaultVersion]: ...
+    def has_versions(self) -> bool: ...
+    def knows(self, digest: str) -> bool: ...
+    def read_version(self, name: str) -> VaultFile: ...
+    def restore(self, name: str) -> None: ...
 
 
 class BoardRepository(Protocol):
@@ -522,6 +602,8 @@ class UnitOfWork(Protocol):
     def projects(self) -> ProjectRepository: ...
     @property
     def notes(self) -> NoteRepository: ...
+    @property
+    def note_homes(self) -> NoteHomeRepository: ...
     @property
     def days(self) -> DailyPlanRepository: ...
     @property
