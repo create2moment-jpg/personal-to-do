@@ -6,7 +6,8 @@ import json
 import sqlite3
 from datetime import datetime
 
-from ppos.domain.boards import Board, BoardItem
+from ppos.domain.boards import TEXT_KINDS, Board, BoardItem, BoardText
+from ppos.domain.locks import SEALED_PREFIX
 
 _ITEM_COLS = (
     "id, board_id, kind, x, y, w, h, z, text, color, style, ref_type, ref_id, from_id, to_id,"
@@ -186,6 +187,32 @@ class SqliteBoardRepository:
             (board_id,),
         )
         return [self._item(r) for r in rows]
+
+    def texts(self, board_ids: list[str] | None = None) -> list[BoardText]:
+        """The words on live boards that are not locked (all of them, or the given ones). Never a
+        locked or deleted board, and never encrypted text."""
+        some, args = "", list(TEXT_KINDS)
+        if board_ids is not None:
+            some = f" AND b.id IN ({','.join('?' * len(board_ids))})"
+            args += board_ids
+        rows = self._c.execute(
+            "SELECT b.id, b.title, i.id, i.kind, i.text, i.x, i.y, i.w, i.h"
+            " FROM boards b JOIN board_items i ON i.board_id = b.id"
+            f" WHERE b.locked = 0 AND b.deleted_at IS NULL AND i.text <> ''"
+            f" AND i.kind IN ({','.join('?' * len(TEXT_KINDS))}){some}",
+            args,
+        )
+        return [BoardText(*r) for r in rows if not r[4].startswith(SEALED_PREFIX)]
+
+    def states(self, board_ids: list[str]) -> dict[str, tuple[int, str, str]]:
+        """What to compare to know that ``texts`` would still say the same: only for boards that
+        are live and not locked. One row per board, whatever its size."""
+        rows = self._c.execute(
+            "SELECT id, version, updated_at, title FROM boards WHERE locked = 0"
+            f" AND deleted_at IS NULL AND id IN ({','.join('?' * len(board_ids))})",
+            board_ids,
+        )
+        return {r[0]: (r[1], r[2], r[3]) for r in rows}
 
     def item_ids(self, board_id: str) -> set[str]:
         rows = self._c.execute("SELECT id FROM board_items WHERE board_id = ?", (board_id,))

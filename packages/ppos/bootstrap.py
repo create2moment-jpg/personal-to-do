@@ -12,8 +12,10 @@ from ppos.ai.prompts import load_template
 from ppos.ai.provider import build_provider
 from ppos.ai.runtime import AIRuntime, env_config
 from ppos.application.assistant import AssistantService
+from ppos.application.board_outcomes import BoardOutcomeService
 from ppos.application.boards import BoardService
 from ppos.application.book import BookService
+from ppos.application.brainstorm import BrainstormService
 from ppos.application.capture import CaptureService
 from ppos.application.career import CareerService
 from ppos.application.checklists import ChecklistService
@@ -89,6 +91,8 @@ class Container:
     assistant: AssistantService
     workflows: WorkflowService
     boards: BoardService
+    board_outcomes: BoardOutcomeService
+    brainstorm: BrainstormService
     vault: VaultService
     people: PeopleService
     checklists: ChecklistService
@@ -105,6 +109,15 @@ class Container:
                 if kind not in have:
                     hits += uow.search.search(query, 3, entity_types=(kind,))
             return hits
+
+    def data_replaced(self) -> None:
+        """A restore swapped the data folder: forget what was kept in memory about the old data."""
+        for service in (self.goals, self.career, self.meetings, self.skills):
+            service.undo_bin.forget()  # an Undo from before would write old rows into the new data
+        self.board_outcomes.data_replaced()
+        self.settings_service.reload()
+        self.locks.reload()
+        self.notes.data_replaced()
 
 
 def init_database(settings: Settings) -> list[int]:
@@ -248,6 +261,7 @@ def build_container(
         workdays=lambda: workspace.get().workdays,
     )  # fmt: skip
     assistant = AssistantService(uow, clock, ai, run_template, job_runner, days, workspace.tz)
+    boards.on_change = assistant.board_changed
     weeks = WeekService(uow, clock, workspace, meetings, sprints)
     career = CareerService(uow, clock, tasks, meaning)
     reviews = ReviewService(
@@ -291,6 +305,8 @@ def build_container(
         assistant=assistant,
         reviews=reviews,
         boards=boards,
+        board_outcomes=BoardOutcomeService(uow, clock, boards, tasks, notes),
+        brainstorm=BrainstormService(uow, clock, boards, run_template, lambda: ai.name != "none"),
         locks=locks,
         scratch=scratch,
         vault=VaultService(notes),

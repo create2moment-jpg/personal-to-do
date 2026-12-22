@@ -30,6 +30,96 @@ migrations (`ppos migrate up`); a backup is taken first.
 - "Restore as a new board" stays available when the lock closes more than once.
 - Messages on locked boards no longer say that edits are "kept in this browser".
 
+### Fixed: a dialog opened again right after closing
+
+- Opened again in the moment its fade-out ended, the command menu, or any dialog or side panel, stayed invisible although
+  the app thought it was open. Each opening is now a new panel, and the command menu starts empty. The same goes for the
+  Scratchpad panel, which also keeps the focus when opened again.
+
+### Fixed: one automatic backup at a time
+
+- When several requests came in while the daily backup was due, each could make one, and each pushed out an older backup.
+
+### Changed: fast with years of data (B-081)
+
+- With 20,000 tasks and 5,000 notes the links panel of a note opens in about 15 ms instead of 450 ms (120 ms instead of
+  520 ms for a note titled with one everyday word), the roadmap in 40 ms instead of 105 ms, its totals in 30 ms instead of
+  105 ms, breadcrumbs in 30 ms instead of 80 ms, the People page in 70 ms instead of 700 ms, a person in 50 ms instead of
+  500 ms and the month calendar in 40 ms instead of 110 ms. The results are the same: `tests/integration/test_same_results.py`
+  compares them with the slow versions on random data.
+- Mentions of a note's title are looked up in the full-text index. Emoji newer than 2012 and a few letters are read
+  differently there, so notes that contain one are always checked as well: migration `0041_note_unusual_characters` adds a
+  small index of those notes.
+- Fixed with more than 5,000 tasks: the month calendar showed no finished tasks and too few due ones, "Give the default
+  estimate" and its count left tasks out, and a person's follow-ups were incomplete.
+- A speed test in CI (B-082, `tests/integration/test_speed.py`, about 8 seconds) builds that much data and checks how much
+  work 32 reads do: SQL statements, rows and SQLite steps, not time, so a busy machine cannot fail it.
+  `scripts/bench_api.py` prints times on the same data.
+
+### Changed: one place decides the current workspace (B-089, ADR-0007)
+
+- Nothing to see: the app still opens one workspace. Inside, everything it keeps in memory for a data folder now lives in
+  one `Workspace` object, and `deps.current_workspace` is the only place that says which one a request is for. This is the
+  preparation for more than one profile.
+- What was shared by the whole process before: a restore closed the database connections of every open data folder, undo
+  was forgotten everywhere, and a failed automatic backup and the id in the device cookie were kept in modules.
+- `tests/integration/test_two_workspaces.py` opens two data folders in one process and checks that nothing crosses over. It
+  also fails when a new cache or lock is put in a module.
+- Fixed: after restoring a very old backup, the #tags and links of its notes were only filled in at the next start.
+
+### Changed: the web app's types come from the API (B-083)
+
+- `python scripts/web_types.py` (or `make types`) writes `apps/web/src/lib/api.gen.ts` from the API's schema. A test fails
+  when it is out of date. `lib/types.ts` keeps its names and takes 70 of its types from there, so a renamed or removed field
+  is now a compile error in the web app.
+- The API's schema names the possible values of a status, kind or source (28 more fields) instead of "text". The answers
+  themselves are the same.
+
+### Added: brainstorm helper, the server side (B-060)
+
+- The local model can sort stickies into themes, suggest more ideas, and summarise a frame with every point naming the
+  stickies it comes from. Points without a real sticky are left out, and figures not found in them are flagged.
+- It only proposes. Nothing on the board changes until you approve, and then it can be undone. Locked boards and notes are
+  never shown to the model. The buttons on the board come next.
+
+### Added: ideas become work, the server side (B-059)
+
+- Several board items become tasks in one step, filed in a project and under an epic or story, each item linked to its
+  task. A frame becomes a note. A note's headings and lists become a mind map. The buttons on the board come next.
+- Each of these happens completely or not at all, can be repeated safely when the answer got lost, and has an undo that
+  leaves alone whatever was edited since or is used anywhere else, from a goal to a note in the trash.
+
+### Added: boards in the Assistant (B-061)
+
+- The Assistant and search by meaning find what is written on boards. Each sticky, text, frame or table is a source of its
+  own, and a click opens the board at that item. Locked and deleted boards are never found, and what was indexed of them is
+  removed at once. Indexing happens in the background after a board has been quiet for a while, so editing stays fast.
+- The search index no longer holds up saving while it reads your data, no longer stores a note that was locked while the
+  model was working on it, and is brought up to date after a restore.
+
+### Fixed: copies of a locked note stay locked, and nothing readable is left behind
+
+- **A copy of a locked note is locked too**: "Keep mine as a copy", "Save as new note", text kept when you leave a note,
+  and text restored from an earlier session. It is encrypted from the start, so it never reaches the database, history,
+  search or links as plain text. If the lock is closed, the text waits and you are told; it is saved once you unlock.
+- A restored entry is removed once it is really saved, even after failed tries, so no extra copy appears later.
+- Locking a note first puts back what a closed tab left. If that cannot be done, the note is not locked and you are told
+  why, with a way to discard the kept copy.
+- Unlocking deals with old kept text of all locked notes. Dismissing the notice says the text stays in this browser and
+  offers to discard it. Assistant answers are cleared when something is locked or the lock closes, and other windows stop
+  keeping readable copies at once.
+- A save is no longer called a conflict when the stored text is already what you typed.
+
+### Fixed: Scratchpad review findings
+- Typing keeps the same text box (and name box) when a pad gets a new id because it was deleted, archived or changed elsewhere: no lost keys, no page shortcuts, cursor and browser undo stay. A pad name is stored as you type it.
+- "Undo last clean-up" never searches for the text elsewhere: it follows the replaced part's place through later changes, and says so and changes nothing when that part was edited. A clean-up taken back with Ctrl+Z is forgotten.
+- "Strip prompts" keeps the `> ` of a quote below a `$` command; it is stripped only when the command goes on.
+- Steady typing is stored: the browser copy at the latest 1 s after the first unsaved key, the server at the latest 5 s.
+- "Undo last clean-up" is in the Clean up menu, and Ctrl+Z takes back a big clean-up right after it.
+- "Strip prompts" no longer cuts addresses such as `git@host:org/repo#v1` or `bob@x.com:#12`, leaves `# ...` lines and `$ 100` alone, and strips `> ` only below a command. "Join shell lines" adds no space where there was none and skips comment lines. "Remove duplicate lines" keeps blank lines.
+- Alt+P no longer picks the pen on a board; the Scratchpad shortcuts do nothing while presenting. Alt or Ctrl with X no longer ticks a task card.
+- Archive and Recently deleted page from the last row shown, so changes elsewhere do not skip rows.
+
 ### Added: boards keep what you delete, and text always fits (B-051, B-052)
 
 - **Text on stickies and shapes is never cut off silently.** It shrinks from the chosen size (S/M/L) down to a readable
@@ -79,6 +169,31 @@ migrations (`ppos migrate up`); a backup is taken first.
   locked note, are kept in the page only (it asks before you close it). Unencrypted copies left from before are kept until
   saved, restored or discarded, then removed. A board with kept copies is locked only after you decide about them. Leaving a
   locked board saves first and asks only if that fails; a locked board deleted for good can be saved as a new locked board.
+
+### Added: boards keep what you delete, and text always fits (B-051, B-052)
+
+- **Text on stickies and shapes is never cut off silently.** It shrinks from the chosen size (S/M/L) down to a readable
+  minimum; if it still does not fit, the end fades with a "..." sign. Double-click shows all of it, scrollable, and
+  **Grow to fit** makes the box tall enough (one undo step). Display only: opening a board never changes or saves anything.
+  Diamonds and ellipses use the room inside the curve. One pure function (`lib/boardText.ts`) is used by the canvas, the
+  SVG/PNG/PDF export and the previews in notes, so they agree. Long unbroken words, blank lines, emoji and right-to-left text
+  are handled.
+- **Recently deleted boards.** Deleting a board is immediate and it moves to "Recently deleted" on the Boards screen
+  (items, comments, pictures and locks untouched; a locked board stays encrypted and restores without unlocking). Undo in the
+  toast restores it (restoring a board that is already back just returns it). Boards stay there until you pick **Delete forever**
+  or **Empty trash** (both ask first); nothing is removed by age. Both send exactly the boards you were shown, with the time they
+  were deleted: a board that was restored, changed or deleted again since is left alone and you are told. Pictures of a board
+  deleted for good stay on disk (nothing is removed by time; a "Free up space" action is B-093). A restored board whose name was taken gets " (restored)", " (restored 2)", and so on. A board deleted in another window
+  can be brought back from the "This board was deleted" screen, which also carries on by itself when the board is restored
+  elsewhere (and stops waiting if the board is deleted for good); what was typed here, even in an open text box and even if the browser
+  cannot store a copy, is saved into it once, and only if the board could be read again. Empty trash is sent in chunks.
+  The Boards list refreshes every few seconds and when the window gets focus. Migration `0040_board_trash` (the down step is
+  refused while the trash is not empty). Backups and `ppos export` include the trash.
+- Text is measured in the font it is drawn in (the page's own, including Settings choices and web fonts, measured again when a
+  font finishes loading); exports use system fonts for both drawing and measuring. Indentation and repeated spaces are kept.
+  "Grow to fit" skips pinned items.
+- Assistant: a question about a day ("today", "on Friday") lists every meeting of that day (up to 40), not the first five.
+  Week bullets ignore a late server answer older than the tick just saved. Three end-to-end specs no longer depend on the date.
 ### Added: Scratchpad (B-071)
 
 - **A plain pad that never loses text.** Open it over any page with `Ctrl` + `` ` `` (or a bare `` ` `` when no field has focus),
@@ -598,6 +713,9 @@ migrations (`ppos migrate up`); a backup is taken first.
   `ppos backup --encrypt`) or set `PPOS_BACKUP_PASSPHRASE`.
 
 ### Fixed
+- Scratchpad clean-up tools act on whole lines (the final line break is kept), "strip prompts" is careful with `#` and root prompts, and shell lines are joined only after an odd number of backslashes.
+- Scratchpad: long pads edit quickly (the local copy of a pad over 100,000 characters is written after a short pause, on blur and when the page hides); Alt+P (or Ctrl + the key left of 1) opens it.
+- Scratchpad archive and trash page beyond 200 with true counts, search finds "Über"/"über" and goes by POST so the words stay out of the access log, "Empty" deletes exactly the listed pads (409 if the list changed), ids allow only letters, digits, `-` and `_`, and positions must be finite numbers.
 - Restore from the command line now raises the restore number too, so open browsers no longer take newer pads for ones deleted for good; any different number counts as a restore. A pad reopened in another window stays open after a restart, and a recovered draft takes the server's number once the server agrees.
 - Scratchpad: typing in one window no longer makes "(other window)" copies when a refresh overlaps a save; a full disk keeps the last good draft; "Delete forever" holds across windows; the automatic archive is no longer undone by a date-spelling mismatch; a third window follows newer drafts during an outage; drafts that differ only by title are both kept; a pad reopened elsewhere comes back as a tab.
 - **Notes and knowledge, round 5** (a selected raw block can no longer be replaced or removed in one gesture):

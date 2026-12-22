@@ -207,7 +207,7 @@ describe("4. a blank pad the person made stays", () => {
 
   it("the untouched automatic placeholder is dropped once the server shows pads", async () => {
     const server = new FakeServer();
-    server.pads.set("srv", { id: "srv", title: "", body: "from the server", position: 1, created_at: "", updated_at: "s0", archived_at: null, rev: 1 });
+    server.pads.set("srv", { id: "srv", title: "", body: "from the server", position: 1, created_at: "", updated_at: "2026-12-22T00:00:00.000000Z", archived_at: null, rev: 1 });
     const s = make(server);
     await boot(s);
     expect(bodies(s)).toEqual(["from the server"]);
@@ -215,7 +215,7 @@ describe("4. a blank pad the person made stays", () => {
 
   it("a placeholder the person has used is kept", async () => {
     const server = new FakeServer();
-    server.pads.set("srv", { id: "srv", title: "", body: "from the server", position: 1, created_at: "", updated_at: "s0", archived_at: null, rev: 1 });
+    server.pads.set("srv", { id: "srv", title: "", body: "from the server", position: 1, created_at: "", updated_at: "2026-12-22T00:00:00.000000Z", archived_at: null, rev: 1 });
     const s = make(server);
     s.setBody(s.getSnapshot().activeId, "typed at once");
     await boot(s);
@@ -367,8 +367,8 @@ describe("9. clean-up undo belongs to its pad", () => {
     await boot(s);
     const one = s.getSnapshot().activeId;
     s.setBody(one, "a  \nb  \n");
-    const rec = s.recordEdit(one, 0, "a  \nb  \n", "a\nb\n");
     s.setBody(one, "a\nb\n");
+    const rec = s.recordEdit(one, 0, "a  \nb  \n", "a\nb\n");
     const two = s.newPad("other pad");
     s.select(two);
     expect(s.undoEdit(rec)).toBe(true);
@@ -668,5 +668,277 @@ describe("recheck: restore epochs and recovered drafts", () => {
     await run(1500);
     expect(server.pads.has(id)).toBe(false);
     expect(bodies(b)).not.toContain("kept text");
+  });
+});
+
+describe("big pads", () => {
+  it("the local copy of a big pad is written after a short pause, on blur and when the page is hidden", async () => {
+    const server = new FakeServer();
+    const st = new MemStorage();
+    const s = make(server, st);
+    await boot(s);
+    const id = s.getSnapshot().activeId;
+    const wrote = () => stored(st).length;
+    const before = wrote();
+    s.setBody(id, "x".repeat(250_000));
+    expect(wrote()).toBe(before); // not on every keystroke
+    await vi.advanceTimersByTimeAsync(250);
+    expect(wrote()).toBeGreaterThan(250_000);
+    s.setBody(id, "y".repeat(250_000));
+    s.flushLocal(); // blur
+    expect(stored(st)).toContain("yyyy");
+    s.setBody(id, "z".repeat(250_000));
+    s.flushOnHide();
+    expect(stored(st)).toContain("zzzz");
+    expect(s.atRisk).toBe(false);
+  });
+  it("a small pad is still written at once", async () => {
+    const server = new FakeServer();
+    const st = new MemStorage();
+    const s = make(server, st);
+    await boot(s);
+    s.setBody(s.getSnapshot().activeId, "tiny");
+    expect(stored(st)).toContain("tiny");
+  });
+});
+
+describe("slow answers", () => {
+  it("a slow list answer does not hide a pad made meanwhile", async () => {
+    const server = new FakeServer();
+    server.pads.set("srv", { id: "srv", title: "", body: "old", position: 1, created_at: "", updated_at: "2026-12-22T00:00:00.000000Z", archived_at: null, rev: 1 });
+    const s = make(server);
+    await boot(s);
+    server.delayMs = 400;
+    const p = s.refresh();
+    const mine = s.newPad("made while the list was coming");
+    await run(1500);
+    await p;
+    server.delayMs = 5;
+    await run(1500);
+    expect(s.getSnapshot().activeId).toBe(mine);
+    expect(bodies(s)).toContain("made while the list was coming");
+    expect(server.texts()).toContain("made while the list was coming");
+  });
+});
+
+describe("steady typing is still stored", () => {
+  const typeFor = async (s: ScratchStore, id: string, base: string, ms: number, check?: (t: number, typed: number) => void) => {
+    for (let t = 100; t <= ms; t += 100) {
+      s.setBody(id, base + "x".repeat(t / 100));
+      await run(100); // faster than both pauses
+      check?.(t, t / 100);
+    }
+  };
+  it("a big pad reaches this browser within 1 s and the server within 5 s while the typing goes on", async () => {
+    const server = new FakeServer();
+    const st = new MemStorage();
+    const s = make(server, st);
+    await boot(s);
+    const id = s.getSnapshot().activeId;
+    const base = "a".repeat(100_001);
+    await typeFor(s, id, base, 11_000, (t) => {
+      if (t === 1100 || t === 6000) expect(stored(st), `browser at ${t}`).toContain(base + "x");
+      if (t === 5300) expect(server.pads.get(id)?.body.startsWith(base + "x"), "server at 5 s").toBe(true);
+      if (t === 10_600) expect(server.pads.get(id)!.body.length, "server again").toBeGreaterThan(base.length + 50);
+    });
+  });
+  it("a small pad reaches the server within 5 s too", async () => {
+    const server = new FakeServer();
+    const s = make(server);
+    await boot(s);
+    const id = s.getSnapshot().activeId;
+    await typeFor(s, id, "", 5300);
+    expect(server.pads.get(id)?.body.startsWith("x")).toBe(true);
+  });
+});
+
+describe("Undo last clean-up", () => {
+  it("offers the last edit of a pad while its result is still there, one after the other", async () => {
+    const s = make(new FakeServer());
+    await boot(s);
+    const id = s.getSnapshot().activeId;
+    const apply = (start: number, before: string, after: string) => {
+      s.setBody(id, s.getSnapshot().pads.find((p) => p.id === id)!.body.replace(before, after));
+      s.recordEdit(id, start, before, after);
+    };
+    s.setBody(id, "b\na");
+    expect(s.lastEdit(id)).toBeNull();
+    apply(0, "b\na", "a\nb");
+    apply(0, "a\nb", "A\nB");
+    expect(s.lastEdit(id)?.untouched).toBe(true);
+    expect(s.undoEdit(s.lastEdit(id)!.rec)).toBe(true);
+    expect(bodies(s)).toEqual(["a\nb"]);
+    expect(s.lastEdit(id)?.untouched).toBe(true); // the one before
+    s.setBody(id, "a\nb typed on");
+    expect(s.lastEdit(id)?.untouched).toBe(false); // Ctrl+Z is the browser's again
+    expect(s.undoEdit(s.lastEdit(id)!.rec)).toBe(true); // the menu entry still finds the text
+    expect(bodies(s)).toEqual(["b\na typed on"]);
+  });
+});
+
+describe("Undo last clean-up never changes the wrong place", () => {
+  const setup = async () => {
+    const s = make(new FakeServer());
+    await boot(s);
+    const id = s.getSnapshot().activeId;
+    const body = () => s.getSnapshot().pads.find((p) => p.id === id)!.body;
+    const type = (next: string) => s.setBody(id, next);
+    const clean = (start: number, len: number, to: (t: string) => string) => {
+      const before = body().slice(start, start + len);
+      const after = to(before);
+      type(body().slice(0, start) + after + body().slice(start + len));
+      s.recordEdit(id, start, before, after);
+      return { before, after };
+    };
+    const menuUndo = () => {
+      const last = s.lastEdit(id);
+      return last ? s.undoEdit(last.rec) : false;
+    };
+    return { s, id, body, type, clean, menuUndo };
+  };
+  const upper = (t: string) => t.toUpperCase();
+
+  it("a clean-up taken back with Ctrl+Z is forgotten: the same letters typed later are left alone", async () => {
+    const { body, type, clean, menuUndo, s, id } = await setup();
+    type("abc");
+    clean(0, 3, upper);
+    type("abc"); // the browser's own undo
+    expect(s.lastEdit(id)).toBeNull();
+    type("abc ABC song");
+    expect(menuUndo()).toBe(false);
+    expect(body()).toBe("abc ABC song");
+  });
+
+  it("after Ctrl+Z on a small clean-up, the big one before it is the last again", async () => {
+    const { body, type, clean, menuUndo, s, id } = await setup();
+    const rows = Array.from({ length: 3000 }, (_, i) => `row ${3000 - i}`).join("\n");
+    type(rows);
+    clean(0, rows.length, (t) => t.split("\n").reverse().join("\n"));
+    const sorted = body();
+    clean(0, 3, upper);
+    type(sorted); // Ctrl+Z
+    expect(s.lastEdit(id)?.untouched).toBe(true);
+    expect(menuUndo()).toBe(true);
+    expect(body()).toBe(rows);
+  });
+
+  it("typing over a word with one of equal length leaves Ctrl+Z to the browser", async () => {
+    const { body, type, clean, s, id } = await setup();
+    type("b\na\nword");
+    clean(0, body().length, (t) => t.split("\n").sort().join("\n"));
+    type(body().replace("word", "text"));
+    expect(s.lastEdit(id)?.untouched).toBe(false);
+  });
+
+  it("follows the place through typing before it, and refuses when typed inside", async () => {
+    const { body, type, clean, menuUndo } = await setup();
+    type("one two");
+    clean(4, 3, upper);
+    type("zero one TWO");
+    expect(menuUndo()).toBe(true);
+    expect(body()).toBe("zero one two");
+    clean(0, 4, upper);
+    type("ZEXRO one two");
+    expect(menuUndo()).toBe(false);
+    expect(body()).toBe("ZEXRO one two");
+  });
+
+  it("property: an undo restores exactly the replaced part or changes nothing", async () => {
+    // every character carries who wrote it, so "the right place" can be told from a look-alike
+    for (let seed = 1; seed <= 300; seed++) {
+      let x = seed * 2654435761;
+      const rnd = (n: number) => {
+        x = (Math.imul(x, 1664525) + 1013904223) >>> 0;
+        return Math.floor((x / 4294967296) * n);
+      };
+      const t = await setup();
+      const native: string[] = []; // the browser's undo stack
+      const made: { before: string; after: string }[] = [];
+      const log: string[] = [];
+      for (let step = 0; step < 40; step++) {
+        const b = t.body();
+        const what = rnd(10);
+        if (what < 4) {
+          const at = rnd(b.length + 1);
+          const cut = rnd(3) === 0 ? rnd(Math.min(4, b.length - at) + 1) : 0;
+          const ins = rnd(4) === 0 ? "" : ["a", "b", "A", " ", "\n"][rnd(5)]!.repeat(1 + rnd(2));
+          const next = b.slice(0, at) + ins + b.slice(at + cut);
+          if (next === b) continue;
+          native.push(b);
+          t.s.setBody(t.id, next, at + ins.length);
+          log.push(`type ${JSON.stringify([at, cut, ins])}`);
+        } else if (what < 6 && b.length) {
+          const at = rnd(b.length);
+          const len = 1 + rnd(b.length - at);
+          const part = b.slice(at, at + len);
+          const to = [upper(part), part.toLowerCase(), part.replace(/a/g, ""), [...part].reverse().join("")][rnd(4)]!;
+          if (to === part) continue;
+          native.push(b);
+          made.push(t.clean(at, len, () => to));
+          log.push(`clean ${JSON.stringify([at, part, to])}`);
+        } else if (what < 8) {
+          const prev = native.pop();
+          if (prev === undefined) continue;
+          t.type(prev);
+          log.push("ctrl+z");
+        } else {
+          const last = t.s.lastEdit(t.id);
+          if (!last) continue;
+          const { before, after, untouched } = { before: last.rec.before, after: last.rec.after, untouched: last.untouched };
+          const ok = t.s.undoEdit(last.rec);
+          const now = t.body();
+          log.push(`undo ${JSON.stringify([before, after, untouched, ok])}`);
+          const restores = [...Array(b.length + 1).keys()].some((i) => b.startsWith(after, i) && now === b.slice(0, i) + before + b.slice(i + after.length));
+          expect(ok ? restores : now === b, `seed ${seed}: ${log.join("; ")} :: ${JSON.stringify(b)} -> ${JSON.stringify(now)}`).toBe(true);
+          if (ok) native.length = 0;
+        }
+      }
+    }
+  });
+});
+
+describe("a pad that gets a new id keeps its text box", () => {
+  it("the key follows the typed text, and the undo records with it", async () => {
+    const server = new FakeServer();
+    const s = make(server);
+    await boot(s);
+    const id = s.getSnapshot().activeId;
+    s.setBody(id, "one");
+    await run(600);
+    const key = s.getSnapshot().pads[0]!.key;
+    server.pads.get(id)!.body = "from elsewhere";
+    server.pads.get(id)!.rev = 2;
+    s.setBody(id, "one two");
+    await run(1500);
+    const snap = s.getSnapshot();
+    expect(snap.activeId).not.toBe(id);
+    expect(snap.pads.find((p) => p.id === snap.activeId)!.key).toBe(key);
+    expect(new Set(snap.pads.map((p) => p.key)).size).toBe(snap.pads.length);
+  });
+});
+
+describe("typing in a pad that was moved to the trash elsewhere", () => {
+  it("carries on in one new pad, and no reload makes another one", async () => {
+    const server = new FakeServer();
+    const st = new MemStorage();
+    const s = make(server, st);
+    await boot(s);
+    const id = s.getSnapshot().activeId;
+    s.setBody(id, "first");
+    await run(600);
+    server.pads.get(id)!.deleted = true;
+    s.setBody(id, "first and more");
+    await run(1000);
+    s.setBody(s.getSnapshot().activeId, "first and more, typed on");
+    await run(1000);
+    s.dispose();
+    for (let i = 0; i < 3; i++) {
+      const again = make(server, st);
+      await boot(again);
+      await run(3000);
+      expect(bodies(again)).toEqual(["first and more, typed on"]);
+      again.dispose();
+    }
+    expect([...server.pads.values()].filter((p) => !p.deleted && !p.archived_at)).toHaveLength(1);
   });
 });

@@ -111,7 +111,14 @@ export const scratchApi: ScratchApi = {
   epoch: async () => (await call<{ restore_epoch?: number }>("GET", "/api/health")).restore_epoch ?? 0,
 };
 
-export const archivedPads = (q: string) => call<PadSummary[]>("GET", `/api/scratch?state=archived&q=${encodeURIComponent(q)}`);
+/** A page of closed pads; the words are searched in the body of a POST, so they never reach an access log. */
+/** Where the next page starts: after the last row already shown. */
+export interface Cursor {
+  at: string;
+  id: string;
+}
+export const archivedPads = (q: string, after?: Cursor, limit = 100) =>
+  call<{ items: PadSummary[]; total: number }>("POST", "/api/scratch/archive/query", { q, limit, after_at: after?.at, after_id: after?.id });
 export const getPad = (id: string) => call<ServerPad>("GET", `/api/scratch/${encodeURIComponent(id)}`);
 
 export interface TrashedPad {
@@ -120,6 +127,10 @@ export interface TrashedPad {
   preview: string;
   deleted_at: string | null;
 }
-export const trashedPads = () => call<TrashedPad[]>("GET", "/api/scratch/trash");
-export const deleteForever = (id: string) => call<void>("DELETE", `/api/scratch/trash/${encodeURIComponent(id)}`);
-export const emptyTrash = () => call<{ removed: number }>("DELETE", "/api/scratch/trash");
+/** `snapshot` and `total` are what "Empty" names, so the server removes exactly what was shown. */
+export const trashedPads = (after?: Cursor, limit = 50) =>
+  call<{ items: TrashedPad[]; total: number; snapshot: string }>("GET", `/api/scratch/trash?limit=${limit}${after ? `&after_at=${encodeURIComponent(after.at)}&after_id=${encodeURIComponent(after.id)}` : ""}`);
+export const deleteForever = (id: string, deletedAt: string | null) =>
+  call<void>("DELETE", `/api/scratch/trash/${encodeURIComponent(id)}${deletedAt ? `?deleted_at=${encodeURIComponent(deletedAt)}` : ""}`);
+export const emptyTrash = (until: string, expect: number) =>
+  call<{ removed: number; skipped: number }>("DELETE", `/api/scratch/trash?until=${encodeURIComponent(until)}&expect=${expect}`);

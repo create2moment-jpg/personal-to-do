@@ -5,10 +5,12 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from enum import Enum
-from typing import Any
+from typing import Any, Literal
 
 from ppos.domain.settings import WorkspaceSettings
 from ppos.shared.errors import ValidationError
+
+SeriesStatus = Literal["attending", "skipped"]
 
 
 class MeetingKind(str, Enum):
@@ -42,11 +44,11 @@ class MeetingSeries:
     title: str
     updated_at: datetime
     cadence: str | None = None
-    default_status: str = "attending"  # attending | skipped
+    default_status: SeriesStatus = "attending"  # attending | skipped
     topic_id: str | None = None
     rating: int | None = None
     notes: str = ""
-    source: str = "ics"  # ics | app (created in the app, with a plan)
+    source: Literal["ics", "app"] = "ics"  # ics | app (created in the app, with a plan)
     plan: dict[str, object] | None = None
     people_ids: list[str] = field(default_factory=list)  # linked to every occurrence
 
@@ -54,7 +56,7 @@ class MeetingSeries:
 @dataclass
 class Meeting:
     id: str
-    source: str  # ics | manual
+    source: Literal["ics", "manual"]
     title: str
     start_at: datetime  # aware, UTC
     end_at: datetime

@@ -10,9 +10,12 @@ indexed, searched globally or sent to AI.
 
 from __future__ import annotations
 
+import math
+import re
 from datetime import datetime, timedelta
 
 from ppos.application.ports import UnitOfWork, UnitOfWorkFactory
+from ppos.application.trash import plan_empty, require_same_stamp
 from ppos.domain.scratch import (
     STALE_DAYS,
     ScratchPad,
@@ -23,6 +26,10 @@ from ppos.shared.clock import Clock, new_id
 from ppos.shared.errors import ConflictError, NotFoundError, ValidationError
 
 _ID_MAX = 80
+_ID_OK = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
+RESERVED_IDS = frozenset(
+    {"trash", "archive", "state", "search"}
+)  # words the routes use after /api/scratch/
 
 
 class ScratchConflictError(ConflictError):
@@ -47,17 +54,28 @@ class ScratchService:
         with self._uow.read() as uow:
             return uow.scratch.open_pads()
 
-    def archived(self, query: str = "", limit: int = 200) -> list[ScratchPad]:
+    def archived(
+        self, query: str = "", limit: int = 200, after: tuple[datetime, str] | None = None
+    ) -> tuple[list[ScratchPad], int]:
+        """A page of closed pads (newest first) and how many match in all."""
         with self._uow.read() as uow:
-            return uow.scratch.archived(query, max(1, min(limit, 500)))
+            return (
+                uow.scratch.archived(query, max(1, min(limit, 500)), after),
+                uow.scratch.archived_count(query),
+            )
 
     def get(self, pad_id: str) -> ScratchPad:
         with self._uow.read() as uow:
             return self._live(uow, pad_id)
 
-    def trashed(self) -> list[ScratchPad]:
+    def trashed(
+        self, limit: int = 50, after: tuple[datetime, str] | None = None
+    ) -> tuple[list[ScratchPad], int]:
         with self._uow.read() as uow:
-            return uow.scratch.trashed()
+            return (
+                uow.scratch.trashed(max(1, min(limit, 200)), after),
+                uow.scratch.trash_count(),
+            )
 
     # writing ------------------------------------------------------------
     def create(
@@ -70,8 +88,12 @@ class ScratchService:
         """A new pad. With a client-chosen id this is idempotent: asking again returns the pad
         that exists (``False``: not created now), so a lost answer can simply be retried."""
         check_body(body)
-        if pad_id is not None and not (0 < len(pad_id) <= _ID_MAX):
-            raise ValidationError("the pad id must be 1 to 80 characters")
+        if pad_id is not None and (not _ID_OK.match(pad_id) or pad_id.lower() in RESERVED_IDS):
+            raise ValidationError(
+                "the pad id may use letters, digits, - and _ (1 to 80), and not be a reserved word"
+            )
+        if position is not None and not math.isfinite(position):
+            raise ValidationError("the position must be a finite number")
         now = self._clock.now()
         with self._uow() as uow:
             if pad_id is not None:
@@ -123,6 +145,8 @@ class ScratchService:
                 pad.updated_at = self._clock.now()
                 pad.archived_at = None
                 pad.rev += 1
+            if position is not None and not math.isfinite(position):
+                raise ValidationError("the position must be a finite number")
             if position is not None and position != pad.position:
                 pad.position = position
                 changed = True
@@ -204,20 +228,25 @@ class ScratchService:
                 uow.commit()
             return len(old)
 
-    def delete_forever(self, pad_id: str) -> None:
-        """Remove a pad that is in "Recently deleted" for good (the owner asked)."""
+    def delete_forever(self, pad_id: str, deleted_at: str | None = None) -> None:
+        """Remove a pad that is in "Recently deleted" for good (the owner asked). ``deleted_at``:
+        the stamp the list showed; 409 when it was restored and deleted again since."""
         with self._uow() as uow:
             pad = uow.scratch.get(pad_id)
             if pad is None or pad.deleted_at is None:
                 raise NotFoundError("deleted pad", pad_id)
+            require_same_stamp(pad_id, pad.deleted_at, deleted_at)
             uow.scratch.purge(pad_id)
             uow.commit()
 
-    def empty_trash(self) -> int:
+    def empty_trash(self, until: str, expect: int) -> dict[str, int]:
+        """Remove the pads the list showed (see ``application.trash``): deleted at or before
+        ``until``, only while there are still ``expect`` of them; later ones stay."""
         with self._uow() as uow:
-            n = uow.scratch.purge_deleted()
+            plan = plan_empty(uow.scratch.trash_stamps(), until, expect)
+            uow.scratch.purge_ids(plan.delete)
             uow.commit()
-            return n
+            return {"removed": len(plan.delete), "skipped": len(plan.skipped)}
 
     def state(self, pad_id: str) -> tuple[str, ScratchPad | None]:
         """open, archived, deleted or missing: where a pad is now (with the pad)."""

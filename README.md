@@ -543,6 +543,7 @@ Conventions for contributors are in [CONTRIBUTING.md](CONTRIBUTING.md).
 - [Decisions (ADRs)](docs/adr/)
 - [Threat model](docs/threat-model.md)
 - [Board saving: merge, outbox, deletes](docs/specs/board-sync.md)
+- [Boards: found by the Assistant, turned into work](docs/specs/board-outcomes.md)
 - [Licensing review notes](docs/licensing.md)
 - [Data, backups and upgrades](docs/data-and-backups.md)
 - [Moving from another tool (import)](docs/importing.md)

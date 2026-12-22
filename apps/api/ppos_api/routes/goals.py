@@ -9,6 +9,7 @@ from fastapi import APIRouter, Response, status
 from pydantic import BaseModel, ConfigDict, Field
 
 from ppos.application.goals import GoalNode
+from ppos.domain.goals import GoalPace
 from ppos_api.deps import ContainerDep
 from ppos_api.schemas import TaskOut
 
@@ -24,11 +25,11 @@ class GoalOut(BaseModel):
     id: str
     title: str
     description: str
-    horizon: str
+    horizon: Horizon
     period: str
     parent_id: str | None
-    status: str
-    progress_mode: str
+    status: Status
+    progress_mode: Mode
     manual_progress: int | None
     metric_unit: str | None
     metric_start: float | None
@@ -53,7 +54,7 @@ class ProgressOut(BaseModel):
 class NodeOut(BaseModel):
     goal: GoalOut
     progress: ProgressOut
-    pace: str
+    pace: GoalPace
     period_start: date
     period_end: date
     expectation_ids: list[str]
