@@ -126,7 +126,7 @@ class ImportPlanner:
                 for p in validate(self._schema, doc):
                     plan.errors.append(Problem(f"{name}: {p.path}" if p.path else name, p.message))
         if database:
-            with self._uow_factory() as uow:
+            with self._uow_factory.read() as uow:
                 self._analyse(plan, docs, uow)
         else:
             self._analyse(plan, docs, None)

@@ -49,7 +49,7 @@ test("m7-1 and m7-2: the trash sheet is fresh after delete and Undo, and a faile
   await page.goto(`/#/book/${node.id}`);
   await expect(page.getByRole("textbox", { name: "Page title" })).toHaveValue(`Fresh ${s}`);
   await page.getByRole("button", { name: "Deleted pages" }).click();
-  await expect(page.getByText(/kept for 30 days, then removed/)).toBeVisible();
+  await expect(page.getByText(/kept until you empty the trash/)).toBeVisible();
   await page.keyboard.press("Escape");
 
   // the delete fails: the toast says the delete failed and nothing is deleted

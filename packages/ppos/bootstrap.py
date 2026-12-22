@@ -98,7 +98,7 @@ class Container:
 
     def search(self, query: str, limit: int = 20) -> list[SearchHit]:
         """Best matches, plus a few documents / pages so many notes cannot crowd them out."""
-        with self.uow() as uow:
+        with self.uow.read() as uow:
             hits = uow.search.search(query, limit)
             have = {h.entity_type.value for h in hits}
             for kind in ("chunk", "page"):
@@ -234,8 +234,6 @@ def build_container(
     )
     documents.resume_pending()
     meetings.top_up_series()  # open-ended series you created stay filled ahead
-    notes.purge_trash()  # deleted notes are kept 30 days too
-    tasks.purge_trash()  # deleted tasks are kept 30 days, then removed for good
     scratch = ScratchService(uow, clock)
     scratch.archive_stale()  # pads untouched for 30 days move to the archive
 

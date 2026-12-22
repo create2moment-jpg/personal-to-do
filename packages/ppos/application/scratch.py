@@ -44,19 +44,19 @@ class ScratchService:
     # reading ------------------------------------------------------------
     def open_pads(self) -> list[ScratchPad]:
         self.archive_stale()
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             return uow.scratch.open_pads()
 
     def archived(self, query: str = "", limit: int = 200) -> list[ScratchPad]:
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             return uow.scratch.archived(query, max(1, min(limit, 500)))
 
     def get(self, pad_id: str) -> ScratchPad:
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             return self._live(uow, pad_id)
 
     def trashed(self) -> list[ScratchPad]:
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             return uow.scratch.trashed()
 
     # writing ------------------------------------------------------------
@@ -183,6 +183,9 @@ class ScratchService:
     def archive_stale(self) -> int:
         """Pads untouched for STALE_DAYS are archived; one that never held text just goes."""
         now = self._clock.now()
+        with self._uow.read() as uow:  # a plain read: the write lock only when there is work
+            if not uow.scratch.stale(now - timedelta(days=STALE_DAYS)):
+                return 0
         with self._uow() as uow:
             old = uow.scratch.stale(now - timedelta(days=STALE_DAYS))
             for pad in old:

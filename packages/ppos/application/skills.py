@@ -90,7 +90,7 @@ class SkillService:
         """Embed skills and evidence before a transaction opens (see CareerService)."""
         if self._meaning is None or not self._meaning.enabled:
             return
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             texts = [self._query(s) for s in uow.skills.all()]
             texts += [f.statement for f in self._pool(uow)]
         self._meaning.warm(texts)
@@ -174,7 +174,7 @@ class SkillService:
     # -- evidence ---------------------------------------------------------------
     def suggestions(self, skill_id: str) -> list[EvidenceHint]:
         self._warm()
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             s = self._require(uow, skill_id)
             linked = {f for sid, f, _ in uow.skills.evidence() if sid == skill_id}
             return self._hints(s, self._pool(uow), linked, self._titles(uow))
@@ -216,7 +216,7 @@ class SkillService:
     # -- growth -----------------------------------------------------------------
     def growth_goal(self, skill_id: str) -> Goal:
         """Turn a gap into a quarter goal for the current quarter, linked to the skill."""
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             s = self._require(uow, skill_id)
             current = self._latest(uow).get(skill_id)
         lvl = current.level if current else None
@@ -235,7 +235,7 @@ class SkillService:
     # -- view -------------------------------------------------------------------
     def matrix(self) -> SkillMatrix:
         self._warm()
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             skills = uow.skills.all()
             ratings: dict[str, list[Rating]] = defaultdict(list)
             for r in uow.skills.ratings():

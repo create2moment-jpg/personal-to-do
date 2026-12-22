@@ -12,6 +12,7 @@ from typing import Any, Protocol
 from ppos.application.idempotency import RecentCreates, fit_title
 from ppos.application.locking import LockService
 from ppos.application.ports import NoteQuery, UnitOfWork, UnitOfWorkFactory
+from ppos.application.trash import plan_empty, require_same_stamp
 from ppos.domain.boards import MAX_IMAGE, image_ext
 from ppos.domain.notes import EntityType, Link, Note, NoteKind, NoteVersion
 from ppos.domain.tasks import normalize_tags
@@ -30,7 +31,6 @@ from ppos.shared.errors import ConflictError, LockedError, NotFoundError, Valida
 
 BOARD_PREFIX = "board:"  # [[board:Title]] embeds a whiteboard in a note
 NOTE_EDITABLE_FIELDS = frozenset({"title", "body", "kind", "project_id", "note_date", "tags"})
-TRASH_DAYS = 30
 _FILE_NAME = re.compile(r"^[0-9a-f]{64}\.(png|jpg|gif|webp)$")
 _MIME = {"png": "image/png", "jpg": "image/jpeg", "gif": "image/gif", "webp": "image/webp"}
 
@@ -128,7 +128,7 @@ class NoteService:
             return note
 
     def get(self, note_id: str) -> Note:
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             return self._visible(uow, _require_note(uow, note_id))
 
     def _fill_inline_tags(self) -> None:
@@ -142,12 +142,12 @@ class NoteService:
 
     def find(self, query: NoteQuery) -> list[Note]:
         self._fill_inline_tags()
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             return uow.notes.find(query)
 
     def count(self, query: NoteQuery) -> int:
         self._fill_inline_tags()
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             return uow.notes.count(query)
 
     def star(self, note_id: str, starred: bool = True) -> Note:
@@ -162,7 +162,7 @@ class NoteService:
     def tags(self) -> list[dict[str, Any]]:
         """Every tag used on a note (its own, and #tags written in its text), with note counts."""
         self._fill_inline_tags()
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             return [{"tag": t, "count": n} for t, n in uow.notes.tag_counts()]
 
     def create(self, title: str = "", body: str = "", **fields: Any) -> Note:
@@ -213,7 +213,7 @@ class NoteService:
                         return first
                 except NotFoundError:
                     pass
-            with self._uow() as uow:
+            with self._uow.read() as uow:
                 taken = {title_key(t) for _i, t, _k, _u in uow.notes.titles()}
             name, n = fit_title(base, f" ({label})"), 2
             while title_key(name) in taken:
@@ -330,12 +330,12 @@ class NoteService:
             return note
 
     def versions(self, note_id: str) -> list[NoteVersion]:
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             note = _require_note(uow, note_id)
             return [self._version_body(note, v) for v in uow.notes.versions(note_id)]
 
     def get_version(self, note_id: str, version: int) -> NoteVersion:
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             note = _require_note(uow, note_id)
             found = uow.notes.get_version(note_id, version)
             if found is None:
@@ -350,8 +350,9 @@ class NoteService:
         )
 
     def delete(self, note_id: str, *, only_if_empty: bool = False) -> bool:
-        """Move a note to the trash (30 days, restorable). With ``only_if_empty`` a note that has
-        text, a title, tags or a star by now is left alone (the "New" note nobody used): False."""
+        """Move a note to the trash, where it stays until you empty it. With ``only_if_empty`` a
+        note that has text, a title, tags or a star by now is left alone (the "New" note nobody
+        used): False."""
         now = self._clock.now()
         with self._uow() as uow:
             note = _require_note(uow, note_id)
@@ -363,15 +364,21 @@ class NoteService:
             if note.locked:
                 self._lock_service().key()  # deleting locked content needs the password too
             uow.notes.trash(note_id, now)
-            uow.notes.purge_trash(now - timedelta(days=TRASH_DAYS))
             uow.links.delete_for_entity(EntityType.NOTE, note_id)
             uow.audit.record("note", note_id, "delete", details={"title": note.title})
             uow.commit()
             return True
 
-    def trashed(self) -> list[dict[str, str]]:
-        with self._uow() as uow:
-            return [{"id": i, "title": t, "deleted_at": d} for i, t, d in uow.notes.trashed()]
+    def trashed(
+        self, limit: int = 50, offset: int = 0, ids: list[str] | None = None
+    ) -> list[dict[str, str]]:
+        with self._uow.read() as uow:
+            rows = uow.notes.trashed(limit, offset, ids)
+            return [{"id": i, "title": t, "deleted_at": d} for i, t, d in rows]
+
+    def trash_count(self) -> int:
+        with self._uow.read() as uow:
+            return uow.notes.trash_count()
 
     def restore_deleted(self, note_id: str) -> Note:
         """Bring a deleted note back (same id, with its history and links)."""
@@ -385,17 +392,27 @@ class NoteService:
             uow.commit()
             return self._visible(uow, note)
 
-    def purge_deleted(self, note_id: str) -> None:
+    def purge_deleted(self, note_id: str, deleted_at: str | None = None) -> None:
+        """Delete one trashed note for good; ``deleted_at``: the stamp the list showed (409 when
+        it was restored and deleted again since)."""
         with self._uow() as uow:
-            if not uow.notes.purge_trash(note_id=note_id):
+            found = uow.notes.trashed(1, 0, [note_id])
+            if not found:
                 raise NotFoundError("deleted note", note_id)
+            require_same_stamp(note_id, found[0][2], deleted_at)
+            uow.notes.purge_trash(note_id)
             uow.commit()
 
-    def purge_trash(self) -> int:
+    def empty_trash(self, until: str, expect: int) -> dict[str, int]:
+        """Remove the notes the trash list showed (see ``application.trash``): deleted at or
+        before ``until``, only if there are still ``expect`` of them; later ones are kept."""
         with self._uow() as uow:
-            n = uow.notes.purge_trash(self._clock.now() - timedelta(days=TRASH_DAYS))
+            plan = plan_empty(uow.notes.trash_stamps(), until, expect)
+            uow.notes.purge_ids(plan.delete)
+            if plan.delete:
+                uow.audit.record("note", "trash", "empty", details={"removed": len(plan.delete)})
             uow.commit()
-            return n
+            return {"removed": len(plan.delete), "skipped": len(plan.skipped)}
 
     # ---------------------------------------------------------------- pictures pasted into notes
     def save_attachment(self, data: bytes) -> str:
@@ -419,7 +436,7 @@ class NoteService:
         return data, _MIME[name.rsplit(".", 1)[1]]
 
     def journal_for(self, day: date, create: bool = False) -> Note | None:
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             existing = uow.notes.find_daily_journal(day)
         if existing is not None or not create:
             return existing
@@ -477,7 +494,7 @@ class NoteService:
             return len(notes)
 
     def titles(self) -> list[dict[str, str]]:
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             return [
                 {"id": i, "title": t, "kind": k, "updated_at": u}
                 for i, t, k, u in uow.notes.titles()
@@ -485,7 +502,7 @@ class NoteService:
 
     def connections(self, note_id: str) -> dict[str, Any]:
         """Outgoing links, backlinks (with context) and unlinked mentions of a note."""
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             note = self._visible(uow, _require_note(uow, note_id))
             by_key = _resolver(uow)
             outgoing = []
@@ -555,7 +572,7 @@ class NoteService:
 
     def graph(self, note_id: str | None = None, depth: int = 1) -> dict[str, Any]:
         """Nodes and edges of the note graph — all notes, or ``depth`` steps around one."""
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             by_key = _resolver(uow)
             info = {i: (t, k) for i, t, k, _ in uow.notes.titles()}
             edges: set[tuple[str, str]] = set()
@@ -608,7 +625,7 @@ class NoteService:
         now = getattr(self._clock, "local_now", self._clock.now)()  # {{time}} is workspace time
         name = title.strip() or f"{tpl.title} {today.isoformat()}"
         with (
-            self._uow() as uow
+            self._uow.read() as uow
         ):  # [[links]] resolve by title: a second "Standup 2026-11-24" gets a suffix
             taken = {title_key(t) for _i, t, _k, _u in uow.notes.titles()}
         base, n = name, 2
@@ -660,7 +677,7 @@ class LinkService:
             uow.commit()
 
     def links_for(self, entity_type: EntityType, entity_id: str) -> list[Link]:
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             return uow.links.for_entity(entity_type, entity_id)
 
 

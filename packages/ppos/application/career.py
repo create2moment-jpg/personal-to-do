@@ -116,6 +116,16 @@ class CareerService:
         Expectations whose source fact is no longer accepted are removed unless
         evidence has been linked to them (then they stay, owned by the user).
         """
+        with self._uow.read() as uow:  # the matrix calls this on every view: usually nothing to do
+            existing = {e.source_fact_id: e for e in uow.career.expectations() if e.source_fact_id}
+            linked = {link.expectation_id for link in uow.career.links()}
+            accepted_ids = {
+                f.id for f in uow.facts.find(kind="level_expectation", status="accepted")
+            }
+            if accepted_ids <= existing.keys() and not any(
+                fid not in accepted_ids and e.id not in linked for fid, e in existing.items()
+            ):
+                return 0
         created = 0
         with self._uow() as uow:
             existing = {e.source_fact_id: e for e in uow.career.expectations() if e.source_fact_id}
@@ -229,7 +239,7 @@ class CareerService:
 
     def suggestions(self, expectation_id: str) -> list[Suggestion]:
         self._warm()
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             e = self._require(uow, expectation_id)
             linked = {link.fact_id for link in uow.career.links() if link.expectation_id == e.id}
             titles = self._titles(uow)
@@ -248,7 +258,7 @@ class CareerService:
         happen while the database is locked; a down server just means word matching)."""
         if self._meaning is None or not self._meaning.enabled:
             return
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             queries = [f"{e.text} {e.competency or ''}".strip() for e in uow.career.expectations()]
             statements = [f.statement for f in self._evidence_facts(uow)]
         self._meaning.warm(queries + statements)
@@ -322,7 +332,7 @@ class CareerService:
     def matrix(self) -> CareerMatrix:
         self.sync()
         self._warm()
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             titles = self._titles(uow)
             pool = self._evidence_facts(uow)
             by_id = {f.id: f for f in pool}
@@ -350,7 +360,7 @@ class CareerService:
             return CareerMatrix(levels, len(pool))
 
     def gap_task(self, expectation_id: str) -> Task:
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             e = self._require(uow, expectation_id)
         title = f"Build evidence ({e.level}): {e.text}"
         if len(title) > 200:
@@ -361,7 +371,7 @@ class CareerService:
             TaskStatus.IN_PROGRESS,
             TaskStatus.BLOCKED,
         )
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             for t in uow.tasks.find(TaskQuery(statuses=open_states, limit=5000)):
                 if t.title == title:
                     return t  # already on your list: don't pile up duplicates

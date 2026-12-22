@@ -70,7 +70,7 @@ with a reason).
 | B-016 | Hardening: local API token, Host/Origin checks, encrypted backups, locked dependencies, installer, installable app | 2026-11-27 | done (Phase 9) | README → Security, Quick start |
 | B-017 | Repeating tasks that actually repeat (the RRULE field did nothing) | 2026-11-27 | done (repeat picker; completing creates the next occurrence; `every mon` in capture) | Task panel → Repeats, quick capture |
 | B-018 | Full data export (only 9 of 38 tables were exported) | 2026-11-27 | done (tables discovered from the schema) | `ppos export` |
-| B-019 | Undoable task deletes | 2026-11-27 | done (trash for 30 days, Undo in the message, Backlog → Recently deleted) | Task panel, Backlog |
+| B-019 | Undoable task deletes | 2026-11-27 | done (trash until you empty it (B-085), Undo in the message, Backlog → Recently deleted) | Task panel, Backlog |
 | B-020 | AI drafts for the weekly review and sprint review | 2026-11-27 | done (same grounding as periodic reviews: cite records, unsupported bullets dropped; Use to insert) | Week → Review, Sprint → Complete |
 | B-021 | Writing assistant in Notes | 2026-11-27 | done (Improve → clearer / shorter / structure / grammar / professional on the selection or whole note; diff review; accept saves a version; invented numbers flagged) | Notes → Improve |
 | B-022 | AI capture: plain language → capture line | 2026-11-27 | done (Understand / ⌘I in quick capture; the deterministic parser previews it; Undo restores your words; nothing saved until Enter) | Quick capture |
@@ -135,7 +135,7 @@ with a reason).
 | B-069 | Voice notes recorded in the app and transcribed locally | 2026-12-21 | idea | Notes |
 | B-070 | Code: split `BoardsView.tsx` (about 2,500 lines: gestures, sync, toolbar and drawing in one component) into gesture, render and toolbar modules before the canvas work; no visible change | 2026-12-21 | planned | Boards |
 | B-071 | Scratchpad: plain-text tabs from any page, saved while typing, clean-up tools, turn into note / task / prompt | 2026-12-21 | done | Ctrl+` panel and `#/scratch` page: `routes/scratch.py`, `application/scratch.py`, `lib/scratchStore.ts`, `components/scratch/`; migration `scratch_pads` |
-| B-072 | Start the app at login (opt-in; Linux) so it is there after a restart | 2026-12-21 | declined — no start-up tasks on the office PC (owner, 2026-12-22) | [plan](plans/2027-foundations.md) |
+| B-072 | Start the app at login (opt-in) so it is there after a restart | 2026-12-21 | declined: the owner does not want start-up tasks on the office PC; a first version was built, reviewed and removed (see commit 6e543f0) | |
 | B-073 | Notes: every note has one home (Inbox, Projects, Areas with sub-folders, Library, Archive); finishing a project archives its notes | 2026-12-21 | planned | [plan](plans/2027-foundations.md) |
 | B-074 | Notes: saved views (Inbox, This week, By person, Not opened in 6 months, own) | 2026-12-21 | planned | [plan](plans/2027-foundations.md) |
 | B-075 | Weekly tidy: suggested home and tags for Inbox notes, approved by the owner; works without AI | 2026-12-21 | planned | [plan](plans/2027-foundations.md) |
@@ -143,12 +143,12 @@ with a reason).
 | B-077 | Vault sync to a separate private Git repository (encrypted file only; refuses anything else), recovery sheet | 2026-12-21 | planned | [plan](plans/2027-foundations.md) |
 | B-078 | Vault: one-time codes (TOTP) and import from other password managers | 2026-12-21 | idea | [plan](plans/2027-foundations.md) |
 | B-079 | Stronger password hashing for the lock and encrypted backups; existing locks upgrade at the next unlock | 2026-12-21 | planned | [plan](plans/2027-foundations.md) |
-| B-080 | Backend: reads no longer take the database write lock (every request does today, so reads queue) | 2026-12-21 | planned | [plan](plans/2027-foundations.md) |
+| B-080 | Backend: reads no longer take the database write lock (every request does today, so reads queue) | 2026-12-21 | done (`uow.read()` in `infrastructure/sqlite_repos.py`: deferred BEGIN plus `query_only`; about 100 read methods converted; test `tests/integration/test_read_unit_of_work.py`; timing script `scripts/bench_api.py`) | [plan](plans/2027-foundations.md) |
 | B-081 | Backend: fix slow calls on large data (links panel of a note 862 ms with 5,000 notes; roadmap totals and breadcrumbs 100-170 ms with 20,000 tasks) | 2026-12-21 | planned | [plan](plans/2027-foundations.md) |
 | B-082 | Speed test on a large synthetic data set in CI | 2026-12-21 | planned | [plan](plans/2027-foundations.md) |
 | B-083 | Generate the web app's types from the API schema | 2026-12-21 | planned | [plan](plans/2027-foundations.md) |
 | B-084 | Automatic encrypted backup to a second location, with a reminder when it is overdue | 2026-12-21 | planned | [plan](plans/2027-foundations.md) |
-| B-085 | Remove automatic purges: deleted items stay until the owner chooses "Delete forever" or "Empty" | 2026-12-22 | in progress | [plan](plans/2027-foundations.md) |
+| B-085 | Never delete old data by itself: no 30-day purge of deleted tasks, notes or Prompt Book pages (the trash is only emptied on request) | 2026-12-21 | done (`TaskService`, `NoteService.empty_trash`, `BookService.empty_trash`, `DELETE /api/notes/trash`, `DELETE /api/book-trash`; Empty trash button in the notes and Prompt Book trash sheets) | |
 | B-086 | Layouts: a named layout is one versioned config (sidebar tabs and order, panels, widgets with place and size). Stored with the data, so it is in backups; export / import as a file. Replaces the separate sidebar, gadget and panel preferences, which are carried over as "My layout" | 2026-12-22 | planned | Settings → Layouts |
 | B-087 | Edit layout mode on the page itself: drag widgets, resize width and height on a grid, add / hide widgets and tabs, Undo, Save / Save as new / Cancel; works by keyboard. Starts with Today and the right panel; Week keeps its own lane sizes, saved in the layout | 2026-12-22 | planned | Settings → Layouts |
 | B-088 | Three standard layouts (Balanced, Focus, Wide for large monitors) that cannot be broken: editing one makes a copy. Quick switch from Ctrl+K; optional layout per screen size | 2026-12-22 | planned | Settings → Layouts |
@@ -189,3 +189,4 @@ Not planned: real-time collaboration (D-003), a plugin marketplace, a web clippe
 3. When delivered, status becomes `done` with a pointer to where it lives.
 4. Nothing is removed; scope changes are recorded as new rows or in the
    deferred table with the reason.
+

@@ -59,12 +59,14 @@ export function RecoveryNotice() {
       let trashed: Map<string, string> | null = null;
       let trashedPages: Map<string, { title: string; book_id: string }> | null = null;
       try {
-        trashed = new Map((await api.deletedNotes()).map((n) => [n.id, n.title] as const));
+        const ids = waiting.filter((w) => w.kind === "note").map((w) => w.id);
+        trashed = new Map((ids.length ? (await api.deletedNotes({ ids })).items : []).map((n) => [n.id, n.title] as const));
       } catch {
         /* offline: the notes are treated as present */
       }
       try {
-        trashedPages = new Map((await api.deletedNodes()).map((n) => [n.id, { title: n.title, book_id: n.book_id }] as const));
+        const ids = waiting.filter((w) => w.kind === "page").map((w) => w.id);
+        trashedPages = new Map((ids.length ? (await api.deletedNodes({ ids })).items : []).map((n) => [n.id, { title: n.title, book_id: n.book_id }] as const));
       } catch {
         /* offline: the pages are treated as present */
       }

@@ -76,12 +76,12 @@ class DayService:
         self._workdays = workdays
 
     def plan_for(self, day: date) -> DailyPlan:
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             return uow.days.get(day) or DailyPlan(day=day, capacity_minutes=self._default_capacity)
 
     def today_view(self, day: date | None = None) -> TodayView:
         day = day or self._clock.today()
-        with self._uow() as uow:
+        with self._uow.read() as uow:
             plan = uow.days.get(day) or DailyPlan(day=day, capacity_minutes=self._default_capacity)
             tasks = uow.tasks.find(TaskQuery(scheduled_date=day, limit=500))
             overdue = (
