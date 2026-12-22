@@ -1,6 +1,6 @@
 import type { Editor } from "@tiptap/core";
 import { TextSelection } from "@tiptap/pm/state";
-import { Bold, Check, Code, Highlighter, Italic, Link2, ListTodo, type LucideIcon, Unlink } from "lucide-react";
+import { Bold, Check, Code, Copy, FileOutput, Highlighter, Italic, Link2, ListTodo, type LucideIcon, Unlink } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
@@ -10,7 +10,10 @@ import { MOD } from "../../lib/platform";
 import { useUi } from "../../lib/ui-store";
 import { cx } from "../../lib/util";
 import type { BlockKeysStorage } from "./blockKeys";
+import { unitOfSelection } from "./blockModel";
+import { hiddenSpans } from "./blockNames";
 import { isHighlighted, toggleHighlight } from "./highlight";
+import type { TextAsk } from "./moveText";
 import { linkAddress, taskFrom } from "./selectionText";
 
 const usable = (editor: Editor) => {
@@ -19,7 +22,7 @@ const usable = (editor: Editor) => {
 };
 
 /** A small toolbar beside selected text. It keeps clear of the selected text itself, and never takes the focus on its own. */
-export function SelectionBar({ editor, note, quiet }: { editor: Editor; note: { id: string; title: string; locked?: boolean }; quiet: boolean }) {
+export function SelectionBar({ editor, note, quiet, onToNote }: { editor: Editor; note: { id: string; title: string; locked?: boolean }; quiet: boolean; onToNote?: (ask: TextAsk) => void }) {
   const ui = useUi();
   const bar = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null);
@@ -142,6 +145,11 @@ export function SelectionBar({ editor, note, quiet }: { editor: Editor; note: { 
     editor.chain().focus().extendMarkRange("link").setLink({ href }).run();
     setLink(null);
   };
+  /** Whole blocks go: the ones the selected text is in. */
+  const toNote = (op: TextAsk["op"]) => {
+    const unit = unitOfSelection(editor.state, hiddenSpans(editor));
+    if (unit) onToNote?.({ op, unit, doc: editor.state.doc });
+  };
   const makeTask = async () => {
     const task = taskFrom(editor.state, note.title);
     if (!task || busy) return;
@@ -237,6 +245,16 @@ export function SelectionBar({ editor, note, quiet }: { editor: Editor; note: { 
           <button type="button" className="nb-tool wide" disabled={busy} title={note.locked ? "Not for a locked note: the task would hold its text unencrypted" : "Make a task from this text (the note stays as it is)"} onClick={() => void makeTask()}>
             <ListTodo aria-hidden="true" /> Make a task
           </button>
+          {onToNote && (
+            <>
+              <button type="button" className="nb-tool" aria-label="Move these blocks to a note" title="Move to note… (the whole blocks the text is in)" onClick={() => toNote("move")}>
+                <FileOutput aria-hidden="true" />
+              </button>
+              <button type="button" className="nb-tool" aria-label="Copy these blocks to a note" title="Copy to note… (the whole blocks the text is in)" onClick={() => toNote("copy")}>
+                <Copy aria-hidden="true" />
+              </button>
+            </>
+          )}
         </>
       )}
     </div>,

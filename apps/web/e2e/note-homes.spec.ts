@@ -188,3 +188,20 @@ test("a long Shift selection takes every note, also those never on screen", asyn
   await page.keyboard.press("Shift+End");
   await expect(page.getByRole("group", { name: "Selected notes" })).toContainText("230 selected");
 });
+
+test("a view of a deleted folder says so and takes another place", async ({ page, request }) => {
+  const s = uid();
+  const area = async (name: string) => ((await (await request.post("/api/notes/areas", { data: { name } })).json()) as { id: string }).id;
+  const [old, other] = [await area(`Old ${s}`), await area(`Other ${s}`)];
+  await note(request, `Kept ${s}`, { home: "area", area_id: other });
+  await request.post("/api/notes/views", { data: { name: `Mine ${s}`, filter: { home: "area", area_id: old } } });
+  await request.post(`/api/notes/areas/${old}/delete`, { data: {} }).then((r) => expect(r.ok()).toBe(true));
+  await page.goto("/#/notes");
+  await places(page).getByRole("button", { name: `Mine ${s}`, exact: true }).click();
+  await expect(page.getByText("This folder is gone.")).toBeVisible();
+  await page.getByRole("button", { name: "Choose another" }).click();
+  await page.getByRole("dialog").getByLabel("Place").selectOption(`area:${other}`);
+  await page.getByRole("dialog").getByRole("button", { name: "Save" }).click();
+  await expect(row(page, `Kept ${s}`)).toBeVisible();
+  await expect(page.getByText("This folder is gone.")).toHaveCount(0);
+});

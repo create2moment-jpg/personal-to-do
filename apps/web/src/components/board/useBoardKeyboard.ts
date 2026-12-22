@@ -14,7 +14,7 @@ export function useBoardKeyboard(board: WithGestures) {
   const {
     setTool, selRef, setSel, editing, setCellBoth, announce, kbdEdit, stage, space, itemsRef, clipboard, setClip, setResultsOpen, votingRef, resultsRef,
     liveView, setFinder, setPresenting, screen, presentingRef, slideList, stopPresent, stepSlide, toWorld, zoomAt, fit, kbdItem, focusItem, focusStop, commit,
-    update, removeSelection, toggleVoting, addLinked, mindAdd, undo, redo, topZ, add, startEdit, duplicate, placeImage,
+    update, removeSelection, toggleVoting, addLinked, groupSelected, ungroupSelected, mindAdd, undo, redo, topZ, add, startEdit, duplicate, placeImage,
   } = board;
   // ---- keyboard
   useEffect(() => {
@@ -72,6 +72,10 @@ export function useBoardKeyboard(board: WithGestures) {
       } else if (mod && k === "a") {
         e.preventDefault();
         setSel(new Set(items.filter((i) => isBox(i) || isLoose(i)).map((i) => i.id)));
+      } else if (mod && k === "g") {
+        e.preventDefault(); // not the browser's "find next"
+        if (e.shiftKey) ungroupSelected();
+        else groupSelected();
       } else if (mod && k === "c" && sel.size) {
         setClip(freezeArrows(withArrowsBetween(items.filter((i) => sel.has(i.id)), items), items));
         const words = boardClip.map((i) => i.text).filter((t) => t && !/^\d+(\.\d+)?,/.test(t)).join("\n");

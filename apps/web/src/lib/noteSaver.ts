@@ -411,7 +411,8 @@ const store = (): Storage | null => {
     return null;
   }
 };
-const randomId = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID().replace(/-/g, "").slice(0, 16) : Math.random().toString(36).slice(2, 12) + Date.now().toString(36));
+/** Also where `crypto.randomUUID` is missing (the app opened over plain http from another device). */
+export const randomId = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID().replace(/-/g, "").slice(0, 16) : Math.random().toString(36).slice(2, 12) + Date.now().toString(36));
 const stamp = (key: string): number => {
   try {
     return Number(store()?.getItem(key) ?? 0) || 0;

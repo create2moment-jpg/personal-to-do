@@ -20,7 +20,7 @@ from ppos.domain.boards import (
     TEMPLATES,
     Board,
     BoardItem,
-    check_arrow_style,
+    check_style,
     image_ext,
 )
 from ppos.domain.locks import SEALED_PREFIX
@@ -652,7 +652,7 @@ class BoardService:
                         item = BoardItem(
                             item_id, board_id, created_at=prev.created_at, updated_at=now, **merged
                         )
-                        check_arrow_style(item, prev.style if prev.kind == item.kind else None)
+                        check_style(item, prev.style if prev.kind == item.kind else None)
                     else:
                         if has_base and lenient:
                             result.dropped.append(item_id)  # deleted in another tab
@@ -663,7 +663,7 @@ class BoardService:
                         item = BoardItem(
                             item_id, board_id, created_at=now, updated_at=now, **values
                         )
-                        check_arrow_style(item)
+                        check_style(item)
                 except ValidationError as exc:
                     if not lenient:
                         raise

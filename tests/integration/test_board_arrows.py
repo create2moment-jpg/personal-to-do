@@ -58,6 +58,14 @@ def test_wrong_look_is_refused(container: Container, board_id: str, style: dict[
     assert _get(container, board_id, "a") is None
 
 
+def test_a_group_is_a_name(container: Container, board_id: str) -> None:
+    save = container.boards.save_changes
+    assert not save(board_id, [_sticky("s3", 0) | {"style": {"group": "g-1"}}], []).rejected
+    assert _get(container, board_id, "s3").style == {"group": "g-1"}
+    for bad in (5, "", "a b", ["x"]):
+        assert save(board_id, [_sticky("s4", 0) | {"style": {"group": bad}}], []).rejected
+
+
 def test_an_unknown_look_that_is_stored_never_blocks_the_board(
     container: Container, board_id: str
 ) -> None:

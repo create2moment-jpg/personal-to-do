@@ -26,6 +26,8 @@
 
 /* ---- the selection toolbar stays on one row (scrolls when it is long) and never covers the item's top edge */
 .b-toolbar { flex-wrap: nowrap; max-width: calc(100% - 24px); overflow-x: auto; scrollbar-width: thin; }
+.b-toolbar > * { flex: none; }
+@media (max-width: 640px) { .b-toolbar { left: 12px !important; right: 12px; } } /* all of it can be reached, by scrolling it */
 
 /* ---- character counter in the text editor */
 .b-counter { position: absolute; right: 4px; bottom: -22px; font-size: 0.72rem; background: var(--surface); color: var(--text-2); border: 1px solid var(--border); border-radius: 6px; padding: 1px 6px; white-space: nowrap; z-index: 5; }
