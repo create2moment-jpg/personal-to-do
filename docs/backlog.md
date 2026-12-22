@@ -161,9 +161,9 @@ Reasons, measurements and design: [plan](plans/2027-foundations.md).
 | 2 | Clean, modern architecture, so everything after it is easier | B-070, B-083, B-081, B-082 |
 | 3 | Vault, first version (approved), and safer backups | B-076, B-077, B-079, B-084 |
 | 4 | Notes stay organised for years | B-073, B-074, B-066, B-075 |
-| 5 | My layout: edit mode, standard and own layouts | B-086, B-087, B-088 |
-| 6 | Canvas and editor feel as quick as the best apps | B-053, B-054, B-055, B-056, B-057, B-058, B-065, B-067 |
-| 7 | Ideas become work | B-059, B-061, B-060 |
+| Own track (in progress) | My layout: edit mode, standard and own layouts | B-086, B-087, B-088 |
+| 5 | Canvas and editor feel as quick as the best apps | B-053, B-054, B-055, B-056, B-057, B-058, B-065, B-067 |
+| 6 | Ideas become work | B-059, B-061, B-060 |
 | Later | Nice to have, or only if missed | B-062, B-063, B-064, B-068, B-069, B-078 |
 
 Not planned: real-time collaboration (D-003), a plugin marketplace, a web clipper.
