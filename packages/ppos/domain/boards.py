@@ -34,6 +34,7 @@ SEALABLE_KINDS = ("sticky", "text", "shape", "frame", "connector", "card", "comm
 MAX_TABLE_ROWS = 50
 MAX_TABLE_COLS = 12
 MAX_COORD = 1_000_000.0
+MADE_NOTE = "made_note"  # in an item's style: the id of the note that was made from it
 _ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 _POINTS = re.compile(r"^-?\d+(\.\d+)?,-?\d+(\.\d+)?( -?\d+(\.\d+)?,-?\d+(\.\d+)?)*$")
 IMAGE_NAME = re.compile(r"^[0-9a-f]{64}\.(png|jpg|gif|webp)$")

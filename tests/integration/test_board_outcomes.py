@@ -3,6 +3,8 @@
 import re
 import sqlite3
 import threading
+from dataclasses import replace
+from datetime import date
 from typing import Any
 
 import pytest
@@ -305,11 +307,51 @@ def test_a_frame_becomes_a_note(container: Container, bid: str, clock: FixedCloc
         "- Plan the offsite  \n  Book a room for twelve, ask about lunch\n"
         "  - Invite Ana\n    - Comment: and Ben?\n- Task: Order lunch\n\nFrom [[board:Offsite]]\n"
     )
-    assert _items(c, bid) == before
+    after = _items(c, bid)
+    assert after["f"].style == {"made_note": note.id}  # the frame shows a link, nothing else moves
+    f = replace(after["f"], style={}, updated_at=before["f"].updated_at)
+    assert after | {"f": f} == before
+    assert c.boards.get(bid).refs[f"note:{note.id}"]["title"] == "Agenda"
     assert c.board_outcomes.to_note(bid, KEY, frame_id="f", tags=["team"]).note_id == note.id
     assert c.notes.count(NoteQuery()) == 1
     assert c.board_outcomes.undo(o.undo or "").undone == 1
     assert c.notes.trash_count() == 1 and c.notes.count(NoteQuery()) == 0
+    assert _items(c, bid)["f"].style == {}
+
+
+def test_the_link_to_a_note_is_no_use_of_it_but_words_on_the_item_are(
+    container: Container, bid: str
+) -> None:
+    c = container
+    first = c.board_outcomes.to_note(bid, "key-note1", item_ids=["b"], title="First")
+    second = c.board_outcomes.to_note(bid, "key-note2", item_ids=["b", "c"], title="Second")
+    c.boards.apply_changes(bid, [{"id": "b", "color": "blue"}], [])
+    assert c.board_outcomes.undo(second.undo or "").undone == 1
+    b, other = (_items(c, bid)[i] for i in ("b", "c"))
+    assert (b.style, b.color, other.style) == ({"made_note": first.note_id}, "blue", {})
+    c.boards.apply_changes(bid, [{"id": "b", "text": "Invite Ana, see [[First]]"}], [])
+    r = c.board_outcomes.undo(first.undo or "")
+    assert [k.reason for k in r.kept] == ["another board item shows it"]
+    assert _items(c, bid)["b"].style == {"made_note": first.note_id}
+
+
+def test_tasks_get_a_day_and_a_duration_and_undo_sees_a_change(
+    container: Container, bid: str
+) -> None:
+    c = container
+    day = date(2026, 3, 2)
+    choices = [ItemChoice("a", day=day, minutes=45), ItemChoice("b", minutes=30)]
+    o = c.board_outcomes.to_tasks(bid, KEY, choices)
+    a, b = (c.tasks.get(t.task_id) for t in o.tasks)
+    assert (a.scheduled_date, a.estimate_minutes, a.status) == (day, 45, "planned")
+    assert (b.scheduled_date, b.estimate_minutes, b.status) == (None, 30, "backlog")
+    assert c.board_outcomes.to_tasks(bid, KEY, choices).repeated
+    with pytest.raises(ConflictError):  # another day is another request
+        c.board_outcomes.to_tasks(bid, KEY, [ItemChoice("a", minutes=45), choices[1]])
+    c.tasks.update(b.id, {"estimate_minutes": 60})
+    r = c.board_outcomes.undo(o.undo or "")
+    assert r.undone == 1 and [k.id for k in r.kept] == [b.id]
+    assert _items(c, bid)["a"].text == LONG
 
 
 def test_chosen_items_become_a_note_and_an_edited_note_stays(

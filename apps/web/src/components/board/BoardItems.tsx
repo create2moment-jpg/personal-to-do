@@ -9,6 +9,7 @@ import { FittedText } from "../boardFit";
 import { TableBody } from "../boardTable";
 import { BoardImage } from "./BoardImage";
 import { Editor } from "./Editor";
+import { MadeLink } from "./outcome/MadeLink";
 import { QuickDots } from "./QuickDots";
 import { isStale, useFollowView } from "./useLiveView";
 import type { LoadedBoard } from "./types";
@@ -56,6 +57,7 @@ export function BoardItems({ board }: { board: LoadedBoard }) {
           <div className="b-frame-title">{editing === f.id ? <Editor item={f} onDone={(t) => commitText(f.id, t)} onDraft={(t) => (editDraft.current = { id: f.id, text: t })} single /> : <>{f.text || "Frame"}{isKanbanColumn(f) && ` · ${cardsIn(f, items).length}`}</>}</div>
           {sel.has(f.id) && !isPinned(f) && <span data-resize={f.id} className="b-resize" />}
           {isPinned(f) && <Pin size={12} className="b-pin" aria-label="Pinned" />}
+          <MadeLink item={f} refs={refs} selected={sel.has(f.id)} />
         </div>
       ))}
       <svg className="b-links" aria-hidden>
@@ -152,6 +154,7 @@ export function BoardItems({ board }: { board: LoadedBoard }) {
             {sel.has(i.id) && selected.length === 1 && !isPinned(i) && <span data-resize={i.id} className="b-resize" />}
             {isPinned(i) && <Pin size={12} className="b-pin" aria-label="Pinned" />}
             <VoteBadge item={i} />
+            <MadeLink item={i} refs={refs} selected={sel.has(i.id)} />
           </div>
         );
       })}

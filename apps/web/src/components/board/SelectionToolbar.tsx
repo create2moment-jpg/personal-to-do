@@ -1,9 +1,10 @@
-import { AlignCenterHorizontal, ArrowUpRight, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalSpaceAround, AlignStartHorizontal, AlignStartVertical, AlignVerticalSpaceAround, BringToFront, Circle, Copy, Diamond, LayoutGrid, ListTodo, MessageSquare, Minus, Network, Pin, PinOff, Plus, SendToBack, Square, Trash2 } from "lucide-react";
+import { AlignCenterHorizontal, ArrowUpRight, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalSpaceAround, AlignStartHorizontal, AlignStartVertical, AlignVerticalSpaceAround, BringToFront, Circle, Copy, Diamond, LayoutGrid, MessageSquare, Minus, Network, Pin, PinOff, Plus, SendToBack, Square, Trash2 } from "lucide-react";
 import { align, bounds, distribute, isBox, isKanbanColumn, isPinned, PALETTE, tidy } from "../../lib/board";
 import { arrowShape } from "../../lib/boardArrows";
 import { cx } from "../../lib/util";
 import { GrowToFit } from "../boardFit";
 import { ArrowControls } from "./ArrowControls";
+import { TurnIntoButton } from "./outcome/TurnInto";
 import { useFollowView } from "./useLiveView";
 import type { LoadedBoard } from "./types";
 
@@ -11,7 +12,6 @@ import type { LoadedBoard } from "./types";
 export function SelectionToolbar({ board }: { board: LoadedBoard }) {
   const {
     items, sel, editing, drag, voting, liveView, vp, update, removeSelection, addComment, arrange, connectSelected, mindLayout, addColumn, topZ, tableOp, toggleHeader, duplicate,
-    toTask,
   } = board;
   const links = items.filter((i) => i.kind === "connector");
   const selected = items.filter((i) => sel.has(i.id));
@@ -26,6 +26,7 @@ export function SelectionToolbar({ board }: { board: LoadedBoard }) {
     <>
       {selBox && !drag && !editing && !voting && (
         <div ref={bar} className="b-toolbar" role="toolbar" aria-label="Selection" style={at(vp)} onPointerDown={(e) => e.stopPropagation()}>
+          <TurnIntoButton board={board} />
           {selected.some((i) => i.kind === "sticky" || i.kind === "shape" || i.kind === "frame" || i.kind === "table") && !selected.some((i) => i.kind === "drawing") &&
             Object.entries(PALETTE).map(([name, hex]) => (
               <button key={name} className="b-swatch" style={{ background: hex }} aria-label={`Colour ${name}`} onClick={() => update(sel, { color: name })} />
@@ -97,14 +98,6 @@ export function SelectionToolbar({ board }: { board: LoadedBoard }) {
             <button className="btn sm ghost" title="An arrow from the item selected first to the other one" onClick={connectSelected}>
               <ArrowUpRight /> Connect
             </button>
-          )}
-          {one && (one.kind === "sticky" || one.kind === "text") && one.text.trim() && (
-            <>
-              <span className="b-sep" />
-              <button className="btn sm ghost" onClick={() => void toTask(one.id)} title="Create a task from this and keep it here as a live card">
-                <ListTodo /> To task
-              </button>
-            </>
           )}
           {selected.filter(isBox).length >= 2 && (
             <>
