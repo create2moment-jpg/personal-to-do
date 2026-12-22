@@ -65,3 +65,4 @@
   .scratch.is-page { height: calc(100vh - 12rem); }
   .scratch-count { margin-left: 0; }
 }
+.scratch-list li.scratch-more { justify-content: center; padding: 0.4286rem 0; }

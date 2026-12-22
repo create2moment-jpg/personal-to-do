@@ -11,6 +11,19 @@ export function Kbd({ children }: { children: ReactNode }) {
 }
 
 export function Keys({ combo }: { combo: string }) {
+  if (combo.includes(" + ")) {
+    // "Ctrl + key left of 1": each side is one key cap, spoken the way it is written
+    return (
+      <>
+        {combo.split(" + ").map((k, i) => (
+          <span key={i}>
+            {i > 0 && " + "}
+            <Kbd>{k}</Kbd>
+          </span>
+        ))}
+      </>
+    );
+  }
   return (
     <>
       {combo.split(" ").map((k, i) => (

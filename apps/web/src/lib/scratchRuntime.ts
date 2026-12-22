@@ -23,6 +23,7 @@ export function scratchStore(): ScratchStore {
   window.addEventListener("pagehide", hide);
   // text that is neither saved nor kept on this computer: the browser asks before the page is left
   window.addEventListener("beforeunload", (e) => {
+    s.flushLocal();
     if (s.atRisk) {
       e.preventDefault();
       e.returnValue = "";
