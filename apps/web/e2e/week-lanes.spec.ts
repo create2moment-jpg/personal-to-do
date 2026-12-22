@@ -153,8 +153,11 @@ test("the tray collapses, resizes by keyboard and remembers both", async ({ page
 });
 
 test("a row divider resizes the rows and the heights are remembered", async ({ page }) => {
+  // the rows share the height the tray leaves them: they are measured once its chips are there (on a slow computer after "networkidle")
+  const filled = () => expect(page.getByRole("region", { name: "Unscheduled work" }).locator("[data-task-id]").first()).toBeVisible();
   await page.goto("/#/week");
   await page.waitForLoadState("networkidle");
+  await filled();
   const day = (await page.locator(".wkl-dayhead").first().getAttribute("data-day"))!;
   const h0 = (await cell(page, day, "active").boundingBox())!.height;
   const sep = page.getByRole("separator", { name: "Resize the In progress and Planned rows" });
@@ -164,6 +167,7 @@ test("a row divider resizes the rows and the heights are remembered", async ({ p
   const h1 = (await cell(page, day, "active").boundingBox())!.height;
   await page.reload();
   await page.waitForLoadState("networkidle");
+  await filled();
   expect(Math.abs((await cell(page, day, "active").boundingBox())!.height - h1)).toBeLessThan(2);
   await page.getByRole("separator", { name: "Resize the In progress and Planned rows" }).dblclick();
   await expect.poll(async () => Math.abs((await cell(page, day, "active").boundingBox())!.height - h0)).toBeLessThan(2);
