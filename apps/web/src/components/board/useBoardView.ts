@@ -1,0 +1,147 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
+import { type BoardItem, bounds, clampView, commentAnchor, findItems, fitBox, PIN, slideArea, slides } from "../../lib/board";
+import type { BoardState } from "./useBoardState";
+
+/** The view of a board: zoom and position, bringing things into view, find, the minimap and presenting. */
+export function useBoardView(board: BoardState) {
+  const { items, refs, setSel, setEditing, stage, itemsRef, setOpenComment, setVoting } = board;
+  const [vp, setVpRaw] = useState({ x: 120, y: 120, zoom: 1 });
+  // ---- find, minimap, present (B-046, B-047)
+  const [finder, setFinder] = useState<string | null>(null);
+  const [hit, setHit] = useState(0);
+  const [showMap, setShowMap] = useState(() => {
+    try {
+      return localStorage.getItem("ppos-board-minimap") !== "0";
+    } catch {
+      return true;
+    }
+  });
+  const [presenting, setPresenting] = useState<number | null>(null);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [screen, setScreen] = useState({ w: 800, h: 600 });
+  /** The view never leaves the board's limits (±1,000,000): what is placed in the middle of it must be something the server accepts. */
+  const setVp = (v: { x: number; y: number; zoom: number }) => setVpRaw(clampView(v, screen.w, screen.h));
+  const savedVp = useRef<{ x: number; y: number; zoom: number } | null>(null);
+  const presentingRef = useRef(presenting);
+  presentingRef.current = presenting;
+  const observed = useRef<{ el: HTMLElement; ro: ResizeObserver } | null>(null);
+  useEffect(() => {
+    // the stage element changes when the board loads or unlocks: observe the current one
+    const el = stage.current;
+    if (observed.current?.el === el) return;
+    observed.current?.ro.disconnect();
+    observed.current = null;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setScreen((p) => (p.w === el.clientWidth && p.h === el.clientHeight ? p : { w: el.clientWidth, h: el.clientHeight })));
+    ro.observe(el);
+    observed.current = { el, ro };
+  });
+  useEffect(() => () => observed.current?.ro.disconnect(), []);
+  const matches = useMemo(() => (finder === null ? [] : findItems(items, refs, finder)), [finder, items, refs]);
+  const slideList = useMemo(() => slides(items), [items]);
+  const centerOn = (wx: number, wy: number, zoom = vp.zoom) => setVp({ zoom, x: screen.w / 2 - wx * zoom, y: screen.h / 2 - wy * zoom });
+  const showMatch = (n: number) => {
+    const m = matches[n];
+    if (!m) return;
+    setHit(n);
+    setSel(new Set([m.id]));
+    centerOn(m.x + m.w / 2, m.y + m.h / 2, Math.max(vp.zoom, 0.8));
+  };
+  const toggleMap = () => {
+    setShowMap(!showMap);
+    try {
+      localStorage.setItem("ppos-board-minimap", showMap ? "0" : "1");
+    } catch {
+      /* per-browser preference only */
+    }
+  };
+  const startPresent = () => {
+    if (!slideList.length) return toast("Add something to the board first");
+    savedVp.current = vp;
+    setVoting(false);
+    setOpenComment(null);
+    setSel(new Set());
+    setEditing(null);
+    setFinder(null);
+    setPresenting(0);
+    void document.documentElement.requestFullscreen?.().catch(() => undefined);
+  };
+  const stopPresent = () => {
+    setPresenting(null);
+    if (savedVp.current) setVp(savedVp.current);
+    if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
+  };
+  const stepSlide = (d: 1 | -1) => setPresenting((p) => (p === null ? p : Math.max(0, Math.min(slideList.length - 1, p + d))));
+  useEffect(() => {
+    if (presenting === null) return;
+    const s = slideList[Math.min(presenting, slideList.length - 1)];
+    if (s) setVp(fitBox(slideArea(s), screen.w, screen.h, 56));
+  }, [presenting, screen, slideList]);
+  useEffect(() => {
+    const onFs = () => {
+      if (!document.fullscreenElement && presentingRef.current !== null) {
+        setPresenting(null);
+        if (savedVp.current) setVp(savedVp.current);
+      }
+    };
+    document.addEventListener("fullscreenchange", onFs);
+    return () => document.removeEventListener("fullscreenchange", onFs);
+  }, []);
+
+  // ---- geometry
+  const toWorld = (sx: number, sy: number) => {
+    const r = stage.current!.getBoundingClientRect();
+    return { x: (sx - r.left - vp.x) / vp.zoom, y: (sy - r.top - vp.y) / vp.zoom };
+  };
+  const zoomAt = (factor: number, sx?: number, sy?: number) => {
+    const r = stage.current!.getBoundingClientRect();
+    const px = sx ?? r.left + r.width / 2;
+    const py = sy ?? r.top + r.height / 2;
+    const zoom = Math.max(0.1, Math.min(4, vp.zoom * factor));
+    const wx = (px - r.left - vp.x) / vp.zoom;
+    const wy = (py - r.top - vp.y) / vp.zoom;
+    setVp({ zoom, x: px - r.left - wx * zoom, y: py - r.top - wy * zoom });
+  };
+  const fit = () => {
+    const bb = bounds(items);
+    const r = stage.current?.getBoundingClientRect();
+    if (!bb || !r) return setVp({ x: 120, y: 120, zoom: 1 });
+    const zoom = Math.max(0.1, Math.min(2, Math.min((r.width - 120) / bb.w, (r.height - 120) / bb.h)));
+    setVp({ zoom, x: r.width / 2 - (bb.x + bb.w / 2) * zoom, y: r.height / 2 - (bb.y + bb.h / 2) * zoom });
+  };
+
+  // ---- keyboard and screen-reader access to items
+  /** True when keyboard focus is on a board item (arrows then move between items instead of nudging). */
+  const kbdItem = () => !!(document.activeElement as HTMLElement | null)?.closest?.("[data-item]");
+  const focusItem = (id: string) => {
+    const it = itemsRef.current.find((i) => i.id === id);
+    if (!it) return;
+    setSel(new Set([id]));
+    // bring it into view first when it is off screen
+    const sx = (it.x + it.w / 2) * vp.zoom + vp.x;
+    const sy = (it.y + it.h / 2) * vp.zoom + vp.y;
+    if (sx < 0 || sy < 0 || sx > screen.w || sy > screen.h) centerOn(it.x + it.w / 2, it.y + it.h / 2);
+    requestAnimationFrame(() => {
+      if ((document.activeElement as HTMLElement | null)?.closest?.(".b-editor")) return; // Enter was pressed before this frame: the editor keeps focus
+      stage.current?.querySelector<HTMLElement>(`[data-item="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
+    });
+  };
+  /** Focus an item, an arrow or a comment pin. */
+  const focusStop = (i: BoardItem) => {
+    if (i.kind !== "comment") return focusItem(i.id);
+    const a = commentAnchor(i, itemsRef.current);
+    const sx = (a.x + PIN / 2) * vp.zoom + vp.x;
+    const sy = (a.y + PIN / 2) * vp.zoom + vp.y;
+    if (sx < 0 || sy < 0 || sx > screen.w || sy > screen.h) centerOn(a.x + PIN / 2, a.y + PIN / 2);
+    setSel(new Set());
+    requestAnimationFrame(() => stage.current?.querySelector<HTMLElement>(`[data-pin="${CSS.escape(i.id)}"]`)?.focus({ preventScroll: true }));
+  };
+  return {
+    vp, finder, setFinder, hit, setHit, showMap, presenting, setPresenting, exportOpen, setExportOpen, moreOpen, setMoreOpen, screen, setVp,
+    presentingRef, matches, slideList, centerOn, showMatch, toggleMap, startPresent, stopPresent, stepSlide, toWorld, zoomAt, fit, kbdItem, focusItem,
+    focusStop,
+  };
+}
+export type WithView = BoardState & ReturnType<typeof useBoardView>;

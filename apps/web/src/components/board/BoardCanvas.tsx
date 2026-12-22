@@ -1,33 +1,30 @@
-import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useQuery } from "@tanstack/react-query";
 import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalSpaceAround, AlignStartHorizontal, AlignStartVertical, AlignVerticalSpaceAround, ArrowLeft, BringToFront, Circle, Columns3, Copy, Diamond, Download, ImagePlus, LayoutGrid, Link2, ListTodo, Lock, LockOpen, Map as MapIcon, Maximize, MessageSquare, Minus, MoreHorizontal, Network, Pin, PinOff, Plus, Presentation, Redo2, RotateCcw, Search, SendToBack, Square, StickyNote, Trash2, Undo2, Vote } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api, ApiError } from "../../lib/api";
 import { apiFetch } from "../../lib/bind";
-import { addKanbanColumn, addMindNode, align, type BoardItem, type BoardMeta, bounds, type CardRef, cardsIn, center, clampItem, clampPlace, clampView, clearFitCache, commentAnchor, commentsOf, DEFAULT_SIZE, distribute, edgePoint, fill, findItems, fitBox, formatTable, inside, isBox, isKanbanColumn, isPinned, isVotable, itemText, kanbanDrop, MAX_TEXT, mindMapLayout, newId, newKanban, openComments, PALETTE, parseTable, PIN, place, refusedWhy, resizedTable, simplifyStroke, slideArea, slides, snap, strokeToItem, tableFromPaste, tidy, totalVotes, visibleBox, votesOf } from "../../lib/board";
+import { addKanbanColumn, addMindNode, align, type BoardItem, type BoardMeta, bounds, cardsIn, center, clampItem, clampPlace, clearFitCache, commentAnchor, commentsOf, DEFAULT_SIZE, distribute, edgePoint, fill, findItems, fitBox, formatTable, inside, isBox, isKanbanColumn, isPinned, isVotable, itemText, kanbanDrop, MAX_TEXT, mindMapLayout, newId, newKanban, openComments, PALETTE, parseTable, PIN, place, refusedWhy, resizedTable, simplifyStroke, slideArea, snap, strokeToItem, tableFromPaste, tidy, totalVotes, visibleBox, votesOf } from "../../lib/board";
 import { addGone, addGoneInMemory, clearGone, loadGone, storedGone } from "../../lib/boardGone";
 import { checkHeldEdits, holdEdits, isHeld, onHeldReleased, takeHeldEdits } from "../../lib/boardHeld";
-import { applyStep, diffStep, geometryStep, History } from "../../lib/boardHistory";
+import { applyStep, diffStep, geometryStep } from "../../lib/boardHistory";
 import { type Dir, focusable, itemLabel, neighbour, stepStop, stopLabel } from "../../lib/boardKeys";
-import { BoardSync, CHUNK, claimOutboxes, claimTabId, conflictCopy, type ConflictPair, patchOf, releaseOutboxes, replayAll, saveOutbox, type SaveStatus, type SendError, takeLease } from "../../lib/boardSync";
+import { BoardSync, CHUNK, claimOutboxes, claimTabId, conflictCopy, type ConflictPair, patchOf, releaseOutboxes, replayAll, saveOutbox, type SendError, takeLease } from "../../lib/boardSync";
 import { ensureUnlocked, onUnlocked, requestUnlock } from "../../lib/lock";
 import { invalidateTasks } from "../../lib/queries";
-import { useUi } from "../../lib/ui-store";
 import { registerUnsaved } from "../../lib/unsaved";
 import { cx, debounce, isTypingTarget } from "../../lib/util";
 import { CommentPin, CommentPopover, CommentsPanel, VoteBadge, VoteBanner } from "../boardComments";
 import { FindBar, Minimap, PresentBar } from "../boardExtras";
 import { FittedText, GrowToFit } from "../boardFit";
-import { type CellMove, type CellPos, TableBody } from "../boardTable";
+import { type CellMove, TableBody } from "../boardTable";
 import { restoreBoard } from "../boardTrash";
 import { BoardImage } from "./BoardImage";
 import { CardPicker } from "./CardPicker";
 import { Editor } from "./Editor";
-import { type Drag, EXPORTS, type Tool, TOOLS } from "./tools";
-
-
-/** Copied items: kept across boards (and put on the system clipboard as plain text). */
-let boardClip: BoardItem[] = [];
+import { EXPORTS, TOOLS } from "./tools";
+import { boardClip, useBoardState } from "./useBoardState";
+import { useBoardView } from "./useBoardView";
 
 /** The sync object of the board screen that is open right now, per board (an older one may still be finishing). */
 const activeSyncs = new Map<string, BoardSync>();
@@ -78,188 +75,19 @@ function sayHeld(boardId: string, title: string, open: () => void) {
 
 /** One board's canvas. The parts live next to this file: state, view, saving, conflicts, editing, gestures, keyboard and drawing. */
 export function BoardCanvas({ boardId }: { boardId: string }) {
-  const ui = useUi();
-  const qc = useQueryClient();
-  const [meta, setMeta] = useState<BoardMeta | null>(null);
-  const [items, setItems] = useState<BoardItem[]>([]);
-  const [refs, setRefs] = useState<Record<string, CardRef>>({});
-  const [vp, setVpRaw] = useState({ x: 120, y: 120, zoom: 1 });
-  const [tool, setTool] = useState<Tool>("select");
-  const [sel, setSelState] = useState<Set<string>>(new Set());
-  /** The selection as of this very moment: a key pressed before the next paint (Delete right after a click) must see it. */
-  const selRef = useRef<Set<string>>(sel);
-  const setSel = (v: Set<string> | ((p: Set<string>) => Set<string>)) => {
-    const next = typeof v === "function" ? v(selRef.current) : v;
-    selRef.current = next;
-    setSelState(next);
-  };
-  const [editing, setEditing] = useState<string | null>(null);
-  /** The table cell being edited (an input over it). A ref mirrors it so a late blur never acts on a cell that has moved on. */
-  const [cell, setCell] = useState<CellPos | null>(null);
-  const cellRef = useRef<CellPos | null>(null);
-  const cellDraft = useRef<string | null>(null);
-  /** Text typed in an open text box or comment that has not been committed yet (it commits on blur or Esc). */
-  const editDraft = useRef<{ id: string; text: string } | null>(null);
-  const commentDraft = useRef<{ id: string; text: string } | null>(null);
-  const flushDraftsRef = useRef<() => boolean>(() => false);
-  const setCellBoth = (c: CellPos | null) => {
-    cellRef.current = c;
-    cellDraft.current = null;
-    setCell(c);
-  };
-  const [drag, setDrag] = useState<Drag | null>(null);
-  const [gridSnap, setGridSnap] = useState(true);
-  const [cardPicker, setCardPicker] = useState(false);
-  const [penColor, setPenColor] = useState("#3b3b45");
-  const imageInput = useRef<HTMLInputElement>(null);
-  const [saveState, setSaveStateRaw] = useState<SaveStatus>("saved");
-  const saveStateRef = useRef<SaveStatus>("saved");
-  const setSaveState = (s: SaveStatus) => {
-    saveStateRef.current = s;
-    setSaveStateRaw(s);
-  };
-  /** Spoken to screen readers (a polite live region): what just happened on the board. */
-  const [live, setLive] = useState("");
-  const liveFlip = useRef(false);
-  const announce = (message: string) => {
-    liveFlip.current = !liveFlip.current;
-    setLive(message + (liveFlip.current ? "" : "\u00a0")); // a changed string is announced even when the words repeat
-  };
-  /** Toasts this board raised (conflicts, kept deletes, undo notes): they go when the board is closed, so their buttons never act on another board. */
-  const boardToasts = useRef(new Set<string | number>());
-  const say = (message: string, data?: Parameters<typeof toast>[1]) => {
-    const id = toast(message, data);
-    boardToasts.current.add(id);
-    return id;
-  };
-  useEffect(() => {
-    const mine = boardToasts.current;
-    return () => {
-      for (const id of mine) toast.dismiss(id);
-      toast.dismiss("board-save-failed");
-    };
-  }, []);
-  const restoreRef = useRef<(list: BoardItem[]) => Promise<void>>(async () => undefined);
-  const commitRef = useRef<(next: BoardItem[]) => void>(() => undefined);
-  /** Restored text whose save the server has not confirmed yet: stashed id -> the items that carry it. The stash is cleared when they are saved. */
-  const pendingGone = useRef(new Map<string, { ids: string[]; title: string; msg: string }>());
-  const confirmGoneRef = useRef<() => void>(() => undefined);
-  const keepBothRef = useRef<(pairs: ConflictPair[], why?: "live" | "replay") => void>(() => undefined);
-  const goneRef = useRef<(list: BoardItem[]) => void>(() => undefined);
-  const offerGoneRef = useRef<() => void>(() => undefined);
-  const keptRef = useRef<(list: BoardItem[]) => void>(() => undefined);
-  const editingRef = useRef<string | null>(null);
-  const openCommentRef = useRef<string | null>(null);
-  /** The item the keyboard user is working on: focus comes back to it after editing. */
-  const kbdEdit = useRef<string | null>(null);
-  const stage = useRef<HTMLDivElement>(null);
-  const space = useRef(false);
-  const history = useRef(new History());
-  /** Items edited as text while a conflict replaced them: where the typed text goes when the editor closes (item id -> its copy). */
-  const staleEdit = useRef(new Map<string, string>());
-  /** The items as they were when a drag started (the undo step is what changed from there). */
-  const dragStart = useRef<BoardItem[] | null>(null);
-  const itemsRef = useRef(items);
-  itemsRef.current = items;
-  const clipboard = useRef<BoardItem[]>(boardClip);
-  const setClip = (c: BoardItem[]) => {
-    clipboard.current = boardClip = c;
-  };
-
-  // ---- comments and dot-voting (B-045)
-  const [openComment, setOpenComment] = useState<string | null>(null);
-  const [commentsPanel, setCommentsPanel] = useState(false);
-  const [showResolved, setShowResolved] = useState(false);
-  const [voting, setVoting] = useState(false);
-  const [resultsOpen, setResultsOpen] = useState(false);
-  const votingRef = useRef(voting);
-  votingRef.current = voting;
-  const resultsRef = useRef(resultsOpen);
-  resultsRef.current = resultsOpen;
-
-  // ---- find, minimap, present (B-046, B-047)
-  const [finder, setFinder] = useState<string | null>(null);
-  const [hit, setHit] = useState(0);
-  const [showMap, setShowMap] = useState(() => {
-    try {
-      return localStorage.getItem("ppos-board-minimap") !== "0";
-    } catch {
-      return true;
-    }
-  });
-  const [presenting, setPresenting] = useState<number | null>(null);
-  const [exportOpen, setExportOpen] = useState(false);
-  const [moreOpen, setMoreOpen] = useState(false);
-  const [screen, setScreen] = useState({ w: 800, h: 600 });
-  /** The view never leaves the board's limits (±1,000,000): what is placed in the middle of it must be something the server accepts. */
-  const setVp = (v: { x: number; y: number; zoom: number }) => setVpRaw(clampView(v, screen.w, screen.h));
-  const savedVp = useRef<{ x: number; y: number; zoom: number } | null>(null);
-  const presentingRef = useRef(presenting);
-  presentingRef.current = presenting;
-  const observed = useRef<{ el: HTMLElement; ro: ResizeObserver } | null>(null);
-  useEffect(() => {
-    // the stage element changes when the board loads or unlocks: observe the current one
-    const el = stage.current;
-    if (observed.current?.el === el) return;
-    observed.current?.ro.disconnect();
-    observed.current = null;
-    if (!el) return;
-    const ro = new ResizeObserver(() => setScreen((p) => (p.w === el.clientWidth && p.h === el.clientHeight ? p : { w: el.clientWidth, h: el.clientHeight })));
-    ro.observe(el);
-    observed.current = { el, ro };
-  });
-  useEffect(() => () => observed.current?.ro.disconnect(), []);
-  const matches = useMemo(() => (finder === null ? [] : findItems(items, refs, finder)), [finder, items, refs]);
-  const slideList = useMemo(() => slides(items), [items]);
-  const centerOn = (wx: number, wy: number, zoom = vp.zoom) => setVp({ zoom, x: screen.w / 2 - wx * zoom, y: screen.h / 2 - wy * zoom });
-  const showMatch = (n: number) => {
-    const m = matches[n];
-    if (!m) return;
-    setHit(n);
-    setSel(new Set([m.id]));
-    centerOn(m.x + m.w / 2, m.y + m.h / 2, Math.max(vp.zoom, 0.8));
-  };
-  const toggleMap = () => {
-    setShowMap(!showMap);
-    try {
-      localStorage.setItem("ppos-board-minimap", showMap ? "0" : "1");
-    } catch {
-      /* per-browser preference only */
-    }
-  };
-  const startPresent = () => {
-    if (!slideList.length) return toast("Add something to the board first");
-    savedVp.current = vp;
-    setVoting(false);
-    setOpenComment(null);
-    setSel(new Set());
-    setEditing(null);
-    setFinder(null);
-    setPresenting(0);
-    void document.documentElement.requestFullscreen?.().catch(() => undefined);
-  };
-  const stopPresent = () => {
-    setPresenting(null);
-    if (savedVp.current) setVp(savedVp.current);
-    if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
-  };
-  const stepSlide = (d: 1 | -1) => setPresenting((p) => (p === null ? p : Math.max(0, Math.min(slideList.length - 1, p + d))));
-  useEffect(() => {
-    if (presenting === null) return;
-    const s = slideList[Math.min(presenting, slideList.length - 1)];
-    if (s) setVp(fitBox(slideArea(s), screen.w, screen.h, 56));
-  }, [presenting, screen, slideList]);
-  useEffect(() => {
-    const onFs = () => {
-      if (!document.fullscreenElement && presentingRef.current !== null) {
-        setPresenting(null);
-        if (savedVp.current) setVp(savedVp.current);
-      }
-    };
-    document.addEventListener("fullscreenchange", onFs);
-    return () => document.removeEventListener("fullscreenchange", onFs);
-  }, []);
-
+  const state = useBoardState(boardId);
+  const withView = { ...state, ...useBoardView(state) };
+  const board = withView;
+  const {
+    ui, qc, meta, setMeta, items, setItems, refs, setRefs, tool, setTool, sel, selRef, setSel, editing, setEditing, cell, cellRef, cellDraft, editDraft,
+    commentDraft, flushDraftsRef, setCellBoth, drag, setDrag, gridSnap, setGridSnap, cardPicker, setCardPicker, penColor, setPenColor, imageInput,
+    saveState, saveStateRef, setSaveState, live, announce, boardToasts, say, restoreRef, commitRef, pendingGone, confirmGoneRef, keepBothRef, goneRef,
+    offerGoneRef, keptRef, editingRef, openCommentRef, kbdEdit, stage, space, history, staleEdit, dragStart, itemsRef, clipboard, setClip, openComment,
+    setOpenComment, commentsPanel, setCommentsPanel, showResolved, setShowResolved, voting, setVoting, resultsOpen, setResultsOpen, votingRef,
+    resultsRef, vp, finder, setFinder, hit, setHit, showMap, presenting, setPresenting, exportOpen, setExportOpen, moreOpen, setMoreOpen, screen, setVp,
+    presentingRef, matches, slideList, centerOn, showMatch, toggleMap, startPresent, stopPresent, stepSlide, toWorld, zoomAt, fit, kbdItem, focusItem,
+    focusStop,
+  } = board;
   // ---- load
   const [lockedOut, setLockedOut] = useState(false);
   /** The board was deleted in another tab or on another device. */
@@ -1211,28 +1039,6 @@ export function BoardCanvas({ boardId }: { boardId: string }) {
   const undo = () => travel("undo");
   const redo = () => travel("redo");
 
-  // ---- geometry
-  const toWorld = (sx: number, sy: number) => {
-    const r = stage.current!.getBoundingClientRect();
-    return { x: (sx - r.left - vp.x) / vp.zoom, y: (sy - r.top - vp.y) / vp.zoom };
-  };
-  const zoomAt = (factor: number, sx?: number, sy?: number) => {
-    const r = stage.current!.getBoundingClientRect();
-    const px = sx ?? r.left + r.width / 2;
-    const py = sy ?? r.top + r.height / 2;
-    const zoom = Math.max(0.1, Math.min(4, vp.zoom * factor));
-    const wx = (px - r.left - vp.x) / vp.zoom;
-    const wy = (py - r.top - vp.y) / vp.zoom;
-    setVp({ zoom, x: px - r.left - wx * zoom, y: py - r.top - wy * zoom });
-  };
-  const fit = () => {
-    const bb = bounds(items);
-    const r = stage.current?.getBoundingClientRect();
-    if (!bb || !r) return setVp({ x: 120, y: 120, zoom: 1 });
-    const zoom = Math.max(0.1, Math.min(2, Math.min((r.width - 120) / bb.w, (r.height - 120) / bb.h)));
-    setVp({ zoom, x: r.width / 2 - (bb.x + bb.w / 2) * zoom, y: r.height / 2 - (bb.y + bb.h / 2) * zoom });
-  };
-
   const topZ = () => Math.max(0, ...items.map((i) => i.z)) + 1;
   const add = (kind: Exclude<BoardItem["kind"], "connector" | "drawing" | "image" | "comment">, at: { x: number; y: number }, extra: Partial<BoardItem> = {}) => {
     const [w, h] = DEFAULT_SIZE[kind];
@@ -1258,32 +1064,6 @@ export function BoardCanvas({ boardId }: { boardId: string }) {
     if (kind === "sticky" || kind === "text" || kind === "shape") setEditing(item.id);
     if (kind === "table") setCellBoth({ id: item.id, r: 0, c: 0 });
     return item;
-  };
-  // ---- keyboard and screen-reader access to items
-  /** True when keyboard focus is on a board item (arrows then move between items instead of nudging). */
-  const kbdItem = () => !!(document.activeElement as HTMLElement | null)?.closest?.("[data-item]");
-  const focusItem = (id: string) => {
-    const it = itemsRef.current.find((i) => i.id === id);
-    if (!it) return;
-    setSel(new Set([id]));
-    // bring it into view first when it is off screen
-    const sx = (it.x + it.w / 2) * vp.zoom + vp.x;
-    const sy = (it.y + it.h / 2) * vp.zoom + vp.y;
-    if (sx < 0 || sy < 0 || sx > screen.w || sy > screen.h) centerOn(it.x + it.w / 2, it.y + it.h / 2);
-    requestAnimationFrame(() => {
-      if ((document.activeElement as HTMLElement | null)?.closest?.(".b-editor")) return; // Enter was pressed before this frame: the editor keeps focus
-      stage.current?.querySelector<HTMLElement>(`[data-item="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
-    });
-  };
-  /** Focus an item, an arrow or a comment pin. */
-  const focusStop = (i: BoardItem) => {
-    if (i.kind !== "comment") return focusItem(i.id);
-    const a = commentAnchor(i, itemsRef.current);
-    const sx = (a.x + PIN / 2) * vp.zoom + vp.x;
-    const sy = (a.y + PIN / 2) * vp.zoom + vp.y;
-    if (sx < 0 || sy < 0 || sx > screen.w || sy > screen.h) centerOn(a.x + PIN / 2, a.y + PIN / 2);
-    setSel(new Set());
-    requestAnimationFrame(() => stage.current?.querySelector<HTMLElement>(`[data-pin="${CSS.escape(i.id)}"]`)?.focus({ preventScroll: true }));
   };
   const startEdit = (id: string) => {
     const it = itemsRef.current.find((i) => i.id === id);
