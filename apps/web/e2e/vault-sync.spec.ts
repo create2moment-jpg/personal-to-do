@@ -71,6 +71,26 @@ test("set up: the guide, what is wrong with the login in plain words, the warnin
   await expect(page.getByRole("alert")).toContainText("ssh -T git@git.example");
   await page.unroute("**/sync/test");
 
+  // a passphrase made up by the owner: a box of its own; too weak: nothing to switch on
+  const answer = { found: "empty", same: false, kind: "ssh", public: false, own_warning: null as string | null, warnings: ["Made up warning."] };
+  const says = async (passphrase: string, own_warning: string | null) => {
+    await page.route("**/sync/test", (r) => r.fulfill({ json: { ...answer, passphrase, own_warning } }), { times: 1 });
+    await address.fill(`git@git.example:me/${passphrase}.git`);
+    await go.click();
+  };
+  await says("weak", null);
+  await expect(page.getByText("Change the passphrase first.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Switch the sync on" })).toHaveCount(0);
+  await says("own", "This one is made up.");
+  await page.getByRole("checkbox", { name: "I have read this." }).check();
+  await expect(page.getByText("This one is made up.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Switch the sync on" })).toBeDisabled();
+  await page.getByRole("checkbox", { name: /Nobody else ever wrote my passphrase/ }).check();
+  const sent = page.waitForRequest("**/sync/connect");
+  await page.route("**/sync/connect", (r) => r.fulfill({ status: 502, json: { error: "VaultSyncError", reason: "offline", detail: "Not reached." } }), { times: 1 });
+  await page.getByRole("button", { name: "Switch the sync on" }).click();
+  expect((await sent).postDataJSON()).toMatchObject({ understood: true, own_passphrase_ok: true });
+
   await address.fill(repo);
   await go.click();
   await expect(page.getByText("The login works.")).toBeVisible(SLOW);
@@ -153,6 +173,26 @@ test("another passphrase there: asked for, the window stays open, and the screen
   await expect(page.getByRole("option", { name: /^Garden club/ })).toBeVisible(SLOW);
 });
 
+test("a place that is gone is said outside the settings too; pause and disconnect delete nothing", async () => {
+  const { page } = one;
+  await settings(page);
+  await page.getByRole("button", { name: "Pause", exact: true }).click();
+  await expect(page.getByText("Paused", { exact: true })).toBeVisible(SLOW);
+  await page.getByRole("button", { name: "Go on" }).click();
+  await upToDate(page);
+  execFileSync("mv", [repo, `${repo}-away`]);
+  await syncNow(page);
+  await expect(page.getByText("Needs a look")).toBeVisible(SLOW);
+  await page.getByRole("option", { name: /^Garden club/ }).click();
+  await expect(page.locator(".vt-banner")).toContainText("There is no repository at that address");
+  await page.getByRole("button", { name: "Look", exact: true }).click();
+  await page.getByRole("button", { name: "Disconnect…" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Disconnect" }).click();
+  await expect(page.getByRole("button", { name: "Set up…" })).toBeVisible(SLOW);
+  await expect(page.getByRole("option", { name: /^Garden club/ })).toBeVisible();
+  execFileSync("mv", [`${repo}-away`, repo]);
+});
+
 test("a passphrase of my own needs a yes of its own while the sync is on", async () => {
   const { page } = two;
   await syncNow(page); // first what the other computer sent, or two passphrases meet again
@@ -174,25 +214,6 @@ test("a passphrase of my own needs a yes of its own while the sync is on", async
   words = mine;
   await syncNow(page);
   await upToDate(page);
-});
-
-test("a place that is gone is said outside the settings too; pause and disconnect delete nothing", async () => {
-  const { page } = one;
-  await settings(page);
-  await page.getByRole("button", { name: "Pause", exact: true }).click();
-  await expect(page.getByText("Paused", { exact: true })).toBeVisible(SLOW);
-  await page.getByRole("button", { name: "Go on" }).click();
-  await upToDate(page);
-  execFileSync("mv", [repo, `${repo}-away`]);
-  await syncNow(page);
-  await expect(page.getByText("Needs a look")).toBeVisible(SLOW);
-  await page.getByRole("option", { name: /^Garden club/ }).click();
-  await expect(page.locator(".vt-banner")).toContainText("There is no repository at that address");
-  await page.getByRole("button", { name: "Look", exact: true }).click();
-  await page.getByRole("button", { name: "Disconnect…" }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Disconnect" }).click();
-  await expect(page.getByRole("button", { name: "Set up…" })).toBeVisible(SLOW);
-  await expect(page.getByRole("option", { name: /^Garden club/ })).toBeVisible();
 });
 
 test("the search button keeps its height in a low window, and the list below it scrolls", async () => {
