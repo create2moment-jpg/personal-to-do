@@ -17,8 +17,8 @@ from ppos.infrastructure.age_cipher import work_factor
 from ppos.infrastructure.vault_store import VaultStore
 from ppos.shared.clock import FixedClock
 
-PASS = "maple-orbit-canyon-violin-tundra-spoon"
-OTHER = "ladder-pigment-wharf-cobalt-raisin-dune"
+PASS = "ferry-walnut-canyon-violin-tulip-spoon"
+OTHER = "ladder-copper-wharf-cobalt-raisin-anchor"
 MARK = "MARKER-51d9"
 WAY_BACK = {
     "email": "sam.example@post.example",

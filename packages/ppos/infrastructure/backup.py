@@ -69,6 +69,7 @@ LIVE_SECRETS = (
 MANIFEST = "manifest.json"
 DB_REL = "db/ppos.sqlite3"
 PARTIAL = ".partial"
+VAULT_SYNC_DIR = "vault-sync"  # the vault's Git repository of this computer (vault_git.py)
 VAULT_DIR = "vault"  # passwords and keys: always encrypted, also inside a plain backup
 
 
@@ -884,6 +885,15 @@ def _checkpoint(step: str) -> None:
     """A boundary between two steps of the swap. Tests raise here to simulate a crash."""
 
 
+def _carry_vault_sync(aside: Path, root: Path) -> None:
+    """The live vault stays the current one, and so does its copy in a Git repository: this
+    computer's set-up, which no backup carries (docs/specs/vault.md, section 15)."""
+    old, new = aside / VAULT_SYNC_DIR, root / VAULT_SYNC_DIR
+    if old.is_dir() and not old.is_symlink() and not new.exists():
+        with suppress(OSError):  # it can be set up again: no reason to undo a restore
+            old.rename(new)
+
+
 def _carry_backups(aside: Path, root: Path) -> None:
     """Backups made so far stay with the live data folder."""
     old = aside / "backups"
@@ -901,6 +911,7 @@ def _carry_backups(aside: Path, root: Path) -> None:
 def _finish_swap(settings: Settings, aside: Path, leftover: Path | None = None) -> None:
     root = settings.local_data_dir
     _carry_backups(aside, root)
+    _carry_vault_sync(aside, root)
     if leftover is not None and leftover.exists():  # contents swap: what the new folder still holds
         _carry_backups(leftover, root)
         shutil.rmtree(leftover, ignore_errors=True)

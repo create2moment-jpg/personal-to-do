@@ -6,6 +6,19 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: the vault's encrypted copy in a private Git repository (B-077, server and commands)
+
+- **A repository of its own**, used for nothing else: it holds the encrypted vault file and a short README. Off until you set it up
+  (`ppos vault sync setup`; the page follows). Your own SSH key or saved Git login is used; the app stores none.
+- **Saves never wait for it.** They are sent a little later, also after being offline.
+- **Two computers:** `ppos vault start-from` takes the vault over on a new one. When both changed, the entries are merged; of a value changed
+  twice the newer is shown and the other is kept in the entry. Nothing is ever overwritten there.
+- **Stricter while it is on:** the passphrase must be the generated words or as strong, because the other place keeps every version for ever.
+  A long passphrase you made up yourself needs a separate yes.
+- **An older copy takes nothing away:** neither one put into the repository, nor an older version or backup opened here, deletes entries or
+  brings an old passphrase back.
+- **`ppos vault check-sheet`** tells whether the passphrase on your recovery sheet opens the vault.
+
 ### Fixed: a dialog opened again right after closing
 
 - Opened again in the moment its fade-out ended, the command menu, or any dialog or side panel, stayed invisible although
@@ -58,6 +71,8 @@ migrations (`ppos migrate up`); a backup is taken first.
   computer is noticed: the app says so and changes nothing.
 - Renewing and turning off can set a new passphrase in the same step: only that shuts out old copies of the files, for example in backups.
 - The waiting time after wrong passphrases or codes survives a restart of the app.
+- With the Git sync: a code works on the computer where it was set up, and stays valid when the passphrase is changed on the other one. Turning it off or
+  renewing it counts on both, and the sync says when the code of this computer does not count any more.
 - The questions can be read without the passphrase, and whoever has your mailbox, your files and the answers can open the vault: section 14 of
   `docs/specs/vault.md`. API only; the screens follow. While it is on, an older version of the app cannot open the vault file. No migration.
 

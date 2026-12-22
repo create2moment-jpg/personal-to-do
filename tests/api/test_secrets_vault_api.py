@@ -40,6 +40,15 @@ POSTS: dict[str, dict[str, Any]] = {
     "/entries/restore": {"id": "e1"},
     "/entries/delete-forever": {"id": "e1", "base_revision": 1},
     "/generate": {},
+    "/check-sheet": {"passphrase": PASS},
+    "/sync/test": {"address": "/nowhere/vault.git"},
+    "/sync/connect": {"address": "/nowhere/vault.git", "understood": True},
+    "/sync/start-from": {"address": "/nowhere/v.git", "passphrase": PASS, "understood": True},
+    "/sync/now": {},
+    "/sync/seen": {},
+    "/sync/pause": {"paused": True},
+    "/sync/disconnect": {},
+    "/sync/open-theirs": {"passphrase": PASS},
     "/recovery/begin": {"passphrase": PASS, **WAY_BACK},
     "/recovery/confirm": {"code": "x"},
     "/recovery/off": {"passphrase": PASS},
@@ -48,7 +57,14 @@ POSTS: dict[str, dict[str, Any]] = {
 GETS = (
     "/status", "/entries", "/entries/deleted", "/versions", "/recovery", "/recovery/questions",
 )  # fmt: skip
-FREE = ("/status", "/create", "/unlock", "/recovery/questions", "/recovery/reset")
+FREE = (
+    "/status",
+    "/create",
+    "/unlock",
+    "/recovery/questions",
+    "/recovery/reset",
+    "/sync/start-from",
+)
 
 
 class Page:
@@ -589,6 +605,9 @@ def test_only_the_api_and_the_wiring_know_the_vault() -> None:
         "main.py",
         "cli.py",  # `ppos vault set-aside`, and the masked access log
         "workspace.py",  # its timer waits for a running restore
+        "vault_sync.py",  # domain, application: its copy in a private Git repository
+        "vault_git.py",
+        "cli_vault.py",  # `ppos vault sync`, `start-from` and `check-sheet`
     }
 
 
