@@ -142,31 +142,10 @@ class DefaultEstimateBody(BaseModel):
     items: list[AppliedItem] = []
 
 
-def _unestimated(c: ContainerDep) -> list[Any]:
-    """Open top-level tasks with no estimate; subtasks and parents of subtasks are left alone."""
-    everything = c.tasks.find(TaskQuery(limit=5000))
-    parents = {t.parent_id for t in everything if t.is_subtask}
-    open_states = (
-        TaskStatus.BACKLOG,
-        TaskStatus.PLANNED,
-        TaskStatus.IN_PROGRESS,
-        TaskStatus.BLOCKED,
-    )
-    return [
-        t
-        for t in everything
-        if t.status in open_states
-        and t.kind == TaskKind.TASK
-        and not t.is_subtask
-        and t.id not in parents
-        and not t.estimate_minutes
-    ]
-
-
 @router.get("/without-estimate")
 def without_estimate(c: ContainerDep) -> dict[str, int]:
     """How many open tasks have no estimate (what "Give N min to them" would change)."""
-    return {"count": len(_unestimated(c))}
+    return {"count": len(c.tasks.without_estimate())}
 
 
 @router.post("/default-estimate")
@@ -176,9 +155,9 @@ def apply_default_estimate(c: ContainerDep) -> dict[str, Any]:
     if not minutes:
         raise ValidationError("set a default estimate first")
     items = []
-    for t in _unestimated(c):
-        done = c.tasks.update(t.id, {"estimate_minutes": minutes})
-        items.append({"id": t.id, "stamp": done.updated_at.isoformat()})
+    for task_id in c.tasks.without_estimate():
+        done = c.tasks.update(task_id, {"estimate_minutes": minutes})
+        items.append({"id": task_id, "stamp": done.updated_at.isoformat()})
     return {"minutes": minutes, "ids": [i["id"] for i in items], "items": items}
 
 

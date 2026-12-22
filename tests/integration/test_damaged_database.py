@@ -53,6 +53,7 @@ def test_the_daily_backup_of_a_damaged_database_keeps_the_older_ones(
     damage(settings.db_path, how)
     said = client.get("/api/backup").json()["auto_error"]["message"]
     assert "database on this computer is damaged" in said and "Older backups were kept" in said
+    assert client.get("/api/health").json()["backup_problem"] == said  # at the top of every page
     assert [b.name for b in list_backups(settings)] == before
     assert not list(settings.backups_dir.glob("*.partial"))
 

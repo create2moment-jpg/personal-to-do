@@ -1,6 +1,12 @@
-// Mirrors apps/api/ppos_api/schemas.py. Keep in sync (OpenAPI codegen is a Phase 9 item).
+// The names the app uses for the API's types. api.gen.ts is made from the server's schema
+// (`python scripts/web_types.py`; a test fails when it is out of date), so a field that is renamed or removed there
+// is a compile error here. What is still written by hand below belongs to calls whose answer has no model yet.
+import type * as Api from "./api.gen";
 
-export type TaskStatus = "backlog" | "planned" | "in_progress" | "blocked" | "done";
+/** A server type with some fields known more exactly than the schema says. The fields must exist there. */
+type Narrow<Server, Exact extends { [K in keyof Exact]: K extends keyof Server ? unknown : never }> = Omit<Server, keyof Exact> & Exact;
+
+export type TaskStatus = Api.TaskStatus;
 
 export const STATUS_LABEL: Record<TaskStatus, string> = {
   backlog: "Backlog",
@@ -10,81 +16,27 @@ export const STATUS_LABEL: Record<TaskStatus, string> = {
   done: "Done",
 };
 
-export interface Task {
-  id: string;
-  title: string;
-  description: string;
-  notes: string;
-  status: TaskStatus;
-  priority: number;
-  estimate_minutes: number | null;
-  actual_minutes: number;
-  project_id: string | null;
-  area: string | null;
-  parent_id: string | null;
-  tags: string[];
-  due_date: string | null;
-  scheduled_date: string | null;
-  recurrence: string | null;
-  position: number;
-  /** Where it sits among its siblings in the roadmap outline (`position` orders the Today / Week / Backlog columns). */
-  outline_position: number;
-  created_at: string;
-  updated_at: string;
-  completed_at: string | null;
-  sprint_id?: string | null;
-  commitment?: "committed" | "stretch" | null;
-  goal_id: string | null;
-  deleted_at?: string | null;
-  /** "HH:MM" start on scheduled_date when timeboxed. */
-  timebox_start?: string | null;
-  /** The day the repeat rule itself produced for this copy (the next one counts from it). */
-  repeat_anchor?: string | null;
-  /** The roadmap level: initiative > epic > story > task (a plain task by default). */
-  kind: TaskKind;
-  /** The kind of the parent: a task under a task is a subtask, under a story or epic it is planned in its own right. */
-  parent_kind?: TaskKind | null;
-}
+/**
+ * - `outline_position`: Where it sits among its siblings in the roadmap outline (`position` orders the Today / Week / Backlog columns).
+ * - `timebox_start`: "HH:MM" start on scheduled_date when timeboxed.
+ * - `repeat_anchor`: The day the repeat rule itself produced for this copy (the next one counts from it).
+ * - `kind`: The roadmap level: initiative > epic > story > task (a plain task by default).
+ * - `parent_kind`: The kind of the parent: a task under a task is a subtask, under a story or epic it is planned in its own right.
+ */
+export type Task = Api.TaskOut;
 
-export type TaskKind = "initiative" | "epic" | "story" | "task";
+export type TaskKind = Api.TaskKind;
 
 /** A task that is a step of another task (a checklist item), not an item of the roadmap. */
 export const isSubtask = (t: Pick<Task, "parent_id" | "parent_kind">): boolean => t.parent_id !== null && (t.parent_kind == null || t.parent_kind === "task");
 
 /** What the work below an item adds up to (the server computes it for items that have something below). */
-export interface Rollup {
-  total: number;
-  done: number;
-  in_progress: number;
-  blocked: number;
-  open: number;
-  estimate_minutes: number;
-  done_minutes: number;
-  percent: number | null;
-  earliest: string | null;
-  latest: string | null;
-  overdue: number;
-  children: number;
-  descendants: number;
-}
+export type Rollup = Api.RollupOut;
 
 /** One level of an item's trail (initiative / epic / story above it). */
-export interface Crumb {
-  id: string;
-  title: string;
-  kind: TaskKind;
-}
+export type Crumb = Api.CrumbOut;
 
-export type NoteKind =
-  | "general"
-  | "journal"
-  | "meeting"
-  | "technical"
-  | "project"
-  | "idea"
-  | "learning"
-  | "career_evidence"
-  | "template";
+export type NoteKind = Api.NoteKind;
 
 export const NOTE_KINDS: NoteKind[] = [
   "general",
@@ -98,257 +50,89 @@ export const NOTE_KINDS: NoteKind[] = [
   "template",
 ];
 
-export interface NoteSummary {
-  id: string;
-  title: string;
-  kind: NoteKind;
-  note_date: string | null;
-  tags: string[];
-  version: number;
-  updated_at: string;
-  /** Encrypted with the lock password. */
-  locked?: boolean;
-  /** Kept at the top of the notes list. */
-  starred?: boolean;
-}
+/**
+ * - `locked`: Encrypted with the lock password.
+ * - `starred`: Kept at the top of the notes list.
+ */
+export type NoteSummary = Api.NoteSummaryOut;
 
-export interface Note extends NoteSummary {
-  body: string;
-  /** Locked and not unlocked right now: the body was not sent. */
-  sealed?: boolean;
-  /** After a rename: how many other notes had their [[links]] updated. */
-  links_updated?: number;
-  /** ... and how many locked notes may still link to the old title (they cannot be updated while sealed). */
-  links_locked?: number;
-  /** Revision of the stored note: send it back as `base_rev` when saving. */
-  rev: number;
-  /** `#tags` written in the text (the ones added by hand are in `tags`). */
-  inline_tags?: string[] | null;
-  project_id: string | null;
-  created_at: string;
-}
+/**
+ * - `sealed`: Locked and not unlocked right now: the body was not sent.
+ * - `links_updated`: After a rename: how many other notes had their [[links]] updated.
+ * - `links_locked`: ... and how many locked notes may still link to the old title (they cannot be updated while sealed).
+ * - `rev`: Revision of the stored note: send it back as `base_rev` when saving.
+ * - `inline_tags`: `#tags` written in the text (the ones added by hand are in `tags`).
+ */
+export type Note = Api.NoteOut;
 
-export interface NoteVersion {
-  note_id: string;
-  version: number;
-  title: string;
-  body: string;
-  created_at: string;
-  /** Why it was kept: autosave, saved, before improve, before restore… (empty on older versions). */
-  reason?: string;
-}
+/**
+ * - `reason`: Why it was kept: autosave, saved, before improve, before restore… (empty on older versions).
+ */
+export type NoteVersion = Api.NoteVersionOut;
 
-export interface Project {
-  id: string;
-  name: string;
-  description: string;
-  area: string | null;
-  status: "active" | "paused" | "archived";
-  color: string | null;
-  created_at: string;
-  updated_at: string;
-  emoji?: string | null;
-}
+export type Project = Api.ProjectOut;
 
-export interface DailyReview {
-  unfinished: string;
-  blockers: string;
-  learning: string;
-  wins: string;
-  tomorrow_first_task: string;
-  completed_at: string | null;
-}
+export type DailyReview = Api.DailyReviewOut;
 
-export interface DailyPlan {
-  day: string;
-  capacity_minutes: number;
-  objective: string;
-  top_priority_ids: string[];
-  review: DailyReview;
-  capacity_mode?: "auto" | "manual";
-}
+export type DailyPlan = Api.DailyPlanOut;
 
-export interface Capacity {
-  capacity_minutes: number;
-  planned_minutes: number;
-  unestimated_count: number;
-  done_minutes: number;
-  remaining_capacity: number;
-  load_ratio: number;
-  overcommitted: boolean;
-}
+export type Capacity = Api.CapacityOut;
 
-export interface Today {
-  day: string;
-  plan: DailyPlan;
-  tasks: Task[];
-  overdue: Task[];
-  due_today_unscheduled: Task[];
-  /** Due this day (or already past due) but planned for another day. */
-  due_elsewhere?: Task[];
-  capacity: Capacity;
-  journal: Note | null;
-  time: DayTime | null;
-  meetings: Meeting[];
-}
+/**
+ * - `due_elsewhere`: Due this day (or already past due) but planned for another day.
+ */
+export type Today = Api.TodayOut;
 
-export interface SearchHit {
-  entity_type: "task" | "note" | "project" | "day" | "page" | "chunk" | "board";
-  entity_id: string;
-  title: string;
-  snippet: string;
-}
+export type SearchHit = Api.SearchHitOut;
 
-export interface CaptureResult {
-  kind: string;
-  task: Task | null;
-  note: Note | null;
-  warnings: string[];
-  meeting?: Meeting | null;
-  series?: { series_key: string; title: string; cadence: string } | null;
-}
+export type CaptureResult = Narrow<Api.CaptureOut, { series: { series_key: string; title: string; cadence: string } | null }>;
 
-export interface CapturePreview {
-  kind: "task" | "idea" | "note" | "call" | "meeting";
-  repeat?: string | null;
-  people?: string[];
-  start_time?: string | null;
-  title: string;
-  tags: string[];
-  priority: number;
-  estimate_minutes: number | null;
-  scheduled_date: string | null;
-  due_date: string | null;
-  project_hint: string | null;
-  project_name: string | null;
-  /** @tokens the parser did not understand (they stay in the title). */
-  unparsed?: string[];
-  /** Understood but worth a look (planned after its deadline). */
-  warnings?: string[];
-}
+/**
+ * - `unparsed`: @tokens the parser did not understand (they stay in the title).
+ * - `warnings`: Understood but worth a look (planned after its deadline).
+ */
+export type CapturePreview = Api.CapturePreviewOut;
 
-export interface Health {
-  status: string;
-  version: string;
-  schema_version: number;
-  data_dir: string;
-  demo: boolean;
-  ai: { enabled: boolean; note: string };
-  /** Bumped by every in-app restore; a tab that sees it change must reload. */
-  restore_epoch?: number;
-  /** Set when an interrupted restore was finished or undone at start-up. */
-  restore_notice?: string | null;
-  /** The last automatic backup failed. */
-  backup_problem?: string | null;
-  /** The encrypted copy in a second place is overdue. */
-  copy_reminder?: string | null;
-}
+/**
+ * - `restore_epoch`: Bumped by every in-app restore; a tab that sees it change must reload.
+ * - `restore_notice`: Set when an interrupted restore was finished or undone at start-up.
+ * - `backup_problem`: The last automatic backup failed.
+ * - `copy_reminder`: The encrypted copy in a second place is overdue.
+ */
+export type Health = Narrow<Api.HealthOut, { ai: { enabled: boolean; note: string } }>;
 
 // ------------------------------------------------------------------ Phase 2/3
 
-export interface WorkspaceSettings {
-  timezone: string;
-  work_start: string;
-  work_end: string;
-  workdays: number[];
-  buffer_percent: number;
-  sprint_length_days: number;
-  default_task_minutes: number;
-  /** The estimate a new task made in the app starts with (0 = none). */
-  default_estimate_minutes: number;
-  /** The step of the card's − / + buttons. */
-  estimate_step_minutes: number;
-  work_minutes: number;
-  /** false until someone chose a time zone or the browser's was adopted on first run. */
-  timezone_confirmed?: boolean;
-}
+/**
+ * - `default_estimate_minutes`: The estimate a new task made in the app starts with (0 = none).
+ * - `estimate_step_minutes`: The step of the card's − / + buttons.
+ * - `timezone_confirmed`: false until someone chose a time zone or the browser's was adopted on first run.
+ */
+export type WorkspaceSettings = Omit<Api.WorkspaceSettingsOut, "timezone_confirmed"> & Partial<Pick<Api.WorkspaceSettingsOut, "timezone_confirmed">>;
 
-export type SprintStatus = "planned" | "active" | "completed";
+export type SprintStatus = Api.SprintStatus;
 
-export interface Sprint {
-  id: string;
-  name: string;
-  goal: string;
-  start_date: string;
-  end_date: string;
-  status: SprintStatus;
-  review_summary: string;
-  review_lessons: string;
-  completed_at: string | null;
-}
+export type Sprint = Api.SprintOut;
 
-export interface BurndownPoint {
-  day: string;
-  remaining_minutes: number; // -1 = future
-  ideal_minutes: number;
-  scope_minutes: number;
-}
+/**
+ * - `remaining_minutes`: -1 = future
+ */
+export type BurndownPoint = Api.BurndownPointOut;
 
-export interface SprintSummary {
-  sprint: Sprint;
-  tasks: Task[];
-  committed_total: number;
-  committed_done: number;
-  stretch_total: number;
-  stretch_done: number;
-  committed_minutes: number;
-  remaining_minutes: number;
-  added_after_start: string[];
-  removed_after_start: string[];
-  burndown: BurndownPoint[];
-  days_total: number;
-  days_elapsed: number;
-  completion_rate: number;
-}
+export type SprintSummary = Api.SprintSummaryOut;
 
-export type Attendance = "attended" | "skipped" | "partial";
+export type Attendance = Api.Attendance;
 
-export interface Meeting {
-  id: string;
-  source: "ics" | "manual";
-  kind: "meeting" | "call";
-  title: string;
-  start_at: string;
-  end_at: string;
-  all_day: boolean;
-  location: string | null;
-  organizer: string | null;
-  series_key: string | null;
-  status: Attendance | null;
-  effective_status: Attendance;
-  /** Not started yet and no attendance set by you: shown without an attendance choice. */
-  upcoming?: boolean;
-  counted_minutes: number;
-  duration_minutes: number;
-  attended_minutes: number | null;
-  rating: number | null;
-  note: string;
-  topic: string | null;
-  people: string[];
-  series_default_status: "attending" | "skipped" | null;
-  cadence: string | null;
-  /** The calendar file cancelled it; kept (with your notes) and shown as cancelled. */
-  source_cancelled?: boolean;
-}
+/**
+ * - `upcoming`: Not started yet and no attendance set by you: shown without an attendance choice.
+ * - `source_cancelled`: The calendar file cancelled it; kept (with your notes) and shown as cancelled.
+ */
+export type Meeting = Api.MeetingOut;
 
-export interface MeetingSeries {
-  series_key: string;
-  title: string;
-  cadence: string | null;
-  default_status: "attending" | "skipped";
-  rating: number | null;
-  notes: string;
-  topic: string | null;
-  occurrences_4w: number;
-  avg_minutes: number;
-  minutes_per_month: number;
-  next_start: string | null;
-  last_start: string | null;
-  source: "ics" | "app";
-  plan: SeriesPlan | null;
-  /** People linked to every occurrence (a recurring 1:1 with Priya). */
-  people?: string[];
-}
+/**
+ * - `people`: People linked to every occurrence (a recurring 1:1 with Priya).
+ */
+export type MeetingSeries = Narrow<Api.SeriesOut, { plan: SeriesPlan | null }>;
 
 export interface RecurrenceRule {
   freq: "daily" | "weekly" | "monthly";
@@ -369,107 +153,35 @@ export interface SeriesPlan {
   location: string | null;
 }
 
-export interface DayTime {
-  day: string;
-  work_minutes: number;
-  meeting_minutes: number;
-  meeting_minutes_total: number;
-  available_minutes: number;
-  capacity_minutes: number;
-}
+export type DayTime = Api.DayTimeOut;
 
-export interface WeekDay {
-  day: string;
-  tasks: Task[];
-  time: DayTime;
-  capacity_minutes: number;
-  planned_minutes: number;
-  meetings: Meeting[];
-  /** Open tasks due this day that are planned for another day (or not planned). */
-  due?: Task[];
-}
+/**
+ * - `due`: Open tasks due this day that are planned for another day (or not planned).
+ */
+export type WeekDay = Api.WeekDayOut;
 
-export interface WeeklyObjective {
-  text: string;
-  done: boolean;
-  emoji?: string | null;
-}
+export type WeeklyObjective = Api.WeeklyObjectiveOut;
 
-export interface WeeklyPlan {
-  week_start: string;
-  objectives: WeeklyObjective[];
-  notes: string;
-  review_wins: string;
-  review_lessons: string;
-  review_risks: string;
-  review_next_focus: string;
-  review_completed_at: string | null;
-}
+export type WeeklyPlan = Api.WeeklyPlanOut;
 
-export interface Week {
-  week_start: string;
-  plan: WeeklyPlan;
-  days: WeekDay[];
-  sprint: Sprint | null;
-  sprint_backlog: Task[];
-}
+export type Week = Api.WeekOut;
 
-export interface WeekReview {
-  week_start: string;
-  planned: number;
-  done: number;
-  open: number;
-  done_titles: string[];
-  open_titles: string[];
-  estimate_minutes: number;
-  actual_minutes: number;
-  meeting_minutes: number;
-  available_minutes: number;
-  work_minutes: number;
-  objectives: WeeklyObjective[];
-  /** Due this week, not done, and past due. */
-  missed_deadlines?: Task[];
-}
+/**
+ * - `missed_deadlines`: Due this week, not done, and past due.
+ */
+export type WeekReview = Api.WeekReviewOut;
 
-export interface Ranked {
-  name: string;
-  minutes: number;
-  count: number;
-}
+export type Ranked = Api.RankedOut;
 
-export interface TimeInsights {
-  start: string;
-  end: string;
-  days: DayTime[];
-  meeting_minutes: number;
-  work_minutes: number;
-  available_minutes: number;
-  meetings_count: number;
-  calls_count: number;
-  by_person: Ranked[];
-  by_topic: Ranked[];
-  by_series: { series_key: string; title: string; minutes: number; count: number; rating: number | null }[];
-  rated_minutes: number;
-  avg_rating: number | null;
-  reconsider: { series_key: string; title: string; minutes: number; rating: number | null; suggestion: string }[];
-}
+export type TimeInsights = Narrow<Api.InsightsOut, { reconsider: { series_key: string; title: string; minutes: number; rating: number | null; suggestion: string }[] }>;
 
-export interface Named {
-  id: string;
-  name: string;
-}
+export type Named = Api.NamedOut;
 
-export interface IcsImportResult {
-  events: number;
-  created: number;
-  updated: number;
-  cancelled: number;
-  series: number;
-  /** Future, untouched meetings the file no longer lists — removed only after you confirm. */
-  removable: { id: string; title: string; start_at: string; keeps_notes?: boolean }[];
-  /** Meetings with your notes that were marked cancelled instead of removed. */
-  marked_cancelled?: number;
-}
+/**
+ * - `removable`: Future, untouched meetings the file no longer lists — removed only after you confirm.
+ * - `marked_cancelled`: Meetings with your notes that were marked cancelled instead of removed.
+ */
+export type IcsImportResult = Api.IcsImportOut;
 
 export interface BackupFileInfo {
   name: string;
@@ -543,48 +255,18 @@ export interface RestoreResult {
 }
 
 // ------------------------------------------------------------------ Prompt Book
-export type NodeKind = "chapter" | "section" | "page";
+export type NodeKind = Api.NodeKind;
 
-export interface Book {
-  id: string;
-  title: string;
-  emoji: string | null;
-  description: string;
-}
+export type Book = Api.BookOut;
 
-export interface BookNode {
-  id: string;
-  book_id: string;
-  parent_id: string | null;
-  kind: NodeKind;
-  title: string;
-  emoji: string | null;
-  position: number;
-  updated_at: string;
-  use_count: number;
-  variables: string[];
-}
+export type BookNode = Api.BookNodeOut;
 
-export interface Page extends BookNode {
-  body: string;
-  tags: string[];
-  version: number;
-  last_used_at: string | null;
-  rating: number | null;
-  created_at: string;
-  /** Send back as `base_rev` when saving: a save based on an older one is refused (409). */
-  rev: number;
-}
+/**
+ * - `rev`: Send back as `base_rev` when saving: a save based on an older one is refused (409).
+ */
+export type Page = Api.PageOut;
 
-export interface PromptVersion {
-  version: number;
-  body: string;
-  source: "original" | "edited" | "ai" | "used" | "restored";
-  model: string | null;
-  prompt_template: string | null;
-  note: string;
-  created_at: string;
-}
+export type PromptVersion = Api.VersionOut;
 
 export interface Improvement {
   original: string;
@@ -607,128 +289,36 @@ export interface AiStatus {
 }
 
 // ------------------------------------------------------------------ Knowledge
-export type DocStatus = "queued" | "processing" | "ready" | "needs_ocr" | "failed";
+export type DocStatus = Api.DocStatus;
 
-export interface DocumentInfo {
-  id: string;
-  title: string;
-  filename: string;
-  mime: string;
-  sha256: string;
-  size_bytes: number;
-  kind: string;
-  status: DocStatus;
-  error: string | null;
-  pages: number | null;
-  chars: number | null;
-  extractor_version: string | null;
-  created_at: string;
-  processed_at: string | null;
-}
+export type DocumentInfo = Api.DocumentOut;
 
-export interface DocChunk {
-  id: string;
-  seq: number;
-  page_start: number | null;
-  page_end: number | null;
-  section: string | null;
-  text: string;
-}
+export type DocChunk = Api.ChunkOut;
 
-export interface DocumentDetail extends DocumentInfo {
-  chunks: DocChunk[];
-}
+export type DocumentDetail = Api.DocumentDetail;
 
-export interface DocHit {
-  document_id: string;
-  document_title: string;
-  chunk_id: string;
-  page_start: number | null;
-  page_end: number | null;
-  section: string | null;
-  snippet: string;
-}
+export type DocHit = Api.HitOut;
 
-export type FactStatus = "proposed" | "accepted" | "rejected";
+export type FactStatus = Fact["status"];
 
-export interface Fact {
-  id: string;
-  document_id: string;
-  chunk_id: string | null;
-  page: number | null;
-  section: string | null;
-  kind: string;
-  statement: string;
-  quote: string;
-  confidence: number;
-  epistemic: string;
-  status: FactStatus;
-  model: string;
-  prompt_template: string;
-  note: string;
-}
+export type Fact = Api.FactOut;
 
-export interface FactRun {
-  id: string;
-  status: "queued" | "running" | "done" | "failed";
-  model: string | null;
-  prompt_template: string | null;
-  chunks_total: number;
-  chunks_done: number;
-  facts_found: number;
-  facts_dropped: number;
-  error: string | null;
-  started_at: string;
-  finished_at: string | null;
-}
+export type FactRun = Api.FactRunOut;
 
-export interface Expectation {
-  id: string;
-  level: string;
-  text: string;
-  competency: string | null;
-  source_fact_id: string | null;
-  position: number;
-  created_at: string;
-  updated_at: string;
-}
+export type Expectation = Api.ExpectationOut;
 
-export interface Evidence {
-  fact: Fact;
-  document_title: string;
-  origin: "user" | "suggestion";
-  score: number | null;
-  note: string;
-}
+export type Evidence = Api.CareerEvidenceOut;
 
-export interface CareerRow {
-  expectation: Expectation;
-  evidence: Evidence[];
-  suggestion_count: number;
-  goals: { id: string; title: string; period: string; progress: number | null; status: string }[];
-}
+export type CareerRow = Api.CareerRowOut;
 
-export interface CareerLevel {
-  level: string;
-  total: number;
-  covered: number;
-  rows: CareerRow[];
-}
+export type CareerLevel = Api.LevelOut;
 
-export interface CareerMatrix {
-  levels: CareerLevel[];
-  evidence_pool: number;
-  disclaimer: string;
-}
+export type CareerMatrix = Api.CareerMatrixOut;
 
-export interface EvidenceSuggestion {
-  fact: Fact;
-  document_title: string;
-  score: number;
-  shared: string[];
-  /** Cosine similarity when the local embedding model judged it similar in meaning. */
-  similarity?: number | null;
-}
+/**
+ * - `similarity`: Cosine similarity when the local embedding model judged it similar in meaning.
+ */
+export type EvidenceSuggestion = Api.SuggestionOut;
 
 export type LlmPreset = "llamacpp" | "vllm" | "ollama" | "lmstudio" | "custom";
 
@@ -768,81 +358,26 @@ export interface AiTestReport {
 }
 
 // ------------------------------------------------------------------ Goals
-export type GoalHorizon = "year" | "quarter" | "month";
-export type GoalStatus = "active" | "achieved" | "paused" | "dropped";
-export type GoalMode = "auto" | "manual" | "metric";
-export type GoalPace = "ahead" | "on track" | "behind" | "not started" | "upcoming" | "ended" | GoalStatus;
+export type GoalHorizon = Goal["horizon"];
+export type GoalStatus = Goal["status"];
+export type GoalMode = Goal["progress_mode"];
+export type GoalPace = GoalNode["pace"];
 
-export interface Goal {
-  id: string;
-  title: string;
-  description: string;
-  horizon: GoalHorizon;
-  period: string;
-  parent_id: string | null;
-  status: GoalStatus;
-  progress_mode: GoalMode;
-  manual_progress: number | null;
-  metric_unit: string | null;
-  metric_start: number | null;
-  metric_target: number | null;
-  metric_current: number | null;
-  emoji: string | null;
-  position: number;
-  created_at: string;
-  updated_at: string;
-  achieved_at: string | null;
-}
+export type Goal = Api.GoalOut;
 
-export interface GoalNode {
-  goal: Goal;
-  progress: { value: number | null; basis: string; done: number; total: number };
-  pace: GoalPace;
-  period_start: string;
-  period_end: string;
-  expectation_ids: string[];
-  project_ids: string[];
-  skill_ids: string[];
-  children: GoalNode[];
-}
+export type GoalNode = Api.GoalsNodeOut;
 
-export interface GoalTree {
-  year: number;
-  roots: GoalNode[];
-}
+export type GoalTree = Api.GoalsTreeOut;
 
 // ------------------------------------------------------------------ Skills
-export interface Skill {
-  id: string;
-  name: string;
-  category: string;
-  description: string;
-  target_level: number | null;
-  position: number;
-  created_at: string;
-  updated_at: string;
-}
+export type Skill = Api.SkillOut;
 
-export interface SkillRow {
-  skill: Skill;
-  level: number | null;
-  previous: number | null;
-  rated_at: string | null;
-  gap: number | null;
-  history: { id: string; level: number; note: string; rated_at: string }[];
-  evidence: { fact: Fact; document_title: string; origin: string }[];
-  suggestion_count: number;
-  goal_ids: string[];
-}
+export type SkillRow = Api.SkillsRowOut;
 
-export interface SkillMatrix {
-  categories: { category: string; rows: SkillRow[] }[];
-  levels: Record<string, [string, string]>;
-  candidates: Fact[];
-}
+export type SkillMatrix = Api.SkillsMatrixOut;
 
 // ------------------------------------------------------------------ Reviews
-export type ReviewKind = "month" | "bimonth" | "quarter" | "year";
+export type ReviewKind = Review["kind"];
 export type ReviewSection = "highlights" | "challenges" | "learnings" | "next_focus";
 
 export interface ReviewSnapshot {
@@ -860,67 +395,21 @@ export interface ReviewSnapshot {
   items: { id: string; text: string }[];
 }
 
-export interface Review {
-  id: string;
-  kind: ReviewKind;
-  period: string;
-  label: string;
-  status: "draft" | "final";
-  highlights: string;
-  challenges: string;
-  learnings: string;
-  next_focus: string;
-  snapshot: ReviewSnapshot;
-  ai_model: string | null;
-  ai_template: string | null;
-  created_at: string;
-  updated_at: string;
-  finalized_at: string | null;
-}
+export type Review = Narrow<Api.ReviewOut, { snapshot: ReviewSnapshot }>;
 
-export interface DueReview {
-  kind: ReviewKind;
-  period: string;
-  label: string;
-  review_id: string | null;
-  status: "draft" | "final" | null;
-  in_progress: boolean;
-}
+export type DueReview = Api.DueOut;
 
-export interface ReviewDraft {
-  sections: Partial<Record<ReviewSection, string[]>>;
-  dropped: [string, string][];
-  model: string;
-  template: string;
-  /** What each [S1]-style code in the bullets stands for (only the ones cited). */
-  sources?: Record<string, string>;
-  /** Kept bullets whose numbers were not found in the cited items (bullet → reason). */
-  flags?: Record<string, string>;
-  /** Bullets with a derived number: the arithmetic behind it, to check (bullet → "125% − 100% = 25%"). */
-  derived?: Record<string, string>;
-}
+/**
+ * - `sources`: What each [S1]-style code in the bullets stands for (only the ones cited).
+ * - `flags`: Kept bullets whose numbers were not found in the cited items (bullet → reason).
+ * - `derived`: Bullets with a derived number: the arithmetic behind it, to check (bullet → "125% − 100% = 25%").
+ */
+export type ReviewDraft = Api.DraftOut;
 
 // ------------------------------------------------------------------ Insights
-export interface WeekStat {
-  week_start: string;
-  tasks_done: number;
-  done_estimate: number;
-  actual_minutes: number;
-  accuracy: number | null;
-  planned: number;
-  planned_done: number;
-  reliability: number | null;
-  meeting_minutes: number;
-  work_minutes: number;
-  available_minutes: number;
-}
+export type WeekStat = Api.WeekStatOut;
 
-export interface Trends {
-  weeks: WeekStat[];
-  by_project: [string, number, number][];
-  by_topic: [string, number, number][];
-  by_person: [string, number, number][];
-}
+export type Trends = Api.TrendsOut;
 
 // ------------------------------------------------------------------ Assistant
 export interface AssistantSource {
@@ -974,50 +463,15 @@ export interface DayPlanProposal {
   current_top: { id: string; title: string }[];
 }
 
-export interface TimeSpan {
-  start: string;
-  end: string;
-  minutes: number;
-}
+export type TimeSpan = Api.SpanOut;
 
-export interface DayTimeline {
-  day: string;
-  window: TimeSpan | null;
-  meetings: (TimeSpan & { id: string; title: string; kind: string; attending: boolean })[];
-  boxes: (TimeSpan & { task: Task })[];
-  free: TimeSpan[];
-  unboxed: Task[];
-  free_minutes: number;
-  default_minutes: number;
-}
+export type DayTimeline = Api.TimelineOut;
 
-export interface TimeboxProposal {
-  day: string;
-  placements: (TimeSpan & { task: Task })[];
-  unplaced: Task[];
-}
+export type TimeboxProposal = Api.ProposalOut;
 
-export interface WorkflowAction {
-  id: string;
-  kind: string;
-  label: string;
-  detail: string;
-  selected: boolean;
-  outcome: string | null;
-  params: Record<string, unknown>;
-}
+export type WorkflowAction = Api.ActionOut;
 
-export interface WorkflowRun {
-  id: string;
-  workflow: string;
-  created_at: string;
-  title: string;
-  summary: string;
-  actions: WorkflowAction[];
-  notes: string[];
-  status: "proposed" | "applied" | "dismissed";
-  applied_at: string | null;
-}
+export type WorkflowRun = Api.RunOut;
 
 export interface NoteConnections {
   outgoing: { title: string; note_id: string | null; heading: string | null; alias: string | null }[];

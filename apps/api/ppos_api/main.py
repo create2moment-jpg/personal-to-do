@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import logging
 import mimetypes
+import sqlite3
 import time
-from collections.abc import Awaitable, Callable, Iterator
-from contextlib import contextmanager
+from collections.abc import Awaitable, Callable
+from contextlib import closing
 
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
@@ -18,13 +19,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from ppos import __version__
 from ppos.ai.provider import AIOutputError, AIUnavailableError
-from ppos.bootstrap import Container, build_container
-from ppos.infrastructure.backup import (
-    auto_backup_problem,
-    recover_at_start,
-    restore_notice,
-)
-from ppos.infrastructure.backup_copy import BackupCopier
+from ppos.infrastructure.backup import restore_notice
 from ppos.infrastructure.config import Settings
 from ppos.infrastructure.db import connect
 from ppos.infrastructure.migrations import current_version
@@ -39,7 +34,8 @@ from ppos.shared.errors import (
     ValidationError,
 )
 from ppos_api import security
-from ppos_api.maintenance import RESTORING_MESSAGE, Maintenance
+from ppos_api.deps import WorkspaceDep, current_workspace
+from ppos_api.maintenance import RESTORING_MESSAGE
 from ppos_api.routes import (
     ai,
     assistant,
@@ -65,7 +61,7 @@ from ppos_api.routes import (
 )
 from ppos_api.routes import time as time_routes
 from ppos_api.schemas import HealthOut
-from ppos_api.security import load_or_create_token
+from ppos_api.workspace import open_workspace
 
 log = logging.getLogger("ppos.api")
 mimetypes.add_type("application/manifest+json", ".webmanifest")  # installable app manifest
@@ -108,12 +104,14 @@ class _ImmutableAssets(StaticFiles):
 
 def create_app(settings: Settings | None = None, clock: Clock | None = None) -> FastAPI:
     settings = settings or Settings()
-    recover_at_start(settings)  # before anything opens (or creates) the data folder
-    container: Container = build_container(settings, clock)
+    workspace = open_workspace(settings, clock)
 
     app = FastAPI(title="Personal Productivity & AI OS", version=__version__)
-    app.state.container = container
-    app.state.api_token = load_or_create_token(settings)
+    app.state.workspace = workspace  # read by deps.current_workspace only
+    # shortcuts for tests and scripts; the app itself asks current_workspace
+    app.state.container = workspace.container
+    app.state.api_token = workspace.api_token
+    app.state.maintenance = workspace.maintenance
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.trusted_origins,
@@ -122,22 +120,6 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     )
 
     app.add_middleware(_StaticGZip)
-    maintenance = Maintenance(settings.local_data_dir)
-    app.state.maintenance = maintenance
-
-    @contextmanager
-    def reading_data() -> Iterator[None]:
-        """For work outside a request: a restore waits for it, and it waits for a restore."""
-        maintenance.begin_read()
-        try:
-            if maintenance.restoring:
-                raise ConflictError("a restore is running; trying again later")
-            yield
-        finally:
-            maintenance.end_read()
-
-    copier = BackupCopier(settings, reading_data)
-    app.state.copier = copier
 
     @app.middleware("http")
     async def _maintenance(
@@ -146,6 +128,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         path = request.url.path
         if not path.startswith("/api/") or path == "/api/health":
             return await call_next(request)
+        maintenance = current_workspace(request).maintenance
         if request.method in ("GET", "HEAD", "OPTIONS"):
             await run_in_threadpool(maintenance.begin_read)  # waits out a running restore
             try:
@@ -166,7 +149,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             maintenance.end_write()
 
     # Added after CORS so it runs first: unknown hosts and missing tokens never reach a route.
-    security.install(app, settings, app.state.api_token)
+    security.install(app, settings)
 
     @app.exception_handler(PposError)
     async def _ppos_error(_: Request, exc: PposError) -> JSONResponse:
@@ -206,7 +189,8 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         return {"status": "ok"}
 
     @app.get("/api/health", response_model=HealthOut, tags=["system"])
-    def health() -> HealthOut:
+    def health(ws: WorkspaceDep) -> HealthOut:
+        settings, maintenance = ws.settings, ws.maintenance
         if maintenance.restoring:  # the data folder is being swapped: do not open it
             return HealthOut(
                 status="restoring",
@@ -218,12 +202,14 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
                 restore_epoch=maintenance.epoch,
                 restoring=True,
             )
-        copier.tick()  # an open page asks every few seconds: a due second copy starts here
-        conn = connect(settings.db_path)
+        ws.copier.tick()  # an open page asks every few seconds: a due second copy starts here
         try:
-            version = current_version(conn)
-        finally:
-            conn.close()
+            with closing(connect(settings.db_path)) as conn:
+                version = current_version(conn)
+        except sqlite3.OperationalError:
+            raise
+        except sqlite3.DatabaseError:
+            version = 0  # unreadable: the page still has to say so (``backup_problem``)
         return HealthOut(
             status="ok",
             version=__version__,
@@ -237,8 +223,8 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             },
             restore_epoch=maintenance.epoch,
             restore_notice=(restore_notice(settings) or {}).get("message"),
-            backup_problem=(auto_backup_problem() or {}).get("message"),
-            copy_reminder=copier.status()["reminder"],
+            backup_problem=(ws.auto_backup.problem or {}).get("message"),
+            copy_reminder=ws.copier.status()["reminder"],
         )
 
     app.include_router(tasks.router)

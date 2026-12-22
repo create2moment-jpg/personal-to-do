@@ -804,7 +804,7 @@ def test_the_app_works_while_the_target_hangs(
 
 def test_the_copy_waits_for_a_running_restore(settings: Settings, clock: FixedClock) -> None:
     app = create_app(settings, clock)
-    hold = app.state.copier._hold
+    hold = app.state.workspace.copier._hold
     entered = threading.Event()
 
     def read() -> None:

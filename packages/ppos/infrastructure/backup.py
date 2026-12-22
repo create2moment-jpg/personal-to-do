@@ -35,7 +35,7 @@ from ppos.infrastructure.backup_crypto import (
     is_encrypted,
 )
 from ppos.infrastructure.config import DATA_SUBDIRS, Settings, ensure_data_dir
-from ppos.infrastructure.db import close_all_connections, connect
+from ppos.infrastructure.db import close_connections, connect
 from ppos.infrastructure.migrations import current_version
 from ppos.shared.errors import PposError
 
@@ -197,9 +197,7 @@ def create_backup(
     passphrase: str | None = None,
     damaged: Damaged = "unchecked",
 ) -> BackupInfo:
-    info = _create_backup_file(settings, label, dest_dir, passphrase, damaged)
-    clear_auto_failure()  # a backup worked: "Automatic backup failed" is out of date
-    return info
+    return _create_backup_file(settings, label, dest_dir, passphrase, damaged)
 
 
 def _create_backup_file(
@@ -535,8 +533,6 @@ def prune_safety_backups(settings: Settings, now: datetime | None = None) -> int
     old = old_safety_backups(settings, now)
     for b in old:
         (settings.backups_dir / b.name).unlink(missing_ok=True)
-    if old:
-        clear_auto_failure()
     return len(old)
 
 
@@ -552,7 +548,6 @@ def delete_backup(settings: Settings, name: str) -> None:
         backup_path(settings, name).unlink()
     except OSError as exc:
         raise BackupError(explain_os_error(exc, "that backup")) from exc
-    clear_auto_failure()  # space was freed: the next look tries the automatic backup again
 
 
 def auto_backup_if_due(settings: Settings, now: datetime | None = None) -> BackupInfo | None:
@@ -571,36 +566,38 @@ def auto_backup_if_due(settings: Settings, now: datetime | None = None) -> Backu
     return info
 
 
-# The last automatic backup that failed, kept in memory (a restart tries again at once). Shown in
-# Settings and through /api/health, so a backup that quietly stopped working is noticed.
-_auto_failure: dict[str, str] | None = None
 _AUTO_RETRY_AFTER = timedelta(minutes=15)
 
 
-def clear_auto_failure() -> None:
-    global _auto_failure
-    _auto_failure = None
+class AutoBackup:
+    """The daily automatic backup of one workspace, and its last failure.
 
+    The failure is kept in memory only (a restart tries again at once). It is shown in Settings and
+    through /api/health, so a backup that quietly stopped working is noticed."""
 
-def auto_backup_problem() -> dict[str, str] | None:
-    return _auto_failure
+    def __init__(self, settings: Settings) -> None:
+        self._settings = settings
+        self.problem: dict[str, str] | None = None
 
+    def clear(self) -> None:
+        """A backup worked or space was freed: the failure is out of date, the next look retries."""
+        self.problem = None
 
-def try_auto_backup(settings: Settings) -> dict[str, str] | None:
-    """``auto_backup_if_due`` that never raises: a failure is remembered (and returned) instead,
-    and retried at most every 15 minutes so a full disk is not hammered on every page load."""
-    global _auto_failure
-    now = datetime.now(timezone.utc)
-    if _auto_failure and now - datetime.fromisoformat(_auto_failure["at"]) < _AUTO_RETRY_AFTER:
-        return _auto_failure
-    try:
-        auto_backup_if_due(settings)
-        _auto_failure = None
-    except Exception as exc:
-        message = str(exc) if isinstance(exc, BackupError) else explain_os_error_any(exc)
-        _auto_failure = {"message": f"Automatic backup failed: {message}", "at": now.isoformat()}
-        logging.getLogger("ppos.backup").warning("automatic backup failed", exc_info=True)
-    return _auto_failure
+    def run_if_due(self) -> dict[str, str] | None:
+        """``auto_backup_if_due`` that never raises: a failure is remembered (and returned) instead,
+        and retried at most every 15 minutes so a full disk is not hammered on every page load."""
+        now = datetime.now(timezone.utc)
+        problem = self.problem
+        if problem and now - datetime.fromisoformat(problem["at"]) < _AUTO_RETRY_AFTER:
+            return problem
+        try:
+            auto_backup_if_due(self._settings)
+            self.problem = None
+        except Exception as exc:
+            message = str(exc) if isinstance(exc, BackupError) else explain_os_error_any(exc)
+            self.problem = {"message": f"Automatic backup failed: {message}", "at": now.isoformat()}
+            logging.getLogger("ppos.backup").warning("automatic backup failed", exc_info=True)
+        return self.problem
 
 
 def explain_os_error_any(exc: Exception) -> str:
@@ -807,7 +804,7 @@ def _swap_in(
     try:
         _write_journal(jpath, journal)
         _checkpoint("staged")
-        close_all_connections(settings.db_path)  # Windows cannot rename a folder with open files
+        close_connections(settings.db_path)  # Windows cannot rename a folder with open files
         if inner:
             aside.mkdir(mode=0o700)  # the replaced data stays private (a umask could widen it)
             aside.chmod(0o700)

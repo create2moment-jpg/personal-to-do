@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Literal
 
 from fastapi import APIRouter, Response, status
 from pydantic import BaseModel, ConfigDict, Field
@@ -34,7 +35,7 @@ class ExpectationOut(_Out):
 class EvidenceOut(_Out):
     fact: FactOut
     document_title: str
-    origin: str
+    origin: Literal["user", "suggestion"]
     score: float | None
     note: str
 
@@ -44,7 +45,7 @@ class GoalRefOut(BaseModel):
     title: str
     period: str
     progress: float | None
-    status: str
+    status: Literal["active", "achieved", "paused", "dropped"]
 
 
 class RowOut(_Out):

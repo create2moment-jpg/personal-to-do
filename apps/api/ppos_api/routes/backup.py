@@ -7,14 +7,13 @@ directory, never in the source repository. A passphrase is used once and never s
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Any
 from urllib.parse import unquote
 
-from fastapi import APIRouter, Depends, Header, Request
+from fastapi import APIRouter, Header, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from ppos.application.undo import UndoBin
 from ppos.infrastructure.api_token import token_path
 from ppos.infrastructure.backup import (
     MAX_KEEP,
@@ -22,7 +21,6 @@ from ppos.infrastructure.backup import (
     SAFETY_KEEP_NEWEST,
     SAFETY_WARN_BYTES,
     BackupError,
-    auto_backup_problem,
     auto_backups_beyond,
     auto_settings,
     backup_kind,
@@ -43,43 +41,34 @@ from ppos.infrastructure.backup import (
     restore_notice,
     set_auto_settings,
     staging,
-    try_auto_backup,
 )
-from ppos.infrastructure.backup_copy import BackupCopier
 from ppos.infrastructure.backup_crypto import MIN_PASSPHRASE, BackupCryptoError
 from ppos.shared.errors import ConflictError, NotFoundError, ValidationError
-from ppos_api.deps import ContainerDep
+from ppos_api.deps import WorkspaceDep
+from ppos_api.workspace import Workspace
 
 router = APIRouter(prefix="/api/backup", tags=["backup"])
 _LIST_CAP = 1000
 
 
-def _copier(request: Request) -> BackupCopier:
-    copier: BackupCopier = request.app.state.copier
-    return copier
-
-
-CopierDep = Annotated[BackupCopier, Depends(_copier)]
-
-
-def _previous(c: ContainerDep) -> list[dict[str, Any]]:
+def _previous(ws: Workspace) -> list[dict[str, Any]]:
     try:
         return [
             {"name": p.name, "path": str(p), "size": size}
-            for p, size in previous_copies(c.settings)
+            for p, size in previous_copies(ws.settings)
         ]
     except OSError:  # a folder vanished while it was measured: the next look is right
         return []
 
 
-def _out(c: ContainerDep) -> dict[str, Any]:
-    files = list_backups(c.settings)
+def _out(ws: Workspace) -> dict[str, Any]:
+    files = list_backups(ws.settings)
     own = [b for b in files if not b.safety]
     safety = [b for b in files if b.safety]
     safety_bytes = sum(b.size for b in safety)
-    newest = str(c.settings.backups_dir / files[0].name) if files else "<backup file>"
+    newest = str(ws.settings.backups_dir / files[0].name) if files else "<backup file>"
     return {
-        "folder": str(c.settings.backups_dir),
+        "folder": str(ws.settings.backups_dir),
         # the newest backup OF YOUR DATA: a safety backup made before a restore holds the data
         # that was replaced, so it must not read as "your current data is backed up"
         "last": _file(own[0]) if own else None,
@@ -91,23 +80,23 @@ def _out(c: ContainerDep) -> dict[str, Any]:
         # together bigger than SAFETY_WARN_BYTES: they are never deleted by themselves, so say it
         "safety_big": safety_bytes > SAFETY_WARN_BYTES,
         # old safety backups the person may choose to clean up (nothing deletes them automatically)
-        "safety_old": [_file(b) for b in old_safety_backups(c.settings)],
+        "safety_old": [_file(b) for b in old_safety_backups(ws.settings)],
         "safety_keep_days": SAFETY_KEEP_DAYS,
         "safety_keep_newest": SAFETY_KEEP_NEWEST,
         # every backup is listed (the page shows the newest and offers "Show all")
         "backups": [_file(b) for b in files[:_LIST_CAP]],
         # entries in the data folder that are not this app's: left out of backups on purpose
-        "foreign_entries": foreign_entries(c.settings.local_data_dir)[:20],
-        "auto": auto_settings(c.settings),
+        "foreign_entries": foreign_entries(ws.settings.local_data_dir)[:20],
+        "auto": auto_settings(ws.settings),
         # a restore that a crash interrupted was finished or undone at start-up: say which
-        "restore_notice": restore_notice(c.settings),
+        "restore_notice": restore_notice(ws.settings),
         # plaintext copies of replaced data kept because the safety backup could not be proven
-        "previous_copies": _previous(c),
+        "previous_copies": _previous(ws),
         # the last automatic backup failed (full disk, no permission): said plainly, not hidden
-        "auto_error": auto_backup_problem(),
+        "auto_error": ws.auto_backup.problem,
         # the data folder this app really uses, so the command restores into the same one
         "restore_command": (
-            f'ppos --data-dir "{c.settings.local_data_dir}" restore "{newest}" --force'
+            f'ppos --data-dir "{ws.settings.local_data_dir}" restore "{newest}" --force'
         ),
     }
 
@@ -145,34 +134,35 @@ class PutBackIn(BaseModel):
 
 
 @router.get("")
-def status(c: ContainerDep) -> dict[str, Any]:
-    try_auto_backup(c.settings)  # a due daily backup is taken when you look; a failure is shown
-    return _out(c)
+def status(ws: WorkspaceDep) -> dict[str, Any]:
+    ws.auto_backup.run_if_due()  # a due daily backup is taken when you look; a failure is shown
+    return _out(ws)
 
 
 @router.post("", status_code=201)
-def back_up_now(body: BackupIn, c: ContainerDep) -> dict[str, Any]:
+def back_up_now(body: BackupIn, ws: WorkspaceDep) -> dict[str, Any]:
     passphrase = body.passphrase or None
     if passphrase is not None and len(passphrase) < MIN_PASSPHRASE:
         raise BackupCryptoError(f"use a passphrase of at least {MIN_PASSPHRASE} characters")
-    info = create_backup(c.settings, label="app", passphrase=passphrase)
-    return {**_out(c), "created": info.path.name}
+    info = create_backup(ws.settings, label="app", passphrase=passphrase)
+    ws.auto_backup.clear()
+    return {**_out(ws), "created": info.path.name}
 
 
 @router.put("/auto")
-def set_auto(body: AutoIn, c: ContainerDep) -> dict[str, Any]:
-    auto = auto_backups_beyond(c.settings, body.keep) if body.enabled else 0
+def set_auto(body: AutoIn, ws: WorkspaceDep) -> dict[str, Any]:
+    auto = auto_backups_beyond(ws.settings, body.keep) if body.enabled else 0
     if auto and not body.confirm_prune:
         raise ConflictError(
             f"This will delete {auto} older automatic backup{'s' if auto != 1 else ''}. "
             "Backups you made yourself and safety backups made before a restore are not touched. "
             "Confirm to continue."
         )
-    set_auto_settings(c.settings, body.enabled, body.keep)
+    set_auto_settings(ws.settings, body.enabled, body.keep)
     if body.enabled:
-        prune_backups(c.settings, body.keep)
-        try_auto_backup(c.settings)
-    return _out(c)
+        prune_backups(ws.settings, body.keep)
+        ws.auto_backup.run_if_due()
+    return _out(ws)
 
 
 class CleanSafetyIn(BaseModel):
@@ -182,64 +172,66 @@ class CleanSafetyIn(BaseModel):
 
 
 @router.post("/safety/clean")
-def clean_safety(body: CleanSafetyIn, c: ContainerDep) -> dict[str, Any]:
+def clean_safety(body: CleanSafetyIn, ws: WorkspaceDep) -> dict[str, Any]:
     """Delete the old safety backups listed in Settings: only when the person asked, only the ones
     they were shown (a newer list than the one they saw is refused)."""
     if not body.confirm:
         raise ValidationError("confirm that these safety backups are deleted for good")
-    shown = {b.name for b in old_safety_backups(c.settings)}
+    shown = {b.name for b in old_safety_backups(ws.settings)}
     if set(body.names) != shown:
         raise ConflictError(
             "the list of old safety backups changed — look at it again before deleting"
         )
-    prune_safety_backups(c.settings)
-    return _out(c)
+    if prune_safety_backups(ws.settings):
+        ws.auto_backup.clear()  # space was freed: the next look tries again
+    return _out(ws)
 
 
 @router.delete("/file/{name}")
-def delete_one(name: str, c: ContainerDep) -> dict[str, Any]:
+def delete_one(name: str, ws: WorkspaceDep) -> dict[str, Any]:
     """Delete one backup (old ones, safety backups, your own): the person chose this file."""
     try:
-        backup_path(c.settings, name)
+        backup_path(ws.settings, name)
     except BackupError as exc:
         raise NotFoundError("backup", name) from exc
-    delete_backup(c.settings, name)
-    return _out(c)
+    delete_backup(ws.settings, name)
+    ws.auto_backup.clear()  # space was freed: the next look tries again
+    return _out(ws)
 
 
 @router.get("/previous/{name}/check")
-def check_previous(name: str, c: ContainerDep) -> dict[str, Any]:
+def check_previous(name: str, ws: WorkspaceDep) -> dict[str, Any]:
     """Is there a backup, checked just now, of what this previous-data folder holds?"""
     try:
-        return {"checked_backup": checked_backup_for(c.settings, name)}
+        return {"checked_backup": checked_backup_for(ws.settings, name)}
     except BackupError as exc:
         raise NotFoundError("previous data", name) from exc
 
 
 @router.delete("/previous/{name}")
-def delete_previous(name: str, c: ContainerDep) -> dict[str, Any]:
+def delete_previous(name: str, ws: WorkspaceDep) -> dict[str, Any]:
     try:
-        delete_previous_copy(c.settings, name)
+        delete_previous_copy(ws.settings, name)
     except BackupError as exc:
         raise NotFoundError("previous data", name) from exc
-    return _out(c)
+    return _out(ws)
 
 
 @router.post("/previous/{name}/put-back")
-def put_back(name: str, body: PutBackIn, request: Request, c: ContainerDep) -> dict[str, Any]:
+def put_back(name: str, body: PutBackIn, ws: WorkspaceDep) -> dict[str, Any]:
     """Make a kept previous-data folder the current data again (with a safety backup first)."""
     if not body.confirm:
         raise ValidationError("confirm that this replaces all current data")
-    maintenance = request.app.state.maintenance
+    maintenance = ws.maintenance
     with maintenance.exclusive():
         try:
-            result = put_back_previous_copy(c.settings, name)
+            result = put_back_previous_copy(ws.settings, name)
         except BackupError as exc:
             if "no such previous-data" in str(exc):
                 raise NotFoundError("previous data", name) from exc
             raise  # a real reason (the folder could not be swapped, a full disk): say it as it is
-        _reload(c)
-    return {**result, **_out(c), "restore_epoch": maintenance.epoch}
+        _reload(ws)
+    return {**result, **_out(ws), "restore_epoch": maintenance.epoch}
 
 
 # ------------------------------------------------------- encrypted copies in a second place (B-084)
@@ -261,98 +253,91 @@ class CopyCheckIn(BaseModel):
 
 
 @router.get("/copy")
-def copy_status(copier: CopierDep) -> dict[str, Any]:
-    copier.tick()
-    return copier.status()
+def copy_status(ws: WorkspaceDep) -> dict[str, Any]:
+    ws.copier.tick()
+    return ws.copier.status()
 
 
 @router.post("/copy", status_code=201)
-def set_up_copy(body: CopySetUpIn, copier: CopierDep) -> dict[str, Any]:
+def set_up_copy(body: CopySetUpIn, ws: WorkspaceDep) -> dict[str, Any]:
     """Switch the copies on (or start again with another passphrase) and make the first one."""
-    copier.set_up(body.folder, body.passphrase)
-    copier.start()
-    return copier.status()
+    ws.copier.set_up(body.folder, body.passphrase)
+    ws.copier.start()
+    return ws.copier.status()
 
 
 @router.put("/copy")
-def change_copy(body: CopyChangeIn, copier: CopierDep) -> dict[str, Any]:
-    copier.change(
+def change_copy(body: CopyChangeIn, ws: WorkspaceDep) -> dict[str, Any]:
+    ws.copier.change(
         enabled=body.enabled,
         folder=body.folder,
         keep=body.keep,
         remind_days=body.remind_days,
         confirm_delete=body.confirm_delete,
     )
-    copier.tick()
-    return copier.status()
+    ws.copier.tick()
+    return ws.copier.status()
 
 
 @router.post("/copy/run", status_code=202)
-def run_copy(copier: CopierDep) -> dict[str, Any]:
-    copier.start()
-    return copier.status()
+def run_copy(ws: WorkspaceDep) -> dict[str, Any]:
+    ws.copier.start()
+    return ws.copier.status()
 
 
 @router.post("/copy/check")
-def check_copy_passphrase(body: CopyCheckIn, copier: CopierDep) -> dict[str, bool]:
-    return {"opens": copier.passphrase_opens(body.passphrase)}
+def check_copy_passphrase(body: CopyCheckIn, ws: WorkspaceDep) -> dict[str, bool]:
+    return {"opens": ws.copier.passphrase_opens(body.passphrase)}
 
 
 @router.delete("/notice")
-def dismiss_notice(c: ContainerDep) -> dict[str, Any]:
-    dismiss_restore_notice(c.settings)
-    return _out(c)
+def dismiss_notice(ws: WorkspaceDep) -> dict[str, Any]:
+    dismiss_restore_notice(ws.settings)
+    return _out(ws)
 
 
 @router.get("/download/{name}")
-def download(name: str, c: ContainerDep) -> FileResponse:
+def download(name: str, ws: WorkspaceDep) -> FileResponse:
     try:
-        path = backup_path(c.settings, name)
+        path = backup_path(ws.settings, name)
     except BackupError as exc:
         raise NotFoundError("backup", name) from exc
     return FileResponse(path, media_type="application/octet-stream", filename=name)
 
 
-def _restore(
-    c: ContainerDep, request: Request, archive: Path, passphrase: str | None
-) -> dict[str, Any]:
-    maintenance = request.app.state.maintenance
+def _restore(ws: Workspace, archive: Path, passphrase: str | None) -> dict[str, Any]:
+    maintenance = ws.maintenance
     with maintenance.exclusive():  # no writes from the safety backup until the swap is done
-        result = _swap(c, request, archive, passphrase)
-    return {**result, **_out(c), "restore_epoch": maintenance.epoch}
+        result = _swap(ws, archive, passphrase)
+    return {**result, **_out(ws), "restore_epoch": maintenance.epoch}
 
 
-def _swap(
-    c: ContainerDep, request: Request, archive: Path, passphrase: str | None
-) -> dict[str, Any]:
-    result = restore_into_running_app(c.settings, archive, passphrase or None)
+def _swap(ws: Workspace, archive: Path, passphrase: str | None) -> dict[str, Any]:
+    result = restore_into_running_app(ws.settings, archive, passphrase or None)
     # this browser stays signed in: keep the token the running app uses, not the backup's
-    token = getattr(request.app.state, "api_token", None)
-    if token:
-        path = token_path(c.settings)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(str(token), encoding="utf-8")
-        path.chmod(0o600)
-    _reload(c)
+    path = token_path(ws.settings)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(ws.api_token, encoding="utf-8")
+    path.chmod(0o600)
+    _reload(ws)
     return result
 
 
-def _reload(c: ContainerDep) -> None:
-    UndoBin.forget_all()  # an Undo from before the restore would write old rows into the new data
-    c.settings_service.reload()  # the app now reads the restored settings and lock state
-    c.locks.reload()
+def _reload(ws: Workspace) -> None:
+    ws.auto_backup.clear()  # the safety backup worked: "Automatic backup failed" is out of date
+    ws.container.data_replaced()
 
 
 @router.post("/restore")
-def restore(body: RestoreIn, request: Request, c: ContainerDep) -> dict[str, Any]:
+def restore(body: RestoreIn, ws: WorkspaceDep) -> dict[str, Any]:
     """Replace everything with a listed backup (a safety backup is made first)."""
     if not body.confirm:
         raise ValidationError("confirm that this replaces all current data")
     try:
-        path = backup_path(c.settings, body.name)
+        path = backup_path(ws.settings, body.name)
     except BackupError as exc:
         raise NotFoundError("backup", body.name) from exc
-    return _restore(c, request, path, body.passphrase)
+    return _restore(ws, path, body.passphrase)
 
 
 MAX_UPLOAD_BYTES = 2 * 1024**3
@@ -365,7 +350,7 @@ _TOO_LARGE = (
 @router.post("/restore-upload")
 async def restore_upload(
     request: Request,
-    c: ContainerDep,
+    ws: WorkspaceDep,
     x_backup_passphrase: str | None = Header(default=None, max_length=500),
     # percent-encoded UTF-8: a header cannot carry most letters outside English as they are
     x_backup_passphrase_encoded: str | None = Header(default=None, max_length=6000),
@@ -379,7 +364,7 @@ async def restore_upload(
     passphrase = x_backup_passphrase
     if x_backup_passphrase_encoded:
         passphrase = unquote(x_backup_passphrase_encoded)
-    with staging(c.settings, "upload") as tmp:  # beside the data folder, not the shared temp dir
+    with staging(ws.settings, "upload") as tmp:  # beside the data folder, not the shared temp dir
         path = tmp / "upload.bin"
         size = 0
         with path.open("wb") as fh:
@@ -388,4 +373,4 @@ async def restore_upload(
                 if size > MAX_UPLOAD_BYTES:
                     raise ValidationError(_TOO_LARGE)
                 fh.write(chunk)
-        return _restore(c, request, path, passphrase)
+        return _restore(ws, path, passphrase)

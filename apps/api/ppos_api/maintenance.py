@@ -72,6 +72,17 @@ class Maintenance:
             self._readers -= 1
             self._cond.notify_all()
 
+    @contextmanager
+    def reading(self) -> Iterator[None]:
+        """For work outside a request: a restore waits for it, and it waits for a restore."""
+        self.begin_read()
+        try:
+            if self._restoring:
+                raise ConflictError("a restore is running; trying again later")
+            yield
+        finally:
+            self.end_read()
+
     # -- the restore ------------------------------------------------------------------
     @contextmanager
     def exclusive(self, drain_timeout: float = 30.0) -> Iterator[None]:
