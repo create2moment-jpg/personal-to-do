@@ -115,7 +115,8 @@ test("#10 a task can be blocked by another, and unblocked again", async ({ page 
   const sheet = page.getByRole("dialog", { name: "Task details" });
   await sheet.getByLabel("Add a blocking task").fill(`Blocker ${id}`);
   await sheet.locator("ul[aria-label='Matching tasks']").getByText(blocker.title).click();
-  await expect(sheet.locator(".deps")).toContainText(blocker.title);
+  // saved, not only listed: the search results are in the same section
+  await expect(sheet.getByRole("button", { name: `Remove dependency ${blocker.title}` })).toBeVisible();
   const ids = (await (await page.request.get("/api/tasks/blocked-ids")).json()) as string[];
   expect(ids).toContain(blocked.id);
   await sheet.getByRole("button", { name: `Remove dependency ${blocker.title}` }).click();
@@ -330,11 +331,11 @@ test("NEW-1 typing a date saves it once, never a half-typed year", async ({ page
   await expect(sheet).toBeVisible();
 
   await sheet.getByLabel("Scheduled date").focus();
-  await page.keyboard.type("01152027", { delay: 120 });
+  await page.keyboard.type("01152031", { delay: 120 });
   await sheet.getByLabel("Due date").focus(); // leaving the field saves
   await page.keyboard.type("12202027", { delay: 120 });
   await page.keyboard.press("Enter");
-  await expect.poll(async () => (await getTask(page, t.id)).scheduled_date, { timeout: 6000 }).toBe("2027-01-15");
+  await expect.poll(async () => (await getTask(page, t.id)).scheduled_date, { timeout: 6000 }).toBe("2031-01-15");
   await expect.poll(async () => (await getTask(page, t.id)).due_date, { timeout: 6000 }).toBe("2027-12-20");
   expect(writes.filter((w) => /"(0\d{3}|1\d{3})-/.test(w))).toEqual([]); // no year 0002, 0020, 0202 …
   await expect(sheet.getByLabel("Due date")).toHaveValue("2027-12-20");

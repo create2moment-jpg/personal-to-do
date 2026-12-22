@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MAX_TEXT, addKanbanColumn, clampItem, parseDelimited, simplifyStroke, strokeToItem, clampView, clampPlace, refusedWhy, MAX_COORD, wrapText, formatTable, itemText, parseTable, resizeTable, resizedTable, tableFromPaste, isVotable, addMindNode, align, bounds, kanbanDrop, mindMapLayout, mindRoot, newKanban, stackColumn, commentAnchor, commentsOf, distribute, findItems, fitBox, openComments, place, slides, tidy, toSvg, totalVotes, union, visibleBox, voteResults, type BoardItem } from "./board";
+import { MAX_TEXT, addKanbanColumn, clampItem, parseDelimited, simplifyStroke, strokeToItem, clampView, clampPlace, refusedWhy, MAX_COORD, wrapText, textSpec, withFont, fontFamily, EXPORT_FONT, fitInBox, fitItemText, growToFit, textDir, ellipsize, formatTable, itemText, parseTable, resizeTable, resizedTable, tableFromPaste, isVotable, addMindNode, align, bounds, kanbanDrop, mindMapLayout, mindRoot, newKanban, stackColumn, commentAnchor, commentsOf, distribute, findItems, fitBox, openComments, place, slides, tidy, toSvg, totalVotes, union, visibleBox, voteResults, type BoardItem } from "./board";
 
 const box = (id: string, x: number, y: number, w = 100, h = 80, style: BoardItem["style"] = {}): BoardItem => ({
   id, kind: "sticky", x, y, w, h, z: 0, text: id, color: null, style, ref_type: null, ref_id: null, from_id: null, to_id: null,
@@ -300,7 +300,7 @@ describe("tables (B-049)", () => {
     expect(wrapText("a\n\nb", 100, 14, 9, w)).toEqual(["a", "", "b"]);
     const svg = toSvg([{ ...box("s1", 0, 0, 180, 100), text: "Our deployment pipeline was much faster this sprint thanks to caching of docker layers & more" }], {}, "t");
     expect(svg).not.toContain("thanks t<"); // not cut mid-word at 60 characters
-    expect(svg).toContain("caching…"); // what does not fit ends in an ellipsis, inside the sticky
+    expect(svg).toContain("of docker layers"); // it shrinks to fit instead of cutting words off
     expect(toSvg([{ ...box("s2", 0, 0, 180, 100), text: "R &amp; D" }], {}, "t")).toContain("R &amp;amp; D"); // text is escaped
     expect(svg).toContain("clip-path");
   });
@@ -364,5 +364,101 @@ describe("N7-2: nothing is placed beyond the server's limits", () => {
   it("words the server's refusals for people", () => {
     expect(refusedWhy("x is out of range")).toMatch(/too far from the rest of the board/);
     expect(refusedWhy("something else")).toBe("something else");
+  });
+});
+
+describe("fitting text into a box (B-051)", () => {
+  // every character 7 px wide at 14 px, so widths scale with the size and the tests do not depend on a canvas
+  const at = (size: number) => (t: string) => Array.from(t).length * size * 0.5;
+  const fit = (text: string, w: number, h: number, base = 15, bold = false) => fitInBox(text, w, h, base, bold, 10, (size) => at(size));
+  const LONG = "We should review the quarterly deployment pipeline results with the whole platform team before Friday and agree who owns the follow ups";
+
+  it("keeps the chosen size when the text fits", () => {
+    const f = fit("Short note", 156, 116);
+    expect(f.size).toBe(15);
+    expect(f.more).toBe(false);
+  });
+  it("shrinks until it fits, never below the minimum", () => {
+    const f = fit(LONG, 156, 90);
+    expect(f.size).toBeLessThan(15);
+    expect(f.size).toBeGreaterThanOrEqual(10);
+    expect(f.height).toBeLessThanOrEqual(90.5);
+    expect(f.more).toBe(false);
+    const bigger = fit(LONG, 156, 90, 15);
+    expect(bigger.size).toBe(f.size); // the largest size that fits
+  });
+  it("reports more when even the smallest size does not fit, showing only whole lines", () => {
+    const f = fit(LONG.repeat(6), 156, 60);
+    expect(f.size).toBe(10);
+    expect(f.more).toBe(true);
+    expect(f.shown).toBe(Math.floor(60.5 / 13.5));
+    expect(f.shown).toBeLessThan(f.lines.length);
+  });
+  it("breaks a long unbroken word, keeps blank lines, never splits an emoji", () => {
+    const f = fit("x".repeat(200), 100, 400);
+    expect(f.lines.length).toBeGreaterThan(1);
+    expect(f.lines.every((l) => at(f.size)(l) <= 100)).toBe(true);
+    expect(fit("a\n\nb", 100, 100).lines).toEqual(["a", "", "b"]);
+    const e = fit("🎉".repeat(60), 60, 400, 15);
+    for (const l of e.lines) expect(l.replace(/🎉/gu, "")).toBe("");
+    expect(wrapText("👨‍👩‍👧".repeat(10), 20, 14, 99, (t) => Array.from(t).length)).toSatisfy((ls: string[]) => ls.every((l) => l.replace(/👨‍👩‍👧/gu, "") === ""));
+  });
+  it("tells right-to-left text and cuts with an ellipsis that fits", () => {
+    expect(textDir("שלום עולם")).toBe("rtl");
+    expect(textDir("مرحبا")).toBe("rtl");
+    expect(textDir("  12 Hello")).toBe("ltr");
+    expect(ellipsize("hello world again", 50, at(14))).toMatch(/…$/);
+    expect(at(14)(ellipsize("hello world again", 50, at(14)))).toBeLessThanOrEqual(50);
+  });
+  it("gives diamonds and ellipses less room than rectangles, and caches by text, size and box", () => {
+    const base = { kind: "shape" as const, w: 200, h: 140, text: LONG, style: {} as BoardItem["style"] };
+    const rect = fitItemText({ ...base, style: { shape: "rect" } });
+    const diamond = fitItemText({ ...base, style: { shape: "diamond" } });
+    expect(diamond.size).toBeLessThanOrEqual(rect.size);
+    expect(diamond.more || diamond.size < rect.size).toBe(true);
+    expect(fitItemText({ ...base, style: { shape: "rect" } })).toBe(rect); // same object: cached
+  });
+  it("Grow to fit makes the box tall enough, and offers nothing when the text fits", () => {
+    const sticky = { id: "a", kind: "sticky", x: 0, y: 0, w: 180, h: 60, z: 0, text: LONG, color: null, style: {}, ref_type: null, ref_id: null, from_id: null, to_id: null, updated_at: "" } as unknown as BoardItem;
+    const g = growToFit(sticky);
+    expect(g).not.toBeNull();
+    const grown = { ...sticky, h: g!.h };
+    const f = fitItemText(grown);
+    expect(f.more).toBe(false);
+    expect(f.size).toBe(15);
+    expect(growToFit(grown)).toBeNull();
+    expect(growToFit({ ...sticky, text: "" })).toBeNull();
+  });
+  it("exports shrink and mark overflow with the same function", () => {
+    const sticky = { id: "z", kind: "sticky", x: 0, y: 0, w: 180, h: 140, z: 0, text: LONG.repeat(8), color: null, style: {}, ref_type: null, ref_id: null, from_id: null, to_id: null, updated_at: "" } as unknown as BoardItem;
+    const svg = toSvg([sticky], {}, "t");
+    expect(svg).toContain("font-size=\"10\"");
+    expect(svg).toContain("…");
+  });
+  it("keeps indentation and repeated spaces like the canvas (pre-wrap)", () => {
+    const m = (t: string) => Array.from(t).length;
+    expect(wrapText("Plan:\n    - one   two", 40, 14, 99, m)).toEqual(["Plan:", "    - one   two"]);
+    expect(wrapText("aaaa bbbb cccc", 9, 14, 99, m)).toEqual(["aaaa bbbb", "cccc"]); // a break drops the hanging space
+    expect(wrapText("   ", 10, 14, 99, m)).toEqual([""]);
+  });
+  it("measures size L as bold on every kind, as the CSS draws it", () => {
+    const item = (kind: "text" | "sticky") => ({ kind, w: 200, h: 100, style: { size: "l" as const } });
+    expect(textSpec(item("text")).bold).toBe(true);
+    expect(textSpec(item("sticky")).bold).toBe(true);
+    expect(textSpec({ kind: "text", w: 200, h: 100, style: {} }).bold).toBe(false);
+  });
+  it("the export is measured and drawn with the fonts an exported image has", () => {
+    expect(withFont(EXPORT_FONT, () => fontFamily())).toBe(EXPORT_FONT);
+    const svg = toSvg([{ ...box("s", 0, 0, 180, 100), text: "Hello" }], {}, "t");
+    expect(svg).toContain('font-family="system-ui');
+    expect(svg).not.toContain("Inter");
+    expect(fontFamily()).not.toBe(EXPORT_FONT); // the override ends with the export
+  });
+  it("wraps a 12,000-character word quickly", () => {
+    const t0 = performance.now();
+    const lines = wrapText("x".repeat(12_000), 156, 15, 99999, (t) => t.length * 7);
+    expect(lines.every((l) => l.length * 7 <= 156)).toBe(true);
+    expect(lines.join("")).toBe("x".repeat(12_000));
+    expect(performance.now() - t0).toBeLessThan(500);
   });
 });

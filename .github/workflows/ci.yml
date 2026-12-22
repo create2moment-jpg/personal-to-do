@@ -1,13 +1,23 @@
 name: ci
 on:
   push:
+    # text-only changes need no build (the private-data check also runs in the local commit hook)
+    paths-ignore: ["docs/**", "*.md"]
   pull_request:
+  workflow_dispatch: # "Run workflow" on the Actions page: everything, Windows and macOS included
   workflow_call: # the release workflow runs this whole suite before it builds anything
 
 # nothing here writes to the repository: read-only token for every job (release.yml grants more only where it publishes)
 permissions:
   contents: read
 
+# a newer push to the same branch replaces the run of the older one; a release is never cancelled
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.workflow == 'ci' && !startsWith(github.ref, 'refs/tags/') }}
+
+# Linux is the target. Windows and macOS minutes cost several times as much, so those jobs run for
+# releases and when started by hand, not on every push.
 jobs:
   safety:
     runs-on: ubuntu-latest
@@ -73,6 +83,7 @@ jobs:
 
   backend-windows:
     # The app runs on Windows laptops too: same tests, Windows file and path rules.
+    if: github.event_name != 'push' && github.event_name != 'pull_request' || startsWith(github.ref, 'refs/tags/')
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -85,6 +96,7 @@ jobs:
 
   install-smoke:
     # What a laptop does: unzip the bundle, install with Python only, start, load the app.
+    if: github.event_name != 'push' && github.event_name != 'pull_request' || startsWith(github.ref, 'refs/tags/')
     needs: [bundle]
     strategy:
       fail-fast: false

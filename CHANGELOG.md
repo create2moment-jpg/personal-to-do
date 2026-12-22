@@ -25,6 +25,30 @@ migrations (`ppos migrate up`); a backup is taken first.
   computer" warning follows the pad it is about.
 - **Clean-up undo** is remembered per pad, so it works after the panel is closed or another tab is showing.
 
+### Added: boards keep what you delete, and text always fits (B-051, B-052)
+
+- **Text on stickies and shapes is never cut off silently.** It shrinks from the chosen size (S/M/L) down to a readable
+  minimum; if it still does not fit, the end fades with a "..." sign. Double-click shows all of it, scrollable, and
+  **Grow to fit** makes the box tall enough (one undo step). Display only: opening a board never changes or saves anything.
+  Diamonds and ellipses use the room inside the curve. One pure function (`lib/boardText.ts`) is used by the canvas, the
+  SVG/PNG/PDF export and the previews in notes, so they agree. Long unbroken words, blank lines, emoji and right-to-left text
+  are handled.
+- **Recently deleted boards.** Deleting a board is immediate and it moves to "Recently deleted" on the Boards screen
+  (items, comments, pictures and locks untouched; a locked board stays encrypted and restores without unlocking). Undo in the
+  toast restores it (restoring a board that is already back just returns it). Boards stay there until you pick **Delete forever**
+  or **Empty trash** (both ask first); nothing is removed by age. Both send exactly the boards you were shown, with the time they
+  were deleted: a board that was restored, changed or deleted again since is left alone and you are told. Pictures of a board
+  deleted for good stay on disk (nothing is removed by time; a "Free up space" action is B-093). A restored board whose name was taken gets " (restored)", " (restored 2)", and so on. A board deleted in another window
+  can be brought back from the "This board was deleted" screen, which also carries on by itself when the board is restored
+  elsewhere (and stops waiting if the board is deleted for good); what was typed here, even in an open text box and even if the browser
+  cannot store a copy, is saved into it once, and only if the board could be read again. Empty trash is sent in chunks.
+  The Boards list refreshes every few seconds and when the window gets focus. Migration `0040_board_trash` (the down step is
+  refused while the trash is not empty). Backups and `ppos export` include the trash.
+- Text is measured in the font it is drawn in (the page's own, including Settings choices and web fonts, measured again when a
+  font finishes loading); exports use system fonts for both drawing and measuring. Indentation and repeated spaces are kept.
+  "Grow to fit" skips pinned items.
+- Assistant: a question about a day ("today", "on Friday") lists every meeting of that day (up to 40), not the first five.
+  Week bullets ignore a late server answer older than the tick just saved. Three end-to-end specs no longer depend on the date.
 ### Added: Scratchpad (B-071)
 
 - **A plain pad that never loses text.** Open it over any page with `Ctrl` + `` ` `` (or a bare `` ` `` when no field has focus),
@@ -40,7 +64,7 @@ migrations (`ppos migrate up`); a backup is taken first.
 - **Nothing is deleted automatically.** Pads untouched for 30 days move to the Archive; a deleted pad stays in "Recently deleted" until
   you choose "Delete forever" or "Empty". Pads are in `ppos export` and backups, and are never searched globally, indexed or sent to AI.
   Text is stored exactly as typed (the editor holds line breaks as LF; a pasted CRLF becomes LF in the browser). Limit 1 MB per pad.
-- Migration `0039_scratch_pads` (reversible). API: `/api/scratch` (list, create with a client id, revisioned patch with 409, archive,
+- Migration `0040_scratch_pads` (reversible). API: `/api/scratch` (list, create with a client id, revisioned patch with 409, archive,
   unarchive, delete, restore, trash, delete forever).
 
 ### Changed: reads no longer take the database write lock (B-080)

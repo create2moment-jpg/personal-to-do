@@ -40,6 +40,7 @@ import {
   ImagePlus,
   Plus,
   Redo2,
+  RotateCcw,
   SendToBack,
   Square,
   StickyNote,
@@ -53,13 +54,15 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { EmptyState } from "../components/primitives";
+import { FittedText, GrowToFit } from "../components/boardFit";
+import { DeletedBoards, restoreBoard } from "../components/boardTrash";
 import { ApiError, api } from "../lib/api";
 import { ensureUnlocked, onUnlocked, requestUnlock } from "../lib/lock";
-import { MAX_TEXT, clampItem, clampPlace, clampView, refusedWhy, simplifyStroke, type BoardItem, type BoardMeta, type CardRef, DEFAULT_SIZE, PALETTE, align, bounds, distribute, isPinned, place, tidy, center, edgePoint, fill, inside, newId, snap, strokeToItem, findItems, fitBox, slideArea, slides, PIN, commentAnchor, addKanbanColumn, addMindNode, cardsIn, isKanbanColumn, kanbanDrop, mindMapLayout, newKanban, visibleBox, commentsOf, isBox, isVotable, itemText, formatTable, parseTable, resizedTable, tableFromPaste, openComments, totalVotes, votesOf } from "../lib/board";
+import { MAX_TEXT, clearFitCache, clampItem, clampPlace, clampView, refusedWhy, simplifyStroke, type BoardItem, type BoardMeta, type CardRef, DEFAULT_SIZE, PALETTE, align, bounds, distribute, isPinned, place, tidy, center, edgePoint, fill, inside, newId, snap, strokeToItem, findItems, fitBox, slideArea, slides, PIN, commentAnchor, addKanbanColumn, addMindNode, cardsIn, isKanbanColumn, kanbanDrop, mindMapLayout, newKanban, visibleBox, commentsOf, isBox, isVotable, itemText, formatTable, parseTable, resizedTable, tableFromPaste, openComments, totalVotes, votesOf } from "../lib/board";
 import { type CellMove, type CellPos, TableBody } from "../components/boardTable";
 import { CommentPin, CommentPopover, CommentsPanel, VoteBadge, VoteBanner } from "../components/boardComments";
 import { BoardSync, CHUNK, claimOutboxes, claimTabId, conflictCopy, patchOf, releaseOutboxes, replayAll, saveOutbox, takeLease, type ConflictPair, type SaveStatus, type SendError } from "../lib/boardSync";
-import { addGone, clearGone, loadGone, markBoardOpen, sweepGoneConfirmed } from "../lib/boardGone";
+import { addGone, clearGone, loadGone } from "../lib/boardGone";
 import { History, applyStep, diffStep, geometryStep } from "../lib/boardHistory";
 import { focusable, itemLabel, neighbour, stepStop, stopLabel, type Dir } from "../lib/boardKeys";
 import { registerUnsaved } from "../lib/unsaved";
@@ -97,35 +100,20 @@ export function BoardsView({ boardId }: { boardId?: string }) {
 function BoardList() {
   const ui = useUi();
   const qc = useQueryClient();
-  const { data: boardsData } = useQuery({ queryKey: ["boards"], queryFn: api.boards });
+  // another window may have made, deleted or restored boards: look again now and then, and whenever this window gets focus
+  const { data: boardsData } = useQuery({ queryKey: ["boards"], queryFn: api.boards, staleTime: 0, refetchOnMount: "always", refetchInterval: () => (document.visibilityState === "visible" ? 8000 : false) });
   const boards = boardsData ?? [];
-  // what was kept for boards that are gone (and anything older than 30 days) is removed once the server's list is known
-  // Only a list fetched right now counts (the cached one may predate a board made elsewhere), and a board missing from it must also answer 404.
   useEffect(() => {
-    let alive = true;
-    void api
-      .boards()
-      .then((fresh) =>
-        alive
-          ? sweepGoneConfirmed(
-              new Set(fresh.map((b) => b.id)),
-              async (id) => {
-                try {
-                  await api.board(id);
-                  return false;
-                } catch (e) {
-                  return e instanceof ApiError && e.status === 404;
-                }
-              },
-              deleting.keys(),
-            )
-          : 0,
-      )
-      .catch(() => undefined);
-    return () => {
-      alive = false;
+    const again = () => {
+      for (const k of ["boards", "board-trash"]) void qc.invalidateQueries({ queryKey: [k] });
     };
-  }, []);
+    window.addEventListener("focus", again);
+    document.addEventListener("visibilitychange", again);
+    return () => {
+      window.removeEventListener("focus", again);
+      document.removeEventListener("visibilitychange", again);
+    };
+  }, [qc]);
   const { data: templates = {} } = useQuery({ queryKey: ["board-templates"], queryFn: api.boardTemplates, staleTime: Infinity });
   const create = async (template: string) => {
     // a blank board gets a name that looks like a name ("Untitled board 3"), selected so typing replaces it
@@ -197,7 +185,7 @@ function BoardList() {
         </EmptyState>
       ) : (
         <div className="board-grid">
-          {boards.filter((b) => !deleting.has(b.id)).map((b) => (
+          {boards.map((b) => (
             <button key={b.id} className="card board-tile" onClick={() => ui.navigate("boards", b.id)}>
               <strong>
                 {b.locked && <Lock size={13} aria-label="Locked" />} {b.emoji ? `${b.emoji} ` : ""}
@@ -210,6 +198,7 @@ function BoardList() {
           ))}
         </div>
       )}
+      <DeletedBoards />
     </div>
   );
 }
@@ -217,53 +206,31 @@ function BoardList() {
 /** Copied items: kept across boards (and put on the system clipboard as plain text). */
 let boardClip: BoardItem[] = [];
 
-/** Boards waiting out their undo window before they are really deleted. */
-const deleting = new Map<string, ReturnType<typeof setTimeout>>();
-const UNDO_MS = 8000;
 /** The sync object of the board screen that is open right now, per board (an older one may still be finishing). */
 const activeSyncs = new Map<string, BoardSync>();
 
-/** Delete a board after a few seconds, unless "Undo" is pressed (the files go with it once it is really gone). */
-function deleteBoardWithUndo(qc: QueryClient, id: string, title: string) {
-  const refresh = () => void qc.invalidateQueries({ queryKey: ["boards"] });
-  deleting.set(
-    id,
-    setTimeout(() => {
-      api
-        .deleteBoard(id)
-        .then(() => clearGone(id)) // what was kept for it ("deleted elsewhere") has nowhere to go
-        .catch((e: Error) => toast.error(`Could not delete the board: ${e.message}`))
-        .finally(() => {
-          deleting.delete(id);
-          refresh();
-        });
-    }, UNDO_MS),
-  );
+/** Delete a board now (it waits in "Recently deleted" until you delete it for good); the toast's Undo brings it back. */
+async function deleteBoardWithUndo(qc: QueryClient, id: string, title: string): Promise<boolean> {
+  try {
+    await api.deleteBoard(id);
+  } catch (e) {
+    toast.error(`Could not delete the board: ${(e as Error).message}`);
+    return false;
+  }
   qc.setQueryData<BoardMeta[]>(["boards"], (old) => old?.filter((b) => b.id !== id));
+  qc.removeQueries({ queryKey: ["board", id] }); // note previews must not keep showing it
+  for (const k of ["boards", "board-trash"]) void qc.invalidateQueries({ queryKey: [k] });
   toast(`Deleted “${title}”`, {
     id: `board-delete-${id}`,
-    description: "Its pictures are removed with it.",
-    duration: UNDO_MS,
+    description: "It is in Recently deleted on the Boards screen.",
+    duration: 8000,
     action: {
       label: "Undo",
-      onClick: () => cancelBoardDelete(qc, id),
+      onClick: () => void restoreBoard(qc, id).catch((e: Error) => toast.error(`Could not restore the board: ${e.message}`)),
     },
   });
-}
-/** Undo a delete that is still waiting out its few seconds (also used when the board is opened again). */
-function cancelBoardDelete(qc: QueryClient, id: string): boolean {
-  if (!deleting.has(id)) return false;
-  clearTimeout(deleting.get(id));
-  deleting.delete(id);
-  toast.dismiss(`board-delete-${id}`);
-  void qc.invalidateQueries({ queryKey: ["boards"] });
   return true;
 }
-if (typeof window !== "undefined")
-  window.addEventListener("pagehide", () => {
-    // leaving within the undo window: the delete was meant, so finish it
-    for (const id of deleting.keys()) void apiFetch(`/api/boards/${id}`, { method: "DELETE", keepalive: true }).catch(() => undefined);
-  });
 
 type Drag =
   | { mode: "move"; start: { x: number; y: number }; origin: Map<string, { x: number; y: number }>; moved: boolean }
@@ -274,7 +241,6 @@ type Drag =
   | { mode: "pen"; points: { x: number; y: number }[] };
 
 function BoardCanvas({ boardId }: { boardId: string }) {
-  markBoardOpen(boardId);
   const ui = useUi();
   const qc = useQueryClient();
   const [meta, setMeta] = useState<BoardMeta | null>(null);
@@ -461,6 +427,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
   const [lockedOut, setLockedOut] = useState(false);
   /** The board was deleted in another tab or on another device. */
   const [boardGone, setBoardGone] = useState(false);
+  const [goneForGood, setGoneForGood] = useState(false); // deleted for good: nothing to wait for
   /** The board could not be loaded (offline, server error): say so, with a way to try again. */
   const [loadError, setLoadError] = useState<string | null>(null);
   /** This browser tab's id and the outboxes of closed or crashed tabs this one has taken over (removed once the server has them). */
@@ -469,26 +436,29 @@ function BoardCanvas({ boardId }: { boardId: string }) {
   const announceRef = useRef<(r: ReturnType<typeof replayAll>) => void>(() => undefined);
   const announceReplay = (r: ReturnType<typeof replayAll>) => announceRef.current(r);
   const persistRef = useRef<() => void>(() => undefined);
+  /** What was unsaved when the board turned out to be deleted: kept in memory (storage may be full, or the board locked) until replayed. */
+  const pendingBox = useRef<ReturnType<BoardSync["outbox"]> | null>(null);
   const persistOutbox = () => persistRef.current();
   const load = useCallback(
-    async (opts: { keepView?: boolean } = {}) => {
-      // opening a board during its delete window cancels the delete: edits made here must not vanish with it
-      if (cancelBoardDelete(qc, boardId)) toast("Deletion cancelled", { description: "This board was about to be deleted. It is back." });
+    async (opts: { keepView?: boolean } = {}): Promise<boolean> => {
+      const memory = pendingBox.current; // edits kept in memory while the board was in the trash
       let r: Awaited<ReturnType<typeof api.board>>;
       try {
         r = await api.board(boardId);
       } catch (e) {
-        if (e instanceof ApiError && e.status === 423) return setLockedOut(true);
-        if (e instanceof ApiError && e.status === 404) return setBoardGone(true);
-        if (opts.keepView) return; // a quiet check while the board is on screen: the connection banner says so
-        return setLoadError((e as Error).message || "The board could not be loaded.");
+        if (e instanceof ApiError && e.status === 423) return void setLockedOut(true), false;
+        if (e instanceof ApiError && e.status === 404) return void setBoardGone(true), false;
+        if (opts.keepView) return false; // a quiet check while the board is on screen: the connection banner says so
+        return void setLoadError((e as Error).message || "The board could not be loaded."), false;
       }
       const sync = syncRef.current;
       // Unsaved edits of this tab (before it was reloaded) and of tabs that closed or crashed come back through the same field merge as a live save.
       if (!tabRef.current) tabRef.current = await claimTabId();
       const claimed = r.board.locked ? [] : await claimOutboxes(boardId, tabRef.current);
+      // the edits kept in memory ARE this tab's unsaved edits: replaying its stored copy as well would count them twice
+      if (memory) claimed.splice(0, claimed.length, ...claimed.filter((c) => c.tab !== tabRef.current), { key: "", tab: tabRef.current, box: memory });
       // typing or saving began while the board was being fetched: this copy is older than the screen, keep the screen
-      if (opts.keepView && (sync.dirty || sync.sending.size > 0 || saveStateRef.current !== "saved" || busy.current)) return;
+      if (opts.keepView && (sync.dirty || sync.sending.size > 0 || saveStateRef.current !== "saved" || busy.current)) return false;
       setLockedOut(false);
       setLoadError(null);
       let loaded = r.items;
@@ -504,11 +474,12 @@ function BoardCanvas({ boardId }: { boardId: string }) {
         for (const id of replay.del) sync.del.add(id);
         adopted.current = [...adopted.current, ...claimed.filter((c) => c.tab !== tabRef.current)];
       }
+      if (memory && pendingBox.current === memory) pendingBox.current = null; // now held by the save queue (and its stored copy)
       itemsRef.current = loaded;
       setMeta(r.board);
       setItems(loaded);
       setRefs(r.refs);
-      if (replay) announceReplay(replay);
+      if (replay) announceReplay(memory ? { ...replay, changed: 0 } : replay); // edits brought back from memory are announced by the restore itself
       if (sync.dirty) {
         setSaveState("dirty");
         persistOutbox();
@@ -522,6 +493,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
       const v = r.board.viewport;
       if (!opts.keepView && v && v.zoom) setVp({ x: v.x ?? 0, y: v.y ?? 0, zoom: v.zoom });
       if (!opts.keepView) offerGoneRef.current(); // items deleted elsewhere that were edited here before the board was closed
+      return true;
     },
     [boardId],
   );
@@ -635,6 +607,52 @@ function BoardCanvas({ boardId }: { boardId: string }) {
     await sync.settle();
   }, [flush, sync]);
   useEffect(() => () => flush.flush(), [flush]);
+  useEffect(() => () => clearFitCache(), []);
+  /** The board is on the server again (restored here or elsewhere): load it and replay what is unsaved. The pending edits are
+   *  taken from memory (open text boxes flushed first), so a locked board, a full browser storage or an open editor lose nothing.
+   *  Returns true once everything is confirmed saved. */
+  const resume = async (): Promise<boolean> => {
+    flushDraftsRef.current();
+    pendingBox.current ??= sync.outbox(itemsRef.current);
+    setBoardGone(false);
+    setLoadError(null);
+    if (!(await load())) {
+      // the board could not be read: change nothing, keep what was typed and stay on this screen to try again
+      setBoardGone(true);
+      return false;
+    }
+    await settle();
+    const saved = !sync.dirty && sync.sending.size === 0 && saveStateRef.current === "saved";
+    return saved;
+  };
+  const bringBack = async () => {
+    try {
+      await restoreBoard(qc, boardId, true);
+    } catch (e) {
+      toast.error("Could not bring the board back", { description: e instanceof ApiError && e.status === 404 ? "It was deleted for good. Use “Restore as a new board” to keep what is on screen." : (e as Error).message });
+      return;
+    }
+    if (await resume()) toast.success("Board restored", { description: "Your changes here are saved again." });
+    else toast.warning("Board restored, but your latest changes are not saved yet", { description: "They are kept and sent again in a few seconds." });
+  };
+  // the deleted-board screen: if the board is restored elsewhere (another window, Undo), carry on here with what was typed
+  useEffect(() => {
+    if (!boardGone || goneForGood) return;
+    const t = setInterval(() => {
+      if (document.hidden) return; // nobody is looking: no requests
+      api
+        .boardRevision(boardId)
+        .then(() => resume().then((ok) => ok && toast.success("The board is back", { description: "Your changes here are saved." })))
+        .catch(async (e: unknown) => {
+          if (!(e instanceof ApiError && e.status === 404)) return;
+          // neither live nor in "Recently deleted": it was deleted for good, so stop waiting for it
+          const trash = await api.deletedBoards().catch(() => null);
+          if (trash && !trash.some((b) => b.id === boardId)) setGoneForGood(true);
+        });
+    }, 5000);
+    return () => clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [boardGone, goneForGood, boardId]);
   useEffect(() => onUnlocked(() => (lockedOut ? void load() : flush())), [flush, load, lockedOut]);
 
   // ---- never lose typed text: a copy in this browser as soon as something is unsaved
@@ -740,6 +758,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
     sync.up = new Set();
     sync.del = new Set();
     itemsRef.current = [];
+    clearFitCache(); // no decrypted text stays behind in memory
     history.current.clear();
     setClip([]);
     setItems([]);
@@ -881,7 +900,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
         setItems(next);
       }
       setSel((p) => new Set([...p].filter((id) => !ids.has(id))));
-      addGone(boardId, list);
+      if (!addGone(boardId, list)) toast.error("Could not keep a copy of the deleted items in this browser", { description: "Its storage is full or blocked. Restore them now or copy their text; nothing older was removed.", duration: 20_000 });
       announce(`${list.length === 1 ? "An item" : `${list.length} items`} you edited ${list.length === 1 ? "was" : "were"} deleted elsewhere.`);
     }
     const all = loadGone(boardId);
@@ -1816,7 +1835,11 @@ function BoardCanvas({ boardId }: { boardId: string }) {
       <div className="locked-panel" role="alert" aria-label="Board deleted">
         <Trash2 size={28} />
         <h2>This board was deleted</h2>
-        <p className="faint">It was deleted in another tab or on another device, so changes made here can no longer be saved.</p>
+        <p className="faint">
+          {goneForGood
+            ? "It was deleted for good in another tab or on another device. Your changes here are kept; “Restore as a new board” saves them in a new board."
+            : "It was deleted in another tab or on another device. Your changes here are kept; bring the board back to save them."}
+        </p>
         <div style={{ display: "flex", gap: 8 }}>
           <button
             className="btn ghost"
@@ -1827,9 +1850,14 @@ function BoardCanvas({ boardId }: { boardId: string }) {
           >
             <ArrowLeft /> All boards
           </button>
+          {!goneForGood && (
+            <button className="btn primary" onClick={() => void bringBack()}>
+              <RotateCcw /> Restore this board
+            </button>
+          )}
           {itemsRef.current.length > 0 && (
             <button
-              className="btn primary"
+              className="btn"
               onClick={async () => {
                 try {
                   const nb = await api.createBoard({ title: `${meta?.title ?? "Board"} (restored)` });
@@ -1922,8 +1950,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
   };
   const removeBoard = async () => {
     await settle(); // nothing typed in the last moments is lost if the delete is undone
-    deleteBoardWithUndo(qc, boardId, meta.title);
-    ui.navigate("boards");
+    if (await deleteBoardWithUndo(qc, boardId, meta.title)) ui.navigate("boards");
   };
 
   return (
@@ -2160,7 +2187,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
                 ) : editing === i.id ? (
                   <Editor item={i} onDone={(t) => commitText(i.id, t)} onDraft={(t) => (editDraft.current = { id: i.id, text: t })} />
                 ) : (
-                  <div className="b-text">{i.text || (i.kind === "text" ? "Text" : "")}</div>
+                  <FittedText item={i} />
                 )}
                 {sel.has(i.id) && selected.length === 1 && !isPinned(i) && <span data-resize={i.id} className="b-resize" />}
                 {isPinned(i) && <Pin size={12} className="b-pin" aria-label="Pinned" />}
@@ -2206,6 +2233,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
                 ))}
               </>
             )}
+            <GrowToFit items={selected} onGrow={(g) => update(sel, (i) => (g.has(i.id) ? { h: g.get(i.id)! } : {}))} />
             {one?.kind === "table" && (
               <>
                 <span className="b-sep" />

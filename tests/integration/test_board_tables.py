@@ -75,9 +75,12 @@ def test_downgrade_refused_while_tables_exist(container: Container, settings: Se
     finally:
         conn.close()
 
-    container.boards.apply_changes(b.id, [], ["t1"])
-    conn = sqlite3.connect(settings.db_path)
+    conn = sqlite3.connect(
+        settings.db_path
+    )  # newer migrations are reverted: no app code from here on
     try:
+        conn.execute("DELETE FROM board_items WHERE board_id = ? AND id = 't1'", (b.id,))
+        conn.commit()
         downgrade(conn, mig, 1)  # later ones already reverted; 0027 now reverts cleanly
         with pytest.raises(sqlite3.IntegrityError):
             conn.execute(
