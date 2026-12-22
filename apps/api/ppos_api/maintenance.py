@@ -11,7 +11,7 @@ loaded with and ask for a reload.
 from __future__ import annotations
 
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -59,6 +59,16 @@ class Maintenance:
         with self._cond:
             self._writers -= 1
             self._cond.notify_all()
+
+    def write_later(self, write: Callable[[], None]) -> None:
+        """For a background thread: a write that belongs to no request waits for the restore."""
+        while not self.begin_write():
+            with self._cond:
+                self._cond.wait_for(lambda: not self._restoring, 30)
+        try:
+            write()
+        finally:
+            self.end_write()
 
     def begin_read(self, timeout: float = 30.0) -> None:
         """Reads wait for a running restore instead of touching a half-swapped folder; the

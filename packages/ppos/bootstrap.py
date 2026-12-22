@@ -34,6 +34,7 @@ from ppos.application.planning import SprintService, WeekService
 from ppos.application.ports import SearchHit
 from ppos.application.reviews import ReviewService
 from ppos.application.scratch import ScratchService
+from ppos.application.secrets_vault import SecretsVaultService
 from ppos.application.settings import SettingsService
 from ppos.application.skills import SkillService
 from ppos.application.tasks import ProjectService, TaskService
@@ -42,6 +43,7 @@ from ppos.application.vault import VaultService
 from ppos.application.workflows import WorkflowService
 from ppos.domain.documents import ExtractedPage
 from ppos.domain.meetings import DayTime, Meeting, MeetingSeries, day_time
+from ppos.infrastructure.age_cipher import AgeCipher
 from ppos.infrastructure.config import Settings, ensure_data_dir
 from ppos.infrastructure.db import connect
 from ppos.infrastructure.document_store import DocumentStore
@@ -56,7 +58,9 @@ from ppos.infrastructure.jobs import ThreadJobRunner
 from ppos.infrastructure.lock_crypto import AesGcmLockCrypto
 from ppos.infrastructure.migrations import prepare_database
 from ppos.infrastructure.ocr import ocr_pdf, ocr_tools, ocr_version
+from ppos.infrastructure.process_guard import protect_memory
 from ppos.infrastructure.sqlite_repos import SqliteUnitOfWorkFactory
+from ppos.infrastructure.vault_store import VaultStore
 from ppos.infrastructure.vision_ocr import vision_ocr
 from ppos.shared.clock import Clock, ZonedClock
 
@@ -99,6 +103,7 @@ class Container:
     habits: HabitService
     locks: LockService
     scratch: ScratchService
+    secrets_vault: SecretsVaultService  # passwords; ``vault`` above is the Markdown export
 
     def search(self, query: str, limit: int = 20) -> list[SearchHit]:
         """Best matches, plus a few documents / pages so many notes cannot crowd them out."""
@@ -118,6 +123,7 @@ class Container:
         self.settings_service.reload()
         self.locks.reload()
         self.notes.data_replaced()
+        self.secrets_vault.reload()  # locks it: the file is another one now
 
 
 def init_database(settings: Settings) -> list[int]:
@@ -270,6 +276,16 @@ def build_container(
     if ai.embedding_model:
         assistant.start_index()  # keep search by meaning fresh in the background
 
+    def note_vault(word: str) -> None:
+        """Only that something happened: no name, id or count. The vault file is written already,
+        so a busy database must not turn that into an error."""
+        try:
+            with uow() as work:
+                work.audit.record("secrets_vault", "", word)
+                work.commit()
+        except Exception:
+            log.warning("the audit log missed a vault entry")
+
     return Container(
         settings=settings,
         clock=clock,
@@ -308,6 +324,13 @@ def build_container(
         board_outcomes=BoardOutcomeService(uow, clock, boards, tasks, notes),
         brainstorm=BrainstormService(uow, clock, boards, run_template, lambda: ai.name != "none"),
         locks=locks,
+        secrets_vault=SecretsVaultService(
+            VaultStore(settings.local_data_dir),
+            AgeCipher(settings.local_data_dir / "config" / "vault_cost"),
+            clock,
+            protect=protect_memory,
+            note=note_vault,
+        ),
         scratch=scratch,
         vault=VaultService(notes),
         people=PeopleService(uow, clock, notes, workspace.tz),

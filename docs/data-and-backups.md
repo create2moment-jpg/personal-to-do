@@ -13,6 +13,7 @@ PersonalProductivityData/
 ├── indexes/  cache/     derived, rebuildable (indexes/ is reserved)
 ├── ai/                  reserved (currently empty)
 ├── config/              private configuration
+├── vault/               passwords and keys, always encrypted (age), with all previous versions
 ├── backups/             verified backup archives
 └── exports/             JSON exports
 ```
@@ -35,7 +36,7 @@ ppos backup --encrypt                # passphrase-encrypted: ...tar.gz.enc
 ```
 
 The archive holds a consistent SQLite snapshot (online backup API — safe while
-the app runs), every file except `cache/`, `backups/`, `exports/` and this install's
+the app runs), the encrypted password vault (`vault/`, still encrypted inside a plain backup), every file except `cache/`, `backups/`, `exports/` and this install's
 credentials (`config/api_token`, `config/devices.json` (which also holds each browser's hashed bind secret), `config/pairing_codes.json`), and a
 `manifest.json` with SHA-256 checksums, app version and schema version.
 Archives are `0600`. **Use `--encrypt` for anything that leaves this machine**
@@ -75,6 +76,15 @@ the moved-aside copy again (it is kept and listed in Settings only if the
 safety backup could not be verified). While it runs, the app answers writes with
 "Restoring — try again in a moment", and other open tabs ask you to reload. If the backup is from an older schema, run `ppos migrate up`
 afterwards.
+
+**The password vault is not rolled back.** If this computer has a vault, a restore (in the app, with `ppos restore`, or Put back)
+keeps it, so passwords saved after the backup stay. The vault of the backup is added to its previous versions. A computer
+without a vault gets the one from the backup.
+
+If you changed the vault's passphrase, forgot the new one and still know the old one: `ppos vault set-aside` moves the current
+vault file to the previous versions (it asks first and deletes nothing). Then the app lets you open an older version.
+
+If `vault/` or something in it is a link, the backup stops with a message: it would otherwise miss your passwords.
 
 ## Export
 

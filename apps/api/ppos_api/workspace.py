@@ -34,9 +34,12 @@ class Workspace:
 
 def open_workspace(settings: Settings, clock: Clock | None = None) -> Workspace:
     recover_interrupted_restore(settings)  # before anything opens (or creates) the data folder
+    container = build_container(settings, clock)
+    maintenance = Maintenance(settings.local_data_dir)
+    container.secrets_vault.from_the_timer = maintenance.write_later
     return Workspace(
-        container=build_container(settings, clock),
-        maintenance=Maintenance(settings.local_data_dir),
+        container=container,
+        maintenance=maintenance,
         auto_backup=AutoBackup(settings),
         api_token=load_or_create_token(settings),
         install_id=install_id(settings),

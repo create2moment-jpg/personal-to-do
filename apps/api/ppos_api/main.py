@@ -53,6 +53,7 @@ from ppos_api.routes import (
     planning,
     reviews,
     scratch,
+    secrets_vault,
     skills,
     sprints,
     tasks,
@@ -112,6 +113,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     app.state.container = workspace.container
     app.state.api_token = workspace.api_token
     app.state.maintenance = workspace.maintenance
+    secrets_vault.install(app, settings)  # first, so it runs last: after the guard below
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.trusted_origins,
@@ -178,10 +180,13 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         if request.url.path.startswith("/api/"):
             # Structured log; never log request bodies (private content).
             log.info(
-                "request", extra={"method": request.method, "path": request.url.path,
+                "request", extra={"method": request.method,
+                                  "path": secrets_vault.shown_path(request.url.path),
                                   "status": response.status_code, "ms": round(elapsed_ms, 1)},
             )  # fmt: skip
         return response
+
+    app.add_middleware(secrets_vault.NoStore)  # outermost: also on what the guard refuses
 
     @app.get("/healthz", include_in_schema=False)
     def healthz() -> dict[str, str]:
@@ -238,6 +243,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     app.include_router(sprints.router)
     app.include_router(book.router)
     app.include_router(scratch.router)
+    app.include_router(secrets_vault.router)
     app.include_router(documents.router)
     app.include_router(career.router)
     app.include_router(ai.router)

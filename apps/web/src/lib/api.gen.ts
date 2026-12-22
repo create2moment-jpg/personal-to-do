@@ -108,6 +108,12 @@ export interface BoardPatch {
   viewport?: Record<string, number> | null;
 }
 
+export interface BoardsChangesIn {
+  upserts?: (Record<string, unknown>)[];
+  deletes?: string[];
+  delete_bases?: Record<string, string>;
+}
+
 export interface BookIn {
   title?: string;
   emoji?: string | null;
@@ -237,12 +243,6 @@ export interface CategoryOut {
   rows: SkillsRowOut[];
 }
 
-export interface ChangesIn {
-  upserts?: (Record<string, unknown>)[];
-  deletes?: string[];
-  delete_bases?: Record<string, string>;
-}
-
 export interface CheckIn {
   done?: boolean;
   day?: string | null;
@@ -273,6 +273,11 @@ export interface ChunkOut {
 export interface CleanSafetyIn {
   confirm?: boolean;
   names?: string[];
+}
+
+export interface CreateIn {
+  passphrase?: string | null;
+  suggest?: boolean;
 }
 
 export interface CrumbOut {
@@ -419,6 +424,19 @@ export interface DueOut {
 
 export type EntityType = "task" | "note" | "project" | "day" | "page" | "chunk" | "board";
 
+export interface EntryIn {
+  id: string;
+  kind: EntryKind;
+  title: string;
+  username?: string;
+  secret?: string;
+  url?: string;
+  notes?: string;
+  fields?: FieldIn[];
+}
+
+export type EntryKind = "login" | "key" | "note";
+
 export interface Expect {
   expected_rev?: number | null;
   expected_stamp?: string | null;
@@ -499,9 +517,25 @@ export interface FactsOut {
   facts: FactOut[];
 }
 
+export interface FieldIn {
+  id: string;
+  name: string;
+  value?: string | null;
+  hidden?: boolean;
+}
+
 export interface FromTemplateIn {
   template_id: string;
   title?: string;
+}
+
+export interface GenerateIn {
+  kind?: "words" | "password";
+  words?: number;
+  separator?: string;
+  length?: number;
+  groups?: string[];
+  avoid_look_alikes?: boolean;
 }
 
 export interface GoalIn {
@@ -651,6 +685,10 @@ export interface IcsImportOut {
   marked_cancelled: number;
 }
 
+export interface IdIn {
+  id: string;
+}
+
 export interface IdeaOut {
   text: string;
   item_ids: string[];
@@ -670,10 +708,6 @@ export interface IdeasOut {
   not_read: number;
   shortened: number;
   ideas: IdeaOut[];
-}
-
-export interface IdleIn {
-  idle_minutes: number;
 }
 
 export interface ImproveIn {
@@ -744,6 +778,15 @@ export interface LinkOut {
   target_type: EntityType;
   target_id: string;
   created_at: string;
+}
+
+export interface LockIdleIn {
+  idle_minutes: number;
+}
+
+export interface LockUnlockIn {
+  password?: string | null;
+  recovery_key?: string | null;
 }
 
 export interface MadeTask {
@@ -990,6 +1033,11 @@ export interface ParsedWhenOut {
   deadline: boolean;
 }
 
+export interface PassphraseIn {
+  current: string;
+  new: string;
+}
+
 export interface PasswordIn {
   new_password: string;
   current_password?: string | null;
@@ -1114,6 +1162,12 @@ export interface RestoreIn {
   confirm?: boolean;
 }
 
+export interface RevealIn {
+  id: string;
+  what: string;
+  revision?: number | null;
+}
+
 export interface ReviewOut {
   id: string;
   kind: "month" | "bimonth" | "quarter" | "year";
@@ -1140,6 +1194,11 @@ export interface ReviewPatch {
   ai_model?: string | null;
   ai_template?: string | null;
   base?: Record<string, string> | null;
+}
+
+export interface RevisionIn {
+  id: string;
+  base_revision: number;
 }
 
 export interface RewriteIn {
@@ -1212,6 +1271,27 @@ export interface SearchHitOut {
   title: string;
   snippet: string;
   score: number;
+}
+
+export interface SecretsVaultChangesIn {
+  id: string;
+  base_revision: number;
+  title?: string | null;
+  username?: string | null;
+  secret?: string | null;
+  url?: string | null;
+  notes?: string | null;
+  fields?: FieldIn[] | null;
+}
+
+export interface SecretsVaultIdleIn {
+  minutes: number;
+}
+
+export interface SecretsVaultUnlockIn {
+  passphrase: string;
+  version?: string | null;
+  open_anyway?: boolean;
 }
 
 export interface SeriesOut {
@@ -1650,11 +1730,6 @@ export interface UndoOut {
   board_id: string;
   undone: number;
   kept: KeptOut[];
-}
-
-export interface UnlockIn {
-  password?: string | null;
-  recovery_key?: string | null;
 }
 
 export interface UseIn {

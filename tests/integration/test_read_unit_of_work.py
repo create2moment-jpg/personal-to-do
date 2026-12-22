@@ -132,6 +132,10 @@ def test_a_read_closes_its_connection_even_when_it_fails(container: Container) -
 EXCEPTIONS: dict[str, str] = {
     "/api/health": "answers from its own plain connection (no unit of work); checked elsewhere",
     "/api/backup/previous/{name}/check": "needs the plaintext copy a restore leaves behind",
+    **{
+        f"/api/secrets-vault/{name}": "refuses the API token; checked in test_secrets_vault_api.py"
+        for name in ("status", "versions", "entries", "entries/deleted")
+    },
 }
 
 PARAMS = {  # path parameter -> a valid value (filled in by ``_values`` from the demo data)

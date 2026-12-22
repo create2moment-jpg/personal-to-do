@@ -139,7 +139,7 @@ with a reason).
 | B-073 | Notes: every note has one home (Inbox, Projects, Areas with sub-folders, Library, Archive); finishing a project archives its notes | 2026-12-21 | planned | [plan](plans/2027-foundations.md) |
 | B-074 | Notes: saved views (Inbox, This week, By person, Not opened in 6 months, own) | 2026-12-21 | planned | [plan](plans/2027-foundations.md) |
 | B-075 | Weekly tidy: suggested home and tags for Inbox notes, approved by the owner; works without AI | 2026-12-21 | planned | [plan](plans/2027-foundations.md) |
-| B-076 | Vault: passwords and keys in a separate age-encrypted file, own passphrase, generator, clipboard clearing, idle lock; never in AI, search, exports or logs | 2026-12-21 | planned | [plan](plans/2027-foundations.md) |
+| B-076 | Vault: passwords and keys in a separate age-encrypted file, own passphrase, generator, clipboard clearing, idle lock; never in AI, search, exports or logs | 2026-12-21 | in progress: design accepted, core and API built and reviewed twice; next the screen | [spec](specs/vault.md); `domain/secrets_vault.py`, `application/secrets_vault.py`, `infrastructure/vault_store.py` |
 | B-077 | Vault sync to a separate private Git repository (encrypted file only; refuses anything else), recovery sheet | 2026-12-21 | planned | [plan](plans/2027-foundations.md) |
 | B-078 | Vault: one-time codes (TOTP) and import from other password managers | 2026-12-21 | idea | [plan](plans/2027-foundations.md) |
 | B-079 | Stronger password hashing for the lock and encrypted backups; existing locks upgrade at the next unlock | 2026-12-21 | planned | [plan](plans/2027-foundations.md) |
@@ -159,6 +159,7 @@ with a reason).
 | B-093 | "Free up space" in Settings → Backup & Data: list the size of pictures no board uses any more (boards deleted for good) and remove them only when asked. Nothing is removed by time | 2026-12-22 | planned | Boards, Settings |
 | B-094 | Backend: saving a note or task searches the whole search index for its old row (about 8 ms with 25,000 items), so renaming a note that 250 others link to takes about 2 seconds. Keep the row number instead | 2026-12-22 | planned | `search_index` triggers |
 | B-095 | Answer models for the about 70 API calls that return plain dictionaries (backup, assistant, boards, people, habits, checklists), so their web types are generated too; typed request bodies in `lib/api.ts` | 2026-12-22 | planned | B-083 |
+| B-096 | Vault library: look again for a `pyrage` wheel without `pyo3` 0.24.2 (RUSTSEC-2026-0176) and `curve25519-dalek` 4.1.1 (RUSTSEC-2024-0344), and add the licence texts of its bundled libraries to the notices | 2026-12-22 | planned; the app uses only the passphrase functions, which are not affected | [licensing](licensing.md) |
 
 ## Next up (proposed order, updated 2026-12-22)
 

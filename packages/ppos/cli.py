@@ -164,8 +164,11 @@ def cmd_serve(args: argparse.Namespace) -> int:
 
         threading.Timer(1.5, webbrowser.open, args=(open_url,)).start()
     log_config = copy.deepcopy(LOGGING_CONFIG)
-    log_config["filters"] = {"mask_pair": {"()": "ppos_api.security.MaskPairingCodes"}}
-    log_config["handlers"]["access"]["filters"] = ["mask_pair"]
+    log_config["filters"] = {
+        "mask_pair": {"()": "ppos_api.security.MaskPairingCodes"},
+        "mask_vault": {"()": "ppos_api.routes.secrets_vault.MaskVaultRequests"},
+    }
+    log_config["handlers"]["access"]["filters"] = ["mask_pair", "mask_vault"]
     info = _server_file(settings)
     try:
         info.parent.mkdir(parents=True, exist_ok=True)
@@ -465,6 +468,32 @@ def cmd_uninstall(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_vault(args: argparse.Namespace) -> int:
+    """`set-aside`: the way out for somebody who forgot a new passphrase but knows an older one."""
+    from ppos.infrastructure.vault_store import VaultStore
+
+    settings = _settings(args)
+    enforce_data_boundary(settings)
+    announce_data_dir(settings)
+    print(
+        "This moves the current vault file to the previous versions. Nothing is deleted.\n"
+        "Then the app asks which previous version to open. Each opens with the passphrase it was\n"
+        "saved with; what was saved later is not in it.\n"
+        "Do this only if you do not know the passphrase of the current file."
+    )
+    if not args.yes:
+        if not _interactive():
+            print("error: nobody to ask: run it in a terminal, or add --yes", file=sys.stderr)
+            return 1
+        if input("Set the current vault file aside? Type yes: ").strip().lower() != "yes":
+            print("nothing was changed")
+            return 1
+    name = VaultStore(settings.local_data_dir).set_aside()
+    print(f"Done. Nothing was deleted: the file is now {name}")
+    print("Open the app, page Vault, and choose an older version. You can come back to this one.")
+    return 0
+
+
 def cmd_import(args: argparse.Namespace) -> int:
     from ppos.cli_import import cmd_import as run
 
@@ -564,6 +593,16 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--host", help="address the server listens on (default from settings)")
     p.add_argument("--port", type=int, help="port (default from settings)")
     p.set_defaults(func=cmd_pair)
+
+    p = sub.add_parser("vault", help="the password vault: set-aside")
+    p.add_argument(
+        "action",
+        choices=["set-aside"],
+        help="move the current file to the previous versions, to open an older one "
+        "(when only an older passphrase is known); nothing is deleted",
+    )
+    p.add_argument("--yes", action="store_true", help="do not ask")
+    p.set_defaults(func=cmd_vault)
 
     p = sub.add_parser(
         "import",
