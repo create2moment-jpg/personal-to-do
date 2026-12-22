@@ -20,8 +20,10 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from ppos.application.ports import VaultVersion
 from ppos.application.secrets_vault import Window
+from ppos.application.vault_sync import SyncStatus
 from ppos.domain import secret_generator as generator
 from ppos.domain import secrets_vault as v
+from ppos.domain.vault_sync import REASONS, VaultSyncError
 from ppos.infrastructure.config import Settings
 from ppos.shared.errors import LockedError, ValidationError
 from ppos_api.deps import ContainerDep, current_workspace
@@ -31,7 +33,9 @@ log = logging.getLogger("ppos.api")
 
 PREFIX = "/api/secrets-vault"
 SESSION_HEADER = "x-ppos-vault"
-WITHOUT_SESSION = tuple(f"{PREFIX}/{name}" for name in ("status", "create", "unlock", "lock"))
+WITHOUT_SESSION = tuple(
+    f"{PREFIX}/{name}" for name in ("status", "create", "unlock", "lock", "sync/start-from")
+)
 MAX_BODY = 16 * 1024 * 1024
 _WINDOW = "ppos_vault_window"
 # What reverse proxies and tunnels add. One that adds nothing (or an SSH port forward) cannot be
@@ -214,6 +218,10 @@ def install(app: FastAPI, settings: Settings) -> None:
     async def _costly(_: Request, exc: v.VaultCostlyError) -> Response:
         return _answer(422, "VaultCostlyError", str(exc), needs_mb=exc.needs_mb)
 
+    @app.exception_handler(VaultSyncError)
+    async def _sync(_: Request, exc: VaultSyncError) -> Response:
+        return _answer(502, "VaultSyncError", REASONS[exc.reason], reason=exc.reason)
+
     @app.exception_handler(v.VaultFileError)
     async def _file(_: Request, exc: v.VaultFileError) -> Response:
         return _answer(503, "VaultFileError", str(exc))
@@ -301,6 +309,35 @@ class FieldIn(_In):
     hidden: bool = True
 
 
+Address = Annotated[str, Field(max_length=2000)]
+
+
+class AddressIn(_In):
+    address: Address
+
+
+class ConnectIn(AddressIn):
+    understood: bool = False  # the person confirmed the warnings of ``/sync/test``
+
+
+class StartFromIn(ConnectIn):
+    passphrase: Passphrase
+    open_anyway: bool = False
+
+
+class PauseIn(_In):
+    paused: bool
+
+
+class TheirsIn(_In):
+    passphrase: Passphrase
+    open_anyway: bool = False
+
+
+class SheetIn(_In):
+    passphrase: Passphrase
+
+
 class EntryIn(IdIn):
     """The window makes the id, so repeating a create whose answer was lost adds nothing."""
 
@@ -370,12 +407,20 @@ def _version(x: VaultVersion) -> dict[str, Any]:
     }  # fmt: skip
 
 
+def _sync_status(s: SyncStatus) -> dict[str, Any]:
+    return {
+        "state": s.state, "reason": s.reason, "message": s.message, "kind": s.kind,
+        "public": s.public, "last_ok": s.last_ok, "both_changed": list(s.both_changed),
+    }  # fmt: skip
+
+
 def _status(c: ContainerDep, window: Window) -> dict[str, Any]:
     st = c.secrets_vault.status(window)
     return {
         "state": st.state, "this_window": st.this_window, "seconds_left": st.seconds_left,
         "idle_minutes": st.idle_minutes, "idle_choices": list(v.IDLE_CHOICES),
         "revision": st.revision, "weak": st.weak, "versions": [_version(x) for x in st.versions],
+        "sync": _sync_status(c.vault_sync.status(details=st.this_window)),
     }  # fmt: skip
 
 
@@ -512,3 +557,74 @@ def generate(body: GenerateIn, c: ContainerDep, window: WindowDep) -> dict[str, 
         else generator.random_password(body.length, tuple(body.groups), body.avoid_look_alikes)
     )
     return {"value": made.value, "bits": round(made.bits, 1)}
+
+
+# ------------------------------------------------ the copy in a private Git repository
+@router.post("/sync/test")
+def sync_test(body: AddressIn, c: ContainerDep, window: WindowDep) -> dict[str, Any]:
+    """Does the login work, and what is there? Changes nothing. ``warnings``: to be shown before
+    ``/sync/connect``."""
+    found = c.vault_sync.look(window, body.address)
+    return {
+        "found": found.found, "same": found.same, "kind": found.kind, "public": found.public,
+        "strong_enough": found.strong_enough, "warnings": list(found.warnings),
+    }  # fmt: skip
+
+
+@router.post("/sync/connect")
+def sync_connect(body: ConnectIn, c: ContainerDep, window: WindowDep) -> dict[str, Any]:
+    """The first run starts in the background: follow it in ``status``."""
+    c.vault_sync.connect(window, body.address, understood=body.understood)
+    c.vault_sync.run_soon()
+    return _status(c, window)
+
+
+@router.post("/sync/start-from")
+def sync_start_from(body: StartFromIn, c: ContainerDep, window: WindowDep) -> dict[str, Any]:
+    """A computer without a vault takes over the one in the repository."""
+    with c.secrets_vault.one_call():
+        session = c.vault_sync.start_from(
+            body.address, body.passphrase, window.browser,
+            understood=body.understood, anyway=body.open_anyway,
+        )  # fmt: skip
+    return {"session": session, **_status(c, replace(window, token=session))}
+
+
+@router.post("/sync/now")
+def sync_now(c: ContainerDep, window: WindowDep) -> dict[str, Any]:
+    """In the background: follow it in ``status``."""
+    c.secrets_vault.check_window(window)
+    c.vault_sync.now()
+    return _status(c, window)
+
+
+@router.post("/sync/pause")
+def sync_pause(body: PauseIn, c: ContainerDep, window: WindowDep) -> dict[str, Any]:
+    c.secrets_vault.check_window(window)
+    c.vault_sync.pause(body.paused)
+    return _status(c, window)
+
+
+@router.post("/sync/disconnect")
+def sync_disconnect(c: ContainerDep, window: WindowDep) -> dict[str, Any]:
+    """Deletes nothing, here or there."""
+    c.secrets_vault.check_window(window)
+    c.vault_sync.disconnect()
+    return _status(c, window)
+
+
+@router.post("/sync/open-theirs")
+def sync_open_theirs(body: TheirsIn, c: ContainerDep, window: WindowDep) -> dict[str, Any]:
+    """The other place has another passphrase: with it both are brought together. ``session``: a
+    new one when the vault here has that passphrase from now on, else the same as before."""
+    session = c.vault_sync.bring_in(window, body.passphrase, anyway=body.open_anyway)
+    window = replace(window, token=session) if session else window
+    return {"session": window.token, **_status(c, window)}
+
+
+@router.post("/check-sheet")
+def check_sheet(body: SheetIn, c: ContainerDep, window: WindowDep) -> dict[str, Any]:
+    """Does the passphrase as written on the recovery sheet open the file?"""
+    with c.secrets_vault.one_call():
+        c.secrets_vault.check_sheet(window, body.passphrase)
+    return {"opens": True}

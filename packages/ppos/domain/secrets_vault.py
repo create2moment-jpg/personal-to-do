@@ -290,9 +290,14 @@ _MIN_LEFT = 8  # characters that must remain once everything easy is taken out
 
 def _too_easy(text: str) -> bool:
     """A small list of what people type first. Not a measure of strength."""
+    return not_easy(text) < _MIN_LEFT
+
+
+def not_easy(text: str) -> int:
+    """How many characters remain once repeats, rows of keys, years and the like are taken out."""
     size = len(text)
     if any(all(text[i] == text[i - n] for i in range(n, size)) for n in range(1, size // 2 + 1)):
-        return True  # the same piece again and again
+        return 0  # the same piece again and again
     left = "".join(ch for ch in text.casefold() if ch.isalnum())
     left = _KNOWN.sub("", left)
     for row in _ROWS:
@@ -300,8 +305,7 @@ def _too_easy(text: str) -> bool:
             for n in range(len(keys), 3, -1):
                 for i in range(len(keys) - n + 1):
                     left = left.replace(keys[i : i + n], "")
-    left = re.sub(r"(.)\1{2,}", r"\1", left)
-    return len(left) < _MIN_LEFT
+    return len(re.sub(r"(.)\1{2,}", r"\1", left))
 
 
 # ---------------------------------------------------------------------- entries

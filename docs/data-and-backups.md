@@ -130,6 +130,9 @@ without a vault gets the one from the backup.
 If you changed the vault's passphrase, forgot the new one and still know the old one: `ppos vault set-aside` moves the current
 vault file to the previous versions (it asks first and deletes nothing). Then the app lets you open an older version.
 
+The vault can also keep an encrypted copy in a private Git repository of its own (`ppos vault sync setup`). Its set-up is in `vault-sync/` in the
+data folder; it belongs to this computer, so no backup carries it, and a restore leaves it as it is.
+
 If `vault/` or something in it is a link, the backup stops with a message: it would otherwise miss your passwords.
 
 ## Export

@@ -6,6 +6,16 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: the vault's encrypted copy in a private Git repository (B-077, server and commands)
+
+- **A repository of its own**, used for nothing else: it holds the encrypted vault file and a short README. Off until you set it up
+  (`ppos vault sync setup`; the page follows). Your own SSH key or saved Git login is used; the app stores none.
+- **Saves never wait for it.** They are sent a little later, also after being offline.
+- **Two computers:** `ppos vault start-from` takes the vault over on a new one. When both changed, the entries are merged; of a value changed
+  twice the newer is shown and the other is kept in the entry. Nothing is ever overwritten there.
+- **Stricter while it is on:** the passphrase must be the generated words or as strong, because the other place keeps every version for ever.
+- **`ppos vault check-sheet`** tells whether the passphrase on your recovery sheet opens the vault.
+
 ### Fixed: a dialog opened again right after closing
 
 - Opened again in the moment its fade-out ended, the command menu, or any dialog or side panel, stayed invisible although
