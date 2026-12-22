@@ -45,6 +45,7 @@ POSTS: dict[str, dict[str, Any]] = {
     "/sync/connect": {"address": "/nowhere/vault.git", "understood": True},
     "/sync/start-from": {"address": "/nowhere/v.git", "passphrase": PASS, "understood": True},
     "/sync/now": {},
+    "/sync/seen": {},
     "/sync/pause": {"paused": True},
     "/sync/disconnect": {},
     "/sync/open-theirs": {"passphrase": PASS},

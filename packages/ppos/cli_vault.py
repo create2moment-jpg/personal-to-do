@@ -9,7 +9,7 @@ from pathlib import Path
 
 from ppos.application.secrets_vault import Window
 from ppos.bootstrap import Container, build_container
-from ppos.domain.vault_sync import PUBLIC, WARNINGS
+from ppos.domain.vault_sync import NOTICES, PUBLIC, WARNINGS
 from ppos.infrastructure.config import Settings
 from ppos.shared.errors import PposError
 
@@ -41,6 +41,8 @@ def cmd_vault_sync(args: argparse.Namespace, settings: Settings, *, interactive:
             return _setup(c, args, interactive)
         if step in ("pause", "resume"):
             c.vault_sync.pause(step == "pause")
+        elif step == "seen":
+            c.vault_sync.seen()
         elif step == "disconnect":
             c.vault_sync.disconnect()
             print("Disconnected. Nothing was deleted, here or in the other place.")
@@ -57,6 +59,8 @@ def _tell(c: Container) -> int:
     print(f"Sync: {s.message or _STATE[s.state]}")
     if s.last_ok:
         print(f"Last time both places had the same: {s.last_ok.astimezone():%Y-%m-%d %H:%M}")
+    if s.notice:
+        print(f"NOTE: {NOTICES[s.notice]}\n(`ppos vault sync seen` removes this note.)")
     if s.public:
         print(f"WARNING: {PUBLIC}")
     return 1 if s.state in ("waiting", "problem") else 0

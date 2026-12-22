@@ -416,7 +416,8 @@ class VaultGit:
         repo = repo or self._repo
         if not self._settings(repo).get("remote.origin.url"):
             raise VaultSyncError("set_up")
-        self._run(repo, "fetch", "--quiet", "--prune", "--no-tags", "--no-write-fetch-head",
+        self._run(repo, "fetch", *self._folder_only(repo, "upload-pack"), "--quiet",
+                  "--prune", "--no-tags", "--no-write-fetch-head",
                   "origin", "+refs/heads/*:refs/remotes/origin/*",
                   env=self._login_env(), timeout=NET_TIMEOUT)  # fmt: skip
         out = self._run(repo, "for-each-ref", "--format=%(objectname) %(refname)",
@@ -433,6 +434,14 @@ class VaultGit:
             if not {n for n in names.split(b"\0") if n} <= {NAME.encode(), README.encode()}:
                 raise VaultSyncError("other_content")
         return RemoteState(branch, tip, self._vault_at(repo, tip))
+
+    def _folder_only(self, repo: Path, program: str) -> list[str]:
+        """A folder's repository is served by a git on THIS computer, which would run the hooks and
+        commands that lie in that folder. What we set with ``-c`` does not reach that git, so it is
+        started with its own. (On a server it is the server's business.)"""
+        if self.kind(repo) != "folder":
+            return []
+        return [f"--{program}=git {_SERVED} {program}"]
 
     def _login_env(self) -> dict[str, str]:
         """The owner's own ssh command, if there is one, but never with a question."""
@@ -503,7 +512,8 @@ class VaultGit:
         )  # fmt: skip
         parent = ["-p", remote.tip] if remote.tip else []
         commit = self._sha(self._run(repo, "commit-tree", tree, *parent, data=b"Update\n", env=env))
-        self._run(repo, "push", "--quiet", "--no-verify", "origin",
+        self._run(repo, "push", *self._folder_only(repo, "receive-pack"),
+                  "--quiet", "--no-verify", "origin",
                   f"{commit}:refs/heads/{remote.branch}",
                   env=self._login_env(), timeout=NET_TIMEOUT)  # fmt: skip
         self.agreed(commit)
@@ -523,6 +533,11 @@ class VaultGit:
 
 
 _BASE = "refs/heads/agreed"
+# A fixed text: git gives it to a shell, followed by the quoted path.
+_SERVED = (
+    f"-c core.hooksPath={os.devnull} -c core.alternateRefsCommand= -c core.fsmonitor=false"
+    " -c receive.autogc=false -c receive.denyCurrentBranch=refuse"
+)
 
 
 class SyncNotesFile:

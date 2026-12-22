@@ -72,6 +72,13 @@ PROBLEMS = {
     "failed": "Git could not finish. Everything is saved here; try again.",
 }
 REASONS = {**WAITING, **PROBLEMS}
+# Something the owner should know, although it went well.
+NOTICES = {
+    "older_copy": "One of the two copies did not go on from the last one both places had: an older "
+    "version was opened or restored, or somebody put an older copy into the repository. Both were "
+    "brought together and nothing was taken away. Look through the entries: one you deleted may be "
+    "back. If you did not do this yourself, check who can write to the repository.",
+}
 RETRIED = frozenset({"offline", "timeout", "busy", "failed"})  # by itself, a while later
 
 
@@ -251,8 +258,10 @@ def _deleted(
         return max(o.deleted_at, t.deleted_at)
     if not o.deleted_at and not t.deleted_at:
         return None
+    if b is None:  # which side is the newer one is not known: nothing is taken away
+        return None
     gone, here = (o, t) if o.deleted_at else (t, o)
-    if b is not None and b.deleted_at:  # restored on one side: that was the change
+    if b.deleted_at:  # restored on one side: that was the change
         return None
     # Edited on one side, deleted on the other: the edit stays visible.
     return gone.deleted_at if here.content == before else None

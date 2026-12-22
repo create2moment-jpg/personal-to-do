@@ -542,6 +542,7 @@ class SyncNotes:
     reason: str | None = None  # why the last run stopped (domain/vault_sync.py)
     last_ok: datetime | None = None
     last_try: datetime | None = None
+    notice: str | None = None  # for the owner to read, until it was seen (domain/vault_sync.py)
     damaged: bool = False
 
 

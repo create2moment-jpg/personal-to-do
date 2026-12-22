@@ -52,7 +52,7 @@ def settled(p: Page) -> dict[str, Any]:
 def test_from_set_up_to_disconnect(page: Page, repo: Path) -> None:
     assert page.get("/status").json()["sync"] == {
         "state": "off", "reason": None, "message": None, "kind": None, "public": None,
-        "last_ok": None, "both_changed": [],
+        "last_ok": None, "both_changed": [], "notice": None,
     }  # fmt: skip
     found = page.post("/sync/test", {"address": str(repo)}).json()
     assert found == {

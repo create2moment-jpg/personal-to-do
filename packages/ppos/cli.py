@@ -630,7 +630,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "step",
         nargs="?",
-        choices=["now", "status", "setup", "pause", "resume", "disconnect"],
+        choices=["now", "status", "setup", "pause", "resume", "seen", "disconnect"],
         help="for sync (default: now)",
     )
     p.add_argument("--address", help="setup, start-from: the repository (default: asked)")

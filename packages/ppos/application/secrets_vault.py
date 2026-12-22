@@ -118,6 +118,7 @@ class BroughtIn:
     good: bool  # its passphrase is strong enough to be sent
     both_changed: tuple[str, ...] = ()  # ids of entries that now show two versions of a value
     token: str | None = field(default=None, repr=False)  # when the passphrase is another one now
+    older: bool = False  # one of the two did not go on from the last common state
 
 
 class SecretsVaultService:
@@ -539,6 +540,7 @@ class SecretsVaultService:
             if theirs.vault_id != doc.vault_id:
                 raise VaultSyncError("other_vault")
             both: tuple[str, ...] = ()
+            older = False
             if theirs.follows(doc):
                 new, keep = theirs, theirs_secret
                 digest = self._store.adopt(blob, digest)
@@ -547,8 +549,18 @@ class SecretsVaultService:
                 return BroughtIn(digest, good_for_sync(secret))
             else:
                 before, keep = self._open_base(base, secret, theirs_secret)
+                if before is not None and not (theirs.follows(before) and doc.follows(before)):
+                    # An older state somebody went on from. What it lacks was not deleted, and its
+                    # passphrase may be one that was given up: that of the line that goes on stays.
+                    keep = theirs_secret if theirs.follows(before) else secret
+                    before, older = None, True
                 merged = merge(doc, theirs, before, _save_id(), self._clock.now())
                 new, both = merged.doc, merged.both_changed
+                if older:  # every entry that looks different now is worth a look
+                    here = {e.id: e.content for e in doc.entries}
+                    both = tuple(
+                        e.id for e in new.entries if here.get(e.id, e.content) != e.content
+                    )
                 try:
                     digest = self._write(new, keep, digest, strong=True)
                 except ValidationError:
@@ -560,7 +572,7 @@ class SecretsVaultService:
                 browser = window.browser if window else ""
                 token = self._start(epoch, keep, new, digest, browser)
         self._note("changed")
-        return BroughtIn(digest, good_for_sync(keep), both, token)
+        return BroughtIn(digest, good_for_sync(keep), both, token, older)
 
     def _open_theirs(
         self, blob: bytes, secret: bytes, counted: bool, *, anyway: bool
@@ -594,8 +606,6 @@ class SecretsVaultService:
             except (v.WrongPassphraseError, v.VaultFileError):
                 if ours == theirs:
                     break
-        if not good_for_sync(keep):  # do not go back to one that may not be sent
-            keep = next((s for s in (ours, theirs) if good_for_sync(s)), keep)
         return doc, keep
 
     # --------------------------------------------------------- previous versions

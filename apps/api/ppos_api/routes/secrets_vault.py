@@ -25,7 +25,7 @@ from ppos.application.secrets_vault import Window
 from ppos.application.vault_sync import SyncStatus
 from ppos.domain import secret_generator as generator
 from ppos.domain import secrets_vault as v
-from ppos.domain.vault_sync import REASONS, VaultSyncError
+from ppos.domain.vault_sync import NOTICES, REASONS, VaultSyncError
 from ppos.infrastructure.config import Settings
 from ppos.shared.errors import LockedError, ValidationError
 from ppos_api.deps import ContainerDep, current_workspace
@@ -402,6 +402,7 @@ def _sync_status(s: SyncStatus) -> dict[str, Any]:
     return {
         "state": s.state, "reason": s.reason, "message": s.message, "kind": s.kind,
         "public": s.public, "last_ok": s.last_ok, "both_changed": list(s.both_changed),
+        "notice": NOTICES[s.notice] if s.notice else None,
     }  # fmt: skip
 
 
@@ -582,6 +583,14 @@ def sync_now(c: ContainerDep, window: WindowDep) -> dict[str, Any]:
     """In the background: follow it in ``status``."""
     c.secrets_vault.check_window(window)
     c.vault_sync.now()
+    return _status(c, window)
+
+
+@router.post("/sync/seen")
+def sync_seen(c: ContainerDep, window: WindowDep) -> dict[str, Any]:
+    """The person read ``notice`` and ``both_changed``: both are empty from now on."""
+    c.secrets_vault.check_window(window)
+    c.vault_sync.seen()
     return _status(c, window)
 
 

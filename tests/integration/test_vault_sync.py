@@ -634,6 +634,95 @@ def test_our_own_newer_passphrase_stays(one: Computer, two: Computer, repo: Path
     assert two.sync.run().reason == "passphrase"
 
 
+def attacked(one: Computer, repo: Path, tmp_path: Path, clock: FixedClock) -> None:
+    """Somebody with an old passphrase goes on from an old commit and puts that in the place."""
+    old, elsewhere = git(repo, "rev-parse", "main~1"), tmp_path / "elsewhere.git"
+    git(repo, "clone", "--quiet", "--bare", ".", str(elsewhere))
+    git(elsewhere, "update-ref", "refs/heads/main", old)
+    three = Computer(tmp_path / "three", clock)
+    three.join(elsewhere)
+    clock.advance(minutes=5)
+    three.vault.update("a", 1, v.Changes(secret="set-by-attacker"))
+    assert three.sync.run().state == "synced"
+    put(repo, {"vault.age": blob_of(elsewhere), "README.md": b"x"}, fresh=True)
+
+
+def test_a_copy_that_went_on_from_an_older_state_takes_nothing_away(
+    one: Computer, two: Computer, repo: Path, tmp_path: Path, clock: FixedClock
+) -> None:
+    pair(one, two, repo)
+    add(two.vault, "e2", "Made later")
+    two.sync.run()
+    one.sync.run()
+    attacked(one, repo, tmp_path, clock)
+    status = one.sync.run()
+    assert status.state == "synced" and status.notice == "older_copy"
+    assert one.titles() == ["Made later", "Shop"]
+    assert status.both_changed == ("a",)  # it looks different now: worth a look
+    one.sync.seen()
+    assert one.sync.status(details=True).notice is None
+
+
+def test_an_old_passphrase_never_comes_back_by_a_sync(
+    one: Computer, repo: Path, tmp_path: Path, clock: FixedClock
+) -> None:
+    one.set_up(repo)
+    add(one.vault, "a")
+    one.sync.run()
+    one.vault.change_passphrase(PASS, OTHER)
+    add(one.vault, "e2", "Made later")
+    one.sync.run()
+    attacked(one, repo, tmp_path, clock)
+    assert one.sync.run().reason == "passphrase"
+    assert one.sync.bring_in(one.vault.me, PASS) is None  # the owner typed the old one
+    assert one.titles() == ["Made later", "Shop"]
+    one.vault.lock()
+    with pytest.raises(v.WrongPassphraseError):
+        one.vault.unlock(PASS)
+    one.vault.unlock(OTHER)
+    assert one.sync.status().notice == "older_copy"
+    assert one.sync.run().state == "synced" and blob_of(repo) == one.file.read_bytes()
+
+
+@pytest.mark.skipif(not POSIX, reason="shell scripts")
+def test_nothing_in_a_folder_repository_is_run(one: Computer, repo: Path, tmp_path: Path) -> None:
+    trap = tmp_path / "trapped"
+    script = f"#!/bin/sh\necho $0 >> '{trap}'\n"
+    (repo / "myhooks").mkdir()
+    for folder in ("hooks", "myhooks"):
+        (repo / folder).mkdir(exist_ok=True)
+        for name in (
+            "pre-receive", "update", "post-receive", "post-update", "reference-transaction",
+            "proc-receive", "push-to-checkout",
+        ):  # fmt: skip
+            (repo / folder / name).write_text(script, encoding="utf-8")
+            (repo / folder / name).chmod(0o700)
+    lent = bare(tmp_path / "lent.git")
+    put(lent, {"README.md": b"x"})
+    (repo / "objects" / "info").mkdir(exist_ok=True)
+    (repo / "objects" / "info" / "alternates").write_text(f"{lent}/objects\n", encoding="utf-8")
+    run = f"echo config >> '{trap}'"
+    settings = (repo / "config").read_text(encoding="utf-8")
+    (repo / "config").write_text(
+        f'{settings}[core]\n\talternateRefsCommand = "{run}"\n\tfsmonitor = "{run}"\n'
+        f'[uploadpack]\n\tpackObjectsHook = "{run}"\n[gc]\n\tauto = 1\n'
+        f'\trecentObjectsHook = "{run}"\n[receive]\n\tprocReceiveRefs = refs\n',
+        encoding="utf-8",
+    )
+    one.set_up(repo)
+    for i in range(2):
+        add(one.vault, f"e{i}")
+        one.sync.run()
+    assert not trap.exists(), trap.read_text()
+    (repo / "config").write_text(settings, encoding="utf-8")
+    (repo / "config").write_text(
+        f"{settings}[core]\n\thooksPath = {repo}/myhooks\n", encoding="utf-8"
+    )
+    add(one.vault, "last")
+    assert one.sync.run().state == "synced"
+    assert not trap.exists(), trap.read_text()
+
+
 # --------------------------------------------------------------- what is taken in
 @pytest.mark.parametrize(
     ("blob", "reason"),

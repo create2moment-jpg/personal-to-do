@@ -44,7 +44,8 @@ class SyncStatus:
     kind: str | None
     public: bool | None
     last_ok: datetime | None
-    both_changed: tuple[str, ...]  # entries of the last merge that show two versions of a value
+    both_changed: tuple[str, ...]  # entries of the last merge that are worth a look
+    notice: str | None = None  # a key of ``rules.NOTICES``, until ``seen``
 
 
 @dataclass(frozen=True)
@@ -104,7 +105,9 @@ class VaultSyncService:
             state = "synced" if same else "pending"
         message = rules.REASONS.get(reason) if reason else None
         both = self._both if details else ()
-        return SyncStatus(state, reason, message, notes.kind, notes.public, notes.last_ok, both)
+        return SyncStatus(
+            state, reason, message, notes.kind, notes.public, notes.last_ok, both, notes.notice
+        )
 
     def _starts_now(self) -> bool:
         with self._wake:
@@ -159,6 +162,7 @@ class VaultSyncService:
         self._notes.change(
             on=True, paused=False, kind=kind, public=public, synced=synced, checked=checked,
             good=good, reason=None, last_ok=None, last_try=None,
+            notice=None,
         )  # fmt: skip
 
     def start_from(
@@ -186,6 +190,12 @@ class VaultSyncService:
         self.start()
         return token
 
+    def seen(self) -> None:
+        """The owner read the notice and looked at the entries."""
+        self._must_be_on()
+        self._both = ()
+        self._notes.change(notice=None)
+
     def pause(self, paused: bool) -> None:
         self._must_be_on()
         self._notes.change(paused=paused)
@@ -196,7 +206,9 @@ class VaultSyncService:
 
     def disconnect(self) -> None:
         """Deletes nothing: not the vault, not the versions, not what is in the other place."""
-        self._notes.change(on=False, damaged=False, reason=None, synced=None, checked=None)
+        self._notes.change(
+            on=False, damaged=False, reason=None, synced=None, checked=None, notice=None
+        )
         self._remote.cancel()
         with self._remote.one_run(wait=10.0):
             self._notes.change(on=False)
@@ -316,6 +328,8 @@ class VaultSyncService:
                 brought = bring_in(theirs.blob, base)
                 self._both = brought.both_changed or self._both
                 self._notes.change(checked=brought.digest, good=brought.good)
+                if brought.older:
+                    self._notes.change(notice="older_copy")
                 file = self._store.read()
                 if file is None:
                     raise VaultSyncError("no_file")
