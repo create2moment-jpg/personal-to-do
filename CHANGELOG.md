@@ -28,6 +28,7 @@ migrations (`ppos migrate up`); a backup is taken first.
 - If changes are still waiting after you left, a message names the board, with **Open board** and **Discard**.
 - Locking a board that still has kept text shows the Restore / Discard message again next to the reason.
 - "Restore as a new board" stays available when the lock closes more than once.
+- Locking a board in one window makes every other window drop its readable copy of unsaved text at once and keep it in the page.
 - Messages on locked boards no longer say that edits are "kept in this browser".
 
 ### Fixed: a dialog opened again right after closing

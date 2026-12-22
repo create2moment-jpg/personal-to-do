@@ -41,8 +41,11 @@ async function away(page: Page) {
 async function unlockHere(page: Page) {
   const dialog = page.getByRole("dialog", { name: "Unlock" });
   if (!(await dialog.isVisible())) await panel(page).getByRole("button", { name: "Unlock" }).click();
-  await dialog.getByLabel(/^Password/).fill(PASSWORD);
-  await dialog.getByRole("button", { name: /Unlock/ }).click();
+  // a second refused save asks again and empties the field (components/Lock.tsx): type it again then
+  await expect(async () => {
+    await dialog.getByLabel(/^Password/).fill(PASSWORD, { timeout: 1000 });
+    await dialog.getByRole("button", { name: /Unlock/ }).click({ timeout: 1000 });
+  }).toPass({ timeout: 15_000 });
   await expect(dialog).toBeHidden();
 }
 async function failSaves(page: Page, id: string) {
@@ -235,4 +238,71 @@ test("locking is refused while kept text waits, and Restore / Discard is shown a
   await page.waitForTimeout(500);
   await page.getByRole("button", { name: "Lock", exact: true }).click();
   await expect(page.getByText("Board locked")).toBeVisible();
+});
+
+// ---- the board is locked in ANOTHER window: this one must stop keeping readable copies at once
+async function lockInOtherWindow(page: Page, id: string) {
+  const other = await page.context().newPage();
+  await open(other, id);
+  await other.getByRole("button", { name: "Lock", exact: true }).click();
+  await expect(other.getByRole("button", { name: "Remove lock" })).toBeVisible();
+  return other;
+}
+
+test("locked in another window while this one has unsaved text: no readable copy stays, and the text is saved", async ({ page, request }) => {
+  const { id } = await make(request, "Two windows", false);
+  const failing = await failSaves(page, id);
+  await open(page, id);
+  await type(page, "SECRET second window");
+  await away(page);
+  await expect.poll(() => inStorage(page, "SECRET")).toBe(true); // not locked yet: the browser keeps a copy
+  await lockInOtherWindow(page, id);
+  await expect.poll(() => inStorage(page, "SECRET"), { timeout: 3000 }).toBe(false);
+  await expect(page.getByRole("button", { name: "Remove lock" })).toBeVisible();
+  // typing on keeps it that way
+  await page.bringToFront();
+  await type(page, "SECRET second window, more");
+  await away(page);
+  await page.waitForTimeout(700);
+  expect(await inStorage(page, "SECRET")).toBe(false);
+  expect(await asksOnClose(page)).toBe(true);
+  failing.on = false;
+  await expect.poll(() => texts(request, id), { timeout: 20_000 }).toContain("SECRET second window, more");
+});
+
+test("locked in another window after this one left the board with unsaved text: the text waits in the page", async ({ page, request }) => {
+  const { id } = await make(request, "Two windows left", false);
+  const failing = await failSaves(page, id);
+  await open(page, id);
+  await type(page, "SECRET left behind");
+  await away(page);
+  await page.evaluate(() => (location.hash = "#/today"));
+  await expect.poll(() => inStorage(page, "SECRET")).toBe(true);
+  await lockInOtherWindow(page, id);
+  await expect.poll(() => inStorage(page, "SECRET"), { timeout: 3000 }).toBe(false);
+  await expect(page.getByText(/Not saved yet/)).toBeVisible({ timeout: 10_000 });
+  await page.waitForTimeout(7000); // a failing retry must not write it again
+  expect(await inStorage(page, "SECRET")).toBe(false);
+  failing.on = false;
+  await expect.poll(() => texts(request, id), { timeout: 20_000 }).toContain("SECRET left behind");
+});
+
+test("locked in another window, a copy left from before a reload: it is saved when the board is opened, not kept readable", async ({ page, request }) => {
+  const { id } = await make(request, "Two windows reload", false);
+  const second = await make(request, "Something else", false);
+  const failing = await failSaves(page, id);
+  await open(page, id);
+  await type(page, "SECRET before reload");
+  await away(page);
+  await expect.poll(() => inStorage(page, "SECRET")).toBe(true);
+  page.removeAllListeners("dialog");
+  page.on("dialog", (d) => void d.accept().catch(() => undefined)); // yes, leave: the browser has the copy
+  await page.goto("about:blank");
+  await open(page, second.id); // this tab is alive again, with the copy of a board it does not show
+  expect(await inStorage(page, "SECRET")).toBe(true);
+  await lockInOtherWindow(page, id);
+  await expect.poll(() => inStorage(page, "SECRET"), { timeout: 3000 }).toBe(false);
+  failing.on = false;
+  await page.getByRole("button", { name: "Open board" }).click();
+  await expect.poll(() => texts(request, id), { timeout: 20_000 }).toContain("SECRET before reload");
 });

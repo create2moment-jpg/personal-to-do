@@ -66,6 +66,9 @@ shows the real state.
     (`lib/boardHeld.ts`) and the closed screen goes on saving, again at once when the lock is opened anywhere. If they are still
     unsaved after a moment, a message says so, with **Open board** and **Discard**. Opening the board takes them back and replays them.
   - *The page is closed or reloaded* while anything waits: the browser asks first. This is the only way to lose them.
+  - *The board is locked in another window* (`lib/lockSignal.ts`): this window removes its stored copy at once and keeps the edits
+    in memory like any locked board, also when it has left the board and is still saving, or only has a copy from before a reload.
+    "Lock now" in another window hides the board here at once.
   - Messages say "in this page", not "in this browser", for a locked board.
 
 ## Third-round additions

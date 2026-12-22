@@ -6,8 +6,9 @@ import { apiFetch } from "../../lib/bind";
 import { type BoardItem, clampItem, clampPlace, clearFitCache, MAX_TEXT, refusedWhy } from "../../lib/board";
 import { checkHeldEdits, holdEdits, isHeld, onHeldReleased, takeHeldEdits } from "../../lib/boardHeld";
 import { diffStep } from "../../lib/boardHistory";
-import { BoardSync, claimOutboxes, claimTabId, releaseOutboxes, replayAll, saveOutbox, type SendError, takeLease } from "../../lib/boardSync";
+import { BoardSync, claimOutboxes, claimTabId, listOutboxes, releaseOutboxes, replayAll, saveOutbox, type SendError, tabId, takeLease } from "../../lib/boardSync";
 import { onUnlocked } from "../../lib/lock";
+import { onLockSignal } from "../../lib/lockSignal";
 import { registerUnsaved } from "../../lib/unsaved";
 import { debounce } from "../../lib/util";
 import { restoreBoard } from "../boardTrash";
@@ -37,6 +38,21 @@ function sayHeld(boardId: string, title: string, open: () => void) {
   }, 1500);
 }
 
+/** What to do when a board is locked, per board: set by the screen that shows it, or showed it last and may still be saving. */
+const lockHandlers = new Map<string, () => void>();
+// A board was locked, here or in another window: from now on this window keeps no readable copy of its text.
+onLockSignal((s) => {
+  if (s.type !== "item-locked" || s.kind !== "board") return;
+  const screen = lockHandlers.get(s.id);
+  if (screen) return screen();
+  // no screen since this page was loaded, but this tab's copy from before a reload: the page keeps it instead
+  const box = listOutboxes(s.id).find((o) => o.tab === tabId())?.box;
+  if (!box) return;
+  holdEdits(s.id, { box: () => box, meta: null, items: () => [], adopted: [], retry: () => undefined, stop: () => undefined });
+  saveOutbox(s.id, null);
+  sayHeld(s.id, "Locked board", () => void (location.hash = `#/boards/${s.id}`));
+});
+
 /** Loading and saving a board, and everything that keeps typed text safe: the browser's copy, leaving, the lock, deleted boards.
  *  The rules are in docs/specs/board-sync.md. */
 export function useBoardSaving(board: WithView) {
@@ -63,6 +79,8 @@ export function useBoardSaving(board: WithView) {
   const persistOutbox = () => persistRef.current();
   /** Whether this board is locked, known the moment it is read (before the next render): locked text never goes to storage. */
   const lockedRef = useRef(false);
+  /** How often this board was locked while this screen was open. */
+  const lockCount = useRef(0);
   /** What was on screen when a lock closed on a deleted board, so it can still be saved as a new one. */
   const goneCopy = useRef<BoardItem[]>([]);
   /** The lock closed and the items were cleared from this screen: the unsaved edits are in `pendingBox`, no longer in the sync. */
@@ -86,6 +104,7 @@ export function useBoardSaving(board: WithView) {
         lockedRef.current = true;
       }
       let r: Awaited<ReturnType<typeof api.board>>;
+      const locksBefore = lockCount.current;
       try {
         r = await api.board(boardId);
       } catch (e) {
@@ -102,7 +121,9 @@ export function useBoardSaving(board: WithView) {
       }
       const sync = syncRef.current;
       const wasLocked = lockedRef.current;
-      lockedRef.current = !!r.board.locked;
+      /** The board as the server sent it, or locked, when it was locked while the answer was on its way. */
+      const current = () => (lockCount.current !== locksBefore ? { ...r.board, locked: true } : r.board);
+      lockedRef.current = !!current().locked;
       // Unsaved edits of this tab (before it was reloaded) and of tabs that closed or crashed come back through the same field merge as a live save.
       if (!tabRef.current) tabRef.current = await claimTabId();
       // (also for a locked board: copies stored before it was locked are saved onto it, encrypted, and then removed)
@@ -135,7 +156,7 @@ export function useBoardSaving(board: WithView) {
       if (memory && pendingBox.current === memory) pendingBox.current = null; // now held by the save queue (and its stored copy)
       wiped.current = false;
       itemsRef.current = loaded;
-      setMeta(r.board);
+      setMeta(current());
       setItems(loaded);
       setRefs(r.refs);
       if (replay) announceReplay(memory ? { ...replay, changed: 0 } : replay); // edits brought back from memory are announced by the restore itself, or here
@@ -360,14 +381,8 @@ export function useBoardSaving(board: WithView) {
   metaRef.current = meta;
   useEffect(() => {
     closed.current = false;
-    return () => {
-      closed.current = true;
-      flushDraftsRef.current(); // a text box still open when the board closes (no blur fires on unmount)
-      if (!lockedRef.current) {
-        if (activeSyncs.get(boardId) === sync && (sync.dirty || sync.sending.size)) saveOutbox(boardId, sync.outbox(itemsRef.current));
-        return;
-      }
-      // locked: never in browser storage. The page keeps it until it is saved or the board is opened again.
+    // a locked board: never in browser storage. The page keeps it until it is saved or the board is opened again.
+    const keepInPage = () => {
       const aside = pendingBox.current;
       const live = unsavedHere(); // this screen's saves carry on after it closed: what is left is read when it is needed
       holdEdits(boardId, {
@@ -384,6 +399,22 @@ export function useBoardSaving(board: WithView) {
         },
       });
       if (isHeld(boardId)) sayHeld(boardId, metaRef.current?.title ?? "Locked board", () => ui.navigate("boards", boardId));
+    };
+    lockHandlers.set(boardId, () => {
+      lockCount.current++;
+      lockedRef.current = true;
+      // The stored copy goes: this screen has the same edits in memory and goes on saving them. (A board that is still loading has
+      // not read its copy yet: it is taken over first.)
+      if (!metaRef.current) pendingBox.current ??= listOutboxes(boardId).find((o) => o.tab === tabId())?.box ?? null;
+      saveOutbox(boardId, null);
+      if (closed.current) keepInPage();
+      else setMeta((m) => (m ? { ...m, locked: true } : m));
+    });
+    return () => {
+      closed.current = true;
+      flushDraftsRef.current(); // a text box still open when the board closes (no blur fires on unmount)
+      if (lockedRef.current) keepInPage();
+      else if (activeSyncs.get(boardId) === sync && (sync.dirty || sync.sending.size)) saveOutbox(boardId, sync.outbox(itemsRef.current));
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [boardId, sync, persistThrottled]);
@@ -453,6 +484,7 @@ export function useBoardSaving(board: WithView) {
   }, [boardId, lockedOut, boardGone, load, sync]);
   // The lock timed out while this board is open: wipe the decrypted content and show the locked panel.
   const { data: lock } = useQuery({ queryKey: ["lock"], queryFn: api.lockStatus, refetchInterval: meta?.locked ? 5000 : 15_000, staleTime: 2000 });
+  useEffect(() => onLockSignal((s) => void (s.type === "lock-closed" && qc.invalidateQueries({ queryKey: ["lock"] }))), [qc]); // closed in another window: look now, not in 5 s
   const lockedNow = !!meta?.locked && !!lock && lock.configured && !lock.unlocked;
   useEffect(() => {
     if (!lockedNow) return;
