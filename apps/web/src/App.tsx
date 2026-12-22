@@ -144,13 +144,16 @@ export function App() {
         setPaletteOpen((o) => !o);
         return;
       }
-      // Scratchpad: Ctrl+` works everywhere (even while typing); a bare ` only when no field has focus
-      const backtick = e.code === "Backquote" || e.key === "`";
-      const scratchKey = backtick && !e.metaKey && !e.altKey && (e.ctrlKey || (!e.shiftKey && !isTypingTarget(e.target)));
-      if (scratchKey && !document.querySelector('[role="dialog"]')) {
+      // Scratchpad: Alt+P, or Ctrl and the key left of 1. Matched by physical key (code), so it also works on
+      // other keyboard layouts; a held key does not toggle it again and again.
+      const plain = !e.metaKey && !e.shiftKey;
+      const scratchKey = plain && ((e.altKey && !e.ctrlKey && e.code === "KeyP") || (e.ctrlKey && !e.altKey && e.code === "Backquote"));
+      if (scratchKey) {
         e.preventDefault();
-        if (view === "scratch") window.dispatchEvent(new Event("ppos-scratch-focus"));
-        else scratchPanel.toggle();
+        if (!e.repeat && !document.querySelector('[role="dialog"]')) {
+          if (view === "scratch") window.dispatchEvent(new Event("ppos-scratch-focus"));
+          else scratchPanel.toggle();
+        }
         return;
       }
       const overlayOpen = moreOpen || capture.open || paletteOpen || shortcutsOpen || taskId !== null || callDraft !== null || schedule !== null;

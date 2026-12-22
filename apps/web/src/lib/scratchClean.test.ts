@@ -15,6 +15,7 @@ import {
   stripPrompt,
   stripPrompts,
   trimLineEnds,
+  extendToLines,
 } from "./scratchClean";
 
 describe("line tools", () => {
@@ -71,9 +72,9 @@ describe("stripPrompts", () => {
     expect(stripPrompts("$ ls -la\n  $ cd /tmp\n> echo hi\nplain")).toBe("ls -la\n  cd /tmp\necho hi\nplain");
   });
   it("only touches a # that is followed by a command", () => {
-    expect(stripPrompt("# systemctl restart nginx")).toBe("systemctl restart nginx");
-    expect(stripPrompt("# rm -rf /tmp/x")).toBe("rm -rf /tmp/x");
-    expect(stripPrompt("# ./deploy.sh")).toBe("./deploy.sh");
+    expect(stripPrompt("# systemctl restart nginx", true)).toBe("systemctl restart nginx");
+    expect(stripPrompt("# rm -rf /tmp/x", true)).toBe("rm -rf /tmp/x");
+    expect(stripPrompt("# ./deploy.sh", true)).toBe("./deploy.sh");
     expect(stripPrompt("# make sure you back up")).toBe("# make sure you back up");
     expect(stripPrompt("# install the package")).toBe("# install the package");
     expect(stripPrompt("# cd to the folder first.")).toBe("# cd to the folder first.");
@@ -167,5 +168,52 @@ describe("labels and counts", () => {
     expect(countText("")).toEqual({ lines: 0, chars: 0 });
     expect(countText("a\nb\n")).toEqual({ lines: 3, chars: 4 });
     expect(countText("😀")).toEqual({ lines: 1, chars: 1 });
+  });
+});
+
+describe("line tools keep the final line break and work on whole lines", () => {
+  it("extendToLines widens a selection to whole lines, including the last line break", () => {
+    const t = "one\ntwo\nthree\nfour\n";
+    expect(extendToLines(t, 5, 10)).toEqual({ start: 4, end: 14 }); // "wo\nthre" -> "two\nthree\n"
+    expect(extendToLines(t, 4, 8)).toEqual({ start: 4, end: 8 }); // already whole lines with their break
+    expect(extendToLines("a\nb", 0, 3)).toEqual({ start: 0, end: 3 }); // last line without a break
+  });
+  it("sort, join and blank-line removal keep the trailing break", () => {
+    expect(sortLines("b\na\n")).toBe("a\nb\n");
+    expect(joinLines("a\n\n b \n")).toBe("a b\n");
+    expect(joinLines("a\nb")).toBe("a b");
+    expect(removeBlankLines("a\n\n\nb\n")).toBe("a\nb\n");
+  });
+});
+
+describe("strip prompts is careful", () => {
+  it("never turns a comment into a command", () => {
+    expect(stripPrompts("# install the thing\nsudo apt install x")).toBe("# install the thing\nsudo apt install x");
+    expect(stripPrompts("# ls -la")).toBe("# ls -la"); // no clear root prompt in this text
+  });
+  it("strips # only when the same text has a clear root prompt", () => {
+    expect(stripPrompts("[root@box etc]# ls\n# systemctl restart x")).toBe("ls\nsystemctl restart x");
+    expect(stripPrompts("root@box:/etc# ls\n# cd /tmp")).toBe("ls\ncd /tmp");
+  });
+  it("leaves ordinary text with @, $ and # alone", () => {
+    for (const t of ["anna@example.com owes me $50", "git@github.com:org/repo.git #main", "PS use the menu File > Save as"]) {
+      expect(stripPrompts(t)).toBe(t);
+    }
+  });
+  it("user@host needs a path and $ or #; PowerShell needs a drive or a slash path", () => {
+    expect(stripPrompts("me@box:~$ ls -l")).toBe("ls -l");
+    expect(stripPrompts("me@box:/var/log$ tail x")).toBe("tail x");
+    expect(stripPrompts("[me@box dir]$ ls")).toBe("ls");
+    expect(stripPrompts("PS C:\\Users\\me> Get-Date")).toBe("Get-Date");
+    expect(stripPrompts("PS /home/me> pwsh")).toBe("pwsh");
+    expect(stripPrompts("me@box $ nothing")).toBe("me@box $ nothing");
+  });
+});
+
+describe("join shell lines only after an odd number of backslashes", () => {
+  it("joins one backslash, leaves an escaped backslash", () => {
+    expect(joinShellLines("a \\\n  b")).toBe("a b");
+    expect(joinShellLines("a \\\\\nb")).toBe("a \\\\\nb");
+    expect(joinShellLines("a \\\\\\\nb")).toBe("a \\\\ b");
   });
 });

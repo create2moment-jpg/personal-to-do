@@ -207,7 +207,7 @@ describe("4. a blank pad the person made stays", () => {
 
   it("the untouched automatic placeholder is dropped once the server shows pads", async () => {
     const server = new FakeServer();
-    server.pads.set("srv", { id: "srv", title: "", body: "from the server", position: 1, created_at: "", updated_at: "s0", archived_at: null, rev: 1 });
+    server.pads.set("srv", { id: "srv", title: "", body: "from the server", position: 1, created_at: "", updated_at: "2026-12-22T00:00:00.000000Z", archived_at: null, rev: 1 });
     const s = make(server);
     await boot(s);
     expect(bodies(s)).toEqual(["from the server"]);
@@ -215,7 +215,7 @@ describe("4. a blank pad the person made stays", () => {
 
   it("a placeholder the person has used is kept", async () => {
     const server = new FakeServer();
-    server.pads.set("srv", { id: "srv", title: "", body: "from the server", position: 1, created_at: "", updated_at: "s0", archived_at: null, rev: 1 });
+    server.pads.set("srv", { id: "srv", title: "", body: "from the server", position: 1, created_at: "", updated_at: "2026-12-22T00:00:00.000000Z", archived_at: null, rev: 1 });
     const s = make(server);
     s.setBody(s.getSnapshot().activeId, "typed at once");
     await boot(s);
@@ -612,5 +612,55 @@ describe("H. a pad closed here and opened again elsewhere", () => {
     await refresh(s);
     await run(100);
     expect(bodies(s)).toEqual(expect.arrayContaining(["shared", "second"]));
+  });
+});
+
+describe("big pads", () => {
+  it("the local copy of a big pad is written after a short pause, on blur and when the page is hidden", async () => {
+    const server = new FakeServer();
+    const st = new MemStorage();
+    const s = make(server, st);
+    await boot(s);
+    const id = s.getSnapshot().activeId;
+    const wrote = () => stored(st).length;
+    const before = wrote();
+    s.setBody(id, "x".repeat(250_000));
+    expect(wrote()).toBe(before); // not on every keystroke
+    await vi.advanceTimersByTimeAsync(250);
+    expect(wrote()).toBeGreaterThan(250_000);
+    s.setBody(id, "y".repeat(250_000));
+    s.flushLocal(); // blur
+    expect(stored(st)).toContain("yyyy");
+    s.setBody(id, "z".repeat(250_000));
+    s.flushOnHide();
+    expect(stored(st)).toContain("zzzz");
+    expect(s.atRisk).toBe(false);
+  });
+  it("a small pad is still written at once", async () => {
+    const server = new FakeServer();
+    const st = new MemStorage();
+    const s = make(server, st);
+    await boot(s);
+    s.setBody(s.getSnapshot().activeId, "tiny");
+    expect(stored(st)).toContain("tiny");
+  });
+});
+
+describe("slow answers", () => {
+  it("a slow list answer does not hide a pad made meanwhile", async () => {
+    const server = new FakeServer();
+    server.pads.set("srv", { id: "srv", title: "", body: "old", position: 1, created_at: "", updated_at: "2026-12-22T00:00:00.000000Z", archived_at: null, rev: 1 });
+    const s = make(server);
+    await boot(s);
+    server.delayMs = 400;
+    const p = s.refresh();
+    const mine = s.newPad("made while the list was coming");
+    await run(1500);
+    await p;
+    server.delayMs = 5;
+    await run(1500);
+    expect(s.getSnapshot().activeId).toBe(mine);
+    expect(bodies(s)).toContain("made while the list was coming");
+    expect(server.texts()).toContain("made while the list was coming");
   });
 });

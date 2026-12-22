@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { api } from "../../lib/api";
 import { errorText } from "../../lib/errors";
 import { invalidateTasks } from "../../lib/queries";
-import { type CleanTool, CLEAN_TOOLS, countText, looksLikeSecret } from "../../lib/scratchClean";
+import { type CleanTool, CLEAN_TOOLS, countText, extendToLines, looksLikeSecret } from "../../lib/scratchClean";
 import { replaceRange, targetRange } from "../../lib/scratchEdit";
 import { getCaret, saveCaret, useScratch } from "../../lib/scratchRuntime";
 import { useUi } from "../../lib/ui-store";
@@ -123,7 +123,10 @@ export function ScratchEditor({ mode, onClose }: { mode: "panel" | "page"; onClo
   const runTool = (tool: CleanTool) => {
     const el = ta.current;
     if (!el) return;
-    const { start, end, whole } = targetRange(el);
+    const picked = targetRange(el);
+    const whole = picked.whole;
+    // line tools work on the lines a selection touches (and keep their final line break)
+    const { start, end } = tool.lines && !whole ? extendToLines(el.value, picked.start, picked.end) : picked;
     const before = el.value.slice(start, end);
     const r = tool.run(before);
     if (!r.ok) {
@@ -136,6 +139,7 @@ export function ScratchEditor({ mode, onClose }: { mode: "panel" | "page"; onClo
       return;
     }
     replaceRange(el, start, end, r.text);
+    if (!whole) el.setSelectionRange(start, start + r.text.length);
     if (whole) el.setSelectionRange(el.value.length, el.value.length); // never leave everything selected: the next key would replace it
     // The undo lives in the store, by pad: it still works when the panel was closed or another tab is showing.
     const rec = store.recordEdit(el.dataset.pad ?? id, start, before, r.text);
@@ -217,10 +221,10 @@ export function ScratchEditor({ mode, onClose }: { mode: "panel" | "page"; onClo
         : snap.status === "saving"
           ? snap.localOk
             ? "Kept on this computer. Saving in Personal OS…"
-            : "Saving in Personal OS. This browser can’t keep its own copy, so keep this window open."
-        : snap.localOk
-          ? "Kept on this computer and saved in Personal OS."
-          : "Saved in Personal OS. This browser can’t keep its own copy.";
+            : "Saving in Personal OS… This browser can’t keep its own copy."
+          : snap.localOk
+            ? "Kept on this computer and saved in Personal OS."
+            : "Saved in Personal OS. This browser can’t keep its own copy.";
 
   return (
     <div className={cx("scratch", `is-${mode}`)} data-scratch-editor>
@@ -299,7 +303,7 @@ export function ScratchEditor({ mode, onClose }: { mode: "panel" | "page"; onClo
               onKeyDown={onKeyDown}
               onKeyUp={remember}
               onMouseUp={remember}
-              onBlur={remember}
+              onBlur={() => (remember(), store.flushLocal())}
               onScroll={remember}
             />
           )}

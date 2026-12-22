@@ -110,6 +110,8 @@ export interface StoreDeps {
 
 const KEEPALIVE_MAX = 60_000; // all requests that outlive the page together are limited to 64 KB
 const EDIT_MEMORY = 30;
+const BIG_BODY = 100_000; // a pad this long is written to this browser after a short pause, not on every key
+const BIG_PAUSE_MS = 150;
 const utf8 = (s: string) => new TextEncoder().encode(s).length;
 
 export function makeId(): string {
@@ -147,6 +149,8 @@ export class ScratchStore {
   private dead = false;
   private tick = 0;
   private gone = new Map<string, number>();
+  private lazy = new Set<string>();
+  private lazyTimer: ReturnType<typeof setTimeout> | undefined;
   private epoch = -1;
   /** Records of other windows (key -> pad), until what they hold is safe in this window's own records or saved. */
   private foreign = new Map<string, LocalPad>();
@@ -250,6 +254,7 @@ export class ScratchStore {
   /** This window is gone (a crash, in tests): it neither sends nor writes any more. */
   dispose() {
     this.dead = true;
+    clearTimeout(this.lazyTimer);
     clearTimeout(this.debounce);
     clearTimeout(this.retry);
   }
@@ -284,6 +289,7 @@ export class ScratchStore {
   private persist(p: LocalPad) {
     p.chg = ++this.tick;
     if (this.dead) return;
+    this.lazy.delete(p.id);
     // the saved copy is only stored a second time while there are unsaved changes (it can be 1 MB)
     const rec = { ...p, baseBody: p.baseBody === p.body ? null : p.baseBody, fails: undefined, retryAt: undefined, attempt: undefined, chg: undefined, edited: undefined };
     const key = this.key(p.id);
@@ -326,7 +332,25 @@ export class ScratchStore {
     }
   }
 
+  /** Writing 1 MB on every key is slow: a big pad is written after a short pause, and at once on blur or hide. */
+  private persistLater(p: LocalPad) {
+    this.lazy.add(p.id);
+    clearTimeout(this.lazyTimer);
+    this.lazyTimer = setTimeout(() => this.flushLocal(), BIG_PAUSE_MS);
+  }
+
+  /** Write the pads that wait for their pause now (the text box lost the focus, or the page is going). */
+  flushLocal() {
+    clearTimeout(this.lazyTimer);
+    for (const id of [...this.lazy]) {
+      const p = this.pads.get(id);
+      if (p) this.persist(p);
+    }
+    this.lazy.clear();
+  }
+
   private unpersist(id: string) {
+    this.lazy.delete(id);
     this.localBad.delete(id);
     this.stored.delete(id);
     if (this.dead) return;
@@ -480,7 +504,8 @@ export class ScratchStore {
     p.retryAt = undefined; // new text: try at once
     if (p.dirtyAt === null && (textDirty(p) || p.rev === 0)) p.dirtyAt = this.now();
     if (!textDirty(p) && p.rev > 0) p.dirtyAt = null;
-    this.persist(p); // before anything else: the text is on this computer now
+    if (p.body.length > BIG_BODY) this.persistLater(p);
+    else this.persist(p); // before anything else: the text is on this computer now
     this.emit();
     clearTimeout(this.debounce);
     this.debounce = setTimeout(() => void this.pump(), this.debounceMs);
@@ -647,6 +672,7 @@ export class ScratchStore {
    */
   flushOnHide() {
     if (this.dead) return;
+    this.flushLocal();
     clearTimeout(this.debounce);
     let budget = KEEPALIVE_MAX;
     const waiting = [...this.pads.values()].filter((p) => !p.error && unsentText(p)).sort((a, b) => (a.dirtyAt ?? 0) - (b.dirtyAt ?? 0));
