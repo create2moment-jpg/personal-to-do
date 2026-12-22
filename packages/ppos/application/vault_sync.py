@@ -1,0 +1,411 @@
+"""The vault's copy in a private Git repository of its own (docs/specs/vault.md, section 14).
+
+A save never waits for this: it is written here first, and a thread in the background sends it a
+little later. One run: look at the other place, keep what is there among the versions, bring both
+together when they differ, send. What needs the passphrase waits until the vault is open.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import logging
+import threading
+import time
+from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager, nullcontext, suppress
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+
+from ppos.application.ports import RemoteState, SyncNotesStore, VaultFileStore, VaultRemote
+from ppos.application.secrets_vault import BroughtIn, SecretsVaultService, Window
+from ppos.domain import secrets_vault as v
+from ppos.domain import vault_sync as rules
+from ppos.domain.vault_sync import VaultSyncError
+from ppos.shared.clock import Clock
+from ppos.shared.errors import ConflictError, LockedError, PposError, ValidationError
+
+log = logging.getLogger("ppos.vault_sync")
+
+AFTER_SAVE = 20.0  # seconds: several changes in a row become one commit
+AFTER_START = 5.0
+AFTER_UNLOCK = 1.0
+RETRY = 600.0
+BUSY = 15.0
+_PAUSED = "the sync is paused: switch it on again first"
+ROUNDS = 4  # somebody else may send at the same moment
+
+
+@dataclass(frozen=True)
+class SyncStatus:
+    state: str  # off | paused | running | synced | pending | waiting | problem
+    reason: str | None  # for waiting and problem: a key of ``rules.REASONS``
+    message: str | None
+    kind: str | None
+    public: bool | None
+    last_ok: datetime | None
+    both_changed: tuple[str, ...]  # entries of the last merge that show two versions of a value
+
+
+@dataclass(frozen=True)
+class Looked:
+    """What a test of the connection found. Nothing was changed on either side."""
+
+    found: str  # empty | vault
+    same: bool  # the vault there is the file that is here
+    kind: str
+    public: bool | None
+    strong_enough: bool  # may the current passphrase leave this computer?
+    warnings: tuple[str, ...]
+
+
+class VaultSyncService:
+    def __init__(
+        self,
+        vault: SecretsVaultService,
+        store: VaultFileStore,
+        remote: VaultRemote,
+        notes: SyncNotesStore,
+        clock: Clock,
+    ) -> None:
+        self._vault = vault
+        self._store = store
+        self._remote = remote
+        self._notes = notes
+        self._clock = clock
+        # Around every use of the data folder: the app makes a restore and this wait for each other.
+        self.hold: Callable[[], AbstractContextManager[None]] = nullcontext
+        self._wake = threading.Condition()
+        self._due: float | None = None
+        self._thread: threading.Thread | None = None
+        self._automatic = False  # only the running app sends by itself, not a command
+        self._running = False
+        self._both: tuple[str, ...] = ()
+        vault.on_file = self._on_file
+        vault.needs_strong = lambda: notes.read().on
+
+    # ------------------------------------------------------------------- status
+    def status(self, *, details: bool = False) -> SyncStatus:
+        """From files on this computer only: quick, and never waits for the other place.
+        ``details``: for a window that unlocked the vault."""
+        notes = self._notes.read()
+        if not notes.on:
+            return SyncStatus("off", None, None, None, None, None, ())
+        reason = notes.reason
+        file = self._store.read()
+        if notes.paused:
+            state, reason = "paused", None
+        elif self._running or self._starts_now():
+            state, reason = "running", None
+        elif reason is not None:
+            state = "waiting" if reason in rules.WAITING else "problem"
+        else:
+            same = file is not None and file.digest == notes.synced
+            state = "synced" if same else "pending"
+        message = rules.REASONS.get(reason) if reason else None
+        both = self._both if details else ()
+        return SyncStatus(state, reason, message, notes.kind, notes.public, notes.last_ok, both)
+
+    def _starts_now(self) -> bool:
+        with self._wake:
+            return self._due is not None and self._due - time.monotonic() < 0.5
+
+    # ------------------------------------------------------------- set up and change
+    def look(self, window: Window, address: str) -> Looked:
+        """Try the address: does the login work, and what is there?"""
+        self._vault.check_window(window)
+        with self._remote.one_run(), self._remote.trial(address) as trial:
+            theirs = self._remote.fetch(trial, history=True)
+            public = self._remote.is_public(trial)
+            kind = self._remote.kind(trial)
+        self._vault.check_window(window)
+        file, opened = self._store.read(), self._vault.open_file()
+        return Looked(
+            found="vault" if theirs.blob else "empty",
+            same=file is not None and theirs.blob == file.blob,
+            kind=kind,
+            public=public,
+            strong_enough=opened is not None and opened[1],
+            warnings=((rules.PUBLIC,) if public else ()) + rules.WARNINGS,
+        )
+
+    def connect(self, window: Window, address: str, *, understood: bool) -> None:
+        """Switch it on. The first run follows (``run`` or ``run_soon``)."""
+        self._vault.check_window(window)
+        self._must_understand(understood)
+        opened = self._vault.open_file()
+        if opened is None:
+            raise LockedError("the vault is locked: enter its passphrase")
+        if not opened[1]:
+            raise ValidationError(
+                f"change the passphrase of the vault first: {rules.STRONGER}. Every version in the "
+                "other place keeps the passphrase it was sent with"
+            )
+        with self._remote.one_run():
+            if self._notes.read().on:
+                raise ConflictError("the sync is set up already: disconnect it first")
+            with self._remote.trial(address) as trial:
+                self._remote.fetch(trial, history=True)
+                self._switch_on(trial, *opened)
+
+    @staticmethod
+    def _must_understand(understood: bool) -> None:
+        if not understood:
+            raise ValidationError("read the warnings and confirm them first")
+
+    def _switch_on(self, trial: Path, checked: str, good: bool, synced: str | None = None) -> None:
+        public, kind = self._remote.is_public(trial), self._remote.kind(trial)
+        self._remote.keep(trial)
+        self._notes.change(
+            on=True, paused=False, kind=kind, public=public, synced=synced, checked=checked,
+            good=good, reason=None, last_ok=None, last_try=None,
+        )  # fmt: skip
+
+    def start_from(
+        self, address: str, passphrase: str, browser: str = "", *, understood: bool,
+        anyway: bool = False,
+    ) -> str | None:  # fmt: skip
+        """A second computer: take over the vault that is in the repository. Only where there is no
+        vault yet. Returns the token of this window (None: locked in the meantime)."""
+        self._must_understand(understood)
+        if self._store.read() is not None or self._store.has_versions():
+            raise ConflictError("there is a vault on this computer already")
+        with self._remote.one_run():
+            if self._notes.read().on:
+                raise ConflictError("the sync is set up already: disconnect it first")
+            with self._remote.trial(address) as trial:
+                theirs = self._remote.fetch(trial, history=True)
+                if theirs.blob is None or theirs.tip is None:
+                    raise ConflictError("there is no vault in that repository yet")
+                token = self._vault.start_from(theirs.blob, passphrase, browser, anyway=anyway)
+                good = rules.good_for_sync(v.normalise_passphrase(passphrase))
+                digest = _digest(theirs.blob)
+                self._switch_on(trial, digest, good, digest)
+            self._remote.agreed(theirs.tip)
+            self._notes.change(last_ok=self._clock.now())
+        self.start()
+        return token
+
+    def pause(self, paused: bool) -> None:
+        self._must_be_on()
+        self._notes.change(paused=paused)
+        if paused:
+            self._remote.cancel()
+        else:
+            self.run_soon()
+
+    def disconnect(self) -> None:
+        """Deletes nothing: not the vault, not the versions, not what is in the other place."""
+        self._notes.change(on=False, damaged=False, reason=None, synced=None, checked=None)
+        self._remote.cancel()
+        with self._remote.one_run(wait=10.0):
+            self._notes.change(on=False)
+            self._remote.leave()
+        self._both = ()
+
+    def _must_be_on(self) -> None:
+        if not self._notes.read().on:
+            raise ConflictError("the sync is not set up")
+
+    # ----------------------------------------------------------------------- one run
+    def run(self) -> SyncStatus:
+        """One sync now, in this thread. A problem is in the status, not raised."""
+        notes = self._notes.read()
+        self._must_be_on()
+        if notes.paused:
+            raise ConflictError(_PAUSED)
+        with self._remote.one_run():
+            self._attempt(self._sync)
+        return self.status(details=True)
+
+    def bring_in(self, window: Window, passphrase: str, *, anyway: bool = False) -> str | None:
+        """The copy in the other place has another passphrase (or needs much more memory): with it
+        both are brought together. Returns a new token when the vault has the other passphrase
+        from now on, as after changing it."""
+        self._vault.check_window(window)
+        self._must_be_on()
+        token: list[str | None] = []
+
+        def with_theirs(blob: bytes, base: bytes | None) -> BroughtIn:
+            brought = self._vault.bring_in(blob, base, passphrase, window, anyway=anyway)
+            token.append(brought.token)
+            return brought
+
+        with self._remote.one_run():
+            self._attempt(lambda: self._sync(with_theirs), typed=True)
+        return token[0] if token else None
+
+    def _attempt(self, work: Callable[[], None], *, typed: bool = False) -> None:
+        self._running = True
+        try:
+            self._try(work, typed)
+        finally:
+            self._running = False  # last: the result is written, the screen sees no gap
+
+    def _try(self, work: Callable[[], None], typed: bool) -> None:
+        reason: str | None = None
+        error: PposError | None = None
+        try:
+            work()
+        except VaultSyncError as exc:
+            reason = exc.reason
+        except LockedError:
+            reason = "unlock"
+        except (v.VaultBusyError, ConflictError):
+            reason = "busy"
+        except PposError as exc:
+            reason, error = "failed", exc
+        except Exception as exc:  # its text could hold a path or an address
+            log.error("the vault sync failed: %s", type(exc).__name__)
+            reason = "failed"
+        if error is not None and typed:  # a wrong passphrase: said to the one who typed it
+            raise error
+        notes = self._notes.read()
+        if not notes.on:
+            return  # disconnected meanwhile
+        now = self._clock.now()
+        if notes.paused:
+            self._notes.change(last_try=now)  # stopped on purpose
+        elif reason is None:
+            self._notes.change(reason=None, last_try=now, last_ok=now)
+        else:
+            self._notes.change(reason=reason, last_try=now)
+            log.info("the vault sync stopped: %s", reason)
+            if reason in rules.RETRIED:
+                self._run_in(RETRY)
+
+    def _sync(self, bring_in: Callable[[bytes, bytes | None], BroughtIn] | None = None) -> None:
+        for _ in range(ROUNDS):
+            theirs = self._remote.fetch()
+            blob = self._ready_to_send(theirs, bring_in or self._vault.bring_in)
+            if blob is None:
+                return
+            self._still_on()
+            try:
+                self._remote.push(blob, theirs, self._clock.now().timestamp())
+            except VaultSyncError as exc:
+                if exc.reason != "busy":
+                    raise
+                continue  # somebody else was faster: look again
+            self._notes.change(synced=_digest(blob))
+            return
+        raise VaultSyncError("busy")
+
+    def _still_on(self) -> None:
+        notes = self._notes.read()
+        if not notes.on or notes.paused:
+            raise VaultSyncError("failed")
+
+    def _ready_to_send(
+        self, theirs: RemoteState, bring_in: Callable[[bytes, bytes | None], BroughtIn]
+    ) -> bytes | None:
+        """The file to send, or None when both places have the same. The other copy is kept among
+        the versions before anything else happens with it."""
+        with self.hold():
+            file = self._store.read()
+            if theirs.blob is not None:
+                self._store.keep_outside(theirs.blob)
+            if file is None:
+                raise VaultSyncError("no_file")
+            if theirs.blob is None or theirs.tip is None:
+                return self._allowed(file.blob, file.digest)
+            if theirs.blob != file.blob:
+                base = self._remote.base()
+                if base == theirs.blob:  # only ours changed: nothing to open
+                    return self._allowed(file.blob, file.digest)
+                brought = bring_in(theirs.blob, base)
+                self._both = brought.both_changed or self._both
+                self._notes.change(checked=brought.digest, good=brought.good)
+                file = self._store.read()
+                if file is None:
+                    raise VaultSyncError("no_file")
+                if theirs.blob != file.blob:
+                    return self._allowed(file.blob, file.digest)
+            self._remote.agreed(theirs.tip)
+            self._notes.change(synced=file.digest)
+            return None
+
+    def _allowed(self, blob: bytes, digest: str) -> bytes:
+        """Every version in the other place stays there for ever, with the passphrase it has."""
+        opened, notes = self._vault.open_file(), self._notes.read()
+        if opened is not None and opened[0] == digest:
+            good = opened[1]
+        elif notes.checked == digest:
+            good = notes.good
+        else:
+            raise VaultSyncError("not_checked")
+        if not good:
+            raise VaultSyncError("weak_passphrase")
+        return blob
+
+    # ------------------------------------------------------------------ by itself
+    def start(self) -> None:
+        """For the running app: from now on it also runs by itself, first a moment after this."""
+        self._automatic = True
+        with suppress(OSError):
+            if self._notes.read().on:
+                self._run_in(AFTER_START)
+
+    def run_soon(self) -> None:
+        self._run_in(0.0)
+
+    def now(self) -> None:
+        """The button "Sync now" on the screen: in the background."""
+        self._must_be_on()
+        if self._notes.read().paused:
+            raise ConflictError(_PAUSED)
+        self.run_soon()
+
+    def _on_file(self, digest: str, good: bool) -> None:
+        """The vault was saved or opened. Never raises: the save is done."""
+        try:
+            notes = self._notes.read()
+            if not notes.on or notes.damaged:
+                return
+            self._notes.change(checked=digest, good=good)
+            self._run_in(AFTER_UNLOCK if notes.synced == digest or notes.reason else AFTER_SAVE)
+        except Exception as exc:
+            log.warning("the vault sync missed a save: %s", type(exc).__name__)
+
+    def _run_in(self, seconds: float) -> None:
+        if not self._automatic:
+            return
+        with self._wake:
+            at = time.monotonic() + seconds
+            self._due = at if self._due is None else min(self._due, at)
+            if self._thread is None or not self._thread.is_alive():
+                self._thread = threading.Thread(target=self._loop, name="vault-sync", daemon=True)
+                try:
+                    self._thread.start()
+                except RuntimeError:  # no thread left: the next save tries again
+                    self._thread = None
+            self._wake.notify_all()
+
+    def _loop(self) -> None:
+        for _ in self._due_runs():
+            try:
+                self.run()
+            except v.VaultBusyError:  # a command or a test of the connection runs
+                self._run_in(BUSY)
+            except (PposError, OSError):
+                pass  # switched off or paused in the meantime
+            finally:
+                self._running = False
+
+    def _due_runs(self) -> Iterator[None]:
+        while True:
+            with self._wake:
+                if self._due is None:
+                    self._thread = None
+                    return  # nothing planned: no thread is kept
+                left = self._due - time.monotonic()
+                if left > 0:
+                    self._wake.wait(left)
+                    continue
+                self._due = None
+                self._running = True  # already now: the screen must not see a gap
+            yield
+
+
+def _digest(blob: bytes) -> str:
+    return hashlib.sha256(blob).hexdigest()

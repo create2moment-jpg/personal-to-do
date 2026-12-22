@@ -11,6 +11,10 @@ export interface ActionOut {
   params: Record<string, unknown>;
 }
 
+export interface AddressIn {
+  address: string;
+}
+
 export interface AiApplyIn {
   enabled: boolean;
   preset: string;
@@ -273,6 +277,11 @@ export interface ChunkOut {
 export interface CleanSafetyIn {
   confirm?: boolean;
   names?: string[];
+}
+
+export interface ConnectIn {
+  address: string;
+  understood?: boolean;
 }
 
 export interface CopyChangeIn {
@@ -1062,6 +1071,10 @@ export interface PasswordIn {
   recovery_key?: string | null;
 }
 
+export interface PauseIn {
+  paused: boolean;
+}
+
 export interface PersonIn {
   name: string;
   role?: string;
@@ -1361,6 +1374,10 @@ export interface SetupIn {
   password: string;
 }
 
+export interface SheetIn {
+  passphrase: string;
+}
+
 export interface ShownBoard {
   id: string;
   deleted_at: string;
@@ -1493,6 +1510,13 @@ export interface SprintUpdate {
   end_date?: string | null;
   review_summary?: string | null;
   review_lessons?: string | null;
+}
+
+export interface StartFromIn {
+  address: string;
+  understood?: boolean;
+  passphrase: string;
+  open_anyway?: boolean;
 }
 
 export interface SuggestionOut {
@@ -1635,6 +1659,11 @@ export interface TestIn {
   timeout_seconds: number;
   embedding_model?: string;
   api_key?: string | null;
+}
+
+export interface TheirsIn {
+  passphrase: string;
+  open_anyway?: boolean;
 }
 
 export interface ThemeIn {

@@ -480,7 +480,18 @@ def cmd_uninstall(args: argparse.Namespace) -> int:
 
 
 def cmd_vault(args: argparse.Namespace) -> int:
-    """`set-aside`: the way out for somebody who forgot a new passphrase but knows an older one."""
+    if args.action == "set-aside":
+        return _vault_set_aside(args)
+    from ppos.cli_vault import cmd_vault_sync
+
+    settings = _settings(args)
+    enforce_data_boundary(settings)
+    announce_data_dir(settings)
+    return cmd_vault_sync(args, settings, interactive=_interactive())
+
+
+def _vault_set_aside(args: argparse.Namespace) -> int:
+    """The way out for somebody who forgot a new passphrase but knows an older one."""
     from ppos.infrastructure.vault_store import VaultStore
 
     settings = _settings(args)
@@ -605,14 +616,28 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--port", type=int, help="port (default from settings)")
     p.set_defaults(func=cmd_pair)
 
-    p = sub.add_parser("vault", help="the password vault: set-aside")
+    p = sub.add_parser(
+        "vault", help="the password vault: sync with a private Git repository, set-aside"
+    )
     p.add_argument(
         "action",
-        choices=["set-aside"],
-        help="move the current file to the previous versions, to open an older one "
-        "(when only an older passphrase is known); nothing is deleted",
+        choices=["sync", "start-from", "check-sheet", "set-aside"],
+        help="sync: the encrypted copy in a private Git repository. start-from: on a new computer, "
+        "take over the vault from such a repository. check-sheet: does the passphrase on your "
+        "recovery sheet open the vault? set-aside: move the current file to the previous versions, "
+        "to open an older one (when only an older passphrase is known); nothing is deleted",
     )
-    p.add_argument("--yes", action="store_true", help="do not ask")
+    p.add_argument(
+        "step",
+        nargs="?",
+        choices=["now", "status", "setup", "pause", "resume", "disconnect"],
+        help="for sync (default: now)",
+    )
+    p.add_argument("--address", help="setup, start-from: the repository (default: asked)")
+    p.add_argument(
+        "--passphrase-file", help="read the vault's passphrase from this file (default: asked)"
+    )
+    p.add_argument("--yes", action="store_true", help="do not ask for a confirmation")
     p.set_defaults(func=cmd_vault)
 
     p = sub.add_parser(

@@ -1,6 +1,6 @@
 # Vault for passwords and keys
 
-Status: design accepted; core and API built and reviewed independently in two rounds (2026-12-22), the findings are fixed. No screen exists yet.
+Status: design accepted; core and API built and reviewed independently in two rounds (2026-12-22), the findings are fixed. The Git sync is built (server and commands), not reviewed yet.
 Backlog: B-076 (this), B-077 (Git sync, recovery sheet), B-078 (one-time codes, import). In code it is called
 `secrets_vault`; `Container.vault` is the Markdown vault and is something else.
 
@@ -238,20 +238,64 @@ Saving:
 - **A screen of its own for `versions_only`**: says that nothing is lost, lists the versions with date and size, and asks for the passphrase each was saved with.
   It never offers to create a new vault.
 
-### Binding for the Git sync (B-077, not built; a test for each)
+### The sync's calls (B-077)
 
-- Off until the user sets it up; the vault works fully without Git.
-- **Once sync is on, the passphrase must be the generated words** or pass a stronger rule than section 4; setup asks for a new one if needed, before the first commit.
-- The setup screen says: the remote keeps every version for ever; **changing the passphrase later does not protect what the remote already has**;
-  and the times of the commits show when each save was made.
-- **Only `vault.age` is ever committed**, in a repository of its own; anything else in it stops the sync.
-- Before a commit: the header is one age passphrase recipient and the cost is between 2^18 and 2^22. A weaker file waits for the next save.
-- **A pulled file gets the header and cost check first, then is copied to `versions/`, before anything else happens with it.** It is treated as "changed
-  outside" (section 5): never merged, never adopted silently, never unlocked by itself.
-- Git runs with a fixed list of arguments, no shell, a cleaned environment, and hooks, filters and external helpers of the repository off.
-- **The address of the remote and its credentials never appear in a log, an error or the audit log.**
-- The commit message and author hold no titles, counts or private name.
-- **"Check my sheet"** (section 11) asks for the passphrase as written on the recovery sheet and confirms that it opens the file: offered at setup and later on request.
+**Built.** The same gate and rules as above. `status` carries `sync` for every window, so the screen needs no second request in the background:
+
+`sync: {state, reason, message, kind, public, last_ok, both_changed}`
+
+| Field | Meaning |
+|---|---|
+| `state` | `off`, `paused`, `running`, `synced`, `pending` (saved here, sent within about 20 s), `waiting` (goes on after a step, or by itself), `problem` |
+| `reason`, `message` | For `waiting` and `problem`: a word for the code and a sentence to show as it is |
+| `kind` | `ssh`, `https`, `folder`. The address itself is never sent back |
+| `public` | true: anybody can read the repository without signing in (show it as a warning); null: cannot be known |
+| `last_ok` | When both places last had the same |
+| `both_changed` | Ids of entries where the last merge kept two versions of a value; only for a window that has the vault open, and gone after a restart |
+
+`waiting`: `unlock`, `passphrase`, `weak_passphrase`, `not_checked`, `weak_file`, `offline`, `timeout`, `busy`.
+`problem`: `no_access`, `host_key`, `not_found`, `refused`, `other_content`, `other_vault`, `damaged`, `costly`, `unreadable`, `too_large`, `no_file`,
+`set_up`, `no_git`, `failed`.
+
+| Call | Body | Answer |
+|---|---|---|
+| `POST /sync/test` | `address` | `found` (`empty`, `vault`), `same` (it is the file that is here), `kind`, `public`, `strong_enough`, `warnings` (sentences to show). Changes nothing. Can take a minute |
+| `POST /sync/connect` | `address`, `understood: true` | status. 422: not confirmed, or the passphrase is too weak (change it first). 409: set up already. The first run starts in the background: follow `status` |
+| `POST /sync/now` | none | status; runs in the background. 409: off or paused |
+| `POST /sync/pause` | `paused` | status |
+| `POST /sync/disconnect` | none | status. Deletes nothing |
+| `POST /sync/open-theirs` | `passphrase`, `open_anyway` | For `waiting: passphrase` and `problem: costly`. status and `session`: **replace the token of the window with it**. When the vault has the other passphrase from now on, the other windows have to unlock again |
+| `POST /sync/start-from` | `address`, `passphrase`, `understood: true`, `open_anyway` | A computer without a vault takes over the one in the repository; needs no vault session. status and `session`, as `/unlock`. 409: there is a vault here already, or none there |
+| `POST /check-sheet` | `passphrase` | `{opens: true}`, or 422 as for a wrong passphrase (it counts as an attempt) |
+
+A connection that fails in `test`, `connect` or `start-from` is 502 `VaultSyncError` with `reason` and `detail`. An address that cannot be used is 422 `VaultSyncAddressError`.
+A second sync call at the same time is 429 `VaultBusyError`. While the state is `running`, ask `status` every second or two. After a merge the
+`revision` in `status` changes: read the lists again.
+
+For the screen: show the four `warnings` before `connect` and `start-from` with a box to tick; for `both_changed` say "changed on two computers: both values are kept"
+and link to the entries; after `passphrase` ask for "the passphrase used on the other computer".
+
+### Binding for the Git sync, each with a test in `tests/integration/test_vault_sync.py` or `tests/api/test_vault_sync_api.py`
+
+**Built.** How it works is in section 14.
+
+1. Off until the user sets it up; the vault works fully without Git, and a save never waits for the sync.
+2. **Once sync is on, the passphrase must be strong enough to be guessed at for years:** at least six generated words, a random password of 20 characters, or an own
+   passphrase of at least 30 characters with little that is easy. Setup refuses a weaker one before the first commit, and so does a change of the passphrase
+   later. A file whose passphrase was never looked at, or is weak (an older version that was opened again), is not sent.
+3. The set-up answers carry the warnings: the remote keeps every version for ever; **changing the passphrase later does not protect what the remote already has**;
+   the times of the commits show when each save was made.
+4. **Only `vault.age` and a short `README.md`**, in a repository of its own with one branch. Anything else stops the sync, at setup also when it is only in the
+   history. This app's own repository and its data folder are refused.
+5. Before a commit: the header is one age passphrase recipient and the cost is between 2^18 and 2^22. A weaker file waits for the next save.
+6. **A pulled file gets the header and cost check first, then is copied to `versions/`, before anything else happens with it.** It is used only while the vault is open,
+   only when it opens and belongs to the same vault. An older state put there is not taken over.
+7. **When both changed, nothing is lost** (section 14).
+8. **Never a force push, never a rewritten history.**
+9. Git runs with a fixed list of arguments, no shell, a cleaned environment, time limits and no questions; hooks, filters and external helpers of the repository are off.
+10. **The address of the remote and its credentials never appear in a log, an error, an answer or the audit log.** An address with a name and password in it is refused.
+11. The commit message and author hold no titles, counts or private name ("Update", "Vault", time zone UTC).
+12. **"Check my sheet"** asks for the passphrase as written on the recovery sheet and confirms that it opens the file.
 
 ## 8. Clipboard on Linux
 
@@ -278,7 +322,7 @@ Saving:
   used. The same for `ppos restore` and "Put back". When the live vault has versions but no current file (set aside), it stays that way and the
   backup's file joins the versions. A version that cannot be read does not stop a restore; it stays in the folder the restore moved aside.
 - After a restore the vault is locked (**built**).
-- Works fully without Git. Sync (B-077) is off until it is set up, commits `vault.age` only, and checks the header first.
+- Works fully without Git. The set-up of the sync (section 14) is this computer's: no backup carries it, and a restore leaves it as it is.
 
 ## 11. What the user is told, plainly
 
@@ -312,3 +356,35 @@ look-alikes (`0 O o 1 l I |`). Words: 4 to 12 (default 6). Reports the bits. Eve
 | 6 | The passphrase is not printed on the recovery sheet | It is written by hand |
 | 7 | Full strength for a new passphrase, best effort for a save | Section 4 |
 | 8 | No maximum open time; suspending locks | The idle lock covers the rest. Locking together with the screen (D-Bus) can follow |
+
+## 14. The copy in a private Git repository
+
+**Built** (`domain/vault_sync.py`, `application/vault_sync.py`, `infrastructure/vault_git.py`, `cli_vault.py`).
+
+- **Where:** `<data>/vault-sync/` holds a bare repository and `state.json`. Nothing is ever checked out, so nothing from the other place becomes a file, a
+  hook or a filter here. The address is only in the settings of that repository; to see it: `git --git-dir <data>/vault-sync/repo.git remote -v`.
+- **Login:** the owner's own SSH key, agent or credential helper. The app asks for nothing and stores nothing. A server that ssh does not know yet has to be confirmed once in a terminal.
+- **When:** 20 s after a save, 5 s after the app starts, right after an unlock, and on request. When the other place cannot be reached: again every 10 minutes. There is no
+  other regular check, so a change made on another computer arrives at the next of these.
+
+| Here | There | What happens |
+|---|---|---|
+| same | same | nothing |
+| changed | as last time | ours is sent; the vault may be locked |
+| as last time | a successor of ours | it becomes the current file, once the vault is open |
+| any | an older state of ours | ours is sent on top |
+| changed | changed | merged entry by entry, once the vault is open, saved here, then sent on top |
+| any | another vault, or damaged | nothing is changed on either side; it says so |
+
+**Merge.** The last file both had is known, so only real changes count. Different entries and different fields: both changes are kept. **The same field changed twice:** the newer value
+is shown, the other one stays in the entry as a field named "… (other computer)", hidden when it was hidden, and both full texts are in the history. An edit wins over a delete. Deleted for
+good stays deleted unless the entry was changed on the other side. The same two copies give the same entries on every computer. While a merge runs (a few seconds), a save waits for it as for
+another save.
+
+**Two different passphrases:** the one from the other computer is asked for. Of the two, the newer one stays: the one that does not open the last common file.
+
+**Terminal:** `ppos vault sync` (now), `sync status | setup | pause | resume | disconnect`, `vault start-from` on a new computer, `vault check-sheet`. Address and
+passphrase are asked for; `--address`, `--passphrase-file` and `--yes` are for scripts.
+
+**Limits:** whoever can write to the repository can put an older copy there; it is noticed and not taken over, but a computer that starts from it for the first time cannot know that it is old.
+If git is stopped in the middle, nothing is half done: a commit counts when the other place has it.
