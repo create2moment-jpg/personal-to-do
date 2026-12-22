@@ -221,10 +221,10 @@ def test_export_links_point_at_the_exported_file_names(container: Container) -> 
         title="Index", body="[[Notes: Mixture-of-Experts routing]] and [[Same|dup]] and [[Missing]]"
     )
     z = zipfile.ZipFile(io.BytesIO(container.vault.export_zip()))
-    index = z.read("Notes/Index.md").decode()
+    index = z.read("Inbox/Index.md").decode()
     assert "[[Notes Mixture-of-Experts routing|Notes: Mixture-of-Experts routing]]" in index
     assert "[[Missing]]" in index  # unresolved links stay as written
-    moe = z.read("Notes/Notes Mixture-of-Experts routing.md").decode()
+    moe = z.read("Inbox/Notes Mixture-of-Experts routing.md").decode()
     assert 'aliases:\n  - "Notes: Mixture-of-Experts routing"' in moe
     # re-importing the export resolves the file-name links back to the titles
     fresh = container.vault.import_files(

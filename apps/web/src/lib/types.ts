@@ -53,6 +53,8 @@ export const NOTE_KINDS: NoteKind[] = [
 /**
  * - `locked`: Encrypted with the lock password.
  * - `starred`: Kept at the top of the notes list.
+ * - `home`: Where the note lives; `project_id` / `area_id` say which one. Changed by moving (`lib/noteHomes.ts`).
+ * - `preview`: Lists only: the first words as plain text (empty for a locked note).
  */
 export type NoteSummary = Api.NoteSummaryOut;
 

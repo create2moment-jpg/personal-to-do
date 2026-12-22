@@ -93,6 +93,8 @@ export interface ImportReport {
   /** Both sides differ and the file has no date to tell which is newer. */
   conflicts: string[];
   errors: string[];
+  /** Projects and areas that are made because notes in the vault live there. */
+  places: string[];
   attachments_skipped: number;
   attachments_imported: number;
   dry_run: boolean;
@@ -109,7 +111,7 @@ export class ApiError extends Error {
   }
 }
 
-async function apiError(res: Response): Promise<ApiError> {
+export async function apiError(res: Response): Promise<ApiError> {
   let message = res.statusText;
   try {
     const data = (await res.json()) as { detail?: unknown };
@@ -163,7 +165,7 @@ export interface TrashedNode {
   deleted_at: string;
 }
 
-async function request<T>(method: string, path: string, body?: unknown, keepalive = false): Promise<T> {
+export async function request<T>(method: string, path: string, body?: unknown, keepalive = false): Promise<T> {
   if (method !== "GET" && isRestored() && !path.startsWith("/api/backup")) throw new Error(RESTORED_MESSAGE);
   const res = await apiFetch(path, {
     method,
@@ -273,12 +275,6 @@ export const api = {
   emptyTrash: (until: string, expect: number) => request<EmptyResult>("DELETE", `/api/tasks/trash${qs({ until, expect })}`),
 
   notes: (params: { kind?: NoteKind; tag?: string; starred?: boolean } = {}) => request<NoteSummary[]>("GET", `/api/notes${qs(params)}`),
-  /** One page of notes (starred first, then newest) with how many match in all: the list pages on from `offset`; `q` filters by title on the server. */
-  notePage: async (params: { kind?: NoteKind; tag?: string; starred?: boolean; q?: string; limit?: number; offset?: number }) => {
-    const res = await apiFetch(`/api/notes${qs(params)}`);
-    if (!res.ok) throw await apiError(res);
-    return { items: (await res.json()) as NoteSummary[], total: Number(res.headers.get("X-Total-Count") ?? 0) };
-  },
   noteTags: () => request<{ tag: string; count: number }[]>("GET", "/api/notes/tags"),
   starNote: (id: string, starred: boolean) => request<Note>(starred ? "PUT" : "DELETE", `/api/notes/${id}/star`),
   note: (id: string) => request<Note>("GET", `/api/notes/${id}`),

@@ -31,11 +31,11 @@ def test_export_is_an_obsidian_vault(container: Container) -> None:
     z = zipfile.ZipFile(io.BytesIO(container.vault.export_zip()))
     names = set(z.namelist())
     assert {
-        "Notes/Hybrid retrieval design.md",
-        "Notes/Hybrid retrieval design (2).md",
-        "Ideas/Idea one.md",
+        "Inbox/Hybrid retrieval design.md",
+        "Inbox/Hybrid retrieval design (2).md",
+        "Inbox/Idea one.md",
     } <= names
-    text = z.read("Notes/Hybrid retrieval design.md").decode()
+    text = z.read("Inbox/Hybrid retrieval design.md").decode()
     meta, body = parse_markdown(text)
     assert (
         meta["title"] == "Hybrid retrieval: design"
@@ -84,7 +84,7 @@ def test_vault_api(client: TestClient) -> None:
     assert r.status_code == 200 and r.json()["created"] == ["Idea"]
     z = client.get("/api/notes/export.zip")
     assert z.headers["content-type"] == "application/zip"
-    assert "Ideas/Idea.md" in zipfile.ZipFile(io.BytesIO(z.content)).namelist()
+    assert "Inbox/Idea.md" in zipfile.ZipFile(io.BytesIO(z.content)).namelist()
 
 
 def test_obsidian_body_unescapes_embeds_and_callouts() -> None:

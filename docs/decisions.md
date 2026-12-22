@@ -39,3 +39,8 @@ also get an ADR in `docs/adr/`.
 | 31 | 2026-12-22 | Every copy in the second place is kept unless the owner sets a limit | A default limit | Owner's rule: nothing is deleted by itself (R-047). The page shows the space used | Easy |
 | 32 | 2026-12-22 | The set-up of the second place is not part of backups | Restoring it with the data | It holds this computer's folder and keys; a second computer must not write into the first one's folder unasked | Easy |
 | 33 | 2026-12-22 | No licence for now; the repository stays private | MIT or another open licence | The owner does not plan to make it open source | Easy: a licence can be added at any time |
+| 34 | 2026-12-22 | A move changes only the home of a note, not its version or "last changed" date | Treating a move as an edit | Text being typed never conflicts with a move, locked notes can be moved, and tidying up does not reorder the list | Easy |
+| 35 | 2026-12-22 | An archived note remembers its project or area | Forgetting it | It can go back, and the vault export can say where it came from | Easy |
+| 36 | 2026-12-22 | Projects are the note homes under "Projects"; there is no second list of project folders | Separate folders for notes | One name to change, one thing to archive | Medium |
+| 37 | 2026-12-22 | Notes opens on "All notes" without the archived ones; typing words searches the Archive too | Opening on the Inbox, or showing archived notes everywhere | Nothing seems to have disappeared after the update, and a search never hides a note | Easy |
+| 38 | 2026-12-22 | The vault export has a folder per home, no longer per kind | Keeping folders per kind | The same order in every Markdown app; the kind is still in the front matter | Easy |

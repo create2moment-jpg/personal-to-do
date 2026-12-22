@@ -30,6 +30,39 @@ def inline_tags(body: str) -> list[str]:
     return list(dict.fromkeys(t for t in found if t and re.search(r"[^\W\d_]", t)))
 
 
+_MD_NOISE = re.compile(
+    r"^[ \t]*(?:#{1,6}[ \t]+|>[ \t]?|[-*+][ \t]+(?:\[[ xX]\][ \t]*)?|\d+[.)][ \t]+"
+    r"|(?:```|~~~).*$|\|?[-:| ]{3,}$)",
+    re.MULTILINE,
+)
+_MD_IMAGE_LINK = re.compile(r"!\[([^\]]*)\]\([^)]*\)")
+_MD_LINK = re.compile(r"\[([^\]]+)\]\([^)]*\)")
+_MD_WIKI = re.compile(r"!?\[\[([^\]|#]*)(?:#[^\]|]*)?(?:\|([^\]]*))?\]\]")
+_MD_EMPHASIS = re.compile(r"(\*\*|__|~~|==|`|(?<!\w)[*_]|[*_](?!\w))")
+_MD_ESCAPED = re.compile(r"\\([\\`*_{}\[\]()#+\-.!|<>~$])")
+PREVIEW_SOURCE = 1200  # how much of a note's text a list reads to show its first lines
+
+
+def preview(text: str, title: str = "", limit: int = 240) -> str:
+    """The first words of a note as plain text (``text`` may be only its beginning)."""
+    text = text.removeprefix("\ufeff")
+    if _FRONT_BLOCK.match(text):
+        text = _FRONT_BLOCK.sub("", text, count=1)
+    elif re.match(r"---\r?\n[A-Za-z_][\w-]*[ \t]*:", text):
+        return ""  # front matter longer than what was read
+    text = _MD_ESCAPED.sub(r"\1", text)
+    text = _MD_WIKI.sub(lambda m: m.group(2) or m.group(1), text)
+    text = _MD_LINK.sub(r"\1", _MD_IMAGE_LINK.sub(r"\1", text))
+    lines = [
+        " ".join(_MD_EMPHASIS.sub("", ln).split()) for ln in _MD_NOISE.sub("", text).split("\n")
+    ]
+    lines = [ln for ln in lines if ln]
+    if lines and lines[0].casefold() == title.casefold():
+        lines = lines[1:]  # a note that starts with its own title
+    out = " ".join(lines)
+    return out if len(out) <= limit else out[: limit - 1].rstrip() + "…"
+
+
 class NoteKind(str, Enum):
     GENERAL = "general"
     JOURNAL = "journal"
@@ -51,6 +84,8 @@ class Note:
     body: str = ""
     kind: NoteKind = NoteKind.GENERAL
     project_id: str | None = None
+    home: str = "inbox"  # a NoteHome (see domain.note_homes); changed by moving, not by editing
+    area_id: str | None = None
     note_date: date | None = None
     tags: list[str] = field(default_factory=list)
     version: int = 1
@@ -78,6 +113,27 @@ class Note:
         immutable history, so nothing is ever silently lost.
         """
         return self.last_snapshot_at is None or at - self.last_snapshot_at >= interval
+
+
+@dataclass(frozen=True)
+class NoteSummary:
+    """A note as lists show it: never its whole text (a locked note: no preview)."""
+
+    id: str
+    title: str
+    kind: NoteKind
+    home: str
+    project_id: str | None
+    area_id: str | None
+    note_date: date | None
+    tags: list[str]
+    inline_tags: list[str]
+    version: int
+    created_at: datetime
+    updated_at: datetime
+    locked: bool
+    starred: bool
+    preview: str
 
 
 @dataclass(frozen=True)

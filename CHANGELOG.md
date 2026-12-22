@@ -66,6 +66,28 @@ migrations (`ppos migrate up`); a backup is taken first.
   request, a slow try no longer loses a save, and vault addresses are masked in the access log.
 - New dependency: `pyrage` (MIT). Run the installer or `pip install --require-hashes -r requirements-dev.lock` after updating.
 
+### Added: organised notes (B-073, B-074, B-066)
+
+- **Every note has one home:** Inbox (new notes), a project, an area with sub-folders (four levels), Library or Archive.
+  The five names can be changed. Existing notes: a note with a project goes to that project, every other note to the Inbox;
+  nothing else about them changes. If a project or area disappears in any way, the database puts its notes in the Inbox, so a
+  home is never lost. Moving changes no text, date, version or revision: an open editor keeps saving, and a locked note moves
+  without its password.
+- **Move notes** by dragging them (one or all selected) onto a place, with *Move to…* (searchable; it can make a new area on the
+  way) from the note, from the list (`M`) or from the command menu, always with Undo. Deleting an area asks where its notes go;
+  Undo brings back the folders and the notes. Archiving a project offers to archive its notes; nothing happens by itself.
+- **The Notes page has three parts:** places and views, the list (title, two lines of text, date, home, tags), the editor. Sort
+  by last change, creation or title; filter by star, kind, tag or words in the title and text. The keyboard works in the list
+  (arrows, Page Up/Down, Home/End, `X` selects, `M` moves). The left part can be hidden, and is a panel on small screens. Only the
+  rows on screen are drawn and loaded, so 5,000 notes behave like 50.
+- **Saved views:** This week, By person, Not opened in 6 months, and your own (place, kind, tags, person, words, date), stored
+  with your data. "Opened" is recorded from this version on; until then the last change counts.
+- **Markdown vault:** the export has a folder per home (`Projects/<name>/`, `Areas/<area>/<folder>/`; before: a folder per
+  kind) and the front matter names the home exactly. The import puts notes back in their homes, makes a missing project or
+  area (the review lists them first), follows a file you moved to another folder, and understands `Projects`, `Areas`,
+  `Resources` and `Archive` folders of other vaults. It never moves a note that is already here. Search results in the command
+  menu show the home. Migration `0042_note_homes` (reversible; going back removes areas, own names and views).
+
 ### Changed: fast with years of data (B-081)
 
 - With 20,000 tasks and 5,000 notes the links panel of a note opens in about 15 ms instead of 450 ms (120 ms instead of
