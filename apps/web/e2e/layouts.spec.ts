@@ -140,6 +140,7 @@ test("edit mode: hide, add, resize, move, undo, cancel; nothing is stored until 
   await expect.poll(async () => JSON.stringify(await boxes(page))).toBe(before);
   await page.getByRole("button", { name: "Hide Day timeline" }).click();
   await bar(page).getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("button", { name: "Discard" }).click();
   await expect(bar(page)).toHaveCount(0);
   await expect(widget(page, "timeline")).toHaveCount(1);
   expect(await page.evaluate(() => localStorage.getItem("ppos.layout.draft.v1"))).toBeNull();
@@ -553,7 +554,7 @@ test("a fixed-height widget fills its frame and scrolls inside when it is made s
   const tray = widget(page, "tray");
   await tray.focus();
   for (let i = 0; i < 6; i++) await page.keyboard.press("Shift+ArrowDown");
-  const fill = async () => tray.evaluate((el) => ({ frame: (el.querySelector(".lw-body") as HTMLElement).clientHeight, inner: (el.querySelector(".lw-inner") as HTMLElement).clientHeight, scrolls: (el.querySelector(".lw-inner") as HTMLElement).scrollHeight > (el.querySelector(".lw-inner") as HTMLElement).clientHeight + 1 }));
+  const fill = async () => tray.evaluate((el) => ({ frame: (el.querySelector(".lw-body") as HTMLElement).clientHeight, inner: (el.querySelector(".lw-inner") as HTMLElement).clientHeight, scrolls: [...el.querySelectorAll(".lw-inner > .tray, .tray-panel")].some((c) => c.scrollHeight > c.clientHeight + 1) }));
   const tall = await fill();
   expect(Math.abs(tall.frame - tall.inner)).toBeLessThan(2); // the card fills the frame
   for (let i = 0; i < 40; i++) await page.keyboard.press("Shift+ArrowUp");
@@ -710,4 +711,179 @@ test("a widget keeps the keyboard focus while it changes its place in the readin
       await expect(w).toBeFocused();
     }
   }
+});
+
+// Watched on every frame, also while the page is still settling: a card must never cross its column's title.
+for (const id of ["balanced", "focus", "wide"]) {
+  test(`no card overlaps its column title in the ${id} layout, from laptop to 4K`, async ({ page }) => {
+    test.setTimeout(90_000);
+    await page.addInitScript((layout) => {
+      localStorage.setItem("ppos.layout.active.v1", layout);
+      const seen = { worst: 0 };
+      (window as unknown as { seen: typeof seen }).seen = seen;
+      const tick = () => {
+        for (const column of document.querySelectorAll(".column")) {
+          const head = column.querySelector(".column-head")?.getBoundingClientRect();
+          for (const card of column.querySelectorAll(".task-card")) {
+            if (head) seen.worst = Math.max(seen.worst, head.bottom - card.getBoundingClientRect().top);
+          }
+        }
+        requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    }, id);
+    for (const [w, h] of [[1366, 768], [1920, 1080], [2560, 1440], [3840, 2160]] as const) {
+      await page.setViewportSize({ width: w, height: h });
+      await page.goto("/#/today");
+      await page.reload(); // a fresh load each time: the widgets above the board grow as their data arrives
+      await page.locator(".column .task-card").first().waitFor();
+      await page.waitForLoadState("networkidle");
+      await page.waitForTimeout(600);
+      expect(await page.evaluate(() => (window as unknown as { seen: { worst: number } }).seen.worst), `${w} px`).toBeLessThanOrEqual(0.5);
+    }
+  });
+}
+
+// A widget made shorter than its content: the card is as high as the frame and scrolls inside itself.
+test("a shortened widget keeps its card border, and the Day board keeps its column titles while a column scrolls", async ({ page }) => {
+  await today(page);
+  await edit(page);
+  for (const id of ["meetings", "timeline", "tray", "board"]) {
+    await widget(page, id).focus();
+    for (let i = 0; i < 20; i++) await page.keyboard.press("Shift+ArrowUp");
+  }
+  await bar(page).getByRole("button", { name: "Save", exact: true }).click();
+  await expect(bar(page)).toHaveCount(0);
+  await expect(widget(page, "board").locator(".task-card").first()).toBeVisible();
+  for (const [w, h] of [[1366, 768], [1920, 1080], [3840, 2160]] as const) {
+    await page.setViewportSize({ width: w, height: h });
+    await page.waitForTimeout(300);
+    for (const [id, sel] of [["meetings", ".lw-inner > .card"], ["timeline", ".lw-inner > .card"], ["tray", ".lw-inner > .tray"], ["board", ".lw-inner > .board"]] as const) {
+      const over = await widget(page, id).evaluate((frame, s) => frame.querySelector(s)!.getBoundingClientRect().bottom - frame.getBoundingClientRect().bottom, sel);
+      expect(over, `${id} at ${w}`).toBeLessThanOrEqual(1);
+    }
+    for (const column of await widget(page, "board").locator(".column").all()) {
+      await column.evaluate((c) => (c.scrollTop = c.scrollHeight));
+      const gap = await column.evaluate((c) => c.querySelector(".column-head")!.getBoundingClientRect().top - c.getBoundingClientRect().top);
+      expect(gap, `column title at ${w}`).toBeGreaterThanOrEqual(0);
+      expect(gap).toBeLessThan(20);
+    }
+  }
+  if (SHOTS) {
+    for (const [w, h] of [[1366, 768], [1920, 1080], [3840, 2160]] as const) {
+      await page.setViewportSize({ width: w, height: h });
+      await page.reload();
+      await page.locator(".task-card").first().waitFor();
+      await page.waitForTimeout(600);
+      await page.screenshot({ path: join(SHOTS, `shortened-${w}.png`) });
+    }
+  }
+});
+
+test("Esc during a drag cancels the drag only; Cancel with changes asks; hiding by keyboard moves on to the next widget", async ({ page }) => {
+  await today(page);
+  await edit(page);
+  const before = (await widget(page, "timeline").boundingBox())!;
+  const grip = (await widget(page, "timeline").locator(".lw-grip").boundingBox())!;
+  await page.mouse.move(grip.x + 5, grip.y + 5);
+  await page.mouse.down();
+  await page.mouse.move(grip.x + 5, grip.y + 300, { steps: 8 });
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await expect(bar(page)).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect.poll(async () => (await widget(page, "timeline").boundingBox())!.y).toBe(before.y);
+  // the bottom handle is not under the next widget's title bar
+  const handle = (await widget(page, "meetings").locator(".lw-rs-s").boundingBox())!;
+  expect(await page.evaluate(([x, y]) => !!document.elementFromPoint(x!, y!)?.closest(".lw-rs-s"), [handle.x + 40, handle.y + handle.height - 3])).toBe(true);
+
+  await widget(page, "meetings").focus();
+  await page.keyboard.press("Delete");
+  await expect(widget(page, "timeline")).toBeFocused();
+  await bar(page).getByRole("button", { name: "Cancel" }).click();
+  const ask = page.getByRole("dialog", { name: "Unsaved layout changes" });
+  await ask.getByRole("button", { name: "Keep editing" }).click();
+  await expect(bar(page)).toBeVisible();
+  await bar(page).getByRole("button", { name: "Cancel" }).click();
+  await ask.getByRole("button", { name: "Discard" }).click();
+  await expect(bar(page)).toHaveCount(0);
+});
+
+test("a save the server refuses says one thing", async ({ page }) => {
+  await page.route("**/api/settings", (route) =>
+    route.request().method() === "PATCH" && route.request().postData()?.includes('"layouts"') ? route.fulfill({ status: 422, json: { detail: "too large" } }) : route.continue(),
+  );
+  await today(page);
+  await edit(page);
+  await widget(page, "meetings").focus();
+  await page.keyboard.press("Delete");
+  await bar(page).getByRole("button", { name: "Save", exact: true }).click();
+  const toasts = page.locator("[data-sonner-toast]");
+  await expect(toasts.filter({ hasText: "could not be saved" })).toHaveCount(1);
+  await expect(toasts.filter({ hasText: "Saved as your own layout" })).toHaveCount(0);
+});
+
+test("in a narrow Meetings widget the edit button does not sit on a row of its own", async ({ page }) => {
+  await today(page, 390, 844);
+  const row = page.locator(".meeting-row").first();
+  const pencil = (await row.getByRole("button", { name: /^Edit / }).boundingBox())!;
+  const attend = (await row.locator(".segmented").boundingBox())!;
+  expect(pencil.y + pencil.height).toBeLessThanOrEqual(attend.y);
+});
+
+/** Type in the command menu and press Enter at once, as a fast typist does. */
+async function enter(page: Page, text: string) {
+  await page.keyboard.press("Control+k");
+  await expect(page.locator("[cmdk-input]")).toBeFocused();
+  await page.keyboard.type(text);
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog", { name: "Command menu" })).toHaveCount(0);
+}
+
+test("command menu: a typed page name opens the page, and only 'lock' offers Lock now", async ({ page }) => {
+  test.slow(); // four full page loads
+  for (const [text, hash] of [["notes", "notes"], ["board", "boards"], ["week", "week"]] as const) {
+    await today(page);
+    await enter(page, text);
+    await expect(page).toHaveURL(new RegExp(`#/${hash}`));
+  }
+  await today(page);
+  await page.keyboard.press("Control+k");
+  for (const text of ["notes", "board", "password"]) {
+    await page.locator("[cmdk-input]").fill(text);
+    await expect(page.getByRole("option", { name: "Lock now" })).toHaveCount(0);
+  }
+  await page.locator("[cmdk-input]").fill("lock");
+  await expect(page.getByRole("option", { name: "Lock now" })).toBeVisible();
+});
+
+test("command menu: several quick Enters act once, and text typed after an early Enter does not run", async ({ page, request }) => {
+  const count = async (title: string) => {
+    const body = await (await request.get("/api/notes")).json();
+    return (Array.isArray(body) ? body : body.items).filter((n: { title: string }) => n.title === title).length;
+  };
+  await today(page);
+  const title = `Once ${Date.now()}`;
+  await page.keyboard.press("Control+k");
+  await page.locator("[cmdk-input]").fill(`note ${title}`);
+  await expect(page.locator(".cmd-do")).toBeVisible();
+  for (let i = 0; i < 3; i++) await page.keyboard.press("Enter");
+  await expect.poll(() => count(title)).toBe(1);
+  await page.waitForTimeout(800);
+  expect(await count(title)).toBe(1);
+
+  await today(page);
+  await page.keyboard.press("Control+k");
+  await page.evaluate(() => {
+    const input = document.querySelector<HTMLInputElement>("[cmdk-input]")!;
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    const type = (v: string) => (set.call(input, v), input.dispatchEvent(new Event("input", { bubbles: true })));
+    type("week");
+    // the moment just after a keystroke, when no row is selected yet
+    for (const row of document.querySelectorAll("[cmdk-item]")) row.setAttribute("aria-selected", "false");
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    type("sprint");
+  });
+  await page.waitForTimeout(500);
+  await expect(page).toHaveURL(/#\/today/);
 });

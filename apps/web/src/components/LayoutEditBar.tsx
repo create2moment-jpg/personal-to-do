@@ -1,8 +1,9 @@
 import { Check, Plus, Redo2, RotateCcw, Undo2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { layoutDrag } from "../lib/layoutEdit";
 import { DOCK_MODES, SIDEBAR_MODES } from "../lib/layoutModel";
-import { cancelEdit, draftChanged, editDraft, redoDraft, resetDraft, saveDraft, undoDraft, useDraft, type SaveResult } from "../lib/layoutStore";
+import { cancelEdit, draftChanged, editDraft, getLayoutStore, redoDraft, resetDraft, subscribeLayout, saveDraft, undoDraft, useDraft, type SaveResult } from "../lib/layoutStore";
 import { cx } from "../lib/util";
 import { Dialog } from "./primitives";
 import { addWidgetToDraft } from "./WidgetGrid";
@@ -57,6 +58,7 @@ function useEditKeys(changed: boolean, ask: () => void) {
         else undoDraft();
         return;
       }
+      if (e.key === "Escape" && layoutDrag.active) return; // the drag cancels itself; the edit goes on
       if (e.key === "Escape" && !dialog && !typing(e.target)) {
         stop();
         if (state.current.changed) state.current.ask();
@@ -90,7 +92,7 @@ export function LayoutEditBar({ page = "today", narrow, fewer }: { page?: string
   }, []);
   const hidden = (d.layout.pages[page]?.widgets ?? []).filter((w) => w.hidden && WIDGETS[page]?.[w.id]);
   const finish = (r: SaveResult, what: string) => {
-    if (r.ok) toast.success(what);
+    if (r.ok) sayUnlessRefused(what);
     else if (r.conflict) setConflict(true);
     else toast(r.message);
   };
@@ -166,7 +168,7 @@ export function LayoutEditBar({ page = "today", narrow, fewer }: { page?: string
         <button type="button" className="btn sm primary" data-first onClick={() => void save()} disabled={busy || (!changed && !d.fromStandard)}>
           <Check /> Save
         </button>
-        <button type="button" className="btn sm ghost" onClick={cancelEdit}>
+        <button type="button" className="btn sm ghost" onClick={() => (changed ? setLeave(true) : cancelEdit())}>
           <X /> Cancel
         </button>
       </div>
@@ -257,6 +259,18 @@ export function LayoutEditBar({ page = "today", narrow, fewer }: { page?: string
       </Dialog>
     </div>
   );
+}
+
+/** "Saved", unless the server then refuses the layouts: the refusal takes this message's place, so there is only one. */
+function sayUnlessRefused(what: string) {
+  toast.success(what, { id: "layouts-full", description: undefined });
+  const off = subscribeLayout(() => {
+    const s = getLayoutStore();
+    if (s.sync !== "refused" || !s.syncMessage) return;
+    toast.error(s.syncMessage, { id: "layouts-full", description: "Your changes are kept in this browser until then." });
+    off();
+  });
+  setTimeout(off, 15_000);
 }
 
 const uniqueSuggestion = (name: string) => (/\(copy\)$/.test(name) ? name : `${name} (copy)`);

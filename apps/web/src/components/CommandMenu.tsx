@@ -1,7 +1,7 @@
-import { Command } from "cmdk";
+import { Command, defaultFilter } from "cmdk";
 import { BookOpenText, CalendarPlus, FileText, Library, Keyboard, Monitor, Moon, NotebookPen, Phone, Plus, Repeat, Search, SquareCheck, Sun, LayoutDashboard, Zap, ListChecks, Lock, PanelLeft, PanelRight, Pin, SquarePen } from "lucide-react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
-import { type KeyboardEvent, useEffect, useState } from "react";
+import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { type Action, commandHint, commandPhrases, parseCommand } from "../lib/commands";
 import { invalidateTasks } from "../lib/queries";
@@ -21,6 +21,18 @@ import { scratchPanel } from "../lib/scratchRuntime";
 import { toggleSidebarPinned } from "../lib/sidebarState";
 import { Dialog, Keys, Kbd } from "./primitives";
 import { errorText } from "../lib/errors";
+
+const LOCK_WORDS = "lock now locked notes boards password";
+
+/**
+ * How well a row matches what was typed. "Lock now" is offered for "lock" only: its other words must not put it under
+ * a quick Enter.
+ */
+function rank(value: string, search: string, keywords?: string[]): number {
+  const s = search.trim().toLowerCase();
+  if (value === LOCK_WORDS) return s.startsWith("lock") || (s.length >= 3 && "lock".startsWith(s)) ? 1 : 0;
+  return defaultFilter!(value, search, keywords);
+}
 
 const OPEN: TaskStatus[] = ["backlog", "planned", "in_progress", "blocked"];
 /** How many open tasks ⌘K can match by name (the newest first); beyond that it says so instead of "no match". */
@@ -157,7 +169,12 @@ function MenuBody({ onClose }: { onClose: () => void }) {
     }
   };
 
+  // One choice per opening: Enter pressed again while the menu fades out must not do it twice.
+  const ran = useRef(false);
   const run = (fn: () => void) => () => {
+    if (ran.current) return;
+    ran.current = true;
+    setTimeout(() => (ran.current = false), 500); // the menu is gone by then; one opened again starts afresh
     onClose();
     // let the dialog close before opening the next surface
     requestAnimationFrame(fn);
@@ -172,11 +189,27 @@ function MenuBody({ onClose }: { onClose: () => void }) {
     if (e.key !== "Enter" || e.nativeEvent.isComposing || picked()) return;
     e.preventDefault();
     if (waiting) return;
-    setTimeout(() => (picked() ?? root.querySelector<HTMLElement>("[cmdk-group]:not([hidden]) [cmdk-item]"))?.click(), 120);
+    const input = root.querySelector<HTMLInputElement>("[cmdk-input]");
+    const typed = input?.value;
+    setTimeout(() => {
+      if (input?.value !== typed) return; // the text changed since that Enter: it was not meant for this
+      (picked() ?? root.querySelector<HTMLElement>("[cmdk-group]:not([hidden]) [cmdk-item]"))?.click();
+    }, 120);
   };
 
+  // A page whose name starts with what was typed is the first row, so "notes" or "board" and Enter open that page.
+  // It has a group of its own at the top: the rows of the other groups keep their order whatever their score.
+  const typedName = q.trim().toLowerCase();
+  const named = typedName.length >= 2 ? ALL_NAV.filter((n) => n.label.toLowerCase().startsWith(typedName)) : [];
+  const goTo = (n: (typeof ALL_NAV)[number]) => (
+    <Command.Item key={n.id} value={`go to ${n.label}`} onSelect={run(() => ui.navigate(n.id))}>
+      <n.icon /> {n.label}
+      <span className="cmd-hint">{n.phase ? n.phase : n.shortcut ? <Keys combo={n.shortcut} /> : null}</span>
+    </Command.Item>
+  );
+
   return (
-    <Command label="Command menu" shouldFilter loop onKeyDown={enterEarly}>
+    <Command label="Command menu" shouldFilter filter={rank} loop onKeyDown={enterEarly}>
       <div style={{ position: "relative" }}>
         <Search className="cmdk-search-icon" />
         <Command.Input value={q} onValueChange={setQ} placeholder="Search, or do: done …, move … to tomorrow, due … fri, timebox … 2pm, note …, board …, call …" autoFocus />
@@ -186,6 +219,8 @@ function MenuBody({ onClose }: { onClose: () => void }) {
           No results for “{q}”.
           {hint && <div className="faint" style={{ marginTop: 4 }}>{hint}</div>}
         </Command.Empty>
+
+        {named.length > 0 && <Command.Group heading="Page">{named.map(goTo)}</Command.Group>}
 
         {action && (
           <Command.Group heading="Do">
@@ -241,7 +276,7 @@ function MenuBody({ onClose }: { onClose: () => void }) {
           <Command.Item value="checklists templates release onboarding" onSelect={run(() => ui.openChecklists())}>
             <ListChecks /> Checklists…
           </Command.Item>
-          <Command.Item value="lock now locked notes boards password" onSelect={run(() => void lockNow(qc).catch((e: Error) => toast.error(e.message)))}>
+          <Command.Item value={LOCK_WORDS} onSelect={run(() => void lockNow(qc).catch((e: Error) => toast.error(e.message)))}>
             <Lock /> Lock now
           </Command.Item>
           <Command.Item value="scratchpad scratch pad notepad drafts commands" onSelect={run(scratchPanel.open)}>
@@ -259,12 +294,7 @@ function MenuBody({ onClose }: { onClose: () => void }) {
         </Command.Group>
 
         <Command.Group heading="Go to">
-          {ALL_NAV.map((n) => (
-            <Command.Item key={n.id} value={`go to ${n.label}`} onSelect={run(() => ui.navigate(n.id))}>
-              <n.icon /> {n.label}
-              <span className="cmd-hint">{n.phase ? n.phase : n.shortcut ? <Keys combo={n.shortcut} /> : null}</span>
-            </Command.Item>
-          ))}
+          {ALL_NAV.filter((n) => !named.includes(n)).map(goTo)}
         </Command.Group>
 
         <Command.Group heading="Layout">

@@ -1,4 +1,5 @@
 import { closestCenter, DndContext, type DragEndEvent, PointerSensor, useSensor, useSensors } from "@dnd-kit/core";
+import { layoutDrag } from "../lib/layoutEdit";
 import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import type { CSSProperties, ReactNode } from "react";
@@ -16,7 +17,7 @@ export function SortableList({ ids, onMove, children }: { ids: string[]; onMove:
     if (to >= 0) onMove(String(e.active.id), to);
   };
   return (
-    <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={end}>
+    <DndContext sensors={sensors} collisionDetection={closestCenter} onDragStart={() => (layoutDrag.active = true)} onDragCancel={() => (layoutDrag.active = false)} onDragEnd={(e) => ((layoutDrag.active = false), end(e))}>
       <SortableContext items={ids} strategy={verticalListSortingStrategy}>
         {children}
       </SortableContext>

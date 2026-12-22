@@ -1,4 +1,5 @@
 import { useDndMonitor, useDraggable, type DragEndEvent, type DragMoveEvent, type DragStartEvent } from "@dnd-kit/core";
+import { layoutDrag } from "../lib/layoutEdit";
 import { EyeOff, GripVertical, Maximize2, Minimize2 } from "lucide-react";
 import { type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEventHandler, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { type Placement, arrangeForCols, COLS, compact, drawn, hideWidget, placeAt, ROW_SNAP, showWidget, type HeightOf, type Layout } from "../lib/layoutModel";
@@ -146,6 +147,24 @@ export function WidgetGrid({ page, registry }: { page: string; registry: Record<
     opMove(p.id, { y: dir === 1 ? me.y + hOf(next) : next.y }, () => (dir === 1 ? `${title} moved below ${other}.` : `${title} moved above ${other}.`));
   };
 
+  // Hiding a widget takes the focused element away: the next widget in reading order gets the focus (else the one
+  // before it, else the edit bar).
+  const focusAfterHide = useRef<{ id: string; scroll: boolean } | null>(null);
+  // `scroll`: only a hide by keyboard brings that widget into view; after a click the page stays where it is
+  const hide = (p: Placement, note: string, scroll: boolean) => {
+    const order = [...shown].sort((a, b) => a.y - b.y || a.x - b.x);
+    const i = order.findIndex((w) => w.id === p.id);
+    focusAfterHide.current = { id: order[i + 1]?.id ?? order[i - 1]?.id ?? "", scroll };
+    commit(hideWidget(settled(), p.id, hOf));
+    setNote(note);
+  };
+  useLayoutEffect(() => {
+    const next = focusAfterHide.current;
+    if (next === null) return;
+    focusAfterHide.current = null;
+    (next.id ? wrap.current?.querySelector<HTMLElement>(`.lw[data-widget="${next.id}"]`) : document.querySelector<HTMLElement>(".edit-bar [data-first]"))?.focus({ preventScroll: !next.scroll });
+  });
+
   const onKey = (e: ReactKeyboardEvent, p: Placement) => {
     if (!editable || (e.target as HTMLElement).closest("button, input, select")) return;
     const spec = specs[p.id]!;
@@ -153,8 +172,7 @@ export function WidgetGrid({ page, registry }: { page: string; registry: Record<
     const step = ROW_SNAP * 2;
     let handled = true;
     if (e.key === "Delete" || e.key === "Backspace") {
-      commit(hideWidget(settled(), p.id, hOf));
-      setNote(`${spec.title} hidden. It is in the tray of hidden widgets.`);
+      hide(p, `${spec.title} hidden. It is in the tray of hidden widgets.`, true);
     } else if (e.shiftKey && e.key === "ArrowRight") opMove(p.id, { w: p.w + 1 }, (m) => `${spec.title} is now ${m.w} columns wide.`);
     else if (e.shiftKey && e.key === "ArrowLeft") opMove(p.id, { w: p.w - 1 }, (m) => `${spec.title} is now ${m.w} columns wide.`);
     else if (e.shiftKey && e.key === "ArrowDown") opMove(p.id, { h: h + step }, (m) => `${spec.title} is now ${m.h} rows tall.`);
@@ -199,6 +217,7 @@ export function WidgetGrid({ page, registry }: { page: string; registry: Record<
     onDragStart(e: DragStartEvent) {
       const id = String(e.active.id);
       if (!id.startsWith("lw:") || !editable) return;
+      layoutDrag.active = true;
       const [, kind, wid, edge] = id.split(":");
       const start = settled();
       setDrag({ id: wid!, kind: kind as "move" | "resize", edge: edge ?? "", start, scroll: scroller()?.scrollTop ?? 0, preview: start.filter((p) => !p.hidden), dx: 0, dy: 0 });
@@ -209,6 +228,7 @@ export function WidgetGrid({ page, registry }: { page: string; registry: Record<
       setDrag((d) => (d ? { ...d, preview: next.filter((p) => !p.hidden), dx: e.delta.x, dy: e.delta.y + ((scroller()?.scrollTop ?? 0) - d.scroll) } : d));
     },
     onDragEnd(e: DragEndEvent) {
+      layoutDrag.active = false;
       if (!drag) return;
       const next = compute(drag, e.delta.x, e.delta.y);
       setDrag(null);
@@ -217,6 +237,7 @@ export function WidgetGrid({ page, registry }: { page: string; registry: Record<
       setNote(`${specs[drag.id]!.title}: column ${me.x + 1}, row ${me.y + 1}, ${me.w} columns wide.`);
     },
     onDragCancel() {
+      layoutDrag.active = false;
       setDrag(null);
     },
   });
@@ -292,8 +313,7 @@ export function WidgetGrid({ page, registry }: { page: string; registry: Record<
             lift={drag?.kind === "move" && drag.id === p.id ? liftOf(p) : undefined}
             onMeasure={onMeasure}
             onHide={() => {
-              commit(hideWidget(settled(), p.id, hOf));
-              setNote(`${def.title} hidden.`);
+              hide(p, `${def.title} hidden.`, false);
             }}
             onToggleFit={() => {
               const base = settled();

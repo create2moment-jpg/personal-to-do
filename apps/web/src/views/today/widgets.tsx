@@ -207,6 +207,7 @@ export function BoardWidget() {
               const tasks = columns[status]!;
               const mins = tasks.reduce((s, t) => s + (t.estimate_minutes ?? 0), 0);
               return (
+                // a card slides only when its place in the column changes, not when the whole board moves (it would cross the title)
                 <DroppableColumn key={status} id={status} active={overContainer === status && activeTask?.status !== status}>
                   <div className="column-head">
                     <StatusDot status={status} /> {COLUMN_LABEL[status]} <span className="count">{tasks.length}</span>
@@ -214,8 +215,8 @@ export function BoardWidget() {
                   </div>
                   <SortableContext id={status} items={tasks.map((t) => t.id)} strategy={verticalListSortingStrategy}>
                     <AnimatePresence initial={false}>
-                      {tasks.map((t) => (
-                        <motion.div key={t.id} layout="position" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, scale: 0.96 }} transition={{ duration: 0.18 }}>
+                      {tasks.map((t, i) => (
+                        <motion.div key={t.id} layout="position" layoutDependency={`${status}:${i}`} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, scale: 0.96 }} transition={{ duration: 0.18 }}>
                           {card(t, status)}
                         </motion.div>
                       ))}

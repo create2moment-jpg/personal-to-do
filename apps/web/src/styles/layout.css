@@ -4,13 +4,20 @@
 .lw { position: relative; min-width: 0; margin-bottom: var(--lgap); display: flex; flex-direction: column; }
 .lw.empty { height: 0; margin: 0; overflow: hidden; visibility: hidden; }
 .lw-body { flex: 1 1 auto; min-height: 0; min-width: 0; }
-/* A fixed-height widget: its card fills the frame and scrolls inside, under a header that stays put */
+/* A fixed-height widget: each card is as high as the frame and scrolls inside itself, so its border and round
+   corners stay in view. In the Day board every column scrolls, under a title that stays put. */
 .lw.fixed .lw-body { overflow: hidden; }
-.lw.fixed .lw-inner { height: 100%; overflow: auto; scrollbar-gutter: stable; }
-.lw.fixed .lw-inner > :only-child { min-height: 100%; box-sizing: border-box; }
-.lw.fixed .board { align-items: stretch; }
-.lw.fixed .column { min-height: 0; }
-.lw.fixed .card > .tray-head { position: sticky; top: 0; z-index: 2; background: var(--surface); }
+.lw.fixed .lw-inner { height: 100%; overflow: auto; }
+.lw.fixed .lw-inner > .card, .lw.fixed .lw-inner > .tray, .lw.fixed .lw-inner > .board { height: 100%; min-height: 0; margin: 0; box-sizing: border-box; overflow: auto; overscroll-behavior: contain; }
+.lw.fixed .card > .tray-head { position: sticky; top: -10px; z-index: 2; margin-top: -10px; padding-top: 10px !important; background: var(--surface); }
+.lw.fixed .lw-inner > .tray { position: static; }
+.lw.fixed .tray-panel { flex: 0 1 auto; min-height: 4.5rem; max-height: none; overflow: auto; overscroll-behavior: contain; }
+.lw.fixed .tray-panel:last-child { flex: 1 1 8rem; }
+.lw.fixed .tray-panel > .tray-head { position: sticky; top: -0.7143rem; z-index: 2; margin-top: -0.7143rem; padding-top: 0.7143rem; background: var(--surface-2); }
+.lw.fixed .board { align-items: stretch; grid-auto-rows: minmax(9rem, 1fr); }
+.lw.fixed .column { min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.lw.fixed .column > * { flex-shrink: 0; }
+.lw.fixed .column > .column-head { position: sticky; top: -0.7143rem; z-index: 2; margin-top: -0.7143rem; padding-top: 0.7143rem; background: var(--surface-2); }
 .lw-inner { display: flow-root; min-width: 0; }
 .lw-inner > :last-child, .lw-inner > .card { margin-bottom: 0 !important; }
 .lw .tray { position: static; }
@@ -27,6 +34,10 @@
 .lw[data-wb="s"] .meeting-row .m-main, .lw[data-wb="x"] .meeting-row .m-main { grid-area: main; min-width: 0; }
 .lw[data-wb="s"] .meeting-row .m-actions, .lw[data-wb="x"] .meeting-row .m-actions { grid-area: actions; flex-wrap: wrap; justify-content: space-between; gap: 0.4rem; }
 .lw[data-wb="s"] .meeting-row .m-stars-slot, .lw[data-wb="x"] .meeting-row .m-stars-slot, .lw[data-wb="s"] .meeting-row .m-icons, .lw[data-wb="x"] .meeting-row .m-icons { min-width: 0; }
+.lw[data-wb="s"] .meeting-row, .lw[data-wb="x"] .meeting-row { position: relative; }
+.lw[data-wb="s"] .meeting-row .m-icons, .lw[data-wb="x"] .meeting-row .m-icons { position: absolute; top: 0.2857rem; right: 0.2857rem; }
+.lw[data-wb="s"] .meeting-row .m-main, .lw[data-wb="x"] .meeting-row .m-main { padding-right: 2rem; }
+.lw[data-wb="s"] .meeting-row:has(.m-icons > :nth-child(2)) .m-main, .lw[data-wb="x"] .meeting-row:has(.m-icons > :nth-child(2)) .m-main { padding-right: 4rem; }
 .lw[data-wb="s"] .meeting-row .m-meta, .lw[data-wb="x"] .meeting-row .m-meta { flex-wrap: wrap; }
 .lw[data-wb="s"] .tray-head, .lw[data-wb="x"] .tray-head, .lw[data-wb="m"] .tray-head { flex-wrap: wrap; gap: 0.3rem; }
 /* the day timeline and the actions row give way too */
@@ -40,7 +51,7 @@
 .lw-grid.editing { --edge: color-mix(in srgb, var(--accent) 55%, var(--border)); }
 .lw-guides { position: absolute; inset: 0 0 0 0; display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); column-gap: var(--lgap); pointer-events: none; z-index: 0; }
 .lw-guides i { background: color-mix(in srgb, var(--accent) 6%, transparent); border-radius: 6px; border: 1px dashed color-mix(in srgb, var(--accent) 16%, transparent); }
-.lw.editing { z-index: 1; outline: 2px solid var(--edge); outline-offset: 2px; border-radius: var(--radius-lg, 12px); background: var(--bg); transition: outline-color 0.12s; }
+.lw.editing { outline: 2px solid var(--edge); outline-offset: 2px; border-radius: var(--radius-lg, 12px); background: var(--bg); transition: outline-color 0.12s; }
 .lw.editing:focus-visible { outline: 3px solid var(--accent); }
 .lw.editing .lw-body { opacity: 0.55; filter: saturate(0.7); pointer-events: none; overflow: hidden; user-select: none; }
 .lw.editing.fixed .lw-body { overflow: hidden; }
