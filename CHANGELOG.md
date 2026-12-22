@@ -66,6 +66,16 @@ migrations (`ppos migrate up`); a backup is taken first.
   Import as a file, New from any layout, and an optional layout per screen-size class. Ctrl+K switches layouts. Two windows editing the
   same layout keep both versions. Settings export and import include layouts. Narrow windows derive a 6-column or one-column
   arrangement from the same layout by reading order.
+- **Safe with more windows and devices.** All windows of one browser follow each other, also without a connection. Every save says which
+  version of the layouts it is based on (`layouts_rev`, sent back as `expected_layouts_rev`); if another device saved in between the
+  server answers 409 and the app merges and saves again. The same layout changed in two places at once keeps both versions. A layout
+  is only removed because you deleted it: one that is missing after restoring an older backup is put back, and if the backup holds an
+  older version, the newer one stays as "... (before the restore)". Data of a newer version of the app survives every save.
+- **No room is said beforehand** (60 layouts or 600 KB), and a refusal by the server is no longer shown as "will sync later". The server
+  answers 422 for text or nesting it cannot store, in every settings field, and two settings saved at the same moment no longer undo each other.
+- **An unfinished edit belongs to its tab.** A new tab does not join it; when the tab was closed, the next one asks "Resume editing?".
+- **Folding the right panel** is remembered per browser and is not part of a layout. A small change to a standard layout goes to the
+  "(mine)" copy you already have instead of making another. Undo takes back only its own change.
 
 ### Added: Roadmap, an initiative > epic > story > task outline
 

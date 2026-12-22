@@ -1,7 +1,10 @@
 import { startEdit } from "./layoutStore";
 
-/** Open Today and start editing the layout in force. The only page with a widget grid; the sidebar and right panel are edited there too. */
-export function beginLayoutEdit() {
+/**
+ * Open Today and start editing a layout: the one in force, or the named one (which only becomes the active one when it is saved, so
+ * Cancel leaves everything as it was). Today is the only page with a widget grid; the sidebar and right panel are edited there too.
+ */
+export function beginLayoutEdit(id?: unknown) {
   if (window.location.hash !== "#/today") window.location.hash = "#/today";
-  startEdit();
+  startEdit(typeof id === "string" ? id : undefined); // also used as a click handler, which passes its event
 }

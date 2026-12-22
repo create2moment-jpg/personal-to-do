@@ -1,4 +1,5 @@
 import { CATALOG, type Catalog, type WidgetSpec } from "./layoutCatalog";
+import { wellFormed } from "./titleFit";
 import { clampGridRem, clampTray, DEFAULT_DAY_WEIGHTS, DEFAULT_ROWS, sanitizeDayWeights, sanitizeRows, TRAY_REM, type RowWeights } from "./weekModel";
 
 /**
@@ -18,6 +19,11 @@ export const COLS = 12;
 /** Heights and vertical positions move in steps of this many rows when dragged. */
 export const ROW_SNAP = 2;
 export const MAX_ROWS = 400;
+/** What the server stores at most (packages/ppos/domain/settings.py has the same numbers). */
+export const MAX_OWN_LAYOUTS = 60;
+export const MAX_LAYOUTS_BYTES = 600_000;
+/** How many deletions are remembered (each is about 100 bytes); the oldest are forgotten first. */
+export const MAX_DELETED = 200;
 
 export type SidebarMode = "always" | "hover" | "icons";
 export type DockMode = "shown" | "hover" | "hidden";
@@ -57,12 +63,26 @@ export interface Layout {
   /** Counts saves; two windows editing the same layout notice each other through it. */
   rev: number;
   updatedAt: string;
+  /**
+   * Which edits this version contains: per browser, the time of the last one made there (a time and not a count, so the same number
+   * never comes up twice, also not after a restored backup). One version is newer than another when it contains everything the
+   * other does; when neither does, they were changed at the same time and both are kept.
+   */
+  seen?: Record<string, number>;
   sidebar: { mode: SidebarMode; order: string[]; hidden: string[] };
   rightPanel: { mode: DockMode; widgets: { id: string; hidden: boolean }[]; collapsed: Record<string, boolean> };
   pages: Record<string, { widgets: Placement[] }>;
   week: WeekSizes;
   /** Fields of a newer version this one does not know: kept as they were. */
   extra?: Record<string, unknown>;
+}
+
+/** A layout the person deleted. Only an entry here means "deleted": a layout that is merely missing somewhere is put back. */
+export interface Deleted {
+  id: string;
+  rev: number;
+  at: string;
+  seen?: Record<string, number>;
 }
 
 export interface LayoutsDoc {
@@ -72,6 +92,9 @@ export interface LayoutsDoc {
   defaultId: string;
   /** Entries that could not be read: written back untouched. */
   unreadable?: unknown[];
+  deleted?: Deleted[];
+  /** Fields of a newer version this one does not know: written back untouched. */
+  extra?: Record<string, unknown>;
 }
 
 export const STANDARD_IDS = ["balanced", "focus", "wide"] as const;
@@ -89,6 +112,18 @@ const strings = (v: unknown, max = 200): string[] => (Array.isArray(v) ? [...new
 const oneOf = <T extends string>(v: unknown, allowed: readonly T[], fallback: T): T => (allowed.includes(v as T) ? (v as T) : fallback);
 export const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 
+/** JSON with sorted keys: equal for equal data, whatever order the fields were written in. */
+export function stable(v: unknown): string {
+  return JSON.stringify(v, (_k, x) => (isObj(x) ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, x[k]])) : x)) ?? "null";
+}
+export const same = (a: unknown, b: unknown): boolean => a === b || JSON.stringify(a) === JSON.stringify(b) || stable(a) === stable(b);
+
+/** The fields of `o` that are not in `known`: a newer version's, kept when this one writes the object back. */
+const others = (o: Record<string, unknown>, known: readonly string[]): Record<string, unknown> => Object.fromEntries(Object.entries(o).filter(([k]) => !known.includes(k)));
+
+/** A name of at most 60 characters, never cut through the middle of an emoji. */
+export const cleanName = (name: string): string => wellFormed(Array.from(name.trim()).slice(0, 60).join("")).trim();
+
 export function newLayoutId(): string {
   const r = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID().replace(/-/g, "") : Math.random().toString(36).slice(2) + Date.now().toString(36);
   return `u${r.slice(0, 10)}`;
@@ -96,7 +131,7 @@ export function newLayoutId(): string {
 
 /** "Name", "Name (2)", "Name (3)"... : the first one not taken. */
 export function uniqueName(name: string, taken: readonly string[]): string {
-  const base = name.trim().slice(0, 60) || "Layout";
+  const base = cleanName(name) || "Layout";
   const used = new Set(taken.map((n) => n.toLowerCase()));
   if (!used.has(base.toLowerCase())) return base;
   for (let i = 2; i < 500; i++) {
@@ -252,6 +287,7 @@ export const DEFAULT_WEEK: WeekSizes = { laneRows: DEFAULT_ROWS, dayWeights: [..
 export function normalizeWeek(v: unknown): WeekSizes {
   const o = isObj(v) ? v : {};
   return {
+    ...others(o, ["laneRows", "dayWeights", "trayRem", "gridRem", "segmentsOff", "panelHidden"]),
     laneRows: sanitizeRows(o.laneRows),
     dayWeights: sanitizeDayWeights(o.dayWeights),
     trayRem: clampTray(o.trayRem),
@@ -266,6 +302,7 @@ function normalizePlacement(raw: unknown, spec?: WidgetSpec): Placement | null {
   const minW = spec?.minW ?? 1;
   const w = int(raw.w, minW, COLS, spec?.defW ?? 4);
   return {
+    ...others(raw, ["id", "x", "y", "w", "h", "hidden", "fit"]),
     id: raw.id,
     x: int(raw.x, 0, COLS - w, 0),
     y: int(raw.y, 0, MAX_ROWS, 0),
@@ -299,7 +336,7 @@ export function normalizeWidgets(raw: unknown, specs: readonly WidgetSpec[]): Pl
 
 export function normalizeLayout(raw: unknown, catalog: Catalog = CATALOG): Layout | null {
   if (!isObj(raw) || typeof raw.id !== "string" || !raw.id || raw.id.length > 64) return null;
-  const known = new Set(["schema", "id", "name", "base", "rev", "updatedAt", "sidebar", "rightPanel", "pages", "week", "extra"]);
+  const known = new Set(["schema", "id", "name", "base", "rev", "updatedAt", "sidebar", "rightPanel", "pages", "week", "extra", "seen"]);
   const extra: Record<string, unknown> = isObj(raw.extra) ? { ...raw.extra } : {};
   for (const k of Object.keys(raw)) if (!known.has(k)) extra[k] = raw[k];
   const sb = isObj(raw.sidebar) ? raw.sidebar : {};
@@ -309,7 +346,7 @@ export function normalizeLayout(raw: unknown, catalog: Catalog = CATALOG): Layou
   // gadgets: stored order first (unknown kept), then the ones added since, hidden when they start off
   const stored: { id: string; hidden: boolean }[] = [];
   for (const g of Array.isArray(rp.widgets) ? rp.widgets : []) {
-    if (isObj(g) && typeof g.id === "string" && g.id && !stored.some((s) => s.id === g.id)) stored.push({ id: g.id, hidden: g.hidden === true });
+    if (isObj(g) && typeof g.id === "string" && g.id && !stored.some((s) => s.id === g.id)) stored.push({ ...others(g, ["id", "hidden"]), id: g.id, hidden: g.hidden === true });
   }
   for (const g of catalog.gadgets) if (!stored.some((s) => s.id === g.id)) stored.push({ id: g.id, hidden: g.off === true });
   const collapsed: Record<string, boolean> = {};
@@ -318,22 +355,30 @@ export function normalizeLayout(raw: unknown, catalog: Catalog = CATALOG): Layou
   const rawPages = isObj(raw.pages) ? raw.pages : {};
   for (const key of new Set([...Object.keys(catalog.pages), ...Object.keys(rawPages)])) {
     const rawPage = rawPages[key];
-    pages[key] = { widgets: normalizeWidgets(isObj(rawPage) ? rawPage.widgets : [], catalog.pages[key] ?? []) };
+    pages[key] = { ...(isObj(rawPage) ? others(rawPage, ["widgets"]) : {}), widgets: normalizeWidgets(isObj(rawPage) ? rawPage.widgets : [], catalog.pages[key] ?? []) };
   }
   const layout: Layout = {
     schema: typeof raw.schema === "number" && raw.schema >= 1 ? Math.floor(raw.schema) : LAYOUT_SCHEMA,
     id: raw.id,
-    name: typeof raw.name === "string" && raw.name.trim() ? raw.name.trim().slice(0, 60) : "Layout",
+    name: typeof raw.name === "string" && cleanName(raw.name) ? cleanName(raw.name) : "Layout",
     base: typeof raw.base === "string" ? raw.base : null,
     rev: int(raw.rev, 0, 1_000_000_000, 0),
     updatedAt: typeof raw.updatedAt === "string" ? raw.updatedAt.slice(0, 40) : "",
-    sidebar: { mode: oneOf(sb.mode, SIDEBAR_MODES, "always"), order, hidden },
-    rightPanel: { mode: oneOf(rp.mode, DOCK_MODES, "shown"), widgets: stored, collapsed },
+    sidebar: { ...others(sb, ["mode", "order", "hidden"]), mode: oneOf(sb.mode, SIDEBAR_MODES, "always"), order, hidden },
+    rightPanel: { ...others(rp, ["mode", "widgets", "collapsed"]), mode: oneOf(rp.mode, DOCK_MODES, "shown"), widgets: stored, collapsed },
     pages,
     week: normalizeWeek(raw.week),
   };
+  const seen = parseSeen(raw.seen);
+  if (seen) layout.seen = seen;
   if (Object.keys(extra).length) layout.extra = extra;
   return upgradeLayout(layout);
+}
+
+function parseSeen(v: unknown): Record<string, number> | undefined {
+  if (!isObj(v)) return undefined;
+  const out = Object.entries(v).filter((e): e is [string, number] => typeof e[1] === "number" && Number.isFinite(e[1]) && e[1] > 0 && e[0].length <= 40);
+  return out.length ? Object.fromEntries(out) : undefined;
 }
 
 /** Steps from one schema version to the next. A document of a newer version than this app is left as it is. */
@@ -358,10 +403,11 @@ export const EMPTY_DOC: LayoutsDoc = { schema: LAYOUT_SCHEMA, own: [], defaultId
 
 export function parseLayoutsDoc(raw: unknown, catalog: Catalog = CATALOG): ParsedDoc {
   if (raw === undefined || raw === null || (isObj(raw) && Object.keys(raw).length === 0)) return { doc: EMPTY_DOC, problem: null };
-  if (!isObj(raw) || !Array.isArray(raw.own ?? [])) return { doc: EMPTY_DOC, problem: "The saved layouts could not be read, so Balanced is shown. Nothing was changed or removed." };
+  if (!isObj(raw) || !Array.isArray(raw.own ?? [])) return { doc: EMPTY_DOC, problem: "The layouts saved in your workspace could not be read. Nothing was changed or removed; what you change now is kept in this browser." };
   const own: Layout[] = [];
   const unreadable: unknown[] = [];
-  for (const r of (raw.own as unknown[] | undefined) ?? []) {
+  // entries this version could not read are in `own` on the server and in `unreadable` in this browser's cache
+  for (const r of [...((raw.own as unknown[] | undefined) ?? []), ...(Array.isArray(raw.unreadable) ? raw.unreadable : [])]) {
     const l = normalizeLayout(r, catalog);
     if (l && !isStandardId(l.id) && !own.some((o) => o.id === l.id)) own.push(l);
     else unreadable.push(r);
@@ -372,7 +418,44 @@ export function parseLayoutsDoc(raw: unknown, catalog: Catalog = CATALOG): Parse
     defaultId: typeof raw.defaultId === "string" && raw.defaultId ? raw.defaultId : "balanced",
   };
   if (unreadable.length) doc.unreadable = unreadable;
+  const extra: Record<string, unknown> = { ...others(raw, ["schema", "own", "defaultId", "unreadable", "deleted", "extra"]), ...(isObj(raw.extra) ? raw.extra : {}) };
+  if (Array.isArray(raw.deleted)) {
+    const deleted: Deleted[] = [];
+    for (const d of raw.deleted as unknown[]) {
+      if (!isObj(d) || typeof d.id !== "string" || !d.id || own.some((l) => l.id === d.id) || deleted.some((x) => x.id === d.id)) continue;
+      const seen = parseSeen(d.seen);
+      deleted.push({ ...others(d, ["id", "rev", "at", "seen"]), id: d.id, rev: int(d.rev, 0, 1_000_000_000, 0), at: typeof d.at === "string" ? d.at : "", ...(seen ? { seen } : {}) });
+    }
+    if (deleted.length) doc.deleted = deleted;
+  } else if (raw.deleted !== undefined) extra.deleted = raw.deleted;
+  if (Object.keys(extra).length) doc.extra = extra;
   return { doc, problem: null };
+}
+
+/**
+ * The document as it is stored on the server. Fields and entries of a newer version go back where they were, and a layout that did
+ * not change since `read` (what the server sent) is written back exactly as it came, so nothing this version cannot read is lost.
+ */
+export function wireDoc(doc: LayoutsDoc, read?: { raw: unknown; doc: LayoutsDoc }): Record<string, unknown> {
+  const rawOwn = isObj(read?.raw) && Array.isArray(read.raw.own) ? (read.raw.own as unknown[]) : [];
+  const own: unknown[] = doc.own.map((l) => {
+    if (same(l, read?.doc.own.find((x) => x.id === l.id))) {
+      const raw = rawOwn.find((r) => isObj(r) && r.id === l.id);
+      if (raw) return raw;
+    }
+    const { extra, ...rest } = l;
+    return { ...extra, ...rest };
+  });
+  return { ...doc.extra, schema: doc.schema, own: [...own, ...(doc.unreadable ?? [])], defaultId: doc.defaultId, ...(doc.deleted?.length ? { deleted: doc.deleted } : {}) };
+}
+
+/** Why this document is too big to be stored (null when it is not), in words for the person. */
+export function limitProblem(doc: LayoutsDoc): string | null {
+  const n = doc.own.length + (doc.unreadable?.length ?? 0);
+  if (n > MAX_OWN_LAYOUTS + 1) return `You have ${n} layouts and at most ${MAX_OWN_LAYOUTS} can be kept in your workspace. Delete ${n - MAX_OWN_LAYOUTS} you no longer need.`;
+  if (n > MAX_OWN_LAYOUTS) return `You have ${MAX_OWN_LAYOUTS} layouts, the most that can be kept. Delete one you no longer need, then try again.`;
+  if (new TextEncoder().encode(JSON.stringify(wireDoc(doc))).length > MAX_LAYOUTS_BYTES) return "Your layouts take up all the space there is for them (600 KB). Delete one you no longer need, then try again.";
+  return null;
 }
 
 /* ------------------------------------------------------------------ the first run after the update */
@@ -442,15 +525,71 @@ export function touch(l: Layout, now: string): Layout {
   return { ...l, rev: l.rev + 1, updatedAt: now };
 }
 
+type Version = Pick<Layout, "rev" | "seen">;
+const joinSeen = (a: Version["seen"], b: Version["seen"]): Record<string, number> => {
+  const out: Record<string, number> = { ...a };
+  for (const [k, v] of Object.entries(b ?? {})) out[k] = Math.max(out[k] ?? 0, v);
+  return out;
+};
+/** Does `a` contain every edit in `b`? Without a record of the edits, the higher number of saves decides. */
+const contains = (a: Version, b: Version): boolean => (a.seen && b.seen ? Object.entries(b.seen).every(([k, v]) => (a.seen![k] ?? 0) >= v) : a.rev >= b.rev);
+/** Does `a` contain every edit in `b`, and more? Never true for versions that do not say. */
+export function newerThan(a: Version, b: Version): boolean {
+  const as = a.seen ?? {};
+  const bs = b.seen ?? {};
+  return Object.entries(bs).every(([k, v]) => (as[k] ?? 0) >= v) && Object.entries(as).some(([k, v]) => v > (bs[k] ?? 0));
+}
+/** `next` as an edit made in this browser on top of `over` (the versions it replaces). */
+export function edited<T extends Version>(next: T, browser: string, ...over: Version[]): T {
+  const rev = Math.max(next.rev, ...over.map((v) => v.rev)) + 1;
+  const seen = over.reduce((m, v) => joinSeen(m, v.seen), next.seen ?? {});
+  return { ...next, rev, seen: { ...seen, [browser]: Math.max(Date.now(), (seen[browser] ?? 0) + 1) } };
+}
+
+const content = (l: Layout) => stable({ ...l, rev: 0, updatedAt: "", seen: undefined });
+
 /** The same layout, ignoring bookkeeping (rev, time): is there anything to save? */
 export function sameContent(a: Layout, b: Layout): boolean {
-  const strip = (l: Layout) => JSON.stringify({ ...l, rev: 0, updatedAt: "", name: l.name });
-  return strip(a) === strip(b);
+  return content(a) === content(b);
 }
 
 /** A copy that is its own layout (new id, revision 1). */
 export function copyLayout(l: Layout, name: string, id: string, now: string): Layout {
-  return { ...clone(l), id, name, base: l.base ?? l.id, rev: 1, updatedAt: now };
+  const { seen: _seen, ...rest } = clone(l);
+  return { ...rest, id, name, base: l.base ?? l.id, rev: 1, updatedAt: now };
+}
+
+/** Lists that are really sets: what was added and removed counts, not the order. */
+const SET_FIELDS = ["hidden", "segmentsOff"];
+
+/**
+ * Do to `target` what was done between `before` and `after`, and nothing else: a tab hidden in Balanced is hidden in
+ * "Balanced (mine)", whose other differences stay.
+ */
+export function applyChange<T>(before: T, after: T, target: T, field = ""): T {
+  if (same(before, after)) return target;
+  if (isObj(before) && isObj(after) && isObj(target)) {
+    const out: Record<string, unknown> = { ...target };
+    for (const k of new Set([...Object.keys(before), ...Object.keys(after)])) {
+      if (same(before[k], after[k])) continue;
+      if (after[k] === undefined) delete out[k];
+      else out[k] = applyChange(before[k], after[k], target[k], k);
+    }
+    return out as T;
+  }
+  if (Array.isArray(before) && Array.isArray(after) && Array.isArray(target)) {
+    if (SET_FIELDS.includes(field)) return [...target.filter((x) => after.includes(x) || !before.includes(x)), ...after.filter((x) => !before.includes(x) && !target.includes(x))] as T;
+    const withIds = (v: unknown[]): v is { id: string }[] => v.length > 0 && v.every((x) => isObj(x) && typeof x.id === "string");
+    if (withIds(before) && withIds(after) && withIds(target)) {
+      const was = new Map(before.map((x) => [x.id, x]));
+      const have = new Map(target.map((x) => [x.id, x]));
+      const next = new Map(after.map((x) => [x.id, have.has(x.id) && was.has(x.id) ? applyChange(was.get(x.id)!, x, have.get(x.id)!) : (have.get(x.id) ?? x)]));
+      const moved = !same(before.map((x) => x.id), after.map((x) => x.id));
+      const order = moved ? [...after.map((x) => x.id), ...target.map((x) => x.id).filter((id) => !next.has(id))] : target.map((x) => x.id);
+      return order.map((id) => next.get(id) ?? have.get(id)!) as T;
+    }
+  }
+  return after;
 }
 
 /** The widget placements of a page, as drawn: only the ones this version knows, hidden ones left out. */
@@ -461,53 +600,125 @@ export function drawn(l: Layout, page: string, catalog: Catalog = CATALOG): Plac
 
 /* ------------------------------------------------------------------ merging two windows' work */
 
-const eqLayout = (a: Layout | undefined, b: Layout | undefined) => (a === undefined || b === undefined ? a === b : JSON.stringify(a) === JSON.stringify(b));
+/** A short id made from what a kept copy holds: two windows that keep the same version make the same copy, not two. */
+function copyId(l: Layout): string {
+  const text = content(l);
+  let a = 0x811c9dc5;
+  let b = 0x1b873593;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    a = Math.imul(a ^ c, 0x01000193);
+    b = Math.imul(b ^ c, 0x85ebca6b) ^ (b >>> 13);
+  }
+  return `u${(a >>> 0).toString(16).padStart(8, "0")}${(b >>> 0).toString(16).padStart(8, "0")}`;
+}
+
+type State = { layout: Layout; gone?: undefined } | { gone: Deleted; layout?: undefined } | undefined;
+const statesOf = (d: LayoutsDoc): Map<string, State> => new Map<string, State>([...(d.deleted ?? []).map((g): [string, State] => [g.id, { gone: g }]), ...d.own.map((l): [string, State] => [l.id, { layout: l }])]);
+export const stateIn = (d: LayoutsDoc, id: string): State => {
+  const layout = d.own.find((l) => l.id === id);
+  if (layout) return { layout };
+  const gone = d.deleted?.find((g) => g.id === id);
+  return gone && { gone };
+};
+
+export interface Merged {
+  doc: LayoutsDoc;
+  /** Names of layouts changed on both sides: this side's version stays, the other one is kept as a copy. */
+  conflicts: string[];
+  /** Names of layouts of which the server has an older version again (a restored backup): the newer one is kept as a copy. */
+  restored: string[];
+}
 
 /**
- * Three-way merge of the layouts document: `base` is what this window last saw on the server, `local` what it has now and
- * `server` what the server holds. A layout changed on only one side takes that side. A layout changed on both sides keeps this
- * window's version and the other window's version is kept next to it as a copy, so nothing is lost without a word.
+ * Three-way merge of the layouts document: `base` is what this browser last saw on the server, `local` what it has now and
+ * `server` what the server holds.
+ *  - A layout changed on only one side takes that side; changed on both, the version that contains the other wins, and if neither
+ *    does this browser's stays and the other is kept next to it as a copy.
+ *  - A layout is only gone when someone deleted it (`deleted`). One that is just missing, for example because a backup from before it
+ *    existed was restored, is kept and sent back.
  */
-export function mergeDocs(base: LayoutsDoc, local: LayoutsDoc, server: LayoutsDoc): { doc: LayoutsDoc; conflicts: string[] } {
-  const by = (d: LayoutsDoc) => new Map(d.own.map((l) => [l.id, l]));
-  const b = by(base);
-  const l = by(local);
-  const s = by(server);
-  const ids = [...server.own.map((x) => x.id), ...local.own.map((x) => x.id).filter((id) => !s.has(id))];
+export function mergeDocs(base: LayoutsDoc, local: LayoutsDoc, server: LayoutsDoc): Merged {
+  const b = statesOf(base);
+  const l = statesOf(local);
+  const s = statesOf(server);
   const own: Layout[] = [];
+  const deleted: Deleted[] = [];
   const conflicts: string[] = [];
-  const extra: Layout[] = [];
-  for (const id of ids) {
-    const bl = b.get(id);
-    const ll = l.get(id);
-    const sl = s.get(id);
-    const localChanged = !eqLayout(bl, ll);
-    const serverChanged = !eqLayout(bl, sl);
-    let pick: Layout | undefined;
-    if (!localChanged) pick = sl;
-    else if (!serverChanged) pick = ll;
-    else if (eqLayout(ll, sl)) pick = ll;
-    else if (!ll) pick = sl; // deleted here, changed there: keep it
-    else if (!sl) pick = ll; // deleted there, changed here: keep it
-    else {
-      pick = ll;
-      conflicts.push(ll.name);
-      extra.push({ ...clone(sl), id: newLayoutId(), name: `${sl.name} (other window)`, base: sl.base ?? sl.id });
-    }
-    if (pick) own.push(pick);
+  const restored: string[] = [];
+  const copies: Layout[] = [];
+  const keepCopy = (x: Layout, why: string) => {
+    if (copies.some((o) => o.id === copyId(x)) || l.get(copyId(x))?.layout || s.get(copyId(x))?.layout) return; // already kept
+    const { seen: _seen, ...rest } = clone(x);
+    const id = copyId(x);
+    copies.push({ ...rest, id: l.get(id) || s.get(id) ? newLayoutId() : id, name: `${x.name} (${why})`, base: x.base ?? x.id });
+  };
+  // the server's order; one it does not have goes behind the one it follows here
+  const order = server.own.map((x) => x.id);
+  local.own.forEach((x, i) => {
+    if (!order.includes(x.id)) order.splice(i === 0 ? 0 : order.indexOf(local.own[i - 1]!.id) + 1, 0, x.id);
+  });
+  for (const id of new Set([...order, ...s.keys(), ...l.keys()])) {
+    const bs = b.get(id);
+    const ls = l.get(id);
+    const ss = s.get(id);
+    let pick: State;
+    if (!ss) pick = ls;
+    else if (!ls || same(ls, ss)) pick = ss;
+    else if (same(ls, bs)) {
+      // nothing changed here since the server last had it
+      pick = ss;
+      if (ls.layout && ss.gone && !contains(ss.gone, ls.layout)) pick = ls; // brought back after that deletion: an old document
+      else if (ls.layout && ss.layout && !contains(ss.layout, ls.layout) && !sameContent(ls.layout, ss.layout)) {
+        restored.push(ls.layout.name);
+        if (![...server.own, ...local.own].some((o) => o.id !== id && sameContent({ ...o, id, name: "", base: null }, { ...ls.layout, name: "", base: null }))) keepCopy(ls.layout, "before the restore");
+      }
+    } else if (same(ss, bs)) pick = ls;
+    else if (ls.layout && ss.layout) {
+      const mine = ls.layout;
+      const theirs = ss.layout;
+      // a version written by something that does not keep `seen` cannot be compared by it
+      const known = !!theirs.seen && !same(theirs.seen, bs?.layout?.seen);
+      if (sameContent(mine, theirs)) pick = known && newerThan(mine, theirs) ? ls : ss;
+      else if (known && newerThan(theirs, mine)) pick = ss;
+      else if (known && newerThan(mine, theirs)) pick = ls;
+      else {
+        pick = { layout: { ...mine, rev: Math.max(mine.rev, theirs.rev) + 1, seen: joinSeen(mine.seen, theirs.seen) } };
+        conflicts.push(mine.name);
+        keepCopy(theirs, "other window");
+      }
+    } else if (ls.layout && ss.gone && newerThan(ss.gone, ls.layout)) pick = ss; // deleted by someone who had seen this very version
+    else if (ls.gone && ss.layout && newerThan(ls.gone, ss.layout) && !same(ss.layout.seen, bs?.layout?.seen)) pick = ls;
+    else if (ls.layout) pick = { layout: { ...ls.layout, rev: Math.max(ls.layout.rev, ss.gone!.rev + 1), seen: joinSeen(ls.layout.seen, ss.gone!.seen) } }; // deleted there, changed here: keep it
+    else pick = ss; // deleted here, changed there: keep it; deleted on both sides: the same
+    if (pick?.layout) own.push(pick.layout);
+    else if (pick?.gone) deleted.push(pick.gone);
   }
-  own.push(...extra);
-  // a layout added on both sides under the same name: tell them apart
-  const names: string[] = [];
+  own.push(...copies);
+  const place = (d: Deleted) => server.deleted?.findIndex((x) => x.id === d.id) ?? -1;
+  deleted.sort((x, y) => (place(x) < 0 ? Infinity : place(x)) - (place(y) < 0 ? Infinity : place(y)) || 0);
+  // a layout added on both sides under the same name: tell them apart (counts as an edit, so it is not taken for a second version)
+  const names = own.filter((x) => s.has(x.id)).map((x) => x.name);
   const fixed = own.map((x) => {
+    if (s.has(x.id)) return x;
     const clash = names.some((n) => n.toLowerCase() === x.name.toLowerCase());
-    const out = clash && !s.has(x.id) ? { ...x, name: uniqueName(x.name, names) } : x;
+    const out = clash ? edited({ ...x, name: uniqueName(x.name, names) }, "names") : x;
     names.push(out.name);
     return out;
   });
+  // what neither can read: the server's, plus what it lost (never a second version of one it still has)
+  const idOf = (u: unknown) => (isObj(u) && typeof u.id === "string" ? u.id : undefined);
   const unreadable = [...(server.unreadable ?? [])];
-  for (const u of local.unreadable ?? []) if (!unreadable.some((x) => JSON.stringify(x) === JSON.stringify(u))) unreadable.push(u);
-  const doc: LayoutsDoc = { schema: Math.max(server.schema, local.schema, LAYOUT_SCHEMA), own: fixed, defaultId: local.defaultId !== base.defaultId ? local.defaultId : server.defaultId };
+  for (const u of local.unreadable ?? []) {
+    const id = idOf(u);
+    if (id !== undefined && (s.has(id) || unreadable.some((x) => idOf(x) === id))) continue;
+    if (!unreadable.some((x) => same(x, u))) unreadable.push(u);
+  }
+  const empty = server === EMPTY_DOC; // the server has no document at all
+  const doc: LayoutsDoc = { schema: Math.max(server.schema, local.schema, LAYOUT_SCHEMA), own: fixed, defaultId: empty || local.defaultId !== base.defaultId ? local.defaultId : server.defaultId };
   if (unreadable.length) doc.unreadable = unreadable;
-  return { doc, conflicts };
+  if (deleted.length) doc.deleted = deleted;
+  const extra = empty ? local.extra : server.extra;
+  if (extra) doc.extra = extra;
+  return { doc, conflicts, restored };
 }

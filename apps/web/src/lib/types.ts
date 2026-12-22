@@ -258,6 +258,8 @@ export interface WorkspaceSettings {
   estimate_step_minutes: number;
   /** Screen layouts (see layoutModel); one JSON document kept with the workspace settings. */
   layouts?: Record<string, unknown>;
+  /** Fingerprint of `layouts`; a save sends it back (`expected_layouts_rev`) and is refused when the stored one is another by now. */
+  layouts_rev?: string;
   work_minutes: number;
   /** false until someone chose a time zone or the browser's was adopted on first run. */
   timezone_confirmed?: boolean;

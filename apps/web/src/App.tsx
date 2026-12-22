@@ -37,7 +37,7 @@ import { WeekView } from "./views/WeekView";
 import { LogCallDialog, type CallDraft } from "./components/meetings";
 import { ScheduleMeetingDialog } from "./components/ScheduleMeeting";
 import { toggleFocusMode, useFocusMode } from "./lib/weekPrefs";
-import { adoptServerLayouts, cancelEdit, draftChanged, getLayoutStore, isEditing, useEditing } from "./lib/layoutStore";
+import { adoptServerLayouts, cancelEdit, draftChanged, getLayoutStore, isEditing, offerLeftoverDraft, useEditing } from "./lib/layoutStore";
 import { LayoutEditBar, LeaveEditDialog } from "./components/LayoutEditBar";
 import { loadAppearance, setAppearance, useAppearance } from "./lib/theme";
 import { panelHeld, useEdgeReveal } from "./lib/edgeReveal";
@@ -110,7 +110,7 @@ export function App() {
   if (settings) setWorkspaceTimeZone(settings.timezone);
   const serverLayouts = settings?.layouts;
   useEffect(() => {
-    // the stored layouts arrived (or changed after a restore): merge them with what this window has
+    // the stored layouts arrived (or changed after a restore): a reason to compare them with what this window has
     if (settings) adoptServerLayouts(serverLayouts ?? {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settings === undefined, JSON.stringify(serverLayouts ?? null)]);
@@ -131,6 +131,7 @@ export function App() {
       })
       .catch(() => undefined); // an unknown zone name: keep the default; Settings can change it
   }, [confirmedZone]);
+  useEffect(() => offerLeftoverDraft(() => (window.location.hash = "#/today")), []); // an edit whose tab was closed: asked, never started by itself
   const gPressed = useRef(0);
   useEffect(() => {
     scratchStore(); // recovers text left unsaved by the last session and sends it, even if the pad is never opened

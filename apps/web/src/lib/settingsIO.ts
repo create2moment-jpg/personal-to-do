@@ -5,6 +5,7 @@ import { parsePrefs } from "./weekPrefs";
 import { BALANCED } from "./layoutStandard";
 import { copyLayout, isStandardId, layoutFromLegacy, newLayoutId, normalizeLayout, uniqueName, type Layout } from "./layoutModel";
 import { getLayoutStore, LAYOUT_KEYS, loadLayoutViews } from "./layoutStore";
+import { PANEL_KEY } from "./panelState";
 import { loadMisc, MISC_KEYS, type MiscPrefs, serializeMisc } from "./miscPrefs";
 
 /** Export / import of this device's preferences (never any data). The file is checked field by field on the way in. */
@@ -124,6 +125,7 @@ export function parseSettingsFile(text: string): { ok: true; writes: Record<stri
     // the dock reads these defensively (unknown gadgets are dropped); keep only well-formed fields
     const collapsed = isObj(prefs.gadgets.collapsed) ? Object.fromEntries(Object.entries(prefs.gadgets.collapsed).filter(([, v]) => typeof v === "boolean")) : {};
     writes[KEYS.gadgets] = JSON.stringify({ order: prefs.gadgets.order.filter((x) => typeof x === "string"), hidden: prefs.gadgets.hidden.filter((x) => typeof x === "string"), collapsed });
+    writes[PANEL_KEY] = JSON.stringify(collapsed); // where the panel is folded is a choice of the device, not part of a layout
     sections.push("gadgets");
   }
   const rem = sanitizeReminders(prefs.reminders);
