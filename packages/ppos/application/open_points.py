@@ -161,8 +161,11 @@ class OpenPointsService:
             end = note.body.find("\n", point.box_at)
             end = len(note.body) if end < 0 else end
             end -= note.body[:end].endswith("\r")
-            line = note.body[:end].rstrip()
-            body = f"{line} [task](#/task/{task.id}){note.body[end:]}"
+            head = note.body[:end]
+            if (len(head) - len(head.rstrip("\\"))) % 2:  # a "\" line break stays at the end
+                head = head[:-1]
+            head = head.rstrip()  # so do the two spaces of the other kind
+            body = f"{head} [task](#/task/{task.id}){note.body[len(head) :]}"
             self._notes.rewrite_in(uow, note, body, "task made")
             uow.commit()
             return task

@@ -28,7 +28,7 @@ export function useTaskTies(editor: Editor | null, note: { title: string; locked
   const { data } = useQuery({
     queryKey: ["task-refs", ids],
     queryFn: async () => ({ asked: ids.split(","), refs: await api.taskRefs(ids.split(",")) }),
-    enabled: ids !== "",
+    enabled: ids !== "" && !note.locked, // not even the ids of a locked text leave the editor
     refetchInterval: 10_000,
     refetchOnWindowFocus: true,
     placeholderData: (old) => old,
@@ -39,12 +39,17 @@ export function useTaskTies(editor: Editor | null, note: { title: string; locked
   useEffect(() => {
     const st = editor && taskTieStorage(editor);
     if (!editor || !st) return;
-    const move = (ref: TaskRef, status: TaskStatus) => api.moveTask(ref.task_id, { status }).then(() => invalidateTasks(qc), (e: Error) => toast.error(e.message));
+    /** False: it failed, and was said. */
+    const move = (ref: TaskRef, status: TaskStatus) =>
+      api.moveTask(ref.task_id, { status }).then(
+        () => (invalidateTasks(qc), true),
+        (e: Error) => (toast.error(e.message), false),
+      );
     st.open = ui.openTask;
     st.toggle = (ref, done) => {
       const before = ref.status;
-      void move(ref, done ? "done" : ref.scheduled_date ? "planned" : "backlog").then(() => {
-        if (done) toast.success("Completed", { description: ref.title, action: { label: "Undo", onClick: () => void move(ref, before) } });
+      void move(ref, done ? "done" : ref.scheduled_date ? "planned" : "backlog").then((ok) => {
+        if (ok && done) toast.success("Completed", { description: ref.title, action: { label: "Undo", onClick: () => void move(ref, before) } });
       });
     };
     st.make = (keep) => void makeTask(editor, { note: noteRef.current, at: editor.state.selection.from, keep, open: ui.openTask });
@@ -54,6 +59,20 @@ export function useTaskTies(editor: Editor | null, note: { title: string; locked
   useEffect(() => {
     const st = editor && taskTieStorage(editor);
     if (!editor || !st) return;
+    st.off = !!note.locked;
+    if (st.off) {
+      st.refs.clear();
+      st.asked.clear();
+      st.released.clear();
+      qc.removeQueries({ queryKey: ["task-refs", ids] });
+      redrawTies(editor);
+    }
+  }, [editor, qc, ids, note.locked]);
+
+  useEffect(() => {
+    const st = editor && taskTieStorage(editor);
+    if (!editor || !st || note.locked) return;
+    st.off = false;
     st.saved = note.updated_at;
     for (const r of data?.refs ?? []) {
       st.refs.set(r.id, r);
@@ -65,5 +84,5 @@ export function useTaskTies(editor: Editor | null, note: { title: string; locked
     }
     // never in the middle of a composed character: the next keys draw it anyway
     if (!(editor.view as unknown as { composing?: boolean }).composing) redrawTies(editor);
-  }, [editor, data, note.updated_at]);
+  }, [editor, data, note.updated_at, note.locked]);
 }

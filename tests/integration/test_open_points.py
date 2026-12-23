@@ -116,13 +116,24 @@ def test_a_task_made_from_a_point(container: Container) -> None:
     task = container.open_points.make_task(*ref)
     assert (task.title, task.description) == ("send figures", "From the note [[Call]]")
     body = container.notes.get(note.id).body
-    assert body == f"- [ ] send **figures** [task](#/task/{task.id})\r\n- [ ] two\r\n"
+    assert body == f"- [ ] send **figures** [task](#/task/{task.id})  \r\n- [ ] two\r\n"
     assert "- [ ] send **figures**  \r\n- [ ] two\r\n" in [
         v.body for v in container.notes.versions(note.id)
     ]
     with pytest.raises(ConflictError):
         container.open_points.make_task(*_ref(container))
     assert len(container.tasks.find(TaskQuery())) == 1
+
+
+def test_a_line_break_in_an_item_is_kept(container: Container) -> None:
+    note = container.notes.create("Call", "- [ ] one\\\n  more\n")
+    task = container.open_points.make_task(*_ref(container))
+    assert container.notes.get(note.id).body == f"- [ ] one [task](#/task/{task.id})\\\n  more\n"
+    later = container.tasks.create("Later line")
+    container.notes.create("Two", f"- [x] first\\\n  [task](#/task/{later.id})\n")
+    assert [p.task.task_id for p in container.open_points.list().notes[0].points if p.task] == [
+        later.id
+    ]
 
 
 def _nothing_of(settings: Settings, container: Container, word: str) -> None:

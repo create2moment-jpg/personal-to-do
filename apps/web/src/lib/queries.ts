@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { api, type TaskListParams } from "./api";
 import { errorText } from "./errors";
+import { onLockSignal } from "./lockSignal";
 import type { Note, NoteKind, Project, Task, TaskStatus, Today } from "./types";
 
 export const queryClient = new QueryClient({
@@ -13,6 +14,9 @@ export const queryClient = new QueryClient({
     },
   },
 });
+
+// "From note" shows words of a note: once one is locked (here or in another window) none of them stay on the screen.
+onLockSignal((s) => void (s.type === "item-locked" && s.kind === "note" && queryClient.resetQueries({ queryKey: ["task-notes"] })));
 
 export const keys = {
   today: (day: string) => ["today", day] as const,

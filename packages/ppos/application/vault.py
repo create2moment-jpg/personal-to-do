@@ -26,12 +26,12 @@ from urllib.parse import unquote
 
 from ppos.application.notes import NoteService
 from ppos.application.ports import NoteQuery, UnitOfWorkFactory
-from ppos.application.task_links import boxes_as_tasks
+from ppos.application.task_links import boxes_as_tasks, refs_in
 from ppos.application.vault_homes import INBOX, HomeFinder, HomeFolders, wanted_home
 from ppos.domain.boards import MAX_IMAGE, image_ext
 from ppos.domain.note_homes import Placement
 from ppos.domain.notes import Note, NoteKind, inline_tags
-from ppos.domain.task_links import without_box_letters
+from ppos.domain.task_links import task_ids, without_box_letters
 from ppos.domain.wikilinks import retarget_links, title_key
 from ppos.shared.clock import Clock
 from ppos.shared.errors import ValidationError
@@ -306,7 +306,7 @@ def _front_signature(body: str) -> tuple[dict[str, object], str]:
     }, rest.strip()
 
 
-def _same_note(current: Note, e: _Entry) -> bool:
+def _same_note(current: Note, e: _Entry, living: set[str]) -> bool:
     """Would importing this file change the note? Not when only the front matter's layout differs
     (an export re-quotes and reorders it) and the file brings no new title, kind, date or tag."""
     if current.title != e.title or current.kind != e.kind:
@@ -320,9 +320,9 @@ def _same_note(current: Note, e: _Entry) -> bool:
     }
     if not set(e.tags) <= effective:
         return False
-    # the box letters of lines tied to a task are the task's business, not a change of the text
-    return _front_signature(without_box_letters(current.body)) == _front_signature(
-        without_box_letters(e.body)
+    # the box letters of lines tied to a living task are that task's business, not a change
+    return _front_signature(without_box_letters(current.body, living.__contains__)) == (
+        _front_signature(without_box_letters(e.body, living.__contains__))
     )
 
 
@@ -331,6 +331,14 @@ class VaultService:
         self._notes = notes
         self._uow = uow_factory
         self._clock = clock
+
+    def _living(self, *texts: str) -> set[str]:
+        """The task ids of these texts whose task is here and not deleted."""
+        ids = list(dict.fromkeys(i for text in texts for i in task_ids(text)))
+        if not ids:
+            return set()
+        with self._uow.read() as uow:
+            return {i for i, ref in refs_in(uow, ids).items() if ref.deleted_at is None}
 
     def export_zip(self) -> bytes:
         return self.export_zip_counted()[0]
@@ -633,7 +641,7 @@ class VaultService:
                 result.errors.append(f"{e.path}: the note is locked, not updated")
                 e.action = "skip-error"
                 return
-            if _same_note(current, e):
+            if _same_note(current, e, self._living(current.body, e.body)):
                 result.skipped.append(e.title)
                 e.action = "skip"
                 return

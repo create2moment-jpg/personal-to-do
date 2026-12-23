@@ -14,11 +14,14 @@ Goal: what is agreed in a meeting is not lost. Three steps, each useful alone, e
 
 - "Make a task" (selection, `/` menu, block menu) on a list or checklist line makes the task and adds a link to the end of that line:
   `- [ ] Send figures to Ana [task](#/task/<id>)`. A plain list line or paragraph becomes a checklist line only if the owner
-  chose "Make a task and keep it here"; otherwise it behaves as today (note unchanged). One Undo takes back both.
+  chose "Make a task and keep it here"; otherwise it behaves as today (note unchanged). The Undo in the message takes back both;
+  Ctrl+Z takes back only the link in the line (the task stays).
 - **The task is the truth.** The editor shows the link as a small chip (status, planned day) and shows the box by the task's
   status, not by the letter in the text. A click on the box sets the task done or open again; a click on the chip opens it.
 - `[x]` in the text is brought in line only together with the note's own next save, and in exports. No save is made for it alone.
 - Task deleted: the chip says "deleted"; the box becomes an ordinary one again with its last state. Restored: tied again.
+  Known: a task removed for good (purged) leaves no state behind, and nothing is written to notes for it: the box then
+  shows the letter in the text, which may be older than the last tick of the task.
 - The task shows "From note: <title>, <line>" with a link to that place. Ticked in Today, Week or Board: an open note follows live.
 - Copying the line into another note keeps the tie (two places show the same task). Moving, splitting and joining notes too.
 - A task that repeats: the chip shows the present one; ticking it does what ticking does everywhere.

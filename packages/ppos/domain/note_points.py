@@ -11,7 +11,7 @@ import re
 from dataclasses import dataclass
 
 from ppos.domain.notes import front_matter_end, preview
-from ppos.domain.task_links import BOX, task_ids
+from ppos.domain.task_links import BOX, boxes, task_ids
 from ppos.domain.text_format import code_in
 from ppos.domain.wikilinks import parse_links
 
@@ -41,6 +41,7 @@ def points(body: str) -> list[Point]:
         return []
     code = code_in(body)
     front = front_matter_end(body)
+    tied = dict(boxes(body))  # a link after a line break inside the item is the item's too
     out: list[Point] = []
     heading = ""
     in_code = 0  # the first range of code that does not end before the line
@@ -69,7 +70,7 @@ def points(body: str) -> list[Point]:
                 heading=heading,
                 text=text,
                 done=box[2] != " ",
-                task=tasks[0] if tasks else None,
+                task=tied.get(start + box.start(2), tasks[0] if tasks else None),
                 digest=digest_of(line),
                 names=tuple(link.key for link in parse_links(rest)),
                 box_at=start + box.start(2),
