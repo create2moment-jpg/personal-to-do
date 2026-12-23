@@ -4,10 +4,9 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Response
+from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from ppos.infrastructure.pptx_export import build_pptx
 from ppos.shared.errors import PposError
 from ppos_api.deps import ContainerDep
 
@@ -105,6 +104,10 @@ class DeckIn(BaseModel):
 
 @router.post("/pptx", response_class=Response, responses={200: {"content": {MIME: {}}}})
 def board_pptx(body: DeckIn, c: ContainerDep) -> Response:
+    try:  # only here: the app must start when the packages were not brought up to date yet
+        from ppos.infrastructure.pptx_export import build_pptx
+    except ImportError as e:
+        raise HTTPException(503, "PowerPoint export needs a new package: run ppos refresh") from e
     deck = body.model_dump(by_alias=True)
 
     def image(name: str) -> bytes:

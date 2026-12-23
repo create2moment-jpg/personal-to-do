@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import io
 import itertools
+import sys
 
 import pytest
+from fastapi.testclient import TestClient
 from PIL import Image
 from pptx import Presentation
 from pptx.oxml.ns import qn
@@ -146,3 +148,12 @@ def test_the_route_takes_a_deck_and_refuses_what_is_not_one(client) -> None:
         {"slides": [_slide([{"type": "shape", "x": 1e9}])]},
     ):
         assert client.post("/api/board-export/pptx", json=bad).status_code == 422
+
+
+def test_without_the_package_the_app_runs_and_the_export_says_what_to_do(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(sys.modules, "ppos.infrastructure.pptx_export", None)
+    box = {"x": 0, "y": 0, "w": 1600, "h": 900}
+    r = client.post("/api/board-export/pptx", json={"slides": [{"box": box, "items": []}]})
+    assert r.status_code == 503 and "ppos refresh" in r.json()["detail"]
