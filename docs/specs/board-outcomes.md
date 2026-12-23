@@ -125,7 +125,7 @@ content, with the stickies moved in. Undo moves back the ones that have not been
 ## The screens on a board
 
 Everything is in `apps/web/src/components/board/outcome/`. The rest of the board only shows it: a button in the selection
-toolbar, one in the top bar, the dialog, the panel, and the small link on an item.
+toolbar, one in the top bar, an entry under Insert, the dialog, the panel, and the small link on an item.
 
 - **Turn into…** (`TurnInto.tsx`, the rules in `model.ts`). A chosen frame stands for what is in it. A title starts as the first line
   of the item; the task keeps all the words. Time starts at the estimate for new tasks in Settings (30 minutes), the day is empty.

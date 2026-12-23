@@ -8,7 +8,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-from ppos.application.ports import UnitOfWorkFactory
+from ppos.application.ports import SearchHit, UnitOfWork, UnitOfWorkFactory
 from ppos.domain.documents import (
     DOC_KINDS,
     MAX_DOCUMENT_BYTES,
@@ -69,6 +69,29 @@ class DocumentHit:
     section: str | None
     snippet: str
     score: float
+
+
+def document_hits(uow: UnitOfWork, hits: list[SearchHit]) -> list[DocumentHit]:
+    """Matching passages, with the document and page each one is in."""
+    ctx = uow.documents.chunk_context([h.entity_id for h in hits])
+    out: list[DocumentHit] = []
+    for h in hits:
+        c = ctx.get(h.entity_id)
+        if not c:
+            continue
+        out.append(
+            DocumentHit(
+                document_id=str(c["document_id"]),
+                document_title=str(c["title"]),
+                chunk_id=h.entity_id,
+                page_start=_opt_int(c["page_start"]),
+                page_end=_opt_int(c["page_end"]),
+                section=str(c["section"]) if c["section"] else None,
+                snippet=h.snippet,
+                score=h.score,
+            )
+        )
+    return out
 
 
 class DocumentService:
@@ -269,26 +292,8 @@ class DocumentService:
         with self._uow.read() as uow:
             # only document chunks, filtered inside the index: however many notes match the words
             # (the old "top N of everything, then keep chunks" found no document among 60 notes)
-            hits = uow.search.search(query, limit, entity_types=("chunk",), marks=_MARKS)
-            ctx = uow.documents.chunk_context([h.entity_id for h in hits])
-        out: list[DocumentHit] = []
-        for h in hits:
-            c = ctx.get(h.entity_id)
-            if not c:
-                continue
-            out.append(
-                DocumentHit(
-                    document_id=str(c["document_id"]),
-                    document_title=str(c["title"]),
-                    chunk_id=h.entity_id,
-                    page_start=_opt_int(c["page_start"]),
-                    page_end=_opt_int(c["page_end"]),
-                    section=str(c["section"]) if c["section"] else None,
-                    snippet=h.snippet,
-                    score=h.score,
-                )
-            )
-        return out
+            hits = uow.search.search(query, limit, entity_types=("chunk",), marks=MARKS)
+            return document_hits(uow, hits)
 
     @staticmethod
     def _require(uow: Any, doc_id: str) -> Document:
@@ -300,7 +305,7 @@ class DocumentService:
 
 # matched words in a snippet are wrapped in these (control characters: they cannot clash with the
 # text's own [brackets], so "[1]" in a reference is not highlighted by mistake)
-_MARKS = ("\x02", "\x03")
+MARKS = ("\x02", "\x03")
 
 
 def _opt_int(v: object) -> int | None:

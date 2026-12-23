@@ -1,4 +1,4 @@
-"""What is typed into a search box, as a safe FTS5 query.
+"""A parsed search as safe FTS5 text.
 
 Plain words match by their beginning, all of them. ``"exact words"`` must stand together in that
 order; ``-word`` (or ``-"two words"``) leaves out what has it. Everything the user typed reaches the
@@ -7,44 +7,33 @@ index only as quoted words, so no input is an operator or a syntax error.
 
 from __future__ import annotations
 
-import re
-
-_TOKEN = re.compile(r"\w+", re.UNICODE)
-# a quoted part (perhaps with a minus before it) that starts and ends at a space, else the next word
-_PART = re.compile(r'(?<!\S)-?"[^"]*"(?!\S)|\S+')
-_LIMIT = 12
+from ppos.domain.search_query import SearchQuery, Term, parse
 
 
-def _parts(text: str) -> list[tuple[bool, bool, list[str]]]:
-    """(left out, quoted, its words) for every part of the text that holds a word."""
-    out: list[tuple[bool, bool, list[str]]] = []
-    for part in _PART.findall(text):
-        minus = part.startswith("-")
-        body = part[1:] if minus else part
-        quoted = len(body) > 1 and body[0] == '"' and body[-1] == '"'
-        words = _TOKEN.findall(body)
-        if words:
-            out.append((minus, quoted, words))
-    return out
+def phrase(term: Term) -> str:
+    """A term as FTS5 text: whole words if exact or left out, else the beginning of a word."""
+    if term.quoted or term.minus:  # a half-typed "-wor" must not take away "workshop"
+        return f'"{" ".join(term.words)}"'
+    return f'"{term.words[0]}"*'
 
 
-def has_operators(text: str) -> bool:
-    """Does the text ask for exact words or leave words out?"""
-    return any(minus or quoted for minus, quoted, _ in _parts(text))
+def match_of(query: SearchQuery) -> str:
+    """What the index is asked for, or "" when no word is wanted."""
+    wanted = " ".join(phrase(t) for t in query.wanted)
+    if not wanted or not query.left_out:
+        return wanted
+    return f"({wanted}) NOT ({left_out_of(query)})"
+
+
+def left_out_of(query: SearchQuery) -> str:
+    return " OR ".join(phrase(t) for t in query.left_out)
 
 
 def to_fts_query(text: str) -> str:
-    """The query, or "" when there is nothing to look for (also when words are only left out)."""
-    wanted: list[str] = []
-    left_out: list[str] = []
-    for minus, quoted, words in _parts(text):
-        if minus:  # whole words: a half-typed "-wor" must not take away "workshop"
-            left_out.append(f'"{" ".join(words[:_LIMIT])}"')
-        elif quoted:
-            wanted.append(f'"{" ".join(words[:_LIMIT])}"')
-        else:
-            wanted += [f'"{w}"*' for w in words]
-    if not wanted:
-        return ""
-    query = " ".join(wanted[:_LIMIT])
-    return f"({query}) NOT ({' OR '.join(left_out[:_LIMIT])})" if left_out else query
+    """The words of the text only (operators are not words), or "" when there is nothing."""
+    return match_of(parse(text))
+
+
+def has_operators(text: str) -> bool:
+    """Does the text ask for more than plain words?"""
+    return parse(text).has_operators

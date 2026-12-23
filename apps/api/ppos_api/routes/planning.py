@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from datetime import date
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Query, Response, status
 
@@ -27,7 +27,9 @@ from ppos_api.schemas import (
     ProjectOut,
     ProjectUpdate,
     RollOverRequest,
+    SearchFoundOut,
     SearchHitOut,
+    SearchWordsOut,
     TaskOut,
     TodayOut,
 )
@@ -240,6 +242,20 @@ def capture(body: CaptureRequest, c: ContainerDep) -> CaptureOut:
 def search(c: ContainerDep, q: str = Query(min_length=1, max_length=200),
            limit: int = Query(default=20, ge=1, le=100)) -> list[SearchHitOut]:  # fmt: skip
     return [SearchHitOut.model_validate(h) for h in c.search(q, limit)]
+
+
+@router.get("/api/search/find", response_model=SearchFoundOut)
+def find(c: ContainerDep, q: str = Query(min_length=1, max_length=200),
+         limit: int = Query(default=20, ge=1, le=100),
+         only: Literal["note"] | None = None) -> SearchFoundOut:  # fmt: skip
+    """What the search boxes show: matches, words spelled a bit like them, and what was left out."""
+    return SearchFoundOut.model_validate(c.find(q, limit, only))
+
+
+@router.get("/api/search/words", response_model=SearchWordsOut)
+def search_words(c: ContainerDep) -> SearchWordsOut:
+    """Known tags, people and places, to suggest after ``tag:``, ``person:`` and ``in:``."""
+    return SearchWordsOut.model_validate(c.search_words())
 
 
 @router.get("/api/projects", response_model=list[ProjectOut])

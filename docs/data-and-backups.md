@@ -180,6 +180,28 @@ the app. Original document files stay in `documents/` (see
 Locked notes and boards are in it encrypted, together with the lock's encrypted keys, as in a backup. Whoever gets the file can
 try passwords for as long as they like, so treat it like a backup and use a strong lock password.
 
+## Notes written in another program
+
+Opening a note never changes it. **As soon as you type one letter in it, the whole note is saved in this app's way of writing
+Markdown**, not only the line you typed in. Every word stays and the note looks the same, but a comparison (Git, a sync program) can
+show many changed lines the first time. After that it stays the same, and only what you edit changes. What is written differently:
+
+| In the file | After the first edit |
+|---|---|
+| List signs `*` and `+`; sub-lists indented with a tab or four spaces | `-`; two spaces |
+| `__bold__`, `_italic_` | `**bold**`, `*italic*` |
+| A heading underlined with `====` or `----`; `# Heading #` | `# Heading`, `## Heading` |
+| Tables: `|---|:--|`, rows without the outer `|`, columns lined up with blanks | `| --- | :--- |`, one blank on each side of a cell |
+| Lines such as `***` or `* * *` | `---` |
+| Code fences `~~~` | three backticks |
+| Blanks at the start and end of a line, two or more blanks between words | taken away, one blank (two at the end of a line stay: they are a line break) |
+| Several empty lines; no empty line after a heading | one empty line |
+| `>` missing on the second line of a quote | written on every line |
+
+What the app cannot write back with the same meaning (HTML, code indented with a tab, lists that mix signs or are numbered `1)`,
+and similar) is kept exactly as it is, sign by sign, and shown as a source block. Front matter, Windows line endings and the empty
+lines at the end of the file are kept, too.
+
 ## Upgrading the code
 
 Bundle users: see "Upgrading (bundle users)" in the README (back up, unzip the new bundle, copy `.env`, run the installer, `ppos migrate up`). From a Git checkout:

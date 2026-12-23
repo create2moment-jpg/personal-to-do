@@ -175,6 +175,33 @@ describe("formats in a note's Markdown", () => {
         }
   });
 
+  it("an embed at the end of a bold part stays an embed; `__name__` and blanks in a cell are kept", () => {
+    const { schema } = ed;
+    const write = (doc: PMNode) => (ed.storage as unknown as { markdown: { serializer: { serialize: (n: PMNode) => string } } }).markdown.serializer.serialize(doc).trimEnd();
+    const line = (...parts: [string, ...string[]][]) => schema.nodes.paragraph!.create(null, parts.map(([t, ...on]) => schema.text(t, on.map((m) => schema.marks[m]!.create()))));
+    const note = (...blocks: PMNode[]) => schema.nodes.doc!.create(null, blocks);
+    const same = (doc: PMNode) => {
+      const out = write(doc);
+      load(out);
+      expect(ed.state.doc.textContent, out).toBe(doc.textContent);
+      return out;
+    };
+    expect(same(note(line(["$", "italic"], ["![[Emb]]", "bold"], ["x"])))).toContain("![[Emb]]");
+    expect(same(note(line(["a"], ["b ![[Emb]]", "bold"], ["x"])))).toContain("![[Emb]]");
+    for (const name of ["__init__", "a __init__ b", "___x___", "see __a_b__."]) {
+      same(note(line([name])));
+      expect(marks(), name).toEqual([]);
+    }
+    expect(write(note(line(["a__b foo__ c_d"])))).toBe("a__b foo_\\_ c_d"); // as ever
+    same(note(line(["__in"], ["it", "bold"], ["x__"])));
+    expect(marks()).toEqual(["it:bold"]);
+    const cell = (type: string, text: string) => schema.nodes[type]!.create(null, line([text]));
+    const row = (type: string, ...texts: string[]) => schema.nodes.tableRow!.create(null, texts.map((t) => cell(type, t)));
+    const table = note(schema.nodes.table!.create(null, [row("tableHeader", "a", "b"), row("tableCell", "\u00a0", "\u00a0x"), row("tableCell", "x\u00a0", "\u2003y")]));
+    expect(same(table)).toBe("| a | b |\n| --- | --- |\n| \u00a0 | \u00a0x |\n| x\u00a0 | \u2003y |");
+    expect(md().trimEnd()).toBe(write(table));
+  });
+
   it("a read-only copy shows the formats and no other HTML", () => {
     const e = new Editor({ editable: false, extensions: [StarterKit, Markdown.configure({ html: true }), ...FormatsOnly], content: "" });
     const html = (src: string) => (e.commands.setContent(src), e.getHTML());

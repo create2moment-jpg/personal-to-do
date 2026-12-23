@@ -1,19 +1,10 @@
 /* Boards and shell fixes from the delivery review. */
 
-/* ---- board top bar: nothing is cut off; secondary actions fold into "More" on narrower windows */
+/* ---- board top bar: nothing is cut off (what is in it, and its menus: board-bar.css) */
 .board-top { flex-wrap: wrap; row-gap: 4px; min-width: 0; }
 .board-top .board-title { flex: 1 1 8rem; min-width: 5rem; max-width: 24rem; overflow: hidden; text-overflow: ellipsis; }
 .board-actions { margin-left: auto; display: flex; gap: 4px; align-items: center; flex-wrap: wrap; justify-content: flex-end; min-width: 0; }
-.board-wide { display: contents; }
-.board-narrow { display: none; }
-.board-more { min-width: 13rem; max-height: 70vh; overflow-y: auto; display: flex; flex-direction: column; }
-.board-more .danger { color: var(--red-text); }
-@media (max-width: 1320px) {
-  .board-wide { display: none; }
-  .board-narrow { display: inline-block; }
-}
 @media (max-width: 640px) {
-  .board-actions .lbl { display: none; }
   .board-top { padding: 6px 8px; }
 }
 

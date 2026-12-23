@@ -57,6 +57,9 @@ shows the real state.
   The next visit replays it through the same merge: newer edits made elsewhere are kept, items deleted
   elsewhere are not re-created, a text clash becomes a copy. "Restored your last edits" appears only when
   something really differed from the server. The outbox is removed as soon as a save completes.
+- **A read that a save overtakes** (unlocking from the panel reads the board twice; a look for changes may be slow) is not
+  applied: if a save of this screen was on its way or set off while the board was being read, it is read again
+  (`BoardSync.overtaken`). Otherwise the screen could show the text from before the save.
 - **Error screen / chunk errors:** the page never reloads itself while edits are unsaved or while the server
   is down.
 - **Locked boards** are never written to browser storage. Their unsaved edits live in the page's memory only:

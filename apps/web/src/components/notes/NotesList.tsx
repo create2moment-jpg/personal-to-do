@@ -47,13 +47,15 @@ export interface NotesListProps {
   onMove: (ids: string[], title?: string) => void;
   onTotal: (total: number) => void;
   empty: ReactNode;
+  /** Right below the last row, or below the message when there is none. */
+  after?: ReactNode;
 }
 
 /**
  * The list of notes. Rows have one height, so only the ones on screen are drawn and only their pages are loaded
  * (100 rows each, without the notes' texts): 5,000 notes scroll like 50.
  */
-export function NotesList({ filter, sort, homes, showHome, activeId, selected, selecting, onSelect, onOpen, onMove, onTotal, empty }: NotesListProps) {
+export function NotesList({ filter, sort, homes, showHome, activeId, selected, selecting, onSelect, onOpen, onMove, onTotal, empty, after }: NotesListProps) {
   const box = useRef<HTMLDivElement>(null);
   const sizer = useRef<HTMLDivElement>(null);
   const [row, setRow] = useState(92);
@@ -242,6 +244,7 @@ export function NotesList({ filter, sort, homes, showHome, activeId, selected, s
           </button>
         </div>
       )}
+      {after}
     </div>
   );
 }

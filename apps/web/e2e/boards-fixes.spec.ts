@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 // Delivery-review fixes for boards: oversized items, two tabs, narrow windows, failed app files.
 test.use({ serviceWorkers: "block" });
@@ -213,20 +213,22 @@ test("boards work from the keyboard: items are named, arrows move between them, 
 test("the board toolbar is reachable at 1024px: Present, Export and Delete are on screen", async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 768 });
   await newBoard(page, "Narrow");
-  const present = page.getByRole("button", { name: /Present/ });
-  const pb = (await present.boundingBox())!;
-  expect(pb.x + pb.width).toBeLessThanOrEqual(1024);
-  const more = page.getByRole("button", { name: "More board actions" });
-  await expect(more).toBeVisible();
-  const mb = (await more.boundingBox())!;
-  expect(mb.x + mb.width).toBeLessThanOrEqual(1024);
-  await more.click();
+  const onScreen = async (l: Locator) => {
+    await expect(l).toBeVisible();
+    const box = (await l.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(1024);
+  };
+  await onScreen(page.getByRole("button", { name: /Present/ }));
+  await page.getByRole("button", { name: "Export" }).click();
+  await onScreen(page.getByRole("menu", { name: "Export" }));
+  await expect(page.getByRole("menuitem", { name: "PNG image" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "Export" })).toBeFocused();
+  await page.getByRole("button", { name: "More board actions" }).click();
   const menu = page.getByRole("menu", { name: "More board actions" });
-  await expect(menu.getByRole("menuitem", { name: "Export PNG image" })).toBeVisible();
+  await onScreen(menu);
   await expect(menu.getByRole("menuitem", { name: "Delete board" })).toBeVisible();
-  const menuBox = (await menu.boundingBox())!;
-  expect(menuBox.x).toBeGreaterThanOrEqual(0);
-  expect(menuBox.x + menuBox.width).toBeLessThanOrEqual(1024);
 });
 
 test("deleting a board can be undone", async ({ page }) => {
@@ -234,7 +236,8 @@ test("deleting a board can be undone", async ({ page }) => {
   const name = await newBoard(page, "Undo delete");
   await addSticky(page, 300, 200, "keep me");
   await saved(page);
-  await page.getByRole("button", { name: "Delete board" }).click();
+  await page.getByRole("button", { name: "More board actions" }).click();
+  await page.getByRole("menuitem", { name: "Delete board" }).click();
   await expect(page.getByText(`Deleted “${name}”`)).toBeVisible();
   await expect(page.locator(".board-tile", { hasText: name })).toHaveCount(0);
   await page.getByRole("button", { name: "Undo", exact: true }).click();

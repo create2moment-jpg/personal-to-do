@@ -2,6 +2,7 @@ import { Map as MapIcon, Maximize, Minus, Plus, Redo2, Undo2 } from "lucide-reac
 import { useEffect, useState } from "react";
 import { setMisc } from "../../lib/miscPrefs";
 import { cx } from "../../lib/util";
+import { InsertMenu } from "./InsertMenu";
 import { TOOLS } from "./tools";
 import type { LiveView } from "./useLiveView";
 import type { LoadedBoard } from "./types";
@@ -29,6 +30,7 @@ export function BoardTools({ board }: { board: LoadedBoard }) {
           ["#3b3b45", "#d93f3f", "#2f7de1", "#2f9e60", "#db7a1f"].map((c) => (
             <button key={c} className={cx("b-swatch pen", penColor === c && "on")} style={{ background: c }} aria-label={`Pen colour ${c}`} onClick={() => setPenColor(c)} />
           ))}
+        <InsertMenu board={board} />
         <span className="b-sep h" />
         <button className="btn icon ghost" aria-label="Undo" title="Undo — Ctrl+Z" onClick={undo}>
           <Undo2 />

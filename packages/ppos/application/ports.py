@@ -124,6 +124,22 @@ class SearchHit:
     home: str | None = None  # where a note lives, in words ("Areas › Career")
 
 
+@dataclass
+class SearchGaps:
+    """What a search could not look through."""
+
+    reading: int = 0  # documents whose text is still being read
+    unreadable: int = 0  # documents with no text to search
+    locked: int = 0  # locked notes and boards
+
+
+@dataclass
+class SearchWords:
+    tags: list[str]
+    people: list[str]
+    places: list[str]  # project and area names
+
+
 class TaskRepository(Protocol):
     def add(self, task: Task) -> None: ...
     def get(self, task_id: str) -> Task | None: ...
@@ -269,6 +285,16 @@ class SearchIndex(Protocol):
         entity_types: tuple[str, ...] | None = None,
         marks: tuple[str, str] = ("[", "]"),
     ) -> list[SearchHit]: ...
+    def similar(
+        self,
+        query: str,
+        limit: int = 8,
+        entity_types: tuple[str, ...] | None = None,
+        marks: tuple[str, str] = ("[", "]"),
+    ) -> list[SearchHit]: ...
+    def best_of_each(self, query: str, limit: int, kinds: tuple[str, ...]) -> list[SearchHit]: ...
+    def gaps(self) -> SearchGaps: ...
+    def suggestions(self) -> SearchWords: ...
 
 
 class AuditLog(Protocol):
