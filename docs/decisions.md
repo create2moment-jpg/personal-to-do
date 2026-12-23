@@ -90,3 +90,4 @@ also get an ADR in `docs/adr/`.
 | x | 2026-12-23 | Picking a route (straight, elbow, curved) takes an arrow out of fitting | Fitting within the picked route | The owner's hand wins | Easy |
 | x | 2026-12-23 | A suggestion never undoes an alignment that is there and never makes items overlap | Offering whatever is nearest | One suggestion could take back another without end | Easy |
 | x | 2026-12-23 | Tab applies a shown suggestion, also where Tab would add a mind-map child; Esc counts as No | Another key | The spec names Tab; the chip shows only about a second after a change and only on the board itself | Easy |
+| x | 2026-12-23 | Fitted arrows from one item to several that all lie beyond one side share that point and one channel (a trunk) | Spreading them along the side, as for other arrows | A tree or org chart reads as one branching line. Arrows coming from different directions are still spread | Easy: one function |

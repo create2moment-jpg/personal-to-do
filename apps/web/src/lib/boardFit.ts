@@ -285,59 +285,95 @@ function placeLabel(points: Point[], text: string, ix: Index, taken: Box[], line
   return at;
 }
 
+/** A tree: arrows from one item to others that all lie beyond one side of it share that side's middle and one channel
+ *  halfway, so they branch from one trunk. Only where no branch would then run through something. */
+function trunks(chosen: { a: BoardItem; b: BoardItem; plan: Plan; trunk?: boolean }[], ix: Index) {
+  const from = new Map<BoardItem, typeof chosen>();
+  for (const e of chosen) from.set(e.a, [...(from.get(e.a) ?? []), e]);
+  for (const [a, list] of from) {
+    if (new Set(list.map((e) => e.b)).size < 2) continue;
+    /** The room between this side and the nearest of the others. */
+    const room = (side: FitSide) =>
+      Math.min(...list.map(({ b }) => (side === "r" ? b.x - a.x - a.w : side === "l" ? a.x - b.x - b.w : side === "d" ? b.y - a.y - a.h : a.y - b.y - b.h)));
+    for (const side of [...SIDES].sort((x, y) => room(y) - room(x))) {
+      const gap = room(side);
+      if (gap < 2 * STUB) break;
+      const to: FitSide = side === "r" ? "l" : side === "l" ? "r" : side === "d" ? "u" : "d";
+      const edge = side === "r" ? a.x + a.w : side === "l" ? a.x : side === "d" ? a.y + a.h : a.y;
+      const plan: Plan = { a: side, b: to, at: edge + ((side === "r" || side === "d" ? 1 : -1) * gap) / 2 };
+      const clearWay = list.every(({ b }) => cost(tidyPoints(corners(plan, anchor(a, side, middle(a, side)), anchor(b, to, middle(b, to)))), plan, a, b, ix, Infinity) < 1000);
+      if (!clearWay) continue;
+      for (const e of list) Object.assign(e, { plan, trunk: true });
+      break;
+    }
+  }
+}
+
 /** Where these fitted arrows run. Arrows on one side of an item are spread evenly over it. */
 function layout(arrows: BoardItem[], byId: ReadonlyMap<string, BoardItem>): Map<string, FitRoute> {
   const boxes: BoardItem[] = [];
   for (const i of byId.values()) if (inTheWay(i)) boxes.push(i);
   const ix = indexOf(boxes);
-  const chosen: { c: BoardItem; a: BoardItem; b: BoardItem; plan: Plan; t: [number, number] }[] = [];
-  /** item + side → the arrow ends there */
-  const sides = new Map<string, { n: number; end: 0 | 1; other: number; id: string }[]>();
+  const chosen: { c: BoardItem; a: BoardItem; b: BoardItem; plan: Plan; trunk?: boolean }[] = [];
   for (const c of [...arrows].sort((x, y) => (x.id < y.id ? -1 : 1))) {
     const ends = endsOf(c, byId);
     if (!ends) continue;
     const [a, b] = ends;
     const plan = chooseAgain(c, a, b, ix);
     if (!plan) continue;
-    const n = chosen.push({ c, a, b, plan, t: [middle(a, plan.a), middle(b, plan.b)] }) - 1;
+    chosen.push({ c, a, b, plan });
+  }
+  trunks(chosen, ix);
+  /** item + side → the arrow ends there; the branches of a trunk count as one */
+  const sides = new Map<string, { ends: [number, 0 | 1][]; other: number; id: string }[]>();
+  const t = chosen.map(({ a, b, plan }): [number, number] => [middle(a, plan.a), middle(b, plan.b)]);
+  chosen.forEach(({ c, a, b, plan, trunk }, n) => {
     for (const end of [0, 1] as const) {
       const [item, side, other] = end ? [b, plan.b, a] : [a, plan.a, b];
       const key = `${item.id}|${side}`;
       const list = sides.get(key) ?? [];
-      list.push({ n, end, other: middle(other, side), id: c.id });
       sides.set(key, list);
+      const stem = trunk && !end ? list.find((e) => e.id === "") : undefined;
+      if (stem) stem.ends.push([n, end]);
+      else list.push(trunk && !end ? { ends: [[n, end]], other: middle(item, side), id: "" } : { ends: [[n, end]], other: middle(other, side), id: c.id });
     }
-  }
+  });
   const alone: [boolean, boolean][] = chosen.map(() => [true, true]);
   for (const [key, list] of sides) {
-    if (list.length < 2) continue;
+    if (list.length < 2) {
+      for (const [n, end] of list[0]!.ends) if (list[0]!.ends.length > 1) alone[n]![end] = false;
+      continue;
+    }
     const side = key.slice(-1) as FitSide;
     const item = byId.get(key.slice(0, -2))!;
     const [from, len] = flat(side) ? [item.y, item.h] : [item.x, item.w];
     // in the order of where they go, so that they do not cross
     list.sort((x, y) => x.other - y.other || (x.id < y.id ? -1 : 1));
     list.forEach((e, k) => {
-      chosen[e.n]!.t[e.end] = from + (len * (k + 1)) / (list.length + 1);
-      alone[e.n]![e.end] = false;
+      for (const [n, end] of e.ends) {
+        t[n]![end] = from + (len * (k + 1)) / (list.length + 1);
+        alone[n]![end] = false;
+      }
     });
   }
   const out = new Map<string, FitRoute>();
   const taken: Box[] = [];
   const ways: Point[][] = [];
-  chosen.forEach(({ a, b, plan, t }, n) => {
+  chosen.forEach(({ a, b, plan }, n) => {
+    let at = t[n]!;
     if (flat(plan.a) === flat(plan.b) && plan.a !== plan.b) {
       // a straight line where it can be one
       const span = (i: Box) => (flat(plan.a) ? [i.y, i.y + i.h] : [i.x, i.x + i.w]) as [number, number];
       const fits = (i: Box, v: number) => v > span(i)[0] + 6 && v < span(i)[1] - 6;
       if (alone[n]![0] && alone[n]![1]) {
         const v = inLine(a, b, flat(plan.a));
-        if (v !== null) t = [v, v];
+        if (v !== null) at = [v, v];
       } else if (inLine(a, b, flat(plan.a)) !== null) {
-        if (alone[n]![0] && fits(a, t[1])) t = [t[1], t[1]];
-        else if (alone[n]![1] && fits(b, t[0])) t = [t[0], t[0]];
+        if (alone[n]![0] && fits(a, at[1])) at = [at[1], at[1]];
+        else if (alone[n]![1] && fits(b, at[0])) at = [at[0], at[0]];
       }
     }
-    ways.push(tidyPoints(corners(plan, anchor(a, plan.a, t[0]), anchor(b, plan.b, t[1]))));
+    ways.push(tidyPoints(corners(plan, anchor(a, plan.a, at[0]), anchor(b, plan.b, at[1]))));
   });
   /** Every piece of every arrow, thin: a label rather does not lie on somebody else's line. */
   const lines = indexOf<Line>(

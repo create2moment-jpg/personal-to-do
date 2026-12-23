@@ -37,11 +37,23 @@ describe("fitting an arrow", () => {
   });
 
   it("spreads several arrows on one side evenly, in an order that does not cross", () => {
-    const items = [box("a", 0, 100, 100, 90), box("t", 300, 45), box("m", 300, 115), box("u", 300, 185), arrow("1", "a", "u"), arrow("2", "a", "t"), arrow("3", "a", "m")];
+    const items = [box("a", 0, 100, 100, 90), box("t", 300, 45), box("m", 300, 115), box("u", 300, 185), arrow("1", "u", "a"), arrow("2", "t", "a"), arrow("3", "m", "a")];
     const routes = fitRoutes(mapOf(fitArrows(items)!));
-    const ys = ["2", "3", "1"].map((id) => routes.get(id)!.points[0]!);
+    const ys = ["2", "3", "1"].map((id) => routes.get(id)!.points.at(-1)!);
     expect(ys.map((p) => p.x)).toEqual([100, 100, 100]);
     expect(ys.map((p) => p.y)).toEqual([122.5, 145, 167.5]);
+  });
+
+  it("branches a tree from one trunk, to the side and downwards", () => {
+    for (const down of [false, true]) {
+      const at = (id: string, along: number, across: number) => (down ? box(id, across * 2, along, 160, 60) : box(id, along, across, 160, 60));
+      const kids = [0, 88, 196, 284, 372].map((v, n) => at(`k${n}`, 232, v));
+      const routes = fitRoutes(mapOf(fitArrows([at("p", 0, 196), ...kids, ...kids.map((k, n) => arrow(`c${n}`, "p", k.id))])!));
+      const all = [...routes.values()].map((r) => r.points);
+      const axis = down ? "y" : "x";
+      expect(new Set(all.map((p) => `${p[0]!.x},${p[0]!.y}`)).size).toBe(1); // one start
+      expect(new Set(all.filter((p) => p.length > 2).map((p) => p[1]![axis]))).toEqual(new Set([down ? 146 : 196])); // one trunk
+    }
   });
 
   it("keeps the two arrows between the same two items apart", () => {
