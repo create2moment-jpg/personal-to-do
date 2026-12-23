@@ -6,6 +6,14 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: say what to draw (Smart drawing, step 3; your local model)
+
+- In the Draw panel: **Say what to draw** ("a support ticket from report to fix", "add a check before shipping"). The model writes only the
+  text; you see it with its preview, change what you like, then *Place* or *Update*. **Suggest improvements** offers up to three versions.
+- Only your wish and this drawing's text are sent to the model, never anything else of the board, and never anything of a locked board.
+  An answer that cannot be read is asked for once more, then refused; your text stays. *Stop* drops an answer on its way.
+- Without a local model the line is not shown.
+
 ### Added: smart drawing on boards (step 1)
 
 - A switch **Smart drawing**, beside *Snap* and in Settings, Boards. It is **off at first**; off, nothing is suggested, offered or fitted.
@@ -26,7 +34,10 @@ migrations (`ppos migrate up`); a backup is taken first.
   At most 60 boxes.
 - **Edit drawing** (toolbar of a selected drawing): change the text. Boxes are matched by name; what you moved stays, words you wrote in a
   box stay, new boxes stand beside their neighbour, removed ones are marked red before you press *Update*.
-- On a locked board the drawing's text is encrypted with the board's other text.
+- On a locked board the drawing's text is encrypted with the board's other text. It goes with a copy only when the whole drawing is
+  copied on the same board; a copy of single boxes carries their own words only. A copy is a drawing of its own.
+- The text offered for editing follows the board: a box deleted by hand does not come back. A renamed step keeps its box. When the
+  drawing changes while its text is open (another window), the text takes that in and says so.
 
 ### Added: one command for everything
 

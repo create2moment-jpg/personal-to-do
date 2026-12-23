@@ -46,4 +46,6 @@ def draft(board_id: str, body: DraftIn, c: ContainerDep) -> DrawTextOut:
 @router.post("/{board_id}/diagram/suggest", response_model=DrawSuggestOut)
 def suggest(board_id: str, body: SuggestIn, c: ContainerDep) -> DrawSuggestOut:
     found, model = c.diagram_assist.suggest(board_id, body.current, body.error)
-    return DrawSuggestOut(proposals=[DrawProposalOut(title=t, text=x) for t, x in found], model=model)
+    return DrawSuggestOut(
+        proposals=[DrawProposalOut(title=t, text=x) for t, x in found], model=model
+    )

@@ -8,7 +8,8 @@ const load = async (request: APIRequestContext, id: string) => ((await (await re
 
 async function useModel(request: APIRequestContext, enabled: boolean) {
   const port = process.env.PPOS_E2E_LLM_PORT ?? "11999";
-  const r = await request.put("/api/ai/config", { data: { enabled, provider: "openai", base_url: `http://127.0.0.1:${port}/v1`, model: "" } });
+  const { config } = (await (await request.get("/api/ai/config")).json()) as { config: object };
+  const r = await request.put("/api/ai/config", { data: { ...config, enabled, preset: "custom", base_url: `http://127.0.0.1:${port}/v1`, model: "" } });
   expect(r.ok(), await r.text()).toBeTruthy();
 }
 

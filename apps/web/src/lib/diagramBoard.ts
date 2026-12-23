@@ -17,7 +17,11 @@ export interface DrawingRef {
   group: string | null;
 }
 const drawOf = (i: BoardItem) => (typeof i.style.draw === "string" && i.style.draw ? i.style.draw : null);
-const textOfStyle = (i: BoardItem, key: "drawName" | "drawSrc") => (typeof i.style[key] === "string" ? (i.style[key] as string) : null);
+/** A value still sealed (`enc1:`) on a board that is read is no name and no text: it counts as missing. */
+const textOfStyle = (i: BoardItem, key: "drawName" | "drawSrc") => {
+  const v = i.style[key];
+  return typeof v === "string" && !v.startsWith("enc1:") ? v : null;
+};
 
 /** The one drawing the selected items belong to, or null. */
 export function drawingOf(items: BoardItem[], sel: ReadonlySet<string>): DrawingRef | null {
@@ -41,11 +45,8 @@ export function drawingParts(items: BoardItem[], ref: DrawingRef): { boxes: Boar
 
 const shapeOf = (i: BoardItem): NodeShape => (i.style.shape === "diamond" || i.style.shape === "ellipse" ? i.style.shape : "rect");
 
-/** The text of a drawing: the one that was kept, else written from the items as they are. */
-export function drawingSource(items: BoardItem[], ref: DrawingRef): string {
-  const { boxes, arrows } = drawingParts(items, ref);
-  const kept = [...boxes].sort((a, b) => (a.id < b.id ? -1 : 1)).find((b) => textOfStyle(b, "drawSrc"));
-  if (kept) return textOfStyle(kept, "drawSrc")!;
+/** The boxes and arrows as they are, as a drawing: names as the text gave them, else the words in the box. */
+function asDrawing(boxes: BoardItem[], arrows: BoardItem[]) {
   const nodes = new Map<string, DiagramNode>();
   const keyOf = new Map<string, string>();
   for (const b of boxes) {
@@ -57,9 +58,39 @@ export function drawingSource(items: BoardItem[], ref: DrawingRef): string {
   const edges = arrows.flatMap((c) => {
     const from = keyOf.get(c.from_id!);
     const to = keyOf.get(c.to_id!);
-    return from && to && from !== to ? [{ from, to, label: c.text, dashed: c.style.line === "dashed", head: c.style.end !== "none" }] : [];
+    return from && to && from !== to ? [{ from, to, label: c.text, dashed: c.style.line === "dashed", head: c.style.end !== "none", own: drawOf(c) !== null }] : [];
   });
-  return writeDiagram({ nodes: [...nodes.values()], edges, direction: null });
+  return { nodes, edges };
+}
+
+/** The text of a drawing: the one that was kept, brought in line with the board. What was deleted by hand (here or in another
+ *  window) is taken out of it, so it does not come back; what is there and not named is added, so it is not marked to go.
+ *  Without a kept text it is written from the items. */
+export function drawingSource(items: BoardItem[], ref: DrawingRef): string {
+  const { boxes, arrows } = drawingParts(items, ref);
+  const here = asDrawing(boxes, arrows);
+  const plain = (e: DiagramEdge & { own?: boolean }): DiagramEdge => ({ from: e.from, to: e.to, label: e.label, dashed: e.dashed, head: e.head });
+  const kept = [...boxes].sort((a, b) => (a.id < b.id ? -1 : 1)).map((b) => textOfStyle(b, "drawSrc")).find((t) => t !== null);
+  if (kept === undefined) return writeDiagram({ nodes: [...here.nodes.values()], edges: here.edges.map(plain), direction: null });
+  const text = parseDiagram(kept);
+  // a box is still there when a name or the words of one say so
+  const words = new Set([...here.nodes.keys(), ...boxes.map((b) => nameKey(b.text))]);
+  const nodes = text.nodes.filter((n) => words.has(n.key));
+  const named = new Set(text.nodes.map((n) => n.key));
+  const extra = boxes.flatMap((b) => {
+    const name = textOfStyle(b, "drawName");
+    const node = name === null || named.has(nameKey(name)) || named.has(nameKey(b.text)) ? undefined : here.nodes.get(nameKey(name));
+    return node ? [node] : [];
+  });
+  const there = new Set([...nodes, ...extra].map((n) => n.key));
+  const joined = new Set(here.edges.map((e) => edgeId(e.from, e.to)));
+  const byWords = new Map(boxes.map((b) => [b.id, nameKey(b.text)]));
+  for (const c of arrows) joined.add(edgeId(byWords.get(c.from_id!)!, byWords.get(c.to_id!)!));
+  const edges = text.edges.filter((e) => there.has(e.from) && there.has(e.to) && joined.has(edgeId(e.from, e.to)));
+  const fresh = new Set(extra.map((n) => n.key));
+  const more = here.edges.filter((e) => e.own && there.has(e.from) && there.has(e.to) && (fresh.has(e.from) || fresh.has(e.to))).map(plain);
+  if (nodes.length === text.nodes.length && edges.length === text.edges.length && !extra.length) return kept;
+  return writeDiagram({ nodes: [...nodes, ...extra], edges: [...edges, ...more], direction: text.direction });
 }
 
 export interface Plan {
@@ -122,6 +153,29 @@ export function newDrawing(diagram: Diagram, source: string, items: BoardItem[],
 const GAP = 24;
 const meets = (a: Box, b: Box, by = GAP) => a.x < b.x + b.w + by && b.x < a.x + a.w + by && a.y < b.y + b.h + by && b.y < a.y + a.h + by;
 
+/** A name that is gone and a new one in the same place of the text are one box renamed: joined to the same boxes, or, for
+ *  a box with no arrow, written as the same one in the order of the text. It keeps its place, words, comments and arrows. */
+function renamed(before: Diagram, after: Diagram, match: Map<string, BoardItem>, free: BoardItem[]) {
+  const now = new Set(after.nodes.map((n) => n.key));
+  const was = new Set(before.nodes.map((n) => n.key));
+  const gone = before.nodes.flatMap((n, at) => {
+    const box = now.has(n.key) ? undefined : free.find((b) => nameKey(textOfStyle(b, "drawName") ?? "") === n.key);
+    return box ? [{ key: n.key, at, box }] : [];
+  });
+  const fresh = after.nodes.flatMap((n, at) => (was.has(n.key) || match.has(n.key) ? [] : [{ key: n.key, at }]));
+  /** What a box is joined to; a neighbour that is itself gone or new counts as "one of those". */
+  const place = (d: Diagram, key: string, other: Set<string>) =>
+    d.edges
+      .flatMap((e) => (e.from === key ? [`>${other.has(e.to) ? e.to : "*"}`] : e.to === key ? [`<${other.has(e.from) ? e.from : "*"}`] : []))
+      .sort()
+      .join(" ");
+  for (const o of gone) {
+    const here = place(before, o.key, now);
+    const n = fresh.findIndex((f) => place(after, f.key, was) === here && (here !== "" || f.at === o.at));
+    if (n >= 0) match.set(fresh.splice(n, 1)[0]!.key, o.box);
+  }
+}
+
 /** The drawing changed after its new text. Boxes are matched by name: what was moved stays where it is, words written into a
  *  box stay, new boxes stand beside their neighbour and what the text no longer has goes (pinned items stay). */
 export function changedDrawing(diagram: Diagram, source: string, items: BoardItem[], ref: DrawingRef): Plan {
@@ -144,8 +198,14 @@ export function changedDrawing(diagram: Diagram, source: string, items: BoardIte
       }
     }
   }
-  // a box the text no longer names goes; one that never had a name from the text is not the drawing's to remove
-  const goes = boxes.filter((b) => !taken.has(b.id) && textOfStyle(b, "drawName") !== null && !isPinned(b));
+  renamed(before, diagram, match, boxes.filter((b) => !taken.has(b.id)));
+  for (const b of match.values()) taken.add(b.id);
+  // a box whose name the text no longer has goes (not a second box of a name it has); one that never had a name from the
+  // text is not the drawing's to remove
+  const goes = boxes.filter((b) => {
+    const name = textOfStyle(b, "drawName");
+    return !taken.has(b.id) && name !== null && !wanted.has(nameKey(name)) && !isPinned(b);
+  });
   const gone = new Set(goes.map((b) => b.id));
 
   const direction = diagram.direction ?? (before.nodes.length ? arrange(before).direction : null);
