@@ -897,6 +897,9 @@ def _plain_archive(
     archive: Path, passphrase: str | None, settings: Settings | None = None
 ) -> Iterator[Path]:
     """The archive itself, or a temporary decrypted copy (0600, in a private folder, deleted)."""
+    with archive.open("rb") as fh:  # what a sync program leaves before the content has arrived
+        if not fh.read(4096).strip(b"\0"):
+            raise BackupError("the file is empty or damaged, or it is not fully downloaded yet")
     if not is_encrypted(archive):
         yield archive
         return

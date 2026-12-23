@@ -251,6 +251,13 @@ export interface CopyStatus {
   same_disk: boolean;
   problem: string | null;
   warning: string | null;
+  /** The sync program whose folder it seems to be ("OneDrive"), or null. */
+  service: string | null;
+  /** Not only by its name. */
+  service_sure: boolean;
+  /** The smallest limit in this folder, and why a smaller one that is set counts as more. */
+  keep_min: number;
+  keep_note: string | null;
   reminder: string | null;
 }
 
@@ -506,3 +513,6 @@ export type MeetingPage = Api.MeetingPageOut;
 export type Minutes = Api.MinutesOut;
 
 export type MinutesSummary = Api.MinutesSummaryOut;
+
+/** What sync programs keep in step on this computer: places for copies, and a warning when the data lies in one. */
+export type SyncedFolders = Api.SyncedFoldersOut;

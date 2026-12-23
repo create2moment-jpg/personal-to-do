@@ -43,6 +43,7 @@ from ppos.infrastructure.backup import (
     staging,
 )
 from ppos.infrastructure.backup_crypto import MIN_PASSPHRASE, BackupCryptoError
+from ppos.infrastructure.synced_folders import look
 from ppos.shared.errors import ConflictError, NotFoundError, ValidationError
 from ppos_api.deps import WorkspaceDep
 from ppos_api.workspace import Workspace
@@ -241,6 +242,7 @@ def put_back(name: str, body: PutBackIn, ws: WorkspaceDep) -> dict[str, Any]:
 class CopySetUpIn(BaseModel):
     folder: str = Field(max_length=4000)
     passphrase: str = Field(max_length=500)
+    create: bool = False  # make the folder if only its last part is missing
 
 
 class CopyChangeIn(BaseModel):
@@ -249,6 +251,27 @@ class CopyChangeIn(BaseModel):
     keep: int | None = None  # None: keep every copy
     remind_days: int
     confirm_delete: bool = False  # you agreed that the oldest copies beyond ``keep`` go
+    create: bool = False
+
+
+class OneDriveFolderOut(BaseModel):
+    path: str
+    suggested: str  # a folder of its own for the copies, inside it
+    how: str
+    note: str
+
+
+class SyncedRiskOut(BaseModel):
+    title: str
+    service: str
+    message: str
+    steps: list[str]
+
+
+class SyncedFoldersOut(BaseModel):
+    onedrive: list[OneDriveFolderOut]
+    # the live data, or backups that are not encrypted, lie in a synced folder
+    risks: list[SyncedRiskOut]
 
 
 class CopyCheckIn(BaseModel):
@@ -261,10 +284,26 @@ def copy_status(ws: WorkspaceDep) -> dict[str, Any]:
     return ws.copier.status()
 
 
+@router.get("/synced-folders")
+def synced_folders(ws: WorkspaceDep) -> SyncedFoldersOut:
+    """What sync programs keep in step on this computer. Looks at local files only."""
+    found, risks = look(ws.settings)
+    return SyncedFoldersOut(
+        onedrive=[
+            OneDriveFolderOut(path=str(f.path), suggested=str(f.suggested), how=f.how, note=f.note)
+            for f in found
+        ],
+        risks=[
+            SyncedRiskOut(title=r.title, service=r.service, message=r.message, steps=list(r.steps))
+            for r in risks
+        ],
+    )
+
+
 @router.post("/copy", status_code=201)
 def set_up_copy(body: CopySetUpIn, ws: WorkspaceDep) -> dict[str, Any]:
     """Switch the copies on (or start again with another passphrase) and make the first one."""
-    ws.copier.set_up(body.folder, body.passphrase)
+    ws.copier.set_up(body.folder, body.passphrase, create=body.create)
     ws.copier.start()
     return ws.copier.status()
 
@@ -277,6 +316,7 @@ def change_copy(body: CopyChangeIn, ws: WorkspaceDep) -> dict[str, Any]:
         keep=body.keep,
         remind_days=body.remind_days,
         confirm_delete=body.confirm_delete,
+        create=body.create,
     )
     ws.copier.tick()
     return ws.copier.status()

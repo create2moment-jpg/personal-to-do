@@ -32,6 +32,33 @@ migrations (`ppos migrate up`); a backup is taken first.
 - The original stays stored, and the dialog says so. **Remove the original for good** deletes it (asked once), only when nothing but
   this note's or board's own history uses it.
 
+### Fixed: text left on the way
+
+- Quick capture: closed while what you entered was still being saved, it is offered again at the next start (**Open** puts it back
+  in the box). Sent once more, nothing is made twice. Only **Throw away** drops it. A line for a note is kept only once its note
+  is known not to be locked; until then the browser asks before closing. A line the server never answered about can be lost if
+  the browser crashes then. A kept line is offered only in the workspace it was typed in. Locking its note turns a kept line that
+  did not arrive into a locked "unsaved copy"; words for a locked note leave the screen when the lock closes. A line put away like that is never also written into the note,
+  and the other windows drop it.
+- A locked note open in the small window follows changes made elsewhere. Two pages that crashed with the same text leave no extra
+  copy. A locked note says when earlier text is waiting. The cursor stays in its line when lines are added above and below at once.
+
+### Improved: a limit for copies in a second place is safer
+
+- **Two computers that write into one folder** no longer count or delete each other's copies: the file name now holds a mark of the
+  computer. In a synced folder, copies made before stay until you delete them yourself.
+- **In a synced folder at least three copies stay**, and an old one goes only with a later copy, after the newest was read again.
+- Restoring a file that is empty, cut off or not fully downloaded says so.
+
+### Added: copies in a OneDrive folder, and a warning about data in synced folders
+
+- **Copies in a second place** can go into a OneDrive folder that a program on this computer keeps in step (Office 365 too). It finds
+  likely folders, you pick. The copies are always encrypted; Personal OS does not sign in and says that it cannot see whether a copy
+  arrived. Not tried with a real OneDrive yet. Steps for Linux: docs/data-and-backups.md.
+- **Settings and `ppos doctor` warn** when the data folder lies in a folder of OneDrive, Dropbox, Google Drive, iCloud or Nextcloud,
+  which can damage the database, and list the steps out of it. Nothing is moved by itself. The same for the folder of the daily
+  backups (`PPOS_BACKUP_DIR`), because those are not encrypted.
+
 ### Changed: saving is quick with years of data
 
 - Saving a note, task or board no longer reads the whole search index to find its old entry. With 25,000 notes and tasks a save takes

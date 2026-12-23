@@ -489,6 +489,7 @@ export interface CopyChangeIn {
   keep?: number | null;
   remind_days: number;
   confirm_delete?: boolean;
+  create?: boolean;
 }
 
 export interface CopyCheckIn {
@@ -502,6 +503,7 @@ export interface CopyIn {
 export interface CopySetUpIn {
   folder: string;
   passphrase: string;
+  create?: boolean;
 }
 
 export interface CreateIn {
@@ -964,6 +966,7 @@ export interface HealthOut {
   ai: Record<string, unknown>;
   restore_epoch: number;
   restoring: boolean;
+  workspace: string;
   restore_notice: string | null;
   backup_problem: string | null;
   copy_reminder: string | null;
@@ -1444,6 +1447,16 @@ export interface NoteLinePlanOut {
   recent: NoteLineRefOut[];
 }
 
+export interface NoteLinePutAwayIn {
+  key: string;
+  text: string;
+  note_id?: string | null;
+}
+
+export interface NoteLinePutAwayOut {
+  state: "arrived" | "kept" | "waiting";
+}
+
 export interface NoteLineRefOut {
   id: string;
   title: string;
@@ -1571,6 +1584,13 @@ export interface OldNoteOut {
   meeting_id: string;
   title: string;
   start_at: string;
+}
+
+export interface OneDriveFolderOut {
+  path: string;
+  suggested: string;
+  how: string;
+  note: string;
 }
 
 export interface OpenIn {
@@ -2409,6 +2429,18 @@ export interface SummaryOut {
   title: string;
   points: PointOut[];
   dropped: DroppedOut[];
+}
+
+export interface SyncedFoldersOut {
+  onedrive: OneDriveFolderOut[];
+  risks: SyncedRiskOut[];
+}
+
+export interface SyncedRiskOut {
+  title: string;
+  service: string;
+  message: string;
+  steps: string[];
 }
 
 export interface TaskBlockOut {

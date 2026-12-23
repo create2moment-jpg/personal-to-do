@@ -86,9 +86,81 @@ it tells the app that the right disk is connected.
 
 If the passphrase is lost, the copies made with it stay closed for ever. After a change, the older copies open only with the old one.
 
-**A second computer needs its own set-up.** If you copy the whole data folder to another computer by hand, both computers think the
-copies in the folder are theirs, and with a limit one deletes the other's. Bring your data over with a restore instead (that
-leaves the set-up behind), or set the copies up again there with another folder.
+### A OneDrive folder (Office 365)
+
+An option, never the default. Personal OS does not sign in to OneDrive and does not use the network for this: **a program on this
+computer** (OneDrive itself on Windows and Mac, one of the clients below on Linux) keeps a folder in step, and the copies go into that
+folder. Not tried with a real OneDrive yet; the folders, settings and file marks were imitated in tests.
+
+Settings → Backup & Data → Copies in a second place → Set up… → **A OneDrive folder**. Pick one of the folders it found; the copies get a
+folder of their own in it, `Personal OS copies`. With copies already set up: **Find OneDrive…** next to the folder.
+
+- **Copies there are always encrypted.** Their name, size and date can be seen by whoever can look into that OneDrive. If it belongs to
+  your company, its rules decide what you may keep there.
+- **"Last good copy" means: written and checked on this computer.** OneDrive brings it up afterwards, and Personal OS cannot see whether it
+  arrived, or whether OneDrive is paused or full. Look now and then in the browser for the newest `ppos-copy-…` file and its size.
+- **Deleting:** as everywhere, nothing is deleted unless you set a limit, and then only own older copies after a newer one was checked. What
+  is deleted in the folder, OneDrive deletes on its side too. **In a synced folder at least three copies stay** (a smaller limit counts as
+  three), and an old one goes only when a later copy is made, after the newest was read again and is whole: it may not have left this
+  computer yet. So there can be one more than the limit. This applies also when only the name of the folder looks like a synced one.
+- **Files that are only online** (cloud symbol) are not opened, because that would download them. They do not count for the limit and are
+  not deleted. To restore one, choose "Always keep on this device" first, or let the restore wait for the download. A file
+  that has not arrived completely is refused ("not fully downloaded yet"), and nothing is changed.
+- **Second versions** such as `ppos-copy-…-LAPTOP.enc`, made by a sync program, are left alone and can be restored like the others.
+
+*The commands, options and file places below were checked against the projects' own documentation and source on 2026-12-23, not run.*
+
+**Linux, with the client "onedrive" (abraunegg):**
+
+1. Install it the way [its install page](https://github.com/abraunegg/onedrive/blob/master/docs/install.md) says for your system. On Debian,
+   Ubuntu and Mint **not** with plain `apt install onedrive`: the project calls that version outdated and names another package source.
+   Fedora's own package (`sudo dnf install onedrive`) is fine.
+2. Sign in once: run `onedrive` without options and follow what it says.
+3. See which folder it uses: `onedrive --display-config`, the line `sync_dir`. The standard is `~/OneDrive`. Settings are in
+   `~/.config/onedrive/config` (or `/etc/onedrive/config` when there is no file of your own).
+4. Try it without changing anything: `onedrive --sync --verbose --dry-run`. Then once for real: `onedrive --sync --verbose`.
+5. Let it run by itself: `systemctl --user enable --now onedrive.service`.
+6. Set up the copies in Personal OS as above. Three settings can keep them on this computer: `download_only` must be `"false"`; `skip_size`
+   (in MB) `"0"` or above the size of a copy; with a file `sync_list` next to the settings, add the line `/Personal OS copies/` to it, below
+   all lines that exclude something. After a change of `skip_size` or `sync_list` the client wants a new
+   start once: `systemctl --user stop onedrive.service`, `onedrive --sync --resync --dry-run`, the same without `--dry-run`, then start
+   the service again. It forgets what it knew about both sides; where a file differs, the one online stays and the local one is kept as a
+   second version. Read its own warning first.
+7. After the first copy: `onedrive --display-sync-status` says `IN SYNC` when nothing waits any more, and
+   `systemctl --user status onedrive.service` whether it runs. Then look in the browser.
+
+While a copy is written in a synced folder it is called `~ppos-copy-….enc.tmp`. This client and Nextcloud leave such names out by
+themselves. For OneDrive's own program and Dropbox this could not be looked up: there the unfinished file may be uploaded, and then once
+more under its final name. The second versions of this client are called
+`…-<computer>-safeBackup-0001.enc`.
+
+**Linux, with rclone:** `rclone config` (type `onedrive`; here named `onedrive`), then
+`mkdir -p ~/OneDrive && rclone mount onedrive: ~/OneDrive --vfs-cache-mode writes --daemon`. It uploads a few seconds after a file is
+closed. **Without `--vfs-cache-mode writes`** each copy is downloaded again to check it, and a failed upload is not repeated. After a
+restart of the computer it has to be started again; until then the app sees an empty folder without its note and writes nothing.
+
+**Linux, with onedriver:** it fetches a whole file when it is opened and has no mark for those it already has. So older copies are never
+looked into, **your limit does nothing there**, and the page says so. It takes no files while the computer is offline.
+
+**What is read again:** without a limit no older copy is opened. With one, the start of each own copy is read once and again before it is
+deleted, and the newest one is read as a whole before an older one goes. With rclone that can download one copy for each new one.
+
+### Never keep the data itself in a synced folder
+
+The data folder (`PPOS_LOCAL_DATA_DIR`) holds a live database. OneDrive, Dropbox, Google Drive, iCloud and Nextcloud can upload it while it
+changes, put an older state back or make a second one, which damages it, and it goes up unencrypted. Settings → Backup & Data and
+`ppos doctor` warn when the folder seems to lie in one, and list the steps out of it. The app never moves it by itself. They warn in the
+same way when the folder for the backups (`PPOS_BACKUP_DIR`) lies in one: the daily backups and the safety backups are not encrypted. It knows the
+usual names of these folders and the programs' own settings; other programs, or "Desktop & Documents" in iCloud, it does not notice.
+
+**Two computers on one folder** do not count or delete each other's copies: the name of a copy holds a short mark of the computer that
+made it (it says nothing about the computer). The mark comes from an id in your own folder for program state, outside the data folder and
+in no backup: `~/.local/state/personal-os/computer-id` (Windows: `%LOCALAPPDATA%`, macOS: `~/Library/Application Support`). If that file is
+lost, or in a container that is made anew, the older copies count as another computer's and the limit leaves them. Copies made before
+2026-12-23 have no mark: in a synced folder the limit never deletes them, so delete the ones you no longer need yourself; in any other
+folder they count like the rest, as before. If a computer was cloned with everything on it, both have the same id: the page then says that
+another computer with the same id writes here, and to delete that file on one of the two. Two copies of the data folder on
+the *same* computer are not told apart. A second computer is still best set up on its own (a restore leaves the set-up behind).
 
 **If the database is damaged,** neither this copy nor the daily backup is made, the app says so, and no older one is deleted. Restore
 the newest backup from before the damage: Settings → Backup & Data. The damaged data is kept in the safety backup.

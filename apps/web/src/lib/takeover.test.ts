@@ -91,3 +91,17 @@ it("leaves a number field and any field but the one given alone", () => {
   other.remove();
   mine.remove();
 });
+
+it("keeps the caret in its line when lines are added above and below at once", () => {
+  const old = "one\ntwo\nthree";
+  const next = "above\none\ntwo\nthree\nbelow";
+  expect(moveCaret(old, next, 6)).toBe(12); // "tw|o"
+  expect(moveCaret("x\nsame\ny\nsame", "top\nx\nsame\ny\nsame\nend", 11)).toBe(15); // the second of two alike
+  expect(moveCaret("ab\ncd", "ab\ncdX", 5)).toBe(5); // its own line changed: by what changed around it
+});
+
+it("keeps the caret on its empty line, at the end of a box that was empty, and by its own line when that occurs again", () => {
+  expect(moveCaret("one\n\ntwo", "above\none\n\ntwo\nbelow", 4)).toBe(10);
+  expect(moveCaret("", "from elsewhere", 0)).toBe(14);
+  expect(moveCaret("head\nsame\ntail", "same\nnew\nhead\nsame\ntail\nend", 7)).toBe(16);
+});
