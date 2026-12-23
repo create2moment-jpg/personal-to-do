@@ -191,6 +191,78 @@ def unstar_note(note_id: str, c: ContainerDep) -> NoteOut:
     return NoteOut.model_validate(c.notes.star(note_id, False))
 
 
+class OpenTaskOut(Out):
+    id: str
+    task_id: str
+    title: str
+    status: str
+    scheduled_date: date | None
+
+
+class OpenPointOut(Out):
+    position: int
+    digest: str
+    heading: str
+    text: str
+    task: OpenTaskOut | None
+    people: list[str]
+
+
+class NotePointsOut(Out):
+    note_id: str
+    title: str
+    rev: int
+    updated_at: str
+    project_id: str | None
+    points: list[OpenPointOut]
+
+
+class OpenPointsOut(Out):
+    notes: list[NotePointsOut]
+    people: dict[str, str]
+    projects: dict[str, str]
+
+
+class PointRef(BaseModel):
+    """A line as the list showed it: nothing is written when the note has changed since."""
+
+    note_id: str = Field(max_length=64)
+    position: int = Field(ge=0)
+    digest: str = Field(max_length=64)
+    rev: int
+
+
+class PointTicked(Out):
+    rev: int
+
+
+class PointTask(Out):
+    task_id: str
+    title: str
+
+
+@router.get("/api/notes/points", response_model=OpenPointsOut)
+def open_points(
+    c: ContainerDep, person: str | None = Query(default=None, max_length=64)
+) -> OpenPointsOut:
+    """Every unticked checklist line of the notes; locked and archived notes are not looked at."""
+    return OpenPointsOut.model_validate(c.open_points.list(person))
+
+
+@router.post("/api/notes/points/tick", response_model=PointTicked)
+def tick_point(body: PointRef, c: ContainerDep) -> PointTicked:
+    rev = c.open_points.tick(body.note_id, body.position, body.digest, body.rev)
+    return PointTicked(rev=rev)
+
+
+@router.post(
+    "/api/notes/points/task", response_model=PointTask, status_code=status.HTTP_201_CREATED
+)
+def task_for_point(body: PointRef, c: ContainerDep) -> PointTask:
+    task = c.open_points.make_task(body.note_id, body.position, body.digest, body.rev)
+    return PointTask(task_id=task.id, title=task.title)
+
+
 @router.get("/api/notes/titles")
 def note_titles(c: ContainerDep) -> list[dict[str, str]]:
     """Every note's id and title, for [[link]] autocomplete and resolving."""

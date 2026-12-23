@@ -114,6 +114,24 @@ class NoteText:
 
 
 @dataclass(frozen=True)
+class PointRow:
+    """A checklist line of a note that may be open, with what the list shows of the note."""
+
+    note_id: str
+    position: int
+    heading: str
+    text: str
+    done: bool  # the letter in the box; for a tied line the task decides
+    task: str | None
+    digest: str
+    names: tuple[str, ...]  # title keys of the [[links]] in the line
+    title: str
+    project_id: str | None
+    updated_at: datetime
+    rev: int
+
+
+@dataclass(frozen=True)
 class SearchHit:
     entity_type: EntityType
     entity_id: str
@@ -186,6 +204,11 @@ class NoteRepository(Protocol):
     def linking_texts(self, target_key: str) -> list[NoteText]: ...
     def mention_candidates(self, title: str) -> list[NoteText]: ...  # may name it; misses none
     def texts(self, ids: list[str]) -> list[NoteText]: ...
+    def index_pending(self) -> bool: ...
+    def build_index(self) -> int: ...
+    def open_points(self) -> list[PointRow]: ...
+    def names_in_points(self) -> list[tuple[str, str]]: ...
+    def links_to(self, target_keys: list[str]) -> list[tuple[str, str, int]]: ...
     def holding(self, fragment: str) -> list[NoteText]: ...  # unlocked notes with these letters
     def link_count(self) -> int: ...
     def titles(self) -> list[tuple[str, str, str, str]]: ...  # (id, title, kind, updated_at)

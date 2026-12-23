@@ -41,7 +41,11 @@ def _schema() -> sqlite3.Connection:
 
 
 LINKS = _links_to(_schema())
-PART_OF_A_NOTE = {("notes", "note_versions", "note_id"), ("notes", "note_links", "source_id")}
+PART_OF_A_NOTE = {
+    ("notes", "note_versions", "note_id"),
+    ("notes", "note_links", "source_id"),
+    ("notes", "note_points", "note_id"),
+}
 
 
 def _insert(con: sqlite3.Connection, table: str, column: str, value: str) -> None:

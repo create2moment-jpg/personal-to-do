@@ -11,8 +11,17 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, ClassVar
 
-from ppos.application.ports import Actor, NoteQuery, NoteText, SearchHit, TaskQuery, TaskText
+from ppos.application.ports import (
+    Actor,
+    NoteQuery,
+    NoteText,
+    PointRow,
+    SearchHit,
+    TaskQuery,
+    TaskText,
+)
 from ppos.domain.daily import DailyPlan, DailyReview
+from ppos.domain.note_points import points
 from ppos.domain.notes import (
     EntityType,
     Link,
@@ -23,6 +32,7 @@ from ppos.domain.notes import (
     inline_tags,
 )
 from ppos.domain.projects import Project, ProjectStatus
+from ppos.domain.task_links import without_links
 from ppos.domain.tasks import Priority, Task, TaskKind, TaskStatus, TreeRow
 from ppos.infrastructure.db import connect
 from ppos.infrastructure.mention_sql import HAS_UNUSUAL_SQL, phrase_query
@@ -612,6 +622,7 @@ class SqliteNoteRepository:
              _ts(note.last_snapshot_at), _ts(note.created_at), _ts(note.updated_at),
              self._inline_json(note), note.home, note.area_id),
         )  # fmt: skip
+        self._index(note.id, note.body, note.locked)
 
     def get(self, note_id: str) -> Note | None:
         row = self._c.execute("SELECT * FROM notes WHERE id = ?", (note_id,)).fetchone()
@@ -630,6 +641,8 @@ class SqliteNoteRepository:
              _ts(note.last_snapshot_at), _ts(note.updated_at), note.rev, note.id,
              int(note.locked)),
         )  # fmt: skip
+        if not note.locked:
+            self._index(note.id, note.body, False)
 
     def sealed_body(self, note_id: str) -> str:
         row = self._c.execute("SELECT body FROM notes WHERE id = ?", (note_id,)).fetchone()
@@ -642,6 +655,129 @@ class SqliteNoteRepository:
             "UPDATE notes SET body = ?, locked = ?, inline_tags = ? WHERE id = ?",
             (body, int(locked), tags, note_id),
         )
+        self._index(note_id, body, locked)
+
+    def _index(self, note_id: str, body: str, locked: bool) -> None:
+        """What is made from a note's text besides the triggers: its checklist lines (B-121), and
+        the search row without the characters of task links. Every write of a text comes here, so
+        a locked note never has either."""
+        self._c.execute("DELETE FROM note_points WHERE note_id = ?", (note_id,))
+        if locked:
+            return
+        self._c.executemany(
+            "INSERT INTO note_points (note_id, position, heading, text, done, task, digest, names)"
+            " VALUES (?,?,?,?,?,?,?,?)",
+            [
+                (
+                    note_id,
+                    p.position,
+                    p.heading,
+                    p.text,
+                    int(p.done),
+                    p.task,
+                    p.digest,
+                    json.dumps(p.names),
+                )
+                for p in points(body)
+            ],
+        )
+        if "](#/task/" in body:  # the trigger has written the row with the links
+            row = self._c.execute(
+                "SELECT rowid, body FROM search_index WHERE entity_type = 'note' AND entity_id = ?",
+                (note_id,),
+            ).fetchone()
+            if row:
+                self._c.execute(
+                    "UPDATE search_index SET body = ? WHERE rowid = ?",
+                    (without_links(row[1]), row[0]),
+                )
+
+    def index_pending(self) -> bool:
+        return (
+            self._c.execute("SELECT 1 FROM upgrade_steps WHERE name = 'note_points'").fetchone()
+            is not None
+        )
+
+    def build_index(self) -> int:
+        """Work out what ``_index`` keeps for the notes written before it did (once)."""
+        ids = [r[0] for r in self._c.execute("SELECT id FROM notes WHERE locked = 0")]
+        for note_id in ids:
+            row = self._c.execute("SELECT body FROM notes WHERE id = ?", (note_id,)).fetchone()
+            self._index(note_id, row[0], False)
+        self._c.execute("DELETE FROM upgrade_steps WHERE name = 'note_points'")
+        return len(ids)
+
+    def open_points(self) -> list[PointRow]:
+        """Checklist lines that may be open (unticked, or tied to a task, which then decides), of
+        notes that count: not locked, not archived, not a template. Newest note first."""
+        notes = self._c.execute(
+            "SELECT id, title, project_id, updated_at, rev FROM notes"
+            " WHERE locked = 0 AND home <> 'archive' AND kind <> 'template'"
+            " ORDER BY updated_at DESC, rowid DESC"
+        ).fetchall()
+        lines: dict[str, list[sqlite3.Row]] = {}
+        for r in self._c.execute(
+            "SELECT note_id, position, heading, text, done, task, digest, names FROM note_points"
+            " WHERE done = 0 OR task IS NOT NULL ORDER BY note_id, position"
+        ):
+            lines.setdefault(r[0], []).append(r)
+        out: list[PointRow] = []
+        read: dict[str, tuple[str, ...]] = {"[]": ()}  # the same names repeat from line to line
+        for note_id, title, project_id, stamp, rev in notes:
+            found = lines.get(note_id)
+            if not found:
+                continue
+            updated = _dt(stamp)
+            assert updated is not None
+            for _, position, heading, text, done, task, digest, raw in found:
+                names = read.get(raw)
+                if names is None:
+                    names = read[raw] = tuple(json.loads(raw))
+                out.append(
+                    PointRow(
+                        note_id,
+                        position,
+                        heading,
+                        text,
+                        bool(done),
+                        task,
+                        digest,
+                        names,
+                        title,
+                        project_id,
+                        updated,
+                        rev,
+                    )
+                )
+        return out
+
+    def names_in_points(self) -> list[tuple[str, str]]:
+        """(note id, title key) for every [[link]] inside a checklist line."""
+        rows = self._c.execute("SELECT note_id, names FROM note_points WHERE names <> '[]'")
+        read: dict[str, list[str]] = {}
+        out: list[tuple[str, str]] = []
+        for note_id, raw in rows:
+            names = read.get(raw)
+            if names is None:
+                names = read[raw] = json.loads(raw)
+            out += [(note_id, name) for name in names]
+        return out
+
+    def links_to(self, target_keys: list[str]) -> list[tuple[str, str, int]]:
+        """(note id, title key, how many) of the [[links]] to one of these."""
+        out: list[tuple[str, str, int]] = []
+        for i in range(0, len(target_keys), 500):
+            chunk = target_keys[i : i + 500]
+            out += [
+                (r[0], r[1], r[2])
+                for r in self._c.execute(
+                    "SELECT source_id, target_key, count(*) FROM note_links"
+                    f" WHERE target_key IN ({','.join('?' * len(chunk))})"
+                    " GROUP BY source_id, target_key",
+                    chunk,
+                )
+            ]
+        return out
 
     def fill_inline_tags(self) -> int:
         """Work out the #tags of notes saved before they were kept (once; later saves keep them up to date)."""
@@ -737,6 +873,8 @@ class SqliteNoteRepository:
                 [rec[c] for c in cols],
             )
         self._c.execute("DELETE FROM note_trash WHERE id = ?", (note_id,))
+        note = data["note"]
+        self._index(note_id, note["body"], bool(note.get("locked")))
         return True
 
     def purge_trash(self, note_id: str) -> int:

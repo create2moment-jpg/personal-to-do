@@ -60,7 +60,7 @@ import { cx, relativeTime, wordDiff } from "../lib/util";
 const GRAPH = "~graph";
 
 /** Words after `#/notes/` that are pages of the API, not notes: they show "Not found" instead of trying to open a note. */
-const NOT_NOTES = new Set(["titles", "tags", "trash", "export.zip", "import", "files", "search", "connections", "homes", "areas", "views", "projects", "move", "restructure", "content"]);
+const NOT_NOTES = new Set(["titles", "tags", "trash", "export.zip", "import", "files", "search", "connections", "homes", "areas", "views", "projects", "move", "restructure", "content", "points"]);
 
 export function NotesView({ noteId: routeId }: { noteId?: string }) {
   const noteId = routeId === "graph" ? GRAPH : routeId; // `#/notes/graph` is the graph

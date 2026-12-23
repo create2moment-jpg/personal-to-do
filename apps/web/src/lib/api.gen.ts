@@ -1153,6 +1153,15 @@ export interface NoteOutlineOut {
   headings: PartOut[];
 }
 
+export interface NotePointsOut {
+  note_id: string;
+  title: string;
+  rev: number;
+  updated_at: string;
+  project_id: string | null;
+  points: OpenPointOut[];
+}
+
 export type NoteSort = "updated" | "created" | "title";
 
 export interface NoteSummaryOut {
@@ -1198,6 +1207,29 @@ export interface NoteVersionOut {
 export interface OpenIn {
   kind: "month" | "bimonth" | "quarter" | "year";
   period: string;
+}
+
+export interface OpenPointOut {
+  position: number;
+  digest: string;
+  heading: string;
+  text: string;
+  task: OpenTaskOut | null;
+  people: string[];
+}
+
+export interface OpenPointsOut {
+  notes: NotePointsOut[];
+  people: Record<string, string>;
+  projects: Record<string, string>;
+}
+
+export interface OpenTaskOut {
+  id: string;
+  task_id: string;
+  title: string;
+  status: string;
+  scheduled_date: string | null;
 }
 
 export interface OwnEvidenceIn {
@@ -1325,6 +1357,22 @@ export interface PointOut {
   text: string;
   item_ids: string[];
   flag: string | null;
+}
+
+export interface PointRef {
+  note_id: string;
+  position: number;
+  digest: string;
+  rev: number;
+}
+
+export interface PointTask {
+  task_id: string;
+  title: string;
+}
+
+export interface PointTicked {
+  rev: number;
 }
 
 export interface ProgressOut {

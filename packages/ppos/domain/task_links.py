@@ -15,7 +15,7 @@ from ppos.domain.text_format import code_in, words_only
 
 LINK = re.compile(r"(?<!!)\[task\]\(#/task/([A-Za-z0-9_-]+)\)")
 # a checklist line: the box is group 2
-_BOX = re.compile(r"((?:[ \t]*>)*[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+\[)([ xX])(?=\][ \t])")
+BOX = re.compile(r"((?:[ \t]*>)*[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+\[)([ xX])(?=\][ \t])")
 _MARK = re.compile(
     r"^(?:[ \t]*>)*[ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?|#{1,6}[ \t]+)?"
 )
@@ -27,6 +27,15 @@ def _links(text: str) -> list[re.Match[str]]:
         return []
     code = code_in(text)
     return [m for m in LINK.finditer(text) if not any(a <= m.start() < b for a, b in code)]
+
+
+def without_links(text: str) -> str:
+    """The text as search holds it: without the characters of its task links."""
+    out, last = [], 0
+    for m in _links(text):
+        out.append(text[last : m.start()])
+        last = m.end()
+    return "".join([*out, text[last:]])
 
 
 def task_ids(text: str) -> list[str]:
@@ -42,7 +51,7 @@ def _boxes(text: str) -> list[tuple[int, str]]:
         start = text.rfind("\n", 0, m.start()) + 1
         if start in done:
             continue  # the first link of a line is the one the box stands for
-        box = _BOX.match(text, start)
+        box = BOX.match(text, start)
         if box:
             done.add(start)
             out.append((box.start(2), m[1]))
