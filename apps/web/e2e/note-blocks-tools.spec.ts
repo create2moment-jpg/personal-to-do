@@ -141,7 +141,7 @@ test("the toolbar on selected text: formats, links, makes a task, and stays off 
   await expect(bar.getByRole("button", { name: "Bold" })).toBeFocused();
   await page.keyboard.press("ArrowLeft");
   await expect(bar.getByRole("button", { name: "Copy these blocks to a note" })).toBeFocused();
-  for (let i = 0; i < 4; i++) await page.keyboard.press("ArrowLeft"); // past Move, Make a task and Aa, to Link
+  for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowLeft"); // past Move, the two "Make a task" and Aa, to Link
   await page.keyboard.press("Enter");
   await bar.getByRole("textbox", { name: "Web address" }).fill("javascript:alert(1)");
   await page.keyboard.press("Enter");
@@ -152,7 +152,7 @@ test("the toolbar on selected text: formats, links, makes a task, and stays off 
   // a task from the whole line; the note stays as it is
   await line.click({ clickCount: 3 });
   const body = (await stored(page, id)).body;
-  await bar.getByRole("button", { name: "Make a task" }).click();
+  await bar.getByRole("button", { name: "Make a task", exact: true }).click();
   await expect(page.locator("[data-sonner-toast]").filter({ hasText: "Task made" })).toBeVisible();
   const tasks = JSON.stringify(await (await page.request.get("/api/tasks")).json());
   expect(tasks).toContain("Call the bank tomorrow about the loan");

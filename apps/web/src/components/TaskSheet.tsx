@@ -17,6 +17,7 @@ import {
   Link2Off,
   Minus,
   Lock,
+  NotebookPen,
   MapPin,
   Search,
   Plus,
@@ -30,6 +31,8 @@ import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api } from "../lib/api";
 import { useKeptField } from "../lib/useKeptField";
+import { useUi } from "../lib/ui-store";
+import { askTaskLine } from "./editor/reveal";
 import { invalidateTasks, keys, useDebounced, useMoveTask, useSettings, useSprints, useTask, useTasks, useTrails, useUpdateTask } from "../lib/queries";
 import { allowedParents, canNest, childKindOf, kindUnder, KINDS, KIND_META } from "../lib/roadmap";
 import { STATUS_LABEL, type Task, type TaskKind, type TaskStatus } from "../lib/types";
@@ -343,6 +346,8 @@ function TaskSheetContent({ task, onClose, onOpenTask }: { task: Task; onClose: 
 
         <TaskTextFields key={task.id} task={task} />
 
+        <FromNotes taskId={task.id} onClose={onClose} />
+
         <Dependencies task={task} onOpenTask={onOpenTask} />
 
         <div className="section-label" style={{ margin: "22px 0 4px", display: "flex", justifyContent: "space-between" }}>
@@ -387,6 +392,36 @@ function TaskSheetContent({ task, onClose, onOpenTask }: { task: Task; onClose: 
         {task.completed_at && <span>Completed {relativeTime(task.completed_at)}</span>}
       </div>
     </>
+  );
+}
+
+/** The lines of notes this task is tied to (B-120), each with the way back. */
+function FromNotes({ taskId, onClose }: { taskId: string; onClose: () => void }) {
+  const ui = useUi();
+  // words of a note: never from memory, the note may have been locked since
+  const { data, isFetchedAfterMount } = useQuery({ queryKey: ["task-notes", taskId], queryFn: () => api.taskNotes(taskId), staleTime: 0, refetchInterval: 10_000 });
+  if (!isFetchedAfterMount || !data?.length) return null;
+  return (
+    <div className="from-notes">
+      {data.map((n) => (
+        <button
+          key={n.note_id}
+          className="btn sm ghost"
+          title="Open the note at this line"
+          onClick={() => {
+            onClose();
+            ui.navigate("notes", n.note_id);
+            askTaskLine(n.note_id, n.link_id);
+          }}
+        >
+          <NotebookPen aria-hidden="true" />
+          <span>
+            From note: <b>{n.title}</b>
+            {n.line && <span className="faint">, {n.line}</span>}
+          </span>
+        </button>
+      ))}
+    </div>
   );
 }
 
