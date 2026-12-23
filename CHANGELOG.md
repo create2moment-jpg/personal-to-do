@@ -6,6 +6,16 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Fixed: "(locked)" could end up in your own text
+
+- A `[[link]]` to a note that does not exist yet was shown to the model as "(locked)", and a proposal could save it that way. A link
+  is now blanked only when it names something locked.
+- A line or item the model writes that names something locked is left out of what it proposes, and that is said. No stand-in for a
+  locked title can be saved: every place that writes text refuses it.
+- Draw from words: your own words (such as "Hidden1") are no longer replaced, and two lines are never taken for one locked title.
+- A title of only unseen signs counts as empty. A model that is too slow is now said to have taken too long. Improving a long prompt
+  is limited by how long the model says nothing, and a prompt too long to be improved is said before the call.
+
 ### Fixed: locked titles stay away from the model everywhere several things are sent
 
 - Plan my day, review drafts, brainstorming, drawing from words, minutes summaries, the note tidy-up and search by meaning now blank

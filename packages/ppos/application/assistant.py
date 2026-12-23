@@ -25,6 +25,7 @@ from ppos.application.daily import DayService
 from ppos.application.debounce import Debouncer
 from ppos.application.documents import JobRunner
 from ppos.application.ports import NoteQuery, TaskQuery, UnitOfWork, UnitOfWorkFactory
+from ppos.domain import hidden
 from ppos.domain.assistant import (
     DayPlan,
     Source,
@@ -1139,7 +1140,9 @@ class AssistantService:
             ASK_TEMPLATE,
             {"question": question, "sources": block, "today": self._clock.today().isoformat()},
         )
-        answer = strip_think(text)
+        # only read by the person, never saved: the placeholders become words again
+        answer = hidden.shown(strip_think(text))
+        seen = [(hidden.shown(title), hidden.shown(body)) for title, body in seen]
         with self._uow.read() as uow:
             if Veil(uow).has_more_than(veil):
                 raise ValidationError(
@@ -1299,7 +1302,8 @@ class AssistantService:
                 "meetings": meetings,
             },
         )
-        plan, dropped = parse_day_plan(text, set(candidates))
+        # of the plan only the order of task ids is ever applied: the rest is only read
+        plan, dropped = parse_day_plan(hidden.shown(text), set(candidates))
         return PlanProposal(
             day, plan, dropped, {k: v.title for k, v in candidates.items()}, model,
             view.capacity.capacity_minutes, view.time.meeting_minutes if view.time else 0,

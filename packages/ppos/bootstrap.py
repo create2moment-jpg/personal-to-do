@@ -10,7 +10,7 @@ from datetime import date, timedelta
 
 from ppos.ai.output import clean_improved, parse_change_notes
 from ppos.ai.prompts import load_template
-from ppos.ai.provider import build_provider
+from ppos.ai.provider import MAX_ANSWER_CHARS, build_provider
 from ppos.ai.runtime import AIRuntime, env_config
 from ppos.application.ask import AskService
 from ppos.application.ask_steps import AskStepService
@@ -93,6 +93,7 @@ from ppos.infrastructure.vault_recovery import SealedBox
 from ppos.infrastructure.vault_store import VaultStore
 from ppos.infrastructure.vision_ocr import vision_ocr
 from ppos.shared.clock import Clock, ZonedClock
+from ppos.shared.errors import ValidationError
 
 log = logging.getLogger("ppos")
 
@@ -266,7 +267,19 @@ def build_container(
         )
         return r.text, r.model, template.ref, r.latency_ms
 
+    def fits(prompt: str) -> None:
+        """Said before the call: the improved text could not come back whole."""
+        _, max_tokens = ai.generation_params(settings.llm_temperature, settings.llm_max_tokens)
+        room = min(MAX_ANSWER_CHARS, int(max_tokens * 3.5))  # as the context estimate counts
+        if ai.name != "none" and len(prompt) > room:
+            raise ValidationError(
+                f"this prompt is too long to be improved in one go: {len(prompt):,} characters, "
+                f"and the model may write about {room:,}. Improve it in parts, or raise Max "
+                "output tokens in Settings → Local AI"
+            )
+
     def improver(original: str, style_instruction: str) -> tuple[str, str, str, int]:
+        fits(original)
         text, model, ref, latency = run_template(
             "02_writing/improve_prompt/v1.md",
             {"style_instruction": style_instruction, "prompt": original},
@@ -274,6 +287,7 @@ def build_container(
         return clean_improved(text), model, ref, latency
 
     def improver_stream(original: str, style_instruction: str) -> tuple[Iterator[str], str, str]:
+        fits(original)
         template = load_template(settings.prompts_dir, "02_writing/improve_prompt/v1.md")
         temperature, max_tokens = ai.generation_params(
             settings.llm_temperature, settings.llm_max_tokens

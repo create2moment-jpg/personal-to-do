@@ -26,7 +26,7 @@ _MIB = 1024 * 1024
 _MAX_BODY = {"/embeddings": 64 * _MIB, "/models": 2 * _MIB, "/api/tags": 2 * _MIB}
 _MAX_CHAT_BODY = _MIB  # more than the answer: what a model thought comes along
 _MAX_STREAM = 8 * _MIB
-_MIN_STREAM_SECONDS = 600.0
+_MIN_STREAM_SECONDS = 3600.0  # a whole stream; its real limit is how long it says nothing
 
 
 class AIUnavailableError(PposError):
@@ -75,6 +75,13 @@ def _too_long() -> AIOutputError:
     return AIOutputError(
         "the model server's reply is longer than the app reads (an answer: 32,768 characters) — "
         "ask for less, or lower Max output tokens in Settings → Local AI"
+    )
+
+
+def _too_slow(seconds: float) -> AIUnavailableError:
+    return AIUnavailableError(
+        f"the model took too long to answer (limit: {seconds:g} s) — try again, ask for less, "
+        "or raise the time limit in Settings → Local AI"
     )
 
 
@@ -189,7 +196,9 @@ class _HttpProvider:
             raise AIUnavailableError(
                 f"model server returned HTTP {exc.code}{hint}: {exc.read(200)!r}"
             ) from exc
-        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        except TimeoutError as exc:  # it was reached: it did not finish in time
+            raise _too_slow(timeout) from exc
+        except (urllib.error.URLError, OSError) as exc:
             raise AIUnavailableError(
                 f"cannot reach the model at {self.base_url} — is your local model server "
                 "(llama.cpp, Ollama, …) running?"
@@ -386,7 +395,10 @@ class OpenAICompatibleProvider(_HttpProvider):
         try:
             with self._open(req, timeout=self.timeout) as resp:
                 written = 0
-                for line in _lines(resp, max(_MIN_STREAM_SECONDS, self.timeout * 4)):
+                heard = time.monotonic()  # when it last wrote or thought something
+                for line in _lines(resp, max(_MIN_STREAM_SECONDS, self.timeout * 20)):
+                    if time.monotonic() - heard > self.timeout:
+                        raise TimeoutError("no new text")
                     if not line.startswith("data:"):
                         continue
                     data = line[5:].strip()
@@ -397,7 +409,10 @@ class OpenAICompatibleProvider(_HttpProvider):
                     except ValueError:
                         continue
                     choice = (event.get("choices") or [{}])[0]
-                    piece = (choice.get("delta") or {}).get("content")
+                    delta = choice.get("delta") or {}
+                    piece = delta.get("content")
+                    if piece or delta.get("reasoning_content"):
+                        heard = time.monotonic()
                     if piece:
                         written += len(str(piece))
                         if written > MAX_ANSWER_CHARS:
@@ -408,7 +423,9 @@ class OpenAICompatibleProvider(_HttpProvider):
             raise AIUnavailableError(
                 f"model server returned HTTP {exc.code}{hint}: {exc.read(200)!r}"
             ) from exc
-        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        except TimeoutError as exc:
+            raise _too_slow(self.timeout) from exc
+        except (urllib.error.URLError, OSError) as exc:
             raise AIUnavailableError(
                 f"cannot reach the model at {self.base_url} — is your local model server "
                 "(llama.cpp, Ollama, …) running?"

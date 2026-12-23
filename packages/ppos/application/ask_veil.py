@@ -2,7 +2,7 @@
 
 A locked note or board is not read at all. Its title can still stand in other places: a
 ``[[link]]``, a link to its address, the line a task was made from, a meeting's box. A link is
-kept only when it names something that is open; a locked title written out is blanked too,
+blanked when it names something locked; a locked title written out is blanked too,
 however it is written: texts are compared without case, markdown signs, colour tags and the
 width of white space. Blank a whole text first and cut it afterwards."""
 
@@ -14,8 +14,8 @@ import unicodedata
 from urllib.parse import unquote
 
 from ppos.application.ports import UnitOfWork, UnitOfWorkFactory
+from ppos.domain.hidden import placeholder
 
-GONE = "(locked)"
 _WIKI = re.compile(r"\[\[([^\[\]\n]{1,300})\]\]")
 # every repeat has a limit: blanking must stay quick whatever a text is made of
 _TO = r"(?:https?://[^\s()<>\[\]\"'#]{0,200}?/?)?#/(?:notes|boards)/([A-Za-z0-9-]{1,64})"
@@ -97,9 +97,14 @@ class Veil:
         self.ids |= {i for i, _, _, locked in in_trash if locked}
         titles = [t for _, t, locked in notes if locked] + [b.title for b in boards if b.locked]
         titles += [t for _, t, _, locked in in_trash if locked]
-        self._open = {_norm(t) for _, t, locked in notes if not locked}
-        self._open |= {_norm(b.title) for b in boards if not b.locked}
-        self._locked = {_norm(t) for t in titles}
+        # what a locked note was called before, where that is still known without the password
+        titles += [t for _, _, t in uow.notes.older_titles()]
+        self._locked = {_norm(t) for t in titles} - {""}
+        self._code = {t: placeholder(n) for n, t in enumerate(sorted(self._locked), 1)}
+        names = {i: _norm(t) for i, t, locked in notes if locked}
+        names |= {i: _norm(t) for i, t, _, locked in in_trash if locked}
+        names |= {b.id: _norm(b.title) for b in boards if b.locked}
+        self._by_id = {i: self._code.get(t, placeholder(0)) for i, t in names.items()}
         self._names = sorted(
             (t for t in self._locked if len(t) >= 4 and t not in _PLAIN), key=len, reverse=True
         )
@@ -122,15 +127,19 @@ class Veil:
 
     def scrub(self, text: str, cut: bool = False) -> str:
         """``cut``: the text is the start of a longer one, so it may end inside a title."""
-        text = _WIKI.sub(lambda m: m[0] if self._target(m[1]) in self._open else GONE, text)
+        text = _WIKI.sub(lambda m: self._code.get(self._target(m[1]), m[0]), text)
         if "#/" in text:  # no address without it
-            text = _ADDRESS.sub(lambda m: GONE if (m[1] or m[2]) in self.ids else m[0], text)
+            text = _ADDRESS.sub(lambda m: self._address(m), text)
         if self._find:
             text = self._blank(text, cut or text.endswith("…"))
         # data cannot close its own fence
         return re.sub(r">{3,}", ">>", re.sub(r"<{3,}", "<<", text))
 
-    def _spans(self, text: str, links: bool, cut: bool) -> list[tuple[int, int]]:
+    def _address(self, m: re.Match[str]) -> str:
+        found = m[1] or m[2]
+        return self._by_id.get(found, placeholder(0)) if found in self.ids else m[0]
+
+    def _spans(self, text: str, links: bool, cut: bool) -> list[tuple[int, int, str]]:
         """Where ``text`` says a locked title."""
         assert self._find
         folded, starts, ends = _fold(text, links)
@@ -153,7 +162,7 @@ class Veil:
                 or not text[ends[b - 1]].isalnum()
             )
 
-        spans: list[tuple[int, int]] = []
+        spans: list[tuple[int, int, str]] = []
         at = 0
         while m := self._find.search(folded, at):
             a = m.start()
@@ -162,7 +171,7 @@ class Veil:
                 continue
             for name in self._names:  # longest first
                 if folded.startswith(name, a) and stops(a + len(name)):
-                    spans.append((starts[a], ends[a + len(name) - 1]))
+                    spans.append((starts[a], ends[a + len(name) - 1], name))
                     at = a + len(name)
                     break
         if cut:
@@ -171,46 +180,48 @@ class Veil:
                 for n in range(min(len(name) - 1, len(body)), 3, -1):
                     a = len(body) - n
                     if body.endswith(name[:n]) and begins(a):
-                        spans.append((starts[a], len(text)))
+                        spans.append((starts[a], len(text), name))
                         break
         return spans
 
-    def mask(self, text: str) -> tuple[str, dict[str, str]]:
+    def mask(self, text: str, held: dict[str, str]) -> str:
         """For a text that comes back into the person's own work (a drawing): each locked name
-        becomes a word of its own, and ``restore`` puts it back into what the model wrote."""
-        held: dict[str, str] = {}
+        gets a placeholder of its own, and ``restore`` puts it back into what the model wrote.
+        Line by line: what stands on two lines of a drawing is two things."""
         if not self._find:
-            return text, held
-        out, done = [], 0
-        for a, b in sorted(self._spans(text, True, False)):
-            if a >= done:
-                word = next((k for k, v in held.items() if v == text[a:b]), "")
-                if not word:
-                    word = f"Hidden{len(held) + 1}"
-                    held[word] = text[a:b]
-                out += [text[done:a], word]
-            done = max(done, b)
-        out.append(text[done:])
-        return "".join(out), held
+            return text
+        lines = []
+        for line in text.split("\n"):
+            out, done = [], 0
+            for a, b, _ in sorted(self._spans(line, True, False)):
+                if a >= done:
+                    word = next((k for k, v in held.items() if v == line[a:b]), "")
+                    if not word:
+                        word = placeholder(len(held) + 1)
+                        held[word] = line[a:b]
+                    out += [line[done:a], word]
+                done = max(done, b)
+            out.append(line[done:])
+            lines.append("".join(out))
+        return "\n".join(lines)
 
     def _blank(self, text: str, cut: bool) -> str:
         spans = self._spans(text, True, cut)
         if "](" in text or "|" in text:  # and as written: an address can hold a title
             spans += self._spans(text, False, cut)
         out, done = [], 0
-        for a, b in sorted(spans):
+        for a, b, name in sorted(spans):
             if a >= done:
-                out += [text[done:a], GONE]
+                out += [text[done:a], self._code[name]]
             done = max(done, b)
         out.append(text[done:])
         return "".join(out)
 
 
 def restore(text: str, held: dict[str, str]) -> str:
-    """What ``Veil.mask`` took out, put back."""
-    for word in sorted(held, key=len, reverse=True):
-        name = held[word].replace("\\", "\\\\")  # written as it is, not read as a pattern
-        text = re.sub(re.escape(word), name, text, flags=re.IGNORECASE)
+    """What ``Veil.mask`` took out, put back: only a whole placeholder is one."""
+    for word, name in held.items():
+        text = text.replace(word, name)
     return text
 
 

@@ -72,7 +72,7 @@ def test_plan_my_day(client: TestClient, model: Model) -> None:
     )
     model.says = ['{"top": []}']
     _ok(client.post("/api/assistant/plan-day", json={"day": today}))
-    assert _sent(model).count("(locked)") >= 2
+    assert _sent(model).count("⟦") >= 2
 
 
 def test_review_draft(client: TestClient, model: Model) -> None:
@@ -85,7 +85,7 @@ def test_review_draft(client: TestClient, model: Model) -> None:
     monday = _now(client).date() - timedelta(days=_now(client).date().weekday())
     model.says = ["WINS\n- done [T1]"]
     _ok(client.post(f"/api/reviews/week/{monday.isoformat()}/draft"))
-    assert "(locked)" in _sent(model)
+    assert "⟦" in _sent(model)
 
 
 @pytest.mark.parametrize("what", ["themes", "ideas", "summary"])
@@ -93,17 +93,17 @@ def test_brainstorm(client: TestClient, model: Model, what: str) -> None:
     board = _board(client, f"ask about {NAME}", "rain", "x " * 150 + NAME + " end")
     model.says = ["nothing to read"]
     _ok(client.post(f"/api/boards/{board}/brainstorm/{what}", json={}))
-    assert "(locked)" in _sent(model)
+    assert "⟦" in _sent(model)
 
 
 def test_drawing_from_words_gives_the_label_back(client: TestClient, model: Model) -> None:
     board = _board(client, "x")
     current = f"Start -> {NAME}\n{NAME} -> Done"
-    model.says = [lambda prompt: "Start -> Hidden1\nHidden1 -> Done\nDone -> Later"]
+    model.says = [lambda prompt: "Start -> ⟦¤1⟧\n⟦¤1⟧ -> Done\nDone -> Later"]
     r = client.post(
         f"/api/boards/{board}/diagram/draft", json={"wish": "add Later", "current": current}
     )
-    assert "Hidden1" in _sent(model)
+    assert "⟦¤1⟧" in _sent(model)
     assert r.status_code == 200 and r.json()["text"].count(NAME) == 2, r.text
     model.says = ["nothing"]
     _ok(client.post(f"/api/boards/{board}/diagram/suggest", json={"current": current}))
@@ -119,7 +119,7 @@ def test_minutes_summary(client: TestClient, model: Model) -> None:
     client.patch(f"/api/notes/{note}", json={"body": f"We talked about {NAME} and rain."})
     model.says = ["- rain [1]"]
     _ok(client.post(f"/api/notes/{note}/minutes/summary"))
-    assert "(locked)" in _sent(model)
+    assert "⟦" in _sent(model)
 
 
 def test_note_tidy(client: TestClient, model: Model) -> None:
@@ -128,7 +128,7 @@ def test_note_tidy(client: TestClient, model: Model) -> None:
     _note(client, "Other", f"see {NAME} #{'rain'}")
     model.says = ["PLACE 1\nTAGS rain"]
     _ok(client.post(f"/api/notes/tidy/{note}/model"))
-    assert "(locked)" in _sent(model)
+    assert "⟦" in _sent(model)
 
 
 def test_search_by_meaning_and_suggestions(client: TestClient, model: Model) -> None:
@@ -138,11 +138,11 @@ def test_search_by_meaning_and_suggestions(client: TestClient, model: Model) -> 
     _task(client, f"Call about {NAME}")
     assert client.post("/api/assistant/index").status_code < 300
     c.skills._meaning.warm([f"knows {NAME} well"])
-    assert "(locked)" in _sent(model)
+    assert "⟦" in _sent(model)
 
 
 def test_the_list_of_locked_titles_is_read_without_the_texts(client: TestClient) -> None:
     c = client.app.state.container  # type: ignore[attr-defined]
     with c.ask._uow.read() as uow:
         uow.notes.find = None  # type: ignore[assignment]
-        assert Veil(uow).scrub(NAME) == "(locked)"
+        assert Veil(uow).scrub(NAME) == "⟦¤1⟧"

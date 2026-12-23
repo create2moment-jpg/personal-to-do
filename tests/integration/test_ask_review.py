@@ -9,6 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from ppos.application.ask_veil import Veil
+from ppos.domain.hidden import shown
 from tests.integration.test_ask import Model, _events, _lock_on, _note, _task, _tasks, _yesterday
 
 
@@ -184,7 +185,7 @@ def test_a_locked_title_is_blanked_however_it_is_written(client: TestClient) -> 
         f"see #/notes/{note} and",
         "[[strasse  falcon budget]]",
     ]:
-        got = veil.scrub(f"before {written} after")
+        got = shown(veil.scrub(f"before {written} after"))
         assert "(locked)" in got, written
         assert "falcon" not in got.lower() and note not in got, (written, got)
         assert got.startswith("before ") and got.endswith(" after"), (written, got)
@@ -310,7 +311,7 @@ def _veil(client: TestClient, title: str) -> tuple[Veil, str]:
 def test_more_spellings_of_a_locked_title_are_blanked(client: TestClient, written: str) -> None:
     _note(client, "Week plan", "x")
     veil, _ = _veil(client, "Papagei Fusion")
-    got = veil.scrub(f"before {written} after")
+    got = shown(veil.scrub(f"before {written} after"))
     assert "(locked)" in got and "fusion" not in got.lower(), got
     assert got.startswith("before ") and got.endswith(" after"), got
 
@@ -318,7 +319,7 @@ def test_more_spellings_of_a_locked_title_are_blanked(client: TestClient, writte
 def test_titles_with_signs_of_their_own_are_found(client: TestClient) -> None:
     veil, _ = _veil(client, "Müller & Söhne")
     for written in ["M&uuml;ller &amp; S&ouml;hne", "M%C3%BCller%20%26%20S%C3%B6hne"]:
-        assert veil.scrub(f"see {written} now") == "see (locked) now", written
+        assert shown(veil.scrub(f"see {written} now")) == "see (locked) now", written
 
 
 def test_a_word_that_only_holds_the_title_stays(client: TestClient) -> None:

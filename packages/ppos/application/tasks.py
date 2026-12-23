@@ -11,6 +11,7 @@ from ppos.application.bases import one_line, refuse_stale
 from ppos.application.idempotency import Request
 from ppos.application.ports import TaskQuery, UnitOfWork, UnitOfWorkFactory
 from ppos.application.trash import plan_empty, require_same_stamp
+from ppos.domain import hidden
 from ppos.domain.notes import EntityType
 from ppos.domain.projects import Project, ProjectStatus
 from ppos.domain.repeat import next_after, normalize_rule, parse_rule, repeats_from_completion
@@ -181,6 +182,7 @@ class TaskService:
         unknown = set(fields) - TASK_EDITABLE_FIELDS
         if unknown:
             raise ValidationError(f"unknown task fields: {sorted(unknown)}")
+        hidden.refuse(title, *(v for v in fields.values() if isinstance(v, str)))
         now = self._clock.now()
         if fields.get("project_id"):
             _require_project(uow, fields["project_id"])
@@ -223,6 +225,7 @@ class TaskService:
         unknown = set(changes) - TASK_EDITABLE_FIELDS
         if unknown:
             raise ValidationError(f"fields not editable here: {sorted(unknown)}")
+        hidden.refuse(*(v for v in changes.values() if isinstance(v, str)))
         with self._uow() as uow:
             task = _require_task(uow, task_id)
             refuse_stale(uow, f"task:{task_id}", base, changes, task, {"title": one_line})

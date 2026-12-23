@@ -18,6 +18,7 @@ from ppos.application.bases import refuse_stale
 from ppos.application.goals import GoalService
 from ppos.application.meetings import MeetingService
 from ppos.application.ports import TaskQuery, UnitOfWork, UnitOfWorkFactory
+from ppos.domain import hidden
 from ppos.domain.career import EVIDENCE_KINDS
 from ppos.domain.reviews import (
     KINDS,
@@ -62,6 +63,7 @@ class Draft:
     derived: dict[str, str] = field(
         default_factory=dict
     )  # bullet -> arithmetic of a derived number
+    locked: int = 0  # suggestions left out: they name something locked
 
 
 _KIND_WORD = {"month": "monthly", "bimonth": "bi-monthly", "quarter": "quarterly", "year": "annual"}
@@ -164,6 +166,7 @@ class ReviewService:
         unknown = set(changes) - set(SECTIONS) - {"ai_model", "ai_template"}
         if unknown:
             raise ValidationError(f"fields not editable: {sorted(unknown)}")
+        hidden.refuse(*(str(v) for k, v in changes.items() if k in SECTIONS))
         with self._uow() as uow:
             r = self._require(uow, review_id)
             texts = {k: v for k, v in changes.items() if k in SECTIONS}
@@ -251,7 +254,10 @@ class ReviewService:
                 "items": "\n".join(f"[{k}] {v}" for k, v in shown.items()),
             },
         )
-        checked = check_draft(parse_draft(text), shown, label, self._clock.today())
+        raw = parse_draft(text)
+        gone = sum(hidden.holds(b) for bullets in raw.values() for b in bullets)
+        raw = {k: [b for b in v if not hidden.holds(b)] for k, v in raw.items()}
+        checked = check_draft(raw, shown, label, self._clock.today())
         with self._uow() as uow:
             uow.audit.record(
                 subject[0],
@@ -271,6 +277,7 @@ class ReviewService:
             sources,
             checked.flags,
             checked.derived,
+            gone,
         )
 
     def markdown(self, review_id: str) -> str:

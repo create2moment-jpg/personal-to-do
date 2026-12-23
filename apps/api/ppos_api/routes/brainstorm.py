@@ -45,6 +45,7 @@ class ProposalOut(BaseModel):
     sources: list[SourceOut] = Field(description="The items the proposal refers to")
     read: int = Field(description="How many items the model was shown")
     not_read: int = Field(description="Left out: too much text, or locked or deleted")
+    locked: int = Field(default=0, description="Proposals left out: they name something locked")
     shortened: int = Field(description="Long items shown without their end")
 
 
@@ -91,6 +92,7 @@ def _common(p: Proposal) -> dict[str, object]:
         "sources": [vars(s) for s in p.sources],
         "read": p.read,
         "not_read": p.not_read,
+        "locked": p.locked,
         "shortened": p.shortened,
     }
 

@@ -12,7 +12,7 @@ import threading
 import time
 import uuid
 from collections.abc import Callable, Generator
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import date, timedelta, tzinfo
 from typing import Any
 
@@ -26,6 +26,7 @@ from ppos.application.open_points import OpenPointsService
 from ppos.application.planning import WeekService
 from ppos.application.ports import NoteQuery, TaskQuery, UnitOfWorkFactory
 from ppos.application.settings import SettingsService
+from ppos.domain import hidden
 from ppos.domain.ask import Look, Written, parse_day, parse_steps, parse_turn
 from ppos.domain.assistant import Source, check_answer, keyword_terms, strip_think
 from ppos.domain.grounding import split_sentences
@@ -258,6 +259,7 @@ class AskService:
                     seen.in_time()
                     label, rows = self._look(look, seen)
                     seen.add(label, rows)
+                    label = hidden.shown(label)
                     looks_made.append({"label": label, "found": len(rows)})
                     yield {"type": "look", "label": label, "found": len(rows)}
                 continue
@@ -275,7 +277,7 @@ class AskService:
                 "The model did not answer in a form that can be read. Try again, or ask in other "
                 "words."
             )
-        answer = _no_longer_than_checked(answer)
+        answer = hidden.shown(_no_longer_than_checked(answer))
         if not seen.sources:
             answer = NOTHING
         self._gate(seen)
@@ -283,7 +285,7 @@ class AskService:
             people = frozenset(
                 w.lower() for p in uow.people.find() for w in p.name.replace("-", " ").split()
             )
-        sources = seen.sources
+        sources = [_on_screen(s) for s in seen.sources]
         check = check_answer(
             answer if sources else "",
             len(sources),
@@ -720,7 +722,7 @@ class AskService:
                 dropped += 1
                 continue
             t = refs[w.ref]
-            steps.append(self._day_step(t, day, seen.veil.scrub(w.why)))
+            steps.append(self._day_step(t, day, hidden.shown(seen.veil.scrub(w.why))))
         by, message = "model", ""
         if not steps:
             by = "app"
@@ -790,10 +792,15 @@ class AskService:
         written, dropped, model = self._write("meeting", seen, [])
         self._gate(seen)
         steps: list[dict[str, Any]] = []
+        gone = 0  # lines and steps that name something locked
         for w in written:
             title = seen.veil.scrub(w.title)
-            if w.kind == "note" and not any(s["kind"] == "note" for s in steps):
-                body = "\n".join(f"- {shown_name(seen.veil.scrub(x))}" for x in w.body if x)
+            if hidden.holds(title):
+                gone += 1
+            elif w.kind == "note" and not any(s["kind"] == "note" for s in steps):
+                said = [seen.veil.scrub(x) for x in w.body if x]
+                gone += sum(hidden.holds(x) for x in said)
+                body = "\n".join(f"- {shown_name(x)}" for x in said if not hidden.holds(x))
                 steps.append(
                     {"kind": "note", "title": shown_name(title), "body": body, "day": None}
                 )
@@ -801,8 +808,7 @@ class AskService:
                 steps.append(self._task_step(title, w, day))
             else:
                 dropped += 1
-        message = "" if steps else "The model gave nothing usable. Nothing was prepared."
-        yield _steps(steps, [], "model", model, dropped, message, seen.sources)
+        yield _steps(steps, [], "model", model, dropped, _said(steps, gone), seen.sources)
 
     def _task_step(self, title: str, w: Written, last: date | None = None) -> dict[str, Any]:
         today = self._clock.today()
@@ -838,7 +844,8 @@ class AskService:
                 f"{n.title}: {words_only(n.body)}",
             )  # fmt: skip
             seen.add("Note", [row], limit=room)
-            yield {"type": "look", "label": f"the note “{seen.veil.scrub(row.title)}”", "found": 1}
+            named = hidden.shown(seen.veil.scrub(row.title))
+            yield {"type": "look", "label": f"the note “{named}”", "found": 1}
         if lines:
             seen.blocks.append(
                 "Open lines:\n"
@@ -850,6 +857,7 @@ class AskService:
         self._gate(seen)
         one = chosen[0] if len(chosen) == 1 else None
         steps: list[dict[str, Any]] = []
+        gone = 0
         for w in written:
             if w.kind != "task":
                 dropped += 1
@@ -865,12 +873,27 @@ class AskService:
                     "from_note": note.title,
                 }
             else:
-                step = self._task_step(seen.veil.scrub(w.title), w)
+                title = seen.veil.scrub(w.title)
+                if hidden.holds(title):
+                    gone += 1
+                    continue
+                step = self._task_step(title, w)
                 if one:
                     step |= {"note_id": one.id, "from_note": one.title}
             steps.append(step)
-        message = "" if steps else "The model gave nothing usable. Nothing was prepared."
-        yield _steps(steps, [], "model", model, dropped, message, seen.sources)
+        yield _steps(steps, [], "model", model, dropped, _said(steps, gone), seen.sources)
+
+
+def _on_screen(source: Source) -> Source:
+    return replace(source, title=hidden.shown(source.title), text=hidden.shown(source.text))
+
+
+def _said(steps: list[dict[str, Any]], gone: int) -> str:
+    """What is told above the proposed steps."""
+    out = [hidden.left_out(gone)] if gone else []
+    if not steps:
+        out.append("The model gave nothing usable. Nothing was prepared.")
+    return " ".join(out)
 
 
 def _no_longer_than_checked(answer: str) -> str:
@@ -901,5 +924,5 @@ def _steps(
         "model": model,
         "dropped": dropped,
         "message": message,
-        "sources": [asdict(s) for s in sources or []],
+        "sources": [asdict(_on_screen(s)) for s in sources or []],
     }

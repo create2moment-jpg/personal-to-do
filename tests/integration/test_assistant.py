@@ -599,3 +599,12 @@ def test_a_busy_day_lists_every_meeting_of_that_day(c: Container) -> None:
         if s.kind == "meeting"
     }
     assert got == {f"Busy day meeting {i:02d}" for i in range(14)}
+
+
+def test_a_prompt_too_long_to_improve_is_said_before_the_call(c: Container, server: str) -> None:
+    c.ai.apply(LLMConfig(enabled=True, base_url=server))
+    pid = _page(c, "word " * 8000)
+    with pytest.raises(ValidationError, match="too long to be improved"):
+        c.book.improve_stream(pid, "clearer")
+    with pytest.raises(ValidationError, match="too long to be improved"):
+        c.book.improve(pid, "clearer")

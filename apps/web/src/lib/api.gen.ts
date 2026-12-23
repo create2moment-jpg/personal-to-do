@@ -692,6 +692,7 @@ export interface DraftOut {
   sources: Record<string, string>;
   flags: Record<string, string>;
   derived: Record<string, string>;
+  locked: number;
 }
 
 export interface DrawProposalOut {
@@ -702,11 +703,13 @@ export interface DrawProposalOut {
 export interface DrawSuggestOut {
   proposals: DrawProposalOut[];
   model: string;
+  locked: number;
 }
 
 export interface DrawTextOut {
   text: string;
   model: string;
+  locked: number;
 }
 
 export interface DrawnIn {
@@ -1067,6 +1070,7 @@ export interface IdeasOut {
   sources: SourceOut[];
   read: number;
   not_read: number;
+  locked: number;
   shortened: number;
   ideas: IdeaOut[];
 }
@@ -1348,6 +1352,7 @@ export interface MinutesSummaryOut {
   lines: MinutesLineOut[];
   left_out: number;
   whole: boolean;
+  locked: number;
 }
 
 export interface MoveAllIn {
@@ -2482,6 +2487,7 @@ export interface SummaryOut {
   sources: SourceOut[];
   read: number;
   not_read: number;
+  locked: number;
   shortened: number;
   title: string;
   points: PointOut[];
@@ -2669,6 +2675,7 @@ export interface ThemesOut {
   sources: SourceOut[];
   read: number;
   not_read: number;
+  locked: number;
   shortened: number;
   themes: ThemeOut[];
   ungrouped: string[];

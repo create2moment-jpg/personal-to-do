@@ -17,8 +17,9 @@ from ppos.application.open_points import OpenPointsService
 from ppos.application.ports import UnitOfWorkFactory
 from ppos.application.tasks import TaskService
 from ppos.application.undo import UndoBin
+from ppos.domain import hidden
 from ppos.domain.pictures import shown_name
-from ppos.domain.tasks import Priority, Task, TaskStatus
+from ppos.domain.tasks import Priority, Task, TaskStatus, blank_title
 from ppos.shared.clock import Clock
 from ppos.shared.errors import ConflictError, NotFoundError, PposError, ValidationError
 
@@ -103,8 +104,9 @@ class AskStepService:
             raise ValidationError(f"choose between 1 and {MAX_APPLY} steps")
         today = self._clock.today()
         for s in steps:
-            if not shown_name(s.title).strip():  # as it will be written
+            if blank_title(shown_name(s.title)):  # as it will be written
                 raise ValidationError("every step needs a title")
+            hidden.refuse(s.title, s.body)
             if s.day and not today <= s.day <= today + timedelta(days=90):
                 raise ValidationError("choose a day from today on, within three months")
         done: list[_Done] = []

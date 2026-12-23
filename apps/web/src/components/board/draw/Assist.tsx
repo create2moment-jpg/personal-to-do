@@ -5,6 +5,7 @@ import { ApiError, api, request } from "../../../lib/api";
 import type { DrawTextOut, DrawProposalOut, DrawSuggestOut } from "../../../lib/api.gen";
 import { unreadable } from "../../../lib/diagramAssist";
 import { errorText } from "../../../lib/errors";
+import { leftOutLocked } from "../../../lib/leftOut";
 
 const UNUSABLE = "The model's answer could not be used, also on a second try. Your text is unchanged.";
 
@@ -74,7 +75,7 @@ export function Assist({ boardId, text, now, setText }: { boardId: string; text:
       else if (now() !== current) setWaiting(r.text);
       else {
         take(r.text);
-        setSaid("Written by your local model. Check it and change what you like.");
+        setSaid(`Written by your local model. Check it and change what you like.${leftOutLocked(r.locked)}`);
       }
     } catch (e) {
       failed(e, stopped);
@@ -93,7 +94,10 @@ export function Assist({ boardId, text, now, setText }: { boardId: string; text:
       );
       if (stopped()) return;
       setBusy(null);
-      if (r) setIdeas(usable(r));
+      if (r) {
+        setIdeas(usable(r));
+        if (r.locked) setSaid(leftOutLocked(r.locked).trim());
+      }
       else setSaid("The model had no proposal that could be used. Your text is unchanged.");
     } catch (e) {
       failed(e, stopped);
