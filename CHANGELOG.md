@@ -6,6 +6,11 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Fixed: a page that goes away is not an error in the log
+
+- Closing or reloading a page while it was still loading could write `RuntimeError: No response returned.` with a long
+  traceback into the server log. It is one short line now. Other errors are logged as before.
+
 ### Fixed: what goes to the local model never passes a proxy
 
 - With a proxy set for the whole computer (`http_proxy`, common in offices) and no exception for `127.0.0.1`, the text sent to the
