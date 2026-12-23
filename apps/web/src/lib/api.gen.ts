@@ -227,6 +227,12 @@ export interface BookTreeOut {
   nodes: BookNodeOut[];
 }
 
+export interface BranchPointOut {
+  text: string;
+  depth: number;
+  shortened: boolean;
+}
+
 export interface BurndownPointOut {
   day: string;
   remaining_minutes: number;
@@ -1055,6 +1061,22 @@ export interface MeetingUpdate {
   minutes?: number | null;
   kind?: string | null;
   clear_status?: boolean;
+}
+
+export interface MindMapPlanIn {
+  note_id: string;
+  levels?: number;
+  headings_only?: boolean;
+}
+
+export interface MindMapPlanOut {
+  title: string;
+  locked: boolean;
+  points: BranchPointOut[];
+  count: number;
+  left_out: number;
+  too_deep: number;
+  limit: number;
 }
 
 export interface MoveAllIn {
@@ -2073,6 +2095,7 @@ export interface ToMindMapIn {
   x?: number | null;
   y?: number | null;
   levels?: number;
+  headings_only?: boolean;
   allow_locked?: boolean;
 }
 

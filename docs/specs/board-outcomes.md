@@ -1,7 +1,7 @@
 # Boards: found, turned into work, and helped by the local model
 
 What a board's ideas can become, and how the rest of the app finds them: the calls, and the screens on a board
-(at the end). A note into a mind map has no screen yet.
+(at the end).
 
 ## Boards in the Assistant and in search by meaning (B-061)
 
@@ -37,7 +37,8 @@ All calls are `POST /api/boards/{board id}/outcomes/…`. The exact fields are i
 |---|---|---|
 | `tasks` | `items: [{id, base?, title?, day?, minutes?}]`, `project_id` or `new_project`, `parent_id` or `new_parent {kind: epic or story, title, parent_id?}`, `tags`, `allow_locked` | a task per item; each item becomes the live card of its task, in its place |
 | `note` | `frame_id` or `item_ids`, `title?`, `project_id?`, `tags`, `link_board`, `allow_locked` | a note; the frame, or each chosen item, gets a small link to it (`made_note` in its `style`) |
-| `mindmap` | `note_id`, `x?`, `y?`, `levels` (1 to 12), `allow_locked` | joined stickies, right of what is on the board |
+| `mindmap` | `note_id`, `x?`, `y?`, `levels` (1 to 12), `headings_only`, `allow_locked` | joined stickies, right of what is on the board |
+| `/api/boards/outcomes/mindmap-plan` | `note_id`, `levels`, `headings_only` (no `key`) | nothing: the branches the mind map would have |
 | `themes`, `ideas`, `summary` | what the person approved of a proposal (see below) | frames with the stickies moved in; stickies; a note |
 | `/api/boards/outcomes/undo` | `undo` (the token in the answer; no `key`) | nothing: takes one call's work back |
 
@@ -70,7 +71,9 @@ key whose work was all removed since. The history keeps a hash of the key and of
 **Words are never lost.** A task's description holds the sticky's full text whenever the title is not all of it. The note
 says in `left_out` how many pictures, drawings and loose arrows it could not copy, the mind map how many lines were
 not headings or lists (`text`) or were below `levels` (`deeper`). Show these numbers. A frame's name too long for a
-title is written out in full at the top of the note. A list point longer than a sticky can hold refuses the call.
+title is written out in full at the top of the note. A point of a mind map longer than 200 characters is shortened on its sticky, which links to
+the note (as the middle sticky does). A mind map holds 150 branches; a bigger outline is refused, and the screen offers
+the headings only. The link that ties a line to a task and embedded pictures are left out.
 
 **How a frame becomes a note.** Reading order is row by row. A frame inside the frame is a heading, an item an arrow
 points at is indented below the item it comes from (with the arrow's label), tables stay tables, comments follow their
@@ -138,3 +141,8 @@ toolbar, one in the top bar, the dialog, the panel, and the small link on an ite
 - **Previews and suggestions live in the page's memory** (`store.ts`), never in the browser's storage, because a board may be
   locked. They stay when the board is closed. Closing or reloading the page asks first when something written is in them.
 - **The small link** shows only while the note or task exists.
+- **Under an epic or story** (tasks and project): none, one that exists (search; shown as project › … › title) or a new one.
+  Picking one in the plain tasks case also picks its project, which stays changeable.
+- **Mind map** (`MindMap.tsx`), from a note (the board is chosen there, or a new one made on confirming) or from a board
+  (the note is chosen there). The preview comes from the server, so it is what is made. The new-board case: an Undo takes
+  the map back and leaves the empty board.

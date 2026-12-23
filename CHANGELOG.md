@@ -6,6 +6,15 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: a note as a mind map, and new tasks under an epic or story
+
+- **Make a mind map** from a note (the fork button above it) or on a board (**Mind map of a note**). Headings and nested
+  lists become branches. You see them first; the note is not changed, and later changes do not follow.
+- A long point is shortened on its sticky, which links to the note. Over 150 branches, the headings are offered instead.
+  A locked note going onto an open board asks first.
+- **Turn into…** tasks or a project can file the tasks under an epic or story that exists (searched for, shown with its
+  path) or a new one. One Undo takes all of it back.
+
 ### Changed: a busy local model is found again by itself
 
 ### Added: zoom into one item while presenting

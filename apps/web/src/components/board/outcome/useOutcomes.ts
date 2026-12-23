@@ -10,12 +10,12 @@ import { undoneText } from "./model";
 /** The board on screen, for an Undo pressed later: its unsaved edits go first, and it is read again afterwards. */
 let onScreen: { id: string; settle: () => Promise<void>; reload: () => Promise<void> } | null = null;
 
-function refresh(qc: QueryClient) {
+export function refresh(qc: QueryClient) {
   invalidateTasks(qc);
   for (const k of ["projects", "notes", "note", "note-titles", "boards", "board"]) void qc.invalidateQueries({ queryKey: [k] });
 }
 
-function offerUndo(qc: QueryClient, boardId: string, token: string, title: string, description?: string) {
+export function offerUndo(qc: QueryClient, boardId: string, token: string, title: string, description?: string) {
   toast.success(title, { description, duration: 15_000, action: { label: "Undo", onClick: () => void takeBack(qc, boardId, token, title) } });
 }
 

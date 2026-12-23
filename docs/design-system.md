@@ -121,6 +121,12 @@ Nothing is added or changed before the button in the side panel (*Place*, *Updat
 Drawn boxes are blue, decisions yellow, round ends green.
 With a local model a line *Say what to draw* stands above the text; what the model writes goes into the text, never onto the board.
 
+## Boards: making things from something else
+
+"Turn into…" and the mind map of a note share one dialog shape (`.bo-turn`): choices on top, the preview in a scrolling
+box (`.bo-list`), one line on what does not happen, the lock question (`.bo-locked`), then Cancel and one button that
+says what it makes. A search inside such a dialog lists its results under the field (`.bo-found`).
+
 ## Checklist for new UI
 
 - [ ] Works in light and dark, all six accents, both densities.

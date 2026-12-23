@@ -28,6 +28,7 @@ import { copyKey, keepUntilStored, RECOVER_EVENT, retryKeeping, useKeepFailing }
 import { explainUnsupported, imageFiles, insertImages, unsupportedImages } from "../lib/noteImages";
 import { KIND_META } from "../components/notes/kinds";
 import { NoteHomeButton } from "../components/notes/MoveDialog";
+import { NoteMindMap } from "../components/board/outcome/MindMap";
 import { TemplateMenu, VaultMenu } from "../components/notes/NoteMenus";
 import { NotesBrowser, useOpened } from "../components/notes/NotesBrowser";
 import { useOpenByTitle } from "../components/notes/useOpenByTitle";
@@ -39,6 +40,7 @@ import {
   History,
   Lock,
   LockOpen,
+  Network,
   NotebookPen,
   Plus,
   Star,
@@ -46,7 +48,7 @@ import {
   X,
   LayoutDashboard,
   FolderSync,
-  Network,
+  GitFork,
 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
@@ -262,6 +264,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
   const titleDraft = useRef<string | null>(null); // typed in the title field, not committed yet
   const titleInput = useRef<HTMLTextAreaElement>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [mindMap, setMindMap] = useState(false);
   const [restoring, setRestoring] = useState(false);
   const frontRef = useRef(""); // the note's own `---` YAML block: kept verbatim, not shown as text
   const tailRef = useRef(""); // the closing newline(s) of the note, written back as they were
@@ -917,6 +920,19 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
             <Star className={note.starred ? "starred" : undefined} />
           </button>
           {pane.onOpenBeside && <BesidePicker currentId={noteId} onPick={pane.onOpenBeside} />}
+          <button
+            className="btn icon sm ghost"
+            disabled={held}
+            aria-label="Make a mind map"
+            title="Make a mind map on a board from this note's headings and lists"
+            onClick={async () => {
+              await commitRef.current();
+              if (!(await saver.flush())) return void toast.error("Your latest edits aren’t saved yet — try again in a moment.");
+              setMindMap(true);
+            }}
+          >
+            <GitFork />
+          </button>
           <button className="btn sm ghost" disabled={held} onClick={() => setHistoryOpen(true)} title="Version history">
             <History /> History
           </button>
@@ -1143,6 +1159,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
           onJumpHeading={(i) => editor && revealHeading(editor, i)}
         />
       </motion.article>
+      <NoteMindMap note={mindMap && note ? { id: noteId, title: note.title } : null} onClose={() => setMindMap(false)} />
       <HistorySheet
         open={historyOpen}
         note={note}
