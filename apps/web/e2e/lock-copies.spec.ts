@@ -235,3 +235,19 @@ test("lock copies: text of a locked note deleted for good is saved as a locked n
   await expect.poll(async () => ((await (await request.get("/api/notes")).json()) as Listed[]).filter((n) => n.title.includes("(recovered")).map((n) => n.locked), { timeout: 15_000 }).toContain(true);
   await expect.poll(() => readable(page)).toEqual([]);
 });
+
+test("lock copies: “Lock now” in one window takes an open locked note off the screen of the others at once", async ({ page, context, request }) => {
+  const id = await makeNote(request, `Shown ${uid()}`);
+  await request.patch(`/api/notes/${id}`, { data: { body: "words nobody else should read" } });
+  await open(page, id);
+  await expect(page.locator(".ProseMirror").first()).toContainText("words nobody else should read");
+  const other = await context.newPage();
+  await other.goto("/#/settings/privacy");
+  // the looks by the clock hang, so that only the signal between the windows is left; what is asked after it is answered
+  let closed = false;
+  await page.route("**/api/lock", async (r) => (closed ? r.continue() : new Promise<void>(() => undefined)));
+  await page.waitForTimeout(3_500);
+  closed = true;
+  await other.getByRole("button", { name: "Lock now", exact: true }).click();
+  await expect(page.getByText("words nobody else should read")).toHaveCount(0, { timeout: 1_500 });
+});

@@ -8,6 +8,8 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ### Fixed
 
+- “Lock now” in one window takes a locked note that is open in another window off the screen at once.
+  It could stay readable there for up to 15 seconds.
 - Vault, sync with Git: a passphrase changed at the very moment a sync was running made the app ask for
   “the passphrase of the other computer” again and again. The new one is now sent. Nothing was lost.
 - Settings → Backup & Data on a narrow screen: the text about daily backups has the full width. Week
