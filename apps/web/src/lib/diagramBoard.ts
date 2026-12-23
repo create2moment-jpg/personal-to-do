@@ -6,7 +6,7 @@ import { type Box, type BoardItem, bounds, isBox, isPinned, newId } from "./boar
 import { growToFit } from "./boardText";
 import { groupOf } from "./boardGroups";
 import { arrange, type Layout, type Rect, sizeBoxes } from "./diagramLayout";
-import { type Diagram, type DiagramEdge, type DiagramNode, MAX_SOURCE, nameKey, type NodeShape, parseDiagram, writeDiagram } from "./diagramText";
+import { type Diagram, type DiagramEdge, type DiagramNode, MAX_SOURCE, nameKey, type NodeShape, parseDiagram, removeBoxes, writeDiagram } from "./diagramText";
 
 export const DRAW_COLORS: Record<NodeShape, string> = { rect: "blue", diamond: "yellow", ellipse: "green" };
 /** How many boxes keep the text, so that it survives when one of them is deleted. */
@@ -86,11 +86,16 @@ export function drawingSource(items: BoardItem[], ref: DrawingRef): string {
   const joined = new Set(here.edges.map((e) => edgeId(e.from, e.to)));
   const byWords = new Map(boxes.map((b) => [b.id, nameKey(b.text)]));
   for (const c of arrows) joined.add(edgeId(byWords.get(c.from_id!)!, byWords.get(c.to_id!)!));
-  const edges = text.edges.filter((e) => there.has(e.from) && there.has(e.to) && joined.has(edgeId(e.from, e.to)));
+  const gone = new Set(text.nodes.filter((n) => !words.has(n.key)).map((n) => n.key));
+  const cut = new Set(text.edges.filter((e) => there.has(e.from) && there.has(e.to) && !joined.has(edgeId(e.from, e.to))).map((e) => edgeId(e.from, e.to)));
+  // only the lines that name what is gone are touched; what is new is added at the end
+  const left = gone.size || cut.size ? removeBoxes(kept, gone, cut) : kept;
+  if (!extra.length) return left;
   const fresh = new Set(extra.map((n) => n.key));
   const more = here.edges.filter((e) => e.own && there.has(e.from) && there.has(e.to) && (fresh.has(e.from) || fresh.has(e.to))).map(plain);
-  if (nodes.length === text.nodes.length && edges.length === text.edges.length && !extra.length) return kept;
-  return writeDiagram({ nodes: [...nodes, ...extra], edges: [...edges, ...more], direction: text.direction });
+  const used = new Set(more.flatMap((e) => [e.from, e.to]));
+  const added = writeDiagram({ nodes: [...nodes.filter((n) => used.has(n.key)), ...extra], edges: more, direction: null });
+  return `${left.replace(/\n+$/, "")}\n${added}`;
 }
 
 export interface Plan {
@@ -153,33 +158,29 @@ export function newDrawing(diagram: Diagram, source: string, items: BoardItem[],
 const GAP = 24;
 const meets = (a: Box, b: Box, by = GAP) => a.x < b.x + b.w + by && b.x < a.x + a.w + by && a.y < b.y + b.h + by && b.y < a.y + a.h + by;
 
-/** A name that is gone and a new one in the same place of the text are one box renamed: joined to the same boxes, or, for
- *  a box with no arrow, written as the same one in the order of the text. It keeps its place, words, comments and arrows. */
+/** A rename, only when it is plain: exactly one name went and exactly one came, in the same place of the text (joined as
+ *  the old one was, perhaps by more; with no arrow, at the same position). The box keeps its place, words, comments and
+ *  arrows. In every other case nothing is guessed. */
 function renamed(before: Diagram, after: Diagram, match: Map<string, BoardItem>, free: BoardItem[]) {
   const now = new Set(after.nodes.map((n) => n.key));
   const was = new Set(before.nodes.map((n) => n.key));
-  const gone = before.nodes.flatMap((n, at) => {
-    const box = now.has(n.key) ? undefined : free.find((b) => nameKey(textOfStyle(b, "drawName") ?? "") === n.key);
-    return box ? [{ key: n.key, at, box }] : [];
-  });
-  const fresh = after.nodes.flatMap((n, at) => (was.has(n.key) || match.has(n.key) ? [] : [{ key: n.key, at }]));
-  /** What a box is joined to; a neighbour that is itself gone or new counts as "one of those". */
-  const place = (d: Diagram, key: string, other: Set<string>) =>
-    d.edges
-      .flatMap((e) => (e.from === key ? [`>${other.has(e.to) ? e.to : "*"}`] : e.to === key ? [`<${other.has(e.from) ? e.from : "*"}`] : []))
-      .sort()
-      .join(" ");
-  for (const o of gone) {
-    const here = place(before, o.key, now);
-    const n = fresh.findIndex((f) => place(after, f.key, was) === here && (here !== "" || f.at === o.at));
-    if (n >= 0) match.set(fresh.splice(n, 1)[0]!.key, o.box);
-  }
+  const gone = before.nodes.filter((n) => !now.has(n.key));
+  const came = after.nodes.filter((n) => !was.has(n.key));
+  if (gone.length !== 1 || came.length !== 1 || match.has(came[0]!.key)) return;
+  const [o, n] = [gone[0]!.key, came[0]!.key];
+  const box = free.find((b) => nameKey(textOfStyle(b, "drawName") ?? "") === o);
+  const joins = (d: Diagram, key: string) => d.edges.flatMap((e) => (e.from === key ? [`>${e.to}`] : e.to === key ? [`<${e.from}`] : []));
+  const old = joins(before, o);
+  const next = new Set(joins(after, n));
+  const same = old.length ? old.every((j) => next.has(j)) : before.nodes.indexOf(gone[0]!) === after.nodes.indexOf(came[0]!);
+  if (box && same) match.set(n, box);
 }
 
 /** The drawing changed after its new text. Boxes are matched by name: what was moved stays where it is, words written into a
  *  box stay, new boxes stand beside their neighbour and what the text no longer has goes (pinned items stay). */
-export function changedDrawing(diagram: Diagram, source: string, items: BoardItem[], ref: DrawingRef): Plan {
-  const before = parseDiagram(drawingSource(items, ref));
+export function changedDrawing(diagram: Diagram, source: string, items: BoardItem[], ref: DrawingRef, seen: string = drawingSource(items, ref)): Plan {
+  // what the person was shown: only that can be taken away by their text. What came meanwhile stays.
+  const before = parseDiagram(seen);
   const oldNodes = new Map(before.nodes.map((n) => [n.key, n]));
   const oldEdges = new Map(before.edges.map((e) => [edgeId(e.from, e.to), e]));
   const { boxes, arrows } = drawingParts(items, ref);
@@ -204,7 +205,7 @@ export function changedDrawing(diagram: Diagram, source: string, items: BoardIte
   // text is not the drawing's to remove
   const goes = boxes.filter((b) => {
     const name = textOfStyle(b, "drawName");
-    return !taken.has(b.id) && name !== null && !wanted.has(nameKey(name)) && !isPinned(b);
+    return !taken.has(b.id) && name !== null && oldNodes.has(nameKey(name)) && !wanted.has(nameKey(name)) && !isPinned(b);
   });
   const gone = new Set(goes.map((b) => b.id));
 
@@ -334,6 +335,18 @@ export function changedDrawing(diagram: Diagram, source: string, items: BoardIte
     kept: match.size,
     box: bounds([...final.values()]) ?? { x: 0, y: 0, w: 0, h: 0 },
   };
+}
+
+/** The boxes a change would remove that hold more than the text: own words, comments or votes. */
+export function lostByRemoving(plan: Plan, items: BoardItem[]): { name: string; what: string }[] {
+  return plan.removed.filter(isBox).flatMap((b) => {
+    const what = [
+      textOfStyle(b, "drawName") !== b.text && "your own words",
+      items.some((i) => i.kind === "comment" && i.to_id === b.id) && "comments",
+      !!b.style.votes && "votes",
+    ].filter(Boolean);
+    return what.length ? [{ name: b.text, what: what.join(" and ") }] : [];
+  });
 }
 
 /** A free place for something w × h, in the part of the board that is seen if it has one, else beside what is there. */
