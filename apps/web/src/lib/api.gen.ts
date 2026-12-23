@@ -164,6 +164,7 @@ export interface BoardOut {
   viewport: Record<string, number>;
   version: number;
   locked: boolean;
+  pictures_open: number;
   created_at: string;
   updated_at: string;
   item_count: number;
@@ -225,6 +226,19 @@ export interface BookPatch {
 export interface BookTreeOut {
   book: BookOut;
   nodes: BookNodeOut[];
+}
+
+export interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface BranchPointOut {
+  text: string;
+  depth: number;
+  shortened: boolean;
 }
 
 export interface BurndownPointOut {
@@ -497,6 +511,11 @@ export interface DayTimeOut {
   capacity_minutes: number;
 }
 
+export interface DeckIn {
+  title?: string;
+  slides: SlideIn[];
+}
+
 export interface DefaultEstimateBody {
   minutes: number;
   items?: AppliedItem[];
@@ -509,6 +528,7 @@ export interface DeletedBoardOut {
   viewport: Record<string, number>;
   version: number;
   locked: boolean;
+  pictures_open: number;
   created_at: string;
   updated_at: string;
   item_count: number;
@@ -947,6 +967,36 @@ export interface InsightsOut {
   reconsider: (Record<string, unknown>)[];
 }
 
+export interface Item {
+  x?: number;
+  y?: number;
+  w?: number;
+  h?: number;
+  type: "shape" | "line" | "table" | "picture";
+  id?: string | null;
+  geom?: "rect" | "round" | "ellipse" | "diamond" | "none" | null;
+  fill?: string | null;
+  line?: string | null;
+  line_width?: number;
+  radius?: number;
+  text?: TextIn | null;
+  label?: boolean;
+  points?: ([number, number])[];
+  arrow?: boolean;
+  color?: string | null;
+  width?: number;
+  dash?: boolean;
+  start_arrow?: boolean;
+  end_arrow?: boolean;
+  from?: string | null;
+  to?: string | null;
+  rows?: string[][];
+  widths?: number[];
+  header?: boolean;
+  header_fill?: string;
+  name?: string | null;
+}
+
 export interface ItemsOut {
   board_id: string;
   undo: string | null;
@@ -1076,6 +1126,22 @@ export interface MeetingUpdate {
   clear_status?: boolean;
 }
 
+export interface MindMapPlanIn {
+  note_id: string;
+  levels?: number;
+  headings_only?: boolean;
+}
+
+export interface MindMapPlanOut {
+  title: string;
+  locked: boolean;
+  points: BranchPointOut[];
+  count: number;
+  left_out: number;
+  too_deep: number;
+  limit: number;
+}
+
 export interface MoveAllIn {
   source: PlaceIn;
   to: PlaceIn;
@@ -1175,6 +1241,7 @@ export interface NoteMadeOut {
 }
 
 export interface NoteOut {
+  pictures_open: number;
   id: string;
   title: string;
   body: string;
@@ -1344,6 +1411,14 @@ export interface PageOut {
   rev: number;
 }
 
+export interface Para {
+  runs: Run[];
+  mark?: "bullet" | "number" | "check" | null;
+  label?: string | null;
+  indent?: number;
+  done?: boolean;
+}
+
 export interface ParsedWhenOut {
   day: string | null;
   start_time: string | null;
@@ -1421,10 +1496,20 @@ export interface PointRef {
 export interface PointTask {
   task_id: string;
   title: string;
+  rev: number;
+  version: number;
+  was: "new" | "trash" | "purged" | "kept";
 }
 
 export interface PointTicked {
   rev: number;
+}
+
+export interface PointUndo {
+  note_id: string;
+  task_id: string;
+  rev: number;
+  version: number;
 }
 
 export interface ProgressOut {
@@ -1634,6 +1719,15 @@ export interface RollupOut {
   descendants: number;
 }
 
+export interface Run {
+  t: string;
+  b?: boolean;
+  i?: boolean;
+  u?: boolean;
+  s?: boolean;
+  href?: string | null;
+}
+
 export interface RunIn {
   day?: string | null;
   level?: string | null;
@@ -1810,6 +1904,13 @@ export interface SkillsRowOut {
   evidence: SkillsEvidenceOut[];
   suggestion_count: number;
   goal_ids: string[];
+}
+
+export interface SlideIn {
+  title?: string;
+  notes?: string;
+  box: Box;
+  items: Item[];
 }
 
 export interface SnippetOut {
@@ -2062,6 +2163,18 @@ export interface TestIn {
   api_key?: string | null;
 }
 
+export interface TextIn {
+  paras: Para[];
+  size: number;
+  bold?: boolean;
+  color?: string | null;
+  align?: "left" | "center" | "right";
+  valign?: "top" | "middle" | "bottom";
+  font?: "sans" | "serif" | "mono" | "hand";
+  inset?: number;
+  rtl?: boolean;
+}
+
 export interface TheirsIn {
   passphrase: string;
   open_anyway?: boolean;
@@ -2142,6 +2255,7 @@ export interface ToMindMapIn {
   x?: number | null;
   y?: number | null;
   levels?: number;
+  headings_only?: boolean;
   allow_locked?: boolean;
 }
 

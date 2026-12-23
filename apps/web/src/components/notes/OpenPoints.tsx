@@ -1,8 +1,9 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ListPlus, ListTodo } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { api } from "../../lib/api";
+import type { PointTask } from "../../lib/types";
 import { askPointLine } from "../editor/reveal";
 import { errorText } from "../../lib/errors";
 import { groupPoints, isOld, matching, type GroupBy, type Line } from "../../lib/openPoints";
@@ -23,6 +24,7 @@ export function OpenPoints({ person }: { person?: string }) {
   const [shown, setShown] = useState(PAGE);
   const [older, setOlder] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
+  const working = useRef(false); // set at once: a double click comes before the next render
   // words of notes: never from memory, a note may have been locked since
   const { data, isFetchedAfterMount, isError, refetch } = useQuery({
     queryKey: ["open-points", person ?? ""],
@@ -36,11 +38,12 @@ export function OpenPoints({ person }: { person?: string }) {
   const reread = () => void qc.invalidateQueries({ queryKey: ["open-points"] });
   /** One change from the list, never while the note has text that is not saved yet. */
   const act = async (line: Line, what: () => Promise<unknown>) => {
-    if (busy) return;
+    if (working.current) return;
     if (hasUnsavedText(line.note.note_id)) {
       reread();
       return void toast.error("This note has text that is not saved yet", { description: "Nothing was changed. Open the note, or try again in a moment." });
     }
+    working.current = true;
     setBusy(line.key);
     try {
       await what();
@@ -51,6 +54,7 @@ export function OpenPoints({ person }: { person?: string }) {
     } finally {
       await qc.invalidateQueries({ queryKey: ["open-points"] });
       setBusy(null);
+      working.current = false;
     }
   };
   const ref = (l: Line) => ({ note_id: l.note.note_id, position: l.point.position, digest: l.point.digest, rev: l.note.rev });
@@ -70,8 +74,21 @@ export function OpenPoints({ person }: { person?: string }) {
     void act(l, async () => {
       const made = await api.taskForPoint(ref(l));
       invalidateTasks(qc);
-      toast.success(`Task made: ${made.title.length > 60 ? `${made.title.slice(0, 59)}…` : made.title}`, { description: "It is tied to this line.", action: { label: "Open", onClick: () => ui.openTask(made.task_id) } });
+      const name = made.title.length > 60 ? `${made.title.slice(0, 59)}…` : made.title;
+      const show = { label: "Open", onClick: () => ui.openTask(made.task_id) };
+      if (made.was === "kept") return void toast.success(`This line has its task: ${name}`, { description: "A link to a deleted task was taken off it.", action: show });
+      const said = { new: "It is tied to this line.", trash: "The line’s old task is in the trash, so the line is tied to a new one.", purged: "The line’s old task was deleted for good, so the line is tied to a new one." };
+      toast.success(`Task made: ${name}`, { description: said[made.was], action: { label: "Undo", onClick: () => void unmake(l, made).catch((e: Error) => toast.error(errorText(e))) }, cancel: show });
     });
+  const unmake = async (l: Line, made: PointTask) => {
+    const note = l.note.note_id;
+    if (hasUnsavedText(note)) return void toast.error("This note has text that is not saved yet", { description: "Nothing was taken back. Try again in a moment." });
+    await api.undoTaskForPoint({ note_id: note, task_id: made.task_id, rev: made.rev, version: made.version });
+    invalidateTasks(qc);
+    qc.removeQueries({ queryKey: ["note", note] });
+    void qc.invalidateQueries({ queryKey: ["notes"] });
+    reread();
+  };
 
   const notes = matching(data, text);
   const recent = notes.filter((n) => !isOld(n.updated_at));

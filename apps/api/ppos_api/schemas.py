@@ -166,6 +166,7 @@ class ProjectUpdate(BaseModel):
 
 
 class NoteOut(Out):
+    pictures_open: int = 0  # just locked: pictures that stay readable, something open uses them
     id: str
     title: str
     body: str

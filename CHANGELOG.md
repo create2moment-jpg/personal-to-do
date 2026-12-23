@@ -13,9 +13,48 @@ migrations (`ppos migrate up`); a backup is taken first.
 - A tick there changes that one box in the note, as your own save with a version. Nothing is written when the note has changed since
   the list was read, or has text that is not saved yet. **Make a task** works there too; a tied line's tick completes the task.
 - Locked and archived notes and templates are not listed. Search no longer shows the characters of task links.
+- **Make a task** from the list has an **Undo**: the line is as it was and the task is gone. A line whose task was deleted is tied
+  to a new one in place of the old link, and says so.
+- A line opens at its place in the note. A locked note's first words leave the list of notes in every window at once.
+- A very long paragraph of task links is saved quickly.
 - Schema 0044: back up, then `ppos migrate up`; the lines of your existing notes are read at the next start, and no note is changed.
 
+### Fixed: the password box stays away while a locked board is only looked at
+
+- Moving or zooming a board at the moment its lock closes no longer opens the password box by itself.
+
+### Fixed: the full export with a lock set up
+
+- **The JSON export of everything** failed as soon as a password for locked notes and boards was set. Locked things are in it
+  encrypted, with the lock's keys (encrypted too, as in a backup).
+
+### Added: a lock also encrypts the pictures
+
+- **Locking a note or board encrypts its pictures too,** those of older versions and the trash included. With the lock open they show as
+  before; the browser does not keep them. File names no longer tell which picture it is.
+- **A picture that something unlocked uses as well stays readable.** The message after locking says how many. It is encrypted once the last
+  unlocked use is gone. Removing the lock puts the pictures back.
+- **What you locked before** is done once, in the background after the next unlock, with a normal backup first (`...-pre-lock-pictures`).
+  **That backup and older ones still hold the open pictures;** delete them yourself if that matters to you.
+- An older version of the app shows a locked picture as missing. Nothing is lost.
+
+### Added: a note as a mind map, and new tasks under an epic or story
+
+- **Make a mind map** from a note (the fork button above it) or on a board (**Mind map of a note**). Headings and nested
+  lists become branches. You see them first; the note is not changed, and later changes do not follow.
+- A long point is shortened on its sticky, which links to the note. Over 150 branches, the headings are offered instead.
+  A locked note going onto an open board asks first.
+- **Turn into…** tasks or a project can file the tasks under an epic or story that exists (searched for, shown with its
+  path) or a new one. One Undo takes all of it back.
+
 ### Changed: a busy local model is found again by itself
+
+### Added: a board as PowerPoint
+
+- **Export → PowerPoint (.pptx):** one 16:9 slide per frame, in the order of the slide list, skipped ones left out; a board without
+  frames on one slide. Words, boxes, stickies and tables stay real and editable; straight and right-angle arrows stay tied to their
+  shapes; curved ones are editable lines. Speaker notes only with *PowerPoint with speaker notes*. A locked board asks first.
+  The file is made on your computer; nothing is sent anywhere. New dependency: `python-pptx` (run `commands/refresh.sh`).
 
 ### Added: zoom into one item while presenting
 

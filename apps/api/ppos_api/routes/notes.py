@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from datetime import date, datetime
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Query, Request, Response, status
 from pydantic import BaseModel, Field
@@ -18,7 +18,9 @@ from ppos.application.note_content import (
 )
 from ppos.domain.note_homes import NoteSort
 from ppos.domain.notes import EntityType
+from ppos.domain.pictures import FOLDERS, Picture
 from ppos_api.deps import ContainerDep
+from ppos_api.pictures import forget_cached_pictures, picture
 from ppos_api.routes.note_homes import ListFilter
 from ppos_api.schemas import (
     LinkCreate,
@@ -127,18 +129,9 @@ async def upload_attachment(request: Request, c: ContainerDep) -> dict[str, str]
 
 
 @router.get("/api/notes/files/{name}")
-def note_file(name: str, c: ContainerDep) -> Response:
+def note_file(name: str, request: Request, c: ContainerDep) -> Response:
     """A picture in a note (content-addressed, served as an image only)."""
-    data, mime = c.notes.attachment(name)
-    return Response(
-        content=data,
-        media_type=mime,
-        headers={
-            "Cache-Control": "private, max-age=31536000, immutable",
-            "X-Content-Type-Options": "nosniff",
-            "Content-Security-Policy": "sandbox",
-        },
-    )
+    return picture(request, c, Picture(FOLDERS["notes"], name), c.notes.attachment)
 
 
 @router.get("/api/notes/trash")
@@ -246,6 +239,16 @@ class PointTicked(Out):
 class PointTask(Out):
     task_id: str
     title: str
+    rev: int
+    version: int
+    was: Literal["new", "trash", "purged", "kept"]
+
+
+class PointUndo(BaseModel):
+    note_id: str = Field(max_length=64)
+    task_id: str = Field(max_length=64)
+    rev: int
+    version: int = Field(ge=1)
 
 
 class MeetingPageOut(BaseModel):
@@ -293,8 +296,14 @@ def tick_point(body: PointRef, c: ContainerDep) -> PointTicked:
     "/api/notes/points/task", response_model=PointTask, status_code=status.HTTP_201_CREATED
 )
 def task_for_point(body: PointRef, c: ContainerDep) -> PointTask:
-    task = c.open_points.make_task(body.note_id, body.position, body.digest, body.rev)
-    return PointTask(task_id=task.id, title=task.title)
+    made = c.open_points.make_task(body.note_id, body.position, body.digest, body.rev)
+    return PointTask.model_validate(made)
+
+
+@router.post("/api/notes/points/task/undo", response_model=PointTicked)
+def undo_task_for_point(body: PointUndo, c: ContainerDep) -> PointTicked:
+    rev = c.open_points.undo_task(body.note_id, body.task_id, body.rev, body.version)
+    return PointTicked(rev=rev)
 
 
 @router.get("/api/notes/titles")
@@ -515,9 +524,12 @@ def delete_link(link_id: str, c: ContainerDep) -> Response:
 
 
 @router.post("/api/notes/{note_id}/lock", response_model=NoteOut)
-def lock_note(note_id: str, c: ContainerDep) -> NoteOut:
-    """Encrypt this note with the lock password (the lock must be open)."""
-    return NoteOut.model_validate(c.notes.lock(note_id))
+def lock_note(note_id: str, response: Response, c: ContainerDep) -> NoteOut:
+    """Encrypt this note and its pictures with the lock password (the lock must be open)."""
+    out = NoteOut.model_validate(c.notes.lock(note_id))
+    out.pictures_open = c.pictures.still_open(note_id=note_id)
+    forget_cached_pictures(response, c)
+    return out
 
 
 @router.delete("/api/notes/{note_id}/lock", response_model=NoteOut)

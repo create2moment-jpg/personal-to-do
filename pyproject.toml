@@ -20,6 +20,7 @@ dependencies = [
     "pypdf>=4,<6",
     "cryptography>=44",
     "pyrage>=1.4,<2",
+    "python-pptx>=1.0,<2",
 ]
 
 [project.optional-dependencies]
@@ -63,5 +64,5 @@ mypy_path = ["packages", "apps/api"]
 packages = ["ppos", "ppos_api"]
 
 [[tool.mypy.overrides]]
-module = ["icalendar", "icalendar.*", "recurring_ical_events", "pypdf", "pypdf.*", "pyrage"]
+module = ["icalendar", "icalendar.*", "recurring_ical_events", "pypdf", "pypdf.*", "pyrage", "lxml"]
 ignore_missing_imports = true

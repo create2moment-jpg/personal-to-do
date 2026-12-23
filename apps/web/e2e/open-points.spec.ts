@@ -70,6 +70,21 @@ test("opening a point goes to its line", async ({ page }) => {
   await expect(page.locator(".note-body .ProseMirror").getByText(`far down ${stamp}`)).toBeInViewport();
 });
 
+test("a double click makes one task, and Undo leaves neither task nor link", async ({ page }) => {
+  const stamp = Date.now();
+  const before = `- [ ] once ${stamp}\n`;
+  const n = await note(page, before);
+  await page.goto("/#/notes/open-points");
+  await list(page).getByRole("button", { name: `Make a task: once ${stamp}` }).dblclick();
+  await expect(toast(page, `Task made: once ${stamp}`)).toHaveCount(1);
+  const tasks = async () => ((await (await page.request.get(`/api/tasks?q=${stamp}`)).json()) as { title: string }[]).filter((t) => t.title.includes(String(stamp)));
+  expect(await tasks()).toHaveLength(1);
+  await toast(page, `Task made: once ${stamp}`).getByRole("button", { name: "Undo" }).click();
+  await expect(list(page).getByRole("button", { name: `Make a task: once ${stamp}` })).toBeVisible();
+  expect(((await (await page.request.get(`/api/notes/${n.id}`)).json()) as { body: string }).body).toBe(before);
+  expect(await tasks()).toHaveLength(0);
+});
+
 test.describe("locked", () => {
   const password = "office secret 42"; // the same as lock.spec.ts
   test.afterEach(async ({ request }) => void (await request.post("/api/lock/lock")));
@@ -87,5 +102,20 @@ test.describe("locked", () => {
     await expect(toast(other, "Note locked")).toBeVisible();
     // the list of open points, and the first words in the list of notes beside it
     await expect(page.getByText(`secret ${stamp}`)).toHaveCount(0, { timeout: 5_000 });
+  });
+
+  test("its first words leave the list of notes of another window at once", async ({ page, context }) => {
+    const stamp = Date.now();
+    const { configured } = (await (await page.request.get("/api/lock")).json()) as { configured: boolean };
+    await page.request.post(configured ? "/api/lock/unlock" : "/api/lock/setup", { data: { password } });
+    const n = await note(page, `first words ${stamp}\n`);
+    await page.goto("/#/notes");
+    const previews = page.locator(".n-preview");
+    await expect(previews.filter({ hasText: `first words ${stamp}` })).toHaveCount(1);
+    const other = await context.newPage();
+    await other.goto(`/#/notes/${n.id}`);
+    await other.getByRole("button", { name: "Lock", exact: true }).click();
+    await expect(toast(other, "Note locked")).toBeVisible();
+    await expect(previews.filter({ hasText: `first words ${stamp}` })).toHaveCount(0, { timeout: 3_000 });
   });
 });

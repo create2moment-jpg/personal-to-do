@@ -31,6 +31,8 @@ export interface BoardMeta {
   updated_at: string;
   item_count: number;
   locked?: boolean;
+  /** Just locked: pictures that stay readable, because something unlocked uses them. */
+  pictures_open?: number;
 }
 
 /** A board in the trash: it stays until it is deleted for good. */

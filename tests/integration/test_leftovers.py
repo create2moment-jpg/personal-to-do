@@ -28,8 +28,9 @@ from ppos.application.ports import NoteQuery
 from ppos.bootstrap import Container, build_container
 from ppos.domain.book import NodeKind
 from ppos.infrastructure import backup, leftovers, sqlite_repos
+from ppos.infrastructure import migrations as mig
 from ppos.infrastructure.backup import create_backup, restore_backup
-from ppos.infrastructure.config import Settings
+from ppos.infrastructure.config import DEFAULT_MIGRATIONS_DIR, Settings
 from ppos.infrastructure.db import connect
 from ppos.shared.clock import FixedClock
 from ppos_api.main import create_app
@@ -62,6 +63,25 @@ def readable(settings: Settings, secret: list[str]) -> bool:
     return len(left(settings, secret)) > 0.7 * len(secret)
 
 
+def checklist(text: list[str]) -> str:
+    """A heading of the first word, then lines of two words and a name."""
+    rows = zip(text[1::3], text[2::3], text[3::3], strict=True)
+    return f"## {text[0]}\n" + "".join(f"- [ ] {a} {b} [[{c}]]\n" for a, b, c in rows)
+
+
+def in_points(container: Container, text: list[str]) -> int:
+    """How many of the words ``note_points`` holds."""
+    conn = connect(container.settings.db_path)
+    try:
+        held = " ".join(
+            " ".join(r)
+            for r in conn.execute("SELECT heading, text, names FROM note_points").fetchall()
+        )
+    finally:
+        conn.close()
+    return sum(w in held for w in text)
+
+
 def fill(container: Container) -> list[str]:
     """Notes and boards, short and long, with versions and vectors; then all of them locked."""
     notes, boards, secret = container.notes, container.boards, []
@@ -80,6 +100,15 @@ def fill(container: Container) -> list[str]:
             secret += text
             new_item = {"id": item, "kind": "sticky", "text": " ".join(text), "x": 0, "y": 0}
             boards.apply_changes(board.id, [new_item], [])
+    # checklist lines are also kept apart (B-121): words, heading and names, beside another note's
+    for tag, n in (("points", SMALL), ("many points", LONG)):
+        text = words(tag, n * 3 + 1)
+        note = notes.create(title=f"List {tag}", body=checklist(text))
+        notes.update(note.id, {"body": checklist(text) + "\nmore\n"}, force_snapshot=True)
+        notes.create(title=f"List beside {tag}", body=checklist(words(f"beside {tag}", n * 3 + 1)))
+        assert in_points(container, text) > 0.7 * len(text)
+        ids.append(note.id)
+        secret += text
     vector = words("vector", 100)
     with container.uow() as uow:
         for key in (f"note:{ids[0]}", f"board:{board.id}~a"):
@@ -175,6 +204,22 @@ def test_while_something_reads_the_text_goes_at_the_next_chance(container: Conta
     reader.close()
 
 
+def test_lines_read_by_the_upgrade_to_0044_go_too(settings: Settings, clock: FixedClock) -> None:
+    text = words("upgrade", LONG * 3 + 1)
+    note = build_container(settings, clock).notes.create("List", checklist(text))
+    migrations = mig.discover(DEFAULT_MIGRATIONS_DIR)
+    conn = connect(settings.db_path)
+    mig.downgrade(conn, migrations, steps=len(migrations) - 43)
+    mig.upgrade(conn, migrations)
+    conn.close()
+    after = build_container(settings, clock)  # reads the lines of the notes that are there
+    assert in_points(after, text) == len(text)
+    after.locks.setup(PW)
+    after.notes.lock(note.id)
+    assert in_points(after, text) == 0
+    assert left(settings, text) == set()
+
+
 # ----------------------------------------------------------------------- deleting for good
 def test_deleting_for_good_and_emptying_the_trash_leave_nothing(
     container: Container, clock: FixedClock
@@ -248,7 +293,7 @@ def test_what_an_older_version_locked_is_cleaned_once(
     # nothing was lost
     ws.container.locks.unlock(PW)
     titles = {n.title: n.id for n in ws.container.notes.find(NoteQuery())}
-    assert len(titles) == 4
+    assert len(titles) == 8
     assert ws.container.notes.get(titles["Note long"]).body == " ".join(words("long new", LONG))
     # a second start does nothing more
     assert open_workspace(settings, clock).leftovers.start() is None

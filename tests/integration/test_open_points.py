@@ -113,7 +113,7 @@ def test_a_tick_against_a_changed_note_writes_nothing(container: Container) -> N
 def test_a_task_made_from_a_point(container: Container) -> None:
     note = container.notes.create("Call", "- [ ] send **figures**  \r\n- [ ] two\r\n")
     ref = _ref(container)
-    task = container.open_points.make_task(*ref)
+    task = container.tasks.get(container.open_points.make_task(*ref).task_id)
     assert (task.title, task.description) == ("send figures", "From the note [[Call]]")
     body = container.notes.get(note.id).body
     assert body == f"- [ ] send **figures** [task](#/task/{task.id})  \r\n- [ ] two\r\n"
@@ -127,8 +127,8 @@ def test_a_task_made_from_a_point(container: Container) -> None:
 
 def test_a_line_break_in_an_item_is_kept(container: Container) -> None:
     note = container.notes.create("Call", "- [ ] one\\\n  more\n")
-    task = container.open_points.make_task(*_ref(container))
-    assert container.notes.get(note.id).body == f"- [ ] one [task](#/task/{task.id})\\\n  more\n"
+    task_id = container.open_points.make_task(*_ref(container)).task_id
+    assert container.notes.get(note.id).body == f"- [ ] one [task](#/task/{task_id})\\\n  more\n"
     later = container.tasks.create("Later line")
     container.notes.create("Two", f"- [x] first\\\n  [task](#/task/{later.id})\n")
     assert [p.task.task_id for p in container.open_points.list().notes[0].points if p.task] == [
@@ -264,3 +264,87 @@ def test_a_big_list_is_quick(tmp_path: Path) -> None:
     # 20,000 lines, 5,000 notes, and the 5,000 lines that name someone
     assert statements <= 12 and rows <= 31_000 and steps <= 900
     assert took < 1.5  # about 0.2 s alone; generous for a busy machine
+
+
+def _tied(container: Container, extra: str = "") -> tuple[str, str, str]:
+    """A line with a task made for it: (note id, task id, the text before)."""
+    before = f"- [ ] call Ana  \r\n{extra}- [ ] two\r\n"
+    note = container.notes.create("Call", before)
+    made = container.open_points.make_task(*_ref(container))
+    assert (made.was, made.rev) == ("new", note.rev + 1)
+    return note.id, made.task_id, before
+
+
+@pytest.mark.parametrize("purged", [False, True])
+def test_a_line_of_a_deleted_task_is_tied_anew_with_one_link(
+    container: Container, purged: bool
+) -> None:
+    note_id, old, _ = _tied(container)
+    container.tasks.delete(old)
+    if purged:
+        container.tasks.purge(old)
+    assert container.open_points.list().notes[0].points[0].task is None
+    ref = _ref(container)
+    made = container.open_points.make_task(*ref)
+    assert made.was == ("purged" if purged else "trash")
+    body = container.notes.get(note_id).body
+    assert body == f"- [ ] call Ana [task](#/task/{made.task_id})  \r\n- [ ] two\r\n"
+    assert container.open_points.list().notes[0].points[0].task is not None
+    with pytest.raises(ConflictError):  # a second click makes nothing
+        container.open_points.make_task(*ref)
+    with pytest.raises(ConflictError):
+        container.open_points.make_task(*_ref(container))
+    assert [t.id for t in container.tasks.find(TaskQuery())] == [made.task_id]
+    # Undo gives back the line with the dead link, byte for byte
+    container.open_points.undo_task(note_id, made.task_id, made.rev, made.version)
+    assert (
+        container.notes.get(note_id).body
+        == f"- [ ] call Ana [task](#/task/{old})  \r\n- [ ] two\r\n"
+    )
+
+
+def test_a_dead_link_before_a_good_one_is_only_taken_off(container: Container) -> None:
+    good = container.tasks.create("good")
+    note = container.notes.create("Call", f"- [ ] a [task](#/task/gone) [task](#/task/{good.id})\n")
+    made = container.open_points.make_task(*_ref(container))
+    assert (made.was, made.task_id) == ("kept", good.id)
+    assert container.notes.get(note.id).body == f"- [ ] a [task](#/task/{good.id})\n"
+    assert len(container.tasks.find(TaskQuery())) == 1
+
+
+def test_undo_leaves_neither_task_nor_link(container: Container, settings: Settings) -> None:
+    before = "- [ ] call Ana  \r\n- [ ] two\r\n"
+    note = container.notes.create("Call", before)
+    made = container.open_points.make_task(*_ref(container))
+    container.open_points.undo_task(note.id, made.task_id, made.rev, made.version)
+    assert container.notes.get(note.id).body == before
+    assert _sql(settings, f"SELECT id FROM tasks WHERE id = '{made.task_id}'") == []
+
+
+def test_undo_after_more_typing_takes_only_the_link(container: Container) -> None:
+    note = container.notes.create("Call", "- [ ] one\n")
+    made = container.open_points.make_task(*_ref(container))
+    typed = container.notes.get(note.id).body + "typed since\n"
+    container.notes.update(note.id, {"body": typed})
+    container.tasks.update(made.task_id, {"description": "worked on"})
+    container.clock.advance(seconds=5)  # type: ignore[attr-defined]
+    container.open_points.undo_task(note.id, made.task_id, made.rev, made.version)
+    assert container.notes.get(note.id).body == "- [ ] one\ntyped since\n"
+    with pytest.raises(ConflictError):
+        container.open_points.undo_task(note.id, made.task_id, made.rev, made.version)
+
+
+@pytest.mark.parametrize(
+    "line", ["  [task](#/task/t{i})\n", "word [task](#/task/t{i}) `code`\n"], ids=["bare", "code"]
+)
+def test_a_long_paragraph_of_links_is_saved_in_linear_time(container: Container, line: str) -> None:
+    note = container.notes.create("Long", "x\n")
+
+    def save(lines: int) -> float:
+        body = "- [ ] first\n" + "".join(line.format(i=i) for i in range(lines))
+        began = time.process_time()
+        container.notes.update(note.id, {"body": body})
+        return time.process_time() - began
+
+    save(10)
+    assert save(3000) < 1.0

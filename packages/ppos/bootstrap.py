@@ -37,6 +37,7 @@ from ppos.application.note_tidy import NoteTidyService
 from ppos.application.notes import LinkService, NoteService
 from ppos.application.open_points import OpenPointsService
 from ppos.application.people import PeopleService
+from ppos.application.pictures import LockedPictures
 from ppos.application.planning import SprintService, WeekService
 from ppos.application.ports import SearchHit
 from ppos.application.reviews import ReviewService
@@ -127,6 +128,7 @@ class Container:
     checklists: ChecklistService
     habits: HabitService
     locks: LockService
+    pictures: LockedPictures
     scratch: ScratchService
     snippets: SnippetService
     secrets_vault: SecretsVaultService  # passwords; ``vault`` above is the Markdown export
@@ -185,12 +187,17 @@ def build_container(
     clock = clock or ZonedClock(workspace.tz)
     tasks = TaskService(uow, clock)
     locks = LockService(uow, clock, AesGcmLockCrypto())
+    note_files = DocumentStore(settings.local_data_dir, "note-files")
+    board_files = DocumentStore(settings.local_data_dir, "boards")
+    pictures = LockedPictures(uow, locks, {"note-files": note_files, "boards": board_files})
+    uow.on_pictures = pictures.follow
     notes = NoteService(
         uow,
         clock,
         timedelta(seconds=settings.note_snapshot_interval_seconds),
         locks,
-        DocumentStore(settings.local_data_dir, "note-files"),
+        note_files,
+        pictures,
     )
     notes.ensure_link_index()  # once, for notes written before [[links]] were indexed
     notes.ensure_note_points()  # once, after the migration that added them
@@ -294,9 +301,7 @@ def build_container(
     scratch = ScratchService(uow, clock)
     scratch.archive_stale()  # pads untouched for 30 days move to the archive
 
-    boards = BoardService(
-        uow, clock, tasks, DocumentStore(settings.local_data_dir, "boards"), locks
-    )
+    boards = BoardService(uow, clock, tasks, board_files, locks, pictures)
 
     goals = GoalService(uow, clock, tasks)
     days = DayService(
@@ -382,6 +387,7 @@ def build_container(
         brainstorm=BrainstormService(uow, clock, boards, run_template, lambda: ai.name != "none"),
         diagram_assist=DiagramAssistService(uow, run_template, lambda: ai.name != "none"),
         locks=locks,
+        pictures=pictures,
         secrets_vault=secrets_vault,
         vault_sync=VaultSyncService(
             secrets_vault,

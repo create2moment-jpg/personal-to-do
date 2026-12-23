@@ -48,6 +48,14 @@ needs the attribution that is in the notices and in `packages/ppos/domain/wordli
 (RUSTSEC-2026-0176) and `curve25519-dalek` 4.1.1 (RUSTSEC-2024-0344). Neither concerns the passphrase functions, the only ones the
 app uses (held by a test in `tests/integration/test_secrets_vault_review.py`). Update when a wheel without them is published.
 
+## `python-pptx` and what it needs (PowerPoint export)
+
+`python-pptx` (MIT) writes the `.pptx` file. It needs `lxml` (BSD-3-Clause), `Pillow` (MIT-CMU), `XlsxWriter`
+(BSD-2-Clause) and `typing-extensions` (PSF-2.0, already a dependency). All are permissive. Their binary wheels
+also carry compiled libraries under their own terms, listed in the notices: in `Pillow` among them FreeType (taken
+under the FreeType Licence), and in `lxml` `iconv` (LGPL 2.1), which the notices of lxml name for its binary wheels.
+The wheels are installed unmodified from PyPI, so what is said about the LGPL above applies to it too.
+
 ## How to refresh this list
 
 `python scripts/third_party_notices.py` regenerates the notices; `--check` fails the build when they are

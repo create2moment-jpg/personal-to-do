@@ -8,6 +8,7 @@ brought in line only when the note is saved anyway, and in exports. The form is 
 from __future__ import annotations
 
 import re
+from bisect import bisect_right
 from collections.abc import Callable
 from datetime import datetime
 
@@ -25,8 +26,14 @@ def _links(text: str) -> list[re.Match[str]]:
     """The task links of a text, without those in code (there they are just letters)."""
     if "](#/task/" not in text:
         return []
-    code = code_in(text)
-    return [m for m in LINK.finditer(text) if not any(a <= m.start() < b for a, b in code)]
+    code = sorted(code_in(text))
+    starts = [a for a, _ in code]
+
+    def in_code(at: int) -> bool:
+        i = bisect_right(starts, at) - 1
+        return i >= 0 and at < code[i][1]
+
+    return [m for m in LINK.finditer(text) if not in_code(m.start())]
 
 
 def without_links(text: str) -> str:
@@ -66,19 +73,32 @@ def _depth(text: str, start: int) -> int:
     return found.group().count(">") if found else 0
 
 
-def _box_of(text: str, at: int) -> re.Match[str] | None:
+Seen = dict[int, "re.Match[str] | None"]  # line start -> the box its paragraph has
+
+
+def _box_of(text: str, at: int, seen: Seen) -> re.Match[str] | None:
     """The box of the checklist item whose first paragraph holds ``at``: on that line, or above it
-    when the line goes on after a line break (the editor draws the tie the same way)."""
+    when the line goes on after a line break (the editor draws the tie the same way). ``seen`` keeps
+    what was found for each line, so a long paragraph is walked once, not once a link."""
     start = text.rfind("\n", 0, at) + 1
-    while not (box := BOX.match(text, start)):
+    walked: list[int] = []
+    box = None
+    while True:
+        if start in seen:
+            box = seen[start]
+            break
+        walked.append(start)
+        if box := BOX.match(text, start):
+            break
         if start == 0 or _STARTS.match(text, start):
-            return None
+            break
         above = text.rfind("\n", 0, start - 1) + 1
         if not text[above : start - 1].strip(" \t>\r"):
-            return None  # a blank line: another paragraph
+            break  # a blank line: another paragraph
         if _depth(text, above) != _depth(text, start):
-            return None  # a quote begins or ends between them
+            break  # a quote begins or ends between them
         start = above
+    seen.update(dict.fromkeys(walked, box))
     return box
 
 
@@ -86,12 +106,34 @@ def boxes(text: str) -> list[tuple[int, str]]:
     """(where the box letter is, task id) of every tied checklist line."""
     out: list[tuple[int, str]] = []
     done: set[int] = set()
+    seen: Seen = {}
     for m in _links(text):
-        box = _box_of(text, m.start())
+        box = _box_of(text, m.start(), seen)
         if box and box.start() not in done:  # the first link of an item is the one it stands for
             done.add(box.start())
             out.append((box.start(2), m[1]))
     return out
+
+
+def item_links(text: str, box_at: int) -> list[re.Match[str]]:
+    """Every task link of the checklist item whose box letter is at ``box_at``."""
+    seen: Seen = {}
+    return [
+        m
+        for m in _links(text)
+        if (box := _box_of(text, m.start(), seen)) and box.start(2) == box_at
+    ]
+
+
+def without_link(text: str, link: re.Match[str]) -> str:
+    """The text without this one link and the space before it; a line that held nothing else goes
+    with it, so that the paragraph is not cut in two."""
+    start, end = link.start(), link.end()
+    while start and text[start - 1] in " \t":
+        start -= 1
+    if start and text[start - 1] == "\n" and (end == len(text) or text[end] in "\r\n"):
+        start -= 2 if text[start - 2 : start] == "\r\n" else 1
+    return text[:start] + text[end:]
 
 
 def set_boxes(text: str, done: Callable[[str], bool | None]) -> str:

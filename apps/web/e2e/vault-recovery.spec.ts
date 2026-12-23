@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { create, lockNow, SLOW, startVaultServer, unlock, type VaultServer } from "./vaultServer";
+import { create, lockNow, SLOW, startVaultServer, unlock, type VaultServer, VAULT_PORT } from "./vaultServer";
 
 // The way back into the vault (docs/specs/vault.md, section 14), from the set-up to a new passphrase. No mail is sent: the draft for the
 // owner's mail program is caught in the page. Everything typed is made up.
@@ -17,7 +17,7 @@ const errors: string[] = [];
 
 test.beforeAll(async ({ browser }) => {
   test.setTimeout(180_000);
-  v = await startVaultServer(browser, Number(process.env.PPOS_E2E_VAULT_PORT ?? 8794) + 5);
+  v = await startVaultServer(browser, VAULT_PORT + 5);
   page = v.page;
   page.setDefaultTimeout(30_000);
   page.on("pageerror", (e) => errors.push(e.message));

@@ -11,6 +11,7 @@ from typing import Any, Protocol, TypeVar
 
 from ppos.domain.book import clean_emoji
 from ppos.domain.locks import SEALED_PREFIX
+from ppos.domain.pictures import SEALED_PICTURE
 from ppos.shared.errors import ValidationError
 
 ITEM_KINDS = (
@@ -28,6 +29,7 @@ ITEM_KINDS = (
 REF_TYPES = ("task", "note")
 MAX_ITEMS = 5000
 MAX_TEXT = 10_000
+MAX_STYLE = 2000  # characters
 MAX_SEALED = 60_000  # encrypted text (base64) of a locked board
 # kinds whose text is words (encrypted on locked boards); drawings and images are not
 SEALABLE_KINDS = ("sticky", "text", "shape", "frame", "connector", "card", "comment", "table")
@@ -40,6 +42,19 @@ MADE_NOTE = "made_note"  # in an item's style: the id of the note that was made 
 # like the item's own text. Longest allowed. The editor stops notes at 4000: the rest is for two
 # people's notes written at once, and it fits MAX_SEALED even as ciphertext of 4-byte signs.
 SEALED_STYLE = {"drawName": 200, "drawSrc": 6000, "notes": 10_000}
+
+
+def _own_limit(style: Mapping[str, Any]) -> list[str]:
+    """What has a limit of its own: the words above, and the encrypted name of a picture."""
+    return [k for k in (*SEALED_STYLE, SEALED_PICTURE) if isinstance(style.get(k), str)]
+
+
+def style_size(style: Mapping[str, Any]) -> int:
+    """What counts for MAX_STYLE."""
+    own = _own_limit(style)
+    return len(str({k: v for k, v in style.items() if k not in own}))
+
+
 _ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 _POINTS = re.compile(r"^-?\d+(\.\d+)?,-?\d+(\.\d+)?( -?\d+(\.\d+)?,-?\d+(\.\d+)?)*$")
 IMAGE_NAME = re.compile(r"^[0-9a-f]{64}\.(png|jpg|gif|webp)$")
@@ -49,6 +64,7 @@ IMAGE_TYPES = {
     b"GIF87a": ".gif",
     b"GIF89a": ".gif",
 }
+MIME = {"png": "image/png", "jpg": "image/jpeg", "gif": "image/gif", "webp": "image/webp"}
 MAX_IMAGE = 10 * 1024 * 1024
 
 
@@ -189,10 +205,9 @@ class BoardItem:
             raise ValidationError("color must be #rrggbb or a colour name")
         if not isinstance(self.style, dict):
             raise ValidationError("item style must be an object")
-        words = {k for k in SEALED_STYLE if isinstance(self.style.get(k), str)}
-        if any(len(self.style[k]) > MAX_SEALED for k in words):
+        if any(len(self.style[k]) > MAX_SEALED for k in _own_limit(self.style)):
             raise ValidationError("item style is too large")
-        if len(str({k: v for k, v in self.style.items() if k not in words})) > 2000:
+        if style_size(self.style) > MAX_STYLE:
             raise ValidationError("item style is too large")
         votes = self.style.get("votes")
         if votes is not None and (

@@ -302,6 +302,10 @@ def cmd_restore(args: argparse.Namespace) -> int:
 def cmd_export(args: argparse.Namespace) -> int:
     path = export_json(_settings(args), Path(args.dest) if args.dest else None)
     print(f"export written: {path}")
+    print(
+        "It can be read by anyone who gets the file. What you locked is in it encrypted, with the "
+        "lock's encrypted keys: only your lock password protects it there."
+    )
     return 0
 
 
