@@ -14,6 +14,7 @@ from ppos.infrastructure.api_token import load_or_create_token
 from ppos.infrastructure.backup import (
     AutoBackup,
     create_backup,
+    list_backups,
     recover_at_start,
     space_for_backup,
 )
@@ -51,6 +52,9 @@ def open_workspace(settings: Settings, clock: Clock | None = None) -> Workspace:
         settings.db_path,
         # "refuse": a damaged database is never rewritten
         backup=lambda: create_backup(settings, label="pre-clean-up", damaged="refuse"),
+        last_backup=lambda: next(
+            (b.created_at for b in list_backups(settings) if "-pre-clean-up.tar.gz" in b.name), None
+        ),
         space_for_backup=lambda: space_for_backup(settings),
         folders=lambda: [settings.db_path.parent, settings.local_data_dir, settings.backups_dir],
         write_later=maintenance.write_later,

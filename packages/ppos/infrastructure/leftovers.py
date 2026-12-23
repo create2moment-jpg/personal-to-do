@@ -15,6 +15,7 @@ import tempfile
 import threading
 from collections.abc import Callable
 from contextlib import closing
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from ppos.infrastructure.db import connect
@@ -24,6 +25,9 @@ log = logging.getLogger("ppos.leftovers")
 MERGE_SEARCH_INDEX = "INSERT INTO search_index(search_index) VALUES ('optimize')"
 # ``PRAGMA user_version``: inside the database, so a backup, a restore and a moved folder keep it.
 CLEAN = 1
+# In the audit log, before each try: a restored older database has none, and is cleaned at once.
+_TRY = ("database", "database", "clean_up")
+RETRY_AFTER = timedelta(days=1)
 
 
 def mark_clean(conn: sqlite3.Connection) -> None:
@@ -51,18 +55,24 @@ def clean(conn: sqlite3.Connection) -> None:
     mark_clean(conn)
 
 
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
 def _size(path: Path) -> int:
     return path.stat().st_size if path.exists() else 0
 
 
 class LeftoverCleaner:
     """Runs ``clean`` once for a database that needs it, on its own thread. Whatever stops it (no
-    space, a busy database, a failed backup) is logged, and the next start or lock tries again."""
+    space, a busy database, a failed backup) is logged, and the next start or lock tries again. Once
+    a backup was made for it, only a day later: each try makes a new one."""
 
     def __init__(
         self,
         db_path: Path,
         backup: Callable[[], object],
+        last_backup: Callable[[], datetime | None],
         space_for_backup: Callable[[], int],
         folders: Callable[[], list[Path]],
         write_later: Callable[[Callable[[], None]], None],
@@ -70,6 +80,7 @@ class LeftoverCleaner:
     ) -> None:
         self._db = db_path
         self._backup = backup  # a normal backup, as before a migration
+        self._last_backup = last_backup  # when the newest one for this was made
         self._space_for_backup = space_for_backup
         self._folders = folders  # where the backup and the database are written
         self._write_later = write_later  # a restore waits for it, and it waits for a restore
@@ -96,7 +107,29 @@ class LeftoverCleaner:
 
     def _needed(self) -> bool:
         with closing(connect(self._db)) as conn:
-            return needs_cleaning(conn)
+            return needs_cleaning(conn) and not self._tried_today(conn)
+
+    def _tried_today(self, conn: sqlite3.Connection) -> bool:
+        """It failed after its backup. The backup is not used for another try: the data may have
+        changed since."""
+        row = conn.execute(
+            "SELECT max(at) FROM audit_log WHERE entity_type = ? AND entity_id = ? AND action = ?",
+            _TRY,
+        ).fetchone()
+        made = self._last_backup()
+        if row[0] is None or made is None:
+            return False
+        tried = datetime.fromisoformat(row[0])
+        # a minute of grace: the times come from two clocks (some file systems round)
+        return made > tried - timedelta(minutes=1) and _now() - tried < RETRY_AFTER
+
+    def _note_the_try(self) -> None:
+        with closing(connect(self._db)) as conn:
+            conn.execute(
+                "INSERT INTO audit_log (at, actor, entity_type, entity_id, action, details)"
+                " VALUES (?, 'system', ?, ?, ?, '{}')",
+                (_now().isoformat(), *_TRY),
+            )
 
     def _run(self) -> None:
         try:
@@ -112,6 +145,7 @@ class LeftoverCleaner:
         if not self._has_space():
             log.warning("leftovers of locked text stay for now: not enough free disk space")
             return
+        self._note_the_try()  # when even this cannot be written, no backup is made
         self._backup()
         self._alone(self._clean)
         log.info("removed what was left of locked text in the database file")
