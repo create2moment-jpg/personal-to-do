@@ -391,6 +391,13 @@ class SqliteTaskRepository:
         ).fetchone()
         return str(row[0]) if row else None
 
+    def repeat_followups(self) -> dict[str, str]:
+        rows = self._c.execute(
+            "SELECT json_extract(details, '$.from'), entity_id FROM audit_log"
+            " WHERE entity_type = 'task' AND action = 'repeat' ORDER BY id"
+        )
+        return {str(r[0]): str(r[1]) for r in rows}
+
     def dependencies(self) -> dict[str, set[str]]:
         edges: dict[str, set[str]] = {}
         for task_id, dep in self._c.execute("SELECT task_id, depends_on FROM task_dependencies"):
@@ -539,6 +546,10 @@ class SqliteNoteRepository:
 
     def texts(self, ids: list[str]) -> list[NoteText]:
         return self._texts("id IN (SELECT value FROM json_each(?))", (json.dumps(ids),))
+
+    def holding(self, fragment: str) -> list[NoteText]:
+        """Notes that are not locked and whose text has these letters, newest first."""
+        return self._texts("locked = 0 AND instr(body, ?) > 0", (fragment,))
 
     def mention_candidates(self, title: str) -> list[NoteText]:
         """Every note whose text may name ``title`` (some do not: the domain rule decides), newest

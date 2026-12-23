@@ -41,6 +41,7 @@ from ppos.application.scratch import ScratchService
 from ppos.application.secrets_vault import SecretsVaultService
 from ppos.application.settings import SettingsService
 from ppos.application.skills import SkillService
+from ppos.application.task_links import TaskLinkService
 from ppos.application.tasks import ProjectService, TaskService
 from ppos.application.timebox import TimelineService
 from ppos.application.vault import VaultService
@@ -113,6 +114,7 @@ class Container:
     board_outcomes: BoardOutcomeService
     brainstorm: BrainstormService
     vault: VaultService
+    task_links: TaskLinkService
     people: PeopleService
     checklists: ChecklistService
     habits: HabitService
@@ -375,6 +377,7 @@ def build_container(
         vault_recovery=VaultRecovery(secrets_vault, SealedBox()),
         scratch=scratch,
         vault=VaultService(notes, uow, clock),
+        task_links=TaskLinkService(uow),
         people=PeopleService(uow, clock, notes, workspace.tz),
         checklists=ChecklistService(uow, clock, tasks),
         habits=HabitService(uow, clock),

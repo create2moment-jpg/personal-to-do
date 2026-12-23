@@ -26,10 +26,12 @@ from urllib.parse import unquote
 
 from ppos.application.notes import NoteService
 from ppos.application.ports import NoteQuery, UnitOfWorkFactory
+from ppos.application.task_links import boxes_as_tasks
 from ppos.application.vault_homes import INBOX, HomeFinder, HomeFolders, wanted_home
 from ppos.domain.boards import MAX_IMAGE, image_ext
 from ppos.domain.note_homes import Placement
 from ppos.domain.notes import Note, NoteKind, inline_tags
+from ppos.domain.task_links import without_box_letters
 from ppos.domain.wikilinks import retarget_links, title_key
 from ppos.shared.clock import Clock
 from ppos.shared.errors import ValidationError
@@ -318,7 +320,10 @@ def _same_note(current: Note, e: _Entry) -> bool:
     }
     if not set(e.tags) <= effective:
         return False
-    return _front_signature(current.body) == _front_signature(e.body)
+    # the box letters of lines tied to a task are the task's business, not a change of the text
+    return _front_signature(without_box_letters(current.body)) == _front_signature(
+        without_box_letters(e.body)
+    )
 
 
 class VaultService:
@@ -360,7 +365,9 @@ class VaultService:
             for n in notes:
                 path, stem = paths[n.id]
                 bom, crlf = layout_of(n.body)  # a note keeps its byte-order mark and line endings
-                body = retarget_links(plain_text(n.body), lambda t: stem_for.get(title_key(t)))
+                with self._uow.read() as uow:  # a tied line leaves with its box as the task is
+                    ticked = boxes_as_tasks(uow, plain_text(n.body), n.updated_at)
+                body = retarget_links(ticked, lambda t: stem_for.get(title_key(t)))
                 body = self._pictures_out(body, pictures)
                 aliases = [n.title] if stem != n.title else None
                 text = to_markdown(n, obsidian_body(body), aliases, homes[n.id].front)

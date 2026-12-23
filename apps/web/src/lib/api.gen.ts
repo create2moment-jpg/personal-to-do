@@ -1106,6 +1106,12 @@ export interface NoteHomesUndoIn {
 
 export type NoteKind = "general" | "journal" | "meeting" | "technical" | "project" | "idea" | "learning" | "career_evidence" | "template";
 
+export interface NoteLineOut {
+  note_id: string;
+  title: string;
+  line: string;
+}
+
 export interface NoteMadeOut {
   board_id: string;
   undo: string | null;
@@ -1879,6 +1885,15 @@ export interface TaskOut {
   repeat_anchor: string | null;
   kind: TaskKind;
   parent_kind: TaskKind | null;
+}
+
+export interface TaskRefOut {
+  id: string;
+  task_id: string;
+  title: string;
+  status: TaskStatus;
+  scheduled_date: string | null;
+  deleted_at: string | null;
 }
 
 export type TaskStatus = "backlog" | "planned" | "in_progress" | "blocked" | "done";

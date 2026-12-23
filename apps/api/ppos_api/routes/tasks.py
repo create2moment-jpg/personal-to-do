@@ -11,7 +11,15 @@ from ppos.application.ports import TaskQuery
 from ppos.domain.tasks import Priority, TaskKind, TaskStatus
 from ppos.shared.errors import NotFoundError, ValidationError
 from ppos_api.deps import ContainerDep
-from ppos_api.schemas import CrumbOut, RollupOut, TaskCreate, TaskMove, TaskOut, TaskUpdate
+from ppos_api.schemas import (
+    CrumbOut,
+    Out,
+    RollupOut,
+    TaskCreate,
+    TaskMove,
+    TaskOut,
+    TaskUpdate,
+)
 
 router = APIRouter(prefix="/api/tasks", tags=["tasks"])
 
@@ -224,6 +232,38 @@ def purge_task(
 @router.post("/{task_id}/restore", response_model=TaskOut)
 def restore_task(task_id: str, c: ContainerDep) -> TaskOut:
     return TaskOut.model_validate(c.tasks.restore(task_id))
+
+
+class TaskRefOut(Out):
+    """A task as a tied line of a note shows it."""
+
+    id: str
+    task_id: str  # the present occurrence of a repeating task
+    title: str
+    status: TaskStatus
+    scheduled_date: date | None
+    deleted_at: datetime | None
+
+
+class NoteLineOut(Out):
+    note_id: str
+    title: str
+    line: str
+
+
+@router.get("/refs", response_model=list[TaskRefOut])
+def task_refs(c: ContainerDep, ids: str = Query(max_length=8_000)) -> list[TaskRefOut]:
+    """How the tasks tied to lines of a note are (``ids``: comma separated; a task removed for
+    good is left out)."""
+    return [
+        TaskRefOut.model_validate(r) for r in c.task_links.refs([i for i in ids.split(",") if i])
+    ]
+
+
+@router.get("/{task_id}/notes", response_model=list[NoteLineOut])
+def task_notes(task_id: str, c: ContainerDep) -> list[NoteLineOut]:
+    """The notes with a line tied to this task (locked notes are not looked at)."""
+    return [NoteLineOut.model_validate(x) for x in c.task_links.notes_of(task_id)]
 
 
 @router.get("/{task_id}", response_model=TaskOut)
