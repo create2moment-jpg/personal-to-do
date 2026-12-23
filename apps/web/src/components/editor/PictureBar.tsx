@@ -92,6 +92,7 @@ export function PictureBar({ editor, noteId, wrap }: { editor: Editor; noteId: s
   const [caption, setCaption] = useState<string | null>(null);
   /** What the open caption field holds, and whose it is: leaving the field keeps it. */
   const draft = useRef<{ text: string; was: string; pos: number; src: string } | null>(null);
+  const keep = useRef<(stay: boolean) => void>(() => {});
   useEffect(() => {
     const el = wrap.current;
     if (!el) return;
@@ -101,7 +102,12 @@ export function PictureBar({ editor, noteId, wrap }: { editor: Editor; noteId: s
       read();
     };
     const focus = () => setInside(true);
-    const blur = (e: FocusEvent) => !el.contains(e.relatedTarget as Node | null) && setInside(false);
+    // here and not as the form's onBlur: hiding the bar below takes the form away before React would call that
+    const blur = (e: FocusEvent) => {
+      const form = (e.target as Element).closest(".note-pic-bar form");
+      if (form && !form.contains(e.relatedTarget as Node | null)) keep.current(false);
+      if (!el.contains(e.relatedTarget as Node | null)) setInside(false);
+    };
     editor.on("selectionUpdate", moved);
     editor.on("update", read);
     el.addEventListener("focusin", focus);
@@ -152,6 +158,7 @@ export function PictureBar({ editor, noteId, wrap }: { editor: Editor; noteId: s
     }
     if (stay) editor.commands.focus();
   };
+  keep.current = commit;
 
   return (
     <>
@@ -166,7 +173,7 @@ export function PictureBar({ editor, noteId, wrap }: { editor: Editor; noteId: s
             e.stopPropagation();
             draft.current = null;
             setCaption(null);
-            editor.commands.focus();
+            editor.view.focus(); // at once: an Enter right after it belongs to the text, not to the button left behind
           }}
         >
           {caption !== null ? (
@@ -175,7 +182,6 @@ export function PictureBar({ editor, noteId, wrap }: { editor: Editor; noteId: s
                 e.preventDefault();
                 commit(true);
               }}
-              onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && commit(false)}
             >
               <input className="input" autoFocus value={caption} aria-label="Caption" placeholder="Caption" onChange={(e) => {
                 setCaption(e.target.value);

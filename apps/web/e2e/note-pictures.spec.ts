@@ -317,7 +317,7 @@ test("a typed caption is kept when one clicks elsewhere; Escape drops it", async
   await write("thrown away");
   await page.keyboard.press("Escape");
   await expect(page.locator(".note-pic-caption")).toHaveText("2*3 = `six` &amp; more");
-  await page.getByText("end", { exact: false }).click(); // the picture is selected still: leave it first
+  await page.locator(".ProseMirror p").last().click(); // the picture is selected still: leave it first
   await write("Elsewhere");
   await page.locator(".crumbs").click();
   await expect.poll(() => body(request, note.id)).toContain('![Elsewhere|90](');

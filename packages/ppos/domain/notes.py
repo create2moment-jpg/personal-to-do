@@ -41,7 +41,7 @@ _MD_IMAGE_LINK = re.compile(r"!\[([^\]]*?)(?:\\?\|(?:[4-9]\d|[1-9]\d\d|1\d{3}|20
 _MD_LINK = re.compile(r"\[([^\]]+)\]\([^)]*\)")
 _MD_WIKI = re.compile(r"!?\[\[([^\]|#]*)(?:#[^\]|]*)?(?:\|([^\]]*))?\]\]")
 _MD_EMPHASIS = re.compile(r"(\*\*|__|~~|==|`|(?<!\w)[*_]|[*_](?!\w))")
-_MD_ESCAPED = re.compile(r"\\([\\`*_{}\[\]()#+\-.!|<>~$])")
+_MD_ESCAPED = re.compile(r"\\([\\`*_{}\[\]()#+\-.!|<>~$&])")
 PREVIEW_SOURCE = 1200  # how much of a note's text a list reads to show its first lines
 
 
