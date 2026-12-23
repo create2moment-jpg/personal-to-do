@@ -6,6 +6,15 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: a task tied to its line in a note
+
+- **Make a task** on a checklist line (selected text, the `/` menu or the block menu) makes the task and ties it to that line with a small
+  chip. A plain line stays as it is, unless you choose **Make a task and keep it here**. One Undo takes back both.
+- The box of a tied line is the task: tick it in the note, in Today, Week or the board, and the other follows. The chip shows the planned day and opens the task.
+- The task says **From note**, with the line and the way back to it.
+- In the note's text the tie is a plain link, `[task](#/task/…)`. The app never writes to a note for it: the `[x]` is brought up to date
+  when you next save the note yourself, and in exports.
+
 ### Added: one command for everything
 
 - **`commands/refresh.sh`** (or `ppos refresh`) repairs the `ppos` shell command, gets the latest version, stops the running app, builds
