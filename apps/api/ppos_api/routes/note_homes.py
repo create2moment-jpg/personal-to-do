@@ -154,6 +154,7 @@ class RestructuredOut(BaseModel):
     renamed: dict[str, str]
     new_areas: list[str]
     new_project: str | None
+    boards: list[PlacedNote]  # boards that changed folder with it: id and where they were
 
 
 class UndoIn(BaseModel):
@@ -163,11 +164,13 @@ class UndoIn(BaseModel):
     renamed: dict[str, str] = {}
     new_areas: list[str] = []
     new_project: str | None = None
+    boards: list[PlacedNote] = Field(default=[], max_length=MAX_NOTES)
 
     def was(self) -> Restructured:
         epoch = datetime.fromtimestamp(0, timezone.utc)  # a view's own dates are not touched
         return Restructured(
             before={n.id: n.place() for n in self.before},
+            boards={b.id: b.place() for b in self.boards},
             areas=[NoteArea(**a.model_dump()) for a in self.areas],
             views=[
                 NoteView(v.id, v.name, NoteFilter.from_json(v.filter), epoch, epoch, v.position)
@@ -227,6 +230,7 @@ def _restructured(r: Restructured) -> RestructuredOut:
         name=r.name, moved=r.moved, before=_placed(r.before),
         areas=[AreaOut.model_validate(a) for a in r.areas], views=[_view(v) for v in r.views],
         renamed=r.renamed, new_areas=r.new_areas, new_project=r.new_project,
+        boards=_placed(r.boards),
     )  # fmt: skip
 
 
