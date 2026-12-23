@@ -27,7 +27,7 @@ def test_only_the_box_letter_of_a_tied_checklist_line_changes() -> None:
     )
     done = {"a1": True, "b2": False, "c3": True}
     assert set_boxes(text, done.get) == (
-        f"\ufeff# H\r\n- [x] one [task](#/task/a1)\r\n- [ ] two [task](#/task/b2) after\r\n"
+        "\ufeff# H\r\n- [x] one [task](#/task/a1)\r\n- [ ] two [task](#/task/b2) after\r\n"
         "> 3. [x] quoted [task](#/task/c3)\r\n- plain [task](#/task/a1)\r\n- [ ] not tied\r\n"
     )
     assert set_boxes(text, lambda _: None) == text
@@ -43,6 +43,7 @@ def test_a_deleted_task_counts_only_for_a_note_not_saved_since() -> None:
 
 def test_the_words_of_the_line() -> None:
     assert line_of("x\n  - [x] **Send** [[Ana|her]] figures [task](#/task/a1)", {"a1"}) == (
-        "**Send** her figures"
+        "a1",
+        "**Send** her figures",
     )
     assert line_of(A, {"other"}) is None

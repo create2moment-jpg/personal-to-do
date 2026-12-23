@@ -5,6 +5,7 @@ import zipfile
 
 from fastapi.testclient import TestClient
 
+from ppos.application.note_content import ContentMove
 from ppos.application.ports import NoteQuery
 from ppos.bootstrap import Container
 from ppos.domain.tasks import TaskStatus
@@ -33,7 +34,9 @@ def test_the_state_of_a_tied_task_follows_it(container: Container) -> None:
 
 
 def test_a_repeating_task_shows_the_present_one(container: Container, clock: FixedClock) -> None:
-    t = container.tasks.create("Water plants", scheduled_date=clock.today(), recurrence="FREQ=DAILY")
+    t = container.tasks.create(
+        "Water plants", scheduled_date=clock.today(), recurrence="FREQ=DAILY"
+    )
     container.tasks.move(t.id, status=TaskStatus.DONE)
     (ref,) = container.task_links.refs([t.id])
     assert ref.task_id != t.id and ref.status == TaskStatus.PLANNED
@@ -106,9 +109,29 @@ def test_task_link_api(client: TestClient) -> None:
     n = client.post("/api/notes", json={"title": "Call", "body": _line(t["id"])}).json()
     (ref,) = client.get(f"/api/tasks/refs?ids={t['id']},nothing").json()
     assert ref["id"] == t["id"] and ref["status"] == "backlog"
-    assert client.get(f"/api/tasks/{t['id']}/notes").json() == [
-        {"note_id": n["id"], "title": "Call", "line": "Send figures to Ana"}
-    ]
+    (found,) = client.get(f"/api/tasks/{t['id']}/notes").json()
+    assert found == {
+        "note_id": n["id"],
+        "title": "Call",
+        "line": "Send figures to Ana",
+        "link_id": t["id"],
+    }
     assert client.get("/api/notes").json()[0]["preview"] == "Send figures to Ana"
     assert client.patch(f"/api/tasks/{t['id']}", json={"status": "done"}).status_code == 200
     assert client.get(f"/api/notes/{n['id']}").json()["rev"] == n["rev"]  # the note is not touched
+
+
+def test_the_tie_stays_with_the_text(container: Container) -> None:
+    """Restore, rename and a move to another note: the link is text and goes where the text goes."""
+    t = container.tasks.create("Send figures to Ana")
+    a = container.notes.create("Call", f"before\n\n{_line(t.id)}\n")
+    container.notes.update(a.id, {"body": "before\n"}, force_snapshot=True)
+    assert container.task_links.notes_of(t.id) == []
+    a = container.notes.restore(a.id, 1)
+    assert [x.note_id for x in container.task_links.notes_of(t.id)] == [a.id]
+    a = container.notes.update(a.id, {"title": "Weekly call"})
+    assert container.task_links.notes_of(t.id)[0].title == "Weekly call"
+    moved = container.note_content.move(
+        ContentMove(a.id, a.rev, _line(t.id), "before\n", title="Follow up", key="k1")
+    )
+    assert [x.note_id for x in container.task_links.notes_of(t.id)] == [moved.target.id]

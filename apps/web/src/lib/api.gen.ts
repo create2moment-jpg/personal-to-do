@@ -1110,6 +1110,7 @@ export interface NoteLineOut {
   note_id: string;
   title: string;
   line: string;
+  link_id: string;
 }
 
 export interface NoteMadeOut {
