@@ -169,31 +169,41 @@ export function useBoardSaving(board: WithView) {
         adopted.current = left.adopted;
         lockedRef.current = true;
       }
-      let r: Awaited<ReturnType<typeof api.board>>;
-      const locksBefore = lockCount.current;
-      try {
-        r = await api.board(boardId);
-      } catch (e) {
-        if (e instanceof ApiError && e.status === 423) {
-          setAside(); // the screen is about to be replaced by the locked panel
-          return void setLockedOut(true), false;
-        }
-        if (e instanceof ApiError && e.status === 404) {
-          if (left?.meta) setMeta(left.meta); // its title, and that it is locked
-          return void setBoardGone(true), false;
-        }
-        if (opts.keepView) return false; // a quiet check while the board is on screen: the connection banner says so
-        return void setLoadError((e as Error).message || "The board could not be loaded."), false;
-      }
       const sync = syncRef.current;
+      const onScreen = itemsRef.current.length > 0; // then the view is where the person has it by now: it stays
+      let r: Awaited<ReturnType<typeof api.board>>;
+      let locksBefore: number;
+      let claimed: Awaited<ReturnType<typeof claimOutboxes>>;
+      for (;;) {
+        const overtaken = sync.overtaken();
+        locksBefore = lockCount.current;
+        try {
+          r = await api.board(boardId);
+        } catch (e) {
+          if (e instanceof ApiError && e.status === 423) {
+            setAside(); // the screen is about to be replaced by the locked panel
+            return void setLockedOut(true), false;
+          }
+          if (e instanceof ApiError && e.status === 404) {
+            if (left?.meta) setMeta(left.meta); // its title, and that it is locked
+            return void setBoardGone(true), false;
+          }
+          if (opts.keepView) return false; // a quiet check while the board is on screen: the connection banner says so
+          return void setLoadError((e as Error).message || "The board could not be loaded."), false;
+        }
+        // Unsaved edits of this tab (before it was reloaded) and of tabs that closed or crashed come back through the same field merge as a live save.
+        if (!tabRef.current) tabRef.current = await claimTabId();
+        // (also for a locked board: copies stored before it was locked are saved onto it, encrypted, and then removed)
+        claimed = await claimOutboxes(boardId, tabRef.current);
+        // An answer a save has overtaken may show older text than the server has, and the next edit would start from it: read again.
+        if (!overtaken()) break;
+        await sync.settle();
+        if (closed.current) return false; // left meanwhile: nothing to show any more
+      }
       const wasLocked = lockedRef.current;
       /** The board as the server sent it, or locked, when it was locked while the answer was on its way. */
       const current = () => (lockCount.current !== locksBefore ? { ...r.board, locked: true } : r.board);
       lockedRef.current = !!current().locked;
-      // Unsaved edits of this tab (before it was reloaded) and of tabs that closed or crashed come back through the same field merge as a live save.
-      if (!tabRef.current) tabRef.current = await claimTabId();
-      // (also for a locked board: copies stored before it was locked are saved onto it, encrypted, and then removed)
-      const claimed = await claimOutboxes(boardId, tabRef.current);
       // typing or saving began while the board was being fetched: this copy is older than the screen, keep the screen
       if (opts.keepView && (sync.dirty || sync.sending.size > 0 || saveStateRef.current !== "saved" || busy.current)) return false;
       if (wasLocked || lockedRef.current) {
@@ -239,7 +249,7 @@ export function useBoardSaving(board: WithView) {
         readableGone(boardId);
       }
       const v = r.board.viewport;
-      if (!opts.keepView && v && v.zoom) setVp({ x: v.x ?? 0, y: v.y ?? 0, zoom: v.zoom });
+      if (!opts.keepView && !onScreen && v && v.zoom) setVp({ x: v.x ?? 0, y: v.y ?? 0, zoom: v.zoom });
       if (!opts.keepView) offerGoneRef.current(); // items deleted elsewhere that were edited here before the board was closed
       return true;
     },

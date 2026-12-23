@@ -1,4 +1,4 @@
-import { Eye, EyeOff, GalleryVerticalEnd, NotebookPen, X } from "lucide-react";
+import { ChevronDown, Eye, EyeOff, NotebookPen, X } from "lucide-react";
 import { memo, useRef, useState } from "react";
 import type { BoardItem, CardRef } from "../../../lib/board";
 import { loadGone } from "../../../lib/boardGone";
@@ -13,7 +13,7 @@ export function SlidesButton({ board }: { board: LoadedBoard }) {
   const { slidesOpen, setSlidesOpen, voting } = board;
   return (
     <button className="btn icon sm ghost" aria-label="Slides" aria-pressed={slidesOpen} disabled={voting} title="Slides: order, skip and name the frames (Shift+F)" onClick={() => setSlidesOpen(!slidesOpen)}>
-      <GalleryVerticalEnd aria-hidden />
+      <ChevronDown aria-hidden />
     </button>
   );
 }

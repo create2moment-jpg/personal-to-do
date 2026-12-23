@@ -1,0 +1,32 @@
+/* The bar above a board, and the menus of the board's bars. Labels give way before entries do, by the room the board
+   has (not the window: the sidebar takes some of it). */
+.board-top { container-type: inline-size; }
+.board-actions { gap: 2px; }
+.board-actions .btn { white-space: nowrap; }
+.board-actions .btn[aria-pressed="true"], .board-actions .btn[aria-expanded="true"] { background: var(--surface-2); }
+.board-actions .btn.locked { color: var(--accent-text); }
+.bar-split { display: inline-flex; align-items: stretch; }
+.bar-split > .btn:first-child { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.bar-split > .btn + .btn { min-width: 0; padding-inline: 3px; border-top-left-radius: 0; border-bottom-left-radius: 0; border-left: 1px solid var(--border); }
+.bar-count { font-variant-numeric: tabular-nums; }
+@container (max-width: 900px) {
+  .board-actions .lbl { display: none; }
+}
+
+.menu-pop.bar-menu { position: fixed; right: auto; z-index: 90; min-width: 13rem; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); overflow-y: auto; }
+.menu-pop.bar-menu button { display: flex; align-items: center; gap: 10px; min-height: 1.5rem; }
+.menu-pop.bar-menu button svg { width: 1rem; height: 1rem; flex: none; color: var(--text-3); }
+.menu-pop.bar-menu button span { flex: 1; }
+.menu-pop.bar-menu button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.menu-pop.bar-menu button.apart { position: relative; margin-top: 9px; }
+.menu-pop.bar-menu button.apart::before { content: ""; position: absolute; left: 0; right: 0; top: -5px; border-top: 1px solid var(--border); }
+.menu-pop.bar-menu button.danger, .menu-pop.bar-menu button.danger svg { color: var(--red-text); }
+@media (pointer: coarse) {
+  .menu-pop.bar-menu button { min-height: 2.5rem; }
+}
+
+/* a phone: the tool bar holds one more button, so its buttons are a little narrower */
+@media (max-width: 430px) {
+  .b-tools .btn.icon { width: 1.95rem; min-width: 0; }
+  .b-tools { gap: 0; }
+}

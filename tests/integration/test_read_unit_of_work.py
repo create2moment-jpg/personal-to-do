@@ -175,6 +175,7 @@ TABLES = {  # path parameter -> table whose first row is a valid value
 }
 QUERY = {  # endpoints with required query parameters -> the query to send
     "/api/search": "q=planning",
+    "/api/search/find": "q=planning",
     "/api/assistant/search": "q=planning",
     "/api/documents/search": "q=planning",
     "/api/links": "entity_type=task&entity_id={task_id}",

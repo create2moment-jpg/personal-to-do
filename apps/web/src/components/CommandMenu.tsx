@@ -1,6 +1,6 @@
 import { openTidy } from "../lib/noteTidy";
 import { Command, defaultFilter } from "cmdk";
-import { BookOpenText, CalendarPlus, FileText, FolderInput, Inbox, KeyRound, Keyboard, LayoutDashboard, Library, ListChecks, Lock, Monitor, Moon, NotebookPen, PanelLeft, PanelRight, Phone, Pin, Plus, Repeat, Search, SquareCheck, SquarePen, Sun, Terminal, Workflow, Zap } from "lucide-react";
+import { BookOpenText, CalendarPlus, FileText, Filter, FolderInput, Inbox, KeyRound, Keyboard, LayoutDashboard, Library, ListChecks, Lock, Monitor, Moon, NotebookPen, PanelLeft, PanelRight, Phone, Pin, Plus, Repeat, Search, SquareCheck, SquarePen, Sun, Terminal, Workflow, Zap } from "lucide-react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -9,13 +9,14 @@ import { invalidateTasks } from "../lib/queries";
 import { askToMoveNote } from "./notes/moves";
 import { api } from "../lib/api";
 import { loadMisc } from "../lib/miscPrefs";
+import { boardCommands } from "../lib/boardCommands";
 import { restoreSnapshots, snapshotWithDue } from "../lib/bulk";
 import { ALL_NAV } from "../lib/nav";
 import { snippetParts } from "../lib/highlight";
 import { clockTime, friendlyDate, isoDay } from "../lib/util";
 import type { Task, TaskStatus } from "../lib/types";
 import { DARK_PALETTES, type DarkPalette, loadAppearance, setAppearance } from "../lib/theme";
-import type { DocHit, SearchHit } from "../lib/types";
+import type { DocHit, SearchFound, SearchHit } from "../lib/types";
 import { useUi } from "../lib/ui-store";
 import { lockNow } from "./Lock";
 import { vault } from "../lib/vault";
@@ -26,7 +27,7 @@ import { scratchPanel } from "../lib/scratchRuntime";
 import { toggleSidebarPinned } from "../lib/sidebarState";
 import { Dialog, Keys, Kbd } from "./primitives";
 import { errorText } from "../lib/errors";
-import { NEEDS_A_WORD, onlyLeftOut, SEARCH_TIP } from "../lib/searchSyntax";
+import { NEEDS_A_WORD, onlyLeftOut, SEARCH_TIP, suggestions } from "../lib/searchSyntax";
 
 const LOCK_WORDS = "lock now locked notes boards password";
 const LOCK_VAULT = "lock the vault now";
@@ -37,10 +38,18 @@ const LOCK_VAULT = "lock the vault now";
  */
 function rank(value: string, search: string, keywords?: string[]): number {
   const s = search.trim().toLowerCase();
+  if (value.startsWith(SUGGEST_VALUE)) return 1; // a tag or person being typed: the first row
+  if (value.startsWith(SUGGEST_NAME) || value.startsWith(SIMILAR)) return 0.01; // never above a real match
   if (value === LOCK_WORDS) return s.startsWith("lock") || (s.length >= 3 && "lock".startsWith(s)) ? 1 : 0;
   if (value === LOCK_VAULT && !s.startsWith("lock") && !s.includes("vault")) return 0;
-  return defaultFilter!(value, search, keywords);
+  return defaultFilter!(value, search.trim(), keywords); // a row's value is trimmed: a space just typed must not hide it
 }
+
+// beginnings of a row's value, for its rank
+const SUGGEST_VALUE = "complete-value ";
+const SUGGEST_NAME = "complete-name ";
+const SIMILAR = "similar-match ";
+const NOTHING: SearchFound = { hits: [], documents: [], similar: [], similar_documents: [], notices: [] };
 
 const OPEN: TaskStatus[] = ["backlog", "planned", "in_progress", "blocked"];
 /** How many open tasks ⌘K can match by name (the newest first); beyond that it says so instead of "no match". */
@@ -69,20 +78,21 @@ function MenuBody({ onClose }: { onClose: () => void }) {
   const ui = useUi();
   const layoutStore = useLayoutStore();
   const [q, setQ] = useState("");
-  const [hits, setHits] = useState<SearchHit[]>([]);
-  const [docHits, setDocHits] = useState<DocHit[]>([]);
+  const [found, setFound] = useState<SearchFound>(NOTHING);
+  const { hits, documents: docHits } = found;
+  const { data: words } = useQuery({ queryKey: ["search-words"], queryFn: api.searchWords, staleTime: 60_000 });
+  const complete = suggestions(q, words);
 
   useEffect(() => {
-    if (q.trim().length < 2) {
-      setHits([]);
-      setDocHits([]);
-      return;
-    }
+    if (q.trim().length < 2) return setFound(NOTHING);
+    let late = false; // an earlier answer must not replace a later one
     const t = setTimeout(() => {
-      api.search(q).then((h) => setHits(h.filter((x) => x.entity_type !== "chunk"))).catch(() => setHits([]));
-      api.searchDocuments(q).then((h) => setDocHits(h.slice(0, 6))).catch(() => setDocHits([]));
+      api.searchFind(q.slice(0, 200)).then((f) => !late && setFound(f)).catch(() => !late && setFound(NOTHING));
     }, 100);
-    return () => clearTimeout(t);
+    return () => {
+      late = true;
+      clearTimeout(t);
+    };
   }, [q]);
 
   const qc = useQueryClient();
@@ -231,6 +241,29 @@ function MenuBody({ onClose }: { onClose: () => void }) {
     </Command.Item>
   );
 
+  const hitRow = (h: SearchHit, mark: string) => (
+    <Command.Item
+      key={`${mark}${h.entity_type}-${h.entity_id}`}
+      value={`${mark}${h.title} ${h.entity_id} ${q}`}
+      onSelect={run(() =>
+        h.entity_type === "task" ? ui.openTask(h.entity_id) : h.entity_type === "page" ? ui.navigate("book", h.entity_id) : h.entity_type === "board" ? ui.navigate("boards", h.entity_id) : ui.navigate("notes", h.entity_id),
+      )}
+    >
+      {h.entity_type === "task" ? <SquareCheck /> : h.entity_type === "page" ? <BookOpenText /> : h.entity_type === "board" ? <LayoutDashboard /> : <FileText />}
+      <span>{h.title}</span>
+      {(h.entity_type === "note" || h.entity_type === "board") && h.snippet.trim() && <span className="cmd-snippet"><Marked snippet={h.snippet} /></span>}
+      <span className="cmd-hint">{h.home ?? h.entity_type}</span>
+    </Command.Item>
+  );
+  const passageRow = (h: DocHit, mark: string) => (
+    <Command.Item key={`${mark}${h.chunk_id}`} value={`${mark}${h.document_title} ${h.chunk_id} ${q}`} onSelect={run(() => ui.navigate("knowledge", `${h.document_id}~${h.chunk_id}`))}>
+      <Library />
+      <span>{h.document_title}</span>
+      <span className="cmd-snippet"><Marked snippet={h.snippet} /></span>
+      <span className="cmd-hint">p. {h.page_start ?? "–"}</span>
+    </Command.Item>
+  );
+
   return (
     <Command label="Command menu" shouldFilter filter={rank} loop onKeyDown={enterEarly}>
       <div style={{ position: "relative" }}>
@@ -258,36 +291,34 @@ function MenuBody({ onClose }: { onClose: () => void }) {
           </Command.Group>
         )}
 
-        {hits.length > 0 && (
-          <Command.Group heading="Results">
-            {hits.map((h) => (
-              <Command.Item
-                key={`${h.entity_type}-${h.entity_id}`}
-                value={`${h.title} ${h.entity_id} ${q}`}
-                onSelect={run(() =>
-                  h.entity_type === "task" ? ui.openTask(h.entity_id) : h.entity_type === "page" ? ui.navigate("book", h.entity_id) : h.entity_type === "board" ? ui.navigate("boards", h.entity_id) : ui.navigate("notes", h.entity_id),
-                )}
-              >
-                {h.entity_type === "task" ? <SquareCheck /> : h.entity_type === "page" ? <BookOpenText /> : h.entity_type === "board" ? <LayoutDashboard /> : <FileText />}
-                <span>{h.title}</span>
-                {(h.entity_type === "note" || h.entity_type === "board") && h.snippet.trim() && <span className="cmd-snippet"><Marked snippet={h.snippet} /></span>}
-                <span className="cmd-hint">{h.home ?? h.entity_type}</span>
+        {complete.length > 0 && (
+          <Command.Group heading="Narrow the search">
+            {complete.map((s) => (
+              <Command.Item key={s.label} value={`${s.value ? SUGGEST_VALUE : SUGGEST_NAME}${s.label}`} onSelect={() => setQ(s.text)}>
+                <Filter /> <span>{s.label}</span>
+                <span className="cmd-hint">{s.hint}</span>
               </Command.Item>
             ))}
           </Command.Group>
         )}
 
-        {docHits.length > 0 && (
-          <Command.Group heading="Documents">
-            {docHits.map((h) => (
-              <Command.Item key={h.chunk_id} value={`${h.document_title} ${h.chunk_id} ${q}`} onSelect={run(() => ui.navigate("knowledge", `${h.document_id}~${h.chunk_id}`))}>
-                <Library />
-                <span>{h.document_title}</span>
-                <span className="cmd-snippet"><Marked snippet={h.snippet} /></span>
-                <span className="cmd-hint">p. {h.page_start ?? "–"}</span>
-              </Command.Item>
-            ))}
+        {hits.length > 0 && <Command.Group heading="Results">{hits.map((h) => hitRow(h, ""))}</Command.Group>}
+
+        {docHits.length > 0 && <Command.Group heading="Documents">{docHits.map((h) => passageRow(h, ""))}</Command.Group>}
+
+        {found.similar.length + found.similar_documents.length > 0 && (
+          <Command.Group heading="Similar (spelled a little differently)">
+            {found.similar.map((h) => hitRow(h, SIMILAR))}
+            {found.similar_documents.map((h) => passageRow(h, SIMILAR))}
           </Command.Group>
+        )}
+
+        {found.notices.length > 0 && (
+          <div className="search-notices" role="status">
+            {found.notices.map((n) => (
+              <div key={n}>{n}</div>
+            ))}
+          </div>
         )}
 
         <Command.Group heading="Actions">
@@ -305,6 +336,11 @@ function MenuBody({ onClose }: { onClose: () => void }) {
               <Workflow /> Draw a diagram
             </Command.Item>
           )}
+          {boardCommands().map((b) => (
+            <Command.Item key={b.label} value={`${b.label} on this board`} onSelect={run(b.run)}>
+              <LayoutDashboard /> {b.label}
+            </Command.Item>
+          ))}
           <Command.Item value="checklists templates release onboarding" onSelect={run(() => ui.openChecklists())}>
             <ListChecks /> Checklists…
           </Command.Item>

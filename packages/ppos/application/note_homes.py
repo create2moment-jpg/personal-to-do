@@ -78,9 +78,14 @@ class NoteHomeService:
         if not note_ids:
             return {}
         with self._uow.read() as uow:
-            placed = uow.note_homes.placements(note_ids)
-            describe = Describer(uow)
-            return {i: describe(p) for i, p in placed.items()}
+            return self.labels_in(uow, note_ids)
+
+    def labels_in(self, uow: UnitOfWork, note_ids: list[str]) -> dict[str, str]:
+        """``labels`` inside a unit of work that is already open."""
+        if not note_ids:
+            return {}
+        describe = Describer(uow)
+        return {i: describe(p) for i, p in uow.note_homes.placements(note_ids).items()}
 
     def query(self, f: NoteFilter, **more: Any) -> NoteQuery:
         """A view's filter as a list query: its days become times on the workspace's clock."""

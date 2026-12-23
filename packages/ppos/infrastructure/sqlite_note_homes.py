@@ -20,7 +20,8 @@ from ppos.domain.note_homes import (
 )
 from ppos.domain.notes import PREVIEW_SOURCE, NoteKind, NoteSummary, preview
 from ppos.domain.wikilinks import title_key
-from ppos.infrastructure.fts_query import has_operators, to_fts_query
+from ppos.infrastructure.fts_query import to_fts_query
+from ppos.infrastructure.search_sql import index_clause, resolve
 
 _WORD = re.compile(r"\w+", re.UNICODE)
 _SUBTREE = (
@@ -48,7 +49,7 @@ def _like(text: str) -> str:
     return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
-def note_where(query: NoteQuery) -> tuple[str, list[Any]]:
+def note_where(conn: sqlite3.Connection, query: NoteQuery) -> tuple[str, list[Any]]:
     """A ``NoteQuery`` as a WHERE clause on ``notes`` and its arguments."""
     where: list[str] = []
     args: list[Any] = []
@@ -83,14 +84,15 @@ def note_where(query: NoteQuery) -> tuple[str, list[Any]]:
         add("starred = ?", int(query.starred))
     if query.title_contains:
         add("lower(title) LIKE ? ESCAPE '\\'", f"%{_like(query.title_contains.lower())}%")
-    if query.text and has_operators(query.text):
-        # exact words or a minus: the index alone decides (it holds the titles too)
-        fts = to_fts_query(query.text)
-        if fts:
+    q = resolve(conn, query.text) if query.text else None
+    if q is not None and q.has_operators:
+        # exact words, a minus or an operator: the index alone decides (it holds the titles too)
+        if q.narrows:
+            clause, more, _ranked = index_clause(q)
             add(
                 "id IN (SELECT entity_id FROM search_index"
-                " WHERE search_index MATCH ? AND entity_type = 'note')",
-                fts,
+                f" WHERE entity_type = 'note' AND {clause})",
+                *more,
             )  # fmt: skip
         else:
             add("0")  # only words to leave out: there is nothing to look for
@@ -128,7 +130,7 @@ def note_order(query: NoteQuery) -> str:
 def note_page(conn: sqlite3.Connection, query: NoteQuery) -> list[NoteSummary]:
     """One page of a list. The ids are found first (inner query), so only this page's texts are
     read, and of those only the beginning."""
-    clause, args = note_where(query)
+    clause, args = note_where(conn, query)
     order = note_order(query)
     rows = conn.execute(
         "SELECT id, title, kind, home, project_id, area_id, note_date, tags, inline_tags,"

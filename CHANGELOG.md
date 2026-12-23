@@ -12,6 +12,10 @@ migrations (`ppos migrate up`); a backup is taken first.
   `>Note title #Heading: text` puts a line in any note. Before Enter the preview says which note, which heading, and first
   or last; a note or heading that is not there is offered, not made. **Undo** takes exactly that line out again.
 
+### Fixed: after unlocking a board, the page could show the text from before your last change
+
+- The change was saved, but the screen showed the older text. A read of the board that a save overtakes is now read again.
+
 ### Fixed: the password box stays away while a locked board is only looked at
 
 - Moving or zooming a board at the moment its lock closes no longer opens the password box by itself.
@@ -31,6 +35,16 @@ migrations (`ppos migrate up`); a backup is taken first.
   **That backup and older ones still hold the open pictures;** delete them yourself if that matters to you.
 - An older version of the app shows a locked picture as missing. Nothing is lost.
 
+### Fixed: a board that locks no longer asks for the password by itself because you had just moved the view
+
+### Changed: a calmer bar above a board
+
+- The bar keeps Find, **Present** (its arrow opens the slide list), Draw, Ideas, Comments (with a number only when there
+  are some), the lock, Export and **More**. Labels give way before anything is moved.
+- **Image, Card, Insert kanban and Mind map of a note** are under **Insert** in the tool bar on the left. **Vote, Link for
+  a note and Delete board** are under More.
+- All of them are also found by name in Ctrl+K on an open board. The menus work with the arrow keys and Esc.
+
 ### Added: a note as a mind map, and new tasks under an epic or story
 
 - **Make a mind map** from a note (the fork button above it) or on a board (**Mind map of a note**). Headings and nested
@@ -39,6 +53,13 @@ migrations (`ppos migrate up`); a backup is taken first.
   A locked note going onto an open board asks first.
 - **Turn into…** tasks or a project can file the tasks under an epic or story that exists (searched for, shown with its
   path) or a new one. One Undo takes all of it back.
+
+### Added: narrower searches
+
+- **tag:, person: and in:** in Ctrl+K and the notes filter, together with "exact words" and -word. `in:` takes notes, tasks, boards, documents, prompts, inbox, library, archive, or a project or folder name. Known tags, people and places are suggested while you type. Anything else with a colon is plain text.
+- **Spelled a little differently:** when a search finds little, close words are tried and their results are listed apart as "Similar". Never for quoted words.
+- **No kind is crowded out:** when a word matches very many items, a search still shows the best few tasks, notes, boards, prompts and document passages that would not have made the list.
+- **Nothing left out silently:** the search says when there are more matches than shown, when documents are still being read or have no text, and that locked notes and boards are not searched by their contents.
 
 ### Changed: a busy local model is found again by itself
 

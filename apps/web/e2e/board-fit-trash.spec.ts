@@ -67,7 +67,8 @@ test("B-052: deleting is immediate, Undo restores, and Recently deleted lists it
   const id = await board(request, title, [sticky("a", "keep me")]);
   await page.goto(`/#/boards/${id}`);
   await expect(canvas(page)).toBeVisible();
-  await page.getByRole("button", { name: "Delete board" }).click();
+  await page.getByRole("button", { name: "More board actions" }).click();
+  await page.getByRole("menuitem", { name: "Delete board" }).click();
   await expect(page.getByText(`Deleted “${title}”`)).toBeVisible();
   // gone on the server at once, not after a delay
   expect((await request.get(`/api/boards/${id}`)).status()).toBe(404);
@@ -272,7 +273,8 @@ test("B-052: text changed both on screen and in the stored copy comes back once,
   await page.locator('[data-item="a"]').dblclick();
   await page.getByLabel("Edit text").fill("older copy plus more");
   await away(page);
-  await page.getByRole("button", { name: /^Vote/ }).click(); // dot-voting: a click on an item adds a dot
+  await page.getByRole("button", { name: "More board actions" }).click();
+  await page.getByRole("menuitemcheckbox", { name: "Vote" }).click(); // dot-voting: a click on an item adds a dot
   await page.locator('[data-item="v"]').click();
   await expect(page.locator('[data-item="v"] .b-votes')).toHaveAttribute("aria-label", "2 votes");
   await expect(gone(page)).toBeVisible({ timeout: 15_000 });

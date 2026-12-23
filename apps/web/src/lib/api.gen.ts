@@ -1736,6 +1736,14 @@ export interface ScopeIn {
   item_ids?: string[];
 }
 
+export interface SearchFoundOut {
+  hits: SearchHitOut[];
+  documents: SearchPassageOut[];
+  similar: SearchHitOut[];
+  similar_documents: SearchPassageOut[];
+  notices: string[];
+}
+
 export interface SearchHitOut {
   entity_type: EntityType;
   entity_id: string;
@@ -1743,6 +1751,22 @@ export interface SearchHitOut {
   snippet: string;
   score: number;
   home: string | null;
+}
+
+export interface SearchPassageOut {
+  document_id: string;
+  document_title: string;
+  chunk_id: string;
+  page_start: number | null;
+  page_end: number | null;
+  section: string | null;
+  snippet: string;
+}
+
+export interface SearchWordsOut {
+  tags: string[];
+  people: string[];
+  places: string[];
 }
 
 export interface SecretsVaultChangesIn {

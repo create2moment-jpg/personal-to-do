@@ -186,7 +186,7 @@ with a reason).
 | B-122 | Presenting: speaker notes with clock and next slide in a second window; slide list (order, skip, jump); zoom into one item | 2026-12-23 | done — `components/board/slides/`, `components/board/present/` | Boards |
 | B-123 | PowerPoint export with real text and boxes, a slide per frame. Try one slide first (bent arrows, fonts); asks before a locked board leaves its protection | 2026-12-23 | done — `infrastructure/pptx_export.py`, `POST /api/board-export/pptx`; seen in LibreOffice, not yet in real PowerPoint | Boards |
 | B-124 | Commands with blanks: `ssh {{user}}@{{host}}` asks for its values, then copies; found from Ctrl+K | 2026-12-23 | done — tests `e2e/blanks.spec.ts` | Prompt Book, Notes |
-| B-125 | Search with `tag:`, `person:`, `in:` and tolerance for typing errors; always says when results are incomplete | 2026-12-23 | built on branch search-operators, being corrected | Search |
+| B-125 | Search with `tag:`, `person:`, `in:` and tolerance for typing errors; always says when results are incomplete | 2026-12-23 | done — tests `e2e/search-operators.spec.ts` | Search |
 | B-126 | Rough notes to minutes with the local model: decisions, actions, owners, dates, each pointing to its line; confirmed one by one | 2026-12-23 | wishlist, priority 2 — after B-119 to B-121; from the market research | Notes, AI |
 | B-127 | A line under a heading of an existing note without opening it (quick capture, `log: …` with the time) | 2026-12-23 | done — [spec](specs/note-lines.md), branch capture-append, review open | Capture, Notes |
 | B-128 | More shapes and a small offline icon search for items (database, person, cloud); the icon set is installed already | 2026-12-23 | wishlist, priority 2; from the market research | Boards |
