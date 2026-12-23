@@ -131,6 +131,11 @@ says what it makes. A search inside such a dialog lists its results under the fi
 
 ## Boards: the bars
 
+**Shapes and icons.** One button: the Shape tool, and under it, while it is in use, the choice of the shape (and "Icon…").
+A selected shape keeps rectangle, ellipse and diamond as buttons; the others are one menu, "More shapes". The outline of the newer
+shapes is one geometry (`lib/boardShapes`) for the canvas, the exports and where arrows dock. An icon's colours are the arrow colours
+and the ink: they are readable in both themes.
+
 The top bar holds what is about the whole board: find, show it, help with it (Draw, Ideas, Comments), protect it, take it
 out, and More. What adds to the board lives in the tool bar, under Insert. A new entry goes into More or Insert first; the
 bar gets a button only for something used all the time. Labels (`.lbl`) give way by the board's width, entries never.

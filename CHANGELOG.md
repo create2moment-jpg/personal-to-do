@@ -6,6 +6,15 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: more shapes and an icon search on boards
+
+- Database, cloud, person, document, hexagon, parallelogram, triangle and callout: choose one under the Shape tool, or change a selected
+  shape with "More shapes". Arrows end on their outline and the words stay inside.
+- **Icons**, offline, found by everyday English words, the last used first: on their own (Insert → Icon) or small inside a shape; colour
+  and size like other items. The icon set is loaded only when you open the search or show a board that has icons.
+- A diagram made from words gives a box that says "database" or "cloud" that shape.
+- They are in PNG, SVG, PDF, copy as picture and PowerPoint (native shapes; a person is two shapes, an icon a small picture).
+
 ### Fixed: a title typed earlier no longer replaces a newer one, and old titles of locked things are hidden
 
 - A title, type, tags or rating of a note or Prompt Book page that this browser still held was written at the next opening, also over a

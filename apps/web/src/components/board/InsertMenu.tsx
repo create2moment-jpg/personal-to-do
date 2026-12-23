@@ -1,6 +1,7 @@
-import { CirclePlus, Columns3, GitFork, ImagePlus, Link2 } from "lucide-react";
+import { CirclePlus, Columns3, GitFork, ImagePlus, Link2, Smile } from "lucide-react";
 import { useState } from "react";
 import { type BarItem, BarMenu } from "./BarMenu";
+import { pickIcon } from "./IconPicker";
 import { setOutcome } from "./outcome/store";
 import type { LoadedBoard } from "./types";
 
@@ -8,6 +9,7 @@ import type { LoadedBoard } from "./types";
 export const insertItems = (board: LoadedBoard): BarItem[] => [
   { label: "Image", run: () => board.imageInput.current?.click(), icon: <ImagePlus /> },
   { label: "Card", run: () => board.setCardPicker(true), icon: <Link2 /> },
+  { label: "Icon", run: () => pickIcon({ board: board.boardId }), icon: <Smile /> },
   { label: "Insert kanban", run: board.insertKanban, icon: <Columns3 /> },
   { label: "Mind map of a note", run: () => setOutcome(board.boardId, { mindmap: true }), icon: <GitFork /> },
 ];
@@ -16,7 +18,7 @@ export const insertItems = (board: LoadedBoard): BarItem[] => [
 export function InsertMenu({ board }: { board: LoadedBoard }) {
   const [open, setOpen] = useState(false);
   return (
-    <BarMenu menu="Insert" side className="btn icon ghost" aria-label="Insert" title="Insert: image (or paste / drop one), card of a task or note, kanban, mind map of a note" open={open} setOpen={setOpen} items={insertItems(board)}>
+    <BarMenu menu="Insert" side className="btn icon ghost" aria-label="Insert" title="Insert: image (or paste / drop one), icon, card of a task or note, kanban, mind map of a note" open={open} setOpen={setOpen} items={insertItems(board)}>
       <CirclePlus />
     </BarMenu>
   );

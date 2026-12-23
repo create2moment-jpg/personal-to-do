@@ -189,7 +189,7 @@ with a reason).
 | B-125 | Search with `tag:`, `person:`, `in:` and tolerance for typing errors; always says when results are incomplete | 2026-12-23 | done — tests `e2e/search-operators.spec.ts` | Search |
 | B-126 | Rough notes to minutes with the local model: decisions, actions, owners, dates, each pointing to its line; confirmed one by one | 2026-12-23 | wishlist, priority 2 — after B-119 to B-121; from the market research | Notes, AI |
 | B-127 | A line under a heading of an existing note without opening it (quick capture, `log: …` with the time) | 2026-12-23 | wishlist, priority 2; from the market research | Capture, Notes |
-| B-128 | More shapes and a small offline icon search for items (database, person, cloud); the icon set is installed already | 2026-12-23 | wishlist, priority 2; from the market research | Boards |
+| B-128 | More shapes and a small offline icon search for items (database, person, cloud); the icon set is installed already | 2026-12-23 | done: eight shapes, icons on their own or in a shape, search by everyday words | Boards |
 | B-129 | Words in pictures (notes and boards) searchable, read on this computer when asked; never for locked ones | 2026-12-23 | wishlist, priority 3; from the market research | Search |
 | B-130 | Note beside board: drag a line or heading across, the item links back | 2026-12-23 | wishlist, priority 3; from the market research | Notes, Boards |
 | B-131 | Screenshot markup: crop, numbered markers, solid black-out | 2026-12-23 | wishlist, priority 3; from the market research | Boards, Notes |

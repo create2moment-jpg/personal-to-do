@@ -1,8 +1,10 @@
 import { Map as MapIcon, Maximize, Minus, Plus, Redo2, Undo2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { setMisc } from "../../lib/miscPrefs";
 import { cx } from "../../lib/util";
+import { IconPicker } from "./IconPicker";
 import { InsertMenu } from "./InsertMenu";
+import { ShapeToolMenu } from "./ShapeControls";
 import { TOOLS } from "./tools";
 import type { LiveView } from "./useLiveView";
 import type { LoadedBoard } from "./types";
@@ -22,9 +24,12 @@ export function BoardTools({ board }: { board: LoadedBoard }) {
     <>
       <div className="b-tools" role="toolbar" aria-label="Board tools" onPointerDown={(e) => e.stopPropagation()}>
         {TOOLS.map((t) => (
-          <button key={t.id} disabled={voting} className={cx("btn icon ghost", tool === t.id && "on")} aria-pressed={tool === t.id} aria-label={`${t.label} (${t.key})`} title={`${t.label} — ${t.key}`} onClick={() => setTool(t.id)}>
+          <Fragment key={t.id}>
+          <button disabled={voting} className={cx("btn icon ghost", tool === t.id && "on")} aria-pressed={tool === t.id} aria-label={`${t.label} (${t.key})`} title={`${t.label} — ${t.key}`} onClick={() => setTool(t.id)}>
             <t.icon />
           </button>
+          {t.id === "shape" && tool === "shape" && <ShapeToolMenu board={board} />}
+          </Fragment>
         ))}
         {tool === "pen" &&
           ["#3b3b45", "#d93f3f", "#2f7de1", "#2f9e60", "#db7a1f"].map((c) => (
@@ -39,6 +44,8 @@ export function BoardTools({ board }: { board: LoadedBoard }) {
           <Redo2 />
         </button>
       </div>
+
+      <IconPicker board={board} />
 
       <div className="b-zoom" onPointerDown={(e) => e.stopPropagation()}>
         <label className="b-snap" title="Snap to other items and to a 10 px grid. Hold Ctrl (Cmd on a Mac) while dragging to place freely.">
