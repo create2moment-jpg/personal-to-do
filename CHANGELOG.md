@@ -11,6 +11,11 @@ migrations (`ppos migrate up`); a backup is taken first.
 - **`commands/refresh.sh`** (or `ppos refresh`) repairs the `ppos` shell command, gets the latest version, stops the running app, builds
   and starts it again, on port 9876 or the one you chose. Another program on the port is left alone. `install-shell.sh --port N` keeps the port.
 
+### Fixed: search in Knowledge while a document is being read
+
+- A search made before a new document was ready kept saying "No passages match". It now looks again when the document is ready, and says when
+  it is still searching, when a document is still being read, and when the search failed.
+
 ### Fixed: a prepared 1:1 note could lose your own text
 
 - **Prepare a 1:1** again on the same day, and the evidence pack written again, only **add what is new**. Every line you typed, ticked
