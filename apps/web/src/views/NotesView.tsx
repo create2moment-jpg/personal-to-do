@@ -1023,7 +1023,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
           </button>
         </div>
       )}
-      <motion.article className="doc with-handles" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2 }}>
+      <motion.article className="doc with-handles" data-secret={note.locked ? "" : undefined} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2 }}>
         <textarea
           ref={titleInput}
           className="doc-title"

@@ -1,3 +1,4 @@
+import { BlanksHost } from "./components/blanks/BlanksHost";
 import { ResumeKept } from "./components/ResumeKept";
 import { TidyInbox } from "./components/tidy/TidyInbox";
 import { motion } from "framer-motion";
@@ -413,6 +414,7 @@ export function App() {
       </div>
       <SeasonDecor />
       {view !== "scratch" && <ScratchPanel />}
+      <BlanksHost />
 
       <nav className="mobile-bar" aria-label="Mobile navigation">
         {(

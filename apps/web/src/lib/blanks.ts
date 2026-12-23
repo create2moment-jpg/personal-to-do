@@ -1,0 +1,98 @@
+/** Blanks in a command or a prompt: {{name}}, {{name=default}}, {{name:one|two}}. The one parser for code blocks and the
+ *  Prompt Book (the server's copy is domain/blanks.py; tests/fixtures/blanks.json holds both to the same rules). */
+
+export interface Blank {
+  name: string;
+  def?: string;
+  options?: string[];
+  secret: boolean;
+}
+
+const BLANK = /\{\{([^{}\n]*)\}\}/g;
+const INSIDE = /^\s*([A-Za-z_][A-Za-z0-9_.-]{0,40})\s*(?:=(.*)|:([^|]*\|.*))?$/;
+
+function read(inside: string, before: string): Omit<Blank, "secret"> | null {
+  if (before === "$" && /^\s/.test(inside)) return null; // ${{ github.ref }} belongs to the build system
+  const m = INSIDE.exec(inside);
+  if (!m) return null;
+  const [, name, def, list] = m;
+  if (def !== undefined) return { name: name!, def: def.trim() };
+  if (list !== undefined) return { name: name!, options: list.split("|").map((o) => o.trim()) };
+  return { name: name! };
+}
+
+/** A name that sounds like it holds a secret: such a value is masked and never remembered. */
+export function isSecretName(name: string): boolean {
+  return name
+    .split(/[_.-]|(?<=[a-z0-9])(?=[A-Z])/)
+    .some((part) => /^(pin|pincode|otp|auth)$|(pass|password|passwd|passphrase|pwd|token|secret|key|apikey|credential)s?$/i.test(part));
+}
+
+/** Each name once, in order; a default or choices written anywhere count. */
+export function parseBlanks(text: string): Blank[] {
+  const found = new Map<string, Blank>();
+  for (const m of text.matchAll(BLANK)) {
+    const b = read(m[1]!, text.charAt(m.index - 1));
+    if (!b) continue;
+    const had = found.get(b.name);
+    if (!had) found.set(b.name, { ...b, secret: isSecretName(b.name) });
+    else {
+      had.def ??= b.def;
+      had.options ??= b.options;
+    }
+  }
+  return [...found.values()];
+}
+
+/** Put the values in, as they are (nothing is escaped). An empty one takes the default or first choice, else stays. */
+export function fillBlanks(text: string, values: Record<string, string>): string {
+  const blanks = new Map(parseBlanks(text).map((b) => [b.name, b]));
+  return text.replace(BLANK, (whole, inside: string, at: number) => {
+    const b = read(inside, text.charAt(at - 1));
+    if (!b) return whole;
+    const spec = blanks.get(b.name)!;
+    return (Object.hasOwn(values, b.name) && values[b.name]) || spec.def || spec.options?.[0] || whole;
+  });
+}
+
+export const hasLineEnd = (value: string) => /[\r\n\u2028\u2029]/.test(value);
+
+/* Last values, per command, on this computer only. The command itself is not stored, only a hash of it. */
+const STORE = "ppos.blanks";
+const KEPT = 200;
+
+function hash(text: string): string {
+  let a = 0x811c9dc5;
+  let b = 0x01000193;
+  for (let i = 0; i < text.length; i++) {
+    a = Math.imul(a ^ text.charCodeAt(i), 0x01000193);
+    b = Math.imul(b ^ text.charCodeAt(i), 0x85ebca6b);
+  }
+  return `${(a >>> 0).toString(36)}-${(b >>> 0).toString(36)}`;
+}
+
+function load(): [string, Record<string, string>][] {
+  try {
+    const all: unknown = JSON.parse(localStorage.getItem(STORE) ?? "[]");
+    return Array.isArray(all) ? (all as [string, Record<string, string>][]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function lastValues(text: string): Record<string, string> {
+  const key = hash(text);
+  return load().find(([k]) => k === key)?.[1] ?? {};
+}
+
+export function rememberValues(text: string, values: Record<string, string>): void {
+  const key = hash(text);
+  const kept = Object.fromEntries(Object.entries(values).filter(([name]) => !isSecretName(name)));
+  const rest = load().filter(([k]) => k !== key);
+  if (Object.keys(kept).length) rest.unshift([key, kept]);
+  try {
+    localStorage.setItem(STORE, JSON.stringify(rest.slice(0, KEPT)));
+  } catch {
+    /* storage full or blocked: nothing is remembered */
+  }
+}

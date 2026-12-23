@@ -650,6 +650,15 @@ class SqliteNoteRepository:
             (body, note_id, version),
         )
 
+    def command_notes(self) -> list[tuple[str, str, str, bool]]:
+        """Unlocked notes that may hold a command to copy: (id, title, body, starred), newest first."""
+        rows = self._c.execute(
+            "SELECT id, title, body, starred FROM notes WHERE locked = 0"
+            " AND (instr(body, '```') > 0 OR instr(body, '~~~') > 0)"
+            " AND (starred OR instr(body, '{{') > 0) ORDER BY updated_at DESC, id"
+        )
+        return [(r[0], r[1], r[2], bool(r[3])) for r in rows]
+
     def set_starred(self, note_id: str, starred: bool) -> None:
         self._c.execute("UPDATE notes SET starred = ? WHERE id = ?", (int(starred), note_id))
 

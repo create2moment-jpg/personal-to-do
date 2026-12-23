@@ -344,7 +344,7 @@ function NoteEmbed({ embed, titles, onOpen }: { embed: EmbedRef; titles: { id: s
     content = md === null ? <div className="faint">No heading “{embed.heading}” in that note.</div> : md.trim() ? <ReadOnlyMarkdown markdown={withoutFormats(md)} /> : <div className="faint">Empty note</div>;
   }
   return (
-    <figure className="note-embed" aria-label={`Embedded note ${label}`}>
+    <figure className="note-embed" aria-label={`Embedded note ${label}`} data-secret={note?.locked ? "" : undefined}>
       <figcaption>
         <button className="link-like" onClick={() => onOpen(hit?.id ?? null, embed.title)} title="Open this note">
           <FileInput size={13} /> {label}

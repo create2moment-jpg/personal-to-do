@@ -62,6 +62,7 @@ from ppos_api.routes import (
     scratch,
     secrets_vault,
     skills,
+    snippets,
     sprints,
     tasks,
     timebox,
@@ -276,6 +277,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     app.include_router(sprints.router)
     app.include_router(book.router)
     app.include_router(scratch.router)
+    app.include_router(snippets.router)
     app.include_router(secrets_vault.router)
     app.include_router(documents.router)
     app.include_router(career.router)

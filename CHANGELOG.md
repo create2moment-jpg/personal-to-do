@@ -6,6 +6,14 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: commands with blanks
+
+- Write `ssh {{user}}@{{host}} -p {{port=22}}` or `deploy {{env:dev|prod}}` in a code block: **Fill in** beside Copy asks for the values,
+  shows the text as it will be copied, and copies it with Enter. Nothing is run, and nothing is escaped.
+- **Ctrl+K → Commands** finds such blocks, the code blocks of starred notes, and Prompt Book pages with blanks or a rating.
+- The last values are remembered on this computer, never for names that sound secret (they are hidden) and never for locked notes.
+- The Prompt Book's variables now understand the same defaults and choices.
+
 ### Added: one command for everything
 
 - **`commands/refresh.sh`** (or `ppos refresh`) repairs the `ppos` shell command, gets the latest version, stops the running app, builds

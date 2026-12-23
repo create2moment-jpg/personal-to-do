@@ -1,0 +1,97 @@
+/** One field per blank, the text as it will be copied, and Copy (Enter). Nothing is run. */
+import { Clipboard } from "lucide-react";
+import { type FormEvent, type KeyboardEvent, useMemo, useState } from "react";
+import { fillBlanks, hasLineEnd, lastValues, parseBlanks, rememberValues } from "../../lib/blanks";
+
+const MASK = "••••••";
+
+export function BlankForm({ text, title, locked = false, onCopy }: { text: string; title: string; locked?: boolean; onCopy: (filled: string, values: Record<string, string>) => void }) {
+  const blanks = useMemo(() => parseBlanks(text), [text]);
+  const [values, setValues] = useState<Record<string, string>>(() => {
+    const last = locked ? {} : lastValues(text);
+    return Object.fromEntries(
+      blanks.map((b) => {
+        const kept = b.secret ? undefined : last[b.name];
+        if (b.options) return [b.name, kept !== undefined && b.options.includes(kept) ? kept : b.options[0]!];
+        return [b.name, kept ?? b.def ?? ""];
+      }),
+    );
+  });
+  const [pasteLost, setPasteLost] = useState(false);
+  const shown = fillBlanks(text, Object.fromEntries(blanks.map((b) => [b.name, b.secret && values[b.name] ? MASK : values[b.name]!])));
+  const set = (name: string, value: string) => setValues((v) => ({ ...v, [name]: value }));
+
+  const submit = (e?: FormEvent) => {
+    e?.preventDefault();
+    if (!locked) rememberValues(text, values);
+    onCopy(fillBlanks(text, values), Object.fromEntries(blanks.filter((b) => !b.secret).map((b) => [b.name, values[b.name]!])));
+  };
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing || e.target instanceof HTMLButtonElement) return;
+    e.preventDefault();
+    if (!e.repeat) submit(); // Enter held down from the list must not copy unseen
+  };
+
+  return (
+    <form className="blank-form" onSubmit={submit} onKeyDown={onKeyDown}>
+      <h3>{title}</h3>
+      {blanks.map((b, i) => (
+        <label key={b.name} className="lc-field">
+          <span>
+            <code>{b.name}</code>
+          </span>
+          {b.options ? (
+            <select className="input" aria-label={b.name} autoFocus={i === 0} value={values[b.name]} onChange={(e) => set(b.name, e.target.value)}>
+              {b.options.map((o) => (
+                <option key={o}>{o}</option>
+              ))}
+            </select>
+          ) : b.secret ? (
+            <input
+              className="input"
+              type="password"
+              autoComplete="new-password"
+              aria-label={b.name}
+              autoFocus={i === 0}
+              value={values[b.name]}
+              onChange={(e) => set(b.name, e.target.value)}
+              onPaste={(e) => setPasteLost(hasLineEnd(e.clipboardData.getData("text")))} // a password field drops line ends
+            />
+          ) : (
+            <textarea className="input" rows={Math.min(4, values[b.name]!.split("\n").length)} spellCheck={false} aria-label={b.name} autoFocus={i === 0} value={values[b.name]} onChange={(e) => set(b.name, e.target.value)} />
+          )}
+        </label>
+      ))}
+      <pre className="blank-preview" aria-label="Preview">
+        {shown}
+      </pre>
+      {blanks.some((b) => hasLineEnd(values[b.name]!)) && (
+        <p className="blank-warn" role="alert">
+          A value holds a line end: pasted into a terminal, what follows it can run as a separate command.
+        </p>
+      )}
+      {pasteLost && (
+        <p className="blank-warn" role="alert">
+          What you pasted held a line end. The password field left it out: check the value.
+        </p>
+      )}
+      <div className="lc-foot">
+        <span className="faint">
+          Copied as shown, nothing is escaped or run.{blanks.some((b) => !b.options && !b.secret) ? " Shift+Enter: a new line in a value." : ""}{blanks.some((b) => b.secret) ? " Hidden values are copied in full and not remembered." : ""}
+        </span>
+        <button type="submit" className="btn primary" autoFocus={blanks.length === 0}>
+          <Clipboard /> Copy
+        </button>
+      </div>
+    </form>
+  );
+}
+
+export async function copyText(text: string, done: () => void, failed: () => void): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(text);
+    done();
+  } catch {
+    failed();
+  }
+}
