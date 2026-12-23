@@ -92,7 +92,8 @@ nothing — absence of priority is the default, not a label.
 ### Suggestions on the board
 
 A suggestion changes nothing by itself. It shows the result as a preview (dashed accent outlines and arrows, what it would
-replace faded) and one pill-shaped chip beside the items: the words, a primary **Apply** (Tab) and a quiet **No** (Esc).
+replace faded) and one pill-shaped chip beside the items: the words, a primary **Apply** and a quiet **No** (Esc).
+A key hint is shown only while the key really does that: Tab never changes its meaning.
 At most one at a time, never while the person is typing, dragging or presenting, and it can be switched off entirely.
 
 ## Interaction rules

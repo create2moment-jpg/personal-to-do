@@ -189,12 +189,12 @@ export function SelectionToolbar({ board }: { board: LoadedBoard }) {
             </>
           )}
           {smart && fitArrows(items, sel) && (
-            <button className="btn sm ghost" title="Sides that face each other, around items, spread evenly. Shown first, then you apply it." onClick={fitSelected}>
+            <button className="btn sm ghost" title="Sides that face each other, around items, spread evenly. Shown first, then you apply it." onMouseDown={(e) => e.preventDefault()} onClick={fitSelected}>
               <Waypoints /> Fit arrows
             </button>
           )}
           {smart && canTidy(items, sel) && (
-            <button className="btn sm ghost" title="Line up, space, size and fit the arrows of what is selected. Shown first, then you apply it." onClick={tidySelected}>
+            <button className="btn sm ghost" title="Line up, space, size and fit the arrows of what is selected. Shown first, then you apply it." onMouseDown={(e) => e.preventDefault()} onClick={tidySelected}>
               <Wand2 /> Tidy drawing
             </button>
           )}

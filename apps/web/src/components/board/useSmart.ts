@@ -19,6 +19,8 @@ export interface Proposal {
   /** The items that would change. */
   changed: BoardItem[];
   apply: () => void;
+  /** Would Tab apply it now? */
+  tab: boolean;
   dismiss: () => void;
 }
 
@@ -74,7 +76,7 @@ export function useSmart(board: WithGestures) {
       const found = suggest(itemsRef.current, m.pending!, m.declined);
       m.pending = null;
       setHint(found);
-      if (found) announce(`${found.text}? Tab applies, Escape dismisses.`);
+      if (found) announce(`${found.text}? ${free.current() ? "Tab applies, " : ""}Escape dismisses.`);
     }, WAIT);
     return () => window.clearTimeout(t);
   }, [smart, items, drag, busy]);
@@ -99,6 +101,16 @@ export function useSmart(board: WithGestures) {
     });
   };
 
+  /** Tab keeps what it does: it adds a mind-map child to one sticky or shape, and it moves on from a control or an item.
+   *  Only where it would do neither does it apply. */
+  const tabFree = () => {
+    const el = document.activeElement;
+    const one = sel.size === 1 ? itemsRef.current.find((i) => sel.has(i.id)) : undefined;
+    return (!el || el === document.body) && !(one && (one.kind === "sticky" || one.kind === "shape"));
+  };
+  const free = useRef(tabFree);
+  free.current = tabFree;
+
   let proposal: Proposal | null = null;
   if (preview) {
     const changed = preview.filter((i, n) => i !== items[n]);
@@ -119,6 +131,7 @@ export function useSmart(board: WithGestures) {
       text: asked ? (asked.kind === "fit" ? "Fit these arrows" : "Tidy this drawing") : hint!.text,
       next: preview,
       changed,
+      tab: tabFree(),
       apply: () => {
         done(false);
         take(preview);
@@ -128,7 +141,8 @@ export function useSmart(board: WithGestures) {
     };
   }
 
-  // Tab applies, Escape turns down; before the board's own keys
+  // Escape turns down, Tab applies where it has nothing else to do; before the board's own keys
+  const [, setFocusMoved] = useState(0);
   const latest = useRef(proposal);
   latest.current = proposal;
   const shown = !!proposal;
@@ -139,14 +153,22 @@ export function useSmart(board: WithGestures) {
       if (!p || e.ctrlKey || e.metaKey || e.altKey) return;
       const el = e.target as HTMLElement;
       const onBoard = el === document.body || (!!stage.current?.contains(el) && !el.closest("input, textarea, select, button, a, [contenteditable='true']"));
-      if (e.key === "Tab" && !e.shiftKey && onBoard) p.apply();
+      if (e.key === "Tab" && !e.shiftKey && free.current()) p.apply();
       else if (e.key === "Escape" && (onBoard || el.closest(".b-smart-chip, .b-toolbar"))) p.dismiss();
       else return;
       e.preventDefault();
       e.stopImmediatePropagation();
     };
+    // the chip names Tab only while it holds, so it follows the focus
+    const moved = () => requestAnimationFrame(() => setFocusMoved((n) => n + 1));
     window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
+    window.addEventListener("focusin", moved);
+    window.addEventListener("focusout", moved);
+    return () => {
+      window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("focusin", moved);
+      window.removeEventListener("focusout", moved);
+    };
   }, [shown]);
 
   const ask = (kind: "fit" | "tidy") => {
@@ -154,7 +176,7 @@ export function useSmart(board: WithGestures) {
     if (!(kind === "fit" ? fitArrows(items, ids) : tidyDrawing(items, ids))) return void toast(kind === "fit" ? "These arrows are fitted already" : "This drawing is tidy already");
     setHint(null);
     setAsked({ kind, ids });
-    announce("Preview shown. Tab applies, Escape cancels.");
+    announce(`Preview shown. ${free.current() ? "Tab applies, " : ""}Escape cancels.`);
   };
   return { proposal, fitSelected: () => ask("fit"), tidySelected: () => ask("tidy") };
 }

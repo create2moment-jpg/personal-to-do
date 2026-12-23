@@ -14,7 +14,7 @@ migrations (`ppos migrate up`); a backup is taken first.
   follow their items, and look the same in exports, slides and notes. New arrows are fitted while the switch is on; *Fit arrows* does
   it for the selection. An arrow whose route you picked stays as you made it.
 - **Quiet suggestions** after you move, add or resize: line up, space evenly, make the same size. One small chip with a preview;
-  *Apply* or Tab does it (one Undo takes it back), *No* or Esc drops it for good. Three in a row turned down: quiet until the board
+  *Apply* does it (Tab too, where Tab would do nothing else; one Undo takes it back), *No* or Esc drops it for good. Three in a row turned down: quiet until the board
   is opened again. Pinned items never move; groups move as a whole.
 - **Tidy drawing** for the selection: sizes, rows, columns, gaps and arrows at once, shown first.
 
