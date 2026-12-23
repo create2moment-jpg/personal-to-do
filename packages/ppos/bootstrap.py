@@ -418,7 +418,7 @@ def build_container(
         task_links=TaskLinkService(uow),
         open_points=open_points,
         meeting_notes=meeting_notes,
-        people=PeopleService(uow, clock, notes, workspace.tz, meeting_notes.note_to_prepare),
+        people=PeopleService(uow, clock, notes, workspace.tz, meeting_notes),
         checklists=ChecklistService(uow, clock, tasks),
         habits=HabitService(uow, clock),
         workflows=WorkflowService(

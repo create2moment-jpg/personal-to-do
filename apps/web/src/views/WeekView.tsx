@@ -9,7 +9,7 @@ import {
 } from "@dnd-kit/core";
 import { horizontalListSortingStrategy, SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { useQuery } from "@tanstack/react-query";
-import { AlarmClock, CalendarCheck2, ChevronDown, ChevronLeft, ChevronRight, ClipboardCheck, CalendarRange, Minimize2, Rocket, Sparkles, Target } from "lucide-react";
+import { AlarmClock, CalendarCheck2, ChevronDown, ChevronLeft, ChevronRight, ClipboardCheck, CalendarRange, Minimize2, NotebookPen, Rocket, Sparkles, Target } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { DayTimeChart } from "../components/charts";
@@ -35,6 +35,7 @@ import { addDays, clockTime, cx, formatMinutes, friendlyDate, isoDay, mondayOf, 
 import { DayHandle } from "../components/DayHandle";
 import { clampGridRem, columnTemplate, dayKind, dropOnCell, groupDayTasks, groupLanes, hiddenSummary, isFolded, isHidden, laneSummary, parseCellId, weekdayIndex, nextFreeHalfHour, statusCounts, type StripKey } from "../lib/weekModel";
 import { SEGMENTS, setFocusMode, toggleFocusMode, useFocusMode, useMedia, useWeekPrefs } from "../lib/weekPrefs";
+import "../styles/open-points.css";
 import "../styles/planning.css";
 import "../styles/week.css";
 import { AddRow } from "./TodayView";
@@ -461,12 +462,13 @@ function WeekPlan({ week, today, prefs, setPrefs, focusMode, strip, workdays, la
                       type="button"
                       className="wk-rail"
                       onClick={() => setPeek((p) => [...p, d.day])}
-                      aria-label={`Show ${label}: ${plural(open.length, "open task", "open tasks")}${d.meetings.length ? `, ${plural(d.meetings.length, "meeting", "meetings")}` : ""}`}
+                      aria-label={`Show ${label}: ${plural(open.length, "open task", "open tasks")}${d.meetings.length ? `, ${plural(d.meetings.length, "meeting", "meetings")}${d.meetings.some((m) => m.note_id) ? ", with a note" : ""}` : ""}`}
                       title={`${label}: folded. Click to open; drop a task here to plan it for this day.`}
                     >
                       <span className="wd-name">{wk}</span>
                       <span className="wd-date">{Number(d.day.slice(8))}</span>
                       <span className={cx("wk-badge", open.length === 0 && "zero")}>{open.length}</span>
+                      {d.meetings.some((m) => m.note_id) && <NotebookPen className="wk-note" aria-hidden />}
                     </button>
                     <SortableContext id={d.day} items={[]} strategy={verticalListSortingStrategy}>
                       <span />

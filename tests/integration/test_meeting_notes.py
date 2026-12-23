@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
@@ -33,7 +33,7 @@ def test_made_once_and_opened_after(container: Container) -> None:
     assert note.body.startswith("agreed to try it\nsecond line\n\n## Notes")
     assert "## Decisions" in note.body and "## Open points" in note.body
     c.notes.update(note.id, {"body": "mine", "title": "Renamed"})
-    assert c.meeting_notes.open(mid) == first
+    assert c.meeting_notes.open(mid).note_id == first.note_id
     assert c.notes.get(note.id).body == "mine"
     assert c.meetings.get(mid)[0].note == "agreed to try it\nsecond line"  # it stays there too
     assert c.meeting_notes.noted() == {mid: note.id}
@@ -170,3 +170,178 @@ def test_only_restore_or_new(container: Container, bad: str) -> None:
 
     with pytest.raises(ValidationError):
         container.meeting_notes.open(_meeting(container), bad)
+
+
+def _person(c: Container, name: str = "Priya") -> str:
+    return next(p for p in c.people.all() if p.person.name == name).person.id
+
+
+def _ahead(c: Container, days: float, title: str = "Catch up", **kw: object) -> str:
+    start = c.clock.now() + timedelta(days=days)
+    fields: dict = {"people": ["Priya"], "note": "", "kind": MeetingKind.MEETING, "topic": None}
+    fields.update(kw)
+    return c.meetings.log_call(title=title, start_at=start, minutes=30, rating=None, **fields).id
+
+
+def test_prepare_takes_the_next_one_that_is_still_to_come(container: Container) -> None:
+    c = container
+    over = _ahead(c, -0.1, "Over")
+    skipped = _ahead(c, 1, "Skipped")
+    c.meetings.update(skipped, {"status": "skipped"})
+    group = _ahead(c, 1, "Group", people=["Priya", "Sam"])
+    coming = _ahead(c, 2, "Coming", note="box words")
+    later = _ahead(c, 9, "Later")
+    later_note = c.meeting_notes.open(later).note_id
+    pid = _person(c)
+    c.people.update(pid, None, "- ask about the plan")
+    made = c.people.prepare(pid)
+    assert not made.added
+    assert c.meeting_notes.noted() == {later: later_note, coming: made.note.id}
+    body = made.note.body
+    assert body.index("box words") < body.index("## Talking points") < body.index("## Notes")
+    assert over and group
+    # a second press: nothing new, nothing doubled
+    again = c.people.prepare(pid)
+    assert (again.note.id, again.note.body, again.added) == (made.note.id, body, False)
+
+
+def test_what_prepare_added_can_be_taken_back(container: Container) -> None:
+    from ppos.shared.errors import ConflictError
+
+    c = container
+    mid = _ahead(c, 1)
+    nid = c.meeting_notes.open(mid).note_id
+    before = c.notes.get(nid).body + "\nmine\n"
+    c.notes.update(nid, {"body": before})
+    pid = _person(c)
+    c.people.update(pid, None, "- ask about the plan")
+    assert c.people.prep_target(pid) == nid
+    out = c.people.prepare(pid)
+    assert out.added and out.undo
+    c.people.undo_prep(nid, out.note.rev, out.undo)
+    assert c.notes.get(nid).body == before
+    with pytest.raises(ConflictError):
+        c.people.undo_prep(nid, out.note.rev, out.undo)
+
+
+@pytest.mark.parametrize(
+    ("box", "end"), [("```\ncode", "```"), ("<!-- later", "-->"), ("~~~~\nx", "~~~~")]
+)
+def test_the_box_never_swallows_the_template(container: Container, box: str, end: str) -> None:
+    c = container
+    note = c.notes.get(c.meeting_notes.open(_meeting(c, note=box)).note_id)
+    assert note.body.startswith(f"{box}\n{end}\n\n## Notes")
+
+
+def test_the_box_of_a_locked_note_is_moved_in_only_when_asked(container: Container) -> None:
+    c = container
+    mid = _meeting(c, note="salary talk")
+    nid = c.meeting_notes.open(mid).note_id
+    c.notes.update(nid, {"body": "changed, without the words"})
+    c.locks.setup("correct horse battery")
+    c.notes.lock(nid)
+    page = c.meeting_notes.page(nid)
+    assert page is not None and page.box_unlocked
+    assert c.meetings.get(mid)[0].note == "salary talk"
+    c.meeting_notes.take_box(nid)
+    assert c.meetings.get(mid)[0].note == ""
+    assert c.notes.get(nid).body == "salary talk\n\nchanged, without the words"
+    assert not c.meeting_notes.page(nid).box_unlocked  # type: ignore[union-attr]
+
+
+def _ics(*events: tuple[str, str, str]) -> str:
+    """(uid, start as YYYYMMDDTHHMMSSZ, extra line) per event."""
+    body = "".join(
+        f"BEGIN:VEVENT\nUID:{uid}\nSUMMARY:Sync {uid}\nDTSTART:{start}\n"
+        f"DTEND:{start[:9]}235900Z\n{extra}END:VEVENT\n"
+        for uid, start, extra in events
+    )
+    return f"BEGIN:VCALENDAR\nVERSION:2.0\n{body}END:VCALENDAR\n"
+
+
+def _imported(c: Container, day: date) -> list[str]:
+    return [m.id for m in c.meetings.between(day, day)[0]]
+
+
+@pytest.mark.parametrize("remove", [False, True])
+def test_a_moved_series_takes_its_note_along(container: Container, remove: bool) -> None:
+    c = container
+    today = c.clock.today()
+    first, moved = today + timedelta(2), today + timedelta(3)
+    weekly = "RRULE:FREQ=WEEKLY;COUNT=3\n"
+    c.meetings.import_ics("w.ics", _ics(("s1", f"{first:%Y%m%d}T100000Z", weekly)))
+    old = _imported(c, first)[0]
+    nid = c.meeting_notes.open(old).note_id
+    c.meetings.import_ics(
+        "w.ics", _ics(("s1", f"{moved:%Y%m%d}T100000Z", weekly)), remove_missing=remove
+    )
+    assert c.meeting_notes.noted() == {_imported(c, moved)[0]: nid}
+
+
+def test_a_single_meeting_made_repeating_keeps_its_note(container: Container) -> None:
+    c = container
+    day = c.clock.today() + timedelta(2)
+    c.meetings.import_ics("w.ics", _ics(("e1", f"{day:%Y%m%d}T100000Z", "")))
+    nid = c.meeting_notes.open(_imported(c, day)[0]).note_id
+    old = _imported(c, day)[0]
+    c.meetings.import_ics(
+        "w.ics", _ics(("e1", f"{day:%Y%m%d}T100000Z", "RRULE:FREQ=WEEKLY;COUNT=3\n"))
+    )
+    new = next(i for i in _imported(c, day) if i != old) if len(_imported(c, day)) > 1 else old
+    assert c.meeting_notes.noted() == {new: nid}
+
+
+def test_not_certain_offers_the_old_note_and_a_purged_one_lets_go(container: Container) -> None:
+    c = container
+    day = c.clock.today() + timedelta(2)
+    far = day + timedelta(20)
+    c.meetings.import_ics("w.ics", _ics(("e1", f"{day:%Y%m%d}T100000Z", "")))
+    old = _imported(c, day)[0]
+    nid = c.meeting_notes.open(old).note_id
+    moved = _ics(("e1", f"{far:%Y%m%d}T100000Z", "RRULE:FREQ=WEEKLY;COUNT=2\n"))
+    c.meetings.import_ics("w.ics", moved, remove_missing=True)
+    new = _imported(c, far)[0]
+    assert c.meeting_notes.noted() == {old: nid}
+    assert c.meeting_notes.offers()[new].meeting_id == old
+    c.meeting_notes.use(new, old)
+    assert c.meeting_notes.noted() == {new: nid}
+    # back on the old one, whose note is then deleted for good: it goes at the next import
+    with c.uow() as uow:
+        uow.meetings.move_note(new, old)
+        uow.commit()
+    c.notes.delete(nid)
+    c.notes.purge_deleted(nid)
+    assert old in _imported(c, day)
+    c.meetings.import_ics("w.ics", moved, remove_missing=True)
+    assert old not in _imported(c, day)
+
+
+def test_a_kept_meeting_of_a_changed_series_says_so(container: Container) -> None:
+    from ppos.domain.meetings import Recurrence
+    from ppos_api.serializers import MeetingSerializer
+
+    c = container
+    today = c.clock.today()
+    s = c.meetings.schedule(
+        "Sync", today + timedelta(1), "10:00", 30, recurrence=Recurrence("weekly")
+    )
+    mine = c.meetings.between(today, today + timedelta(9))[0][0]
+    c.meetings.update(mine.id, {"note": "prepared"})
+    c.meetings.edit_series(
+        s.series_key, {"recurrence": Recurrence("weekly", weekdays=((today.weekday() + 3) % 7,))}
+    )
+    found, series = c.meetings.between(today, today + timedelta(20))
+    out = MeetingSerializer(c)
+    assert [out(m, series).off_pattern for m in found if m.id == mine.id] == [True]
+    assert not any(out(m, series).off_pattern for m in found if m.id != mine.id)
+
+
+def test_a_dropped_day_never_gives_its_note_to_one_that_was_there(container: Container) -> None:
+    c = container
+    day = c.clock.today() + timedelta(2)
+    head = f"{day:%Y%m%d}T100000Z"
+    c.meetings.import_ics("w.ics", _ics(("d1", head, "RRULE:FREQ=DAILY;COUNT=2\n")))
+    first = _imported(c, day)[0]
+    nid = c.meeting_notes.open(first).note_id
+    c.meetings.import_ics("w.ics", _ics(("d1", head, f"RRULE:FREQ=DAILY;COUNT=2\nEXDATE:{head}\n")))
+    assert c.meeting_notes.noted() == {first: nid}

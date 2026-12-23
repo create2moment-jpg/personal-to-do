@@ -576,6 +576,12 @@ class SprintCompleteOut(BaseModel):
     rolled_over: int
 
 
+class OldNoteOut(Out):
+    meeting_id: str
+    title: str
+    start_at: datetime
+
+
 class MeetingOut(BaseModel):
     id: str
     source: Literal["ics", "manual"]
@@ -601,10 +607,13 @@ class MeetingOut(BaseModel):
     source_cancelled: bool = False  # cancelled in the calendar file; kept with your notes
     upcoming: bool = False  # has not started: never shown as "attended" unless you said so
     note_id: str | None = None  # its meeting page (B-119), when it has one
+    note_from: OldNoteOut | None = None  # an old meeting of the same entry whose note it may take
+    off_pattern: bool = False  # kept on a day its series no longer has
 
 
 class MeetingNoteOpen(BaseModel):
     deleted: Literal["restore", "new"] | None = None  # the note is in the trash: which
+    use: str | None = Field(default=None, max_length=64)  # take over this old meeting's note
 
 
 class MeetingNoteOut(BaseModel):

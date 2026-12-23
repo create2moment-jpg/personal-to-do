@@ -548,6 +548,85 @@ class SqliteMeetingRepository:
         )
         return {r[0] for r in rows}
 
+    def noted_before(
+        self, meeting_id: str, before: datetime, series_key: str | None, person_id: str | None
+    ) -> set[str]:
+        """Notes of earlier meetings of the series, or of earlier 1:1s with the person. It reads
+        the meetings that have a note, however many others there are."""
+        rows = self._c.execute(
+            "SELECT mn.note_id FROM meeting_notes mn"
+            " JOIN meetings m ON m.id = mn.meeting_id JOIN notes n ON n.id = mn.note_id"
+            " WHERE m.id <> ?1 AND m.cancelled = 0 AND m.start_at < ?2 AND (m.series_key = ?3"
+            "  OR (?4 IS NOT NULL"
+            "   AND (SELECT count(*) FROM meeting_people p WHERE p.meeting_id = m.id) = 1"
+            "   AND EXISTS (SELECT 1 FROM meeting_people p"
+            "    WHERE p.meeting_id = m.id AND p.person_id = ?4)))",
+            (meeting_id, _ts(before), series_key, person_id),
+        )
+        return {r[0] for r in rows}
+
+    def move_note(self, from_meeting: str, to_meeting: str) -> None:
+        self._c.execute(
+            "UPDATE meeting_notes SET meeting_id = ? WHERE meeting_id = ?",
+            (to_meeting, from_meeting),
+        )
+
+    def unlink_note(self, meeting_id: str) -> None:
+        self._c.execute("DELETE FROM meeting_notes WHERE meeting_id = ?", (meeting_id,))
+
+    def same_event(self, uid: str) -> list[Meeting]:
+        """The stored meetings of one calendar entry: ``uid`` alone, or one per date."""
+        rows = self._c.execute(
+            "SELECT * FROM meetings WHERE source = 'ics' AND external_key = ?1"
+            " UNION ALL SELECT * FROM meetings WHERE source = 'ics'"
+            " AND external_key > ?1 || '|' AND external_key < ?1 || '}'"  # '}' follows '|'
+            " ORDER BY start_at",
+            (uid,),
+        ).fetchall()
+        people = self._people_for([r["id"] for r in rows])
+        return [self._from(r, people) for r in rows]
+
+    def old_notes(self) -> list[tuple[str, str, str, datetime]]:
+        """(meeting, old meeting, its title, its start) for each meeting that may take over the
+        note of another one of the same calendar entry: one cancelled in the calendar, or the
+        single meeting before the entry was made repeating. One query, by the index of the keys."""
+        old = (
+            "WITH old AS (SELECT o.id, o.title, o.start_at, o.source_cancelled AS off,"
+            "  instr(o.external_key, '|') > 0 AS repeating,"
+            "  CASE WHEN instr(o.external_key, '|') > 0"
+            "   THEN substr(o.external_key, 1, instr(o.external_key, '|') - 1)"
+            "   ELSE o.external_key END AS uid"
+            "  FROM meeting_notes mn JOIN notes n ON n.id = mn.note_id"
+            "  JOIN meetings o ON o.id = mn.meeting_id"
+            "  WHERE o.source = 'ics' AND o.external_key IS NOT NULL)"
+        )
+        free = (
+            " AND m.id <> old.id AND m.source = 'ics' AND m.cancelled = 0"
+            " AND m.source_cancelled = 0 AND NOT EXISTS (SELECT 1 FROM meeting_notes x"
+            "  JOIN notes y ON y.id = x.note_id WHERE x.meeting_id = m.id)"
+        )
+        rows = self._c.execute(
+            f"{old} SELECT m.id, old.id, old.title, old.start_at FROM old CROSS JOIN meetings m"
+            " ON m.external_key > old.uid || '|' AND m.external_key < old.uid || '}'"
+            f" WHERE (old.repeating = 0 OR old.off = 1){free}"
+            " UNION ALL SELECT m.id, old.id, old.title, old.start_at FROM old"
+            " CROSS JOIN meetings m ON m.external_key = old.uid"
+            f" WHERE old.off = 1{free}"
+        )
+        return [(r[0], r[1], r[2], _req(r[3])) for r in rows]
+
+    def noteless_cancelled(self, import_source: str) -> list[Meeting]:
+        """Cancelled in the calendar, linked to a note that has been deleted for good."""
+        rows = self._c.execute(
+            "SELECT * FROM meetings WHERE source = 'ics' AND source_cancelled = 1"
+            " AND cancelled = 0 AND import_source = ? AND id IN (SELECT meeting_id"
+            " FROM meeting_notes WHERE note_id NOT IN (SELECT id FROM notes)"
+            " AND note_id NOT IN (SELECT id FROM note_trash))",
+            (import_source,),
+        ).fetchall()
+        people = self._people_for([r["id"] for r in rows])
+        return [self._from(r, people) for r in rows]
+
     def series_templates(self) -> dict[str, str]:
         rows = self._c.execute("SELECT series_key, template_id FROM series_templates")
         return {r[0]: r[1] for r in rows}

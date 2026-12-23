@@ -17,11 +17,14 @@ export function MeetingNoteButton({ m }: { m: Meeting }) {
   const qc = useQueryClient();
   const [asking, setAsking] = useState(false);
   const working = useRef(false);
-  const open = async (deleted?: "restore" | "new") => {
+  const [offer, setOffer] = useState(false);
+  const old = m.note_id ? null : m.note_from;
+  const open = async (how: { deleted?: "restore" | "new"; use?: string } = {}) => {
     if (working.current) return;
     working.current = true;
     try {
-      const made = await api.openMeetingNote(m.id, deleted);
+      const made = await api.openMeetingNote(m.id, how);
+      setOffer(false);
       setAsking(made.deleted);
       if (made.deleted) return;
       invalidateTime(qc);
@@ -37,9 +40,30 @@ export function MeetingNoteButton({ m }: { m: Meeting }) {
   const label = `${m.note_id ? "Open note" : "Write a note"}: ${m.title}`;
   return (
     <>
-      <button type="button" className={cx("btn icon sm ghost m-note-btn", m.note_id && "has")} aria-label={label} title={m.note_id ? "Open the note" : "Write a note"} onClick={() => void open()}>
+      <button type="button" className={cx("btn icon sm ghost m-note-btn", m.note_id && "has")} aria-label={label} title={m.note_id ? "Open the note" : "Write a note"} onClick={() => (old ? setOffer(true) : void open())}>
         <NotebookPen />
       </button>
+      {old && (
+        <Dialog open={offer} onClose={() => setOffer(false)} label="A note from the old meeting" width={440}>
+          <div className="log-call">
+            <h3>Use the old meeting’s note?</h3>
+            <p>
+              “{old.title}” of {new Date(old.start_at).toLocaleDateString(undefined, { day: "numeric", month: "short" })} has a note. Its calendar entry was moved or changed.
+            </p>
+            <div className="lc-foot">
+              <button type="button" className="btn ghost" onClick={() => setOffer(false)}>
+                Cancel
+              </button>
+              <button type="button" className="btn" onClick={() => void open()}>
+                Write a new one
+              </button>
+              <button type="button" className="btn primary" onClick={() => void open({ use: old.meeting_id })}>
+                Use that note
+              </button>
+            </div>
+          </div>
+        </Dialog>
+      )}
       <Dialog open={asking} onClose={() => setAsking(false)} label="The note was deleted" width={420}>
         <div className="log-call">
           <h3>The note was deleted</h3>
@@ -48,10 +72,10 @@ export function MeetingNoteButton({ m }: { m: Meeting }) {
             <button type="button" className="btn ghost" onClick={() => setAsking(false)}>
               Cancel
             </button>
-            <button type="button" className="btn" onClick={() => void open("new")}>
+            <button type="button" className="btn" onClick={() => void open({ deleted: "new" })}>
               Make a new one
             </button>
-            <button type="button" className="btn primary" onClick={() => void open("restore")}>
+            <button type="button" className="btn primary" onClick={() => void open({ deleted: "restore" })}>
               Restore it
             </button>
           </div>

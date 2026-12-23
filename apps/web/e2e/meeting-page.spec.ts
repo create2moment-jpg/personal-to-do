@@ -51,3 +51,44 @@ test("Open note makes one note, with last time's open points above it", async ({
   await page.reload();
   await expect(page.getByRole("button", { name: `Open note: Catch up ${stamp}` })).toBeVisible();
 });
+
+test("Prepare 1:1 makes the next meeting's note, adds to it, and takes that back", async ({ page }) => {
+  const stamp = Date.now();
+  const who = `Kim ${stamp}`;
+  const m = await meeting(page, `Monthly ${stamp}`, new Date(Date.now() + 2 * 86_400_000).toISOString(), [who]);
+  const people = (await (await page.request.get("/api/people-overview")).json()) as { id: string; name: string }[];
+  const id = people.find((p) => p.name === who)!.id;
+  await page.request.patch(`/api/people-overview/${id}`, { data: { talking_points: `- first ${stamp}` } });
+  await page.goto(`/#/people/${id}`);
+  await page.getByRole("button", { name: "Prep 1:1" }).click();
+  await expect(page.locator("[data-sonner-toast]").filter({ hasText: `Prepared “Monthly ${stamp}` })).toBeVisible();
+  const made = (await (await page.request.post(`/api/meetings/${m.id}/note`, { data: {} })).json()) as { note_id: string };
+  const body = async () => ((await (await page.request.get(`/api/notes/${made.note_id}`)).json()) as { body: string }).body;
+  const before = await body();
+  expect(before).toContain(`first ${stamp}`);
+  await page.request.patch(`/api/people-overview/${id}`, { data: { talking_points: `- first ${stamp}\n- second ${stamp}` } });
+  await page.reload();
+  await page.getByRole("button", { name: "Prep 1:1" }).click();
+  const added = page.locator("[data-sonner-toast]").filter({ hasText: "Added to" });
+  await expect(added).toBeVisible();
+  expect(await body()).toContain(`second ${stamp}`);
+  await added.getByRole("button", { name: "Undo" }).click();
+  await expect.poll(body).toBe(before);
+});
+
+test("a locked meeting note offers to take in the small box", async ({ page }) => {
+  const stamp = Date.now();
+  const password = "office secret 42"; // the same as lock.spec.ts
+  const { configured } = (await (await page.request.get("/api/lock")).json()) as { configured: boolean };
+  await page.request.post(configured ? "/api/lock/unlock" : "/api/lock/setup", { data: { password } });
+  const m = await meeting(page, `Private ${stamp}`, `${today()}T12:00:00Z`, [], `quiet ${stamp}`);
+  const made = (await (await page.request.post(`/api/meetings/${m.id}/note`, { data: {} })).json()) as { note_id: string };
+  await page.goto(`/#/notes/${made.note_id}`);
+  await page.getByRole("button", { name: "Lock", exact: true }).click();
+  const panel = page.getByRole("region", { name: "Meeting" });
+  await panel.getByRole("button", { name: "Move its text into the note" }).click();
+  await expect(panel.getByRole("button", { name: "Move its text into the note" })).toHaveCount(0);
+  await expect(paper(page).getByText(`quiet ${stamp}`)).toBeVisible();
+  expect(((await (await page.request.get(`/api/meetings/${m.id}`)).json()) as { note: string }).note).toBe("");
+  await page.request.post("/api/lock/lock");
+});

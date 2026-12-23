@@ -109,7 +109,10 @@ def update_meeting(meeting_id: str, body: MeetingUpdate, c: ContainerDep) -> Mee
 @router.post("/api/meetings/{meeting_id}/note", response_model=MeetingNoteOut)
 def open_meeting_note(meeting_id: str, body: MeetingNoteOpen, c: ContainerDep) -> MeetingNoteOut:
     """The meeting's note, made on the first call (B-119)."""
-    opened = c.meeting_notes.open(meeting_id, body.deleted)
+    if body.use:
+        opened = c.meeting_notes.use(meeting_id, body.use)
+    else:
+        opened = c.meeting_notes.open(meeting_id, body.deleted)
     return MeetingNoteOut(note_id=opened.note_id, deleted=opened.deleted)
 
 

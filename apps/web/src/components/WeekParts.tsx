@@ -1,6 +1,6 @@
 import { objectivesText } from "../lib/keptFields";
 import { useKeptField } from "../lib/useKeptField";
-import { ChevronDown, ChevronRight, Columns3, LayoutGrid, Maximize2, Minimize2, Pencil, Plus, RotateCcw, SlidersHorizontal, Target } from "lucide-react";
+import { ChevronDown, ChevronRight, Columns3, LayoutGrid, Maximize2, Minimize2, NotebookPen, Pencil, Plus, RotateCcw, SlidersHorizontal, Target } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { Meeting, WeeklyObjective, Week } from "../lib/types";
 import { clockTime, cx, formatMinutes } from "../lib/util";
@@ -306,6 +306,7 @@ export function MeetingsLine({ meetings, expandedByDefault, now, onAdd }: { meet
       <div className="wd-meet-line">
         <button type="button" className="wd-meet-toggle" aria-expanded={expanded} onClick={() => setToggled((t) => !t)}>
           <ChevronRight className={cx(expanded && "open")} /> {meetingsSummary(meetings.length, minutes, formatMinutes)}
+          {!expanded && meetings.some((m) => m.note_id && !isLive(m)) && <NotebookPen className="wk-note" aria-label="A meeting here has a note" />}
         </button>
         <span className="wd-meet-empty" onClick={onAdd} title="Add a meeting on this day" aria-hidden />
       </div>

@@ -154,3 +154,6 @@ also get an ADR in `docs/adr/`.
 | x | 2026-12-23 | The meeting's people are not written into the note's text | A line "With [[name]]" | A name outside a checklist line would give every open line of a group meeting to each of them | Easy |
 | x | 2026-12-23 | "Open from last time" for a 1:1 takes the series and earlier 1:1s with that person, not group meetings they were in | Every meeting with that person | A group meeting's points are mostly others' | Easy |
 | x | 2026-12-23 | On a meeting's own page "Prepare 1:1" adds only its parts (talking points, follow-ups, last time), no first line | The same text as a new prep note | A first line added on top of the owner's note would not be recognised the next time | Easy |
+| x | 2026-12-23 | "Prepare 1:1" writes into the note of the next 1:1 still to come, and makes it when there is none | A separate prep note beside the meeting's | "Open note" on that meeting then shows the preparation; one note per meeting | Easy |
+| x | 2026-12-23 | A note follows a moved meeting by itself only to the one nearest meeting of the same calendar entry within 6 days; else it is offered | Any nearest one; never | 7 days would take the next one of a weekly series | Easy |
+

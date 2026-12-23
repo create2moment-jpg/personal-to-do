@@ -1084,6 +1084,7 @@ export type MeetingKind = "meeting" | "call";
 
 export interface MeetingNoteOpen {
   deleted?: "restore" | "new" | null;
+  use?: string | null;
 }
 
 export interface MeetingNoteOut {
@@ -1116,6 +1117,8 @@ export interface MeetingOut {
   source_cancelled: boolean;
   upcoming: boolean;
   note_id: string | null;
+  note_from: OldNoteOut | null;
+  off_pattern: boolean;
 }
 
 export interface MeetingPageOut {
@@ -1125,6 +1128,7 @@ export interface MeetingPageOut {
   all_day: boolean;
   people: string[];
   last_time: OpenPointsOut;
+  box_unlocked: boolean;
 }
 
 export interface MeetingUpdate {
@@ -1338,6 +1342,12 @@ export interface NoteVersionOut {
   reason: string;
 }
 
+export interface OldNoteOut {
+  meeting_id: string;
+  title: string;
+  start_at: string;
+}
+
 export interface OpenIn {
   kind: "month" | "bimonth" | "quarter" | "year";
   period: string;
@@ -1529,6 +1539,24 @@ export interface PointUndo {
   task_id: string;
   rev: number;
   version: number;
+}
+
+export interface PrepTarget {
+  note_id: string | null;
+}
+
+export interface PrepUndo {
+  note_id: string;
+  rev: number;
+  version: number;
+}
+
+export interface PreparedOut {
+  id: string;
+  title: string;
+  added: boolean;
+  rev: number;
+  undo: number | null;
 }
 
 export interface ProgressOut {

@@ -260,6 +260,13 @@ class MeetingPageOut(BaseModel):
     all_day: bool
     people: list[str]
     last_time: OpenPointsOut
+    box_unlocked: bool
+
+
+@router.post("/api/notes/{note_id}/meeting/take-box", status_code=status.HTTP_204_NO_CONTENT)
+def take_meeting_box(note_id: str, c: ContainerDep) -> Response:
+    c.meeting_notes.take_box(note_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get("/api/notes/{note_id}/meeting", response_model=MeetingPageOut | None)
@@ -275,6 +282,7 @@ def meeting_page(note_id: str, c: ContainerDep) -> MeetingPageOut | None:
         all_day=m.all_day,
         people=page.people,
         last_time=OpenPointsOut.model_validate(page.last_time),
+        box_unlocked=page.box_unlocked,
     )
 
 

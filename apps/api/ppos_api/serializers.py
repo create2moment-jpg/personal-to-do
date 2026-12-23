@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from datetime import date
+
 from ppos.bootstrap import Container
-from ppos.domain.meetings import DayTime, Meeting, MeetingSeries
-from ppos_api.schemas import DayTimeOut, MeetingOut
+from ppos.domain.meetings import DayTime, Meeting, MeetingSeries, SeriesPlan
+from ppos_api.schemas import DayTimeOut, MeetingOut, OldNoteOut
 
 
 class MeetingSerializer:
@@ -13,6 +15,24 @@ class MeetingSerializer:
         self.topics = {t.id: t.name for t in c.meetings.topics()}
         self.now = c.clock.now()
         self.noted = c.meeting_notes.noted()
+        self.offers = c.meeting_notes.offers()
+
+    def _off_pattern(self, m: Meeting, s: MeetingSeries | None) -> bool:
+        """A coming meeting of your own series on a day the series does not have (any more)."""
+        if (
+            s is None
+            or s.source != "app"
+            or not s.plan
+            or not m.external_key
+            or m.end_at < self.now
+        ):
+            return False
+        try:
+            day = date.fromisoformat(m.external_key.rsplit(":", 1)[-1])
+        except ValueError:
+            return False
+        plan = SeriesPlan.from_dict(s.plan)
+        return day not in plan.recurrence.days(plan.first_day, day)
 
     def __call__(self, m: Meeting, series: dict[str, MeetingSeries]) -> MeetingOut:
         s = series.get(m.series_key) if m.series_key else None
@@ -42,6 +62,8 @@ class MeetingSerializer:
             source_cancelled=m.source_cancelled,
             upcoming=m.start_at > self.now and m.status is None,
             note_id=self.noted.get(m.id),
+            note_from=OldNoteOut.model_validate(old) if (old := self.offers.get(m.id)) else None,
+            off_pattern=self._off_pattern(m, s),
         )
 
 

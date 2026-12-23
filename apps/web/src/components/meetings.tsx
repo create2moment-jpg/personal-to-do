@@ -110,6 +110,11 @@ export function MeetingRow({ m, compact }: { m: Meeting; compact?: boolean }) {
           {m.kind === "call" ? <Phone size={13} /> : m.series_key ? <Repeat size={13} /> : null}
           <span>{m.title}</span>
           {cancelled && <span className="chip warn">Cancelled in calendar</span>}
+          {m.off_pattern && (
+            <span className="chip" title="The series no longer has this day. It stayed because it has your notes, a rating or a status.">
+              Kept: the series changed
+            </span>
+          )}
         </div>
         {!compact && (
           <div className="m-meta">
