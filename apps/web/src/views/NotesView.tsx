@@ -39,6 +39,8 @@ import { askOlder } from "../lib/askOlder";
 import { onItsWay, planRecovery } from "../lib/noteRecover";
 import { keptLines } from "../lib/captureKept";
 import { lineGone } from "../lib/lineQueue";
+import { followLinks } from "../components/editor/followLinks";
+import { linkRename } from "../lib/linkRename";
 import { createNoteCopy, discardSeen, firstLines, readableCopiesGone, showNote, stillKept, keptLinesGone, noteOfLine } from "../lib/lockedCopy";
 import { copyKey, keepUntilStored, RECOVER_EVENT, retryKeeping, useKeepFailing } from "../lib/recoveryCopy";
 import { noteDeleted } from "../components/editor/pictureUploads";
@@ -599,6 +601,13 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
     [editor],
   );
 
+  useEffect(() => {
+    if (!editor) return;
+    saver.follower = (renames) => followLinks(editor, renames, () => bodyOf(editor));
+    return () => void (saver.follower = undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editor, saver]);
+
   // Text put back while the note is already on screen has to be shown too, or the next key would save over it.
   recoverLateRef.current = () => {
     recoverRef.current();
@@ -627,8 +636,11 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
         active.addEventListener("blur", () => setLeftSource((t) => t + 1), { once: true });
         return;
       }
+      // only links renamed: the same change, in place
+      const renames = saver.knownBody === undefined || !editor ? null : linkRename(saver.knownBody, note.body);
+      const titleSame = (note.title === "Untitled" ? "" : note.title) === (titleInput.current?.value ?? "");
       saver.setRev(note.rev, note.body);
-      loadInto(note);
+      if (!renames || !titleSame || followLinks(editor, renames, () => bodyOf(editor)) === null) loadInto(note);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [note?.rev, editor, saver, state, leftSource]);

@@ -1,6 +1,7 @@
 /** Locking a note does not lock what was drawn for it (B-157): ask, and say what stays open. */
 import { Check } from "lucide-react";
 import { useState } from "react";
+import { toast } from "sonner";
 import { api } from "../../lib/api";
 import { loadGone } from "../../lib/boardGone";
 import { listOutboxes } from "../../lib/boardSync";
@@ -68,7 +69,10 @@ export function useLockTogether() {
           copies.push(...readable.map((c) => c.title));
         }
       }
-    if (failed.length && (await question(plan.drawings, failed)) !== "note") return null;
+    if (failed.length && (await question(plan.drawings, failed)) !== "note") {
+      if (locked.length) toast.warning("The note was not locked", { description: `${locked.length > 1 ? "Its drawings" : "Its drawing"} ${quoted(locked)} ${locked.length > 1 ? "are" : "is"} locked now.`, duration: 12_000 });
+      return null;
+    }
     return [
       locked.length ? `${locked.length > 1 ? "Its drawings" : "Its drawing"} ${quoted(locked)} ${locked.length > 1 ? "are" : "is"} locked too.` : "",
       stays("drawing", open),

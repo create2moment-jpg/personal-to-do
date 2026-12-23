@@ -35,6 +35,7 @@ from ppos.domain.boards import (
     image_ext,
 )
 from ppos.domain.locks import SEALED_PREFIX
+from ppos.domain.notes import EntityType
 from ppos.domain.pictures import SEALED_PICTURE, Picture, on_board
 from ppos.domain.text_format import words_only
 from ppos.shared.clock import Clock, new_id
@@ -318,7 +319,7 @@ class BoardService:
         # told after a board's words changed (saved, imported, restored, unlocked); must be quick
         self.on_change: Callable[[str], None] = lambda board_id: None
         # links in notes follow a rename, in its transaction; says how many could not
-        self.on_retitle: Callable[[UnitOfWork, str, str, str], int] = lambda *_: 0
+        self.on_retitle: Callable[[UnitOfWork, Board, str], None] = lambda *_: None
         self.versions = BoardVersions(self, uow, clock, locks, pictures)
 
     # ---------------------------------------------------------------- locking
@@ -520,6 +521,8 @@ class BoardService:
             uow.boards.update(board)
             uow.boards.reindex(board.id)
             if locked:
+                uow.boards.set_links_name(board.id, None)  # an earlier name, readable
+                board.links_name = None
                 uow.embeddings.delete_board(board.id)  # search by meaning forgets it at once
                 self._forget_old_titles(uow, board)
             uow.audit.record("board", board.id, "lock" if locked else "unlock")
@@ -805,7 +808,7 @@ class BoardService:
             uow.boards.update(b)
             uow.boards.reindex(b.id)
             if b.title != old_title:
-                b.links_left = self.on_retitle(uow, b.id, old_title, b.title)
+                self.on_retitle(uow, b, old_title)
             if b.locked and "title" in changes:
                 self._forget_old_titles(uow, b)
             uow.commit()
@@ -857,8 +860,21 @@ class BoardService:
             uow.audit.record("board", board_id, "restore", details={"title": b.title})
             if b.locked:
                 self._forget_old_titles(uow, b)
+            drawn = not b.locked and any(
+                k.source_type is EntityType.NOTE
+                and (note := uow.notes.get(k.source_id)) is not None
+                and note.locked
+                for k in uow.links.for_entity(EntityType.BOARD, board_id)
+            )
             uow.commit()
         self.on_change(board_id)
+        # its note was locked while this one lay in the trash
+        if drawn:
+            if self._locks is None or self._locks.key_if_open() is None:
+                b.note_locked = "open"
+            else:
+                b = self.lock(board_id)
+                b.note_locked = "locked"
         return b
 
     def purge_deleted(self, shown: Sequence[tuple[str, datetime]]) -> tuple[list[str], list[str]]:

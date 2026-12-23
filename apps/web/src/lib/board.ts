@@ -34,8 +34,11 @@ export interface BoardMeta {
   starred?: boolean;
   /** Offered when a board is started, and not listed with the others. */
   is_template?: boolean;
-  /** Just renamed: notes (locked) whose link could not follow. */
+  /** Just renamed: notes whose link could not follow, and why. */
   links_left?: number;
+  links_why?: "" | "locked" | "taken" | "unlinkable";
+  /** Just restored, and the note it was drawn in is locked: it was locked too, or could not be. */
+  note_locked?: "" | "locked" | "open";
   project_id?: string | null;
   area_id?: string | null;
   /** Just locked: pictures that stay readable, because something unlocked uses them. */

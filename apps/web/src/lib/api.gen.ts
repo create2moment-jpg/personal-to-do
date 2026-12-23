@@ -191,6 +191,8 @@ export interface BoardOut {
   updated_at: string;
   item_count: number;
   links_left: number;
+  links_why: string;
+  note_locked: string;
 }
 
 export interface BoardOutcomesUndoIn {
@@ -601,6 +603,8 @@ export interface DeletedBoardOut {
   updated_at: string;
   item_count: number;
   links_left: number;
+  links_why: string;
+  note_locked: string;
   deleted_at: string;
 }
 

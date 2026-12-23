@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { api } from "../lib/api";
 import type { BoardMeta, DeletedBoard } from "../lib/board";
 import { clearGone } from "../lib/boardGone";
+import { sendLockSignal } from "../lib/lockSignal";
 import { useUi } from "../lib/ui-store";
 import { relativeTime } from "../lib/util";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -14,7 +15,9 @@ export async function restoreBoard(qc: QueryClient, id: string, quiet = false): 
   const back = await api.restoreDeletedBoard(id);
   for (const k of ["board-trash", "boards"]) void qc.invalidateQueries({ queryKey: [k] });
   void qc.invalidateQueries({ queryKey: ["board", id] });
-  if (!quiet) toast.success(`Restored “${back.title}”`, /\(restored( \d+)?\)$/.test(back.title) ? { description: "Another board already had that name." } : undefined);
+  if (back.note_locked === "locked") sendLockSignal({ type: "item-locked", kind: "board", id });
+  if (back.note_locked) toast.warning(back.note_locked === "locked" ? `Its note is locked, so “${back.title}” is locked too` : `Its note is locked, but “${back.title}” is not`, back.note_locked === "open" ? { description: "Open the lock and lock the board if it should be.", duration: 12_000 } : undefined);
+  else if (!quiet) toast.success(`Restored “${back.title}”`, /\(restored( \d+)?\)$/.test(back.title) ? { description: "Another board already had that name." } : undefined);
   return back;
 }
 

@@ -252,3 +252,124 @@ test("a lost answer makes no second drawing", async ({ page, request }) => {
   await insertDrawing(page, id);
   expect((await boards(request)).filter((b) => b.title.startsWith(title)).map((b) => b.title)).toEqual([`${title} drawing`]);
 });
+
+const titleBox = (page: Page) => page.getByRole("textbox", { name: "Board title" });
+const boardName = async (request: APIRequestContext, id: string) => (await boards(request)).find((b) => b.id === id)!.title;
+const conflict = (page: Page) => page.getByText("This note changed somewhere else");
+const stored = (page: Page) => page.evaluate(() => Object.entries(localStorage).map(([k, v]) => `${k}=${v}`).join("\n"));
+
+test("a name is saved when the field is left, never at a pause", async ({ page, request }) => {
+  const s = `${Date.now()}`;
+  const board = (await (await request.post("/api/boards", { data: { title: `Kitchen ${s}` } })).json()) as { id: string };
+  const { id } = await note(request, `Pause ${s}`);
+  await request.patch(`/api/notes/${id}`, { data: { body: `[[board:Kitchen ${s}]]` } });
+  await page.goto(`/#/boards/${board.id}`);
+  await titleBox(page).click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" [");
+  await page.waitForTimeout(1500);
+  // looking at another tab is not leaving the field
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await page.waitForTimeout(500);
+  expect(await boardName(request, board.id)).toBe(`Kitchen ${s}`);
+  expect(await stored(page)).toContain(`Kitchen ${s} [`); // kept here meanwhile
+  await page.keyboard.press("Backspace");
+  await page.keyboard.type("new");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => bodyOf(request, id)).toContain(`[[board:Kitchen ${s} new]]`);
+
+  // browser Back, and closing the tab, save it too
+  await page.goto("/#/boards");
+  await page.goto(`/#/boards/${board.id}`);
+  await titleBox(page).fill(`Back ${s}`);
+  await page.goBack();
+  await expect.poll(() => bodyOf(request, id)).toContain(`[[board:Back ${s}]]`);
+  await page.goto(`/#/boards/${board.id}`);
+  await titleBox(page).fill(`Closed ${s}`);
+  await page.close({ runBeforeUnload: true });
+  await expect.poll(() => bodyOf(request, id)).toContain(`[[board:Closed ${s}]]`);
+});
+
+test("a locked board's half-typed name is not put into the browser's storage", async ({ page, request }) => {
+  await openLock(request);
+  const s = `${Date.now()}`;
+  const board = (await (await request.post("/api/boards", { data: { title: `Sealed ${s}` } })).json()) as { id: string };
+  expect((await request.post(`/api/boards/${board.id}/lock`)).ok()).toBe(true);
+  await page.goto(`/#/boards/${board.id}`);
+  await titleBox(page).fill(`Hidden words ${s}`);
+  await page.waitForTimeout(300);
+  expect(await stored(page)).not.toContain("Hidden words");
+  await titleBox(page).press("Enter");
+  await expect.poll(() => boardName(request, board.id)).toBe(`Hidden words ${s}`);
+});
+
+test("a name no link can hold is said as that", async ({ page, request }) => {
+  const s = `${Date.now()}`;
+  const board = (await (await request.post("/api/boards", { data: { title: `Plain ${s}` } })).json()) as { id: string };
+  const { id } = await note(request, `Holds ${s}`);
+  await request.patch(`/api/notes/${id}`, { data: { body: `[[board:Plain ${s}]]` } });
+  await page.goto(`/#/boards/${board.id}`);
+  await titleBox(page).fill(`Odd [${s}]`);
+  await titleBox(page).press("Enter");
+  await expect(page.getByText(`“Odd [${s}]” cannot be written in a link`)).toBeVisible();
+  await titleBox(page).fill(`Fine ${s}`);
+  await titleBox(page).press("Enter");
+  await expect.poll(() => bodyOf(request, id)).toContain(`[[board:Fine ${s}]]`);
+});
+
+test("an open note follows a rename made elsewhere, typing and undo and all", async ({ page, request }) => {
+  const s = `${Date.now()}`;
+  const board = (await (await request.post("/api/boards", { data: { title: `First ${s}` } })).json()) as { id: string };
+  const { id } = await note(request, `Open ${s}`);
+  await request.patch(`/api/notes/${id}`, { data: { body: `Start [[board:First ${s}]]\n\nend\n` } });
+  await page.goto(`/#/notes/${id}`);
+  const last = page.locator(".ProseMirror p", { hasText: "end" });
+  await last.click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" typed before");
+  await expect.poll(() => bodyOf(request, id)).toContain("end typed before");
+
+  // dirty: the rename lands while words are still waiting to be saved
+  await page.keyboard.type(" and after");
+  await request.patch(`/api/boards/${board.id}`, { data: { title: `Second ${s}` } });
+  await expect.poll(() => bodyOf(request, id)).toContain("end typed before and after");
+  await expect(page.locator(".ProseMirror")).toContainText(`[[board:Second ${s}]]`);
+  expect(await bodyOf(request, id)).toContain(`[[board:Second ${s}]]`);
+  await expect(conflict(page)).toHaveCount(0);
+
+  // clean: it arrives without a word, the caret stays, and undo still takes back what was typed
+  await page.waitForTimeout(1000);
+  await request.patch(`/api/boards/${board.id}`, { data: { title: `Third ${s}` } });
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange", { bubbles: true })));
+  await expect(page.locator(".ProseMirror")).toContainText(`[[board:Third ${s}]]`, { timeout: 15_000 });
+  await page.keyboard.type("!");
+  await expect.poll(() => bodyOf(request, id)).toContain("and after!");
+  await page.keyboard.press("Control+z");
+  await page.keyboard.press("Control+z");
+  await expect.poll(() => bodyOf(request, id)).not.toContain("and after");
+  expect(await bodyOf(request, id)).toContain(`[[board:Third ${s}]]`);
+  await expect(conflict(page)).toHaveCount(0);
+});
+
+test("after a cancel, the drawings already locked are named; a restored one follows its locked note", async ({ page, request }) => {
+  await openLock(request);
+  const title = `Halfway ${Date.now()}`;
+  const { id } = await note(request, title);
+  const one = (await (await request.post(`/api/notes/${id}/drawing`)).json()) as { board_id: string; title: string };
+  const two = (await (await request.post(`/api/notes/${id}/drawing`)).json()) as { board_id: string; title: string };
+  await page.goto(`/#/notes/${id}`);
+  await page.route(`**/api/boards/${two.board_id}/lock`, (r) => r.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ detail: "disk is full" }) }));
+  await page.getByRole("button", { name: "Lock", exact: true }).click();
+  await page.getByRole("button", { name: "Lock all" }).click();
+  await page.getByRole("dialog", { name: "Lock the note anyway?" }).getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByText(`Its drawing “${one.title}” is locked now.`)).toBeVisible();
+
+  // the other one goes to the trash, the note is locked, the board comes back
+  await request.delete(`/api/boards/${two.board_id}`);
+  expect((await request.post(`/api/notes/${id}/lock`)).ok()).toBe(true);
+  await page.goto("/#/boards");
+  await page.locator(".trash-row", { hasText: two.title }).getByRole("button", { name: "Restore" }).click();
+  await expect(page.getByText(`Its note is locked, so “${two.title}” is locked too`)).toBeVisible();
+  expect((await boardOf(request, two.title)).locked).toBe(true);
+});

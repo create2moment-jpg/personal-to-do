@@ -49,8 +49,9 @@ export async function deleteBoardWithUndo(qc: QueryClient, id: string, title: st
 }
 
 /** The board's name, saved when you leave it. */
-function BoardTitle({ boardId, title, onSaved }: { boardId: string; title: string; onSaved: (title: string) => void }) {
-  const field = useKeptField("board.title", boardId, title, { required: true, onSaved });
+function BoardTitle({ boardId, title, locked, onSaved }: { boardId: string; title: string; locked: boolean; onSaved: (title: string) => void }) {
+  // saved when left or with Enter, never at a pause: each save renames the links in notes
+  const field = useKeptField("board.title", boardId, title, { required: true, hold: true, secret: locked, onSaved });
   return (
     <input
       className="board-title"
@@ -151,7 +152,7 @@ export function BoardTopBar({ board }: { board: LoadedBoard }) {
       <button className="btn icon sm ghost" aria-label={inPlace ? "Back to the note" : "All boards"} title={inPlace ? "Back to the note — Esc" : undefined} onClick={() => leaveToBoards()}>
         <ArrowLeft />
       </button>
-      <BoardTitle boardId={boardId} title={meta.title} onSaved={(title) => setMeta({ ...meta, title })} />
+      <BoardTitle boardId={boardId} title={meta.title} locked={!!meta.locked} onSaved={(title) => setMeta({ ...meta, title })} />
       <FromNote boardId={boardId} />
       <span className={cx("board-save", saveState)} role="status" aria-live="polite">
         {saveState === "saved" ? "Saved" : saveState === "saving" ? "Saving…" : saveState === "dirty" ? "Unsaved changes…" : "Not saved"}

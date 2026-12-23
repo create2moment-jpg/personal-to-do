@@ -112,7 +112,8 @@ def rename_links(
         )
         return f"{m.group(1)}{inner}{m.group(3)}"
 
-    code = code_ranges(body)
+    # indented blocks and a fence left open are code too
+    code = code_ranges(body) + _template_code(body)
     parts: list[str] = []
     last = 0
     for m in _LINK.finditer(body):

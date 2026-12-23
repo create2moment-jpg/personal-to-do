@@ -186,7 +186,8 @@ export const KINDS = {
       const saved = await api.updateBoard(id, { title: v, base: { title: base }, ...keep }, keepalive);
       // links in notes followed on the server
       again("note");
-      if (saved.links_left) toast.warning("A link to this board could not follow its new name", { description: `In ${saved.links_left === 1 ? "a locked note" : `${saved.links_left} notes`}: unlock it and correct the link there.` });
+      if (saved.links_why === "locked") toast.warning("Locked notes that link to this board keep the old name");
+      else if (saved.links_why) toast.warning(saved.links_why === "taken" ? `Another board is called “${saved.title}” too` : `“${saved.title}” cannot be written in a link`, { description: "Links in notes keep the old name until you rename this board again." });
       again("boards");
       again("board", id);
     },
@@ -257,6 +258,9 @@ export class Kept {
   readonly listeners = new Set<(v: string) => void>();
   readonly savedListeners = new Set<(v: string) => void>();
   private same: (v: string) => string;
+  /** A locked board's: typed text stays on the page, none of it in this browser's storage. */
+  private secret = false;
+  private readonly key: string;
   /** What the last save replaced: a list read before that save may still hold it for a moment. */
   private replaced: { text: string; until: number } | null = null;
 
@@ -266,7 +270,17 @@ export class Kept {
     server: string,
     key = storageKey(kind, id),
   ) {
+    this.key = key;
     const k: Kind = KINDS[kind];
+    const browser = browserStore();
+    const store: FieldStore | null = browser && {
+      getItem: (at) => browser.getItem(at),
+      removeItem: (at) => browser.removeItem(at),
+      setItem: (at, v) => {
+        if (this.secret) throw new Error("not kept"); // the saver then asks before the page is closed
+        browser.setItem(at, v);
+      },
+    };
     const same = k.same ?? ((v: string) => v.trim());
     this.same = same;
     const toastId = `keep-${key}`;
@@ -274,7 +288,7 @@ export class Kept {
     this.saver = new FieldSaver(
       {
         key,
-        store: browserStore(),
+        store,
         send: (value, base, keepalive, keys) => {
           const put = async () => {
             try {
@@ -325,6 +339,11 @@ export class Kept {
     );
   }
 
+  keepSecret(secret: boolean): void {
+    if (secret && !this.secret) browserStore()?.removeItem(this.key);
+    this.secret = secret;
+  }
+
   /** The data was read again. */
   follow(server: string): void {
     const s = this.saver;
@@ -350,7 +369,8 @@ function listen(): void {
   window.addEventListener("pagehide", each((s) => !s.failing && s.dirty && s.flush(true)));
   window.addEventListener("online", each((s) => s.resume()));
   document.addEventListener("visibilitychange", () => {
-    each((s) => (document.visibilityState === "hidden" ? !s.failing && s.dirty && s.flush(true) : s.failing ? s.resume() : s.dirty && s.flush()))();
+    // (a field still being typed in that is sent only when left stays so: looking at another tab is not leaving it)
+    each((s) => (s.held ? undefined : document.visibilityState === "hidden" ? !s.failing && s.dirty && s.flush(true) : s.failing ? s.resume() : s.dirty && s.flush()))();
   });
   registerUnsaved(() => [...all.values()].some((k) => k.saver.dirty));
   registerFlush(() => Promise.all([...all.values()].map((k) => (k.saver.failing ? k.saver.retry() : k.saver.dirty && k.saver.flush()))));

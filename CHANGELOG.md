@@ -8,6 +8,13 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ### Fixed
 
+- Boards renamed (B-157): a name is saved when the field is left or with Enter, so a half-typed one
+  never strands a link; links that could not follow do at the next rename, and the message says why.
+  An open note takes a rename without a conflict, with unsaved words and Undo kept. Links in code
+  stay as typed. A drawing restored under a locked note is locked, or said not to be.
+
+### Fixed
+
 - Drawings in notes (B-157): locking a note asks about its drawing and says what stays open; a
   renamed board keeps its links in notes, however the drawing was left; a selection made while the
   board is being created is not replaced; a save that never answers no longer keeps the drawing
