@@ -363,6 +363,7 @@ class BookService:
                     "empty_trash",
                     details={"removed": len(plan.delete)},
                 )
+                uow.wipe()
             uow.commit()
             return {"removed": len(plan.delete), "skipped": len(plan.skipped)}
 
@@ -375,6 +376,7 @@ class BookService:
                 raise NotFoundError("deleted page", node_id)
             require_same_stamp(node_id, found[0]["deleted_at"], deleted_at)
             uow.books.purge_trash(node_id)
+            uow.wipe()
             uow.commit()
 
     # versions -----------------------------------------------------------

@@ -121,6 +121,7 @@ class NoteService:
             uow.notes.replace_links(note_id, [])
             uow.embeddings.delete(f"note:{note_id}")
             uow.audit.record("note", note_id, "lock", details={"title": note.title})
+            uow.wipe()
             uow.commit()
             note.locked, note.sealed = True, False
             return note
@@ -531,6 +532,7 @@ class NoteService:
                 raise NotFoundError("deleted note", note_id)
             require_same_stamp(note_id, found[0][2], deleted_at)
             uow.notes.purge_trash(note_id)
+            uow.wipe()
             uow.commit()
 
     def empty_trash(self, until: str, expect: int) -> dict[str, int]:
@@ -541,6 +543,7 @@ class NoteService:
             uow.notes.purge_ids(plan.delete)
             if plan.delete:
                 uow.audit.record("note", "trash", "empty", details={"removed": len(plan.delete)})
+                uow.wipe()
             uow.commit()
             return {"removed": len(plan.delete), "skipped": len(plan.skipped)}
 

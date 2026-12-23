@@ -519,6 +519,7 @@ class TaskService:
             for tid in ids:
                 uow.links.delete_for_entity(EntityType.TASK, tid)
             uow.audit.record("task", task_id, "purge", details={"count": len(ids)})
+            uow.wipe()
             uow.commit()
             return len(ids)
 
@@ -532,6 +533,7 @@ class TaskService:
                 uow.links.delete_for_entity(EntityType.TASK, tid)
             if plan.delete:
                 uow.audit.record("task", "trash", "empty", details={"removed": len(plan.delete)})
+                uow.wipe()
             uow.commit()
             return {"removed": len(plan.delete), "skipped": len(plan.skipped)}
 
