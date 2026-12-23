@@ -401,6 +401,9 @@ class HealthOut(BaseModel):
     restore_notice: str | None = None  # an interrupted restore was finished/undone at start
     backup_problem: str | None = None  # the last automatic backup failed (full disk, permissions)
     copy_reminder: str | None = None  # the encrypted copy in a second place is overdue
+    disk_full: str | None = None  # nothing can be saved now, perhaps not even read
+    disk_low: str | None = None  # little space is left
+    disk_help: str | None = None  # what helps against either
 
 
 # --------------------------------------------------------------------------- Phase 2/3

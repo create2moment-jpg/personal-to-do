@@ -317,6 +317,7 @@ export class Kept {
             });
             return;
           }
+          if (e.kind === "error" && e.status === 507) return; // the banner says it: kept, and sent again
           if (e.kind === "error") {
             toast.error(`${k.label} not saved yet: ${friendly(e.message)}`, {
               id: toastId,

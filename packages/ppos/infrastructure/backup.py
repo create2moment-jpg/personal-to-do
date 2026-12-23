@@ -39,7 +39,7 @@ from ppos.infrastructure.backup_crypto import (
     is_encrypted,
 )
 from ppos.infrastructure.config import DATA_SUBDIRS, Settings, ensure_data_dir
-from ppos.infrastructure.db import close_connections, connect
+from ppos.infrastructure.db import close_connections, connect, out_of_room
 from ppos.infrastructure.leftovers import clean, needs_cleaning
 from ppos.infrastructure.migrations import current_version
 from ppos.infrastructure.vault_store import live_vault_kept
@@ -384,6 +384,8 @@ def _snapshot(db: Path, snap: Path, damaged: Damaged) -> tuple[int, bool]:
                 raise DamagedDatabaseError(_DAMAGED_DATABASE)
             return version, False
     except sqlite3.OperationalError as exc:  # says nothing about what is in the database
+        if out_of_room(exc, [db.parent, snap.parent]):
+            raise BackupError(explain_os_error(OSError(errno.ENOSPC, "full"))) from exc
         raise DatabaseNotOpenError(
             f"Personal OS could not read the database {db} ({exc}). Check the permissions of this "
             "file and its folder, and that it is a file, then try again."
@@ -657,9 +659,8 @@ def set_auto_settings(settings: Settings, enabled: bool, keep: int) -> dict[str,
     if not 1 <= keep <= MAX_KEEP:
         raise BackupError(f"keep between 1 and {MAX_KEEP} automatic backups")
     settings.backups_dir.mkdir(parents=True, exist_ok=True)
-    (settings.backups_dir / AUTO_FILE).write_text(
-        json.dumps({"enabled": enabled, "keep": keep}), encoding="utf-8"
-    )
+    # whole or not at all: on a full disk the old choice stays
+    _write_journal(settings.backups_dir / AUTO_FILE, {"enabled": enabled, "keep": keep})
     return auto_settings(settings)
 
 

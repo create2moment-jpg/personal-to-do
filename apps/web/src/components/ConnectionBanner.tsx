@@ -1,7 +1,8 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { markRestored } from "../lib/restoreGuard";
 import { apiFetch } from "../lib/bind";
+import { type DiskFull, setDiskFull, useDiskFull } from "../lib/diskFull";
 import "../styles/work-growth.css";
 
 type State = "ok" | "down" | "expired" | "unpaired" | "restored";
@@ -17,14 +18,46 @@ const wasPaired = () => {
   }
 };
 
-const LATER = "ppos-copy-reminder-later";
-const remindLater = () => {
-  try {
-    return Number(localStorage.getItem(LATER)) || 0;
-  } catch {
-    return 0;
-  }
-};
+const COPY_LATER = "ppos-copy-reminder-later";
+const DISK_LATER = "ppos-disk-low-later";
+
+/** "Remind me tomorrow": is it that time yet, and the button. */
+function useLater(key: string): [boolean, ReactNode] {
+  const [until, setUntil] = useState(() => {
+    try {
+      return Number(localStorage.getItem(key)) || 0;
+    } catch {
+      return 0;
+    }
+  });
+  const button = (
+    <button
+      className="btn sm"
+      onClick={() => {
+        const next = Date.now() + 20 * 3_600_000;
+        setUntil(next);
+        try {
+          localStorage.setItem(key, String(next));
+        } catch {
+          /* then only this page remembers it */
+        }
+      }}
+    >
+      Remind me tomorrow
+    </button>
+  );
+  return [Date.now() > until, button];
+}
+
+function WhatHelps({ text }: { text: string }) {
+  if (!text) return null;
+  return (
+    <details className="conn-help">
+      <summary>What helps</summary>
+      {text}
+    </details>
+  );
+}
 
 /** Watches the local server. While it is unreachable the app says so (instead of "Loading…" for ever)
  *  and comes back by itself when `ppos serve` is running again. */
@@ -36,12 +69,18 @@ export function ConnectionBanner() {
   const [notice, setNotice] = useState<string | null>(null); // an interrupted restore was resolved at start
   const [backupProblem, setBackupProblem] = useState<string | null>(null); // the automatic backup is failing
   const [copyReminder, setCopyReminder] = useState<string | null>(null); // the copy in a second place is overdue
-  const [later, setLater] = useState(remindLater);
+  const [copyDue, copyLater] = useLater(COPY_LATER);
+  const [diskDue, diskLater] = useLater(DISK_LATER);
+  const diskFull = useDiskFull();
+  const wasFull = useRef(false);
+  const [unreadable, setUnreadable] = useState(false); // so full that nothing can be shown either
+  const [diskLow, setDiskLow] = useState<DiskFull | null>(null);
   const epoch = useRef<number | null>(null); // the restore generation this tab loaded with
   useEffect(() => {
     let stop = false;
     const check = async () => {
       let next: State = "ok";
+      let unreadableNow = false;
       try {
         const res = await apiFetch("/api/health", { cache: "no-store" });
         if (res.status === 401) next = wasPaired() ? "expired" : "unpaired";
@@ -53,11 +92,16 @@ export function ConnectionBanner() {
             /* optional */
           }
           if (res.ok) {
-            const h = (await res.json().catch(() => null)) as { restore_epoch?: number; restoring?: boolean; restore_notice?: string | null; backup_problem?: string | null; copy_reminder?: string | null } | null;
+            const h = (await res.json().catch(() => null)) as { restore_epoch?: number; restoring?: boolean; restore_notice?: string | null; backup_problem?: string | null; copy_reminder?: string | null; schema_version?: number; disk_full?: string | null; disk_low?: string | null; disk_help?: string | null } | null;
             if (h) {
               setNotice(h.restore_notice ?? null);
               setBackupProblem(h.backup_problem ?? null);
               setCopyReminder(h.copy_reminder ?? null);
+              const help = h.disk_help ?? "";
+              setDiskLow(h.disk_low ? { message: h.disk_low, help } : null);
+              setDiskFull(h.disk_full ? { message: h.disk_full, help } : null);
+              unreadableNow = !!h.disk_full && h.schema_version === 0;
+              setUnreadable(unreadableNow);
             }
             if (h && typeof h.restore_epoch === "number" && !h.restoring) {
               if (epoch.current === null) epoch.current = h.restore_epoch;
@@ -76,7 +120,7 @@ export function ConnectionBanner() {
       if (next === "ok" && was.current !== "ok") void qc.invalidateQueries(); // back: refresh what is on screen
       was.current = next;
       setState(next);
-      if (next === "ok") setFirst(false);
+      if (next === "ok" && !unreadableNow) setFirst(false);
     };
     void check();
     const t = setInterval(() => void check(), 5000);
@@ -92,6 +136,29 @@ export function ConnectionBanner() {
       document.removeEventListener("visibilitychange", on);
     };
   }, [qc]);
+  useEffect(() => {
+    if (wasFull.current && !diskFull) {
+      void qc.invalidateQueries();
+      window.dispatchEvent(new Event("online")); // what waits to be sent goes at once
+    }
+    wasFull.current = !!diskFull;
+  }, [diskFull, qc]);
+  if (state === "ok" && diskFull && first && unreadable)
+    return (
+      <div className="fault-screen" role="alert" data-testid="disk-full">
+        <div className="fault-card">
+          <h1>The disk is full</h1>
+          <p>{diskFull.message} This page goes on by itself as soon as there is space.</p>
+          <p>{diskFull.help}</p>
+        </div>
+      </div>
+    );
+  if (state === "ok" && diskFull)
+    return (
+      <div className="conn-banner" role="alert" data-testid="disk-full">
+        {diskFull.message} Saving goes on by itself as soon as there is space; what you type is kept until then. <WhatHelps text={diskFull.help} />
+      </div>
+    );
   if (state === "ok" && backupProblem && !notice)
     return (
       <div className="conn-banner" role="alert" data-testid="backup-problem">
@@ -113,27 +180,20 @@ export function ConnectionBanner() {
         </button>
       </div>
     );
-  if (state === "ok" && copyReminder && Date.now() > later)
+  if (state === "ok" && diskLow && diskDue)
+    return (
+      <div className="conn-banner calm" role="status" data-testid="disk-low">
+        {diskLow.message} <WhatHelps text={diskLow.help} /> {diskLater}
+      </div>
+    );
+  if (state === "ok" && copyReminder && copyDue)
     return (
       <div className="conn-banner calm" role="status" data-testid="copy-reminder">
         {copyReminder}{" "}
         <a className="btn sm" href="#/settings/backup-copy">
           Open settings
         </a>{" "}
-        <button
-          className="btn sm"
-          onClick={() => {
-            const until = Date.now() + 20 * 3_600_000;
-            setLater(until);
-            try {
-              localStorage.setItem(LATER, String(until));
-            } catch {
-              /* then only this page remembers it */
-            }
-          }}
-        >
-          Remind me tomorrow
-        </button>
+        {copyLater}
       </div>
     );
   if (state === "ok") return null;
