@@ -1,10 +1,13 @@
 import { Map as MapIcon, Maximize, Minus, Plus, Redo2, Undo2 } from "lucide-react";
 import { Fragment, useEffect, useState } from "react";
+import { toast } from "sonner";
 import { setMisc } from "../../lib/miscPrefs";
 import { cx } from "../../lib/util";
 import { IconPicker } from "./IconPicker";
 import { inShareView } from "../../lib/shareView";
 import { InsertMenu } from "./InsertMenu";
+import { PenPanel } from "./pen/PenPanel";
+import { SLIDE_INK_TOAST } from "./pen/SlideInk";
 import { ShapeToolMenu } from "./ShapeControls";
 import { TOOLS } from "./tools";
 import type { LiveView } from "./useLiveView";
@@ -20,7 +23,9 @@ function ZoomPercent({ live, zoom }: { live: LiveView; zoom: number }) {
 
 /** The tools at the side of the canvas, and zoom. */
 export function BoardTools({ board }: { board: LoadedBoard }) {
-  const { tool, setTool, gridSnap, setGridSnap, penColor, setPenColor, voting, liveView, vp, showMap, toggleMap, zoomAt, fit, undo, redo, smart } = board;
+  const { tool, setTool, gridSnap, setGridSnap, voting, liveView, vp, showMap, toggleMap, zoomAt, fit, undo, redo, smart } = board;
+  // the offer to keep drawings from a show goes with the board it was made for
+  useEffect(() => () => void toast.dismiss(SLIDE_INK_TOAST), []);
   return (
     <>
       <div className="b-tools" role="toolbar" aria-label="Board tools" onPointerDown={(e) => e.stopPropagation()}>
@@ -32,10 +37,6 @@ export function BoardTools({ board }: { board: LoadedBoard }) {
           {t.id === "shape" && tool === "shape" && <ShapeToolMenu board={board} />}
           </Fragment>
         ))}
-        {tool === "pen" &&
-          ["#3b3b45", "#d93f3f", "#2f7de1", "#2f9e60", "#db7a1f"].map((c) => (
-            <button key={c} className={cx("b-swatch pen", penColor === c && "on")} style={{ background: c }} aria-label={`Pen colour ${c}`} onClick={() => setPenColor(c)} />
-          ))}
         <InsertMenu board={board} />
         <span className="b-sep h" />
         <button className="btn icon ghost" aria-label="Undo" title="Undo — Ctrl+Z" onClick={undo}>
@@ -46,6 +47,7 @@ export function BoardTools({ board }: { board: LoadedBoard }) {
         </button>
       </div>
 
+      {tool === "pen" && !voting && <PenPanel />}
       <IconPicker board={board} />
 
       <div className="b-zoom" onPointerDown={(e) => e.stopPropagation()}>

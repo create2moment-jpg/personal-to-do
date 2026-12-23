@@ -136,11 +136,28 @@ A selected shape keeps rectangle, ellipse and diamond as buttons; the others are
 shapes is one geometry (`lib/boardShapes`) for the canvas, the exports and where arrows dock. An icon's colours are the arrow colours
 and the ink: they are readable in both themes.
 
+**Pens.** One button: the pen tool; while it is in the hand, a small panel beside the tools holds three widths, the marker, the eraser
+and five colours. The usual ink is drawn light on the dark board (strokes made with these pens). Drawing over a slide has the same
+choices in a bar at the bottom left, which fades with the other presenting controls.
+
 The top bar holds what is about the whole board: find, show it, help with it (Draw, Ideas, Comments), protect it, take it
 out, and More. What adds to the board lives in the tool bar, under Insert. A new entry goes into More or Insert first; the
 bar gets a button only for something used all the time. Labels (`.lbl`) give way by the board's width, entries never.
 Menus of the bars use `BarMenu` (keyboard, on screen at every width), and each entry is also offered to Ctrl+K
 (`lib/boardCommands.ts`).
+
+## Notes: tables
+
+A table is as wide as its text, never wider than the note; a wide one scrolls inside itself. Its handles are quiet and appear only
+at the table in use: one grip on the top border for the column, one on the left border for the row, a low "+" beside and under the
+table. Their menus are the block menu's (`.nb-menu`), with the same names as in Ctrl+K. A cell holds text: nothing that Markdown
+could not write is offered or accepted in it, and what is pasted is made plain and the person is told.
+
+## Notes: find and replace
+
+A slim bar under the note's toolbar, at the right, over the text: it takes no room and the note does not jump. The replace line is
+folded away until asked for. All hits are marked softly (yellow), the current one strongly with an outline, so it does not rest on
+colour alone. Escape closes it and leaves the cursor at the hit.
 
 ## Checklist for new UI
 

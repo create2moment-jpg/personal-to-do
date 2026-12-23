@@ -59,6 +59,9 @@ class SettingsService:
                 raise ConflictError("The layouts were changed somewhere else in the meantime.")
             updated = current.merged(dict(changes))  # validates
             uow.settings.set_many(updated.to_dict())
+            off = "picture_text" in changes and not updated.picture_text
+            if off and uow.picture_text.forget_all():  # switched off: what was read is not kept
+                uow.wipe()
             if "timezone" in changes:
                 uow.settings.set_many({_TZ_MARKER: True})
             # the layouts document is large and not a decision worth auditing in full

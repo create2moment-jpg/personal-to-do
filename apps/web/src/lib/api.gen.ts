@@ -1037,6 +1037,7 @@ export interface Item {
   color?: string | null;
   width?: number;
   dash?: boolean;
+  opacity?: number;
   start_arrow?: boolean;
   end_arrow?: boolean;
   from?: string | null;
@@ -1646,6 +1647,30 @@ export interface PersonPatch {
   talking_points?: string | null;
 }
 
+export interface PictureHitOut {
+  entity_type: string;
+  entity_id: string;
+  title: string;
+  snippet: string;
+  picture: string;
+}
+
+export interface PictureReadIn {
+  folder: "note-files" | "boards";
+  name: string;
+}
+
+export interface PictureReadOut {
+  words: number;
+}
+
+export interface PictureReadingOut {
+  enabled: boolean;
+  available: boolean;
+  done: number;
+  waiting: number;
+}
+
 export interface PlaceIn {
   home: NoteHome;
   project_id?: string | null;
@@ -1983,6 +2008,7 @@ export interface SearchFoundOut {
   documents: SearchPassageOut[];
   similar: SearchHitOut[];
   similar_documents: SearchPassageOut[];
+  pictures: PictureHitOut[];
   notices: string[];
 }
 
@@ -2763,6 +2789,7 @@ export interface WorkspaceSettingsOut {
   default_task_minutes: number;
   default_estimate_minutes: number;
   estimate_step_minutes: number;
+  picture_text: boolean;
   layouts: Record<string, unknown>;
   layouts_rev: string;
   work_minutes: number;
@@ -2779,6 +2806,7 @@ export interface WorkspaceSettingsUpdate {
   default_task_minutes?: number | null;
   default_estimate_minutes?: number | null;
   estimate_step_minutes?: number | null;
+  picture_text?: boolean | null;
   layouts?: Record<string, unknown> | null;
   expected_layouts_rev?: string | null;
 }

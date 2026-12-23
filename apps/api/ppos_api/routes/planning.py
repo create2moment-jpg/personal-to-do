@@ -22,6 +22,7 @@ from ppos_api.schemas import (
     DatesParseRequest,
     NoteOut,
     ParsedWhenOut,
+    PictureHitOut,
     ProjectCreate,
     ProjectOut,
     ProjectUpdate,
@@ -242,7 +243,10 @@ def find(c: ContainerDep, q: str = Query(min_length=1, max_length=200),
          limit: int = Query(default=20, ge=1, le=100),
          only: Literal["note"] | None = None) -> SearchFoundOut:  # fmt: skip
     """What the search boxes show: matches, words spelled a bit like them, and what was left out."""
-    return SearchFoundOut.model_validate(c.find(q, limit, only))
+    out = SearchFoundOut.model_validate(c.find(q, limit, only))
+    if not only:
+        out.pictures = [PictureHitOut.model_validate(h) for h in c.picture_text.find(q)]
+    return out
 
 
 @router.get("/api/search/words", response_model=SearchWordsOut)

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { type BoardItem, type Box, bounds, inside, isBox, isPinned, kanbanDrop, newId, place, simplifyStroke, snap, strokeToItem, visibleBox } from "../../lib/board";
+import { type BoardItem, type Box, bounds, inside, isBox, isPinned, kanbanDrop, place, snap, visibleBox } from "../../lib/board";
 import { arrowShape, type End, isLoose, loosePoint, moveEnd, newArrow, type Point, type Side } from "../../lib/boardArrows";
 import { copyItems, withArrowsBetween } from "../../lib/boardCopy";
 import { type Guides, type Handle, resizeBox, snapMove } from "../../lib/boardGuides";
@@ -8,6 +8,8 @@ import { makeRoom } from "../../lib/boardRoom";
 import { geometryStep } from "../../lib/boardHistory";
 import { movePinch, type Pinch, startPinch, wheelZoom, zoomAround } from "../../lib/boardZoom";
 import { openLink } from "./FormattedText";
+import { pen } from "../../lib/boardInk";
+import { beginStroke, dropStroke, endStroke, moveStroke } from "./pen/stroke";
 import type { WithEditing } from "./useBoardEditing";
 
 /** Is the wheel over something on the canvas that scrolls its own content? */
@@ -22,7 +24,7 @@ const looseIn = (c: BoardItem, f: BoardItem) => [loosePoint(c, "from"), loosePoi
 /** Pointer, wheel and double-click on the canvas. */
 export function useBoardGestures(board: WithEditing) {
   const {
-    ui, items, setItems, tool, setTool, sel, setSel, editing, setEditing, setCellBoth, drag, setDrag, gridSnap, penColor, setSaveState, stage, space, roomKey,
+    ui, items, setItems, tool, setTool, sel, setSel, editing, setEditing, setCellBoth, drag, setDrag, gridSnap, setSaveState, stage, space, roomKey,
     history, screen, dragStart, itemsRef, votingRef, presentingRef, liveView, toWorld, zoomAt, sync, flush, commit, vote, topZ, add, addLinked, fitNew,
   } = board;
   /** What is in line with the item that is being moved or resized. */
@@ -62,6 +64,7 @@ export function useBoardGestures(board: WithEditing) {
     if (drag?.mode === "move" && drag.copies) setItems((cur) => cur.filter((i) => !drag.copies!.has(i.id)));
     else if (drag?.mode === "move" && drag.moved) setItems((cur) => cur.map((i) => (drag.origin.has(i.id) ? { ...i, ...drag.origin.get(i.id)! } : i)));
     else if (drag?.mode === "room") unroom(drag);
+    else if (drag?.mode === "pen") dropStroke();
     else if (drag?.mode === "resize") setItems((cur) => cur.map((i) => (i.id === drag.id ? { ...i, ...drag.box } : i)));
     dragStart.current = null;
     setDrag(null);
@@ -144,7 +147,8 @@ export function useBoardGestures(board: WithEditing) {
       return;
     }
     if (tool === "pen") {
-      setDrag({ mode: "pen", points: [w] });
+      beginStroke(pen(), liveView.current.zoom, w, e, itemsRef.current);
+      setDrag({ mode: "pen" });
       return;
     }
     // M held: a line goes on the board, also inside a frame
@@ -220,10 +224,7 @@ export function useBoardGestures(board: WithEditing) {
     }
     else if (drag.mode === "link") setDrag({ ...drag, now: w, over: targetAt(e, typeof drag.from === "string" ? drag.from : null) });
     else if (drag.mode === "end") setDrag({ ...drag, now: w, over: targetAt(e, otherEnd(drag.id, drag.end)) });
-    else if (drag.mode === "pen") {
-      const last = drag.points[drag.points.length - 1]!;
-      if (Math.hypot(w.x - last.x, w.y - last.y) * liveView.current.zoom >= 2) setDrag({ mode: "pen", points: [...drag.points, w] });
-    }
+    else if (drag.mode === "pen") moveStroke(e, toWorld, itemsRef.current);
     else if (drag.mode === "move") {
       const dx = w.x - drag.start.x;
       const dy = w.y - drag.start.y;
@@ -311,10 +312,10 @@ export function useBoardGestures(board: WithEditing) {
         setSel(withGroups([...(d.additive ? sel : []), ...hit], items));
       }
     } else if (d.mode === "pen") {
-      if (d.points.length < 2) return;
-      const s = strokeToItem(simplifyStroke(d.points, 400, 0.8 / liveView.current.zoom));
-      const item: BoardItem = { id: newId(), kind: "drawing", ...s, z: topZ(), color: penColor, style: { vw: s.w, vh: s.h, stroke: 3 }, ref_type: null, ref_id: null, from_id: null, to_id: null };
-      commit([...items, item]);
+      const { made, erased } = endStroke(topZ());
+      // one step to undo, however many strokes the eraser took
+      if (made) commit([...itemsRef.current, made]);
+      else if (erased.size) commit(itemsRef.current.filter((i) => !erased.has(i.id)));
     } else if (d.mode === "link") {
       const w = toWorld(e.clientX, e.clientY);
       const far = Math.hypot(w.x - d.start.x, w.y - d.start.y) * liveView.current.zoom;

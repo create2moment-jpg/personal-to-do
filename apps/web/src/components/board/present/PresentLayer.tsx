@@ -5,6 +5,7 @@ import { itemAt } from "../../../lib/slideZoom";
 import { nextShown, slideNumbers } from "../../../lib/slideOrder";
 import { cx } from "../../../lib/util";
 import { PresentBar } from "../../boardExtras";
+import { SlideInk } from "../pen/SlideInk";
 import type { LoadedBoard } from "../types";
 import { AllSlides } from "./AllSlides";
 import { Blackout } from "./Blackout";
@@ -196,6 +197,7 @@ export function PresentLayer({ board }: { board: LoadedBoard }) {
         onPresenter={openPresenter}
         onExit={stopPresent}
       />
+      <SlideInk board={board} slide={presenting} />
       <Blackout />
     </div>
   );

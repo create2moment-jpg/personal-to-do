@@ -13,8 +13,8 @@ text snippets, private data that stays here. 5 = used daily or prevents loss, 1 
 | Feature | Value | Here | Note |
 |---|---|---|---|
 | Paste a screenshot, size it, caption | 5 | partly | Paste into an open note works. From any page, with size and caption: being built (B-151) |
-| Tables: add, move and sort columns and rows | 5 | partly | A table can be made and filled; no buttons for columns and rows: B-152 |
-| Find (and replace) inside a page | 5 | no | Only the browser's own find: B-153 |
+| Tables: add, move and sort columns and rows | 5 | yes | Also paste from and copy to a spreadsheet; no merged cells |
+| Find (and replace) inside a page | 5 | yes | Ctrl+F and Ctrl+H in the open note; exact text, no patterns |
 | Files kept with a note (PDF, Excel, Word) | 4 | no | Only pictures; PDFs live in Knowledge: B-154 |
 | Meeting notes from a calendar entry | 5 | being built | B-119, with what is open from last time |
 | To-do tags, and one page that lists them | 5 | yes | Open points; a line can become a task and stays tied to it |
@@ -47,7 +47,7 @@ text snippets, private data that stays here. 5 = used daily or prevents loss, 1 
 | Export: picture, PDF, PowerPoint | 5 | yes | Not yet tried in a real PowerPoint |
 | Earlier versions of a board | 4 | yes | More → Earlier versions: kept by themselves and by name, to look at and bring back |
 | Icons and more shapes | 4 | yes | Offline icon search; database, cloud, person and more |
-| Thicker pen, highlighter, eraser | 4 | partly | One pen width, five colours: B-064 |
+| Thicker pen, highlighter, eraser | 4 | yes | Three widths, a marker, an eraser for whole strokes; drawing over a slide |
 | Templates | 3 | partly | A few; more, and own ones from a selection: B-062, B-116 |
 | Links between boards and items | 3 | partly | A note shows a board; the way back: B-114 |
 | Mind map, kanban, table | 4 | yes | |

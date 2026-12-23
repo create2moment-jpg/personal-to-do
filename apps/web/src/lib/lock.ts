@@ -13,6 +13,8 @@ export interface LockStatus {
   pictures_running?: boolean;
   pictures_encrypted?: number;
   locked_notes?: string[];
+  /** When this was asked for (lib/lockOrder). */
+  asked?: number;
 }
 
 /** What to say after locking: pictures that something unlocked uses too stay as they are. */

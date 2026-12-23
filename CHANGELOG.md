@@ -6,6 +6,14 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: minutes of a meeting
+
+- **Minutes** above a meeting's note makes a clean text from it: title, date, people, decisions, open points with who and until
+  when, taken from the headings and marks. Change it, then copy it for an e-mail (with formatting or as plain text), save it
+  as a file, or keep it as a new note. Nothing is sent.
+- With a local model, **Propose a summary** suggests a few lines, each shown with the note's lines it rests on, to accept or
+  drop one by one. Lines that name something the note does not are left out. Not offered for locked notes.
+
 ### Added: marks on lines
 
 - **Important, question, decision, follow up** on any line beside the checkbox: bullets, numbers, checkboxes, quotes and plain
@@ -17,6 +25,24 @@ migrations (`ppos migrate up`); a backup is taken first.
 - A callout's title takes no mark. Marks are also read inside a centred, coloured or bold line, and notes written before this
   version are listed from the first start. "Done" in the list has Undo. Search results leave the word out.
 - A note locked somewhere else (another browser, the API) loses its words from an open page within a few seconds.
+
+### Added: words in pictures are found by search
+
+Needs migration (`ppos migrate up`) and Tesseract on the computer (not installed by the app; nothing is downloaded).
+
+- **Settings → Notes → Words in pictures**, off at first: pictures of notes and boards are read in the background, one at
+  a time. **Read the words in this picture** does one by hand. Search shows them under **In pictures**.
+- Read on this computer only. Pictures of locked notes and boards are never read; locking removes what was read, also
+  from the database file. Switching the setting off removes it too. Backups made while it is on hold the words,
+  also of pictures locked later.
+- A very large picture is read scaled down, one asked for by hand goes before the others, and a restore does not wait
+  for a reading: it stops it.
+
+### Fixed: reading a scan leaves no copy behind
+
+- An app killed while it read a scanned PDF left the pages, unencrypted, in `ppos-ocr-…` folders in the system's
+  temporary folder. The pages now lie in a private folder in the data folder's cache, which is cleared at the next
+  start, and old `ppos-ocr-…` folders of yours are removed once they are an hour old.
 
 ### Added: a page for a meeting
 
@@ -68,6 +94,54 @@ migrations (`ppos migrate up`); a backup is taken first.
   says only "Reload to go on".
 - Only in a browser on the computer that runs the app, on macOS and Linux, from a git copy on `main`. The first time, get this
   version the old way (`ppos refresh`).
+
+### Fixed: drawings on a locked board could be read from the database file
+
+- **Privacy:** the lock encrypted the words of a board, but not the points of drawn strokes, so handwriting on it stayed readable in the
+  file. The points and the pen's pressure are encrypted now too. For boards you locked earlier this is done once, by itself, at the next
+  unlock; nothing on the board changes. **Backups made before that unlock still hold them**; the app deletes none.
+- The place, size, colour and pen of a stroke stay readable, as for every item on a locked board. How many points it has is told only in
+  steps (up to 64, 128, 256 …); a stroke encrypted before this step came keeps its length until it is changed or the board is locked again.
+- An older version of the app does not open a locked board with drawings and says "a drawing is a list of x,y points". Nothing is lost:
+  update the app, and the board opens.
+- What you copied on a locked board can no longer be pasted once the lock closes, on other boards too. A stroke that is being drawn when
+  the lock closes is dropped.
+
+### Fixed: a board could show as locked right after unlocking
+
+- An answer about the lock that was asked for before the unlock, but came after it, set the board back to "Locked board". Now only an
+  answer asked for after the last change counts, everywhere the app looks at the lock. Text was not lost; a lock that really closes
+  still clears the screen as before.
+
+### Added: pens, a marker and an eraser on boards
+
+- Under the pen tool: thin, medium and thick pens, a see-through marker (words under it stay readable) and an eraser that takes whole
+  strokes, one Undo for one pass. The last pen, its width and colours are remembered. Lines are smoothed; a real pen's pressure changes
+  the width a little.
+- Shift draws a straight line; holding still at the end of a nearly straight stroke straightens it.
+- **While presenting,** D draws over the slide. It is not part of the board: "Keep on board" puts it there, else it is gone after the show.
+- Drawings made before look as they did.
+
+### Notes: find and replace
+
+- Ctrl+F in an open note opens a slim bar: the count ("3 of 12"), Enter and Shift+Enter for the next and previous hit, match case,
+  whole words. Ctrl+H adds replace (on a Mac: Cmd+Option+F). "Replace all" is one Undo step and says how many it replaced.
+- It opens folded parts to show a hit and finds words across bold or coloured parts. Blocks kept as written are searched but not
+  changed, and you are told how many were left. In the split view it works in the pane you are in.
+- Replaced words take the look (bold, colour, link) of the first letter of what was found.
+- A letter with an accent is found however it is stored (one sign or two) and is never cut in half.
+
+### Notes: tables you can work with
+
+- At the table under the pointer or with the cursor: a grip for the column and for the row (insert, move, duplicate, delete, align,
+  sort, header row, delete the table) and a "+" at the right and lower edge. From the keyboard: Alt+Shift+T, or Ctrl+K.
+- One copied cell pasted over several selected cells fills them all. Raised and lowered digits keep their look (x², H₂O). Where
+  "1.500" could be read two ways, sorting follows the browser's number format.
+- Enter goes to the cell below, Shift+Enter breaks the line inside a cell, Tab past the end adds a row.
+- Cells pasted from Excel, LibreOffice or a web page become a table, or fill the table from the cursor on. Copied cells paste into a
+  spreadsheet as cells. Merged cells and lists in a cell become plain ones, and you are told.
+- A table is as wide as its text and a wide one scrolls inside the note. It is stored as an ordinary Markdown table.
+- A list, heading, code block or divider can no longer be made inside a cell: it could not be saved.
 
 ### Added: a line for a note without opening it
 

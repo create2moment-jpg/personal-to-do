@@ -67,6 +67,7 @@ from ppos.infrastructure.sqlite_note_homes import (
     note_where,
     rehome_payload,
 )
+from ppos.infrastructure.sqlite_picture_text import SqlitePictureText
 from ppos.infrastructure.sqlite_pictures import SqlitePictureUses
 from ppos.infrastructure.sqlite_planning import (
     SqliteMeetingRepository,
@@ -1406,6 +1407,7 @@ class SqliteUnitOfWork:
         self.read_only = read_only
         self.wiped = False
         self.pictures = SqlitePictureUses(conn)
+        self.picture_text = SqlitePictureText(conn)
         self.pictures_moved: tuple[set[Picture], set[Picture]] = (set(), set())  # committed
         self.tasks = SqliteTaskRepository(conn)
         self.projects = SqliteProjectRepository(conn)
@@ -1462,6 +1464,9 @@ class SqliteUnitOfWork:
         if self.read_only:
             raise ReadOnlyUnitOfWorkError("commit() inside a read unit of work")
         if self.conn.in_transaction:
+            # what a picture said goes in the same step as the lock that closes it
+            if self.pictures.closed and self.picture_text.forget(self.pictures.closed):
+                self.wipe()
             self.conn.execute("COMMIT")
             for done, new in zip(
                 self.pictures_moved, (self.pictures.opened, self.pictures.closed), strict=True

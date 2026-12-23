@@ -114,7 +114,7 @@ export function useBoardKeyboard(board: WithActions) {
         copyAsPicture();
       } else if (mod && k === "c" && sel.size) {
         setClip(forClipboard(freezeArrows(withArrowsBetween(items.filter((i) => sel.has(i.id)), items), items), items));
-        const words = boardClip.map((i) => i.text).filter((t) => t && !/^\d+(\.\d+)?,/.test(t)).join("\n");
+        const words = boardClip.filter((i) => i.kind !== "drawing" && i.text).map((i) => i.text).join("\n");
         if (words) void navigator.clipboard?.writeText(words).catch(() => undefined); // also paste-able into a note or email
       } else if (mod && (k === "v" || k === "d") && (k === "d" ? sel.size : clipboard.current.length)) {
         e.preventDefault();

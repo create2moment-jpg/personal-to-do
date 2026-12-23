@@ -31,18 +31,32 @@ MAX_ITEMS = 5000
 MAX_TEXT = 10_000
 MAX_STYLE = 2000  # characters
 MAX_SEALED = 60_000  # encrypted text (base64) of a locked board
-# kinds whose text is words (encrypted on locked boards); drawings and images are not
-SEALABLE_KINDS = ("sticky", "text", "shape", "frame", "connector", "card", "comment", "table")
+# kinds whose text is encrypted on locked boards: words, and the points of a drawn stroke (they are
+# the handwriting itself). An image has its own way (SEALED_PICTURE).
+SEALABLE_KINDS = (
+    "sticky", "text", "shape", "frame", "connector", "card", "comment", "table", "drawing",
+)  # fmt: skip
 MAX_TABLE_ROWS = 50
 MAX_TABLE_COLS = 12
 MAX_COORD = 1_000_000.0
 MADE_NOTE = "made_note"  # in an item's style: the id of the note that was made from it
 # In an item's style, words of the board all the same (a drawing made from words keeps the name of a
 # box and its whole text; a frame keeps the speaker notes of its slide; the name of the icon an item
-# shows says what it shows): encrypted on locked boards
-# like the item's own text. Longest allowed. The editor stops notes at 4000: the rest is for two
-# people's notes written at once, and it fits MAX_SEALED even as ciphertext of 4-byte signs.
-SEALED_STYLE = {"drawName": 200, "drawSrc": 6000, "notes": 10_000, "icon": 80}
+# shows says what it shows; "press", one digit for each point of a stroke, says how hard the pen
+# pressed there): encrypted on locked boards like the item's own text. Longest allowed. The editor
+# stops notes at 4000: the rest is for two people's notes written at once, and it fits MAX_SEALED
+# even as ciphertext of 4-byte signs.
+SEALED_STYLE = {"drawName": 200, "drawSrc": 6000, "notes": 10_000, "icon": 80, "press": 2500}
+POINT = 12  # characters that a point of a stroke takes, about
+
+
+def filled(text: str, unit: int) -> str:
+    """The points of a stroke or its pressure, with spaces up to 64, 128, 256 … points' worth
+    (``unit``: characters for each), so that the length of what is encrypted says little."""
+    size = 64 * unit
+    while size < len(text):
+        size *= 2
+    return text.ljust(min(size, MAX_TEXT))
 
 
 def _own_limit(style: Mapping[str, Any]) -> list[str]:
@@ -117,6 +131,11 @@ def check_style(item: BoardItem, before: Mapping[str, Any] | None = None) -> Non
         if not isinstance(words, str) or len(words) > most:
             whose = {"notes": "a slide's", "icon": "an item's"}.get(key, "a drawing's")
             raise ValidationError(f"{whose} {key} is at most {most} characters of text")
+    if item.kind == "drawing" and not _POINTS.match(item.text):  # nor one that looks encrypted
+        raise ValidationError("a drawing is a list of x,y points")
+    press = item.style.get("press")
+    if press and not re.fullmatch(r"[0-9]+", press):
+        raise ValidationError("a drawing's press is one digit for each point")
     group = item.style.get("group")
     is_new = group is not None and (before is None or before.get("group") != group)
     if is_new and not (isinstance(group, str) and _ID.match(group)):
@@ -224,7 +243,9 @@ class BoardItem:
                 raise ValidationError("a card refers to a task or a note")
         elif self.ref_type is not None or self.ref_id is not None:
             raise ValidationError("only cards refer to tasks or notes")
-        if self.kind == "drawing" and not _POINTS.match(self.text):
+        # (encrypted ones are looked at when they are opened)
+        encrypted = self.text.startswith(SEALED_PREFIX)
+        if self.kind == "drawing" and not encrypted and not _POINTS.match(self.text):
             raise ValidationError("a drawing is a list of x,y points")
         if self.kind == "image" and not IMAGE_NAME.match(self.text):
             raise ValidationError("an image refers to an uploaded file")
