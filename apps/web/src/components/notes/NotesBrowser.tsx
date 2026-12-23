@@ -321,8 +321,7 @@ export function NotesBrowser({ activeId, split, onOpen, onCreate, tools, childre
             </button>
           </div>
         )}
-        <NotesList filter={filter} sort={sort} homes={homes} showHome={!place.startsWith("home:inbox") && !place.startsWith("project:") && !place.startsWith("area:") && place !== "home:library"} activeId={activeId} selected={selected} selecting={selecting} onSelect={onSelect} onOpen={onOpen} onMove={askMove} onTotal={setTotal} empty={empty} />
-        <FilterSimilar text={settled} total={total} onOpen={(noteId) => ui.navigate("notes", noteId)} />
+        <NotesList filter={filter} sort={sort} homes={homes} showHome={!place.startsWith("home:inbox") && !place.startsWith("project:") && !place.startsWith("area:") && place !== "home:library"} activeId={activeId} selected={selected} selecting={selecting} onSelect={onSelect} onOpen={onOpen} onMove={askMove} onTotal={setTotal} empty={empty} after={<FilterSimilar text={settled} total={total} onOpen={(noteId) => ui.navigate("notes", noteId)} />} />
       </aside>
       {children}
       <MoveDialog open={!!moving} title={moving && moving.ids.length > 1 ? `Move ${moving.ids.length} notes to` : "Move to"} onClose={() => setMoving(null)} onPick={(d) => moving && void move(moving.ids, d.to, d.path, moving.title)} />

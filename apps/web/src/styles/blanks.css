@@ -1,0 +1,10 @@
+/* commands with blanks: the form and the Ctrl+K "Commands" list */
+.blank-form { padding: 1.2857rem 1.4286rem; display: flex; flex-direction: column; gap: 0.8571rem; max-height: min(85vh, 85dvh); overflow-y: auto; }
+.blank-form h3 { font-size: 1.2143rem; font-weight: 650; overflow-wrap: anywhere; }
+.blank-form textarea.input { resize: vertical; height: auto; min-height: 2.4rem; line-height: 1.5; font-family: var(--mono); }
+.blank-preview { margin: 0; flex: none; max-height: 14rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); font-size: 0.8929rem; background: var(--bg-sunken); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 0.7rem 0.9rem; }
+.blank-warn { margin: 0; color: var(--text); border-left: 3px solid var(--orange); padding-left: 0.7rem; font-size: 0.8929rem; }
+.blank-form .lc-foot span { font-size: 0.857rem; }
+.blank-note { padding: 0.8rem 1rem; }
+[aria-label="Commands"] [cmdk-item] .cmd-snippet { flex: 1; min-width: 0; font-family: var(--mono); }
+@media (max-width: 640px) { .blank-form .lc-foot { flex-wrap: wrap; } }

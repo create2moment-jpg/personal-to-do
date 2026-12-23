@@ -171,7 +171,10 @@ class NoteContentService:
             was = key and uow.audit.request_details("note", target_id, "add_text", key)
             if was:
                 undo = ContentUndo(target=Step(**was["undo"]["target"]), key=key)
-                return ContentAdded(self._notes.get(target_id), undo)
+                try:
+                    return ContentAdded(self._notes.get(target_id), undo)
+                except NotFoundError as e:
+                    raise GoneError("The note was deleted since the text was added.") from e
             target = self._at(uow, target_id, target_rev)
             body = insert(target.body, piece)
             version = self._notes.rewrite_in(uow, target, body, "added text here")

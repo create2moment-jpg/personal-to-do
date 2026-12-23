@@ -2,17 +2,16 @@
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
 
+from ppos.domain.blanks import fill_blanks, parse_blanks
 from ppos.domain.tasks import normalize_tags
 from ppos.shared.errors import ValidationError
 
 MAX_PAGE_BYTES = 500_000
 MAX_DEPTH = 8
-_VAR_RE = re.compile(r"\{\{\s*([A-Za-z_][\w.-]{0,40})\s*\}\}")
 
 
 class NodeKind(str, Enum):
@@ -82,7 +81,7 @@ class BookNode:
 
     @property
     def variables(self) -> list[str]:
-        return list(dict.fromkeys(_VAR_RE.findall(self.body)))
+        return [b.name for b in parse_blanks(self.body)]
 
 
 @dataclass(frozen=True)
@@ -109,8 +108,8 @@ def clean_emoji(value: str | None) -> str | None:
 
 
 def fill_variables(body: str, values: dict[str, str]) -> str:
-    """Replace {{name}} placeholders; unknown ones are left as-is."""
-    return _VAR_RE.sub(lambda m: values.get(m.group(1), m.group(0)), body)
+    """Put the values into the blanks (domain/blanks.py); unfilled ones are left as written."""
+    return fill_blanks(body, values)
 
 
 def check_move(nodes: dict[str, BookNode], node_id: str, new_parent_id: str | None) -> None:

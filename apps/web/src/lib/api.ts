@@ -1,6 +1,8 @@
 import { sendLockSignal } from "./lockSignal";
 import { RESTORED_MESSAGE, isRestored } from "./restoreGuard";
 import type {
+  NoteLine,
+  TaskRef,
   Crumb,
   Rollup,
   TaskKind,
@@ -73,6 +75,7 @@ import type {
   SearchFound,
   SearchHit,
   SearchWords,
+  Snippet,
   Task,
   TaskStatus,
   Today,
@@ -261,6 +264,13 @@ export const api = {
   addDependency: (id: string, dependsOn: string) => request<void>("PUT", `/api/tasks/${id}/dependencies/${dependsOn}`),
   removeDependency: (id: string, dependsOn: string) => request<void>("DELETE", `/api/tasks/${id}/dependencies/${dependsOn}`),
   task: (id: string) => request<Task>("GET", `/api/tasks/${id}`),
+  /** How the tasks tied to lines of a note are; a hundred a call, so the address stays short. */
+  taskRefs: async (ids: string[]) => {
+    const calls = [];
+    for (let i = 0; i < ids.length; i += 100) calls.push(request<TaskRef[]>("GET", `/api/tasks/refs?ids=${ids.slice(i, i + 100).join(",")}`));
+    return (await Promise.all(calls)).flat();
+  },
+  taskNotes: (id: string) => request<NoteLine[]>("GET", `/api/tasks/${id}/notes`),
   createTask: (data: Partial<Task> & { title: string }) => request<Task>("POST", "/api/tasks", data),
   updateTask: (id: string, changes: Partial<Task> & { unschedule?: boolean }, keepalive = false) => request<Task>("PATCH", `/api/tasks/${id}`, changes, keepalive),
   moveTask: (id: string, move: { status?: TaskStatus; scheduled_date?: string; unschedule?: boolean; position?: number }) =>
@@ -477,6 +487,8 @@ export const api = {
   lockSetup: (password: string) => request<LockStatus & { recovery_key: string }>("POST", "/api/lock/setup", { password }),
   unlock: (secret: { password?: string; recovery_key?: string }) => request<LockStatus>("POST", "/api/lock/unlock", secret),
   lockNow: () => request<void>("POST", "/api/lock/lock"),
+  /** A person is using the open locked content without reading anything new (presenting). Never unlocks. */
+  lockUse: () => request<LockStatus>("POST", "/api/lock/use"),
   changeLockPassword: (body: { new_password: string; current_password?: string; recovery_key?: string }) => request<LockStatus>("POST", "/api/lock/password", body),
   setLockIdle: (idle_minutes: number) => request<LockStatus>("PATCH", "/api/lock", { idle_minutes }),
   lockNote: (id: string) =>
@@ -597,6 +609,7 @@ export const api = {
   deleteProject: (id: string) => request<void>("DELETE", `/api/projects/${id}`),
   projectStats: () => request<Record<string, { open: number; done: number }>>("GET", "/api/projects/stats"),
   detectTimezone: (timezone: string) => request<WorkspaceSettings>("POST", "/api/settings/detect-timezone", { timezone }),
+  snippets: () => request<Snippet[]>("GET", "/api/snippets"),
   search: (q: string) => request<SearchHit[]>("GET", `/api/search${qs({ q })}`),
   searchFind: (q: string, only?: "note") => request<SearchFound>("GET", `/api/search/find${qs({ q, only })}`),
   searchWords: () => request<SearchWords>("GET", "/api/search/words"),

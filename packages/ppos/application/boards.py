@@ -17,6 +17,7 @@ from ppos.domain.boards import (
     MAX_IMAGE,
     MAX_ITEMS,
     SEALABLE_KINDS,
+    SEALED_STYLE,
     TEMPLATES,
     Board,
     BoardItem,
@@ -87,6 +88,16 @@ ITEM_FIELDS = (
 CONTENT_FIELDS = frozenset({"kind", "text", "ref_type", "ref_id", "from_id", "to_id"})
 
 
+def _join_notes(theirs: object, mine: object) -> object:
+    """Speaker notes that two editors changed at once: one after the other (cleared notes give way
+    to written ones)."""
+    if not isinstance(theirs, str) or not theirs.strip():
+        return mine
+    if not isinstance(mine, str) or not mine.strip() or mine in theirs:
+        return theirs
+    return mine if theirs in mine else f"{theirs}\n\n{mine}"
+
+
 def merge_style(
     base: Mapping[str, Any], current: Mapping[str, Any], new: Mapping[str, Any]
 ) -> dict[str, Any]:
@@ -104,6 +115,10 @@ def merge_style(
                 out[key] = total
             else:
                 out.pop(key, None)
+        elif key == "notes" and out.get(key) not in (b, n):
+            both = _join_notes(out.get(key), n)  # written in two places: neither is dropped
+            if both:
+                out[key] = both
         elif n is None:
             out.pop(key, None)
         else:
@@ -193,7 +208,12 @@ def merge_fields(
             continue
         base = base_values[k]
         if k == "style" and isinstance(new, Mapping) and isinstance(base, Mapping):
-            out[k] = merge_style(base, cur, new)
+            merged_style = merge_style(base, cur, new)
+            notes = merged_style.get("notes")
+            if isinstance(notes, str) and len(notes) > SEALED_STYLE["notes"]:
+                clash.append(k)  # too long to join: the editor keeps its own in a copy
+            else:
+                out[k] = merged_style
         elif cur == base or k not in CONTENT_FIELDS:
             out[k] = new
         elif (
@@ -284,17 +304,27 @@ class BoardService:
         if not board.locked:
             return items
         locks = self._lock_service()
-        return [
-            replace(i, text=locks.open(f"board:{board.id}:{i.id}", i.text))
-            if i.kind in SEALABLE_KINDS and i.text
-            else i
-            for i in items
-        ]
+        return [self._sealed(board, i, locks.open) for i in items]
+
+    @staticmethod
+    def _sealed(board: Board, item: BoardItem, turn: Callable[[str, str], str]) -> BoardItem:
+        """The item with its words (its text, and those in its style) sealed or opened."""
+        label = f"board:{board.id}:{item.id}"
+        changes: dict[str, Any] = {}
+        if item.kind in SEALABLE_KINDS and item.text:
+            changes["text"] = turn(label, item.text)
+        words = {
+            k: turn(f"{label}:{k}", v)
+            for k in SEALED_STYLE
+            if isinstance(v := item.style.get(k), str) and v
+        }
+        if words:
+            changes["style"] = item.style | words
+        return replace(item, **changes) if changes else item
 
     def _store(self, uow: UnitOfWork, board: Board, item: BoardItem) -> None:
-        if board.locked and item.kind in SEALABLE_KINDS and item.text:
-            label = f"board:{board.id}:{item.id}"
-            item = replace(item, text=self._lock_service().seal(label, item.text))
+        if board.locked:
+            item = self._sealed(board, item, self._lock_service().seal)
         uow.boards.upsert_item(item)
 
     # -- steps of a larger transaction (the caller commits, then calls ``on_change``)
@@ -334,6 +364,7 @@ class BoardService:
             uow.boards.reindex(board.id)
             if locked:
                 uow.embeddings.delete_board(board.id)  # search by meaning forgets it at once
+                uow.wipe()
             uow.audit.record("board", board.id, "lock" if locked else "unlock")
             uow.commit()
         if not locked:
@@ -562,6 +593,8 @@ class BoardService:
                 uow.audit.record("board", board_id, "purge", details={"title": b.title})
                 purged.append(board_id)
             uow.boards.mark_images(names, now)
+            if purged:
+                uow.wipe()
             uow.commit()
         return purged, skipped
 

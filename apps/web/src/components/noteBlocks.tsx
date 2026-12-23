@@ -30,6 +30,8 @@ import {
   Link2,
   List,
   ListOrdered,
+  ListPlus,
+  ListTodo,
   Lock,
   Minus,
   Quote,
@@ -40,6 +42,7 @@ import {
   Workflow,
   type LucideIcon,
 } from "lucide-react";
+import { taskTieStorage } from "./editor/taskTie";
 import { Markdown } from "tiptap-markdown";
 import { CodeCopy } from "./noteCodeCopy";
 import { api } from "../lib/api";
@@ -199,6 +202,8 @@ export const SLASH_COMMANDS: SlashCommand[] = [
   { id: "bullets", label: "Bullet list", hint: "- item", keywords: "list bullets ul", icon: List, run: (e) => e.chain().focus().toggleBulletList().run() },
   { id: "numbers", label: "Numbered list", hint: "1. item", keywords: "list numbered ordered ol", icon: ListOrdered, run: (e) => e.chain().focus().toggleOrderedList().run() },
   { id: "todo", label: "Checklist", hint: "[ ] to do", keywords: "todo task checkbox checklist", icon: CheckSquare, run: (e) => e.chain().focus().toggleTaskList().run() },
+  { id: "task", label: "Make a task", hint: "from this line", keywords: "make task todo tie action", icon: ListTodo, run: (e) => taskTieStorage(e)?.make?.(false) },
+  { id: "task-keep", label: "Make a task and keep it here", hint: "as a checklist line", keywords: "make task keep tie action", icon: ListPlus, run: (e) => taskTieStorage(e)?.make?.(true), onDemand: true },
   { id: "quote", label: "Quote", hint: "> quote", keywords: "quote blockquote", icon: Quote, run: (e) => e.chain().focus().toggleBlockquote().run() },
   { id: "note", label: "Callout: note", hint: "> [!note]", keywords: "callout note box", icon: Info, run: callout("note") },
   { id: "tip", label: "Callout: tip", hint: "> [!tip]", keywords: "callout tip idea hint box", icon: Lightbulb, run: callout("tip") },
@@ -350,7 +355,7 @@ function NoteEmbed({ embed, titles, onOpen }: { embed: EmbedRef; titles: { id: s
     content = md === null ? <div className="faint">No heading “{embed.heading}” in that note.</div> : md.trim() ? <ReadOnlyMarkdown markdown={withoutFormats(md)} /> : <div className="faint">Empty note</div>;
   }
   return (
-    <figure className="note-embed" aria-label={`Embedded note ${label}`}>
+    <figure className="note-embed" aria-label={`Embedded note ${label}`} data-secret={note?.locked ? "" : undefined}>
       <figcaption>
         <button className="link-like" onClick={() => onOpen(hit?.id ?? null, embed.title)} title="Open this note">
           <FileInput size={13} /> {label}

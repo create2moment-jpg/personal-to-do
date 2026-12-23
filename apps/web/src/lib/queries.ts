@@ -3,7 +3,8 @@ import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { api, type TaskListParams } from "./api";
 import { errorText } from "./errors";
-import type { Note, NoteKind, Project, Task, TaskStatus, Today } from "./types";
+import { onLockSignal } from "./lockSignal";
+import type { AiStatus, Note, NoteKind, Project, Task, TaskStatus, Today } from "./types";
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -13,6 +14,18 @@ export const queryClient = new QueryClient({
     },
   },
 });
+
+// A model that is busy (or still loading) can answer the short check too late: ask again until it is there, instead of
+// calling it off until the page is opened anew. Not asked again when local AI is turned off.
+queryClient.setQueryDefaults(["ai-status"], {
+  refetchInterval: (q) => {
+    const s = q.state.data as AiStatus | undefined;
+    return s?.enabled && !s.reachable ? 5_000 : false;
+  },
+});
+
+// "From note" shows words of a note: once one is locked (here or in another window) none of them stay on the screen.
+onLockSignal((s) => void (s.type === "item-locked" && s.kind === "note" && queryClient.resetQueries({ queryKey: ["task-notes"] })));
 
 export const keys = {
   today: (day: string) => ["today", day] as const,
@@ -27,7 +40,7 @@ export const keys = {
 
 /** Anything that changes tasks invalidates every task-shaped view. */
 export function invalidateTasks(qc: QueryClient = queryClient) {
-  for (const k of ["today", "tasks", "task", "task-count", "task-rollups", "task-trails", "blocked-ids", "task-deps", "task-dependents", "project-stats", "week", "sprint", "sprints", "timeline"]) void qc.invalidateQueries({ queryKey: [k] });
+  for (const k of ["today", "tasks", "task", "task-refs", "task-notes", "task-count", "task-rollups", "task-trails", "blocked-ids", "task-deps", "task-dependents", "project-stats", "week", "sprint", "sprints", "timeline"]) void qc.invalidateQueries({ queryKey: [k] });
 }
 
 /** Meetings affect capacity, so they refresh day/week views too. */

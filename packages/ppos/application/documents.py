@@ -281,6 +281,7 @@ class DocumentService:
         with self._uow() as uow:
             d = self._require(uow, doc_id)
             uow.documents.delete(doc_id)
+            uow.wipe()  # a document has no trash: this is for good
             uow.audit.record(
                 "document", doc_id, "delete", details={"title": d.title, "sha256": d.sha256}
             )

@@ -19,7 +19,7 @@ export function FilterSuggestions({ text, onTake }: { text: string; onTake: (tex
   );
 }
 
-/** Under the list: notes whose words are spelled a little differently, and what was not searched. */
+/** Below the last row (or the message that there is none): notes whose words are spelled a little differently, and what was not searched. */
 export function FilterSimilar({ text, total, onOpen }: { text: string; total: number | null; onOpen: (id: string) => void }) {
   const ask = text.trim().slice(0, 200);
   const { data } = useQuery({ queryKey: ["notes", "similar", ask], queryFn: () => api.searchFind(ask, "note"), enabled: ask.length > 1 });

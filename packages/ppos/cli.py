@@ -668,14 +668,27 @@ def main(argv: list[str] | None = None) -> int:
     except PposError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
-    except sqlite3.DatabaseError as exc:  # no permission, damaged, not a file
+    except sqlite3.OperationalError as exc:
+        if "locked" not in str(exc):
+            return _database_failed(exc)
         print(
-            f"error: the database could not be used ({exc}). Check the permissions of the data "
-            "folder. If the file is damaged, `ppos restore <file> --force` brings a backup back "
-            "and moves the current data aside.",
+            "error: the app is busy with the database just now (it may be cleaning it up after an "
+            "update, which can take a minute). Nothing was changed. Try again in a moment.",
             file=sys.stderr,
         )
         return 1
+    except sqlite3.DatabaseError as exc:  # no permission, damaged, not a file
+        return _database_failed(exc)
+
+
+def _database_failed(exc: sqlite3.DatabaseError) -> int:
+    print(
+        f"error: the database could not be used ({exc}). Check the permissions of the data "
+        "folder. If the file is damaged, `ppos restore <file> --force` brings a backup back "
+        "and moves the current data aside.",
+        file=sys.stderr,
+    )
+    return 1
 
 
 if __name__ == "__main__":

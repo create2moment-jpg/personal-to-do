@@ -38,6 +38,10 @@ test("notes filter: an operator, and a similar word shown apart", async ({ page,
   await expect(page.getByText(`Windmill ${s}`).first()).toBeVisible();
   await filter.fill(`windmil1 ${s}`);
   await expect(page.getByRole("group", { name: "Similar notes" }).getByRole("button", { name: new RegExp(`Windmill ${s}`) })).toBeVisible();
+  // right below "No notes with …", not at the foot of the column
+  const message = (await page.locator(".notes-empty").boundingBox())!;
+  const similar = (await page.getByRole("group", { name: "Similar notes" }).boundingBox())!;
+  expect(similar.y - (message.y + message.height)).toBeLessThan(24);
 });
 
 test("on a phone a similar note can be tapped: the bottom bar does not cover it", async ({ page, request }) => {
@@ -49,4 +53,19 @@ test("on a phone a similar note can be tapped: the bottom bar does not cover it"
   await page.getByRole("textbox", { name: "Filter notes" }).fill(`harbuor ${s}`);
   await page.getByRole("group", { name: "Similar notes" }).getByRole("button", { name: new RegExp(`Harbour ${s}`) }).click({ timeout: 8000 });
   await expect(page).toHaveURL(new RegExp(id));
+});
+
+test("Ctrl+K: Commands… and the operators stay out of each other's way", async ({ page }) => {
+  await page.goto("/#/today");
+  await page.locator(".main").first().waitFor();
+  const box = await menu(page);
+  await box.fill("comm");
+  await expect(page.getByRole("dialog", { name: "Command menu" }).getByRole("option").first()).toHaveText(/Commands…/);
+  await expect(page.getByRole("group", { name: "Narrow the search" })).toHaveCount(0);
+  await box.fill("tag:");
+  await expect(page.getByRole("group", { name: "Narrow the search" })).toBeVisible();
+  await expect(page.getByRole("option", { name: /Commands…/ })).toHaveCount(0);
+  await box.fill("commands");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog", { name: "Commands" })).toBeVisible();
 });
