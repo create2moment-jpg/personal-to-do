@@ -112,6 +112,7 @@ A preview on the canvas is dashed in the accent colour and cannot be touched; wh
 Nothing is added or changed before the button in the side panel (*Place*, *Update*), which is one undo step. The panel is the
 *Ideas* sheet: at the right, at the bottom on a phone. A line that is not understood is marked orange in the text and named below it.
 Drawn boxes are blue, decisions yellow, round ends green.
+With a local model a line *Say what to draw* stands above the text; what the model writes goes into the text, never onto the board.
 
 ## Checklist for new UI
 

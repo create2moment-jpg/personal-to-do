@@ -13,6 +13,8 @@ migrations (`ppos migrate up`); a backup is taken first.
 - Only your wish and this drawing's text are sent to the model, never anything else of the board, and never anything of a locked board.
   An answer that cannot be read is asked for once more, then refused; your text stays. *Stop* drops an answer on its way.
 - Without a local model the line is not shown.
+- A long flow (16 boxes or more, over twice as high as wide) goes on in further columns, so that it can be read on a screen.
+  Editing never moves what is there.
 
 ### Added: smart drawing on boards (step 1)
 
