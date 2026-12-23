@@ -117,6 +117,7 @@ LIMITS: dict[str, tuple[int, int, int]] = {
     "/api/people-overview/h1": (23, 23000, 1200),
     "/api/sprints": (6, 75, 40),
     "/api/sprints/s1/summary": (9, 71, 192),
+    # one of them says which meetings have a note (B-119)
     "/api/meetings?start=2026-11-01&end=2026-11-30": (22, 440, 40),
     "/api/insights/trends": (30, 4200, 1940),
 }
