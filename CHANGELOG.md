@@ -34,6 +34,13 @@ migrations (`ppos migrate up`); a backup is taken first.
 - **Turn into…** tasks or a project can file the tasks under an epic or story that exists (searched for, shown with its
   path) or a new one. One Undo takes all of it back.
 
+### Added: narrower searches
+
+- **tag:, person: and in:** in Ctrl+K and the notes filter, together with "exact words" and -word. `in:` takes notes, tasks, boards, documents, prompts, inbox, library, archive, or a project or folder name. Known tags, people and places are suggested while you type. Anything else with a colon is plain text.
+- **Spelled a little differently:** when a search finds little, close words are tried and their results are listed apart as "Similar". Never for quoted words.
+- **No kind is crowded out:** when a word matches very many items, a search still shows the best few tasks, notes, boards, prompts and document passages that would not have made the list.
+- **Nothing left out silently:** the search says when there are more matches than shown, when documents are still being read or have no text, and that locked notes and boards are not searched by their contents.
+
 ### Changed: a busy local model is found again by itself
 
 ### Added: a board as PowerPoint

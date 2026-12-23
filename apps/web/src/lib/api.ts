@@ -72,7 +72,9 @@ import type {
   NoteSummary,
   NoteVersion,
   Project,
+  SearchFound,
   SearchHit,
+  SearchWords,
   Snippet,
   Task,
   TaskStatus,
@@ -611,6 +613,8 @@ export const api = {
   detectTimezone: (timezone: string) => request<WorkspaceSettings>("POST", "/api/settings/detect-timezone", { timezone }),
   snippets: () => request<Snippet[]>("GET", "/api/snippets"),
   search: (q: string) => request<SearchHit[]>("GET", `/api/search${qs({ q })}`),
+  searchFind: (q: string, only?: "note") => request<SearchFound>("GET", `/api/search/find${qs({ q, only })}`),
+  searchWords: () => request<SearchWords>("GET", "/api/search/words"),
 };
 
 export interface PersonRow {
