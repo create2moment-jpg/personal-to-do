@@ -17,7 +17,7 @@ const note = async (request: APIRequestContext, id: string) => (await (await req
 const copies = async (request: APIRequestContext, title: string) =>
   ((await (await request.get("/api/notes/titles")).json()) as { id: string; title: string }[]).filter((n) => n.title.startsWith(title) && n.title !== title);
 const storageHolds = (page: Page, word: string) => page.evaluate((w) => JSON.stringify(Object.entries(localStorage)).includes(w), word);
-const toasts = (page: Page, text: string) => page.locator("[data-sonner-toast]").filter({ hasText: text });
+const toasts = (page: Page, text: string | RegExp) => page.locator("[data-sonner-toast]").filter({ hasText: text });
 
 async function send(page: Page, text: string) {
   await page.getByRole("heading", { level: 1 }).waitFor();
@@ -292,19 +292,53 @@ test("words held only in one window leave the screen when its note was locked in
   const title = `Far ${Date.now()}`;
   const word = `Zqfar${Date.now()}`;
   const made = await make(request, title);
+  let cut = false; // in place from the start: a route added just before Enter can come too late
+  await page.route("**/api/note-lines/plan", (route) => (cut ? route.abort() : route.continue()));
   await page.goto("/#/today");
   await page.getByRole("heading", { level: 1 }).waitFor();
   await page.locator("body").click({ position: { x: 5, y: 5 } });
   await page.keyboard.press("c");
   await page.getByLabel("Capture text").fill(`>${title}: ${word}`);
   await expect(page.getByRole("group", { name: "Where the line goes" })).toContainText("the whole note");
-  await page.route("**/api/note-lines/plan", (route) => route.abort()); // so nothing of it is stored
+  cut = true; // so nothing of it is stored
   await page.keyboard.press("Enter");
   await expect(page.getByLabel("Capture text")).toHaveValue(`>${title}: ${word}`);
   const other = await context.newPage();
   await lockIt(other, request, made.id);
   await request.post("/api/lock/lock");
   await other.evaluate(() => new BroadcastChannel("ppos-lock").postMessage({ type: "lock-closed" }));
+  await expect(page.getByLabel("Capture text")).toHaveValue("");
+  await expect(toasts(page, "A line for a locked note is waiting")).toBeVisible();
+  expect(await page.content()).not.toContain(word);
+});
+
+test("words of a note leave the screen also when the closed lock is heard before the locked note", async ({ page, context, request }) => {
+  await lockOpen(request);
+  const title = `Order ${Date.now()}`;
+  const word = `Zqorder${Date.now()}`;
+  const made = await make(request, title);
+  let cut = false; // in place from the start: a route added just before Enter can come too late
+  await page.route("**/api/note-lines/plan", (route) => (cut ? route.abort() : route.continue()));
+  await page.goto("/#/today");
+  await page.getByRole("heading", { level: 1 }).waitFor();
+  await page.locator("body").click({ position: { x: 5, y: 5 } });
+  await page.keyboard.press("c");
+  await page.getByLabel("Capture text").fill(`>${title}: ${word}`);
+  await expect(page.getByRole("group", { name: "Where the line goes" })).toContainText("the whole note");
+  cut = true; // so nothing of it is stored
+  await page.keyboard.press("Enter");
+  await expect(toasts(page, /./)).not.toHaveCount(0); // refused: the words are back in the box
+  await expect(page.getByLabel("Capture text")).toHaveValue(`>${title}: ${word}`);
+  const other = await context.newPage();
+  await other.goto("/#/today");
+  await other.getByRole("heading", { level: 1 }).waitFor();
+  expect((await request.post(`/api/notes/${made.id}/lock`)).ok()).toBeTruthy();
+  await request.post("/api/lock/lock");
+  await other.evaluate((id) => {
+    const c = new BroadcastChannel("ppos-lock");
+    c.postMessage({ type: "lock-closed" });
+    c.postMessage({ type: "item-locked", kind: "note", id });
+  }, made.id);
   await expect(page.getByLabel("Capture text")).toHaveValue("");
   await expect(toasts(page, "A line for a locked note is waiting")).toBeVisible();
   expect(await page.content()).not.toContain(word);

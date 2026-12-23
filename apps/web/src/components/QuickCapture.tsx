@@ -182,7 +182,7 @@ function CaptureBody({ open, initial, onClose, onDraft, asking, onKeep }: { open
         setText("");
       }
       return true;
-    });
+    }, () => hideNow.current());
     return () => {
       mounted.current = false;
       close();
