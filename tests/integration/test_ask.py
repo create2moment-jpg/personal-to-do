@@ -204,11 +204,17 @@ def test_nothing_locked_reaches_the_model_not_even_by_name(
     events += _events(client, "prepare", {"job": "notes", "note_ids": [plain]})
     events += _events(client, "prepare", {"job": "week"})
     assert client.post("/api/ask/choices").is_success
-    sent = "\n".join(model.sent)
+    # the single question of before shows the model the same open texts
+    before = len(model.sent)
+    r = client.post("/api/assistant/ask", json={"question": "what is in the week plan?"})
+    assert r.status_code == 200 and len(model.sent) == before + 1, r.text
+    assert "Week plan" in model.sent[-1] and "(locked)" in model.sent[-1]
+    assert SECRET not in model.sent[-1].lower()
+    sent = "\n".join(model.sent[:before])
     assert "Week plan" in sent and "(locked)" in sent  # the lookups did find things
     assert SECRET not in sent.lower()
     assert "agenda.txt" in sent and INSIDE not in sent  # a file's name, never what is in it
-    assert ">>>" not in model.sent[-1].split("<<<", 1)[1].rsplit(">>>", 1)[0]
+    assert ">>>" not in model.sent[before - 1].split("<<<", 1)[1].rsplit(">>>", 1)[0]
 
 
 def test_locked_while_the_model_worked_the_answer_is_thrown_away(

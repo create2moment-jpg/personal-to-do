@@ -89,4 +89,4 @@ def test_the_improver_stops_when_the_reader_left(client: TestClient) -> None:
 
     assert closed == [True]  # the model server is let go
     assert len(made) < 20  # and was not read to the end
-    assert [v.body for v in c.book.versions(page)] == ["refactor the parser"]  # nothing of the model's
+    assert [v.body for v in c.book.versions(page)] == ["refactor the parser"]  # nothing stored

@@ -6,6 +6,11 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Fixed: locked titles are blanked for the single question too
+
+- **Ask** on the Assistant page now blanks the titles of locked notes and boards where they stand in open text, before the model
+  sees it (as Ask and prepare does). What you are shown is unchanged.
+
 ### Fixed: Stop on "Improve" stops the model
 
 - Leaving or stopping while a prompt was being improved did not reach the model: it went on writing to the end and a suggestion was

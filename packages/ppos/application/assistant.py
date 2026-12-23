@@ -20,6 +20,7 @@ from typing import Any
 
 from ppos.ai.output import clean_improved
 from ppos.ai.runtime import AIRuntime
+from ppos.application.ask_veil import Veil
 from ppos.application.daily import DayService
 from ppos.application.debounce import Debouncer
 from ppos.application.documents import JobRunner
@@ -1122,7 +1123,14 @@ class AssistantService:
             )
         for i, s in enumerate(sources, start=1):
             s.n = i
-        block = "\n\n".join(f"[{s.n}] ({s.kind}) {s.title}\n{s.text}" for s in sources)
+        # what locked things are called can stand in open text: blanked in all the model is shown
+        with self._uow.read() as uow:
+            veil = Veil(uow)
+        seen = [(veil.scrub(s.title), veil.scrub(s.text)) for s in sources]
+        block = "\n\n".join(
+            f"[{s.n}] ({s.kind}) {title}\n{body}"
+            for s, (title, body) in zip(sources, seen, strict=True)
+        )
         text, model, template, _ = self._run(
             ASK_TEMPLATE,
             {"question": question, "sources": block, "today": self._clock.today().isoformat()},
@@ -1135,7 +1143,7 @@ class AssistantService:
         check = check_answer(
             answer,
             len(sources),
-            [f"{s.title}\n{s.text}" for s in sources],
+            [f"{title}\n{body}" for title, body in seen],
             people,
             today=self._clock.today(),
         )
