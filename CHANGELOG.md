@@ -6,6 +6,12 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Fixed: what goes to the local model never passes a proxy
+
+- With a proxy set for the whole computer (`http_proxy`, common in offices) and no exception for `127.0.0.1`, the text sent to the
+  local AI went to that proxy. Now the app talks to a model on this computer directly, always. If a model server sends to another
+  address, this is not followed any more: the API key would go along.
+
 ### Added: mark up a screenshot (notes and boards)
 
 - **Mark up** on a selected picture: crop, black out, box, arrow, numbers that count on, and words. Saving makes a new picture that takes
