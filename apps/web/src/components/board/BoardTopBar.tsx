@@ -7,6 +7,7 @@ import { loadGone } from "../../lib/boardGone";
 import { ensureUnlocked } from "../../lib/lock";
 import { cx } from "../../lib/util";
 import { restoreBoard } from "../boardTrash";
+import { DrawButton } from "./draw/DrawPanel";
 import { IdeasButton } from "./outcome/IdeasPanel";
 import { EXPORTS } from "./tools";
 import type { LoadedBoard } from "./types";
@@ -98,6 +99,7 @@ export function BoardTopBar({ board }: { board: LoadedBoard }) {
           <Presentation /> <span className="lbl">Present</span>
         </button>
         <IdeasButton board={board} />
+        <DrawButton board={board} />
         <span className="board-wide">
           <button className="btn sm ghost" title="Copy a link to paste into a note — the note then shows this board" onClick={copyLink}>
             <Copy /> Link for a note

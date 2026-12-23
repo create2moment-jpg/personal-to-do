@@ -10,6 +10,7 @@ import { CommentPin, VoteBadge } from "../boardComments";
 import { FittedText } from "../boardFit";
 import { TableBody } from "../boardTable";
 import { BoardImage } from "./BoardImage";
+import { DrawGhost } from "./draw/DrawGhost";
 import { Editor } from "./Editor";
 import { MadeLink } from "./outcome/MadeLink";
 import { GroupOutlines } from "./GroupControls";
@@ -189,6 +190,7 @@ export function BoardItems({ board }: { board: LoadedBoard }) {
       {selected.length === 1 && isBox(selected[0]!) && !isPinned(selected[0]!) && editing !== selected[0]!.id && !voting && <ResizeHandles item={selected[0]!} zoom={vp.zoom} />}
       <GroupOutlines items={items} sel={sel} zoom={vp.zoom} />
       <QuickDots board={board} />
+      <DrawGhost boardId={board.boardId} items={items} />
       {drag?.mode === "marquee" && (
         <div className="b-marquee" style={{ left: Math.min(drag.start.x, drag.now.x), top: Math.min(drag.start.y, drag.now.y), width: Math.abs(drag.now.x - drag.start.x), height: Math.abs(drag.now.y - drag.start.y) }} />
       )}
