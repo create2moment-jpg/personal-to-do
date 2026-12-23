@@ -9,7 +9,7 @@ import TableRow from "@tiptap/extension-table-row";
 import TaskItem from "@tiptap/extension-task-item";
 import TaskList from "@tiptap/extension-task-list";
 import Typography from "@tiptap/extension-typography";
-import type { Mark as PMMark, Node as PMNode } from "@tiptap/pm/model";
+import { Fragment, type Mark as PMMark, type Node as PMNode } from "@tiptap/pm/model";
 import StarterKit from "@tiptap/starter-kit";
 import { Markdown } from "tiptap-markdown";
 import { Callouts, EmbedSlots } from "../components/noteBlocks";
@@ -137,7 +137,13 @@ interface InlineState {
   tokens: Tok[];
 }
 type InlineRule = (state: InlineState, silent: boolean) => boolean;
+interface BlockState {
+  src: string;
+  tokens: { content: string }[];
+}
+type BlockRule = (state: BlockState, from: number, to: number, silent: boolean) => boolean;
 interface MdLike {
+  block: { ruler: { __rules__: { name: string; fn: BlockRule; alt: string[] }[]; at: (name: string, fn: BlockRule, options: { alt: string[] }) => void } };
   inline: { ruler: { __rules__: { name: string; fn: InlineRule }[]; at: (name: string, fn: InlineRule) => void } };
   renderer: { rules: Record<string, unknown> };
   use: (plugin: unknown, ...options: unknown[]) => unknown;
@@ -208,18 +214,397 @@ function splitMixedLists(state: CoreState): void {
 type Serialize = (this: unknown, state: SerializerState, node: PMNode, parent: PMNode, index: number) => void;
 interface SerializerState {
   out: string;
+  delim: string;
+  last: string;
   write: (s?: string) => void;
   text: (s: string, escape?: boolean) => void;
   render: (n: PMNode, parent: PMNode, index: number) => void;
   renderInline: (n: PMNode, fromBlockStart?: boolean) => void;
   ensureNewLine: () => void;
   closeBlock: (n: PMNode) => void;
+  inlines: unknown[];
+  closed: PMNode | null;
+  inTightList: boolean;
+  atBlank: () => boolean;
+  renderContent: (n: PMNode) => void;
+  flushClose: (size?: number) => void;
+  wrapBlock: (delim: string, first: string | null, n: PMNode, f: () => void) => void;
   inTable?: boolean;
+  /** The line is written in pieces, between the tags of its underlined or coloured parts. */
+  inPieces?: boolean;
   inAutolink?: boolean;
+}
+
+interface Bit {
+  node: PMNode;
+  marks: readonly PMMark[];
+}
+const SIGN: Record<string, string> = { bold: "*", italic: "*", strike: "~" };
+const MIXABLE = new Set(["bold", "italic", "link"]);
+const blank = (c: string) => !c || /\s/.test(c);
+const sign = (c: string) => /[\p{P}\p{S}]/u.test(c);
+/** The first or last letter as Markdown's rules see it (a picture, code and a line break are not letters). */
+const edgeOf = (b: Bit | undefined, last: boolean) => {
+  if (!b || b.node.type.name === "hardBreak") return "";
+  const chars = b.node.isText && !b.node.marks.some((m) => m.type.name === "code") ? (last ? [...b.node.text!.slice(-2)] : [...b.node.text!.slice(0, 2)]) : ["`"];
+  return chars[last ? chars.length - 1 : 0] ?? "";
+};
+
+/** Neighbours with the same marks become one text: the writer looks at a text as a whole (`<` before a letter). */
+const joined = (nodes: readonly PMNode[]) => {
+  const all: PMNode[] = [];
+  for (const n of nodes) {
+    const before = all[all.length - 1];
+    if (before?.isText && n.isText && before.sameMarkup(n)) all[all.length - 1] = n.type.schema.text(before.text! + n.text!, n.marks);
+    else all.push(n);
+  }
+  return Fragment.fromArray(all);
+};
+
+/**
+ * Bold, italic or struck text that starts or ends at a sign inside a word (`a**(b)**c`) is not read as such: Markdown wants the
+ * stars at a letter. The library then moved the stars in the finished text, letter by letter, also into `&amp;` and `\_` and past
+ * the end, so other characters than the typed ones were stored. Here the sign leaves the bold part before anything is written: the
+ * words stay, and where the stars were moved without harm the text comes out the same as before.
+ */
+function holdEmphasis(block: PMNode): PMNode {
+  const bits: Bit[] = [];
+  block.forEach((node) => void bits.push({ node, marks: node.marks.filter((m) => m.type.name !== "code") }));
+  if (!bits.some((b) => b.marks.some((m) => SIGN[m.type.name]))) return block;
+  let changed = false;
+  const open: (readonly PMMark[])[] = [[]]; // which marks are open before each bit
+  for (let from = 0; ; ) {
+    const wrong = firstWrong(bits, from, open);
+    if (!wrong) break;
+    const { at, mark, last } = wrong;
+    from = at; // everything before it stays right
+    const bit = bits[at]!;
+    const c = edgeOf(bit, last);
+    changed ||= !/^\s*$/.test(c) || !bit.node.isText;
+    const without = { marks: bit.marks.filter((m) => m !== mark) };
+    const size = bit.node.nodeSize;
+    const link = bit.node.isText && (last ? /!?\[\[[^[\]\n]*\]\]$|&#?\w+;$/ : /^!?\[\[[^[\]\n]*\]\]/).exec(bit.node.text!)?.[0]; // a [[link]] is never cut, nor is a typed `&amp;`
+    const length = link ? link.length : c.length;
+    if (!bit.node.isText || c === "`" || length >= size) bits[at] = { node: bit.node, ...without };
+    else {
+      const cut = last ? size - length : length;
+      const [a, b] = [bit.node.cut(0, cut), bit.node.cut(cut)];
+      bits.splice(at, 1, ...(last ? [{ node: a, marks: bit.marks }, { node: b, ...without }] : [{ node: a, ...without }, { node: b, marks: bit.marks }]));
+    }
+  }
+  if (!changed) return block; // blanks at the ends are moved out by the writer itself, as ever
+  return block.type.create(block.attrs, joined(bits.map((b) => b.node.mark(b.node.marks.filter((m) => !SIGN[m.type.name] || m.isInSet(b.marks))))));
+}
+/** The first pair of stars that would not be read as one, in the order the writer opens and closes them. */
+function firstWrong(bits: Bit[], from: number, open: (readonly PMMark[])[]): { at: number; mark: PMMark; last: boolean } | null {
+  for (let at = from; at <= bits.length; at++) {
+    const active = open[at]!;
+    let marks = bits[at]?.marks ?? [];
+    // the writer's own order: a mark that is open already comes first
+    outer: for (let i = 0; i < marks.length && MIXABLE.has(marks[i]!.type.name); i++)
+      for (let j = 0; j < active.length && MIXABLE.has(active[j]!.type.name); j++) {
+        const mark = marks[i]!;
+        if (!mark.eq(active[j]!)) continue;
+        if (i > j) marks = [...marks.slice(0, j), mark, ...marks.slice(j, i), ...marks.slice(i + 1)];
+        else if (j > i) marks = [...marks.slice(0, i), ...marks.slice(i + 1, j), mark, ...marks.slice(j)];
+        continue outer;
+      }
+    let keep = 0;
+    while (keep < active.length && keep < marks.length && active[keep]!.eq(marks[keep]!)) keep++;
+    const tokens = [...active.slice(keep).reverse().map((mark) => ({ mark, open: false })), ...marks.slice(keep).map((mark) => ({ mark, open: true }))].map((t) => ({ ...t, c: SIGN[t.mark.type.name] ?? (bareLink(t.mark, bits, t.open ? at : at - 1) ? "" : t.open ? "[" : ")") }));
+    open[at + 1] = marks;
+    const seen = tokens.filter((t) => t.c);
+    for (const [i, t] of seen.entries()) {
+      if (!SIGN[t.mark.type.name]) continue;
+      let a = i;
+      let b = i;
+      while (seen[a - 1]?.c === t.c) a--;
+      while (seen[b + 1]?.c === t.c) b++;
+      const before = seen[a - 1]?.c ?? edgeOf(bits[at - 1], true);
+      const after = seen[b + 1]?.c ?? edgeOf(bits[at], false);
+      const ok = t.open ? !blank(after) && (!sign(after) || blank(before) || sign(before)) : !blank(before) && (!sign(before) || blank(after) || sign(after));
+      if (!ok) return { at: t.open ? at : at - 1, mark: (t.open ? bits[at] : bits[at - 1])!.marks.find((m) => m.eq(t.mark))!, last: !t.open };
+    }
+  }
+  return null;
+}
+const bareLink = (mark: PMMark, bits: Bit[], at: number) => bits[at]?.node.text === mark.attrs.href;
+type Inline = { type: string; content: string; children?: Inline[] | null };
+let reader: { parseInline: (src: string, env: object) => Inline[] } | null = null;
+const words = (s: string) => s.replace(/\s+/g, " ").trim();
+/** The letters Markdown reads in a line (code, too), without the pictures and tags in it. */
+const readBack = (md: string) => words((reader!.parseInline(md, {})[0]?.children ?? []).map((t) => (/^(?:text|code_inline)/.test(t.type) ? t.content : /break$/.test(t.type) || /^<br\b/i.test(t.content) ? " " : "")).join(""));
+const lettersOf = (block: PMNode) => {
+  let s = "";
+  block.forEach((n) => (s += n.isText ? n.text! : n.type.name === "hardBreak" ? " " : ""));
+  return words(s);
+};
+const isEmphasis = (m: PMMark) => m.type.name in SIGN;
+/** Every bold, italic or struck part is plain text between two letters and stands alone: written right by the library, no need to read it back. */
+const isSimple = (block: PMNode) =>
+  block.content.content.every((n, i, all) => !n.marks.some(isEmphasis) || (n.isText && n.marks.every(isEmphasis) && !(n.marks.length > 1 && n.marks.some((m) => m.type.name === "strike")) && /^[\p{L}\p{N}](?:.*[\p{L}\p{N}])?$/u.test(n.text!) && ![all[i - 1], all[i + 1]].some((x) => x?.marks.some(isEmphasis))));
+/** Whole `[[links]]`: one that was made bold as a whole is not cut by the stars, or it is no link any more. */
+const linksIn = (s: string): string[] => s.match(/\[\[[^[\]\n]*\]\]/g) ?? [];
+const embedsIn = (s: string): string[] => s.match(/(?<!\\)!\[\[[^[\]\n]*\]\]/g) ?? [];
+/** Those of `need` that `have` holds, too (one that is there twice counts twice). */
+const shared = (need: string[], have: string[]) => {
+  const rest = [...have];
+  return need.filter((x) => rest.includes(x) && rest.splice(rest.indexOf(x), 1));
+};
+const tagsIn = (s: string) => s.match(/<[a-z/!?]/gi)?.length ?? 0;
+/** The same line without any bold, italic or struck part. */
+const withoutEmphasis = (block: PMNode) => block.copy(joined(block.content.content.map((x) => x.mark(x.marks.filter((m) => !isEmphasis(m))))));
+/** The same line with one kind of emphasis less on one stretch of it. */
+function* lighter(block: PMNode): Generator<PMNode> {
+  const nodes = block.content.content;
+  for (const [i, n] of nodes.entries())
+    for (const mark of n.marks.filter(isEmphasis)) yield block.copy(joined(nodes.map((x, k) => (k === i ? x.mark(mark.removeFromSet(x.marks)) : x))));
+}
+/** How much is tried for the tangles of one line, in letters written: a long one must not hold up typing. */
+const TRIES = 20_000;
+/** Tangles solved before (by their first text): the others in a line stay the same while one is typed in. */
+const solved = new WeakMap<PMNode, { key: string; nodes: PMNode[]; result: readonly PMNode[] }>();
+
+/**
+ * How a line with bold, italic or struck text is written: as ever, when that reads back as the same letters. When it does not (the
+ * library moved stars into `&amp;`, or left some behind), the signs that cannot be bold leave the bold part (`holdEmphasis`), and
+ * in the rare tangle that still does not hold, single stretches lose their emphasis, or the whole tangle does. Letters come before bold.
+ */
+const own = (state: SerializerState) => {
+  if (Object.prototype.hasOwnProperty.call(state, "renderInline")) return;
+  const write = state.renderInline.bind(state);
+  state.renderInline = (n, fromBlockStart) => {
+    state.inlines = []; // the library's list of stars to move: every line starts and ends without any, so no line can change another
+    if (!reader || !n.content.content.some((x) => x.marks.some(isEmphasis)) || isSimple(n)) {
+      write(n, fromBlockStart);
+      state.inlines = [];
+      return;
+    }
+    state.write(""); // what is due before the line (blank line, indent), so that a second go starts at the same place
+    const { out, last } = state;
+    const base = out.trimEnd().length;
+    const line = () => {
+      const s = state.out.slice(base); // a line break as the first thing takes the blank before it away
+      return state.delim ? s.replaceAll(`\n${state.delim}`, "\n") : s;
+    };
+    /** Write the line (again). `stars`: the library moves them, at the latest with the next things it writes, tried here with nothing at all. */
+    const go = (block: PMNode, stars: boolean) => {
+      state.out = out;
+      state.last = last;
+      state.inlines = stars ? [] : Object.assign([], { push: () => 0 });
+      write(block, fromBlockStart);
+      if (!stars) state.inlines = [];
+    };
+    const goal = (block: PMNode, plain = false) => {
+      /** The line as it is written without any bold. */
+      let bare: string | null = null;
+      const plainLine = () => {
+        if (bare !== null) return bare;
+        const now = { out: state.out, last: state.last, inlines: state.inlines };
+        go(withoutEmphasis(block), false);
+        bare = line();
+        Object.assign(state, now);
+        return bare;
+      };
+      // which ones have to be there, not how many: one that is no link even without bold must not stand in for one that was cut
+      const wanted = (of: (s: string) => string[]) => {
+        const typed = block.content.content.flatMap((x) => of(x.text ?? ""));
+        return plain ? shared(typed, of(plainLine())) : typed;
+      };
+      const letters = plain ? readBack(plainLine()) : lettersOf(block);
+      const links = wanted(linksIn);
+      const embeds = wanted(embedsIn);
+      // `&amp` and `;` with stars between them: the same letters, but the note would not be written like this again
+      const whole = !block.content.content.some((x, i, all) => /&#?\w+$/.test(x.text ?? "") && all[i + 1]?.text?.startsWith(";"));
+      // `<` beside a letter that was not escaped, because stars stood between them when it was written: read as text, but the same applies
+      const opened = (s: string) => tagsIn(s) > 0 && tagsIn(s) > tagsIn(plainLine());
+      const right = () => {
+        const s = line();
+        return readBack(s) === letters && shared(links, linksIn(s)).length === links.length && shared(embeds, embedsIn(s)).length === embeds.length && !(whole && /&(?:amp;)?#?\w+[*~]+;/.test(s)) && !opened(s);
+      };
+      return { letters, links, embeds, right };
+    };
+    type Goal = ReturnType<typeof goal>;
+    const asEver = ({ right }: Goal) => {
+      go(n, true);
+      let good: string | null = right() ? state.out : null;
+      let fine = true;
+      let ok = good !== null;
+      let moved = "";
+      const most = Math.min(20, Math.ceil(TRIES / (n.content.size + 1)));
+      for (let due = state.inlines.length, seen = state.out, looks = 0; ; due = state.inlines.length) {
+        state.render({ type: { name: "text" }, text: "" } as unknown as PMNode, n, 0);
+        if (state.out !== seen) ok = ++looks <= most && right();
+        seen = state.out;
+        if (ok) moved ||= seen;
+        else fine = false;
+        if (state.inlines.length >= due) break; // one that is never finished (it began with the note's first letter) stays
+      }
+      state.inlines = [];
+      // right only until the leftovers of the library's list are moved as well, or only after that
+      if (!fine) good = moved || good;
+      else good = state.out;
+      if (good !== null) state.out = good;
+      return good !== null;
+    };
+    const holds = (block: PMNode, { right }: Goal) => (go(block, false), right());
+    let aim = goal(n);
+    if (asEver(aim)) return;
+    const plain = goal(n, true);
+    if (plain.letters !== aim.letters) {
+      // HTML in the line is not among its letters: what counts is what it reads as without bold. Anything else (`$…$` around a link)
+      // is not about bold: as ever.
+      if (n.content.content.every((x) => x.isText || /^(?:hardBreak|image)$/.test(x.type.name))) {
+        go(n, true);
+        state.inlines = [];
+        return;
+      }
+    }
+    const other = plain.letters !== aim.letters || plain.links.length !== aim.links.length || plain.embeds.length !== aim.embeds.length;
+    aim = plain;
+    if (other && asEver(aim)) return;
+    if (holds(holdEmphasis(n), aim)) return;
+
+    // Tangle by tangle, each between the letters beside it: what is read as it should on its own does not disturb the others.
+    const nodes = n.content.content;
+    const free = (x: PMNode | undefined) => !!x && !x.marks.some(isEmphasis);
+    const tangles = nodes.filter((x, i) => !free(x) && (!i || free(nodes[i - 1]))).length;
+    const share = TRIES >> Math.ceil(Math.log2(tangles));
+    const solve = (block: PMNode): PMNode => {
+      let left = share;
+      const own = goal(block, true);
+      const held = holdEmphasis(block);
+      if (holds(held, own)) return held;
+      let light = held;
+      while (left > 0) {
+        let next: PMNode | null = null;
+        for (const one of lighter(light)) {
+          next = one;
+          const b = holdEmphasis(one);
+          if (holds(b, own)) return b;
+          left -= block.content.size + 50;
+          if (left <= 0) break;
+        }
+        if (!next) break;
+        light = next; // no single one was enough: one less, and again
+      }
+      return withoutEmphasis(block);
+    };
+    const beside = (x: PMNode | undefined, end: boolean) => {
+      if (!x?.isText) return x;
+      const c = edgeOf({ node: x, marks: x.marks }, end);
+      return c === "`" ? x : end ? x.cut(x.nodeSize - c.length) : x.cut(0, c.length);
+    };
+    const all: PMNode[] = [];
+    for (let i = 0; i < nodes.length; ) {
+      if (free(nodes[i])) {
+        all.push(nodes[i++]!);
+        continue;
+      }
+      let to = i;
+      while (to < nodes.length && !free(nodes[to])) to++;
+      const before = [beside(nodes[i - 1], true)].filter((x) => !!x);
+      const after = [beside(nodes[to], false)].filter((x) => !!x);
+      if (after[0]?.type.name === "hardBreak") after.push(n.type.schema.text("x")); // a break is only written when something follows
+      const size = (list: PMNode[]) => list.reduce((sum, x) => sum + x.nodeSize, 0);
+      const tangle = nodes.slice(i, to);
+      const key = [share, state.delim, state.inTable, ...before.map(String), "", ...after.map(String)].join("\0");
+      let hit = solved.get(tangle[0]!);
+      if (hit?.key !== key || hit.nodes.length !== tangle.length || hit.nodes.some((x, k) => x !== tangle[k])) {
+        const done = solve(n.copy(Fragment.fromArray([...before, ...tangle, ...after])));
+        hit = { key, nodes: tangle, result: done.content.cut(size(before), done.content.size - size(after)).content };
+        solved.set(tangle[0]!, hit);
+      }
+      all.push(...hit.result);
+      i = to;
+    }
+    if (holds(n.copy(joined(all)), aim)) return;
+    go(withoutEmphasis(n), false);
+  };
+};
+
+/**
+ * What was written for a block, so that a key costs the block it is typed in and not the whole note. Nodes never change: a changed
+ * block is another node. The rest of what the text depends on is in `key` (see `remember`).
+ */
+interface Written {
+  key: string;
+  text: string;
+  /** What `last` and `closed` were afterwards (`closed` undefined: as before). */
+  last: string;
+  closed: PMNode | null | undefined;
+}
+interface Memory {
+  blocks: WeakMap<PMNode, Written>;
+  cells: WeakMap<PMNode, { delim: string; text: string }>;
+}
+const memoryOf = new WeakMap<object, Memory>();
+
+/** Blocks are written on their own, with nothing of the text before them but what they can see of it, and are remembered. */
+function remember(state: SerializerState, memory: Memory | null) {
+  const render = state.render.bind(state);
+  if (memory) memoryOf.set(state, memory);
+  // an item of a list and a quote begin on a line of their own: they, too, see nothing of what stands above
+  const wrapBlock = state.wrapBlock.bind(state);
+  state.wrapBlock = (...block) => {
+    state.flushClose(2);
+    if (!state.atBlank()) return wrapBlock(...block);
+    const { out } = state;
+    const before = out && "\n";
+    state.out = before;
+    wrapBlock(...block);
+    state.out = out + state.out.slice(before.length);
+  };
+  state.render = (node, parent, index) => {
+    if (!node.isBlock || state.inTable) return render(node, parent, index);
+    const { out, last, closed } = state;
+    const top = !parent.type || parent.type === node.type.schema.topNodeType; // (a piece of a note has no type)
+    let near = "";
+    if (node.type.name === "orderedList") {
+      let i = index;
+      while (i > 0 && parent.child(i - 1).type === node.type) i--;
+      near = (index - i) % 2 ? ")" : "."; // the second of two lists in a row is written `1)`
+    } else if (top && !index && !node.childCount) near = parent.maybeChild(1)?.type.name ?? ""; // see `serializeParagraph`
+    // after a closed block a new line begins, whatever stood there; otherwise what is on the line already (`- `, `> `) can be seen
+    const before = closed ? (out ? "x" : "") : out;
+    const key = [state.delim, state.inTightList, closed?.type.name, state.atBlank(), before, closed ? "" : last.slice(-2), top, near].join("\0");
+    let hit = memory?.blocks.get(node);
+    if (hit?.key !== key) {
+      state.out = before;
+      render(node, parent, index);
+      if (!state.out.startsWith(before)) return; // blanks at the end of the line before it were taken away: only without `closed`, so `out` is whole
+      hit = { key, text: state.out.slice(before.length), last: state.last, closed: state.closed === closed ? undefined : state.closed };
+      memory?.blocks.set(node, hit);
+    }
+    state.out = out + hit.text;
+    state.last = hit.last;
+    if (hit.closed !== undefined) state.closed = hit.closed;
+  };
+}
+
+function cellText(state: SerializerState, cell: PMNode): string {
+  const memory = memoryOf.get(state);
+  const hit = memory?.cells.get(cell);
+  if (hit && hit.delim === state.delim) return hit.text;
+  const { out, last } = state;
+  const start = "| ";
+  state.out = start;
+  state.last = start;
+  cell.forEach((block, _o, k) => {
+    if (k) state.text("<br>", false);
+    if (block.inlineContent) writeInline(state, block.attrs.textAlign ? block.type.create(null, block.content) : block);
+    else state.text(block.textContent.replace(/\s+/g, " "), true);
+  });
+  const text = escapePipes(state.out.slice(start.length));
+  state.out = out;
+  state.last = last;
+  memory?.cells.set(cell, { delim: state.delim, text });
+  return text;
 }
 
 /** One GFM table: always a header row, `|` escaped in cells, several paragraphs in a cell joined with `<br>`. */
 const serializeTable: Serialize = (state, node) => {
+  own(state);
   const rows: PMNode[][] = [];
   node.forEach((row) => {
     const cells: PMNode[] = [];
@@ -229,19 +614,8 @@ const serializeTable: Serialize = (state, node) => {
   const cols = Math.max(1, ...rows.map((r) => r.length));
   state.inTable = true;
   rows.forEach((cells, i) => {
-    state.write("| ");
-    for (let j = 0; j < cols; j++) {
-      if (j) state.write(" | ");
-      const cell = cells[j];
-      if (!cell) continue;
-      const start = state.out.length;
-      cell.forEach((block, _o, k) => {
-        if (k) state.text("<br>", false);
-        if (block.inlineContent) writeInline(state, block.attrs.textAlign ? block.type.create(null, block.content) : block);
-        else state.text(block.textContent.replace(/\s+/g, " "), true);
-      });
-      state.out = state.out.slice(0, start) + escapePipes(state.out.slice(start));
-    }
+    state.write();
+    state.write(`| ${Array.from({ length: cols }, (_, j) => (cells[j] ? cellText(state, cells[j]!) : "")).join(" | ")}`);
     state.write(" |");
     state.ensureNewLine();
     if (!i) {
@@ -323,6 +697,35 @@ const serializeBreak: Serialize = (state, node, parent, index) => {
     }
 };
 
+/**
+ * The table rule trims every cell, also of blanks that are not layout (a non-breaking space alone or first in a cell was lost).
+ * While it runs, such a blank is another sign of the same length.
+ */
+const STAND_IN = 0xe100;
+const BLANKS = [..."\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u202f\u205f\u3000"];
+const ANY_BLANK = new RegExp(`[${BLANKS.join("")}]`, "g");
+function keepBlanksInCells(md: MdLike) {
+  const rule = md.block.ruler.__rules__.find((r) => r.name === "table");
+  if (!rule) return;
+  const orig = rule.fn;
+  let known = { src: "", held: "" }; // the rule is asked at every block of a note
+  md.block.ruler.at(
+    "table",
+    (state, from, to, silent) => {
+      const { src } = state;
+      const start = state.tokens.length;
+      if (known.src !== src) known = { src, held: /[\ue100-\ue10f]/.test(src) ? src : src.replace(ANY_BLANK, (c) => String.fromCharCode(STAND_IN + BLANKS.indexOf(c))) };
+      if (known.held === src) return orig(state, from, to, silent);
+      state.src = known.held;
+      const ok = orig(state, from, to, silent);
+      state.src = src;
+      for (const t of state.tokens.slice(start)) t.content = t.content.replace(/[\ue100-\ue10f]/g, (c) => BLANKS[c.charCodeAt(0) - STAND_IN]!);
+      return ok;
+    },
+    { alt: rule.alt },
+  );
+}
+
 /** Mark the hard break an inline rule just made with how it was written (`hb`), so it is written back the same way. */
 function rememberBreak(md: MdLike) {
   for (const [name, style] of [
@@ -345,6 +748,7 @@ function rememberBreak(md: MdLike) {
 
 /** The empty paragraph that holds the cursor before a raw block at the start of a note is not written out. */
 const serializeParagraph: Serialize = (state, node, parent, index) => {
+  own(state);
   const next = parent.maybeChild(index + 1);
   if (!node.childCount && parent.type.name === "doc" && index === 0 && next && (next.type.name === "rawMarkdown" || next.type.name === "rawHtmlBlock")) return;
   if (node.childCount) state.write(); // the `> ` of a quote goes out before a bold or italic start is noted, or the `**` lands in front of it
@@ -352,6 +756,7 @@ const serializeParagraph: Serialize = (state, node, parent, index) => {
   state.closeBlock(node);
 };
 const serializeHeading: Serialize = (state, node) => {
+  own(state);
   state.write(`${"#".repeat(node.attrs.level as number)} `);
   writeInline(state, node, false);
   state.closeBlock(node);
@@ -382,6 +787,8 @@ export const NoteMarkdownRules = Extension.create({
             const has = new Set<unknown>();
             md.use = (plugin, ...options) => (has.has(plugin) ? md : (has.add(plugin), use(plugin, ...options)));
             rememberBreak(md);
+            keepBlanksInCells(md);
+            reader = md as unknown as typeof reader;
             // `config.py`, `README.md`, `setup.sh`, `main.rs` are file names that happen to be web domains: only an
             // address that says so (https://, www., mailto:, name@host) is a link, never a bare `word.tld`
             md.linkify.set({ fuzzyLink: false, fuzzyIP: false });
@@ -433,6 +840,37 @@ export const NoteMarkdownRules = Extension.create({
     patch("hardBreak", serializeBreak);
     patch("codeBlock", serializeCode);
     patch("link", linkMark);
+  },
+});
+
+interface SerializerLike {
+  nodes: Record<string, unknown>;
+  marks: Record<string, unknown>;
+  serialize: (content: PMNode) => string;
+}
+const specs = new WeakMap<SerializerLike, { nodes: Record<string, unknown>; marks: Record<string, unknown> }>();
+/** The library's writer, block by block. `memory`: what was written before (null: everything is written anew, for the tests). */
+export function writeNote(serializer: SerializerLike, content: PMNode, memory: Memory | null): string {
+  const own = Object.getPrototypeOf(serializer) as SerializerLike;
+  let spec = specs.get(serializer);
+  if (!spec) specs.set(serializer, (spec = { nodes: serializer.nodes, marks: serializer.marks }));
+  // the library makes its state itself and hands it only to the nodes it writes: the whole note is given to it as one node
+  const note = (state: SerializerState) => {
+    remember(state, memory);
+    state.renderContent(content);
+  };
+  const whole = { type: { name: "wholeNote" } };
+  return own.serialize.call({ nodes: { ...spec.nodes, wholeNote: note }, marks: spec.marks } as unknown as SerializerLike, { forEach: (f: (n: unknown, o: number, i: number) => void) => f(whole, 0, 0) } as unknown as PMNode);
+}
+
+/** Puts `writeNote` in the place of the library's writer (after the library has made it, hence the low priority). */
+const BlockMemory = Extension.create({
+  name: "noteBlockMemory",
+  priority: 1,
+  onBeforeCreate() {
+    const { serializer } = (this.editor.storage as unknown as { markdown: { serializer: SerializerLike } }).markdown;
+    const memory: Memory = { blocks: new WeakMap(), cells: new WeakMap() };
+    serializer.serialize = (content) => writeNote(serializer, content, memory);
   },
 });
 
@@ -500,6 +938,7 @@ export function noteExtensions(opts: NoteExtensionOptions = {}): Extensions {
     AlignedCell,
     Markdown.configure({ html: true, transformPastedText: true, linkify: true, breaks: true }),
     NoteMarkdownRules,
+    BlockMemory,
     RawHtmlBlock,
     RawHtmlInline,
     RawMarkdownBlock,

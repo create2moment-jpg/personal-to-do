@@ -13,6 +13,11 @@ import { clockTime, formatMinutes, isoDay, relativeDay } from "../lib/util";
 import { MOD } from "../lib/platform";
 import { Dialog, Kbd } from "./primitives";
 import "../styles/planning.css";
+import { whereText } from "../lib/noteLine";
+import { handedTo, holdRefused, type Line, letGo, linesWaiting, newLine, openBox, sendLine, undoLine } from "../lib/lineQueue";
+import { useUi } from "../lib/ui-store";
+import { requestUnlock } from "../lib/lock";
+import { NoteLinePreview, useNoteLine } from "./NoteLineCapture";
 import { errorText } from "../lib/errors";
 
 export function QuickCapture({ open, initial, onClose }: { open: boolean; initial?: string; onClose: () => void }) {
@@ -31,14 +36,14 @@ export function QuickCapture({ open, initial, onClose }: { open: boolean; initia
   };
   return (
     <Dialog open={open} onClose={guardedClose} label="Quick capture" width={680}>
-      {open && <CaptureBody initial={initial} onClose={onClose} onDraft={(t) => {
+      {open && <CaptureBody open={open} initial={initial} onClose={onClose} onDraft={(t) => {
         draft.current = t;
       }} asking={asking} onKeep={() => setAsking(false)} />}
     </Dialog>
   );
 }
 
-function CaptureBody({ initial, onClose, onDraft, asking, onKeep }: { initial?: string; onClose: () => void; onDraft: (text: string) => void; asking: boolean; onKeep: () => void }) {
+function CaptureBody({ open, initial, onClose, onDraft, asking, onKeep }: { open: boolean; initial?: string; onClose: () => void; onDraft: (text: string) => void; asking: boolean; onKeep: () => void }) {
   const qc = useQueryClient();
   const [text, setText] = useState(initial ?? "");
   // The syntax help starts open on a desktop and folded on a phone, where it would fill the dialog.
@@ -60,8 +65,10 @@ function CaptureBody({ initial, onClose, onDraft, asking, onKeep }: { initial?: 
   const [aiWarning, setAiWarning] = useState<string | null>(null);
   const [understanding, setUnderstanding] = useState(false);
 
+  const line = useNoteLine(text); // "log: …" or ">Note: …": a line for a note
+
   const understand = async () => {
-    if (!ai?.enabled || text.trim().length < 3 || understanding) return;
+    if (!ai?.enabled || line.on || text.trim().length < 3 || understanding) return;
     setUnderstanding(true);
     try {
       const r = await api.captureAi(text);
@@ -80,7 +87,7 @@ function CaptureBody({ initial, onClose, onDraft, asking, onKeep }: { initial?: 
 
   // Live, server-side parse preview (same deterministic parser that saves).
   useEffect(() => {
-    if (!text.trim()) {
+    if (!text.trim() || line.on) {
       setPreview(null);
       return;
     }
@@ -94,8 +101,73 @@ function CaptureBody({ initial, onClose, onDraft, asking, onKeep }: { initial?: 
   const lost = useRef<{ text: string; own: string | null; key: string } | null>(null);
   const boxNow = useRef(text);
   boxNow.current = text;
+  const ui = useUi();
+  const mounted = useRef(true);
+  const openNow = useRef(open);
+  openNow.current = open;
+  const held = useRef<Line | null>(null); // the refused line that is in this box, with its key
+  const release = () => {
+    if (held.current) letGo(held.current);
+    held.current = null;
+  };
+  useEffect(() => {
+    if (!open) release(); // discarded
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    mounted.current = true;
+    held.current = handedTo(initial ?? "") ?? held.current;
+    const close = openBox((l) => {
+      if (!mounted.current || !openNow.current || boxNow.current) return false;
+      boxNow.current = l.text;
+      held.current = l;
+      holdRefused(l);
+      setText(l.text);
+      return true;
+    });
+    return () => {
+      mounted.current = false;
+      close();
+      release();
+    };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const submitLine = (keepOpen: boolean) => {
+    const typed = text;
+    // the preview says it cannot be sent as it is: the box keeps it
+    if (line.current && line.current.status !== "ready") {
+      if (line.current.status === "locked") void requestUnlock().then(() => ref.current?.focus());
+      return;
+    }
+    const ask = line.ask(typed);
+    const seen = line.seen;
+    // a refused line sent again keeps its key; words typed anew are a new line
+    const sent = held.current?.text === typed ? held.current : newLine(typed);
+    release();
+    // the box clears at once, so the next line can be typed; this one is asked about and written in turn
+    boxNow.current = "";
+    setText("");
+    sendLine({
+      qc,
+      line: sent,
+      ask,
+      seen,
+      reopen: () => ui.openCapture(typed),
+      done: (added, plan) => {
+        const [title, under] = whereText(plan);
+        // told again about an earlier send: where it is comes from the answer, not from today's preview
+        const where = added.repeated
+          ? [added.title, added.line ? (added.heading ? `heading “${added.heading}”` : "the whole note") : ""].filter(Boolean).join(" · ")
+          : `${title!.replace(" (new)", "")} · ${under}`;
+        const head = added.repeated ? "This line had been added already" : "Line added";
+        if (keepOpen) setLog((l) => [{ id: Date.now() + Math.random(), text: `${head} · ${where}` }, ...l].slice(0, 4));
+        toast.success(head, { description: where, duration: 8000, ...(added.line ? { action: { label: "Undo", onClick: () => undoLine(qc, added) } } : {}) });
+        // the box stays while another line is on its way, so that a refused one has a place to come back to
+        if (!keepOpen && !boxNow.current && !linesWaiting() && openNow.current) onClose();
+      },
+    });
+  };
   const submit = (keepOpen: boolean) => {
     if (!text.trim()) return;
+    if (line.on) return submitLine(keepOpen);
     const typed = text;
     const own = before; // your own words, when your local AI rewrote the line
     // the box clears at once, so the next line can be typed and entered while this one is still being saved
@@ -158,6 +230,7 @@ function CaptureBody({ initial, onClose, onDraft, asking, onKeep }: { initial?: 
           aria-label="Capture text"
           onChange={(e) => {
             setText(e.target.value);
+            if (held.current && e.target.value !== held.current.text) release(); // changed or cleared: no longer that line
             if (before !== null && e.target.value === "") setBefore(null);
           }}
           onKeyDown={(e) => {
@@ -172,7 +245,7 @@ function CaptureBody({ initial, onClose, onDraft, asking, onKeep }: { initial?: 
             }
           }}
         />
-        {ai?.enabled && text.trim().length >= 3 && before === null && (
+        {ai?.enabled && !line.on && text.trim().length >= 3 && before === null && (
           <button className="btn sm ghost understand-btn" onClick={() => void understand()} disabled={understanding} title="Turn plain language into a capture line (⌘/Ctrl+I)">
             {understanding ? <Loader2 className="spin" /> : <Sparkles />} Understand
           </button>
@@ -217,8 +290,9 @@ function CaptureBody({ initial, onClose, onDraft, asking, onKeep }: { initial?: 
 
       <div className="capture-preview" aria-live="polite">
         <AnimatePresence initial={false}>
-          {preview && <PreviewChips key="chips" p={preview} />}
+          {preview && !line.on && <PreviewChips key="chips" p={preview} />}
         </AnimatePresence>
+        {line.on && <NoteLinePreview text={text} line={line} setText={setText} focus={() => ref.current?.focus()} />}
         {preview?.kind === "task" && preview.project_hint && !preview.project_name && (
           <NewProject
             key={preview.project_hint}
@@ -254,6 +328,8 @@ function CaptureBody({ initial, onClose, onDraft, asking, onKeep }: { initial?: 
         <span><code>+project</code> project</span>
         <span><code>idea:</code> ideas inbox</span>
         <span><code>note:</code> quick note</span>
+        <span><code>log: rang the bank</code> a line in today’s journal, with the time</span>
+        <span className="wide"><code>&gt;Note title #Heading: text</code> a line in a note, without opening it (<code>&gt;</code> alone lists the last ones)</span>
         <span><code>call: Priya / topic ~30m</code> log a call</span>
         <span className="wide"><code>meeting: Planning @mon @10:00 ~1h every 2 weeks with Ana</code> add a meeting · repeats: <code>daily</code> <code>weekdays</code> <code>weekly</code> <code>monthly</code> <code>every tue,thu</code> <code>until 2027-03-01</code> <code>6 times</code></span>
         <span><Kbd>{MOD}</Kbd><Kbd>↵</Kbd> save &amp; keep open</span>

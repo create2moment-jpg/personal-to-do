@@ -215,7 +215,12 @@ class BookService:
             return n
 
     def update_node(
-        self, node_id: str, changes: Mapping[str, Any], *, base_rev: int | None = None
+        self,
+        node_id: str,
+        changes: Mapping[str, Any],
+        *,
+        base_rev: int | None = None,
+        keep_stored: bool = False,
     ) -> BookNode:
         """Save a page. ``base_rev`` is optimistic concurrency, as for notes: the revision the
         caller's text was based on. When the page moved on (another tab) the save is refused with a
@@ -240,7 +245,14 @@ class BookService:
             n.rev += 1
             BookNode.__post_init__(n)
             if n.kind == NodeKind.PAGE and "body" in changes and n.body != before:
-                self._keep_replaced_text(uow, n, before, now)
+                if keep_stored:  # written over unseen: kept whatever the window says
+                    latest = uow.books.versions(n.id)
+                    if before.strip() and (not latest or latest[0].body != before):
+                        self._add_version(
+                            uow, n, before, VersionSource.EDITED, note="before overwrite"
+                        )
+                else:
+                    self._keep_replaced_text(uow, n, before, now)
             uow.books.update_node(n)
             uow.commit()
             return n

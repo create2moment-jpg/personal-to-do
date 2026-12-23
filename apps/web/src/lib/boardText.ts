@@ -1,6 +1,7 @@
 /** Text on the board: measuring, wrapping and fitting words into a box. One set of pure functions used by the canvas and by every
  *  export (SVG, PNG, PDF, note previews), so they agree. */
 import type { BoardItem } from "./board";
+import { textRoom } from "./boardShapes";
 import { markRoom, type Para, parseFormat, type Run } from "./boardFormat";
 import { FONTS, isFont } from "./textFormat";
 
@@ -304,6 +305,12 @@ export function textSpec(i: Pick<BoardItem, "kind" | "w" | "h" | "style">): { w:
   const base = size === "xl" ? 32 : i.kind === "text" && (size === "m" || !i.style.textSize) ? 17 : size === "s" ? 12 : size === "l" ? 22 : 15;
   const bold = size === "l" || size === "xl"; // the CSS sets weight 600 for these on every kind
   if (i.kind === "shape") {
+    const room = textRoom(i);
+    if (room) {
+      const inset = i.style.shape === "icon" ? 0 : 6;
+      // below an icon there is little height to give away
+      return { w: Math.max(10, room.w - inset * 2), h: Math.max(10, room.h - (i.style.icon ? 0 : inset * 2)), base, bold, centre: true, inset };
+    }
     const shape = i.style.shape ?? "rect";
     // an ellipse or a diamond is narrower than its box: only the rectangle inside the curve is usable
     const k = shape === "ellipse" ? Math.SQRT1_2 : shape === "diamond" ? 0.5 : 1;
@@ -344,7 +351,7 @@ export function clearFitCache(): void {
 /** How the text of a sticky, shape or text item is laid out: cached by text, size and box, so panning, dragging
  *  and re-rendering a board of thousands of items never measure text again. */
 export function fitItemText(i: Pick<BoardItem, "kind" | "w" | "h" | "style" | "text">): Fit {
-  const sig = `${fontOf(i) ?? fontFamily()}|${i.kind}|${i.style.shape ?? ""}|${i.style.size ?? ""}|${i.style.textSize ?? ""}|${Math.round(i.w)}|${Math.round(i.h)}`;
+  const sig = `${fontOf(i) ?? fontFamily()}|${i.kind}|${i.style.shape ?? ""}|${i.style.icon ? 1 : 0}|${i.style.size ?? ""}|${i.style.textSize ?? ""}|${Math.round(i.w)}|${Math.round(i.h)}`;
   let per = fitCache.get(i.text);
   const hit = per?.get(sig);
   if (hit) return hit;
@@ -368,8 +375,15 @@ export function growToFit(i: BoardItem): { h: number } | null {
   const now = fitItemText(i);
   if (!now.more && now.size >= sp.base) return null;
   const need = inFont(i, () => fitText(i.text, sp.w, Number.MAX_SAFE_INTEGER, sp.base, sp.bold)).height;
-  const k = i.kind === "shape" ? (i.style.shape === "ellipse" ? Math.SQRT1_2 : i.style.shape === "diamond" ? 0.5 : 1) : 1;
-  const h = Math.min(MAX_GROWN_HEIGHT, Math.ceil((need + sp.inset * 2 + 2) / k));
+  if (i.kind === "shape" && i.style.shape === "icon") return null; // its words stand below the icon, in a strip of their own
+  let h: number;
+  if (textRoom(i)) {
+    // the room is not a fixed part of the height: taller until the words have theirs
+    for (h = Math.ceil(i.h); h < MAX_GROWN_HEIGHT && textSpec({ ...i, h }).h < need + 2; ) h += 4;
+  } else {
+    const k = i.kind === "shape" ? (i.style.shape === "ellipse" ? Math.SQRT1_2 : i.style.shape === "diamond" ? 0.5 : 1) : 1;
+    h = Math.min(MAX_GROWN_HEIGHT, Math.ceil((need + sp.inset * 2 + 2) / k));
+  }
   return h > i.h ? { h } : null;
 }
 const MAX_GROWN_HEIGHT = 6000;

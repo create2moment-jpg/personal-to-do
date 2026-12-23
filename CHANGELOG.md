@@ -26,6 +26,28 @@ migrations (`ppos migrate up`); a backup is taken first.
 - Only in a browser on the computer that runs the app, on macOS and Linux, from a git copy on `main`. The first time, get this
   version the old way (`ppos refresh`).
 
+### Added: a line for a note without opening it
+
+- In quick capture (`C`) or Ctrl+K, `log: rang the bank` puts a line with the time under **Log** in today's journal, and
+  `>Note title #Heading: text` puts a line in any note. Before Enter the preview says which note, which heading, and first
+  or last; a note or heading that is not there is offered, not made. **Undo** takes exactly that line out again.
+- Several lines can be typed one after the other. A line that could not be written stays in the box or in a message, and
+  one sent again from there after a lost answer is not written twice. The same words typed anew are a new line.
+
+### Fixed: "Overwrite with mine" lost the other side's text
+
+- When a note or page had been changed elsewhere and you chose **Overwrite with mine**, the text it replaced was gone. It is
+  now kept in History first.
+
+### Added: more shapes and an icon search on boards
+
+- Database, cloud, person, document, hexagon, parallelogram, triangle and callout: choose one under the Shape tool, or change a selected
+  shape with "More shapes". Arrows end on their outline and the words stay inside.
+- **Icons**, offline, found by everyday English words, the last used first: on their own (Insert → Icon) or small inside a shape; colour
+  and size like other items. The icon set is loaded only when you open the search or show a board that has icons.
+- A diagram made from words gives a box that says "database" or "cloud" that shape.
+- They are in PNG, SVG, PDF, copy as picture and PowerPoint (native shapes; a person is two shapes, an icon a small picture).
+
 ### Added: a full disk is said in plain words
 
 - **When the disk is full,** `ppos serve`, `ppos doctor` and one banner in the page say which folder's disk it is, that what was saved is
@@ -359,6 +381,22 @@ migrations (`ppos migrate up`); a backup is taken first.
   a note without such formatting is written exactly as before, and any other HTML in a note stays as it was. In a table the whole
   column is aligned, because that is what Markdown can hold.
 - Text pasted from Word or the web keeps only formatting from this list. Search, previews and the AI see the words, not the tags.
+- An embedded note (`![[…]]`) shows this formatting too. The name of a callout cannot be aligned; the app says so.
+
+### Fixed: bold text that starts or ends at a sign inside a word
+
+- Bold, italic or struck text that began or ended at a sign such as `&`, `<`, `_`, `[` or `!` right beside a letter could be stored with
+  extra or wrong characters (`a&lt;b`, stray `**`). Every character is kept now: the sign itself is no longer bold there, because
+  Markdown cannot say so. A `[[link]]` or `![[embed]]` that is made bold inside a word stays one.
+- A `[[link]]` followed directly by `(` stays a link too: it is written `[[Plan]]\(alt)`, no longer `\[[Plan]\](alt)`.
+- `__init__` that was pasted or inserted as plain text stays plain text (it came back as an italic *init*).
+- A non-breaking space alone, first or last in a table cell is kept.
+
+### Changed: typing in long notes is much faster
+
+- A key costs the paragraph it is typed in, not the whole note: a note of 1,000 formatted lines is written in about 1 ms instead of
+  over 100, and 5,000 lines no longer hold up typing.
+- `docs/data-and-backups.md` says what changes in a note from another program when you first type in it.
 
 ### Added: groups on boards (B-057)
 

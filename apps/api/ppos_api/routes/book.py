@@ -87,6 +87,7 @@ class NodePatch(BaseModel):
     tags: list[str] | None = None
     rating: int | None = Field(default=None, ge=1, le=5)
     base_rev: int | None = None  # the revision this edit was based on; stale -> 409
+    keep_stored: bool = False  # written over unseen text: that text goes into history first
 
 
 class MoveIn(BaseModel):
@@ -216,7 +217,8 @@ def node_state(node_id: str, c: ContainerDep) -> dict[str, str]:
 def update_node(node_id: str, body: NodePatch, c: ContainerDep) -> PageOut:
     changes = body.model_dump(exclude_unset=True)
     base_rev = changes.pop("base_rev", None)
-    return page_out(c.book.update_node(node_id, changes, base_rev=base_rev))
+    keep = bool(changes.pop("keep_stored", False))
+    return page_out(c.book.update_node(node_id, changes, base_rev=base_rev, keep_stored=keep))
 
 
 @router.post("/api/book-nodes/{node_id}/move", response_model=PageOut)

@@ -1,6 +1,7 @@
 /** Arrows that fit the boxes (no React). A fitted arrow says so in its style (`fit`); where it runs is worked out from the
  *  items as they are now, so it follows them, and screen, exports and slides draw the same thing. An arrow without it is
  *  drawn as before. Nothing here moves or changes an item. */
+import { moreShapeOf, sidePoint } from "./boardShapes";
 import { type Box, type BoardItem, isBox } from "./board";
 import type { ArrowShape, Point } from "./boardArrows";
 
@@ -108,6 +109,8 @@ export function anchor(b: BoardItem, side: FitSide, t: number): Point {
   const cy = b.y + b.h / 2;
   const half = flat(side) ? b.h / 2 : b.w / 2;
   const k = half ? Math.min(1, Math.abs(t - (flat(side) ? cy : cx)) / half) : 0;
+  const more = moreShapeOf(b);
+  if (more) return sidePoint(b, more, side, t);
   const shape = b.kind === "shape" ? b.style.shape : undefined;
   const depth = shape === "ellipse" ? Math.sqrt(1 - k * k) : shape === "diamond" ? 1 - k : 1;
   return flat(side) ? { x: cx + DIR[side].x * (b.w / 2) * depth, y: t } : { x: t, y: cy + DIR[side].y * (b.h / 2) * depth };
