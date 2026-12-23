@@ -96,3 +96,44 @@ test("a prompt uses the same form; a hidden value stays out of its history", asy
   await expect.poll(async () => JSON.stringify(await (await request.get(`/api/book-nodes/${node.id}/versions`)).json())).toContain("Deploy web with {{token}}");
   expect(JSON.stringify(await (await request.get(`/api/book-nodes/${node.id}/versions`)).json())).not.toContain("tok-987");
 });
+
+test("scratchpad: Fill in for the paragraph at the cursor or the selection; the pad stays as typed", async ({ page, request }) => {
+  const pad = "notes\n\nssh {{user}}@{{box}}\n  -i {{key}}\n\nping {{target}}";
+  await page.goto("/#/scratch");
+  const text = page.getByRole("textbox", { name: /Scratchpad text/ });
+  await text.fill(pad);
+  await text.press("ControlOrMeta+Home");
+  const button = page.getByRole("button", { name: "Fill in" });
+  await expect(button).toHaveCount(0);
+  await text.press("ArrowDown");
+  await text.press("ArrowDown");
+  await button.click();
+  const dialog = page.getByRole("dialog", { name: "Fill in" });
+  await expect(dialog.getByLabel("target")).toHaveCount(0);
+  await dialog.getByLabel("user").fill("ann");
+  await dialog.getByLabel("box").fill("b1");
+  await dialog.getByLabel("key").fill("k-secret");
+  await dialog.getByLabel("box").press("Enter");
+  await expect(dialog).toBeHidden();
+  expect(await clipboard(page)).toBe("ssh ann@b1\n  -i k-secret");
+  await expect(text).toHaveValue(pad);
+  expect(await stored(page)).not.toContain("k-secret");
+  expect(JSON.stringify(await (await request.get("/api/snippets")).json())).not.toContain("ping {{target}}");
+
+  await text.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(el.value.indexOf("ping"), el.value.length));
+  await button.click();
+  await dialog.getByLabel("target").fill("t.test");
+  await dialog.getByLabel("target").press("Enter");
+  expect(await clipboard(page)).toBe("ping t.test");
+
+  // in the panel over another page: Esc closes the form only
+  await page.goto("/#/today");
+  await page.locator(".main").first().waitFor();
+  await page.keyboard.press("Alt+KeyP");
+  await text.press("ControlOrMeta+End");
+  await button.click();
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(text).toBeVisible();
+});
