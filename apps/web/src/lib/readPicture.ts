@@ -3,9 +3,10 @@ import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { api } from "./api";
 import { errorText } from "./errors";
+import { inShareView } from "./shareView";
 
-/** Can this computer read pictures? Asked when a picture's tools are shown. */
-export const usePictureReading = () => useQuery({ queryKey: ["picture-reading"], queryFn: api.pictureReading, staleTime: 60_000 });
+/** Can this computer read pictures? Asked when a picture's tools are shown; never in a share view, which offers no reading. */
+export const usePictureReading = () => useQuery({ queryKey: ["picture-reading"], queryFn: api.pictureReading, staleTime: 60_000, enabled: !inShareView });
 
 export async function readWords(folder: "note-files" | "boards", name: string) {
   try {
