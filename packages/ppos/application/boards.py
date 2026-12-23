@@ -9,6 +9,7 @@ from datetime import datetime
 from typing import Any, Protocol
 
 from ppos.application.bases import refuse_stale
+from ppos.application.board_versions import BoardVersions
 from ppos.application.locking import LockService
 from ppos.application.pictures import LockedPictures
 from ppos.application.ports import UnitOfWork, UnitOfWorkFactory
@@ -300,6 +301,7 @@ class BoardService:
             pictures.boards = self
         # told after a board's words changed (saved, imported, restored, unlocked); must be quick
         self.on_change: Callable[[str], None] = lambda board_id: None
+        self.versions = BoardVersions(self, uow, clock, locks, pictures)
 
     # ---------------------------------------------------------------- locking
     def _lock_service(self) -> LockService:
@@ -361,7 +363,8 @@ class BoardService:
     def pictures(self, uow: UnitOfWork, board_id: str) -> set[Picture]:
         board = self._either(uow, board_id)
         shown = (self._named(board, i) for i in uow.boards.items(board_id) if i.kind == "image")
-        return {on_board(i.text) for i in shown}
+        names = {i.text for i in shown}
+        return {on_board(n) for n in names | self.versions.pictures(uow, board_id, names)}
 
     def has_open_names(self, uow: UnitOfWork, board_id: str) -> bool:
         items = uow.boards.items(board_id)
@@ -410,6 +413,13 @@ class BoardService:
         uow.boards.update(board)
         uow.boards.reindex(board.id)
 
+    def add_in(self, uow: UnitOfWork, board: Board, items: Sequence[BoardItem]) -> None:
+        """A new board with these items."""
+        uow.boards.add(board)
+        for item in items:
+            self._store(uow, board, item)
+        uow.boards.reindex(board.id)
+
     def _forget_old_titles(self, uow: UnitOfWork, board: Board) -> None:
         """The history of a locked board says its present title only."""
         uow.audit.forget_titles("board", board.id, board.title)
@@ -425,6 +435,7 @@ class BoardService:
             board.locked = locked
             for i in items:
                 self._store(uow, board, i)
+            self.versions.relock(uow, board)
             board.version += 1
             uow.boards.update(board)
             uow.boards.reindex(board.id)
@@ -516,8 +527,8 @@ class BoardService:
         board = Board(new_id(), title, now, now)
         ids = [new_id() for _ in items]
         order = sorted(range(len(items)), key=lambda i: (items[i].get("kind") != "frame", i))
+        made: list[BoardItem] = []
         with self._uow() as uow:
-            uow.boards.add(board)
             for z, n in enumerate(order):
                 raw = items[n]
                 values = {k: raw[k] for k in ITEM_FIELDS if k in raw}
@@ -525,10 +536,9 @@ class BoardService:
                     values["from_id"] = ids[int(raw["_from"])]
                     values["to_id"] = ids[int(raw["_to"])]
                 values["z"] = float(z)
-                uow.boards.upsert_item(
-                    BoardItem(ids[n], board.id, created_at=now, updated_at=now, **values)
-                )
-            uow.boards.reindex(board.id)
+                made.append(BoardItem(ids[n], board.id, created_at=now, updated_at=now, **values))
+            self.add_in(uow, board, made)
+            self.versions.keep_import(uow, board, made)  # as it came in
             uow.audit.record(
                 "board", board.id, "import", details={"source": source, "items": len(items)}
             )
@@ -540,38 +550,43 @@ class BoardService:
         with self._uow.read() as uow:
             board = self._require(uow, board_id)
             items = self._items(uow, board)
-            refs: dict[str, dict[str, Any]] = {}
-            shown = [(i.ref_type, i.ref_id) for i in items if i.kind == "card" and i.ref_id]
-            made = [i.style.get(MADE_NOTE) for i in items]  # the small links to notes
-            shown += [("note", n) for n in made if isinstance(n, str) and n]
-            for ref_type, ref_id in dict.fromkeys(shown):
-                assert ref_id is not None
-                key = f"{ref_type}:{ref_id}"
-                if ref_type == "task":
-                    t = uow.tasks.get(ref_id)
-                    refs[key] = (
-                        {
-                            "title": t.title,
-                            "status": t.status.value,
-                            "due_date": t.due_date,
-                            "missing": t.deleted_at is not None,
-                        }
-                        if t
-                        else {"title": "Deleted task", "missing": True}
-                    )
-                else:
-                    n = uow.notes.get(ref_id)
-                    refs[key] = (
-                        {
-                            "title": n.title,
-                            "kind": n.kind.value,
-                            "excerpt": words_only(n.body)[:160],
-                            "locked": n.locked,
-                        }
-                        if n
-                        else {"title": "Deleted note", "missing": True}
-                    )
-            return BoardView(board, items, refs)
+            return BoardView(board, items, self.refs_in(uow, [self._wire(i) for i in items]))
+
+    @staticmethod
+    def refs_in(uow: UnitOfWork, items: Sequence[Mapping[str, Any]]) -> dict[str, dict[str, Any]]:
+        """What the cards on it show: their tasks and notes as they are now."""
+        refs: dict[str, dict[str, Any]] = {}
+        shown = [(i["ref_type"], i["ref_id"]) for i in items if i["kind"] == "card" and i["ref_id"]]
+        made = [i["style"].get(MADE_NOTE) for i in items]  # the small links to notes
+        shown += [("note", n) for n in made if isinstance(n, str) and n]
+        for ref_type, ref_id in dict.fromkeys(shown):
+            assert ref_id is not None
+            key = f"{ref_type}:{ref_id}"
+            if ref_type == "task":
+                t = uow.tasks.get(ref_id)
+                refs[key] = (
+                    {
+                        "title": t.title,
+                        "status": t.status.value,
+                        "due_date": t.due_date,
+                        "missing": t.deleted_at is not None,
+                    }
+                    if t
+                    else {"title": "Deleted task", "missing": True}
+                )
+            else:
+                n = uow.notes.get(ref_id)
+                refs[key] = (
+                    {
+                        "title": n.title,
+                        "kind": n.kind.value,
+                        "excerpt": words_only(n.body)[:160],
+                        "locked": n.locked,
+                    }
+                    if n
+                    else {"title": "Deleted note", "missing": True}
+                )
+        return refs
 
     def update(
         self, board_id: str, changes: Mapping[str, Any], base: Mapping[str, Any] | None = None
@@ -680,6 +695,7 @@ class BoardService:
         upserts: Sequence[Mapping[str, Any]],
         deletes: Sequence[str],
         delete_bases: Mapping[str, str] | None = None,
+        keep: str | None = None,
     ) -> SaveResult:
         """The editor's save: one bad or orphaned item never blocks the rest.
 
@@ -688,8 +704,12 @@ class BoardService:
         content raise BoardConflictError (nothing is saved); position, size and style merge.
         Items that no longer exist, arrows or comments whose target is gone and cards of
         deleted tasks are dropped; invalid items are reported in ``rejected``.
+        ``keep``: what the save is for (``board_versions.ASKED``), when the board as it was
+        before should be kept as a version.
         """
-        return self._apply(board_id, upserts, deletes, lenient=True, delete_bases=delete_bases)
+        return self._apply(
+            board_id, upserts, deletes, lenient=True, delete_bases=delete_bases, keep=keep
+        )
 
     def revision(self, board_id: str) -> tuple[int, datetime]:
         with self._uow.read() as uow:
@@ -704,6 +724,7 @@ class BoardService:
         *,
         lenient: bool,
         delete_bases: Mapping[str, str] | None = None,
+        keep: str | None = None,
     ) -> SaveResult:
         now = self._clock.now()
         result = SaveResult(0)
@@ -781,6 +802,9 @@ class BoardService:
             if len(existing) > MAX_ITEMS:
                 raise ValidationError(f"a board holds at most {MAX_ITEMS} items")
             new_items = self._repair(uow, new_items, existing, result, lenient)
+            if new_items or deletes:
+                going = len(before.keys() & gone)
+                self.versions.before_change(uow, board, list(before.values()), keep, going)
             if deletes:
                 uow.boards.delete_items(board_id, list(deletes))
             for item in new_items:
@@ -947,8 +971,9 @@ class BoardService:
             task.id,
         )
         with self._uow() as uow:
+            b, there = self.open_in(uow, board_id)
+            self.versions.before_change(uow, b, there)
             uow.boards.upsert_item(card)
-            b = self._require(uow, board_id)
             b.version += 1
             b.updated_at = now
             uow.boards.update(b)

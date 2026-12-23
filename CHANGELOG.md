@@ -48,6 +48,27 @@ migrations (`ppos migrate up`); a backup is taken first.
 - A diagram made from words gives a box that says "database" or "cloud" that shape.
 - They are in PNG, SVG, PDF, copy as picture and PowerPoint (native shapes; a person is two shapes, an icon a small picture).
 
+### Fixed: typing while a text is changed in another window
+
+- **Accents and input methods:** a change from elsewhere no longer replaces the text while a letter is still being composed (´ then e,
+  or a Chinese or Japanese input method). It waits, and you get the usual "changed somewhere else" choice.
+- **The cursor stays with its words** when a note, a prompt page or a saved field takes over newer text, so the next letters do not
+  land in the middle of other words.
+- **Smart drawing** no longer withholds its suggestion because a checkbox had the focus, and offers it after you leave a text field.
+
+### Added: earlier versions of a board
+
+- **More → Earlier versions** (also in Ctrl+K) lists how a board was, with the time and what changed in words. Pick one to look at it on the
+  canvas; nothing can be changed there. **Bring back** makes the board like it again, as one step you can undo, and other windows follow.
+  **Open as a new board** leaves this one alone.
+- One is kept by itself before the first change after half an hour or more, after two hours of work without a pause, and before a large
+  deletion, tidying, a drawing from words, a mind map from a note and bringing back a version; an imported board is kept as it came in.
+  You can keep the board as it is now under a name, and name a version afterwards.
+- Nothing is removed by itself. **Settings → Backup & Data** says how much they hold and removes old ones without a name when you ask.
+- On a locked board they are encrypted with it, names and those from before the lock too. Pictures that only a version has are kept.
+  Backups and `ppos export` have them; a board deleted for good takes them along.
+- Back up, then `ppos migrate up`. No board is changed.
+
 ### Added: a full disk is said in plain words
 
 - **When the disk is full,** `ppos serve`, `ppos doctor` and one banner in the page say which folder's disk it is, that what was saved is

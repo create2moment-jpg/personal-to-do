@@ -218,10 +218,11 @@ with a reason).
 | B-155 | Marks on a line beside the checkbox: important, question, decision, follow up; all of them in one list like Open points, also by person and meeting | 2026-12-23 | planned, priority 2 — from the comparison; value 4 | Notes |
 | B-156 | A small window for the scratchpad or one note that stays on top of other programs while working there | 2026-12-23 | planned, priority 2 — from the comparison; value 4; to be tried first, browsers differ | Scratchpad, Notes |
 | B-157 | `/` → "Drawing" in a note: makes a board, shows it there and opens it in place | 2026-12-23 | planned, priority 3 — from the comparison; value 3 | Notes, Boards |
-| B-158 | Boards: earlier versions, kept automatically and by name, to look at and bring back (encrypted for locked boards); part of B-116 | 2026-12-23 | planned, priority 2 — from the comparison; value 4 | Boards |
+| B-158 | Boards: earlier versions, kept automatically and by name, to look at and bring back (encrypted for locked boards); part of B-116 | 2026-12-23 | done — docs/specs/board-versions.md | Boards |
 | B-159 | Own keyboard shortcuts for every action, conflicts said at once | 2026-12-23 | idea, priority 3 — from the comparison; value 3; after B-150 | Settings |
 | B-160 | Sums while typing in notes and the scratchpad (`12*8=`) | 2026-12-23 | idea, priority 4 — from the comparison; value 2 | Notes |
 | B-161 | Import from OneNote (its Word export, pictures included) into notes | 2026-12-23 | idea — only if the owner wants old notebooks here; value 2 | Import |
+| B-163 | Earlier versions of large boards take about 40 KB each at 500 items, and every backup carries them: keep only the differences, or share the compression between versions | 2026-12-23 | idea, priority 4 — from the review of B-158; the size is shown in Settings → Backup & Data | Boards, Backup |
 
 ## Next up (order of 2026-12-23, by value for the owner; see the [comparison](feature-comparison.md))
 
@@ -230,7 +231,7 @@ with a reason).
 | Now | B-111 update in Settings, B-151 screenshots, B-129 text in pictures, B-119 meeting page | being built |
 | 1 | B-152 tables, B-153 find and replace | daily work in notes, both are basics |
 | 2 | B-064 pen tools, B-131 markup on screenshots | presenting and explaining |
-| 3 | B-158 board versions, B-154 files with a note | nothing gets lost, everything in one place |
+| 3 | B-154 files with a note | nothing gets lost, everything in one place |
 | 4 | B-155 marks on lines, B-126 minutes from rough notes | meetings |
 | 5 | B-156 small window on top, B-062 boards home and templates | quicker to reach |
 | 6 | B-138 export everything, B-141 speaking, B-140 AI across the app, B-139 Office 365 | wanted by the owner, later |

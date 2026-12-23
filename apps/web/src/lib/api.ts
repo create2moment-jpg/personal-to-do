@@ -88,6 +88,8 @@ import type {
 import type { AddedLineOut, NoteLineIn, NoteLinePlanOut, NoteLineUndoIn, NoteLineUndoneOut } from "./api.gen";
 import type { BoardItem, BoardMeta, CardRef, DeletedBoard } from "./board";
 import type { ChangesResult } from "./boardSync";
+import type { BoardVersionSpaceOut } from "./api.gen";
+import type { BoardVersion, Keep } from "./boardVersions";
 import type { LockStatus } from "./lock";
 import { friendlyMessage } from "./errors";
 import { apiFetch } from "./bind";
@@ -492,8 +494,8 @@ export const api = {
     }
     return out;
   },
-  boardChanges: async (id: string, upserts: Record<string, unknown>[], deletes: string[], deleteBases: Record<string, string> = {}) => {
-    const res = await apiFetch(`/api/boards/${id}/changes`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ upserts, deletes, delete_bases: deleteBases }) });
+  boardChanges: async (id: string, upserts: Record<string, unknown>[], deletes: string[], deleteBases: Record<string, string> = {}, keep?: Keep) => {
+    const res = await apiFetch(`/api/boards/${id}/changes`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ upserts, deletes, delete_bases: deleteBases, keep }) });
     if (res.status === 409) {
       const data = (await res.json().catch(() => ({}))) as { detail?: string; conflicts?: { id: string; current: BoardItem }[] };
       throw Object.assign(new ApiError(409, data.detail ?? "this board changed elsewhere"), { conflicts: data.conflicts });
@@ -505,6 +507,16 @@ export const api = {
     }
     return (await res.json()) as ChangesResult;
   },
+  boardVersions: (id: string) => request<BoardVersion[]>("GET", `/api/boards/${id}/versions`),
+  boardVersion: (id: string, number: number) => request<{ version: BoardVersion; items: BoardItem[]; refs: Record<string, CardRef> }>("GET", `/api/boards/${id}/versions/${number}`),
+  keepBoardVersion: (id: string, name: string) => request<BoardVersion>("POST", `/api/boards/${id}/versions`, { name }),
+  /** The board as it is now, before one is brought back; that must not go on when this fails. */
+  keepBeforeRestore: (id: string) => request<void>("POST", `/api/boards/${id}/versions/before-restore`),
+  nameBoardVersion: (id: string, number: number, name: string) => request<BoardVersion>("PATCH", `/api/boards/${id}/versions/${number}`, { name }),
+  openBoardVersion: (id: string, number: number) => request<BoardMeta>("POST", `/api/boards/${id}/versions/${number}/open`),
+  /** How much the versions of all boards hold; with `before` also those without a name that are older. */
+  boardVersionSpace: (before?: string) => request<BoardVersionSpaceOut>("GET", `/api/boards/versions${before ? `?before=${encodeURIComponent(before)}` : ""}`),
+  removeBoardVersions: (before: string) => request<{ removed: number }>("POST", "/api/boards/versions/remove", { before }),
   boardRevision: (id: string) => request<{ version: number; updated_at: string }>("GET", `/api/boards/${id}/revision`),
   importBoard: async (file: File) => {
     const res = await apiFetch(`/api/boards/import?filename=${encodeURIComponent(file.name)}`, { method: "POST", body: file });

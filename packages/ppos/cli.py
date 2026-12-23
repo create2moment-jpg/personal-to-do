@@ -230,6 +230,8 @@ def cmd_migrate(args: argparse.Namespace) -> int:
                 state = "pending" if m in todo else "applied"
                 print(f"  {m.version:04d}_{m.name}: {state}")
             return 0
+        if args.action == "down" and (n := _board_versions_going(conn, args.steps)):
+            print(f"this removes all earlier versions of all boards: {n}. The boards stay.")
         if args.action == "down" and not args.yes:
             print("refusing to downgrade without --yes (downgrades can drop data)")
             return 2  # before any backup is written
@@ -246,6 +248,18 @@ def cmd_migrate(args: argparse.Namespace) -> int:
     finally:
         conn.close()
     return 0
+
+
+def _board_versions_going(conn: sqlite3.Connection, steps: int) -> int:
+    """How many earlier versions of boards this downgrade would take along."""
+    if not conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'board_versions'").fetchone():
+        return 0
+    going = conn.execute(
+        "SELECT name FROM (SELECT name FROM schema_migrations ORDER BY version DESC LIMIT ?)"
+        " WHERE name = 'board_versions'",
+        (max(steps, 0),),
+    ).fetchone()
+    return int(conn.execute("SELECT count(*) FROM board_versions").fetchone()[0]) if going else 0
 
 
 def _passphrase(confirm: bool, file: str | None = None) -> str:

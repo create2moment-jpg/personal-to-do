@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Literal, Protocol
 
+from ppos.domain.board_versions import BoardVersion
 from ppos.domain.boards import Board, BoardItem, BoardText
 from ppos.domain.book import Book, BookNode, PromptVersion
 from ppos.domain.career import EvidenceLink, Expectation
@@ -741,6 +742,18 @@ class BoardRepository(Protocol):
     def reindex(self, board_id: str) -> None: ...
 
 
+class BoardVersionRepository(Protocol):
+    def all(self, board_id: str) -> list[BoardVersion]: ...  # newest first, without content
+    def last(self, board_id: str) -> BoardVersion | None: ...  # without content
+    def get(self, board_id: str, number: int) -> BoardVersion | None: ...
+    def put(self, v: BoardVersion, pictures: set[str]) -> None: ...
+    def put_words(self, v: BoardVersion) -> None: ...
+    def remove(self, board_id: str, number: int) -> None: ...
+    def pictures(self, board_id: str) -> dict[int, set[str]]: ...
+    def sizes(self) -> tuple[int, int]: ...
+    def unnamed_before(self, before: datetime) -> list[tuple[str, int, bool, int]]: ...
+
+
 class WorkflowRunRepository(Protocol):
     def add(self, run: WorkflowRun) -> None: ...
     def update(self, run: WorkflowRun) -> None: ...
@@ -807,6 +820,8 @@ class UnitOfWork(Protocol):
     @property
     def boards(self) -> BoardRepository: ...
     @property
+    def board_versions(self) -> BoardVersionRepository: ...
+    @property
     def checklists(self) -> ChecklistRepository: ...
     @property
     def habits(self) -> HabitRepository: ...
@@ -820,6 +835,12 @@ class UnitOfWork(Protocol):
     def wipe(self) -> None:
         """Before ``commit``, after locking or deleting for good: the old text must not stay
         readable in the database file either (search index and write-ahead log included)."""
+        ...
+
+    def optional(self, work: Callable[[], object]) -> Exception | None:
+        """Do something the rest of the unit can do without. When it fails, only its own changes are
+        taken back and the error is returned. It is raised when the disk is full, or when the
+        whole unit went with it."""
         ...
 
     def commit(self) -> None: ...
