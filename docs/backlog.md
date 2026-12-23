@@ -209,6 +209,8 @@ with a reason).
 | B-145 | With not one byte free on the disk the app cannot open its database and only says "disk I/O error". Say in plain words that the disk is full and what helps, at the start and while running; nothing is lost today | 2026-12-23 | done — `infrastructure/disk_space.py`, `lib/diskFull.ts`; tests `test_disk_full.py` and `e2e/disk-full.spec.ts` on a real full tmpfs | Data |
 | B-147 | Boards: a text that arrived as the page closed, its answer lost, is written again at the next start when another device put exactly the old text back meanwhile (any other text there is kept, yours becomes a copy). The item's revision cannot tell: locking the board moves it too. A key per save, as inline fields have, would | 2026-12-23 | open | Boards |
 | B-148 | Quick capture (the dialog): closed while its line is on the way, the line is not offered at the next start (the browser asks before closing; the rows in lists do put it back) | 2026-12-23 | open | Capture |
+| B-149 | Present a board to someone without exposing the other tools: show one board and nothing else | 2026-12-23 | done — [spec](specs/share-view.md) | Boards |
+| B-150 | A shortcut to open custom views of the tool (custom layouts) | 2026-12-23 | done — `lib/layoutKeys.ts`; the list in Settings → Layouts, Ctrl+K and the help show them; a layout can open a page | Layouts |
 | B-152 | Notes, tables: add, delete and move columns and rows (buttons at the table and keys), header row, alignment per column, sort, width that fits the text; paste from Excel and copy to Excel; a wide table scrolls | 2026-12-23 | in progress, priority 1 — from the [comparison](feature-comparison.md); value 5 | Notes |
 | B-153 | Notes: find and replace inside the open note (Ctrl+F, Ctrl+H), with count, next, previous, also in folded parts; each replacement can be undone | 2026-12-23 | in progress, priority 1 — from the comparison; value 5 | Notes |
 | B-154 | Files kept with a note (PDF, Excel, Word, zip): dropped in, shown as a chip, opened or saved again, in backups and exports, encrypted with a locked note; nothing is run or opened by itself | 2026-12-23 | planned, priority 2 — from the comparison; value 4 | Notes |
@@ -224,7 +226,7 @@ with a reason).
 
 | Order | Item | Why |
 |---|---|---|
-| Now | B-111 update in Settings, B-149 share view, B-150 keys for layouts, B-151 screenshots, B-129 text in pictures, B-119 meeting page, B-127 line into a note, B-104 formatting, B-145 disk full | being built |
+| Now | B-111 update in Settings, B-151 screenshots, B-129 text in pictures, B-119 meeting page, B-127 line into a note, B-104 formatting | being built |
 | 1 | B-152 tables, B-153 find and replace | daily work in notes, both are basics |
 | 2 | B-128 icons, B-064 pen tools, B-131 markup on screenshots | presenting and explaining |
 | 3 | B-158 board versions, B-154 files with a note | nothing gets lost, everything in one place |

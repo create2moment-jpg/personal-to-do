@@ -1,4 +1,5 @@
 import { toast } from "sonner";
+import { inShareView } from "../../lib/shareView";
 import { api } from "../../lib/api";
 import { type BoardItem, DEFAULT_SIZE, newId, snap } from "../../lib/board";
 import { arrowShape, holds } from "../../lib/boardArrows";
@@ -132,7 +133,8 @@ export function useBoardConflicts(board: WithSaving) {
   /** The toast that was just dismissed is still leaving: a new one with the same id made at once would be swallowed. */
   const reofferSoon = () => void setTimeout(() => offerGoneRef.current(), 600);
   goneRef.current = (list) => offerGone(list, true);
-  offerGoneRef.current = () => offerGone(loadGone(boardId), false);
+  // (not in a share view: what was deleted before is offered, with its words, in the main window)
+  offerGoneRef.current = () => void (inShareView || offerGone(loadGone(boardId), false));
   /** Restore what the "deleted elsewhere" toast offered. Nothing typed is lost: an item that is back already (another device undid the delete,
    *  or restored it first) keeps this tab's text in a copy next to it; a comment or arrow whose item is gone too becomes a note of its own.
    *  The stash is cleared only for what the server has confirmed. */

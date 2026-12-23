@@ -61,7 +61,7 @@ function WhatHelps({ text }: { text: string }) {
 
 /** Watches the local server. While it is unreachable the app says so (instead of "Loading…" for ever)
  *  and comes back by itself when `ppos serve` is running again. */
-export function ConnectionBanner() {
+export function ConnectionBanner({ quiet = false }: { /** Only what stops the work (no notices about backups): the share view. */ quiet?: boolean }) {
   const qc = useQueryClient();
   const [state, setState] = useState<State>("ok");
   const [first, setFirst] = useState(true); // nothing has loaded yet: show a full screen
@@ -143,6 +143,12 @@ export function ConnectionBanner() {
     }
     wasFull.current = !!diskFull;
   }, [diskFull, qc]);
+  if (state === "ok" && quiet)
+    return diskFull ? ( // without the folder and the sizes: other people are looking
+      <div className="conn-banner" role="alert" data-testid="disk-full">
+        The disk is full. What you change is kept here and saved as soon as there is space.
+      </div>
+    ) : null;
   if (state === "ok" && diskFull && first && unreadable)
     return (
       <div className="fault-screen" role="alert" data-testid="disk-full">

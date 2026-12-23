@@ -30,6 +30,20 @@ migrations (`ppos migrate up`); a backup is taken first.
 - A coming meeting with text in its notes box, a rating or a status now stays on its old day when the series moves, and the
   message says how many stayed. Meetings already removed this way are not brought back.
 
+### Added: Share view
+
+- Show one board and nothing else: **More → Share view** on a board, Ctrl+K, or **Alt+Shift+V**. It opens its own window with the
+  drawing tools, Draw with words and presenting; no sidebar, search, capture, lists or names from the rest of the app. Task and
+  note cards on the board can be blurred. F is full screen.
+- It protects against looking, not against someone at the computer. In a video call share that window, not the whole screen.
+
+### Added: shortcuts for layouts
+
+- Every layout can have a shortcut; the first nine have **Alt+Shift+1** to **9**. Change or remove it in Settings → Layouts; a
+  combination that the app, the browser, the desktop or another layout uses is said at once. They work while typing, and nothing
+  typed is lost. Ctrl+K and the shortcut help show them.
+- A layout can open a page when you choose it (for example Boards).
+
 ### Fixed: after unlocking a board, the page could show the text from before your last change
 
 - The change was saved, but the screen showed the older text. A read of the board that a save overtakes is now read again.

@@ -1,6 +1,7 @@
 import { Fragment, type KeyboardEvent, memo } from "react";
 import { markIndent, markRoom, type Para, safeHref } from "../../lib/boardFormat";
 import { cx } from "../../lib/util";
+import { inShareView, sayElsewhere } from "../../lib/shareView";
 
 /** Opens in a new tab that knows nothing of this page: no referrer, no way back. */
 export function openLink(url: string) {
@@ -58,6 +59,13 @@ export const FormattedText = memo(function FormattedText({ paras, bold, reachabl
             const plain = look ? <span className={look}>{r.text}</span> : r.text;
             const words = r.bold ? <b style={{ fontWeight: bold }}>{plain}</b> : plain;
             if (!r.href) return <Fragment key={k}>{words}</Fragment>;
+            // a share view opens nothing: a new tab would show this person's browser
+            if (inShareView)
+              return (
+                <span key={k} className="b-f-underline" onClick={() => sayElsewhere("Links open")}>
+                  {words}
+                </span>
+              );
             return (
               <a key={k} data-link href={r.href} title={r.href} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer" draggable={false} tabIndex={tab} onKeyDown={ownKeys} onClick={(e) => e.detail > 0 && e.preventDefault()} onAuxClick={(e) => e.preventDefault()}>
                 {words}
