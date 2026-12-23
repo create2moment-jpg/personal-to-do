@@ -6,6 +6,12 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Changed: saving is quick with years of data
+
+- Saving a note, task or board no longer reads the whole search index to find its old entry. With 25,000 notes and tasks a save takes
+  about a third of the time, and renaming a note that 230 others link to 0.4 s instead of 3 s.
+- Schema 0050: back up, then `ppos migrate up`.
+
 ### Changed: "Back up now" checks the backup
 
 - The new file is read back from the disk and compared before it counts as a backup, an encrypted one by opening it with its

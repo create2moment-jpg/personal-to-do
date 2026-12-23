@@ -109,7 +109,8 @@ class SqliteBoardRepository:
             (now.isoformat(), board_id),
         ).rowcount
         self._c.execute(
-            "DELETE FROM search_index WHERE entity_type = 'board' AND entity_id = ?", (board_id,)
+            "DELETE FROM search_index_entries WHERE entity_type = 'board' AND entity_id = ?",
+            (board_id,),
         )
         return n > 0
 
@@ -199,10 +200,11 @@ class SqliteBoardRepository:
         A locked board is found by its title only: its text is encrypted.
         """
         self._c.execute(
-            "DELETE FROM search_index WHERE entity_type = 'board' AND entity_id = ?", (board_id,)
+            "DELETE FROM search_index_entries WHERE entity_type = 'board' AND entity_id = ?",
+            (board_id,),
         )
         self._c.execute(
-            "INSERT INTO search_index (entity_type, entity_id, title, body)"
+            "INSERT INTO search_index_entries (entity_type, entity_id, title, body)"
             " SELECT 'board', b.id, b.title, CASE WHEN b.locked = 1 THEN '' ELSE"
             " COALESCE((SELECT group_concat(i.text, ' ')"
             " FROM board_items i WHERE i.board_id = b.id"
