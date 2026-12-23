@@ -33,6 +33,7 @@ test("a question shows what was looked up and names its source; Stop stops", asy
 
   await question.fill("answer slowly please");
   await askButton(page).click();
+  await expect(card(page).getByRole("list", { name: "Looked in" })).toContainText("Step 1: the model is choosing what to look up");
   await card(page).getByRole("button", { name: "Stop" }).click();
   await page.waitForTimeout(3600);
   const slow = card(page).getByRole("article", { name: "Answer: answer slowly please" });

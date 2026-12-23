@@ -12,6 +12,13 @@ import "../../styles/ask.css";
 
 const dayName = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
 
+/** Which step a run is in. A question takes two model calls at least, so it is worth saying. */
+function stepWords(step: number, question: boolean): string {
+  if (!step) return "Looking things up…";
+  if (!question) return "The model is writing the steps…";
+  return step === 1 ? "Step 1: the model is choosing what to look up…" : `Step ${step}: the model is reading what was found…`;
+}
+
 type Job = { job: "week" | "meeting" | "notes"; meeting_id?: string; note_ids?: string[] };
 
 /** One run at a time, of a question or a job. Leaving the page stops it. */
@@ -30,6 +37,7 @@ export function useLookups(onAnswer: (a: AskAnswer) => void) {
       await start((e) => {
         if (stop.signal.aborted) return;
         if (e.type === "look") askStore.set({ looked: [...askStore.get().looked, e] });
+        else if (e.type === "thinking") askStore.set({ step: e.round });
         else if (e.type === "answer") onAnswer(e);
         else if (e.type === "steps") askStore.set({ plan: { ...e, steps: e.steps.map((s, key) => ({ ...s, key, on: s.kind === "day" || s.position != null })) } });
         else if (e.type === "error") failed(e.message);
@@ -85,7 +93,7 @@ export function Progress({ busy }: { busy: boolean }) {
         ))}
         {busy && (
           <li>
-            <Loader2 size={13} className="spin" /> the model is reading…
+            <Loader2 size={13} className="spin" /> {stepWords(kept.step, kept.question !== "")}
           </li>
         )}
       </ul>
