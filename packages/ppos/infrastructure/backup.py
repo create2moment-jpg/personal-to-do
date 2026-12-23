@@ -1670,7 +1670,11 @@ def put_back_previous_copy(settings: Settings, name: str) -> dict[str, Any]:
 
 # Derived data, rebuilt from the rest: never exported (and binary vectors aren't JSON).
 EXPORT_EXCLUDED_PREFIXES = ("sqlite_", "search_index")
-EXPORT_EXCLUDED = {"embeddings": "search-by-meaning vectors; rebuilt by Assistant → update index"}
+EXPORT_EXCLUDED = {
+    "embeddings": "search-by-meaning vectors; rebuilt by Assistant → update index",
+    "note_points": "the checklist lines of notes; rebuilt from the notes",
+    "upgrade_steps": "bookkeeping",
+}
 
 
 def export_tables(conn: sqlite3.Connection) -> list[str]:

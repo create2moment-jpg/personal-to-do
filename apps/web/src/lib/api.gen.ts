@@ -175,6 +175,9 @@ export interface BoardOutcomesUndoIn {
 }
 
 export interface BoardPatch {
+  base?: Record<string, unknown> | null;
+  save_key?: string | null;
+  earlier_keys?: string[];
   title?: string | null;
   emoji?: string | null;
   viewport?: Record<string, number> | null;
@@ -226,6 +229,13 @@ export interface BookPatch {
 export interface BookTreeOut {
   book: BookOut;
   nodes: BookNodeOut[];
+}
+
+export interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
 }
 
 export interface BranchPointOut {
@@ -293,6 +303,9 @@ export interface CapturePreviewOut {
 export interface CaptureRequest {
   text: string;
   original?: string | null;
+  scheduled_date?: string | null;
+  project_id?: string | null;
+  client_key?: string | null;
 }
 
 export interface CareerEvidenceOut {
@@ -463,6 +476,9 @@ export interface DailyPlanOut {
 }
 
 export interface DailyPlanUpdate {
+  base?: Record<string, unknown> | null;
+  save_key?: string | null;
+  earlier_keys?: string[];
   objective?: string | null;
   capacity_minutes?: number | null;
   top_priority_ids?: string[] | null;
@@ -479,6 +495,9 @@ export interface DailyReviewOut {
 }
 
 export interface DailyReviewUpdate {
+  base?: Record<string, unknown> | null;
+  save_key?: string | null;
+  earlier_keys?: string[];
   unfinished?: string | null;
   blockers?: string | null;
   learning?: string | null;
@@ -502,6 +521,11 @@ export interface DayTimeOut {
   meeting_minutes_total: number;
   available_minutes: number;
   capacity_minutes: number;
+}
+
+export interface DeckIn {
+  title?: string;
+  slides: SlideIn[];
 }
 
 export interface DefaultEstimateBody {
@@ -561,6 +585,9 @@ export interface DocumentOut {
 }
 
 export interface DocumentPatch {
+  base?: Record<string, unknown> | null;
+  save_key?: string | null;
+  earlier_keys?: string[];
   title?: string | null;
   kind?: string | null;
 }
@@ -958,6 +985,36 @@ export interface InsightsOut {
   reconsider: (Record<string, unknown>)[];
 }
 
+export interface Item {
+  x?: number;
+  y?: number;
+  w?: number;
+  h?: number;
+  type: "shape" | "line" | "table" | "picture";
+  id?: string | null;
+  geom?: "rect" | "round" | "ellipse" | "diamond" | "none" | null;
+  fill?: string | null;
+  line?: string | null;
+  line_width?: number;
+  radius?: number;
+  text?: TextIn | null;
+  label?: boolean;
+  points?: ([number, number])[];
+  arrow?: boolean;
+  color?: string | null;
+  width?: number;
+  dash?: boolean;
+  start_arrow?: boolean;
+  end_arrow?: boolean;
+  from?: string | null;
+  to?: string | null;
+  rows?: string[][];
+  widths?: number[];
+  header?: boolean;
+  header_fill?: string;
+  name?: string | null;
+}
+
 export interface ItemsOut {
   board_id: string;
   undo: string | null;
@@ -1214,6 +1271,15 @@ export interface NoteOutlineOut {
   headings: PartOut[];
 }
 
+export interface NotePointsOut {
+  note_id: string;
+  title: string;
+  rev: number;
+  updated_at: string;
+  project_id: string | null;
+  points: OpenPointOut[];
+}
+
 export type NoteSort = "updated" | "created" | "title";
 
 export interface NoteSummaryOut {
@@ -1259,6 +1325,29 @@ export interface NoteVersionOut {
 export interface OpenIn {
   kind: "month" | "bimonth" | "quarter" | "year";
   period: string;
+}
+
+export interface OpenPointOut {
+  position: number;
+  digest: string;
+  heading: string;
+  text: string;
+  task: OpenTaskOut | null;
+  people: string[];
+}
+
+export interface OpenPointsOut {
+  notes: NotePointsOut[];
+  people: Record<string, string>;
+  projects: Record<string, string>;
+}
+
+export interface OpenTaskOut {
+  id: string;
+  task_id: string;
+  title: string;
+  status: string;
+  scheduled_date: string | null;
 }
 
 export interface OwnEvidenceIn {
@@ -1321,6 +1410,14 @@ export interface PageOut {
   rev: number;
 }
 
+export interface Para {
+  runs: Run[];
+  mark?: "bullet" | "number" | "check" | null;
+  label?: string | null;
+  indent?: number;
+  done?: boolean;
+}
+
 export interface ParsedWhenOut {
   day: string | null;
   start_time: string | null;
@@ -1354,10 +1451,14 @@ export interface PersonIn {
 }
 
 export interface PersonPatch {
+  base?: Record<string, unknown> | null;
+  save_key?: string | null;
+  earlier_keys?: string[];
+  base_talking_points?: string | null;
+  base_role?: string | null;
   name?: string | null;
   role?: string | null;
   talking_points?: string | null;
-  base_talking_points?: string | null;
 }
 
 export interface PlaceIn {
@@ -1386,6 +1487,32 @@ export interface PointOut {
   text: string;
   item_ids: string[];
   flag: string | null;
+}
+
+export interface PointRef {
+  note_id: string;
+  position: number;
+  digest: string;
+  rev: number;
+}
+
+export interface PointTask {
+  task_id: string;
+  title: string;
+  rev: number;
+  version: number;
+  was: "new" | "trash" | "purged" | "kept";
+}
+
+export interface PointTicked {
+  rev: number;
+}
+
+export interface PointUndo {
+  note_id: string;
+  task_id: string;
+  rev: number;
+  version: number;
 }
 
 export interface ProgressOut {
@@ -1435,6 +1562,9 @@ export interface ProjectToArea {
 }
 
 export interface ProjectUpdate {
+  base?: Record<string, unknown> | null;
+  save_key?: string | null;
+  earlier_keys?: string[];
   name?: string | null;
   description?: string | null;
   area?: string | null;
@@ -1552,13 +1682,15 @@ export interface ReviewOut {
 }
 
 export interface ReviewPatch {
+  base?: Record<string, unknown> | null;
+  save_key?: string | null;
+  earlier_keys?: string[];
   highlights?: string | null;
   challenges?: string | null;
   learnings?: string | null;
   next_focus?: string | null;
   ai_model?: string | null;
   ai_template?: string | null;
-  base?: Record<string, string> | null;
 }
 
 export interface RevisionIn {
@@ -1593,6 +1725,15 @@ export interface RollupOut {
   overdue: number;
   children: number;
   descendants: number;
+}
+
+export interface Run {
+  t: string;
+  b?: boolean;
+  i?: boolean;
+  u?: boolean;
+  s?: boolean;
+  href?: string | null;
 }
 
 export interface RunIn {
@@ -1630,6 +1771,14 @@ export interface ScopeIn {
   item_ids?: string[];
 }
 
+export interface SearchFoundOut {
+  hits: SearchHitOut[];
+  documents: SearchPassageOut[];
+  similar: SearchHitOut[];
+  similar_documents: SearchPassageOut[];
+  notices: string[];
+}
+
 export interface SearchHitOut {
   entity_type: EntityType;
   entity_id: string;
@@ -1637,6 +1786,22 @@ export interface SearchHitOut {
   snippet: string;
   score: number;
   home: string | null;
+}
+
+export interface SearchPassageOut {
+  document_id: string;
+  document_title: string;
+  chunk_id: string;
+  page_start: number | null;
+  page_end: number | null;
+  section: string | null;
+  snippet: string;
+}
+
+export interface SearchWordsOut {
+  tags: string[];
+  people: string[];
+  places: string[];
 }
 
 export interface SecretsVaultChangesIn {
@@ -1698,6 +1863,9 @@ export interface SeriesRankOut {
 }
 
 export interface SeriesUpdate {
+  base?: Record<string, unknown> | null;
+  save_key?: string | null;
+  earlier_keys?: string[];
   default_status?: string | null;
   rating?: number | null;
   topic?: string | null;
@@ -1740,6 +1908,9 @@ export interface SkillOut {
 }
 
 export interface SkillPatch {
+  base?: Record<string, unknown> | null;
+  save_key?: string | null;
+  earlier_keys?: string[];
   name?: string | null;
   category?: string | null;
   description?: string | null;
@@ -1769,6 +1940,13 @@ export interface SkillsRowOut {
   evidence: SkillsEvidenceOut[];
   suggestion_count: number;
   goal_ids: string[];
+}
+
+export interface SlideIn {
+  title?: string;
+  notes?: string;
+  box: Box;
+  items: Item[];
 }
 
 export interface SnippetOut {
@@ -1848,6 +2026,9 @@ export interface SprintTasksAdd {
 }
 
 export interface SprintUpdate {
+  base?: Record<string, unknown> | null;
+  save_key?: string | null;
+  earlier_keys?: string[];
   name?: string | null;
   goal?: string | null;
   start_date?: string | null;
@@ -1975,6 +2156,9 @@ export interface TaskRefOut {
 export type TaskStatus = "backlog" | "planned" | "in_progress" | "blocked" | "done";
 
 export interface TaskUpdate {
+  base?: Record<string, unknown> | null;
+  save_key?: string | null;
+  earlier_keys?: string[];
   title?: string | null;
   description?: string | null;
   notes?: string | null;
@@ -2019,6 +2203,18 @@ export interface TestIn {
   timeout_seconds: number;
   embedding_model?: string;
   api_key?: string | null;
+}
+
+export interface TextIn {
+  paras: Para[];
+  size: number;
+  bold?: boolean;
+  color?: string | null;
+  align?: "left" | "center" | "right";
+  valign?: "top" | "middle" | "bottom";
+  font?: "sans" | "serif" | "mono" | "hand";
+  inset?: number;
+  rtl?: boolean;
 }
 
 export interface TheirsIn {
@@ -2276,6 +2472,9 @@ export interface WeeklyPlanOut {
 }
 
 export interface WeeklyPlanUpdate {
+  base?: Record<string, unknown> | null;
+  save_key?: string | null;
+  earlier_keys?: string[];
   objectives?: WeeklyObjectiveOut[] | null;
   notes?: string | null;
   review_wins?: string | null;

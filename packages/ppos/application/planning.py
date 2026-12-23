@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
+from ppos.application.bases import one_line, refuse_stale
 from ppos.application.meetings import MeetingService
 from ppos.application.ports import TaskQuery, UnitOfWork, UnitOfWorkFactory
 from ppos.application.settings import SettingsService
@@ -122,13 +123,16 @@ class SprintService:
             uow.commit()
             return sprint
 
-    def update(self, sprint_id: str, changes: Mapping[str, Any]) -> Sprint:
+    def update(
+        self, sprint_id: str, changes: Mapping[str, Any], base: Mapping[str, Any] | None = None
+    ) -> Sprint:
         allowed = {"name", "goal", "start_date", "end_date", "review_summary", "review_lessons"}
         unknown = set(changes) - allowed
         if unknown:
             raise ValidationError(f"fields not editable: {sorted(unknown)}")
         with self._uow() as uow:
             s = self._require(uow, sprint_id)
+            refuse_stale(uow, f"sprint:{sprint_id}", base, changes, s, {"name": one_line})
             for k, v in changes.items():
                 setattr(s, k, v)
             s.updated_at = self._clock.now()
@@ -519,7 +523,9 @@ class WeekService:
             )
         return WeekView(week_start, plan, days, sprint, backlog, series)
 
-    def update_plan(self, week_start: date, changes: Mapping[str, Any]) -> WeeklyPlan:
+    def update_plan(
+        self, week_start: date, changes: Mapping[str, Any], base: Mapping[str, Any] | None = None
+    ) -> WeeklyPlan:
         allowed = {
             "objectives",
             "notes",
@@ -534,6 +540,7 @@ class WeekService:
         week_start = monday_of(week_start)
         with self._uow() as uow:
             plan = uow.weeks.get(week_start) or WeeklyPlan(week_start=week_start)
+            refuse_stale(uow, f"week:{week_start}", base, changes, plan)
             for k, v in changes.items():
                 if k == "objectives":
                     plan.objectives = [

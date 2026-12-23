@@ -18,6 +18,7 @@ from ppos.domain.pictures import on_board
 from ppos.shared.errors import ValidationError
 from ppos_api.deps import ContainerDep
 from ppos_api.pictures import forget_cached_pictures, picture
+from ppos_api.schemas import BasedOn
 
 router = APIRouter(prefix="/api/boards", tags=["boards"])
 
@@ -112,7 +113,7 @@ def get_board(board_id: str, c: ContainerDep) -> dict[str, Any]:
     }
 
 
-class BoardPatch(BaseModel):
+class BoardPatch(BasedOn):
     title: str | None = Field(default=None, max_length=200)
     emoji: str | None = Field(default=None, max_length=16)
     viewport: dict[str, float] | None = None
@@ -120,7 +121,7 @@ class BoardPatch(BaseModel):
 
 @router.patch("/{board_id}", response_model=BoardOut)
 def update(board_id: str, body: BoardPatch, c: ContainerDep) -> BoardOut:
-    return _board(c.boards.update(board_id, body.model_dump(exclude_unset=True)))
+    return _board(c.boards.update(board_id, *body.parts()))
 
 
 @router.delete("/{board_id}", status_code=status.HTTP_204_NO_CONTENT)

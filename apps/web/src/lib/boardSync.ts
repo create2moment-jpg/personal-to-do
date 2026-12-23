@@ -290,8 +290,18 @@ export class BoardSync {
   private kindRankOf(id: string) {
     return kindRank(this.base.get(id)?.item);
   }
+  /** Saves asked for so far, and whether one is on its way: see `overtaken`. */
+  private saves = 0;
+  /** Call before reading the board; ask what it returns once the answer is here. True: a save of this screen was on its
+   *  way or set off meanwhile, so the answer may be older than what the server has, and must not replace the screen. */
+  overtaken(): () => boolean {
+    const before = this.saves;
+    const sending = this.sending.size > 0;
+    return () => sending || this.saves !== before;
+  }
   /** Run the next save after the ones already running (they never overlap, and keep their order). */
   settle(): Promise<void> {
+    if (this.dirty) this.saves++; // counted now, not when it starts: an answer can be applied in between
     this.chain = this.chain.then(() => this.run());
     return this.chain;
   }

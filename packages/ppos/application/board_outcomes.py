@@ -144,9 +144,7 @@ class MindMapPlan:
     limit: int
 
 
-def _outline_of(
-    note: Note, levels: int, headings_only: bool
-) -> tuple[Outline, set[int]]:
+def _outline_of(note: Note, levels: int, headings_only: bool) -> tuple[Outline, set[int]]:
     """The note as a tree, long points shortened; the second value says which (by ``id``)."""
     outline = parse_outline(note.title, words_only(note.body), levels, headings_only)
     short: set[int] = set()

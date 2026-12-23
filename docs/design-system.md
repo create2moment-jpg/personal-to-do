@@ -103,6 +103,8 @@ At most one at a time, never while the person is typing, dragging or presenting,
 Right-click, the menu key, or *More actions* in the selection toolbar open the same menu (`.menu-pop.b-menu`): short verbs, the
 keys on the right (hidden on touch), arrows move through it, Esc closes. A text box keeps the browser's own menu.
 
+- **PowerPoint export** always has the light look: the board's fills, ink `#1d1d22`, the slide title 24 pt bold at the top left, no shadows.
+
 ## Interaction rules
 
 - Every action is keyboard reachable; shortcuts are shown where the action lives.
@@ -126,6 +128,14 @@ With a local model a line *Say what to draw* stands above the text; what the mod
 "Turn into…" and the mind map of a note share one dialog shape (`.bo-turn`): choices on top, the preview in a scrolling
 box (`.bo-list`), one line on what does not happen, the lock question (`.bo-locked`), then Cancel and one button that
 says what it makes. A search inside such a dialog lists its results under the field (`.bo-found`).
+
+## Boards: the bars
+
+The top bar holds what is about the whole board: find, show it, help with it (Draw, Ideas, Comments), protect it, take it
+out, and More. What adds to the board lives in the tool bar, under Insert. A new entry goes into More or Insert first; the
+bar gets a button only for something used all the time. Labels (`.lbl`) give way by the board's width, entries never.
+Menus of the bars use `BarMenu` (keyboard, on screen at every width), and each entry is also offered to Ctrl+K
+(`lib/boardCommands.ts`).
 
 ## Checklist for new UI
 

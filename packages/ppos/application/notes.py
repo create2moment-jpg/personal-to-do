@@ -10,7 +10,7 @@ from dataclasses import replace
 from datetime import date, timedelta
 from typing import Any, Protocol
 
-from ppos.application.idempotency import RecentCreates, fit_title
+from ppos.application.idempotency import RecentCreates, Request, fit_title
 from ppos.application.locking import LockService
 from ppos.application.pictures import LockedPictures
 from ppos.application.ports import NoteQuery, UnitOfWork, UnitOfWorkFactory
@@ -99,8 +99,35 @@ class NoteService:
     def _version_body(self, note: Note, v: NoteVersion) -> NoteVersion:
         if not note.locked:
             return v
-        body = self._lock_service().open(f"note:{note.id}@{v.version}", v.body)
-        return NoteVersion(v.note_id, v.version, v.title, body, v.created_at, v.reason)
+        locks = self._lock_service()
+        body = locks.open(f"note:{note.id}@{v.version}", v.body)
+        try:
+            title = locks.open(_title_label(note.id, v.version), v.title)
+        except (LockedError, ValueError):  # typed by the person: it only looks sealed
+            title = v.title
+        return NoteVersion(v.note_id, v.version, title, body, v.created_at, v.reason)
+
+    def _hide_old_titles(self, uow: UnitOfWork, note: Note) -> None:
+        """A locked note shows its present title only: what it was called before is sealed in its
+        versions and blanked in the history. It may be the first line of the text."""
+        self._seal_titles(uow, note.id)
+        uow.audit.forget_titles("note", note.id, note.title)
+        uow.wipe()
+
+    def _seal_titles(self, uow: UnitOfWork, note_id: str | None = None) -> None:
+        locks = self._lock_service()
+        for i, version, title in uow.notes.older_titles(note_id):
+            uow.notes.set_version_title(i, version, locks.seal(_title_label(i, version), title))
+
+    def seal_old_titles(self) -> None:
+        """The versions of notes locked by an older version of the app. Needs the lock open."""
+        with self._uow.read() as uow:
+            if not uow.notes.older_titles():
+                return
+        with self._uow() as uow:
+            self._seal_titles(uow)
+            uow.wipe()
+            uow.commit()
 
     def _save_locked(self, uow: UnitOfWork, note: Note, at: Any, reason: str = "") -> None:
         locks = self._lock_service()
@@ -127,7 +154,7 @@ class NoteService:
             uow.notes.replace_links(note_id, [])
             uow.embeddings.delete(f"note:{note_id}")
             uow.audit.record("note", note_id, "lock", details={"title": note.title})
-            uow.wipe()
+            self._hide_old_titles(uow, note)
             uow.commit()
             note.locked, note.sealed = True, False
             return note
@@ -140,7 +167,10 @@ class NoteService:
                 return note
             self._open(uow, note)
             for v in uow.notes.versions(note_id):
-                uow.notes.set_version_body(note_id, v.version, self._version_body(note, v).body)
+                opened = self._version_body(note, v)
+                uow.notes.set_version_body(note_id, v.version, opened.body)
+                if opened.title != v.title:
+                    uow.notes.set_version_title(note_id, v.version, opened.title)
             uow.notes.set_body(note_id, note.body, False)
             note.locked = False
             _index_links(uow, note)
@@ -199,15 +229,18 @@ class NoteService:
         *,
         locked: bool = False,
         reason: str = "created",
+        request: Request | None = None,
         **fields: Any,
     ) -> Note:
         """``locked``: the note is encrypted from the start (a copy of a locked note), so its text
         never reaches the database, history, search index or link index unsealed. ``reason``:
-        ``PREPARED`` for a text the app wrote and may write again."""
+        ``PREPARED`` for a text the app wrote and may write again. ``request``: as for tasks."""
         if locked:
             self._lock_service().key()  # must be set up and open, before anything is written
         with self._uow() as uow:
-            note = self.create_in(uow, title, body, locked=locked, reason=reason, **fields)
+            note = self.create_in(
+                uow, title, body, request=request, locked=locked, reason=reason, **fields
+            )
             uow.commit()
             return note
 
@@ -218,6 +251,7 @@ class NoteService:
         body: str = "",
         *,
         note_id: str | None = None,
+        request: Request | None = None,
         private: bool = False,
         locked: bool = False,
         reason: str = "created",
@@ -234,7 +268,7 @@ class NoteService:
         )
         require_place(uow, where)
         note = Note(
-            id=note_id or new_id(),
+            id=note_id or (request.id if request else new_id()),
             title=title or ("Untitled" if locked else _title_from_body(body)),
             body=body,
             created_at=now,
@@ -254,6 +288,8 @@ class NoteService:
             uow.notes.add_version(_snapshot(note, now, reason))
             _index_links(uow, note)
         details = {} if private else {"title": note.title}
+        if request:
+            details |= request.details
         uow.audit.record("note", note.id, "create", details=details)
         return note
 
@@ -405,6 +441,8 @@ class NoteService:
                 "update",
                 details={"fields": sorted(changes), "version": note.version},
             )
+            if note.locked and note.title != old_title:
+                self._hide_old_titles(uow, note)
             uow.commit()
             return note
 
@@ -623,6 +661,18 @@ class NoteService:
         """After a restore: an old backup may hold notes from before links and #tags were kept."""
         self._inline_ready = False
         self.ensure_link_index()
+        self.ensure_note_points()
+
+    def ensure_note_points(self) -> int:
+        """Read the checklist lines of the notes written before they were kept (once, after
+        migration 0044; later writes keep them up to date). No note is changed."""
+        with self._uow.read() as uow:
+            if not uow.notes.index_pending():
+                return 0
+        with self._uow() as uow:
+            count = uow.notes.build_index() if uow.notes.index_pending() else 0
+            uow.commit()
+            return count
 
     def ensure_link_index(self) -> int:
         """Build the [[link]] index once for notes written before it existed."""
@@ -864,6 +914,10 @@ def _resolver(uow: UnitOfWork) -> dict[str, tuple[str, str]]:
     for nid, title, _kind, _updated in uow.notes.titles():  # newest first
         out.setdefault(title_key(title), (nid, title))
     return out
+
+
+def _title_label(note_id: str, version: int) -> str:
+    return f"note-title:{note_id}@{version}"
 
 
 def _snapshot(note: Note, at: Any, reason: str = "") -> NoteVersion:

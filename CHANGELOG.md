@@ -13,6 +13,33 @@ migrations (`ppos migrate up`); a backup is taken first.
   as when the app is stopped, and it all goes on by itself once there is room.
 - **A quiet word before that,** when little space is left. It can be put off until tomorrow.
 
+### Fixed: a title typed earlier no longer replaces a newer one, and old titles of locked things are hidden
+
+- A title, type, tags or rating of a note or Prompt Book page that this browser still held was written at the next opening, also over a
+  newer one. The app now asks which one stays; what was typed is kept until you answer.
+- A save that arrives late, after a later one of the same field, changes nothing. A save key counts for one text in one field of one item.
+- A task title, project or board name with a line break is no longer taken for "changed elsewhere".
+- **Privacy:** the first title of a note is often its first line, and the history kept it readable after you renamed and locked the note.
+  Locking a note or board now removes every title but the present one from its history; a note's versions keep theirs, encrypted. For what
+  you locked earlier this is done once, by itself: the history after the next start (with a backup first), the versions at the next unlock.
+
+### Fixed: after unlocking a board, the page could show the text from before your last change
+
+- The change was saved, but the screen showed the older text. A read of the board that a save overtakes is now read again.
+
+### Added: open points
+
+- **Notes → Open points** (also in Ctrl+K) lists every unticked checklist line of your notes, by note, person or project, with a filter.
+  A person's page shows theirs. Notes not saved for 90 days are folded away, never dropped.
+- A tick there changes that one box in the note, as your own save with a version. Nothing is written when the note has changed since
+  the list was read, or has text that is not saved yet. **Make a task** works there too; a tied line's tick completes the task.
+- Locked and archived notes and templates are not listed. Search no longer shows the characters of task links.
+- **Make a task** from the list has an **Undo**: the line is as it was and the task is gone. A line whose task was deleted is tied
+  to a new one in place of the old link, and says so.
+- A line opens at its place in the note. A locked note's first words leave the list of notes in every window at once.
+- A very long paragraph of task links is saved quickly.
+- Schema 0044: back up, then `ppos migrate up`; the lines of your existing notes are read at the next start, and no note is changed.
+
 ### Fixed: the password box stays away while a locked board is only looked at
 
 - Moving or zooming a board at the moment its lock closes no longer opens the password box by itself.
@@ -32,6 +59,16 @@ migrations (`ppos migrate up`); a backup is taken first.
   **That backup and older ones still hold the open pictures;** delete them yourself if that matters to you.
 - An older version of the app shows a locked picture as missing. Nothing is lost.
 
+### Fixed: a board that locks no longer asks for the password by itself because you had just moved the view
+
+### Changed: a calmer bar above a board
+
+- The bar keeps Find, **Present** (its arrow opens the slide list), Draw, Ideas, Comments (with a number only when there
+  are some), the lock, Export and **More**. Labels give way before anything is moved.
+- **Image, Card, Insert kanban and Mind map of a note** are under **Insert** in the tool bar on the left. **Vote, Link for
+  a note and Delete board** are under More.
+- All of them are also found by name in Ctrl+K on an open board. The menus work with the arrow keys and Esc.
+
 ### Added: a note as a mind map, and new tasks under an epic or story
 
 - **Make a mind map** from a note (the fork button above it) or on a board (**Mind map of a note**). Headings and nested
@@ -41,7 +78,21 @@ migrations (`ppos migrate up`); a backup is taken first.
 - **Turn into…** tasks or a project can file the tasks under an epic or story that exists (searched for, shown with its
   path) or a new one. One Undo takes all of it back.
 
+### Added: narrower searches
+
+- **tag:, person: and in:** in Ctrl+K and the notes filter, together with "exact words" and -word. `in:` takes notes, tasks, boards, documents, prompts, inbox, library, archive, or a project or folder name. Known tags, people and places are suggested while you type. Anything else with a colon is plain text.
+- **Spelled a little differently:** when a search finds little, close words are tried and their results are listed apart as "Similar". Never for quoted words.
+- **No kind is crowded out:** when a word matches very many items, a search still shows the best few tasks, notes, boards, prompts and document passages that would not have made the list.
+- **Nothing left out silently:** the search says when there are more matches than shown, when documents are still being read or have no text, and that locked notes and boards are not searched by their contents.
+
 ### Changed: a busy local model is found again by itself
+
+### Added: a board as PowerPoint
+
+- **Export → PowerPoint (.pptx):** one 16:9 slide per frame, in the order of the slide list, skipped ones left out; a board without
+  frames on one slide. Words, boxes, stickies and tables stay real and editable; straight and right-angle arrows stay tied to their
+  shapes; curved ones are editable lines. Speaker notes only with *PowerPoint with speaker notes*. A locked board asks first.
+  The file is made on your computer; nothing is sent anywhere. New dependency: `python-pptx` (run `commands/refresh.sh`).
 
 ### Added: zoom into one item while presenting
 
@@ -88,6 +139,22 @@ migrations (`ppos migrate up`); a backup is taken first.
 - **Ctrl+K → Commands** finds such blocks, the code blocks of starred notes, and Prompt Book pages with blanks or a rating.
 - The last values are remembered on this computer, never for names that sound secret (they are hidden) and never for locked notes.
 - The Prompt Book's variables now understand the same defaults and choices.
+
+### Fixed: the last words typed before a page is closed
+
+- **A newer text of another window is never overwritten** when you close the page right after typing in a field (a task, day, week, sprint,
+  project, board or document title, a meeting topic, a skill category, a person's role). The save says what it was typed over; what is
+  refused is kept in this browser, and at the next start you are asked, or both texts are kept.
+- **Every such field** is now sent with a request that outlives its page; before, only task fields and reviews were. A text over 64 KB is
+  saved at the next start.
+- **Quick add is one step:** the task with the day and project of its list, or nothing. "Try again" never makes a second one, also when only
+  the answer was lost, after a reload or a restart; also for notes and meetings. What it made and you deleted since is not made again by
+  itself. A line whose page was closed before the answer came is back in its row at the next start.
+- **A text that had arrived never comes back** over what another device wrote after it.
+- **A role is asked about,** not written together with the other one into its one line. A role, talking points and reviews that could not
+  be saved go on being sent when you leave their page.
+- **When the browser's storage is full or off,** the message says that no copy is kept, and closing the page asks first.
+- Pages still open from before the update save as before, without these checks: reload them once.
 
 ### Added: daily helps on boards
 
@@ -157,7 +224,7 @@ migrations (`ppos migrate up`); a backup is taken first.
 ### Added: a task tied to its line in a note
 
 - **Make a task** on a checklist line (selected text, the `/` menu or the block menu) makes the task and ties it to that line with a small
-  chip. A plain line stays as it is, unless you choose **Make a task and keep it here**. One Undo takes back both.
+  chip. A plain line stays as it is, unless you choose **Make a task and keep it here**. The Undo in the message takes back both.
 - The box of a tied line is the task: tick it in the note, in Today, Week or the board, and the other follows. The chip shows the planned day and opens the task.
 - The task says **From note**, with the line and the way back to it.
 - In the note's text the tie is a plain link, `[task](#/task/…)`. The app never writes to a note for it: the `[x]` is brought up to date

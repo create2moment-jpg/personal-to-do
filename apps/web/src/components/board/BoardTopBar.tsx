@@ -1,19 +1,24 @@
 import type { QueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Columns3, Copy, Download, ImagePlus, Link2, Lock, LockOpen, MessageSquare, MoreHorizontal, GitFork, Presentation, Search, Trash2, Vote } from "lucide-react";
+import { ArrowLeft, Copy, Download, Lock, LockOpen, MessageSquare, MoreHorizontal, Presentation, Search, Trash2, Vote } from "lucide-react";
+import { useEffect } from "react";
 import { toast } from "sonner";
 import { api } from "../../lib/api";
 import { type BoardMeta, openComments } from "../../lib/board";
+import { offerBoardCommands } from "../../lib/boardCommands";
 import { loadGone } from "../../lib/boardGone";
 import { ensureUnlocked, lockedPicturesNote } from "../../lib/lock";
 import { cx } from "../../lib/util";
 import { useKeptField } from "../../lib/useKeptField";
 import { restoreBoard } from "../boardTrash";
+import { BarMenu } from "./BarMenu";
 import { DrawButton } from "./draw/DrawPanel";
 import { IdeasButton } from "./outcome/IdeasPanel";
+import { insertItems } from "./InsertMenu";
 import { setOutcome } from "./outcome/store";
 import { SlidesButton } from "./slides/SlidesPanel";
-import { EXPORTS, NOTES_EXPORT } from "./tools";
+import { EXPORTS, NOTES_EXPORTS } from "./tools";
 import type { LoadedBoard } from "./types";
+import "../../styles/board-bar.css";
 
 /** Delete a board now (it waits in "Recently deleted" until you delete it for good); the toast's Undo brings it back. */
 async function deleteBoardWithUndo(qc: QueryClient, id: string, title: string): Promise<boolean> {
@@ -56,12 +61,12 @@ function BoardTitle({ boardId, title, onSaved }: { boardId: string; title: strin
 /** The bar above the canvas: title, save state and the board's actions. */
 export function BoardTopBar({ board }: { board: LoadedBoard }) {
   const {
-    boardId, ui, qc, meta, setMeta, items, refs, setCardPicker, imageInput, saveState, commentsPanel, setCommentsPanel, voting, finder, setFinder,
-    exportOpen, setExportOpen, moreOpen, setMoreOpen, startPresent, lockedRef, load, settle, leaveToBoards, reofferSoon, toggleVoting, insertKanban,
+    boardId, ui, qc, meta, setMeta, items, refs, imageInput, saveState, commentsPanel, setCommentsPanel, voting, finder, setFinder,
+    exportOpen, setExportOpen, moreOpen, setMoreOpen, startPresent, lockedRef, load, settle, leaveToBoards, reofferSoon, toggleVoting,
     placeImage, askLeaving,
   } = board;
   const openCount = openComments(items).length;
-  const exports = !meta.locked && items.some((i) => i.kind === "frame" && i.style.notes) ? [...EXPORTS, NOTES_EXPORT] : EXPORTS;
+  const exports = !meta.locked && items.some((i) => i.kind === "frame" && i.style.notes) ? [...EXPORTS, ...NOTES_EXPORTS] : EXPORTS;
   const copyLink = async () => {
     await navigator.clipboard.writeText(`[[board:${meta.title}]]`).catch(() => undefined);
     toast.success("Link copied", { description: `Paste [[board:${meta.title}]] into any note.` });
@@ -88,13 +93,31 @@ export function BoardTopBar({ board }: { board: LoadedBoard }) {
     }
   };
   const runExport = (fn: (typeof exports)[number][1]) => {
-    setExportOpen(false);
     askLeaving(() => void fn(items, refs, meta.title).catch((e: Error) => toast.error(`Export failed: ${e.message}`)));
   };
   const removeBoard = async () => {
     await settle(); // nothing typed in the last moments is lost if the delete is undone
     if (await deleteBoardWithUndo(qc, boardId, meta.title)) ui.navigate("boards");
   };
+  const find = () => setFinder((f) => (f === null ? "" : null));
+  const toggleComments = () => setCommentsPanel((o) => !o);
+  const lockName = meta.locked ? "Remove lock" : "Lock";
+  // the same entries by name in Ctrl+K ("Draw a diagram" is offered there already)
+  useEffect(() =>
+    offerBoardCommands([
+      { label: "Find on this board", run: () => setFinder("") },
+      { label: "Present", run: startPresent },
+      { label: "Slides", run: () => board.setSlidesOpen(true) },
+      { label: "Ideas", run: () => (setCommentsPanel(false), setOutcome(boardId, { panel: true })) },
+      { label: "Comments", run: toggleComments },
+      { label: lockName, run: () => void toggleLock() },
+      ...exports.map(([label, fn]) => ({ label: `Export ${label}`, run: () => runExport(fn) })),
+      ...insertItems(board),
+      { label: "Link for a note", run: () => void copyLink() },
+      { label: "Vote", run: toggleVoting },
+      { label: "Delete board", run: () => void removeBoard() },
+    ]),
+  );
   return (
     <div className="board-top">
       <button className="btn icon sm ghost" aria-label="All boards" onClick={() => leaveToBoards()}>
@@ -105,93 +128,42 @@ export function BoardTopBar({ board }: { board: LoadedBoard }) {
         {saveState === "saved" ? "Saved" : saveState === "saving" ? "Saving…" : saveState === "dirty" ? "Unsaved changes…" : "Not saved"}
       </span>
       <div className="board-actions">
-        <button className="btn sm ghost" aria-pressed={finder !== null} title="Find on this board — Ctrl+F" onClick={() => setFinder((f) => (f === null ? "" : null))}>
-          <Search /> <span className="lbl">Find</span>
+        <button className="btn icon sm ghost" aria-label="Find" aria-pressed={finder !== null} title="Find on this board — Ctrl+F" onClick={find}>
+          <Search />
         </button>
-        <button className="btn sm ghost" title="Present: each frame becomes a slide (← → to move, G for all slides, Z to zoom, S for the presenter window, P for the pointer, B for a black screen, Esc to stop)" onClick={startPresent}>
-          <Presentation /> <span className="lbl">Present</span>
-        </button>
-        <SlidesButton board={board} />
-        <IdeasButton board={board} />
+        <span className="bar-split">
+          <button className="btn sm ghost" aria-label="Present" title="Present: each frame becomes a slide (← → to move, G for all slides, Z to zoom, S for the presenter window, P for the pointer, B for a black screen, Esc to stop)" onClick={startPresent}>
+            <Presentation /> <span className="lbl">Present</span>
+          </button>
+          <SlidesButton board={board} />
+        </span>
         <DrawButton board={board} />
-        <span className="board-wide">
-          <button className="btn sm ghost" title="Copy a link to paste into a note — the note then shows this board" onClick={copyLink}>
-            <Copy /> Link for a note
-          </button>
-          <button className="btn sm ghost" title={meta.locked ? "Store this board unencrypted again" : "Encrypt this board's text and pictures with your lock password; it is left out of search"} onClick={() => void toggleLock()}>
-            {meta.locked ? <LockOpen /> : <Lock />} {meta.locked ? "Remove lock" : "Lock"}
-          </button>
-          <button className="btn sm ghost" onClick={() => imageInput.current?.click()} title="Add an image (or paste / drop one on the board)">
-            <ImagePlus /> Image
-          </button>
-          <button className="btn icon sm ghost" aria-label="Insert kanban" title="Insert kanban: three columns (To do, Doing, Done)" onClick={insertKanban}>
-            <Columns3 />
-          </button>
-          <button className="btn sm ghost" onClick={() => setCardPicker(true)} title="Add a live card for a task or note">
-            <Link2 /> Card
-          </button>
-          <button className="btn icon sm ghost" aria-label="Mind map of a note" title="Put a note on this board as a mind map" onClick={() => setOutcome(boardId, { mindmap: true })}>
-            <GitFork />
-          </button>
-          <button className="btn sm ghost" aria-pressed={commentsPanel} title="Your review comments on this board" onClick={() => setCommentsPanel((o) => !o)}>
-            <MessageSquare /> Comments {openCount}
-          </button>
-          <button className="btn sm ghost" aria-pressed={voting} title="Dot-voting for workshops: click items to add dots" onClick={toggleVoting}>
-            <Vote /> Vote
-          </button>
-          <span style={{ position: "relative" }}>
-            <button className="btn sm ghost" aria-expanded={exportOpen} onClick={() => setExportOpen((o) => !o)} title="Download the board">
-              <Download /> Export
-            </button>
-            {exportOpen && (
-              <div className="menu-pop" role="menu" aria-label="Export" onMouseLeave={() => setExportOpen(false)}>
-                {exports.map(([label, fn]) => (
-                  <button key={label} role="menuitem" onClick={() => runExport(fn)}>
-                    {label}
-                  </button>
-                ))}
-              </div>
-            )}
-          </span>
-          <button className="btn icon sm ghost danger" aria-label="Delete board" onClick={removeBoard}>
-            <Trash2 />
-          </button>
-        </span>
-        <span className="board-narrow" style={{ position: "relative" }}>
-          <button className="btn sm ghost" aria-label="More board actions" aria-expanded={moreOpen} aria-haspopup="menu" onClick={() => setMoreOpen((o) => !o)}>
-            <MoreHorizontal /> <span className="lbl">More</span>
-          </button>
-          {moreOpen && (
-            <div className="menu-pop board-more" role="menu" aria-label="More board actions" onMouseLeave={() => setMoreOpen(false)}>
-              {(
-                [
-                  ["Link for a note", copyLink],
-                  [meta.locked ? "Remove lock" : "Lock", () => void toggleLock()],
-                  ["Image", () => imageInput.current?.click()],
-                  ["Insert kanban", insertKanban],
-                  ["Card", () => setCardPicker(true)],
-                  ["Mind map of a note", () => setOutcome(boardId, { mindmap: true })],
-                  [`Comments ${openCount}`, () => setCommentsPanel((o) => !o)],
-                  ["Vote", toggleVoting],
-                  ...exports.map(([label, fn]) => [`Export ${label}`, () => runExport(fn)] as const),
-                  ["Delete board", removeBoard],
-                ] as const
-              ).map(([label, fn]) => (
-                <button
-                  key={label}
-                  role="menuitem"
-                  className={label === "Delete board" ? "danger" : undefined}
-                  onClick={() => {
-                    setMoreOpen(false);
-                    fn();
-                  }}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          )}
-        </span>
+        <IdeasButton board={board} />
+        <button className="btn sm ghost" aria-label={openCount ? `Comments ${openCount}` : "Comments"} aria-pressed={commentsPanel} title="Your review comments on this board" onClick={toggleComments}>
+          <MessageSquare /> <span className="lbl">Comments</span>
+          {openCount > 0 && <span className="bar-count">{openCount}</span>}
+        </button>
+        <button className={cx("btn icon sm ghost", meta.locked && "locked")} aria-label={lockName} title={meta.locked ? "Locked. Remove the lock: store this board unencrypted again" : "Not locked. Lock: encrypt this board's text and pictures with your lock password; it is left out of search"} onClick={() => void toggleLock()}>
+          {meta.locked ? <Lock /> : <LockOpen />}
+        </button>
+        <BarMenu menu="Export" className="btn sm ghost" aria-label="Export" title="Download the board" open={exportOpen} setOpen={setExportOpen} items={exports.map(([label, fn]) => ({ label, run: () => runExport(fn) }))}>
+          <Download /> <span className="lbl">Export</span>
+        </BarMenu>
+        <BarMenu
+          menu="More board actions"
+          className="btn sm ghost"
+          aria-label="More board actions"
+          title="More board actions"
+          open={moreOpen}
+          setOpen={setMoreOpen}
+          items={[
+            { label: "Link for a note", run: () => void copyLink(), icon: <Copy /> },
+            { label: "Vote", run: toggleVoting, icon: <Vote />, checked: voting },
+            { label: "Delete board", run: () => void removeBoard(), icon: <Trash2 />, danger: true, apart: true },
+          ]}
+        >
+          <MoreHorizontal /> <span className="lbl">More</span>
+        </BarMenu>
         <input
           ref={imageInput}
           type="file"

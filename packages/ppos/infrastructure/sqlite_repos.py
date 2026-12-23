@@ -12,8 +12,20 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, ClassVar
 
-from ppos.application.ports import Actor, NoteQuery, NoteText, SearchHit, TaskQuery, TaskText
+from ppos.application.ports import (
+    Actor,
+    NoteQuery,
+    NoteText,
+    PointRow,
+    SearchGaps,
+    SearchHit,
+    SearchWords,
+    TaskQuery,
+    TaskText,
+)
 from ppos.domain.daily import DailyPlan, DailyReview
+from ppos.domain.locks import SEALED_PREFIX
+from ppos.domain.note_points import points
 from ppos.domain.notes import (
     EntityType,
     Link,
@@ -25,11 +37,15 @@ from ppos.domain.notes import (
 )
 from ppos.domain.pictures import Picture, pictures_in
 from ppos.domain.projects import Project, ProjectStatus
+from ppos.domain.search_query import SearchQuery
+from ppos.domain.task_links import without_links
 from ppos.domain.tasks import Priority, Task, TaskKind, TaskStatus, TreeRow
 from ppos.infrastructure.db import connect, fold_in_the_log
-from ppos.infrastructure.fts_query import to_fts_query
 from ppos.infrastructure.leftovers import MERGE_SEARCH_INDEX
 from ppos.infrastructure.mention_sql import HAS_UNUSUAL_SQL, phrase_query
+from ppos.infrastructure.old_titles import forget_titles
+from ppos.infrastructure.search_similar import TitleWords, similar_match
+from ppos.infrastructure.search_sql import UNLOCKED, index_clause, resolve
 from ppos.infrastructure.sqlite_boards import SqliteBoardRepository
 from ppos.infrastructure.sqlite_book import SqliteBookRepository
 from ppos.infrastructure.sqlite_career import SqliteCareerRepository
@@ -619,6 +635,7 @@ class SqliteNoteRepository:
              _ts(note.last_snapshot_at), _ts(note.created_at), _ts(note.updated_at),
              self._inline_json(note), note.home, note.area_id),
         )  # fmt: skip
+        self._index(note.id, note.body, note.locked)
 
     def get(self, note_id: str) -> Note | None:
         row = self._c.execute("SELECT * FROM notes WHERE id = ?", (note_id,)).fetchone()
@@ -639,6 +656,8 @@ class SqliteNoteRepository:
              _ts(note.last_snapshot_at), _ts(note.updated_at), note.rev, note.id,
              int(note.locked)),
         )  # fmt: skip
+        if not note.locked:
+            self._index(note.id, note.body, False)
 
     def sealed_body(self, note_id: str) -> str:
         row = self._c.execute("SELECT body FROM notes WHERE id = ?", (note_id,)).fetchone()
@@ -652,6 +671,129 @@ class SqliteNoteRepository:
             "UPDATE notes SET body = ?, locked = ?, inline_tags = ? WHERE id = ?",
             (body, int(locked), tags, note_id),
         )
+        self._index(note_id, body, locked)
+
+    def _index(self, note_id: str, body: str, locked: bool) -> None:
+        """What is made from a note's text besides the triggers: its checklist lines (B-121), and
+        the search row without the characters of task links. Every write of a text comes here, so
+        a locked note never has either."""
+        self._c.execute("DELETE FROM note_points WHERE note_id = ?", (note_id,))
+        if locked:
+            return
+        self._c.executemany(
+            "INSERT INTO note_points (note_id, position, heading, text, done, task, digest, names)"
+            " VALUES (?,?,?,?,?,?,?,?)",
+            [
+                (
+                    note_id,
+                    p.position,
+                    p.heading,
+                    p.text,
+                    int(p.done),
+                    p.task,
+                    p.digest,
+                    json.dumps(p.names),
+                )
+                for p in points(body)
+            ],
+        )
+        if "](#/task/" in body:  # the trigger has written the row with the links
+            row = self._c.execute(
+                "SELECT rowid, body FROM search_index WHERE entity_type = 'note' AND entity_id = ?",
+                (note_id,),
+            ).fetchone()
+            if row:
+                self._c.execute(
+                    "UPDATE search_index SET body = ? WHERE rowid = ?",
+                    (without_links(row[1]), row[0]),
+                )
+
+    def index_pending(self) -> bool:
+        return (
+            self._c.execute("SELECT 1 FROM upgrade_steps WHERE name = 'note_points'").fetchone()
+            is not None
+        )
+
+    def build_index(self) -> int:
+        """Work out what ``_index`` keeps for the notes written before it did (once)."""
+        ids = [r[0] for r in self._c.execute("SELECT id FROM notes WHERE locked = 0")]
+        for note_id in ids:
+            row = self._c.execute("SELECT body FROM notes WHERE id = ?", (note_id,)).fetchone()
+            self._index(note_id, row[0], False)
+        self._c.execute("DELETE FROM upgrade_steps WHERE name = 'note_points'")
+        return len(ids)
+
+    def open_points(self) -> list[PointRow]:
+        """Checklist lines that may be open (unticked, or tied to a task, which then decides), of
+        notes that count: not locked, not archived, not a template. Newest note first."""
+        notes = self._c.execute(
+            "SELECT id, title, project_id, updated_at, rev FROM notes"
+            " WHERE locked = 0 AND home <> 'archive' AND kind <> 'template'"
+            " ORDER BY updated_at DESC, rowid DESC"
+        ).fetchall()
+        lines: dict[str, list[sqlite3.Row]] = {}
+        for r in self._c.execute(
+            "SELECT note_id, position, heading, text, done, task, digest, names FROM note_points"
+            " WHERE done = 0 OR task IS NOT NULL ORDER BY note_id, position"
+        ):
+            lines.setdefault(r[0], []).append(r)
+        out: list[PointRow] = []
+        read: dict[str, tuple[str, ...]] = {"[]": ()}  # the same names repeat from line to line
+        for note_id, title, project_id, stamp, rev in notes:
+            found = lines.get(note_id)
+            if not found:
+                continue
+            updated = _dt(stamp)
+            assert updated is not None
+            for _, position, heading, text, done, task, digest, raw in found:
+                names = read.get(raw)
+                if names is None:
+                    names = read[raw] = tuple(json.loads(raw))
+                out.append(
+                    PointRow(
+                        note_id,
+                        position,
+                        heading,
+                        text,
+                        bool(done),
+                        task,
+                        digest,
+                        names,
+                        title,
+                        project_id,
+                        updated,
+                        rev,
+                    )
+                )
+        return out
+
+    def names_in_points(self) -> list[tuple[str, str]]:
+        """(note id, title key) for every [[link]] inside a checklist line."""
+        rows = self._c.execute("SELECT note_id, names FROM note_points WHERE names <> '[]'")
+        read: dict[str, list[str]] = {}
+        out: list[tuple[str, str]] = []
+        for note_id, raw in rows:
+            names = read.get(raw)
+            if names is None:
+                names = read[raw] = json.loads(raw)
+            out += [(note_id, name) for name in names]
+        return out
+
+    def links_to(self, target_keys: list[str]) -> list[tuple[str, str, int]]:
+        """(note id, title key, how many) of the [[links]] to one of these."""
+        out: list[tuple[str, str, int]] = []
+        for i in range(0, len(target_keys), 500):
+            chunk = target_keys[i : i + 500]
+            out += [
+                (r[0], r[1], r[2])
+                for r in self._c.execute(
+                    "SELECT source_id, target_key, count(*) FROM note_links"
+                    f" WHERE target_key IN ({','.join('?' * len(chunk))})"
+                    " GROUP BY source_id, target_key",
+                    chunk,
+                )
+            ]
+        return out
 
     def fill_inline_tags(self) -> int:
         """Work out the #tags of notes saved before they were kept (once; later saves keep them up to date)."""
@@ -757,6 +899,8 @@ class SqliteNoteRepository:
                 [rec[c] for c in cols],
             )
         self._c.execute("DELETE FROM note_trash WHERE id = ?", (note_id,))
+        note = data["note"]
+        self._index(note_id, note["body"], bool(note.get("locked")))
         return True
 
     def purge_trash(self, note_id: str) -> int:
@@ -774,7 +918,7 @@ class SqliteNoteRepository:
         return n
 
     def find(self, query: NoteQuery) -> list[Note]:
-        clause, args = note_where(query)
+        clause, args = note_where(self._c, query)
         rows = self._c.execute(
             f"SELECT * FROM notes {clause} ORDER BY {note_order(query)} LIMIT ? OFFSET ?",
             (*args, query.limit, query.offset),
@@ -785,7 +929,7 @@ class SqliteNoteRepository:
         return note_page(self._c, query)
 
     def count(self, query: NoteQuery) -> int:
-        clause, args = note_where(query)
+        clause, args = note_where(self._c, query)
         return int(self._c.execute(f"SELECT count(*) FROM notes {clause}", args).fetchone()[0])
 
     def add_version(self, version: NoteVersion) -> None:
@@ -797,6 +941,38 @@ class SqliteNoteRepository:
             (version.note_id, version.version, version.title, version.body,
              _ts(version.created_at), version.reason),
         )  # fmt: skip
+
+    def older_titles(self, note_id: str | None = None) -> list[tuple[str, int, str]]:
+        """(note, version, title) of locked notes, in the trash too, where a version still says
+        in the open what the note was called before."""
+        only, args = (" AND n.id = ?", [note_id]) if note_id else ("", [])
+        rows = self._c.execute(
+            "SELECT n.id, v.version, v.title FROM notes n JOIN note_versions v ON v.note_id = n.id"
+            f" WHERE n.locked = 1 AND v.title <> n.title{only}"
+            " UNION ALL"
+            " SELECT n.id, json_extract(v.value, '$.version'), json_extract(v.value, '$.title')"
+            " FROM note_trash n, json_each(n.payload, '$.versions') v"
+            " WHERE json_extract(n.payload, '$.note.locked') = 1"
+            f" AND json_extract(v.value, '$.title') <> n.title{only}",
+            args * 2,
+        )
+        return [(r[0], r[1], r[2]) for r in rows if not r[2].startswith(SEALED_PREFIX)]
+
+    def set_version_title(self, note_id: str, version: int, title: str) -> None:
+        done = self._c.execute(
+            "UPDATE note_versions SET title = ? WHERE note_id = ? AND version = ?",
+            (title, note_id, version),
+        ).rowcount
+        if done:
+            return
+        row = self._c.execute("SELECT payload FROM note_trash WHERE id = ?", (note_id,)).fetchone()
+        held = json.loads(row[0])
+        for v in held["versions"]:
+            if v["version"] == version:
+                v["title"] = title
+        self._c.execute(
+            "UPDATE note_trash SET payload = ? WHERE id = ?", (json.dumps(held), note_id)
+        )
 
     def set_version_reason(self, note_id: str, version: int, reason: str) -> None:
         self._c.execute(
@@ -922,8 +1098,11 @@ _MD_ESCAPE = re.compile(r"\\([\\`*_{}\[\]()#+\-.!|<>~$])")
 
 
 class SqliteSearchIndex:
-    def __init__(self, conn: sqlite3.Connection) -> None:
+    def __init__(self, conn: sqlite3.Connection, titles: TitleWords | None = None) -> None:
         self._c = conn
+        self._titles = titles or TitleWords()
+        self._generation = self._titles.generation
+        self._alike: dict[str, str | None] = {}  # the neighbours of a query, looked up once
 
     def search(
         self,
@@ -933,22 +1112,113 @@ class SqliteSearchIndex:
         marks: tuple[str, str] = ("[", "]"),
     ) -> list[SearchHit]:
         """Best matches first. ``entity_types`` filters *before* the limit, so a rare kind
-        (documents) is found however many notes match; ``marks`` wrap the matched words."""
-        fts = to_fts_query(query)
-        if not fts:
+        (documents) is found however many notes match; ``marks`` wrap the matched words.
+        A query of operators only lists what they ask for, the latest changed first."""
+        q = resolve(self._c, query)
+        if not q.narrows:
             return []
-        types = ""
-        args: list[Any] = [fts]
+        return self._rows(q, None, limit, entity_types, marks)
+
+    def best_of_each(self, query: str, limit: int, kinds: tuple[str, ...]) -> list[SearchHit]:
+        """The best ``limit`` matches of each of ``kinds``, asked for in one go."""
+        q = resolve(self._c, query)
+        if not q.narrows:
+            return []
+        parts = [self._select(q, None, limit, (k,), ("[", "]")) for k in kinds]
+        return self._hits(
+            " UNION ALL ".join(f"SELECT * FROM ({sql})" for sql, _ in parts),
+            [a for _, args in parts for a in args],
+        )
+
+    def similar(
+        self,
+        query: str,
+        limit: int = 8,
+        entity_types: tuple[str, ...] | None = None,
+        marks: tuple[str, str] = ("[", "]"),
+    ) -> list[SearchHit]:
+        """Matches for words spelled a little differently (never for quoted words)."""
+        q = resolve(self._c, query)
+        if query not in self._alike:
+            self._alike[query] = similar_match(self._c, q, self._titles, self._generation)
+        match = self._alike[query]
+        return self._rows(q, match, limit, entity_types, marks) if match else []
+
+    def gaps(self) -> SearchGaps:
+        def count(sql: str) -> int:
+            return int(self._c.execute(sql).fetchone()[0])
+
+        documents = "SELECT COUNT(*) FROM documents WHERE status IN "
+        return SearchGaps(
+            reading=count(documents + "('queued', 'processing')"),
+            unreadable=count(documents + "('needs_ocr', 'failed')"),
+            locked=count(
+                "SELECT (SELECT COUNT(*) FROM notes WHERE locked = 1)"
+                " + (SELECT COUNT(*) FROM boards WHERE locked = 1 AND deleted_at IS NULL)"
+            ),
+        )
+
+    def suggestions(self) -> SearchWords:
+        """Known tags and people, and what may follow ``in:`` (nothing from locked notes)."""
+
+        def names(sql: str) -> list[str]:
+            return [str(r[0]) for r in self._c.execute(sql)]
+
+        return SearchWords(
+            tags=names(
+                "SELECT value FROM ("
+                " SELECT j.value FROM tasks, json_each(tasks.tags) j WHERE tasks.deleted_at IS NULL"
+                " UNION ALL SELECT j.value FROM notes, json_each(notes.tags) j WHERE locked = 0"
+                " UNION ALL SELECT j.value FROM notes,"
+                " json_each(COALESCE(notes.inline_tags, '[]')) j WHERE locked = 0"
+                " UNION ALL SELECT j.value FROM book_nodes, json_each(book_nodes.tags) j"
+                ") GROUP BY value ORDER BY COUNT(*) DESC, value LIMIT 500"
+            ),
+            people=names("SELECT name FROM people ORDER BY lower(name) LIMIT 500"),
+            places=names("SELECT name FROM projects ORDER BY lower(name)")
+            + names("SELECT DISTINCT name FROM note_areas ORDER BY lower(name)"),
+        )
+
+    def _rows(
+        self,
+        q: SearchQuery,
+        match: str | None,
+        limit: int,
+        entity_types: tuple[str, ...] | None,
+        marks: tuple[str, str],
+    ) -> list[SearchHit]:
+        return self._hits(*self._select(q, match, limit, entity_types, marks))
+
+    def _select(
+        self,
+        q: SearchQuery,
+        match: str | None,
+        limit: int,
+        entity_types: tuple[str, ...] | None,
+        marks: tuple[str, str],
+    ) -> tuple[str, list[Any]]:
+        where, args, ranked = index_clause(q, match)
+        if match is not None:  # words that are only like the typed ones: nothing locked
+            where = f"{where} AND {UNLOCKED}"
         if entity_types:
-            types = f" AND entity_type IN ({', '.join('?' for _ in entity_types)})"
+            where += f" AND entity_type IN ({', '.join('?' for _ in entity_types)})"
             args += entity_types
-        rows = self._c.execute(
-            "SELECT entity_type, entity_id, title,"
-            " snippet(search_index, -1, ?, ?, '…', 12) AS snip,"
-            " bm25(search_index, 0, 0, 5.0, 1.0) AS score"
-            f" FROM search_index WHERE search_index MATCH ?{types} ORDER BY score LIMIT ?",
-            (marks[0], marks[1], *args, limit),
-        ).fetchall()
+        if ranked:
+            sql = (
+                "SELECT entity_type, entity_id, title,"
+                " snippet(search_index, -1, ?, ?, '…', 12) AS snip,"
+                " bm25(search_index, 0, 0, 5.0, 1.0) AS score"
+                f" FROM search_index WHERE {where} ORDER BY score LIMIT ?"
+            )
+            args = [marks[0], marks[1], *args]
+        else:  # no word to rank by: an item is indexed anew when it is changed
+            sql = (
+                "SELECT entity_type, entity_id, title, substr(body, 1, 80) AS snip, 0 AS score"
+                f" FROM search_index WHERE {where} ORDER BY search_index.rowid DESC LIMIT ?"
+            )
+        return sql, [*args, limit]
+
+    def _hits(self, sql: str, args: list[Any]) -> list[SearchHit]:
         return [
             SearchHit(
                 EntityType(r["entity_type"]),
@@ -957,7 +1227,7 @@ class SqliteSearchIndex:
                 _MD_ESCAPE.sub(r"\1", r["snip"]),  # the editor's \[ \* \| escapes are noise here
                 -r["score"],
             )
-            for r in rows
+            for r in self._c.execute(sql, args).fetchall()
         ]
 
 
@@ -980,6 +1250,9 @@ class SqliteAuditLog:
              json.dumps(details or {}, default=str)),
         )  # fmt: skip
 
+    def forget_titles(self, entity_type: str, entity_id: str, present: str) -> None:
+        forget_titles(self._c, entity_type, entity_id, present)
+
     def request_print(self, request: str) -> str | None:
         r = self._c.execute(
             "SELECT json_extract(details, '$.print') FROM audit_log WHERE entity_type = 'board'"
@@ -987,6 +1260,15 @@ class SqliteAuditLog:
             (request, request),
         ).fetchone()
         return str(r[0]) if r else None
+
+    def made_by(self, request: str) -> tuple[str, str] | None:
+        r = self._c.execute(
+            "SELECT entity_type, json_extract(details, '$.print') FROM audit_log"
+            " WHERE entity_type IN ('task', 'note', 'meeting', 'meeting_series')"
+            " AND entity_id IN (?, 'app:' || ?) AND json_extract(details, '$.request') = ? LIMIT 1",
+            (request, request, request),
+        ).fetchone()
+        return (str(r[0]), str(r[1])) if r else None
 
     def request_details(
         self, entity_type: str, entity_id: str, action: str, request: str
@@ -1004,8 +1286,16 @@ class ReadOnlyUnitOfWorkError(RuntimeError):
 
 
 class SqliteUnitOfWork:
-    def __init__(self, conn: sqlite3.Connection, *, read_only: bool = False) -> None:
+    def __init__(
+        self,
+        conn: sqlite3.Connection,
+        *,
+        read_only: bool = False,
+        title_words: TitleWords | None = None,
+    ) -> None:
         self.conn = conn
+        self._title_words = title_words
+        self._changes = conn.total_changes
         self.read_only = read_only
         self.wiped = False
         self.pictures = SqlitePictureUses(conn)
@@ -1016,7 +1306,7 @@ class SqliteUnitOfWork:
         self.note_homes = SqliteNoteHomeRepository(conn)
         self.days = SqliteDailyPlanRepository(conn)
         self.links = SqliteLinkRepository(conn)
-        self.search = SqliteSearchIndex(conn)
+        self.search = SqliteSearchIndex(conn, title_words)
         self.audit = SqliteAuditLog(conn)
         self.references = SqliteReferences(conn)
         self.settings = SqliteSettingsRepository(conn)
@@ -1053,6 +1343,9 @@ class SqliteUnitOfWork:
                 self.pictures_moved, (self.pictures.opened, self.pictures.closed), strict=True
             ):
                 done |= new
+        if self._title_words and self.conn.total_changes != self._changes:
+            self._changes = self.conn.total_changes
+            self._title_words.forget()
         # Keep later work in this unit transactional and serialised too.
         self.conn.execute("BEGIN IMMEDIATE")
 
@@ -1077,6 +1370,7 @@ class SqliteUnitOfWorkFactory:
 
     def __init__(self, db_path: Path | str) -> None:
         self._db_path = db_path
+        self.title_words = TitleWords()
         self._log_waits = False  # wiped text may still be in the database file or its log
         self._open = threading.Event()  # cleared while the whole database is rewritten
         self._open.set()
@@ -1104,7 +1398,7 @@ class SqliteUnitOfWorkFactory:
     def __call__(self) -> Iterator[SqliteUnitOfWork]:
         self._open.wait(MAX_WAIT_FOR_CLEANING)
         conn = connect(self._db_path)
-        uow = SqliteUnitOfWork(conn)
+        uow = SqliteUnitOfWork(conn, title_words=self.title_words)
         conn.execute("BEGIN IMMEDIATE")
         try:
             yield uow
@@ -1121,7 +1415,7 @@ class SqliteUnitOfWorkFactory:
     @contextmanager
     def read(self) -> Iterator[SqliteUnitOfWork]:
         conn = connect(self._db_path)
-        uow = SqliteUnitOfWork(conn, read_only=True)
+        uow = SqliteUnitOfWork(conn, read_only=True, title_words=self.title_words)
         try:
             conn.execute("PRAGMA query_only = ON")
             conn.execute("BEGIN")

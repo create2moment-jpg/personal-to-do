@@ -86,6 +86,8 @@ export type Capacity = Api.CapacityOut;
 export type Today = Api.TodayOut;
 
 export type SearchHit = Api.SearchHitOut;
+export type SearchFound = Api.SearchFoundOut;
+export type SearchWords = Api.SearchWordsOut;
 export type Snippet = Api.SnippetOut;
 
 export type CaptureResult = Narrow<Api.CaptureOut, { series: { series_key: string; title: string; cadence: string } | null }>;
@@ -491,3 +493,8 @@ export interface NoteGraphData {
 }
 export type TaskRef = Api.TaskRefOut;
 export type NoteLine = Api.NoteLineOut;
+export type OpenPoints = Api.OpenPointsOut;
+export type NotePoints = Api.NotePointsOut;
+export type OpenPoint = Api.OpenPointOut;
+export type PointRef = Api.PointRef;
+export type PointTask = Api.PointTask;

@@ -123,6 +123,28 @@ const memStore = () => {
   };
 };
 
+describe("a read of the board that a save overtakes", () => {
+  it("is known: a save asked for after it began, or on its way when it began", async () => {
+    let answer = (_: ChangesResult) => undefined as void;
+    const { sync, state } = setup([sticky("a", "first")], () => new Promise((done) => (answer = done)));
+    const quiet = sync.overtaken();
+    await sync.settle(); // nothing to save: nothing happens
+    expect(quiet()).toBe(false);
+    state.items = [sticky("a", "typed")];
+    sync.up.add("a");
+    const first = sync.overtaken();
+    const saving = sync.settle();
+    expect(first()).toBe(true); // at once, before the request is out
+    await Promise.resolve();
+    await Promise.resolve();
+    const during = sync.overtaken();
+    answer(ok(["a"]));
+    await saving;
+    expect(during()).toBe(true);
+    expect(sync.overtaken()()).toBe(false);
+  });
+});
+
 describe("field-level merge (the same rules as the server)", () => {
   const cur = sticky("a", "One", { x: 300 }); // another tab moved it
   it("N1: typing in a tab that did not move the item merges with the other tab's move", () => {

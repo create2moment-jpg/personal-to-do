@@ -8,6 +8,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any, Protocol
 
+from ppos.application.bases import refuse_stale
 from ppos.application.locking import LockService
 from ppos.application.pictures import LockedPictures
 from ppos.application.ports import UnitOfWork, UnitOfWorkFactory
@@ -23,6 +24,7 @@ from ppos.domain.boards import (
     TEMPLATES,
     Board,
     BoardItem,
+    board_title,
     check_style,
     image_ext,
 )
@@ -408,6 +410,11 @@ class BoardService:
         uow.boards.update(board)
         uow.boards.reindex(board.id)
 
+    def _forget_old_titles(self, uow: UnitOfWork, board: Board) -> None:
+        """The history of a locked board says its present title only."""
+        uow.audit.forget_titles("board", board.id, board.title)
+        uow.wipe()
+
     def _set_locked(self, board_id: str, locked: bool) -> Board:
         self._lock_service().key()  # must be set up and open
         with self._uow() as uow:
@@ -423,7 +430,7 @@ class BoardService:
             uow.boards.reindex(board.id)
             if locked:
                 uow.embeddings.delete_board(board.id)  # search by meaning forgets it at once
-                uow.wipe()
+                self._forget_old_titles(uow, board)
             uow.audit.record("board", board.id, "lock" if locked else "unlock")
             uow.commit()
         if not locked:
@@ -566,7 +573,9 @@ class BoardService:
                     )
             return BoardView(board, items, refs)
 
-    def update(self, board_id: str, changes: Mapping[str, Any]) -> Board:
+    def update(
+        self, board_id: str, changes: Mapping[str, Any], base: Mapping[str, Any] | None = None
+    ) -> Board:
         unknown = set(changes) - {"title", "emoji", "viewport"}
         if unknown:
             raise ValidationError(f"fields not editable: {sorted(unknown)}")
@@ -574,12 +583,15 @@ class BoardService:
             b = self._require(uow, board_id)
             if b.locked:
                 self._lock_service().key()
+            refuse_stale(uow, f"board:{board_id}", base, changes, b, {"title": board_title})
             for k, v in changes.items():
                 setattr(b, k, v)
             b.updated_at = self._clock.now()
             Board.__post_init__(b)
             uow.boards.update(b)
             uow.boards.reindex(b.id)
+            if b.locked and "title" in changes:
+                self._forget_old_titles(uow, b)
             uow.commit()
         if "title" in changes:
             self.on_change(board_id)
@@ -626,6 +638,8 @@ class BoardService:
             uow.boards.update(b)
             uow.boards.reindex(b.id)
             uow.audit.record("board", board_id, "restore", details={"title": b.title})
+            if b.locked:
+                self._forget_old_titles(uow, b)
             uow.commit()
         self.on_change(board_id)
         return b

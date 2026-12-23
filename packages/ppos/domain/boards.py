@@ -140,6 +140,10 @@ def check_style(item: BoardItem, before: Mapping[str, Any] | None = None) -> Non
             raise ValidationError("the loose end of an arrow is a point [x, y]")
 
 
+def board_title(text: str) -> str:
+    return " ".join(text.split())[:200] or "Untitled board"
+
+
 @dataclass
 class Board:
     id: str
@@ -153,7 +157,7 @@ class Board:
     deleted_at: datetime | None = None  # in the trash since (restorable for 30 days)
 
     def __post_init__(self) -> None:
-        self.title = " ".join(self.title.split())[:200] or "Untitled board"
+        self.title = board_title(self.title)
         self.emoji = clean_emoji(self.emoji)
         vp = {k: float(v) for k, v in (self.viewport or {}).items() if k in ("x", "y", "zoom")}
         if any(not math.isfinite(v) or abs(v) > MAX_COORD for v in vp.values()):

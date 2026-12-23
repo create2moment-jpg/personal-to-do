@@ -126,7 +126,10 @@ next use of the app.
   what you locked with an earlier version, this is done once, in the background after the next unlock, with a normal backup first
   (`...-pre-lock-pictures.tar.gz`). That backup and older ones **still hold the open pictures**. An older version of the app shows such a
   picture as missing; it is not lost.
-- **Not covered:** titles, pictures your browser showed before you locked them (the app asks it to forget them), exports you made, and what a disk or its snapshots keep of
+- **Earlier titles** of a locked note or board are removed from the history (`audit_log`), and encrypted in the versions of a note. The
+  present title stays readable. For what you locked with an earlier version, the history is done in the same clean-up as above, and the
+  versions at the next unlock. A backup made between the two can still have the old titles of versions.
+- **Not covered:** the present title, `[[links]]` and tasks elsewhere that repeat the words of a locked note, pictures your browser showed before you locked them (the app asks it to forget them), exports you made, and what a disk or its snapshots keep of
   overwritten files. Disk encryption helps against that.
 
 ## Restore

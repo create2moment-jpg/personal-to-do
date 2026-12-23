@@ -1,0 +1,14 @@
+/* open points (B-121) */
+.op-tools { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-bottom: 12px; }
+.op-tools .input { flex: 1 1 14rem; max-width: 24rem; }
+.op-group h3 { margin: 16px 0 4px; font-size: 1rem; overflow-wrap: anywhere; }
+.op-group h3 .link-btn { text-align: left; }
+.op-group ul { list-style: none; margin: 0; padding: 0; }
+.op-group li { display: flex; align-items: flex-start; gap: 8px; padding: 5px 0; border-bottom: 1px solid var(--border); }
+.op-group li input { width: 1.05rem; height: 1.05rem; margin: 3px 0 0; flex: none; accent-color: var(--accent); }
+.op-line { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; }
+.op-line .op-text { text-align: left; overflow-wrap: anywhere; color: var(--text); text-decoration: none; }
+.op-line .op-text:hover { text-decoration: underline; }
+.op-where { font-size: 0.8571rem; }
+.op-group .op-task, .op-group li .btn { flex: none; }
+.op-older { margin-top: 16px; }

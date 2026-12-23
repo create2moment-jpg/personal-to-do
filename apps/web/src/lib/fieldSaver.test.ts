@@ -62,6 +62,22 @@ describe("FieldSaver", () => {
     expect(t.sent).toEqual([{ v: "last words", base: "", keepalive: true }]);
   });
 
+  it("a refused or lost save of a closing page is tried once, says nothing, and comes back at the next start", async () => {
+    const t = setup("old");
+    t.setServer("theirs, newer");
+    t.saver.change("mine");
+    await t.saver.flush(true);
+    expect(t.sent).toEqual([{ v: "mine", base: "old", keepalive: true }]);
+    expect(t.server()).toBe("theirs, newer");
+    expect(t.events).toEqual([]);
+    const next = setup("theirs, newer");
+    next.store.setItem("k", t.store.getItem("k")!);
+    expect(next.saver.recover("theirs, newer")).toBe(true);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(next.server()).toContain("theirs, newer");
+    expect(next.server()).toContain("mine");
+  });
+
   it("a failed save keeps the text, says so, retries and then says it is saved", async () => {
     const t = setup("", [() => { throw new Err(503, "Restoring"); }]);
     t.saver.change("precious");
