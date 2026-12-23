@@ -13,3 +13,5 @@
 @keyframes b-come { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .b-come { animation: none; } }
 :root[data-motion="reduced"] .b-come { animation: none; }
+/* in the dark a frame on screen is a quiet slide, a step above the background, not the grey card it is on the canvas */
+:root[data-theme="dark"] .board-shell.presenting .b-frame:not(.kanban) { background: color-mix(in srgb, var(--tint) 6%, var(--surface)); border-color: color-mix(in srgb, var(--tint) 18%, var(--border)); }

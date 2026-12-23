@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { slideArea } from "../../../lib/board";
+import { framesOfItems } from "../../../lib/boardSteps";
 import { cx } from "../../../lib/util";
 import { PresentBar } from "../../boardExtras";
 import type { LoadedBoard } from "../types";
 import { Pointer } from "./Pointer";
+import { usePreload } from "./usePreload";
 import "../../../styles/board-present.css";
 
 const IDLE_MS = 3000;
@@ -13,7 +15,11 @@ const SWIPE = 60;
 
 /** What lies over a slide while presenting: everything outside it covered, clicks and swipes, the pointer and the bar. */
 export function PresentLayer({ board }: { board: LoadedBoard }) {
-  const { presenting, show, stepCounts, slideList, vp, present, stopPresent } = board;
+  const { items, presenting, show, stepCounts, slideList, vp, present, stopPresent } = board;
+  // pictures of a later step are fetched when the slide opens, so they are there with their click
+  const frameId = presenting === null ? null : (slideList[presenting]?.id ?? null);
+  const places = frameId ? framesOfItems(items) : null;
+  usePreload(places ? items.filter((i) => i.kind === "image" && places.get(i.id) === frameId).map((i) => i.text) : []);
   const [pointer, setPointer] = useState(false);
   const [idle, setIdle] = useState(false);
   const mouse = useRef<{ x: number; y: number } | null>(null);
