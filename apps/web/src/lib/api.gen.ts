@@ -1430,19 +1430,20 @@ export interface NoteLinePlanOut {
   recent: NoteLineRefOut[];
 }
 
+export interface NoteLinePutAwayIn {
+  key: string;
+  text: string;
+  note_id?: string | null;
+}
+
+export interface NoteLinePutAwayOut {
+  state: "arrived" | "kept" | "waiting";
+}
+
 export interface NoteLineRefOut {
   id: string;
   title: string;
   locked: boolean;
-}
-
-export interface NoteLineSentIn {
-  key: string;
-  text: string;
-}
-
-export interface NoteLineSentOut {
-  arrived: boolean;
 }
 
 export interface NoteLineShown {

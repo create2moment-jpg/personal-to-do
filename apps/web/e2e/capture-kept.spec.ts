@@ -45,19 +45,28 @@ test("quick capture: what was on its way when the page closed is offered again, 
   expect(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("ppos:capture:")))).toEqual([]);
 });
 
-test("quick capture: a line for a note is offered again too, and is in the note once", async ({ page, request }) => {
+test("quick capture: a line for a note that had not arrived is offered again, and one that had is forgotten", async ({ page, request }) => {
   const title = `Kept line ${Date.now()}`;
   const note = (await (await request.post("/api/notes", { data: { title, body: "start\n" } })).json()) as { id: string };
+  const kept = () => page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("ppos:capture:")));
   await page.goto("/#/today");
   await loseAnswer(page, "**/api/note-lines", `>${title}: once`);
-  const offered = page.locator("[data-sonner-toast]").filter({ hasText: `may not have been saved: “>${title}: once”` });
+  await expect.poll(kept, { timeout: 10_000 }).toEqual([]);
+  expect(await bodyOf(request, note.id)).toBe("start\n\n- once\n");
+  await expect(page.locator("[data-sonner-toast]").filter({ hasText: "may not have been saved" })).toHaveCount(0);
+
+  await page.route("**/api/note-lines", (route) => route.abort());
+  await send(page, `>${title}: twice`);
+  await expect.poll(kept).toHaveLength(1);
+  await page.reload();
+  await page.unroute("**/api/note-lines");
+  const offered = page.locator("[data-sonner-toast]").filter({ hasText: `may not have been saved: “>${title}: twice”` });
   await offered.getByRole("button", { name: "Open" }).click({ timeout: 10_000 });
-  await expect(page.getByLabel("Capture text")).toHaveValue(`>${title}: once`);
+  await expect(page.getByLabel("Capture text")).toHaveValue(`>${title}: twice`);
   await expect(page.getByRole("group", { name: "Where the line goes" })).toContainText("the whole note");
   await page.keyboard.press("Enter");
-  await expect(page.locator("[data-sonner-toast]").filter({ hasText: "added already" })).toBeVisible();
-  expect(await bodyOf(request, note.id)).toBe("start\n\n- once\n");
-  expect(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("ppos:capture:")))).toEqual([]);
+  await expect.poll(() => bodyOf(request, note.id)).toBe("start\n\n- once\n- twice\n");
+  await expect.poll(kept).toEqual([]);
 });
 
 const storageHolds = (page: Page, word: string) => page.evaluate((w) => JSON.stringify(Object.entries(localStorage)).includes(w) || JSON.stringify(Object.entries(sessionStorage)).includes(w), word);

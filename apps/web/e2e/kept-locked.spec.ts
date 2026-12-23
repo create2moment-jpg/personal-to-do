@@ -69,7 +69,7 @@ test("a note is not locked while a kept line cannot be put away", async ({ page,
   const made = await make(request, title);
   await leaveLine(page, title, word);
   const other = await context.newPage();
-  await other.route("**/api/notes", (route) => (route.request().method() === "POST" ? route.abort() : route.continue()));
+  await other.route("**/api/note-lines/put-away", (route) => ((route.request().postDataJSON() as { note_id: string | null }).note_id ? route.abort() : route.continue()));
   await other.goto(`/#/notes/${made.id}`);
   await lockButton(other).click();
   await expect(toasts(other, "Not locked")).toContainText(word, { timeout: 20_000 });
@@ -147,4 +147,173 @@ test("the message with words for a locked note loses them when the lock closes",
   await page.evaluate(() => new BroadcastChannel("ppos-lock").postMessage({ type: "lock-closed" }));
   await expect(toasts(page, "A line for a locked note is waiting")).toBeVisible();
   await expect(toasts(page, word)).toHaveCount(0);
+});
+
+/** A window with a line that was refused: its words are back in its box. */
+async function refusedInBox(page: Page, title: string, word: string, url = "**/api/note-lines") {
+  await page.route(url, (route) => route.abort());
+  await send(page, `>${title}: ${word}`);
+  await expect(page.getByLabel("Capture text")).toHaveValue(`>${title}: ${word}`);
+}
+const lockIt = async (other: Page, request: APIRequestContext, id: string) => {
+  await other.goto(`/#/notes/${id}`);
+  await lockButton(other).click();
+  await expect.poll(async () => (await note(request, id)).locked).toBe(true);
+};
+
+test("a window that still holds a line drops it when it is put away, and it is not written too", async ({ page, context, request }) => {
+  await lockOpen(request);
+  const title = `Claim ${Date.now()}`;
+  const word = `Zqclaim${Date.now()}`;
+  const made = await make(request, title);
+  await page.goto("/#/today");
+  await refusedInBox(page, title, word);
+  await page.unroute("**/api/note-lines");
+  const other = await context.newPage();
+  await lockIt(other, request, made.id);
+  await expect(toasts(other, "kept as a locked copy")).toBeVisible();
+  await expect(page.getByLabel("Capture text")).toHaveValue("");
+  expect((await note(request, made.id)).body).not.toContain(word);
+  expect((await copies(request, title)).length).toBe(1);
+});
+
+test("a window that missed it learns it from the answer: nothing is written", async ({ page, context, request }) => {
+  await lockOpen(request);
+  const title = `Missed ${Date.now()}`;
+  const word = `Zqmiss${Date.now()}`;
+  const made = await make(request, title);
+  await page.addInitScript(() => Object.defineProperty(window, "BroadcastChannel", { value: undefined }));
+  await page.goto("/#/today");
+  await refusedInBox(page, title, word);
+  await page.unroute("**/api/note-lines");
+  const other = await context.newPage();
+  await lockIt(other, request, made.id);
+  await page.getByLabel("Capture text").press("Enter");
+  await expect(toasts(page, "kept as a locked copy")).toBeVisible();
+  await expect(page.getByLabel("Capture text")).toHaveValue("");
+  expect((await note(request, made.id)).body).not.toContain(word);
+  expect((await copies(request, title)).length).toBe(1);
+});
+
+test("a line still on its way when the note is locked is not written as well", async ({ page, context, request }) => {
+  await lockOpen(request);
+  const title = `Way ${Date.now()}`;
+  const word = `Zqway${Date.now()}`;
+  const made = await make(request, title);
+  await page.goto("/#/today");
+  let go = () => undefined as void;
+  const held = new Promise<void>((r) => (go = r));
+  let answered = 0;
+  await page.route("**/api/note-lines", async (route) => {
+    await held;
+    const response = await route.fetch();
+    answered = response.status();
+    await route.fulfill({ response });
+  });
+  await send(page, `>${title}: ${word}`);
+  await expect.poll(() => storageHolds(page, word)).toBe(true);
+  const other = await context.newPage();
+  await lockIt(other, request, made.id);
+  go();
+  await expect.poll(() => answered).toBe(409);
+  expect((await note(request, made.id)).body).not.toContain(word);
+  expect((await copies(request, title)).length).toBe(1);
+});
+
+test("words held only in one window leave the screen when its note was locked in another", async ({ page, context, request }) => {
+  await lockOpen(request);
+  const title = `Far ${Date.now()}`;
+  const word = `Zqfar${Date.now()}`;
+  const made = await make(request, title);
+  await page.goto("/#/today");
+  await page.getByRole("heading", { level: 1 }).waitFor();
+  await page.locator("body").click({ position: { x: 5, y: 5 } });
+  await page.keyboard.press("c");
+  await page.getByLabel("Capture text").fill(`>${title}: ${word}`);
+  await expect(page.getByRole("group", { name: "Where the line goes" })).toContainText("the whole note");
+  await page.route("**/api/note-lines/plan", (route) => route.abort()); // so nothing of it is stored
+  await page.keyboard.press("Enter");
+  await expect(page.getByLabel("Capture text")).toHaveValue(`>${title}: ${word}`);
+  const other = await context.newPage();
+  await lockIt(other, request, made.id);
+  await request.post("/api/lock/lock");
+  await other.evaluate(() => new BroadcastChannel("ppos-lock").postMessage({ type: "lock-closed" }));
+  await expect(page.getByLabel("Capture text")).toHaveValue("");
+  await expect(toasts(page, "A line for a locked note is waiting")).toBeVisible();
+  expect(await page.content()).not.toContain(word);
+});
+
+test("a line that had arrived is forgotten, though its note can no longer be found by name", async ({ page, context, request }) => {
+  await lockOpen(request);
+  const title = `Renamed ${Date.now()}`;
+  const word = `Zqname${Date.now()}`;
+  const made = await make(request, title);
+  await leaveLine(page, title, word, true);
+  // as it is kept for a note that was still to be made: without its id
+  await page.evaluate(() => {
+    for (const k of Object.keys(localStorage).filter((k) => k.startsWith("ppos:capture:"))) localStorage.setItem(k, JSON.stringify({ ...JSON.parse(localStorage.getItem(k)!), note_id: null }));
+  });
+  await request.patch(`/api/notes/${made.id}`, { data: { title: `${title} new` } });
+  const elsewhere = await make(request, `Other ${Date.now()}`);
+  const other = await context.newPage();
+  await lockIt(other, request, elsewhere.id);
+  expect(await storageHolds(other, word)).toBe(false);
+});
+
+test("a kept line of a locked note in the trash is not shown", async ({ page, context, request }) => {
+  await lockOpen(request);
+  const title = `Trash ${Date.now()}`;
+  const word = `Zqtrash${Date.now()}`;
+  const made = await make(request, title);
+  await leaveLine(page, title, word);
+  await page.close({ runBeforeUnload: false });
+  await request.post(`/api/notes/${made.id}/lock`);
+  expect((await request.delete(`/api/notes/${made.id}`)).ok()).toBeTruthy();
+  await request.post("/api/lock/lock");
+  const next = await context.newPage();
+  await next.goto("/#/today");
+  await expect(toasts(next, "A line for a locked note is waiting")).toBeVisible({ timeout: 10_000 });
+  expect(await next.content()).not.toContain(word);
+});
+
+test("a second window forgets that a line waits once it was put away elsewhere", async ({ page, context, request }) => {
+  await lockOpen(request);
+  const title = `Twin ${Date.now()}`;
+  const word = `Zqtwin${Date.now()}`;
+  const made = await make(request, title);
+  await leaveLine(page, title, word);
+  await page.close({ runBeforeUnload: false });
+  await request.post(`/api/notes/${made.id}/lock`);
+  await request.post("/api/lock/lock");
+  const first = await context.newPage();
+  await first.goto("/#/today");
+  const waiting = toasts(first, "A line for a locked note is waiting");
+  await expect(waiting).toBeVisible({ timeout: 10_000 });
+  const second = await context.newPage();
+  await second.goto(`/#/notes/${made.id}`);
+  await second.getByRole("region", { name: "Locked note" }).getByRole("button", { name: "Unlock" }).click();
+  const dialog = second.getByRole("dialog").filter({ has: second.getByLabel("Password") });
+  await dialog.getByLabel("Password").fill(PASSWORD);
+  await dialog.getByRole("button", { name: "Unlock" }).click();
+  await expect.poll(async () => (await copies(request, title)).length).toBe(1);
+  await expect(waiting).toHaveCount(0);
+});
+
+test("Discard copy leaves the other window's box as an ordinary unsent text", async ({ page, context, request }) => {
+  await lockOpen(request);
+  const title = `Discard ${Date.now()}`;
+  const word = `Zqdisc${Date.now()}`;
+  const made = await make(request, title);
+  await page.goto("/#/today");
+  await refusedInBox(page, title, word);
+  await page.unroute("**/api/note-lines");
+  const other = await context.newPage();
+  await other.route("**/api/note-lines/put-away", (route) => ((route.request().postDataJSON() as { note_id: string | null }).note_id ? route.abort() : route.continue()));
+  await other.goto(`/#/notes/${made.id}`);
+  await lockButton(other).click();
+  await toasts(other, "Not locked").getByRole("button", { name: "Discard copy" }).click({ timeout: 20_000 });
+  expect(await storageHolds(page, word)).toBe(false);
+  await expect(page.getByLabel("Capture text")).toHaveValue(`>${title}: ${word}`);
+  await page.getByLabel("Capture text").press("Enter");
+  await expect.poll(async () => (await note(request, made.id)).body).toContain(word);
 });

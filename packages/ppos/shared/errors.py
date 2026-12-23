@@ -46,6 +46,10 @@ class AlreadySavedError(ConflictError):
     """This very save arrived before. What is stored now may be newer, so nothing is written."""
 
 
+class KeptAsCopyError(ConflictError):
+    """A line for a note was put away as a locked copy: it is not written into the note."""
+
+
 class GoneError(PposError):
     """It was done, but what it was done to is deleted now."""
 

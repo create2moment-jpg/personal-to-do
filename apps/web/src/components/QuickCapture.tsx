@@ -17,7 +17,7 @@ import { offerPictures } from "../lib/pictureTarget";
 import { Dialog, Kbd } from "./primitives";
 import "../styles/planning.css";
 import { isNoteLine, whereText } from "../lib/noteLine";
-import { handedTo, hidden, holdRefused, type Line, letGo, linesWaiting, newLine, offer, openBox, sendLine, undoLine } from "../lib/lineQueue";
+import { handedTo, hidden, holdRefused, KEPT_TEXT, type Line, lockedSince, letGo, linesWaiting, newLine, offer, openBox, sendLine, undoLine } from "../lib/lineQueue";
 import { onLockSignal } from "../lib/lockSignal";
 import { useUi } from "../lib/ui-store";
 import { useSpeak } from "./Speak";
@@ -133,7 +133,8 @@ function CaptureBody({ open, initial, onClose, onDraft, asking, onKeep }: { open
   const hideNow = useRef(() => {});
   hideNow.current = () => {
     const value = boxNow.current;
-    if (!value || !(held.current?.secret || (line.on && line.current?.locked))) return;
+    const gone = lockedSince(held.current?.note_id) || (line.on && lockedSince(line.current?.note_id));
+    if (!value || !(held.current?.secret || gone || (line.on && line.current?.locked))) return;
     const away = held.current?.text === value ? held.current : newLine(value);
     away.secret = true;
     held.current = original.current = null;
@@ -171,6 +172,16 @@ function CaptureBody({ open, initial, onClose, onDraft, asking, onKeep }: { open
       setText(l.text);
       setBefore(l.own ?? null);
       return true;
+    }, (key, why) => {
+      // another window (or the Lock button) dealt with the line this box holds
+      const was = held.current;
+      if (was?.key !== key) return;
+      held.current = original.current = null; // discarded: what the box says stays, as an ordinary unsent text
+      if (why !== "discarded" && boxNow.current === was.text) {
+        boxNow.current = "";
+        setText("");
+        if (why === "kept") toast.info(KEPT_TEXT);
+      }
     });
     return () => {
       mounted.current = false;

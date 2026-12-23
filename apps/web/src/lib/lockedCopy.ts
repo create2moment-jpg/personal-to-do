@@ -4,7 +4,7 @@
  */
 import { api } from "./api";
 import { keptLines, type Kept as Line } from "./captureKept";
-import { lineSettled } from "./lineQueue";
+import { lineGone } from "./lineQueue";
 import { requestUnlock } from "./lock";
 import { onLockSignal } from "./lockSignal";
 import { askOlder } from "./askOlder";
@@ -60,36 +60,43 @@ export async function readableCopiesGone(id: string, recover: () => void, ms = 6
 export const noteOfLine = async (line: Line): Promise<string | null> => line.note_id ?? (await api.noteLinePlan({ text: line.text })).note_id;
 
 /**
- * A kept line of a locked note (or one about to be locked) must not stay readable in the browser. When it was written,
- * it is forgotten; else it becomes a locked note of its own, and is forgotten only once the server has that.
+ * A kept line of a locked note (or one about to be locked) must not stay readable in the browser. The server says it
+ * arrived, or (with a note) makes a locked copy of it and uses up its key; only then is it forgotten here. Without a
+ * note it only asks: that is done first, as a note can be renamed, and a journal is a new one each day.
  */
-export async function putLineAway(line: Line, noteId: string): Promise<void> {
-  if (!(await api.noteLineSent({ key: line.key, text: line.text })).arrived) {
-    const { title } = await api.note(noteId);
-    await api.createNote({ title, copy_label: "unsaved copy", body: line.text, client_key: copyKey(`line:${line.key}`, line.text), locked: true });
-  }
-  lineSettled(line);
+export async function putLineAway(line: Line, noteId: string | null): Promise<"arrived" | "kept" | "waiting"> {
+  const { state } = await api.noteLinePutAway({ key: line.key, text: line.text, note_id: noteId });
+  if (state !== "waiting") lineGone(line, state);
+  return state;
 }
 
-/** Before a note is locked: its kept lines are put away. False when one could not be: the caller must not lock then. */
-export async function keptLinesGone(noteId: string): Promise<boolean> {
+/** Before a note is locked: its kept lines are put away. null when one could not be: the caller must not lock then. */
+export async function keptLinesGone(noteId: string): Promise<number | null> {
+  let copies = 0;
   try {
-    for (const line of keptLines()) if ((await noteOfLine(line)) === noteId) await putLineAway(line, noteId);
-    return true;
+    for (const line of keptLines()) {
+      if ((await putLineAway(line, null)) !== "waiting" || (await noteOfLine(line)) !== noteId) continue;
+      if ((await putLineAway(line, noteId)) === "kept") copies++;
+    }
+    return copies;
   } catch {
-    return false;
+    return null;
   }
 }
+
+/** Locked, in the trash too. */
+export const lineNoteLocked = async (noteId: string, locked: string[]) => locked.includes(noteId) || (await noteIsLocked(noteId));
 
 /** The lock is open: kept lines of locked notes are put away. */
 export async function putLockedLinesAway(): Promise<void> {
   const lines = keptLines();
   if (!lines.length) return;
-  const locked = new Set((await api.lockStatus()).locked_notes);
+  const locked = (await api.lockStatus()).locked_notes ?? [];
   for (const line of lines) {
     try {
+      if ((await putLineAway(line, null)) !== "waiting") continue;
       const id = await noteOfLine(line);
-      if (id && locked.has(id)) await putLineAway(line, id);
+      if (id && (await lineNoteLocked(id, locked))) await putLineAway(line, id);
     } catch {
       /* still there for the next time */
     }

@@ -25,7 +25,8 @@ migrations (`ppos migrate up`); a backup is taken first.
   in the box). Sent once more, nothing is made twice. Only **Throw away** drops it. A line for a note is kept only once its note
   is known not to be locked; until then the browser asks before closing. A line the server never answered about can be lost if
   the browser crashes then. A kept line is offered only in the workspace it was typed in. Locking its note turns a kept line that
-  did not arrive into a locked "unsaved copy"; words for a locked note leave the screen when the lock closes.
+  did not arrive into a locked "unsaved copy"; words for a locked note leave the screen when the lock closes. A line put away like that is never also written into the note,
+  and the other windows drop it.
 - A locked note open in the small window follows changes made elsewhere. Two pages that crashed with the same text leave no extra
   copy. A locked note says when earlier text is waiting. The cursor stays in its line when lines are added above and below at once.
 

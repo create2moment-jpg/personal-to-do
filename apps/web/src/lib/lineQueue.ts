@@ -69,18 +69,52 @@ function leave(key: string) {
   shown.delete(key);
   if (s) toast.dismiss(s.id);
 }
-/** A kept line was put away elsewhere (its note is locked): its message and hold go with it. */
-export function lineSettled(line: Line) {
-  leave(line.key);
-  letGo(line);
+/**
+ * A text that is dealt with: "kept" (a locked copy now), "arrived" (in its note), or "discarded" (its kept copy was
+ * thrown away from the Lock button). Every window hears it and drops what it shows of it; a window that misses it
+ * learns it from the server's answer when it sends.
+ */
+export type Gone = "kept" | "arrived" | "discarded";
+export const KEPT_TEXT = "A line typed for a locked note was kept as a locked copy";
+let channel: BroadcastChannel | null | undefined;
+function open(): BroadcastChannel | null {
+  if (channel !== undefined) return channel;
+  try {
+    channel = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("ppos-lines");
+    if (channel) channel.onmessage = (e: MessageEvent<{ key: string; why: Gone }>) => dropHere(e.data.key, e.data.why);
+  } catch {
+    channel = null;
+  }
+  return channel;
 }
+function dropHere(key: string, why: Gone) {
+  leave(key);
+  letGo({ key, text: "" });
+  if (handed?.key === key) handed = null;
+  boxDrops?.(key, why);
+}
+export function lineGone({ key }: Line, why: Gone) {
+  dropHere(key, why);
+  try {
+    open()?.postMessage({ key, why });
+  } catch {
+    /* see above */
+  }
+}
+/** Notes that were locked while this page was open: their words leave the screen when the lock closes. */
+const lockedNotes = new Set<string>();
+export const lockedSince = (noteId: string | null | undefined) => !!noteId && lockedNotes.has(noteId);
 
 let listening = false;
 function listen() {
   if (listening) return;
   listening = true;
+  open();
   onLockSignal((s) => {
-    if (s.type === "lock-closed") for (const m of [...shown.values()]) if (m.line.secret) m.hide?.();
+    if (s.type === "item-locked" && s.kind === "note") {
+      lockedNotes.add(s.id);
+      for (const m of shown.values()) if (m.line.note_id === s.id) m.line.secret = true;
+    } else if (s.type === "lock-closed") for (const m of [...shown.values()]) if (m.line.secret || lockedSince(m.line.note_id)) m.hide?.();
   });
   onUnlocked(() => [...shown.values()].forEach((m) => m.unlocked?.()));
 }
@@ -128,9 +162,12 @@ export function letGo({ key }: Line) {
 /** The open quick capture box takes a line back; false while it holds something else. */
 type Box = (line: Line) => boolean;
 let box: Box | null = null;
-export function openBox(takes: Box): () => void {
+let boxDrops: ((key: string, why: Gone) => void) | null = null;
+export function openBox(takes: Box, drops: (key: string, why: Gone) => void): () => void {
+  listen();
   box = takes;
-  return () => void (box === takes && (box = null));
+  boxDrops = drops;
+  return () => void (box === takes && ((box = null), (boxDrops = null)));
 }
 /** The line a box that is about to open is for. */
 let handed: Line | null = null;
@@ -158,6 +195,8 @@ export interface LineJob {
 export function sendLine(job: LineJob) {
   waiting++;
   const { line } = job;
+  listen();
+  if (job.seen?.note_id) Object.assign(line, { note: true, note_id: job.seen.note_id });
   void saveInTurn({
     lane: LANE,
     text: line.text,
@@ -167,6 +206,8 @@ export function sendLine(job: LineJob) {
       try {
         // where it goes is asked in turn, after the lines before it: nothing is written that was not shown
         const now = await api.noteLinePlan(job.ask);
+        // sent before and put away meanwhile (this window may have missed hearing it): the answer needs no open lock
+        if (now.locked && (await api.noteLinePutAway({ key: line.key, text: line.text, note_id: null })).state === "kept") return kept(line);
         if (now.status === "locked") void requestUnlock();
         if (now.locked) forget(line.key); // its words are not left in the browser
         if (now.locked) line.secret = true;
@@ -181,6 +222,7 @@ export function sendLine(job: LineJob) {
         job.done(added, now);
         return true;
       } catch (e) {
+        if ((e as { code?: string }).code === "KeptAsCopyError") return kept(line);
         waiting--;
         const status = errorStatus(e);
         if (status === 423) {
@@ -192,6 +234,13 @@ export function sendLine(job: LineJob) {
       }
     },
   });
+}
+
+function kept(line: Line): true {
+  waiting--;
+  lineGone(line, "kept");
+  toast.info(KEPT_TEXT);
+  return true;
 }
 
 /** `lost`: it was sent and no good answer came, so it may be in the note. */

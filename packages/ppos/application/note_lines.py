@@ -30,6 +30,7 @@ from ppos.shared.clock import Clock
 from ppos.shared.errors import (
     ConflictError,
     GoneError,
+    KeptAsCopyError,
     LockedError,
     NotFoundError,
     ValidationError,
@@ -320,16 +321,29 @@ class NoteLineService:
                         raise
             raise AssertionError("unreachable")
 
-    def arrived(self, key: str, text: str) -> bool:
-        """Whether a line sent with this key was written. Waits for one that is being written now;
-        reads no note, so it needs no open lock."""
+    def put_away(self, key: str, text: str, note_id: str | None) -> str:
+        """A line that must not wait in a browser any longer. "arrived": it is written already.
+        "kept": it is a locked copy now, and its key is used up, so it is never written too.
+        "waiting": neither, and no note was named to keep it for. All under the lock that ``add``
+        holds; a lock that is not open records nothing."""
         with self._one_at_a_time:
             request = Request.of("note-line", key, text)
-            if request is None:
-                return False
+            assert request is not None
             with self._uow.read() as uow:
                 kept = uow.audit.request_details(_AUDIT[0], request.id, _AUDIT[1], request.id)
-        return kept is not None and kept["print"] == request.print
+            if kept is not None and kept["print"] == request.print:
+                return "kept" if kept.get("kept_copy") else "arrived"
+            if note_id is None:
+                return "waiting"
+
+            def record(uow: UnitOfWork, copy: Note) -> None:
+                if kept is None:  # else the key is another text's: that stays as it is
+                    details = {**request.details, "kept_copy": copy.id}
+                    uow.audit.record(_AUDIT[0], request.id, _AUDIT[1], details=details)
+
+            title = self._notes.title_of(note_id)
+            self._notes.create_copy(title, "unsaved copy", text, locked=True, also=record)
+            return "kept"
 
     def _added_before(self, request: Request, ask: LineRequest) -> LineAdded | None:
         """What the first request with this key did; None: this is the first. A line deleted since
@@ -341,6 +355,8 @@ class NoteLineService:
             return None
         if kept["print"] != request.print:
             raise ConflictError("this key was used for another text")
+        if kept.get("kept_copy"):
+            raise KeptAsCopyError("this line was kept as a locked copy")
         try:
             note = self._notes.get(kept["note_id"])
         except NotFoundError:

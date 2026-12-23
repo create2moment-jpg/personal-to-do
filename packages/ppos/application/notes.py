@@ -244,9 +244,12 @@ class NoteService:
         locked: bool = False,
         reason: str = "created",
         request: Request | None = None,
+        also: Callable[[UnitOfWork, Note], None] | None = None,
         **fields: Any,
     ) -> Note:
-        """``locked``: the note is encrypted from the start (a copy of a locked note), so its text
+        """``also``: written in the same transaction.
+
+        ``locked``: the note is encrypted from the start (a copy of a locked note), so its text
         never reaches the database, history, search index or link index unsealed. ``reason``:
         ``PREPARED`` for a text the app wrote and may write again. ``request``: as for tasks."""
         if locked:
@@ -255,6 +258,8 @@ class NoteService:
             note = self.create_in(
                 uow, title, body, request=request, locked=locked, reason=reason, **fields
             )
+            if also:
+                also(uow, note)
             uow.commit()
             return note
 
@@ -780,6 +785,13 @@ class NoteService:
                 count = len(unread)
             uow.commit()
             return count
+
+    def title_of(self, note_id: str) -> str:
+        """The note's title, also of one in the trash; "" when it is gone for good."""
+        try:
+            return self.get(note_id).title
+        except NotFoundError:
+            return next((n["title"] for n in self.trashed(ids=[note_id])), "")
 
     def locked_ids(self) -> list[str]:
         with self._uow.read() as uow:

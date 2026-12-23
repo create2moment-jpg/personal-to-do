@@ -3,8 +3,8 @@ import { toast } from "sonner";
 import { resumeAdds } from "../lib/addsUnderWay";
 import { api } from "../lib/api";
 import { type Kept, orphans, setWorkspace } from "../lib/captureKept";
-import { hidden, offer } from "../lib/lineQueue";
-import { noteOfLine, putLineAway } from "../lib/lockedCopy";
+import { hidden, KEPT_TEXT, offer } from "../lib/lineQueue";
+import { lineNoteLocked, noteOfLine, putLineAway } from "../lib/lockedCopy";
 import { useUi } from "../lib/ui-store";
 import { resumeKept } from "../lib/keptFields";
 
@@ -20,14 +20,14 @@ export function ResumeKept() {
   open.current = openCapture;
   useEffect(() => {
     const show = async (line: Kept) => {
-      // a line for a note: the note is looked at before any of its words are shown
+      // a line for a note: asked about by its key first, and its note looked at before any of its words are shown
       if (line.note) {
+        if ((await putLineAway(line, null)) !== "waiting") return;
         const id = await noteOfLine(line);
         const lock = await api.lockStatus();
-        if (id && lock.locked_notes?.includes(id)) {
+        if (id && (await lineNoteLocked(id, lock.locked_notes ?? []))) {
           const away = async () => {
-            await putLineAway(line, id);
-            toast.info("A line for a locked note was kept as a locked copy");
+            if ((await putLineAway(line, id)) === "kept") toast.info(KEPT_TEXT);
           };
           return lock.unlocked ? away() : hidden(line, away);
         }
