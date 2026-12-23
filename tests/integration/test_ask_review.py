@@ -269,3 +269,92 @@ def test_direction_signs_leave_step_titles(client: TestClient, model: Model) -> 
     got = _from_notes(client, model, note, "TASK P1\nTASK call \u202eBo\u2066")
     assert all(ch not in s["title"] for s in got["steps"] for ch in "\u202e\u2066")
     assert _apply(client, got).json()["failed"] == []
+
+
+# the second look: spellings from the editor, an import and ordinary writing, and speed ----
+
+
+def _veil(client: TestClient, title: str) -> tuple[Veil, str]:
+    _lock_on(client)
+    note = _note(client, title, "x")
+    assert client.post(f"/api/notes/{note}/lock").status_code == 200
+    with client.app.state.container.ask._uow.read() as uow:  # type: ignore[attr-defined]
+        return Veil(uow), note
+
+
+@pytest.mark.parametrize(
+    "written",
+    [
+        "Papagei<br>Fusion",
+        "Papagei<br/>Fusion",
+        "<p>Papagei</p><p>Fusion</p>",
+        "Papagei&nbsp;Fusion",
+        "Papagei&#32;Fusion",
+        "Papagei&#x20;Fusion",
+        "> Papagei\n> Fusion",
+        ">> Papagei\n>>Fusion",
+        "Papagei\n- Fusion",
+        "- [ ] Papagei\n  - [ ] Fusion",
+        "Papagei\n2. Fusion",
+        "[Papagei](https://example.org/a) Fusion",
+        "Papagei [Fusion](#/notes/abc)",
+        "[[Week plan|Papagei]] Fusion",
+        "wort<b>Papagei Fusion</b>",
+        "<b>Papagei Fusion</b>wort",
+        "1*Papagei Fusion*",
+        "Papagei%20Fusion.pdf",
+        "[x](files/Papagei%20Fusion.pdf)",
+        "old%20Papagei%20Fusion",
+    ],
+)
+def test_more_spellings_of_a_locked_title_are_blanked(client: TestClient, written: str) -> None:
+    _note(client, "Week plan", "x")
+    veil, _ = _veil(client, "Papagei Fusion")
+    got = veil.scrub(f"before {written} after")
+    assert "(locked)" in got and "fusion" not in got.lower(), got
+    assert got.startswith("before ") and got.endswith(" after"), got
+
+
+def test_titles_with_signs_of_their_own_are_found(client: TestClient) -> None:
+    veil, _ = _veil(client, "Müller & Söhne")
+    for written in ["M&uuml;ller &amp; S&ouml;hne", "M%C3%BCller%20%26%20S%C3%B6hne"]:
+        assert veil.scrub(f"see {written} now") == "see (locked) now", written
+
+
+def test_a_word_that_only_holds_the_title_stays(client: TestClient) -> None:
+    veil, _ = _veil(client, "Papagei Fusion")
+    for text in ["Papagei Fusionen", "XPapagei Fusion", "Papagei, Fusion"]:
+        assert veil.scrub(text) == text
+
+
+@pytest.mark.parametrize(
+    "piece", ["http://", "https://a", "[", "[a](http://", "#/notes/", "<a ", "&amp", "%2", "\n> "]
+)
+def test_blanking_a_large_text_is_quick(client: TestClient, piece: str) -> None:
+    veil, _ = _veil(client, "Papagei Fusion")
+    text = piece * (210_000 // len(piece))
+    start = time.perf_counter()
+    veil.scrub(text)
+    veil.tied(text)
+    assert time.perf_counter() - start < 1.0
+
+
+def test_the_time_limit_holds_between_lookups_and_rows(
+    client: TestClient, model: Model, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = client.app.state.container.ask  # type: ignore[attr-defined]
+    looked: list[str] = []
+    real = service._look
+
+    def slow(look: Any, seen: Any) -> Any:
+        looked.append(look.what)
+        time.sleep(0.3)
+        return real(look, seen)
+
+    monkeypatch.setattr(service, "_look", slow)
+    monkeypatch.setattr("ppos.application.ask.MAX_SECONDS", 0.2)
+    _task(client, "Pack")
+    model.says = ["LOOK tasks open\nLOOK search pack", "ANSWER\nPack [1]."]
+    last = _events(client, "question", {"question": "what is open?"})[-1]
+    assert last["type"] == "error" and "too long" in last["message"]
+    assert looked == ["tasks"] and len(model.sent) == 1

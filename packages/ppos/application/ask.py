@@ -62,6 +62,7 @@ _MOVED = (
     "a note or board was locked or deleted while the model was working: what it wrote was thrown "
     "away. Ask again"
 )
+_TOO_SLOW = "The question took too long. Nothing was changed."
 _NOTE_ASKS = 3  # notes at a time for "make tasks from these notes"
 
 Event = dict[str, Any]
@@ -88,12 +89,18 @@ class _Seen:
         self._by: dict[tuple[str, str], Source] = {}
         self.blocks: list[str] = []
         self.size = 0
+        self.until = float("inf")  # the time limit of a question
+
+    def in_time(self) -> None:
+        if time.monotonic() > self.until:
+            raise AIOutputError(_TOO_SLOW)
 
     def add(self, label: str, rows: list[Row], limit: int = MAX_RESULT) -> None:
         lines: list[str] = []
         used = 0
         room = min(limit, MAX_FOUND - self.size)
         for row in rows:
+            self.in_time()
             title = self.veil.scrub(row.title)
             text = " ".join(self.veil.scrub(row.text).split())
             known = self._by.get((row.kind, row.id))
@@ -226,13 +233,12 @@ class AskService:
             seen = _Seen(Veil(uow))
         looks_made: list[dict[str, Any]] = []
         done: set[Look] = set()
-        deadline = time.monotonic() + MAX_SECONDS
+        seen.until = time.monotonic() + MAX_SECONDS
         note, bad, model, answer = "", 0, "", None
         nudged = False
         for round_ in range(1, MAX_ROUNDS + 2):
             final = round_ > MAX_ROUNDS or len(looks_made) >= MAX_LOOKS or seen.size >= MAX_FOUND
-            if time.monotonic() > deadline:
-                raise AIOutputError("The model took too long. Nothing was changed.")
+            seen.in_time()
             yield {"type": "thinking", "round": round_}
             text, model, _ref, _ms = self._model(
                 AGENT,
@@ -251,6 +257,7 @@ class AskService:
                     if look in done or len(looks_made) >= MAX_LOOKS:
                         continue
                     done.add(look)
+                    seen.in_time()
                     label, rows = self._look(look, seen)
                     seen.add(label, rows)
                     looks_made.append({"label": label, "found": len(rows)})
