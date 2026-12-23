@@ -11,6 +11,8 @@ import type { WithActions } from "./useBoardActions";
 const WAIT = 1000;
 /** Turned down this often in a row, it stays quiet until the board is opened again. */
 const ENOUGH = 3;
+/** Where someone is typing. A focused checkbox, button or slider is not. */
+const TEXT_FIELD = "textarea, [contenteditable='true'], input:not([type=checkbox], [type=radio], [type=button], [type=range], [type=color], [type=file])";
 
 /** What is shown and can be applied: the board as it would be, and the words for it. */
 export interface Proposal {
@@ -40,6 +42,7 @@ export function useSmart(board: WithActions) {
   const { smart, items, itemsRef, sel, drag, editing, cell, tool, presenting, voting, openComment, finder, steps, history, update, announce, stage } = board;
   const [hint, setHint] = useState<Suggestion | null>(null);
   const [asked, setAsked] = useState<{ kind: "fit" | "tidy"; ids: Set<string> } | null>(null);
+  const [left, setLeft] = useState(0); // a text field was left that a suggestion waited for
   const mind = useRef({ seen: new WeakSet<Step>(), pending: null as Set<string> | null, declined: new Set<string>(), no: 0, last: items });
   const drawing = useDrawState(board.boardId).open; // a drawing is being written: nothing else is suggested
   const busy = drawing || !!drag || !!editing || !!cell || tool !== "select" || presenting !== null || voting || !!openComment || finder !== null || !!steps; // the numbers of the steps are no place for a chip
@@ -50,8 +53,8 @@ export function useSmart(board: WithActions) {
   useEffect(() => {
     const m = mind.current;
     const fresh = !!step && !m.seen.has(step);
-    if (step) m.seen.add(step);
     if (!smart) {
+      if (step) m.seen.add(step);
       m.pending = null;
       m.last = items;
       setHint(null);
@@ -61,6 +64,7 @@ export function useSmart(board: WithActions) {
     if (!drag) {
       const changed = m.last !== items && !!diffStep(m.last, items);
       m.last = items;
+      if (step) m.seen.add(step); // only where it is looked at: not in the middle of a drag
       const moved = fresh ? touched(step!) : null;
       if (moved?.size) m.pending = moved;
       else if (changed && !fresh) m.pending = null; // undo, or a change from elsewhere
@@ -75,15 +79,24 @@ export function useSmart(board: WithActions) {
       return;
     }
     if (!m.pending || m.no >= ENOUGH) return;
+    let waiting: Element | null = null;
+    const again = () => setLeft((n) => n + 1);
     const t = window.setTimeout(() => {
-      if ((document.activeElement as HTMLElement | null)?.closest("input, textarea, [contenteditable='true']")) return; // still typing
+      const field = (document.activeElement as HTMLElement | null)?.closest(TEXT_FIELD);
+      if (field) {
+        waiting = field; // still typing: asked again once the field is left
+        return waiting.addEventListener("focusout", again, { once: true });
+      }
       const found = suggest(itemsRef.current, m.pending!, m.declined);
       m.pending = null;
       setHint(found);
       if (found) announce(`${found.text}? ${free.current() ? "Tab applies, " : ""}Escape dismisses.`);
     }, WAIT);
-    return () => window.clearTimeout(t);
-  }, [smart, items, drag, busy, step]);
+    return () => {
+      window.clearTimeout(t);
+      waiting?.removeEventListener("focusout", again);
+    };
+  }, [smart, items, drag, busy, step, left]);
 
   // another selection: what was asked for is over
   const picked = [...sel].sort().join(" ");

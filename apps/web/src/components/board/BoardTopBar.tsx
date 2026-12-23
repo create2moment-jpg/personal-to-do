@@ -51,6 +51,7 @@ function BoardTitle({ boardId, title, onSaved }: { boardId: string; title: strin
     <input
       className="board-title"
       aria-label="Board title"
+      ref={field.ref}
       value={field.value}
       onChange={(e) => field.change(e.target.value)}
       onBlur={() => void field.flush()}
