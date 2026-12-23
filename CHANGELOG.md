@@ -6,6 +6,14 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Fixed: the old text of a locked note or board could still be read in the database file
+
+- **After locking,** pieces of the old text stayed in unused parts of `ppos.sqlite3`, in the search index and sometimes in its log. Now they
+  are overwritten, also when you delete something for good or empty a trash.
+- **What you locked before** is cleaned once, by itself, in the background after the next start, with a normal backup first.
+- New backups hold none of it. **Backups made before you locked something still hold its text;** none is deleted. Delete them yourself if
+  that matters to you.
+
 ### Added: one command for everything
 
 - **`commands/refresh.sh`** (or `ppos refresh`) repairs the `ppos` shell command, gets the latest version, stops the running app, builds

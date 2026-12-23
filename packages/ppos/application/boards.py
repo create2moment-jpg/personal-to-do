@@ -334,6 +334,7 @@ class BoardService:
             uow.boards.reindex(board.id)
             if locked:
                 uow.embeddings.delete_board(board.id)  # search by meaning forgets it at once
+                uow.wipe()
             uow.audit.record("board", board.id, "lock" if locked else "unlock")
             uow.commit()
         if not locked:
@@ -562,6 +563,8 @@ class BoardService:
                 uow.audit.record("board", board_id, "purge", details={"title": b.title})
                 purged.append(board_id)
             uow.boards.mark_images(names, now)
+            if purged:
+                uow.wipe()
             uow.commit()
         return purged, skipped
 

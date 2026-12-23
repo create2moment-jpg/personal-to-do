@@ -11,9 +11,15 @@ from dataclasses import dataclass
 
 from ppos.bootstrap import Container, build_container
 from ppos.infrastructure.api_token import load_or_create_token
-from ppos.infrastructure.backup import AutoBackup, recover_at_start
+from ppos.infrastructure.backup import (
+    AutoBackup,
+    create_backup,
+    recover_at_start,
+    space_for_backup,
+)
 from ppos.infrastructure.backup_copy import BackupCopier
 from ppos.infrastructure.config import Settings
+from ppos.infrastructure.leftovers import LeftoverCleaner
 from ppos.infrastructure.pairing import Devices, install_id
 from ppos.shared.clock import Clock
 from ppos_api.maintenance import Maintenance
@@ -24,6 +30,7 @@ class Workspace:
     container: Container
     maintenance: Maintenance  # is a restore of this data folder running?
     auto_backup: AutoBackup
+    leftovers: LeftoverCleaner  # of text locked by an older version, in the database file
     copier: BackupCopier  # the encrypted copies in a second place
     api_token: str  # for scripts
     install_id: str  # names this workspace's device cookie
@@ -40,10 +47,22 @@ def open_workspace(settings: Settings, clock: Clock | None = None) -> Workspace:
     maintenance = Maintenance(settings.local_data_dir)
     container.secrets_vault.from_the_timer = maintenance.write_later
     container.vault_sync.hold = maintenance.reading
+    leftovers = LeftoverCleaner(
+        settings.db_path,
+        # "refuse": a damaged database is never rewritten
+        backup=lambda: create_backup(settings, label="pre-clean-up", damaged="refuse"),
+        space_for_backup=lambda: space_for_backup(settings),
+        folders=lambda: [settings.db_path.parent, settings.local_data_dir, settings.backups_dir],
+        write_later=maintenance.write_later,
+        alone=container.uow.alone,
+    )
+    container.uow.on_wiped = leftovers.start  # the first lock in an older database
+    leftovers.start()
     return Workspace(
         container=container,
         maintenance=maintenance,
         auto_backup=AutoBackup(settings),
+        leftovers=leftovers,
         copier=BackupCopier(settings, maintenance.reading),
         api_token=load_or_create_token(settings),
         install_id=install_id(settings),

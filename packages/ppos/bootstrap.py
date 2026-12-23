@@ -63,8 +63,9 @@ from ppos.infrastructure.extract import (
 )
 from ppos.infrastructure.ics import parse_ics
 from ppos.infrastructure.jobs import ThreadJobRunner
+from ppos.infrastructure.leftovers import mark_clean
 from ppos.infrastructure.lock_crypto import AesGcmLockCrypto
-from ppos.infrastructure.migrations import prepare_database
+from ppos.infrastructure.migrations import is_empty_database, prepare_database
 from ppos.infrastructure.ocr import ocr_pdf, ocr_tools, ocr_version
 from ppos.infrastructure.process_guard import protect_memory
 from ppos.infrastructure.sqlite_repos import SqliteUnitOfWorkFactory
@@ -153,7 +154,10 @@ def init_database(settings: Settings) -> list[int]:
         raise LostDatabaseError(lost)
     conn = connect(settings.db_path)
     try:
+        new = is_empty_database(conn)
         applied = prepare_database(conn, settings.migrations_dir, settings.auto_migrate)
+        if new:
+            mark_clean(conn)  # never written without secure_delete
     finally:
         conn.close()
     if applied:
