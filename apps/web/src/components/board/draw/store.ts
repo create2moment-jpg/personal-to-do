@@ -8,8 +8,7 @@ export interface DrawState {
   /** A new drawing being written. */
   text: string;
   /** A drawing being changed: which one, its text now and as it was when opened. */
-  /** `moved`: the drawing changed under the open text, which now includes that. */
-  edit: { ref: DrawingRef; text: string; was: string; moved?: boolean } | null;
+  edit: { ref: DrawingRef; text: string; was: string } | null;
   /** The preview on the canvas. */
   ghost: Plan | null;
 }

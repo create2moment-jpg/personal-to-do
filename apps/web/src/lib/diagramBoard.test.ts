@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { type BoardItem, isBox } from "./board";
 import { fitRoutes } from "./boardFit";
 import { copyItems, forClipboard, withArrowsBetween } from "./boardCopy";
-import { changedDrawing, drawingOf, drawingParts, drawingSource, freePlace, newDrawing, type Plan } from "./diagramBoard";
+import { changedDrawing, drawingOf, lostByRemoving, drawingParts, drawingSource, freePlace, newDrawing, type Plan } from "./diagramBoard";
 import { MAX_BOXES, parseDiagram } from "./diagramText";
 
 const make = (source: string, items: BoardItem[] = []) => newDrawing(parseDiagram(source), source, items, { x: 0, y: 0 });
@@ -180,5 +180,33 @@ describe("a drawing on a board", () => {
     const more = change(p, `${FLOW}\nShip -> Invoice`);
     const stale = more.items.map((i) => (i.style.drawSrc ? { ...i, style: { ...i.style, drawSrc: FLOW } } : i));
     expect(drawingSource(stale, ref)).toContain("Ship -> Invoice");
+  });
+  it("keeps remarks and unknown lines when a box was deleted by hand", () => {
+    const source = "%% who does what\nOrder -> Check?\nCheck? -> Ship: yes\nShip ->\nCheck? -> Tell customer: no";
+    const p = make(source);
+    const gone = box(p.items, "Ship").id;
+    const left = p.items.filter((i) => i.id !== gone && i.to_id !== gone);
+    expect(drawingSource(left, drawingOf(left, new Set(p.ids))!)).toBe("%% who does what\nOrder -> Check?\nShip ->\nCheck? -> Tell customer: no");
+  });
+  it("guesses no rename unless exactly one name went and one came in its place, and says what would be lost", () => {
+    const p = make(FLOW);
+    const items = edit(p.items, "Ship", { text: "Ship by van" });
+    const ship = box(items, "Ship by van").id;
+    const two = change({ items, ids: p.ids }, FLOW.replace("Ship", "Send").replace("Tell customer", "Ring"));
+    expect(two.removed.filter(isBox).map((i) => i.id)).toContain(ship);
+    expect(lostByRemoving(two, items)).toEqual([{ name: "Ship by van", what: "your own words" }]);
+    const elsewhere = change({ items, ids: p.ids }, "Order -> Check?\nCheck? -> Tell customer: no\nTell customer -> Archive");
+    expect(elsewhere.removed.filter(isBox).map((i) => i.id)).toEqual([ship]);
+    const more = change({ items, ids: p.ids }, `${FLOW.replace("Ship", "Send")}\nSend -> Order`);
+    expect(box(more.items, "Ship by van").id).toBe(ship);
+  });
+  it("keeps what came from elsewhere while the text was open", () => {
+    const p = make(FLOW);
+    const theirs = change(p, `${FLOW}\nShip -> Invoice`);
+    const ref = drawingOf(p.items, new Set(p.ids))!;
+    const mine = `${FLOW}\nOrder -> Mine`;
+    const next = changedDrawing(parseDiagram(mine), mine, theirs.items, ref, FLOW);
+    expect(next.removed).toEqual([]);
+    expect(arrows(next.items)).toEqual(["Check?>Ship:yes", "Check?>Tell customer:no", "Order>Check?", "Order>Mine", "Ship>Invoice"]);
   });
 });

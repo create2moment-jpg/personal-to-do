@@ -201,10 +201,16 @@ test("another window changes the drawing while it is being edited: the text take
   await expect.poll(async () => boxes(request, id)).toEqual(["A", "B", "Theirs"]);
   await other.close();
 
-  await expect(panel(page).getByText("The drawing changed meanwhile")).toBeVisible({ timeout: 15_000 });
-  await expect(writing(page)).toHaveValue(/B -> Theirs/);
-  await expect(writing(page)).toHaveValue(/A -> Mine/);
-  await expect(preview(page).locator(".b-draw-ghost-gone")).toHaveCount(0);
+  await writing(page).fill("%% mine\nA -> B\nA -> Mine\nhalf ->");
+  await expect(panel(page).getByText("changed in another window")).toBeVisible({ timeout: 15_000 });
+  await expect(writing(page)).toHaveValue("%% mine\nA -> B\nA -> Mine\nhalf ->"); // never changed unasked
+  await expect(preview(page).locator(".b-draw-ghost-gone")).toHaveCount(0); // and nothing of theirs is marked to go
+  await panel(page).getByRole("button", { name: "Take in their changes" }).click();
+  await expect(writing(page)).toHaveValue("%% mine\nA -> B\nA -> Mine\nhalf ->\nB -> Theirs");
+  await writing(page).press("Control+z");
+  await expect(writing(page)).toHaveValue("%% mine\nA -> B\nA -> Mine\nhalf ->");
+  await writing(page).press("Control+Shift+z");
+  await expect(writing(page)).toHaveValue(/B -> Theirs$/);
   await panel(page).getByRole("button", { name: "Update" }).click();
   await expect.poll(async () => boxes(request, id)).toEqual(["A", "B", "Mine", "Theirs"]);
 });
