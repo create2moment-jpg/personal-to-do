@@ -186,6 +186,14 @@ press `c` and type `Prep review #demo !1 ~45m @tomorrow`, press `Ctrl/⌘ K`, op
   labelled so you check quotes against the original. Optionally
   **extract facts** with your local model: each fact must quote its source
   verbatim or it is dropped, and nothing counts until you accept it.
+- **Speaking instead of typing** (off at first): a microphone button in notes, the Scratchpad
+  and quick capture, or hold `Ctrl+Shift+Space`. It needs
+  [whisper.cpp](https://github.com/ggml-org/whisper.cpp) (its `whisper-cli` program) and one model
+  file, which you put there yourself: `ggml-small.bin` (about 466 MB, German and English) or
+  `ggml-base.bin` (about 142 MB, quicker, more mistakes) in `~/.local/share/ppos-speech`, or name
+  them with `PPOS_SPEECH_PROGRAM` and `PPOS_SPEECH_MODEL`. Nothing is downloaded by the app. The
+  sound goes only to PersonalOS on your computer and is not saved. **Settings → Notes → Speaking**
+  says what is missing and tries it.
 - **Boards** (`g o`), Miro-style whiteboards: an infinite canvas with sticky
   notes, text, shapes (rectangle, ellipse, diamond), frames that carry their
   contents, and arrows that stay attached (with labels). Live **cards** show

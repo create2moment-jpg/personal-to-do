@@ -1,4 +1,4 @@
-import type { PictureReadingOut } from "./api.gen";
+import type { PictureReadingOut, SpeechStatusOut } from "./api.gen";
 import { sendLockSignal } from "./lockSignal";
 import { RESTORED_MESSAGE, isRestored } from "./restoreGuard";
 import type {
@@ -353,6 +353,14 @@ export const api = {
     request<Project>("POST", "/api/projects", data),
 
   settings: () => request<WorkspaceSettings>("GET", "/api/settings"),
+  speechStatus: () => request<SpeechStatusOut>("GET", "/api/speech"),
+  speechTest: () => request<{ seconds: number }>("POST", "/api/speech/test", {}),
+  /** The sound goes in the body of this one request and is kept nowhere. */
+  speechText: async (wav: Blob, noteId: string | undefined, signal: AbortSignal) => {
+    const res = await apiFetch(`/api/speech/text${qs({ note_id: noteId })}`, { method: "POST", body: wav, signal });
+    if (!res.ok) throw await apiError(res);
+    return (await res.json()) as { text: string };
+  },
   pictureReading: () => request<PictureReadingOut>("GET", "/api/pictures/reading"),
   readPicture: (folder: "note-files" | "boards", name: string) => request<{ words: number }>("POST", "/api/pictures/read", { folder, name }),
   updateSettings: (changes: Partial<WorkspaceSettings> & { expected_layouts_rev?: string }) => request<WorkspaceSettings>("PATCH", "/api/settings", changes),

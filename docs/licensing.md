@@ -56,6 +56,17 @@ also carry compiled libraries under their own terms, listed in the notices: in `
 under the FreeType Licence), and in `lxml` `iconv` (LGPL 2.1), which the notices of lxml name for its binary wheels.
 The wheels are installed unmodified from PyPI, so what is said about the LGPL above applies to it too.
 
+## Speaking instead of typing (B-141): not bundled
+
+The app runs a program and a model that the user puts on the computer; it ships, installs and downloads neither.
+
+| What | Licence | Size | Note |
+|---|---|---|---|
+| whisper.cpp (`whisper-cli`) | MIT | builds to a few MB | chosen: one program, sound on standard input, no new dependency |
+| OpenAI Whisper models in ggml form (`ggml-tiny` / `base` / `small` / `medium`) | MIT | 75 MB / 142 MB / 466 MB / 1.5 GB | German and English; `small` is the suggestion |
+| faster-whisper (not used) | MIT (CTranslate2 MIT) | about 200 MB of Python packages, models 145–484 MB | would be a new Python dependency |
+| Vosk (not used) | Apache-2.0 | about 30 MB, small models 40–45 MB each language | quicker and smaller, clearly more mistakes, no punctuation |
+
 ## How to refresh this list
 
 `python scripts/third_party_notices.py` regenerates the notices; `--check` fails the build when they are

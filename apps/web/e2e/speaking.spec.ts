@@ -1,0 +1,95 @@
+import { expect, type Page, test } from "@playwright/test";
+
+// Speaking instead of typing (B-141). The microphone is the browser's test tone and the speech program a
+// stand-in (e2e/fixtures/fake-whisper.sh): what is tried here is everything around them.
+
+test.use({ permissions: ["microphone"], launchOptions: { args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] } });
+test.describe.configure({ mode: "serial" });
+
+const HEARD = "pelicans land at noon";
+const panel = (page: Page) => page.getByRole("group", { name: "Speaking" });
+const speakButton = (page: Page) => page.getByRole("button", { name: "Speak instead of typing" });
+
+async function record(page: Page) {
+  await speakButton(page).click();
+  await expect(panel(page)).toContainText("Recording");
+  await page.waitForTimeout(900);
+}
+
+test.afterAll(async ({ request }) => {
+  await request.patch("/api/settings", { data: { speaking: false } });
+});
+
+test("off at first; switched on in Settings after trying the program", async ({ page }) => {
+  await page.goto("/#/today");
+  await expect(page.locator("main h1").first()).toBeVisible();
+  await page.keyboard.press("c");
+  await expect(page.getByRole("textbox", { name: "Capture text" })).toBeVisible();
+  await expect(speakButton(page)).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await page.goto("/#/settings/notes");
+  await page.getByRole("button", { name: "Try it" }).click();
+  await expect(page.getByText("It works")).toBeVisible();
+  await page.getByRole("switch", { name: "Speaking instead of typing" }).click();
+  await expect(page.getByRole("switch", { name: "Speaking instead of typing" })).toBeChecked();
+});
+
+test("a note: held keys record, the words are proposed, corrected, accepted and undone at once", async ({ page, request }) => {
+  const note = (await (await request.post("/api/notes", { data: { title: "Harbour", body: "First line." } })).json()) as { id: string };
+  await page.goto(`/#/notes/${note.id}`);
+  const editor = page.locator(".ProseMirror");
+  await editor.getByText("First line.").click();
+  await page.keyboard.press("End");
+  await page.keyboard.down("Control");
+  await page.keyboard.down("Shift");
+  await page.keyboard.down("Space");
+  await expect(panel(page)).toContainText("Recording");
+  await page.screenshot({ path: test.info().outputPath("recording.png") });
+  await page.waitForTimeout(900);
+  await page.keyboard.up("Space");
+  await page.keyboard.up("Shift");
+  await page.keyboard.up("Control");
+  const words = page.getByRole("textbox", { name: /What was heard/ });
+  await expect(words).toHaveValue(HEARD);
+  await expect(editor).not.toContainText("pelicans"); // nothing is in before it is accepted
+  await page.screenshot({ path: test.info().outputPath("proposal.png") });
+  await words.fill("Pelicans land at one.");
+  await words.press("Enter");
+  await expect(editor).toContainText("First line. Pelicans land at one.");
+  await expect.poll(async () => ((await (await request.get(`/api/notes/${note.id}`)).json()) as { body: string }).body).toContain("Pelicans land at one.");
+  await page.keyboard.press("Control+z");
+  await expect(editor).not.toContainText("Pelicans");
+  await expect(editor).toContainText("First line.");
+});
+
+test("Escape drops a recording and a proposal, and capture keeps its dialog", async ({ page }) => {
+  await page.goto("/#/today");
+  await expect(page.locator("main h1").first()).toBeVisible();
+  await page.keyboard.press("c");
+  const input = page.getByRole("textbox", { name: "Capture text" });
+  await input.fill("Call Ana:");
+  await record(page);
+  await page.keyboard.press("Escape");
+  await expect(panel(page)).toHaveCount(0);
+  await expect(input).toHaveValue("Call Ana:");
+  await record(page);
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+  await page.getByRole("button", { name: "Insert" }).click();
+  await expect(input).toHaveValue(`Call Ana: ${HEARD}`);
+  await page.keyboard.press("Control+z");
+  await expect(input).toHaveValue("Call Ana:");
+});
+
+test("the Scratchpad, in the dark", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.goto("/#/scratch");
+  const pad = page.getByRole("textbox", { name: /Scratchpad text/ });
+  await pad.fill("note:\n");
+  await record(page);
+  await page.screenshot({ path: test.info().outputPath("scratch-recording.png") });
+  await speakButton(page).or(page.getByRole("button", { name: "Stop recording" })).click();
+  await expect(page.getByRole("textbox", { name: /What was heard/ })).toHaveValue(HEARD);
+  await page.screenshot({ path: test.info().outputPath("scratch-proposal.png") });
+  await page.getByRole("button", { name: "Insert" }).click();
+  await expect(pad).toHaveValue(`note:\n${HEARD}`);
+});

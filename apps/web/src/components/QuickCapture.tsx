@@ -18,6 +18,9 @@ import "../styles/planning.css";
 import { whereText } from "../lib/noteLine";
 import { handedTo, holdRefused, type Line, letGo, linesWaiting, newLine, openBox, sendLine, undoLine } from "../lib/lineQueue";
 import { useUi } from "../lib/ui-store";
+import { useSpeak } from "./Speak";
+import { spaced } from "../lib/speaking";
+import { replaceRange } from "../lib/scratchEdit";
 import { requestUnlock } from "../lib/lock";
 import { NoteLinePreview, useNoteLine } from "./NoteLineCapture";
 import { errorText } from "../lib/errors";
@@ -50,9 +53,22 @@ function CaptureBody({ open, initial, onClose, onDraft, asking, onKeep }: { open
   const [text, setText] = useState(initial ?? "");
   // The syntax help starts open on a desktop and folded on a phone, where it would fill the dialog.
   const [syntaxOpen, setSyntaxOpen] = useState(() => !window.matchMedia?.("(max-width: 480px)")?.matches);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const speak = useSpeak({
+    scope: bodyRef,
+    insert: (heard) => {
+      const el = ref.current;
+      if (!el) return false;
+      const from = el.selectionStart ?? el.value.length;
+      const words = spaced(el.value.slice(0, from), heard);
+      replaceRange(el, from, el.selectionEnd ?? from, words);
+      el.setSelectionRange(from + words.length, from + words.length);
+      return true;
+    },
+  });
   useEffect(() => {
-    onDraft(text);
-  }, [text]); // eslint-disable-line react-hooks/exhaustive-deps
+    onDraft(text || (speak.busy ? "…" : "")); // words not yet accepted are not thrown away unasked
+  }, [text, speak.busy]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     // "Keep editing" is the default: a habitual Enter must not throw the draft away.
     if (asking) keepBtn.current?.focus();
@@ -222,6 +238,7 @@ function CaptureBody({ open, initial, onClose, onDraft, asking, onKeep }: { open
 
   return (
     <div
+      ref={bodyRef}
       onPaste={(e) => {
         // a screenshot (a picture and no words) is asked about on its own; what is typed here stays
         const pictures = e.clipboardData.getData("text/plain") ? [] : imageFiles(e.clipboardData);
@@ -261,11 +278,13 @@ function CaptureBody({ open, initial, onClose, onDraft, asking, onKeep }: { open
             {understanding ? <Loader2 className="spin" /> : <Sparkles />} Understand
           </button>
         )}
+        {speak.button}
         <span className="capture-kbd"><Kbd>↵</Kbd></span>
         <button className="btn sm primary capture-save" onClick={() => submit(false)} disabled={!text.trim()} aria-label="Save capture">
           Save
         </button>
       </div>
+      {speak.panel}
       {before !== null && (
         <div className="ai-line-note">
           <Sparkles size={13} /> Rewritten by your local AI — check the preview, edit if needed, then press Enter. Your own words are kept as the description or note.

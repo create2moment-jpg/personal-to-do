@@ -6,6 +6,19 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: speaking instead of typing
+
+Off at first. Needs [whisper.cpp](https://github.com/ggml-org/whisper.cpp) and a model file on the computer; the app
+downloads nothing (README, **Speaking instead of typing**). No migration.
+
+- **Settings → Notes → Speaking**: what is missing, **Try it**, the language (recognised, German or English).
+- A microphone button in notes, the Scratchpad and quick capture, or hold **Ctrl+Shift+Space**. While it records it
+  says so, with the time; two minutes at most; **Esc** drops it.
+- What was heard is shown first. Correct it, then **Insert**: it goes in at the cursor as if typed, and one Undo takes it
+  back. Nothing is put in by itself.
+- The sound goes only to PersonalOS on your computer and is not saved or logged. Locked notes: only while the lock is
+  open. Never in the vault.
+
 ### Added: words in pictures are found by search
 
 Needs migration (`ppos migrate up`) and Tesseract on the computer (not installed by the app; nothing is downloaded).

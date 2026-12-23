@@ -24,6 +24,7 @@ export const TASKS: [string, string][] = [
   ["Complete focused task (any list)", "X"],
   ["Pick up / drop task (keyboard)", "Space"],
   ["Move picked-up task", "← ↑ → ↓"],
+  ["Speak instead of typing: hold (note, Scratchpad, capture)", "Ctrl Shift Space"],
   ["Save capture, keep open", `${MOD} ↵`],
   ["Close panel (saves what you typed)", "Esc"],
   ["Prompt Book: previous / next page", "← →"],

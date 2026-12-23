@@ -24,6 +24,7 @@ from pathlib import Path
 from PIL import Image
 
 from ppos.domain.documents import ExtractedPage
+from ppos.infrastructure.piped import StoppedError, run_piped
 from ppos.shared.errors import ReadingStoppedError, ValidationError
 
 DPI = 300
@@ -142,36 +143,18 @@ def _not_too_large(data: bytes) -> bytes:
 
 
 def _pipe(args: list[str], data: bytes, stop: Callable[[], bool]) -> str:
-    deadline = time.monotonic() + PAGE_TIMEOUT_S
     try:
-        proc = subprocess.Popen(  # noqa: S603 - fixed argument list, no shell
-            args,
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            env=_env(),
-        )
+        code, out, err = run_piped(args, data, timeout=PAGE_TIMEOUT_S, stop=stop, env=_env())
+    except StoppedError as exc:
+        raise ReadingStoppedError("the reading was stopped; try again in a moment") from exc
+    except TimeoutError as exc:
+        raise ValidationError("OCR took too long and was stopped") from exc
     except OSError as exc:
         raise ValidationError(f"could not run tesseract: {exc}") from exc
-    first: bytes | None = data
-    with proc:
-        try:
-            while True:
-                if stop():
-                    raise ReadingStoppedError("the reading was stopped; try again in a moment")
-                if time.monotonic() > deadline:
-                    raise ValidationError("OCR took too long and was stopped")
-                try:
-                    out, err = proc.communicate(first, timeout=0.2)
-                    break
-                except subprocess.TimeoutExpired:
-                    first = None  # the rest of the picture is still being handed over
-        finally:
-            proc.kill()  # nothing to do when it has ended
-    if proc.returncode != 0:
-        detail = err.decode("utf-8", "replace").strip().splitlines()[-1:] or ["unknown error"]
+    if code != 0:
+        detail = err.strip().splitlines()[-1:] or ["unknown error"]
         raise ValidationError(f"tesseract failed: {detail[0][:200]}")
-    return out.decode("utf-8", "replace")
+    return out
 
 
 @contextmanager

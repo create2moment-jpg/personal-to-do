@@ -69,6 +69,7 @@ from ppos_api.routes import (
     secrets_vault,
     skills,
     snippets,
+    speech,
     sprints,
     tasks,
     timebox,
@@ -145,6 +146,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         workspace.container.vault_sync.start()  # does nothing until the owner set it up
     sweep_leftovers(settings.local_data_dir / "cache" / "ocr")  # of a reading the app died in
     picture_reader.start(workspace.container.picture_text, workspace.maintenance)
+    workspace.container.speech.should_stop = lambda: workspace.maintenance.restoring
     secrets_vault.install(app, settings)  # first, so it runs last: after the guard below
     app.add_middleware(
         CORSMiddleware,
@@ -333,6 +335,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     app.include_router(diagram.router)
     app.include_router(people.router)
     app.include_router(picture_text.router)
+    app.include_router(speech.router)
     app.include_router(checklists.router)
     app.include_router(habits.router)
     app.include_router(lock.router)
