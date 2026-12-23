@@ -155,6 +155,12 @@ export interface AutoIn {
   confirm_prune?: boolean;
 }
 
+export interface BacklinkOut {
+  note_id: string;
+  title: string;
+  snippets: string[];
+}
+
 export interface BackupAutoOut {
   enabled: boolean;
   keep: number;
@@ -307,7 +313,7 @@ export interface BoardItemOut {
   ref_id: string | null;
   from_id: string | null;
   to_id: string | null;
-  updated_at?: string | null;
+  updated_at?: string;
 }
 
 export interface BoardOut {
@@ -543,7 +549,7 @@ export interface CaptureReadByAiOut {
   line: string;
   model: string;
   preview: CapturePreviewOut;
-  warning?: string | null;
+  warning?: string;
 }
 
 export interface CaptureRequest {
@@ -556,12 +562,12 @@ export interface CaptureRequest {
 
 export interface CardRefOut {
   title: string;
-  missing?: boolean | null;
-  status?: string | null;
+  missing?: boolean;
+  status?: string;
   due_date?: string | null;
-  kind?: string | null;
-  excerpt?: string | null;
-  locked?: boolean | null;
+  kind?: string;
+  excerpt?: string;
+  locked?: boolean;
 }
 
 export interface CareerEvidenceOut {
@@ -881,6 +887,13 @@ export interface DeletedBoardOut {
   updated_at: string;
   item_count: number;
   deleted_at: string;
+}
+
+export interface DeletedNoteOut {
+  id: string;
+  title: string;
+  deleted_at: string;
+  locked: boolean;
 }
 
 export type DocStatus = "queued" | "processing" | "ready" | "needs_ocr" | "failed";
@@ -1234,6 +1247,19 @@ export interface GoalsNodeOut {
 export interface GoalsTreeOut {
   year: number;
   roots: GoalsNodeOut[];
+}
+
+export interface GraphEdgeOut {
+  source: string;
+  target: string;
+}
+
+export interface GraphNodeOut {
+  id: string;
+  title: string;
+  kind: string;
+  ghost: boolean;
+  degree: number;
 }
 
 export interface HTTPValidationError {
@@ -1603,6 +1629,13 @@ export interface MeetingUpdate {
   clear_status?: boolean;
 }
 
+export interface MentionOut {
+  note_id: string;
+  title: string;
+  count: number;
+  snippets: string[];
+}
+
 export interface MindMapPlanIn {
   note_id: string;
   levels?: number;
@@ -1688,6 +1721,13 @@ export interface NodePatch {
   keep_stored?: boolean;
 }
 
+export interface NoteConnectionsOut {
+  outgoing: OutgoingLinkOut[];
+  backlinks: BacklinkOut[];
+  unlinked: MentionOut[];
+  outline: OutlineEntryOut[];
+}
+
 export interface NoteCreate {
   title?: string;
   body?: string;
@@ -1700,6 +1740,16 @@ export interface NoteCreate {
   copy_label?: string | null;
   client_key?: string | null;
   locked?: boolean;
+}
+
+export interface NoteFileOut {
+  name: string;
+  url: string;
+}
+
+export interface NoteGraphOut {
+  nodes: GraphNodeOut[];
+  edges: GraphEdgeOut[];
 }
 
 export type NoteHome = "inbox" | "project" | "area" | "library" | "archive";
@@ -1871,6 +1921,24 @@ export interface NoteSummaryOut {
   preview: string;
 }
 
+export interface NoteTagOut {
+  tag: string;
+  count: number;
+}
+
+export interface NoteTitleOut {
+  id: string;
+  title: string;
+  kind: string;
+  updated_at: string;
+}
+
+export interface NoteTrashOut {
+  items: DeletedNoteOut[];
+  total: number;
+  snapshot: string;
+}
+
 export interface NoteUpdate {
   title?: string | null;
   body?: string | null;
@@ -1892,6 +1960,20 @@ export interface NoteVersionOut {
   body: string;
   created_at: string;
   reason: string;
+}
+
+export interface NotesImportedOut {
+  created: string[];
+  updated: string[];
+  skipped: string[];
+  renamed: string[];
+  kept_local: string[];
+  conflicts: string[];
+  errors: string[];
+  places: string[];
+  attachments_skipped: number;
+  attachments_imported: number;
+  dry_run: boolean;
 }
 
 export interface OldNoteOut {
@@ -1944,6 +2026,18 @@ export interface OriginalIn {
 export interface OriginalOut {
   removed: boolean;
   used_by: string[];
+}
+
+export interface OutgoingLinkOut {
+  title: string;
+  note_id: string | null;
+  heading: string | null;
+  alias: string | null;
+}
+
+export interface OutlineEntryOut {
+  level: number;
+  text: string;
 }
 
 export interface OwnEvidenceIn {
@@ -2482,10 +2576,10 @@ export interface RunOut {
 }
 
 export interface ScheduledOut {
-  meeting?: MeetingOut | null;
-  series_key?: string | null;
-  cadence?: string | null;
-  title?: string | null;
+  meeting?: MeetingOut;
+  series_key?: string;
+  cadence?: string;
+  title?: string;
 }
 
 export interface SchemasScheduleIn {
@@ -3134,6 +3228,11 @@ export interface TodayOut {
   journal: NoteOut | null;
   time: DayTimeOut | null;
   meetings: MeetingOut[];
+}
+
+export interface TrashEmptiedOut {
+  removed: number;
+  skipped: number;
 }
 
 export interface TrashPage {

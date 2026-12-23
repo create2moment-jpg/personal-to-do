@@ -242,6 +242,34 @@ def _boards(c: TestClient) -> Answers:
     yield ("POST", "/api/boards/trash/purge"), c.post("/api/boards/trash/purge", json=purge)
 
 
+def _notes(c: TestClient) -> Answers:
+    made = c.post("/api/notes", json={"title": "Hub", "body": "# Head\n#tag [[Spoke]] [[Nowhere]]"})
+    hub = made.json()
+    c.post("/api/notes", json={"title": "Spoke", "body": "back to [[Hub|the hub]]"})
+    c.post("/api/notes", json={"title": "Loose", "body": "the Hub, unlinked"})
+    path = "/api/notes"
+    yield ("GET", f"{path}/tags"), c.get(f"{path}/tags")
+    yield ("GET", f"{path}/titles"), c.get(f"{path}/titles")
+    yield ("GET", f"{path}/graph"), c.get(f"{path}/graph")
+    one = f"{path}/{hub['id']}/connections"
+    yield ("GET", f"{path}/{{note_id}}/connections"), c.get(one)
+    png = base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5E"
+        "rkJggg=="
+    )
+    yield ("POST", f"{path}/attachments"), c.post(f"{path}/attachments", content=png)
+    md = b"# From a file\ntext"
+    yield (
+        ("POST", f"{path}/import"),
+        c.post(f"{path}/import", params={"filename": "a.md"}, content=md),
+    )
+    c.delete(f"{path}/{hub['id']}")
+    listed = c.get(f"{path}/trash")
+    yield ("GET", f"{path}/trash"), listed
+    query = {"until": listed.json()["snapshot"], "expect": listed.json()["total"]}
+    yield ("DELETE", f"{path}/trash"), c.delete(f"{path}/trash", params=query)
+
+
 AREAS: dict[str, Area] = {
     "people_habits": Area(
         [
@@ -315,5 +343,18 @@ AREAS: dict[str, Area] = {
             ("POST", "/api/boards/trash/purge"),
         ],
         _boards,
+    ),
+    "notes": Area(
+        [
+            ("GET", "/api/notes/trash"),
+            ("DELETE", "/api/notes/trash"),
+            ("GET", "/api/notes/tags"),
+            ("GET", "/api/notes/titles"),
+            ("GET", "/api/notes/graph"),
+            ("GET", "/api/notes/{note_id}/connections"),
+            ("POST", "/api/notes/import"),
+            ("POST", "/api/notes/attachments"),
+        ],
+        _notes,
     ),
 }

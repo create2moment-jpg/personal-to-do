@@ -1,4 +1,4 @@
-import type { AutoIn, BackupIn, BackupMadeOut, BoardImageOut, BoardImportedOut, BoardRevisionOut, BoardsPurgedOut, CalendarImportOut, CaptureReadByAiOut, CaptureRequest, CheckIn, ChecklistIn, ChecklistOut, ChecklistsApplyIn, CleanSafetyIn, CopyChangeIn, CopyCheckIn, CopyIn, CopyOpensOut, CopySetUpIn, DayMarksOut, DayReviewDraftOut, DayRolledOut, DefaultEstimateBody, EstimatesGivenOut, EstimatesUndoneOut, FileIn, ForgottenOut, HabitIn, HabitOut, HabitRowOut, PersonDetailOut, PersonIn, PersonPatch, PersonRowOut, PictureReadingOut, PrepTarget, PrepUndo, PreparedOut, PreviousCheckOut, ProjectCountsOut, PurgeIn, PutBackIn, RemoveVersionsIn, RestoreIn, RevOut, RollOverRequest, RollOverUndoneOut, ScheduledOut, SchemasScheduleIn, SeriesEndedOut, SeriesPlanSavedOut, SeriesSavedOut, SpeechStatusOut, TaskCountOut, UndoRecordOut, VersionName, VersionsRemovedOut, WeekRolledOut, WithoutEstimateOut } from "./api.gen";
+import type { AutoIn, BackupIn, BackupMadeOut, BoardImageOut, BoardImportedOut, BoardRevisionOut, BoardsPurgedOut, CalendarImportOut, CaptureReadByAiOut, CaptureRequest, CheckIn, ChecklistIn, ChecklistOut, ChecklistsApplyIn, CleanSafetyIn, CopyChangeIn, CopyCheckIn, CopyIn, CopyOpensOut, CopySetUpIn, DayMarksOut, DayReviewDraftOut, DayRolledOut, DefaultEstimateBody, EstimatesGivenOut, EstimatesUndoneOut, FileIn, ForgottenOut, HabitIn, HabitOut, HabitRowOut, NoteFileOut, NoteTagOut, NoteTitleOut, NoteTrashOut, NotesImportedOut, PersonDetailOut, PersonIn, PersonPatch, PersonRowOut, PictureReadingOut, PrepTarget, PrepUndo, PreparedOut, PreviousCheckOut, ProjectCountsOut, PurgeIn, PutBackIn, RemoveVersionsIn, RestoreIn, RevOut, RollOverRequest, RollOverUndoneOut, ScheduledOut, SchemasScheduleIn, SeriesEndedOut, SeriesPlanSavedOut, SeriesSavedOut, SpeechStatusOut, TaskCountOut, TrashEmptiedOut, UndoRecordOut, VersionName, VersionsRemovedOut, WeekRolledOut, WithoutEstimateOut } from "./api.gen";
 import { askInOrder, lockWasClosed, lockWasOpen } from "./lockOrder";
 import { sendLockSignal } from "./lockSignal";
 import { RESTORED_MESSAGE, isRestored } from "./restoreGuard";
@@ -103,22 +103,7 @@ import { apiFetch } from "./bind";
 import { wellFormed } from "./titleFit";
 
 /** What a vault import did (or, for a preview, would do). */
-export interface ImportReport {
-  created: string[];
-  updated: string[];
-  skipped: string[];
-  renamed: string[];
-  /** Edited here after the file was exported: left as they are. */
-  kept_local: string[];
-  /** Both sides differ and the file has no date to tell which is newer. */
-  conflicts: string[];
-  errors: string[];
-  /** Projects and areas that are made because notes in the vault live there. */
-  places: string[];
-  attachments_skipped: number;
-  attachments_imported: number;
-  dry_run: boolean;
-}
+export type ImportReport = NotesImportedOut;
 
 export class ApiError extends Error {
   /** Set on a 409 from a board save: the items as they are on the server now. */
@@ -317,11 +302,11 @@ export const api = {
   emptyTrash: (until: string, expect: number) => request<EmptyResult>("DELETE", `/api/tasks/trash${qs({ until, expect })}`),
 
   notes: (params: { kind?: NoteKind; tag?: string; starred?: boolean } = {}) => request<NoteSummary[]>("GET", `/api/notes${qs(params)}`),
-  noteTags: () => request<{ tag: string; count: number }[]>("GET", "/api/notes/tags"),
+  noteTags: () => request<NoteTagOut[]>("GET", "/api/notes/tags"),
   starNote: (id: string, starred: boolean) => request<Note>(starred ? "PUT" : "DELETE", `/api/notes/${id}/star`),
   note: (id: string) => request<Note>("GET", `/api/notes/${id}`),
   createNote: (data: Partial<Note> & { copy_label?: string; client_key?: string; locked?: boolean }) => request<Note>("POST", "/api/notes", data),
-  noteTitles: () => request<{ id: string; title: string; kind: string; updated_at: string }[]>("GET", "/api/notes/titles"),
+  noteTitles: () => request<NoteTitleOut[]>("GET", "/api/notes/titles"),
   noteConnections: (id: string) => request<NoteConnections>("GET", `/api/notes/${id}/connections`),
   noteGraph: (focus?: string, depth = 1) => request<NoteGraphData>("GET", `/api/notes/graph${focus ? `?note=${encodeURIComponent(focus)}&depth=${depth}` : ""}`),
   linkMention: (noteId: string, sourceId: string) => request<Note>("POST", `/api/notes/${noteId}/link-mention`, { source_id: sourceId }),
@@ -332,16 +317,16 @@ export const api = {
   /** Moves the note to the trash (kept until you empty it). `ifEmpty`: only while it is still empty and untitled. */
   deleteNote: (id: string, ifEmpty = false) => request<void>("DELETE", `/api/notes/${id}${ifEmpty ? "?if_empty=true" : ""}`),
   deletedNotes: (o: { limit?: number; ids?: string[] } = {}) =>
-    request<TrashPage<{ id: string; title: string; deleted_at: string; locked?: boolean }>>("GET", `/api/notes/trash${qs({ limit: o.limit, ids: o.ids?.join(",") })}`),
+    request<NoteTrashOut>("GET", `/api/notes/trash${qs({ limit: o.limit, ids: o.ids?.join(",") })}`),
   restoreDeletedNote: (id: string) => request<Note>("POST", `/api/notes/trash/${id}/restore`),
-  emptyNoteTrash: (until: string, expect: number) => request<EmptyResult>("DELETE", `/api/notes/trash${qs({ until, expect })}`),
+  emptyNoteTrash: (until: string, expect: number) => request<TrashEmptiedOut>("DELETE", `/api/notes/trash${qs({ until, expect })}`),
   purgeDeletedNote: (id: string, deletedAt?: string) => request<void>("DELETE", `/api/notes/trash/${id}${qs({ deleted_at: deletedAt })}`),
   /** Store a picture pasted or dropped into a note; the url goes into the note as ![](url). */
   uploadNoteImage: async (file: Blob, noteId?: string, upload?: string) => {
     // the note it goes into: a picture for a locked note is stored encrypted from the start
     const res = await apiFetch(`/api/notes/attachments${qs({ note_id: noteId, upload })}`, { method: "POST", body: file });
     if (!res.ok) throw await apiError(res);
-    return (await res.json()) as { name: string; url: string };
+    return (await res.json()) as NoteFileOut;
   },
   /** The note an upload was for, made only after it. */
   claimUpload: (upload: string, noteId: string) => request<void>("POST", "/api/pictures/claim", { upload, owner_id: noteId }),
@@ -349,7 +334,7 @@ export const api = {
     // any file to keep with a note; only the ending of its name is used
     const res = await apiFetch(`/api/notes/attachments${qs({ note_id: noteId, filename: file.name.slice(-200) || "file" })}`, { method: "POST", body: file });
     if (!res.ok) throw await apiError(res);
-    return (await res.json()) as { name: string; url: string };
+    return (await res.json()) as NoteFileOut;
   },
   versions: (id: string) => request<NoteVersion[]>("GET", `/api/notes/${id}/versions`),
   restoreVersion: (id: string, v: number) => request<Note>("POST", `/api/notes/${id}/versions/${v}/restore`),

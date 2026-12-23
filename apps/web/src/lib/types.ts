@@ -418,17 +418,9 @@ export type WorkflowAction = Api.ActionOut;
 
 export type WorkflowRun = Api.RunOut;
 
-export interface NoteConnections {
-  outgoing: { title: string; note_id: string | null; heading: string | null; alias: string | null }[];
-  backlinks: { note_id: string; title: string; snippets: string[] }[];
-  unlinked: { note_id: string; title: string; count: number; snippets: string[] }[];
-  outline: { level: number; text: string }[];
-}
+export type NoteConnections = Api.NoteConnectionsOut;
 
-export interface NoteGraphData {
-  nodes: { id: string; title: string; kind: string; ghost: boolean; degree: number }[];
-  edges: { source: string; target: string }[];
-}
+export type NoteGraphData = Api.NoteGraphOut;
 export type TaskRef = Api.TaskRefOut;
 export type NoteLine = Api.NoteLineOut;
 export type OpenPoints = Api.OpenPointsOut;

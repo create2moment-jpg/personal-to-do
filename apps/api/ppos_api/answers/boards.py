@@ -44,19 +44,19 @@ class BoardItemOut(Answer):
     ref_id: str | None
     from_id: str | None
     to_id: str | None
-    updated_at: str | None = may_be_missing()  # not in the items of a version
+    updated_at: str = may_be_missing()  # not in the items of a version
 
 
 class CardRefOut(Answer):
     """What a card shows of its task or note."""
 
     title: str
-    missing: bool | None = may_be_missing()
-    status: str | None = may_be_missing()
+    missing: bool = may_be_missing()
+    status: str = may_be_missing()
     due_date: str | None = may_be_missing()
-    kind: str | None = may_be_missing()
-    excerpt: str | None = may_be_missing()
-    locked: bool | None = may_be_missing()
+    kind: str = may_be_missing()
+    excerpt: str = may_be_missing()
+    locked: bool = may_be_missing()
 
 
 class BoardVersionShownOut(Answer):

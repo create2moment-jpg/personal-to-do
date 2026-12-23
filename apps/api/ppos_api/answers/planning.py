@@ -94,7 +94,7 @@ class CaptureReadByAiOut(Answer):
     line: str
     model: str
     preview: CapturePreviewOut
-    warning: str | None = may_be_missing()
+    warning: str = may_be_missing()
 
 
 class ProjectCountsOut(Answer):
@@ -105,10 +105,10 @@ class ProjectCountsOut(Answer):
 class ScheduledOut(Answer):
     """One meeting, or the series that was made."""
 
-    meeting: MeetingOut | None = may_be_missing()
-    series_key: str | None = may_be_missing()
-    cadence: str | None = may_be_missing()
-    title: str | None = may_be_missing()
+    meeting: MeetingOut = may_be_missing()
+    series_key: str = may_be_missing()
+    cadence: str = may_be_missing()
+    title: str = may_be_missing()
 
 
 class SeriesPlanSavedOut(Answer):
