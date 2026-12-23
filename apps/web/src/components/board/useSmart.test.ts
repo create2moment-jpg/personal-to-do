@@ -39,3 +39,34 @@ it("suggests after a drop that was released before the last move's effects had r
   expect(hint).toBe("Line up these 3");
   act(() => root.unmount());
 });
+
+it("a focused checkbox does not hold a suggestion back; a text field does until it is left", () => {
+  const before = [sticky("a", 100, 150), sticky("b", 340, 150), sticky("c", 580, 260)];
+  const moved = before.map((i) => (i.id === "c" ? { ...i, y: 164 } : i));
+  for (const type of ["checkbox", "text"]) {
+    const field = document.body.appendChild(document.createElement("input"));
+    field.type = type;
+    const history = { current: new History() };
+    const itemsRef = { current: before };
+    const none = new Set<string>();
+    let hint: string | undefined;
+    function Screen({ items }: { items: BoardItem[] }) {
+      itemsRef.current = items;
+      const board = { boardId: "t", smart: true, items, itemsRef, sel: none, drag: null, editing: null, cell: null, tool: "select", presenting: null, voting: false, openComment: null, finder: null, steps: null, history, announce: () => undefined, update: () => undefined, stage: { current: null } };
+      hint = useSmart(board as unknown as Parameters<typeof useSmart>[0]).proposal?.text;
+      return null;
+    }
+    const root = createRoot(document.createElement("div"));
+    act(() => root.render(createElement(Screen, { items: before })));
+    field.focus();
+    history.current.record(geometryStep(before, moved, new Set(["c"])));
+    act(() => root.render(createElement(Screen, { items: moved })));
+    act(() => void vi.advanceTimersByTime(1100));
+    expect(hint).toBe(type === "text" ? undefined : "Line up these 3");
+    act(() => field.blur());
+    act(() => void vi.advanceTimersByTime(1100));
+    expect(hint).toBe("Line up these 3");
+    act(() => root.unmount());
+    field.remove();
+  }
+});

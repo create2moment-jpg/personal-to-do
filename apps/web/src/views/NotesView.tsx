@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { TextSelection } from "@tiptap/pm/state";
 import { type Editor, useEditor } from "@tiptap/react";
 import { Selection } from "@tiptap/pm/state";
 import { NoteAssist } from "../components/NoteAssist";
@@ -23,6 +24,7 @@ import { detectLayout, editorText, joinFrontMatter, type Layout, noteExtensions,
 import { withoutFormats } from "../lib/noteFormats";
 import { isHeld, onHold } from "../lib/noteHold";
 import { focusBeforeClick } from "../lib/clickCaret";
+import { afterComposition, moveDocPos, replaceFocusedText } from "../lib/takeover";
 import { adopt, type Changes, claimOutboxes, describeSaveError, followServer, hookUnload, NoteSaver, peekOutboxes, saverFor, type SaveState, setSecretNote, writeOutbox } from "../lib/noteSaver";
 import { askOlder } from "../lib/askOlder";
 import { planRecovery } from "../lib/noteRecover";
@@ -297,7 +299,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
         () =>
           new NoteSaver<Note>(noteId, {
             stored: () => api.note(noteId),
-            send: (changes, o) => api.updateNote(noteId, { ...(changes as Partial<Note>), snapshot: o.snapshot || undefined, base_rev: o.baseRev, reason: o.reason }, o.unloading),
+            send: (changes, o) => api.updateNote(noteId, { ...(changes as Partial<Note>), snapshot: o.snapshot || undefined, base_rev: o.baseRev, reason: o.reason, keep_stored: o.overwrite }, o.unloading),
             onSaved: (n) => afterSave(qc, n),
           }),
       ),
@@ -552,11 +554,21 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
       frontRef.current = sp.front;
       tailRef.current = sp.tail;
       setFront(sp.front);
-      const { from } = editor.state.selection;
+      const { doc: old, selection } = editor.state;
       // not an undo step: Ctrl+Z must never take back what another tab, a rename or an import wrote
       editor.chain().setMeta("addToHistory", false).setContent(guardMarkdown(sp.text), false).run();
-      if (editor.isFocused) editor.commands.setTextSelection(Math.min(from, Math.max(1, editor.state.doc.content.size - 1)));
-      if (titleDraft.current === null) setTitle(n.title === "Untitled" ? "" : n.title);
+      if (editor.isFocused) {
+        // the caret stays beside its words; a selection is kept only while it holds the same ones, so typing replaces nothing new
+        const now = editor.state.doc;
+        const [anchor, head] = [moveDocPos(old, now, selection.anchor), moveDocPos(old, now, selection.head)];
+        const same = !selection.empty && now.textBetween(Math.min(anchor, head), Math.max(anchor, head)) === old.textBetween(selection.from, selection.to);
+        editor.view.dispatch(editor.state.tr.setSelection(TextSelection.between(now.resolve(same ? anchor : head), now.resolve(head))));
+      }
+      if (titleDraft.current === null) {
+        const next = n.title === "Untitled" ? "" : n.title;
+        replaceFocusedText(titleInput.current, titleInput.current?.value ?? "", next);
+        setTitle(next);
+      }
       lossy.current = false;
     },
     [editor],
@@ -568,6 +580,8 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
     if (saver.revision === null) return void saver.setRev(note.rev, note.body);
     // only a NEWER revision is news: a slow refetch that answers after our own save carries the older text
     if (followServer(note.rev, saver, titleDraft.current !== null)) {
+      // a letter is being composed: look again once it is in (then the usual conflict banner tells of the other change)
+      if (afterComposition(() => setLeftSource((t) => t + 1))) return;
       // Never replace the text of a raw block's source field while the cursor is in it: the field is the person's open editor.
       // The newer text waits until they leave it; if they type meanwhile their save is refused as a conflict, never an overwrite.
       const active = document.activeElement;
@@ -1235,6 +1249,7 @@ const REASONS: Record<string, string> = {
   "before raw delete": "before raw delete",
   "before raw convert": "before convert",
   "before rewrite": "original, before first edit",
+  "before overwrite": "written over by another window",
   "link rename": "link rename",
   "linked a mention": "linked a mention",
   imported: "imported",

@@ -60,7 +60,7 @@ it("a note is written the same with and without the memory of its blocks", () =>
   };
   const ed = new Editor({ extensions: noteExtensions(), content: guardMarkdown(NOTE) });
   const { serializer } = (ed.storage as unknown as { markdown: { serializer: Parameters<typeof writeNote>[0] } }).markdown;
-  const same = (doc: PMNode) => expect(serializer.serialize(doc)).toBe(writeNote(serializer, doc, null));
+  const same = (doc: PMNode) => expect(serializer.serialize(doc)).toBe(writeNote(serializer, ed.schema.nodeFromJSON(doc.toJSON()), null)); // a full copy: nothing known about its nodes
   // every block beside every other one: what stands next to it can change how it is written
   const { topNodeType } = ed.schema;
   const all = [...ed.state.doc.children, ed.schema.nodes.paragraph!.create()];

@@ -233,6 +233,7 @@ function DocumentReader({ doc, chunkId }: { doc: DocumentInfo; chunkId?: string 
       <article className="doc">
         <input
           className="doc-title"
+          ref={title.ref}
           value={title.value}
           aria-label="Document title"
           onChange={(e) => title.change(e.target.value)}

@@ -29,6 +29,8 @@ export interface SendOptions {
   snapshot: boolean;
   /** The page is closing: use a request that survives it. */
   unloading: boolean;
+  /** Written over text the person has not seen: the server keeps that text in History. */
+  overwrite?: boolean;
   /** Why a version is kept (History shows it): sent with a snapshot. */
   reason?: string;
 }
@@ -307,7 +309,7 @@ export class NoteSaver<N extends { rev: number }> {
         await this.deps.send({}, { baseRev, snapshot: true, unloading, reason: this.firstReason });
         this.snapFirst = false;
       }
-      const note = await this.deps.send(changes, { baseRev, snapshot, unloading, reason });
+      const note = await this.deps.send(changes, { baseRev, snapshot, unloading, reason, ...(this.overwrite ? { overwrite: true } : {}) });
       // A bare "save a version" says nothing new about the text: only a real save moves the revision we write on top of,
       // or a newer revision would be adopted without its text ever being loaded (and then overwritten).
       if (!bare) {
