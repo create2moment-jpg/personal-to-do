@@ -123,6 +123,7 @@ Drawn boxes are blue, decisions yellow, round ends green.
 
 ## Presenting a board
 
+- All slides (G) covers the screen with the slides in their order; the current one has a soft accent rim, skipped ones are faded.
 - The slide list is a side panel like Ideas and Draw: one row per slide (number, small picture, name, an eye to skip it). The
   picture is the drag handle; a skipped slide is faded and has "–" for a number.
 - Nothing of the editor on a slide: no dots, toolbars, pins, comments or toasts. What has not come yet is not in the page.

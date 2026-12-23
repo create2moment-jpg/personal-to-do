@@ -5,9 +5,11 @@ import { nextShown, slideNumbers } from "../../../lib/slideOrder";
 import { cx } from "../../../lib/util";
 import { PresentBar } from "../../boardExtras";
 import type { LoadedBoard } from "../types";
+import { AllSlides } from "./AllSlides";
 import { Pointer } from "./Pointer";
 import { usePreload } from "./usePreload";
 import "../../../styles/board-present.css";
+import "../../../styles/board-slides.css";
 
 const IDLE_MS = 3000;
 /** P held longer than this and let go: the pointer goes again. A short press keeps it on. */
@@ -16,7 +18,7 @@ const SWIPE = 60;
 
 /** What lies over a slide while presenting: everything outside it covered, clicks and swipes, the pointer and the bar. */
 export function PresentLayer({ board }: { board: LoadedBoard }) {
-  const { items, presenting, show, stepCounts, slideList, vp, present, stopPresent } = board;
+  const { items, presenting, show, stepCounts, slideList, vp, present, stopPresent, overview, setOverview, typed, type } = board;
   // pictures of a later step are fetched when the slide opens, so they are there with their click
   const frameId = presenting === null ? null : (slideList[presenting]?.id ?? null);
   const places = frameId ? framesOfItems(items) : null;
@@ -111,9 +113,18 @@ export function PresentLayer({ board }: { board: LoadedBoard }) {
         }}
         onWheel={(e) => e.stopPropagation()}
         onDoubleClick={(e) => e.stopPropagation()}
-        onClick={(e) => !swiped.current && tap(e.shiftKey)}
+        onClick={(e) => {
+          type("");
+          if (!swiped.current) tap(e.shiftKey);
+        }}
       />
-      {pointer && <Pointer start={mouse.current} slide={presenting} onTap={tap} />}
+      {pointer && !overview && <Pointer start={mouse.current} slide={presenting} onTap={tap} />}
+      {overview && <AllSlides board={board} />}
+      {typed && (
+        <div className="b-goto" role="status">
+          Slide {typed} · press Enter
+        </div>
+      )}
       <PresentBar
         index={number === null ? null : number - 1}
         total={skip.filter((s) => !s).length}
@@ -125,6 +136,8 @@ export function PresentLayer({ board }: { board: LoadedBoard }) {
         pointer={pointer}
         onPointer={() => setPointer(!pointer)}
         onStep={(d) => tap(d < 0)}
+        overview={overview}
+        onOverview={() => setOverview(!overview)}
         onExit={stopPresent}
       />
     </div>

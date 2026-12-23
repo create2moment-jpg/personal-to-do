@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { type BoardItem, bounds, commentAnchor, findItems, fitBox, PIN, slideArea, slides } from "../../lib/board";
 import { arrowShape } from "../../lib/boardArrows";
+import { slideNumbers } from "../../lib/slideOrder";
 import { framesOfItems, moveShow, type ShowAt, type ShowMove, slidePlan } from "../../lib/boardSteps";
 import type { BoardState } from "./useBoardState";
 import { useLiveView } from "./useLiveView";
@@ -22,6 +23,16 @@ export function useBoardView(board: BoardState) {
   });
   /** Presenting: the slide, how many of its steps are shown, and whether the last move brought something new. */
   const [show, setShow] = useState<(ShowAt & { came: boolean }) | null>(null);
+  /** While presenting: all slides at once (G), and the slide number being typed (then Enter). */
+  const [overview, setOverview] = useState(false);
+  const [typed, setTyped] = useState("");
+  const typedRef = useRef("");
+  const type = (digits: string) => setTyped((typedRef.current = digits.slice(-3)));
+  useEffect(() => {
+    if (!typed) return;
+    const timer = setTimeout(() => type(""), 4000);
+    return () => clearTimeout(timer);
+  });
   const [exportOpen, setExportOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [screen, setScreen] = useState({ w: 800, h: 600 });
@@ -75,6 +86,8 @@ export function useBoardView(board: BoardState) {
     if (first < 0) return toast("Every slide is skipped", { description: "Open the slide list and take one back in." });
     savedVp.current = liveView.current;
     setSlidesOpen(false);
+    setOverview(false);
+    type("");
     setVoting(false);
     setOpenComment(null);
     setSel(new Set());
@@ -91,6 +104,17 @@ export function useBoardView(board: BoardState) {
     if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
   };
   const present = (move: ShowMove) => setShow((p) => (p === null ? p : { ...moveShow(p, stepCounts, move, slideList.map((s) => s.skip)), came: move === "next" }));
+  const goToSlide = (slide: number) => {
+    setOverview(false);
+    type("");
+    setShow((p) => (p === null ? p : { slide, step: 0, came: false }));
+  };
+  /** The typed number, taken as the number a slide is shown with; a number there is no slide for does nothing. */
+  const goToTyped = () => {
+    const at = slideNumbers(slideList.map((s) => s.skip)).indexOf(Number(typedRef.current));
+    type("");
+    if (at >= 0) goToSlide(at);
+  };
   // before the screen is painted: a new slide is never seen at the place of the one before it
   useLayoutEffect(() => {
     if (presenting === null) return;
@@ -158,7 +182,7 @@ export function useBoardView(board: BoardState) {
   };
   return {
     liveView, vp, finder, setFinder, hit, setHit, showMap, presenting, show: showing, stepCounts, present, exportOpen, setExportOpen, moreOpen, setMoreOpen, screen, setVp,
-    presentingRef, matches, slideList, centerOn, showMatch, toggleMap, startPresent, stopPresent, toWorld, zoomAt, fit, kbdItem, focusItem,
+    presentingRef, matches, slideList, centerOn, showMatch, toggleMap, startPresent, stopPresent, overview, setOverview, typed, typedRef, type, goToSlide, goToTyped, toWorld, zoomAt, fit, kbdItem, focusItem,
     focusStop,
   };
 }

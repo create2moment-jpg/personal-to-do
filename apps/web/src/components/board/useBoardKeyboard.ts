@@ -13,7 +13,7 @@ import { boardClip, boardClipFrom } from "./useBoardState";
 export function useBoardKeyboard(board: WithGestures) {
   const {
     setTool, selRef, setSel, editing, setCellBoth, announce, kbdEdit, stage, space, itemsRef, clipboard, setClip, setResultsOpen, votingRef, resultsRef,
-    liveView, setFinder, present, screen, presentingRef, stopPresent, toWorld, zoomAt, fit, kbdItem, focusItem, focusStop, commit,
+    liveView, setFinder, present, screen, presentingRef, stopPresent, overview, setOverview, typedRef, type, goToTyped, toWorld, zoomAt, fit, kbdItem, focusItem, focusStop, commit,
     update, removeSelection, toggleVoting, addLinked, groupSelected, ungroupSelected, mindAdd, undo, redo, topZ, add, startEdit, duplicate, placeImage,
   } = board;
   // ---- keyboard
@@ -26,8 +26,17 @@ export function useBoardKeyboard(board: WithGestures) {
         if (e.type !== "keydown") return;
         if (e.ctrlKey || e.metaKey || e.altKey) return; // the browser's own keys (print is not "pointer")
         // a button of the bar reached with Tab is pressed by these keys, as everywhere
-        if ((e.key === "Enter" || e.key === " ") && (e.target as HTMLElement).closest?.(".b-present-bar button")) return;
-        if (["ArrowRight", "ArrowDown", "PageDown", " ", "Enter"].includes(e.key)) present(e.shiftKey && e.key === "ArrowRight" ? "nextSlide" : "next");
+        if ((e.key === "Enter" || e.key === " ") && (e.target as HTMLElement).closest?.(".b-present-bar button, .b-allslides button")) return;
+        const typed = typedRef.current;
+        if (/^[0-9]$/.test(e.key)) type(typed + e.key);
+        else if (typed && e.key === "Enter") goToTyped();
+        else if (typed && e.key === "Backspace") type(typed.slice(0, -1));
+        else if (typed && e.key === "Escape") type("");
+        else if (e.key.toLowerCase() === "g") setOverview((o) => !o);
+        else if (overview) {
+          if (e.key !== "Escape") return; // the grid has its own arrows; nothing moves behind it
+          setOverview(false);
+        } else if (["ArrowRight", "ArrowDown", "PageDown", " ", "Enter"].includes(e.key)) present(e.shiftKey && e.key === "ArrowRight" ? "nextSlide" : "next");
         else if (["ArrowLeft", "ArrowUp", "PageUp", "Backspace"].includes(e.key)) present(e.shiftKey && e.key === "ArrowLeft" ? "prevSlide" : "back");
         else if (e.key === "Home") present("home");
         else if (e.key === "End") present("end");

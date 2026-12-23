@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CircleDot, Search, X } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CircleDot, Search, X, LayoutGrid } from "lucide-react";
 import { cx } from "../lib/util";
 import { useEffect, useRef } from "react";
 import { type Box, type BoardItem, type CardRef, bounds, fill, isBox, slides, toSvg, visibleBox } from "../lib/board";
@@ -203,9 +203,9 @@ export function FindBar({ query, onQuery, count, index, onStep, onClose }: { que
 
 // ---------------------------------------------------------------- present (B-046)
 
-export function PresentBar({ index, total, title, step, steps, atStart, atEnd, pointer, onPointer, onStep, onExit }: {
+export function PresentBar({ index, total, title, step, steps, atStart, atEnd, pointer, onPointer, onStep, onExit, overview, onOverview }: {
   index: number | null; total: number; title: string; step: number; steps: number; atStart: boolean; atEnd: boolean; pointer: boolean;
-  onPointer: () => void; onStep: (d: 1 | -1) => void; onExit: () => void;
+  onPointer: () => void; onStep: (d: 1 | -1) => void; onExit: () => void; overview: boolean; onOverview: () => void;
 }) {
   return (
     // a click with the mouse leaves the focus where it was: the space bar goes on showing the next step
@@ -227,6 +227,9 @@ export function PresentBar({ index, total, title, step, steps, atStart, atEnd, p
       </button>
       <button className={cx("btn icon sm ghost", pointer && "on")} aria-label="Pointer" aria-pressed={pointer} title="Pointer (P): press for on and off, or hold it. Drag to draw a line that fades" onClick={onPointer}>
         <CircleDot />
+      </button>
+      <button className={cx("btn icon sm ghost", overview && "on")} aria-label="All slides" aria-pressed={overview} title="All slides (G). Or type a slide number and press Enter" onClick={onOverview}>
+        <LayoutGrid />
       </button>
       <button className="btn sm ghost" onClick={onExit}>
         Exit

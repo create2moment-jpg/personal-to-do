@@ -14,3 +14,16 @@
 .b-slide.drop-before { border-top-color: var(--accent); }
 .b-slide.drop-after { border-bottom-color: var(--accent); }
 .board-shell.presenting .b-slides { display: none; }
+
+.b-allslides { position: absolute; inset: 0; z-index: 45; overflow: auto; background: var(--bg); padding: clamp(16px, 4vw, 56px) clamp(16px, 4vw, 56px) 90px; display: grid; cursor: default; }
+.b-allslides-grid { margin: auto; width: 100%; max-width: 1600px; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); gap: 20px; align-content: center; }
+.b-allslide { all: unset; box-sizing: border-box; display: grid; gap: 6px; cursor: pointer; padding: 6px; border: 2px solid transparent; border-radius: 12px; }
+.b-allslide:hover { border-color: var(--border); }
+.b-allslide[aria-current] { border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
+.b-allslide:focus-visible { border-color: var(--accent); }
+.b-allslide-pic { display: grid; place-items: center; aspect-ratio: 16 / 10; background: #fff; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.b-allslide-pic img { max-width: 100%; max-height: 100%; }
+.b-allslide-name { font-size: 0.95rem; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.b-allslide.skipped { opacity: 0.45; }
+.b-allslide.skipped:is(:hover, :focus-visible) { opacity: 0.9; }
+.b-goto { position: absolute; z-index: 46; left: 50%; bottom: 64px; transform: translateX(-50%); padding: 4px 12px; border-radius: 999px; background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow-sm); font-size: 0.86rem; color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }

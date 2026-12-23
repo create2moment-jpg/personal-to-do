@@ -103,3 +103,43 @@ test("slide list: a name still being typed on a locked board is saved encrypted 
   await expect.poll(async () => (await load(request, id)).find((i) => i.id === `b${t}`)!.text).toBe("Secret name");
   expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain("Secret name");
 });
+
+test("while presenting: G shows all slides, a click goes there, a skipped one opens from there, a number and Enter", async ({ page, request }) => {
+  const { id } = await three(request);
+  await page.goto(`/#/boards/${id}`);
+  await page.locator(".board-world .b-shape").first().waitFor();
+  const panel = await openSlides(page);
+  await panel.getByRole("button", { name: "Skip Beta" }).click();
+  await page.getByRole("button", { name: "Present" }).click();
+  const bar = page.getByRole("toolbar", { name: "Presentation" });
+  const all = page.getByRole("dialog", { name: "All slides" });
+  await expect(bar).toContainText("1 / 2 · Alpha");
+
+  await page.keyboard.press("g");
+  await expect(all.getByRole("button")).toHaveCount(3);
+  await expect(all.getByRole("button", { name: "1 · Alpha" })).toBeFocused();
+  await page.keyboard.press("ArrowRight"); // moves the focus, not the show
+  await expect(all.getByRole("button", { name: "Skipped · Beta" })).toBeFocused();
+  await expect(bar).toContainText("1 / 2 · Alpha");
+  await page.keyboard.press("Enter");
+  await expect(all).toBeHidden();
+  await expect(bar).toContainText("Skipped · Beta");
+  await page.keyboard.press("ArrowRight");
+  await expect(bar).toContainText("2 / 2 · Gamma");
+
+  await bar.getByRole("button", { name: "All slides" }).click();
+  await all.getByRole("button", { name: "1 · Alpha" }).click();
+  await expect(bar).toContainText("1 / 2 · Alpha");
+
+  await page.keyboard.press("2");
+  await expect(page.locator(".b-goto")).toContainText("Slide 2");
+  await page.keyboard.press("Enter");
+  await expect(bar).toContainText("2 / 2 · Gamma");
+  await page.keyboard.press("9");
+  await page.keyboard.press("Enter"); // no such slide: nothing happens
+  await expect(bar).toContainText("2 / 2 · Gamma");
+  await page.keyboard.press("g");
+  await page.keyboard.press("Escape");
+  await expect(all).toBeHidden();
+  await expect(bar).toBeVisible(); // Escape closed the grid, not the show
+});

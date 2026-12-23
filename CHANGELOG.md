@@ -6,6 +6,11 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: all slides while presenting
+
+- **G** (or the grid button in the bar) shows every slide; a click goes there, and a skipped one can be opened from here.
+  Type a **slide number and Enter** to jump.
+
 ### Added: the slide list of a board
 
 - The button beside *Present* (or **Shift+F**) lists the frames as slides with small pictures. **Drag** one to set the order (or
