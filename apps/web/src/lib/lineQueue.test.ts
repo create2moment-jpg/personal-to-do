@@ -25,6 +25,6 @@ describe("the key of a line for a note", () => {
     const close = q.openBox((l) => (taken.push(l), true));
     close();
     expect(taken).toEqual([]);
-    expect(q.handedTo("log: ping")).toBeNull(); // nothing was asked for
+    expect(q.handedTo(line.text)).toBeNull(); // nothing was asked for
   });
 });
