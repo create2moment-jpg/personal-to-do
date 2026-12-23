@@ -11,6 +11,14 @@ migrations (`ppos migrate up`); a backup is taken first.
 - When the local model answers the first short check too late (busy, or still loading), the app asks again every 5 seconds. Before,
   "not reachable" could stay for a minute, or until the page was opened again.
 
+### Added: commands with blanks
+
+- Write `ssh {{user}}@{{host}} -p {{port=22}}` or `deploy {{env:dev|prod}}` in a code block: **Fill in** beside Copy asks for the values,
+  shows the text as it will be copied, and copies it with Enter. Nothing is run, and nothing is escaped.
+- **Ctrl+K → Commands** finds such blocks, the code blocks of starred notes, and Prompt Book pages with blanks or a rating.
+- The last values are remembered on this computer, never for names that sound secret (they are hidden) and never for locked notes.
+- The Prompt Book's variables now understand the same defaults and choices.
+
 ### Added: daily helps on boards
 
 - **Copy as picture:** the selection, or one frame, to the clipboard as a PNG (2x), drawn like the export: *Ctrl+Shift+C*, the new

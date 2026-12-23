@@ -185,7 +185,7 @@ with a reason).
 | B-121 | Open points: every unticked line of all notes in one list, by note, person or project | 2026-12-23 | in progress; [spec](specs/meeting-notes-tasks.md), priority 1; from the market research | Notes, People |
 | B-122 | Presenting: speaker notes with clock and next slide in a second window; slide list (order, skip, jump); zoom into one item | 2026-12-23 | wishlist, priority 2; from the market research | Boards |
 | B-123 | PowerPoint export with real text and boxes, a slide per frame. Try one slide first (bent arrows, fonts); asks before a locked board leaves its protection | 2026-12-23 | wishlist, priority 2 — a library may be needed (MIT); from the market research | Boards |
-| B-124 | Commands with blanks: `ssh {{user}}@{{host}}` asks for its values, then copies; found from Ctrl+K | 2026-12-23 | wishlist, priority 2; from the market research | Prompt Book, Notes |
+| B-124 | Commands with blanks: `ssh {{user}}@{{host}}` asks for its values, then copies; found from Ctrl+K | 2026-12-23 | done — tests `e2e/blanks.spec.ts` | Prompt Book, Notes |
 | B-125 | Search with `tag:`, `person:`, `in:` and tolerance for typing errors; always says when results are incomplete | 2026-12-23 | wishlist, priority 2; from the market research | Search |
 | B-126 | Rough notes to minutes with the local model: decisions, actions, owners, dates, each pointing to its line; confirmed one by one | 2026-12-23 | wishlist, priority 2 — after B-119 to B-121; from the market research | Notes, AI |
 | B-127 | A line under a heading of an existing note without opening it (quick capture, `log: …` with the time) | 2026-12-23 | wishlist, priority 2; from the market research | Capture, Notes |

@@ -5,6 +5,7 @@ import type { Node as PMNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import { toast } from "sonner";
+import { fillAction } from "./blanks/fillAction";
 
 /** A further button in the same row, left of Copy. `run` gets the block's text as it is now, and the button to place things by. */
 export interface CodeAction {
@@ -13,7 +14,7 @@ export interface CodeAction {
   visible: (code: string) => boolean;
   run: (code: string, anchor: HTMLButtonElement) => void;
 }
-export const CODE_ACTIONS: CodeAction[] = [];
+export const CODE_ACTIONS: CodeAction[] = [fillAction];
 
 function toolbar(actions: CodeAction[], view: EditorView, getPos: () => number | undefined): HTMLElement {
   const bar = document.createElement("div");

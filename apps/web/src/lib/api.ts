@@ -73,6 +73,7 @@ import type {
   NoteVersion,
   Project,
   SearchHit,
+  Snippet,
   Task,
   TaskStatus,
   Today,
@@ -604,6 +605,7 @@ export const api = {
   deleteProject: (id: string) => request<void>("DELETE", `/api/projects/${id}`),
   projectStats: () => request<Record<string, { open: number; done: number }>>("GET", "/api/projects/stats"),
   detectTimezone: (timezone: string) => request<WorkspaceSettings>("POST", "/api/settings/detect-timezone", { timezone }),
+  snippets: () => request<Snippet[]>("GET", "/api/snippets"),
   search: (q: string) => request<SearchHit[]>("GET", `/api/search${qs({ q })}`),
 };
 

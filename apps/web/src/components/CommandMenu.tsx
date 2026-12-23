@@ -1,6 +1,6 @@
 import { openTidy } from "../lib/noteTidy";
 import { Command, defaultFilter } from "cmdk";
-import { BookOpenText, CalendarPlus, FileText, FolderInput, Inbox, KeyRound, Keyboard, LayoutDashboard, Library, ListChecks, Lock, Monitor, Moon, NotebookPen, PanelLeft, PanelRight, Phone, Pin, Plus, Repeat, Search, SquareCheck, SquarePen, Sun, Workflow, Zap } from "lucide-react";
+import { BookOpenText, CalendarPlus, FileText, FolderInput, Inbox, KeyRound, Keyboard, LayoutDashboard, Library, ListChecks, Lock, Monitor, Moon, NotebookPen, PanelLeft, PanelRight, Phone, Pin, Plus, Repeat, Search, SquareCheck, SquarePen, Sun, Terminal, Workflow, Zap } from "lucide-react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -20,6 +20,7 @@ import { useUi } from "../lib/ui-store";
 import { lockNow } from "./Lock";
 import { vault } from "../lib/vault";
 import { beginLayoutEdit } from "../lib/layoutEdit";
+import { openCommands } from "../lib/blankEvents";
 import { activate, allLayouts, useLayoutStore } from "../lib/layoutStore";
 import { scratchPanel } from "../lib/scratchRuntime";
 import { toggleSidebarPinned } from "../lib/sidebarState";
@@ -217,6 +218,12 @@ function MenuBody({ onClose }: { onClose: () => void }) {
       <Lock /> Lock now
     </Command.Item>
   );
+  const commandsFirst = typedName.length >= 4 && "commands".startsWith(typedName);
+  const commandsItem = (
+    <Command.Item value="commands snippets fill in blanks ssh git curl copy" onSelect={run(openCommands)}>
+      <Terminal /> Commands…
+    </Command.Item>
+  );
   const goTo = (n: (typeof ALL_NAV)[number]) => (
     <Command.Item key={n.id} value={`go to ${n.label}`} onSelect={run(() => ui.navigate(n.id))}>
       <n.icon /> {n.label}
@@ -237,6 +244,8 @@ function MenuBody({ onClose }: { onClose: () => void }) {
         </Command.Empty>
 
         {lockFirst && <Command.Group heading="Command">{lockItem}</Command.Group>}
+
+        {commandsFirst && <Command.Group heading="Command">{commandsItem}</Command.Group>}
 
         {named.length > 0 && <Command.Group heading="Page">{named.map(goTo)}</Command.Group>}
 
@@ -300,6 +309,7 @@ function MenuBody({ onClose }: { onClose: () => void }) {
             <ListChecks /> Checklists…
           </Command.Item>
           {!lockFirst && lockItem}
+          {!commandsFirst && commandsItem}
           <Command.Item value="new vault entry password login key secret add" onSelect={run(() => { vault.want("new"); ui.navigate("vault"); })}>
             <KeyRound /> New vault entry
           </Command.Item>

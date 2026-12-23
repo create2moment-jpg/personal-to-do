@@ -89,6 +89,8 @@ nothing — absence of priority is the default, not a label.
 `StatusDot`, `EmptyState` (icon + title + one helpful sentence), `ProgressRing`,
 `TaskCard` / `SortableTaskCard`, segmented control, chips, filter chips.
 
+- **Fill-in form** (`BlankForm`): one field per blank, a monospace preview of exactly what will be copied, Enter copies. Hidden values show as dots, also in the preview. Warnings sit under the preview, never block the button.
+
 ### Suggestions on the board
 
 A suggestion changes nothing by itself. It shows the result as a preview (dashed accent outlines and arrows, what it would

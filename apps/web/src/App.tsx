@@ -1,3 +1,4 @@
+import { BlanksHost } from "./components/blanks/BlanksHost";
 import { TASK_HREF } from "./lib/taskLinks";
 import { ResumeKept } from "./components/ResumeKept";
 import { TidyInbox } from "./components/tidy/TidyInbox";
@@ -424,6 +425,7 @@ export function App() {
       </div>
       <SeasonDecor />
       {view !== "scratch" && <ScratchPanel />}
+      <BlanksHost />
 
       <nav className="mobile-bar" aria-label="Mobile navigation">
         {(
