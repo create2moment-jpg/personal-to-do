@@ -37,7 +37,7 @@ from ppos.domain.boards import (
     image_ext,
 )
 from ppos.domain.locks import SEALED_PREFIX
-from ppos.domain.pictures import SEALED_PICTURE, Picture, on_board
+from ppos.domain.pictures import SEALED_PICTURE, Picture, on_board, pictures_in
 from ppos.domain.text_format import words_only
 from ppos.shared.clock import Clock, new_id
 from ppos.shared.errors import ConflictError, LockedError, NotFoundError, ValidationError
@@ -54,7 +54,7 @@ class FileStore(Protocol):
 
     def save(self, sha256: str, ext: str, data: bytes) -> str: ...
     def read(self, rel: str) -> bytes: ...
-    def delete(self, rel: str) -> None: ...
+    def delete(self, rel: str) -> object: ...
 
 
 ITEM_FIELDS = (
@@ -1028,7 +1028,13 @@ class BoardService:
             if self._pictures is not None:
                 changed = [*deletes, *(i.id for i in new_items)]
                 shown = (before[x] for x in changed if x in before)
-                taken = {on_board(i.text) for i in shown if i.kind == "image"}
+                was = list(shown)
+                taken = {on_board(i.text) for i in was if i.kind == "image"}
+                # and the addresses in words: on a locked board only this can see them
+                kept = [existing[x] for x in changed if x in existing]
+                taken |= pictures_in(json.dumps([[i.text, i.style] for i in was])) - pictures_in(
+                    json.dumps([[i.text, i.style] for i in kept])
+                )
                 self._pictures.taken_from(board_id, taken)
             if deletes:
                 uow.boards.delete_items(board_id, list(deletes))

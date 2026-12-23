@@ -28,13 +28,13 @@ async function picture(page: Page, colour: string): Promise<Buffer> {
 const upload = async (request: APIRequestContext, data: Buffer, filename?: string) =>
   (await (await request.post(`/api/notes/attachments${filename ? `?filename=${filename}` : ""}`, { data })).json()) as { name: string; url: string };
 
-/** As if it had been uploaded two hours ago. */
+/** As if it had been uploaded two days ago. */
 function age(name: string) {
   const walk = (dir: string) => {
     for (const entry of readdirSync(dir)) {
       const path = join(dir, entry);
       if (statSync(path).isDirectory()) walk(path);
-      else if (entry === name) utimesSync(path, Date.now() / 1000 - 7200, Date.now() / 1000 - 7200);
+      else if (entry === name) utimesSync(path, Date.now() / 1000 - 172800, Date.now() / 1000 - 172800);
     }
   };
   // the server's throwaway folder (scripts/e2e-server.sh); only this file of ours is touched, wherever it is

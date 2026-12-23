@@ -8,10 +8,10 @@ from collections.abc import Iterator, Sequence
 
 from ppos.domain.pictures import (
     IN_TEXT,
-    NAMES,
     PICTURES_DONE,
     SEALED_PICTURE,
     Picture,
+    names_in,
     on_board,
     pictures_in,
 )
@@ -65,7 +65,7 @@ class SqlitePictureUses:
             for row in self._c.execute(f'SELECT * FROM "{table}" WHERE {long}'):
                 for value in row:
                     if isinstance(value, str):
-                        found.update(NAMES.findall(value))
+                        found |= names_in(value)
         return found
 
     def sealed_notes(self, note_id: str | None = None) -> Iterator[tuple[str, str]]:

@@ -226,7 +226,10 @@ next use of the app.
 
 Settings → Backup & Data → **Free up space** shows where the space goes and, when asked, lists the pictures and files
 that nothing uses any more. Nothing is removed by time or by itself. A file counts as used when its name stands anywhere
-in the app's data (also earlier versions, the trash, locked notes and boards) or when it was added within the last hour.
+in the app's data (also earlier versions, the trash, locked notes and boards). A file that was added, taken out of a text
+or left behind by deleting something for good counts as used for another day, because an editor that is still open can
+bring the link back; the file's own time keeps this across restarts. Files not named as the app names them are never
+listed or touched.
 With something locked, the lock has to be open. Removing is for good; backups made before still hold the files, and
 backups themselves are not removed there.
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+import stat
 from collections.abc import Iterator
 from contextlib import suppress
 from pathlib import Path
@@ -138,5 +139,18 @@ class DocumentStore:
     def set_modified(self, rel: str, when: float) -> None:
         os.utime(self.path(rel), (when, when))
 
-    def delete(self, rel: str) -> None:
-        self.path(rel).unlink(missing_ok=True)
+    def size(self, rel: str) -> tuple[int, float] | None:
+        """(bytes, when written) of the file itself; None for anything else, a link included."""
+        try:
+            st = (self.root / rel).lstat()
+        except (FileNotFoundError, NotADirectoryError):
+            return None
+        return (st.st_size, st.st_mtime) if stat.S_ISREG(st.st_mode) else None
+
+    def delete(self, rel: str) -> bool:
+        """Whether there was something to remove."""
+        try:
+            self.path(rel).unlink()
+        except FileNotFoundError:
+            return False
+        return True

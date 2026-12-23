@@ -226,6 +226,7 @@ def build_container(
     board_files = DocumentStore(settings.local_data_dir, "boards")
     pictures = LockedPictures(uow, locks, {"note-files": note_files, "boards": board_files})
     uow.on_pictures = pictures.follow
+    uow.on_taken_out = pictures.taken_out
     notes = NoteService(
         uow,
         clock,

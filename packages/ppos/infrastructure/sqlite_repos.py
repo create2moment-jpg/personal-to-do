@@ -7,6 +7,7 @@ import re
 import sqlite3
 import tempfile
 import threading
+import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import date, datetime, timezone
@@ -43,7 +44,7 @@ from ppos.domain.projects import Project, ProjectStatus
 from ppos.domain.search_query import SearchQuery
 from ppos.domain.task_links import without_links
 from ppos.domain.tasks import Priority, Task, TaskKind, TaskStatus, TreeRow
-from ppos.infrastructure.db import connect, fold_in_the_log, out_of_room
+from ppos.infrastructure.db import Connection, connect, fold_in_the_log, out_of_room
 from ppos.infrastructure.leftovers import MERGE_SEARCH_INDEX
 from ppos.infrastructure.mention_sql import HAS_UNUSUAL_SQL, phrase_query
 from ppos.infrastructure.old_titles import forget_titles
@@ -81,6 +82,7 @@ from ppos.infrastructure.sqlite_references import SqliteReferences
 from ppos.infrastructure.sqlite_reviews import SqliteReviewRepository
 from ppos.infrastructure.sqlite_scratch import SqliteScratchRepository
 from ppos.infrastructure.sqlite_skills import SqliteSkillRepository
+from ppos.infrastructure.sqlite_taken_out import Shapes, TakenOut
 from ppos.infrastructure.sqlite_workflows import SqliteWorkflowRunRepository
 from ppos.infrastructure.task_sql import NOT_A_SUBTASK
 
@@ -1434,6 +1436,9 @@ class SqliteUnitOfWork:
         self.pictures = SqlitePictureUses(conn)
         self.picture_text = SqlitePictureText(conn)
         self.pictures_moved: tuple[set[Picture], set[Picture]] = (set(), set())  # committed
+        self.taken_out: TakenOut | None = None
+        self.others_waiting: Callable[[], bool] = lambda: False
+        self.on_taken_out: Callable[[set[str], bool], object] = lambda names, locked: None
         self.tasks = SqliteTaskRepository(conn)
         self.projects = SqliteProjectRepository(conn)
         self.notes = SqliteNoteRepository(conn, self.pictures.opened)
@@ -1477,6 +1482,8 @@ class SqliteUnitOfWork:
             if not self.conn.in_transaction:  # SQLite took back everything: no save without it
                 raise
             self.conn.execute("ROLLBACK TO optional")
+            if self.taken_out is not None:
+                self.taken_out.forget_triggers()
             self.conn.execute("RELEASE optional")
             file = self.conn.execute("PRAGMA database_list").fetchone()[2]
             if out_of_room(exc, [Path(file).parent, Path(tempfile.gettempdir())]):
@@ -1492,6 +1499,12 @@ class SqliteUnitOfWork:
             # what a picture said goes in the same step as the lock that closes it
             if self.pictures.closed and self.picture_text.forget(self.pictures.closed):
                 self.wipe()
+            gone = self.taken_out
+            if gone is not None and (gone.names or gone.locked):
+                # before COMMIT: nobody who looks for unused files can come between
+                self.on_taken_out(set(gone.names), gone.locked)
+                gone.names.clear()
+                gone.locked = False
             self.conn.execute("COMMIT")
             for done, new in zip(
                 self.pictures_moved, (self.pictures.opened, self.pictures.closed), strict=True
@@ -1506,6 +1519,23 @@ class SqliteUnitOfWork:
     def rollback(self) -> None:
         if self.conn.in_transaction:
             self.conn.execute("ROLLBACK")
+
+    # for work in portions on one connection: the write lock is let go between them
+    def pause(self) -> None:
+        """Let go of the write lock, and let in who has been waiting for it: SQLite's waiters only
+        look now and then, so taking it again at once would leave them waiting for the whole job."""
+        self.rollback()
+        until = time.monotonic() + 1
+        time.sleep(0.005)  # a thread waiting on a lock of the app's own gets its turn too
+        while self.others_waiting() and time.monotonic() < until:
+            time.sleep(0.005)
+
+    def resume(self) -> None:
+        self.conn.execute("BEGIN IMMEDIATE")
+
+    def data_version(self) -> int:
+        """Changes when another connection, of this program or another, has committed."""
+        return int(self.conn.execute("PRAGMA data_version").fetchone()[0])
 
 
 MAX_WAIT_FOR_CLEANING = 600.0  # seconds
@@ -1526,10 +1556,14 @@ class SqliteUnitOfWorkFactory:
         self._db_path = db_path
         self.title_words = TitleWords()
         self._log_waits = False  # wiped text may still be in the database file or its log
+        self._shapes: Shapes = {}
+        self._waiting = 0  # units that are waiting for the write lock
+        self._counting = threading.Lock()
         self._open = threading.Event()  # cleared while the whole database is rewritten
         self._open.set()
         self.on_wiped: Callable[[], object] = lambda: None
         self.on_pictures: Callable[[set[Picture], set[Picture]], object] = lambda o, c: None
+        self.on_taken_out: Callable[[set[str], bool], object] = lambda names, locked: None
 
     def alone(self, work: Callable[[], None]) -> None:
         """Run ``work``, which holds the database for longer than a save would wait: new write
@@ -1553,13 +1587,26 @@ class SqliteUnitOfWorkFactory:
         self._open.wait(MAX_WAIT_FOR_CLEANING)
         conn = connect(self._db_path)
         uow = SqliteUnitOfWork(conn, title_words=self.title_words)
-        conn.execute("BEGIN IMMEDIATE")
+        uow.on_taken_out = self.on_taken_out
+        if isinstance(conn, Connection):
+            uow.taken_out = TakenOut(conn, self._shapes)
+            conn.watch = uow.taken_out.before
+        uow.others_waiting = lambda: self._waiting > 0
+        with self._counting:
+            self._waiting += 1
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+        finally:
+            with self._counting:
+                self._waiting -= 1
         try:
             yield uow
         finally:
             try:
                 self._finish(uow)
             finally:
+                if isinstance(conn, Connection):
+                    conn.watch = None
                 conn.close()
         if any(uow.pictures_moved):
             self.on_pictures(*uow.pictures_moved)

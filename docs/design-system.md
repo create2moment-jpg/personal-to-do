@@ -147,7 +147,8 @@ and the ink: they are readable in both themes.
 arrow reads "Back to the note". Beside the board's name, quietly: the note it was drawn in and its home.
 
 **Free up space.** Plain lines of sizes, one button to look, a grid of small previews with nothing ticked, and a red button that is off
-until something is ticked; the question after it says "for good" and that older backups still have the files.
+until something is ticked; the question after it says "for good" and that older backups still have the files. The line
+above the grid always says that files used in the last day are not listed.
 
 **Mark up.** A selected picture has "Mark up": a dialog with one row of tools, the picture, and one plain sentence on what saving does.
 After saving, the same dialog says that the original is still stored and offers to remove it (a red button, asked once). One strong red

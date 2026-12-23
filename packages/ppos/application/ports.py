@@ -881,6 +881,18 @@ class UnitOfWork(Protocol):
         readable in the database file either (search index and write-ahead log included)."""
         ...
 
+    def pause(self) -> None:
+        """Let go of the write lock, keeping the unit (nothing uncommitted may be left)."""
+        ...
+
+    def resume(self) -> None:
+        """Take the write lock again after ``pause``."""
+        ...
+
+    def data_version(self) -> int:
+        """Another number once somebody else has committed something."""
+        ...
+
     def optional(self, work: Callable[[], object]) -> Exception | None:
         """Do something the rest of the unit can do without. When it fails, only its own changes are
         taken back and the error is returned. It is raised when the disk is full, or when the
