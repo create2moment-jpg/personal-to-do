@@ -181,7 +181,7 @@ test("delete a task with undo, then restore another from Recently deleted", asyn
   await page.getByRole("dialog", { name: "Task details" }).getByRole("button", { name: "Delete task" }).click();
   const toastEl = page.locator("[data-sonner-toast]", { hasText: "to the trash" });
   await expect(toastEl).toBeVisible();
-  await toastEl.getByRole("button", { name: "Undo" }).click();
+  await toastEl.getByRole("button", { name: "Undo", exact: true }).click();
   await expect(page.locator(".list .task-card", { hasText: "E2E trash me" }).first()).toBeVisible();
 
   // delete the other one, restore it from the Recently deleted panel

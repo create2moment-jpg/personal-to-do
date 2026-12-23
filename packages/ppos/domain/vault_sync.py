@@ -111,6 +111,11 @@ def add_notice(unseen: str | None, *, older: bool, way_back: str) -> str | None:
     return "_".join(x for x in ("older_copy" if older else "", way_back) if x) or None
 
 
+def without_way_back(notice: str | None) -> str | None:
+    """The way back in was set up anew: what the notice says about the one before is settled."""
+    return "older_copy" if (notice or "").startswith("older_copy") else None
+
+
 RETRIED = frozenset({"offline", "timeout", "busy", "failed"})  # by itself, a while later
 
 

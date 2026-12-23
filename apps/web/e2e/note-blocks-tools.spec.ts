@@ -97,7 +97,7 @@ test("the block menu: turn into, duplicate, delete with Undo, with the mouse and
   await page.keyboard.press("End");
   await page.keyboard.press("Enter");
   await expect.poll(async () => (await stored(page, id)).body).not.toContain("Second paragraph");
-  await page.locator("[data-sonner-toast]").filter({ hasText: "Heading deleted" }).getByRole("button", { name: "Undo" }).click();
+  await page.locator("[data-sonner-toast]").filter({ hasText: "Heading deleted" }).getByRole("button", { name: "Undo", exact: true }).click();
   await expect.poll(async () => (await stored(page, id)).body).toContain("### Second paragraph with words");
 
   // moving with the keys keeps typing in the same place
@@ -189,7 +189,7 @@ test("the only item of a sub-list stays when it is dragged a few pixels; ticks d
   await menu(page).getByRole("menuitemradio", { name: "Bullet list" }).click();
   await expect.poll(async () => (await stored(page, id)).body).toContain("- done\n- too");
   const said = page.locator("[data-sonner-toast]").filter({ hasText: "2 ticks removed" });
-  await said.getByRole("button", { name: "Undo" }).click();
+  await said.getByRole("button", { name: "Undo", exact: true }).click();
   await expect.poll(async () => (await stored(page, id)).body).toBe(before);
 });
 

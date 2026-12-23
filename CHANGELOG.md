@@ -39,6 +39,34 @@ migrations (`ppos migrate up`); a backup is taken first.
 - A note, a week, a weekly review and a review have **Print**; "Save as PDF" in the print dialog makes the file. A note prints in
   the light colours also from a dark theme.
 
+### Fixed: the vault's notice about an old recovery code
+
+- Setting up the way back in again takes away the notice that the code before it no longer works.
+
+### Improved: small things on the screen
+
+- **Roadmap**: a name gets the whole width; the Add button lies over its end only while you point at the row.
+- **Day timeline**: what happens at the same time lies side by side instead of on top of each other.
+- **Layout editor**: X hides and + brings back; the eye now only shows whether something is visible. The note "too narrow to move or
+  resize" no longer appears when there is room.
+
+### Fixed: cards made from stickies that lie close together
+
+- **Turn into…** no longer lets a card grow over the sticky beside or below it; where there is no room it keeps the sticky's size.
+
+### Fixed: Undo that failed, and the weekly tidy
+
+- An **Undo** that could not reach the app says so and offers **Try again**; before, its message was gone. When the app refuses it
+  (changed since), it only says why.
+- **Undo of "Completed"** puts a task back where it was: its place in the list, and no day it did not have.
+- **Tidy the Inbox**: closing it offers Undo once more, and the keys go on working after a save that failed.
+
+### Fixed: small things in notes that are prepared again
+
+- One new talking point beside a table or a code block is added alone, not with the whole table or code again.
+- **Plan my week** says which objectives were left out because a week holds three, and says so when none fitted.
+- "Save a version" keeps the app's label ("prepared") on the text the app wrote.
+
 ### Added: words in pictures are found by search
 
 Needs migration (`ppos migrate up`) and Tesseract on the computer (not installed by the app; nothing is downloaded).

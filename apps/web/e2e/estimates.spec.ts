@@ -60,7 +60,7 @@ test("+ twice makes 30m into 1h, saved once; it survives a reload; - goes back; 
   await again.getByRole("button", { name: /Decrease the estimate/ }).click();
   await again.getByRole("button", { name: /Decrease the estimate/ }).click();
   await expect.poll(async () => (await getTask(page, t.id)).estimate_minutes).toBe(30);
-  await page.locator("[data-sonner-toast]", { hasText: "Estimate 30m" }).getByRole("button", { name: "Undo" }).click();
+  await page.locator("[data-sonner-toast]", { hasText: "Estimate 30m" }).getByRole("button", { name: "Undo", exact: true }).click();
   await expect.poll(async () => (await getTask(page, t.id)).estimate_minutes).toBe(60);
 });
 
@@ -75,6 +75,6 @@ test("Settings → Tasks: the default can be set, and the one-off gives it to op
   await btn.click();
   await page.getByRole("button", { name: /^Click again: give 30m/ }).click();
   await expect.poll(async () => (await getTask(page, a.id)).estimate_minutes).toBe(30);
-  await page.locator("[data-sonner-toast]", { hasText: "Gave 30m" }).getByRole("button", { name: "Undo" }).click();
+  await page.locator("[data-sonner-toast]", { hasText: "Gave 30m" }).getByRole("button", { name: "Undo", exact: true }).click();
   await expect.poll(async () => (await getTask(page, a.id)).estimate_minutes).toBeNull();
 });

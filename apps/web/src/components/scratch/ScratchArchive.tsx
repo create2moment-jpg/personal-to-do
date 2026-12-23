@@ -6,6 +6,7 @@ import { padLabel } from "../../lib/scratchClean";
 import type { ScratchStore } from "../../lib/scratchStore";
 import { errorText } from "../../lib/errors";
 import { ConfirmDialog } from "../ConfirmDialog";
+import { tryUndo } from "../../lib/tryUndo";
 
 const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "");
 
@@ -71,7 +72,7 @@ export function ScratchArchive({ store, onOpened }: { store: ScratchStore; onOpe
     try {
       await scratchApi.remove(p.id);
       void load();
-      toast("Moved to Recently deleted", { action: { label: "Undo", onClick: () => void scratchApi.restore(p.id).then((r) => store.adopt(r)).then(() => { onOpened(); }).catch((e) => toast.error(errorText(e))) } });
+      toast("Moved to Recently deleted", { action: { label: "Undo", onClick: () => tryUndo(() => scratchApi.restore(p.id).then((r) => store.adopt(r)).then(() => { onOpened(); })) } });
     } catch (e) {
       toast.error(errorText(e));
     }

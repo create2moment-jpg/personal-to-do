@@ -39,3 +39,20 @@ test("timeline: place a task in a free slot, remove it, fill free time and apply
   await expect(box).toBeVisible();
   await expect(tl.locator(".tl-block.proposed")).toHaveCount(0);
 });
+
+test("timeline: meetings at the same time lie side by side", async ({ page, request }) => {
+  const { timezone } = await (await request.get("/api/settings")).json();
+  const day = iso(timezone, new Date(Date.now() + 86_400_000));
+  const start_at = `${day}T10:00:00Z`;
+  const ids: string[] = [];
+  for (const title of ["Lane one", "Lane two"]) ids.push((await (await request.post("/api/meetings", { data: { title, start_at, minutes: 60 } })).json()).id);
+  await page.goto("/#/today");
+  await page.getByRole("button", { name: "Next day" }).click();
+  const at = async (title: string) => (await page.locator(".tl-block.meeting", { hasText: title }).boundingBox())!;
+  await expect(page.locator(".tl-block.meeting", { hasText: "Lane two" })).toBeVisible();
+  const [a, b] = [await at("Lane one"), await at("Lane two")].sort((p, q) => p.y - q.y) as [{ y: number; height: number; x: number }, { y: number; height: number; x: number }];
+  expect(Math.abs(a.x - b.x)).toBeLessThan(1);
+  expect(a.y + a.height).toBeLessThanOrEqual(b.y + 0.5);
+  expect(a.height).toBeGreaterThan(14);
+  for (const id of ids) await request.delete(`/api/meetings/${id}`);
+});

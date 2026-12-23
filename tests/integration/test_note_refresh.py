@@ -81,6 +81,28 @@ def test_news_goes_to_the_end_of_its_part() -> None:
     assert "May" in add_news(gone, MORE, [OLD])
 
 
+CODE = "```\nrun --all\n\n# note\n```"
+TABLE = "| Who | What |\n| --- | --- |\n| Ana | plan |"
+
+
+@pytest.mark.parametrize("block", [CODE, TABLE])
+def test_one_new_line_beside_a_table_or_code_comes_alone(block: str) -> None:
+    def note(points: str) -> list[tuple[str, str]]:
+        return [FRESH[0], ("Talking points", points), FRESH[3]]
+
+    points = f"- Roadmap\n\n{block}\n\n- Budget"
+    old = write(note(points))
+    mine = old + "\nmine\n"
+    assert add_news(mine, note(points), [old]) == mine
+    new = add_news(mine, note(points + "\n- Hiring"), [old])
+    assert new == mine.replace("- Budget", "- Budget\n- Hiring")
+    # changed itself, it comes as a whole, and only it
+    changed = block.replace("run --all", "run --one").replace("plan |", "budget |")
+    new = add_news(mine, note(f"- Roadmap\n\n{changed}\n\n- Budget"), [old])
+    assert all_there(mine, new) and changed in new and new.count("- Roadmap") == 1
+    assert new.count("- Budget") == 1
+
+
 def test_prep_note_keeps_what_was_typed_and_every_earlier_text(container: Container) -> None:
     c = container
     c.meetings.log_call("Chat", NOW - timedelta(days=2), 30, people=["Ana Lee"], note="Went well.")
@@ -149,6 +171,43 @@ def test_objectives_typed_after_the_plan_was_made_stay(container: Container) -> 
     now = c.weeks.view(date.fromisoformat(act.params["week_start"])).plan.objectives
     assert (now[0].text, now[0].done) == ("My own", True)
     assert [o.text for o in now][1:] == act.params["objectives"][:2]
+
+
+def test_objectives_that_do_not_fit_are_said(container: Container) -> None:
+    c = container
+    for title in ("Ship the search", "Write the guide"):
+        c.goals.create(title, "month", "2026-11")
+
+    def applied(mine: list[str]) -> tuple[str, list[str]]:
+        c.weeks.update_plan(date(2026, 11, 23), {"objectives": []})
+        run = c.workflows.run("plan_week")
+        [act] = [a for a in run.actions if a.kind == "set_objectives"]
+        monday = date.fromisoformat(act.params["week_start"])
+        c.weeks.update_plan(monday, {"objectives": [{"text": t} for t in mine]})
+        before = len(run.notes)
+        run = c.workflows.apply(run.id, [act.id])
+        assert c.workflows.get(run.id).notes == run.notes
+        c.weeks.update_plan(monday, {"objectives": []})
+        return next(a.outcome or "" for a in run.actions if a.id == act.id), run.notes[before:]
+
+    assert applied(["One"]) == ("applied", [])
+    outcome, said = applied(["One", "Two"])
+    assert outcome == "applied" and len(said) == 1 and "left out: " in said[0]
+    outcome, said = applied(["One", "Two", "Three"])
+    assert outcome.startswith("failed: the week already has 3 objectives") and said == []
+
+
+def test_save_a_version_keeps_the_label_of_the_apps_text(container: Container) -> None:
+    c = container
+    c.people.add("Ana Lee")
+    pid = c.people.all()[0].person.id
+    note = c.people.prep_note(pid)
+    for _ in range(2):  # within the editing window, and after it was closed
+        c.notes.update(note.id, {}, force_snapshot=True, reason="saved")
+    assert [v.reason for v in c.notes.versions(note.id)].count("prepared") == 1
+    c.people.update(pid, "", "- Roadmap")  # still the app's own text: written again as a whole
+    again = c.people.prep_note(pid)
+    assert again.version > note.version and "- \n" not in again.body
 
 
 def test_a_note_the_owner_made_or_imported_is_never_written_again(container: Container) -> None:

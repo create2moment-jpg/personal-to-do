@@ -88,6 +88,8 @@
 .rm-add svg { width: 0.8929rem; height: 0.8929rem; }
 .rm-row:hover .rm-add, .rm-row:focus-within .rm-add, .rm-add:focus-visible { opacity: 1; }
 .rm-add:hover { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 45%, transparent); color: var(--accent-text); }
+/* the name gets the whole width: the button lies over its end, only while the row is in use */
+@media (hover: hover) { .rm-title { position: relative; } .rm-title > .rm-add { position: absolute; right: 0.8571rem; background: var(--surface); } .rm-title > .rm-add:hover { background: var(--surface-hover); } }
 @media (hover: none) { .rm-add, .rm-grip { opacity: 1; } }
 
 .rm-state { display: inline-flex; align-items: center; gap: 0.4286rem; color: var(--text-2); font-size: 0.8571rem; white-space: nowrap; border: 0; background: transparent; padding: 0.2143rem 0.4286rem 0.2143rem 0.2857rem; margin-left: -0.2857rem; border-radius: 71.3571rem; }

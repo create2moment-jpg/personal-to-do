@@ -107,6 +107,16 @@ test("with nothing customised Balanced is active", async ({ page }) => {
   await expect(page.locator(".lay-card")).toHaveCount(3);
 });
 
+test("the note about a narrow window shows only when the widgets really cannot be moved", async ({ page }) => {
+  for (const [w, narrow] of [[1920, false], [1100, false], [800, true]] as const) {
+    await today(page, w);
+    await edit(page);
+    await expect.poll(() => page.locator(".lw-grid").getAttribute("data-cols").then((c) => c !== "12"), `${w} px`).toBe(narrow);
+    await expect(bar(page).getByText("too narrow to move or resize")).toHaveCount(narrow ? 1 : 0);
+    await bar(page).getByRole("button", { name: "Cancel" }).click();
+  }
+});
+
 test("edit mode: hide, add, resize, move, undo, cancel; nothing is stored until Save", async ({ page }) => {
   await today(page);
   const start = await boxes(page);
@@ -118,7 +128,7 @@ test("edit mode: hide, add, resize, move, undo, cancel; nothing is stored until 
   await expect(widget(page, "timeline")).toHaveCount(0);
   await expect(bar(page).getByRole("button", { name: "Add Day timeline back to the page" })).toBeVisible();
   await expect.poll(async () => (await boxes(page)).board!.y).toBeLessThan(start.board!.y + 40); // (the edit bar adds about 80 px, the timeline took about 190; widgets slide for a moment)
-  await bar(page).getByRole("button", { name: "Undo" }).click();
+  await bar(page).getByRole("button", { name: "Undo", exact: true }).click();
   await expect(widget(page, "timeline")).toHaveCount(1);
   await bar(page).getByRole("button", { name: "Redo" }).click();
   await expect(widget(page, "timeline")).toHaveCount(0);
@@ -213,7 +223,7 @@ test("changing a standard layout from Settings makes an own copy with Undo", asy
   const t = page.locator("[data-sonner-toast]").filter({ hasText: "Balanced (mine)" });
   await expect(t).toBeVisible();
   await expect(nav(page).getByRole("link", { name: "People" })).toHaveCount(0);
-  await t.getByRole("button", { name: "Undo" }).click();
+  await t.getByRole("button", { name: "Undo", exact: true }).click();
   await expect(nav(page).getByRole("link", { name: "People" })).toHaveCount(1);
   await page.goto("/#/settings/layouts");
   await expect(page.locator('.lay-card[data-active="true"]')).toContainText("Balanced");
@@ -282,7 +292,7 @@ test("rename, duplicate, delete with Undo, workspace default, export and import"
   await pick(card("Monitor"), "Delete");
   await page.getByRole("dialog").getByRole("button", { name: "Delete layout" }).click();
   await expect(card("Monitor")).toHaveCount(0);
-  await page.locator("[data-sonner-toast]").getByRole("button", { name: "Undo" }).click();
+  await page.locator("[data-sonner-toast]").getByRole("button", { name: "Undo", exact: true }).click();
   await expect(card("Monitor")).toBeVisible();
 
   // import the file back (a name clash is told apart); a wrong file is refused

@@ -79,6 +79,7 @@ import { keys } from "../lib/queries";
 import type { Note, NoteKind, NoteVersion } from "../lib/types";
 import { useUi } from "../lib/ui-store";
 import { cx, relativeTime, wordDiff } from "../lib/util";
+import { tryUndo } from "../lib/tryUndo";
 
 const GRAPH = "~graph";
 const POINTS = "~points";
@@ -940,15 +941,13 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
         duration: 12_000,
         action: {
           label: "Undo",
-          onClick: () =>
-            void api
+          onClick: () => tryUndo(() => api
               .restoreDeletedNote(noteId)
               .then(async (back) => {
                 if (late.body !== undefined && late.body.trimEnd() !== back.body.trimEnd()) await api.updateNote(back.id, { ...(late as Partial<Note>), base_rev: back.rev });
                 for (const k of ["notes", "note-titles", "note-graph", "note-connections", "note"]) void qc.invalidateQueries({ queryKey: [k] });
                 ui.navigate("notes", back.id);
-              })
-              .catch((e: Error) => toast.error(e.message)),
+              })),
         },
       });
       if (pane.onDeleted) pane.onDeleted();

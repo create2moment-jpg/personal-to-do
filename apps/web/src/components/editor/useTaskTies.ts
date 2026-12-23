@@ -1,4 +1,5 @@
 import type { Editor } from "@tiptap/core";
+import { tryUndo } from "../../lib/tryUndo";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -49,7 +50,7 @@ export function useTaskTies(editor: Editor | null, note: { title: string; locked
     st.toggle = (ref, done) => {
       const before = ref.status;
       void move(ref, done ? "done" : ref.scheduled_date ? "planned" : "backlog").then((ok) => {
-        if (ok && done) toast.success("Completed", { description: ref.title, action: { label: "Undo", onClick: () => void move(ref, before) } });
+        if (ok && done) toast.success("Completed", { description: ref.title, action: { label: "Undo", onClick: () => tryUndo(() => api.moveTask(ref.task_id, { status: before }).then(() => invalidateTasks(qc))) } });
       });
     };
     st.make = (keep) => void makeTask(editor, { note: noteRef.current, at: editor.state.selection.from, keep, open: ui.openTask });

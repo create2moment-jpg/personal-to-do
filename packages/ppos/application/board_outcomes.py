@@ -31,6 +31,7 @@ from ppos.domain.board_outcomes import (
     START,
     Outline,
     Point,
+    card_size,
     comment_targets,
     free_corner,
     grid,
@@ -51,6 +52,7 @@ from ppos.shared.clock import Clock
 from ppos.shared.errors import ConflictError, NotFoundError, ValidationError
 
 TASKABLE = ("sticky", "text", "shape")
+AROUND = ("frame", "connector", "comment")  # what a card may lie on or under
 MOVABLE = ("sticky", "text", "shape", "card")
 MAX_NODES = 150  # more branches than this is no overview any more: the headings are offered instead
 SHORT_TEXT = 200  # a longer point is shortened on its sticky, which then links to the note
@@ -375,6 +377,7 @@ class BoardOutcomeService:
             made: list[Made] = []
             tasks: list[Task] = []
             changed: list[tuple[BoardItem, BoardItem]] = []
+            taken = {i.id: i for i in items if i.kind not in AROUND}
             for choice, item in zip(choices, chosen, strict=True):
                 words = plain_words(item.text).strip()
                 title = " ".join((choice.title or START.sub("", words, count=1)).split())[:200]
@@ -391,18 +394,20 @@ class BoardOutcomeService:
                     parent_id=under,
                     tags=["board", *tags],
                 )
+                w, h = card_size(item, [i for i in taken.values() if i.id != item.id])
                 card = replace(
                     item,
                     kind="card",
                     updated_at=now,
-                    w=max(item.w, 220.0),
-                    h=max(item.h, 90.0),
+                    w=w,
+                    h=h,
                     text="",
                     style={k: v for k, v in item.style.items() if k in CARD_KEEPS},
                     ref_type="task",
                     ref_id=task.id,
                 )
                 changed.append((item, card))
+                taken[item.id] = card
                 made.append(Made(item.id, task.id, task.title))
                 stored = uow.tasks.get(task.id)
                 assert stored is not None

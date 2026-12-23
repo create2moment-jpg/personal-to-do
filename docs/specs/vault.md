@@ -555,7 +555,7 @@ on the other; or somebody with an old passphrase and write access wants to take 
 owner believes it is dead. If it counts, the second case costs little: the merge happens only while the vault is open and after the older passphrase was typed, the owner is told and can set it up
 again at once, and the file is still there.
 
-**The notice is stored before the step it tells about.** The order is notice, file set aside, vault. After a kill between them the next run does the rest; after an error all of it is taken back. A notice that was not seen yet is added to, not replaced.
+**The notice is stored before the step it tells about.** The order is notice, file set aside, vault. After a kill between them the next run does the rest; after an error all of it is taken back. A notice that was not seen yet is added to, not replaced. Setting the way back in up anew here takes away what the notice says about the old code; a word about an older copy stays until it is read.
 
 **Limits:** a fetch is ended at 1 GiB at set-up and at 256 MiB later, and nothing of what was refused stays here. Whoever can write to the repository can put an older copy there; it is noticed and not taken over, but a computer that starts from it for the first time cannot know that it is old.
 If git is stopped in the middle, nothing is half done: a commit counts when the other place has it.

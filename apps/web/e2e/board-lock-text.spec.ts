@@ -279,7 +279,7 @@ test("the kept text can be discarded", async ({ page, request }) => {
   // it says what was thrown away, and Undo brings it back
   const thrown = page.locator("[data-sonner-toast]", { hasText: "Discarded" });
   await expect(thrown).toContainText("SECRET unwanted");
-  await thrown.getByRole("button", { name: "Undo" }).click();
+  await thrown.getByRole("button", { name: "Undo", exact: true }).click();
   await expect.poll(() => asksOnClose(page)).toBe(true);
   // with the lock closed the text is not shown
   await closeLock(request);
@@ -466,7 +466,7 @@ test("the lock closes while a Discard can be undone: the text goes, the Undo sta
   await expect(thrown).toContainText("the lock is closed", { timeout: 8000 });
   await expect(page.getByText("SECRET second thoughts")).toHaveCount(0);
   expect(await asksOnClose(page)).toBe(true);
-  await thrown.getByRole("button", { name: "Undo" }).click();
+  await thrown.getByRole("button", { name: "Undo", exact: true }).click();
   await page.locator("[data-sonner-toast]", { hasText: "Not saved yet" }).getByRole("button", { name: "Open board" }).click({ timeout: 10_000 });
   failing.on = false;
   await unlockHere(page);

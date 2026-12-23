@@ -1,4 +1,5 @@
 import { saveInTurn, useGiveBack } from "../lib/saveInTurn";
+import { tryUndo } from "../lib/tryUndo";
 import { sanitizeStep, stepEstimate } from "../lib/estimate";
 import { continueList, parseBullets, toggleBullet } from "../lib/bullets";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -105,9 +106,9 @@ function TaskSheetContent({ task, onClose, onOpenTask }: { task: Task; onClose: 
         action: {
           label: "Undo",
           onClick: () =>
-            void api
+            tryUndo(() => api
               .updateTask(t.id, prevStart ? { scheduled_date: prevDay!, timebox_start: prevStart } : { scheduled_date: prevDay! })
-              .then((u) => (qc.setQueryData<Task>(keys.task(u.id), u), invalidateTasks(qc)), (err) => toast.error(errorText(err))),
+              .then((u) => (qc.setQueryData<Task>(keys.task(u.id), u), invalidateTasks(qc)))),
         },
       });
     };
@@ -144,10 +145,12 @@ function TaskSheetContent({ task, onClose, onOpenTask }: { task: Task; onClose: 
                 action: {
                   label: "Undo",
                   onClick: () =>
-                    void api.restoreTask(task.id).then(() => {
-                      invalidateTasks(qc);
-                      void qc.invalidateQueries({ queryKey: ["trash"] });
-                    }),
+                    tryUndo(() =>
+                      api.restoreTask(task.id).then(() => {
+                        invalidateTasks(qc);
+                        void qc.invalidateQueries({ queryKey: ["trash"] });
+                      }),
+                    ),
                 },
               });
             }}

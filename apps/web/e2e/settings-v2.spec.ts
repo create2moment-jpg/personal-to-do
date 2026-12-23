@@ -138,7 +138,7 @@ test.describe("layout and navigation", () => {
     await expect(html(page)).toHaveAttribute("data-radius", "default");
     const toast = page.locator("[data-sonner-toast]", { hasText: "Section reset to defaults" });
     await expect(toast).toBeVisible();
-    await toast.getByRole("button", { name: "Undo" }).click();
+    await toast.getByRole("button", { name: "Undo", exact: true }).click();
     await expect(html(page)).toHaveAttribute("data-accent", "teal");
     await expect(html(page)).toHaveAttribute("data-radius", "sharp");
   });
@@ -351,7 +351,7 @@ test.describe("navigation items", () => {
     await page.getByRole("button", { name: "Reset this section to defaults" }).click();
     expect((await navNames(page)).slice(0, 3)).toEqual(["Today", "Task board", "Week"]);
     await expect(nav(page).getByRole("link", { name: "Sprint" })).toHaveCount(1);
-    await page.locator("[data-sonner-toast]", { hasText: "Section reset" }).getByRole("button", { name: "Undo" }).click();
+    await page.locator("[data-sonner-toast]", { hasText: "Section reset" }).getByRole("button", { name: "Undo", exact: true }).click();
     expect((await navNames(page)).slice(0, 3)).toEqual(["Today", "Week", "Task board"]);
     await expect(nav(page).getByRole("link", { name: "Sprint" })).toHaveCount(0);
   });
@@ -443,7 +443,7 @@ test.describe("review fixes", () => {
     await page.getByRole("button", { name: "Reset this section to defaults" }).click();
     expect(await page.evaluate(() => JSON.parse(localStorage.getItem("ppos.week.prefs.v1")!).density)).toBe("comfortable");
     await page.evaluate(() => (window.location.hash = "#/today")); // Settings unmounts
-    await page.locator("[data-sonner-toast]", { hasText: "Section reset" }).getByRole("button", { name: "Undo" }).click();
+    await page.locator("[data-sonner-toast]", { hasText: "Section reset" }).getByRole("button", { name: "Undo", exact: true }).click();
     await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("ppos.week.prefs.v1")!).density)).toBe("compact");
   });
 
