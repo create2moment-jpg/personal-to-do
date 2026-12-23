@@ -94,7 +94,7 @@ test("a plain line is left as it is unless it is to be kept; one Undo takes back
   await expect.poll(() => tie(page, id)).toBeTruthy();
   const tid = (await tie(page, id))!;
   expect((await stored(page, id)).body).toContain(`- [ ] Send figures to Bob [task](#/task/${tid})`);
-  await toast(page, "tied to this line").getByRole("button", { name: "Undo" }).click();
+  await toast(page, "tied to this line").getByRole("button", { name: "Undo", exact: true }).click();
   await expect.poll(async () => (await stored(page, id)).body).toBe(before);
   await expect.poll(async () => (await page.request.get(`/api/tasks/${tid}`)).status()).toBe(404);
 });

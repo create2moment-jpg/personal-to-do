@@ -405,7 +405,7 @@ test("NEW-2 a drop that lands on no column does nothing; a real drop says so and
   await expect.poll(async () => (await getTask(page, t.id)).status).toBe("in_progress");
   const toast = page.locator("[data-sonner-toast]", { hasText: "Moved to In progress" });
   await expect(toast).toBeVisible();
-  await toast.getByRole("button", { name: "Undo" }).click();
+  await toast.getByRole("button", { name: "Undo", exact: true }).click();
   await expect.poll(async () => (await getTask(page, t.id)).status).toBe("planned");
 });
 
@@ -482,7 +482,7 @@ test("Week backlog tray: drag backlog work onto a day", async ({ page }) => {
   await dragTo(page, card, await centreOf(page.getByRole("region", { name: dayLabel(day) })));
   await expect.poll(async () => (await getTask(page, t.id)).scheduled_date).toBe(day);
   const toast = page.locator("[data-sonner-toast]", { hasText: "Planned for" });
-  await expect(toast.getByRole("button", { name: "Undo" })).toBeVisible();
+  await expect(toast.getByRole("button", { name: "Undo", exact: true })).toBeVisible();
 });
 
 test("N11 title, area and tags save while typing", async ({ page }) => {
@@ -754,7 +754,7 @@ test("NEW5-2 ⌘K 'move X to eod' plans it on its due day, and Undo restores the
   await expect.poll(both).toEqual([today, today]); // not left planned after its deadline
   const toast = page.locator("[data-sonner-toast]", { hasText: "is due" });
   await expect(toast).toContainText("was due"); // says what it overwrote
-  await toast.getByRole("button", { name: "Undo" }).click();
+  await toast.getByRole("button", { name: "Undo", exact: true }).click();
   await expect.poll(both).toEqual([due, planned]);
 });
 
@@ -867,7 +867,7 @@ test("NEW6-2 ⌘K due + its Undo are one request each, and stay consistent when 
   };
   await expect.poll(both).toEqual([today, today]);
   const toast = page.locator("[data-sonner-toast]", { hasText: "is due" });
-  await toast.getByRole("button", { name: "Undo" }).click();
+  await toast.getByRole("button", { name: "Undo", exact: true }).click();
   await expect.poll(both).toEqual([due, planned]);
   expect(patches).toHaveLength(2);
   expect(JSON.parse(patches[0]!)).toMatchObject({ due_date: today, scheduled_date: today });
@@ -922,7 +922,7 @@ test("NEW6-4 the roll-over toast stays past 6 s and keeps its Undo", async ({ pa
   await expect(toast).toBeVisible();
   await page.waitForTimeout(6000);
   await expect(toast).toBeVisible();
-  await expect(toast.getByRole("button", { name: "Undo" })).toBeVisible();
+  await expect(toast.getByRole("button", { name: "Undo", exact: true })).toBeVisible();
 });
 
 test("NEW6-3 at 1366 px the Backlog bar is on the first screen and the weekend is visible", async ({ page }) => {
@@ -969,7 +969,7 @@ test("NEW7-1/3 roll-over Undo restores a routine's own date, and leaves tasks ch
   // work done meanwhile: one task completed, one re-planned elsewhere
   await page.request.post(`/api/tasks/${done.id}/move`, { data: { status: "done" } });
   await page.request.post(`/api/tasks/${replanned.id}/move`, { data: { scheduled_date: addDaysIso(monday, 20) } });
-  await toast.getByRole("button", { name: "Undo" }).click();
+  await toast.getByRole("button", { name: "Undo", exact: true }).click();
   await expect(page.locator("[data-sonner-toast]", { hasText: "changed since" })).toContainText("2 tasks changed since, left as they are");
   expect((await getTask(page, routine.id)).repeat_anchor).toBe(addDaysIso(monday, 2));
   expect((await getTask(page, routine.id)).scheduled_date).toBe(addDaysIso(monday, 2));
@@ -1076,7 +1076,7 @@ test("NEW8-1/8 a roll-over in flight disables the button; a second one moves not
   await roll.click();
   await expect(page.locator("[data-sonner-toast]", { hasText: "Nothing to roll over" })).toBeVisible();
   // the first Undo is exact and confirms
-  await toast.getByRole("button", { name: "Undo" }).click();
+  await toast.getByRole("button", { name: "Undo", exact: true }).click();
   await expect(page.locator("[data-sonner-toast]", { hasText: /Put back \d+ tasks/ })).toBeVisible();
   expect((await getTask(page, held.id)).scheduled_date).toBe(addDaysIso(monday, 4));
   expect((await getTask(page, plain.id)).scheduled_date).toBe(addDaysIso(monday, 4));
@@ -1137,7 +1137,7 @@ test("NEW8-4/5 Today's roll-over keeps deadlines, and its Undo is the server one
   expect((await getTask(page, moved.id)).scheduled_date).not.toBe(day);
   // completed from elsewhere since: Undo leaves it done and puts the other back
   await page.request.post(`/api/tasks/${changed.id}/move`, { data: { status: "done" } });
-  await toast.getByRole("button", { name: "Undo" }).click();
+  await toast.getByRole("button", { name: "Undo", exact: true }).click();
   await expect(page.locator("[data-sonner-toast]", { hasText: "changed since" })).toContainText("1 task changed since, left as it is");
   expect((await getTask(page, changed.id)).status).toBe("done");
   expect((await getTask(page, moved.id)).scheduled_date).toBe(day);
@@ -1172,7 +1172,7 @@ test("NEW8-7 Plan <due> instead keeps the start time, offers Undo and never plan
   await expect.poll(async () => (await getTask(page, t.id)).scheduled_date).toBe(addDaysIso(today, 1));
   expect((await getTask(page, t.id)).timebox_start).toBe("09:00");
   const toast = page.locator("[data-sonner-toast]", { hasText: /Planned for/ });
-  await toast.getByRole("button", { name: "Undo" }).click();
+  await toast.getByRole("button", { name: "Undo", exact: true }).click();
   await expect.poll(async () => (await getTask(page, t.id)).scheduled_date).toBe(addDaysIso(today, 3));
   expect((await getTask(page, t.id)).timebox_start).toBe("09:00");
   // a deadline that has gone is not offered as a day to plan

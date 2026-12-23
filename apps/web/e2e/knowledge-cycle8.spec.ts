@@ -95,7 +95,7 @@ test("m8-1: text typed while a chapter delete is in flight comes back with Undo,
   await dialog.getByRole("button", { name: "Delete chapter" }).click();
   await body.fill("Base. TYPED-DURING-DELETE");
   await expect(toast(page, `Deleted “Chapter ${s}”`)).toBeVisible({ timeout: 15_000 });
-  await toast(page, `Deleted “Chapter ${s}”`).getByRole("button", { name: "Undo" }).click();
+  await toast(page, `Deleted “Chapter ${s}”`).getByRole("button", { name: "Undo", exact: true }).click();
   await expect.poll(async () => (await getNode(request, pg.id)).body, { timeout: 15_000 }).toBe("Base. TYPED-DURING-DELETE");
   await expect(page).toHaveURL(new RegExp(`#/book/${pg.id}$`)); // p8-4: back on the page that was open
 });

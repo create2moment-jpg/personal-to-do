@@ -153,7 +153,7 @@ test("clean-up tools act on the selection or the whole pad, with undo", async ({
   await ta.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(0, 7));
   await tool("Format JSON");
   await expect(ta).toHaveValue('{\n  "x": 1\n}\nkeep  \nthis');
-  await page.locator("[data-sonner-toast][data-front=true]").getByRole("button", { name: "Undo" }).click();
+  await page.locator("[data-sonner-toast][data-front=true]").getByRole("button", { name: "Undo", exact: true }).click();
   await expect(ta).toHaveValue("{\"x\":1}\nkeep  \nthis");
   // invalid JSON: a clear message, the text is untouched
   await ta.fill("{not json");
@@ -177,7 +177,7 @@ test("closing a tab archives it with Undo; the Archive lists, searches and resto
 
   await page.getByRole("button", { name: /^Close arch-second/ }).click();
   await expect(page.getByRole("tab")).toHaveCount(1);
-  await page.getByRole("button", { name: "Undo" }).first().click();
+  await page.getByRole("button", { name: "Undo", exact: true }).first().click();
   await expect(page.getByRole("tab")).toHaveCount(2);
   await expect(text(page)).toHaveValue("arch-second pad");
 

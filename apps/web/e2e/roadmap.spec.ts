@@ -211,7 +211,7 @@ test("dragging re-files an item, and Undo puts it back", async ({ page }) => {
   await dragTo(page, row(page, s.id), row(page, b.id), "inside");
   await expect.poll(async () => (await get(page, s.id)).parent_id).toBe(b.id);
   await expect(page.getByText("Filed under").first()).toBeVisible();
-  await page.getByRole("button", { name: "Undo" }).first().click();
+  await page.getByRole("button", { name: "Undo", exact: true }).first().click();
   await expect.poll(async () => (await get(page, s.id)).parent_id).toBe(a.id);
   await expect(row(page, s.id)).toBeVisible();
   await page.waitForTimeout(600);
