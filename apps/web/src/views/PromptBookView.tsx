@@ -29,6 +29,7 @@ import { Stars } from "../components/meetings";
 import { BookTrashButton } from "../components/bookTrash";
 import { Dialog, EmptyState, Sheet } from "../components/primitives";
 import { api, ApiError } from "../lib/api";
+import { askOlder } from "../lib/askOlder";
 import { planRecovery } from "../lib/noteRecover";
 import { copyKey, keepUntilStored, RECOVER_EVENT, retryKeeping, useKeepFailing } from "../lib/recoveryCopy";
 import { adopt, allSavers, type Changes, claimOutboxes, clearOutbox, describeSaveError, followServer, hookUnload, NoteSaver, type OutboxEntry, peekOutboxes, saverFor, type SaveState, writeOutbox } from "../lib/noteSaver";
@@ -701,7 +702,7 @@ function PageEditor({ pageId, nodes, number, total, onChanged, onDeleted }: { pa
   const stateMessage = useSyncExternalStore(saver.subscribe, () => saver.message);
   const retrying = useSyncExternalStore(saver.subscribe, () => saver.retrying);
   useEffect(() => hookUnload(), []);
-  if (page) saver.label = page.title; // the outbox entry remembers it, to name this page's waiting text after it is purged
+  if (page) saver.hold(page); // the outbox entry remembers it, to name this page's waiting text after it is purged
 
   // Text another tab (closed or crashed) or an earlier load left in the outbox: back in when the page is still as it was
   // typed on top of, otherwise kept as a page of its own.
@@ -710,9 +711,14 @@ function PageEditor({ pageId, nodes, number, total, onChanged, onDeleted }: { pa
     const idle = !saver.hasPending && !saver.saving && saver.state === "saved";
     for (const r of claimOutboxes(saverKey, { ownIsLeftover: idle })) {
       const plan = planRecovery(r.entry, page, saver.hasPending || saver.saving);
-      if (plan.kind === "drop") r.done();
+      const settled = () => {
+        if (!plan.ask) return r.done();
+        const save = (c: Changes, rev: number) => api.updateNode(pageId, { ...(c as Partial<Page>), base_rev: rev }).then(() => void qc.invalidateQueries({ queryKey: ["page", pageId] }));
+        askOlder(r, saverKey, page, plan.ask, { read: () => api.node(pageId), save }, (c) => c.title !== undefined && setTitle(c.title));
+      };
+      if (plan.kind === "drop") settled();
       else if (plan.kind === "queue") {
-        r.done();
+        settled();
         saver.setRev(page.rev, page.body);
         saver.queue(plan.changes);
         writeOutbox(saverKey, saver.outboxEntry());
@@ -729,7 +735,7 @@ function PageEditor({ pageId, nodes, number, total, onChanged, onDeleted }: { pa
           create: () => api.createNode({ book_id: page.book_id, kind: "page", title: page.title, copy_label: "unsaved copy", parent_id: page.parent_id, body: plan.body, client_key: copyKey(`recover:${r.key}`, plan.body) }),
         }).then((stored) => {
           if (!stored) return r.release();
-          r.done();
+          settled();
           changedRef.current();
           toast.warning(`“${page.title}” changed after you left; the text you typed was kept as a new page`, { duration: 10_000 });
         });

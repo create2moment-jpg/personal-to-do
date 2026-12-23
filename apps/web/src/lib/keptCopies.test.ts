@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FieldSaver, type FieldStore } from "./fieldSaver";
 import { planRecovery } from "./noteRecover";
+import { NoteSaver } from "./noteSaver";
 
 /** A server that knows its saves, as ppos.application.bases does. */
 function server(text: string) {
@@ -165,5 +166,39 @@ describe("a note's kept text", () => {
   });
   it("becomes a note of its own when it had arrived and the old text was put back since", () => {
     expect(planRecovery(entry, { body: "A", title: "T", rev: 5 }, false)).toEqual({ kind: "copy", body: "B" });
+  });
+  const note = (title: string, rev: number, more = {}) => ({ body: "A", title, kind: "general", tags: ["x"], rev, ...more });
+  const typed = { pending: { title: "Mine" }, was: { title: "Old" }, known: "A", rev: 3, at: 0 };
+  it("never writes a title over one set since", () => {
+    expect(planRecovery(typed, note("Old", 3), false)).toEqual({ kind: "queue", changes: { title: "Mine" } });
+    expect(planRecovery(typed, note("Old", 4), false)).toEqual({ kind: "queue", changes: { title: "Mine" } }); // only its text changed
+    expect(planRecovery(typed, note("Mine", 4), false)).toEqual({ kind: "drop" }); // it had arrived
+    expect(planRecovery(typed, note("Theirs", 5), false)).toEqual({ kind: "drop", ask: { title: "Mine" } });
+    expect(planRecovery(typed, note("Theirs", 4), false)).toEqual({ kind: "drop", ask: { title: "Mine" } });
+    expect(planRecovery(typed, note("Old", 5), false)).toEqual({ kind: "drop", ask: { title: "Mine" } }); // it may have been put back
+    const { was: _was, ...older } = typed; // kept by an earlier version of the app
+    expect(planRecovery(older, note("Old", 4), false)).toEqual({ kind: "drop", ask: { title: "Mine" } });
+  });
+  it("asks about kind, tags and a rating too, and only about those that changed", () => {
+    const e = { ...typed, pending: { title: "Mine", kind: "meeting", tags: ["y"], rating: 4 }, was: { title: "Old", kind: "general", tags: ["x"], rating: null } };
+    expect(planRecovery(e, note("Theirs", 4), false)).toEqual({ kind: "queue", changes: { kind: "meeting", tags: ["y"], rating: 4 }, ask: { title: "Mine" } });
+    expect(planRecovery(e, note("Mine", 5, { tags: ["z"], kind: "meeting", rating: 4 }), false)).toEqual({ kind: "drop", ask: { tags: ["y"] } });
+  });
+  it("with a text: the text is saved or kept, the title is asked about", () => {
+    const e = { ...typed, pending: { title: "Mine", body: "B" } };
+    expect(planRecovery(e, note("Old", 3), false)).toEqual({ kind: "queue", changes: { title: "Mine", body: "B" } });
+    expect(planRecovery(e, note("Theirs", 4), false)).toEqual({ kind: "queue", changes: { body: "B" }, ask: { title: "Mine" } });
+    expect(planRecovery(e, note("Theirs", 5, { body: "B" }), false)).toEqual({ kind: "drop", ask: { title: "Mine" } });
+    expect(planRecovery(e, note("Theirs", 5, { body: "C" }), false)).toEqual({ kind: "copy", body: "B", ask: { title: "Mine" } });
+  });
+  it("the saver says what a title was typed over, only for the revision it writes on", () => {
+    const saver = new NoteSaver<{ rev: number }>("n-was", { send: () => new Promise(() => undefined), onSaved: () => undefined });
+    saver.setRev(3, "A");
+    saver.hold({ rev: 3, title: "Old", kind: "general", tags: ["x"] });
+    saver.queue({ title: "Mine" });
+    expect(saver.outboxEntry()).toMatchObject({ pending: { title: "Mine" }, was: { title: "Old" }, rev: 3 });
+    saver.hold({ rev: 4, title: "Theirs" });
+    expect(saver.outboxEntry().was).toBeUndefined();
+    saver.discard();
   });
 });

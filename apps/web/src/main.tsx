@@ -5,11 +5,14 @@ import { MotionConfig } from "framer-motion";
 import type { ReactNode } from "react";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { Toaster } from "sonner";
+import { toast, Toaster } from "sonner";
 import { App } from "./App";
+import { ShareApp } from "./components/share/ShareApp";
+import { readShare, SHARE } from "./lib/shareView";
 import { BindGate } from "./components/BindGate";
 import { ConnectionBanner } from "./components/ConnectionBanner";
 import { ErrorBoundary } from "./components/ErrorBoundary";
+import { quietWhileFull } from "./lib/diskFull";
 import { cachedTimeZone, setWorkspaceTimeZone } from "./lib/util";
 import { queryClient } from "./lib/queries";
 import { applyAppearance, loadAppearance, useAppearance } from "./lib/theme";
@@ -30,10 +33,11 @@ import "./styles/blanks.css";
   if (z) setWorkspaceTimeZone(z);
 }
 captureBindFromUrl(); // first: before anything reads the address (the pairing secret rides in its fragment)
+quietWhileFull(toast);
 applyAppearance(loadAppearance());
 applyZoom(loadZoom());
 // "Open at launch": an address with no route yet (the app was just started) goes to the chosen view; any real link is left alone
-if (!/^#\/?[a-z]/.test(window.location.hash)) {
+if (!SHARE && !/^#\/?[a-z]/.test(window.location.hash)) {
   const start = loadAppearance().startView;
   if (start !== "today") window.history.replaceState(null, "", `#/${start}`);
 }
@@ -49,15 +53,19 @@ function ThemedToaster() {
   return <Toaster position="bottom-center" theme={a.theme} richColors={false} closeButton toastOptions={{ style: { fontFamily: "var(--font)" } }} />;
 }
 
+// a tab that became a share view and then went Back to the app's page: the browser may bring that page back as it was
+window.addEventListener("pageshow", (e) => {
+  if (e.persisted && readShare()) window.location.reload();
+});
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <Motion>
         <BindGate>
-          <ErrorBoundary>
-            <App />
-          </ErrorBoundary>
-          <ConnectionBanner />
+          {/* a share view is its own small app: nothing of App is mounted in it */}
+          <ErrorBoundary quiet={!!SHARE}>{SHARE ? <ShareApp board={SHARE.board} /> : <App />}</ErrorBoundary>
+          <ConnectionBanner quiet={!!SHARE} />
         </BindGate>
         <ThemedToaster />
       </Motion>

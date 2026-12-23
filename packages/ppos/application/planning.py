@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
-from ppos.application.bases import refuse_stale
+from ppos.application.bases import one_line, refuse_stale
 from ppos.application.meetings import MeetingService
 from ppos.application.ports import TaskQuery, UnitOfWork, UnitOfWorkFactory
 from ppos.application.settings import SettingsService
@@ -132,7 +132,7 @@ class SprintService:
             raise ValidationError(f"fields not editable: {sorted(unknown)}")
         with self._uow() as uow:
             s = self._require(uow, sprint_id)
-            refuse_stale(uow, base, changes, s)
+            refuse_stale(uow, f"sprint:{sprint_id}", base, changes, s, {"name": one_line})
             for k, v in changes.items():
                 setattr(s, k, v)
             s.updated_at = self._clock.now()
@@ -540,7 +540,7 @@ class WeekService:
         week_start = monday_of(week_start)
         with self._uow() as uow:
             plan = uow.weeks.get(week_start) or WeeklyPlan(week_start=week_start)
-            refuse_stale(uow, base, changes, plan)
+            refuse_stale(uow, f"week:{week_start}", base, changes, plan)
             for k, v in changes.items():
                 if k == "objectives":
                     plan.objectives = [

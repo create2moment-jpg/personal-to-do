@@ -14,6 +14,44 @@ migrations (`ppos migrate up`); a backup is taken first.
   land in the middle of other words.
 - **Smart drawing** no longer withholds its suggestion because a checkbox had the focus, and offers it after you leave a text field.
 
+### Added: a full disk is said in plain words
+
+- **When the disk is full,** `ppos serve`, `ppos doctor` and one banner in the page say which folder's disk it is, that what was saved is
+  still there, and what helps, with the biggest things of the app's own and their size. Nothing is deleted. What you type stays kept in this browser
+  as when the app is stopped, and it all goes on by itself once there is room.
+- **A quiet word before that,** when little space is left. It can be put off until tomorrow.
+
+### Fixed: a title typed earlier no longer replaces a newer one, and old titles of locked things are hidden
+
+- A title, type, tags or rating of a note or Prompt Book page that this browser still held was written at the next opening, also over a
+  newer one. The app now asks which one stays; what was typed is kept until you answer.
+- A save that arrives late, after a later one of the same field, changes nothing. A save key counts for one text in one field of one item.
+- A task title, project or board name with a line break is no longer taken for "changed elsewhere".
+- **Privacy:** the first title of a note is often its first line, and the history kept it readable after you renamed and locked the note.
+  Locking a note or board now removes every title but the present one from its history; a note's versions keep theirs, encrypted. For what
+  you locked earlier this is done by itself: the history at the next start, the versions at the next unlock. Backups from before that
+  unlock still hold the old titles of versions, one named `pre-clean-up` too.
+- **Privacy:** the server's log no longer shows what was searched for: it says the address without what comes after the `?`.
+
+### Fixed: changing the days of a series threw away what you had written on coming meetings
+
+- A coming meeting with text in its notes box, a rating or a status now stays on its old day when the series moves, and the
+  message says how many stayed. Meetings already removed this way are not brought back.
+
+### Added: Share view
+
+- Show one board and nothing else: **More → Share view** on a board, Ctrl+K, or **Alt+Shift+V**. It opens its own window with the
+  drawing tools, Draw with words and presenting; no sidebar, search, capture, lists or names from the rest of the app. Task and
+  note cards on the board can be blurred. F is full screen.
+- It protects against looking, not against someone at the computer. In a video call share that window, not the whole screen.
+
+### Added: shortcuts for layouts
+
+- Every layout can have a shortcut; the first nine have **Alt+Shift+1** to **9**. Change or remove it in Settings → Layouts; a
+  combination that the app, the browser, the desktop or another layout uses is said at once. They work while typing, and nothing
+  typed is lost. Ctrl+K and the shortcut help show them.
+- A layout can open a page when you choose it (for example Boards).
+
 ### Fixed: after unlocking a board, the page could show the text from before your last change
 
 - The change was saved, but the screen showed the older text. A read of the board that a save overtakes is now read again.

@@ -150,7 +150,7 @@ class DayService:
             raise ValidationError(f"fields not editable: {sorted(unknown)}")
         with self._uow() as uow:
             plan = uow.days.get(day) or DailyPlan(day=day, capacity_minutes=self._default_capacity)
-            refuse_stale(uow, base, changes, plan)
+            refuse_stale(uow, f"day:{day}", base, changes, plan)
             for tid in changes.get("top_priority_ids", []):
                 if uow.tasks.get(tid) is None:
                     raise NotFoundError("task", tid)
@@ -187,7 +187,7 @@ class DayService:
         now = self._clock.now()
         with self._uow() as uow:
             plan = uow.days.get(day) or DailyPlan(day=day, capacity_minutes=self._default_capacity)
-            refuse_stale(uow, base, changes, plan.review)
+            refuse_stale(uow, f"day_review:{day}", base, changes, plan.review)
             review = replace(plan.review, **dict(changes))
             if complete:
                 review.completed_at = now

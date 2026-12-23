@@ -1,4 +1,8 @@
 import { ArrowLeft, Lock, LockOpen, RotateCcw, Trash2 } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
+import { inShareView, SHARE } from "../../lib/shareView";
+import { LeaveShare } from "../share/ShareBar";
 import { toast } from "sonner";
 import { api } from "../../lib/api";
 import { mendArrow } from "../../lib/boardArrows";
@@ -9,6 +13,14 @@ import type { Board } from "./types";
 /** The board was deleted, here or elsewhere: bring it back, or save what is on screen as a new board. */
 export function DeletedBoardScreen({ board }: { board: Board }) {
   const { boardId, ui, qc, meta, flushDraftsRef, itemsRef, goneForGood, pendingBox, lockedRef, goneCopy, sync, leaveToBoards, bringBack } = board;
+  if (inShareView)
+    return (
+      <div className="locked-panel" role="alert" aria-label="Board deleted">
+        <h2>This board was deleted</h2>
+        <p className="faint">It can be brought back in your main window.</p>
+        <LeaveShare />
+      </div>
+    );
   return (
     <div className="locked-panel" role="alert" aria-label="Board deleted">
       <Trash2 size={28} />
@@ -71,6 +83,7 @@ export function DeletedBoardScreen({ board }: { board: Board }) {
 /** The board is locked: ask for the password. */
 export function LockedBoardScreen({ board }: { board: Board }) {
   const { load, leaveToBoards } = board;
+  if (inShareView) return <LockedInShare load={load} />;
   return (
     <div className="locked-panel" role="region" aria-label="Locked board">
       <Lock size={28} />
@@ -96,6 +109,16 @@ export function LockedBoardScreen({ board }: { board: Board }) {
 /** The board could not be loaded. */
 export function BoardLoadErrorScreen({ board }: { board: Board }) {
   const { loadError, setLoadError, load, leaveToBoards } = board;
+  if (inShareView)
+    return (
+      <div className="locked-panel" role="alert" aria-label="Board not loaded">
+        <h2>This board could not be loaded</h2>
+        <button className="btn primary" onClick={() => void load().catch((e: Error) => setLoadError(e.message))}>
+          Try again
+        </button>
+        <LeaveShare />
+      </div>
+    );
   return (
     <div className="locked-panel" role="alert" aria-label="Board not loaded">
       <h2>This board could not be loaded</h2>
@@ -108,6 +131,31 @@ export function BoardLoadErrorScreen({ board }: { board: Board }) {
           Try again
         </button>
       </div>
+    </div>
+  );
+}
+
+/** The share view asks for no password: unlocked in the main window, the board shows here by itself. */
+function LockedInShare({ load }: { load: () => Promise<unknown> }) {
+  const qc = useQueryClient();
+  const reload = useRef(load);
+  reload.current = load;
+  useEffect(() => {
+    const look = async () => {
+      const s = await api.lockStatus().catch(() => null);
+      if (!s?.unlocked) return;
+      qc.setQueryData(["lock"], s); // else an older "locked" would still be believed
+      await reload.current();
+    };
+    const t = setInterval(() => void look(), 1500);
+    return () => clearInterval(t);
+  }, [qc]);
+  return (
+    <div className="locked-panel" role="region" aria-label="Locked board">
+      <Lock size={28} />
+      <h2>Locked board</h2>
+      <p className="faint">{SHARE?.back ? "End the share view to unlock it." : "Unlock it in your main window; it then shows here."}</p>
+      <LeaveShare />
     </div>
   );
 }

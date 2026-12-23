@@ -166,7 +166,8 @@ class ReviewService:
         with self._uow() as uow:
             r = self._require(uow, review_id)
             texts = {k: v for k, v in changes.items() if k in SECTIONS}
-            refuse_stale(uow, base, texts, r)  # first: what was saved before it was final stays
+            # first: what was saved before it was final stays
+            refuse_stale(uow, f"review:{review_id}", base, texts, r)
             if r.status == "final":
                 raise ValidationError("reopen the review to edit it")
             for k, v in changes.items():

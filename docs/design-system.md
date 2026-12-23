@@ -162,3 +162,9 @@ Menus of the bars use `BarMenu` (keyboard, on screen at every width), and each e
 - The pointer is red with a white rim (seen on light, dark and red items), grows with screens taller than 1080 px, and has a 0.18 s
   trail (none with reduced motion). The bar and the mouse arrow go away after 3 s of rest; the bar stays for keyboard focus.
 
+## Showing a board to others
+
+The share view is one board and its bar: the title (read only), Find, Present, Draw, Blur cards, Full screen, and a quiet Close
+or "End share view". Nothing is added to it without a row in the table of [specs/share-view.md](specs/share-view.md): it is a
+list of what is let in.
+

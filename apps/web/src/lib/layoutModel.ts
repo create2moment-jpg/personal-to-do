@@ -83,6 +83,14 @@ export interface Deleted {
   seen?: Record<string, number>;
 }
 
+/** How a layout is reached: its own shortcut and the page it opens. A field that is absent was never chosen. */
+export interface LayoutQuick {
+  /** "Alt+Shift+Digit4"; "" = removed. Absent: the default for its place in the list (lib/layoutKeys.ts). */
+  key?: string;
+  /** The page to open when this layout is chosen ("boards"); "" = stay where you are. */
+  page?: string;
+}
+
 export interface LayoutsDoc {
   schema: number;
   own: Layout[];
@@ -91,6 +99,8 @@ export interface LayoutsDoc {
   /** Entries that could not be read: written back untouched. */
   unreadable?: unknown[];
   deleted?: Deleted[];
+  /** By layout id, the standard ones too. */
+  quick?: Record<string, LayoutQuick>;
   /** Fields of a newer version this one does not know: written back untouched. */
   extra?: Record<string, unknown>;
 }
@@ -404,6 +414,37 @@ export interface ParsedDoc {
 
 export const EMPTY_DOC: LayoutsDoc = { schema: LAYOUT_SCHEMA, own: [], defaultId: "balanced" };
 
+const QUICK_FIELDS = ["key", "page"] as const;
+const MAX_QUICK = 300;
+
+function parseQuick(v: Record<string, unknown>): Record<string, LayoutQuick> | undefined {
+  const out: [string, LayoutQuick][] = [];
+  for (const [id, raw] of Object.entries(v).slice(0, MAX_QUICK)) {
+    if (!isObj(raw) || !id || id.length > 64) continue;
+    const q: Record<string, unknown> = others(raw, QUICK_FIELDS);
+    for (const k of QUICK_FIELDS) if (typeof raw[k] === "string" && (raw[k] as string).length <= 40) q[k] = raw[k];
+    out.push([id, q as LayoutQuick]);
+  }
+  return out.length ? Object.fromEntries(out) : undefined;
+}
+
+/**
+ * Field by field: what was changed here wins, else what the server has. A field the server does not have (an older backup) is
+ * not a removal: removing writes "".
+ */
+function mergeQuick(base: LayoutsDoc, local: LayoutsDoc, server: LayoutsDoc): Record<string, LayoutQuick> | undefined {
+  const out: Record<string, LayoutQuick> = {};
+  for (const id of new Set([...Object.keys(server.quick ?? {}), ...Object.keys(local.quick ?? {})])) {
+    const b = base.quick?.[id];
+    const l = local.quick?.[id];
+    const s = server.quick?.[id];
+    const q: LayoutQuick = { ...s };
+    for (const k of QUICK_FIELDS) if (l?.[k] !== undefined && (s?.[k] === undefined || l[k] !== b?.[k])) q[k] = l[k];
+    out[id] = q;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
 export function parseLayoutsDoc(raw: unknown, catalog: Catalog = CATALOG): ParsedDoc {
   if (raw === undefined || raw === null || (isObj(raw) && Object.keys(raw).length === 0)) return { doc: EMPTY_DOC, problem: null };
   if (!isObj(raw) || !Array.isArray(raw.own ?? [])) return { doc: EMPTY_DOC, problem: "The layouts saved in your workspace could not be read. Nothing was changed or removed; what you change now is kept in this browser." };
@@ -421,7 +462,14 @@ export function parseLayoutsDoc(raw: unknown, catalog: Catalog = CATALOG): Parse
     defaultId: typeof raw.defaultId === "string" && raw.defaultId ? raw.defaultId : "balanced",
   };
   if (unreadable.length) doc.unreadable = unreadable;
-  const extra: Record<string, unknown> = { ...others(raw, ["schema", "own", "defaultId", "unreadable", "deleted", "extra"]), ...(isObj(raw.extra) ? raw.extra : {}) };
+  const extra: Record<string, unknown> = { ...others(raw, ["schema", "own", "defaultId", "unreadable", "deleted", "quick", "extra"]), ...(isObj(raw.extra) ? raw.extra : {}) };
+  // an older version of the app kept `quick` in this browser's cache as a field it did not know
+  const quick = raw.quick ?? extra.quick;
+  if (isObj(quick)) {
+    delete extra.quick;
+    const q = parseQuick(quick);
+    if (q) doc.quick = q;
+  } else if (quick !== undefined) extra.quick = quick;
   if (Array.isArray(raw.deleted)) {
     const deleted: Deleted[] = [];
     for (const d of raw.deleted as unknown[]) {
@@ -449,7 +497,7 @@ export function wireDoc(doc: LayoutsDoc, read?: { raw: unknown; doc: LayoutsDoc 
     const { extra, ...rest } = l;
     return { ...extra, ...rest };
   });
-  return { ...doc.extra, schema: doc.schema, own: [...own, ...(doc.unreadable ?? [])], defaultId: doc.defaultId, ...(doc.deleted?.length ? { deleted: doc.deleted } : {}) };
+  return { ...doc.extra, schema: doc.schema, own: [...own, ...(doc.unreadable ?? [])], defaultId: doc.defaultId, ...(doc.deleted?.length ? { deleted: doc.deleted } : {}), ...(doc.quick ? { quick: doc.quick } : {}) };
 }
 
 /** Why this document is too big to be stored (null when it is not), in words for the person. */
@@ -720,6 +768,8 @@ export function mergeDocs(base: LayoutsDoc, local: LayoutsDoc, server: LayoutsDo
   const doc: LayoutsDoc = { schema: Math.max(server.schema, local.schema, LAYOUT_SCHEMA), own: fixed, defaultId: empty || local.defaultId !== base.defaultId ? local.defaultId : server.defaultId };
   if (unreadable.length) doc.unreadable = unreadable;
   if (deleted.length) doc.deleted = deleted;
+  const quick = mergeQuick(base, local, server);
+  if (quick) doc.quick = quick;
   const extra = empty ? local.extra : server.extra;
   if (extra) doc.extra = extra;
   return { doc, conflicts, restored };

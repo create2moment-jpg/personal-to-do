@@ -71,6 +71,7 @@ __all__ = [
     "COOKIE",
     "DEVICE_COOKIE",
     "MaskPairingCodes",
+    "PathOnly",
     "install",
     "is_loopback",
     "lan_addresses",
@@ -103,6 +104,25 @@ class MaskPairingCodes(logging.Filter):
         if isinstance(record.msg, str):
             record.msg = self._CODE.sub(r"\1***", record.msg)
         return True
+
+
+class PathOnly(logging.Filter):
+    """The access log says which address was asked for, never what was searched or filtered."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.args, tuple):
+            record.args = tuple(
+                a.split("?", 1)[0] if isinstance(a, str) and a.startswith("/") else a
+                for a in record.args
+            )
+        return True
+
+
+def log_paths_only() -> None:
+    """On the logger itself, so it holds however the server was started."""
+    log = logging.getLogger("uvicorn.access")
+    if not any(isinstance(f, PathOnly) for f in log.filters):
+        log.addFilter(PathOnly())
 
 
 def _hostname(value: str) -> str:

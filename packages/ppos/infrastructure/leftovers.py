@@ -18,7 +18,8 @@ from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from ppos.infrastructure.db import connect
+from ppos.infrastructure.db import connect, fold_in_the_log
+from ppos.infrastructure.old_titles import any_left, forget_all
 
 log = logging.getLogger("ppos.leftovers")
 
@@ -46,6 +47,22 @@ def needs_cleaning(conn: sqlite3.Connection) -> bool:
     )
 
 
+def forget_old_titles(conn: sqlite3.Connection) -> None:
+    """What locked things were called before, in the history. No mark for it: it is looked up each
+    time, and there is nothing left to find after the first."""
+    if not any_left(conn):
+        return
+    conn.execute("PRAGMA secure_delete = ON")
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        forget_all(conn)
+        conn.execute(MERGE_SEARCH_INDEX)
+        conn.execute("COMMIT")
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
+
+
 def clean(conn: sqlite3.Connection) -> None:
     """Write the whole database anew, without its free space. Killed in here, SQLite goes back to
     the file as it was, and it runs again next time: the mark comes last."""
@@ -66,7 +83,8 @@ def _size(path: Path) -> int:
 class LeftoverCleaner:
     """Runs ``clean`` once for a database that needs it, on its own thread. Whatever stops it (no
     space, a busy database, a failed backup) is logged, and the next start or lock tries again. Once
-    a backup was made for it, only a day later: each try makes a new one."""
+    a backup was made for it, only a day later: each try makes a new one. Old titles in the history
+    do not wait for any of that: they are a few rows, and no backup holds them."""
 
     def __init__(
         self,
@@ -93,7 +111,7 @@ class LeftoverCleaner:
             return None
         started = False
         try:
-            if self._needed():
+            if self._history_waits() or self._needed():
                 thread = threading.Thread(target=self._run, name="ppos-leftovers", daemon=True)
                 thread.start()
                 started = True
@@ -108,6 +126,15 @@ class LeftoverCleaner:
     def _needed(self) -> bool:
         with closing(connect(self._db)) as conn:
             return needs_cleaning(conn) and not self._tried_today(conn)
+
+    def _history_waits(self) -> bool:
+        with closing(connect(self._db)) as conn:
+            return any_left(conn)
+
+    def _forget(self) -> None:
+        with closing(connect(self._db)) as conn:
+            forget_old_titles(conn)
+            fold_in_the_log(conn)
 
     def _tried_today(self, conn: sqlite3.Connection) -> bool:
         """It failed after its backup. The backup is not used for another try: the data may have
@@ -140,6 +167,8 @@ class LeftoverCleaner:
             self._running.release()
 
     def _try(self) -> None:
+        if self._history_waits():
+            self._alone(self._forget)
         if not self._needed():
             return
         if not self._has_space():
