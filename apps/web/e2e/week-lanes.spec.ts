@@ -153,27 +153,34 @@ test("the tray collapses, resizes by keyboard and remembers both", async ({ page
 });
 
 test("a row divider resizes the rows and the heights are remembered", async ({ page }) => {
-  // the rows share the height the tray leaves them: they are measured once its chips are there (on a slow computer after "networkidle")
-  const filled = () => expect(page.getByRole("region", { name: "Unscheduled work" }).locator("[data-task-id]").first()).toBeVisible();
   await page.goto("/#/week");
   await page.waitForLoadState("networkidle");
-  await filled();
   const day = (await page.locator(".wkl-dayhead").first().getAttribute("data-day"))!;
-  const height = async () => (await cell(page, day, "active").boundingBox())!.height;
-  let h0 = await height();
-  // the tray may still grow by a line of chips: measured when it has been still for a moment
-  await expect.poll(async () => { const was = h0; await page.waitForTimeout(400); return Math.abs((h0 = await height()) - was); }).toBeLessThan(0.5);
+  // The rows share the room the day headers and the tray leave them, and that room is not the test's to fix: one more line
+  // of chips in the tray takes 28 px from the three rows. A divider sets each row's share, so the shares are compared.
+  const heights = () => page.locator(`[data-cell^="cell:${day}:"]`).evaluateAll((cells) => cells.map((c) => c.getBoundingClientRect().height));
+  const shares = async () => {
+    const h = await heights();
+    const sum = h.reduce((a, b) => a + b, 0);
+    return h.map((x) => x / sum);
+  };
+  const offBy = async (want: number[]) => {
+    const h = await heights();
+    const sum = h.reduce((a, b) => a + b, 0);
+    return Math.max(...h.map((x, i) => Math.abs(x - want[i]! * sum))); // px, in the room there is now
+  };
+  const first = await shares();
   const sep = page.getByRole("separator", { name: "Resize the In progress and Planned rows" });
   await sep.focus();
   for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowDown");
-  await expect.poll(async () => (await cell(page, day, "active").boundingBox())!.height).toBeGreaterThan(h0 + 40);
-  const h1 = (await cell(page, day, "active").boundingBox())!.height;
+  await expect.poll(async () => (await shares())[0]).toBeGreaterThan(first[0]! + 0.08);
+  const resized = await shares();
   await page.reload();
   await page.waitForLoadState("networkidle");
-  await filled();
-  expect(Math.abs((await cell(page, day, "active").boundingBox())!.height - h1)).toBeLessThan(2);
-  await page.getByRole("separator", { name: "Resize the In progress and Planned rows" }).dblclick();
-  await expect.poll(async () => Math.abs((await cell(page, day, "active").boundingBox())!.height - h0)).toBeLessThan(2);
+  await expect.poll(() => offBy(resized)).toBeLessThan(2);
+  // near its left end: a day divider crosses the middle of the row divider when the columns fall that way
+  await sep.dblclick({ position: { x: 40, y: 3 } });
+  await expect.poll(() => offBy(first)).toBeLessThan(2);
 });
 
 test("Mon–Fri hides the weekend and gives its width to the workdays; 7 days brings it back", async ({ page }) => {

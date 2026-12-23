@@ -1,0 +1,11 @@
+[
+  { "text": "ssh {{user}}@{{ host }} -p {{port=22}}", "names": ["user", "host", "port"], "values": { "user": "ann", "host": "box" }, "filled": "ssh ann@box -p 22" },
+  { "text": "deploy {{env:dev|prod}} {{env}}", "names": ["env"], "values": {}, "filled": "deploy dev dev" },
+  { "text": "deploy {{env: dev | prod }}", "names": ["env"], "values": { "env": "prod" }, "filled": "deploy prod" },
+  { "text": "{{a}} {{ b }} {{c}}", "names": ["a", "b", "c"], "values": { "a": "1", "b": "2" }, "filled": "1 2 {{c}}" },
+  { "text": "{{flags}} {{n=5}}", "names": ["flags", "n"], "values": { "flags": "", "n": "" }, "filled": "{{flags}} 5" },
+  { "text": "git log --grep={{ q=fix: a bug }}", "names": ["q"], "values": {}, "filled": "git log --grep=fix: a bug" },
+  { "text": "echo {{v}}", "names": ["v"], "values": { "v": "$1 $& \\1" }, "filled": "echo $1 $& \\1" },
+  { "text": "${{ github.ref }} {{.Names}} {{#if x}} {{/if}} {{a:b}} {{two words}}", "names": [], "values": {}, "filled": "${{ github.ref }} {{.Names}} {{#if x}} {{/if}} {{a:b}} {{two words}}" },
+  { "text": "cost ${{amount}}", "names": ["amount"], "values": { "amount": "7" }, "filled": "cost $7" }
+]

@@ -73,6 +73,7 @@ import type {
   NoteVersion,
   Project,
   SearchHit,
+  Snippet,
   Task,
   TaskStatus,
   Today,
@@ -484,6 +485,8 @@ export const api = {
   lockSetup: (password: string) => request<LockStatus & { recovery_key: string }>("POST", "/api/lock/setup", { password }),
   unlock: (secret: { password?: string; recovery_key?: string }) => request<LockStatus>("POST", "/api/lock/unlock", secret),
   lockNow: () => request<void>("POST", "/api/lock/lock"),
+  /** A person is using the open locked content without reading anything new (presenting). Never unlocks. */
+  lockUse: () => request<LockStatus>("POST", "/api/lock/use"),
   changeLockPassword: (body: { new_password: string; current_password?: string; recovery_key?: string }) => request<LockStatus>("POST", "/api/lock/password", body),
   setLockIdle: (idle_minutes: number) => request<LockStatus>("PATCH", "/api/lock", { idle_minutes }),
   lockNote: (id: string) =>
@@ -604,6 +607,7 @@ export const api = {
   deleteProject: (id: string) => request<void>("DELETE", `/api/projects/${id}`),
   projectStats: () => request<Record<string, { open: number; done: number }>>("GET", "/api/projects/stats"),
   detectTimezone: (timezone: string) => request<WorkspaceSettings>("POST", "/api/settings/detect-timezone", { timezone }),
+  snippets: () => request<Snippet[]>("GET", "/api/snippets"),
   search: (q: string) => request<SearchHit[]>("GET", `/api/search${qs({ q })}`),
 };
 

@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CircleDot, Search, X } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CircleDot, Search, X, LayoutGrid, MonitorSpeaker } from "lucide-react";
 import { cx } from "../lib/util";
 import { useEffect, useRef } from "react";
 import { type Box, type BoardItem, type CardRef, bounds, fill, isBox, slides, toSvg, visibleBox } from "../lib/board";
@@ -17,7 +17,7 @@ function download(blob: Blob, name: string) {
 }
 
 /** Board images as data URLs, so exported files carry them. */
-async function imageData(items: BoardItem[]): Promise<Record<string, string>> {
+export async function imageData(items: BoardItem[]): Promise<Record<string, string>> {
   const out: Record<string, string> = {};
   await Promise.all(
     items
@@ -78,11 +78,15 @@ export async function copyPicture(items: BoardItem[], refs: Record<string, CardR
 }
 
 /** The print page: one landscape page per frame (or the whole board), each scaled to fit. */
-export function printHtml(items: BoardItem[], refs: Record<string, CardRef>, title: string, images: Record<string, string> = {}): string {
+export function printHtml(items: BoardItem[], refs: Record<string, CardRef>, title: string, images: Record<string, string> = {}, withNotes = false): string {
   const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-  const pages = slides(items).map((s) => {
+  const all = slides(items);
+  const shown = all.filter((s) => !s.skip);
+  const pages = shown.map((s) => {
     const svg = toSvg(items, refs, s.title || title, { box: s, images });
-    return `<section class="page">${s.title ? `<h2>${esc(s.title)}</h2>` : ""}<img alt="${esc(s.title || title)}" src="data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}"></section>`;
+    const notes = withNotes ? items.find((i) => i.id === s.id)?.style.notes : undefined;
+    const under = typeof notes === "string" && notes.trim() ? `<p>${esc(notes)}</p>` : "";
+    return `<section class="page${under ? " noted" : ""}">${s.title ? `<h2>${esc(s.title)}</h2>` : ""}<img alt="${esc(s.title || title)}" src="data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}">${under}</section>`;
   });
   return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>
 @page { size: A4 landscape; margin: 10mm; }
@@ -91,18 +95,24 @@ html, body { margin: 0; font-family: Inter, system-ui, sans-serif; }
 .page:last-child { break-after: auto; page-break-after: auto; }
 h2 { margin: 0 0 4mm; font-size: 14pt; }
 img { flex: 1; min-height: 0; width: 100%; object-fit: contain; }
+/* with notes the page is as long as they are: they go on to further sheets */
+.page.noted { display: block; height: auto; }
+.page.noted img { display: block; height: 120mm; }
+p { margin: 4mm 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 10pt; line-height: 1.4; }
 </style></head><body>${pages.join("")}</body></html>`;
 }
 
 /** Opens the system print dialog; "Save as PDF" there gives one page per frame. */
-export async function exportPdf(items: BoardItem[], refs: Record<string, CardRef>, title: string) {
+export async function exportPdf(items: BoardItem[], refs: Record<string, CardRef>, title: string, withNotes = false) {
+  const all = slides(items);
+  if (all.length && all.every((s) => s.skip)) throw new Error("every slide is skipped. Open the slide list and take one back in");
   const frame = document.createElement("iframe");
   frame.setAttribute("aria-hidden", "true");
   frame.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0";
   document.body.appendChild(frame);
   const doc = frame.contentDocument!;
   doc.open();
-  doc.write(printHtml(items, refs, title, await imageData(items)));
+  doc.write(printHtml(items, refs, title, await imageData(items), withNotes));
   doc.close();
   await Promise.all([...doc.images].map((i) => i.decode().catch(() => undefined)));
   frame.contentWindow!.focus();
@@ -216,9 +226,9 @@ export function FindBar({ query, onQuery, count, index, onStep, onClose }: { que
 
 // ---------------------------------------------------------------- present (B-046)
 
-export function PresentBar({ index, total, title, step, steps, atStart, atEnd, pointer, onPointer, onStep, onExit }: {
-  index: number; total: number; title: string; step: number; steps: number; atStart: boolean; atEnd: boolean; pointer: boolean;
-  onPointer: () => void; onStep: (d: 1 | -1) => void; onExit: () => void;
+export function PresentBar({ index, total, title, step, steps, atStart, atEnd, pointer, onPointer, onStep, onExit, overview, onOverview, onPresenter }: {
+  index: number | null; total: number; title: string; step: number; steps: number; atStart: boolean; atEnd: boolean; pointer: boolean;
+  onPointer: () => void; onStep: (d: 1 | -1) => void; onExit: () => void; overview: boolean; onOverview: () => void; onPresenter: () => void;
 }) {
   return (
     // a click with the mouse leaves the focus where it was: the space bar goes on showing the next step
@@ -227,7 +237,7 @@ export function PresentBar({ index, total, title, step, steps, atStart, atEnd, p
         <ChevronLeft />
       </button>
       <span className="b-present-pos" aria-live="polite">
-        {index + 1} / {total}
+        {index === null ? "Skipped" : `${index + 1} / ${total}`}
         {title ? ` · ${title}` : ""}
       </span>
       {steps > 0 && (
@@ -240,6 +250,12 @@ export function PresentBar({ index, total, title, step, steps, atStart, atEnd, p
       </button>
       <button className={cx("btn icon sm ghost", pointer && "on")} aria-label="Pointer" aria-pressed={pointer} title="Pointer (P): press for on and off, or hold it. Drag to draw a line that fades" onClick={onPointer}>
         <CircleDot />
+      </button>
+      <button className={cx("btn icon sm ghost", overview && "on")} aria-label="All slides" aria-pressed={overview} title="All slides (G). Or type a slide number and press Enter" onClick={onOverview}>
+        <LayoutGrid />
+      </button>
+      <button className="btn icon sm ghost" aria-label="Presenter window" title="Presenter window (S): your notes, the next slide and the time. F for full screen again" onClick={onPresenter}>
+        <MonitorSpeaker />
       </button>
       <button className="btn sm ghost" onClick={onExit}>
         Exit

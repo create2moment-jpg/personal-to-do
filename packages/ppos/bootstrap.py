@@ -42,6 +42,7 @@ from ppos.application.scratch import ScratchService
 from ppos.application.secrets_vault import SecretsVaultService
 from ppos.application.settings import SettingsService
 from ppos.application.skills import SkillService
+from ppos.application.snippets import SnippetService
 from ppos.application.task_links import TaskLinkService
 from ppos.application.tasks import ProjectService, TaskService
 from ppos.application.timebox import TimelineService
@@ -123,6 +124,7 @@ class Container:
     habits: HabitService
     locks: LockService
     scratch: ScratchService
+    snippets: SnippetService
     secrets_vault: SecretsVaultService  # passwords; ``vault`` above is the Markdown export
     vault_sync: VaultSyncService  # its copy in a private Git repository
     vault_recovery: VaultRecovery  # the way back in after a forgotten passphrase
@@ -383,6 +385,7 @@ def build_container(
         ),
         vault_recovery=VaultRecovery(secrets_vault, SealedBox()),
         scratch=scratch,
+        snippets=SnippetService(uow),
         vault=VaultService(notes, uow, clock),
         task_links=TaskLinkService(uow),
         people=PeopleService(uow, clock, notes, workspace.tz),

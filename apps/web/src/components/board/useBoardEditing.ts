@@ -15,7 +15,7 @@ import type { WithConflicts } from "./useBoardConflicts";
 export function useBoardEditing(board: WithConflicts) {
   const {
     boardId, ui, items, setTool, selRef, setSel, editing, setEditing, cell, cellRef, cellDraft, editDraft, commentDraft, flushDraftsRef, setCellBoth,
-    gridSnap, smart, announce, say, editingRef, openCommentRef, kbdEdit, stage, history, staleEdit, itemsRef, setOpenComment, setVoting, setResultsOpen, liveView,
+    gridSnap, smart, held, announce, say, editingRef, openCommentRef, kbdEdit, stage, history, staleEdit, itemsRef, setOpenComment, setVoting, setResultsOpen, liveView,
     setFinder, screen, setVp, centerOn, toWorld, kbdItem, focusItem, sync, commit, update,
   } = board;
   /** Delete what is selected, except pinned items (unpin them first). */
@@ -80,6 +80,7 @@ export function useBoardEditing(board: WithConflicts) {
    *  goes into the board's sync now, so the outbox and the page-close request carry it. The boxes stay open. */
   flushDraftsRef.current = () => {
     let any = false;
+    for (const flush of held) any = flush() || any;
     const d = editDraft.current;
     if (d && editingRef.current === d.id) {
       const cur = itemsRef.current.find((i) => i.id === d.id);

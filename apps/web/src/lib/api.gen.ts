@@ -1743,6 +1743,15 @@ export interface SkillsRowOut {
   goal_ids: string[];
 }
 
+export interface SnippetOut {
+  source: "note" | "page";
+  id: string;
+  index: number;
+  title: string;
+  text: string;
+  starred: boolean;
+}
+
 export interface SourceOut {
   number: number;
   item_id: string;

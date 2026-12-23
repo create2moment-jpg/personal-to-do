@@ -1,3 +1,5 @@
+import { BlankForm, copyText } from "../components/blanks/BlankForm";
+import { parseBlanks } from "../lib/blanks";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "framer-motion";
 import {
@@ -662,7 +664,7 @@ function PageEditor({ pageId, nodes, number, total, onChanged, onDeleted }: { pa
   const [body, setBody] = useState<string | null>(null);
   const [improveOpen, setImproveOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [vars, setVars] = useState<string[] | null>(null);
+  const [filling, setFilling] = useState(false);
   const [resolving, setResolving] = useState(false);
   const [titleCut, setTitleCut] = useState(false);
   const working = useRef(false);
@@ -954,17 +956,17 @@ function PageEditor({ pageId, nodes, number, total, onChanged, onDeleted }: { pa
   };
 
   const crumbs = breadcrumb(nodes, pageId);
-  const variables = Array.from(new Set([...body.matchAll(/\{\{\s*([A-Za-z_][\w.-]{0,40})\s*\}\}/g)].map((m) => m[1]!)));
+  const variables = parseBlanks(body).map((b) => b.name);
 
-  const copy = async (values: Record<string, string>) => {
+  // `text` is what goes to the clipboard; hidden values are in it but are not sent to the server
+  const copy = async (text: string, values: Record<string, string>) => {
     void saver.flush();
-    const { text } = await api.usePage(pageId, values, body);
-    try {
-      await navigator.clipboard.writeText(text);
-      toast.success("Copied — paste it into Copilot", { description: `${text.length} characters` });
-    } catch {
-      toast("Copy blocked by the browser", { description: "Select the text and copy it manually." });
-    }
+    await copyText(
+      text,
+      () => toast.success("Copied — paste it into Copilot", { description: `${text.length} characters` }),
+      () => toast("Copy blocked by the browser", { description: "Select the text and copy it manually." }),
+    );
+    await api.usePage(pageId, values, body);
     void qc.invalidateQueries({ queryKey: ["page", pageId] });
   };
 
@@ -1067,7 +1069,7 @@ function PageEditor({ pageId, nodes, number, total, onChanged, onDeleted }: { pa
         </div>
       )}
       <footer className="sheet-actions">
-        <button className="btn primary" onClick={() => (variables.length ? setVars(variables) : void copy({}))}>
+        <button className="btn primary" onClick={() => (variables.length ? setFilling(true) : void copy(body, {}))}>
           <Clipboard /> Copy for Copilot
         </button>
         <button className="btn" onClick={() => setImproveOpen(true)}>
@@ -1099,7 +1101,9 @@ function PageEditor({ pageId, nodes, number, total, onChanged, onDeleted }: { pa
         </span>
       </footer>
 
-      <VariablesDialog vars={vars} onClose={() => setVars(null)} onSubmit={(v) => { setVars(null); void copy(v); }} />
+      <Dialog open={filling} onClose={() => setFilling(false)} label="Fill in" width={640}>
+        {filling && <BlankForm text={body} title="Fill in before copying" onCopy={(t, v) => { setFilling(false); void copy(t, v); }} />}
+      </Dialog>
       <ImproveDialog
         open={improveOpen}
         pageId={pageId}
@@ -1116,42 +1120,6 @@ function PageEditor({ pageId, nodes, number, total, onChanged, onDeleted }: { pa
         onRestored={adoptStored}
       />
     </article>
-  );
-}
-
-function VariablesDialog({ vars, onClose, onSubmit }: { vars: string[] | null; onClose: () => void; onSubmit: (v: Record<string, string>) => void }) {
-  const [values, setValues] = useState<Record<string, string>>({});
-  return (
-    <Dialog open={vars !== null} onClose={onClose} label="Fill in variables" width={520}>
-      <form
-        className="log-call"
-        onSubmit={(e) => {
-          e.preventDefault();
-          onSubmit(values);
-        }}
-      >
-        <div className="lc-head">
-          <Clipboard size={18} />
-          <h3>Fill in before copying</h3>
-        </div>
-        {vars?.map((v, i) => (
-          <label key={v} className="lc-field">
-            <span>
-              <code>{`{{${v}}}`}</code>
-            </span>
-            <input className="input" autoFocus={i === 0} value={values[v] ?? ""} onChange={(e) => setValues({ ...values, [v]: e.target.value })} />
-          </label>
-        ))}
-        <div className="lc-foot">
-          <span className="faint" style={{ fontSize: "0.857rem" }}>
-            Empty values stay as placeholders.
-          </span>
-          <button type="submit" className="btn primary">
-            <Clipboard /> Copy
-          </button>
-        </div>
-      </form>
-    </Dialog>
   );
 }
 
