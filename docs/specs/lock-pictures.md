@@ -66,6 +66,22 @@ it is done is in the audit log, inside the database, so a restored older backup 
 - **Export:** the notes zip leaves locked notes out. Board export and the present view load pictures with the lock open, as they load the text.
 - There are no thumbnails, and no text is read from pictures.
 
+## Removing an original by hand (B-131)
+
+After a picture is marked up, its original can be deleted for good (`POST /api/pictures/remove-original`): the open and the encrypted
+file, only when nothing uses it but the history of that note or board (locked texts are read for this, so the lock must be open when
+anything is locked). Otherwise nothing is removed and the answer says in words what still uses it. Older backups keep it.
+
+- One record of uploads, one way in (`LockedPictures.add`), for pictures and for files kept with a note. An upload counts as a use for
+  one hour, also of one already stored: the note, board or open editor it goes into may not be saved yet. It is kept as the file's own
+  time too, so removal knows after a restart (then every recent file counts, whoever it was for). Upload, encrypting and removal take
+  the same lock. The note or board being marked up does not block itself.
+- A file kept with a note (a chip) is a use like a picture's. Only pictures are offered for removal.
+- The note or board must exist and have had the picture. Before asking, the page saves what every window of the app in this
+  browser still holds. Words read from the picture go in the same transaction.
+- What still uses it is named by title; a locked note or board only as "a locked note" or "a locked board".
+- On a JPEG the black-out covers 18 more pixels on each side: the format keeps the picture in blocks.
+
 ## Not covered
 
 Older backups; what the disk keeps of deleted files; other browsers that showed the picture before; the number and rough size of the pictures.

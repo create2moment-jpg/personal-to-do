@@ -6,6 +6,13 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: mark up a screenshot (notes and boards)
+
+- **Mark up** on a selected picture: crop, black out, box, arrow, numbers that count on, and words. Saving makes a new picture that takes
+  its place; what was blacked out or cut off is not in the new file, and nothing of the old file's metadata is.
+- The original stays stored, and the dialog says so. **Remove the original for good** deletes it (asked once), only when nothing but
+  this note's or board's own history uses it.
+
 ### Changed: saving is quick with years of data
 
 - Saving a note, task or board no longer reads the whole search index to find its old entry. With 25,000 notes and tasks a save takes

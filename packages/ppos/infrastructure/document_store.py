@@ -117,5 +117,15 @@ class DocumentStore:
             raise PermissionError("path escapes the document store")
         return p
 
+    def modified(self, rel: str) -> float | None:
+        """When the file was last written or touched; None when it is not there."""
+        try:
+            return self.path(rel).stat().st_mtime
+        except FileNotFoundError:
+            return None
+
+    def set_modified(self, rel: str, when: float) -> None:
+        os.utime(self.path(rel), (when, when))
+
     def delete(self, rel: str) -> None:
         self.path(rel).unlink(missing_ok=True)

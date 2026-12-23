@@ -192,7 +192,7 @@ with a reason).
 | B-128 | More shapes and a small offline icon search for items (database, person, cloud); the icon set is installed already | 2026-12-23 | done: eight shapes, icons on their own or in a shape, search by everyday words | Boards |
 | B-129 | Words in pictures (notes and boards) searchable, read on this computer when asked; never for locked ones | 2026-12-23 | built, to be reviewed — Settings → Notes → Words in pictures; Tesseract on this computer | Search |
 | B-130 | Note beside board: drag a line or heading across, the item links back | 2026-12-23 | wishlist, priority 3; from the market research | Notes, Boards |
-| B-131 | Screenshot markup: crop, numbered markers, solid black-out | 2026-12-23 | wishlist, priority 3; from the market research | Boards, Notes |
+| B-131 | Screenshot markup: crop, numbered markers, solid black-out | 2026-12-23 | done: crop, black out, box, arrow, numbers, text; remove the original for good; tests `e2e/picture-markup.spec.ts`, `test_picture_originals.py` | Boards, Notes |
 | B-132 | Related notes by meaning beside the backlinks; without a model by shared words and tags | 2026-12-23 | wishlist, priority 3; from the market research | Notes |
 | B-133 | A saved view shown live inside a note; prepares B-068 | 2026-12-23 | wishlist, priority 3; from the market research | Notes |
 | B-134 | Run a saved prompt on the open note and check the result; templates that ask two or three questions | 2026-12-23 | wishlist, priority 3; from the market research | Notes, AI |

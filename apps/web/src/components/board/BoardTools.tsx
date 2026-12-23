@@ -6,6 +6,7 @@ import { cx } from "../../lib/util";
 import { IconPicker } from "./IconPicker";
 import { inShareView } from "../../lib/shareView";
 import { InsertMenu } from "./InsertMenu";
+import { BoardMarkup } from "../markup/BoardMarkup";
 import { PenPanel } from "./pen/PenPanel";
 import { SLIDE_INK_TOAST } from "./pen/SlideInk";
 import { ShapeToolMenu } from "./ShapeControls";
@@ -49,6 +50,7 @@ export function BoardTools({ board }: { board: LoadedBoard }) {
 
       {tool === "pen" && !voting && <PenPanel />}
       <IconPicker board={board} />
+      <BoardMarkup board={board} />
 
       <div className="b-zoom" onPointerDown={(e) => e.stopPropagation()}>
         <label className="b-snap" title="Snap to other items and to a 10 px grid. Hold Ctrl (Cmd on a Mac) while dragging to place freely.">

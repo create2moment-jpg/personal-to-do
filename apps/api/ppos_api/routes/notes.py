@@ -158,6 +158,7 @@ async def upload_attachment(
     c: ContainerDep,
     note_id: str | None = None,
     filename: str | None = Query(default=None, min_length=1, max_length=255),
+    upload: str = Query(default="", max_length=64),
 ) -> dict[str, str]:
     """Store a picture pasted or dropped into a note (PNG, JPEG, GIF, WebP; type from the bytes),
     or, with ``filename``, any file to keep with it (50 MB at most; only the name's ending counts).
@@ -169,7 +170,7 @@ async def upload_attachment(
     else:
         data = await _body(request, MAX_FILE_BYTES, "files up to 50 MB can be kept with a note")
     if filename is None:
-        name = await run_in_threadpool(c.notes.save_attachment, data, note_id)
+        name = await run_in_threadpool(c.notes.save_attachment, data, note_id, upload)
     else:
         name = await run_in_threadpool(c.notes.save_file, filename, data, note_id)
     return {"name": name, "url": f"/api/notes/files/{name}"}

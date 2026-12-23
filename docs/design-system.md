@@ -143,6 +143,10 @@ A selected shape keeps rectangle, ellipse and diamond as buttons; the others are
 shapes is one geometry (`lib/boardShapes`) for the canvas, the exports and where arrows dock. An icon's colours are the arrow colours
 and the ink: they are readable in both themes.
 
+**Mark up.** A selected picture has "Mark up": a dialog with one row of tools, the picture, and one plain sentence on what saving does.
+After saving, the same dialog says that the original is still stored and offers to remove it (a red button, asked once). One strong red
+for marks, solid black for black-out.
+
 **Pens.** One button: the pen tool; while it is in the hand, a small panel beside the tools holds three widths, the marker, the eraser
 and five colours. The usual ink is drawn light on the dark board (strokes made with these pens). Drawing over a slide has the same
 choices in a bar at the bottom left, which fades with the other presenting controls.

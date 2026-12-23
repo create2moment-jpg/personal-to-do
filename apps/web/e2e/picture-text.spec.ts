@@ -75,6 +75,7 @@ test("a picture on a board is read from its toolbar, and the search hit moves to
   await page.goto("/#/today"); // from another view
   await open();
   await page.reload();
-  await expect(picture).not.toBeInViewport();
+  // the keys are only heard once the board is there (it may open where it was left)
+  await expect(picture).toBeAttached();
   await open(); // and on the board that is already open
 });
