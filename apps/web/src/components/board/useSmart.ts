@@ -37,12 +37,12 @@ const touched = (s: Step) =>
 /** Smart drawing on this screen: the quiet suggestion after a change, and "Fit arrows" and "Tidy drawing" for the
  *  selection. Nothing is changed before Apply; with the switch off none of it runs. */
 export function useSmart(board: WithGestures) {
-  const { smart, items, itemsRef, sel, drag, editing, cell, tool, presenting, voting, openComment, finder, history, update, announce, stage } = board;
+  const { smart, items, itemsRef, sel, drag, editing, cell, tool, presenting, voting, openComment, finder, steps, history, update, announce, stage } = board;
   const [hint, setHint] = useState<Suggestion | null>(null);
   const [asked, setAsked] = useState<{ kind: "fit" | "tidy"; ids: Set<string> } | null>(null);
   const mind = useRef({ seen: new WeakSet<Step>(), pending: null as Set<string> | null, declined: new Set<string>(), no: 0, last: items });
   const drawing = useDrawState(board.boardId).open; // a drawing is being written: nothing else is suggested
-  const busy = drawing || !!drag || !!editing || !!cell || tool !== "select" || presenting !== null || voting || !!openComment || finder !== null;
+  const busy = drawing || !!drag || !!editing || !!cell || tool !== "select" || presenting !== null || voting || !!openComment || finder !== null || !!steps; // the numbers of the steps are no place for a chip
 
   useEffect(() => {
     const m = mind.current;

@@ -1,7 +1,8 @@
 /** Step by step: the items of a frame (a slide) that are shown one after another while presenting (no React).
  *  An item's step is a whole number in `style.step`; an item without one is always there. Only the order of the numbers
  *  counts, so gaps (a copied or deleted item) do not matter. An arrow has no step of its own: it comes with the later of
- *  the items at its ends. A group comes as one, at the earliest step one of its items has. */
+ *  the items at its ends. A group comes as one, at the earliest step one of its items has
+ *  (a placed drawing is not such a group: showing it box by box is what steps are for). */
 import { type Box, type BoardItem, bounds, center, inside, isBox, isPinned } from "./board";
 import { isLoose, loosePoint } from "./boardArrows";
 import { groupOf } from "./boardGroups";
@@ -48,12 +49,24 @@ export function framesOfItems(items: BoardItem[]): Map<string, string> {
   return out;
 }
 
+/** The groups that are a placed drawing and nothing else: they move as one, but their boxes are shown one by one. */
+function drawingGroups(items: BoardItem[]): Set<string> {
+  const draws = new Map<string, Set<unknown>>();
+  for (const i of items) {
+    const g = groupOf(i);
+    if (g) (draws.get(g) ?? draws.set(g, new Set()).get(g)!).add(i.style.draw);
+  }
+  return new Set([...draws].filter(([, d]) => d.size === 1 && typeof [...d][0] === "string").map(([g]) => g));
+}
+
 /** The units of a frame, in reading order (rows from the top, each from the left). */
 export function unitsOf(items: BoardItem[], frameId: string, on = framesOfItems(items)): Unit[] {
   const byKey = new Map<string, BoardItem[]>();
+  const drawings = drawingGroups(items);
   for (const i of items) {
     if (on.get(i.id) !== frameId || !ownStep(i)) continue;
-    const key = groupOf(i) ?? i.id;
+    const g = groupOf(i);
+    const key = g && !drawings.has(g) ? g : i.id;
     const members = byKey.get(key);
     if (members) members.push(i);
     else byKey.set(key, [i]);

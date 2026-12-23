@@ -147,6 +147,11 @@ describe("copies, groups and broken values", () => {
     const plan = slidePlan(p, "f");
     expect([plan.at.get("l"), plan.at.get("a"), plan.at.get("h")]).toEqual([1, 2, 2]);
   });
+  it("shows a placed drawing box by box, a group made by hand as one", () => {
+    const drawn = (id: string, x: number, draw?: string) => item(id, x, 50, { style: { group: "g", ...(draw && { draw }) } });
+    expect(order(propose([frame(), drawn("a", 50, "d"), drawn("b", 300, "d"), arrow("1", "a", "b")], "f")!)).toBe("a b");
+    expect(order(propose([frame(), drawn("a", 50, "d"), drawn("t", 300)], "f")!)).toBe("a+t");
+  });
   it("puts an item of nested frames on the smaller one", () => {
     const nested = [frame(), item("in", 10, 10, { kind: "frame", w: 300, h: 300 }), item("a", 20, 20), item("b", 600, 20)];
     expect(order(propose(nested, "in")!, "in")).toBe("a");

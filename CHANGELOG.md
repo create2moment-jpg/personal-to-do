@@ -19,7 +19,8 @@ migrations (`ppos migrate up`); a backup is taken first.
   you want, *Together with the one before*, *Always there*, earlier or later; each change is one undo step.
 - While presenting: → / Space / click (or a swipe) shows the next step, then the next slide; ← goes one back; Shift with → or ← a whole
   slide; Home and End. The bar shows slide and step. What has not come yet is not in the page at all; exports show every slide complete.
-  The dots of the canvas are no longer shown on a slide.
+  The dots of the canvas are no longer shown on a slide, and in the dark a frame on screen is a quiet surface instead of mid-grey.
+  A drawing placed by *Draw* is shown box by box, along its arrows; pictures of later steps are loaded when their slide opens.
 
 ### Added: smart drawing on boards (step 1)
 
