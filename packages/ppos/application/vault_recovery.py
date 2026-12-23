@@ -186,6 +186,10 @@ class VaultRecovery:
                 window, replace(doc, recovery=note), digest, passphrase, new,
                 lambda: vault._store.write_recovery(blob), lambda: self._put_back(before),
             )  # fmt: skip
+            try:
+                vault.on_new_way_back()
+            except (PposError, OSError) as exc:  # the new one counts all the same
+                log.warning("the notice about the old code stays: %s", type(exc).__name__)
         return Done(token, new is not None, opens)
 
     def off(

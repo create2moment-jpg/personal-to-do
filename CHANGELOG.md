@@ -6,6 +6,10 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Fixed: the vault's notice about an old recovery code
+
+- Setting up the way back in again takes away the notice that the code before it no longer works.
+
 ### Improved: small things on the screen
 
 - **Roadmap**: a name gets the whole width; the Add button lies over its end only while you point at the row.
