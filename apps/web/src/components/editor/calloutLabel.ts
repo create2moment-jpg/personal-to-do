@@ -11,6 +11,7 @@ const ICONS: Record<string, string> = {
   danger: `${DOT}<path d="M12 8v4"/><path d="M12 16h.01"/>`,
   important: `${DOT}<path d="M12 8v4"/><path d="M12 16h.01"/>`,
   example: '<path d="M3 12h.01"/><path d="M3 18h.01"/><path d="M3 6h.01"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M8 6h13"/>',
+  decision: '<path d="M12 3v3"/><path d="M12 13v8"/><path d="M4 6h13l3 3.5-3 3.5H4Z"/>',
   quote: '<path d="M17 6H3"/><path d="M21 12H8"/><path d="M21 18H8"/><path d="M3 12v6"/>',
 };
 

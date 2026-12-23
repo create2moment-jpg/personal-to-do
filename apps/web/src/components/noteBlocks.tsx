@@ -34,6 +34,7 @@ import {
   Minus,
   Quote,
   Sigma,
+  Signpost,
   Table as TableIcon,
   Variable,
   Workflow,
@@ -55,7 +56,7 @@ import { titleKey } from "./wikilink";
 // ---------------------------------------------------------------- callouts (B-039)
 
 /** Obsidian callout types we style; others fall back to "note". */
-export const CALLOUTS = ["note", "info", "tip", "success", "question", "warning", "danger", "important", "example", "quote"] as const;
+export const CALLOUTS = ["note", "info", "tip", "success", "question", "warning", "danger", "important", "example", "quote", "decision"] as const;
 const CALLOUT_RE = /^(\[!([a-zA-Z]+)\][+-]?)[ \t]*/;
 const calloutKey = new PluginKey<CalloutState>("callouts");
 
@@ -201,6 +202,7 @@ export const SLASH_COMMANDS: SlashCommand[] = [
   { id: "quote", label: "Quote", hint: "> quote", keywords: "quote blockquote", icon: Quote, run: (e) => e.chain().focus().toggleBlockquote().run() },
   { id: "note", label: "Callout: note", hint: "> [!note]", keywords: "callout note box", icon: Info, run: callout("note") },
   { id: "tip", label: "Callout: tip", hint: "> [!tip]", keywords: "callout tip idea hint box", icon: Lightbulb, run: callout("tip") },
+  { id: "decision", label: "Decision", hint: "> [!decision]", keywords: "callout decision decided agreed outcome record box", icon: Signpost, run: callout("decision") },
   { id: "toggle", label: "Toggle", hint: "> [!note]-", keywords: "toggle fold collapse details collapsible section", icon: ChevronRight, run: toggle },
   { id: "warning", label: "Callout: warning", hint: "> [!warning]", keywords: "callout warning caution risk box", icon: AlertTriangle, run: callout("warning") },
   { id: "code", label: "Code block", hint: "```", keywords: "code snippet pre", icon: Code, run: (e) => e.chain().focus().toggleCodeBlock().run() },

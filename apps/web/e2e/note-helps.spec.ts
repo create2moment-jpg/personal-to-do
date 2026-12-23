@@ -111,3 +111,20 @@ test("Scratchpad: add the text to the end of a note, keep the pad, and undo", as
   await expect(page.getByText("Taken out again")).toBeVisible();
   expect(await body()).toBe("what was there");
 });
+
+test("Decision callout: from the / menu, and plain Markdown in the stored note", async ({ page, request }) => {
+  const s = stamp();
+  const n = await note(request, `Choice ${s}`, "start");
+  await page.goto(`/#/notes/${n.id}`);
+  const editor = page.locator(".ProseMirror").first();
+  await editor.getByText("start").click();
+  await page.keyboard.press("End");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("/decision");
+  await page.getByRole("listbox", { name: "Insert" }).getByRole("option", { name: /Decision/ }).click();
+  await page.keyboard.type("We ship on Friday");
+  await expect(editor.locator("blockquote.callout-decision")).toContainText("We ship on Friday");
+  await expect.poll(async () => ((await (await request.get(`/api/notes/${n.id}`)).json()) as { body: string }).body).toContain("> [!decision] Decision");
+  const stored = ((await (await request.get(`/api/notes/${n.id}`)).json()) as { body: string }).body;
+  expect(stored).toContain("> We ship on Friday");
+});

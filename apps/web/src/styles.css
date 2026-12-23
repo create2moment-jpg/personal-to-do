@@ -1511,6 +1511,7 @@ h1, h2, h3, h4 { margin: 0; letter-spacing: -0.02em; }
 .callout-warning, .callout-important, .callout-question { --c: var(--orange) !important; }
 .callout-danger { --c: var(--red) !important; }
 .callout-example, .callout-quote { --c: var(--purple) !important; }
+.callout-decision { --c: color-mix(in srgb, var(--blue) 35%, var(--green)) !important; } /* a calm teal, its own in light and dark */
 .ProseMirror .callout-marker { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--c); background: color-mix(in srgb, var(--c) 16%, transparent); border-radius: 4px; padding: 1px 5px; margin-right: 4px; }
 
 /* ---- Notes: "/" menu (B-040) */
