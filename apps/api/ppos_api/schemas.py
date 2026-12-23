@@ -388,6 +388,30 @@ class SearchHitOut(Out):
     home: str | None = None  # where a note lives, in words
 
 
+class SearchPassageOut(Out):
+    document_id: str
+    document_title: str
+    chunk_id: str
+    page_start: int | None
+    page_end: int | None
+    section: str | None
+    snippet: str
+
+
+class SearchFoundOut(Out):
+    hits: list[SearchHitOut]
+    documents: list[SearchPassageOut]
+    similar: list[SearchHitOut]
+    similar_documents: list[SearchPassageOut]
+    notices: list[str]
+
+
+class SearchWordsOut(Out):
+    tags: list[str]
+    people: list[str]
+    places: list[str]
+
+
 class HealthOut(BaseModel):
     status: str
     version: str

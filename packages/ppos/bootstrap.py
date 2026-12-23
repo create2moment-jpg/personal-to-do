@@ -35,9 +35,10 @@ from ppos.application.note_tidy import NoteTidyService
 from ppos.application.notes import LinkService, NoteService
 from ppos.application.people import PeopleService
 from ppos.application.planning import SprintService, WeekService
-from ppos.application.ports import SearchHit
+from ppos.application.ports import SearchHit, SearchWords
 from ppos.application.reviews import ReviewService
 from ppos.application.scratch import ScratchService
+from ppos.application.search import Found, find_in
 from ppos.application.secrets_vault import SecretsVaultService
 from ppos.application.settings import SettingsService
 from ppos.application.skills import SkillService
@@ -121,6 +122,21 @@ class Container:
     secrets_vault: SecretsVaultService  # passwords; ``vault`` above is the Markdown export
     vault_sync: VaultSyncService  # its copy in a private Git repository
     vault_recovery: VaultRecovery  # the way back in after a forgotten passphrase
+
+    def find(self, query: str, limit: int = 20, only: str | None = None) -> Found:
+        """The search box's answer (Ctrl+K and the notes filter)."""
+        found = find_in(self.uow, query, limit, only)
+        both = (*found.hits, *found.similar)
+        homes = self.note_homes.labels(
+            [h.entity_id for h in both if h.entity_type == EntityType.NOTE]
+        )
+        found.hits = [replace(h, home=homes.get(h.entity_id)) for h in found.hits]
+        found.similar = [replace(h, home=homes.get(h.entity_id)) for h in found.similar]
+        return found
+
+    def search_words(self) -> SearchWords:
+        with self.uow.read() as uow:
+            return uow.search.suggestions()
 
     def search(self, query: str, limit: int = 20) -> list[SearchHit]:
         """Best matches, plus a few documents / pages so many notes cannot crowd them out."""

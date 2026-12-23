@@ -12,6 +12,7 @@ import { useUi } from "../../lib/ui-store";
 import { cx } from "../../lib/util";
 import { NEEDS_A_WORD, onlyLeftOut, SEARCH_TIP } from "../../lib/searchSyntax";
 import { onShowTag } from "../NoteTags";
+import { FilterSimilar, FilterSuggestions } from "./FilterHelp";
 import { HomesRail } from "./HomesRail";
 import { KIND_META } from "./kinds";
 import { MoveDialog, useHomes } from "./MoveDialog";
@@ -250,6 +251,7 @@ export function NotesBrowser({ activeId, split, onOpen, onCreate, tools, childre
             <Search />
             <input className="input" aria-label="Filter notes" placeholder="Filter notes" value={text} onChange={(e) => setText(e.target.value)} />
           </div>
+          <FilterSuggestions text={text} onTake={(t) => (setText(t), document.querySelector<HTMLInputElement>('input[aria-label="Filter notes"]')?.focus())} />
           {selecting || selected.size > 0 ? (
             <div className="notes-filter selection" role="group" aria-label="Selected notes">
               <span aria-live="polite">{selected.size} selected</span>
@@ -320,6 +322,7 @@ export function NotesBrowser({ activeId, split, onOpen, onCreate, tools, childre
           </div>
         )}
         <NotesList filter={filter} sort={sort} homes={homes} showHome={!place.startsWith("home:inbox") && !place.startsWith("project:") && !place.startsWith("area:") && place !== "home:library"} activeId={activeId} selected={selected} selecting={selecting} onSelect={onSelect} onOpen={onOpen} onMove={askMove} onTotal={setTotal} empty={empty} />
+        <FilterSimilar text={settled} total={total} onOpen={(noteId) => ui.navigate("notes", noteId)} />
       </aside>
       {children}
       <MoveDialog open={!!moving} title={moving && moving.ids.length > 1 ? `Move ${moving.ids.length} notes to` : "Move to"} onClose={() => setMoving(null)} onPick={(d) => moving && void move(moving.ids, d.to, d.path, moving.title)} />

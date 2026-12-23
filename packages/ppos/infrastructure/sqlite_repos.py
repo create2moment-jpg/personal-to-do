@@ -11,7 +11,16 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, ClassVar
 
-from ppos.application.ports import Actor, NoteQuery, NoteText, SearchHit, TaskQuery, TaskText
+from ppos.application.ports import (
+    Actor,
+    NoteQuery,
+    NoteText,
+    SearchGaps,
+    SearchHit,
+    SearchWords,
+    TaskQuery,
+    TaskText,
+)
 from ppos.domain.daily import DailyPlan, DailyReview
 from ppos.domain.notes import (
     EntityType,
@@ -23,10 +32,12 @@ from ppos.domain.notes import (
     inline_tags,
 )
 from ppos.domain.projects import Project, ProjectStatus
+from ppos.domain.search_query import SearchQuery
 from ppos.domain.tasks import Priority, Task, TaskKind, TaskStatus, TreeRow
 from ppos.infrastructure.db import connect
-from ppos.infrastructure.fts_query import to_fts_query
 from ppos.infrastructure.mention_sql import HAS_UNUSUAL_SQL, phrase_query
+from ppos.infrastructure.search_similar import similar_match
+from ppos.infrastructure.search_sql import UNLOCKED, index_clause, resolve
 from ppos.infrastructure.sqlite_boards import SqliteBoardRepository
 from ppos.infrastructure.sqlite_book import SqliteBookRepository
 from ppos.infrastructure.sqlite_career import SqliteCareerRepository
@@ -744,7 +755,7 @@ class SqliteNoteRepository:
         return n
 
     def find(self, query: NoteQuery) -> list[Note]:
-        clause, args = note_where(query)
+        clause, args = note_where(self._c, query)
         rows = self._c.execute(
             f"SELECT * FROM notes {clause} ORDER BY {note_order(query)} LIMIT ? OFFSET ?",
             (*args, query.limit, query.offset),
@@ -755,7 +766,7 @@ class SqliteNoteRepository:
         return note_page(self._c, query)
 
     def count(self, query: NoteQuery) -> int:
-        clause, args = note_where(query)
+        clause, args = note_where(self._c, query)
         return int(self._c.execute(f"SELECT count(*) FROM notes {clause}", args).fetchone()[0])
 
     def add_version(self, version: NoteVersion) -> None:
@@ -893,6 +904,7 @@ _MD_ESCAPE = re.compile(r"\\([\\`*_{}\[\]()#+\-.!|<>~$])")
 class SqliteSearchIndex:
     def __init__(self, conn: sqlite3.Connection) -> None:
         self._c = conn
+        self._alike: dict[str, str | None] = {}  # the neighbours of a query, looked up once
 
     def search(
         self,
@@ -902,22 +914,89 @@ class SqliteSearchIndex:
         marks: tuple[str, str] = ("[", "]"),
     ) -> list[SearchHit]:
         """Best matches first. ``entity_types`` filters *before* the limit, so a rare kind
-        (documents) is found however many notes match; ``marks`` wrap the matched words."""
-        fts = to_fts_query(query)
-        if not fts:
+        (documents) is found however many notes match; ``marks`` wrap the matched words.
+        A query of operators only lists what they ask for, the latest changed first."""
+        q = resolve(self._c, query)
+        if not q.narrows:
             return []
-        types = ""
-        args: list[Any] = [fts]
+        return self._rows(q, None, limit, entity_types, marks)
+
+    def similar(
+        self,
+        query: str,
+        limit: int = 8,
+        entity_types: tuple[str, ...] | None = None,
+        marks: tuple[str, str] = ("[", "]"),
+    ) -> list[SearchHit]:
+        """Matches for words spelled a little differently (never for quoted words)."""
+        q = resolve(self._c, query)
+        if query not in self._alike:
+            self._alike[query] = similar_match(self._c, q)
+        match = self._alike[query]
+        return self._rows(q, match, limit, entity_types, marks) if match else []
+
+    def gaps(self) -> SearchGaps:
+        def count(sql: str) -> int:
+            return int(self._c.execute(sql).fetchone()[0])
+
+        documents = "SELECT COUNT(*) FROM documents WHERE status IN "
+        return SearchGaps(
+            reading=count(documents + "('queued', 'processing')"),
+            unreadable=count(documents + "('needs_ocr', 'failed')"),
+            locked=count(
+                "SELECT (SELECT COUNT(*) FROM notes WHERE locked = 1)"
+                " + (SELECT COUNT(*) FROM boards WHERE locked = 1 AND deleted_at IS NULL)"
+            ),
+        )
+
+    def suggestions(self) -> SearchWords:
+        """Known tags and people, and what may follow ``in:`` (nothing from locked notes)."""
+
+        def names(sql: str) -> list[str]:
+            return [str(r[0]) for r in self._c.execute(sql)]
+
+        return SearchWords(
+            tags=names(
+                "SELECT value FROM ("
+                " SELECT j.value FROM tasks, json_each(tasks.tags) j WHERE tasks.deleted_at IS NULL"
+                " UNION ALL SELECT j.value FROM notes, json_each(notes.tags) j WHERE locked = 0"
+                " UNION ALL SELECT j.value FROM notes,"
+                " json_each(COALESCE(notes.inline_tags, '[]')) j WHERE locked = 0"
+                " UNION ALL SELECT j.value FROM book_nodes, json_each(book_nodes.tags) j"
+                ") GROUP BY value ORDER BY COUNT(*) DESC, value LIMIT 500"
+            ),
+            people=names("SELECT name FROM people ORDER BY lower(name) LIMIT 500"),
+            places=names("SELECT name FROM projects ORDER BY lower(name)")
+            + names("SELECT DISTINCT name FROM note_areas ORDER BY lower(name)"),
+        )
+
+    def _rows(
+        self,
+        q: SearchQuery,
+        match: str | None,
+        limit: int,
+        entity_types: tuple[str, ...] | None,
+        marks: tuple[str, str],
+    ) -> list[SearchHit]:
+        where, args, ranked = index_clause(q, match)
+        if match is not None:  # words that are only like the typed ones: nothing locked
+            where = f"{where} AND {UNLOCKED}"
         if entity_types:
-            types = f" AND entity_type IN ({', '.join('?' for _ in entity_types)})"
+            where += f" AND entity_type IN ({', '.join('?' for _ in entity_types)})"
             args += entity_types
-        rows = self._c.execute(
-            "SELECT entity_type, entity_id, title,"
-            " snippet(search_index, -1, ?, ?, '…', 12) AS snip,"
-            " bm25(search_index, 0, 0, 5.0, 1.0) AS score"
-            f" FROM search_index WHERE search_index MATCH ?{types} ORDER BY score LIMIT ?",
-            (marks[0], marks[1], *args, limit),
-        ).fetchall()
+        if ranked:
+            sql = (
+                "SELECT entity_type, entity_id, title,"
+                " snippet(search_index, -1, ?, ?, '…', 12) AS snip,"
+                " bm25(search_index, 0, 0, 5.0, 1.0) AS score"
+                f" FROM search_index WHERE {where} ORDER BY score LIMIT ?"
+            )
+            args = [marks[0], marks[1], *args]
+        else:  # no word to rank by: an item is indexed anew when it is changed
+            sql = (
+                "SELECT entity_type, entity_id, title, substr(body, 1, 80) AS snip, 0 AS score"
+                f" FROM search_index WHERE {where} ORDER BY search_index.rowid DESC LIMIT ?"
+            )
         return [
             SearchHit(
                 EntityType(r["entity_type"]),
@@ -926,7 +1005,7 @@ class SqliteSearchIndex:
                 _MD_ESCAPE.sub(r"\1", r["snip"]),  # the editor's \[ \* \| escapes are noise here
                 -r["score"],
             )
-            for r in rows
+            for r in self._c.execute(sql, (*args, limit)).fetchall()
         ]
 
 

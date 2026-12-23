@@ -1607,3 +1607,13 @@ svg.starred { color: var(--yellow, #e3a008); fill: currentColor; }
 
 /* the fields of a form that is being saved (components/saving.tsx) */
 .saving-fields { display: contents; }
+
+/* ---- search: suggestions, "similar" and what was not searched */
+.search-notices { margin: 0; padding: 0.3rem 0.9rem; font-size: 0.7857rem; color: var(--text-3); }
+.filter-suggest { display: flex; flex-wrap: wrap; gap: 0.3rem; padding-top: 0.3rem; }
+.filter-similar { flex: none; max-height: 40%; overflow-y: auto; border-top: 1px solid var(--border); padding: 0.3rem 0 0.5rem; }
+.filter-similar h3 { margin: 0.2rem 0.9rem; font-size: 0.7857rem; font-weight: 600; color: var(--text-3); }
+.filter-similar button { all: unset; box-sizing: border-box; display: flex; justify-content: space-between; gap: 0.6rem; width: 100%; padding: 0.4rem 0.9rem; cursor: pointer; overflow-wrap: anywhere; }
+.filter-similar button:hover, .filter-similar button:focus-visible { background: var(--surface-2); }
+.filter-similar small { color: var(--text-3); }
+@media (max-width: 860px) { .filter-similar { max-height: 55%; padding-bottom: 4.5rem; } } /* clear of the bar at the bottom */
