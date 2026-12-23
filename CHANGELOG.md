@@ -6,6 +6,19 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: a line for a note without opening it
+
+- In quick capture (`C`) or Ctrl+K, `log: rang the bank` puts a line with the time under **Log** in today's journal, and
+  `>Note title #Heading: text` puts a line in any note. Before Enter the preview says which note, which heading, and first
+  or last; a note or heading that is not there is offered, not made. **Undo** takes exactly that line out again.
+- Several lines can be typed one after the other. A line that could not be written stays in the box or in a message, and
+  one sent again from there after a lost answer is not written twice. The same words typed anew are a new line.
+
+### Fixed: "Overwrite with mine" lost the other side's text
+
+- When a note or page had been changed elsewhere and you chose **Overwrite with mine**, the text it replaced was gone. It is
+  now kept in History first.
+
 ### Added: a full disk is said in plain words
 
 - **When the disk is full,** `ppos serve`, `ppos doctor` and one banner in the page say which folder's disk it is, that what was saved is

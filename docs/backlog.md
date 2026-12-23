@@ -165,7 +165,7 @@ with a reason).
 | B-101 | Vault: a way back in after a forgotten passphrase, with a code sent to one's own mailbox and answers to one's own questions | 2026-12-22 | done (core, API and screens); next its security check | [spec](specs/vault.md), section 14; `domain/vault_recovery.py`, `application/vault_recovery.py`, `infrastructure/vault_recovery.py` |
 | B-102 | Notes: full formatting (underline, strikethrough, alignment, colour, font, size, clear) with one toolbar, the text toolbar with an Aa menu, keys and the / menu; stored as a fixed list of tags in the Markdown file | 2026-12-22 | done; a default font and size per note is left out for now | `web/src/lib/noteFormats.ts`, `components/editor/textFormats.ts`, `FormatBar.tsx`; `domain/text_format.py`, migration 0043; tests `noteFormats.test.ts`, `textFormats.test.ts`, `test_note_formats.py`, `e2e/note-format.spec.ts` |
 | B-103 | Inline fields keep typed text when a save fails: kept in the browser, sent again, says so (task sheet, objectives, weekly review, sprint, board title, Roadmap names, quick-add) | 2026-12-22 | done — `lib/useKeptField.ts`, `lib/fieldSaver.ts`, `lib/saveInTurn.ts`; tests `e2e/field-saves.spec.ts` | — |
-| B-104 | Bold, italic or struck text that starts or ends at a sign beside a letter (`&`, `<`, `_`) is stored with wrong characters; embedded notes show formatting; why a callout title cannot be aligned | 2026-12-22 | in review — `lib/noteMarkdown.ts` (`own`, `holdEmphasis`), `FormatsOnly` in `lib/noteFormats.ts`; tests `lib/noteSigns.test.ts`, `e2e/note-format.spec.ts`. The name of a callout: the app says why it cannot be aligned | — |
+| B-104 | Bold, italic or struck text that starts or ends at a sign beside a letter (`&`, `<`, `_`) is stored with wrong characters; embedded notes show formatting; why a callout title cannot be aligned | 2026-12-22 | done — `lib/noteMarkdown.ts` (`own`, `holdEmphasis`), `FormatsOnly` in `lib/noteFormats.ts`; tests `lib/noteSigns.test.ts`, `e2e/note-format.spec.ts`. The name of a callout: the app says why it cannot be aligned | — |
 | B-105 | Undo and tidy: a failed Undo offers "Try again"; closing the weekly tidy offers Undo; the tidy keeps the keyboard after a failed save; Undo of "done" on the Roadmap puts the task back in its place | 2026-12-22 | idea — night review of 2026-12-22 | — |
 | B-106 | Boards: "Turn into…" cards do not overlap; one arrow route differed after undo (seed 2, step 23; to be checked) | 2026-12-22 | idea — night review of 2026-12-22 | — |
 | B-107 | Looks: Roadmap names get the space first; meetings at the same time side by side in the day timeline; one meaning for the eye icon in the layout editor; false "window is too narrow" message; forms keep a draft after Esc; use of 4K space | 2026-12-22 | idea — night review of 2026-12-22 | — |
@@ -188,7 +188,7 @@ with a reason).
 | B-124 | Commands with blanks: `ssh {{user}}@{{host}}` asks for its values, then copies; found from Ctrl+K | 2026-12-23 | done — tests `e2e/blanks.spec.ts` | Prompt Book, Notes |
 | B-125 | Search with `tag:`, `person:`, `in:` and tolerance for typing errors; always says when results are incomplete | 2026-12-23 | done — tests `e2e/search-operators.spec.ts` | Search |
 | B-126 | Rough notes to minutes with the local model: decisions, actions, owners, dates, each pointing to its line; confirmed one by one | 2026-12-23 | wishlist, priority 2 — after B-119 to B-121; from the market research | Notes, AI |
-| B-127 | A line under a heading of an existing note without opening it (quick capture, `log: …` with the time) | 2026-12-23 | wishlist, priority 2; from the market research | Capture, Notes |
+| B-127 | A line under a heading of an existing note without opening it (quick capture, `log: …` with the time) | 2026-12-23 | done — [spec](specs/note-lines.md); three independent reviews | Capture, Notes |
 | B-128 | More shapes and a small offline icon search for items (database, person, cloud); the icon set is installed already | 2026-12-23 | wishlist, priority 2; from the market research | Boards |
 | B-129 | Words in pictures (notes and boards) searchable, read on this computer when asked; never for locked ones | 2026-12-23 | wishlist, priority 3; from the market research | Search |
 | B-130 | Note beside board: drag a line or heading across, the item links back | 2026-12-23 | wishlist, priority 3; from the market research | Notes, Boards |
@@ -227,7 +227,7 @@ with a reason).
 
 | Order | Item | Why |
 |---|---|---|
-| Now | B-111 update in Settings, B-151 screenshots, B-129 text in pictures, B-119 meeting page, B-127 line into a note | being built |
+| Now | B-111 update in Settings, B-151 screenshots, B-129 text in pictures, B-119 meeting page | being built |
 | 1 | B-152 tables, B-153 find and replace | daily work in notes, both are basics |
 | 2 | B-128 icons, B-064 pen tools, B-131 markup on screenshots | presenting and explaining |
 | 3 | B-158 board versions, B-154 files with a note | nothing gets lost, everything in one place |
