@@ -19,6 +19,7 @@ import io
 import posixpath
 import re
 import zipfile
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
@@ -31,6 +32,7 @@ from ppos.application.vault_homes import INBOX, HomeFinder, HomeFolders, wanted_
 from ppos.domain.boards import MAX_IMAGE, image_ext
 from ppos.domain.note_homes import Placement
 from ppos.domain.notes import Note, NoteKind, inline_tags
+from ppos.domain.pictures import MAX_FILE_BYTES
 from ppos.domain.task_links import task_ids, without_box_letters
 from ppos.domain.wikilinks import retarget_links, title_key
 from ppos.shared.clock import Clock
@@ -58,13 +60,15 @@ _KIND_BY_FOLDER.update(
 )
 _DAY_STEM = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _IMAGE_EXT = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
-_API_FILE = re.compile(
-    r"!\[((?:\\.|[^\]\\])*)\]\(/api/notes/files/([0-9a-f]{64}\.(?:png|jpg|gif|webp))(\s+\"(?:\\.|[^\"\\])*\")?\)"
-)
+# the address of a stored picture or kept file where a link has it: whatever its words are
+_API_FILE = re.compile(r"(?<=\]\()/api/notes/files/([0-9a-f]{64}\.[a-z0-9]{1,10})(?=[\s)])")
 _MD_IMAGE = re.compile(r"!\[((?:\\.|[^\]\\])*)\]\(([^)\s]+?)(\s+\"[^\"]*\")?\)")
 _EMBED_IMAGE = re.compile(
     r"!\[\[([^\]|#]+?\.(?:png|jpe?g|gif|webp))(?:\|([^\]]*))?\]\]", re.IGNORECASE
 )
+# links to a file that goes with a note: ``[name](attachments/x.pdf)`` and Obsidian's ``![[x.pdf]]``
+_LINKED = re.compile(r"(?<=\]\()[^)\s]+?(?=(?:\s+\"[^\"]*\")?\))")
+_EMBED_FILE = re.compile(r"!\[\[([^\]|#]+?\.[A-Za-z0-9]{1,10})(?:\|[^\]]*)?\]\]")
 _SIZE = re.compile(r"\d+(?:x\d+)?")
 NEWER_GRACE = timedelta(seconds=2)
 _ESCAPED_LINK = re.compile(r"\\\[\\\[(.+?)\\\]\\\]")
@@ -402,13 +406,13 @@ class VaultService:
         """Stored picture links become ``attachments/<hash>.png``; the files go in the zip."""
 
         def swap(m: re.Match[str]) -> str:
-            name = m.group(2)
+            name = m.group(1)
             if name not in pictures:
                 try:
                     pictures[name] = self._notes.attachment(name)[0]
                 except Exception:  # missing file: leave the link as it is
                     return m.group(0)
-            return f"![{m.group(1)}](attachments/{name}{m.group(3) or ''})"
+            return f"attachments/{name}"
 
         return _API_FILE.sub(swap, body)
 
@@ -426,6 +430,8 @@ class VaultService:
         result = ImportResult(dry_run=dry_run)
         files: list[tuple[str, bytes]] = []
         pictures: dict[str, bytes] = {}  # path -> bytes
+        others: dict[str, zipfile.ZipInfo] = {}  # other files: taken when a note links to them
+        z: zipfile.ZipFile
         if data.startswith(b"PK\x03\x04"):
             try:
                 z = zipfile.ZipFile(io.BytesIO(data))
@@ -444,6 +450,11 @@ class VaultService:
                 if posixpath.splitext(i.filename.lower())[1] in _IMAGE_EXT
                 and i.file_size <= MAX_IMAGE
             ]
+            others = {
+                i.filename: i
+                for i in visible
+                if posixpath.splitext(i.filename.lower())[1] not in _IMAGE_EXT | {".md"}
+            }
             result.attachments_skipped = len(visible) - len(members) - len(images)
             if sum(i.file_size for i in images) > MAX_PICTURES_TOTAL:
                 raise ValidationError("the pictures in the archive add up to too much data")
@@ -485,10 +496,12 @@ class VaultService:
         result.places = finder.made
         self._retarget_paths(entries)
         stored = self._store_pictures(pictures, dry_run, result)
+        kept = self._store_files(z, entries, others, dry_run, result) if others else {}
         if not dry_run:
             for e in entries:
                 if e.action in ("create", "update"):
                     e.body = self._pictures_in(e.body, e.path, stored)
+                    e.body = self._files_in(e.body, e.path, kept)
         for e in entries:
             if e.action in ("create", "update") and not dry_run:
                 try:
@@ -738,11 +751,57 @@ class VaultService:
         result.attachments_imported = len(out)
         return out
 
-    @staticmethod
-    def _pictures_in(body: str, note_path: str, stored: dict[str, str]) -> str:
-        """Point ``![[pic.png]]`` and ``![](attachments/pic.png)`` at the stored pictures."""
+    def _store_files(
+        self,
+        z: zipfile.ZipFile,
+        entries: list[_Entry],
+        others: dict[str, zipfile.ZipInfo],
+        dry_run: bool,
+        result: ImportResult,
+    ) -> dict[str, str]:
+        """Keep the files that the imported notes link to (path -> stored name)."""
+        wanted: dict[str, None] = {}
+        here = {path: path for path in others}
+        for e in entries:
+            if e.action not in ("create", "update"):
+                continue
+            find = self._finder(e.path, here)
+            refs = [m.group(0) for m in _LINKED.finditer(e.body)]
+            for ref in refs + [m.group(1) for m in _EMBED_FILE.finditer(e.body)]:
+                if path := find(ref):
+                    wanted[path] = None
+        if sum(others[p].file_size for p in wanted) > MAX_PICTURES_TOTAL:
+            raise ValidationError("the files in the archive add up to too much data")
+        out: dict[str, str] = {}
+        for path in wanted:
+            if not 0 < others[path].file_size <= MAX_FILE_BYTES:
+                continue  # stays counted as skipped
+            name = path.rsplit("/", 1)[-1]
+            out[path] = path if dry_run else self._notes.save_file(name, z.read(others[path]))
+        result.attachments_skipped -= len(out)
+        result.attachments_imported += len(out)
+        return out
+
+    def _files_in(self, body: str, note_path: str, stored: dict[str, str]) -> str:
+        """Point ``[x](attachments/x.pdf)`` and ``![[x.pdf]]`` at the kept files."""
         if not stored:
             return body
+        find = self._finder(note_path, stored)
+
+        def link(m: re.Match[str]) -> str:
+            name = find(m.group(0))
+            return f"/api/notes/files/{name}" if name else m.group(0)
+
+        def embed(m: re.Match[str]) -> str:
+            name = find(m.group(1))
+            label = m.group(1).rsplit("/", 1)[-1]
+            return f"[{label}](/api/notes/files/{name})" if name else m.group(0)
+
+        return _LINKED.sub(link, _EMBED_FILE.sub(embed, body))
+
+    @staticmethod
+    def _finder(note_path: str, stored: dict[str, str]) -> Callable[[str], str | None]:
+        """What a reference in the note at ``note_path`` names, of what came with it."""
         by_name: dict[str, str] = {}
         for path, name in stored.items():
             by_name.setdefault(path.rsplit("/", 1)[-1].casefold(), name)
@@ -756,6 +815,15 @@ class VaultService:
                 if cand in stored:
                     return stored[cand]
             return by_name.get(ref.rsplit("/", 1)[-1].casefold())
+
+        return find
+
+    @staticmethod
+    def _pictures_in(body: str, note_path: str, stored: dict[str, str]) -> str:
+        """Point ``![[pic.png]]`` and ``![](attachments/pic.png)`` at the stored pictures."""
+        if not stored:
+            return body
+        find = VaultService._finder(note_path, stored)
 
         def embed(m: re.Match[str]) -> str:
             name = find(m.group(1))

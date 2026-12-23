@@ -213,7 +213,6 @@ def build_container(
         clock,
         timedelta(seconds=settings.note_snapshot_interval_seconds),
         locks,
-        note_files,
         pictures,
     )
     notes.ensure_link_index()  # once, for notes written before [[links]] were indexed

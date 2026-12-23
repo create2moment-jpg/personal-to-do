@@ -18,7 +18,8 @@ from ppos.application.note_content import (
 )
 from ppos.domain.note_homes import NoteSort
 from ppos.domain.notes import EntityType
-from ppos.domain.pictures import FOLDERS, Picture
+from ppos.domain.pictures import FOLDERS, MAX_FILE_BYTES, Picture
+from ppos.shared.errors import ValidationError
 from ppos_api.deps import ContainerDep
 from ppos_api.pictures import forget_cached_pictures, picture
 from ppos_api.routes.note_homes import ListFilter
@@ -125,20 +126,29 @@ async def import_vault(
 
 @router.post("/api/notes/attachments")
 async def upload_attachment(
-    request: Request, c: ContainerDep, note_id: str | None = None
+    request: Request,
+    c: ContainerDep,
+    note_id: str | None = None,
+    filename: str | None = Query(default=None, min_length=1, max_length=255),
 ) -> dict[str, str]:
-    """Store a picture pasted or dropped into a note (PNG, JPEG, GIF, WebP; type from the bytes).
+    """Store a picture pasted or dropped into a note (PNG, JPEG, GIF, WebP; type from the bytes),
+    or, with ``filename``, any file to keep with it (50 MB at most; only the name's ending counts).
 
     ``note_id``: the note it goes into. For a locked one it is stored encrypted only (423 while
     the lock is closed)."""
+    if int(request.headers.get("content-length") or 0) > MAX_FILE_BYTES:
+        raise ValidationError("files up to 50 MB can be kept with a note")
     data = await request.body()
-    name = await run_in_threadpool(c.notes.save_attachment, data, note_id)
+    if filename is None:
+        name = await run_in_threadpool(c.notes.save_attachment, data, note_id)
+    else:
+        name = await run_in_threadpool(c.notes.save_file, filename, data, note_id)
     return {"name": name, "url": f"/api/notes/files/{name}"}
 
 
 @router.get("/api/notes/files/{name}")
 def note_file(name: str, request: Request, c: ContainerDep) -> Response:
-    """A picture in a note (content-addressed, served as an image only)."""
+    """A picture in a note (served as an image) or a file kept with it (served to be saved)."""
     return picture(request, c, Picture(FOLDERS["notes"], name), c.notes.attachment)
 
 

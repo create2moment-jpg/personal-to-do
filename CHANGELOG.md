@@ -6,6 +6,14 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: files with a note
+
+- Drop or paste any file into a note, or choose it with `/file`: up to 50 MB, shown as a chip with its name and size. A click
+  offers **Save a copy**, and **Open** for a PDF, a picture or plain text. Nothing is opened or run by itself.
+- A file of a locked note is encrypted like its pictures. Files are in backups and in the notes export, and the import brings
+  linked files back. The app never removes one.
+- SVG, HEIC and other pictures a note cannot show are now kept as files instead of being refused.
+
 ### Added: a page for a meeting
 
 - **Write a note** on a meeting (Today, Meetings & time) makes one real note: "<meeting>, <date>", with what was in the meeting's

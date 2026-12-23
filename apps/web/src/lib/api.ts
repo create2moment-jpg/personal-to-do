@@ -343,6 +343,12 @@ export const api = {
     if (!res.ok) throw await apiError(res);
     return (await res.json()) as { name: string; url: string };
   },
+  uploadNoteFile: async (file: File, noteId?: string) => {
+    // any file to keep with a note; only the ending of its name is used
+    const res = await apiFetch(`/api/notes/attachments${qs({ note_id: noteId, filename: file.name.slice(-200) || "file" })}`, { method: "POST", body: file });
+    if (!res.ok) throw await apiError(res);
+    return (await res.json()) as { name: string; url: string };
+  },
   versions: (id: string) => request<NoteVersion[]>("GET", `/api/notes/${id}/versions`),
   restoreVersion: (id: string, v: number) => request<Note>("POST", `/api/notes/${id}/versions/${v}/restore`),
 
