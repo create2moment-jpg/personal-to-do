@@ -19,8 +19,16 @@ from fastapi.testclient import TestClient
 from ppos.application import free_space
 from ppos.bootstrap import Container, build_container
 from ppos.domain.pictures import Picture
-from ppos.infrastructure.backup import AutoBackup, create_backup, restore_backup
+from ppos.infrastructure.backup import (
+    PREVIOUS_MARKER,
+    AutoBackup,
+    create_backup,
+    put_back_previous_copy,
+    restore_backup,
+    restore_into_running_app,
+)
 from ppos.infrastructure.config import Settings
+from ppos.infrastructure.unused_record import RECORD
 from ppos.shared.clock import FixedClock
 from ppos.shared.errors import LockedError, ValidationError
 from ppos_api import unused_look
@@ -48,17 +56,21 @@ def record(settings: Settings) -> Path:
     return settings.local_data_dir / "config" / "unused-since.json"
 
 
-def age(settings: Settings) -> None:
-    """As if a day had gone by: for the files and for the record of what is unused."""
+def age_files(settings: Settings) -> None:
     for folder in ("note-files", "boards"):
         for path in (settings.local_data_dir / folder).rglob("*"):
             if path.is_file():
                 when = path.stat().st_mtime - DAY
                 os.utime(path, (when, when))
+
+
+def age(settings: Settings) -> None:
+    """As if a day had gone by: for the files and for the record of what is unused."""
+    age_files(settings)
     if record(settings).exists():
         held = json.loads(record(settings).read_text())
         held["looked"] -= DAY
-        held["seen"] = {k: v - DAY for k, v in held["seen"].items()}
+        held["seen"] = {k: [a - DAY, run, mono - DAY] for k, (a, run, mono) in held["seen"].items()}
         record(settings).write_text(json.dumps(held))
 
 
@@ -446,8 +458,24 @@ def test_a_clock_that_jumps(container: Container, monkeypatch: pytest.MonkeyPatc
     assert listed(c) == set() and c.free_space.remove([one])[0] == 0
     monkeypatch.setattr(free_space.time, "time", real)
     assert listed(c) == set()  # what was written down then is older than the file: anew
-    monkeypatch.setattr(free_space.time, "time", lambda: real() + DAY)  # ahead
+
+
+def test_a_clock_that_jumps_ahead_is_no_day(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    c = build_container(settings)
+    one = ("note-files", name_of("x"), False)
+    c.notes.save_attachment(png("x"))
+    age_files(settings)
+    assert listed(c) == set()  # the first look
+    real = time.time
+    monkeypatch.setattr(free_space.time, "time", lambda: real() + 2 * 86400)
+    assert listed(c) == set() and c.free_space.remove([one])[0] == 0 and files(settings) == 1
+    ran = time.monotonic  # the app really running for some hours
+    monkeypatch.setattr(free_space.time, "monotonic", lambda: ran() + 5 * 3600)
     assert listed(c) == {name_of("x")}
+    monkeypatch.setattr(free_space.time, "monotonic", ran)
+    assert listed(build_container(settings)) == {name_of("x")}  # or another run of the app
 
 
 @pytest.mark.parametrize(
@@ -495,19 +523,38 @@ def test_the_look_the_app_takes_by_itself(container: Container) -> None:
     assert unused_look.step(c.free_space, maintenance, backup)
 
 
-def test_a_restored_backup_brings_its_own_record_or_none(settings: Settings) -> None:
+def _restored(settings: Settings, how: str, archive: Path) -> None:
+    if how == "terminal":
+        restore_backup(settings, archive, force=True)
+    elif how == "app":
+        restore_into_running_app(settings, archive)
+    else:  # back to what a restore moved aside
+        aside = restore_backup(settings, archive, force=True)
+        assert aside is not None
+        build_container(settings).free_space.look()
+        (aside / RECORD).parent.mkdir(exist_ok=True)
+        (aside / RECORD).write_text(record(settings).read_text())
+        (aside / PREVIOUS_MARKER).write_text("{}")
+        put_back_previous_copy(settings, aside.name)
+
+
+@pytest.mark.parametrize("how", ["terminal", "app", "put-back"])
+@pytest.mark.parametrize("backed_up", ["with a record", "without one"])
+def test_after_a_restore_the_day_starts_again(settings: Settings, how: str, backed_up: str) -> None:
     c = build_container(settings)
     c.notes.save_attachment(png("x"))
-    age(settings)
-    without = create_backup(settings).path
+    age_files(settings)
+    if backed_up == "with a record":
+        later(c)
+    archive = create_backup(settings).path
     later(c)
-    with_it = create_backup(settings, label="second").path
     assert listed(c) == {name_of("x")}
-    restore_backup(settings, without, force=True)
+    _restored(settings, how, archive)
     assert not record(settings).exists()
-    assert listed(build_container(settings)) == set()
-    restore_backup(settings, with_it, force=True)
-    assert listed(build_container(settings)) == {name_of("x")}
+    again = build_container(settings)
+    assert listed(again) == set()
+    age(settings)
+    assert listed(again) == {name_of("x")}
 
 
 def _strays(settings: Settings) -> list[Path]:

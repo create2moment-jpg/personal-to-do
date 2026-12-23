@@ -230,8 +230,10 @@ in the app's data (also earlier versions, the trash, locked notes and boards), a
 An editor that is still open can bring a link back, so a file is offered and removed only when two looks at least 24 hours
 apart both found it unused. The app looks by itself once a day while it is open and nothing is being saved, after the
 daily backup; with something locked and the lock closed it does not look. What the looks found is kept in
-`config/unused-since.json` (file names, which are hashes, and times); it goes into backups. A restore brings the
-backup's record, or none, and then the day starts again. A record that is damaged is started again.
+`config/unused-since.json` (file names, which are hashes, and times). A clock that is set ahead does not count as a day:
+the second look must also be at least four hours of running after the first, or in another run of the app. After any
+restore (in the app, from the terminal, or Put back) there is no record, so the day starts again. A record that is damaged
+is started again.
 Files not named as the app names them are never listed or touched.
 
 Known gap: a file that was unused at both looks, was put back into a text in between and taken out again just before the

@@ -36,6 +36,14 @@ class Picture(NamedTuple):
         return f"{self.folder}/{self.name[:2]}/{self.name}"
 
 
+class Seen(NamedTuple):
+    """When a look first found a file unused (B-093)."""
+
+    since: float  # by the computer's clock
+    run: str  # which run of the app looked
+    mono: float  # that run's own count of seconds, which no setting of the clock moves
+
+
 def pictures_in(text: str) -> set[Picture]:
     if IN_TEXT not in text:
         return set()

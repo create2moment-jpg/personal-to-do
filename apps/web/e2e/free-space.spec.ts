@@ -46,8 +46,11 @@ function lookedLongAgo(names: string[]) {
   for (const data of readdirSync(tmpdir()).filter((d) => d.startsWith("ppos-e2e-"))) {
     const file = join(tmpdir(), data, "config", "unused-since.json");
     if (!existsSync(file)) continue;
-    const record = JSON.parse(readFileSync(file, "utf8")) as { seen: Record<string, number> };
-    for (const name of names) if (record.seen[`note-files/${name}`]) record.seen[`note-files/${name}`] -= 172800;
+    const record = JSON.parse(readFileSync(file, "utf8")) as { seen: Record<string, [number, string, number]> };
+    for (const name of names) {
+      const seen = record.seen[`note-files/${name}`];
+      if (seen) record.seen[`note-files/${name}`] = [seen[0] - 172800, seen[1], seen[2] - 172800];
+    }
     writeFileSync(file, JSON.stringify(record));
   }
 }
