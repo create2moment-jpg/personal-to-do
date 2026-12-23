@@ -6,6 +6,18 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: smart drawing on boards (step 1)
+
+- A switch **Smart drawing**, beside *Snap* and in Settings, Boards. It is **off at first**; off, nothing is suggested, offered or fitted.
+- **Fitted arrows:** the sides that face each other, a straight line when the items are in line, else an elbow; around other items
+  where there is a simple way; several arrows on one side spread evenly, a tree's branches from one trunk; labels stand clear. They
+  follow their items, and look the same in exports, slides and notes. New arrows are fitted while the switch is on; *Fit arrows* does
+  it for the selection. An arrow whose route you picked stays as you made it.
+- **Quiet suggestions** after you move, add or resize: line up, space evenly, make the same size. One small chip with a preview;
+  *Apply* or Tab does it (one Undo takes it back), *No* or Esc drops it for good. Three in a row turned down: quiet until the board
+  is opened again. Pinned items never move; groups move as a whole.
+- **Tidy drawing** for the selection: sizes, rows, columns, gaps and arrows at once, shown first.
+
 ### Added: words to a diagram on boards (Smart drawing, step 2; no model needed)
 
 - **Draw** (top bar and ⌘K while *Smart drawing* is on): write `Order -> Check? -> Ship`, `Check? -> Tell customer: no`, an indented list
