@@ -545,6 +545,12 @@ export interface DocumentPatch {
   kind?: string | null;
 }
 
+export interface DraftIn {
+  wish: string;
+  current?: string;
+  error?: string;
+}
+
 export interface DraftOut {
   sections: Record<string, string[]>;
   dropped: ([string, string])[];
@@ -553,6 +559,21 @@ export interface DraftOut {
   sources: Record<string, string>;
   flags: Record<string, string>;
   derived: Record<string, string>;
+}
+
+export interface DrawProposalOut {
+  title: string;
+  text: string;
+}
+
+export interface DrawSuggestOut {
+  proposals: DrawProposalOut[];
+  model: string;
+}
+
+export interface DrawTextOut {
+  text: string;
+  model: string;
 }
 
 export interface DroppedOut {
@@ -1784,6 +1805,11 @@ export interface StartFromIn {
   understood?: boolean;
   passphrase: string;
   open_anyway?: boolean;
+}
+
+export interface SuggestIn {
+  current: string;
+  error?: string;
 }
 
 export interface SuggestionOut {

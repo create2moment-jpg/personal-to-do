@@ -6,6 +6,7 @@ import { arrange } from "../../../lib/diagramLayout";
 import { type Direction, MAX_SOURCE, parseDiagram, withDirection } from "../../../lib/diagramText";
 import { setOutcome, useOutcomeState } from "../outcome/store";
 import type { LoadedBoard } from "../types";
+import { Assist } from "./Assist";
 import { drawState, setDraw, useDrawState } from "./store";
 import "../../../styles/board-draw.css";
 
@@ -77,7 +78,7 @@ export function DrawPanel({ board }: { board: LoadedBoard }) {
 }
 
 function Panel({ board }: { board: LoadedBoard }) {
-  const { boardId, items, itemsRef, commit, setSel, liveView, screen, setVp, announce, stage } = board;
+  const { boardId, meta, items, itemsRef, commit, setSel, liveView, screen, setVp, announce, stage } = board;
   const { text: draft, edit } = useDrawState(boardId);
   const text = edit ? edit.text : draft;
   const setText = (t: string) => {
@@ -204,6 +205,18 @@ function Panel({ board }: { board: LoadedBoard }) {
             Place it as a new one
           </button>
         </div>
+      )}
+      {!meta?.locked && !gone && (
+        <Assist
+          key={edit?.ref.id ?? "new"}
+          boardId={boardId}
+          text={text}
+          now={() => {
+            const s = drawState(boardId);
+            return s.edit ? s.edit.text : s.text;
+          }}
+          setText={setText}
+        />
       )}
       <div className="bd-write">
         <div className="bd-marks" aria-hidden>
