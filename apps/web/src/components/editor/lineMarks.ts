@@ -22,9 +22,9 @@ export const MARKS: Record<MarkKind, { name: string; sign: string; key: string; 
 };
 export const canBeDone = (kind: MarkKind) => kind === "question" || kind === "follow up";
 
-const ONE = /\{(important|decision|(?:question|follow up)(?: done)?)\}(?:[ \u00a0]+|$)/y;
+const ONE = /\{(important|decision|(?:question|follow up)(?: done)?)\}(?:[ \u00a0]+|$|(?=\{))/y;
 /** The text of a line without the marks at its start. */
-export const withoutMarks = (text: string) => text.replace(/^\s*(?:\{(?:important|decision|(?:question|follow up)(?: done)?)\}(?:\s+|$))+/, "");
+export const withoutMarks = (text: string) => text.replace(/^\s*(?:\{(?:important|decision|(?:question|follow up)(?: done)?)\}(?:\s+|$|(?=\{)))+/, "");
 
 export interface FoundMark {
   kind: MarkKind;

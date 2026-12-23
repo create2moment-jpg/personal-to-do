@@ -6,6 +6,15 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: marks on lines
+
+- **Important, question, decision, follow up** on any line beside the checkbox: bullets, numbers, checkboxes, quotes and plain
+  lines, on several selected lines at once. Set and removed with Alt+Shift+I, Q, D and U, from the / menu or the line's menu; undo works.
+- A line shows a small sign with its word for screen readers. In the Markdown it is `{important}`, `{question}`, `{decision}`
+  or `{follow up}` at the start of the line, readable in any editor and kept by export and import.
+- **Marks** in Notes lists them all, filtered by mark, person, meeting and date. A click goes to the line. Questions and follow
+  ups can be ticked done. Locked notes are never listed.
+
 ### Added: a page for a meeting
 
 - **Write a note** on a meeting (Today, Meetings & time) makes one real note: "<meeting>, <date>", with what was in the meeting's

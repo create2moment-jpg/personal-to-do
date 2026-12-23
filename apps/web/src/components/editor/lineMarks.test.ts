@@ -51,6 +51,14 @@ describe("the text", () => {
   });
 });
 
+describe("marks written without a space", () => {
+  it("reads both of two adjacent marks, as the server does", () => {
+    const e = open("{question}{follow up} both");
+    expect(markLines(e.state.doc).flatMap((l) => l.marks.map((m) => m.kind))).toEqual(["question", "follow up"]);
+    expect(withoutMarks("{question}{follow up} both")).toBe("both");
+  });
+});
+
 describe("setting and removing", () => {
   it.each([
     ["plain line", "plain line", "{important} plain line"],

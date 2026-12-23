@@ -5,7 +5,7 @@ const body = async (page: Page, id: string) => ((await (await page.request.get(`
 test("a mark is set by a key and the / menu, listed, said done and gone to", async ({ page }) => {
   const stamp = Date.now();
   const title = `Marks ${stamp}`;
-  const note = (await (await page.request.post("/api/notes", { data: { title, body: `- [ ] ask about ${stamp}\n- ship it ${stamp}\n\nplain ${stamp}\n` } })).json()) as { id: string };
+  const note = (await (await page.request.post("/api/notes", { data: { title, body: `- [ ] ask about ${stamp}\n\nthen\n\n- ship it ${stamp}\n\nplain ${stamp}\n` } })).json()) as { id: string };
   await page.goto(`/#/notes/${note.id}`);
   const paper = page.locator(".ProseMirror").first();
   await paper.getByText(`ask about ${stamp}`).click();

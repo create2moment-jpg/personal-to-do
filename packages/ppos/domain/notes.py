@@ -55,7 +55,7 @@ def front_matter_end(text: str) -> int:
 
 _MD_MARKS = re.compile(
     r"^((?:[ \t]*>)*[ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?(?:\\?\[[ xX]\\?\][ \t]+)?)"
-    r"(?:\{(?:important|decision|(?:question|follow up)(?: done)?)\}(?:[ \t]+|$))+",
+    r"(?:\{(?:important|decision|(?:question|follow up)(?: done)?)\}(?:[ \t]+|$|(?=\{)))+",
     re.MULTILINE,
 )
 

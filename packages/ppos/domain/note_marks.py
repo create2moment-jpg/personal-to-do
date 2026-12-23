@@ -26,7 +26,7 @@ _MARK = r"\{(?:important|decision|(?:question|follow up)(?: done)?)\}"
 # what may stand before the first mark: quote signs, a list mark, a box (also escaped)
 AT_START = re.compile(
     r"(?:[ \t]*>)*[ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?(?:\\?\[[ xX]\\?\][ \t]+)?"
-    rf"((?:{_MARK}(?:[ \t]+|$))+)"
+    rf"((?:{_MARK}(?:[ \t]+|\r?$|(?=\{{)))+)"
 )
 _ONE = re.compile(_MARK)
 
