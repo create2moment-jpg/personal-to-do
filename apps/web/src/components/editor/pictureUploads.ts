@@ -10,7 +10,7 @@ import { splitBlock } from "@tiptap/pm/commands";
 import { canSplit } from "@tiptap/pm/transform";
 import { toast } from "sonner";
 import { api } from "../../lib/api";
-import { captionFor, checkPicture, clipboardPictures, isPicture, pickFiles, pickPictures } from "../../lib/noteImages";
+import { captionFor, checkPicture, clipboardPictures, explainKept, isPicture, pickFiles, pickPictures } from "../../lib/noteImages";
 import { checkFile, fileLabel, fileMarkdown, fileMenu, isFileAddress, sizeText } from "../../lib/noteFiles";
 import { onUnlocked } from "../../lib/lock";
 import { pictureMarkdown } from "../../lib/pictureText";
@@ -276,6 +276,7 @@ export function addPictures(editor: Editor, files: File[], at?: number) {
   const list = files.map((file) => ({ id: ++count, noteId, file, preview: URL.createObjectURL(file), pos, error: null, url: null, locked }) satisfies Upload);
   for (const u of list) uploads.set(u.id, u);
   redraw(noteId);
+  explainKept(files);
   for (const u of list) void send(u);
 }
 
