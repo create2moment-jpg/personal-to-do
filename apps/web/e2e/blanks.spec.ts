@@ -124,6 +124,7 @@ test("scratchpad: Fill in for the paragraph at the cursor or the selection; the 
   await button.click();
   await dialog.getByLabel("target").fill("t.test");
   await dialog.getByLabel("target").press("Enter");
+  await expect(dialog).toBeHidden(); // the key does nothing while a dialog is still closing
   expect(await clipboard(page)).toBe("ping t.test");
 
   // in the panel over another page: Esc closes the form only
