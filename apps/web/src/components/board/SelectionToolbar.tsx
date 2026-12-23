@@ -12,6 +12,7 @@ import { ArrowControls } from "./ArrowControls";
 import { TurnIntoButton } from "./outcome/TurnInto";
 import { EditingTools, FormatPanel, leftBar, MoreText } from "./FormatControls";
 import { GroupButtons } from "./GroupControls";
+import { StepsButton } from "./steps/Steps";
 import { activeEditor, useEditorOpen } from "./activeEditor";
 import { useFollowView } from "./useLiveView";
 import type { LoadedBoard } from "./types";
@@ -88,6 +89,7 @@ export function SelectionToolbar({ board }: { board: LoadedBoard }) {
       {selBox && !drag && !editing && !voting && (
         <div ref={bar} className="b-toolbar" role="toolbar" aria-label="Selection" style={at(vp)} onPointerDown={(e) => e.stopPropagation()}>
           <TurnIntoButton board={board} />
+          {one?.kind === "frame" && <StepsButton board={board} frame={one} />}
           {selected.some((i) => i.kind === "sticky" || i.kind === "shape" || i.kind === "frame" || i.kind === "table") && !selected.some((i) => i.kind === "drawing") &&
             Object.entries(PALETTE).map(([name, hex]) => (
               <button key={name} className="b-swatch" style={{ background: hex }} aria-label={`Colour ${name}`} onClick={() => update(sel, { color: name })} />

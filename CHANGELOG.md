@@ -6,6 +6,21 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: a pointer while presenting
+
+- **P** (press for on and off, or hold it), or the button in the bar: a bright dot with a short trail follows the mouse or finger.
+  Hold the button and drag to **draw a line that fades** after about two seconds; nothing of it is saved.
+- The bar and the mouse arrow **go away** after three seconds without movement.
+
+### Added: step by step while presenting a board
+
+- A frame can show its items **one by one**: select it, *Steps* → *Show one by one*. An order is proposed (reading order, along the
+  arrows; an arrow comes with the item it leads to, a group as one, pinned items are there from the start). Click items in the order
+  you want, *Together with the one before*, *Always there*, earlier or later; each change is one undo step.
+- While presenting: → / Space / click (or a swipe) shows the next step, then the next slide; ← goes one back; Shift with → or ← a whole
+  slide; Home and End. The bar shows slide and step. What has not come yet is not in the page at all; exports show every slide complete.
+  The dots of the canvas are no longer shown on a slide.
+
 ### Added: smart drawing on boards (step 1)
 
 - A switch **Smart drawing**, beside *Snap* and in Settings, Boards. It is **off at first**; off, nothing is suggested, offered or fitted.

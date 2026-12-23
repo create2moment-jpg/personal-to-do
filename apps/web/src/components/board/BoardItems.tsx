@@ -5,6 +5,8 @@ import { isColor } from "../../lib/textFormat";
 import { arrowLook, arrowHeads, arrowShape, moveEnd, newArrow } from "../../lib/boardArrows";
 import { tick } from "../../lib/boardFormat";
 import { focusable, itemLabel, stopLabel } from "../../lib/boardKeys";
+import { notYet } from "../../lib/boardSteps";
+import { reducedMotion } from "../../lib/motion";
 import { cx } from "../../lib/util";
 import { CommentPin, VoteBadge } from "../boardComments";
 import { FittedText } from "../boardFit";
@@ -16,6 +18,7 @@ import { GroupOutlines } from "./GroupControls";
 import { QuickDots } from "./QuickDots";
 import { ResizeHandles } from "./ResizeHandles";
 import { replacedArrows, SmartGhost } from "./SmartDrawing";
+import { StepsLayer } from "./steps/Steps";
 import { isStale, useFollowView } from "./useLiveView";
 import type { LoadedBoard } from "./types";
 
@@ -41,14 +44,19 @@ function textStyle(i: BoardItem): CSSProperties | undefined {
 /** What is on the board, drawn in board coordinates: frames, arrows, items, comment pins. */
 export function BoardItems({ board }: { board: LoadedBoard }) {
   const {
-    items, refs, sel, selRef, setSel, editing, voting, cell, cellDraft, editDraft, drag, penColor, smart, proposal, openComment, setOpenComment, guides, liveView, vp, commitText, endCell, tool, presenting, update,
+    items, refs, sel, selRef, setSel, editing, voting, cell, cellDraft, editDraft, drag, penColor, smart, proposal, openComment, setOpenComment, guides, liveView, vp, commitText, endCell, tool, presenting, show, slideList, update,
   } = board;
   /** A box in a text is ticked: only while the board is being edited with the arrow tool. */
   const onTick = tool === "select" && !voting && presenting === null ? (id: string, at: number) => update([id], (i) => ({ text: tick(i.text, at) })) : undefined;
   const byId = new Map(items.map((i) => [i.id, i]));
-  const frames = items.filter((i) => i.kind === "frame").sort((a, b) => a.z - b.z);
-  const boxes = items.filter((i) => i.kind !== "frame" && isBox(i)).sort((a, b) => a.z - b.z);
-  const links = items.filter((i) => i.kind === "connector");
+  // presenting step by step: what has not come yet is not in the page at all (and neither are comments)
+  const steps = show && notYet(items, slideList.map((s) => s.id), show.slide, show.step);
+  const drawnItems = steps ? items.filter((i) => !steps.hidden.has(i.id) && i.kind !== "comment") : items;
+  const calm = !!show && reducedMotion();
+  const coming = (id: string) => !calm && !!show?.came && steps!.fresh.has(id);
+  const frames = drawnItems.filter((i) => i.kind === "frame").sort((a, b) => a.z - b.z);
+  const boxes = drawnItems.filter((i) => i.kind !== "frame" && isBox(i)).sort((a, b) => a.z - b.z);
+  const links = drawnItems.filter((i) => i.kind === "connector");
   /** Arrows a preview would draw otherwise: shown faint meanwhile. */
   const replaced = proposal && replacedArrows(items, proposal);
   const selected = items.filter((i) => sel.has(i.id));
@@ -62,7 +70,7 @@ export function BoardItems({ board }: { board: LoadedBoard }) {
   const draft = drag?.mode === "link" && (!drag.side || drag.now !== drag.start) ? arrowShape(draftArrow(drag.from, drag.over ?? drag.now), byId) : null;
   const target = drag?.mode === "link" || drag?.mode === "end" ? drag.over : null;
   const targetBox = target ? byId.get(target) : undefined;
-  const comments = commentsOf(items);
+  const comments = commentsOf(drawnItems);
   const rovingId = sel.size === 1 ? [...sel][0]! : (focusable(items)[0]?.id ?? "");
   /** Props that make an item a keyboard stop with a spoken name. */
   const itemA11y = (i: BoardItem) => ({
@@ -87,7 +95,7 @@ export function BoardItems({ board }: { board: LoadedBoard }) {
     <div ref={world} className="board-world" style={placed(vp)}>
       {frames.map((f) => (
         <div key={f.id} data-item={f.id} {...itemA11y(f)} className={cx("b-frame", isKanbanColumn(f) && "kanban", sel.has(f.id) && "sel")} style={{ left: f.x, top: f.y, width: f.w, height: f.h, ["--tint" as string]: fill(f.color, "gray") }}>
-          <div className="b-frame-title">{editing === f.id ? <Editor item={f} onDone={(t) => commitText(f.id, t)} onDraft={(t) => (editDraft.current = { id: f.id, text: t })} single /> : <>{f.text || "Frame"}{isKanbanColumn(f) && ` · ${cardsIn(f, items).length}`}</>}</div>
+          <div className="b-frame-title">{editing === f.id ? <Editor item={f} onDone={(t) => commitText(f.id, t)} onDraft={(t) => (editDraft.current = { id: f.id, text: t })} single /> : <>{f.text || "Frame"}{isKanbanColumn(f) && ` · ${cardsIn(f, drawnItems).length}`}</>}</div>
           {isPinned(f) && <Pin size={12} className="b-pin" aria-label="Pinned" />}
           <MadeLink item={f} refs={refs} selected={sel.has(f.id)} />
         </div>
@@ -119,7 +127,7 @@ export function BoardItems({ board }: { board: LoadedBoard }) {
             <g
               key={c.id}
               data-item={c.id}
-              className={cx("b-link", sel.has(c.id) && "sel", look.color && "own", replaced?.has(c.id) && "was")}
+              className={cx("b-link", sel.has(c.id) && "sel", look.color && "own", replaced?.has(c.id) && "was", coming(c.id) && "b-come")}
               style={look.color || look.width !== 2 ? ({ "--ln": look.color ?? undefined, "--ln-w": look.width } as CSSProperties) : undefined}
               tabIndex={-1}
               role="group"
@@ -167,7 +175,7 @@ export function BoardItems({ board }: { board: LoadedBoard }) {
             key={i.id}
             data-item={i.id}
             {...itemA11y(i)}
-            className={cx("b-item", `b-${i.kind}`, i.kind === "sticky" && "tf-paper", i.kind === "shape" && `shape-${i.style.shape ?? "rect"}`, `size-${sizeOf(i)}`, i.kind === "text" && i.style.textSize && "sized", sel.has(i.id) && "sel", r?.missing && "missing")}
+            className={cx("b-item", `b-${i.kind}`, i.kind === "sticky" && "tf-paper", i.kind === "shape" && `shape-${i.style.shape ?? "rect"}`, `size-${sizeOf(i)}`, i.kind === "text" && i.style.textSize && "sized", sel.has(i.id) && "sel", r?.missing && "missing", coming(i.id) && "b-come")}
             style={{ left: i.x, top: i.y, width: i.w, height: i.h, zIndex: 2, ["--fill" as string]: fill(i.color, i.kind === "shape" ? "white" : i.kind === "table" ? "gray" : "yellow"), ...textStyle(i) }}
           >
             {i.kind === "drawing" ? (
@@ -202,7 +210,7 @@ export function BoardItems({ board }: { board: LoadedBoard }) {
       ))}
       {selected.length === 1 && isBox(selected[0]!) && !isPinned(selected[0]!) && editing !== selected[0]!.id && !voting && <ResizeHandles item={selected[0]!} zoom={vp.zoom} />}
       <GroupOutlines items={items} sel={sel} zoom={vp.zoom} />
-      <QuickDots board={board} />
+      {board.steps ? <StepsLayer board={board} /> : <QuickDots board={board} />}
       {drag?.mode === "marquee" && (
         <div className="b-marquee" style={{ left: Math.min(drag.start.x, drag.now.x), top: Math.min(drag.start.y, drag.now.y), width: Math.abs(drag.now.x - drag.start.x), height: Math.abs(drag.now.y - drag.start.y) }} />
       )}

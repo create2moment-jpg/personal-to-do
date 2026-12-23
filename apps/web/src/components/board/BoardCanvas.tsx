@@ -13,6 +13,7 @@ import { TurnIntoDialog } from "./outcome/TurnInto";
 import { SelectionToolbar } from "./SelectionToolbar";
 import { SmartChip } from "./SmartDrawing";
 import { useSmart } from "./useSmart";
+import { StepsBar } from "./steps/Steps";
 import { useBoardConflicts } from "./useBoardConflicts";
 import { useBoardEditing } from "./useBoardEditing";
 import { useBoardGestures } from "./useBoardGestures";
@@ -86,7 +87,7 @@ export function BoardCanvas({ boardId }: { boardId: string }) {
         <DotGrid board={loaded} />
         <BoardItems board={loaded} />
 
-        <SelectionToolbar board={loaded} />
+        {loaded.steps ? <StepsBar board={loaded} /> : <SelectionToolbar board={loaded} />}
 
         <BoardOverlays board={loaded} />
         <SmartChip board={loaded} />
