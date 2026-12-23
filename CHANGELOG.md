@@ -37,6 +37,26 @@ migrations (`ppos migrate up`); a backup is taken first.
 - Pictures of a note you left before they were stored are added together, in order. If the note was deleted meanwhile
   you choose: a new note, or drop them. Words copied with their picture (Word, Excel) paste as words; the picture is offered.
 
+### Added: update from Settings
+
+- **Settings → About → Updates** (also **Check for updates** in Ctrl+K): the version running, a button that looks for a newer one
+  (only when pressed; nothing is checked in the background), what is new, and **Update now**.
+- Update now saves your open text (and does not start if something cannot be saved), backs up, downloads, and builds the new
+  version in a folder of its own while the one you use keeps running. Only then it restarts on the same port and data folder; the page
+  reloads itself. If a step fails, or the new one does not start and your data was not changed, you are back on the version you had;
+  where that is not certain to be harmless, nothing is moved and the page says what to do. Changed files, or a file of yours where the
+  new version brings one, stop it by name; nothing is stashed, reset or thrown away. So does a disk without room. After an update the
+  app runs in the background: stop it with `ppos stop`.
+- **Updating runs the code from the address your copy came from, with your rights: whoever can push there decides what runs.** Only
+  `main` of `origin` is followed, the folder's git hooks are not run, and a changed address is asked about once.
+- An update that was cut off is finished from the same place ("Finish the update"). It runs with the lock closed too.
+- `ppos refresh` and `ppos update` take new versions the same way: only `main` of `origin` (on another branch they say so and
+  change nothing), and they stop, naming the file, when git would replace a file of yours that it ignores.
+- Other open windows show "Personal OS was updated: reload". Until reloaded they cannot save; the button saves first. A share view
+  says only "Reload to go on".
+- Only in a browser on the computer that runs the app, on macOS and Linux, from a git copy on `main`. The first time, get this
+  version the old way (`ppos refresh`).
+
 ### Added: a line for a note without opening it
 
 - In quick capture (`C`) or Ctrl+K, `log: rang the bank` puts a line with the time under **Log** in today's journal, and
