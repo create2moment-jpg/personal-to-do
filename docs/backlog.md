@@ -190,7 +190,7 @@ with a reason).
 | B-126 | Rough notes to minutes with the local model: decisions, actions, owners, dates, each pointing to its line; confirmed one by one | 2026-12-23 | wishlist, priority 2 — after B-119 to B-121; from the market research | Notes, AI |
 | B-127 | A line under a heading of an existing note without opening it (quick capture, `log: …` with the time) | 2026-12-23 | done — [spec](specs/note-lines.md); three independent reviews | Capture, Notes |
 | B-128 | More shapes and a small offline icon search for items (database, person, cloud); the icon set is installed already | 2026-12-23 | done: eight shapes, icons on their own or in a shape, search by everyday words | Boards |
-| B-129 | Words in pictures (notes and boards) searchable, read on this computer when asked; never for locked ones | 2026-12-23 | wishlist, priority 3; from the market research | Search |
+| B-129 | Words in pictures (notes and boards) searchable, read on this computer when asked; never for locked ones | 2026-12-23 | built, to be reviewed — Settings → Notes → Words in pictures; Tesseract on this computer | Search |
 | B-130 | Note beside board: drag a line or heading across, the item links back | 2026-12-23 | wishlist, priority 3; from the market research | Notes, Boards |
 | B-131 | Screenshot markup: crop, numbered markers, solid black-out | 2026-12-23 | wishlist, priority 3; from the market research | Boards, Notes |
 | B-132 | Related notes by meaning beside the backlinks; without a model by shared words and tags | 2026-12-23 | wishlist, priority 3; from the market research | Notes |
@@ -217,7 +217,7 @@ with a reason).
 | B-153 | Notes: find and replace inside the open note (Ctrl+F, Ctrl+H), with count, next, previous, also in folded parts; each replacement can be undone | 2026-12-23 | done 2026-12-23, to be reviewed independently. Exact text only; blocks kept as written are not replaced | Notes |
 | B-154 | Files kept with a note (PDF, Excel, Word, zip): dropped in, shown as a chip, opened or saved again, in backups and exports, encrypted with a locked note; nothing is run or opened by itself | 2026-12-23 | in review on `note-files`: any file up to 50 MB, a chip with name and size; "Open" for what a browser can show without running anything, else "Save a copy"; encrypted with a locked note; in backups, the notes export and its import | Notes |
 | B-155 | Marks on a line beside the checkbox: important, question, decision, follow up; all of them in one list like Open points, also by person and meeting | 2026-12-23 | planned, priority 2 — from the comparison; value 4 | Notes |
-| B-156 | A small window for the scratchpad or one note that stays on top of other programs while working there | 2026-12-23 | planned, priority 2 — from the comparison; value 4; to be tried first, browsers differ | Scratchpad, Notes |
+| B-156 | A small window for the scratchpad or one note that stays on top of other programs while working there | 2026-12-23 | done — `lib/smallWindow.ts`, `components/small/`; on top in Chrome/Chromium and Firefox 151+ (picture-in-picture), else an ordinary pop-up that says it is not. To check on the owner's desktop: staying on top (on Wayland the window menu "Always on Top" may be needed), size and place, Firefox | Scratchpad, Notes |
 | B-157 | `/` → "Drawing" in a note: makes a board, shows it there and opens it in place | 2026-12-23 | planned, priority 3 — from the comparison; value 3 | Notes, Boards |
 | B-158 | Boards: earlier versions, kept automatically and by name, to look at and bring back (encrypted for locked boards); part of B-116 | 2026-12-23 | done — docs/specs/board-versions.md | Boards |
 | B-159 | Own keyboard shortcuts for every action, conflicts said at once | 2026-12-23 | idea, priority 3 — from the comparison; value 3; after B-150 | Settings |
@@ -225,6 +225,7 @@ with a reason).
 | B-161 | Import from OneNote (its Word export, pictures included) into notes | 2026-12-23 | idea — only if the owner wants old notebooks here; value 2 | Import |
 | B-163 | Earlier versions of large boards take about 40 KB each at 500 items, and every backup carries them: keep only the differences, or share the compression between versions | 2026-12-23 | idea, priority 4 — from the review of B-158; the size is shown in Settings → Backup & Data | Boards, Backup |
 | B-162 | Notes: clicking a picture that is already selected deselects it; the next click selects it again (appears to be the editor library's own behaviour) | 2026-12-23 | idea, priority 4 | Notes |
+| B-164 | Small ends of the small window and of text kept after a crash: an unlocked locked note in the small window does not follow changes made elsewhere; two crashed pages with the same text leave one copy too many; the locked panel does not say that text is waiting; the caret lands in the wrong place when text is added above and below at once | 2026-12-23 | open, priority 3 — from the review of B-156; no text is lost | Notes |
 
 ## Next up (order of 2026-12-23, by value for the owner; see the [comparison](feature-comparison.md))
 
@@ -235,7 +236,7 @@ with a reason).
 | 2 | B-064 pen tools, B-131 markup on screenshots | presenting and explaining |
 | 3 | B-154 files with a note | nothing gets lost, everything in one place |
 | 4 | B-155 marks on lines, B-126 minutes from rough notes | meetings |
-| 5 | B-156 small window on top, B-062 boards home and templates | quicker to reach |
+| 5 | B-062 boards home and templates | quicker to reach |
 | 6 | B-138 export everything, B-141 speaking, B-140 AI across the app, B-139 Office 365 | wanted by the owner, later |
 | Between | B-093 to B-096, B-105 to B-110, B-146 to B-148 | small corrections and upkeep, taken along |
 | Later | B-063, B-068, B-078, B-090 to B-092, B-113 to B-116, B-130, B-132 to B-137, B-157, B-159 to B-161 | nice to have, or only if missed |

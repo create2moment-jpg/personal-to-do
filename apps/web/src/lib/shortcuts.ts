@@ -17,6 +17,7 @@ export const GLOBAL: [string, string][] = [
   ["Week: focus mode (hide sidebar, gadgets, Topics)", "\\"],
   ["Sidebar: pin / unpin (Show on hover) or collapse to icons", "["],
   ["Share view: only the open board (elsewhere: a new empty board)", "Alt Shift V"],
+  ["Small window: the open note, else the Scratchpad (again: close)", "Alt Shift W"],
 ];
 
 export const TASKS: [string, string][] = [

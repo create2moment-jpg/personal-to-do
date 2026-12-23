@@ -22,7 +22,7 @@ text snippets, private data that stays here. 5 = used daily or prevents loss, 1 
 | Notebook, section, page | 4 | yes | Projects, areas with folders, library, archive; the weekly tidy suggests a place |
 | Search in everything | 5 | yes | With `tag:`, `person:`, `in:`, typing errors and meaning |
 | Text in pictures found by the search | 4 | being built | B-129, on this computer only, off until turned on |
-| Small quick note beside other programs | 4 | partly | The scratchpad works inside the app; a small window that stays on top: B-156 |
+| Small quick note beside other programs | 4 | yes | A small window for the scratchpad or one note (Alt+Shift+W); on top of other programs where the browser can do it |
 | Password for a section | 5 | yes | Lock for single notes and boards, and a separate vault for passwords |
 | Page versions | 4 | yes | History in each note |
 | Text formatting, fonts, colours, highlight | 4 | yes | |

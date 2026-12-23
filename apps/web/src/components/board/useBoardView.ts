@@ -7,10 +7,11 @@ import { zoomView } from "../../lib/slideZoom";
 import { framesOfItems, moveShow, type ShowAt, type ShowMove, slidePlan } from "../../lib/boardSteps";
 import type { BoardState } from "./useBoardState";
 import { useLiveView } from "./useLiveView";
+import { SHOW_ON_BOARD, boardPictureShown, wantedOnBoard } from "../../lib/readPicture";
 
 /** The view of a board: zoom and position, bringing things into view, find, the minimap and presenting. */
 export function useBoardView(board: BoardState) {
-  const { items, refs, setSel, setEditing, stage, itemsRef, setOpenComment, setVoting, setSteps, setSlidesOpen, announce } = board;
+  const { boardId, items, refs, setSel, setEditing, stage, itemsRef, setOpenComment, setVoting, setSteps, setSlidesOpen, announce } = board;
   const { liveView, vp } = useLiveView();
   // ---- find, minimap, present (B-046, B-047)
   const [finder, setFinder] = useState<string | null>(null);
@@ -114,6 +115,22 @@ export function useBoardView(board: BoardState) {
     setSel(new Set([m.id]));
     centerOn(m.x + m.w / 2, m.y + m.h / 2, Math.max(liveView.current.zoom, 0.8));
   };
+  // a search result that is a picture on this board: the view goes to it and it is selected
+  useEffect(() => {
+    const go = () => {
+      const name = wantedOnBoard(boardId);
+      const it = name && itemsRef.current.find((i) => i.kind === "image" && i.text === name);
+      const r = stage.current?.getBoundingClientRect();
+      if (!it || !r) return;
+      boardPictureShown();
+      const zoom = Math.max(0.1, Math.min(1, (r.width - 120) / it.w, (r.height - 120) / it.h));
+      setVp({ zoom, x: r.width / 2 - (it.x + it.w / 2) * zoom, y: r.height / 2 - (it.y + it.h / 2) * zoom });
+      setSel(new Set([it.id]));
+    };
+    go();
+    window.addEventListener(SHOW_ON_BOARD, go);
+    return () => window.removeEventListener(SHOW_ON_BOARD, go);
+  });
   const toggleMap = () => {
     setShowMap(!showMap);
     try {

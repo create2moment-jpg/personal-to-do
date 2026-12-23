@@ -1680,6 +1680,7 @@ EXPORT_EXCLUDED = {
     "embeddings": "search-by-meaning vectors; rebuilt by Assistant → update index",
     "note_points": "the checklist lines of notes; rebuilt from the notes",
     "upgrade_steps": "bookkeeping",
+    "picture_text": "words read from pictures; read again",
 }
 
 
