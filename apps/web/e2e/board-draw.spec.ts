@@ -209,6 +209,9 @@ test("another window changes the drawing while it is being edited: the text take
   await expect(writing(page)).toHaveValue("%% mine\nA -> B\nA -> Mine\nhalf ->\nB -> Theirs");
   await writing(page).press("Control+z");
   await expect(writing(page)).toHaveValue("%% mine\nA -> B\nA -> Mine\nhalf ->");
+  // taken back: their box is unseen again, the notice returns and nothing of theirs is marked
+  await expect(panel(page).getByText("changed in another window")).toBeVisible();
+  await expect(preview(page).locator(".b-draw-ghost-gone")).toHaveCount(0);
   await writing(page).press("Control+Shift+z");
   await expect(writing(page)).toHaveValue(/B -> Theirs$/);
   await panel(page).getByRole("button", { name: "Update" }).click();

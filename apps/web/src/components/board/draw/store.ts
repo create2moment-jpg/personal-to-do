@@ -8,7 +8,8 @@ export interface DrawState {
   /** A new drawing being written. */
   text: string;
   /** A drawing being changed: which one, its text now and as it was when opened. */
-  edit: { ref: DrawingRef; text: string; was: string } | null;
+  /** `took`: the text and what it was compared with, before and after "Take in their changes" (Undo goes between them). */
+  edit: { ref: DrawingRef; text: string; was: string; took?: Record<"before" | "after", { text: string; was: string }> } | null;
   /** The preview on the canvas. */
   ghost: Plan | null;
 }

@@ -390,10 +390,79 @@ export function layoutDiagram(d: Pick<Diagram, "nodes" | "edges">, sizes: Readon
   return { direction, boxes, w: Math.round(flat ? height : width), h: Math.round(flat ? width : height) };
 }
 
+// A long flow is a thin strip that nobody can read on a screen: it goes on in a further column.
+/** Smaller drawings stay in one piece. */
+const WRAP_FROM = 16;
+const SCREEN = { w: 1300, h: 900 };
+const onScreen = (w: number, h: number) => Math.min(1, SCREEN.w / (w || 1), SCREEN.h / (h || 1));
+
+/** The downward layout folded into columns, cut between layers where few arrows pass, or null when one column is better. */
+function wrap(layout: Layout, edges: Diagram["edges"]): Layout | null {
+  const sorted = [...layout.boxes].sort((a, b) => a[1].y - b[1].y);
+  const rows: { top: number; bottom: number; keys: string[] }[] = [];
+  for (const [key, b] of sorted) {
+    const last = rows[rows.length - 1];
+    if (last && b.y < last.bottom) {
+      last.keys.push(key);
+      last.bottom = Math.max(last.bottom, b.y + b.h);
+    } else rows.push({ top: b.y, bottom: b.y + b.h, keys: [key] });
+  }
+  const rowOf = new Map(rows.flatMap((r, i) => r.keys.map((k) => [k, i] as const)));
+  const passing = (at: number) => edges.filter((e) => rowOf.get(e.from)! < at !== rowOf.get(e.to)! < at).length;
+  const labels = Math.ceil(Math.max(0, ...edges.map((e) => (e.label ? textWidth(e.label, 13) : 0))));
+  const gutter = Math.max(120, labels + 80);
+
+  let best: Layout | null = null;
+  let zoom = onScreen(layout.w, layout.h) * 1.15; // folding has to be clearly better
+  for (let columns = 2; columns <= 6 && columns * 2 <= rows.length; columns++) {
+    const each = layout.h / columns;
+    const cuts = [0];
+    for (let c = 1; c < columns; c++) {
+      let pick = -1;
+      let cost = Infinity;
+      for (let at = cuts[cuts.length - 1]! + 1; at < rows.length; at++) {
+        const off = Math.abs(rows[at]!.top - c * each) / each;
+        const price = off * 4 + passing(at);
+        if (off <= 0.35 && price < cost) [pick, cost] = [at, price];
+      }
+      if (pick < 0) break;
+      cuts.push(pick);
+    }
+    if (cuts.length < columns) continue;
+    const boxes = new Map<string, Rect>();
+    let x = 0;
+    let height = 0;
+    cuts.forEach((from, c) => {
+      const part = rows.slice(from, cuts[c + 1]);
+      const keys = part.flatMap((r) => r.keys);
+      const left = Math.min(...keys.map((k) => layout.boxes.get(k)!.x));
+      for (const k of keys) {
+        const b = layout.boxes.get(k)!;
+        boxes.set(k, { ...b, x: x + b.x - left, y: b.y - part[0]!.top });
+      }
+      x += Math.max(...keys.map((k) => layout.boxes.get(k)!.x + layout.boxes.get(k)!.w)) - left + gutter;
+      height = Math.max(height, part[part.length - 1]!.bottom - part[0]!.top);
+    });
+    const w = x - gutter;
+    if (onScreen(w, height) > zoom * (best ? 1.05 : 1)) {
+      zoom = onScreen(w, height);
+      best = { direction: layout.direction, boxes, w, h: height };
+    }
+  }
+  return best;
+}
+
+/** One ring keeps its loop. */
+const isRing = (d: Pick<Diagram, "nodes" | "edges">) => d.edges.length === d.nodes.length && new Set(d.edges.map((e) => e.from)).size === d.nodes.length && new Set(d.edges.map((e) => e.to)).size === d.nodes.length;
+
 /** Lay out a drawing the way it asks for; else whichever way shows it larger on a screen (downwards when in doubt). */
-export function arrange(d: Pick<Diagram, "nodes" | "edges" | "direction">, sizes: ReadonlyMap<string, Size> = sizeBoxes(d.nodes)): Layout {
-  if (d.direction) return layoutDiagram(d, sizes, d.direction);
-  const down = layoutDiagram(d, sizes, "TD");
+export function arrange(d: Pick<Diagram, "nodes" | "edges" | "direction">, sizes: ReadonlyMap<string, Size> = sizeBoxes(d.nodes), folding = true): Layout {
+  const downwards = () => {
+    const l = layoutDiagram(d, sizes, "TD");
+    return (folding && d.nodes.length >= WRAP_FROM && l.h > 2 * l.w && !isRing(d) && wrap(l, d.edges)) || l;
+  };
+  if (d.direction) return d.direction === "TD" ? downwards() : layoutDiagram(d, sizes, d.direction);
+  const down = downwards();
   const right = layoutDiagram(d, sizes, "LR");
   const zoom = (l: Layout) => Math.min(1, 1200 / (l.w || 1), 750 / (l.h || 1));
   return zoom(right) > zoom(down) * 1.15 ? right : down;

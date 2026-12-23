@@ -474,6 +474,33 @@ export function removeBoxes(source: string, gone: ReadonlySet<string>, goneArrow
     pieces.set(t.line - 1, kept);
   }
 
+  // a line that is no chain any more must not give the indented lines below it a parent nobody wrote: the box left alone goes
+  // to the end, and lines that would now hang under an earlier one move there too
+  const stays = new Set<number>(); // moved for that reason: written even when nothing hangs below them
+  for (const [at, kept] of pieces) {
+    if (kept.some((k) => k !== null)) continue;
+    const below: (Traced & { kind: "item" })[] = [];
+    for (let i = trace.findIndex((x) => x.line === at + 1) + 1; i < trace.length; i++) {
+      const t = trace[i]!;
+      if (t.kind !== "item") break;
+      below.push(t);
+    }
+    if (!below.length || below[0]!.indent === 0) continue;
+    for (let i = alone.length - 1; i >= 0; i--) {
+      if (alone[i]!.line !== kept) continue;
+      const a = alone.splice(i, 1)[0]!;
+      if (!a.id && named.has(a.key)) continue;
+      named.add(a.key);
+      moved.push(a.text.trim());
+    }
+    for (const t of below) {
+      const earlier = trace.some((x) => x.kind === "item" && x.line <= at && x.indent < t.indent && !gone.has(x.key));
+      if (gone.has(t.key)) continue;
+      if (t.parent === null && t.indent > 0 && earlier) home.set(t.line, t.line), stays.add(t.line);
+      else if (t.parent !== null && home.has(t.parent)) home.set(t.line, home.get(t.parent)!);
+    }
+  }
+
   // the branches that lost their parent
   for (const [line, start] of home) {
     const t = items.get(line)!;
@@ -483,7 +510,7 @@ export function removeBoxes(source: string, gone: ReadonlySet<string>, goneArrow
     if (line === start) {
       if (t.label) text = text.slice(0, text.lastIndexOf(":"));
       const lonely = ![...home].some(([l, s]) => s === start && l !== start);
-      if (lonely && named.has(t.key)) continue;
+      if (lonely && named.has(t.key) && !stays.has(line)) continue;
     }
     const lead = /^[ \t]*/.exec(lines[start - 1]!)![0].length;
     moved.push(text.slice(Math.min(lead, /^[ \t]*/.exec(text)![0].length)));

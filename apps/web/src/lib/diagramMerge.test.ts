@@ -40,4 +40,20 @@ describe("taking in another window's changes", () => {
     expect(said(merged)).toEqual(["a>b:yes", "a>mine", "b>theirs"]);
     expect(takeIn(mine, "A -> B", "A -> B")).toBe(mine);
   });
+  it("carries over an arrow they took away and a label they cleared", () => {
+    expect(said(takeIn("A -> B\nB -> C\nA -> C", "A -> B\nB -> C\nA -> C", "A -> B\nB -> C"))).toEqual(["a>b", "b>c"]);
+    expect(said(takeIn("A -> B: yes\nB -> C", "A -> B: yes\nB -> C", "A -> B\nB -> C"))).toEqual(["a>b", "b>c"]);
+    expect(said(takeIn("A -> B: mine\nB -> C", "A -> B: yes\nB -> C", "A -> B\nB -> C"))).toEqual(["a>b:mine", "b>c"]);
+  });
+});
+
+describe("a list under an arrow line that loses a box", () => {
+  it("gets no arrow nobody wrote", () => {
+    for (const [text, name] of [["Ann -> H\n  Bob?", "h"], ["P\nAnn -> H\n  Bob?", "h"], ["P\nP -> Ann\nAnn -> H\n  Bob?\n    Cy", "h"]] as const) {
+      const left = removeBoxes(text, gone(name));
+      const before = said(text);
+      expect(said(left).filter((e) => !before.includes(e))).toEqual([]);
+      expect(parseDiagram(left).nodes.map((n) => n.key).sort()).toEqual(parseDiagram(text).nodes.map((n) => n.key).filter((k) => k !== name).sort());
+    }
+  });
 });

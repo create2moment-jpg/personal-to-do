@@ -84,7 +84,12 @@ function Panel({ board }: { board: LoadedBoard }) {
   const text = edit ? edit.text : draft;
   const setText = (t: string) => {
     const s = drawState(boardId);
-    setDraw(boardId, s.edit ? { edit: { ...s.edit, text: t.slice(0, MAX_SOURCE) } } : { text: t.slice(0, MAX_SOURCE) });
+    const next = t.slice(0, MAX_SOURCE);
+    if (!s.edit) return setDraw(boardId, { text: next });
+    // Undo (and Redo) of "Take in their changes" also goes back to what the text is compared with
+    const { before, after } = s.edit.took ?? {};
+    const was = before?.text === next ? before.was : after?.text === next ? after.was : s.edit.was;
+    setDraw(boardId, { edit: { ...s.edit, text: next, was } });
   };
   const source = useDeferredValue(text);
   const diagram = useMemo(() => parseDiagram(source), [source]);
@@ -160,8 +165,8 @@ function Panel({ board }: { board: LoadedBoard }) {
     if (!s || !el) return;
     const theirs = drawingSource(itemsRef.current, s.ref);
     const merged = takeIn(s.text, s.was, theirs);
-    setDraw(boardId, { edit: { ...s, was: theirs } });
-    if (merged === s.text) return;
+    if (merged === s.text) return void setDraw(boardId, { edit: { ...s, was: theirs } });
+    setDraw(boardId, { edit: { ...s, was: theirs, took: { before: { text: s.text, was: s.was }, after: { text: merged, was: theirs } } } });
     // through the field itself, so that its own Undo takes it back
     el.focus();
     el.select();

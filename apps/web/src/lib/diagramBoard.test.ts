@@ -106,8 +106,10 @@ describe("a drawing on a board", () => {
     }
   });
   it("draws common flows without an arrow through a box", () => {
+    const long = `${Array.from({ length: 39 }, (_, i) => `Step ${i} -> Step ${i + 1}`).join("\n")}\nStep 8 -> Step 3: again\nStep 30 -> Step 12: back`;
     for (const source of [
       "Fill in form -> Valid?\nValid? -> Approved?: yes\nValid? -> Ask again: no\nAsk again -> Fill in form\nApproved? -> Pay: yes\nApproved? -> Reject: no",
+      long,
       "A -> B -> C -> D -> E\nE -> A",
       "Plan -> Build -> Test -> Ship -> Plan",
       `Team\n${["Product", "Sales", "Support", "Finance"].map((t) => `  ${t}\n    ${t} lead\n    ${t} intern`).join("\n")}`,
@@ -208,5 +210,12 @@ describe("a drawing on a board", () => {
     const next = changedDrawing(parseDiagram(mine), mine, theirs.items, ref, FLOW);
     expect(next.removed).toEqual([]);
     expect(arrows(next.items)).toEqual(["Check?>Ship:yes", "Check?>Tell customer:no", "Order>Check?", "Order>Mine", "Ship>Invoice"]);
+  });
+  it("does not take a removed box and a new one at the end of the same list for a rename", () => {
+    const p = make("Root\n  Old\n  B\n  C");
+    const items = edit(p.items, "Old", { text: "Old, with my words" });
+    const next = change({ items, ids: p.ids }, "Root\n  B\n  C\n  New");
+    expect(next.removed.filter(isBox).map((i) => i.text)).toEqual(["Old, with my words"]);
+    expect(next.added.filter(isBox).map((i) => i.text)).toEqual(["New"]);
   });
 });
