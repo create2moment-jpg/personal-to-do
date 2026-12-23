@@ -23,6 +23,10 @@ migrations (`ppos migrate up`); a backup is taken first.
 - A very long paragraph of task links is saved quickly.
 - Schema 0044: back up, then `ppos migrate up`; the lines of your existing notes are read at the next start, and no note is changed.
 
+### Fixed: a smart drawing suggestion that sometimes did not come
+
+- After a move that was let go very quickly, mostly on a busy or slow computer, nothing was suggested. It now comes every time.
+
 ### Fixed: the password box stays away while a locked board is only looked at
 
 - Moving or zooming a board at the moment its lock closes no longer opens the password box by itself.
