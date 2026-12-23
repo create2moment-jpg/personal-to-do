@@ -77,7 +77,8 @@ test("boards: kanban columns, cards snap into a column, add a column", async ({ 
   await expect(page.locator(".b-sticky")).toHaveCount(1);
   const saved = page.locator(".board-save");
 
-  await page.getByRole("button", { name: "Insert kanban" }).click();
+  await page.getByRole("button", { name: "Insert", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Insert kanban" }).click();
   await expect(page.locator(".b-frame")).toHaveCount(3);
   await expect(page.locator(".b-frame-title")).toHaveText(["To do · 0", "Doing · 0", "Done · 0"]);
   await expect(saved).toHaveText("Saved");

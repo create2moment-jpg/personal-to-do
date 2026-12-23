@@ -133,7 +133,8 @@ test("boards: dot-voting adds and removes dots, ranks the results, clears and un
   const banner = page.getByRole("status", { name: "Voting" });
   const badges = page.getByLabel(/^\d+ votes?$/);
 
-  await page.getByRole("button", { name: "Vote", exact: true }).click();
+  await page.getByRole("button", { name: "More board actions" }).click();
+  await page.getByRole("menuitemcheckbox", { name: "Vote" }).click();
   await expect(banner).toContainText("Voting — click an item to add a dot, Alt+click to remove");
   await expect(banner).toContainText("0 dots");
 
@@ -175,7 +176,8 @@ test("boards: dot-voting adds and removes dots, ranks the results, clears and un
   await expect(page.getByRole("toolbar", { name: "Selection" })).toBeVisible();
 
   // undo / redo one dot, then clear all of them in one step
-  await page.getByRole("button", { name: "Vote", exact: true }).click();
+  await page.getByRole("button", { name: "More board actions" }).click();
+  await page.getByRole("menuitemcheckbox", { name: "Vote" }).click();
   await page.keyboard.press("Control+z");
   await expect(alpha.getByLabel("1 vote", { exact: true })).toBeVisible();
   await page.keyboard.press("Control+Shift+z");
