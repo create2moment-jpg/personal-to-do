@@ -43,6 +43,12 @@ export function blackRect(r: Rect, sx: number, sy: number, scale: number): Rect 
   return { x, y, w: Math.ceil((r.x + r.w - sx) * scale) + more - x, h: Math.ceil((r.y + r.h - sy) * scale) + more - y };
 }
 
+/** A JPEG keeps its picture in blocks of up to 16 pixels, and a block carries a trace of all that was in it: around a
+ *  black-out of a JPEG, 18 more pixels go on each side (every block it touches, and two beyond), also when the picture
+ *  was turned by its camera. */
+export const coverBlocks = (marks: Mark[], jpeg: boolean): Mark[] =>
+  jpeg ? marks.map((m) => (m.type === "black" ? { type: "black", rect: { x: m.rect.x - 18, y: m.rect.y - 18, w: m.rect.w + 36, h: m.rect.h + 36 } } : m)) : marks;
+
 /** Line and letter sizes go with the size of the picture. */
 export const unitOf = (width: number, height: number) => Math.max(2, Math.round(Math.max(width, height) / 400));
 
@@ -116,13 +122,17 @@ export async function render(source: ImageBitmap, edit: Edit, jpeg: boolean): Pr
       g.fillRect(0, 0, p.w, p.h);
     }
     g.drawImage(source, p.sx, p.sy, p.sw, p.sh, 0, 0, p.w, p.h);
-    drawMarks(g, edit.marks, p.sx, p.sy, p.scale, unitOf(source.width, source.height) * p.scale);
+    drawMarks(g, coverBlocks(edit.marks, jpeg), p.sx, p.sy, p.scale, unitOf(source.width, source.height) * p.scale);
     const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, type, 0.92));
     if (blob && blob.size <= 10 * 1024 * 1024) return blob;
   }
   throw new Error("The new picture is too large to store. Crop it first.");
 }
 
-const WORDS: Record<string, string> = { "this note": "this note still shows it", "this board": "this board still shows it" };
+const WORDS: Record<string, string> = {
+  "this note": "this note still shows it",
+  "this board": "this board still shows it",
+  "was just added again": "the same picture was just added again and may not be saved yet (try again in ten minutes)",
+};
 /** Why the original stays, in words. */
 export const usedByWords = (used: string[]) => used.map((u) => WORDS[u] ?? u).join("; ");

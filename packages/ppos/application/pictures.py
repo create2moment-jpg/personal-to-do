@@ -16,11 +16,16 @@ from typing import Protocol
 from ppos.application.locking import LockService
 from ppos.application.ports import UnitOfWork, UnitOfWorkFactory
 from ppos.domain.pictures import PICTURES_DONE, Picture, pack, pictures_in, unpack
+from ppos.shared.clock import new_id
 from ppos.shared.errors import LockedError, NotFoundError
 
 log = logging.getLogger("ppos.pictures")
 SHARED_FOR = 300.0  # seconds: a save each second does not look through the whole database again
 BATCH = 20  # pictures between two looks at the whole database
+# An upload counts as a use for this long: what it goes into may not be saved yet. Kept as the
+# file's own time, so it holds after a restart too.
+RECENT = 600.0
+JUST_ADDED = "was just added again"
 
 
 class PictureStore(Protocol):
@@ -31,6 +36,9 @@ class PictureStore(Protocol):
     def exists(self, rel: str) -> bool: ...
     def any_in(self, rel: str) -> bool: ...
     def delete(self, rel: str) -> None: ...
+    def save(self, sha: str, ext: str, data: bytes) -> str: ...
+    def modified(self, rel: str) -> float | None: ...
+    def set_modified(self, rel: str, when: float) -> None: ...
 
 
 class BoardPictures(Protocol):
@@ -55,6 +63,9 @@ class LockedPictures:
         self.running = False
         self._again = False
         self._shared: dict[Picture, float] = {}  # seen in use by something open, and when
+        # uploads of this run: picture -> the upload's name -> (note or board, when); "" unknown
+        self._uploads: dict[Picture, dict[str, tuple[str, float]]] = {}
+        self._had: dict[str, set[Picture]] = {}  # taken out of a note or board in this run
         self.encrypted_once = 0  # by the first run over what was locked before; for the message
         # how work in the background waits for a restore, and the backup before the first run
         self.write_later: Callable[[Callable[[], None]], None] = lambda work: work()
@@ -110,19 +121,66 @@ class LockedPictures:
         raise NotFoundError("image", p.name)
 
     # ------------------------------------------------------------------------------- moving
-    def add_locked(self, p: Picture, data: bytes) -> None:
-        """A new picture for something locked: never in the open, unless it is there already."""
+    def add(self, p: Picture, data: bytes, locked: bool, owner: str = "", upload: str = "") -> None:
+        """An upload. ``locked``: for something locked, so never written in the open (unless it is
+        there already). ``owner``: the note or board it goes into, where known; ``upload``: a name
+        the page gave it, to say the owner later. Under the lock of ``remove``, so that whichever
+        comes first, an upload is not lost."""
         store = self._stores[p.folder]
         with self._moving:
-            if not store.exists(p.path):
+            now = time.time()
+            paths = [p.path]
+            key = self._locks.key_if_open()
+            if key is not None:
+                paths.append(self._sealed_path(p.folder, self._hidden(key, p)))
+            before = max((store.modified(r) or 0.0 for r in paths), default=0.0)
+            seen = self._uploads.setdefault(p, {})
+            if now - before < RECENT and not any(now - t < RECENT for _, t in seen.values()):
+                seen[new_id()] = ("", before)  # written lately, before a restart: not known whose
+            if not locked:
+                store.save(p.name.split(".")[0], "." + p.name.split(".")[1], data)
+            elif not store.exists(p.path):
                 self._write_sealed(self._locks.key(), p, data)
+                if len(paths) == 1:
+                    paths.append(self._sealed_path(p.folder, self._hidden(self._locks.key(), p)))
+            for r in paths:
+                if store.exists(r):
+                    store.set_modified(r, now)
+            seen[upload or new_id()] = (owner, now)
+
+    def claim(self, upload: str, owner: str) -> None:
+        """The note a picture was uploaded for was made only afterwards."""
+        with self._moving:
+            for seen in self._uploads.values():
+                if upload in seen and not seen[upload][0]:
+                    seen[upload] = (owner, seen[upload][1])
+
+    def taken_from(self, owner: str, pictures: Iterable[Picture]) -> None:
+        """A save is taking these out of a note or board: it did have them."""
+        self._had.setdefault(owner, set()).update(pictures)
+
+    def _just_added(self, p: Picture, key: bytes | None, owner: str) -> bool:
+        """Uploaded lately for something else than ``owner``, or it is not known for what."""
+        store = self._stores[p.folder]
+        paths = [p.path]
+        if key is not None:
+            paths.append(self._sealed_path(p.folder, self._hidden(key, p)))
+        now = time.time()
+        if now - max(store.modified(r) or 0.0 for r in paths) >= RECENT:
+            return False
+        who = [o for o, t in self._uploads.get(p, {}).values() if now - t < RECENT]
+        return not who or any(o != owner for o in who)
 
     def _write_sealed(self, key: bytes, p: Picture, data: bytes) -> None:
         hidden = self._hidden(key, p)
         blob = self._locks.crypto.seal_bytes(
             key, f"picture:{p.folder}/{hidden}", pack(p.name, data)
         )
-        self._stores[p.folder].write_checked(self._sealed_path(p.folder, hidden), blob)
+        store = self._stores[p.folder]
+        was = store.modified(p.path)
+        store.write_checked(self._sealed_path(p.folder, hidden), blob)
+        if was is not None:  # moving is not adding
+            store.set_modified(self._sealed_path(p.folder, hidden), was)
         if self._unseal(key, p) != data:
             raise LockedError("the encrypted picture could not be checked, so nothing was changed")
 
@@ -180,7 +238,10 @@ class LockedPictures:
             with self._moving:
                 try:
                     if not store.exists(p.path):
+                        was = store.modified(sealed)
                         store.write_checked(p.path, self._unseal(key, p))
+                        if was is not None:
+                            store.set_modified(p.path, was)
                         _checkpoint("reopened")
                     if _fits(p, store.read(p.path)):
                         store.delete(sealed)
@@ -189,23 +250,37 @@ class LockedPictures:
 
     # ------------------------------------------------------------------------ for good
     def remove(self, p: Picture, owner: str) -> list[str]:
-        """Delete a picture for good, when nothing uses it but the history of ``owner`` (the note or
-        board it was marked up in). Returns what else uses it; then nothing is removed."""
+        """Delete a picture for good, when nothing uses it but the history of ``owner``, the note or
+        board it was marked up in (404 when that is not there or never had it). Returns what else
+        uses it; then nothing is removed."""
         key = self._locks.key_if_open()
         store = self._stores[p.folder]
-        with self._moving, self._uow() as uow:  # nobody can save a new use while this looks
+        with self._moving, self._uow() as uow:  # nobody can upload or save a new use meanwhile
             if key is None and uow.pictures.anything_locked():
                 raise LockedError("unlock first: a locked note or board may be using this picture")
             hidden = None if key is None else self._hidden(key, p)
-            used = uow.pictures.uses([p.name, *([f"{hidden}.png"] if hidden else [])], owner)
+            names = [p.name, *([f"{hidden}.png"] if hidden else [])]
+            locked_text: set[str] = set()  # labels of locked texts that show it
             if key is not None:
                 for label, sealed in uow.pictures.sealed_notes():
-                    if label.startswith(f"note:{owner}@"):
-                        continue
                     # a text that cannot be read raises: then it is not known, so nothing goes
                     if p in pictures_in(self._locks.crypto.open(key, label, sealed)):
-                        mine = label == f"note:{owner}"
-                        used.add("this note" if mine else "a locked note")
+                        locked_text.add(label)
+            had = (
+                p in self._had.get(owner, ())
+                or any(o == owner for o, _ in self._uploads.get(p, {}).values())
+                or any(x.split("@")[0] == f"note:{owner}" for x in locked_text)
+                or uow.pictures.had(p, names, owner)
+            )
+            if not uow.pictures.owner_exists(p.folder, owner) or not had:
+                raise NotFoundError("picture of this note or board", owner)
+            used = uow.pictures.uses(names, owner)
+            for label in locked_text:
+                if label.startswith(f"note:{owner}@"):
+                    continue
+                used.add("this note" if label == f"note:{owner}" else "a locked note")
+            if self._just_added(p, key, owner):
+                used.add(JUST_ADDED)
             if used:
                 return sorted(used)
             if hidden:
@@ -213,7 +288,9 @@ class LockedPictures:
             store.delete(p.path)
             if p.folder == "boards":
                 uow.boards.clear_image_mark(p.name)
+            uow.pictures.forget_text(p)
             uow.audit.record("picture", owner, "remove_picture")
+            uow.wipe()
             uow.commit()
         return []
 

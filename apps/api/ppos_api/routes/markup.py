@@ -31,3 +31,14 @@ def remove_original(body: OriginalIn, response: Response, c: ContainerDep) -> Or
     if not used:
         response.headers["Clear-Site-Data"] = '"cache"'  # the browser's copy of it goes too
     return OriginalOut(removed=not used, used_by=used)
+
+
+class ClaimIn(BaseModel):
+    upload: str = Field(min_length=8, max_length=64)  # the name the page gave the upload
+    owner_id: str = Field(min_length=1, max_length=64)
+
+
+@router.post("/api/pictures/claim", status_code=204)
+def claim_upload(body: ClaimIn, c: ContainerDep) -> None:
+    """Say which note a picture was uploaded for, when the note was made after the upload."""
+    c.pictures.claim(body.upload, body.owner_id)

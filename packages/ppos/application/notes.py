@@ -432,6 +432,9 @@ class NoteService:
             if content_changed and starts_new:
                 note.version += 1
                 note.last_snapshot_at = now
+            if self._pictures is not None and "body" in changes:
+                gone = pictures_in(note.body) - pictures_in(str(changes["body"] or ""))
+                self._pictures.taken_from(note.id, gone)
             for key, value in changes.items():
                 if key == "tags":
                     value = normalize_tags(value)
@@ -657,7 +660,7 @@ class NoteService:
             return {"removed": len(plan.delete), "skipped": len(plan.skipped)}
 
     # ---------------------------------------------------------------- pictures pasted into notes
-    def save_attachment(self, data: bytes, note_id: str | None = None) -> str:
+    def save_attachment(self, data: bytes, note_id: str | None = None, upload: str = "") -> str:
         """Store a picture for notes (content-addressed, type from the bytes); its file name.
         For a locked note (``note_id``) it is never written in the open."""
         if self._files is None:
@@ -668,12 +671,14 @@ class NoteService:
             raise ValidationError("images up to 10 MB are supported")
         ext = image_ext(data)
         sha = hashlib.sha256(data).hexdigest()
-        if note_id and self.get(note_id).locked:
-            if self._pictures is None:
+        locked = bool(note_id) and self.get(note_id or "").locked
+        if self._pictures is None:
+            if locked:
                 raise ValidationError("image storage is not available")
-            self._pictures.add_locked(Picture(FOLDERS["notes"], f"{sha}{ext}"), data)
-        else:
             self._files.save(sha, ext, data)
+        else:
+            picture = Picture(FOLDERS["notes"], f"{sha}{ext}")
+            self._pictures.add(picture, data, locked, note_id or "", upload)
         return f"{sha}{ext}"
 
     def attachment(self, name: str) -> tuple[bytes, str, bool]:

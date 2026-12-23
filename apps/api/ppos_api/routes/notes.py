@@ -125,14 +125,17 @@ async def import_vault(
 
 @router.post("/api/notes/attachments")
 async def upload_attachment(
-    request: Request, c: ContainerDep, note_id: str | None = None
+    request: Request,
+    c: ContainerDep,
+    note_id: str | None = None,
+    upload: str = Query(default="", max_length=64),
 ) -> dict[str, str]:
     """Store a picture pasted or dropped into a note (PNG, JPEG, GIF, WebP; type from the bytes).
 
     ``note_id``: the note it goes into. For a locked one it is stored encrypted only (423 while
     the lock is closed)."""
     data = await request.body()
-    name = await run_in_threadpool(c.notes.save_attachment, data, note_id)
+    name = await run_in_threadpool(c.notes.save_attachment, data, note_id, upload)
     return {"name": name, "url": f"/api/notes/files/{name}"}
 
 

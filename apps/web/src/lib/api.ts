@@ -337,12 +337,14 @@ export const api = {
   emptyNoteTrash: (until: string, expect: number) => request<EmptyResult>("DELETE", `/api/notes/trash${qs({ until, expect })}`),
   purgeDeletedNote: (id: string, deletedAt?: string) => request<void>("DELETE", `/api/notes/trash/${id}${qs({ deleted_at: deletedAt })}`),
   /** Store a picture pasted or dropped into a note; the url goes into the note as ![](url). */
-  uploadNoteImage: async (file: Blob, noteId?: string) => {
+  uploadNoteImage: async (file: Blob, noteId?: string, upload?: string) => {
     // the note it goes into: a picture for a locked note is stored encrypted from the start
-    const res = await apiFetch(`/api/notes/attachments${qs({ note_id: noteId })}`, { method: "POST", body: file });
+    const res = await apiFetch(`/api/notes/attachments${qs({ note_id: noteId, upload })}`, { method: "POST", body: file });
     if (!res.ok) throw await apiError(res);
     return (await res.json()) as { name: string; url: string };
   },
+  /** The note an upload was for, made only after it. */
+  claimUpload: (upload: string, noteId: string) => request<void>("POST", "/api/pictures/claim", { upload, owner_id: noteId }),
   versions: (id: string) => request<NoteVersion[]>("GET", `/api/notes/${id}/versions`),
   restoreVersion: (id: string, v: number) => request<Note>("POST", `/api/notes/${id}/versions/${v}/restore`),
 

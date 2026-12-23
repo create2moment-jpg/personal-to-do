@@ -12,7 +12,7 @@ import { api } from "../../lib/api";
 import { captionFor, checkPicture, clipboardPictures, pickPictures } from "../../lib/noteImages";
 import { onUnlocked } from "../../lib/lock";
 import { pictureMarkdown } from "../../lib/pictureText";
-import { wasLockedNote } from "../../lib/noteSaver";
+import { randomId, wasLockedNote } from "../../lib/noteSaver";
 import { keys, queryClient } from "../../lib/queries";
 import type { Note } from "../../lib/types";
 import { askBeforeLosing } from "../../lib/unsaved";
@@ -212,10 +212,16 @@ async function newNoteFor(noteId: string) {
     // a locked note's pictures go into a locked note, stored encrypted from the first moment
     const empty = locked ? await api.createNote({ title, kind: "general", body: "", locked: true }) : null;
     const text: string[] = [];
-    for (const u of list) text.push(pictureMarkdown(captionFor(u.file), !locked && u.url ? u.url : (await api.uploadNoteImage(u.file, empty?.id)).url));
+    const tags: string[] = []; // uploads made before their note is
+    for (const u of list) {
+      const tag = !locked && u.url ? null : empty ? null : randomId();
+      if (tag) tags.push(tag);
+      text.push(pictureMarkdown(captionFor(u.file), !locked && u.url ? u.url : (await api.uploadNoteImage(u.file, empty?.id, tag ?? undefined)).url));
+    }
     const body = text.join("\n\n");
     const made = empty ? await api.updateNote(empty.id, { body, base_rev: empty.rev }) : await api.createNote({ title, kind: "general", body });
     list.forEach(forget);
+    for (const tag of tags) void api.claimUpload(tag, made.id).catch(() => undefined);
     void queryClient.invalidateQueries({ queryKey: ["notes"] });
     toast.success(`Note “${title}” made`, { action: { label: "Open", onClick: () => (window.location.hash = `/notes/${made.id}`) } });
   } catch (e) {

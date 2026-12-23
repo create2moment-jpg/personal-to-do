@@ -7,6 +7,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { toast, Toaster } from "sonner";
 import { App } from "./App";
+import { answerSaveAsks } from "./lib/saveTabs";
 import { ShareApp } from "./components/share/ShareApp";
 import { readShare, SHARE } from "./lib/shareView";
 import { BindGate } from "./components/BindGate";
@@ -57,6 +58,8 @@ function ThemedToaster() {
 window.addEventListener("pageshow", (e) => {
   if (e.persisted && readShare()) window.location.reload();
 });
+
+answerSaveAsks();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
