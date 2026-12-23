@@ -33,6 +33,7 @@ import { KIND_META } from "../components/notes/kinds";
 import { NoteHomeButton } from "../components/notes/MoveDialog";
 import { NoteMindMap } from "../components/board/outcome/MindMap";
 import { TemplateMenu, VaultMenu } from "../components/notes/NoteMenus";
+import { LineMarkList } from "../components/notes/LineMarkList";
 import { OpenPoints } from "../components/notes/OpenPoints";
 import { NotesBrowser, useOpened } from "../components/notes/NotesBrowser";
 import { useOpenByTitle } from "../components/notes/useOpenByTitle";
@@ -42,6 +43,7 @@ import "../styles/note-formats.css";
 import { motion } from "framer-motion";
 import {
   History,
+  Flag,
   ListTodo,
   Lock,
   LockOpen,
@@ -67,12 +69,13 @@ import { cx, relativeTime, wordDiff } from "../lib/util";
 
 const GRAPH = "~graph";
 const POINTS = "~points";
+const MARKS = "~marks";
 
 /** Words after `#/notes/` that are pages of the API, not notes: they show "Not found" instead of trying to open a note. */
 const NOT_NOTES = new Set(["titles", "tags", "trash", "export.zip", "import", "files", "search", "connections", "homes", "areas", "views", "projects", "move", "restructure", "content", "points"]);
 
 export function NotesView({ noteId: routeId }: { noteId?: string }) {
-  const noteId = routeId === "graph" ? GRAPH : routeId === "open-points" ? POINTS : routeId; // `#/notes/graph` is the graph
+  const noteId = routeId === "graph" ? GRAPH : routeId === "open-points" ? POINTS : routeId === "marks" ? MARKS : routeId; // `#/notes/graph` is the graph
   const notFound = !!routeId && NOT_NOTES.has(routeId);
   const ui = useUi();
   const qc = useQueryClient();
@@ -82,14 +85,14 @@ export function NotesView({ noteId: routeId }: { noteId?: string }) {
   const [beside, setBeside] = useState<string | null>(() => loadBeside());
   const [swap, setSwap] = useState<{ from: string; to: string } | null>(null);
   const besideRaw = swap && noteId === swap.to ? swap.from : beside; // a swap is one visual step, so neither pane remounts
-  const besideId = effectiveBeside(noteId === POINTS ? GRAPH : noteId, besideRaw, GRAPH);
+  const besideId = effectiveBeside(noteId === POINTS || noteId === MARKS ? GRAPH : noteId, besideRaw, GRAPH);
   useEffect(() => {
     if (swap && noteId === swap.to) (setBeside(swap.from), setSwap(null));
     else if (swap && noteId !== swap.from) setSwap(null); // navigated elsewhere before the swap landed
     else if (beside && beside === noteId) setBeside(null); // the main pane took over that note (or it was promoted)
   }, [swap, beside, noteId]);
   useEffect(() => saveBeside(beside), [beside]);
-  const canBeside = !!noteId && noteId !== GRAPH && noteId !== POINTS;
+  const canBeside = !!noteId && noteId !== GRAPH && noteId !== POINTS && noteId !== MARKS;
   const openBeside = (id: string) => id !== noteId && setBeside(id);
   const onGone = useCallback(() => setBeside(null), []);
   useOpened(canBeside && !notFound ? noteId : undefined);
@@ -126,6 +129,9 @@ export function NotesView({ noteId: routeId }: { noteId?: string }) {
           <button className={cx("btn sm", noteId === POINTS ? "primary" : "ghost")} onClick={() => ui.navigate("notes", "open-points")} title="Unticked checklist lines of all notes">
             <ListTodo /> Open points
           </button>
+          <button className={cx("btn sm", noteId === MARKS ? "primary" : "ghost")} onClick={() => ui.navigate("notes", MARKS)} title="Lines marked important, question, decision or follow up">
+            <Flag /> Marks
+          </button>
           <TemplateMenu />
           <NoteTrashButton />
           <VaultMenu />
@@ -149,6 +155,15 @@ export function NotesView({ noteId: routeId }: { noteId?: string }) {
               Open points
             </h1>
             <OpenPoints />
+          </div>
+        </div>
+      ) : noteId === MARKS ? (
+        <div className="editor-wrap">
+          <div className="doc">
+            <h1 className="page-title" style={{ fontSize: "1.4rem", marginBottom: 12 }}>
+              Marks
+            </h1>
+            <LineMarkList />
           </div>
         </div>
       ) : notFound ? (

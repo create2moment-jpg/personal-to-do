@@ -495,6 +495,7 @@ export type TaskRef = Api.TaskRefOut;
 export type NoteLine = Api.NoteLineOut;
 export type OpenPoints = Api.OpenPointsOut;
 export type NotePoints = Api.NotePointsOut;
+export type Marks = Api.MarksOut;
 export type OpenPoint = Api.OpenPointOut;
 export type PointRef = Api.PointRef;
 export type PointTask = Api.PointTask;

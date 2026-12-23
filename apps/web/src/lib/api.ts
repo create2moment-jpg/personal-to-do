@@ -3,6 +3,7 @@ import { RESTORED_MESSAGE, isRestored } from "./restoreGuard";
 import type {
   NoteLine,
   OpenPoints,
+  Marks,
   PointRef,
   PointTask,
   MeetingPage,
@@ -293,6 +294,8 @@ export const api = {
   },
   taskNotes: (id: string) => request<NoteLine[]>("GET", `/api/tasks/${id}/notes`),
   openPoints: (person?: string) => request<OpenPoints>("GET", `/api/notes/points${person ? `?person=${encodeURIComponent(person)}` : ""}`),
+  noteMarks: () => request<Marks>("GET", "/api/notes/marks"),
+  markDone: (body: PointRef & { kind: "question" | "follow up"; done: boolean }) => request<{ rev: number }>("POST", "/api/notes/marks/done", body),
   tickPoint: (ref: PointRef) => request<{ rev: number }>("POST", "/api/notes/points/tick", ref),
   taskForPoint: (ref: PointRef) => request<PointTask>("POST", "/api/notes/points/task", ref),
   undoTaskForPoint: (made: { note_id: string; task_id: string; rev: number; version: number }) => request<{ rev: number }>("POST", "/api/notes/points/task/undo", made),
