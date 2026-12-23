@@ -1,13 +1,14 @@
 import { EditorContent, useEditor, type Editor } from "@tiptap/react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api } from "../../lib/api";
 import { errorText } from "../../lib/errors";
 import { onLockSignal } from "../../lib/lockSignal";
-import { addSummaryLine, emailHtml, plainText } from "../../lib/minutes";
+import { addLine, emailHtml, plainText, sendable } from "../../lib/minutes";
 import { noteExtensions } from "../../lib/noteMarkdown";
 import type { Minutes, MinutesSummary, Note } from "../../lib/types";
 import { useUi } from "../../lib/ui-store";
+import { askBeforeLosing, registerUnsaved } from "../../lib/unsaved";
 import { Dialog } from "../primitives";
 import "../../styles/minutes.css";
 
@@ -35,6 +36,23 @@ export function MinutesDialog({ open, onClose, noteId, note, minutes }: { open: 
       }),
     [open, noteId, onClose],
   );
+  // with changes, reloading asks first and the browser's Back stays here; nothing of the draft is stored
+  useEffect(() => {
+    if (!open || !changed) return;
+    const here = window.location.href;
+    // popstate comes before the app reads the new address, so the old one is back by then
+    const stay = () => {
+      if (window.location.href === here) return;
+      window.history.replaceState(null, "", here);
+      setAsked(true);
+    };
+    window.addEventListener("popstate", stay);
+    const off = [askBeforeLosing(() => true), registerUnsaved(() => true)];
+    return () => {
+      window.removeEventListener("popstate", stay);
+      off.forEach((f) => f());
+    };
+  }, [open, changed]);
   return (
     <Dialog open={open} onClose={close} label="Minutes" width={820}>
       {open && minutes && <Body noteId={noteId} note={note} minutes={minutes} asked={asked} close={close} onChanged={(v) => (setChanged(v), setAsked(false))} />}
@@ -52,6 +70,9 @@ function Body({ noteId, note, minutes, asked, close, onChanged }: { noteId: stri
   });
   const [busy, setBusy] = useState("");
   const [summary, setSummary] = useState<MinutesSummary | null>(null);
+  const asking = useRef<AbortController | null>(null);
+  useEffect(() => () => asking.current?.abort(), []);
+  const [added, setAdded] = useState<number[]>([]);
   if (!editor) return null;
 
   const run = async (name: string, work: () => Promise<void>) => {
@@ -74,7 +95,7 @@ function Body({ noteId, note, minutes, asked, close, onChanged }: { noteId: stri
       toast.success(formatted ? "Copied with formatting" : "Copied as plain text");
     });
   const file = () => {
-    const url = URL.createObjectURL(new Blob([markdownOf(editor) + "\n"], { type: "text/markdown;charset=utf-8" }));
+    const url = URL.createObjectURL(new Blob([sendable(markdownOf(editor)) + "\n"], { type: "text/markdown;charset=utf-8" }));
     const a = document.createElement("a");
     a.href = url;
     a.download = `${minutes.title.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, " ").slice(0, 120).trim()}.md`;
@@ -85,16 +106,27 @@ function Body({ noteId, note, minutes, asked, close, onChanged }: { noteId: stri
   const keep = () =>
     run("note", async () => {
       // the title is the note's own: the first heading would say it twice
-      const body = markdownOf(editor).replace(/^# Minutes: [^\n]*\n+/, "") + "\n";
+      const body = sendable(markdownOf(editor)).replace(/^# Minutes: [^\n]*\n+/, "") + "\n";
       const made = await api.createNote({ title: minutes.title, body, home: note?.home, project_id: note?.project_id, area_id: note?.area_id });
       onChanged(false);
       toast.success("Saved as a new note", { action: { label: "Open", onClick: () => ui.navigate("notes", made.id) } });
     });
-  const propose = () => run("summary", async () => setSummary(await api.minutesSummary(noteId)));
+  const propose = () =>
+    run("summary", async () => {
+      const stop = (asking.current = new AbortController());
+      setSummary(null);
+      try {
+        const made = await api.minutesSummary(noteId, stop.signal);
+        if (!stop.signal.aborted) setSummary(made);
+      } catch (e) {
+        if (!stop.signal.aborted) throw e;
+      }
+    });
   const answer = (i: number, take: boolean) => {
-    if (take) addSummaryLine(editor, summary!.lines[i]!.text);
+    if (take) addLine(editor, "Summary", summary!.lines[i]!.text);
     setSummary({ ...summary!, lines: summary!.lines.filter((_, j) => j !== i) });
   };
+  const left = minutes.left_out;
 
   return (
     <div className="minutes">
@@ -102,11 +134,28 @@ function Body({ noteId, note, minutes, asked, close, onChanged }: { noteId: stri
       <p className="faint">A draft from this note. Change what you like; the note itself stays as it is. Nothing is sent.</p>
       <div className="minutes-scroll">
         <EditorContent editor={editor} />
+        {left.length > 0 && (
+          <details className="minutes-left">
+            <summary>
+              {left.length} {left.length === 1 ? "line of the note is" : "lines of the note are"} not in the draft
+            </summary>
+            <ul>
+              {left.map((line, i) => (
+                <li key={i}>
+                  <span>{line}</span>
+                  <button type="button" className="btn sm ghost" disabled={added.includes(i)} aria-label={`Add: ${line}`} onClick={() => (addLine(editor, "Also noted", line), setAdded([...added, i]))}>
+                    {added.includes(i) ? "Added" : "Add"}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
         {summary && (
           <section className="minutes-proposal" aria-label="Proposed summary">
             <h3>Proposed summary</h3>
-            <p className="faint">From your local model. It can be wrong: compare each line with the note’s lines below it.</p>
-            {summary.lines.length === 0 && <p>No line left to take.</p>}
+            <p className="faint">Checked for names, numbers, order and ‘not’. It can still be wrong: compare each line.</p>
+            {summary.lines.length === 0 && <p>{summary.left_out ? "No line left to take." : "The model proposed nothing."}</p>}
             <ul>
               {summary.lines.map((line, i) => (
                 <li key={`${i}-${line.text}`}>
@@ -150,6 +199,11 @@ function Body({ noteId, note, minutes, asked, close, onChanged }: { noteId: stri
         {minutes.model && (
           <button type="button" className="btn ghost" disabled={!!busy} onClick={() => void propose()}>
             {busy === "summary" ? "Reading the note…" : "Propose a summary"}
+          </button>
+        )}
+        {busy === "summary" && (
+          <button type="button" className="btn" onClick={() => asking.current?.abort()}>
+            Stop
           </button>
         )}
         <span className="grow" />

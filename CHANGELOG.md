@@ -12,7 +12,11 @@ migrations (`ppos migrate up`); a backup is taken first.
   when, taken from the headings and marks. Change it, then copy it for an e-mail (with formatting or as plain text), save it
   as a file, or keep it as a new note. Nothing is sent.
 - With a local model, **Propose a summary** suggests a few lines, each shown with the note's lines it rests on, to accept or
-  drop one by one. Lines that name something the note does not are left out. Not offered for locked notes.
+  drop one by one. A line is shown only when its words stand in the note's lines in the same order and it says "not" as they
+  do; it can still be wrong. At most five lines, with Stop while the model works. Not offered for locked notes.
+- German headings (Beschlüsse, Offene Punkte, Aufgaben, Nächste Schritte, Teilnehmer …) and dates ("bis Freitag", "fällig am
+  12.01.2027") are read too. The dialog lists the lines that are not in the draft, each with Add. Only web and mail addresses
+  go into the copies.
 
 ### Changed: "Back up now" checks the backup
 

@@ -7,11 +7,10 @@ they are; only its formatting is taken off. The check on a model's proposed summ
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+from collections.abc import Iterator
 from dataclasses import dataclass
 
-from ppos.domain.career import _STOP, stem
-from ppos.domain.grounding import number_values, parse_dates
+from ppos.domain.career import stem
 from ppos.domain.note_marks import split
 from ppos.domain.notes import front_matter_end
 from ppos.domain.task_links import BOX, task_ids
@@ -28,6 +27,7 @@ _CODE = re.compile(r"(`+)(.+?)\1")
 _WIKI = re.compile(r"!?\[\[([^\]|#]*)(?:#[^\]|]*)?(?:\|([^\]]*))?\]\]")
 _IMAGE = re.compile(r"!\[([^\]]*)\]\([^)]*\)")
 _LINK = re.compile(r"\[([^\]]+)\]\(([^)\s]*)[^)]*\)")
+_SENDABLE = re.compile(r"(?:https?|mailto):", re.I)  # no other address goes into a copy
 _PAIRS = tuple(
     re.compile(p)
     for p in (
@@ -41,8 +41,18 @@ _PAIRS = tuple(
 )
 _ESCAPED = re.compile(r"\\([\\`*_{}\[\]()#+\-.!|<>~$])")
 _RULE = re.compile(r"[ \t]*(?:\|?[ \t:|-]{3,}|[-*_](?:[ \t]*[-*_]){2,}[ \t]*)$")
+_DASHES = re.compile(r"[ \t]*\|?[ \t:-]*-{3,}[ \t:|-]*$")
+_HEADER = "\x00"  # put before a table's header row
 
-DECISION_HEADINGS = ("decision", "decisions")
+DECISION_HEADINGS = (
+    "decision",
+    "decisions",
+    "beschluss",
+    "beschlüsse",
+    "entscheidung",
+    "entscheidungen",
+    "entschieden",
+)
 OPEN_HEADINGS = (
     "action",
     "actions",
@@ -56,17 +66,30 @@ OPEN_HEADINGS = (
     "open questions",
     "to do",
     "to dos",
+    "to-do",
+    "to-dos",
     "todo",
     "todos",
+    "offene punkte",
+    "offene fragen",
+    "aufgabe",
+    "aufgaben",
+    "nächste schritte",
 )
+PEOPLE_HEADINGS = ("attendees", "participants", "teilnehmer", "teilnehmende", "anwesende")
+_SECTIONS = {
+    **dict.fromkeys(DECISION_HEADINGS, "decisions"),
+    **dict.fromkeys(OPEN_HEADINGS, "open"),
+    **dict.fromkeys(PEOPLE_HEADINGS, "people"),
+}
 
 
 def _plain(text: str) -> str:
     text = _IMAGE.sub(r"\1", _TASK.sub("", words_only(text)))
     text = _WIKI.sub(lambda m: m.group(2) or m.group(1), text)
-    # a link keeps its address: it may be the point of the line
+    # a web or mail address stays: it may be the point of the line
     text = _LINK.sub(
-        lambda m: m[1] if m[2].startswith("#") or m[1] == m[2] else f"{m[1]} ({m[2]})", text
+        lambda m: f"{m[1]} ({m[2]})" if _SENDABLE.match(m[2]) and m[1] != m[2] else m[1], text
     )
     for pair in _PAIRS:
         text = pair.sub(r"\1", text)
@@ -88,7 +111,7 @@ def words(text: str) -> str:
 class Line:
     text: str  # words only
     raw: str  # after the list mark, box and marks, as written
-    section: str  # "decisions", "open" or ""
+    section: str  # "decisions", "open", "people" or ""
     box: str  # "", " " or "x"
     marks: tuple[tuple[str, bool], ...]  # (kind, done)
     names: tuple[str, ...]  # title keys of the [[links]]
@@ -111,7 +134,7 @@ class Line:
 
 def read_lines(body: str) -> list[Line]:
     """Every line with words that is no heading, with the section it stands in. A wrapped line
-    of a list item is part of the item. Code blocks are left out."""
+    of a list item is part of the item. Code blocks are left out (see ``code_lines``)."""
     code = code_in(body)
     front = front_matter_end(body)
     items: list[tuple[str, str]] = []  # (section, line)
@@ -127,17 +150,14 @@ def read_lines(body: str) -> list[Line]:
             in_code += 1
         fenced = in_code < len(code) and code[in_code][0] <= start
         if start < front or fenced or not line.strip() or _RULE.match(line):
+            # a row above the dashes of a table names its columns: it says nothing by itself
+            if _DASHES.match(line) and items and items[-1][1].lstrip().startswith("|"):
+                items[-1] = (items[-1][0], _HEADER + items[-1][1])
             joinable = False
             continue
         if heading := _HEADING.match(line):
             depth, name = len(heading[1]), words(heading[2]).rstrip(":").casefold()
-            found = (
-                "decisions"
-                if name in DECISION_HEADINGS
-                else "open"
-                if name in OPEN_HEADINGS
-                else ""
-            )
+            found = _SECTIONS.get(name, "")
             if found or not section or depth <= level:
                 section, level = found, depth
             joinable = False
@@ -150,9 +170,27 @@ def read_lines(body: str) -> list[Line]:
     return [read for s, x in items if (read := _read(s, x)) is not None]
 
 
-def _read(section: str, line: str) -> Line | None:
-    prefix = _ITEM.match(line)
-    rest = line[prefix.end() if prefix else 0 :]
+def code_lines(body: str) -> Iterator[str]:
+    """The lines inside code blocks, so that they can be counted as left out."""
+    front = front_matter_end(body)
+    fence = ""
+    at = 0
+    for line in body.split("\n"):
+        start, at = at, at + len(line) + 1
+        bare = line.strip(" \t>\r")
+        if start < front:
+            continue
+        if fence:
+            if bare.startswith(fence) and not bare.strip(fence[0]):
+                fence = ""
+            elif bare:
+                yield bare
+        elif found := re.match(r"(`{3,}|~{3,})", bare):
+            fence = found[1]
+
+
+def _marked(rest: str) -> tuple[str, str, list[tuple[str, bool]]]:
+    """(the box, what follows box and marks, the marks) of the start of a line or a cell."""
     box = ""
     if found := _BOXED.match(rest):
         box = "x" if found[1] != " " else " "
@@ -161,8 +199,24 @@ def _read(section: str, line: str) -> Line | None:
     if found := _MARKS.match(rest):
         marks = split(tuple(re.findall(r"\{([a-z ]+)\}", found[0])))
         rest = rest[found.end() :]
-    if rest.lstrip().startswith("|"):  # a table row: its cells
-        rest = " · ".join(c.strip() for c in rest.strip().strip("|").split("|") if c.strip())
+    return box, rest, marks
+
+
+def _read(section: str, line: str) -> Line | None:
+    header = line.startswith(_HEADER)
+    line = line.removeprefix(_HEADER)
+    prefix = _ITEM.match(line)
+    box, rest, marks = _marked(line[prefix.end() if prefix else 0 :])
+    if rest.lstrip().startswith("|"):  # a table row: its cells, each may have a box or marks
+        cells = []
+        for cell in rest.strip().strip("|").split("|"):
+            ticked_box, said, found = _marked(cell.strip())
+            box = " " if " " in (box, ticked_box) else box or ticked_box
+            marks += found
+            cells.append(said)
+        rest = " · ".join(c for c in cells if c)
+        if header and not box and not marks:
+            section = ""
     text = words(rest)
     if not text:
         return None
@@ -183,13 +237,27 @@ _MONTH = (
     r"(?:january|february|march|april|may|june|july|august|september|october|november|december"
     r"|jan|feb|mar|apr|jun|jul|aug|sept|sep|oct|nov|dec)\b\.?"
 )
-_DAY = r"(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b"
-_DATE = (
-    rf"(?:\d{{4}}-\d\d-\d\d|\d{{1,2}}(?:st|nd|rd|th)?[ \t]+{_MONTH}(?:[ \t]+\d{{4}})?"
-    rf"|{_MONTH}[ \t]+\d{{1,2}}(?!\d)(?:st|nd|rd|th)?(?:,?[ \t]+\d{{4}})?"
-    rf"|(?:next[ \t]+)?{_DAY}|tomorrow\b|(?:the[ \t]+)?end of (?:the )?(?:week|month|year)\b)"
+_MONAT = (
+    r"(?:januar|februar|märz|april|mai|juni|juli|august|september|oktober|november|dezember"
+    r"|jan|feb|mär|apr|jun|jul|aug|sept|sep|okt|nov|dez)\b\.?"
 )
-_UNTIL = re.compile(rf"\b(?:by|until|due|before)\b:?[ \t]+(?:the[ \t]+)?({_DATE})", re.I)
+_DAY = r"(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b"
+_TAG = r"(?:montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonnabend|sonntag)\b"
+_NUMERIC = r"\d{1,2}\.[ \t]?\d{1,2}\.(?:\d{4}|\d{2})?(?!\d)"
+_DATE = (
+    rf"(?:\d{{4}}-\d\d-\d\d|{_NUMERIC}|\d{{1,2}}\.[ \t]*{_MONAT}(?:[ \t]+\d{{4}})?"
+    rf"|\d{{1,2}}(?:st|nd|rd|th)?[ \t]+{_MONTH}(?:[ \t]+\d{{4}})?"
+    rf"|{_MONTH}[ \t]+\d{{1,2}}(?!\d)(?:st|nd|rd|th)?(?:,?[ \t]+\d{{4}})?"
+    rf"|(?:next[ \t]+)?{_DAY}|tomorrow\b|(?:the[ \t]+)?end of (?:the )?(?:week|month|year)\b"
+    rf"|(?:(?:nächsten?|kommenden?)[ \t]+)?{_TAG}|(?:über)?morgen\b"
+    r"|ende (?:der|des|dieser|dieses) (?:woche|monats|jahres)\b"
+    r"|(?:nächste[nr]?|kommende[nr]?) (?:woche|monat)\b)"
+)
+_UNTIL = re.compile(
+    r"\b(?:by|until|due(?: on)?|before|bis(?: zum| spätestens(?: am)?)?|spätestens(?: am)?"
+    rf"|fällig(?: am| bis(?: zum)?)?|am(?=[ \t]+\d))\b:?[ \t]+(?:the[ \t]+)?({_DATE})",
+    re.I,
+)
 
 
 def until(text: str) -> str:
@@ -237,21 +305,49 @@ def render(
 
 # --------------------------------------------------------------------------- a proposed summary
 
-_STARTERS = frozenset(
-    "a after all also an and are as at both but for from in it next no of on open our so "  # noqa: SIM905
-    "team that the their there these they this those to was we were with meeting".split()
+# little words that may differ between a line and a sentence about it; every other word of the
+# sentence has to stand in its lines, in the same order
+_SMALL = frozenset(
+    "a an the and also as at be been for in is are was were it its of on so that these this "  # noqa: SIM905
+    "those to will with "
+    "der die das den dem des ein eine einen einem einer und auch es ist sind war wird werden "
+    "mit zu zur zum im in am an auf für bei dass".split()
 )
-_WORD = re.compile(r"[^\W\d_]+(?:['’][^\W\d_]+)*")
-_WHEN = frozenset(
-    "today tonight tomorrow yesterday week weeks month months quarter year monday tuesday "  # noqa: SIM905
-    "wednesday thursday friday saturday sunday".split()
-)
+_WORD = re.compile(r"[^\W\d_]+(?:['’][^\W\d_]+)*|\d+(?:[.,]\d+)*")
 _DECIDED = re.compile(
-    r"\b(?:decid|decision|agree|approv|confirm|chose|chosen|sign(?:ed)? off)", re.I
+    r"\b(?:decid|decision|agree|approv|confirm|chose|chosen|sign(?:ed)? off|beschl[uoi]|"
+    r"entschied|entschieden|entscheid|vereinbar|genehmig|bestätig|zugestimmt|einig)\w*",
+    re.I,
 )
-_NOT = re.compile(r"\b(?:no|not|never|none|without|cannot)\b|n['’]t\b", re.I)
+_NOT = re.compile(
+    r"\b(?:no|not|never|none|neither|nor|nobody|nothing|without|cannot|nein|nicht|nichts|"
+    r"kein\w*|nie|niemals|niemand\w*|ohne|weder)\b|n['’]t\b",
+    re.I,
+)
+# words that turn a sentence round, make it conditional or make it someone's wish or order: the
+# sentence and its lines must agree on each
+_TURNS = tuple(
+    re.compile(p, re.I)
+    for p in (
+        r"\brefus|\breject|\bdeclin|\bden(?:y|ies|ied)\b|\blehn\w*|\babgelehnt|\bablehn|"
+        r"\bverweiger|\bverworfen|\bverwirf|\babsag|\babgesagt|\bsag\w*\b(?=[^.!?]*\bab\b)",
+        r"\bcancel|\bpostpon|\bdelay|\bdefer|\bstop|\bdrop|\bwithdr[ae]w|\brevok|\bverschob|"
+        r"\bverschieb|\bvertag|\bgestrichen|\bstreich|\bzurückgezogen|\bgestoppt|\beingestellt",
+        r"\bfail|\bblock|\bunable\b|\bgescheitert|\bscheiter",
+        r"\bif\b|\bunless\b|\bwhether\b|\bwenn\b|\bfalls\b|\bob\b|\bsofern\b",
+        r"\bmaybe\b|\bperhaps\b|\bmight\b|\bcould\b|\bshould\b|\bwould\b|\bmay\b|"
+        r"\bvielleicht\b|\bevtl\b|\beventuell|\bkönnte|\bsollte|\bsoll(?:en)?\b|\bwürde|\bmöglich",
+        r"\bonly\b|\bexcept\b|\bnur\b|\baußer\b",
+        r"\binstead\b|\bagainst\b|\bstatt\b|\banstatt\b|\bgegen\b",
+        r"\bwrite\b|\bsay\b|\bsaid\b|\bclaim|\bignore\b|\bschreib|\bbehaupt|\bignorier",
+        r"\bpropos|\bsuggest|\brequest|\bask|\bwant|\bhope|\bplan|\bintend|\bvorschl|"
+        r"\bbitte|\bmöchte|\bplant\b|\bhofft",
+        r"\bdoubt|\bunclear\b|\bpending\b|\bwait|\bzweifel|\bbezweifel|\bunklar|\bausstehend|\bwarte",
+        r"\bby\b|\bfrom\b|\bvon\b",  # who does it to whom: "was paid by Bob"
+    )
+)
 _CITE = re.compile(r"\[(\d{1,4}(?:[ \t]*,[ \t]*\d{1,4})*)\]")
-MOST_SENTENCES = 6
+MOST_SENTENCES = 5
 
 
 @dataclass(frozen=True)
@@ -260,43 +356,45 @@ class Proposed:
     based_on: tuple[int, ...]  # line numbers, from 1
 
 
-def _backed(text: str, cited: list[Line], around: str, known: Iterable[str]) -> bool:
-    """Whether nothing in the sentence is absent from the lines it names (plus the meeting's
-    title and people). It cannot tell that the sentence is right: that is why it is shown with
-    its lines, for the person to take or drop."""
-    said = " ".join(line.text for line in cited)
-    there = f"{said}\n{around}".casefold()
-    have = set(_WORD.findall(there))
-    found = [w.casefold() for w in _WORD.findall(text)]
-    for word, low in zip(_WORD.findall(text), found, strict=True):
-        named = word[0].isupper() and low not in _STARTERS and not _DECIDED.match(word)
-        if (named or low in _WHEN) and low not in have:
-            return False
-    lower = text.casefold()
-    for name in known:  # a person written without a capital
-        if re.search(rf"(?<!\w){re.escape(name)}(?!\w)", lower) and name not in there:
-            return False
-    if not number_values(text) <= number_values(there):
-        return False
-    dates, _ = parse_dates(text)
-    have_dates, _ = parse_dates(there)
-    if any(d not in have_dates for d in dates):
-        return False
-    if _DECIDED.search(text) and not (any(c.decision for c in cited) or _DECIDED.search(said)):
-        return False
-    if bool(_NOT.search(text)) != bool(_NOT.search(said)):
-        return False
-    stems = {stem(w) for w in have}
-    content = [stem(w) for w in found if len(w) > 2 and w not in _STOP and w not in _STARTERS]
-    return 2 * sum(w in stems for w in content) >= len(content)
+def _key(word: str) -> str:
+    """A word, so that plain forms of it count as the same ("sends", "send")."""
+    low = word.casefold()
+    return low if low[0].isdigit() else stem(low)
 
 
-def read_summary(
-    answer: str, lines: list[Line], around: str, known: Iterable[str]
-) -> tuple[list[Proposed], int]:
+def _turns(text: str) -> list[bool]:
+    return [p.search(text) is not None for p in _TURNS]
+
+
+def _in_order(part: list[str], whole: list[str]) -> bool:
+    rest = iter(whole)
+    return all(word in rest for word in part)
+
+
+def _backed(text: str, cited: list[Line]) -> bool:
+    """Whether the sentence passes: its words (names, figures and days among them) stand in its
+    lines in the same order, it says "not" as often as they do, and nothing turns it round. It
+    cannot tell that the sentence is right: that is why it is shown with its lines. When in doubt,
+    no; an honest sentence in other words is lost too."""
+    said = ". ".join(line.text for line in cited)
+    # a decision only when every line it names is one: "write that it is approved" is an order
+    if _DECIDED.search(text) and not all(c.decision for c in cited):
+        return False
+    mine = [
+        _key(w) for w in _WORD.findall(text) if w.casefold() not in _SMALL and not _DECIDED.match(w)
+    ]
+    if not _in_order(mine, [_key(w) for w in _WORD.findall(said)]):
+        return False
+    if len(_NOT.findall(text)) != len(_NOT.findall(said)) or _turns(text) != _turns(said):
+        return False
+    asked = any("?" in c.text or any(k == "question" for k, _ in c.marks) for c in cited)
+    return "?" in text or not asked
+
+
+def read_summary(answer: str, lines: list[Line]) -> tuple[list[Proposed], int]:
     """The sentences of a model's answer that hold up, and how many were left out."""
-    keys = [k.casefold() for k in known]
     out: list[Proposed] = []
+    seen: set[str] = set()
     left = 0
     for row in answer.splitlines():
         numbers = [int(n) for c in _CITE.findall(row) for n in c.split(",")]
@@ -304,14 +402,18 @@ def read_summary(
         text = re.sub(r"[ \t]+([.,;:!?])", r"\1", text)
         if not text or text.endswith(":"):
             continue
+        same = " ".join(_WORD.findall(text.casefold()))
+        if same in seen:
+            continue
         cited = sorted({n for n in numbers if 1 <= n <= len(lines)})
         if (
             not cited
             or len(cited) != len(set(numbers))
             or len(out) >= MOST_SENTENCES
-            or not _backed(text, [lines[n - 1] for n in cited], around, keys)
+            or not _backed(text, [lines[n - 1] for n in cited])
         ):
             left += 1
             continue
+        seen.add(same)
         out.append(Proposed(text, tuple(cited)))
     return out, left

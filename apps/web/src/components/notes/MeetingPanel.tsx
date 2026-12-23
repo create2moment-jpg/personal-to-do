@@ -38,7 +38,9 @@ export function MeetingPanel({ noteId, note }: { noteId: string; note?: Note }) 
   const makeMinutes = async () => {
     if (hasUnsavedText(noteId)) return void toast.error("This note has text that is not saved yet", { description: "Try again in a moment." });
     try {
-      setMinutes(await api.minutes(noteId));
+      const made = await api.minutes(noteId);
+      if (!made) return void toast.error("This note has no meeting any more");
+      setMinutes(made);
       setWriting(true);
     } catch (e) {
       toast.error(errorText(e));

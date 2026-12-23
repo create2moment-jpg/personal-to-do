@@ -35,35 +35,43 @@ export function plainText(doc: PMNode): string {
   return blocks.filter(Boolean).join("\n\n") + "\n";
 }
 
+const SENDABLE = /^(?:https?|mailto):/i;
+/** Markdown for a copy: only web and mail addresses stay, any other link leaves its words. */
+export const sendable = (markdown: string): string =>
+  markdown
+    .replace(/(!?)\[((?:\\.|[^\]\\])*)\]\(\s*<?([^)>\s]*)>?[^)]*\)/g, (all, image: string, words: string, href: string) => (!image && SENDABLE.test(href) ? all : words))
+    .replace(/<((?!(?:https?|mailto):)[a-z][a-z0-9+.-]+:[^<>\s]*)>/gi, "$1");
+
 /** HTML for an e-mail: the editor's, without the paragraph each list item is wrapped in (mail programs space it out). */
 export function emailHtml(html: string): string {
   const body = new DOMParser().parseFromString(html, "text/html").body;
   for (const p of body.querySelectorAll("li > p:only-child")) p.replaceWith(...p.childNodes);
+  for (const a of body.querySelectorAll("a")) if (!SENDABLE.test(a.getAttribute("href") ?? "")) a.replaceWith(...a.childNodes);
+  for (const img of body.querySelectorAll("img")) if (!/^https?:/i.test(img.getAttribute("src") ?? "")) img.replaceWith(img.getAttribute("alt") ?? "");
   return body.innerHTML;
 }
 
-const SUMMARY = "Summary";
-
-/** An accepted line goes under "Summary", before the first other section. It is put in as text, never read as Markdown. */
-export function addSummaryLine(editor: Editor, text: string): void {
+/**
+ * A line put under its own heading: an accepted summary line under "Summary" before the first other part, a line of the
+ * note added by hand under "Also noted" at the end. It is put in as text, never read as Markdown.
+ */
+export function addLine(editor: Editor, heading: "Summary" | "Also noted", text: string): void {
   const item: JSONContent = { type: "listItem", content: [{ type: "paragraph", content: [{ type: "text", text }] }] };
-  let heading = -1;
+  let mine = -1;
   let listEnd = -1;
   let before = -1;
   let previous = "";
   editor.state.doc.forEach((node, offset) => {
     const isHeading = node.type.name === "heading" && node.attrs.level === 2;
-    if (isHeading && node.textContent === SUMMARY) heading = offset;
+    if (isHeading && node.textContent === heading) mine = offset;
     else if (isHeading && before < 0) before = offset;
-    if (node.type.name === "bulletList" && previous === SUMMARY) listEnd = offset + node.nodeSize - 1;
+    if (node.type.name === "bulletList" && previous === heading) listEnd = offset + node.nodeSize - 1;
     previous = isHeading ? node.textContent : "";
   });
-  if (listEnd >= 0) editor.commands.insertContentAt(listEnd, item);
-  else {
-    const list: JSONContent = { type: "bulletList", content: [item] };
-    const title: JSONContent = { type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: SUMMARY }] };
-    const at = before >= 0 ? before : editor.state.doc.content.size;
-    if (heading >= 0) editor.commands.insertContentAt(heading + editor.state.doc.nodeAt(heading)!.nodeSize, list);
-    else editor.commands.insertContentAt(at, [title, list]);
-  }
+  if (listEnd >= 0) return void editor.commands.insertContentAt(listEnd, item);
+  const list: JSONContent = { type: "bulletList", content: [item] };
+  if (mine >= 0) return void editor.commands.insertContentAt(mine + editor.state.doc.nodeAt(mine)!.nodeSize, list);
+  const title: JSONContent = { type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: heading }] };
+  const at = heading === "Summary" && before >= 0 ? before : editor.state.doc.content.size;
+  editor.commands.insertContentAt(at, [title, list]);
 }

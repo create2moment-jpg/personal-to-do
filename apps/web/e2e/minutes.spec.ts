@@ -15,6 +15,15 @@ test("minutes are made from a meeting's note, a proposed line is taken, and they
   await expect(text).toContainText("Keep SQLite");
   await expect(text).toContainText("Priya: send numbers by Friday (Priya Raman; until Friday)");
   await expect(text).not.toContainText("small talk");
+  // what was left out is said, and can be taken in
+  await dialog.getByText("1 line of the note is not in the draft").click();
+  await dialog.getByRole("button", { name: "Add: small talk" }).click();
+  await expect(text).toContainText("Also noted");
+  // with changes, Back stays here and a reload would ask
+  await page.evaluate(() => (location.hash = "#/today"));
+  await expect(dialog.getByRole("button", { name: "Discard changes and close" })).toBeVisible();
+  expect(page.url()).toContain(note.note_id);
+  expect(await page.evaluate(() => !window.dispatchEvent(new Event("beforeunload", { cancelable: true })))).toBe(true);
 
   await dialog.getByRole("button", { name: "Propose a summary" }).click();
   const proposal = dialog.getByRole("region", { name: "Proposed summary" });

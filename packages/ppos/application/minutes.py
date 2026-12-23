@@ -14,7 +14,15 @@ from zoneinfo import ZoneInfo
 from ppos.application.notes import NoteService
 from ppos.application.ports import UnitOfWork, UnitOfWorkFactory
 from ppos.domain.meetings import Meeting
-from ppos.domain.minutes import Line, OpenLine, read_lines, read_summary, render, until
+from ppos.domain.minutes import (
+    Line,
+    OpenLine,
+    code_lines,
+    read_lines,
+    read_summary,
+    render,
+    until,
+)
 from ppos.domain.notes import Note
 from ppos.domain.task_links import box_done
 from ppos.domain.tasks import TaskStatus
@@ -29,6 +37,7 @@ class Draft:
     title: str  # "Minutes: <meeting>, <date>"
     markdown: str
     model: bool  # a summary can be asked for
+    left_out: list[str]  # lines of the note that are not in the draft
 
 
 @dataclass(frozen=True)
@@ -59,18 +68,31 @@ class MinutesService:
         self._model_on = model_on
         self._ask = ask
 
-    def draft(self, note_id: str) -> Draft:
+    def draft(self, note_id: str) -> Draft | None:
+        """None for a note that is no meeting's."""
         with self._uow.read() as uow:
-            note, meeting, people = self._read(uow, note_id)
+            found = self._read(uow, note_id)
+            if found is None:
+                return None
+            note, meeting, people = found
             known = {title_key(p.name): p.name for p in uow.people.find()}
             # a first name in the meeting's note means the one who was there
             first = _first_names(list(known.values())) | _first_names(people)
             decisions: list[str] = []
             open_lines: list[OpenLine] = []
+            left_out: list[str] = []
+            present = list(people)
             for line in read_lines(note.body):
+                if line.section == "people" and not line.marks and not line.box:
+                    for name in line.text.split(","):
+                        if name.strip() and title_key(name) not in {title_key(p) for p in present}:
+                            present.append(name.strip())
+                    continue
                 if line.decision:
                     decisions.append(line.text)
                 if not line.open:
+                    if not line.decision:
+                        left_out.append(line.text)
                     continue
                 due = ""
                 tied = uow.tasks.get(line.tasks[0]) if line.tasks else None
@@ -79,12 +101,14 @@ class MinutesService:
                         tied.status == TaskStatus.DONE, tied.deleted_at, note.updated_at
                     )
                     if done:
+                        if not line.decision:
+                            left_out.append(line.text)
                         continue
                     due = tied.due_date.isoformat() if tied.due_date else ""
                 who = [known[n] for n in line.names if n in known]
                 lead, colon, _ = line.text.partition(":")
-                if colon and (name := first.get(title_key(lead))):
-                    who.append(name)
+                if colon and (led := first.get(title_key(lead))):
+                    who.append(led)
                 open_lines.append(
                     OpenLine(line.text, tuple(dict.fromkeys(who)), due or until(line.text))
                 )
@@ -94,8 +118,9 @@ class MinutesService:
             day += f", {start:%H:%M}"
         return Draft(
             f"Minutes: {meeting.title}, {start.date().isoformat()}",
-            render(f"Minutes: {meeting.title}", day, people, decisions, open_lines),
+            render(f"Minutes: {meeting.title}", day, present, decisions, open_lines),
             self._model_on(),
+            left_out + list(code_lines(note.body)),
         )
 
     def summary(self, note_id: str) -> Summary:
@@ -103,42 +128,40 @@ class MinutesService:
         if not self._model_on():
             raise ValidationError("the local model is off")
         with self._uow.read() as uow:
-            note, meeting, people = self._read(uow, note_id)
-            known = [p.name for p in uow.people.find()]
+            found = self._read(uow, note_id)
+            if found is None:
+                raise NotFoundError("meeting of the note", note_id)
+            note, meeting, people = found
+        head = {"title": meeting.title, "people": ", ".join(people) or "(none)"}
         lines: list[Line] = []
-        size = 0
+        rows: list[str] = []
+        size = sum(len(x) for x in head.values())  # the limit counts all that is sent
         every = read_lines(note.body)
         for line in every:
-            size += len(line.text)
+            row = f"[{len(rows) + 1}] {_said(line)}"
+            size += len(row) + 1
             if size > READ:
                 break
             lines.append(line)
+            rows.append(row)
         if not lines:
             raise ValidationError("the note has no text to sum up")
-        answer = self._ask(
-            {
-                "title": meeting.title,
-                "people": ", ".join(people) or "(none)",
-                "lines": "\n".join(f"[{i}] {_said(x)}" for i, x in enumerate(lines, 1)),
-            }
-        )
-        around = f"{meeting.title}\n{', '.join(people)}"
-        names = {*known, *(n.split()[0] for n in known if n.split())}
-        kept, left = read_summary(answer, lines, around, names)
+        answer = self._ask(head | {"lines": "\n".join(rows)})
+        kept, left = read_summary(answer, lines)
         return Summary(
             [SummaryLine(p.text, [lines[n - 1].text for n in p.based_on]) for p in kept],
             left,
             len(lines) == len(every),
         )
 
-    def _read(self, uow: UnitOfWork, note_id: str) -> tuple[Note, Meeting, list[str]]:
+    def _read(self, uow: UnitOfWork, note_id: str) -> tuple[Note, Meeting, list[str]] | None:
         note = self._notes.readable(uow, note_id)
         if note.locked:
             raise ValidationError("minutes are not made from a locked note")
         meeting_id = uow.meetings.meeting_of_note(note_id)
         meeting = uow.meetings.get(meeting_id) if meeting_id else None
         if meeting is None:
-            raise NotFoundError("meeting of the note", note_id)
+            return None
         names = {p.id: p.name for p in uow.people.find()}
         return note, meeting, [names[p] for p in meeting.people_ids if p in names]
 

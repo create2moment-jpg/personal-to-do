@@ -14,3 +14,6 @@
 .minutes-proposal .btn { margin-right: 6px; }
 .minutes-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .minutes-actions .grow { flex: 1; }
+.minutes-left summary { cursor: pointer; font-size: 13px; }
+.minutes-left ul { list-style: none; padding: 0; margin: 6px 0 0; }
+.minutes-left li { display: flex; gap: 8px; align-items: center; justify-content: space-between; padding: 3px 0; overflow-wrap: anywhere; font-size: 13px; }

@@ -2,7 +2,7 @@
 // Minutes (B-126): what is copied for an e-mail, and where an accepted summary line goes.
 import { Editor } from "@tiptap/core";
 import { afterEach, describe, expect, it } from "vitest";
-import { addSummaryLine, emailHtml, plainText } from "./minutes";
+import { addLine, emailHtml, plainText, sendable } from "./minutes";
 import { noteExtensions } from "./noteMarkdown";
 
 const editors: Editor[] = [];
@@ -29,8 +29,26 @@ describe("copying", () => {
 describe("an accepted summary line", () => {
   it("goes under Summary before the other parts, as text and in order", () => {
     const e = open(TEXT);
-    addSummaryLine(e, "We keep **SQLite**.");
-    addSummaryLine(e, "Sam is asked.");
+    addLine(e, "Summary", "We keep **SQLite**.");
+    addLine(e, "Summary", "Sam is asked.");
     expect(plainText(e.state.doc)).toContain("Date: today\n\nSummary\n\n- We keep **SQLite**.\n- Sam is asked.\n\nDecisions");
+  });
+});
+
+describe("a line added by hand", () => {
+  it("goes under Also noted at the end", () => {
+    const e = open(TEXT);
+    addLine(e, "Also noted", "small talk");
+    addLine(e, "Also noted", "more");
+    expect(plainText(e.state.doc).endsWith("Also noted\n\n- small talk\n- more\n")).toBe(true);
+  });
+});
+
+describe("addresses in a copy", () => {
+  it("are only web and mail ones; any other link leaves its words", () => {
+    const md = "[a](https://x.test/p) [b](mailto:a@x.test) [c](file:///etc/passwd) [d](obsidian://open) ![e](data:image/png;base64,AA) <ftp://x.test>";
+    expect(sendable(md)).toBe("[a](https://x.test/p) [b](mailto:a@x.test) c d e ftp://x.test");
+    const html = emailHtml('<p><a href="javascript:x()">c</a> <a href="https://x.test">a</a></p>');
+    expect(html).toBe('<p>c <a href="https://x.test">a</a></p>');
   });
 });

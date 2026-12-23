@@ -14,6 +14,7 @@ class MinutesOut(BaseModel):
     title: str
     markdown: str
     model: bool
+    left_out: list[str]
 
 
 class MinutesLineOut(BaseModel):
@@ -27,9 +28,10 @@ class MinutesSummaryOut(BaseModel):
     whole: bool
 
 
-@router.get("/api/notes/{note_id}/minutes", response_model=MinutesOut)
-def minutes(note_id: str, c: ContainerDep) -> MinutesOut:
-    return MinutesOut.model_validate(c.minutes.draft(note_id), from_attributes=True)
+@router.get("/api/notes/{note_id}/minutes", response_model=MinutesOut | None)
+def minutes(note_id: str, c: ContainerDep) -> MinutesOut | None:
+    draft = c.minutes.draft(note_id)
+    return None if draft is None else MinutesOut.model_validate(draft, from_attributes=True)
 
 
 @router.post("/api/notes/{note_id}/minutes/summary", response_model=MinutesSummaryOut)

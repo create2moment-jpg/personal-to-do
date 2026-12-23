@@ -1292,6 +1292,7 @@ export interface MinutesOut {
   title: string;
   markdown: string;
   model: boolean;
+  left_out: string[];
 }
 
 export interface MinutesSummaryOut {
