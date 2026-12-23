@@ -238,6 +238,9 @@ const edgeOf = (b: Bit | undefined, last: boolean) => {
   return chars[last ? chars.length - 1 : 0] ?? "";
 };
 
+/** Neighbours with the same marks become one text: the writer looks at a text as a whole (`<` before a letter). */
+const joined = (nodes: PMNode[]) => nodes.reduce((all, n) => all.append(Fragment.from(n)), Fragment.empty);
+
 /**
  * Bold, italic or struck text that starts or ends at a sign inside a word (`a**(b)**c`) is not read as such: Markdown wants the
  * stars at a letter. The library then moved the stars in the finished text, letter by letter, also into `&amp;` and `\_` and past
@@ -258,7 +261,7 @@ function holdEmphasis(block: PMNode): PMNode {
     changed ||= !/^\s*$/.test(c) || !bit.node.isText;
     const without = { marks: bit.marks.filter((m) => m !== mark) };
     const size = bit.node.nodeSize;
-    const link = bit.node.isText && (last ? /\[\[[^[\]\n]*\]\]$/ : /^!?\[\[[^[\]\n]*\]\]/).exec(bit.node.text!)?.[0]; // a [[link]] is never cut
+    const link = bit.node.isText && (last ? /\[\[[^[\]\n]*\]\]$|&#?\w+;$/ : /^!?\[\[[^[\]\n]*\]\]/).exec(bit.node.text!)?.[0]; // a [[link]] is never cut, nor is a typed `&amp;`
     const length = link ? link.length : c.length;
     if (!bit.node.isText || c === "`" || length >= size) bits[at] = { node: bit.node, ...without };
     else {
@@ -268,7 +271,7 @@ function holdEmphasis(block: PMNode): PMNode {
     }
   }
   if (!changed) return block; // blanks at the ends are moved out by the writer itself, as ever
-  return block.type.create(block.attrs, Fragment.fromArray(bits.map((b) => b.node.mark(b.node.marks.filter((m) => !SIGN[m.type.name] || m.isInSet(b.marks))))));
+  return block.type.create(block.attrs, joined(bits.map((b) => b.node.mark(b.node.marks.filter((m) => !SIGN[m.type.name] || m.isInSet(b.marks))))));
 }
 /** The first pair of stars that would not be read as one, in the order the writer opens and closes them. */
 function firstWrong(bits: Bit[]): { at: number; mark: PMMark; last: boolean } | null {
@@ -315,11 +318,17 @@ const lettersOf = (block: PMNode) => {
   return words(s);
 };
 const isEmphasis = (m: PMMark) => m.type.name in SIGN;
+/** Every bold, italic or struck part is plain text between two letters and stands alone: written right by the library, no need to read it back. */
+const isSimple = (block: PMNode) =>
+  block.content.content.every((n, i, all) => !n.marks.some(isEmphasis) || (n.isText && n.marks.every(isEmphasis) && !(n.marks.length > 1 && n.marks.some((m) => m.type.name === "strike")) && /^[\p{L}\p{N}](?:.*[\p{L}\p{N}])?$/u.test(n.text!) && ![all[i - 1], all[i + 1]].some((x) => x?.marks.some(isEmphasis))));
+/** Whole `[[links]]`: one that was made bold as a whole is not cut by the stars, or it is no link any more. */
+const linksIn = (s: string) => s.match(/\[\[[^[\]\n]*\]\]/g)?.length ?? 0;
+const tagsIn = (s: string) => s.match(/<[a-z/!?]/gi)?.length ?? 0;
 /** The same line with one kind of emphasis less on one stretch of it. */
 function* lighter(block: PMNode): Generator<PMNode> {
   const nodes = block.content.content;
   for (const [i, n] of nodes.entries())
-    for (const mark of n.marks.filter(isEmphasis)) yield block.copy(Fragment.fromArray(nodes.map((x, k) => (k === i ? x.mark(mark.removeFromSet(x.marks)) : x))));
+    for (const mark of n.marks.filter(isEmphasis)) yield block.copy(joined(nodes.map((x, k) => (k === i ? x.mark(mark.removeFromSet(x.marks)) : x))));
 }
 
 /**
@@ -332,15 +341,38 @@ const own = (state: SerializerState) => {
   const write = state.renderInline.bind(state);
   state.renderInline = (n, fromBlockStart) => {
     if (!reader || !n.content.content.some((x) => x.marks.some(isEmphasis))) return write(n, fromBlockStart);
+    if (isSimple(n)) {
+      const { inlines } = state;
+      state.inlines = [];
+      write(n, fromBlockStart);
+      state.inlines = inlines; // nothing had to move, so nothing is left over that could do harm further down
+      return;
+    }
     state.write(""); // what is due before the line (blank line, indent), so that a second go starts at the same place
     const { out, last } = state;
     const inlines = [...state.inlines];
     let letters = lettersOf(n);
-    const read = () => {
-      const line = state.out.slice(out.length);
-      return readBack(state.delim ? line.replaceAll(`\n${state.delim}`, "\n") : line);
+    let links = n.content.content.reduce((sum, x) => sum + linksIn(x.text ?? ""), 0);
+    const line = () => {
+      const s = state.out.slice(out.trimEnd().length); // a line break as the first thing takes the blank before it away
+      return state.delim ? s.replaceAll(`\n${state.delim}`, "\n") : s;
     };
-    const right = () => read() === letters;
+    // `&amp` and `;` with stars between them: the same letters, but the note would not be written like this again
+    const whole = !n.content.content.some((x, i, all) => /&#?\w+$/.test(x.text ?? "") && all[i + 1]?.text?.startsWith(";"));
+    /** The line as it is written without any bold. */
+    let bare: string | null = null;
+    const plainLine = () => {
+      if (bare !== null) return bare;
+      const now = { out: state.out, last: state.last, inlines: state.inlines };
+      start([]);
+      write(n.copy(joined(n.content.content.map((x) => x.mark(x.marks.filter((m) => !isEmphasis(m)))))), fromBlockStart);
+      bare = line();
+      Object.assign(state, now);
+      return bare;
+    };
+    // `<` beside a letter that was not escaped, because stars stood between them when it was written: read as text, but the same applies
+    const opened = (s: string) => tagsIn(s) > 0 && tagsIn(s) > tagsIn(plainLine());
+    const right = () => readBack(line()) === letters && linksIn(line()) >= links && !(whole && /&(?:amp;)?#?\w+[*~]+;/.test(line())) && !opened(line());
     const start = (lines: unknown[]) => {
       state.out = out;
       state.last = last;
@@ -383,8 +415,8 @@ const own = (state: SerializerState) => {
       write(n, fromBlockStart);
     };
     if (asEver()) return;
-    holds(n.copy(Fragment.fromArray(n.content.content.map((x) => x.mark(x.marks.filter((m) => !isEmphasis(m)))))));
-    const plain = read();
+    const plain = readBack(plainLine());
+    links = Math.min(links, linksIn(plainLine()));
     if (plain !== letters) {
       // HTML in the line is not among its letters: what counts is what it reads as without bold. Anything else (`$…$` around a link)
       // is not about bold: as ever.

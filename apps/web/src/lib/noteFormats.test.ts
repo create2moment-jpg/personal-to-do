@@ -155,9 +155,9 @@ describe("formats in a note's Markdown", () => {
       const nodes = [before && schema.text(before), schema.text(middle, on.map((m) => schema.marks[m]!.create())), after && schema.text(after)].filter(Boolean) as PMNode[];
       return schema.nodes.doc!.create(null, [schema.nodes.paragraph!.create(null, nodes)]);
     };
-    expect(write(doc("a", "&amp;x", "b", ["bold"]))).toBe("a&amp**;x**b");
+    expect(write(doc("a", "&amp;x", "b", ["bold"]))).toBe("a&**amp;x**b");
     expect(write(doc("R", "&D", "", ["bold"]))).toBe("R&**D**");
-    expect(write(doc("a", "<b", "c", ["italic"]))).toBe("a&lt;*b*c");
+    expect(write(doc("a", "<b", "c", ["italic"]))).toBe("a<*b*c");
     expect(write(doc("a", "x_", "b", ["bold"]))).toBe("a**x**\\_b");
     expect(write(doc("a", "!", "b", ["bold"]))).toBe("a!b");
     expect(write(doc("a", "[[Garden]]", "b", ["bold"]))).toBe("a[[Garden]]b"); // a link is not cut
@@ -178,7 +178,7 @@ describe("formats in a note's Markdown", () => {
   it("a read-only copy shows the formats and no other HTML", () => {
     const e = new Editor({ editable: false, extensions: [StarterKit, Markdown.configure({ html: true }), ...FormatsOnly], content: "" });
     const html = (src: string) => (e.commands.setContent(src), e.getHTML());
-    expect(html(`# ${align("center", "Plan")}\n\n<u>a</u> <span style="color: crimson">**b**</span>`)).toBe('<h1 style="text-align: center">Plan</h1><p><u>a</u> <span class="tf-color-red" style="color: crimson"><strong>b</strong></span></p>');
+    expect(html(`# ${align("center", "Plan")}\n\n<u>a</u> <span style="color: crimson">**b**</span>`)).toBe('<h1 style="text-align: center;">Plan</h1><p><u>a</u> <span class="tf-color-red" style="color: crimson;"><strong>b</strong></span></p>');
     for (const src of ['<img src="x" onerror="alert(1)">', '<span style="color: red">x</span>', "<u>never closed", '<div onclick="alert(1)">x</div>', "<b>x</b>", "**<u>x</u>**"]) {
       html(src);
       expect(e.state.doc.textContent, src).toBe(src.replace(/\*\*/g, ""));
