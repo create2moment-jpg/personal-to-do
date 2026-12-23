@@ -177,6 +177,9 @@ included automatically. Only derived data is left out and listed under
 the app. Original document files stay in `documents/` (see
 `documents[].storage_path`) and are part of every backup.
 
+Locked notes and boards are in it encrypted, together with the lock's encrypted keys, as in a backup. Whoever gets the file can
+try passwords for as long as they like, so treat it like a backup and use a strong lock password.
+
 ## Upgrading the code
 
 Bundle users: see "Upgrading (bundle users)" in the README (back up, unzip the new bundle, copy `.env`, run the installer, `ppos migrate up`). From a Git checkout:
