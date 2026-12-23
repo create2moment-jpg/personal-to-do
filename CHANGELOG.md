@@ -6,6 +6,13 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Fixed: you are told where a kept line went
+
+- "A line typed for a locked note was kept as a locked copy" has an Open button now, also after the page was closed
+  before it could say so: the next start says it once.
+- A line that had arrived although no answer came says "It was added after all", with Open. The old "No answer came"
+  message goes away, in every window.
+
 ### Fixed: a page that goes away is not an error in the log
 
 - Closing or reloading a page while it was still loading could write `RuntimeError: No response returned.` with a long

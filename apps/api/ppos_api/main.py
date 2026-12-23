@@ -120,8 +120,8 @@ class _PageGone:
     """A page that goes away before its answer is no error (B-166).
 
     A file or a stream answer stops as soon as the browser hangs up, before it has said anything;
-    every ``call_next`` above it then raises ``No response returned``. That is dropped with one short
-    line, only when the hang-up was really heard. Every other error goes on, to be logged."""
+    every ``call_next`` above it then raises ``No response returned``. That is dropped with one
+    short line, only when the hang-up was really heard. Every other error goes on, to be logged."""
 
     def __init__(self, app: ASGIApp) -> None:
         self.app = app

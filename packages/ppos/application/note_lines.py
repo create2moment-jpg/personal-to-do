@@ -321,29 +321,33 @@ class NoteLineService:
                         raise
             raise AssertionError("unreachable")
 
-    def put_away(self, key: str, text: str, note_id: str | None) -> str:
+    def put_away(self, key: str, text: str, note_id: str | None) -> tuple[str, str | None]:
         """A line that must not wait in a browser any longer. "arrived": it is written already.
         "kept": it is a locked copy now, and its key is used up, so it is never written too.
-        "waiting": neither, and no note was named to keep it for. All under the lock that ``add``
-        holds; a lock that is not open records nothing."""
+        "waiting": neither, and no note was named to keep it for. With the first two comes the id of
+        the note that holds it: the one written to, or the copy. A key that another text used is
+        refused. All under the lock that ``add`` holds; a lock that is not open records nothing."""
         with self._one_at_a_time:
             request = Request.of("note-line", key, text)
             assert request is not None
             with self._uow.read() as uow:
                 kept = uow.audit.request_details(_AUDIT[0], request.id, _AUDIT[1], request.id)
-            if kept is not None and kept["print"] == request.print:
-                return "kept" if kept.get("kept_copy") else "arrived"
+            if kept is not None:
+                if kept["print"] != request.print:
+                    raise ConflictError("this key was used for another text")
+                if copy_id := kept.get("kept_copy"):
+                    return "kept", copy_id
+                return "arrived", kept["note_id"]
             if note_id is None:
-                return "waiting"
+                return "waiting", None
 
             def record(uow: UnitOfWork, copy: Note) -> None:
-                if kept is None:  # else the key is another text's: that stays as it is
-                    details = {**request.details, "kept_copy": copy.id}
-                    uow.audit.record(_AUDIT[0], request.id, _AUDIT[1], details=details)
+                details = {**request.details, "kept_copy": copy.id}
+                uow.audit.record(_AUDIT[0], request.id, _AUDIT[1], details=details)
 
             title = self._notes.title_of(note_id)
-            self._notes.create_copy(title, "unsaved copy", text, locked=True, also=record)
-            return "kept"
+            copy = self._notes.create_copy(title, "unsaved copy", text, locked=True, also=record)
+            return "kept", copy.id
 
     def _added_before(self, request: Request, ask: LineRequest) -> LineAdded | None:
         """What the first request with this key did; None: this is the first. A line deleted since

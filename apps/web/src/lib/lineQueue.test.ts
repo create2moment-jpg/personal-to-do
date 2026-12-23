@@ -22,7 +22,7 @@ describe("the key of a line for a note", () => {
     const q = await load();
     const line = q.newLine("log: ping");
     const taken: unknown[] = [];
-    const close = q.openBox((l) => (taken.push(l), true), () => undefined);
+    const close = q.openBox((l) => (taken.push(l), true), () => false);
     close();
     expect(taken).toEqual([]);
     expect(q.handedTo(line.text)).toBeNull(); // nothing was asked for

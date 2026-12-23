@@ -17,7 +17,7 @@ import { offerPictures } from "../lib/pictureTarget";
 import { Dialog, Kbd } from "./primitives";
 import "../styles/planning.css";
 import { isNoteLine, whereText } from "../lib/noteLine";
-import { handedTo, hidden, holdRefused, KEPT_TEXT, type Line, lockedSince, letGo, linesWaiting, newLine, offer, openBox, sendLine, undoLine } from "../lib/lineQueue";
+import { ARRIVED_TEXT, openNoteAction, handedTo, hidden, holdRefused, type Line, lockedSince, letGo, linesWaiting, newLine, offer, openBox, sendLine, undoLine } from "../lib/lineQueue";
 import { onLockSignal } from "../lib/lockSignal";
 import { useUi } from "../lib/ui-store";
 import { useSpeak } from "./Speak";
@@ -175,13 +175,13 @@ function CaptureBody({ open, initial, onClose, onDraft, asking, onKeep }: { open
     }, (key, why) => {
       // another window (or the Lock button) dealt with the line this box holds
       const was = held.current;
-      if (was?.key !== key) return;
+      if (was?.key !== key) return false;
       held.current = original.current = null; // discarded: what the box says stays, as an ordinary unsent text
       if (why !== "discarded" && boxNow.current === was.text) {
         boxNow.current = "";
         setText("");
-        if (why === "kept") toast.info(KEPT_TEXT);
       }
+      return true;
     });
     return () => {
       mounted.current = false;
@@ -217,9 +217,12 @@ function CaptureBody({ open, initial, onClose, onDraft, asking, onKeep }: { open
         const where = added.repeated
           ? [added.title, added.line ? (added.heading ? `heading “${added.heading}”` : "the whole note") : ""].filter(Boolean).join(" · ")
           : `${title!.replace(" (new)", "")} · ${under}`;
-        const head = added.repeated ? "This line had been added already" : "Line added";
+        const head = added.repeated ? ARRIVED_TEXT : "Line added";
         if (keepOpen) setLog((l) => [{ id: Date.now() + Math.random(), text: `${head} · ${where}` }, ...l].slice(0, 4));
-        toast.success(head, { description: where, duration: 8000, ...(added.line ? { action: { label: "Undo", onClick: () => undoLine(qc, added) } } : {}) });
+        const undo = added.line ? { label: "Undo", onClick: () => undoLine(qc, added) } : undefined;
+        // told that it was there already: the note can be opened from here
+        const buttons = added.repeated ? { action: openNoteAction(added.note.id), cancel: undo } : { action: undo };
+        toast.success(head, { description: where, duration: 8000, ...buttons });
         // the box stays while another line is on its way, so that a refused one has a place to come back to
         if (!keepOpen && !boxNow.current && !linesWaiting() && openNow.current) onClose();
       },
