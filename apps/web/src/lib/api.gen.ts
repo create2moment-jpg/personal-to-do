@@ -192,6 +192,13 @@ export interface BoardOut {
   item_count: number;
 }
 
+export interface BoardOutcomesKeptOut {
+  kind: "task" | "note" | "item" | "project";
+  id: string;
+  title: string;
+  reason: string;
+}
+
 export interface BoardOutcomesUndoIn {
   undo: string;
 }
@@ -1110,13 +1117,6 @@ export interface ItemsOut {
   left_out: Record<string, number>;
 }
 
-export interface KeptOut {
-  kind: "task" | "note" | "item" | "project";
-  id: string;
-  title: string;
-  reason: string;
-}
-
 export interface LevelOut {
   level: string;
   total: number;
@@ -1151,6 +1151,13 @@ export interface LockIdleIn {
 export interface LockUnlockIn {
   password?: string | null;
   recovery_key?: string | null;
+}
+
+export interface LookOut {
+  closed: boolean;
+  items: UnusedOut[];
+  recent: number;
+  unknown: number;
 }
 
 export interface MadeFromOut {
@@ -1935,8 +1942,18 @@ export interface RemovableMeetingOut {
   keeps_notes: boolean;
 }
 
+export interface RemoveIn {
+  items: StoredIn[];
+}
+
 export interface RemoveVersionsIn {
   before: string;
+}
+
+export interface RemovedOut {
+  removed: number;
+  bytes: number;
+  kept: StorageKeptOut[];
 }
 
 export interface ResetIn {
@@ -2284,6 +2301,17 @@ export interface SourceOut {
   text: string;
 }
 
+export interface SpaceOut {
+  database: number;
+  pictures: number;
+  files: number;
+  encrypted: number;
+  documents: number;
+  board_versions: number;
+  backups: number;
+  backup_count: number;
+}
+
 export interface SpanOut {
   start: string;
   end: string;
@@ -2378,6 +2406,19 @@ export interface StartFromIn {
   understood?: boolean;
   passphrase: string;
   open_anyway?: boolean;
+}
+
+export interface StorageKeptOut {
+  folder: "note-files" | "boards";
+  name: string;
+  sealed: boolean;
+  why: string[];
+}
+
+export interface StoredIn {
+  folder: "note-files" | "boards";
+  name: string;
+  sealed?: boolean;
 }
 
 export interface SuggestIn {
@@ -2689,7 +2730,7 @@ export interface TrendsOut {
 export interface UndoOut {
   board_id: string;
   undone: number;
-  kept: KeptOut[];
+  kept: BoardOutcomesKeptOut[];
 }
 
 export interface UndoneOut {
@@ -2697,6 +2738,14 @@ export interface UndoneOut {
   missing: string[];
   kept: string[];
   inbox: string[];
+}
+
+export interface UnusedOut {
+  folder: "note-files" | "boards";
+  name: string;
+  sealed: boolean;
+  size: number;
+  added: string;
 }
 
 export interface UpdateChangeOut {

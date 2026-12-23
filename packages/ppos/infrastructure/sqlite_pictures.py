@@ -8,6 +8,7 @@ from collections.abc import Iterator, Sequence
 
 from ppos.domain.pictures import (
     IN_TEXT,
+    NAMES,
     PICTURES_DONE,
     SEALED_PICTURE,
     Picture,
@@ -46,6 +47,25 @@ class SqlitePictureUses:
             " ON v.board_id = p.board_id AND v.number = p.number WHERE v.sealed = 0"
         ):
             found.add(on_board(name))
+        return found
+
+    def mentioned(self) -> set[str]:
+        """Every stored name that stands readably in any table, as an address or bare."""
+        found: set[str] = set()
+        tables = self._c.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table'"
+            " AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'search_index%'"
+            # a history of what happened, numbers, and words read from pictures are no use of one
+            " AND name NOT IN"
+            " ('audit_log', 'board_versions', 'embeddings', 'board_image_marks', 'picture_text')"
+        ).fetchall()
+        for (table,) in tables:
+            columns = [r["name"] for r in self._c.execute(f'PRAGMA table_info("{table}")')]
+            long = " OR ".join(f'length("{c}") > 64' for c in columns)
+            for row in self._c.execute(f'SELECT * FROM "{table}" WHERE {long}'):
+                for value in row:
+                    if isinstance(value, str):
+                        found.update(NAMES.findall(value))
         return found
 
     def sealed_notes(self, note_id: str | None = None) -> Iterator[tuple[str, str]]:
@@ -135,6 +155,10 @@ class SqlitePictureUses:
                 " OR EXISTS (SELECT 1 FROM boards WHERE locked = 1)"
                 " OR EXISTS (SELECT 1 FROM note_trash"
                 " WHERE json_extract(payload, '$.note.locked') = 1)"
+                # what a lock left behind, taken off by an older version of the app
+                " OR EXISTS (SELECT 1 FROM board_versions WHERE sealed = 1)"
+                " OR EXISTS (SELECT 1 FROM board_items WHERE kind = 'image' AND instr(style, ?))",
+                (SEALED_PICTURE,),
             ).fetchone()[0]
         )
 

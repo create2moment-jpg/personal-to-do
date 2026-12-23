@@ -6,6 +6,12 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: free up space
+
+- **Settings → Backup & Data → Free up space**: where the space goes, and on request the pictures and files that nothing
+  uses, with previews. Nothing is ticked and nothing is removed by itself; what you tick is removed after a second
+  question, and whatever is used again by then stays and is named.
+
 ### Added: a drawing inside a note
 
 - **/ → Drawing** in a note makes a board, puts a link to it in the text and opens it right there; "Back to the note" or Esc

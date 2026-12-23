@@ -94,7 +94,7 @@ import type {
 import type { AddedLineOut, BoardOriginOut, DrawingOut, NoteLineIn, NoteLinePlanOut, NoteLineUndoIn, NoteLineUndoneOut } from "./api.gen";
 import type { BoardItem, BoardMeta, CardRef, DeletedBoard, SketchItem } from "./board";
 import type { ChangesResult } from "./boardSync";
-import type { BoardVersionSpaceOut } from "./api.gen";
+import type { BoardVersionSpaceOut, LookOut, RemovedOut, SpaceOut, StoredIn } from "./api.gen";
 import type { BoardVersion, Keep } from "./boardVersions";
 import type { LockStatus } from "./lock";
 import { friendlyMessage } from "./errors";
@@ -556,6 +556,9 @@ export const api = {
   nameBoardVersion: (id: string, number: number, name: string) => request<BoardVersion>("PATCH", `/api/boards/${id}/versions/${number}`, { name }),
   openBoardVersion: (id: string, number: number) => request<BoardMeta>("POST", `/api/boards/${id}/versions/${number}/open`),
   /** How much the versions of all boards hold; with `before` also those without a name that are older. */
+  storage: () => request<SpaceOut>("GET", "/api/storage"),
+  unusedFiles: () => request<LookOut>("GET", "/api/storage/unused"),
+  removeUnused: (items: StoredIn[]) => request<RemovedOut>("POST", "/api/storage/remove", { items }),
   boardVersionSpace: (before?: string) => request<BoardVersionSpaceOut>("GET", `/api/boards/versions${before ? `?before=${encodeURIComponent(before)}` : ""}`),
   removeBoardVersions: (before: string) => request<{ removed: number }>("POST", "/api/boards/versions/remove", { before }),
   boardRevision: (id: string) => request<{ version: number; updated_at: string }>("GET", `/api/boards/${id}/revision`),

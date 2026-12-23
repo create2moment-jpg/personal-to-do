@@ -6,6 +6,7 @@ import { AiSettings } from "../../components/AiSettings";
 import { BackupCopy } from "../../components/BackupCopy";
 import { BackupSettings } from "../../components/BackupSettings";
 import { BoardVersionSpace } from "../../components/BoardVersionSpace";
+import { FreeSpace } from "../../components/FreeSpace";
 import { DurationInput } from "../../components/DurationPicker";
 import { ExportAll } from "../../components/ExportAll";
 import { LayoutsPane } from "./LayoutsPane";
@@ -830,6 +831,9 @@ export function BackupPane() {
       </Block>
       <Block id="backup-copy">
         <BackupCopy />
+      </Block>
+      <Block id="free-space">
+        <FreeSpace />
       </Block>
       <Block id="board-versions">
         <BoardVersionSpace />

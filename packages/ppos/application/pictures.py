@@ -10,7 +10,7 @@ import hashlib
 import logging
 import threading
 import time
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -18,6 +18,7 @@ from ppos.application.locking import LockService
 from ppos.application.ports import UnitOfWork, UnitOfWorkFactory
 from ppos.domain.pictures import (
     FOLDERS,
+    NAMES,
     PICTURES_DONE,
     Picture,
     pack,
@@ -51,6 +52,7 @@ class PictureStore(Protocol):
     def exists(self, rel: str) -> bool: ...
     def any_in(self, rel: str) -> bool: ...
     def delete(self, rel: str) -> None: ...
+    def listing(self) -> Iterator[tuple[str, int, float]]: ...
     def save(self, sha: str, ext: str, data: bytes) -> str: ...
     def modified(self, rel: str) -> float | None: ...
     def set_modified(self, rel: str, when: float) -> None: ...
@@ -60,6 +62,7 @@ class BoardPictures(Protocol):
     def pictures(self, uow: UnitOfWork, board_id: str) -> set[Picture]: ...
     def has_open_names(self, uow: UnitOfWork, board_id: str) -> bool: ...
     def store_pictures_again(self, uow: UnitOfWork, board_id: str) -> None: ...
+    def texts(self, uow: UnitOfWork, key: bytes | None) -> Iterator[tuple[str, str]]: ...
 
 
 def _checkpoint(step: str) -> None:
@@ -316,6 +319,56 @@ class LockedPictures:
                 except (FileNotFoundError, LockedError):
                     log.warning("a picture could not be put back in the open", exc_info=True)
 
+    # --------------------------------------------------------------- for "Free up space"
+    @property
+    def moving(self) -> threading.Lock:
+        """Whoever removes a file holds this, taken before the database."""
+        return self._moving
+
+    def mentioned(self, uow: UnitOfWork, key: bytes | None) -> set[str]:
+        """Every stored name that stands anywhere: in any table, in a locked note (needs the lock
+        open), and in a board's words or earlier versions, which the tables hold packed."""
+        found = uow.pictures.mentioned()
+        if key is not None:
+            # a text that cannot be read raises: then it is not known, so nothing goes
+            for label, sealed in uow.pictures.sealed_notes():
+                found |= set(NAMES.findall(self._locks.crypto.open(key, label, sealed)))
+        for _board, text in self.boards.texts(uow, key):
+            found |= set(NAMES.findall(text))
+        return found
+
+    def hidden(self, key: bytes, p: Picture) -> str:
+        return self._hidden(key, p)
+
+    def listing(self, folder: str) -> Iterator[tuple[str, int, float]]:
+        return self._stores[folder].listing()
+
+    def is_recent(self, when: float) -> bool:
+        return time.time() - when < ARRIVING_FOR
+
+    def stored(self, key: bytes | None, folder: str, name: str, sealed: bool) -> bool:
+        store = self._stores[folder]
+        if sealed:
+            return store.exists(self._sealed_path(folder, name))
+        p = Picture(folder, name)
+        return store.exists(p.path) or (
+            key is not None and store.exists(self._sealed_path(folder, self._hidden(key, p)))
+        )
+
+    def delete_forms(self, key: bytes | None, folder: str, name: str, sealed: bool) -> None:
+        """Remove a file that was just looked at. Needs ``moving``."""
+        assert self._moving.locked()
+        store = self._stores[folder]
+        if sealed:
+            store.delete(self._sealed_path(folder, name))
+            return
+        p = Picture(folder, name)
+        if key is not None:
+            store.delete(self._sealed_path(folder, self._hidden(key, p)))
+        store.delete(p.path)
+        with self._state:
+            self._arriving.pop(p, None)
+
     # ------------------------------------------------------------------------ for good
     def remove(self, p: Picture, owner: str) -> list[str]:
         """Delete a picture for good, when nothing uses it but the history of ``owner``, the note or
@@ -347,6 +400,9 @@ class LockedPictures:
                 if label.startswith(f"note:{owner}@"):
                     continue
                 used.add("this note" if label == f"note:{owner}" else "a locked note")
+            for board_id, text in self.boards.texts(uow, key):
+                if board_id != owner and any(n in text for n in names):
+                    used.add("a board (its words or an earlier version)")
             if self._just_added(p, key, owner):
                 used.add(JUST_ADDED)
             if used:

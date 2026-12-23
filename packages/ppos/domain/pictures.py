@@ -14,8 +14,10 @@ SEALED_PICTURE = "sealed_picture"  # in a board item's style: the encrypted name
 PICTURES_DONE = "encrypt_pictures"
 _NAME = r"[0-9a-f]{64}\.[a-z0-9]{1,10}"
 FILE_NAME = re.compile(_NAME)  # <sha-256 of the content>.<ending>; use fullmatch
+NAMES = FILE_NAME  # to find the names in any text, address or not
 _ADDRESS = re.compile(rf"/api/(notes|boards)/files/({_NAME})(?![0-9a-z])")
 MAX_FILE_BYTES = 50 * 1024 * 1024  # a file kept with a note
+MIME_PICTURE_ENDINGS = ("png", "jpg", "gif", "webp")
 # endings the data folder uses itself: unfinished writes and encrypted files
 _OWN_ENDINGS = ("part", "enc", "tmp")
 _BLOCK = 64 * 1024

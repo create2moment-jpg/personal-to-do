@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+from collections.abc import Iterator
 from contextlib import suppress
 from pathlib import Path
 
@@ -116,6 +117,16 @@ class DocumentStore:
         if not p.is_relative_to(self.base.resolve()):
             raise PermissionError("path escapes the document store")
         return p
+
+    def listing(self) -> Iterator[tuple[str, int, float]]:
+        """(path in the data folder, bytes, when written) of every finished file in the folder."""
+        for path in [*self.base.glob("??/*"), *self.base.glob("locked/??/*.enc")]:
+            if path.suffix == ".part" or path.is_symlink():
+                continue
+            with suppress(FileNotFoundError):  # moved meanwhile
+                st = path.stat()
+                if path.is_file():
+                    yield path.relative_to(self.root).as_posix(), st.st_size, st.st_mtime
 
     def modified(self, rel: str) -> float | None:
         """When the file was last written or touched; None when it is not there."""

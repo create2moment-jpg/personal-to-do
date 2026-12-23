@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import threading
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
+from functools import partial
 from typing import Any, Protocol
 
 from ppos.application.bases import refuse_stale
@@ -443,6 +445,27 @@ class BoardService:
         shown = (self._named(board, i) for i in uow.boards.items(board_id) if i.kind == "image")
         names = {i.text for i in shown}
         return {on_board(n) for n in names | self.versions.pictures(uow, board_id, names)}
+
+    def texts(self, uow: UnitOfWork, key: bytes | None) -> Iterator[tuple[str, str]]:
+        """(board, words) for what no table holds readably: each earlier version of each board,
+        which is stored packed, and the items of locked boards. Encrypted ones need ``key``. A
+        damaged version is left out: it cannot be brought back either."""
+        boards = [b for trashed in (False, True) for b, _ in uow.boards.all(trashed=trashed)]
+        for board in boards:
+            if board.locked and key is not None:
+                opened = partial(self._opened, key)
+                for item in uow.boards.items(board.id):
+                    item = self._sealed(board, item, opened)
+                    yield board.id, json.dumps([item.text, item.style])
+            for meta in uow.board_versions.all(board.id):
+                content = self.versions.content(uow, board.id, meta.number, key)
+                if content is not None:
+                    yield board.id, content
+
+    def _opened(self, key: bytes, label: str, text: str) -> str:
+        if not text.startswith(SEALED_PREFIX):
+            return text
+        return self._lock_service().crypto.open(key, label, text)
 
     def has_open_names(self, uow: UnitOfWork, board_id: str) -> bool:
         items = uow.boards.items(board_id)

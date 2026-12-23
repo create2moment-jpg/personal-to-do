@@ -9,7 +9,7 @@ PersonalProductivityData/
 ├── db/ppos.sqlite3      canonical database (+ -wal/-shm while running)
 ├── notes/               reserved (currently empty): notes live in the database
 ├── documents/           original documents, content-hashed (ab/abcdef….pdf), 0600
-├── boards/              board images, content-hashed; removed with their board
+├── boards/              board images, content-hashed; removed only when you ask (Free up space)
 ├── indexes/  cache/     derived, rebuildable (indexes/ is reserved)
 ├── ai/                  reserved (currently empty)
 ├── config/              private configuration
@@ -149,6 +149,14 @@ next use of the app.
   own: what was made from a board you lock stays readable. The lock question names them and opens them; lock or delete them there.
 - **Not covered:** the present title, `[[links]]` and tasks elsewhere that repeat the words of a locked note, pictures your browser showed before you locked them (the app asks it to forget them), exports you made, and what a disk or its snapshots keep of
   overwritten files. Disk encryption helps against that.
+
+## Free up space
+
+Settings → Backup & Data → **Free up space** shows where the space goes and, when asked, lists the pictures and files
+that nothing uses any more. Nothing is removed by time or by itself. A file counts as used when its name stands anywhere
+in the app's data (also earlier versions, the trash, locked notes and boards) or when it was added within the last hour.
+With something locked, the lock has to be open. Removing is for good; backups made before still hold the files, and
+backups themselves are not removed there.
 
 ## Restore
 
