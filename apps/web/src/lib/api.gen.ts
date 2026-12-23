@@ -164,6 +164,7 @@ export interface BoardOut {
   viewport: Record<string, number>;
   version: number;
   locked: boolean;
+  pictures_open: number;
   created_at: string;
   updated_at: string;
   item_count: number;
@@ -497,6 +498,7 @@ export interface DeletedBoardOut {
   viewport: Record<string, number>;
   version: number;
   locked: boolean;
+  pictures_open: number;
   created_at: string;
   updated_at: string;
   item_count: number;
@@ -1116,6 +1118,7 @@ export interface NoteMadeOut {
 }
 
 export interface NoteOut {
+  pictures_open: number;
   id: string;
   title: string;
   body: string;

@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import threading
+import time
 from collections.abc import Callable, Iterable, Mapping
 from typing import Protocol
 
@@ -18,6 +19,7 @@ from ppos.domain.pictures import PICTURES_DONE, Picture, pack, pictures_in, unpa
 from ppos.shared.errors import LockedError, NotFoundError
 
 log = logging.getLogger("ppos.pictures")
+SHARED_FOR = 300.0  # seconds: a save each second does not look through the whole database again
 BATCH = 20  # pictures between two looks at the whole database
 
 
@@ -52,6 +54,7 @@ class LockedPictures:
         self._state = threading.Lock()
         self.running = False
         self._again = False
+        self._shared: dict[Picture, float] = {}  # seen in use by something open, and when
         self.encrypted_once = 0  # by the first run over what was locked before; for the message
         # how work in the background waits for a restore, and the backup before the first run
         self.write_later: Callable[[Callable[[], None]], None] = lambda work: work()
@@ -143,12 +146,17 @@ class LockedPictures:
             ready.append(p)
         if not ready:
             return
+        named = False
         with self._uow() as uow:  # nobody can save a new use while this looks and removes
             used = uow.pictures.used_openly()
             for p in ready:
                 if p not in used:
+                    named |= p.folder == "boards" and uow.boards.clear_image_mark(p.name)
                     self._stores[p.folder].delete(p.path)
                     _checkpoint("removed")
+            if named:  # by a board that was deleted for good: the name says which picture it is
+                uow.wipe()
+                uow.commit()
 
     def _sealed_already(self, key: bytes, p: Picture, data: bytes) -> bool:
         try:
@@ -182,10 +190,18 @@ class LockedPictures:
             return
         try:
             self._reopen(key, opened)
-            todo = {p for p in closed - opened if self._stores[p.folder].exists(p.path)}
+            now = time.monotonic()
+            todo = {
+                p
+                for p in closed - opened
+                if now - self._shared.get(p, -SHARED_FOR) >= SHARED_FOR
+                and self._stores[p.folder].exists(p.path)
+            }
             if todo:
                 with self._uow.read() as uow:
-                    todo -= uow.pictures.used_openly()
+                    used = todo & uow.pictures.used_openly()
+                self._shared.update(dict.fromkeys(used, now))
+                todo -= used
                 self._encrypt(key, todo)
         except Exception:
             log.warning("pictures did not follow a save; trying again later", exc_info=True)

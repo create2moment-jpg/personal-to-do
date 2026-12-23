@@ -6,6 +6,16 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: a lock also encrypts the pictures
+
+- **Locking a note or board encrypts its pictures too,** those of older versions and the trash included. With the lock open they show as
+  before; the browser does not keep them. File names no longer tell which picture it is.
+- **A picture that something unlocked uses as well stays readable.** The message after locking says how many. It is encrypted once the last
+  unlocked use is gone. Removing the lock puts the pictures back.
+- **What you locked before** is done once, in the background after the next unlock, with a normal backup first (`...-pre-lock-pictures`).
+  **That backup and older ones still hold the open pictures;** delete them yourself if that matters to you.
+- An older version of the app shows a locked picture as missing. Nothing is lost.
+
 ### Fixed: the old text of a locked note or board could still be read in the database file
 
 - **After locking,** pieces of the old text stayed in unused parts of `ppos.sqlite3`, in the search index and sometimes in its log. Now they

@@ -162,8 +162,9 @@ class SqliteBoardRepository:
         )
         return [r[0] for r in rows]
 
-    def clear_image_mark(self, name: str) -> None:
-        self._c.execute("DELETE FROM board_image_marks WHERE name = ?", (name,))
+    def clear_image_mark(self, name: str) -> bool:
+        found = self._c.execute("DELETE FROM board_image_marks WHERE name = ?", (name,)).rowcount
+        return found > 0
 
     def reindex(self, board_id: str) -> None:
         """Keep the board's words findable in global search (one entry per board).

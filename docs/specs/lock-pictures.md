@@ -37,12 +37,15 @@ background. An older version of the app may have changed something in between: t
   lock, look once more for open uses, and only then remove the open file.
 - **Put back:** decrypt, check against the hash in its name, write and flush, read back and compare; only then remove the encrypted file.
 - Killed anywhere, one complete copy is there, and both places are looked at when a picture is asked for. The next run goes on.
+- While a locked note is being edited, a picture seen in open use is not looked up again for five minutes (looking through 25,000 items takes
+  about 0.14 s); an unlock, a lock and a "delete for good" always look.
 - One process-wide lock for moving files. The text is saved first: a failure (a full disk) never undoes or blocks a save; it is tried again.
 
 ## Existing locked notes and boards
 
 At the first unlock, in the background: a normal backup (`...-pre-lock-pictures.tar.gz`), then the encryption, then a quiet message. Without the
-backup nothing is touched. The mark that it is done is inside the database, so a restored older backup is handled again. Older backups stay.
+backup nothing is touched. If it fails after the backup, that backup is used again for a day instead of making one at each unlock. The mark that
+it is done is in the audit log, inside the database, so a restored older backup is handled again. Older backups stay.
 
 ## The rest
 

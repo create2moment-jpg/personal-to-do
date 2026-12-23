@@ -184,6 +184,24 @@ def test_what_something_open_uses_stays_open_until_the_last_use_goes(
     assert c.pictures.still_open(note_id=n) == 0
 
 
+def test_the_last_open_board_goes_and_leaves_no_name_behind(
+    settings: Settings, clock: FixedClock
+) -> None:
+    c = open_workspace(settings, clock).container
+    board, other = board_with(c, png(1)), board_with(c, png(1))
+    c.locks.setup(PW)
+    c.boards.lock(board)
+    finish()
+    assert c.pictures.still_open(board_id=board) == 1
+    c.boards.delete(other)
+    [(trashed, _)] = c.boards.trashed()
+    assert trashed.deleted_at
+    c.boards.purge_deleted([(other, trashed.deleted_at)])
+    finish()
+    assert trace(settings, png(1)) == []
+    assert c.boards.image(name_of(png(1)))[0] == png(1)
+
+
 def test_text_copied_out_of_a_locked_note_brings_its_picture_along(container: Container) -> None:
     c = container
     n = note_with(c, png(1))
@@ -297,6 +315,21 @@ def test_pictures_locked_before_are_encrypted_once_after_a_backup(
     assert ws.container.boards.get(old[1]).items[0].text == name_of(png(3))
     ws = unlock(settings, clock)
     assert len(backups(settings)) == 1 and ws.container.pictures.encrypted_once == 0
+
+
+def test_failures_after_the_backup_do_not_make_more_backups(
+    settings: Settings, clock: FixedClock, old: tuple[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def full(self: DocumentStore, rel: str, data: bytes) -> None:
+        raise OSError(28, "No space left on device")
+
+    with monkeypatch.context() as m:
+        m.setattr(DocumentStore, "write_checked", full)
+        for _ in range(3):
+            unlock(settings, clock)
+    assert len(backups(settings)) == 1 and trace(settings, png(1))
+    unlock(settings, clock)
+    assert len(backups(settings)) == 1 and trace(settings, png(1)) == []
 
 
 def test_without_a_backup_they_stay_as_they_are(

@@ -9,6 +9,26 @@ export interface LockStatus {
   seconds_left: number;
   idle_minutes: number;
   idle_choices: number[];
+  /** Pictures of what was locked before are being encrypted, once, in the background. */
+  pictures_running?: boolean;
+  pictures_encrypted?: number;
+}
+
+/** What to say after locking: pictures that something unlocked uses too stay as they are. */
+export function lockedPicturesNote(open: number | undefined): string | undefined {
+  if (!open) return undefined;
+  return open === 1 ? "1 picture is also used in unlocked notes and stays readable." : `${open} pictures are also used in unlocked notes and stay readable.`;
+}
+
+/** After unlocking: how many pictures were encrypted in the background; 0 when there were none. */
+export async function picturesEncrypted(before: number, wait = 1500): Promise<number> {
+  for (let i = 0; i < 400; i++) {
+    const s = await api.lockStatus().catch(() => null);
+    if (s && !s.pictures_running) return Math.max(0, (s.pictures_encrypted ?? 0) - before);
+    if (s && !s.unlocked) return 0;
+    await new Promise((r) => setTimeout(r, wait));
+  }
+  return 0;
 }
 
 const ASK = "ppos-unlock-ask";

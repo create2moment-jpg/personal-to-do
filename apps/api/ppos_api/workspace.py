@@ -8,6 +8,7 @@ container. ``deps.current_workspace`` is the only place that says which one a re
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 
 from ppos.bootstrap import Container, build_container
 from ppos.infrastructure.api_token import load_or_create_token
@@ -42,6 +43,11 @@ class Workspace:
         return self.container.settings
 
 
+def _last_backup(settings: Settings, label: str) -> datetime | None:
+    names = (b for b in list_backups(settings) if f"-{label}.tar.gz" in b.name)
+    return next((b.created_at for b in names), None)
+
+
 def open_workspace(settings: Settings, clock: Clock | None = None) -> Workspace:
     recover_at_start(settings)  # before anything opens (or creates) the data folder
     container = build_container(settings, clock)
@@ -52,9 +58,7 @@ def open_workspace(settings: Settings, clock: Clock | None = None) -> Workspace:
         settings.db_path,
         # "refuse": a damaged database is never rewritten
         backup=lambda: create_backup(settings, label="pre-clean-up", damaged="refuse"),
-        last_backup=lambda: next(
-            (b.created_at for b in list_backups(settings) if "-pre-clean-up.tar.gz" in b.name), None
-        ),
+        last_backup=lambda: _last_backup(settings, "pre-clean-up"),
         space_for_backup=lambda: space_for_backup(settings),
         folders=lambda: [settings.db_path.parent, settings.local_data_dir, settings.backups_dir],
         write_later=maintenance.write_later,
@@ -62,7 +66,15 @@ def open_workspace(settings: Settings, clock: Clock | None = None) -> Workspace:
     )
     pictures = container.pictures
     pictures.write_later = maintenance.write_later
-    pictures.backup = lambda: create_backup(settings, label="pre-lock-pictures", damaged="refuse")
+
+    def backup_for_pictures() -> None:
+        made = _last_backup(settings, "pre-lock-pictures")
+        # after a failure it is used again: every picture that is there now stays until its copy is
+        # read back, and a new backup at each unlock would fill the disk
+        if made is None or datetime.now(timezone.utc) - made > timedelta(days=1):
+            create_backup(settings, label="pre-lock-pictures", damaged="refuse")
+
+    pictures.backup = backup_for_pictures
     container.locks.on_unlocked = pictures.start
 
     def wiped() -> None:  # something was locked or deleted for good
