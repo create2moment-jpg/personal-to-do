@@ -945,6 +945,17 @@ class SqliteSearchIndex:
             return []
         return self._rows(q, None, limit, entity_types, marks)
 
+    def best_of_each(self, query: str, limit: int, kinds: tuple[str, ...]) -> list[SearchHit]:
+        """The best ``limit`` matches of each of ``kinds``, asked for in one go."""
+        q = resolve(self._c, query)
+        if not q.narrows:
+            return []
+        parts = [self._select(q, None, limit, (k,), ("[", "]")) for k in kinds]
+        return self._hits(
+            " UNION ALL ".join(f"SELECT * FROM ({sql})" for sql, _ in parts),
+            [a for _, args in parts for a in args],
+        )
+
     def similar(
         self,
         query: str,
@@ -1002,6 +1013,16 @@ class SqliteSearchIndex:
         entity_types: tuple[str, ...] | None,
         marks: tuple[str, str],
     ) -> list[SearchHit]:
+        return self._hits(*self._select(q, match, limit, entity_types, marks))
+
+    def _select(
+        self,
+        q: SearchQuery,
+        match: str | None,
+        limit: int,
+        entity_types: tuple[str, ...] | None,
+        marks: tuple[str, str],
+    ) -> tuple[str, list[Any]]:
         where, args, ranked = index_clause(q, match)
         if match is not None:  # words that are only like the typed ones: nothing locked
             where = f"{where} AND {UNLOCKED}"
@@ -1021,6 +1042,9 @@ class SqliteSearchIndex:
                 "SELECT entity_type, entity_id, title, substr(body, 1, 80) AS snip, 0 AS score"
                 f" FROM search_index WHERE {where} ORDER BY search_index.rowid DESC LIMIT ?"
             )
+        return sql, [*args, limit]
+
+    def _hits(self, sql: str, args: list[Any]) -> list[SearchHit]:
         return [
             SearchHit(
                 EntityType(r["entity_type"]),
@@ -1029,7 +1053,7 @@ class SqliteSearchIndex:
                 _MD_ESCAPE.sub(r"\1", r["snip"]),  # the editor's \[ \* \| escapes are noise here
                 -r["score"],
             )
-            for r in self._c.execute(sql, (*args, limit)).fetchall()
+            for r in self._c.execute(sql, args).fetchall()
         ]
 
 

@@ -29,12 +29,8 @@ def kept_places(
 ) -> list[SearchHit]:
     """The best few of every kind in ``kinds`` that ``hits`` has none of."""
     have = {h.entity_type.value for h in hits}
-    return [
-        h
-        for kind in kinds
-        if kind not in have
-        for h in uow.search.search(query, KEPT, entity_types=(kind,))
-    ]
+    missing = tuple(k for k in kinds if k not in have)
+    return uow.search.best_of_each(query, KEPT, missing) if missing else []
 
 
 def find_in(

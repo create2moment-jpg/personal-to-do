@@ -151,9 +151,9 @@ class Container:
             hits = uow.search.search(query, limit)
             if len(hits) >= limit:
                 hits += kept_places(uow, query, hits, KINDS)
-        homes = self.note_homes.labels(
-            [h.entity_id for h in hits if h.entity_type == EntityType.NOTE]
-        )
+            homes = self.note_homes.labels_in(
+                uow, [h.entity_id for h in hits if h.entity_type == EntityType.NOTE]
+            )
         return [replace(h, home=homes.get(h.entity_id)) for h in hits]
 
     def data_replaced(self) -> None:
