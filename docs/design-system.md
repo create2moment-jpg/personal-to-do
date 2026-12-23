@@ -89,6 +89,12 @@ nothing — absence of priority is the default, not a label.
 `StatusDot`, `EmptyState` (icon + title + one helpful sentence), `ProgressRing`,
 `TaskCard` / `SortableTaskCard`, segmented control, chips, filter chips.
 
+### Suggestions on the board
+
+A suggestion changes nothing by itself. It shows the result as a preview (dashed accent outlines and arrows, what it would
+replace faded) and one pill-shaped chip beside the items: the words, a primary **Apply** (Tab) and a quiet **No** (Esc).
+At most one at a time, never while the person is typing, dragging or presenting, and it can be switched off entirely.
+
 ## Interaction rules
 
 - Every action is keyboard reachable; shortcuts are shown where the action lives.
