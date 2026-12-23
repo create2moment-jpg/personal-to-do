@@ -17,6 +17,8 @@ _PART = re.compile(
 )
 _OPERATOR = re.compile(rf"(-?)(tag|person|in):({_VALUE})$", re.IGNORECASE)
 MAX_TERMS = 12
+# "1920×1080" is read as "1920x1080"; the index is asked for both (see fts_query)
+_TIMES = re.compile(r"(?<=\d)(\s?)×(\s?)(?=\d)")
 
 
 @dataclass(frozen=True)
@@ -64,6 +66,21 @@ class SearchQuery:
         return replace(self, terms=terms, filters=tuple(x for x in self.filters if x is not f))
 
 
+def _is_times(terms: list[Term], i: int) -> bool:
+    """The x of ``20 x 30``: a sign, which the text may hold as ``×``."""
+
+    def number(t: Term, at: int) -> bool:
+        return not t.quoted and not t.minus and t.words[0][at].isdigit()
+
+    return (
+        terms[i] == Term((terms[i].words[0],))
+        and terms[i].words[0] in ("x", "X")
+        and 0 < i < len(terms) - 1
+        and number(terms[i - 1], -1)
+        and number(terms[i + 1], 0)
+    )
+
+
 def parse(text: str) -> SearchQuery:
     terms: list[Term] = []
     filters: list[Filter] = []
@@ -79,13 +96,14 @@ def parse(text: str) -> SearchQuery:
         minus = part.startswith("-")
         body = part[1:] if minus else part
         quoted = len(body) > 1 and body[0] == '"' and body[-1] == '"'
-        words = _WORD.findall(body)
+        words = _WORD.findall(_TIMES.sub(r"\1x\2", body))
         if not words:
             continue
         if minus or quoted:
             terms.append(Term(tuple(words[:MAX_TERMS]), quoted, minus))
         else:
             terms += [Term((w,)) for w in words]
+    terms = [t for i, t in enumerate(terms) if not _is_times(terms, i)]
     wanted = [t for t in terms if not t.minus]
     left_out = [t for t in terms if t.minus]
     cut = len(wanted) > MAX_TERMS or len(left_out) > MAX_TERMS
