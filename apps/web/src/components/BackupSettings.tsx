@@ -257,7 +257,7 @@ export function BackupSettings() {
       </div>
       {encrypt && <div className="s-help">There is no way to recover an encrypted backup without this passphrase. It is not stored anywhere.</div>}
 
-      <div className="setting-row">
+      <div className="setting-row auto-backup-row">
         <div>
           <div className="s-label">Automatic daily backup</div>
           <div className="s-help">Taken while the app is open, kept in the same folder, oldest automatic ones removed beyond the number below. Backups you made yourself and safety backups made before a restore are never deleted by this: nothing deletes a safety backup unless you choose to (below). Automatic backups, and the safety backup made before every restore, are not encrypted.</div>

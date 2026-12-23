@@ -5,6 +5,7 @@ import { type BoardItem, DEFAULT_SIZE, formatTable, isBox, isPinned, MAX_TEXT, n
 import { freezeArrows, isLoose, type Side } from "../../lib/boardArrows";
 import { forClipboard, withArrowsBetween, withoutNotes } from "../../lib/boardCopy";
 import { type Dir, neighbour, stepStop } from "../../lib/boardKeys";
+import { explainUnsupported, isSvg } from "../../lib/noteImages";
 import { offerBoard } from "../../lib/pictureTarget";
 import { isTypingTarget } from "../../lib/util";
 import { InPlace } from "../drawing/inPlace";
@@ -207,9 +208,13 @@ export function useBoardKeyboard(board: WithActions) {
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
       if (editing || versionsOpen || isTypingTarget(e.target)) return;
-      const file = [...(e.clipboardData?.files ?? [])].find((f) => f.type.startsWith("image/"));
+      const images = [...(e.clipboardData?.files ?? [])].filter((f) => f.type.startsWith("image/"));
+      // a picture the board can show goes on it; an SVG beside it is said, not put there
+      const file = images.find((f) => !isSvg(f)) ?? images[0];
       if (file) {
         e.preventDefault();
+        const svg = images.filter(isSvg);
+        if (svg.length && !isSvg(file)) explainUnsupported(svg);
         void placeImage(file);
         return;
       }

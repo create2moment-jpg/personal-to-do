@@ -272,6 +272,9 @@ export interface DayRollOverResult {
 }
 
 export const PURGE_CHUNK = 500;
+/** `note_id`: the note that holds the line now (written to, or the locked copy). */
+export type PutAway = { state: "arrived" | "kept" | "waiting"; note_id: string | null };
+
 export const api = {
   today: (day?: string) => request<Today>("GET", `/api/today${qs({ day })}`),
   updateDay: (day: string, changes: Based<Partial<Pick<DailyPlan, "objective" | "capacity_minutes" | "top_priority_ids" | "capacity_mode">>>, keepalive = false) =>
@@ -696,7 +699,7 @@ export const api = {
   /** Read day/time phrases with the capture grammar: one answer per text (null: not a date). */
   parseDates: (texts: string[]) => request<{ results: ({ day: string | null; start_time: string | null; deadline?: boolean } | null)[] }>("POST", "/api/dates/parse", { texts }),
   capturePreview: (text: string) => request<CapturePreview>("POST", "/api/capture/preview", { text }),
-  noteLinePutAway: (ask: { key: string; text: string; note_id: string | null }) => request<{ state: "arrived" | "kept" | "waiting" }>("POST", "/api/note-lines/put-away", ask, false, false),
+  noteLinePutAway: (ask: { key: string; text: string; note_id: string | null }) => request<PutAway>("POST", "/api/note-lines/put-away", ask, false, false),
   noteLinePlan: (ask: NoteLineIn) => request<NoteLinePlanOut>("POST", "/api/note-lines/plan", ask),
   addNoteLine: (ask: NoteLineIn) => request<AddedLineOut>("POST", "/api/note-lines", ask),
   undoNoteLine: (ask: NoteLineUndoIn) => request<NoteLineUndoneOut>("POST", "/api/note-lines/undo", ask),

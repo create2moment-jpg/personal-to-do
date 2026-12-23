@@ -82,6 +82,7 @@ class VaultSyncService:
         self._automatic = False  # only the running app sends by itself, not a command
         self._running = False
         self._both: tuple[str, ...] = ()
+        self._made_from: dict[str, str] = {}  # each save of this run of the app: from which file
         vault.on_file = self._on_file
         vault.on_news = self._on_news
         vault.on_new_way_back = self._way_back_is_new
@@ -339,12 +340,15 @@ class VaultSyncService:
             if file is None:
                 raise VaultSyncError("no_file")
             if theirs.blob is None or theirs.tip is None:
+                self._notes.change(line=file.digest)
                 return self._allowed(file.blob, file.digest)
             if theirs.blob != file.blob:
                 base = self._remote.base()
                 # Only ours changed, and it surely goes on from there (a restored backup or an older
                 # version does not): nothing to open.
-                if base == theirs.blob and self._notes.read().line == file.digest:
+                line = self._notes.read().line
+                if base == theirs.blob and self._goes_on(file.digest, line, _digest(theirs.blob)):
+                    self._notes.change(line=file.digest)
                     return self._allowed(file.blob, file.digest)
                 brought = bring_in(theirs.blob, base)
                 self._both = brought.both_changed or self._both
@@ -356,9 +360,18 @@ class VaultSyncService:
                     raise VaultSyncError("no_file")
                 if theirs.blob != file.blob:
                     return self._allowed(file.blob, file.digest)
-            self._remote.agreed(theirs.tip)
+            # Noted first: Git takes its time, and a save meanwhile goes on from this file.
             self._notes.change(synced=file.digest, line=file.digest)
+            self._remote.agreed(theirs.tip)
             return None
+
+    def _goes_on(self, digest: str, *known: str | None) -> bool:
+        """Is this file one of ``known``, or saved from one of them? A save can come in the middle
+        of a run, which then notes an older file as the newest: the way back is looked up here."""
+        seen: str | None = digest
+        while seen is not None and seen not in known:
+            seen = self._made_from.get(seen)
+        return seen is not None
 
     def _allowed(self, blob: bytes, digest: str) -> bytes:
         """Every version in the other place stays there for ever, with the passphrase it has."""
@@ -411,6 +424,8 @@ class VaultSyncService:
 
     def _on_file(self, digest: str, grade: str, made_from: str | None) -> None:
         """The vault was saved or opened. Never raises: the save is done."""
+        if made_from is not None and made_from != digest:
+            self._made_from[digest] = made_from
         try:
             notes = self._notes.read()
             if not notes.on or notes.damaged:

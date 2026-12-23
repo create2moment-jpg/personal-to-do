@@ -133,6 +133,10 @@ async function lockOpen(request: APIRequestContext) {
   const s = (await (await request.get("/api/lock")).json()) as { configured: boolean };
   expect((await request.post(`/api/lock/${s.configured ? "unlock" : "setup"}`, { data: { password: PASSWORD } })).ok()).toBe(true);
 }
+// An original is only removed while the lock is open (a locked note may use it), and the specs before this one may have closed it.
+test.beforeEach(async ({ request }) => {
+  if (((await (await request.get("/api/lock")).json()) as { configured: boolean }).configured) await lockOpen(request);
+});
 /** What the page hears when the lock closes elsewhere. */
 async function closeLock(page: Page, request: APIRequestContext) {
   expect((await request.post("/api/lock/lock")).ok()).toBe(true);

@@ -40,6 +40,13 @@ async function leaveLine(page: Page, title: string, word: string, arrived = fals
   await page.unroute("**/api/note-lines");
 }
 
+/** The pointer rests on a message: none of them runs out by itself. */
+const holdUp = (page: Page, message: string) => toasts(page, message).hover();
+const opens = async (page: Page, message: string, id: string) => {
+  await toasts(page, message).getByRole("button", { name: "Open", exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`#/notes/${id}$`));
+};
+
 const lockButton = (page: Page) => page.getByRole("button", { name: "Lock", exact: true });
 
 for (const arrived of [false, true])
@@ -59,7 +66,12 @@ for (const arrived of [false, true])
     if (!arrived) {
       const copy = await note(request, found[0]!.id);
       expect([copy.locked, copy.body.includes(word)]).toEqual([true, true]);
-    } else expect((await note(request, made.id)).body).toContain(word);
+      await expect(toasts(other, "Note locked")).not.toContainText(word);
+      await opens(other, "Note locked", found[0]!.id);
+    } else {
+      expect((await note(request, made.id)).body).toContain(word);
+      await opens(other, "It was added after all", made.id);
+    }
   });
 
 test("a note is not locked while a kept line cannot be put away", async ({ page, context, request }) => {
@@ -169,10 +181,13 @@ test("a window that still holds a line drops it when it is put away, and it is n
   await page.goto("/#/today");
   await refusedInBox(page, title, word);
   await page.unroute("**/api/note-lines");
+  await holdUp(page, "No answer came");
   const other = await context.newPage();
   await lockIt(other, request, made.id);
-  await expect(toasts(other, "kept as a locked copy")).toBeVisible();
+  await expect(toasts(other, "Note locked")).toContainText("kept as a locked copy");
   await expect(page.getByLabel("Capture text")).toHaveValue("");
+  await expect(toasts(page, "kept as a locked copy")).toBeVisible();
+  await expect(toasts(page, "No answer came")).toHaveCount(0);
   expect((await note(request, made.id)).body).not.toContain(word);
   expect((await copies(request, title)).length).toBe(1);
 });
@@ -188,11 +203,57 @@ test("a window that missed it learns it from the answer: nothing is written", as
   await page.unroute("**/api/note-lines");
   const other = await context.newPage();
   await lockIt(other, request, made.id);
+  await holdUp(page, "No answer came");
   await page.getByLabel("Capture text").press("Enter");
   await expect(toasts(page, "kept as a locked copy")).toBeVisible();
+  await expect(toasts(page, "No answer came")).toHaveCount(0);
   await expect(page.getByLabel("Capture text")).toHaveValue("");
   expect((await note(request, made.id)).body).not.toContain(word);
-  expect((await copies(request, title)).length).toBe(1);
+  const found = await copies(request, title);
+  expect(found.length).toBe(1);
+  await opens(page, "kept as a locked copy", found[0]!.id);
+});
+
+test("a line that had arrived: the box's window says so and drops its doubt", async ({ page, context, request }) => {
+  await lockOpen(request);
+  const title = `There ${Date.now()}`;
+  const word = `Zqthere${Date.now()}`;
+  const made = await make(request, title);
+  await page.goto("/#/today");
+  await page.route("**/api/note-lines", async (route) => {
+    await route.fetch(); // it arrives
+    await route.abort(); // the answer does not
+  });
+  await send(page, `>${title}: ${word}`);
+  await holdUp(page, "No answer came");
+  await page.unroute("**/api/note-lines");
+  const other = await context.newPage();
+  await lockIt(other, request, made.id);
+  await expect(toasts(page, "It was added after all")).toBeVisible();
+  await expect(toasts(page, "No answer came")).toHaveCount(0);
+  await expect(page.getByLabel("Capture text")).toHaveValue("");
+  await opens(page, "It was added after all", made.id);
+});
+
+test("closed between the locked copy and its answer: the next start says so, once", async ({ page, context, request }) => {
+  await lockOpen(request);
+  const title = `Killed ${Date.now()}`;
+  const word = `Zqkill${Date.now()}`;
+  const made = await make(request, title);
+  await leaveLine(page, title, word);
+  const line = await page.evaluate(() => JSON.parse(Object.entries(localStorage).find(([k]) => k.startsWith("ppos:capture:"))![1]) as { key: string; text: string });
+  await page.close();
+  const put = await request.post("/api/note-lines/put-away", { data: { key: line.key, text: line.text, note_id: made.id } });
+  const { note_id: copy } = (await put.json()) as { note_id: string };
+  const next = await context.newPage();
+  await next.goto("/#/today");
+  await expect(toasts(next, "kept as a locked copy")).toHaveCount(1);
+  await expect.poll(() => storageHolds(next, word)).toBe(false);
+  await opens(next, "kept as a locked copy", copy);
+  await next.reload();
+  await next.getByRole("heading", { level: 1 }).first().waitFor();
+  await next.waitForTimeout(6000); // the start looks twice
+  await expect(toasts(next, "kept as a locked copy")).toHaveCount(0);
 });
 
 test("a line still on its way when the note is locked is not written as well", async ({ page, context, request }) => {

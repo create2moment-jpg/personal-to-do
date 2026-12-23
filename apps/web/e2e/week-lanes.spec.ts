@@ -153,6 +153,8 @@ test("the tray collapses, resizes by keyboard and remembers both", async ({ page
 });
 
 test("a row divider resizes the rows and the heights are remembered", async ({ page }) => {
+  // high enough that no row is held at its least height: that one would take its share from the others as the room changes
+  await page.setViewportSize({ width: 1440, height: 1400 });
   await page.goto("/#/week");
   await page.waitForLoadState("networkidle");
   const day = (await page.locator(".wkl-dayhead").first().getAttribute("data-day"))!;
@@ -268,8 +270,12 @@ test("keyboard: I marks in progress; Space + arrows moves a card across days and
   await page.keyboard.press("Space");
   await expect(page.locator("[id^='DndLiveRegion']").first()).toContainText(/picked up|is over/i); // dnd-kit follows "picked up" at once with where the card is, so either proves the pick-up
   await page.waitForTimeout(250); // dnd-kit attaches its arrow-key listener a tick after the pick-up: a human is never that fast
-  await page.keyboard.press("ArrowRight");
-  await expect(page.locator("#DndLiveRegion-0, [id^='DndLiveRegion']").first()).toContainText(`${new Date(`${wed}T12:00:00Z`).getUTCDate()}`);
+  // a key pressed before the listener is there is lost: pressed again until the card is over Wednesday (its number alone
+  // could also be found in the card's title)
+  await expect(async () => {
+    await page.keyboard.press("ArrowRight");
+    await expect(page.locator("[id^='DndLiveRegion']").first()).toContainText("Wednesday", { timeout: 2_000 });
+  }).toPass({ timeout: 10_000 });
   await expect(page.locator("[id^='DndLiveRegion']").first()).toContainText("In progress");
   await page.keyboard.press("ArrowDown");
   await expect(page.locator("[id^='DndLiveRegion']").first()).toContainText("Planned");

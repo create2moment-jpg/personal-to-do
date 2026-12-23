@@ -29,7 +29,9 @@ test.beforeEach(async ({ page, request }) => {
   zone = (await get(request, "/api/settings")).timezone;
   errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  await page.clock.install(); // to make what is on screen old, so it is asked for again
+  // Moved on to make what is on screen old, so it is asked for again. From noon: late in the evening the page would pass
+  // midnight on the way and rightly show the next day, which is empty.
+  await page.clock.install({ time: new Date(`${today()}T12:00:00Z`) });
 });
 test.afterEach(() => expect(errors).toEqual([]));
 
@@ -58,9 +60,12 @@ const leave = (page: Page) => page.evaluate(() => (document.activeElement as HTM
 async function change(page: Page, f: Field, v: string) {
   await expect(f.box).toBeVisible(); // still loading, it would be fetched fresh and not asked for again
   await f.set(v);
-  await refresh(page);
-  await f.show?.();
-  await expect(f.box, `${f.name} takes "${v}" over`).toHaveValue(v);
+  // asked again: a question already on its way when the value was set answers with the old one
+  await expect(async () => {
+    await refresh(page);
+    await f.show?.();
+    await expect(f.box, `${f.name} takes "${v}" over`).toHaveValue(v, { timeout: 1_500 });
+  }).toPass({ timeout: 10_000 });
 }
 
 async function everyPair(page: Page, fields: Field[]) {

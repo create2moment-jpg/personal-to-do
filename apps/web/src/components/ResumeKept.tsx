@@ -1,9 +1,8 @@
 import { useEffect, useRef } from "react";
-import { toast } from "sonner";
 import { resumeAdds } from "../lib/addsUnderWay";
 import { api } from "../lib/api";
 import { type Kept, orphans, setWorkspace } from "../lib/captureKept";
-import { hidden, KEPT_TEXT, offer } from "../lib/lineQueue";
+import { hidden, offer, onOpenNote } from "../lib/lineQueue";
 import { lineNoteLocked, noteOfLine, putLineAway } from "../lib/lockedCopy";
 import { useUi } from "../lib/ui-store";
 import { resumeKept } from "../lib/keptFields";
@@ -15,20 +14,19 @@ import { resumeKept } from "../lib/keptFields";
 const resume = () => void Promise.all([resumeKept(), resumeAdds()]);
 
 export function ResumeKept() {
-  const { openCapture } = useUi();
+  const { openCapture, navigate } = useUi();
   const open = useRef(openCapture);
   open.current = openCapture;
+  useEffect(() => onOpenNote((id) => navigate("notes", id)), [navigate]);
   useEffect(() => {
     const show = async (line: Kept) => {
       // a line for a note: asked about by its key first, and its note looked at before any of its words are shown
       if (line.note) {
-        if ((await putLineAway(line, null)) !== "waiting") return;
+        if ((await putLineAway(line, null)).state !== "waiting") return;
         const id = await noteOfLine(line);
         const lock = await api.lockStatus();
         if (id && (await lineNoteLocked(id, lock.locked_notes ?? []))) {
-          const away = async () => {
-            if ((await putLineAway(line, id)) === "kept") toast.info(KEPT_TEXT);
-          };
+          const away = async () => void (await putLineAway(line, id));
           return lock.unlocked ? away() : hidden(line, away);
         }
       }

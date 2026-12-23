@@ -38,7 +38,7 @@ import { closeSmallWindow, inSmallWindow, openSmallWindow, useSmallWindow } from
 import { askOlder } from "../lib/askOlder";
 import { onItsWay, planRecovery } from "../lib/noteRecover";
 import { keptLines } from "../lib/captureKept";
-import { lineGone } from "../lib/lineQueue";
+import { lineGone, openNoteAction } from "../lib/lineQueue";
 import { followLinks } from "../components/editor/followLinks";
 import { linkRename } from "../lib/linkRename";
 import { createNoteCopy, discardSeen, firstLines, readableCopiesGone, showNote, stillKept, keptLinesGone, noteOfLine } from "../lib/lockedCopy";
@@ -1038,7 +1038,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
               if (plan === undefined || (!note.locked && !plan)) return;
               if (!(await ensureUnlocked())) return;
               locking.current = !note.locked;
-              let copies: number | null = 0; // kept lines that became locked copies
+              let copies: string[] | null = []; // kept lines that became locked copies
               if (!note.locked && !((await readableCopiesGone(noteId, () => recoverRef.current())) && (copies = await keptLinesGone(noteId)) !== null && (await saver.flush()))) {
                 locking.current = false;
                 const kept = peekOutboxes(noteId).map((e) => ({ key: e.key, pending: e.entry.pending }));
@@ -1062,7 +1062,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
                 qc.setQueryData(keys.note(noteId), n);
                 saver.setRev(n.rev, n.body);
                 for (const k of ["notes", "note-connections", "note-graph"]) void qc.invalidateQueries({ queryKey: [k] });
-                toast.success(n.locked ? "Note locked" : "Lock removed", { description: n.locked ? ["Encrypted. It opens with your password, and locks again when idle.", copies ? "A line typed for it was kept as a locked copy." : "", also, lockedPicturesNote(n.pictures_open)].filter(Boolean).join(" ") : undefined });
+                toast.success(n.locked ? "Note locked" : "Lock removed", { description: n.locked ? ["Encrypted. It opens with your password, and locks again when idle.", copies?.length ? "A line typed for it was kept as a locked copy." : "", also, lockedPicturesNote(n.pictures_open)].filter(Boolean).join(" ") : undefined, ...(n.locked && copies?.length ? { action: openNoteAction(copies.at(-1)!), duration: 15_000 } : {}) });
               } catch (e) {
                 toast.error((e as Error).message);
               } finally {
