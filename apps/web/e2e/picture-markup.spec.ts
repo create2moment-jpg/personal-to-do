@@ -75,6 +75,7 @@ async function markUpAndSave(page: Page) {
 const items = async (request: APIRequestContext, id: string) => (await (await request.get(`/api/boards/${id}`)).json()).items as { text: string; w: number; h: number }[];
 
 test("B-131 board: what is blacked out or cut off is not in the new file; the original can be removed", async ({ page, request }) => {
+  await lockOpen(request); // other specs leave locked things: removing then needs the lock open
   const b = (await (await request.post("/api/boards", { data: { title: `Markup ${Date.now()}` } })).json()) as { id: string };
   const png = await shot(page, 11);
   const { name } = (await (await request.post(`/api/boards/${b.id}/images`, { data: png })).json()) as { name: string };
@@ -112,6 +113,7 @@ test("B-131 board: what is blacked out or cut off is not in the new file; the or
 });
 
 test("B-131 note: the note shows the new picture and keeps the original unless it is removed", async ({ page, request }) => {
+  await lockOpen(request); // other specs leave locked things: removing then needs the lock open
   const png = await shot(page, 22);
   const { url, name } = (await (await request.post("/api/notes/attachments", { data: png })).json()) as { url: string; name: string };
   const note = (await (await request.post("/api/notes", { data: { title: `Shot ${Date.now()}`, body: `Before\n\n![shot](${url})\n\nAfter` } })).json()) as { id: string };
@@ -247,6 +249,9 @@ test("B-131: in a locked note and on a locked board the new picture is a locked 
   };
 
   const note = await inNote(page, request, red, true);
+  await dialogOf(page).getByRole("button", { name: "Text", exact: true }).click();
+  await dialogOf(page).getByLabel("Words to place").fill("Call the bank");
+  await dialogOf(page).getByLabel("Picture being marked up").click({ position: { x: 200, y: 200 } });
   const made = await saved(page, request, note.body, note.url);
   expect(made.headers["cache-control"]).toBe("no-store");
   await dialogOf(page).getByRole("button", { name: "Keep the original" }).click();
@@ -275,4 +280,40 @@ test("B-131: in a locked note and on a locked board the new picture is a locked 
   await blackOut(page);
   await closeLock(page, request);
   await gone();
+});
+
+test("B-162: clicking a selected picture leaves it selected", async ({ page, request }) => {
+  const png = await shot(page, 33);
+  const { url } = (await (await request.post("/api/notes/attachments", { data: png })).json()) as { url: string };
+  const note = (await (await request.post("/api/notes", { data: { title: `Twice ${Date.now()}`, body: `![shot](${url})\n\nAfter` } })).json()) as { id: string };
+  await page.goto(`/#/notes/${note.id}`);
+  const picture = page.locator(".ProseMirror img[alt=shot]");
+  const bar = page.getByRole("toolbar", { name: "Picture" });
+  for (let click = 0; click < 4; click++) {
+    await picture.click();
+    await page.waitForTimeout(600); // not a double click
+    await expect(bar).toBeVisible();
+    await expect(page.locator(".note-pic.ProseMirror-selectednode")).toHaveCount(1);
+  }
+});
+
+test("B-131 note changed elsewhere: it says the note is not saved, and the new picture is not lost", async ({ page, request }) => {
+  await lockOpen(request);
+  const png = await shot(page, 33);
+  const { url, name } = (await (await request.post("/api/notes/attachments", { data: png })).json()) as { url: string; name: string };
+  const note = (await (await request.post("/api/notes", { data: { title: `Shot elsewhere ${Date.now()}`, body: `Before\n\n![shot](${url})\n\nAfter` } })).json()) as { id: string };
+  const body = async () => ((await (await request.get(`/api/notes/${note.id}`)).json()) as { body: string }).body;
+  await page.goto(`/#/notes/${note.id}`);
+  await page.locator(".ProseMirror img[alt=shot]").click();
+  await page.getByRole("button", { name: "Mark up" }).click();
+  expect((await request.patch(`/api/notes/${note.id}`, { data: { body: `Before\n\n![shot](${url})\n\nAfter, from another window` } })).ok()).toBe(true);
+  await blackOut(page);
+  await dialogOf(page).getByRole("button", { name: "Save marked-up picture" }).click();
+  await expect(dialogOf(page).getByRole("heading", { name: "Not saved yet" })).toBeVisible();
+  await expect(dialogOf(page).getByRole("button", { name: "Remove the original for good" })).toHaveCount(0);
+  await dialogOf(page).getByRole("button", { name: "Close" }).click();
+  await page.getByRole("button", { name: /Load the new version/ }).click();
+  await expect(page.getByText("The marked-up picture was kept")).toBeVisible();
+  await expect.poll(body).not.toContain(name);
+  expect(await body()).toMatch(/!\[shot\]\(\/api\/notes\/files\/[0-9a-f]{64}\.png\)[\s\S]*from another window/);
 });

@@ -23,6 +23,7 @@ from ppos.application.checklists import ChecklistService
 from ppos.application.daily import DayService
 from ppos.application.diagram_assist import DiagramAssistService
 from ppos.application.documents import DocumentService, Extractor, JobRunner
+from ppos.application.drawings import DrawingService
 from ppos.application.export_all import ExportAllService
 from ppos.application.facts import FactService
 from ppos.application.goals import GoalService
@@ -106,6 +107,7 @@ class Container:
     note_restructure: NoteRestructureService
     note_content: NoteContentService
     note_lines: NoteLineService
+    drawings: DrawingService
     note_tidy: NoteTidyService
     minutes: MinutesService
     links: LinkService
@@ -330,6 +332,7 @@ def build_container(
     scratch.archive_stale()  # pads untouched for 30 days move to the archive
 
     boards = BoardService(uow, clock, tasks, board_files, locks, pictures)
+    boards.on_retitle = notes.follow_board_rename
 
     goals = GoalService(uow, clock, tasks)
     days = DayService(
@@ -388,6 +391,7 @@ def build_container(
         note_restructure=NoteRestructureService(uow, clock),
         note_content=NoteContentService(uow, clock, notes),
         note_lines=NoteLineService(uow, notes, clock, workspace.tz),
+        drawings=DrawingService(uow, clock, locks),
         minutes=MinutesService(
             uow,
             workspace.tz,

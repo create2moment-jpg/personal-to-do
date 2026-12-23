@@ -17,5 +17,7 @@ test("a board embedded in a note: [[board:…]] autocomplete, preview, click thr
   await expect(page.getByRole("region", { name: "Linked notes" }).getByRole("tab", { name: /Outgoing/ })).toContainText("0");
 
   await preview.getByRole("button", { name: /Yak architecture/ }).click();
-  await expect(page).toHaveURL(new RegExp(`#/boards/${b.id}`));
+  // it opens over the note (B-157), and the note stays where it is
+  await expect(page.getByRole("region", { name: "Drawing" }).getByRole("application", { name: "Board canvas" })).toBeVisible();
+  await expect(page).toHaveURL(/#\/notes\//);
 });

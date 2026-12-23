@@ -143,6 +143,9 @@ A selected shape keeps rectangle, ellipse and diamond as buttons; the others are
 shapes is one geometry (`lib/boardShapes`) for the canvas, the exports and where arrows dock. An icon's colours are the arrow colours
 and the ink: they are readable in both themes.
 
+**Drawing in a note.** "/" → Drawing opens the board over the whole page, with the same tools and no second frame around it; the back
+arrow reads "Back to the note". Beside the board's name, quietly: the note it was drawn in and its home.
+
 **Mark up.** A selected picture has "Mark up": a dialog with one row of tools, the picture, and one plain sentence on what saving does.
 After saving, the same dialog says that the original is still stored and offers to remove it (a red button, asked once). One strong red
 for marks, solid black for black-out.
