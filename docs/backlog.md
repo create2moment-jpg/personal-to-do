@@ -205,6 +205,7 @@ with a reason).
 | B-141 | Speaking instead of typing, turned into text on this computer (a local speech model, nothing goes out): hold a key and dictate into a note, the scratchpad or quick capture; say what to draw or change on a board, with the same text and preview as smart drawing. A microphone button only when it is turned on; the recording is kept only if wanted. Takes in B-069 | 2026-12-23 | wanted by the owner, later; after the local AI of B-112. Speech model and its licence to be chosen | Notes, Scratchpad, Boards |
 | B-142 | Inline fields: closing the page right after typing sends without looking at the server first, so a newer text of another window can be overwritten; a quick add whose day or project step fails after the task was made is offered again and would make a second one | 2026-12-23 | idea — found in the field-save review | — |
 | B-143 | Pictures in a locked note or board are not encrypted by the lock (only the text is; the docs say so): encrypt them when locking, open them after unlocking, and leave pictures alone that something unlocked uses too | 2026-12-23 | planned — security, priority 1 | Lock, Notes, Boards |
+| B-144 | Week lanes: after other tests have filled the week, a double-click on a row divider brings the row back 4 px off its first height (`e2e/week-lanes.spec.ts`, "a row divider resizes"); alone the test passes. Find what differs in the grid height | 2026-12-23 | idea — cosmetic | Week |
 
 ## Next up (proposed order, updated 2026-12-22)
 
