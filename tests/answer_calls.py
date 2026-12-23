@@ -5,6 +5,7 @@ Each area names what it ``covers`` (method and route) and yields every answer wi
 
 from __future__ import annotations
 
+import base64
 import json
 import shutil
 import time
@@ -187,6 +188,60 @@ def _planning(c: TestClient) -> Answers:
     yield ("DELETE", "/api/people/{person_id}"), c.delete(f"/api/people/{person['id']}")
 
 
+def _boards(c: TestClient) -> Answers:
+    board = c.post("/api/boards", json={"title": "Plan"}).json()
+    one = f"/api/boards/{board['id']}"
+    task = c.post("/api/tasks", json={"title": "Card task"}).json()
+    note = c.post("/api/notes", json={"title": "Card note", "body": "words"}).json()
+    box = {"x": 0, "y": 0, "w": 100, "h": 80}
+    upserts = [
+        {"id": "s1", "kind": "sticky", "text": "Make me a task", **box},
+        {"id": "c1", "kind": "card", "ref_type": "task", "ref_id": task["id"], **box},
+        {"id": "c2", "kind": "card", "ref_type": "note", "ref_id": note["id"], **box},
+        {"id": "c3", "kind": "card", "ref_type": "task", "ref_id": "gone", **box},
+        {"id": "bad", "kind": "nothing", **box},
+        {"id": "s2", "kind": "sticky", "text": "And me", **box},
+    ]
+    path = "/api/boards/{board_id}"
+    saved = c.post(f"{one}/changes", json={"upserts": upserts, "deletes": []})
+    yield ("POST", f"{path}/changes"), saved
+    # an edit on top of an older revision is merged; a delete of one is refused and "kept"
+    base = saved.json()["revisions"]["s1"]
+    moved = {"id": "s1", "base": base, "x": 5, "base_values": {"x": 0}}
+    c.post(f"{one}/changes", json={"upserts": [moved], "deletes": []})
+    late = {"id": "s1", "base": base, "color": "#fff", "base_values": {"color": None}}
+    body = {"upserts": [late], "deletes": [], "delete_bases": {}}
+    yield ("POST", f"{path}/changes"), c.post(f"{one}/changes", json=body)
+    stale = {"upserts": [], "deletes": ["s1"], "delete_bases": {"s1": base}}
+    yield ("POST", f"{path}/changes"), c.post(f"{one}/changes", json=stale)
+    yield ("GET", path), c.get(one)
+    yield ("GET", f"{path}/revision"), c.get(f"{one}/revision")
+    yield ("POST", f"{path}/items/{{item_id}}/to-task"), c.post(f"{one}/items/s2/to-task")
+    c.post(f"{one}/versions", json={"name": "before"})
+    number = c.get(f"{one}/versions").json()[0]["number"]
+    yield ("GET", f"{path}/versions/{{number}}"), c.get(f"{one}/versions/{number}")
+    png = base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5E"
+        "rkJggg=="
+    )
+    yield ("POST", f"{path}/images"), c.post(f"{one}/images", content=png)
+    yield (
+        ("POST", "/api/boards/import"),
+        c.post(
+            "/api/boards/import", params={"filename": "a.csv"}, content=b"First idea\nSecond idea\n"
+        ),
+    )
+    removal = {"before": "2030-01-01T00:00:00Z"}
+    yield (
+        ("POST", "/api/boards/versions/remove"),
+        c.post("/api/boards/versions/remove", json=removal),
+    )
+    c.delete(one)
+    gone = c.get("/api/boards/trash").json()[0]
+    purge = {"boards": [{"id": gone["id"], "deleted_at": gone["deleted_at"]}]}
+    yield ("POST", "/api/boards/trash/purge"), c.post("/api/boards/trash/purge", json=purge)
+
+
 AREAS: dict[str, Area] = {
     "people_habits": Area(
         [
@@ -246,5 +301,19 @@ AREAS: dict[str, Area] = {
             ("DELETE", "/api/people/{person_id}"),
         ],
         _planning,
+    ),
+    "boards": Area(
+        [
+            ("GET", "/api/boards/{board_id}"),
+            ("POST", "/api/boards/{board_id}/changes"),
+            ("GET", "/api/boards/{board_id}/revision"),
+            ("POST", "/api/boards/{board_id}/items/{item_id}/to-task"),
+            ("GET", "/api/boards/{board_id}/versions/{number}"),
+            ("POST", "/api/boards/{board_id}/images"),
+            ("POST", "/api/boards/import"),
+            ("POST", "/api/boards/versions/remove"),
+            ("POST", "/api/boards/trash/purge"),
+        ],
+        _boards,
     ),
 }

@@ -262,10 +262,52 @@ export interface BeginRecoveryIn {
   questions: QuestionIn[];
 }
 
+export interface BoardCardOut {
+  id: string;
+  ref_type: string;
+  ref_id: string;
+}
+
+export interface BoardContentOut {
+  board: BoardShownOut;
+  items: BoardItemOut[];
+  refs: Record<string, CardRefOut>;
+}
+
+export interface BoardImageOut {
+  name: string;
+  url: string;
+}
+
+export interface BoardImportedOut {
+  board: BoardShownOut;
+  imported: number;
+  skipped: number;
+  source: string;
+}
+
 export interface BoardIn {
   title?: string;
   template?: string;
   emoji?: string | null;
+}
+
+export interface BoardItemOut {
+  id: string;
+  kind: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  z: number;
+  text: string;
+  color: string | null;
+  style: Record<string, unknown>;
+  ref_type: string | null;
+  ref_id: string | null;
+  from_id: string | null;
+  to_id: string | null;
+  updated_at?: string | null;
 }
 
 export interface BoardOut {
@@ -298,7 +340,56 @@ export interface BoardPatch {
   viewport?: Record<string, number> | null;
 }
 
+export interface BoardRevisionOut {
+  version: number;
+  updated_at: string;
+}
+
+export interface BoardSavedOut {
+  version: number;
+  base_version: number;
+  revisions: Record<string, string>;
+  dropped: string[];
+  rejected: RejectedItemOut[];
+  gone: string[];
+  merged: BoardItemOut[];
+  skipped: string[];
+  kept: BoardItemOut[];
+}
+
+export interface BoardShownOut {
+  id: string;
+  title: string;
+  emoji: string | null;
+  viewport: Record<string, number>;
+  version: number;
+  locked: boolean;
+  starred: boolean;
+  is_template: boolean;
+  project_id: string | null;
+  area_id: string | null;
+  pictures_open: number;
+  created_at: string;
+  updated_at: string;
+  item_count: number;
+}
+
+export interface BoardVersionContentOut {
+  version: BoardVersionShownOut;
+  items: BoardItemOut[];
+  refs: Record<string, CardRefOut>;
+}
+
 export interface BoardVersionOut {
+  number: number;
+  made_at: string;
+  reason: string;
+  name: string;
+  changes: string;
+  items: number;
+}
+
+export interface BoardVersionShownOut {
   number: number;
   made_at: string;
   reason: string;
@@ -320,6 +411,11 @@ export interface BoardsChangesIn {
   deletes?: string[];
   delete_bases?: Record<string, string>;
   keep?: "tidy" | "draw" | "restore" | null;
+}
+
+export interface BoardsPurgedOut {
+  purged: string[];
+  skipped: string[];
 }
 
 export interface BookIn {
@@ -456,6 +552,16 @@ export interface CaptureRequest {
   scheduled_date?: string | null;
   project_id?: string | null;
   client_key?: string | null;
+}
+
+export interface CardRefOut {
+  title: string;
+  missing?: boolean | null;
+  status?: string | null;
+  due_date?: string | null;
+  kind?: string | null;
+  excerpt?: string | null;
+  locked?: boolean | null;
 }
 
 export interface CareerEvidenceOut {
@@ -2227,6 +2333,11 @@ export interface RecurrenceIn {
   count?: number | null;
 }
 
+export interface RejectedItemOut {
+  id: string;
+  reason: string;
+}
+
 export interface RemovableMeetingOut {
   id: string;
   title: string;
@@ -3136,6 +3247,10 @@ export interface VersionOut {
 }
 
 export type VersionSource = "original" | "edited" | "ai" | "used" | "restored";
+
+export interface VersionsRemovedOut {
+  removed: number;
+}
 
 export interface ViewIn {
   name: string;

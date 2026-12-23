@@ -1,4 +1,4 @@
-import type { AutoIn, BackupIn, BackupMadeOut, CalendarImportOut, CaptureReadByAiOut, CaptureRequest, CheckIn, ChecklistIn, ChecklistOut, ChecklistsApplyIn, CleanSafetyIn, CopyChangeIn, CopyCheckIn, CopyOpensOut, CopySetUpIn, DayMarksOut, DayReviewDraftOut, DayRolledOut, DefaultEstimateBody, EstimatesGivenOut, EstimatesUndoneOut, ForgottenOut, HabitIn, HabitOut, HabitRowOut, PersonDetailOut, PersonIn, PersonPatch, PersonRowOut, PictureReadingOut, PrepTarget, PrepUndo, PreparedOut, PreviousCheckOut, ProjectCountsOut, PutBackIn, RestoreIn, RevOut, RollOverRequest, RollOverUndoneOut, SchemasScheduleIn, ScheduledOut, SeriesEndedOut, SeriesPlanSavedOut, SeriesSavedOut, SpeechStatusOut, TaskCountOut, UndoRecordOut, WeekRolledOut, WithoutEstimateOut } from "./api.gen";
+import type { AutoIn, BackupIn, BackupMadeOut, BoardImageOut, BoardImportedOut, BoardRevisionOut, BoardsPurgedOut, CalendarImportOut, CaptureReadByAiOut, CaptureRequest, CheckIn, ChecklistIn, ChecklistOut, ChecklistsApplyIn, CleanSafetyIn, CopyChangeIn, CopyCheckIn, CopyIn, CopyOpensOut, CopySetUpIn, DayMarksOut, DayReviewDraftOut, DayRolledOut, DefaultEstimateBody, EstimatesGivenOut, EstimatesUndoneOut, FileIn, ForgottenOut, HabitIn, HabitOut, HabitRowOut, PersonDetailOut, PersonIn, PersonPatch, PersonRowOut, PictureReadingOut, PrepTarget, PrepUndo, PreparedOut, PreviousCheckOut, ProjectCountsOut, PurgeIn, PutBackIn, RemoveVersionsIn, RestoreIn, RevOut, RollOverRequest, RollOverUndoneOut, ScheduledOut, SchemasScheduleIn, SeriesEndedOut, SeriesPlanSavedOut, SeriesSavedOut, SpeechStatusOut, TaskCountOut, UndoRecordOut, VersionName, VersionsRemovedOut, WeekRolledOut, WithoutEstimateOut } from "./api.gen";
 import { askInOrder, lockWasClosed, lockWasOpen } from "./lockOrder";
 import { sendLockSignal } from "./lockSignal";
 import { RESTORED_MESSAGE, isRestored } from "./restoreGuard";
@@ -500,9 +500,9 @@ export const api = {
   boardTemplateSketches: () => request<{ templates: Record<string, SketchItem[]> }>("GET", "/api/boards/templates/sketches"),
   boardSketch: (id: string) => request<{ items: SketchItem[] }>("GET", `/api/boards/${id}/sketch`),
   searchBoards: (q: string) => request<{ id: string; snippet: string }[]>("GET", `/api/boards/search?q=${encodeURIComponent(q)}`),
-  fileBoard: (id: string, changes: { starred?: boolean; project_id?: string | null; area_id?: string | null }) => request<BoardMeta>("PATCH", `/api/boards/${id}/home`, changes),
+  fileBoard: (id: string, changes: { starred?: boolean; project_id?: string | null; area_id?: string | null }) => request<BoardMeta>("PATCH", `/api/boards/${id}/home`, changes satisfies FileIn),
   boardCopies: (id: string) => request<{ id: string; title: string; is_template: boolean }[]>("GET", `/api/boards/${id}/copies`),
-  copyBoard: (id: string, template: boolean) => request<BoardMeta>("POST", `/api/boards/${id}/copy`, { template }),
+  copyBoard: (id: string, template: boolean) => request<BoardMeta>("POST", `/api/boards/${id}/copy`, { template } satisfies CopyIn),
   createBoard: (data: { title?: string; template?: string }) => request<BoardMeta>("POST", "/api/boards", data),
   board: (id: string) => request<{ board: BoardMeta; items: BoardItem[]; refs: Record<string, CardRef> }>("GET", `/api/boards/${id}`),
   updateBoard: (id: string, changes: Based<{ title?: string; emoji?: string | null; viewport?: { x: number; y: number; zoom: number } }>, keepalive = false) => request<BoardMeta>("PATCH", `/api/boards/${id}`, changes, keepalive),
@@ -517,7 +517,7 @@ export const api = {
     const out = { purged: [] as string[], skipped: [] as string[], failed: null as Error | null, left: 0 };
     for (let n = 0; n < boards.length; n += PURGE_CHUNK) {
       try {
-        const r = await request<{ purged: string[]; skipped: string[] }>("POST", "/api/boards/trash/purge", { boards: boards.slice(n, n + PURGE_CHUNK) });
+        const r = await request<BoardsPurgedOut>("POST", "/api/boards/trash/purge", { boards: boards.slice(n, n + PURGE_CHUNK) } satisfies PurgeIn);
         out.purged.push(...r.purged);
         out.skipped.push(...r.skipped);
       } catch (e) {
@@ -543,18 +543,18 @@ export const api = {
   },
   boardVersions: (id: string) => request<BoardVersion[]>("GET", `/api/boards/${id}/versions`),
   boardVersion: (id: string, number: number) => request<{ version: BoardVersion; items: BoardItem[]; refs: Record<string, CardRef> }>("GET", `/api/boards/${id}/versions/${number}`),
-  keepBoardVersion: (id: string, name: string) => request<BoardVersion>("POST", `/api/boards/${id}/versions`, { name }),
+  keepBoardVersion: (id: string, name: string) => request<BoardVersion>("POST", `/api/boards/${id}/versions`, { name } satisfies VersionName),
   /** The board as it is now, before one is brought back; that must not go on when this fails. */
   keepBeforeRestore: (id: string) => request<void>("POST", `/api/boards/${id}/versions/before-restore`),
   nameBoardVersion: (id: string, number: number, name: string) => request<BoardVersion>("PATCH", `/api/boards/${id}/versions/${number}`, { name }),
   openBoardVersion: (id: string, number: number) => request<BoardMeta>("POST", `/api/boards/${id}/versions/${number}/open`),
   /** How much the versions of all boards hold; with `before` also those without a name that are older. */
   boardVersionSpace: (before?: string) => request<BoardVersionSpaceOut>("GET", `/api/boards/versions${before ? `?before=${encodeURIComponent(before)}` : ""}`),
-  removeBoardVersions: (before: string) => request<{ removed: number }>("POST", "/api/boards/versions/remove", { before }),
-  boardRevision: (id: string) => request<{ version: number; updated_at: string }>("GET", `/api/boards/${id}/revision`),
+  removeBoardVersions: (before: string) => request<VersionsRemovedOut>("POST", "/api/boards/versions/remove", { before } satisfies RemoveVersionsIn),
+  boardRevision: (id: string) => request<BoardRevisionOut>("GET", `/api/boards/${id}/revision`),
   importBoard: async (file: File) => {
     const res = await apiFetch(`/api/boards/import?filename=${encodeURIComponent(file.name)}`, { method: "POST", body: file });
-    const data = (await res.json()) as { board: BoardMeta; imported: number; skipped: number; source: string; detail?: unknown };
+    const data = (await res.json()) as BoardImportedOut & { detail?: unknown };
     if (!res.ok) throw new ApiError(res.status, typeof data.detail === "string" ? data.detail : res.statusText);
     return data;
   },
@@ -575,9 +575,9 @@ export const api = {
   removeBoardLock: (id: string) => request<BoardMeta>("DELETE", `/api/boards/${id}/lock`),
   boardImage: async (id: string, file: Blob) => {
     const res = await apiFetch(`/api/boards/${id}/images`, { method: "POST", body: file });
-    const data = (await res.json()) as { name?: string; url?: string; detail?: string };
+    const data = (await res.json()) as Partial<BoardImageOut> & { detail?: string };
     if (!res.ok) throw new ApiError(res.status, typeof data.detail === "string" ? data.detail : res.statusText);
-    return data as { name: string; url: string };
+    return data as BoardImageOut;
   },
   timeline: (day: string) => request<DayTimeline>("GET", `/api/days/${day}/timeline`),
   timebox: (id: string, day: string, start: string | null) => request<Task>("PUT", `/api/tasks/${id}/timebox`, { day, start }),
