@@ -1,6 +1,8 @@
 import { sendLockSignal } from "./lockSignal";
 import { RESTORED_MESSAGE, isRestored } from "./restoreGuard";
 import type {
+  UpdateJob,
+  UpdateStatus,
   NoteLine,
   OpenPoints,
   PointRef,
@@ -632,6 +634,11 @@ export const api = {
   parseDates: (texts: string[]) => request<{ results: ({ day: string | null; start_time: string | null; deadline?: boolean } | null)[] }>("POST", "/api/dates/parse", { texts }),
   capturePreview: (text: string) => request<CapturePreview>("POST", "/api/capture/preview", { text }),
   health: () => request<Health>("GET", "/api/health"),
+  updateStatus: () => request<UpdateStatus>("GET", "/api/update/status"),
+  /** The only call that looks for new versions on the network. */
+  updateCheck: () => request<UpdateStatus>("POST", "/api/update/check", {}),
+  updateRun: () => request<UpdateJob>("POST", "/api/update/run", { confirm: true }),
+  updateJob: () => request<UpdateJob>("GET", "/api/update/job"),
   updateProject: (id: string, changes: Based<Partial<Project>>, keepalive = false) => request<Project>("PATCH", `/api/projects/${id}`, changes, keepalive),
   deleteProject: (id: string) => request<void>("DELETE", `/api/projects/${id}`),
   projectStats: () => request<Record<string, { open: number; done: number }>>("GET", "/api/projects/stats"),

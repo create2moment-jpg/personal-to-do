@@ -110,6 +110,17 @@ build_web() {
   fi
 }
 
+# Build the web app into apps/web/dist.next, leaving the served build (dist) untouched: an update
+# swaps the two only after the server has stopped.
+build_web_next() {
+  ensure_node_modules
+  say "building the web app"
+  rm -rf "$PPOS_WEB/dist.next"
+  (cd "$PPOS_WEB" && npm run build -- --outDir dist.next)
+  [ -f "$PPOS_WEB/dist.next/index.html" ] || die "the web build made nothing"
+  ok "web app built"
+}
+
 # Apply pending database migrations. `ppos migrate up` writes a backup first.
 migrate_if_needed() {
   local status

@@ -878,6 +878,7 @@ export interface HealthOut {
   restore_notice: string | null;
   backup_problem: string | null;
   copy_reminder: string | null;
+  build: string;
 }
 
 export interface HintOut {
@@ -2358,6 +2359,49 @@ export interface UndoneOut {
   missing: string[];
   kept: string[];
   inbox: string[];
+}
+
+export interface UpdateChangeOut {
+  id: string;
+  date: string;
+  title: string;
+}
+
+export interface UpdateJobOut {
+  status: string;
+  id: string | null;
+  steps: UpdateStepOut[];
+  message: string | null;
+  command: string | null;
+  backup: string | null;
+  from_build: string | null;
+  to_build: string | null;
+  output: string;
+}
+
+export interface UpdateRunIn {
+  confirm: boolean;
+}
+
+export interface UpdateStatusOut {
+  running_build: string;
+  running_date: string;
+  folder_build: string;
+  stale: boolean;
+  checked_at: number | null;
+  check_problem: string | null;
+  folder: string;
+  problem: string | null;
+  changed_files: string[];
+  new_count: number;
+  changes: UpdateChangeOut[];
+  notes: string[];
+}
+
+export interface UpdateStepOut {
+  key: string;
+  label: string;
+  state: string;
 }
 
 export interface UseIn {

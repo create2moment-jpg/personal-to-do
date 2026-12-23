@@ -133,6 +133,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
     settings.host = host
     settings.port = port
     app = create_app(settings)
+    app.state.served_by_cli = True  # so it can be restarted the same way after an update
     # the browser opens by itself on a normal desktop start (a terminal, a loopback server);
     # --open / --no-open decide
     want = args.open if args.open is not None else (is_loopback(host) and _interactive())

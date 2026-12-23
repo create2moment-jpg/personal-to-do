@@ -467,6 +467,7 @@ class HealthOut(BaseModel):
     restore_notice: str | None = None  # an interrupted restore was finished/undone at start
     backup_problem: str | None = None  # the last automatic backup failed (full disk, permissions)
     copy_reminder: str | None = None  # the encrypted copy in a second place is overdue
+    build: str = ""  # the version this server runs; a page that sees another one asks to reload
 
 
 # --------------------------------------------------------------------------- Phase 2/3

@@ -1,3 +1,4 @@
+import { buildToSend, markOutdated } from "./appVersion";
 import { useEffect, useState } from "react";
 
 /**
@@ -84,11 +85,19 @@ function isApi(input: RequestInfo | URL): boolean {
 
 /** `fetch` for this app's API: adds the bind secret (when this browser has one). Use it for EVERY /api call. */
 export function apiFetch(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
+  if (!isApi(input)) return fetch(input, init);
   const secret = getBind();
-  if (!secret || !isApi(input)) return fetch(input, init);
+  const changes = !["GET", "HEAD"].includes((init.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase());
+  const build = changes ? buildToSend() : null;
+  if (!secret && !build) return fetch(input, init);
   const headers = new Headers(init.headers ?? (input instanceof Request ? input.headers : undefined));
-  headers.set("X-PPOS-Bind", secret);
-  return fetch(input, { ...init, headers });
+  if (secret) headers.set("X-PPOS-Bind", secret);
+  if (!build) return fetch(input, { ...init, headers });
+  headers.set("X-PPOS-Build", build);
+  return fetch(input, { ...init, headers }).then((res) => {
+    if (res.headers?.has("X-PPOS-Updated")) markOutdated();
+    return res;
+  });
 }
 
 // ---- URLs for what cannot send a header: pictures, downloads, links that open a file ----

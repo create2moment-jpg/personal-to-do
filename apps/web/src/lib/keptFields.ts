@@ -15,7 +15,7 @@ import { holdTab, tabAlive } from "./boardSync";
 import { errorCode, errorStatus, FieldSaver, type FieldStore, readPending } from "./fieldSaver";
 import { invalidateTasks, invalidateTime, keys, queryClient } from "./queries";
 import type { Task, WeeklyObjective } from "./types";
-import { askBeforeLosing, NOT_KEPT, registerUnsaved } from "./unsaved";
+import { askBeforeLosing, NOT_KEPT, registerFlush, registerUnsaved } from "./unsaved";
 
 interface Kind {
   label: string;
@@ -349,6 +349,7 @@ function listen(): void {
     each((s) => (document.visibilityState === "hidden" ? !s.failing && s.dirty && s.flush(true) : s.failing ? s.resume() : s.dirty && s.flush()))();
   });
   registerUnsaved(() => [...all.values()].some((k) => k.saver.dirty));
+  registerFlush(() => Promise.all([...all.values()].map((k) => (k.saver.failing ? k.saver.retry() : k.saver.dirty && k.saver.flush()))));
   askBeforeLosing(() => [...all.values()].some((k) => k.saver.atRisk));
 }
 

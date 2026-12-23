@@ -104,6 +104,8 @@ export type CapturePreview = Api.CapturePreviewOut;
  * - `backup_problem`: The last automatic backup failed.
  * - `copy_reminder`: The encrypted copy in a second place is overdue.
  */
+export type UpdateStatus = Api.UpdateStatusOut;
+export type UpdateJob = Api.UpdateJobOut;
 export type Health = Narrow<Api.HealthOut, { ai: { enabled: boolean; note: string } }>;
 
 // ------------------------------------------------------------------ Phase 2/3

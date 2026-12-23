@@ -7,6 +7,7 @@ import { BackupCopy } from "../../components/BackupCopy";
 import { BackupSettings } from "../../components/BackupSettings";
 import { DurationInput } from "../../components/DurationPicker";
 import { LayoutsPane } from "./LayoutsPane";
+import { UpdateSettings } from "../../components/UpdateSettings";
 import { GadgetSettings } from "../../components/GadgetSettings";
 import { LockSettings } from "../../components/Lock";
 import { Keys } from "../../components/primitives";
@@ -798,6 +799,7 @@ export function AboutPane() {
           <div className="sx-code">{health?.data_dir ?? "…"}</div>
         </Row>
       </Group>
+      <UpdateSettings />
       <Group title="Documentation" footer="The guides are in the docs folder of the project.">
         <Row id="about-docs" stack>
           <div className="sx-code">docs/importing.md · docs/data-and-backups.md · docs/design-system.md · docs/architecture.md</div>

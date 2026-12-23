@@ -1,5 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { isOutdated, seeBuild, subscribeOutdated } from "../lib/appVersion";
+import { UpdatedBar } from "./UpdatedBar";
 import { markRestored } from "../lib/restoreGuard";
 import { apiFetch } from "../lib/bind";
 import "../styles/work-growth.css";
@@ -31,6 +33,7 @@ const remindLater = () => {
 export function ConnectionBanner() {
   const qc = useQueryClient();
   const [state, setState] = useState<State>("ok");
+  const outdated = useSyncExternalStore(subscribeOutdated, isOutdated); // the app was updated since this page loaded
   const [first, setFirst] = useState(true); // nothing has loaded yet: show a full screen
   const was = useRef<State>("ok");
   const [notice, setNotice] = useState<string | null>(null); // an interrupted restore was resolved at start
@@ -53,8 +56,9 @@ export function ConnectionBanner() {
             /* optional */
           }
           if (res.ok) {
-            const h = (await res.json().catch(() => null)) as { restore_epoch?: number; restoring?: boolean; restore_notice?: string | null; backup_problem?: string | null; copy_reminder?: string | null } | null;
+            const h = (await res.json().catch(() => null)) as { restore_epoch?: number; restoring?: boolean; restore_notice?: string | null; backup_problem?: string | null; copy_reminder?: string | null; build?: string } | null;
             if (h) {
+              seeBuild(h.build);
               setNotice(h.restore_notice ?? null);
               setBackupProblem(h.backup_problem ?? null);
               setCopyReminder(h.copy_reminder ?? null);
@@ -92,6 +96,7 @@ export function ConnectionBanner() {
       document.removeEventListener("visibilitychange", on);
     };
   }, [qc]);
+  if (state === "ok" && outdated) return <UpdatedBar />;
   if (state === "ok" && backupProblem && !notice)
     return (
       <div className="conn-banner" role="alert" data-testid="backup-problem">
