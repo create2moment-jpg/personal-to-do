@@ -1,0 +1,58 @@
+# Pictures in locked notes and boards (B-143)
+
+**Goal.** Locking a note or board also encrypts the pictures that only locked things use, its versions and the trash included. With the
+lock open they show as before. Without it: 423. No picture is ever lost.
+
+## Where a picture is
+
+| | file | name |
+|---|---|---|
+| open | `note-files/ab/<sha-256>.png`, `boards/ab/<sha-256>.png` (as before) | the hash of its content |
+| locked | `note-files/locked/ab/<name>.enc`, `boards/locked/ab/<name>.enc` | HMAC-SHA-256 of the old name, with a key made from the lock's data key |
+
+- **Cipher and key** are those of the text: AES-256-GCM with the data key of the lock (ADR-0006). A new password wraps the same key again, so
+  no picture changes. The file name is part of what is authenticated, so files cannot be swapped.
+- **A name that is a hash of the content** lets anybody check whether you have a known picture. The new name cannot be computed without the
+  key. The type is inside the file, and its length is filled up to a multiple of 64 KiB, so that the size says little.
+- **On a locked board** the item held the hash in the open too. It now holds the new name, and the old one encrypted next to it
+  (`style.sealed_picture`). The editor gets the old one while the lock is open. In a note the name is part of the encrypted text already.
+- No table and no migration: with the key, the place of a picture follows from its name.
+
+## Which pictures
+
+A picture is **used openly** if any text in the database that is not encrypted has its address (every table and text column, so versions, trash,
+book pages and scratch pads count), or if it is on a board that is not locked. It is **used under the lock** if a locked note (text, versions,
+trash) has its address or it is on a locked board.
+
+- Under the lock only: encrypted. Used openly as well: stays open, and locking says "2 pictures are also used in unlocked notes and stay readable".
+- Used by nothing (an upload not saved yet, a leftover) or a file whose content does not fit its name: left as it is.
+- Used openly but only there encrypted (text copied out of a locked note, a lock that was removed): put back in the open.
+
+**When:** right after a save, for the pictures in it; and for everything after each unlock, each lock and each "delete for good", in the
+background. An older version of the app may have changed something in between: the next unlock puts that right too.
+
+## Never lose one
+
+- **Encrypt:** write `.enc.part`, flush to the disk, rename, read back, decrypt, compare with the original. Then, holding the database's write
+  lock, look once more for open uses, and only then remove the open file.
+- **Put back:** decrypt, check against the hash in its name, write and flush, read back and compare; only then remove the encrypted file.
+- Killed anywhere, one complete copy is there, and both places are looked at when a picture is asked for. The next run goes on.
+- One process-wide lock for moving files. The text is saved first: a failure (a full disk) never undoes or blocks a save; it is tried again.
+
+## Existing locked notes and boards
+
+At the first unlock, in the background: a normal backup (`...-pre-lock-pictures.tar.gz`), then the encryption, then a quiet message. Without the
+backup nothing is touched. The mark that it is done is inside the database, so a restored older backup is handled again. Older backups stay.
+
+## The rest
+
+- **Browser cache:** locked pictures are sent with `no-store`. Open ones were kept for a year without asking; now the browser asks each time
+  (`no-cache` with an `ETag`, so nothing is sent twice). Locking something with pictures tells the browser to empty its cache.
+- **Backup and restore** carry the encrypted files as they are. A picture that moves during a backup makes the backup start again.
+- **An older version of the app** shows a missing picture in place of an encrypted one, and loses nothing.
+- **Export:** the notes zip leaves locked notes out. Board export and the present view load pictures with the lock open, as they load the text.
+- There are no thumbnails, and no text is read from pictures.
+
+## Not covered
+
+Older backups; what the disk keeps of deleted files; other browsers that showed the picture before; the number and rough size of the pictures.

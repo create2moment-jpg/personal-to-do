@@ -28,6 +28,7 @@ ITEM_KINDS = (
 REF_TYPES = ("task", "note")
 MAX_ITEMS = 5000
 MAX_TEXT = 10_000
+MAX_STYLE = 2000  # characters
 MAX_SEALED = 60_000  # encrypted text (base64) of a locked board
 # kinds whose text is words (encrypted on locked boards); drawings and images are not
 SEALABLE_KINDS = ("sticky", "text", "shape", "frame", "connector", "card", "comment", "table")
@@ -44,6 +45,7 @@ IMAGE_TYPES = {
     b"GIF87a": ".gif",
     b"GIF89a": ".gif",
 }
+MIME = {"png": "image/png", "jpg": "image/jpeg", "gif": "image/gif", "webp": "image/webp"}
 MAX_IMAGE = 10 * 1024 * 1024
 
 
@@ -177,7 +179,7 @@ class BoardItem:
             raise ValidationError("color must be #rrggbb or a colour name")
         if not isinstance(self.style, dict):
             raise ValidationError("item style must be an object")
-        if len(str(self.style)) > 2000:
+        if len(str(self.style)) > MAX_STYLE:
             raise ValidationError("item style is too large")
         votes = self.style.get("votes")
         if votes is not None and (

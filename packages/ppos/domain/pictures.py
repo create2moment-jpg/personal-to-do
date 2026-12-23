@@ -1,0 +1,50 @@
+"""The pictures a text shows: which files, and how one is packed before it is encrypted."""
+
+from __future__ import annotations
+
+import re
+from typing import NamedTuple
+
+FOLDERS = {"notes": "note-files", "boards": "boards"}  # in the address -> in the data folder
+IN_TEXT = "/files/"  # every address has it: a quick look before the exact one
+SEALED_PICTURE = "sealed_picture"  # in a board item's style: the encrypted name of its picture
+# What the audit log says when all pictures of what was locked before are encrypted. There, because
+# it travels with the data and older versions of the app do not mind.
+PICTURES_DONE = "encrypt_pictures"
+_ADDRESS = re.compile(r"/api/(notes|boards)/files/([0-9a-f]{64}\.(?:png|jpg|gif|webp))(?![0-9a-z])")
+_BLOCK = 64 * 1024
+
+
+class Picture(NamedTuple):
+    folder: str  # note-files or boards
+    name: str  # <sha-256 of the content>.<type>
+
+    @property
+    def path(self) -> str:
+        return f"{self.folder}/{self.name[:2]}/{self.name}"
+
+
+def pictures_in(text: str) -> set[Picture]:
+    if IN_TEXT not in text:
+        return set()
+    return {Picture(FOLDERS[where], name) for where, name in _ADDRESS.findall(text)}
+
+
+def on_board(name: str) -> Picture:
+    return Picture(FOLDERS["boards"], name)
+
+
+def pack(name: str, data: bytes) -> bytes:
+    """With its name, and filled up so that the length does not tell which picture it is."""
+    head = name.encode()
+    whole = bytes([len(head)]) + head + len(data).to_bytes(8, "big") + data
+    return whole + bytes(-len(whole) % _BLOCK)
+
+
+def unpack(whole: bytes) -> tuple[str, bytes]:
+    n = whole[0] + 1
+    size = int.from_bytes(whole[n : n + 8], "big")
+    data = whole[n + 8 : n + 8 + size]
+    if len(data) != size:
+        raise ValueError("the picture is not complete")
+    return whole[1:n].decode(), data

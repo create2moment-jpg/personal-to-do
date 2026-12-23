@@ -56,7 +56,16 @@ def open_workspace(settings: Settings, clock: Clock | None = None) -> Workspace:
         write_later=maintenance.write_later,
         alone=container.uow.alone,
     )
-    container.uow.on_wiped = leftovers.start  # the first lock in an older database
+    pictures = container.pictures
+    pictures.write_later = maintenance.write_later
+    pictures.backup = lambda: create_backup(settings, label="pre-lock-pictures", damaged="refuse")
+    container.locks.on_unlocked = pictures.start
+
+    def wiped() -> None:  # something was locked or deleted for good
+        leftovers.start()  # the first lock in an older database
+        pictures.start()  # it may have been the last readable use of a picture
+
+    container.uow.on_wiped = wiped
     leftovers.start()
     return Workspace(
         container=container,

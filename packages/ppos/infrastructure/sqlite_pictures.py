@@ -1,0 +1,87 @@
+"""Where pictures are used, read from the whole database (see docs/specs/lock-pictures.md)."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from collections.abc import Iterator
+
+from ppos.domain.pictures import (
+    IN_TEXT,
+    PICTURES_DONE,
+    SEALED_PICTURE,
+    Picture,
+    on_board,
+    pictures_in,
+)
+
+
+class SqlitePictureUses:
+    def __init__(self, conn: sqlite3.Connection) -> None:
+        self._c = conn
+        self.opened: set[Picture] = set()
+        self.closed: set[Picture] = set()
+
+    def used_openly(self) -> set[Picture]:
+        """Every table and column counts, those of later versions too. Encrypted text never has an
+        address in it, so a locked note is not an open use."""
+        found: set[Picture] = set()
+        tables = self._c.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table'"
+            " AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'search_index%'"
+        ).fetchall()
+        for (table,) in tables:
+            columns = [r["name"] for r in self._c.execute(f'PRAGMA table_info("{table}")')]
+            has = " OR ".join(f"instr(\"{c}\", '{IN_TEXT}')" for c in columns)
+            for row in self._c.execute(f'SELECT * FROM "{table}" WHERE {has}'):
+                for value in row:
+                    if isinstance(value, str):
+                        found |= pictures_in(value)
+        for (name,) in self._c.execute(
+            "SELECT i.text FROM board_items i JOIN boards b ON b.id = i.board_id"
+            " WHERE i.kind = 'image' AND b.locked = 0"
+        ):
+            found.add(on_board(name))
+        return found
+
+    def sealed_notes(self, note_id: str | None = None) -> Iterator[tuple[str, str]]:
+        """(label, encrypted text) of locked notes: the text, every version, and in the trash."""
+        only, args = ("", ()) if note_id is None else (" AND id = ?", (note_id,))
+        for r in self._c.execute(f"SELECT id, body FROM notes WHERE locked = 1{only}", args):
+            yield f"note:{r['id']}", r["body"]
+        for r in self._c.execute(
+            "SELECT note_id, version, body FROM note_versions"
+            f" WHERE note_id IN (SELECT id FROM notes WHERE locked = 1{only})",
+            args,
+        ):
+            yield f"note:{r['note_id']}@{r['version']}", r["body"]
+        for r in self._c.execute(
+            "SELECT id, payload FROM note_trash"
+            f" WHERE json_extract(payload, '$.note.locked') = 1{only}",
+            args,
+        ):
+            held = json.loads(r["payload"])
+            yield f"note:{r['id']}", held["note"]["body"]
+            for v in held["versions"]:
+                yield f"note:{r['id']}@{v['version']}", v["body"]
+
+    def locked_boards(self) -> list[str]:
+        return [r[0] for r in self._c.execute("SELECT id FROM boards WHERE locked = 1")]
+
+    def boards_with_sealed_names(self) -> list[str]:
+        """Boards that are not locked, with pictures still named as on a locked one (an older
+        version of the app removed the lock)."""
+        rows = self._c.execute(
+            "SELECT DISTINCT b.id FROM boards b JOIN board_items i ON i.board_id = b.id"
+            " WHERE b.locked = 0 AND i.kind = 'image' AND instr(i.style, ?)",
+            (SEALED_PICTURE,),
+        )
+        return [r[0] for r in rows]
+
+    def everything_done(self) -> bool:
+        return bool(
+            self._c.execute(
+                "SELECT EXISTS (SELECT 1 FROM audit_log WHERE entity_type = 'lock' AND action = ?)",
+                (PICTURES_DONE,),
+            ).fetchone()[0]
+        )

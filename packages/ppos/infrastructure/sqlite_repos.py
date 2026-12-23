@@ -23,6 +23,7 @@ from ppos.domain.notes import (
     NoteVersion,
     inline_tags,
 )
+from ppos.domain.pictures import Picture, pictures_in
 from ppos.domain.projects import Project, ProjectStatus
 from ppos.domain.tasks import Priority, Task, TaskKind, TaskStatus, TreeRow
 from ppos.infrastructure.db import connect, fold_in_the_log
@@ -45,6 +46,7 @@ from ppos.infrastructure.sqlite_note_homes import (
     note_where,
     rehome_payload,
 )
+from ppos.infrastructure.sqlite_pictures import SqlitePictureUses
 from ppos.infrastructure.sqlite_planning import (
     SqliteMeetingRepository,
     SqlitePeopleRepository,
@@ -501,8 +503,9 @@ class SqliteProjectRepository:
 
 
 class SqliteNoteRepository:
-    def __init__(self, conn: sqlite3.Connection) -> None:
+    def __init__(self, conn: sqlite3.Connection, shown: set[Picture] | None = None) -> None:
         self._c = conn
+        self._shown = set() if shown is None else shown  # pictures in what is stored readably
 
     def replace_links(
         self, source_id: str, links: list[tuple[str, str, str | None, str | None, int]]
@@ -594,6 +597,7 @@ class SqliteNoteRepository:
         return json.dumps([] if note.locked else inline_tags(note.body))
 
     def add(self, note: Note) -> None:
+        self._shown |= pictures_in(note.body)
         self._c.execute(
             "INSERT INTO notes (id, title, body, kind, project_id, note_date, tags, version,"
             " last_snapshot_at, created_at, updated_at, inline_tags, home, area_id)"
@@ -611,6 +615,8 @@ class SqliteNoteRepository:
     def update(self, note: Note) -> None:
         # A locked note's body column holds ciphertext and changes only through set_body.
         body = "" if note.locked else ", body=?, inline_tags=?"
+        if not note.locked:
+            self._shown |= pictures_in(note.body)
         self._c.execute(
             f"UPDATE notes SET title=?{body}, kind=?, project_id=?, home=?, area_id=?, note_date=?,"
             " tags=?, version=?, last_snapshot_at=?, updated_at=?, rev=? WHERE id=? AND locked = ?",
@@ -629,6 +635,7 @@ class SqliteNoteRepository:
     def set_body(self, note_id: str, body: str, locked: bool) -> None:
         # a sealed body has no readable #tags; an opened one is read again
         tags = "[]" if locked else json.dumps(inline_tags(body))
+        self._shown |= pictures_in(body)
         self._c.execute(
             "UPDATE notes SET body = ?, locked = ?, inline_tags = ? WHERE id = ?",
             (body, int(locked), tags, note_id),
@@ -647,6 +654,7 @@ class SqliteNoteRepository:
         return len(rows)
 
     def set_version_body(self, note_id: str, version: int, body: str) -> None:
+        self._shown |= pictures_in(body)
         self._c.execute(
             "UPDATE note_versions SET body = ? WHERE note_id = ? AND version = ?",
             (body, note_id, version),
@@ -760,6 +768,7 @@ class SqliteNoteRepository:
         return int(self._c.execute(f"SELECT count(*) FROM notes {clause}", args).fetchone()[0])
 
     def add_version(self, version: NoteVersion) -> None:
+        self._shown |= pictures_in(version.body)
         self._c.execute(
             "INSERT INTO note_versions (note_id, version, title, body, created_at, reason)"
             " VALUES (?,?,?,?,?,?) ON CONFLICT (note_id, version) DO UPDATE SET"
@@ -987,9 +996,11 @@ class SqliteUnitOfWork:
         self.conn = conn
         self.read_only = read_only
         self.wiped = False
+        self.pictures = SqlitePictureUses(conn)
+        self.pictures_moved: tuple[set[Picture], set[Picture]] = (set(), set())  # committed
         self.tasks = SqliteTaskRepository(conn)
         self.projects = SqliteProjectRepository(conn)
-        self.notes = SqliteNoteRepository(conn)
+        self.notes = SqliteNoteRepository(conn, self.pictures.opened)
         self.note_homes = SqliteNoteHomeRepository(conn)
         self.days = SqliteDailyPlanRepository(conn)
         self.links = SqliteLinkRepository(conn)
@@ -1011,7 +1022,7 @@ class SqliteUnitOfWork:
         self.reviews = SqliteReviewRepository(conn)
         self.embeddings = SqliteEmbeddingStore(conn)
         self.workflows = SqliteWorkflowRunRepository(conn)
-        self.boards = SqliteBoardRepository(conn)
+        self.boards = SqliteBoardRepository(conn, self.pictures.opened)
         self.checklists = SqliteChecklistRepository(conn)
         self.habits = SqliteHabitRepository(conn)
         self.scratch = SqliteScratchRepository(conn)
@@ -1026,6 +1037,10 @@ class SqliteUnitOfWork:
             raise ReadOnlyUnitOfWorkError("commit() inside a read unit of work")
         if self.conn.in_transaction:
             self.conn.execute("COMMIT")
+            for done, new in zip(
+                self.pictures_moved, (self.pictures.opened, self.pictures.closed), strict=True
+            ):
+                done |= new
         # Keep later work in this unit transactional and serialised too.
         self.conn.execute("BEGIN IMMEDIATE")
 
@@ -1054,6 +1069,7 @@ class SqliteUnitOfWorkFactory:
         self._open = threading.Event()  # cleared while the whole database is rewritten
         self._open.set()
         self.on_wiped: Callable[[], object] = lambda: None
+        self.on_pictures: Callable[[set[Picture], set[Picture]], object] = lambda o, c: None
 
     def alone(self, work: Callable[[], None]) -> None:
         """Run ``work``, which holds the database for longer than a save would wait: new write
@@ -1085,6 +1101,8 @@ class SqliteUnitOfWorkFactory:
                 self._finish(uow)
             finally:
                 conn.close()
+        if any(uow.pictures_moved):
+            self.on_pictures(*uow.pictures_moved)
         if uow.wiped:
             self.on_wiped()
 
