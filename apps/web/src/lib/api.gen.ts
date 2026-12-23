@@ -1448,6 +1448,17 @@ export interface OpenTaskOut {
   scheduled_date: string | null;
 }
 
+export interface OriginalIn {
+  where: "notes" | "boards";
+  name: string;
+  owner_id: string;
+}
+
+export interface OriginalOut {
+  removed: boolean;
+  used_by: string[];
+}
+
 export interface OwnEvidenceIn {
   kind: string;
   statement: string;

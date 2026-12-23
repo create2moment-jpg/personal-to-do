@@ -58,6 +58,12 @@ it is done is in the audit log, inside the database, so a restored older backup 
 - **Export:** the notes zip leaves locked notes out. Board export and the present view load pictures with the lock open, as they load the text.
 - There are no thumbnails, and no text is read from pictures.
 
+## Removing an original by hand (B-131)
+
+After a picture is marked up, its original can be deleted for good (`POST /api/pictures/remove-original`): the open and the encrypted
+file, only when nothing uses it but the history of that note or board (locked texts are read for this, so the lock must be open when
+anything is locked). Otherwise nothing is removed and the answer says in words what still uses it. Older backups keep it.
+
 ## Not covered
 
 Older backups; what the disk keeps of deleted files; other browsers that showed the picture before; the number and rough size of the pictures.

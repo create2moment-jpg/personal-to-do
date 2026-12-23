@@ -9,6 +9,7 @@ import { MORE_LABEL } from "../../lib/textFormat";
 import { cx } from "../../lib/util";
 import { inShareView } from "../../lib/shareView";
 import { GrowToFit } from "../boardFit";
+import { markUp } from "../markup/BoardMarkup";
 import { ArrowControls } from "./ArrowControls";
 import { EditDrawingButton } from "./draw/DrawPanel";
 import { TurnIntoButton } from "./outcome/TurnInto";
@@ -94,6 +95,11 @@ export function SelectionToolbar({ board }: { board: LoadedBoard }) {
         <div ref={bar} className="b-toolbar" role="toolbar" aria-label="Selection" style={at(vp)} onPointerDown={(e) => e.stopPropagation()}>
           {!inShareView && <TurnIntoButton board={board} />}
           {one?.kind === "frame" && <StepsButton board={board} frame={one} />}
+          {one?.kind === "image" && !isPinned(one) && (
+            <button className="btn sm ghost" title="Crop, black out, arrows, numbers: a new picture takes its place" onClick={() => markUp({ board: board.boardId, item: one.id, name: one.text })}>
+              Mark up
+            </button>
+          )}
           <EditDrawingButton board={board} />
           {selected.some((i) => i.kind === "sticky" || i.kind === "shape" || i.kind === "frame" || i.kind === "table") && !selected.some((i) => i.kind === "drawing" || isIconItem(i)) &&
             Object.entries(PALETTE).map(([name, hex]) => (

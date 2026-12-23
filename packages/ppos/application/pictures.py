@@ -186,6 +186,36 @@ class LockedPictures:
                 except (FileNotFoundError, LockedError):
                     log.warning("a picture could not be put back in the open", exc_info=True)
 
+    # ------------------------------------------------------------------------ for good
+    def remove(self, p: Picture, owner: str) -> list[str]:
+        """Delete a picture for good, when nothing uses it but the history of ``owner`` (the note or
+        board it was marked up in). Returns what else uses it; then nothing is removed."""
+        key = self._locks.key_if_open()
+        store = self._stores[p.folder]
+        with self._moving, self._uow() as uow:  # nobody can save a new use while this looks
+            if key is None and uow.pictures.anything_locked():
+                raise LockedError("unlock first: a locked note or board may be using this picture")
+            hidden = None if key is None else self._hidden(key, p)
+            used = uow.pictures.uses([p.name, *([f"{hidden}.png"] if hidden else [])], owner)
+            if key is not None:
+                for label, sealed in uow.pictures.sealed_notes():
+                    if label.startswith(f"note:{owner}@"):
+                        continue
+                    # a text that cannot be read raises: then it is not known, so nothing goes
+                    if p in pictures_in(self._locks.crypto.open(key, label, sealed)):
+                        mine = label == f"note:{owner}"
+                        used.add("this note" if mine else "a locked note")
+            if used:
+                return sorted(used)
+            if hidden:
+                store.delete(self._sealed_path(p.folder, hidden))
+            store.delete(p.path)
+            if p.folder == "boards":
+                uow.boards.clear_image_mark(p.name)
+            uow.audit.record("picture", owner, "remove_picture")
+            uow.commit()
+        return []
+
     # -------------------------------------------------------------------------------- when
     def follow(self, opened: set[Picture], closed: set[Picture]) -> None:
         """After a save: the pictures in it. The save is done, so a failure here is only logged;
