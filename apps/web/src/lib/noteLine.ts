@@ -4,7 +4,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { api } from "./api";
 import type * as Api from "./api.gen";
 import { holdNote } from "./noteHold";
-import { allSavers } from "./noteSaver";
+import { allSavers, peekOutboxes } from "./noteSaver";
 import { keys } from "./queries";
 import { hasUnsavedText } from "./unsavedNote";
 
@@ -49,13 +49,26 @@ async function whenSaved(id: string, title: string) {
   }
 }
 
+/** Typed text that is not stored: our own hold on the note does not count. */
+const typed = (id: string) => allSavers().some((s) => s.noteId === id && !s.idle) || peekOutboxes(id).some((e) => Object.values(e.entry.pending ?? {}).some((v) => v !== undefined));
+
+/**
+ * Hold the note once everything typed into it is stored. A key pressed just before reaches the editor a moment later:
+ * look again after that moment, and when something came, let it be saved first.
+ */
+async function holdWhenSaved(id: string, title: string): Promise<() => void> {
+  for (;;) {
+    await whenSaved(id, title);
+    const release = holdNote(id);
+    await pause(60);
+    if (!typed(id)) return release;
+    release();
+  }
+}
+
 /** Change a note from outside its editor: nobody types into it until the answer is shown there. */
 async function withNote<T extends { note: Api.NoteOut | null }>(qc: QueryClient, id: string | null, title: string, work: () => Promise<T>): Promise<T> {
-  let release = () => undefined as void;
-  if (id) {
-    await whenSaved(id, title);
-    release = holdNote(id);
-  }
+  const release = id ? await holdWhenSaved(id, title) : () => undefined;
   try {
     const answer = await work();
     const note = answer.note;
@@ -72,8 +85,8 @@ async function withNote<T extends { note: Api.NoteOut | null }>(qc: QueryClient,
   }
 }
 
-export async function addNoteLine(qc: QueryClient, ask: Api.NoteLineIn, plan: Api.NoteLinePlanOut): Promise<Api.AddedLineOut> {
-  const added = await withNote(qc, plan.note_id, plan.title, () => api.addNoteLine(ask));
+export async function addNoteLine(qc: QueryClient, ask: Api.NoteLineIn, plan: Api.NoteLinePlanOut, sending?: () => void): Promise<Api.AddedLineOut> {
+  const added = await withNote(qc, plan.note_id, plan.title, () => (sending?.(), api.addNoteLine(ask)));
   if (!added.note.locked) keepTargets([added.note.id, ...recentTargets().filter((i) => i !== added.note.id)]);
   return added;
 }

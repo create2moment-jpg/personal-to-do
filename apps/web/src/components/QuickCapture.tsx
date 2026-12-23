@@ -14,7 +14,7 @@ import { MOD } from "../lib/platform";
 import { Dialog, Kbd } from "./primitives";
 import "../styles/planning.css";
 import { whereText } from "../lib/noteLine";
-import { keyFor, letGo, linesWaiting, sendLine, undoLine } from "../lib/lineQueue";
+import { handedTo, holdRefused, type Line, letGo, linesWaiting, newLine, openBox, sendLine, undoLine } from "../lib/lineQueue";
 import { useUi } from "../lib/ui-store";
 import { requestUnlock } from "../lib/lock";
 import { NoteLinePreview, useNoteLine } from "./NoteLineCapture";
@@ -102,22 +102,32 @@ function CaptureBody({ open, initial, onClose, onDraft, asking, onKeep }: { open
   const boxNow = useRef(text);
   boxNow.current = text;
   const ui = useUi();
-  const refusedHere = useRef(new Set<string>()); // refused lines that are in this box
   const mounted = useRef(true);
   const openNow = useRef(open);
   openNow.current = open;
-  const letGoAll = () => {
-    refusedHere.current.forEach(letGo);
-    refusedHere.current.clear();
+  const held = useRef<Line | null>(null); // the refused line that is in this box, with its key
+  const release = () => {
+    if (held.current) letGo(held.current);
+    held.current = null;
   };
   useEffect(() => {
-    if (!open || !text) letGoAll(); // discarded or cleared
-  }, [open, text]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (!open) release(); // discarded
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     mounted.current = true;
+    held.current = handedTo(initial ?? "") ?? held.current;
+    const close = openBox((l) => {
+      if (!mounted.current || !openNow.current || boxNow.current) return false;
+      boxNow.current = l.text;
+      held.current = l;
+      holdRefused(l);
+      setText(l.text);
+      return true;
+    });
     return () => {
       mounted.current = false;
-      letGoAll();
+      close();
+      release();
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const submitLine = (keepOpen: boolean) => {
@@ -129,29 +139,27 @@ function CaptureBody({ open, initial, onClose, onDraft, asking, onKeep }: { open
     }
     const ask = line.ask(typed);
     const seen = line.seen;
+    // a refused line sent again keeps its key; words typed anew are a new line
+    const sent = held.current?.text === typed ? held.current : newLine(typed);
+    release();
     // the box clears at once, so the next line can be typed; this one is asked about and written in turn
     boxNow.current = "";
     setText("");
-    letGoAll();
     sendLine({
       qc,
-      text: typed,
-      ask: { ...ask, key: keyFor(typed) },
+      line: sent,
+      ask,
       seen,
-      takeBack: () => {
-        if (!mounted.current || !openNow.current || boxNow.current) return false;
-        boxNow.current = typed;
-        refusedHere.current.add(typed);
-        setText(typed);
-        return true;
-      },
       reopen: () => ui.openCapture(typed),
       done: (added, plan) => {
         const [title, under] = whereText(plan);
-        const label = `${title!.replace(" (new)", "")} · ${under}`;
+        // told again about an earlier send: where it is comes from the answer, not from today's preview
+        const where = added.repeated
+          ? [added.title, added.line ? (added.heading ? `heading “${added.heading}”` : "the whole note") : ""].filter(Boolean).join(" · ")
+          : `${title!.replace(" (new)", "")} · ${under}`;
         const head = added.repeated ? "This line had been added already" : "Line added";
-        if (keepOpen) setLog((l) => [{ id: Date.now() + Math.random(), text: `${head} · ${label}` }, ...l].slice(0, 4));
-        toast.success(head, { description: label, action: { label: "Undo", onClick: () => undoLine(qc, added) }, duration: 8000 });
+        if (keepOpen) setLog((l) => [{ id: Date.now() + Math.random(), text: `${head} · ${where}` }, ...l].slice(0, 4));
+        toast.success(head, { description: where, duration: 8000, ...(added.line ? { action: { label: "Undo", onClick: () => undoLine(qc, added) } } : {}) });
         // the box stays while another line is on its way, so that a refused one has a place to come back to
         if (!keepOpen && !boxNow.current && !linesWaiting() && openNow.current) onClose();
       },
@@ -222,6 +230,7 @@ function CaptureBody({ open, initial, onClose, onDraft, asking, onKeep }: { open
           aria-label="Capture text"
           onChange={(e) => {
             setText(e.target.value);
+            if (held.current && e.target.value !== held.current.text) release(); // changed or cleared: no longer that line
             if (before !== null && e.target.value === "") setBefore(null);
           }}
           onKeyDown={(e) => {

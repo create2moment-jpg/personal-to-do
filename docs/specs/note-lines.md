@@ -31,9 +31,14 @@ Two notes with one title: the one changed last, and both are shown to pick from.
   the box with the new preview, and a second Enter writes it.
 - Lines are sent **one after the other**, so the next can be typed at once. A refused line stays in the box; when the box
   is closed or holds other text, a message with *Open* stays. Closing the tab asks while such a line waits.
-- A line carries a **key** of the same kind as a quick add (B-142): sent again after an answer that was lost, it is not
-  written twice ("had been added already"), also after a reload or a restart, and when it was deleted since. The same key
-  with other words is refused. The browser keeps the key under a print of the words (`ppos:line-keys`), never the words.
+- Each sent line carries its own **key** (B-142): sent again from where it waits, after an answer that was lost, it is not
+  written twice ("had been added already", naming where it is), and when it was deleted since. The key belongs to that
+  one line, not to its words: *Discard* or clearing the box ends it, and the same words typed anew are a new line. The
+  browser stores nothing of it, so after a reload a line typed again is simply added; the message for a lost answer says
+  "It may have been added" with *Open*. The same key with other words is refused.
+- The history keeps numbers only for a line (note, revision, position, clock): no heading, no words and no print of them,
+  also for notes that are not locked. A repeat reads the heading from the note as it is now, offers Undo only while the
+  note is unchanged since, and with the lock closed tells nothing.
 - Through the normal note save, with the revision the text was read at (tried again if the note was saved in between).
 - An editor of this browser holding unsaved text for the note is waited for (this window saves at once); after eight
   seconds nothing is written. The note is read-only for the moment of the save, then shows the new text.

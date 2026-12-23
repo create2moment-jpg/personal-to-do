@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const stored = new Map<string, string>();
+const setItem = vi.fn();
 beforeEach(() => {
-  stored.clear();
+  setItem.mockClear();
   vi.resetModules();
   vi.stubGlobal("window", {
-    localStorage: { getItem: (k: string) => stored.get(k) ?? null, setItem: (k: string, v: string) => void stored.set(k, v), removeItem: (k: string) => void stored.delete(k) },
+    localStorage: { getItem: () => null, setItem, removeItem: () => undefined },
     addEventListener: () => undefined,
     removeEventListener: () => undefined,
   });
@@ -13,18 +13,18 @@ beforeEach(() => {
 const load = () => import("./lineQueue");
 
 describe("the key of a line for a note", () => {
-  it("is the same after a reload while the line is not known to be written", async () => {
-    const first = (await load()).keyFor("log: rang the bank");
-    expect(stored.get("ppos:line-keys")).not.toContain("bank");
-    vi.resetModules(); // the page is loaded again
+  it("belongs to the line, not to its words, and is not stored", async () => {
     const q = await load();
-    expect(q.keyFor("log: rang the bank")).toBe(first);
-    q.doneWith(first);
-    expect(stored.has("ppos:line-keys")).toBe(false);
-    expect(q.keyFor("log: rang the bank")).not.toBe(first);
+    expect(q.newLine("log: ping").key).not.toBe(q.newLine("log: ping").key);
+    expect(setItem).not.toHaveBeenCalled();
   });
-  it("is a new one for a second line with the same words", async () => {
+  it("goes with a refused line into the box that opens for it, once", async () => {
     const q = await load();
-    expect(q.keyFor("log: ping")).not.toBe(q.keyFor("log: ping"));
+    const line = q.newLine("log: ping");
+    const taken: unknown[] = [];
+    const close = q.openBox((l) => (taken.push(l), true));
+    close();
+    expect(taken).toEqual([]);
+    expect(q.handedTo("log: ping")).toBeNull(); // nothing was asked for
   });
 });

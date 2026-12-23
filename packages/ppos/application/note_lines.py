@@ -322,7 +322,8 @@ class NoteLineService:
 
     def _added_before(self, request: Request, ask: LineRequest) -> LineAdded | None:
         """What the first request with this key did; None: this is the first. A line deleted since
-        is not written again."""
+        is not written again. What it says is read from the note as it is now: the history keeps
+        no words of it, and with the lock closed nothing is told."""
         with self._uow.read() as uow:
             kept = uow.audit.request_details(_AUDIT[0], request.id, _AUDIT[1], request.id)
         if kept is None:
@@ -333,16 +334,25 @@ class NoteLineService:
             note = self._notes.get(kept["note_id"])
         except NotFoundError:
             raise GoneError("this line was added before, and its note is deleted since") from None
-        logged = log_text(ask.text)  # the words come from the request, never from the history
+        nothing = LineAdded(note, "", note.title, None, Spot(0, "", 0), repeated=True)
+        if note.sealed:
+            return nothing
+        at = kept["at"]
+        above = [p.text for p in parts(note.body) if p.start < at]
+        heading = above[-1] if kept["under_heading"] and above else None
+        if note.rev != kept["rev"]:  # written since: which line is it is no longer known
+            nothing.heading = heading
+            return nothing
+        logged = log_text(ask.text)  # the words come from the request
         line = as_line(logged, kept["clock"]) if logged is not None else self.plan(ask).line
         return LineAdded(
             note,
             line,
             note.title,
-            kept["heading"],
-            Spot(kept["at"], kept["above"], kept["count"]),
+            heading,
+            Spot.of(note.body, line, at),
             made_note=kept["made_note"],
-            made_heading=kept["made_heading"],
+            made_heading=heading if kept["made_heading"] else None,
             repeated=True,
         )
 
@@ -366,6 +376,8 @@ class NoteLineService:
         made_heading = plan.heading if plan.new_heading else None
 
         def keep(uow: UnitOfWork) -> None:
+            """Numbers only: nothing of the words, also not a print of them that could be tried
+            out (``request.print`` is salted with the key, which is not kept)."""
             if request is None:
                 return
             uow.audit.record(
@@ -375,13 +387,12 @@ class NoteLineService:
                 details={
                     **request.details,
                     "note_id": note.id,
-                    "heading": heading,
+                    "rev": note.rev + 1,
+                    "at": at,
                     "clock": plan.line_clock,
-                    "at": spot.at,
-                    "above": spot.above,
-                    "count": spot.count,
+                    "under_heading": heading is not None,
                     "made_note": made,
-                    "made_heading": made_heading,
+                    "made_heading": made_heading is not None,
                 },
             )
 

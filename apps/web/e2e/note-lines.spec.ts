@@ -202,7 +202,7 @@ test("note lines: a lost answer, Enter again, and the line stands there once", a
   await page.keyboard.press("Enter");
   // refused as far as this window knows: the line is in the box, and leaving asks
   await expect(page.getByLabel("Capture text")).toHaveValue(`>${title}: only once`);
-  await expect(page.getByText("Failed to fetch").or(page.getByText(/reach|fetch|network/i)).first()).toBeVisible();
+  await expect(page.getByText("it may have been added")).toBeVisible();
   expect(await asksToLeave(page)).toBe(true);
   await expect(where(page)).toContainText(title);
   await page.keyboard.press("Enter");
@@ -217,7 +217,7 @@ test("note lines: a refused line is never gone without a trace", async ({ page, 
   const note = await make(request, title, "start\n");
   await page.route("**/api/note-lines", async (route) => {
     await wait(800);
-    await route.fulfill({ status: 500, json: { detail: "no room" } });
+    await route.fulfill({ status: 422, json: { detail: "no room" } });
   });
   await page.goto("/");
   await capture(page, `>${title}: keep me`);
@@ -298,27 +298,66 @@ test("notes: Overwrite with mine keeps the other window's text in History", asyn
   await other.close();
 });
 
-test("note lines: the key of a line outlives a reload", async ({ page, request }) => {
-  const title = `Reload ${Date.now()}`;
+test("note lines: a key belongs to one sent line, not to its words, and nothing of it is stored", async ({ page, request }) => {
+  const title = `Again ${Date.now()}`;
   const note = await make(request, title, "start\n");
   let lose = true;
   await page.route("**/api/note-lines", async (route) => {
     if (!lose) return route.continue();
     lose = false;
     await route.fetch(); // it arrives
+    await wait(600);
     await route.abort(); // the answer does not
   });
   await page.goto("/");
-  await capture(page, `>${title}: once only`);
+  await capture(page, `>${title}: same words`);
   await expect(where(page)).toContainText(title);
   await page.keyboard.press("Enter");
-  await expect.poll(() => lose).toBe(false);
-  await expect(page.getByLabel("Capture text")).toHaveValue(`>${title}: once only`);
-  page.on("dialog", (d) => void d.accept()); // leaving asks while the line waits
-  await page.reload();
-  await capture(page, `>${title}: once only`);
+  await page.keyboard.press("Escape"); // closed before the failure is known
+  await closed(page);
+  await expect(page.getByText(`It may have been added: “>${title}: same words”`)).toBeVisible();
+  // typed anew, the same words are a new line
+  await capture(page, `>${title}: same words`);
+  await expect(where(page)).toContainText(title);
+  await page.keyboard.press("Enter");
+  await expect.poll(async () => count(await bodyOf(request, note.id), "same words")).toBe(2);
+  await closed(page);
+  // the waiting one, opened from its message and sent again, is not written a third time
+  await page.getByRole("button", { name: "Open", exact: true }).click();
+  await expect(page.getByLabel("Capture text")).toHaveValue(`>${title}: same words`);
   await expect(where(page)).toContainText(title);
   await page.keyboard.press("Enter");
   await expect(page.getByText("This line had been added already")).toBeVisible();
-  expect(count(await bodyOf(request, note.id), "once only")).toBe(1);
+  expect(count(await bodyOf(request, note.id), "same words")).toBe(2);
+  const stored = await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }));
+  expect(stored).not.toContain("same words");
+  expect(stored).not.toContain("line-keys");
+});
+
+test("note lines: a key pressed just before Undo is saved", async ({ page, request }) => {
+  const title = `Quick undo ${Date.now()}`;
+  const note = await make(request, title, "start\n");
+  await page.goto(`/#/notes/${note.id}`);
+  const editor = page.locator(".ProseMirror");
+  await expect(editor).toContainText("start");
+  await page.keyboard.press("Control+k");
+  await page.getByPlaceholder(/^Search, or do/).fill(`>${title}: take me back`);
+  await page.getByRole("option", { name: /Add a line to a note/ }).click();
+  await expect(where(page)).toContainText(title);
+  await page.keyboard.press("Enter");
+  await expect(editor).toContainText("take me back");
+  await editor.getByText("start").click();
+  await page.keyboard.press("End");
+  const undo = page.locator("[data-sonner-toast]").getByRole("button", { name: "Undo" });
+  await expect(undo).toBeVisible();
+  // the typing and the click in the same instant
+  await undo.evaluate((button: HTMLElement) => {
+    document.execCommand("insertText", false, " last words");
+    button.click();
+  });
+  await expect(page.getByText("Line taken out again")).toBeVisible();
+  await expect.poll(() => bodyOf(request, note.id)).toContain("start last words");
+  expect(await bodyOf(request, note.id)).not.toContain("take me back");
+  await expect(editor).toContainText("start last words");
+  await expect(page.getByText("changed somewhere else")).toHaveCount(0);
 });

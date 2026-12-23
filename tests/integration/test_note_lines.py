@@ -164,6 +164,9 @@ def test_a_line_sent_again_with_its_key_is_written_once(client: TestClient) -> N
     assert body_of(client, n["id"]).count("ring Ana") == 1
     assert (again["at"], again["above"]) == (first["at"], first["above"])
     assert undo(client, again).json()["note"]["body"] == "old"
+    later = add(client, ">Calls: ring Ana", key="k1")
+    # written since: said to be added, with nothing to undo it by
+    assert (later["repeated"], later["line"], later["title"]) == (True, "", "Calls")
     # deleted since: still known, and not written again
     assert add(client, ">Calls: ring Ana", key="k1")["repeated"] is True
     assert body_of(client, n["id"]) == "old"
