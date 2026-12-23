@@ -36,7 +36,7 @@ export function MinutesDialog({ open, onClose, noteId, note, minutes }: { open: 
     [open, noteId, onClose],
   );
   return (
-    <Dialog open={open} onClose={close} label="Minutes" width={760}>
+    <Dialog open={open} onClose={close} label="Minutes" width={820}>
       {open && minutes && <Body noteId={noteId} note={note} minutes={minutes} asked={asked} close={close} onChanged={(v) => (setChanged(v), setAsked(false))} />}
     </Dialog>
   );
@@ -47,7 +47,7 @@ function Body({ noteId, note, minutes, asked, close, onChanged }: { noteId: stri
   const editor = useEditor({
     extensions: noteExtensions(),
     content: minutes.markdown,
-    editorProps: { attributes: { class: "minutes-text", "aria-label": "Minutes text" } },
+    editorProps: { attributes: { class: "minutes-text", role: "textbox", "aria-multiline": "true", "aria-label": "Minutes text" } },
     onUpdate: () => onChanged(true),
   });
   const [busy, setBusy] = useState("");

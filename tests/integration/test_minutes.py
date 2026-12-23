@@ -47,6 +47,16 @@ Release from main_branch only.
 
 
 def _meeting_note(c: Container, body: str) -> str:
+    c.meetings.log_call(  # someone else who is only "Priya"
+        title="Other",
+        start_at=datetime(2026, 12, 1, 14, tzinfo=timezone.utc),
+        minutes=30,
+        rating=None,
+        people=["Priya"],
+        note="",
+        kind=MeetingKind.MEETING,
+        topic=None,
+    )
     mid = c.meetings.log_call(
         title="Release",
         start_at=datetime(2026, 12, 23, 14, tzinfo=timezone.utc),

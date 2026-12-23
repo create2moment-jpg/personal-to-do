@@ -63,7 +63,8 @@ class MinutesService:
         with self._uow.read() as uow:
             note, meeting, people = self._read(uow, note_id)
             known = {title_key(p.name): p.name for p in uow.people.find()}
-            first = _first_names([*people, *known.values()])
+            # a first name in the meeting's note means the one who was there
+            first = _first_names(list(known.values())) | _first_names(people)
             decisions: list[str] = []
             open_lines: list[OpenLine] = []
             for line in read_lines(note.body):
