@@ -2,13 +2,14 @@
 
 It holds versions, the operating system, settings (never secrets or addresses of other
 services), the schema level and row counts per table. It never reads note, task or board text,
-and the home folder in paths is replaced by ``~``.
+and in paths the home folder is replaced by ``~`` and the company in a OneDrive folder by ``…``.
 """
 
 from __future__ import annotations
 
 import contextlib
 import platform
+import re
 import sqlite3
 import sys
 from datetime import datetime, timezone
@@ -18,13 +19,14 @@ from ppos import __version__
 from ppos.infrastructure import migrations as mig
 from ppos.infrastructure.config import Settings
 from ppos.infrastructure.db import connect
-from ppos.infrastructure.synced_folders import synced_data
+from ppos.infrastructure.synced_folders import synced_risks
 
 
 def _redact(path: Path | str) -> str:
     text = str(path)
     home = str(Path.home())
-    return text.replace(home, "~") if home and home != "/" else text
+    text = text.replace(home, "~") if home and home != "/" else text
+    return re.sub(r"(OneDrive ?-) ?[^/\\]+", r"\1 …", text)  # the rest is the company's name
 
 
 def _counts(conn: sqlite3.Connection) -> dict[str, int]:
@@ -49,7 +51,6 @@ def build_report(settings: Settings, now: datetime | None = None) -> str:
     """The report as text (see the module docstring for what it leaves out)."""
     from ppos.infrastructure.pairing import Devices
 
-    risk = synced_data(settings)
     lines = [
         "Personal OS diagnostics (contains no note, task or board text)",
         f"created: {(now or datetime.now(timezone.utc)).isoformat(timespec='seconds')}",
@@ -69,7 +70,7 @@ def build_report(settings: Settings, now: datetime | None = None) -> str:
         f"paired browsers: {Devices(settings).count()}"
         f" ({sum(1 for r in Devices(settings).entries() if r['bound'] != 'yes')} not confirmed)",
         *(f"WARNING: {w}" for w in settings.trust_warnings()),
-        *([f"WARNING: the data lies in a folder of {risk.service}"] if risk else []),
+        *(f"WARNING: {r.title} ({r.service})" for r in synced_risks(settings)),
         f"local AI provider: {settings.llm_provider}  (address set: {bool(settings.llm_base_url)})",
         f"remote AI allowed: {settings.llm_allow_remote}  ocr: {settings.ocr_enabled}",
         f"web app built: {(settings.web_dist_dir / 'index.html').exists()}",

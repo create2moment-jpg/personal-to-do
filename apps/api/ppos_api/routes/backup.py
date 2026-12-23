@@ -43,7 +43,7 @@ from ppos.infrastructure.backup import (
     staging,
 )
 from ppos.infrastructure.backup_crypto import MIN_PASSPHRASE, BackupCryptoError
-from ppos.infrastructure.synced_folders import find_onedrive, synced_data
+from ppos.infrastructure.synced_folders import find_onedrive, synced_risks
 from ppos.shared.errors import ConflictError, NotFoundError, ValidationError
 from ppos_api.deps import WorkspaceDep
 from ppos_api.workspace import Workspace
@@ -261,7 +261,8 @@ class OneDriveFolderOut(BaseModel):
     note: str
 
 
-class SyncedDataOut(BaseModel):
+class SyncedRiskOut(BaseModel):
+    title: str
     service: str
     message: str
     steps: list[str]
@@ -269,7 +270,8 @@ class SyncedDataOut(BaseModel):
 
 class SyncedFoldersOut(BaseModel):
     onedrive: list[OneDriveFolderOut]
-    data: SyncedDataOut | None = None  # the live data lies in a synced folder
+    # the live data, or backups that are not encrypted, lie in a synced folder
+    risks: list[SyncedRiskOut]
 
 
 class CopyCheckIn(BaseModel):
@@ -285,15 +287,15 @@ def copy_status(ws: WorkspaceDep) -> dict[str, Any]:
 @router.get("/synced-folders")
 def synced_folders(ws: WorkspaceDep) -> SyncedFoldersOut:
     """What sync programs keep in step on this computer. Looks at local files only."""
-    risk = synced_data(ws.settings)
     return SyncedFoldersOut(
         onedrive=[
             OneDriveFolderOut(path=str(f.path), suggested=str(f.suggested), how=f.how, note=f.note)
             for f in find_onedrive()
         ],
-        data=SyncedDataOut(service=risk.service, message=risk.message, steps=list(risk.steps))
-        if risk
-        else None,
+        risks=[
+            SyncedRiskOut(title=r.title, service=r.service, message=r.message, steps=list(r.steps))
+            for r in synced_risks(ws.settings)
+        ],
     )
 
 

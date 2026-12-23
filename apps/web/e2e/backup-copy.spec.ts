@@ -113,8 +113,8 @@ test("a OneDrive folder is offered, never chosen; the copies get a folder of the
   const drive = join(root, "OneDrive - Example");
   const suggested = join(drive, "Personal OS copies");
   mkdirSync(drive);
-  let data: object | null = null;
-  await page.route("**/api/backup/synced-folders", (r) => r.fulfill({ json: { onedrive: [{ path: drive, suggested, how: "OneDrive client for Linux", note: "It leaves out files above 50 MB (skip_size)." }], data } }));
+  let risks: object[] = [];
+  await page.route("**/api/backup/synced-folders", (r) => r.fulfill({ json: { onedrive: [{ path: drive, suggested, how: "OneDrive client for Linux", note: "It leaves out files above 50 MB (skip_size)." }], risks } }));
   // as before a first set-up, whatever another test left behind
   let fresh = true;
   await page.route("**/api/backup/copy", async (r) => {
@@ -150,11 +150,15 @@ test("a OneDrive folder is offered, never chosen; the copies get a folder of the
 
     // the live data in such a folder: a warning with steps
     await expect(page.getByRole("region", { name: "Your data lies in a synced folder" })).toHaveCount(0);
-    data = { service: "Dropbox", message: "Your data folder seems to lie in a folder that Dropbox keeps in step.", steps: ["Pause Dropbox.", "Copy the folder."] };
+    risks = [
+      { title: "Your data lies in a synced folder", service: "Dropbox", message: "Your data folder seems to lie in a folder that Dropbox keeps in step.", steps: ["Pause Dropbox.", "Copy the folder."] },
+      { title: "Your daily backups lie in a synced folder", service: "OneDrive", message: "The daily backups are not encrypted.", steps: ["Take PPOS_BACKUP_DIR away."] },
+    ];
     await page.reload();
     const warn = page.getByRole("region", { name: "Your data lies in a synced folder" });
     await expect(warn.getByRole("alert")).toContainText("Dropbox keeps in step");
     await expect(warn.getByRole("listitem")).toHaveCount(2);
+    await expect(page.getByRole("region", { name: "Your daily backups lie in a synced folder" }).getByRole("alert")).toContainText("not encrypted");
   } finally {
     const st = (await (await request.get("/api/backup/copy")).json()) as { folder: string; configured: boolean };
     if (st.configured) await request.put("/api/backup/copy", { data: { enabled: false, folder: st.folder, keep: null, remind_days: 7 } });

@@ -22,6 +22,7 @@ from ppos.infrastructure.synced_folders import (
     find_onedrive,
     online_only,
     service_of,
+    synced_backups,
     synced_data,
 )
 from ppos.shared.clock import FixedClock
@@ -173,9 +174,10 @@ def test_doctor_and_settings_warn_with_the_way_out_and_move_nothing(
     settings = Settings(local_data_dir=data)
     with _client(settings, clock) as client:
         got = client.get("/api/backup/synced-folders").json()
-    assert got["data"]["service"] == "OneDrive" and str(data) in got["data"]["message"]
+    (risk,) = got["risks"]  # the backups inside it are not named a second time
+    assert risk["service"] == "OneDrive" and str(data) in risk["message"]
     assert any(f"PPOS_LOCAL_DATA_DIR={home / 'PersonalProductivityData'}" in s
-               for s in got["data"]["steps"])  # fmt: skip
+               for s in risk["steps"])  # fmt: skip
     assert [f["path"] for f in got["onedrive"]] == [str(home / "OneDrive")]
     before = sorted(data.rglob("*"))
     assert cli.main(["--data-dir", str(data), "doctor"]) == 0
@@ -192,6 +194,36 @@ def test_a_vault_sync_folder_that_links_into_a_synced_folder(
     (settings.local_data_dir / "vault-sync").symlink_to(home / "Dropbox" / "v")
     found = synced_data(settings)
     assert found and found.service == "Dropbox" and "sync of the password vault" in found.message
+
+
+def test_backups_that_are_not_encrypted_in_a_synced_folder(
+    settings: Settings, clock: FixedClock, home: Path, capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:  # fmt: skip
+    assert synced_backups(settings) is None
+    cloud = home / "OneDrive - Example Ltd" / "ppos"
+    cloud.mkdir(parents=True)
+    away = settings.model_copy(update={"backup_dir": cloud})
+    with _client(away, clock) as client:
+        (risk,) = client.get("/api/backup/synced-folders").json()["risks"]
+    assert risk["title"] == "Your daily backups lie in a synced folder"
+    assert "not encrypted" in risk["message"] and "PPOS_BACKUP_DIR" in risk["steps"][0]
+    monkeypatch.setenv("PPOS_BACKUP_DIR", str(cloud))
+    data = str(settings.local_data_dir)
+    assert cli.main(["--data-dir", data, "doctor"]) == 0
+    assert "WARNING:        The folder for your backups" in capsys.readouterr().out
+    report = tmp_path / "report.txt"
+    assert cli.main(["--data-dir", data, "doctor", "--report", "--out", str(report)]) == 0
+    text = report.read_text(encoding="utf-8")
+    assert "WARNING: Your daily backups lie in a synced folder (OneDrive)" in text
+    assert "OneDrive - …/ppos" in text and "Example" not in text
+    # the same with a link inside the data folder
+    link = settings.local_data_dir / "backups"
+    if link.is_dir():
+        link.rmdir()
+    link.symlink_to(cloud)
+    found = synced_backups(settings)
+    assert found and "the link" in found.steps[0]
 
 
 # ------------------------------------------------------------------ copies in such a folder

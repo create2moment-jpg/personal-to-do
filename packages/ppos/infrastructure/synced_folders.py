@@ -56,9 +56,10 @@ class Found:
 
 
 @dataclass(frozen=True)
-class SyncedData:
-    """Something with a live database in it lies in a synced folder."""
+class SyncedRisk:
+    """The live data, or backups that are not encrypted, lie in a synced folder."""
 
+    title: str
     service: str
     path: Path
     message: str
@@ -222,14 +223,15 @@ def online_only(st: os.stat_result) -> bool:
     )
 
 
-def synced_data(settings: Settings) -> SyncedData | None:
+def synced_data(settings: Settings) -> SyncedRisk | None:
     """Does the live data lie in a synced folder? The app never moves it: ``steps`` say how."""
     data = settings.local_data_dir
     if service := service_of(data):
         fresh = Path.home() / "PersonalProductivityData"
         free = fresh != data and not fresh.exists() and service_of(fresh) is None
         place = str(fresh) if free else "a new folder that no sync program keeps in step"
-        return SyncedData(
+        return SyncedRisk(
+            "Your data lies in a synced folder",
             service,
             data,
             f"Your data folder {data} seems to lie in a folder that {service} keeps in step. "
@@ -254,7 +256,8 @@ def synced_data(settings: Settings) -> SyncedData | None:
     ):
         path = data / name
         if path.is_symlink() and (service := service_of(path)):
-            return SyncedData(
+            return SyncedRisk(
+                "Your data lies in a synced folder",
                 service,
                 path,
                 f"The {what} ({path}) is a link into a folder that {service} keeps in step. A sync "
@@ -270,10 +273,46 @@ def synced_data(settings: Settings) -> SyncedData | None:
     return None
 
 
-def warning_lines(settings: Settings) -> list[str]:
-    """For the terminal: `ppos doctor` and the start."""
-    found = synced_data(settings)
-    if found is None:
-        return []
-    steps = [f"  {n}. {s}" for n, s in enumerate(found.steps, 1)]
-    return [found.message, "Personal OS never moves it by itself. The way out:", *steps]
+def synced_backups(settings: Settings) -> SyncedRisk | None:
+    """Do the backups that are not encrypted lie in a synced folder of their own? (Inside the data
+    folder they go with it: ``synced_data`` says so.)"""
+    folder, data = settings.backups_dir, settings.local_data_dir
+    within = folder == data or data in folder.parents
+    service = service_of(folder)
+    if service is None or (within and service_of(data)):
+        return None
+    if within:
+        change = f"Stop Personal OS and put a real folder in the place of the link {folder}."
+    else:
+        change = (
+            "In the app's .env file (or wherever you set it), take PPOS_BACKUP_DIR away, then the "
+            f"backups go to {data / 'backups'}; or name a folder there that no sync program keeps "
+            "in step. Then start Personal OS again."
+        )
+    return SyncedRisk(
+        "Your daily backups lie in a synced folder",
+        service,
+        folder,
+        f"The folder for your backups {folder} seems to lie in a folder that {service} keeps in "
+        "step. The daily backups and the safety backups are not encrypted, so everything in them "
+        f"that is not locked goes to {service} readable. If it belongs to your company, its rules "
+        "count too.",
+        (
+            change,
+            "Move the backups you want to keep into the new folder yourself, so that they stay "
+            "in the list.",
+            f"Delete the others there yourself. {service} may keep deleted files for a while: "
+            "empty its recycle bin too.",
+            f"For a copy at {service}, use “Copies in a second place”: those are always encrypted.",
+        ),
+    )
+
+
+def synced_risks(settings: Settings) -> list[SyncedRisk]:
+    return [r for r in (synced_data(settings), synced_backups(settings)) if r]
+
+
+def risk_lines(risk: SyncedRisk) -> list[str]:
+    """For the terminal."""
+    steps = [f"  {n}. {s}" for n, s in enumerate(risk.steps, 1)]
+    return [risk.message, "Personal OS never moves anything there by itself. The way out:", *steps]

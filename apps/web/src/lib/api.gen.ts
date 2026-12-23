@@ -2383,15 +2383,16 @@ export interface SummaryOut {
   dropped: DroppedOut[];
 }
 
-export interface SyncedDataOut {
+export interface SyncedFoldersOut {
+  onedrive: OneDriveFolderOut[];
+  risks: SyncedRiskOut[];
+}
+
+export interface SyncedRiskOut {
+  title: string;
   service: string;
   message: string;
   steps: string[];
-}
-
-export interface SyncedFoldersOut {
-  onedrive: OneDriveFolderOut[];
-  data: SyncedDataOut | null;
 }
 
 export interface TaskBlockOut {

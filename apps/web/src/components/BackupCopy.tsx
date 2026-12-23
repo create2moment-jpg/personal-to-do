@@ -18,25 +18,28 @@ const withCurrent = (list: number[], n: number | null) => (n === null || list.in
 
 const useSynced = (enabled = true) => useQuery({ queryKey: ["synced-folders"], queryFn: api.syncedFolders, retry: false, staleTime: 0, enabled });
 
-/** The live data lies in a synced folder, which can damage it. The app only says how to move it. */
-export function SyncedDataWarning() {
+/** The live data (which it can damage) or backups that are not encrypted lie in a synced folder. The app only says how to move them. */
+export function SyncedWarnings() {
   const { data } = useSynced();
-  if (!data?.data) return null;
   return (
-    <section className="card settings-section backup-section" aria-label="Your data lies in a synced folder">
-      <h3 style={{ display: "flex", gap: 8, alignItems: "center" }}>
-        <TriangleAlert size={16} /> Your data lies in a synced folder
-      </h3>
-      <p role="alert" className="wg-error">
-        {data.data.message}
-      </p>
-      <p>Personal OS never moves it by itself. The way out:</p>
-      <ol className="synced-steps">
-        {data.data.steps.map((s) => (
-          <li key={s}>{s}</li>
-        ))}
-      </ol>
-    </section>
+    <>
+      {data?.risks.map((r) => (
+        <section key={r.title} className="card settings-section backup-section" aria-label={r.title}>
+          <h3 style={{ display: "flex", gap: 8, alignItems: "center" }}>
+            <TriangleAlert size={16} /> {r.title}
+          </h3>
+          <p role="alert" className="wg-error">
+            {r.message}
+          </p>
+          <p>Personal OS never moves anything there by itself. The way out:</p>
+          <ol className="synced-steps">
+            {r.steps.map((s) => (
+              <li key={s}>{s}</li>
+            ))}
+          </ol>
+        </section>
+      ))}
+    </>
   );
 }
 

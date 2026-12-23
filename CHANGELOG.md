@@ -12,7 +12,8 @@ migrations (`ppos migrate up`); a backup is taken first.
   likely folders, you pick. The copies are always encrypted; Personal OS does not sign in and says that it cannot see whether a copy
   arrived. Not tried with a real OneDrive yet. Steps for Linux: docs/data-and-backups.md.
 - **Settings and `ppos doctor` warn** when the data folder lies in a folder of OneDrive, Dropbox, Google Drive, iCloud or Nextcloud,
-  which can damage the database, and list the steps out of it. Nothing is moved by itself.
+  which can damage the database, and list the steps out of it. Nothing is moved by itself. The same for the folder of the daily
+  backups (`PPOS_BACKUP_DIR`), because those are not encrypted.
 
 ### Changed: saving is quick with years of data
 

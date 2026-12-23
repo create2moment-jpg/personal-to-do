@@ -125,7 +125,8 @@ be read back and fails. If the mount is gone, the app notices the missing note f
 
 The data folder (`PPOS_LOCAL_DATA_DIR`) holds a live database. OneDrive, Dropbox, Google Drive, iCloud and Nextcloud can upload it while it
 changes, put an older state back or make a second one, which damages it, and it goes up unencrypted. Settings → Backup & Data and
-`ppos doctor` warn when the folder seems to lie in one, and list the steps out of it. The app never moves it by itself. It knows the
+`ppos doctor` warn when the folder seems to lie in one, and list the steps out of it. The app never moves it by itself. They warn in the
+same way when the folder for the backups (`PPOS_BACKUP_DIR`) lies in one: the daily backups and the safety backups are not encrypted. It knows the
 usual names of these folders and the programs' own settings; other programs, or "Desktop & Documents" in iCloud, it does not notice.
 
 **A second computer needs its own set-up.** If you copy the whole data folder to another computer by hand, both computers think the
