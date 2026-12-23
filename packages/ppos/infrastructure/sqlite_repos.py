@@ -38,7 +38,7 @@ from ppos.domain.tasks import Priority, Task, TaskKind, TaskStatus, TreeRow
 from ppos.infrastructure.db import connect, fold_in_the_log
 from ppos.infrastructure.leftovers import MERGE_SEARCH_INDEX
 from ppos.infrastructure.mention_sql import HAS_UNUSUAL_SQL, phrase_query
-from ppos.infrastructure.search_similar import similar_match
+from ppos.infrastructure.search_similar import TitleWords, similar_match
 from ppos.infrastructure.search_sql import UNLOCKED, index_clause, resolve
 from ppos.infrastructure.sqlite_boards import SqliteBoardRepository
 from ppos.infrastructure.sqlite_book import SqliteBookRepository
@@ -924,8 +924,10 @@ _MD_ESCAPE = re.compile(r"\\([\\`*_{}\[\]()#+\-.!|<>~$])")
 
 
 class SqliteSearchIndex:
-    def __init__(self, conn: sqlite3.Connection) -> None:
+    def __init__(self, conn: sqlite3.Connection, titles: TitleWords | None = None) -> None:
         self._c = conn
+        self._titles = titles or TitleWords()
+        self._generation = self._titles.generation
         self._alike: dict[str, str | None] = {}  # the neighbours of a query, looked up once
 
     def search(
@@ -953,7 +955,7 @@ class SqliteSearchIndex:
         """Matches for words spelled a little differently (never for quoted words)."""
         q = resolve(self._c, query)
         if query not in self._alike:
-            self._alike[query] = similar_match(self._c, q)
+            self._alike[query] = similar_match(self._c, q, self._titles, self._generation)
         match = self._alike[query]
         return self._rows(q, match, limit, entity_types, marks) if match else []
 
@@ -1074,8 +1076,16 @@ class ReadOnlyUnitOfWorkError(RuntimeError):
 
 
 class SqliteUnitOfWork:
-    def __init__(self, conn: sqlite3.Connection, *, read_only: bool = False) -> None:
+    def __init__(
+        self,
+        conn: sqlite3.Connection,
+        *,
+        read_only: bool = False,
+        title_words: TitleWords | None = None,
+    ) -> None:
         self.conn = conn
+        self._title_words = title_words
+        self._changes = conn.total_changes
         self.read_only = read_only
         self.wiped = False
         self.tasks = SqliteTaskRepository(conn)
@@ -1084,7 +1094,7 @@ class SqliteUnitOfWork:
         self.note_homes = SqliteNoteHomeRepository(conn)
         self.days = SqliteDailyPlanRepository(conn)
         self.links = SqliteLinkRepository(conn)
-        self.search = SqliteSearchIndex(conn)
+        self.search = SqliteSearchIndex(conn, title_words)
         self.audit = SqliteAuditLog(conn)
         self.references = SqliteReferences(conn)
         self.settings = SqliteSettingsRepository(conn)
@@ -1117,6 +1127,9 @@ class SqliteUnitOfWork:
             raise ReadOnlyUnitOfWorkError("commit() inside a read unit of work")
         if self.conn.in_transaction:
             self.conn.execute("COMMIT")
+        if self._title_words and self.conn.total_changes != self._changes:
+            self._changes = self.conn.total_changes
+            self._title_words.forget()
         # Keep later work in this unit transactional and serialised too.
         self.conn.execute("BEGIN IMMEDIATE")
 
@@ -1141,6 +1154,7 @@ class SqliteUnitOfWorkFactory:
 
     def __init__(self, db_path: Path | str) -> None:
         self._db_path = db_path
+        self.title_words = TitleWords()
         self._log_waits = False  # wiped text may still be in the database file or its log
         self._open = threading.Event()  # cleared while the whole database is rewritten
         self._open.set()
@@ -1167,7 +1181,7 @@ class SqliteUnitOfWorkFactory:
     def __call__(self) -> Iterator[SqliteUnitOfWork]:
         self._open.wait(MAX_WAIT_FOR_CLEANING)
         conn = connect(self._db_path)
-        uow = SqliteUnitOfWork(conn)
+        uow = SqliteUnitOfWork(conn, title_words=self.title_words)
         conn.execute("BEGIN IMMEDIATE")
         try:
             yield uow
@@ -1182,7 +1196,7 @@ class SqliteUnitOfWorkFactory:
     @contextmanager
     def read(self) -> Iterator[SqliteUnitOfWork]:
         conn = connect(self._db_path)
-        uow = SqliteUnitOfWork(conn, read_only=True)
+        uow = SqliteUnitOfWork(conn, read_only=True, title_words=self.title_words)
         try:
             conn.execute("PRAGMA query_only = ON")
             conn.execute("BEGIN")

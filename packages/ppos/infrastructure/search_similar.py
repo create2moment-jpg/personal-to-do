@@ -59,25 +59,41 @@ def _vocabulary(conn: sqlite3.Connection) -> None:
         conn.execute("PRAGMA query_only = ON")
 
 
-# the words of the titles, kept until something is indexed anew (a new or changed item gets a new
-# last row, locking one too); words of something deleted only find nothing
-_TITLES: dict[str, tuple[int, set[str]]] = {}
+class TitleWords:
+    """The words of the titles of one workspace, kept between searches.
+
+    Owned by that workspace's unit of work factory, and emptied after every write (a note locked,
+    renamed or deleted is one) and when a restore swaps the data.
+    """
+
+    def __init__(self) -> None:
+        self.generation = 0
+        self._kept: tuple[int, int, frozenset[str]] | None = None
+
+    def forget(self) -> None:
+        self.generation += 1
+        self._kept = None
+
+    def read(self, conn: sqlite3.Connection, generation: int) -> frozenset[str]:
+        """``generation``: the one from before ``conn`` looked at the data, so that what an older
+        view of the data holds is not kept after a write."""
+        # the last row too: another program (the command line) may have written meanwhile
+        last = int(conn.execute("SELECT COALESCE(max(rowid), 0) FROM search_index").fetchone()[0])
+        kept = self._kept
+        if kept and kept[:2] == (self.generation, last):
+            return kept[2]
+        words: set[str] = set()
+        for r in conn.execute(f"SELECT title FROM search_index WHERE {UNLOCKED}"):
+            words.update(_WORD.findall(r[0].lower()))
+        found = frozenset(words)
+        if generation == self.generation:
+            self._kept = (generation, last, found)
+        return found
 
 
-def _title_words(conn: sqlite3.Connection) -> set[str]:
-    path = str(conn.execute("PRAGMA database_list").fetchone()[2])
-    last = int(conn.execute("SELECT COALESCE(max(rowid), 0) FROM search_index").fetchone()[0])
-    kept = _TITLES.get(path)
-    if kept and kept[0] == last:
-        return kept[1]
-    words: set[str] = set()
-    for r in conn.execute(f"SELECT title FROM search_index WHERE {UNLOCKED}"):
-        words.update(_WORD.findall(r[0].lower()))
-    _TITLES[path] = (last, words)
-    return words
-
-
-def similar_match(conn: sqlite3.Connection, query: SearchQuery) -> str | None:
+def similar_match(
+    conn: sqlite3.Connection, query: SearchQuery, title_words: TitleWords, generation: int
+) -> str | None:
     """The query with each unknown word replaced by its neighbours, or None when there are none."""
     unknown = [
         t
@@ -94,7 +110,7 @@ def similar_match(conn: sqlite3.Connection, query: SearchQuery) -> str | None:
     if not unknown:
         return None
     _vocabulary(conn)
-    titles = _title_words(conn)
+    titles = title_words.read(conn, generation)
     parts = []
     for term in query.wanted:
         if term not in unknown:
@@ -109,7 +125,7 @@ def similar_match(conn: sqlite3.Connection, query: SearchQuery) -> str | None:
     return f"({match}) NOT ({left_out_of(query)})" if query.left_out else match
 
 
-def _near(conn: sqlite3.Connection, word: str, titles: set[str]) -> list[str]:
+def _near(conn: sqlite3.Connection, word: str, titles: frozenset[str]) -> list[str]:
     most = 1 if len(word) < 8 else 2
     stem = _stem(word)
     firsts = sorted(set(word[:2]))  # a typing error in the very first letter is rare

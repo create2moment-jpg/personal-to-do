@@ -2,9 +2,13 @@
 
 import pytest
 
-from ppos.bootstrap import Container
+from ppos.bootstrap import Container, build_container
+from ppos.domain.book import NodeKind
 from ppos.domain.search_query import Filter, parse
+from ppos.infrastructure.config import Settings
+from ppos.infrastructure.jobs import InlineJobRunner
 from ppos.infrastructure.search_similar import distance
+from ppos.shared.clock import FixedClock
 
 
 def _titles(c: Container, q: str) -> set[str]:
@@ -91,3 +95,61 @@ def test_cut_off_is_said(world: Container) -> None:
         world.tasks.create(f"many {i}")
     assert any("more matches" in n for n in world.find("many").notices)
     assert any("12 words" in n for n in world.find("a b c d e f g h i j k l m").notices)
+
+
+def _one_of(c: Container, kind: str, word: str) -> None:
+    """One item of ``kind`` that holds the word once, among other text: a weak match."""
+    text = f"{word} " + "and much else besides " * 20
+    if kind == "task":
+        c.tasks.create(text[:150])
+    elif kind == "note":
+        c.notes.create(title="Weak", body=text)
+    elif kind == "board":
+        c.boards.create(text[:100])
+    elif kind == "page":
+        book = c.book.create_book("Prompts")
+        c.book.create_node(book.id, NodeKind.PAGE, "Weak", body=text)
+    else:
+        c.documents.ingest("ref.txt", text.encode(), "other")
+
+
+@pytest.mark.parametrize("kind", ["task", "note", "board", "page", "chunk"])
+def test_no_kind_is_crowded_out(settings: Settings, clock: FixedClock, kind: str) -> None:
+    c = build_container(settings, clock, jobs=InlineJobRunner())
+    _one_of(c, kind, "xylophonist")
+    for i in range(30):  # many strong matches of another kind
+        if kind == "note":
+            c.tasks.create(f"xylophonist {i}")
+        else:
+            c.notes.create(title=f"xylophonist {i}", body="xylophonist xylophonist")
+    plain = c.uow
+    with plain.read() as uow:
+        assert kind not in {h.entity_type.value for h in uow.search.search("xylophonist", 20)}
+    assert kind in {h.entity_type.value for h in c.search("xylophonist", 20)}  # /api/search
+    found = c.find("xylophonist", 20)  # /api/search/find
+    if kind == "chunk":
+        assert found.documents
+    else:
+        assert kind in {h.entity_type.value for h in found.hits}
+
+
+def test_the_kept_words_of_titles_stay_with_their_workspace(
+    world: Container, settings: Settings, clock: FixedClock
+) -> None:
+    c = world
+    c.locks.setup("correct horse")
+    note = c.notes.create(title="Zyzzyva ledger", body="x")
+
+    def kept() -> frozenset[str]:
+        assert c.find("zyzzvya").similar is not None  # fills the cache
+        with c.uow.read() as uow:
+            return c.uow.title_words.read(uow.conn, c.uow.title_words.generation)
+
+    assert "zyzzyva" in kept()
+    assert build_container(settings, clock).uow.title_words is not c.uow.title_words
+    c.notes.lock(note.id)
+    assert c.uow.title_words._kept is None  # emptied by the write itself
+    assert "zyzzyva" not in kept()
+    before = c.uow.title_words.generation
+    c.data_replaced()
+    assert c.uow.title_words.generation > before and c.uow.title_words._kept is None

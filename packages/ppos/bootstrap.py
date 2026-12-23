@@ -39,7 +39,7 @@ from ppos.application.planning import SprintService, WeekService
 from ppos.application.ports import SearchHit, SearchWords
 from ppos.application.reviews import ReviewService
 from ppos.application.scratch import ScratchService
-from ppos.application.search import Found, find_in
+from ppos.application.search import KINDS, Found, find_in, kept_places
 from ppos.application.secrets_vault import SecretsVaultService
 from ppos.application.settings import SettingsService
 from ppos.application.skills import SkillService
@@ -146,13 +146,11 @@ class Container:
             return uow.search.suggestions()
 
     def search(self, query: str, limit: int = 20) -> list[SearchHit]:
-        """Best matches, plus a few documents / pages so many notes cannot crowd them out."""
+        """Best matches, plus a few of every kind they left out, so none is crowded out."""
         with self.uow.read() as uow:
             hits = uow.search.search(query, limit)
-            have = {h.entity_type.value for h in hits}
-            for kind in ("chunk", "page"):
-                if kind not in have:
-                    hits += uow.search.search(query, 3, entity_types=(kind,))
+            if len(hits) >= limit:
+                hits += kept_places(uow, query, hits, KINDS)
         homes = self.note_homes.labels(
             [h.entity_id for h in hits if h.entity_type == EntityType.NOTE]
         )
@@ -164,6 +162,7 @@ class Container:
             service.undo_bin.forget()  # an Undo from before would write old rows into the new data
         self.board_outcomes.data_replaced()
         self.settings_service.reload()
+        self.uow.title_words.forget()
         self.locks.reload()
         self.notes.data_replaced()
         self.secrets_vault.reload()  # locks it: the file is another one now

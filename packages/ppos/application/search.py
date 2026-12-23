@@ -5,12 +5,14 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from ppos.application.documents import MARKS, DocumentHit, document_hits
-from ppos.application.ports import SearchGaps, SearchHit, UnitOfWorkFactory
+from ppos.application.ports import SearchGaps, SearchHit, UnitOfWork, UnitOfWorkFactory
 from ppos.domain.search_query import SearchQuery, parse
 
 ITEMS = ("task", "note", "board", "page")
+KINDS = (*ITEMS, "chunk")  # everything in the index; a chunk is a passage of a document
 DOCUMENTS = 6
 FEW = 3  # fewer matches than this, and words spelled a bit differently are looked for too
+KEPT = 3  # places kept for a kind the best matches left out, so many of one cannot crowd it out
 
 
 @dataclass
@@ -20,6 +22,19 @@ class Found:
     similar: list[SearchHit] = field(default_factory=list)
     similar_documents: list[DocumentHit] = field(default_factory=list)
     notices: list[str] = field(default_factory=list)
+
+
+def kept_places(
+    uow: UnitOfWork, query: str, hits: list[SearchHit], kinds: tuple[str, ...]
+) -> list[SearchHit]:
+    """The best few of every kind in ``kinds`` that ``hits`` has none of."""
+    have = {h.entity_type.value for h in hits}
+    return [
+        h
+        for kind in kinds
+        if kind not in have
+        for h in uow.search.search(query, KEPT, entity_types=(kind,))
+    ]
 
 
 def find_in(
@@ -36,8 +51,8 @@ def find_in(
         hits = uow.search.search(query, limit + 1, entity_types=items)
         cut = len(hits) > limit
         out.hits = hits[:limit]
-        if not only and "page" not in {h.entity_type.value for h in out.hits}:
-            out.hits += uow.search.search(query, 3, entity_types=("page",))  # not crowded out
+        if not only and cut:
+            out.hits += kept_places(uow, query, out.hits, ITEMS)
         chunks = []
         if not only:
             chunks = uow.search.search(query, DOCUMENTS + 1, entity_types=("chunk",), marks=MARKS)
