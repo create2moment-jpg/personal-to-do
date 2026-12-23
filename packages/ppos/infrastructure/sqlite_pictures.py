@@ -29,6 +29,7 @@ class SqlitePictureUses:
         tables = self._c.execute(
             "SELECT name FROM sqlite_master WHERE type = 'table'"
             " AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'search_index%'"
+            " AND name <> 'picture_text'"  # words read from pictures are no use of one
             " AND name <> 'board_versions'"  # compressed: its pictures are listed on their own
         ).fetchall()
         for (table,) in tables:

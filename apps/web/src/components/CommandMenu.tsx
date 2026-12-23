@@ -1,6 +1,6 @@
 import { openTidy } from "../lib/noteTidy";
 import { Command, defaultFilter } from "cmdk";
-import { BookOpenText, CalendarPlus, ClipboardPaste, ImagePlus, FileText, Filter, FolderInput, Inbox, KeyRound, Keyboard, LayoutDashboard, Library, ListChecks, ListTodo, Lock, Monitor, Moon, NotebookPen, PanelLeft, PanelRight, Phone, Pin, Plus, Repeat, ScreenShare, Search, SquareCheck, SquarePen, Sun, Terminal, Workflow, Zap, RefreshCw } from "lucide-react";
+import { BookOpenText, CalendarPlus, ClipboardPaste, ImagePlus, FileText, Filter, FolderInput, Inbox, KeyRound, Keyboard, LayoutDashboard, Library, ListChecks, ListTodo, Lock, Monitor, Moon, NotebookPen, PanelLeft, PanelRight, Phone, Pin, Plus, Repeat, ScreenShare, Search, SquareCheck, SquarePen, Sun, Terminal, Workflow, Zap, RefreshCw, Table as TableIcon, ImageIcon } from "lucide-react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -10,6 +10,7 @@ import { askToMoveNote } from "./notes/moves";
 import { api } from "../lib/api";
 import { loadMisc } from "../lib/miscPrefs";
 import { boardCommands } from "../lib/boardCommands";
+import { tableCommands } from "../lib/tableCommands";
 import { restoreSnapshots, snapshotWithDue } from "../lib/bulk";
 import { ALL_NAV } from "../lib/nav";
 import { snippetParts } from "../lib/highlight";
@@ -19,6 +20,7 @@ import { DARK_PALETTES, type DarkPalette, loadAppearance, setAppearance } from "
 import type { DocHit, SearchFound, SearchHit } from "../lib/types";
 import { useUi } from "../lib/ui-store";
 import { pasteScreenshot, pictureFromFile } from "./ShotHost";
+import { showBoardPicture, showPicture } from "../lib/readPicture";
 import { lockNow } from "./Lock";
 import { openShare } from "../lib/shareView";
 import { vault } from "../lib/vault";
@@ -54,7 +56,7 @@ function rank(value: string, search: string, keywords?: string[]): number {
 const SUGGEST_VALUE = "complete-value ";
 const SUGGEST_NAME = "complete-name ";
 const SIMILAR = "similar-match ";
-const NOTHING: SearchFound = { hits: [], documents: [], similar: [], similar_documents: [], notices: [] };
+const NOTHING: SearchFound = { hits: [], documents: [], similar: [], similar_documents: [], pictures: [], notices: [] };
 
 const OPEN: TaskStatus[] = ["backlog", "planned", "in_progress", "blocked"];
 /** How many open tasks ⌘K can match by name (the newest first); beyond that it says so instead of "no match". */
@@ -312,6 +314,29 @@ function MenuBody({ onClose }: { onClose: () => void }) {
 
         {docHits.length > 0 && <Command.Group heading="Documents">{docHits.map((h) => passageRow(h, ""))}</Command.Group>}
 
+        {(found.pictures?.length ?? 0) > 0 && (
+          <Command.Group heading="In pictures">
+            {found.pictures!.map((h) => (
+              <Command.Item
+                key={`pic-${h.picture}`}
+                value={`pic ${h.title} ${h.picture} ${q}`}
+                onSelect={run(() => {
+                  ui.navigate(h.entity_type === "board" ? "boards" : "notes", h.entity_id);
+                  if (h.entity_type === "note") showPicture(h.picture);
+                  else showBoardPicture(h.entity_id, h.picture);
+                })}
+              >
+                <ImageIcon />
+                <span>{h.title}</span>
+                <span className="cmd-snippet">
+                  <Marked snippet={h.snippet} />
+                </span>
+                <span className="cmd-hint">in a picture</span>
+              </Command.Item>
+            ))}
+          </Command.Group>
+        )}
+
         {found.similar.length + found.similar_documents.length > 0 && (
           <Command.Group heading="Similar (spelled a little differently)">
             {found.similar.map((h) => hitRow(h, SIMILAR))}
@@ -348,6 +373,11 @@ function MenuBody({ onClose }: { onClose: () => void }) {
               <Workflow /> Draw a diagram
             </Command.Item>
           )}
+          {tableCommands().map((t) => (
+            <Command.Item key={t.label} value={t.label} onSelect={run(t.run)}>
+              <TableIcon /> {t.label}
+            </Command.Item>
+          ))}
           {boardCommands().map((b) => (
             // a window is opened straight from the key press, or the browser blocks it
             <Command.Item key={b.label} value={`${b.label} on this board`} onSelect={b.label.startsWith("Share view") ? () => (onClose(), b.run()) : run(b.run)}>

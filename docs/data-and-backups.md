@@ -61,6 +61,10 @@ the archive on your USB stick or cloud drive still carries them. If it is somewh
 (a new backup replaces it), or at least make the old token useless: set a new one (`PPOS_API_TOKEN`, or delete
 `config/api_token` and restart) and sign every browser out with `ppos pair --reset`.
 
+**Words read from pictures are part of the database.** Backups made while **Words in pictures** is on (or after a
+picture was read by hand) hold the words, also of pictures you lock later. Locking removes them from the data folder,
+not from older backups.
+
 ## Automatic copies in a second place
 
 Settings → Backup & Data → **Copies in a second place**. Off until you set it up.

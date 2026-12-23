@@ -1,0 +1,30 @@
+/* Tables of a note (B-152): as wide as their text, scrolling inside the note; quiet handles at the one in use. */
+/* the room under a table belongs to its "+": it never lies on the next line */
+.ProseMirror table { display: block; width: fit-content; max-width: 100%; margin-bottom: 1.1429rem; overflow-x: auto; overscroll-behavior-x: contain; }
+.ProseMirror td > p, .ProseMirror th > p { min-width: 4.5rem; max-width: 26rem; margin: 0; overflow-wrap: break-word; }
+.ProseMirror .selectedCell { background: var(--accent-soft); }
+.ProseMirror table.ProseMirror-selectednode { outline: 2px solid var(--accent); }
+
+.nt-h { position: absolute; z-index: 4; display: grid; place-items: center; padding: 0; border: 1px solid var(--border-strong); background: var(--surface); color: var(--text-3); cursor: pointer; }
+.nt-h svg { width: 0.8571rem; height: 0.8571rem; }
+.nt-h:hover { color: var(--text); background: var(--surface-hover); }
+.nt-h:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.nt-col { width: 1.7143rem; height: 0.8571rem; transform: translate(-50%, -50%); border-radius: 999px; }
+.nt-row { width: 0.8571rem; height: 1.7143rem; transform: translate(-50%, -50%); border-radius: 999px; }
+.nt-add { border-color: var(--border); border-radius: var(--radius-xs, 5px); background: var(--bg-sunken); opacity: 0.75; }
+.nt-add:hover, .nt-add:focus-visible { opacity: 1; }
+.nt-add-col { width: 1rem; }
+.nt-add-row { height: 0.8571rem; }
+.nt-menu .nt-tick { margin-left: auto; }
+
+@media (hover: none), (pointer: coarse) {
+  .nt-col { height: 1.2857rem; width: 2.5714rem; }
+  .nt-row { width: 1.2857rem; height: 2.5714rem; }
+  .nt-add-col { width: 1.1429rem; }
+  .nt-add-row { height: 1.5rem; }
+  .ProseMirror table { margin-bottom: 1.7143rem; }
+}
+@media print {
+  .ProseMirror table { display: table; overflow: visible; }
+  .nt-h, .nt-menu { display: none !important; }
+}

@@ -16,6 +16,24 @@ migrations (`ppos migrate up`); a backup is taken first.
   template** for a board of your own.
 - Needs `ppos migrate up` (0048; a backup is taken first).
 
+### Added: words in pictures are found by search
+
+Needs migration (`ppos migrate up`) and Tesseract on the computer (not installed by the app; nothing is downloaded).
+
+- **Settings → Notes → Words in pictures**, off at first: pictures of notes and boards are read in the background, one at
+  a time. **Read the words in this picture** does one by hand. Search shows them under **In pictures**.
+- Read on this computer only. Pictures of locked notes and boards are never read; locking removes what was read, also
+  from the database file. Switching the setting off removes it too. Backups made while it is on hold the words,
+  also of pictures locked later.
+- A very large picture is read scaled down, one asked for by hand goes before the others, and a restore does not wait
+  for a reading: it stops it.
+
+### Fixed: reading a scan leaves no copy behind
+
+- An app killed while it read a scanned PDF left the pages, unencrypted, in `ppos-ocr-…` folders in the system's
+  temporary folder. The pages now lie in a private folder in the data folder's cache, which is cleared at the next
+  start, and old `ppos-ocr-…` folders of yours are removed once they are an hour old.
+
 ### Added: a page for a meeting
 
 - **Write a note** on a meeting (Today, Meetings & time) makes one real note: "<meeting>, <date>", with what was in the meeting's
@@ -83,6 +101,27 @@ migrations (`ppos migrate up`); a backup is taken first.
 - Shift draws a straight line; holding still at the end of a nearly straight stroke straightens it.
 - **While presenting,** D draws over the slide. It is not part of the board: "Keep on board" puts it there, else it is gone after the show.
 - Drawings made before look as they did.
+
+### Notes: find and replace
+
+- Ctrl+F in an open note opens a slim bar: the count ("3 of 12"), Enter and Shift+Enter for the next and previous hit, match case,
+  whole words. Ctrl+H adds replace (on a Mac: Cmd+Option+F). "Replace all" is one Undo step and says how many it replaced.
+- It opens folded parts to show a hit and finds words across bold or coloured parts. Blocks kept as written are searched but not
+  changed, and you are told how many were left. In the split view it works in the pane you are in.
+- Replaced words take the look (bold, colour, link) of the first letter of what was found.
+- A letter with an accent is found however it is stored (one sign or two) and is never cut in half.
+
+### Notes: tables you can work with
+
+- At the table under the pointer or with the cursor: a grip for the column and for the row (insert, move, duplicate, delete, align,
+  sort, header row, delete the table) and a "+" at the right and lower edge. From the keyboard: Alt+Shift+T, or Ctrl+K.
+- One copied cell pasted over several selected cells fills them all. Raised and lowered digits keep their look (x², H₂O). Where
+  "1.500" could be read two ways, sorting follows the browser's number format.
+- Enter goes to the cell below, Shift+Enter breaks the line inside a cell, Tab past the end adds a row.
+- Cells pasted from Excel, LibreOffice or a web page become a table, or fill the table from the cursor on. Copied cells paste into a
+  spreadsheet as cells. Merged cells and lists in a cell become plain ones, and you are told.
+- A table is as wide as its text and a wide one scrolls inside the note. It is stored as an ordinary Markdown table.
+- A list, heading, code block or divider can no longer be made inside a cell: it could not be saved.
 
 ### Added: a line for a note without opening it
 
