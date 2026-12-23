@@ -133,8 +133,8 @@ def test_each_value_has_its_own_label(container: Container) -> None:
     with c.uow.read() as uow:
         (i,) = uow.boards.items(board)
     label = f"board:{board}:d1"
-    assert c.locks.open(f"{label}:points", i.text) == stroke(1)["text"]
-    assert c.locks.open(f"{label}:press", i.style["press"]) == stroke(1)["style"]["press"]
+    assert c.locks.open(f"{label}:points", i.text).rstrip() == stroke(1)["text"]
+    assert c.locks.open(f"{label}:press", i.style["press"]).rstrip() == stroke(1)["style"]["press"]
     for wrong in (label, f"{label}:press", f"board:{board}:d2:points"):
         with pytest.raises(LockedError):
             c.locks.open(wrong, i.text)
@@ -358,3 +358,37 @@ def test_killed_at_every_step_a_board_is_all_sealed_or_not_at_all(
         pytest.fail("it never finished")
     assert kills == 10 and states == {0, 1, 2}
     assert left(settings, *ink) == 0
+
+
+def test_the_length_says_little_and_what_was_sealed_before_opens(container: Container) -> None:
+    c = container
+    ink = [stroke(1, 5), stroke(2, 60), stroke(3, 100), stroke(4, 240)]
+    board = drawn(c, *ink)
+    c.locks.setup(PW)
+    c.boards.lock(board)
+
+    def lengths() -> dict[str, tuple[int, int]]:
+        with c.uow.read() as uow:
+            return {i.id: (len(i.text), len(i.style["press"])) for i in uow.boards.items(board)}
+
+    got = lengths()
+    assert got["d1"] == got["d2"] and got["d3"] != got["d1"] and len(set(got.values())) == 3
+    # sealed without it (the version before)
+    label = f"board:{board}:d1"
+    text, press = ink[0]["text"], ink[0]["style"]["press"]
+    conn = connect(c.settings.db_path)
+    conn.execute(
+        "UPDATE board_items SET text = ?, style = json_set(style, '$.press', ?) WHERE id = 'd1'",
+        (c.locks.seal(f"{label}:points", text), c.locks.seal(f"{label}:press", press)),
+    )
+    conn.close()
+    assert lengths()["d1"] < got["d1"]
+    shown_ = c.boards.get(board).items
+    assert [(i.text, i.style["press"]) for i in shown_] == [
+        (i["text"], i["style"]["press"]) for i in ink
+    ]
+    c.boards.apply_changes(board, [{"id": "d1", "x": 3}], [])
+    assert lengths()["d1"] == got["d1"]
+    for wrong in ("12 ", "1a", " "):
+        with pytest.raises(ValidationError, match="digit"):
+            c.boards.apply_changes(board, [{"id": "d1", "style": {"press": wrong}}], [])

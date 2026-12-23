@@ -47,6 +47,16 @@ MADE_NOTE = "made_note"  # in an item's style: the id of the note that was made 
 # stops notes at 4000: the rest is for two people's notes written at once, and it fits MAX_SEALED
 # even as ciphertext of 4-byte signs.
 SEALED_STYLE = {"drawName": 200, "drawSrc": 6000, "notes": 10_000, "icon": 80, "press": 2500}
+POINT = 12  # characters that a point of a stroke takes, about
+
+
+def filled(text: str, unit: int) -> str:
+    """The points of a stroke or its pressure, with spaces up to 64, 128, 256 … points' worth
+    (``unit``: characters for each), so that the length of what is encrypted says little."""
+    size = 64 * unit
+    while size < len(text):
+        size *= 2
+    return text.ljust(min(size, MAX_TEXT))
 
 
 def _own_limit(style: Mapping[str, Any]) -> list[str]:
@@ -123,6 +133,9 @@ def check_style(item: BoardItem, before: Mapping[str, Any] | None = None) -> Non
             raise ValidationError(f"{whose} {key} is at most {most} characters of text")
     if item.kind == "drawing" and not _POINTS.match(item.text):  # nor one that looks encrypted
         raise ValidationError("a drawing is a list of x,y points")
+    press = item.style.get("press")
+    if press and not re.fullmatch(r"[0-9]+", press):
+        raise ValidationError("a drawing's press is one digit for each point")
     group = item.style.get("group")
     is_new = group is not None and (before is None or before.get("group") != group)
     if is_new and not (isinstance(group, str) and _ID.match(group)):

@@ -15,6 +15,8 @@ import { onLockSignal } from "../../lib/lockSignal";
 import { registerUnsaved } from "../../lib/unsaved";
 import { debounce } from "../../lib/util";
 import { restoreBoard } from "../boardTrash";
+import { dropStroke } from "./pen/stroke";
+import { boardClipLocked } from "./useBoardState";
 import type { WithView } from "./useBoardView";
 
 /** The sync object of the board screen that is open right now, per board (an older one may still be finishing). */
@@ -121,7 +123,7 @@ onLockSignal((s) => {
  *  The rules are in docs/specs/board-sync.md. */
 export function useBoardSaving(board: WithView) {
   const {
-    boardId, ui, qc, meta, setMeta, setItems, setRefs, setSel, editing, setEditing, cell, cellRef, flushDraftsRef, setCellBoth, drag, saveStateRef,
+    boardId, ui, qc, meta, setMeta, setItems, setRefs, setSel, editing, setEditing, cell, cellRef, flushDraftsRef, setCellBoth, drag, setDrag, saveStateRef,
     setSaveState, say, commitRef, confirmGoneRef, keepBothRef, goneRef, offerGoneRef, keptRef, editingRef, openCommentRef, history, itemsRef, setClip,
     openComment, setOpenComment, vp, setFinder, presenting, setVp, presentingRef, setVersionsOpen,
   } = board;
@@ -582,6 +584,8 @@ export function useBoardSaving(board: WithView) {
     if (boardGone && itemsRef.current.length) goneCopy.current = itemsRef.current; // (in memory only) "Restore as a new board" still needs it; a second lock finds no items
     itemsRef.current = [];
     toast.dismiss(`board-gone-${boardId}`); // the offer comes back after unlocking
+    dropStroke(); // half a stroke is nothing to keep; its points must not wait in memory
+    setDrag(null);
     clearFitCache(); // no decrypted text stays behind in memory
     history.current.clear();
     setClip([]);
@@ -596,6 +600,11 @@ export function useBoardSaving(board: WithView) {
     setSaveState("saved");
     setLockedOut(true);
   }, [lockedNow]); // eslint-disable-line react-hooks/exhaustive-deps
+  // copied on a locked board and taken to another one: not to be pasted there once the lock is closed
+  const lockClosed = !!lock && lock.configured && !lock.unlocked;
+  useEffect(() => {
+    if (lockClosed && boardClipLocked) setClip([]);
+  }, [lockClosed]); // eslint-disable-line react-hooks/exhaustive-deps
   const saveViewport = useMemo(() => debounce((v: { x: number; y: number; zoom: number }) => void api.saveBoardView(boardId, v).catch(() => undefined), 1200), [boardId]);
   useEffect(() => {
     // slides do not move the saved view; and a board that has just locked (which ends a show and puts the view back) is not
