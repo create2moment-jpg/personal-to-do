@@ -3,7 +3,7 @@ import { toast } from "sonner";
 import { FieldSaver, type FieldStore } from "./fieldSaver";
 import type { SaveKeys } from "./api";
 import { askWhich, sayDeleted } from "./askWhich";
-import { askBeforeLosing, NOT_KEPT, registerUnsaved } from "./unsaved";
+import { askBeforeLosing, NOT_KEPT, registerFlush, registerUnsaved } from "./unsaved";
 
 function browserStore(): FieldStore | null {
   try {
@@ -40,6 +40,7 @@ function listen(): void {
   window.addEventListener("online", each((s) => s.resume()));
   const any = (fn: (s: FieldSaver) => boolean) => () => [...savers.values()].some((x) => fn(x.saver));
   registerUnsaved(any((s) => s.dirty));
+  registerFlush(() => Promise.all([...savers.values()].map(({ saver: s }) => (s.failing ? s.retry() : s.dirty && s.flush()))));
   askBeforeLosing(any((s) => s.atRisk));
 }
 

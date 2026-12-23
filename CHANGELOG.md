@@ -13,14 +13,22 @@ migrations (`ppos migrate up`); a backup is taken first.
 - The original stays stored, and the dialog says so. **Remove the original for good** deletes it (asked once), only when nothing but
   this note's or board's own history uses it.
 
-### Added: pens, a marker and an eraser on boards
+### Added: a page for a meeting
 
-- Under the pen tool: thin, medium and thick pens, a see-through marker (words under it stay readable) and an eraser that takes whole
-  strokes, one Undo for one pass. The last pen, its width and colours are remembered. Lines are smoothed; a real pen's pressure changes
-  the width a little.
-- Shift draws a straight line; holding still at the end of a nearly straight stroke straightens it.
-- **While presenting,** D draws over the slide. It is not part of the board: "Keep on board" puts it there, else it is gone after the show.
-- Drawings made before look as they did.
+- **Write a note** on a meeting (Today, Meetings & time) makes one real note: "<meeting>, <date>", with what was in the meeting's
+  small box first, then Notes, Decisions and Open points, or the template you choose for the series. After that it opens the same
+  note. A deleted one asks: restore it, or make a new one.
+- **Open from last time** above the text shows what earlier meetings of the series, or earlier 1:1s with that person, left open.
+  Ticking there ticks the line where it stands.
+- A meeting with a note has a sign in Today and Week. **Prepare 1:1** adds to the note of the next 1:1 when it has one.
+- A meeting with a note is kept when its series ends or changes, or the calendar file drops it. A kept one says why. A series or
+  meeting moved in the calendar takes its note along when there is one clear successor, else **Use that note** is offered.
+- **Prepare 1:1** takes the next 1:1 still to come and makes its note when it has none. When it adds to a note it says so, with **Undo**.
+- The small notes box of a meeting is not locked with its note: the locked note says so and can move the text in. Earlier texts of
+  the box go into the note's encrypted history, and the meeting's own history no longer quotes them; locking the note does the same
+  for them. "Edit meeting" refuses to save the box over a text written meanwhile.
+- Going back to schema 0044 and up again keeps the notes but forgets which meeting each belongs to.
+- Schema 0046: back up, then `ppos migrate up`.
 
 ### Added: screenshots and pictures in notes
 
@@ -35,6 +43,64 @@ migrations (`ppos migrate up`); a backup is taken first.
 - A picture for a locked note is stored encrypted from the first moment.
 - Pictures of a note you left before they were stored are added together, in order. If the note was deleted meanwhile
   you choose: a new note, or drop them. Words copied with their picture (Word, Excel) paste as words; the picture is offered.
+
+### Added: update from Settings
+
+- **Settings → About → Updates** (also **Check for updates** in Ctrl+K): the version running, a button that looks for a newer one
+  (only when pressed; nothing is checked in the background), what is new, and **Update now**.
+- Update now saves your open text (and does not start if something cannot be saved), backs up, downloads, and builds the new
+  version in a folder of its own while the one you use keeps running. Only then it restarts on the same port and data folder; the page
+  reloads itself. If a step fails, or the new one does not start and your data was not changed, you are back on the version you had;
+  where that is not certain to be harmless, nothing is moved and the page says what to do. Changed files, or a file of yours where the
+  new version brings one, stop it by name; nothing is stashed, reset or thrown away. So does a disk without room. After an update the
+  app runs in the background: stop it with `ppos stop`.
+- **Updating runs the code from the address your copy came from, with your rights: whoever can push there decides what runs.** Only
+  `main` of `origin` is followed, the folder's git hooks are not run, and a changed address is asked about once.
+- An update that was cut off is finished from the same place ("Finish the update"). It runs with the lock closed too.
+- `ppos refresh` and `ppos update` take new versions the same way: only `main` of `origin` (on another branch they say so and
+  change nothing), and they stop, naming the file, when git would replace a file of yours that it ignores.
+- Other open windows show "Personal OS was updated: reload". Until reloaded they cannot save; the button saves first. A share view
+  says only "Reload to go on".
+- Only in a browser on the computer that runs the app, on macOS and Linux, from a git copy on `main`. The first time, get this
+  version the old way (`ppos refresh`).
+
+### Fixed: drawings on a locked board could be read from the database file
+
+- **Privacy:** the lock encrypted the words of a board, but not the points of drawn strokes, so handwriting on it stayed readable in the
+  file. The points and the pen's pressure are encrypted now too. For boards you locked earlier this is done once, by itself, at the next
+  unlock; nothing on the board changes. **Backups made before that unlock still hold them**; the app deletes none.
+- The place, size, colour and pen of a stroke stay readable, as for every item on a locked board.
+- An older version of the app cannot open a locked board with drawings any more. Nothing is lost: this version opens it.
+
+### Added: pens, a marker and an eraser on boards
+
+- Under the pen tool: thin, medium and thick pens, a see-through marker (words under it stay readable) and an eraser that takes whole
+  strokes, one Undo for one pass. The last pen, its width and colours are remembered. Lines are smoothed; a real pen's pressure changes
+  the width a little.
+- Shift draws a straight line; holding still at the end of a nearly straight stroke straightens it.
+- **While presenting,** D draws over the slide. It is not part of the board: "Keep on board" puts it there, else it is gone after the show.
+- Drawings made before look as they did.
+
+### Notes: find and replace
+
+- Ctrl+F in an open note opens a slim bar: the count ("3 of 12"), Enter and Shift+Enter for the next and previous hit, match case,
+  whole words. Ctrl+H adds replace (on a Mac: Cmd+Option+F). "Replace all" is one Undo step and says how many it replaced.
+- It opens folded parts to show a hit and finds words across bold or coloured parts. Blocks kept as written are searched but not
+  changed, and you are told how many were left. In the split view it works in the pane you are in.
+- Replaced words take the look (bold, colour, link) of the first letter of what was found.
+- A letter with an accent is found however it is stored (one sign or two) and is never cut in half.
+
+### Notes: tables you can work with
+
+- At the table under the pointer or with the cursor: a grip for the column and for the row (insert, move, duplicate, delete, align,
+  sort, header row, delete the table) and a "+" at the right and lower edge. From the keyboard: Alt+Shift+T, or Ctrl+K.
+- One copied cell pasted over several selected cells fills them all. Raised and lowered digits keep their look (x², H₂O). Where
+  "1.500" could be read two ways, sorting follows the browser's number format.
+- Enter goes to the cell below, Shift+Enter breaks the line inside a cell, Tab past the end adds a row.
+- Cells pasted from Excel, LibreOffice or a web page become a table, or fill the table from the cursor on. Copied cells paste into a
+  spreadsheet as cells. Merged cells and lists in a cell become plain ones, and you are told.
+- A table is as wide as its text and a wide one scrolls inside the note. It is stored as an ordinary Markdown table.
+- A list, heading, code block or divider can no longer be made inside a cell: it could not be saved.
 
 ### Added: a line for a note without opening it
 

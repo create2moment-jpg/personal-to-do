@@ -15,6 +15,7 @@ from ppos.application.idempotency import Request
 from ppos.application.ports import UnitOfWork, UnitOfWorkFactory
 from ppos.application.settings import SettingsService
 from ppos.application.undo import UndoBin
+from ppos.domain.meeting_match import moved_pairs, offered_pairs
 from ppos.domain.meetings import (
     Attendance,
     DayTime,
@@ -121,6 +122,55 @@ def annotated(m: Meeting, *, with_people: bool = True) -> bool:
         or m.attended_minutes is not None
         or (with_people and (m.topic_id or m.people_ids))
     )
+
+
+def _carry_notes(
+    uow: UnitOfWork,
+    gone: list[Meeting],
+    made: set[str],
+    listed: set[str],
+    now: datetime,
+    tz: tzinfo,
+) -> int:
+    """A series moved in the calendar, or a single meeting made repeating: its note goes to the
+    meeting that takes its place, only when that is certain (see ``meeting_match``). Only a
+    meeting this import made can take a place: one that was there before is its own meeting."""
+    linked = uow.meetings.with_note()
+    moved = 0
+    for uid in {m.external_key.split("|")[0] for m in gone if m.id in linked and m.external_key}:
+        events = uow.meetings.same_event(uid)
+        ids = {e.id for e in events}
+        ahead = [e for e in events if e.start_at >= now and not e.source_cancelled]
+        pairs = moved_pairs(
+            [m for m in gone if m.id in ids],
+            [e for e in ahead if e.id in made],
+            [e for e in ahead if e.id not in made and e.external_key in listed],
+            tz,
+        )
+        for old, new in pairs:
+            if old.id in linked and new.id not in linked:
+                uow.meetings.move_note(old.id, new.id)
+                moved += 1
+    return moved
+
+
+def _offer_notes(
+    uow: UnitOfWork, cancelled: set[str], made: set[str], now: datetime, tz: tzinfo
+) -> None:
+    """Which meetings of this import may take over the note of one it cancelled: the only offers
+    there are (see ``meeting_match.offered_pairs``)."""
+    linked = uow.meetings.with_note()
+    keys = (m.external_key for i in cancelled & linked if (m := uow.meetings.get(i)))
+    for uid in {k.split("|")[0] for k in keys if k}:
+        events = uow.meetings.same_event(uid)
+        pairs = offered_pairs(
+            [m for m in events if m.id in cancelled],
+            [m for m in events if m.id in made and m.start_at >= now and not m.source_cancelled],
+            tz,
+        )
+        for old, new in pairs:
+            if old.id in linked and new.id not in linked:
+                uow.meetings.add_offer(new.id, old.id)
 
 
 @dataclass
@@ -237,16 +287,19 @@ class MeetingService:
         end = now + timedelta(days=IMPORT_FUTURE_DAYS)
         events, series = self._parse(content, start, end, self._settings.tz())
         created = updated = 0
+        made: set[str] = set()
         with self._uow() as uow:
+            cancelled_before = uow.meetings.cancelled_ids()
             for s in series:
                 uow.meetings.upsert_series(s.series_key, s.title, s.cadence)
             linked = {k: v.people_ids for k, v in uow.meetings.series().items() if v.people_ids}
             match = _attendee_matcher(uow.people.find())
             for ev in events:
                 attendees = match(ev.attendees)
+                fresh = new_id()
                 outcome = uow.meetings.upsert_imported(
                     Meeting(
-                        id=new_id(),
+                        id=fresh,
                         source="ics",
                         external_key=ev.external_key,
                         series_key=ev.series_key,
@@ -265,6 +318,8 @@ class MeetingService:
                     ),
                     import_source=filename,
                 )
+                if outcome == "created":
+                    made.add(fresh)
                 if outcome == "updated" and attendees and ev.external_key:
                     uow.meetings.link_attendees(ev.external_key, attendees)
                 created += outcome == "created"
@@ -272,12 +327,27 @@ class MeetingService:
             gone = uow.meetings.missing_from_import(
                 filename, {e.external_key for e in events if e.external_key}, now, end
             )
-            hide = [m for m in gone if not annotated(m)]
-            keep = [m for m in gone if annotated(m)]
+            listed = {e.external_key for e in events if e.external_key}
+            carried = _carry_notes(uow, gone, made, listed, now, self._settings.tz())
+            noted = uow.meetings.with_note()
+            keep = [m for m in gone if annotated(m) or m.id in noted]
+            hide = [m for m in gone if m not in keep]
             cancelled = marked = 0
             if remove_missing:
                 cancelled = uow.meetings.cancel([m.id for m in hide])
                 marked = uow.meetings.mark_source_cancelled([m.id for m in keep])
+            # kept only for a note that is now deleted for good: nothing left to keep it for
+            for m in uow.meetings.noteless_cancelled(filename):
+                uow.meetings.unlink_note(m.id)
+                if not annotated(m):
+                    uow.meetings.cancel([m.id])
+            _offer_notes(
+                uow,
+                uow.meetings.cancelled_ids() - cancelled_before,
+                made,
+                now,
+                self._settings.tz(),
+            )
             uow.meetings.record_import(filename, (start, end), len(events), len(series))
             uow.audit.record(
                 "calendar",
@@ -291,6 +361,7 @@ class MeetingService:
                     "cancelled": cancelled,
                     "removable": len(gone),
                     "marked_cancelled": marked,
+                    "notes_carried": carried,
                 },
             )
             uow.commit()
@@ -494,7 +565,8 @@ class MeetingService:
             occurrences = [m for m in uow.meetings.occurrences(key) if not m.cancelled]
             past = [m for m in occurrences if m.start_at < now]
             future = [m for m in occurrences if m.start_at >= now]
-            kept = [m for m in future if annotated(m, with_people=False)]
+            noted = uow.meetings.with_note()
+            kept = [m for m in future if annotated(m, with_people=False) or m.id in noted]
             for m in future:
                 if m not in kept:
                     uow.meetings.delete(m.id)  # an unannotated future occurrence is just a slot
@@ -597,9 +669,11 @@ class MeetingService:
                 old.people_ids = m.people_ids
             old.updated_at = m.updated_at
             uow.meetings.update(old)
+        noted = uow.meetings.with_note()
         kept = 0
         for gone in existing.values():  # dates the new pattern no longer has
-            if annotated(gone, with_people=False):  # what you wrote on it is never thrown away
+            # what you wrote on it, or its note, is never thrown away
+            if gone.id in noted or annotated(gone, with_people=False):
                 kept += not gone.cancelled
             else:
                 uow.meetings.delete(gone.id)
@@ -610,7 +684,12 @@ class MeetingService:
             m = self._require(uow, meeting_id)
             return m, uow.meetings.series()
 
-    def update(self, meeting_id: str, changes: Mapping[str, Any]) -> Meeting:
+    def update(
+        self,
+        meeting_id: str,
+        changes: Mapping[str, Any],
+        base: Mapping[str, Any] | None = None,
+    ) -> Meeting:
         allowed = {
             "status",
             "attended_minutes",
@@ -629,6 +708,8 @@ class MeetingService:
         tz = self._settings.tz()
         with self._uow() as uow:
             m = self._require(uow, meeting_id)
+            # the small box is typed into: never over a text the writer has not seen
+            refuse_stale(uow, f"meeting:{m.id}", base, changes, {"note": m.note})
             imported_only = {"title", "start_at", "minutes"} & set(changes)
             if imported_only and m.source != "manual":
                 raise ValidationError(
@@ -685,6 +766,13 @@ class MeetingService:
             uow.meetings.restore(meeting_id)
             uow.audit.record("meeting", meeting_id, "restore")
             uow.commit()
+
+    def series_of(self, key: str) -> MeetingSeries:
+        with self._uow.read() as uow:
+            s = uow.meetings.get_series(key)
+        if s is None:
+            raise NotFoundError("meeting series", key)
+        return s
 
     def update_series(
         self, key: str, changes: Mapping[str, Any], base: Mapping[str, Any] | None = None

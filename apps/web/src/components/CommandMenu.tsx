@@ -1,6 +1,6 @@
 import { openTidy } from "../lib/noteTidy";
 import { Command, defaultFilter } from "cmdk";
-import { BookOpenText, CalendarPlus, ClipboardPaste, ImagePlus, FileText, Filter, FolderInput, Inbox, KeyRound, Keyboard, LayoutDashboard, Library, ListChecks, ListTodo, Lock, Monitor, Moon, NotebookPen, PanelLeft, PanelRight, Phone, Pin, Plus, Repeat, ScreenShare, Search, SquareCheck, SquarePen, Sun, Terminal, Workflow, Zap } from "lucide-react";
+import { BookOpenText, CalendarPlus, ClipboardPaste, ImagePlus, FileText, Filter, FolderInput, Inbox, KeyRound, Keyboard, LayoutDashboard, Library, ListChecks, ListTodo, Lock, Monitor, Moon, NotebookPen, PanelLeft, PanelRight, Phone, Pin, Plus, Repeat, ScreenShare, Search, SquareCheck, SquarePen, Sun, Terminal, Workflow, Zap, RefreshCw, Table as TableIcon } from "lucide-react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -10,6 +10,7 @@ import { askToMoveNote } from "./notes/moves";
 import { api } from "../lib/api";
 import { loadMisc } from "../lib/miscPrefs";
 import { boardCommands } from "../lib/boardCommands";
+import { tableCommands } from "../lib/tableCommands";
 import { restoreSnapshots, snapshotWithDue } from "../lib/bulk";
 import { ALL_NAV } from "../lib/nav";
 import { snippetParts } from "../lib/highlight";
@@ -28,6 +29,7 @@ import { IS_APPLE } from "../lib/platform";
 import { openCommands } from "../lib/blankEvents";
 import { allLayouts, useLayoutStore } from "../lib/layoutStore";
 import { scratchPanel } from "../lib/scratchRuntime";
+import { askForCheck } from "../lib/updateRun";
 import { toggleSidebarPinned } from "../lib/sidebarState";
 import { Dialog, Keys, Kbd } from "./primitives";
 import { errorText } from "../lib/errors";
@@ -347,6 +349,11 @@ function MenuBody({ onClose }: { onClose: () => void }) {
               <Workflow /> Draw a diagram
             </Command.Item>
           )}
+          {tableCommands().map((t) => (
+            <Command.Item key={t.label} value={t.label} onSelect={run(t.run)}>
+              <TableIcon /> {t.label}
+            </Command.Item>
+          ))}
           {boardCommands().map((b) => (
             // a window is opened straight from the key press, or the browser blocks it
             <Command.Item key={b.label} value={`${b.label} on this board`} onSelect={b.label.startsWith("Share view") ? () => (onClose(), b.run()) : run(b.run)}>
@@ -384,6 +391,9 @@ function MenuBody({ onClose }: { onClose: () => void }) {
               <FolderInput /> Move this note to…
             </Command.Item>
           )}
+          <Command.Item value="check for updates upgrade new version software update" onSelect={run(() => (askForCheck(), ui.navigate("settings", "about-update")))}>
+            <RefreshCw /> Check for updates
+          </Command.Item>
           <Command.Item value="keyboard shortcuts help" onSelect={run(ui.openShortcuts)}>
             <Keyboard /> Keyboard shortcuts <span className="cmd-hint"><Kbd>?</Kbd></span>
           </Command.Item>

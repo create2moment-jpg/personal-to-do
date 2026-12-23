@@ -78,6 +78,7 @@ def open_workspace(settings: Settings, clock: Clock | None = None) -> Workspace:
 
     pictures.backup = backup_for_pictures
     pictures.titles = container.notes.seal_old_titles
+    pictures.words = container.boards.seal_what_is_open
     container.locks.on_unlocked = pictures.start
 
     def wiped() -> None:  # something was locked or deleted for good

@@ -511,6 +511,132 @@ class SqliteMeetingRepository:
     def delete(self, meeting_id: str) -> None:
         self._c.execute("DELETE FROM meetings WHERE id = ?", (meeting_id,))
 
+    # ---- the note of a meeting (B-119)
+    def note_of(self, meeting_id: str) -> tuple[str, str] | None:
+        """(note id, "live", "trash" or "gone")."""
+        r = self._c.execute(
+            "SELECT m.note_id, EXISTS(SELECT 1 FROM notes n WHERE n.id = m.note_id),"
+            " EXISTS(SELECT 1 FROM note_trash t WHERE t.id = m.note_id)"
+            " FROM meeting_notes m WHERE m.meeting_id = ?",
+            (meeting_id,),
+        ).fetchone()
+        return (r[0], "live" if r[1] else "trash" if r[2] else "gone") if r else None
+
+    def link_note(self, meeting_id: str, note_id: str) -> None:
+        self._c.execute(
+            "INSERT OR REPLACE INTO meeting_notes (meeting_id, note_id) VALUES (?, ?)",
+            (meeting_id, note_id),
+        )
+
+    def meeting_of_note(self, note_id: str) -> str | None:
+        r = self._c.execute(
+            "SELECT meeting_id FROM meeting_notes WHERE note_id = ?", (note_id,)
+        ).fetchone()
+        return str(r[0]) if r else None
+
+    def live_notes(self) -> dict[str, str]:
+        rows = self._c.execute(
+            "SELECT m.meeting_id, m.note_id FROM meeting_notes m JOIN notes n ON n.id = m.note_id"
+        )
+        return {r[0]: r[1] for r in rows}
+
+    def with_note(self) -> set[str]:
+        """Meetings that have a note, also one in the trash: they are the owner's, never removed."""
+        rows = self._c.execute(
+            "SELECT meeting_id FROM meeting_notes WHERE note_id IN"
+            " (SELECT id FROM notes UNION ALL SELECT id FROM note_trash)"
+        )
+        return {r[0] for r in rows}
+
+    def noted_before(
+        self, meeting_id: str, before: datetime, series_key: str | None, person_id: str | None
+    ) -> set[str]:
+        """Notes of earlier meetings of the series, or of earlier 1:1s with the person. It reads
+        the meetings that have a note, however many others there are."""
+        rows = self._c.execute(
+            "SELECT mn.note_id FROM meeting_notes mn"
+            " JOIN meetings m ON m.id = mn.meeting_id JOIN notes n ON n.id = mn.note_id"
+            " WHERE m.id <> ?1 AND m.cancelled = 0 AND m.start_at < ?2 AND (m.series_key = ?3"
+            "  OR (?4 IS NOT NULL"
+            "   AND (SELECT count(*) FROM meeting_people p WHERE p.meeting_id = m.id) = 1"
+            "   AND EXISTS (SELECT 1 FROM meeting_people p"
+            "    WHERE p.meeting_id = m.id AND p.person_id = ?4)))",
+            (meeting_id, _ts(before), series_key, person_id),
+        )
+        return {r[0] for r in rows}
+
+    def move_note(self, from_meeting: str, to_meeting: str) -> None:
+        self._c.execute(
+            "UPDATE meeting_notes SET meeting_id = ? WHERE meeting_id = ?",
+            (to_meeting, from_meeting),
+        )
+
+    def unlink_note(self, meeting_id: str) -> None:
+        self._c.execute("DELETE FROM meeting_notes WHERE meeting_id = ?", (meeting_id,))
+
+    def same_event(self, uid: str) -> list[Meeting]:
+        """The stored meetings of one calendar entry: ``uid`` alone, or one per date."""
+        rows = self._c.execute(
+            "SELECT * FROM meetings WHERE source = 'ics' AND external_key = ?1"
+            " UNION ALL SELECT * FROM meetings WHERE source = 'ics'"
+            " AND external_key > ?1 || '|' AND external_key < ?1 || '}'"  # '}' follows '|'
+            " ORDER BY start_at",
+            (uid,),
+        ).fetchall()
+        people = self._people_for([r["id"] for r in rows])
+        return [self._from(r, people) for r in rows]
+
+    def cancelled_ids(self) -> set[str]:
+        rows = self._c.execute(
+            "SELECT id FROM meetings WHERE source = 'ics' AND (cancelled = 1 OR source_cancelled = 1)"
+        )
+        return {r[0] for r in rows}
+
+    def add_offer(self, meeting_id: str, from_meeting: str) -> None:
+        self._c.execute(
+            "INSERT OR REPLACE INTO meeting_offers (meeting_id, from_meeting) VALUES (?, ?)",
+            (meeting_id, from_meeting),
+        )
+
+    def offers(self) -> list[tuple[str, str, str, datetime]]:
+        """(meeting, old meeting, its title, its start) of the offers that still stand: the old one
+        is still cancelled and has its note, the new one is on and has none (not in the trash
+        either: a meeting's own note stays its own)."""
+        rows = self._c.execute(
+            "SELECT m.id, old.id, old.title, old.start_at FROM meeting_offers o"
+            " JOIN meetings old ON old.id = o.from_meeting JOIN meetings m ON m.id = o.meeting_id"
+            " JOIN meeting_notes mn ON mn.meeting_id = old.id JOIN notes n ON n.id = mn.note_id"
+            " WHERE m.cancelled = 0 AND m.source_cancelled = 0"
+            " AND (old.cancelled = 1 OR old.source_cancelled = 1)"
+            " AND NOT EXISTS (SELECT 1 FROM meeting_notes x WHERE x.meeting_id = m.id"
+            "  AND (x.note_id IN (SELECT id FROM notes) OR x.note_id IN (SELECT id FROM note_trash)))"
+        )
+        return [(r[0], r[1], r[2], _req(r[3])) for r in rows]
+
+    def noteless_cancelled(self, import_source: str) -> list[Meeting]:
+        """Cancelled in the calendar, linked to a note that has been deleted for good."""
+        rows = self._c.execute(
+            "SELECT * FROM meetings WHERE source = 'ics' AND source_cancelled = 1"
+            " AND cancelled = 0 AND import_source = ? AND id IN (SELECT meeting_id"
+            " FROM meeting_notes WHERE note_id NOT IN (SELECT id FROM notes)"
+            " AND note_id NOT IN (SELECT id FROM note_trash))",
+            (import_source,),
+        ).fetchall()
+        people = self._people_for([r["id"] for r in rows])
+        return [self._from(r, people) for r in rows]
+
+    def series_templates(self) -> dict[str, str]:
+        rows = self._c.execute("SELECT series_key, template_id FROM series_templates")
+        return {r[0]: r[1] for r in rows}
+
+    def set_series_template(self, series_key: str, template_id: str | None) -> None:
+        self._c.execute("DELETE FROM series_templates WHERE series_key = ?", (series_key,))
+        if template_id:
+            self._c.execute(
+                "INSERT INTO series_templates (series_key, template_id) VALUES (?, ?)",
+                (series_key, template_id),
+            )
+
     def set_people(self, meeting_id: str, people_ids: list[str]) -> None:
         self._c.execute("DELETE FROM meeting_people WHERE meeting_id = ?", (meeting_id,))
         for pid in dict.fromkeys(people_ids):

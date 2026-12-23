@@ -91,11 +91,13 @@ class OpenPointsService:
         self._notes = notes
         self._tasks = tasks
 
-    def list(self, person_id: str | None = None) -> OpenPoints:
+    def list(self, person_id: str | None = None, only: set[str] | None = None) -> OpenPoints:
         """Every open point; with ``person_id`` only that person's: the line names them, or the
-        note links to them."""
+        note links to them. ``only``: these notes alone."""
         with self._uow.read() as uow:
             rows = uow.notes.open_points()
+            if only is not None:
+                rows = [r for r in rows if r.note_id in only]
             refs = refs_in(uow, list(dict.fromkeys(r.task for r in rows if r.task)))
             people = {title_key(p.name): p for p in uow.people.find()}
             of_note = _people_of_notes(uow, people)

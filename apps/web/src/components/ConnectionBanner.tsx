@@ -1,5 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { isOutdated, seeBuild, subscribeOutdated } from "../lib/appVersion";
+import { UpdatedBar } from "./UpdatedBar";
 import { markRestored } from "../lib/restoreGuard";
 import { apiFetch } from "../lib/bind";
 import { type DiskFull, setDiskFull, useDiskFull } from "../lib/diskFull";
@@ -64,6 +66,7 @@ function WhatHelps({ text }: { text: string }) {
 export function ConnectionBanner({ quiet = false }: { /** Only what stops the work (no notices about backups): the share view. */ quiet?: boolean }) {
   const qc = useQueryClient();
   const [state, setState] = useState<State>("ok");
+  const outdated = useSyncExternalStore(subscribeOutdated, isOutdated); // the app was updated since this page loaded
   const [first, setFirst] = useState(true); // nothing has loaded yet: show a full screen
   const was = useRef<State>("ok");
   const [notice, setNotice] = useState<string | null>(null); // an interrupted restore was resolved at start
@@ -92,8 +95,9 @@ export function ConnectionBanner({ quiet = false }: { /** Only what stops the wo
             /* optional */
           }
           if (res.ok) {
-            const h = (await res.json().catch(() => null)) as { restore_epoch?: number; restoring?: boolean; restore_notice?: string | null; backup_problem?: string | null; copy_reminder?: string | null; schema_version?: number; disk_full?: string | null; disk_low?: string | null; disk_help?: string | null } | null;
+            const h = (await res.json().catch(() => null)) as { restore_epoch?: number; restoring?: boolean; restore_notice?: string | null; backup_problem?: string | null; copy_reminder?: string | null; schema_version?: number; disk_full?: string | null; disk_low?: string | null; disk_help?: string | null; build?: string } | null;
             if (h) {
+              seeBuild(h.build);
               setNotice(h.restore_notice ?? null);
               setBackupProblem(h.backup_problem ?? null);
               setCopyReminder(h.copy_reminder ?? null);
@@ -148,6 +152,8 @@ export function ConnectionBanner({ quiet = false }: { /** Only what stops the wo
       <div className="conn-banner" role="alert" data-testid="disk-full">
         The disk is full. What you change is kept here and saved as soon as there is space.
       </div>
+    ) : outdated ? (
+      <UpdatedBar quiet />
     ) : null;
   if (state === "ok" && diskFull && first && unreadable)
     return (
@@ -165,6 +171,7 @@ export function ConnectionBanner({ quiet = false }: { /** Only what stops the wo
         {diskFull.message} Saving goes on by itself as soon as there is space; what you type is kept until then. <WhatHelps text={diskFull.help} />
       </div>
     );
+  if (state === "ok" && outdated) return <UpdatedBar />; // after a full disk: there is no reloading into one
   if (state === "ok" && backupProblem && !notice)
     return (
       <div className="conn-banner" role="alert" data-testid="backup-problem">
