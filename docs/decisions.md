@@ -90,4 +90,6 @@ also get an ADR in `docs/adr/`.
 | x | 2026-12-23 | Arrows have no step of their own: an arrow comes with the later of the items at its ends | Numbering arrows too | Half the numbers to manage, and an arrow can never give away a box that has not come | Easy |
 | x | 2026-12-23 | A copy of an item keeps its step only when its frame is copied with it | Keep it always | A copied item on the same slide would appear together with its original by surprise; a new item is always there | Easy: one function |
 | x | 2026-12-23 | Pinned items are left "always there" by the proposed order; a click can still give them a number | Numbering them like the others | A pinned item is usually the title or a background. Nothing about steps moves it | Easy |
+| x | 2026-12-23 | While the pointer is on, a click without a drag still shows the next step; only press and drag draws | No click-through while pointing | A presenter does not have to switch the pointer off to go on, and a click draws nothing anyway | Easy: one line |
+| x | 2026-12-23 | The pointer and its lines are painted on their own canvas, outside React, and are never items | Temporary board items | Nothing can be saved or synced by accident, and the board is not rendered again while the mouse moves | Easy |
 

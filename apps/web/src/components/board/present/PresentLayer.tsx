@@ -1,14 +1,69 @@
-import { useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { slideArea } from "../../../lib/board";
+import { cx } from "../../../lib/util";
 import { PresentBar } from "../../boardExtras";
 import type { LoadedBoard } from "../types";
+import { Pointer } from "./Pointer";
 import "../../../styles/board-present.css";
 
+const IDLE_MS = 3000;
+/** P held longer than this and let go: the pointer goes again. A short press keeps it on. */
+const HOLD_P_MS = 350;
 const SWIPE = 60;
 
-/** What lies over a slide while presenting: everything outside it covered, clicks and swipes, and the bar. */
+/** What lies over a slide while presenting: everything outside it covered, clicks and swipes, the pointer and the bar. */
 export function PresentLayer({ board }: { board: LoadedBoard }) {
   const { presenting, show, stepCounts, slideList, vp, present, stopPresent } = board;
+  const [pointer, setPointer] = useState(false);
+  const [idle, setIdle] = useState(false);
+  const mouse = useRef<{ x: number; y: number } | null>(null);
+  const on = useRef(pointer);
+  on.current = pointer;
+
+  // the bar and the mouse arrow go away after a while without movement
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    const awake = (e?: PointerEvent) => {
+      if (e) mouse.current = { x: e.clientX, y: e.clientY };
+      setIdle(false);
+      clearTimeout(timer);
+      timer = setTimeout(() => setIdle(true), IDLE_MS);
+    };
+    awake();
+    window.addEventListener("pointermove", awake);
+    window.addEventListener("pointerdown", awake);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("pointermove", awake);
+      window.removeEventListener("pointerdown", awake);
+    };
+  }, []);
+
+  // P: press for on and off, or hold it for as long as it is needed
+  useEffect(() => {
+    let since = 0;
+    const down = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== "p" || e.ctrlKey || e.metaKey || e.altKey) return;
+      e.preventDefault();
+      if (e.repeat) return;
+      since = on.current ? 0 : performance.now();
+      on.current = !on.current;
+      setPointer(on.current);
+    };
+    const up = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== "p" || !since || performance.now() - since < HOLD_P_MS) return;
+      since = 0;
+      on.current = false;
+      setPointer(false);
+    };
+    window.addEventListener("keydown", down);
+    window.addEventListener("keyup", up);
+    return () => {
+      window.removeEventListener("keydown", down);
+      window.removeEventListener("keyup", up);
+    };
+  }, []);
+
   const swipe = useRef<{ x: number; y: number } | null>(null);
   const swiped = useRef(false);
   if (presenting === null) return null;
@@ -17,7 +72,7 @@ export function PresentLayer({ board }: { board: LoadedBoard }) {
   const step = Math.min(show?.step ?? 0, count);
   const tap = (back: boolean) => present(back ? "back" : "next");
   return (
-    <>
+    <div className={cx("b-show", idle && "idle")}>
       {slide && (
         <div
           className="b-present-spot"
@@ -48,6 +103,7 @@ export function PresentLayer({ board }: { board: LoadedBoard }) {
         onDoubleClick={(e) => e.stopPropagation()}
         onClick={(e) => !swiped.current && tap(e.shiftKey)}
       />
+      {pointer && <Pointer start={mouse.current} slide={presenting} onTap={tap} />}
       <PresentBar
         index={presenting}
         total={slideList.length}
@@ -56,9 +112,11 @@ export function PresentLayer({ board }: { board: LoadedBoard }) {
         steps={count}
         atStart={presenting === 0 && step === 0}
         atEnd={presenting >= slideList.length - 1 && step >= count}
+        pointer={pointer}
+        onPointer={() => setPointer(!pointer)}
         onStep={(d) => tap(d < 0)}
         onExit={stopPresent}
       />
-    </>
+    </div>
   );
 }

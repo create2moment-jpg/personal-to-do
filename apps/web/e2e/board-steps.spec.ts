@@ -176,7 +176,7 @@ test("steps: presented forwards and backwards, what has not come is not in the p
   expect(await load(request, id)).toEqual(before); // presenting saved nothing
 });
 
-test("steps: touch taps and swipes, reduced motion", async ({ browser, request }) => {
+test("steps: touch taps and swipes, reduced motion, the bar goes away", async ({ browser, request }) => {
   const id = await make(request, deck);
   const context = await browser.newContext({ hasTouch: true, reducedMotion: "reduce", viewport: { width: 1200, height: 800 } });
   const page = await context.newPage();
@@ -197,6 +197,109 @@ test("steps: touch taps and swipes, reduced motion", async ({ browser, request }
   await expect(bar).toContainText("Step 2 of 3");
   await swipe(400, 700);
   await expect(bar).toContainText("Step 1 of 3");
+  await expect(bar).toHaveCSS("opacity", "0", { timeout: 8000 });
+  await expect(page.locator(".b-present-cover")).toHaveCSS("cursor", "none");
+  await page.mouse.move(300, 300);
+  await expect(bar).not.toHaveCSS("opacity", "0");
   await context.close();
 });
 
+/** How many pixels of the pointer's canvas are painted. */
+const painted = (page: Page) =>
+  page.locator(".b-pointer").evaluate((c: HTMLCanvasElement) => {
+    const d = c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data;
+    let n = 0;
+    for (let i = 3; i < d.length; i += 4) if (d[i]) n++;
+    return n;
+  });
+
+test("pointer: on and off by key and button, draws lines that go, saves nothing", async ({ page, request }) => {
+  const id = await make(request, deck);
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await page.goto(`/#/boards/${id}`);
+  await expect(page.locator(".b-shape")).toHaveCount(7);
+  const before = await load(request, id);
+  const writes: string[] = [];
+  page.on("request", (r) => r.method() !== "GET" && writes.push(`${r.method()} ${r.url()}`));
+  const bar = await present(page);
+  await page.mouse.move(700, 450);
+  await page.keyboard.press("p");
+  const layer = page.locator(".b-pointer");
+  await expect(layer).toHaveCSS("cursor", "none");
+  await expect(bar.getByRole("button", { name: "Pointer" })).toHaveAttribute("aria-pressed", "true");
+  await page.mouse.move(400, 400, { steps: 8 });
+  await expect.poll(() => painted(page)).toBeGreaterThan(100);
+  await page.waitForTimeout(400); // the trail is gone, the dot stays
+  const dot = await painted(page);
+  await page.mouse.down();
+  await page.mouse.move(900, 420, { steps: 12 });
+  await page.mouse.up();
+  await page.waitForTimeout(400);
+  expect(await painted(page)).toBeGreaterThan(dot + 1500);
+  await expect(bar).toContainText("Step 0 of 3"); // drawing is not a click
+  await expect.poll(() => painted(page), { timeout: 4000 }).toBeLessThan(dot + 300);
+  await page.mouse.click(700, 450); // a click still goes on
+  await expect(bar).toContainText("Step 1 of 3");
+  await page.keyboard.press("p");
+  await expect(layer).toHaveCount(0);
+  // held: only as long as the key is down
+  await page.keyboard.down("p");
+  await expect(layer).toHaveCount(1);
+  await page.waitForTimeout(500);
+  await page.keyboard.up("p");
+  await expect(layer).toHaveCount(0);
+  await page.mouse.move(700, 450);
+  await bar.getByRole("button", { name: "Pointer" }).click();
+  await expect(layer).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await expect(layer).toHaveCount(0);
+  await present(page);
+  await expect(layer).toHaveCount(0); // off again at the next start
+  await page.keyboard.press("Escape");
+  expect(await load(request, id)).toEqual(before);
+  expect(writes.filter((w) => w.includes("/changes"))).toEqual([]);
+});
+
+test("pointer: smooth on a slide with 150 items", async ({ page, request }) => {
+  test.setTimeout(120_000);
+  const many = Array.from({ length: 150 }, (_, n) => box(`m${n}`, 20 + (n % 15) * 105, 20 + Math.floor(n / 15) * 62, `Item ${n}`, { w: 95, h: 52 }));
+  const id = await make(request, [frame("f", 0, 0, "Many", { w: 1600, h: 650 }), ...many]);
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.goto(`/#/boards/${id}`);
+  await expect(page.locator(".b-shape")).toHaveCount(150);
+  await present(page);
+  /** Frame times in ms while the mouse keeps moving, with the button held for the second half. */
+  const measure = async () => {
+    await page.evaluate(() => {
+      const w = window as unknown as { times: number[]; stop: boolean };
+      w.times = [];
+      w.stop = false;
+      let last = performance.now();
+      const tick = (t: number) => {
+        w.times.push(t - last);
+        last = t;
+        if (!w.stop) requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
+    for (let n = 0; n < 160; n++) {
+      if (n === 80) await page.mouse.down();
+      await page.mouse.move(960 + 700 * Math.cos(n / 12), 540 + 350 * Math.sin(n / 9), { steps: 2 });
+    }
+    await page.mouse.up();
+    const times = await page.evaluate(() => {
+      const w = window as unknown as { times: number[]; stop: boolean };
+      w.stop = true;
+      return w.times.slice(2).sort((a, b) => a - b);
+    });
+    const at = (q: number) => Math.round(times[Math.floor(q * (times.length - 1))]! * 10) / 10;
+    return { frames: times.length, median: at(0.5), p95: at(0.95), max: at(1) };
+  };
+  await page.mouse.move(960, 540);
+  const off = await measure();
+  await page.keyboard.press("p");
+  const on = await measure();
+  console.log("frame times, 150 items, without pointer", off, "with pointer", on);
+  expect(on.median).toBeLessThan(20);
+  expect(on.p95).toBeLessThan(40);
+});

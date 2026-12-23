@@ -113,4 +113,6 @@ nothing — absence of priority is the default, not a label.
 - A step fades in over 0.28 s, only when going forwards; not with reduced motion. Going back is instant.
 - While an order is set, small accent numbers sit on the items' corners (constant screen size), "–" with a dashed ring for "always
   there", and one toolbar like the selection toolbar.
+- The pointer is red with a white rim (seen on light, dark and red items), grows with screens taller than 1080 px, and has a 0.18 s
+  trail (none with reduced motion). The bar and the mouse arrow go away after 3 s of rest; the bar stays for keyboard focus.
 

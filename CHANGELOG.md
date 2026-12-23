@@ -6,6 +6,12 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: a pointer while presenting
+
+- **P** (press for on and off, or hold it), or the button in the bar: a bright dot with a short trail follows the mouse or finger.
+  Hold the button and drag to **draw a line that fades** after about two seconds; nothing of it is saved.
+- The bar and the mouse arrow **go away** after three seconds without movement.
+
 ### Added: step by step while presenting a board
 
 - A frame can show its items **one by one**: select it, *Steps* → *Show one by one*. An order is proposed (reading order, along the
