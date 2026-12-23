@@ -412,12 +412,6 @@ describe("the browser outbox", () => {
     expect([...r.up]).toEqual(["a"]);
     expect(r.changed).toBe(1);
   });
-  it("an edit that had arrived and was put back elsewhere is kept as a copy, not written again", () => {
-    const b = sticky("a", "start");
-    const r = replayOutbox([sticky("a", "start", { updated_at: "r7" })], box([{ item: { ...b, text: "typed" }, base: base(b) }]));
-    expect(r.items[0]!.text).toBe("start");
-    expect(r.conflicts).toMatchObject([{ mine: { text: "typed" }, fields: ["text"] }]);
-  });
   it("N2: a newer text edit elsewhere wins and the outbox text is kept as a copy", () => {
     const b = sticky("a", "start");
     const mine = { ...b, text: "v1 old" };

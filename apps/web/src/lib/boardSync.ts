@@ -919,12 +919,6 @@ export function replayOutbox(server: BoardItem[], box: Outbox): Replay {
         values[k] = mine[k];
         baseValues[k] = base.item[k];
       }
-    // saved again since, and yet just as it was: what was typed had arrived, and somebody put the old text back
-    const putBack = saved && saved.rev && cur.updated_at && cur.updated_at !== saved.rev && FIELDS.every((k) => same(cur[k], base.item[k]));
-    if (putBack && "text" in values) {
-      r.conflicts.push({ mine, theirs: cur, fields: ["text"] });
-      continue;
-    }
     const { set, clash } = mergeFields(cur, values, baseValues);
     if (clash.length) {
       r.conflicts.push({ mine, theirs: cur, fields: clash });
