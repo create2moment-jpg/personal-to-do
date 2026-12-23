@@ -316,6 +316,8 @@
 .wkl-stats { white-space: nowrap; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .wkl-dayhead .wd-meetings, .wkl-dayhead .wd-meet-line { min-width: 0; overflow: hidden; }
 .wkl-dayhead .wd-meet-toggle { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+/* today's column holds the pill too: its "+ Meeting" keeps only the sign earlier */
+@container (max-width: 17rem) { .wkl-dayhead.today .wd-add-meeting span { display: none; } }
 @container (max-width: 11rem) { .wkl-bar { display: none; } .wkl-today-pill { display: none; } }
 .wkl-dayhead .wd-meetings { margin: 0; }
 .wkl-dayhead .wd-meet-line { min-height: 0; }

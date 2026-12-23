@@ -49,6 +49,9 @@
 .backup-section .onedrive-pick label { display: flex; gap: 0.5rem; align-items: baseline; }
 .backup-section .synced-steps { margin: 0.2rem 0 0.4rem; padding-left: 1.4rem; display: grid; gap: 0.3rem; overflow-wrap: anywhere; }
 .backup-section .setting-row > .backup-actions { flex: 0 0 auto; margin: 0; }
+.auto-backup-row { flex-wrap: wrap; }
+.auto-backup-row > :first-child { flex: 1 1 18rem; min-width: 0; }
+.auto-backup-row label { white-space: nowrap; }
 .backup-section .copy-folder { flex: 1 1 14rem; min-width: 0; }
 .backup-section .copy-select { width: auto; max-width: 14rem; flex: 0 0 auto; }
 .conn-help { display: inline; }

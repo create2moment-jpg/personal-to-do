@@ -8,6 +8,8 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ### Fixed
 
+- Settings → Backup & Data on a narrow screen: the text about daily backups has the full width. Week
+  view: “+ Meeting” in today's column is no longer cut off.
 - A lock that is closed in another browser, or over the API, is noticed by every open window within a
   few seconds (it took up to 15): what was open leaves the screen and copied items of a locked board
   can no longer be pasted.
