@@ -65,6 +65,10 @@ the archive on your USB stick or cloud drive still carries them. If it is somewh
 picture was read by hand) hold the words, also of pictures you lock later. Locking removes them from the data folder,
 not from older backups.
 
+**"Back up now" checks what it made.** The database is checked first, then the finished file is read back and every checksum
+compared (an encrypted one is opened with its passphrase). A file that fails is not kept. `ppos backup` does neither, so a
+damaged database can still be copied with it.
+
 ## Automatic copies in a second place
 
 Settings → Backup & Data → **Copies in a second place**. Off until you set it up.

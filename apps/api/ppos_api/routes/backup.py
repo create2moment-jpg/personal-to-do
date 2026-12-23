@@ -144,7 +144,9 @@ def back_up_now(body: BackupIn, ws: WorkspaceDep) -> dict[str, Any]:
     passphrase = body.passphrase or None
     if passphrase is not None and len(passphrase) < MIN_PASSPHRASE:
         raise BackupCryptoError(f"use a passphrase of at least {MIN_PASSPHRASE} characters")
-    info = create_backup(ws.settings, label="app", passphrase=passphrase)
+    info = create_backup(
+        ws.settings, label="app", passphrase=passphrase, damaged="refuse", check=True
+    )
     ws.auto_backup.clear()
     return {**_out(ws), "created": info.path.name}
 
