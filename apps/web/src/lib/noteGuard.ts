@@ -79,18 +79,19 @@ function canonQuote(lines: string[]): string[] {
   return kept.map((p) => `${"> ".repeat(p.depth)}${p.text}`.trimEnd());
 }
 
+const trim = (s: string) => s.replace(/^[ \t]+|[ \t]+$/g, ""); // other kinds of blanks are text
 /** One table row as its cells (unescaped pipes split; the outer pipes are optional), or null when it has no pipe. */
 function cells(line: string): string[] | null {
-  const t = line.trim();
+  const t = trim(line);
   if (!t.includes("|")) return null;
   const out: string[] = [];
   let cur = "";
   for (let i = 0; i < t.length; i++) {
     if (t[i] === "\\" && i + 1 < t.length) cur += t[i]! + t[++i]!;
-    else if (t[i] === "|") (out.push(cur.trim()), (cur = ""));
+    else if (t[i] === "|") (out.push(trim(cur)), (cur = ""));
     else cur += t[i]!;
   }
-  out.push(cur.trim());
+  out.push(trim(cur));
   if (t.startsWith("|")) out.shift();
   if (t.endsWith("|") && !t.endsWith("\\|")) out.pop();
   return out;
