@@ -8,7 +8,9 @@ import { invalidateTasks } from "../../lib/queries";
 import { TASK_LABEL, taskHref } from "../../lib/taskLinks";
 import { serializerOf, turnInto, type Unit } from "./blockModel";
 import { readable } from "./selectionText";
+import { withoutMarks } from "./lineMarks";
 import { cutTie, findTies } from "./taskTie";
+import { tryUndo } from "../../lib/tryUndo";
 
 /** "Make a task" on a line of a note (B-120): the task is made, and on a checklist line it is tied to that line. */
 
@@ -37,7 +39,7 @@ export function lineAt(state: EditorState, pos: number): Line | null {
   const tr = state.tr;
   for (const t of [...ties].reverse()) cutTie(tr, t);
   const now = tr.doc.nodeAt(block)!;
-  const text = readable(now.textBetween(0, now.content.size, " ", " ")).replace(/\s+/g, " ").trim();
+  const text = withoutMarks(readable(now.textBetween(0, now.content.size, " ", " ")).replace(/\s+/g, " ").trim());
   return { block, node, kind, text, tie: ties[0]?.id ?? null };
 }
 
@@ -145,7 +147,7 @@ export async function makeTask(editor: Editor, { note, at, keep, task, open }: M
   };
   toast.success(`Task made: ${short(made.title)}`, {
     description: after ? "It is tied to this line." : tie ? "The line changed meanwhile, so the note was not changed." : "It is in the backlog. The note was not changed.",
-    action: { label: "Undo", onClick: () => void undo().catch((e: Error) => toast.error(e.message)) },
+    action: { label: "Undo", onClick: () => tryUndo(() => undo()) },
     cancel: { label: "Open", onClick: () => open(made.id) },
   });
 }

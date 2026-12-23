@@ -31,18 +31,32 @@ MAX_ITEMS = 5000
 MAX_TEXT = 10_000
 MAX_STYLE = 2000  # characters
 MAX_SEALED = 60_000  # encrypted text (base64) of a locked board
-# kinds whose text is words (encrypted on locked boards); drawings and images are not
-SEALABLE_KINDS = ("sticky", "text", "shape", "frame", "connector", "card", "comment", "table")
+# kinds whose text is encrypted on locked boards: words, and the points of a drawn stroke (they are
+# the handwriting itself). An image has its own way (SEALED_PICTURE).
+SEALABLE_KINDS = (
+    "sticky", "text", "shape", "frame", "connector", "card", "comment", "table", "drawing",
+)  # fmt: skip
 MAX_TABLE_ROWS = 50
 MAX_TABLE_COLS = 12
 MAX_COORD = 1_000_000.0
 MADE_NOTE = "made_note"  # in an item's style: the id of the note that was made from it
 # In an item's style, words of the board all the same (a drawing made from words keeps the name of a
 # box and its whole text; a frame keeps the speaker notes of its slide; the name of the icon an item
-# shows says what it shows): encrypted on locked boards
-# like the item's own text. Longest allowed. The editor stops notes at 4000: the rest is for two
-# people's notes written at once, and it fits MAX_SEALED even as ciphertext of 4-byte signs.
-SEALED_STYLE = {"drawName": 200, "drawSrc": 6000, "notes": 10_000, "icon": 80}
+# shows says what it shows; "press", one digit for each point of a stroke, says how hard the pen
+# pressed there): encrypted on locked boards like the item's own text. Longest allowed. The editor
+# stops notes at 4000: the rest is for two people's notes written at once, and it fits MAX_SEALED
+# even as ciphertext of 4-byte signs.
+SEALED_STYLE = {"drawName": 200, "drawSrc": 6000, "notes": 10_000, "icon": 80, "press": 2500}
+POINT = 12  # characters that a point of a stroke takes, about
+
+
+def filled(text: str, unit: int) -> str:
+    """The points of a stroke or its pressure, with spaces up to 64, 128, 256 … points' worth
+    (``unit``: characters for each), so that the length of what is encrypted says little."""
+    size = 64 * unit
+    while size < len(text):
+        size *= 2
+    return text.ljust(min(size, MAX_TEXT))
 
 
 def _own_limit(style: Mapping[str, Any]) -> list[str]:
@@ -117,6 +131,11 @@ def check_style(item: BoardItem, before: Mapping[str, Any] | None = None) -> Non
         if not isinstance(words, str) or len(words) > most:
             whose = {"notes": "a slide's", "icon": "an item's"}.get(key, "a drawing's")
             raise ValidationError(f"{whose} {key} is at most {most} characters of text")
+    if item.kind == "drawing" and not _POINTS.match(item.text):  # nor one that looks encrypted
+        raise ValidationError("a drawing is a list of x,y points")
+    press = item.style.get("press")
+    if press and not re.fullmatch(r"[0-9]+", press):
+        raise ValidationError("a drawing's press is one digit for each point")
     group = item.style.get("group")
     is_new = group is not None and (before is None or before.get("group") != group)
     if is_new and not (isinstance(group, str) and _ID.match(group)):
@@ -156,6 +175,10 @@ class Board:
     version: int = 1
     locked: bool = False  # item text encrypted with the lock password
     deleted_at: datetime | None = None  # in the trash since (restorable for 30 days)
+    starred: bool = False  # shown first on the boards home
+    is_template: bool = False  # offered when a board is started, not listed with the others
+    project_id: str | None = None  # filed under a project, or under an area folder, or neither
+    area_id: str | None = None
 
     def __post_init__(self) -> None:
         self.title = board_title(self.title)
@@ -224,7 +247,9 @@ class BoardItem:
                 raise ValidationError("a card refers to a task or a note")
         elif self.ref_type is not None or self.ref_id is not None:
             raise ValidationError("only cards refer to tasks or notes")
-        if self.kind == "drawing" and not _POINTS.match(self.text):
+        # (encrypted ones are looked at when they are opened)
+        encrypted = self.text.startswith(SEALED_PREFIX)
+        if self.kind == "drawing" and not encrypted and not _POINTS.match(self.text):
             raise ValidationError("a drawing is a list of x,y points")
         if self.kind == "image" and not IMAGE_NAME.match(self.text):
             raise ValidationError("an image refers to an uploaded file")
@@ -330,6 +355,14 @@ class BoardText:
 
 # Templates: (kind, x, y, w, h, text, color, style)
 _T = tuple[str, float, float, float, float, str, str | None, dict[str, Any]]
+
+
+def _line(x: float, y: float, dx: float, dy: float) -> _T:
+    """A plain line in a template: an arrow with both ends loose and no head."""
+    style = {"fromAt": [0, 0], "toAt": [dx, dy], "end": "none", "route": "straight"}
+    return ("connector", x, y, 0, 0, "", None, style)
+
+
 TEMPLATES: dict[str, tuple[str, list[_T]]] = {
     "blank": ("Blank board", []),
     "retro": (
@@ -361,6 +394,78 @@ TEMPLATES: dict[str, tuple[str, list[_T]]] = {
         "Mind map",
         [
             ("shape", 0, 0, 220, 90, "Central idea", "purple", {"shape": "ellipse"}),
+        ],
+    ),
+    "eisenhower": (
+        "Eisenhower matrix",
+        [
+            ("frame", 0, 0, 460, 340, "Do: urgent and important", "red", {}),
+            ("frame", 500, 0, 460, 340, "Plan: important, not urgent", "blue", {}),
+            ("frame", 0, 380, 460, 340, "Delegate: urgent, not important", "orange", {}),
+            ("frame", 500, 380, 460, 340, "Drop: neither", "gray", {}),
+        ],
+    ),
+    "five_whys": (
+        "5 whys",
+        [
+            ("shape", 0, 0, 360, 70, "Problem: what happened?", "red", {"shape": "rect"}),
+            *[
+                ("sticky", 40.0 * n, 100.0 * n, 320, 70, f"Why {n}?", "yellow", {})
+                for n in range(1, 6)
+            ],
+            ("shape", 240, 620, 360, 70, "Root cause and next step", "green", {"shape": "rect"}),
+        ],
+    ),
+    "fishbone": (
+        "Fishbone (causes)",
+        [
+            _line(0, 300, 860, 0),
+            ("shape", 880, 250, 220, 100, "Problem", "red", {"shape": "rect"}),
+            *[_line(120 + 270 * n, 90, 130, 210) for n in range(3)],
+            *[_line(120 + 270 * n, 510, 130, -210) for n in range(3)],
+            *[
+                ("text", 40.0 + 270 * n, y, 180, 40, name, None, {})
+                for y, names in (
+                    (40.0, ("People", "Process", "Tools")),
+                    (520.0, ("Materials", "Environment", "Measures")),
+                )
+                for n, name in enumerate(names)
+            ],
+        ],
+    ),
+    "lean_canvas": (
+        "Lean canvas",
+        [
+            ("frame", 0, 0, 260, 520, "Problem", "red", {}),
+            ("frame", 270, 0, 260, 255, "Solution", "blue", {}),
+            ("frame", 270, 265, 260, 255, "Key metrics", "gray", {}),
+            ("frame", 540, 0, 260, 520, "Unique value proposition", "purple", {}),
+            ("frame", 810, 0, 260, 255, "Unfair advantage", "orange", {}),
+            ("frame", 810, 265, 260, 255, "Channels", "blue", {}),
+            ("frame", 1080, 0, 260, 520, "Customer segments", "green", {}),
+            ("frame", 0, 530, 665, 220, "Cost structure", "gray", {}),
+            ("frame", 675, 530, 665, 220, "Revenue streams", "green", {}),
+        ],
+    ),
+    "pros_cons": (
+        "Pros and cons",
+        [
+            ("shape", 0, 0, 760, 70, "The decision", "purple", {"shape": "rect"}),
+            ("frame", 0, 90, 370, 460, "Pros", "green", {}),
+            ("frame", 390, 90, 370, 460, "Cons", "red", {}),
+        ],
+    ),
+    "user_journey": (
+        "User journey",
+        [
+            *[
+                ("shape", 240.0 * n, 0, 220, 60, name, "blue", {"shape": "rect"})
+                for n, name in enumerate(("Discover", "Consider", "Start", "Use", "Recommend"))
+            ],
+            *[
+                ("frame", 0, 80 + 190.0 * n, 1180, 175, name, "gray", {})
+                for n, name in enumerate(("Actions", "Feelings", "Pains and ideas"))
+            ],
         ],
     ),
 }

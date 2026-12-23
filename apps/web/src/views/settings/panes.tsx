@@ -7,7 +7,9 @@ import { BackupCopy } from "../../components/BackupCopy";
 import { BackupSettings } from "../../components/BackupSettings";
 import { BoardVersionSpace } from "../../components/BoardVersionSpace";
 import { DurationInput } from "../../components/DurationPicker";
+import { ExportAll } from "../../components/ExportAll";
 import { LayoutsPane } from "./LayoutsPane";
+import { UpdateSettings, useRunningVersion } from "../../components/UpdateSettings";
 import { GadgetSettings } from "../../components/GadgetSettings";
 import { LockSettings } from "../../components/Lock";
 import { Keys } from "../../components/primitives";
@@ -20,6 +22,8 @@ import { ThemePicker } from "../../components/ThemePicker";
 import { api } from "../../lib/api";
 import { moveNavItem, resolveNav, setNavPrefs, toggleNavHidden, useNavPrefs, DEFAULT_NAV_PREFS, loadNavPrefs } from "../../lib/navPrefs";
 import { useHealth, useSettings } from "../../lib/queries";
+import { useSpeechStatus } from "../../components/Speak";
+import { HOLD_KEYS } from "../../lib/speaking";
 import { buildSettingsFile, parseSettingsFile, applySettingsWrites } from "../../lib/settingsIO";
 import type { CategoryId } from "../../lib/settingsRegistry";
 import { setSidebarPinned, isSidebarPinned } from "../../lib/sidebarState";
@@ -35,6 +39,7 @@ import { cx, formatMinutes, setWorkspaceTimeZone } from "../../lib/util";
 import { DEFAULT_PREFS as WEEK_DEFAULTS, SEGMENTS, setFocusMode, useFocusMode, useWeekPrefs, type WeekPrefs } from "../../lib/weekPrefs";
 import { DEFAULT_ROWS } from "../../lib/weekModel";
 import { DEFAULT_ZOOM, setZoom, useZoom, ZOOM_STEPS } from "../../lib/zoom";
+import { tryUndo } from "../../lib/tryUndo";
 
 /** A reused section (reminders, lock, backup ...) with its row id, so search can scroll to it and flash it. */
 export function Block({ id, children }: { id: string; children: ReactNode }) {
@@ -512,14 +517,12 @@ function GiveEstimate() {
               duration: 10000,
               action: {
                 label: "Undo",
-                onClick: () =>
-                  void api
+                onClick: () => tryUndo(() => api
                     .undoDefaultEstimate(r.minutes, r.items)
                     .then((u) => {
                       void qc.invalidateQueries();
                       toast(u.restored === r.ids.length ? `Took the estimate off ${u.restored} task${u.restored === 1 ? "" : "s"}` : `Took the estimate off ${u.restored} of ${r.ids.length} tasks; the others changed since`);
-                    })
-                    .catch((e: Error) => toast.error(e.message)),
+                    })),
               },
             });
           })
@@ -599,12 +602,86 @@ export function NotesPane() {
           </button>
         </Row>
       </Group>
+      <PictureWords />
+      <Speaking />
       <Group title="Prompt book">
         <Row id="book-spread" className="switch-row">
           {(l) => <Switch checked={m.spread} labelledBy={l} onChange={(v) => setMisc({ spread: v })} />}
         </Row>
       </Group>
     </>
+  );
+}
+
+/** Words in pictures (B-129): off until switched on; says what is missing instead of failing quietly. */
+function PictureWords() {
+  const qc = useQueryClient();
+  const { data: s } = useSettings();
+  const { data: reading } = useQuery({ queryKey: ["picture-reading"], queryFn: api.pictureReading, refetchInterval: 5_000 });
+  const change = (on: boolean) =>
+    void api
+      .updateSettings({ picture_text: on })
+      .then((u) => {
+        qc.setQueryData(["settings"], u);
+        void qc.invalidateQueries({ queryKey: ["picture-reading"] });
+      })
+      .catch((e: Error) => toast.error(e.message));
+  const state = !reading
+    ? ""
+    : !reading.available
+      ? "Needs Tesseract on this computer (Ubuntu: sudo apt install tesseract-ocr, macOS: brew install tesseract). Nothing is downloaded by the app."
+      : s?.picture_text
+        ? `${reading.done} read, ${reading.waiting} to go.`
+        : "Off. Switching it off forgets what was read.";
+  return (
+    <Group title="Pictures" footer="Read on this computer only. Pictures of locked notes and boards are never read, and locking forgets their words. Backups made while it is on hold the words, also of pictures locked later.">
+      <Row id="picture-text" className="switch-row" help={`Search finds words in pictures of notes and boards. ${state}`}>
+        {(l) => <Switch checked={!!s?.picture_text} labelledBy={l} disabled={!s || (!reading?.available && !s.picture_text)} onChange={change} />}
+      </Row>
+    </Group>
+  );
+}
+
+/** Speaking instead of typing (B-141): what to install, a try of it, and the switch. */
+function Speaking() {
+  const qc = useQueryClient();
+  const { data: s } = useSettings();
+  const { data: speech } = useSpeechStatus();
+  const [tried, setTried] = useState("");
+  const change = (patch: Parameters<typeof saveServer>[1]) => {
+    saveServer(qc, patch);
+    setTimeout(() => void qc.invalidateQueries({ queryKey: ["speech"] }), 500);
+  };
+  const tryIt = () => {
+    setTried("Trying…");
+    void api
+      .speechTest()
+      .then((r) => setTried(`It works: a second of silence took ${r.seconds} s.`))
+      .catch((e: Error) => setTried(e.message));
+  };
+  const state = !speech
+    ? ""
+    : speech.available
+      ? `Uses ${speech.program} with ${speech.model}.`
+      : `Needs whisper.cpp (its whisper-cli program; macOS: brew install whisper-cpp) and a model file such as ggml-small.bin in ${speech.folder}, or name them with PPOS_SPEECH_PROGRAM and PPOS_SPEECH_MODEL in .env (only model files you trust; steps for Linux in docs/speaking.md). ${speech.program ? "The program is there, the model is not." : speech.model ? "The model is there, the program is not." : "Neither is there yet."} Nothing is downloaded by the app.`;
+  return (
+    <Group title="Speaking" footer="The sound goes to PersonalOS on your own computer and its speech program, never to a cloud, and is not saved.">
+      <Row id="speaking" className="switch-row" help={`A microphone button in notes, the Scratchpad and quick capture, or hold ${HOLD_KEYS}. What was heard is shown first; you accept it. ${state}`}>
+        {(l) => <Switch checked={!!s?.speaking} labelledBy={l} disabled={!s || (!speech?.available && !s.speaking)} onChange={(speaking) => change({ speaking })} />}
+      </Row>
+      <Row id="speaking-language">
+        <select className="sx-select" aria-label="Spoken language" value={s?.speaking_language ?? "auto"} disabled={!s} onChange={(e) => change({ speaking_language: e.target.value as "auto" | "de" | "en" })}>
+          <option value="auto">Recognise it</option>
+          <option value="de">German</option>
+          <option value="en">English</option>
+        </select>
+      </Row>
+      <Row id="speaking-test" help={tried || "Runs the program once, without the microphone."}>
+        <button type="button" className="sx-btn" disabled={!speech?.available} onClick={tryIt}>
+          Try it
+        </button>
+      </Row>
+    </Group>
   );
 }
 
@@ -757,6 +834,7 @@ export function BackupPane() {
       <Block id="board-versions">
         <BoardVersionSpace />
       </Block>
+      <ExportAll />
       <Group title="Command line" footer="Archives are verified and checksummed. A restore moves your current data aside and saves a safety backup first; nothing is deleted without you choosing it.">
         <Row id="import-data" help="Todoist, Trello, Notion, Jira, Microsoft To Do and Planner, Excel, Markdown, OneNote or Evernote exports, meeting logs. A dry run is the default; --apply backs up first." stack>
           <div className="sx-code">ppos import --help</div>
@@ -818,19 +896,21 @@ export function KeyboardPane() {
 
 export function AboutPane() {
   const { data: health } = useHealth();
+  const version = useRunningVersion(health?.build);
   return (
     <>
       <Group title="This app">
-        <Row id="about-version" help={`App ${health?.version ?? "…"} · database schema v${health?.schema_version ?? "…"}`}>
+        <Row id="about-version" help={[`App ${health?.version ?? "…"}`, version, `database schema v${health?.schema_version ?? "…"}`].filter(Boolean).join(" · ")}>
           <span className={health?.demo ? "chip orange" : "chip green"}>{health?.demo ? "Demo" : "Private"}</span>
         </Row>
         <Row id="about-data" stack>
-          <div className="sx-help" style={{ display: "flex", gap: 6, alignItems: "center" }}>
-            <HardDrive size={14} /> Lives apart from the app: upgrades never touch it.
+          <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+            <HardDrive size={14} aria-hidden />
+            <div className="sx-code">{health?.data_dir ?? "…"}</div>
           </div>
-          <div className="sx-code">{health?.data_dir ?? "…"}</div>
         </Row>
       </Group>
+      <UpdateSettings />
       <Group title="Documentation" footer="The guides are in the docs folder of the project.">
         <Row id="about-docs" stack>
           <div className="sx-code">docs/importing.md · docs/data-and-backups.md · docs/design-system.md · docs/architecture.md</div>

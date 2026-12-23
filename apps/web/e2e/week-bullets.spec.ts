@@ -41,7 +41,7 @@ for (const layout of ["lanes", "cards"] as const) {
     await card.getByRole("checkbox", { name: /second/ }).check();
     await expect.poll(async () => (await getTask(page, t.id)).description).toBe("Some context\n- first\n- [x] second\n- [x] third\n- fourth");
     // Undo puts the text back; then tick again for the reload check
-    await page.locator("[data-sonner-toast]", { hasText: "Ticked" }).first().getByRole("button", { name: "Undo" }).click();
+    await page.locator("[data-sonner-toast]", { hasText: "Ticked" }).first().getByRole("button", { name: "Undo", exact: true }).click();
     await expect.poll(async () => (await getTask(page, t.id)).description).toBe(desc);
     await card.getByRole("checkbox", { name: /second/ }).check();
     await expect.poll(async () => (await getTask(page, t.id)).description).toBe("Some context\n- first\n- [x] second\n- [x] third\n- fourth");
@@ -63,7 +63,7 @@ for (const layout of ["lanes", "cards"] as const) {
     await page.keyboard.press("Escape");
     await expect(input).toHaveCount(0);
     // Undo of the last add
-    await page.locator("[data-sonner-toast]", { hasText: "checklist item" }).getByRole("button", { name: "Undo" }).click();
+    await page.locator("[data-sonner-toast]", { hasText: "checklist item" }).getByRole("button", { name: "Undo", exact: true }).click();
     await expect.poll(async () => (await getTask(page, t.id)).description).not.toContain("a box");
   });
 }
@@ -88,7 +88,7 @@ test("Undo of one tick keeps a later tick; the task sheet picks up a tick made o
   await card.getByRole("checkbox", { name: /beta/ }).check();
   await expect.poll(async () => (await getTask(page, t.id)).description).toBe("- [x] alpha\n- [x] beta\n- [ ] gamma");
   // Undo the FIRST tick (its toast is the older one): beta stays ticked
-  await page.locator("[data-sonner-toast]", { hasText: "Ticked “alpha”" }).getByRole("button", { name: "Undo" }).dispatchEvent("click"); // an older toast in the stack may sit under the newer one
+  await page.locator("[data-sonner-toast]", { hasText: "Ticked “alpha”" }).getByRole("button", { name: "Undo", exact: true }).dispatchEvent("click"); // an older toast in the stack may sit under the newer one
   await expect.poll(async () => (await getTask(page, t.id)).description).toBe("- [ ] alpha\n- [x] beta\n- [ ] gamma");
   // the sheet shows the card's change
   await card.click();
@@ -120,6 +120,6 @@ test("a late answer that is older than our own save never takes a tick back", as
   await release!();
   await page.waitForTimeout(500);
   await expect(card.getByRole("checkbox", { name: /beta/ })).toBeChecked();
-  await page.locator("[data-sonner-toast]", { hasText: "Ticked “alpha”" }).getByRole("button", { name: "Undo" }).dispatchEvent("click");
+  await page.locator("[data-sonner-toast]", { hasText: "Ticked “alpha”" }).getByRole("button", { name: "Undo", exact: true }).dispatchEvent("click");
   await expect.poll(async () => (await getTask(page, t.id)).description).toBe("- [ ] alpha\n- [x] beta");
 });

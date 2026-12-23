@@ -10,11 +10,14 @@ import { checkHeldEdits, heldText, holdEdits, isHeld, onHeldReleased, setUndoabl
 import { diffStep } from "../../lib/boardHistory";
 import { BoardSync, claimOutboxes, claimTabId, listOutboxes, type Outbox, releaseOutboxes, replayAll, saveOutbox, type SendError, tabId, takeLease } from "../../lib/boardSync";
 import type { Keep } from "../../lib/boardVersions";
-import { onUnlocked } from "../../lib/lock";
+import { type LockStatus, onUnlocked } from "../../lib/lock";
+import { lockClock, lockWasOpen, stillCounts } from "../../lib/lockOrder";
 import { onLockSignal } from "../../lib/lockSignal";
-import { registerUnsaved } from "../../lib/unsaved";
+import { registerFlush, registerUnsaved } from "../../lib/unsaved";
 import { debounce } from "../../lib/util";
 import { restoreBoard } from "../boardTrash";
+import { dropStroke } from "./pen/stroke";
+import { boardClipLocked } from "./useBoardState";
 import type { WithView } from "./useBoardView";
 
 /** The sync object of the board screen that is open right now, per board (an older one may still be finishing). */
@@ -121,7 +124,7 @@ onLockSignal((s) => {
  *  The rules are in docs/specs/board-sync.md. */
 export function useBoardSaving(board: WithView) {
   const {
-    boardId, ui, qc, meta, setMeta, setItems, setRefs, setSel, editing, setEditing, cell, cellRef, flushDraftsRef, setCellBoth, drag, saveStateRef,
+    boardId, ui, qc, meta, setMeta, setItems, setRefs, setSel, editing, setEditing, cell, cellRef, flushDraftsRef, setCellBoth, drag, setDrag, saveStateRef,
     setSaveState, say, commitRef, confirmGoneRef, keepBothRef, goneRef, offerGoneRef, keptRef, editingRef, openCommentRef, history, itemsRef, setClip,
     openComment, setOpenComment, vp, setFinder, presenting, setVp, presentingRef, setVersionsOpen,
   } = board;
@@ -178,8 +181,15 @@ export function useBoardSaving(board: WithView) {
       for (;;) {
         const overtaken = sync.overtaken();
         locksBefore = lockCount.current;
+        const asked = lockClock();
         try {
           r = await api.board(boardId);
+          // it could be read, so the lock was open: an older "closed" in the cache must not lock the screen again
+          if (r.board.locked) {
+            lockWasOpen(asked);
+            const known = qc.getQueryData<LockStatus>(["lock"]);
+            if (known && !stillCounts(known)) void qc.invalidateQueries({ queryKey: ["lock"] });
+          }
         } catch (e) {
           if (e instanceof ApiError && e.status === 423) {
             setAside(); // the screen is about to be replaced by the locked panel
@@ -456,6 +466,14 @@ export function useBoardSaving(board: WithView) {
     () => registerUnsaved(() => sync.dirty || sync.sending.size > 0 || pendingBox.current !== null || saveStateRef.current === "error" || flushDraftsRef.current()),
     [sync],
   );
+  useEffect(
+    () =>
+      registerFlush(() => {
+        flushDraftsRef.current(); // text still in an open box
+        return sync.settle();
+      }),
+    [sync, flushDraftsRef],
+  );
   // leaving this board (another screen, or an error screen): keep what is unsaved
   const metaRef = useRef(meta);
   metaRef.current = meta;
@@ -570,7 +588,8 @@ export function useBoardSaving(board: WithView) {
   // The lock timed out while this board is open: wipe the decrypted content and show the locked panel.
   const { data: lock } = useQuery({ queryKey: ["lock"], queryFn: api.lockStatus, refetchInterval: meta?.locked ? 5000 : 15_000, staleTime: 2000 });
   useEffect(() => onLockSignal((s) => void (s.type === "lock-closed" && qc.invalidateQueries({ queryKey: ["lock"] }))), [qc]); // closed in another window: look now, not in 5 s
-  const lockedNow = !!meta?.locked && !!lock && lock.configured && !lock.unlocked;
+  const lockClosed = !!lock && lock.configured && !lock.unlocked && stillCounts(lock);
+  const lockedNow = !!meta?.locked && lockClosed;
   useEffect(() => {
     if (!lockedNow) return;
     // what is unsaved (open text boxes too) only lives in memory: put it aside before the items are cleared; load() replays it
@@ -582,6 +601,8 @@ export function useBoardSaving(board: WithView) {
     if (boardGone && itemsRef.current.length) goneCopy.current = itemsRef.current; // (in memory only) "Restore as a new board" still needs it; a second lock finds no items
     itemsRef.current = [];
     toast.dismiss(`board-gone-${boardId}`); // the offer comes back after unlocking
+    dropStroke(); // half a stroke is nothing to keep; its points must not wait in memory
+    setDrag(null);
     clearFitCache(); // no decrypted text stays behind in memory
     history.current.clear();
     setClip([]);
@@ -596,6 +617,10 @@ export function useBoardSaving(board: WithView) {
     setSaveState("saved");
     setLockedOut(true);
   }, [lockedNow]); // eslint-disable-line react-hooks/exhaustive-deps
+  // copied on a locked board and taken to another one: not to be pasted there once the lock is closed
+  useEffect(() => {
+    if (lockClosed && boardClipLocked) setClip([]);
+  }, [lockClosed]); // eslint-disable-line react-hooks/exhaustive-deps
   const saveViewport = useMemo(() => debounce((v: { x: number; y: number; zoom: number }) => void api.saveBoardView(boardId, v).catch(() => undefined), 1200), [boardId]);
   useEffect(() => {
     // slides do not move the saved view; and a board that has just locked (which ends a show and puts the view back) is not

@@ -39,6 +39,7 @@ import { cutTitle, TITLE_LIMIT, titleLength } from "../lib/titleFit";
 import type { BookNode, Improvement, NodeKind, Page } from "../lib/types";
 import { useUi } from "../lib/ui-store";
 import { cx, isTypingTarget, relativeTime, wordDiff } from "../lib/util";
+import { tryUndo } from "../lib/tryUndo";
 
 const STYLES: { id: string; label: string; hint: string }[] = [
   { id: "clearer", label: "Clearer", hint: "Goal first, then context, then the ask" },
@@ -507,8 +508,7 @@ function Toc({
       duration: 12_000,
       action: {
         label: "Undo",
-        onClick: () =>
-          void api
+        onClick: () => tryUndo(() => api
             .restoreDeletedNode(n.id)
             .then(async () => {
               for (const l of late) {
@@ -518,8 +518,7 @@ function Toc({
               for (const k of ["book-trash", "book-tree"]) void qc.invalidateQueries({ queryKey: [k] });
               toast.success(`Restored “${label}”`);
               if (openAt) ui.navigate("book", openAt); // back to the page that was open
-            })
-            .catch((e: Error) => toast.error(e.message)),
+            })),
       },
     });
   };
@@ -957,8 +956,7 @@ function PageEditor({ pageId, nodes, number, total, onChanged, onDeleted }: { pa
       duration: 12_000,
       action: {
         label: "Undo",
-        onClick: () =>
-          void api
+        onClick: () => tryUndo(() => api
             .restoreDeletedNode(pageId)
             .then(async (back) => {
               await putBackLate(back.id, late);
@@ -966,8 +964,7 @@ function PageEditor({ pageId, nodes, number, total, onChanged, onDeleted }: { pa
               void qc.invalidateQueries({ queryKey: ["book-trash"] });
               changedRef.current();
               ui.navigate("book", back.id);
-            })
-            .catch((e: Error) => toast.error(e.message)),
+            })),
       },
     });
     onDeleted();

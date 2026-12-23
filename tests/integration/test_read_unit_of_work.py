@@ -133,6 +133,10 @@ EXCEPTIONS: dict[str, str] = {
     "/api/health": "answers from its own plain connection (no unit of work); checked elsewhere",
     "/api/backup/previous/{name}/check": "needs the plaintext copy a restore leaves behind",
     **{
+        f"/api/update/{name}": "this computer only; checked with the update tests"
+        for name in ("job", "status")
+    },
+    **{
         f"/api/secrets-vault/{name}": "refuses the API token; checked in test_secrets_vault_api.py"
         for name in (
             "status",
@@ -176,6 +180,7 @@ TABLES = {  # path parameter -> table whose first row is a valid value
 QUERY = {  # endpoints with required query parameters -> the query to send
     "/api/search": "q=planning",
     "/api/search/find": "q=planning",
+    "/api/boards/search": "q=planning",
     "/api/assistant/search": "q=planning",
     "/api/documents/search": "q=planning",
     "/api/links": "entity_type=task&entity_id={task_id}",
@@ -199,6 +204,11 @@ def _values(client: TestClient, settings: Settings, container: Container) -> dic
             out[param] = str(row[0])
     conn.close()
     out["board_id"] = container.boards.create("Bench board").id
+    # one thing on the board, so that there is a version to ask for
+    item = {"id": "s1", "kind": "sticky", "x": 0, "y": 0, "w": 160, "h": 100}
+    client.post(f"/api/boards/{out['board_id']}/changes", json={"upserts": [item]})
+    kept = client.post(f"/api/boards/{out['board_id']}/versions", json={"name": "Bench"})
+    out["number"] = str(kept.json()["number"])
     out["run_id"] = container.workflows.run("week_review").id
     out["review_id"] = client.post(
         "/api/reviews", json={"kind": "month", "period": "2026-11"}

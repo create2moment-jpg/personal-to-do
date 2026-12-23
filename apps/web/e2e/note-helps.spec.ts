@@ -107,7 +107,7 @@ test("Scratchpad: add the text to the end of a note, keep the pad, and undo", as
   await expect(page.getByText(`Added to “Journal ${s}”`)).toBeVisible();
   expect(await body()).toBe(`what was there\n\nfrom the pad ${s}`);
   await expect(pad).toHaveValue(`from the pad ${s}`);
-  await page.getByRole("button", { name: "Undo" }).click();
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
   await expect(page.getByText("Taken out again")).toBeVisible();
   expect(await body()).toBe("what was there");
 });

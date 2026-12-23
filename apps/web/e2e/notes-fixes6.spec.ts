@@ -284,7 +284,7 @@ test("Prompt Book: copies are numbered by the server and a deleted page can be u
   await page.getByRole("button", { name: "Delete page" }).click();
   await expect(page.locator("[data-sonner-toast]", { hasText: `Deleted “Trash me ${s}”` })).toBeVisible();
   expect((await request.get(`/api/book-nodes/${pg.id}`)).status()).toBe(404);
-  await page.locator("[data-sonner-toast]").getByRole("button", { name: "Undo" }).click();
+  await page.locator("[data-sonner-toast]").getByRole("button", { name: "Undo", exact: true }).click();
   await expect.poll(async () => (await getPage(request, pg.id)).body).toBe("Keep this text. Last words"); // typed text was stored before the delete
   await expect(page.locator("textarea.page-body")).toHaveValue("Keep this text. Last words");
   // from the trash list

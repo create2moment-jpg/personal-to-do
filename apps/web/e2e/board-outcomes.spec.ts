@@ -47,7 +47,7 @@ test("stickies become a project with its tasks, seen and changed first, and undo
   await expect(page.getByRole("dialog").getByText("Book the hut").or(page.locator(".sheet input, .sheet textarea").first()).first()).toBeVisible();
   await page.keyboard.press("Escape");
 
-  await page.locator("[data-sonner-toast]", { hasText: "Okapi trip" }).getByRole("button", { name: "Undo" }).click();
+  await page.locator("[data-sonner-toast]", { hasText: "Okapi trip" }).getByRole("button", { name: "Undo", exact: true }).click();
   await expect(page.getByText("Taken back")).toBeVisible();
   await expect(at(page, "a")).toHaveClass(/b-sticky/);
   expect(await texts(request, id)).toEqual(["sticky Book the okapi hut\nfor twelve people", "sticky Not this one", "sticky Pack boots"]);

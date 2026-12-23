@@ -57,7 +57,15 @@ function Over({ shown }: { shown: Drawing }) {
     };
   }, []);
   return createPortal(
-    <div className="drawing-over" ref={box} tabIndex={-1} role="region" aria-label="Drawing">
+    <div
+      className="drawing-over"
+      ref={box}
+      tabIndex={-1}
+      role="region"
+      aria-label="Drawing"
+      // the board hears Escape once something on it has the keys; until then it is heard here
+      onKeyDown={(e) => e.key === "Escape" && e.target === box.current && void close.current()}
+    >
       <UiContext.Provider value={inner}>
         <InPlace.Provider value={true}>
           <BoardCanvas key={shown.board} boardId={shown.board} />

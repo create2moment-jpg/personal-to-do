@@ -14,20 +14,20 @@ text snippets, private data that stays here. 5 = used daily or prevents loss, 1 
 |---|---|---|---|
 | Paste a screenshot, size it, caption | 5 | partly | Paste into an open note works. From any page, with size and caption: being built (B-151) |
 | Mark up a screenshot: crop, black out, arrows, numbers | 4 | yes | In notes and on boards; the original can be removed for good |
-| Tables: add, move and sort columns and rows | 5 | partly | A table can be made and filled; no buttons for columns and rows: B-152 |
-| Find (and replace) inside a page | 5 | no | Only the browser's own find: B-153 |
-| Files kept with a note (PDF, Excel, Word) | 4 | no | Only pictures; PDFs live in Knowledge: B-154 |
+| Tables: add, move and sort columns and rows | 5 | yes | Also paste from and copy to a spreadsheet; no merged cells |
+| Find (and replace) inside a page | 5 | yes | Ctrl+F and Ctrl+H in the open note; exact text, no patterns |
+| Files kept with a note (PDF, Excel, Word) | 4 | yes | Any file up to 50 MB, a chip in the note: B-154 |
 | Meeting notes from a calendar entry | 5 | being built | B-119, with what is open from last time |
 | To-do tags, and one page that lists them | 5 | yes | Open points; a line can become a task and stays tied to it |
 | Other tags: important, question, decision | 4 | no | B-155 |
 | Notebook, section, page | 4 | yes | Projects, areas with folders, library, archive; the weekly tidy suggests a place |
 | Search in everything | 5 | yes | With `tag:`, `person:`, `in:`, typing errors and meaning |
 | Text in pictures found by the search | 4 | being built | B-129, on this computer only, off until turned on |
-| Small quick note beside other programs | 4 | partly | The scratchpad works inside the app; a small window that stays on top: B-156 |
+| Small quick note beside other programs | 4 | yes | A small window for the scratchpad or one note (Alt+Shift+W); on top of other programs where the browser can do it |
 | Password for a section | 5 | yes | Lock for single notes and boards, and a separate vault for passwords |
 | Page versions | 4 | yes | History in each note |
 | Text formatting, fonts, colours, highlight | 4 | yes | |
-| Drawing by hand in a page | 3 | partly | A board can be shown inside a note; `/` → "Drawing" that makes and places one: B-157 |
+| Drawing by hand in a page | 3 | yes | `/` → Drawing makes a board in the note and opens it there |
 | Sums while typing (`12*8=`) | 2 | no | B-160 |
 | Print, save as PDF | 3 | partly | Printing from the browser works; a button and a tidy page: part of B-138 |
 | Import from OneNote | 2 | no | B-161; only if old notebooks are to come along |

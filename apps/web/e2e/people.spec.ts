@@ -15,7 +15,7 @@ test("people: a page per person with time together, follow-ups, notes and 1:1 pr
 
   await page.getByLabel("Talking points").fill("- Promotion packet");
   await page.getByRole("button", { name: "Prep 1:1" }).click();
-  await expect(page.locator("[data-sonner-toast]", { hasText: "1:1 prep note created" })).toBeVisible();
+  await expect(page.locator("[data-sonner-toast]", { hasText: "Prepared “1:1 Quill Rivera" })).toBeVisible();
   await page.locator("[data-sonner-toast]").getByRole("button", { name: "Open" }).click();
   await expect(page.locator(".doc-title")).toHaveValue(/^1:1 Quill Rivera/);
   await expect(page.locator(".ProseMirror")).toContainText("Promotion packet");

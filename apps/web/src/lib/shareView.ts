@@ -3,6 +3,7 @@
  * The page is told so by its address (`?share=<board>`), and the tab keeps saying so (sessionStorage), so that Back, a reload or a
  * typed address cannot bring the rest of the app up in it. It guards against looking, not against someone at the keyboard.
  */
+import { closeSmallWindow } from "./smallWindow";
 import { useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import { api } from "./api";
@@ -67,6 +68,7 @@ const address = (board: string) => `${window.location.pathname}?${PARAM}=${encod
 
 /** Show a board (null: a new empty one) on its own. Call it straight from the click or key press, or the window is blocked. */
 export async function openShare(board: string | null): Promise<void> {
+  closeSmallWindow(); // a window that stays on top would show the pad over what is being shown
   const win = window.open("", "ppos-share", "popup,width=1280,height=800");
   try {
     let id = board;

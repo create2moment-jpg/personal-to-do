@@ -1,10 +1,18 @@
+import type { PictureReadingOut, SpeechStatusOut } from "./api.gen";
+import { askInOrder, lockWasClosed, lockWasOpen } from "./lockOrder";
 import { sendLockSignal } from "./lockSignal";
 import { RESTORED_MESSAGE, isRestored } from "./restoreGuard";
 import type {
+  UpdateJob,
+  UpdateStatus,
   NoteLine,
   OpenPoints,
+  Marks,
+  Minutes,
+  MinutesSummary,
   PointRef,
   PointTask,
+  MeetingPage,
   TaskRef,
   Crumb,
   Rollup,
@@ -84,7 +92,7 @@ import type {
   Today,
 } from "./types";
 import type { AddedLineOut, BoardOriginOut, DrawingOut, NoteLineIn, NoteLinePlanOut, NoteLineUndoIn, NoteLineUndoneOut } from "./api.gen";
-import type { BoardItem, BoardMeta, CardRef, DeletedBoard } from "./board";
+import type { BoardItem, BoardMeta, CardRef, DeletedBoard, SketchItem } from "./board";
 import type { ChangesResult } from "./boardSync";
 import type { BoardVersionSpaceOut } from "./api.gen";
 import type { BoardVersion, Keep } from "./boardVersions";
@@ -192,13 +200,14 @@ export interface SaveKeys {
  *  one goes without: if the page is gone too soon, the copy kept in this browser is offered at the next start. */
 export const KEEPALIVE_BYTES = 60_000;
 
-export async function request<T>(method: string, path: string, body?: unknown, keepalive = false, asksToUnlock = method !== "GET"): Promise<T> {
+export async function request<T>(method: string, path: string, body?: unknown, keepalive = false, asksToUnlock = method !== "GET", signal?: AbortSignal): Promise<T> {
   if (method !== "GET" && isRestored() && !path.startsWith("/api/backup")) throw new Error(RESTORED_MESSAGE);
   const json = body === undefined ? undefined : JSON.stringify(body, (_k, v) => (typeof v === "string" ? wellFormed(v) : v)); // a lone half of an emoji cannot be stored: it never goes out
   const res = await apiFetch(path, {
     method,
     headers: json === undefined ? undefined : { "Content-Type": "application/json" },
     body: json,
+    signal,
     keepalive: keepalive && (json === undefined || new TextEncoder().encode(json).length < KEEPALIVE_BYTES),
   });
   if (!res.ok) {
@@ -295,6 +304,8 @@ export const api = {
   },
   taskNotes: (id: string) => request<NoteLine[]>("GET", `/api/tasks/${id}/notes`),
   openPoints: (person?: string) => request<OpenPoints>("GET", `/api/notes/points${person ? `?person=${encodeURIComponent(person)}` : ""}`),
+  noteMarks: () => request<Marks>("GET", "/api/notes/marks"),
+  markDone: (body: PointRef & { kind: "question" | "follow up"; done: boolean }) => request<{ rev: number }>("POST", "/api/notes/marks/done", body),
   tickPoint: (ref: PointRef) => request<{ rev: number }>("POST", "/api/notes/points/tick", ref),
   taskForPoint: (ref: PointRef) => request<PointTask>("POST", "/api/notes/points/task", ref),
   undoTaskForPoint: (made: { note_id: string; task_id: string; rev: number; version: number }) => request<{ rev: number }>("POST", "/api/notes/points/task/undo", made),
@@ -334,9 +345,17 @@ export const api = {
   emptyNoteTrash: (until: string, expect: number) => request<EmptyResult>("DELETE", `/api/notes/trash${qs({ until, expect })}`),
   purgeDeletedNote: (id: string, deletedAt?: string) => request<void>("DELETE", `/api/notes/trash/${id}${qs({ deleted_at: deletedAt })}`),
   /** Store a picture pasted or dropped into a note; the url goes into the note as ![](url). */
-  uploadNoteImage: async (file: Blob, noteId?: string) => {
+  uploadNoteImage: async (file: Blob, noteId?: string, upload?: string) => {
     // the note it goes into: a picture for a locked note is stored encrypted from the start
-    const res = await apiFetch(`/api/notes/attachments${qs({ note_id: noteId })}`, { method: "POST", body: file });
+    const res = await apiFetch(`/api/notes/attachments${qs({ note_id: noteId, upload })}`, { method: "POST", body: file });
+    if (!res.ok) throw await apiError(res);
+    return (await res.json()) as { name: string; url: string };
+  },
+  /** The note an upload was for, made only after it. */
+  claimUpload: (upload: string, noteId: string) => request<void>("POST", "/api/pictures/claim", { upload, owner_id: noteId }),
+  uploadNoteFile: async (file: File, noteId?: string) => {
+    // any file to keep with a note; only the ending of its name is used
+    const res = await apiFetch(`/api/notes/attachments${qs({ note_id: noteId, filename: file.name.slice(-200) || "file" })}`, { method: "POST", body: file });
     if (!res.ok) throw await apiError(res);
     return (await res.json()) as { name: string; url: string };
   },
@@ -349,6 +368,16 @@ export const api = {
     request<Project>("POST", "/api/projects", data),
 
   settings: () => request<WorkspaceSettings>("GET", "/api/settings"),
+  speechStatus: () => request<SpeechStatusOut>("GET", "/api/speech"),
+  speechTest: () => request<{ seconds: number }>("POST", "/api/speech/test", {}),
+  /** The sound goes in the body of this one request and is kept nowhere. */
+  speechText: async (wav: Blob, into: { noteId?: string; boardId?: string }, signal: AbortSignal) => {
+    const res = await apiFetch(`/api/speech/text${qs({ note_id: into.noteId, board_id: into.boardId })}`, { method: "POST", body: wav, signal });
+    if (!res.ok) throw await apiError(res);
+    return (await res.json()) as { text: string };
+  },
+  pictureReading: () => request<PictureReadingOut>("GET", "/api/pictures/reading"),
+  readPicture: (folder: "note-files" | "boards", name: string) => request<{ words: number }>("POST", "/api/pictures/read", { folder, name }),
   updateSettings: (changes: Partial<WorkspaceSettings> & { expected_layouts_rev?: string }) => request<WorkspaceSettings>("PATCH", "/api/settings", changes),
 
   sprints: () => request<Sprint[]>("GET", "/api/sprints"),
@@ -375,7 +404,7 @@ export const api = {
   logCall: (data: { title?: string; people: string[]; topic?: string | null; start_at: string; minutes: number; note?: string; rating?: number | null; kind?: "call" | "meeting" }) =>
     request<Meeting>("POST", "/api/meetings", data),
   meeting: (id: string) => request<Meeting>("GET", `/api/meetings/${id}`),
-  updateMeeting: (id: string, changes: Partial<Omit<Meeting, "people">> & { people?: string[]; minutes?: number; clear_status?: boolean }) =>
+  updateMeeting: (id: string, changes: Partial<Omit<Meeting, "people">> & { people?: string[]; minutes?: number; clear_status?: boolean; base?: { note: string } }) =>
     request<Meeting>("PATCH", `/api/meetings/${id}`, changes),
   deleteMeeting: (id: string) => request<void>("DELETE", `/api/meetings/${id}`),
   meetingSeries: () => request<MeetingSeries[]>("GET", "/api/meeting-series"),
@@ -385,7 +414,12 @@ export const api = {
     request<{ series_key: string; cadence: string; title: string; kept: number }>("PATCH", `/api/meeting-series/${encodeURIComponent(key)}/plan`, changes),
   restoreMeeting: (id: string) => request<Meeting>("POST", `/api/meetings/${id}/restore`),
   endSeries: (key: string) => request<{ removed: number; kept: number }>("DELETE", `/api/meeting-series/${encodeURIComponent(key)}`),
-  updateSeries: (key: string, changes: Based<Partial<Pick<MeetingSeries, "default_status" | "rating" | "notes">> & { topic?: string | null; people?: string[] }>, keepalive = false) =>
+  openMeetingNote: (id: string, how: { deleted?: "restore" | "new"; use?: string } = {}) => request<{ note_id: string; deleted: boolean }>("POST", `/api/meetings/${id}/note`, how),
+  takeMeetingBox: (noteId: string) => request<void>("POST", `/api/notes/${noteId}/meeting/take-box`),
+  minutes: (noteId: string) => request<Minutes | null>("GET", `/api/notes/${noteId}/minutes`),
+  minutesSummary: (noteId: string, signal?: AbortSignal) => request<MinutesSummary>("POST", `/api/notes/${noteId}/minutes/summary`, undefined, false, true, signal),
+  meetingPage: (noteId: string) => request<MeetingPage | null>("GET", `/api/notes/${noteId}/meeting`),
+  updateSeries: (key: string, changes: Based<Partial<Pick<MeetingSeries, "default_status" | "rating" | "notes" | "template_id">> & { topic?: string | null; people?: string[] }>, keepalive = false) =>
     request<unknown>("PATCH", `/api/meeting-series/${encodeURIComponent(key)}`, changes, keepalive),
   importCalendar: (filename: string, content: string, remove_missing = false) => request<IcsImportResult>("POST", "/api/calendar/import", { filename, content, remove_missing }),
   lastImport: () => request<{ filename: string; imported_at: string; events: number; series: number } | null>("GET", "/api/calendar/last-import"),
@@ -456,7 +490,9 @@ export const api = {
     if (!res.ok) throw await apiError(res);
     return (await res.json()) as RestoreResult;
   },
-  prepNote: (id: string) => request<{ id: string; title: string }>("POST", `/api/people-overview/${id}/prep-note`),
+  prepTarget: (id: string) => request<{ note_id: string | null }>("GET", `/api/people-overview/${id}/prep-note`),
+  prepNote: (id: string) => request<{ id: string; title: string; added: boolean; rev: number; undo: number | null }>("POST", `/api/people-overview/${id}/prep-note`),
+  undoPrep: (id: string, made: { note_id: string; rev: number; version: number }) => request<{ rev: number }>("POST", `/api/people-overview/${id}/prep-note/undo`, made),
   habits: () => request<HabitRow[]>("GET", "/api/habits"),
   addHabit: (name: string, cadence = "daily") => request<HabitRow>("POST", "/api/habits", { name, cadence }),
   checkHabit: (id: string, done: boolean) => request<void>("POST", `/api/habits/${id}/check`, { done }),
@@ -468,6 +504,12 @@ export const api = {
   applyChecklist: (id: string, day: string | null, title = "") => request<Task>("POST", `/api/checklists/${id}/apply`, { day, title }),
   boards: () => request<BoardMeta[]>("GET", "/api/boards"),
   boardTemplates: () => request<Record<string, string>>("GET", "/api/boards/templates"),
+  boardTemplateSketches: () => request<{ templates: Record<string, SketchItem[]> }>("GET", "/api/boards/templates/sketches"),
+  boardSketch: (id: string) => request<{ items: SketchItem[] }>("GET", `/api/boards/${id}/sketch`),
+  searchBoards: (q: string) => request<{ id: string; snippet: string }[]>("GET", `/api/boards/search?q=${encodeURIComponent(q)}`),
+  fileBoard: (id: string, changes: { starred?: boolean; project_id?: string | null; area_id?: string | null }) => request<BoardMeta>("PATCH", `/api/boards/${id}/home`, changes),
+  boardCopies: (id: string) => request<{ id: string; title: string; is_template: boolean }[]>("GET", `/api/boards/${id}/copies`),
+  copyBoard: (id: string, template: boolean) => request<BoardMeta>("POST", `/api/boards/${id}/copy`, { template }),
   createBoard: (data: { title?: string; template?: string }) => request<BoardMeta>("POST", "/api/boards", data),
   board: (id: string) => request<{ board: BoardMeta; items: BoardItem[]; refs: Record<string, CardRef> }>("GET", `/api/boards/${id}`),
   updateBoard: (id: string, changes: Based<{ title?: string; emoji?: string | null; viewport?: { x: number; y: number; zoom: number } }>, keepalive = false) => request<BoardMeta>("PATCH", `/api/boards/${id}`, changes, keepalive),
@@ -523,13 +565,14 @@ export const api = {
     if (!res.ok) throw new ApiError(res.status, typeof data.detail === "string" ? data.detail : res.statusText);
     return data;
   },
-  lockStatus: () => request<LockStatus>("GET", "/api/lock"),
-  lockSetup: (password: string) => request<LockStatus & { recovery_key: string }>("POST", "/api/lock/setup", { password }),
-  unlock: (secret: { password?: string; recovery_key?: string }) => request<LockStatus>("POST", "/api/lock/unlock", secret),
-  lockNow: () => request<void>("POST", "/api/lock/lock"),
+  /** Always one that was asked for after the last change this page knows of (lib/lockOrder). */
+  lockStatus: () => askInOrder(() => request<LockStatus>("GET", "/api/lock")),
+  lockSetup: (password: string) => request<LockStatus & { recovery_key: string }>("POST", "/api/lock/setup", { password }).then((s) => (lockWasOpen(), s)),
+  unlock: (secret: { password?: string; recovery_key?: string }) => request<LockStatus>("POST", "/api/lock/unlock", secret).then((s) => (lockWasOpen(), s)),
+  lockNow: () => request<void>("POST", "/api/lock/lock").then(() => lockWasClosed()),
   /** A person is using the open locked content without reading anything new (presenting). Never unlocks. */
-  lockUse: () => request<LockStatus>("POST", "/api/lock/use"),
-  changeLockPassword: (body: { new_password: string; current_password?: string; recovery_key?: string }) => request<LockStatus>("POST", "/api/lock/password", body),
+  lockUse: () => askInOrder(() => request<LockStatus>("POST", "/api/lock/use")),
+  changeLockPassword: (body: { new_password: string; current_password?: string; recovery_key?: string }) => request<LockStatus>("POST", "/api/lock/password", body).then((s) => (lockWasOpen(), s)),
   setLockIdle: (idle_minutes: number) => request<LockStatus>("PATCH", "/api/lock", { idle_minutes }),
   newDrawing: (noteId: string) => request<DrawingOut>("POST", `/api/notes/${noteId}/drawing`),
   boardOrigin: (id: string) => request<BoardOriginOut>("GET", `/api/boards/${id}/origin`),
@@ -651,6 +694,11 @@ export const api = {
   addNoteLine: (ask: NoteLineIn) => request<AddedLineOut>("POST", "/api/note-lines", ask),
   undoNoteLine: (ask: NoteLineUndoIn) => request<NoteLineUndoneOut>("POST", "/api/note-lines/undo", ask),
   health: () => request<Health>("GET", "/api/health"),
+  updateStatus: () => request<UpdateStatus>("GET", "/api/update/status"),
+  /** The only call that looks for new versions on the network. */
+  updateCheck: () => request<UpdateStatus>("POST", "/api/update/check", {}),
+  updateRun: (source?: string) => request<UpdateJob>("POST", "/api/update/run", { confirm: true, source }),
+  updateJob: () => request<UpdateJob>("GET", "/api/update/job"),
   updateProject: (id: string, changes: Based<Partial<Project>>, keepalive = false) => request<Project>("PATCH", `/api/projects/${id}`, changes, keepalive),
   deleteProject: (id: string) => request<void>("DELETE", `/api/projects/${id}`),
   projectStats: () => request<Record<string, { open: number; done: number }>>("GET", "/api/projects/stats"),

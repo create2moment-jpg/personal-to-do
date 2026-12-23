@@ -46,6 +46,33 @@ test("opens by key over another page, keeps what was typed when the page is clos
   await expect.poll(async () => (await padWith(request, "tail -f"))?.body).toBe("ssh me@box 'tail -f /var/log/syslog'");
 });
 
+for (const how of ["another page", "the panel closed"] as const)
+  test(`everything selected, then ${how}: back again the next key is added, the text is not replaced`, async ({ page, request }) => {
+    const body = `kept lines (${how})\nsecond line`;
+    if (how === "another page") await goPad(page);
+    else {
+      await page.goto("/#/backlog");
+      await page.locator(".main").first().waitFor();
+      await openPanel(page);
+    }
+    await page.keyboard.insertText(body);
+    await expect.poll(async () => (await padWith(request, body))?.body).toBe(body);
+    await page.keyboard.press("Control+a");
+    if (how === "another page") {
+      await page.goto("/#/today");
+      await page.locator(".main").first().waitFor();
+      await goPad(page);
+    } else {
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("complementary", { name: "Scratchpad" })).toHaveCount(0);
+      await openPanel(page);
+    }
+    await expect(text(page)).toHaveValue(body);
+    await page.keyboard.type("x");
+    await expect(text(page)).toHaveValue(`${body}x`);
+    await expect.poll(async () => (await padWith(request, body))?.body).toBe(`${body}x`);
+  });
+
 test("Esc closes the panel and gives the focus back; Alt+P opens it, even from a link", async ({ page }) => {
   await page.goto("/#/backlog");
   await page.locator(".main").first().waitFor();
@@ -153,7 +180,7 @@ test("clean-up tools act on the selection or the whole pad, with undo", async ({
   await ta.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(0, 7));
   await tool("Format JSON");
   await expect(ta).toHaveValue('{\n  "x": 1\n}\nkeep  \nthis');
-  await page.locator("[data-sonner-toast][data-front=true]").getByRole("button", { name: "Undo" }).click();
+  await page.locator("[data-sonner-toast][data-front=true]").getByRole("button", { name: "Undo", exact: true }).click();
   await expect(ta).toHaveValue("{\"x\":1}\nkeep  \nthis");
   // invalid JSON: a clear message, the text is untouched
   await ta.fill("{not json");
@@ -177,7 +204,7 @@ test("closing a tab archives it with Undo; the Archive lists, searches and resto
 
   await page.getByRole("button", { name: /^Close arch-second/ }).click();
   await expect(page.getByRole("tab")).toHaveCount(1);
-  await page.getByRole("button", { name: "Undo" }).first().click();
+  await page.getByRole("button", { name: "Undo", exact: true }).first().click();
   await expect(page.getByRole("tab")).toHaveCount(2);
   await expect(text(page)).toHaveValue("arch-second pad");
 

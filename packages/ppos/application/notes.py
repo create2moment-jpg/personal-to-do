@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 import hashlib
-import re
 import threading
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from datetime import date, timedelta
-from typing import Any, Protocol
+from typing import Any
 
 from ppos.application.idempotency import RecentCreates, Request, fit_title
 from ppos.application.locking import LockService
@@ -16,10 +15,18 @@ from ppos.application.pictures import LockedPictures
 from ppos.application.ports import NoteQuery, UnitOfWork, UnitOfWorkFactory
 from ppos.application.trash import plan_empty, require_same_stamp
 from ppos.domain.boards import MAX_IMAGE, MIME, image_ext
+from ppos.domain.note_content import closed_box, closer
 from ppos.domain.note_homes import NoteHome, Placement, placement
 from ppos.domain.note_refresh import Fresh, add_news, write
 from ppos.domain.notes import EntityType, Link, Note, NoteKind, NoteSummary, NoteVersion
-from ppos.domain.pictures import FOLDERS, Picture, pictures_in
+from ppos.domain.pictures import (
+    FILE_NAME,
+    FOLDERS,
+    MAX_FILE_BYTES,
+    Picture,
+    file_ext,
+    pictures_in,
+)
 from ppos.domain.tasks import normalize_tags
 from ppos.domain.wikilinks import (
     headings,
@@ -37,21 +44,21 @@ from ppos.shared.errors import ConflictError, LockedError, NotFoundError, Valida
 BOARD_PREFIX = "board:"  # [[board:Title]] embeds a whiteboard in a note
 NOTE_EDITABLE_FIELDS = frozenset({"title", "body", "kind", "project_id", "note_date", "tags"})
 NOTE_CREATE_FIELDS = NOTE_EDITABLE_FIELDS | {"home", "area_id"}  # later: NoteHomeService.move
-_FILE_NAME = re.compile(r"^[0-9a-f]{64}\.(png|jpg|gif|webp)$")
-
-
-class NoteFiles(Protocol):
-    folder: str
-
-    def save(self, sha256: str, ext: str, data: bytes) -> str: ...
-    def read(self, rel: str) -> bytes: ...
 
 
 # labels of versions whose text the app wrote; what is typed next never goes into one of them
 PREPARED, REFRESHED, ADDED = "prepared", "prepared again", "news added"
 OVERWRITTEN = "before overwrite"
 _WHOLLY_THE_APPS = {PREPARED, REFRESHED}  # "created" is also the label of the owner's own notes
-_KEPT_AS_WRITTEN = {"created", PREPARED, REFRESHED, ADDED}
+_THE_APPS = {PREPARED, REFRESHED, ADDED}
+_KEPT_AS_WRITTEN = {"created", *_THE_APPS}
+
+
+def _is_a(ext: str, data: bytes) -> bool:
+    try:
+        return image_ext(data) == ext
+    except ValidationError:
+        return False
 
 
 class NoteService:
@@ -61,14 +68,12 @@ class NoteService:
         clock: Clock,
         snapshot_interval: timedelta,
         locks: LockService | None = None,
-        files: NoteFiles | None = None,
         pictures: LockedPictures | None = None,
     ) -> None:
         self._uow = uow_factory
         self._clock = clock
         self._interval = snapshot_interval
         self._locks = locks
-        self._files = files
         self._pictures = pictures
         self._recent = RecentCreates()
         self._copy_lock = threading.Lock()  # numbering a copy's title and storing it is one step
@@ -133,6 +138,7 @@ class NoteService:
     def _save_locked(self, uow: UnitOfWork, note: Note, at: Any, reason: str = "") -> None:
         locks = self._lock_service()
         uow.pictures.closed |= pictures_in(note.body)
+        self._arrived(note.id, note.body)
         uow.notes.set_body(note.id, locks.seal(f"note:{note.id}", note.body), True)
         sealed = locks.seal(f"note:{note.id}@{note.version}", note.body)
         uow.notes.add_version(NoteVersion(note.id, note.version, note.title, sealed, at, reason))
@@ -145,9 +151,16 @@ class NoteService:
             note = _require_note(uow, note_id)
             if note.locked:
                 return self._open(uow, note)
+            # a meeting's note: what its small box said before goes under the lock with it
+            meeting_id = uow.meetings.meeting_of_note(note_id)
+            meeting = uow.meetings.get(meeting_id) if meeting_id else None
+            if meeting:
+                self.keep_box_history(uow, note, meeting.id, closed_box(meeting.note))
             uow.pictures.closed |= pictures_in(note.body)
+            self._arrived(note_id, note.body)
             for v in uow.notes.versions(note_id):
                 uow.pictures.closed |= pictures_in(v.body)
+                self._arrived(note_id, v.body)
                 uow.notes.set_version_body(
                     note_id, v.version, locks.seal(f"note:{note_id}@{v.version}", v.body)
                 )
@@ -401,7 +414,10 @@ class NoteService:
             if not changes:  # a bare "save a version": close the editing window
                 if force_snapshot and note.last_snapshot_at is not None:
                     open_window = not note.needs_snapshot(now, self._interval)
-                    if reason == "saved" and open_window and not note.locked:
+                    held = uow.notes.get_version(note.id, note.version)
+                    # the label of a text the app wrote tells later that it is not the owner's
+                    apps = held is not None and held.reason in _THE_APPS
+                    if reason and not note.locked and (apps or (reason == "saved" and open_window)):
                         note.version += 1  # the text as it is now, kept as a version of its own
                         uow.notes.add_version(_snapshot(note, now, reason))
                     elif reason and not note.locked:
@@ -426,6 +442,9 @@ class NoteService:
             if content_changed and starts_new:
                 note.version += 1
                 note.last_snapshot_at = now
+            if self._pictures is not None and "body" in changes:
+                gone = pictures_in(note.body) - pictures_in(str(changes["body"] or ""))
+                self._pictures.taken_from(note.id, gone)
             for key, value in changes.items():
                 if key == "tags":
                     value = normalize_tags(value)
@@ -539,6 +558,23 @@ class NoteService:
             _index_links(uow, note)
         return before
 
+    def keep_box_history(self, uow: UnitOfWork, note: Note, meeting_id: str, current: str) -> None:
+        """For a note that is locked, or is being locked: earlier texts of its meeting's small box
+        (other than ``current``) are kept as a version of the note, and their words leave the
+        meeting's history. In the caller's transaction."""
+        earlier: dict[str, str] = {}  # text -> the day it was saved
+        for at, text in uow.audit.meeting_texts(meeting_id):
+            if (was := closed_box(text)) and was != current:
+                earlier.setdefault(was, at.astimezone().date().isoformat())
+        if earlier:
+            body = note.body
+            kept = [body.rstrip("\n"), closer(body), "Earlier texts of the meeting's notes box:"]
+            kept += [f"{day}:\n\n{text}" for text, day in earlier.items()]
+            self.rewrite_in(uow, note, "\n\n".join(x for x in kept if x), "earlier meeting box")
+            self.rewrite_in(uow, note, body, "earlier meeting box")
+        uow.audit.forget_meeting_texts(meeting_id)
+        uow.wipe()
+
     def version_in(self, uow: UnitOfWork, note: Note, version: int) -> str:
         """The text of a version, in the caller's transaction."""
         held = uow.notes.get_version(note.id, version)
@@ -641,32 +677,47 @@ class NoteService:
             uow.commit()
             return {"removed": len(plan.delete), "skipped": len(plan.skipped)}
 
-    # ---------------------------------------------------------------- pictures pasted into notes
-    def save_attachment(self, data: bytes, note_id: str | None = None) -> str:
+    # ------------------------------------------------- pictures pasted into notes, files with them
+    def _arrived(self, note_id: str, body: str) -> None:
+        if self._pictures is not None:
+            self._pictures.arrived(pictures_in(body), note_id)
+
+    def save_attachment(self, data: bytes, note_id: str | None = None, upload: str = "") -> str:
         """Store a picture for notes (content-addressed, type from the bytes); its file name.
         For a locked note (``note_id``) it is never written in the open."""
-        if self._files is None:
-            raise ValidationError("image storage is not available")
         if not data:
             raise ValidationError("that file is empty")
         if len(data) > MAX_IMAGE:
             raise ValidationError("images up to 10 MB are supported")
-        ext = image_ext(data)
-        sha = hashlib.sha256(data).hexdigest()
-        if note_id and self.get(note_id).locked:
-            if self._pictures is None:
-                raise ValidationError("image storage is not available")
-            self._pictures.add_locked(Picture(FOLDERS["notes"], f"{sha}{ext}"), data)
-        else:
-            self._files.save(sha, ext, data)
-        return f"{sha}{ext}"
+        return self._store(image_ext(data), data, note_id, upload)
+
+    def save_file(self, filename: str, data: bytes, note_id: str | None = None) -> str:
+        """Keep any file with a note, stored like a picture; its stored name. The person's name
+        for it is in the note's text only, so a locked note hides that too."""
+        if not data:
+            raise ValidationError("that file is empty")
+        if len(data) > MAX_FILE_BYTES:
+            raise ValidationError("files up to 50 MB can be kept with a note")
+        ext = file_ext(filename)
+        if ext[1:] in MIME and not _is_a(ext, data):
+            ext = ".bin"  # a picture ending only for that picture: nothing else is sent as one
+        return self._store(ext, data, note_id)
+
+    def _store(self, ext: str, data: bytes, note_id: str | None, upload: str = "") -> str:
+        if self._pictures is None:
+            raise ValidationError("file storage is not available")
+        name = f"{hashlib.sha256(data).hexdigest()}{ext}"
+        locked = bool(note_id) and self.get(note_id or "").locked
+        stored = Picture(FOLDERS["notes"], name)
+        self._pictures.add(stored, data, locked, note_id or "", upload)
+        return name
 
     def attachment(self, name: str) -> tuple[bytes, str, bool]:
-        """The picture, its type, and whether it is a locked one."""
-        if self._pictures is None or not _FILE_NAME.match(name):
-            raise NotFoundError("image", name)
+        """The picture or file, its type, and whether it is a locked one."""
+        if self._pictures is None or not FILE_NAME.fullmatch(name):
+            raise NotFoundError("file", name)
         data, locked = self._pictures.read(Picture(FOLDERS["notes"], name))
-        return data, MIME[name.rsplit(".", 1)[1]], locked
+        return data, MIME.get(name.rsplit(".", 1)[1], "application/octet-stream"), locked
 
     def journal_for(self, day: date, create: bool = False) -> Note | None:
         with self._uow.read() as uow:
@@ -723,14 +774,24 @@ class NoteService:
 
     def ensure_note_points(self) -> int:
         """Read the checklist lines of the notes written before they were kept (once, after
-        migration 0044; later writes keep them up to date). No note is changed."""
+        migration 0044; later writes keep them up to date), and the marked lines of notes that
+        have none listed (B-155). No note is changed."""
         with self._uow.read() as uow:
-            if not uow.notes.index_pending():
+            if not uow.notes.index_pending() and not uow.notes.marks_unread():
                 return 0
         with self._uow() as uow:
-            count = uow.notes.build_index() if uow.notes.index_pending() else 0
+            if uow.notes.index_pending():
+                count = uow.notes.build_index()
+            else:
+                unread = uow.notes.marks_unread()
+                uow.notes.reindex(unread)
+                count = len(unread)
             uow.commit()
             return count
+
+    def locked_ids(self) -> list[str]:
+        with self._uow.read() as uow:
+            return uow.notes.locked_ids()
 
     def ensure_link_index(self) -> int:
         """Build the [[link]] index once for notes written before it existed."""

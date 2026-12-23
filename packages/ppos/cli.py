@@ -117,6 +117,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
     from uvicorn.config import LOGGING_CONFIG
 
     from ppos.infrastructure.pairing import new_pairing_code
+    from ppos.infrastructure.updater import finish_go_back
     from ppos_api.main import create_app
     from ppos_api.security import is_loopback, pairing_urls
 
@@ -132,10 +133,13 @@ def cmd_serve(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return 1
+    if said := finish_go_back(REPO_ROOT, settings.local_data_dir):  # an update that was cut off
+        print(f"WARNING: {said}", file=sys.stderr)
     # the bound address, not the Host header, decides whether the page gets its cookie
     settings.host = host
     settings.port = port
     app = create_app(settings)
+    app.state.served_by_cli = True  # so it can be restarted the same way after an update
     # the browser opens by itself on a normal desktop start (a terminal, a loopback server);
     # --open / --no-open decide
     want = args.open if args.open is not None else (is_loopback(host) and _interactive())

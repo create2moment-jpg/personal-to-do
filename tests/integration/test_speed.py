@@ -117,7 +117,8 @@ LIMITS: dict[str, tuple[int, int, int]] = {
     "/api/people-overview/h1": (23, 23000, 1200),
     "/api/sprints": (6, 75, 40),
     "/api/sprints/s1/summary": (9, 71, 192),
-    "/api/meetings?start=2026-11-01&end=2026-11-30": (21, 440, 40),
+    # one of them says which meetings have a note (B-119)
+    "/api/meetings?start=2026-11-01&end=2026-11-30": (22, 440, 40),
     "/api/insights/trends": (30, 4200, 1940),
 }
 
@@ -132,3 +133,22 @@ def test_the_work_of_a_read_stays_small(counted: tuple[TestClient, Counter], pat
     assert work.statements <= statements, work
     assert work.rows <= rows, work
     assert work.ksteps <= ksteps, work
+
+
+# what: (thousands of steps). None may read the whole search index for one row (B-094).
+WRITE_LIMITS = {"note": 40, "task": 40, "rename": 1500}
+
+
+@pytest.mark.parametrize("what", WRITE_LIMITS)
+def test_the_work_of_a_save_stays_small(counted: tuple[TestClient, Counter], what: str) -> None:
+    client, counter = counted
+    task_id = client.get("/api/tasks?limit=1").json()[0]["id"]
+    path, body = {
+        "note": (f"/api/notes/{PLAIN_NOTE}", {"body": "a few new words"}),
+        "task": (f"/api/tasks/{task_id}", {"title": "a new title"}),
+        # the links to it in more than 200 other notes are rewritten
+        "rename": (f"/api/notes/{HUB_NOTE}", {"title": "Atlas start"}),
+    }[what]
+    counter.work = Work()
+    assert client.patch(path, json=body).status_code == 200
+    assert counter.work.ksteps <= WRITE_LIMITS[what], counter.work

@@ -33,6 +33,14 @@ A picture uploaded for a locked note (the upload names the note) is written encr
 **When:** right after a save, for the pictures in it; and for everything after each unlock, each lock and each "delete for good", in the
 background. An older version of the app may have changed something in between: the next unlock puts that right too.
 
+## Files kept with a note (B-154)
+
+The same folder (`note-files`), the same upload, the same encryption; only the ending is free, and a picture ending is kept only for that
+picture. Where this page says picture, it holds for them. Their name and size are words of the note's text. They are sent only to be saved
+(`application/octet-stream`, attachment). An upload in the open for a note whose text is not saved yet counts as used, so it is not
+encrypted away in between. After an hour it counts no more and, with the lock open, is encrypted by itself. Nothing removes a file.
+At start, half-written `<hash>.<ending>.part` files of a killed upload are removed (never one being written).
+
 ## Never lose one
 
 - **Encrypt:** write `.enc.part`, flush to the disk, rename, read back, decrypt, compare with the original. Then, holding the database's write
@@ -63,6 +71,16 @@ it is done is in the audit log, inside the database, so a restored older backup 
 After a picture is marked up, its original can be deleted for good (`POST /api/pictures/remove-original`): the open and the encrypted
 file, only when nothing uses it but the history of that note or board (locked texts are read for this, so the lock must be open when
 anything is locked). Otherwise nothing is removed and the answer says in words what still uses it. Older backups keep it.
+
+- One record of uploads, one way in (`LockedPictures.add`), for pictures and for files kept with a note. An upload counts as a use for
+  one hour, also of one already stored: the note, board or open editor it goes into may not be saved yet. It is kept as the file's own
+  time too, so removal knows after a restart (then every recent file counts, whoever it was for). Upload, encrypting and removal take
+  the same lock. The note or board being marked up does not block itself.
+- A file kept with a note (a chip) is a use like a picture's. Only pictures are offered for removal.
+- The note or board must exist and have had the picture. Before asking, the page saves what every window of the app in this
+  browser still holds. Words read from the picture go in the same transaction.
+- What still uses it is named by title; a locked note or board only as "a locked note" or "a locked board".
+- On a JPEG the black-out covers 18 more pixels on each side: the format keeps the picture in blocks.
 
 ## Not covered
 

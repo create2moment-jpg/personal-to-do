@@ -3,6 +3,7 @@ import { api } from "./api";
 import { invalidateTasks } from "./queries";
 import { errorText } from "./errors";
 import type { Task, TaskStatus } from "./types";
+import { undoEach } from "./tryUndo";
 import { friendlyDate } from "./util";
 
 /** What a bulk action needs to remember to be undone. */
@@ -22,21 +23,25 @@ export const snapshotWithDue = (t: Task): TaskSnapshot => ({ ...snapshot(t), due
 
 /** Put tasks back as they were: state, day, start time (and the deadline, when the snapshot has it). Resolves with how many could not be restored. */
 export async function restoreSnapshots(items: TaskSnapshot[]): Promise<number> {
-  const results = await Promise.allSettled(
-    items.map(async (s) => {
-      if ("due_date" in s) {
-        // deadline, state, day and start time in one request (⌘K "due": never half-restored)
-        await api.updateTask(s.id, { due_date: s.due_date ?? null, status: s.status, ...(s.position !== undefined ? { position: s.position } : {}), ...(s.scheduled_date ? { scheduled_date: s.scheduled_date, timebox_start: s.timebox_start } : { unschedule: true }) });
-        return;
-      }
-      if (s.scheduled_date) await api.moveTask(s.id, { status: s.status, scheduled_date: s.scheduled_date, ...(s.position !== undefined ? { position: s.position } : {}) });
-      else await api.moveTask(s.id, { status: s.status, unschedule: true, ...(s.position !== undefined ? { position: s.position } : {}) });
-      if (s.timebox_start && s.scheduled_date) await api.timebox(s.id, s.scheduled_date, s.timebox_start);
-    }),
-  );
+  const results = await Promise.allSettled(items.map(restoreOne));
   invalidateTasks();
   return results.filter((r) => r.status === "rejected").length;
 }
+
+async function restoreOne(s: TaskSnapshot): Promise<void> {
+  if ("due_date" in s) {
+    // deadline, state, day and start time in one request (⌘K "due": never half-restored)
+    await api.updateTask(s.id, { due_date: s.due_date ?? null, status: s.status, ...(s.position !== undefined ? { position: s.position } : {}), ...(s.scheduled_date ? { scheduled_date: s.scheduled_date, timebox_start: s.timebox_start } : { unschedule: true }) });
+    return;
+  }
+  if (s.scheduled_date) await api.moveTask(s.id, { status: s.status, scheduled_date: s.scheduled_date, ...(s.position !== undefined ? { position: s.position } : {}) });
+  else await api.moveTask(s.id, { status: s.status, unschedule: true, ...(s.position !== undefined ? { position: s.position } : {}) });
+  if (s.timebox_start && s.scheduled_date) await api.timebox(s.id, s.scheduled_date, s.timebox_start);
+}
+
+/** The Undo of one or more moves: what could not be put back is said, and can be tried again. */
+export const undoMoves = (items: TaskSnapshot[]): void =>
+  undoEach(items, restoreOne, () => invalidateTasks(), (bad) => (items.length === 1 ? "Could not put it back" : `${bad} task${bad === 1 ? "" : "s"} could not be put back`));
 
 /** Toast with Undo after one task changed state or day (a drop, a keyboard move): puts it back as it was. */
 export function announceMove(before: Task, message: string, description: string | undefined = before.title): void {
@@ -44,7 +49,7 @@ export function announceMove(before: Task, message: string, description: string 
     description,
     action: {
       label: "Undo",
-      onClick: () => void restoreSnapshots([snapshot(before)]).then((bad) => bad && toast.error("Could not put it back")),
+      onClick: () => undoMoves([snapshot(before)]),
     },
   });
 }
@@ -68,10 +73,7 @@ export async function bulkMove(tasks: Task[], move: (t: Task) => Promise<unknown
   toast.success(doneMessage(moved.length), {
     action: {
       label: "Undo",
-      onClick: () =>
-        void restoreSnapshots(before).then((bad) => {
-          if (bad) toast.error(`${bad} task${bad === 1 ? "" : "s"} could not be put back`);
-        }),
+      onClick: () => undoMoves(before),
     },
   });
 }

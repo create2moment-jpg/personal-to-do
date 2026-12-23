@@ -186,6 +186,14 @@ press `c` and type `Prep review #demo !1 ~45m @tomorrow`, press `Ctrl/⌘ K`, op
   labelled so you check quotes against the original. Optionally
   **extract facts** with your local model: each fact must quote its source
   verbatim or it is dropped, and nothing counts until you accept it.
+- **Speaking instead of typing** (off at first): a microphone button in notes, the Scratchpad
+  and quick capture, or hold `Ctrl+Shift+Space`. It needs
+  [whisper.cpp](https://github.com/ggml-org/whisper.cpp) (its `whisper-cli` program) and one model
+  file, which you put there yourself: `ggml-small.bin` (about 466 MB, German and English) or
+  `ggml-base.bin` (about 142 MB, quicker, more mistakes) in `~/.local/share/ppos-speech`, or name
+  them with `PPOS_SPEECH_PROGRAM` and `PPOS_SPEECH_MODEL`. Nothing is downloaded by the app. The
+  sound goes only to PersonalOS on your computer and is not saved. **Settings → Notes → Speaking**
+  says what is missing and tries it. Steps for Linux: [docs/speaking.md](docs/speaking.md).
 - **Boards** (`g o`), Miro-style whiteboards: an infinite canvas with sticky
   notes, text, shapes (rectangle, ellipse, diamond), frames that carry their
   contents, and arrows that stay attached (with labels). Live **cards** show
@@ -276,6 +284,8 @@ press `c` and type `Prep review #demo !1 ~45m @tomorrow`, press `Ctrl/⌘ K`, op
   day** proposes three priorities that only apply when you approve.
 - **Scales to your monitor**: comfortable text on 24″ and 32″ screens
   (Display size: Auto / S / M / L / XL), optional celebration moments.
+- **Export everything** (Settings → Backup & Data): one zip readable without the app, with notes, board pictures and PDF,
+  tables for Excel and a page listing it all; locked things only when asked. Notes, weeks and reviews have **Print** (save as PDF).
 - **CLI**: `ppos serve | migrate | backup [--encrypt] | restore | export | import | demo | doctor | token`, and `ppos --version`.
 
 ### Moving from another tool
@@ -324,7 +334,9 @@ py scripts\install.py              # add --demo for a sample workspace
 step for you: `commands/serve.sh` installs what is missing, rebuilds the web app when the source
 changed, upgrades the database (after a backup) and starts the app. Run
 `commands/install-shell.sh --data-dir ~/PersonalProductivityData` once and from then on typing
-`ppos` in a new terminal does all of that; `ppos update` pulls the latest version.
+`ppos` in a new terminal does all of that; `ppos update` pulls the latest version. You can also do
+it inside the app: **Settings → About → Updates** looks for a new version when you press the button, then
+updates, restarts and reloads ([details](commands/README.md#updating-from-the-app)).
 
 `ppos serve` opens your browser by itself, already signed in through a **one-time pairing
 link** (see [Security](#security)); you do nothing. Then choose "Install Personal OS" from Chrome/Edge's address bar to get it as

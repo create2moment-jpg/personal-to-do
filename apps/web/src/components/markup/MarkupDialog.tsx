@@ -5,7 +5,8 @@ import { type PointerEvent as ReactPointerEvent, type SyntheticEvent, useEffect,
 import { request } from "../../lib/api";
 import { apiFetch } from "../../lib/bind";
 import { errorText } from "../../lib/errors";
-import { changed, drawMarks, type Edit, type Mark, NO_EDIT, type Point, rectOf, render, unitOf, usedByWords } from "../../lib/markup";
+import { saveAllWindows } from "../../lib/saveTabs";
+import { changed, coverBlocks, drawMarks, type Edit, type Mark, NO_EDIT, type Point, rectOf, render, unitOf, usedByWords } from "../../lib/markup";
 import { cx } from "../../lib/util";
 import "../../styles/markup.css";
 import { Dialog } from "../primitives";
@@ -64,12 +65,15 @@ function Editor({ target, edit, setEdit, onCancel, onSaved }: { target: MarkupTa
         if (!res.ok) throw new Error("the picture could not be read");
         const made = await createImageBitmap(await res.blob());
         if (live) setSource(made);
+        else made.close();
       } catch (e) {
         if (live) setFailed(errorText(e));
       }
     })();
     return () => void (live = false);
   }, [target]);
+  // nothing of the picture stays behind (a lock that closes takes the dialog with it)
+  useEffect(() => () => source?.close(), [source]);
 
   const next = (e: Edit) => {
     past.current.push(edit);
@@ -94,7 +98,7 @@ function Editor({ target, edit, setEdit, onCancel, onSaved }: { target: MarkupTa
     const g = el.getContext("2d")!;
     g.drawImage(source, 0, 0);
     const going = drag && during(drag.a, drag.b);
-    drawMarks(g, going ? [...edit.marks, going] : edit.marks, 0, 0, 1, unitOf(source.width, source.height));
+    drawMarks(g, coverBlocks(going ? [...edit.marks, going] : edit.marks, /\.jpg$/.test(target.name)), 0, 0, 1, unitOf(source.width, source.height));
     const crop = drag && tool === "crop" ? rectOf(drag.a, drag.b) : edit.crop;
     if (crop) {
       g.fillStyle = "rgba(0,0,0,0.55)";
@@ -202,6 +206,9 @@ function Original({ target, onClose }: { target: MarkupTarget; onClose: () => vo
     setBusy(true);
     setStays(null);
     try {
+      // what any window here still holds is stored first, so that a use that was only typed counts
+      const unsaved = await saveAllWindows();
+      if (unsaved) return setStays(`not everything is saved yet: ${unsaved}`);
       // the note or board may not be saved yet: it is then still a user of the original for a moment
       for (let tries = 0; ; tries++) {
         const r = await request<{ removed: boolean; used_by: string[] }>("POST", "/api/pictures/remove-original", { where: target.where, name: target.name, owner_id: target.owner });
@@ -228,7 +235,7 @@ function Original({ target, onClose }: { target: MarkupTarget; onClose: () => vo
       )}
       {asked && !gone && (
         <p>
-          Remove it for good? Undo cannot bring it back, earlier versions of this {thing} will show a gap, and backups made before still hold it.
+          Remove it for good? Undo or an older version of this {thing} cannot bring the unmarked picture back: they will show a gap. Backups made before still hold it.
         </p>
       )}
       {stays && <p role="alert">Not removed: {stays}.</p>}

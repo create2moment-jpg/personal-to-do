@@ -3,7 +3,7 @@ import { ListPlus, ListTodo } from "lucide-react";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { api } from "../../lib/api";
-import type { PointTask } from "../../lib/types";
+import type { OpenPoints as OpenPointsData, PointTask } from "../../lib/types";
 import { askPointLine } from "../editor/reveal";
 import { errorText } from "../../lib/errors";
 import { groupPoints, isOld, matching, type GroupBy, type Line } from "../../lib/openPoints";
@@ -12,11 +12,16 @@ import { hasUnsavedText } from "../../lib/unsavedNote";
 import { useUi } from "../../lib/ui-store";
 import { EmptyState } from "../primitives";
 import "../../styles/open-points.css";
+import { tryUndo } from "../../lib/tryUndo";
 
 const PAGE = 200;
 
-/** Every unticked checklist line of the notes (B-121). With `person`: only theirs, on their page. */
-export function OpenPoints({ person }: { person?: string }) {
+/**
+ * Every unticked checklist line of the notes (B-121). With `person`: only theirs, on their page. With `meeting` (a meeting's
+ * note): those of the notes of earlier meetings, above its text (B-119).
+ */
+export function OpenPoints({ person, meeting }: { person?: string; meeting?: string }) {
+  const narrow = !!(person || meeting);
   const ui = useUi();
   const qc = useQueryClient();
   const [by, setBy] = useState<GroupBy>("note");
@@ -27,8 +32,9 @@ export function OpenPoints({ person }: { person?: string }) {
   const working = useRef(false); // set at once: a double click comes before the next render
   // words of notes: never from memory, a note may have been locked since
   const { data, isFetchedAfterMount, isError, refetch } = useQuery({
-    queryKey: ["open-points", person ?? ""],
-    queryFn: () => api.openPoints(person),
+    queryKey: meeting ? ["open-points", "meeting", meeting] : ["open-points", person ?? ""],
+    queryFn: async () => (meeting ? await api.meetingPage(meeting) : await api.openPoints(person)),
+    select: (d): OpenPointsData => (!d ? { notes: [], people: {}, projects: {} } : "last_time" in d ? d.last_time : d),
     staleTime: 0,
     refetchInterval: 10_000,
   });
@@ -68,7 +74,7 @@ export function OpenPoints({ person }: { person?: string }) {
     // a tied line: the task is the truth, the note is not written
     const before = task.scheduled_date ? "planned" : "backlog";
     const move = (status: "done" | "planned" | "backlog") => api.moveTask(task.task_id, { status }).then(() => (invalidateTasks(qc), reread()));
-    return void act(l, () => move("done").then(() => toast.success("Completed", { description: task.title, action: { label: "Undo", onClick: () => void move(before).catch((e: Error) => toast.error(e.message)) } })));
+    return void act(l, () => move("done").then(() => toast.success("Completed", { description: task.title, action: { label: "Undo", onClick: () => tryUndo(() => move(before)) } })));
   };
   const make = (l: Line) =>
     void act(l, async () => {
@@ -78,7 +84,7 @@ export function OpenPoints({ person }: { person?: string }) {
       const show = { label: "Open", onClick: () => ui.openTask(made.task_id) };
       if (made.was === "kept") return void toast.success(`This line has its task: ${name}`, { description: "A link to a deleted task was taken off it.", action: show });
       const said = { new: "It is tied to this line.", trash: "The line’s old task is in the trash, so the line is tied to a new one.", purged: "The line’s old task was deleted for good, so the line is tied to a new one." };
-      toast.success(`Task made: ${name}`, { description: said[made.was], action: { label: "Undo", onClick: () => void unmake(l, made).catch((e: Error) => toast.error(errorText(e))) }, cancel: show });
+      toast.success(`Task made: ${name}`, { description: said[made.was], action: { label: "Undo", onClick: () => tryUndo(() => unmake(l, made)) }, cancel: show });
     });
   const unmake = async (l: Line, made: PointTask) => {
     const note = l.note.note_id;
@@ -96,7 +102,7 @@ export function OpenPoints({ person }: { person?: string }) {
   const count = (list: typeof notes) => list.reduce((n, x) => n + x.points.length, 0);
   let left = shown;
   const groups = (list: typeof notes) =>
-    groupPoints(data, list, person ? "note" : by).map((g) => {
+    groupPoints(data, list, narrow ? "note" : by).map((g) => {
       if (left <= 0) return null;
       const lines = g.lines.slice(0, left);
       left -= lines.length;
@@ -138,14 +144,14 @@ export function OpenPoints({ person }: { person?: string }) {
     });
 
   const total = count(data.notes);
-  if (!total) return person ? <p className="faint">No open points.</p> : <EmptyState icon={ListTodo} title="No open points">Unticked checklist lines of your notes are listed here. Type <code>[ ]</code> in a note to start one.</EmptyState>;
+  if (!total) return narrow ? <p className="faint">No open points.</p> : <EmptyState icon={ListTodo} title="No open points">Unticked checklist lines of your notes are listed here. Type <code>[ ]</code> in a note to start one.</EmptyState>;
   const recentCount = count(recent);
   const recentGroups = groups(recent);
   const oldGroups = older ? groups(old) : null;
   const visible = recentCount + (older ? count(old) : 0);
   return (
     <div className="open-points">
-      {!person && (
+      {!narrow && (
         <div className="op-tools">
           <input className="input" type="search" value={text} placeholder="Filter" aria-label="Filter open points" onChange={(e) => (setText(e.target.value), setShown(PAGE))} />
           <label>

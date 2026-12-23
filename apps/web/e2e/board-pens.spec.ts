@@ -41,7 +41,7 @@ test("B-064: pens, a straight line, the marker and the eraser, each one undo ste
   await panel(page).getByRole("button", { name: "Eraser" }).click();
   await draw(page, [650, 270], [650, 440]); // across the first two
   await expect(page.locator(".b-drawing")).toHaveCount(1);
-  await page.getByRole("button", { name: "Undo" }).click();
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
   await expect(page.locator(".b-drawing")).toHaveCount(3);
   await saved(page);
   expect(await load(request, id)).toHaveLength(3);
@@ -109,4 +109,111 @@ test("B-064: with 500 strokes a new one and the eraser stay quick", async ({ pag
   console.log(`60 pen moves over 500 strokes: ${took} ms`);
   expect(took).toBeLessThan(4000);
   await expect(page.locator(".b-drawing")).toHaveCount(501);
+});
+
+test("strokes on a locked board: drawn, erased and undone as before, gone while the lock is closed, the same after it", async ({ page, request }) => {
+  const password = "office secret 42"; // the same as lock.spec.ts
+  const { configured } = (await (await request.get("/api/lock")).json()) as { configured: boolean };
+  await request.post(configured ? "/api/lock/unlock" : "/api/lock/setup", { data: { password } });
+  // one stroke from before the new pens, one with pressure
+  const old = { id: "old", kind: "drawing", x: 40, y: 40, w: 90, h: 30, z: 1, text: "0,0 40.5,30 90,12.5", color: "#3b3b45", style: { vw: 90, vh: 30, stroke: 3 } };
+  const pressed = { ...old, id: "pressed", y: 120, style: { ...old.style, smooth: 1, press: "159" } };
+  const id = await open(page, request, [old, pressed]);
+  expect((await request.post(`/api/boards/${id}/lock`)).ok()).toBe(true);
+  await page.reload();
+  await page.getByRole("button", { name: "Pen (draw freehand) (P)" }).click();
+  await panel(page).getByRole("button", { name: "Thin pen" }).click();
+  await draw(page, [600, 500], [800, 520]);
+  await expect(page.locator(".b-drawing")).toHaveCount(3);
+  await panel(page).getByRole("button", { name: "Eraser" }).click();
+  await draw(page, [700, 460], [700, 560]);
+  await expect(page.locator(".b-drawing")).toHaveCount(2);
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(page.locator(".b-drawing")).toHaveCount(3);
+  await saved(page);
+  const lines = () => page.locator(".b-draw").evaluateAll((all) => all.map((s) => s.innerHTML).sort());
+  const before = await lines();
+  await request.post("/api/lock/lock");
+  await page.reload();
+  await expect(page.getByRole("region", { name: "Locked board" })).toBeVisible();
+  await expect(page.locator(".b-draw")).toHaveCount(0);
+  expect((await request.get(`/api/boards/${id}`)).status()).toBe(423);
+  await request.post("/api/lock/unlock", { data: { password } });
+  await page.reload();
+  await expect(page.locator(".b-draw")).toHaveCount(3);
+  expect(await lines()).toEqual(before);
+  expect((await load(request, id)).find((i) => i.id === "pressed")).toMatchObject({ text: old.text, style: { press: "159" } });
+  expect((await request.delete(`/api/boards/${id}/lock`)).ok()).toBe(true);
+  await request.post("/api/lock/lock");
+});
+
+/** Everything the page holds or stores that could have a point in it. */
+const everywhere = (page: Page) =>
+  page.evaluate(async () => {
+    const out = [document.documentElement.outerHTML, ...[localStorage, sessionStorage].flatMap((s) => Object.keys(s).map((k) => `${k}=${s.getItem(k)}`))];
+    for (const db of await indexedDB.databases()) {
+      const d = await new Promise<IDBDatabase>((ok, no) => {
+        const o = indexedDB.open(db.name!);
+        o.onsuccess = () => ok(o.result);
+        o.onerror = () => no(o.error);
+      });
+      for (const s of Array.from(d.objectStoreNames)) out.push(JSON.stringify(await new Promise((ok) => (d.transaction(s).objectStore(s).getAll().onsuccess = (e) => ok((e.target as IDBRequest).result)))));
+      d.close();
+    }
+    return out.join("\n");
+  });
+
+test("the lock closes while a stroke is drawn: no point stays, and copied strokes cannot be pasted elsewhere", async ({ page, request }) => {
+  const password = "office secret 42";
+  const { configured } = (await (await request.get("/api/lock")).json()) as { configured: boolean };
+  await request.post(configured ? "/api/lock/unlock" : "/api/lock/setup", { data: { password } });
+  const stroke = { id: "known", kind: "drawing", x: 40, y: 40, w: 90, h: 30, z: 1, text: "0,0 41.7,28.3 90,12.9", color: "#3b3b45", style: { vw: 90, vh: 30, stroke: 3 } };
+  const id = await open(page, request, [stroke]);
+  expect((await request.post(`/api/boards/${id}/lock`)).ok()).toBe(true);
+  await page.reload();
+  await expect(page.locator(".b-draw")).toHaveCount(1);
+  expect(await everywhere(page)).toContain("41.7,28.3");
+
+  // the pointer is still down when the lock closes
+  await page.getByRole("button", { name: "Pen (draw freehand) (P)" }).click();
+  await page.mouse.move(600, 500);
+  await page.mouse.down();
+  await page.mouse.move(700, 530, { steps: 6 });
+  await expect(page.locator(".b-pen-draft")).toHaveCount(1);
+  await request.post("/api/lock/lock");
+  await expect(page.getByRole("region", { name: "Locked board" })).toBeVisible({ timeout: 15_000 });
+  await page.mouse.up();
+  const held = await everywhere(page);
+  expect(held).not.toContain("41.7,28.3");
+  expect(held).not.toMatch(/\d,\d+(\.\d+)? \d+(\.\d+)?,\d/); // nor any other row of points
+  await expect(page.locator(".b-draw, .b-pen-draft")).toHaveCount(0);
+
+  // after unlocking the pen is not still down
+  await request.post("/api/lock/unlock", { data: { password } });
+  await page.reload();
+  await page.locator('[data-item="known"]').waitFor();
+  expect(await load(request, id)).toHaveLength(1);
+  await page.locator(".board-stage").click({ position: { x: 900, y: 600 } });
+  await page.keyboard.press("Control+a");
+  await page.keyboard.press("Control+c");
+  // on to a board that is not locked, without loading the page again: with the lock open it can be pasted ...
+  const other = (await (await request.post("/api/boards", { data: { title: "Open board" } })).json()) as { id: string };
+  await page.evaluate((b) => (window.location.hash = `#/boards/${b}`), other.id);
+  await expect(page.locator(".board-title")).toHaveValue("Open board");
+  await page.locator(".board-stage").click({ position: { x: 900, y: 600 } });
+  await page.keyboard.press("Control+v");
+  await expect(page.locator(".b-draw")).toHaveCount(1);
+  await page.keyboard.press("Control+z");
+  await expect(page.locator(".b-draw")).toHaveCount(0);
+  await saved(page);
+  // ... and once it is closed, not any more
+  await request.post("/api/lock/lock");
+  const seen = page.waitForResponse((r) => r.url().endsWith("/api/lock") && r.request().method() === "GET", { timeout: 20_000 });
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await seen;
+  await page.waitForTimeout(500);
+  await page.keyboard.press("Control+v");
+  await page.waitForTimeout(700);
+  await expect(page.locator(".b-draw")).toHaveCount(0);
+  expect(await load(request, other.id)).toHaveLength(0);
 });

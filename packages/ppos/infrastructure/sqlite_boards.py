@@ -6,7 +6,14 @@ import json
 import sqlite3
 from datetime import datetime
 
-from ppos.domain.boards import TEXT_KINDS, Board, BoardItem, BoardText
+from ppos.domain.boards import (
+    SEALABLE_KINDS,
+    SEALED_STYLE,
+    TEXT_KINDS,
+    Board,
+    BoardItem,
+    BoardText,
+)
 from ppos.domain.locks import SEALED_PREFIX
 from ppos.domain.pictures import SEALED_PICTURE, Picture, on_board
 
@@ -30,6 +37,10 @@ class SqliteBoardRepository:
             viewport=json.loads(r["viewport"] or "{}"),
             version=r["version"],
             locked=bool(r["locked"]),
+            starred=bool(r["starred"]),
+            is_template=bool(r["is_template"]),
+            project_id=r["project_id"],
+            area_id=r["area_id"],
             deleted_at=datetime.fromisoformat(r["deleted_at"]) if r["deleted_at"] else None,
             created_at=datetime.fromisoformat(r["created_at"]),
             updated_at=datetime.fromisoformat(r["updated_at"]),
@@ -60,9 +71,11 @@ class SqliteBoardRepository:
     def add(self, b: Board) -> None:
         self._c.execute(
             "INSERT INTO boards (id, title, emoji, viewport, version, locked, created_at,"
-            " updated_at) VALUES (?,?,?,?,?,?,?,?)",
+            " updated_at, starred, is_template, project_id, area_id)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
             (b.id, b.title, b.emoji, json.dumps(b.viewport), b.version, int(b.locked),
-             b.created_at.isoformat(), b.updated_at.isoformat()),
+             b.created_at.isoformat(), b.updated_at.isoformat(), int(b.starred),
+             int(b.is_template), b.project_id, b.area_id),
         )  # fmt: skip
 
     def update(self, b: Board) -> None:
@@ -78,6 +91,13 @@ class SqliteBoardRepository:
                 b.updated_at.isoformat(),
                 b.id,
             ),
+        )
+
+    def file(self, b: Board) -> None:
+        """Its star and where it is filed only: the board itself did not change."""
+        self._c.execute(
+            "UPDATE boards SET starred=?, project_id=?, area_id=? WHERE id=?",
+            (int(b.starred), b.project_id, b.area_id, b.id),
         )
 
     def get(self, board_id: str, *, trashed: bool = False) -> Board | None:
@@ -102,7 +122,8 @@ class SqliteBoardRepository:
             (now.isoformat(), board_id),
         ).rowcount
         self._c.execute(
-            "DELETE FROM search_index WHERE entity_type = 'board' AND entity_id = ?", (board_id,)
+            "DELETE FROM search_index_entries WHERE entity_type = 'board' AND entity_id = ?",
+            (board_id,),
         )
         return n > 0
 
@@ -124,6 +145,23 @@ class SqliteBoardRepository:
             ).fetchone()
             is not None
         )
+
+    def locked_with_open_words(self) -> list[str]:
+        """Locked boards (also in the trash) with something in the clear that is encrypted on them:
+        locked by a version that did not do it."""
+        words, kinds = tuple(SEALED_STYLE), SEALABLE_KINDS
+        prefix = len(SEALED_PREFIX)
+        rows = self._c.execute(
+            "SELECT b.id FROM boards b WHERE b.locked = 1 AND EXISTS ("
+            " SELECT 1 FROM board_items i WHERE i.board_id = b.id AND ("
+            f" (i.kind IN ({','.join('?' * len(kinds))}) AND i.text <> ''"
+            f"  AND substr(i.text, 1, {prefix}) <> ?)"
+            " OR EXISTS (SELECT 1 FROM json_each(COALESCE(NULLIF(i.style, ''), '{}')) s"
+            f"  WHERE s.key IN ({','.join('?' * len(words))}) AND s.type = 'text'"
+            f"  AND s.value <> '' AND substr(s.value, 1, {prefix}) <> ?)))",
+            (*kinds, SEALED_PREFIX, *words, SEALED_PREFIX),
+        )
+        return [r[0] for r in rows]
 
     def purge_trash(self, board_id: str) -> list[str]:
         """Remove one board that is in the trash, items and versions with it. Never touches a live board.
@@ -175,10 +213,11 @@ class SqliteBoardRepository:
         A locked board is found by its title only: its text is encrypted.
         """
         self._c.execute(
-            "DELETE FROM search_index WHERE entity_type = 'board' AND entity_id = ?", (board_id,)
+            "DELETE FROM search_index_entries WHERE entity_type = 'board' AND entity_id = ?",
+            (board_id,),
         )
         self._c.execute(
-            "INSERT INTO search_index (entity_type, entity_id, title, body)"
+            "INSERT INTO search_index_entries (entity_type, entity_id, title, body)"
             " SELECT 'board', b.id, b.title, CASE WHEN b.locked = 1 THEN '' ELSE"
             " COALESCE((SELECT group_concat(i.text, ' ')"
             " FROM board_items i WHERE i.board_id = b.id"

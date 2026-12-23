@@ -14,13 +14,14 @@ import { Plugin, PluginKey, TextSelection } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
-import {
+import { Flag,
   AlertTriangle,
   ChevronRight,
   CalendarDays,
   CheckSquare,
   ClipboardPaste,
   ImagePlus,
+  Paperclip,
   Clock,
   Code,
   FileInput,
@@ -45,6 +46,7 @@ import {
   Workflow,
   type LucideIcon,
 } from "lucide-react";
+import { LineMarks, MARK_KINDS, MARKS, markLine } from "./editor/lineMarks";
 import { taskTieStorage } from "./editor/taskTie";
 import { Markdown } from "tiptap-markdown";
 import { CodeCopy } from "./noteCodeCopy";
@@ -207,6 +209,7 @@ export const SLASH_COMMANDS: SlashCommand[] = [
   { id: "todo", label: "Checklist", hint: "[ ] to do", keywords: "todo task checkbox checklist", icon: CheckSquare, run: (e) => e.chain().focus().toggleTaskList().run() },
   { id: "task", label: "Make a task", hint: "from this line", keywords: "make task todo tie action", icon: ListTodo, run: (e) => taskTieStorage(e)?.make?.(false) },
   { id: "task-keep", label: "Make a task and keep it here", hint: "as a checklist line", keywords: "make task keep tie action", icon: ListPlus, run: (e) => taskTieStorage(e)?.make?.(true), onDemand: true },
+  ...MARK_KINDS.map((k): SlashCommand => ({ id: `mark-${k.replace(" ", "-")}`, label: `Mark: ${MARKS[k].name.toLowerCase()}`, hint: MARKS[k].shown, keywords: `mark flag sign ${k}`, icon: Flag, run: (e) => markLine(e, k), onDemand: true })),
   { id: "quote", label: "Quote", hint: "> quote", keywords: "quote blockquote", icon: Quote, run: (e) => e.chain().focus().toggleBlockquote().run() },
   { id: "note", label: "Callout: note", hint: "> [!note]", keywords: "callout note box", icon: Info, run: callout("note") },
   { id: "tip", label: "Callout: tip", hint: "> [!tip]", keywords: "callout tip idea hint box", icon: Lightbulb, run: callout("tip") },
@@ -227,6 +230,7 @@ export const SLASH_COMMANDS: SlashCommand[] = [
   { id: "table", label: "Table", hint: "3 × 3", keywords: "table grid", icon: TableIcon, run: (e) => e.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() },
   { id: "screenshot", label: "Paste a screenshot", hint: "from the clipboard", keywords: "screenshot picture image paste clipboard photo", icon: ClipboardPaste, run: (e) => void e.view.dom.dispatchEvent(new CustomEvent("ppos:note-picture", { detail: "paste" })) },
   { id: "picture", label: "Picture from a file", hint: "PNG, JPEG, GIF, WebP", keywords: "picture image file photo upload", icon: ImagePlus, run: (e) => void e.view.dom.dispatchEvent(new CustomEvent("ppos:note-picture", { detail: "file" })) },
+  { id: "file", label: "File", hint: "PDF, Word, zip, …", keywords: "file attach attachment pdf word excel zip upload document", icon: Paperclip, run: (e) => void e.view.dom.dispatchEvent(new CustomEvent("ppos:note-picture", { detail: "attach" })) },
   { id: "divider", label: "Divider", hint: "---", keywords: "divider line hr rule separator", icon: Minus, run: (e) => e.chain().focus().setHorizontalRule().run() },
   { id: "link", label: "Link to a note", hint: "[[Note]]", keywords: "link wiki note reference", icon: Link2, run: (e) => e.chain().focus().insertContent("[[").run() },
   { id: "embed", label: "Embed a note", hint: "![[Note]] shows it here", keywords: "embed transclude include note", icon: FileInput, run: (e) => e.chain().focus().insertContent("![[").run() },
@@ -335,7 +339,7 @@ function ReadOnlyMarkdown({ markdown }: { markdown: string }) {
   const editor = useEditor(
     {
       editable: false,
-      extensions: [StarterKit, TaskList, TaskItem.configure({ nested: true }), Table, TableRow, TableHeader, TableCell, Markdown.configure({ html: true }), ...FormatsOnly, Callouts, Diagrams, Maths, Highlights, CodeCopy],
+      extensions: [StarterKit, TaskList, TaskItem.configure({ nested: true }), Table, TableRow, TableHeader, TableCell, Markdown.configure({ html: true }), ...FormatsOnly, Callouts, Diagrams, Maths, Highlights, CodeCopy, LineMarks],
       content: markdown,
     },
     [markdown],

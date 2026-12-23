@@ -442,11 +442,20 @@ class SearchPassageOut(Out):
     snippet: str
 
 
+class PictureHitOut(Out):
+    entity_type: str
+    entity_id: str
+    title: str
+    snippet: str
+    picture: str
+
+
 class SearchFoundOut(Out):
     hits: list[SearchHitOut]
     documents: list[SearchPassageOut]
     similar: list[SearchHitOut]
     similar_documents: list[SearchPassageOut]
+    pictures: list[PictureHitOut] = Field(default_factory=list)
     notices: list[str]
 
 
@@ -468,6 +477,7 @@ class HealthOut(BaseModel):
     restore_notice: str | None = None  # an interrupted restore was finished/undone at start
     backup_problem: str | None = None  # the last automatic backup failed (full disk, permissions)
     copy_reminder: str | None = None  # the encrypted copy in a second place is overdue
+    build: str = ""  # the version this server runs; a page that sees another one asks to reload
     disk_full: str | None = None  # nothing can be saved now, perhaps not even read
     disk_low: str | None = None  # little space is left
     disk_help: str | None = None  # what helps against either
@@ -486,6 +496,9 @@ class WorkspaceSettingsOut(BaseModel):
     default_task_minutes: int
     default_estimate_minutes: int = 30
     estimate_step_minutes: int = 15
+    picture_text: bool = False
+    speaking: bool = False
+    speaking_language: str = "auto"
     layouts: dict[str, Any] = Field(default_factory=dict)
     layouts_rev: str = ""  # fingerprint of `layouts`; a save sends it back
     work_minutes: int
@@ -506,6 +519,9 @@ class WorkspaceSettingsUpdate(BaseModel):
     default_task_minutes: int | None = Field(default=None, ge=0, le=480)
     default_estimate_minutes: int | None = Field(default=None, ge=0, le=480)
     estimate_step_minutes: int | None = Field(default=None, ge=5, le=30)
+    picture_text: bool | None = None
+    speaking: bool | None = None
+    speaking_language: Literal["auto", "de", "en"] | None = None
     layouts: dict[str, Any] | None = None
     # the `layouts_rev` this change is based on: 409 when the stored one is another by now
     expected_layouts_rev: str | None = None
@@ -580,6 +596,12 @@ class SprintCompleteOut(BaseModel):
     rolled_over: int
 
 
+class OldNoteOut(Out):
+    meeting_id: str
+    title: str
+    start_at: datetime
+
+
 class MeetingOut(BaseModel):
     id: str
     source: Literal["ics", "manual"]
@@ -604,9 +626,22 @@ class MeetingOut(BaseModel):
     cadence: str | None
     source_cancelled: bool = False  # cancelled in the calendar file; kept with your notes
     upcoming: bool = False  # has not started: never shown as "attended" unless you said so
+    note_id: str | None = None  # its meeting page (B-119), when it has one
+    note_from: OldNoteOut | None = None  # an old meeting of the same entry whose note it may take
+    off_pattern: bool = False  # kept on a day its series no longer has
 
 
-class MeetingUpdate(BaseModel):
+class MeetingNoteOpen(BaseModel):
+    deleted: Literal["restore", "new"] | None = None  # the note is in the trash: which
+    use: str | None = Field(default=None, max_length=64)  # take over this old meeting's note
+
+
+class MeetingNoteOut(BaseModel):
+    note_id: str
+    deleted: bool
+
+
+class MeetingUpdate(BasedOn):
     status: str | None = Field(default=None, pattern="^(attended|skipped|partial)$")
     attended_minutes: int | None = Field(default=None, ge=0, le=1440)
     rating: int | None = Field(default=None, ge=1, le=5)
@@ -669,6 +704,7 @@ class SeriesUpdate(BasedOn):
     topic: str | None = None
     notes: str | None = None
     people: list[str] | None = None  # linked to every occurrence
+    template_id: str | None = None  # of its meeting notes; null: the short built-in one
 
 
 class SeriesOut(BaseModel):
@@ -687,6 +723,7 @@ class SeriesOut(BaseModel):
     source: Literal["ics", "app"] = "ics"
     plan: dict[str, Any] | None = None
     people: list[str] = []
+    template_id: str | None = None
 
 
 class IcsImportIn(BaseModel):

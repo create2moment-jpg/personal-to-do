@@ -7,6 +7,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { toast, Toaster } from "sonner";
 import { App } from "./App";
+import { answerSaveAsks } from "./lib/saveTabs";
 import { ShareApp } from "./components/share/ShareApp";
 import { readShare, SHARE } from "./lib/shareView";
 import { BindGate } from "./components/BindGate";
@@ -17,6 +18,7 @@ import { cachedTimeZone, setWorkspaceTimeZone } from "./lib/util";
 import { queryClient } from "./lib/queries";
 import { applyAppearance, loadAppearance, useAppearance } from "./lib/theme";
 import { applyZoom, loadZoom } from "./lib/zoom";
+import "./lib/noteFiles"; // a click on a kept file asks what to do with it, wherever a note is shown
 import "./styles.css";
 import "./styles/text-format.css";
 import "./styles/boards-fixes.css";
@@ -57,6 +59,8 @@ function ThemedToaster() {
 window.addEventListener("pageshow", (e) => {
   if (e.persisted && readShare()) window.location.reload();
 });
+
+answerSaveAsks();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

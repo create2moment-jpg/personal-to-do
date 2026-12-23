@@ -273,7 +273,7 @@ test("a deleted meeting comes back as the same record with Undo", async ({ page,
   await page.getByRole("tab", { name: /Meetings & calls/ }).click();
   const row = await meetingRow(page, title);
   await row.getByRole("button", { name: "Delete" }).click();
-  await page.locator("[data-sonner-toast]", { hasText: `Removed “${title}”` }).getByRole("button", { name: "Undo" }).click();
+  await page.locator("[data-sonner-toast]", { hasText: `Removed “${title}”` }).getByRole("button", { name: "Undo", exact: true }).click();
   await expect(row).toBeVisible();
   const back = (await (await request.get(`/api/meetings/${made.id}`)).json()) as { note: string; rating: number; duration_minutes: number };
   expect(back).toMatchObject({ note: "keep this note", rating: 4, duration_minutes: 25 });
@@ -289,7 +289,7 @@ test("goals: deleting asks in the app, and Undo brings the same goal back", asyn
   await expect(confirm).toContainText("You can undo this right after");
   await confirm.getByRole("button", { name: "Delete goal" }).click();
   await expect(page.getByRole("article", { name: `Goal: ${title}` })).toHaveCount(0);
-  await page.locator("[data-sonner-toast]", { hasText: `Deleted “${title}”` }).getByRole("button", { name: "Undo" }).click();
+  await page.locator("[data-sonner-toast]", { hasText: `Deleted “${title}”` }).getByRole("button", { name: "Undo", exact: true }).click();
   await expect(page.getByRole("article", { name: `Goal: ${title}` })).toBeVisible();
   const flat = (await (await request.get("/api/goals/flat")).json()) as { id: string }[];
   expect(flat.map((x) => x.id)).toContain(g.id); // the very same record

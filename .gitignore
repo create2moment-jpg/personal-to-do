@@ -57,6 +57,8 @@ dist/
 # Node / web
 node_modules/
 apps/web/dist/
+apps/web/dist.next/
+apps/web/dist.old/
 *.tsbuildinfo
 .vite/
 

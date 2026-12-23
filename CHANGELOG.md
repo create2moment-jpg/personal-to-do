@@ -6,6 +6,12 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: a drawing inside a note
+
+- **/ → Drawing** in a note makes a board, puts a link to it in the text and opens it right there; "Back to the note" or Esc
+  closes it. The note shows its picture, and the board says which note and home it comes from.
+- In a locked note the board is locked from the start. Taking the link out of the note never deletes the board.
+
 ### Added: mark up a screenshot (notes and boards)
 
 - **Mark up** on a selected picture: crop, black out, box, arrow, numbers that count on, and words. Saving makes a new picture that takes
@@ -13,14 +19,179 @@ migrations (`ppos migrate up`); a backup is taken first.
 - The original stays stored, and the dialog says so. **Remove the original for good** deletes it (asked once), only when nothing but
   this note's or board's own history uses it.
 
-### Added: pens, a marker and an eraser on boards
+### Changed: saving is quick with years of data
 
-- Under the pen tool: thin, medium and thick pens, a see-through marker (words under it stay readable) and an eraser that takes whole
-  strokes, one Undo for one pass. The last pen, its width and colours are remembered. Lines are smoothed; a real pen's pressure changes
-  the width a little.
-- Shift draws a straight line; holding still at the end of a nearly straight stroke straightens it.
-- **While presenting,** D draws over the slide. It is not part of the board: "Keep on board" puts it there, else it is gone after the show.
-- Drawings made before look as they did.
+- Saving a note, task or board no longer reads the whole search index to find its old entry. With 25,000 notes and tasks a save takes
+  about a third of the time, and renaming a note that 230 others link to 0.4 s instead of 3 s.
+- Schema 0049: back up, then `ppos migrate up`.
+
+### Added: speaking instead of typing
+
+Off at first. Needs [whisper.cpp](https://github.com/ggml-org/whisper.cpp) and a model file on the computer; the app
+downloads nothing ([steps for Linux](docs/speaking.md)). Only put model files you trust there. No migration.
+
+- **Settings → Notes → Speaking**: what is missing, **Try it**, the language (recognised, German or English).
+- A microphone button in notes, the Scratchpad, quick capture and the **Draw** box of a board, or hold **Ctrl+Shift+Space**. While it records it
+  says so, with the time; two minutes at most; **Esc** drops it.
+- What was heard is shown first. Correct it, then **Insert**: it goes in at the cursor as if typed, and one Undo takes it
+  back. Nothing is put in by itself.
+- **Cancel**, **Esc**, leaving the page or closing the app stops the program at once; one recording at a time.
+- The app's pages may use the microphone, never the camera or your location. Local tools (speech, OCR) see none of the
+  app's settings or keys.
+- The sound goes only to PersonalOS on your computer and is not saved or logged. Locked notes: only while the lock is
+  open. Never in the vault.
+
+### Fixed: the Scratchpad never comes back with everything selected
+
+- After Ctrl+A in the Scratchpad and a visit to another page, the whole text was still selected, so the next key replaced it. Now
+  only the place of the cursor is remembered.
+
+### Added: files with a note
+
+- Drop or paste any file into a note, or choose it with `/file`: up to 50 MB, shown as a chip with its name and size. A click
+  offers **Save a copy**, and **Open** for a PDF, a picture or plain text. Nothing is opened or run by itself.
+- A file of a locked note is encrypted like its pictures. Files are in backups and in the notes export, and the import brings
+  linked files back. "Export everything" holds them too, locked ones only when you ask. The app never removes one.
+- A notes export that is more than one import takes (2 GB, 5,000 notes, 200 MB of text, 2 MB a note) now says so, and how to
+  import it in parts.
+- What a killed upload left half written is removed at the next start.
+- SVG, HEIC and other pictures a note cannot show are now kept as files instead of being refused.
+
+### Added: minutes of a meeting
+
+- **Minutes** above a meeting's note makes a clean text from it: title, date, people, decisions, open points with who and until
+  when, taken from the headings and marks. Change it, then copy it for an e-mail (with formatting or as plain text), save it
+  as a file, or keep it as a new note. Nothing is sent.
+- With a local model, **Propose a summary** suggests a few lines, each shown with the note's lines it rests on, to accept or
+  drop one by one. A line is shown only when its words stand in the note's lines in the same order and it says "not" as they
+  do; it can still be wrong. At most five lines, with Stop while the model works. Not offered for locked notes.
+- German headings (Beschlüsse, Offene Punkte, Aufgaben, Nächste Schritte, Teilnehmer …) and dates ("bis Freitag", "fällig am
+  12.01.2027") are read too. The dialog lists the lines that are not in the draft, each with Add. Only web and mail addresses
+  go into the copies.
+
+### Changed: "Back up now" checks the backup
+
+- The new file is read back from the disk and compared before it counts as a backup, an encrypted one by opening it with its
+  passphrase. A file that is not the same is thrown away, and you are told.
+- When the database itself is damaged, "Back up now" says so and makes no backup, as the daily one does. Older backups stay.
+  `ppos backup` in a terminal still copies what is there.
+
+### Added: a home for your boards
+
+- **Every board shows a small picture of itself,** in light and dark. It has boxes, lines and colours, no typed text (pen strokes are drawn, so handwriting on an open board can be read); a locked board shows a
+  lock and its title, never a picture, and its words are not found. Before a board is locked, copies and templates made from it are
+  named (they stay readable) and can be opened.
+- **Star, search, sort and file.** Starred boards come first; search looks in titles and in the text on boards; **Move to…** files a
+  board under a project or an area folder, the same ones notes use. Boards follow a folder that is merged or turned into a project
+  (and come back with Undo); deleting a project or area keeps its boards, unfiled, and says so.
+- **Six new templates** (Eisenhower, 5 whys, fishbone, lean canvas, pros and cons, user journey), each with a preview, and **Save as
+  template** for a board of your own.
+- Needs `ppos migrate up` (0048; a backup is taken first).
+
+### Added: export everything, and printing
+
+- **Settings → Backup & Data → Export everything** makes one zip you can read without the app: notes as Markdown in their folders
+  with their pictures, every board as PNG, SVG and PDF (slide notes and comments as text), tasks, projects, weeks, days, meetings,
+  sprints, people, goals, reviews, habits, checklists, skills and career expectations as CSV for Excel, scratch pads, the prompt
+  book, your files, and an `index.html` that lists it all. Passwords are never in it.
+- It is a copy to read, not a full copy to restore from (that is the backup); the index and Settings name what is not in it.
+  Links, task dependencies, goal and skill ties, meeting notes and series, skill ratings and sprint changes are tables too.
+- One export at a time, up to 1 GB of pictures, files and texts and 100,000 notes; beyond that it says so.
+- Locked notes and boards are left out and listed by title. **Include locked notes and boards** needs the lock open and one more
+  yes: the zip is readable by anyone.
+- A note, a week, a weekly review and a review have **Print**; "Save as PDF" in the print dialog makes the file. A note prints in
+  the light colours also from a dark theme.
+
+### Fixed: the vault's notice about an old recovery code
+
+- Setting up the way back in again takes away the notice that the code before it no longer works.
+
+### Improved: small things on the screen
+
+- **Roadmap**: a name gets the whole width; the Add button lies over its end only while you point at the row.
+- **Day timeline**: what happens at the same time lies side by side instead of on top of each other.
+- **Layout editor**: X hides and + brings back; the eye now only shows whether something is visible. The note "too narrow to move or
+  resize" no longer appears when there is room.
+
+### Fixed: cards made from stickies that lie close together
+
+- **Turn into…** no longer lets a card grow over the sticky beside or below it; where there is no room it keeps the sticky's size.
+
+### Fixed: Undo that failed, and the weekly tidy
+
+- An **Undo** that could not reach the app says so and offers **Try again**; before, its message was gone. When the app refuses it
+  (changed since), it only says why.
+- **Undo of "Completed"** puts a task back where it was: its place in the list, and no day it did not have.
+- **Tidy the Inbox**: closing it offers Undo once more, and the keys go on working after a save that failed.
+
+### Fixed: small things in notes that are prepared again
+
+- One new talking point beside a table or a code block is added alone, not with the whole table or code again.
+- **Plan my week** says which objectives were left out because a week holds three, and says so when none fitted.
+- "Save a version" keeps the app's label ("prepared") on the text the app wrote.
+
+### Added: words in pictures are found by search
+
+Needs migration (`ppos migrate up`) and Tesseract on the computer (not installed by the app; nothing is downloaded).
+
+- **Settings → Notes → Words in pictures**, off at first: pictures of notes and boards are read in the background, one at
+  a time. **Read the words in this picture** does one by hand. Search shows them under **In pictures**.
+- Read on this computer only. Pictures of locked notes and boards are never read; locking removes what was read, also
+  from the database file. Switching the setting off removes it too. Backups made while it is on hold the words,
+  also of pictures locked later.
+- A very large picture is read scaled down, one asked for by hand goes before the others, and a restore does not wait
+  for a reading: it stops it.
+
+### Fixed: reading a scan leaves no copy behind
+
+- An app killed while it read a scanned PDF left the pages, unencrypted, in `ppos-ocr-…` folders in the system's
+  temporary folder. The pages now lie in a private folder in the data folder's cache, which is cleared at the next
+  start, and old `ppos-ocr-…` folders of yours are removed once they are an hour old.
+
+### Added: a small window for the Scratchpad or one note
+
+- **Write beside other programs.** The Scratchpad or one note in a small window: from the Scratchpad, a note's buttons, Ctrl+K, or
+  Alt+Shift+W (again closes it). Text, tabs or title, Copy all, Turn into, Back to the app. Its size is remembered.
+- **On top of other programs** in Chrome, Chromium and Firefox 151 or newer, as far as your desktop allows it. Older browsers get an
+  ordinary pop-up that other windows can cover, and it says so.
+- It is part of the app's page: it closes when the app's tab is closed or reloaded, and what you typed is kept. While a note is in it,
+  the note is not edited in the app as well. A locked note shows only while the lock is open. Opening a share view closes it.
+- A note with an open conflict is not opened in it: the app's question is answered first. Text typed just as a lock closes is saved
+  when the lock is opened again, wherever that happens; closing the app before that asks first.
+
+### Fixed: text from a crashed tab comes back without opening the note again
+
+- A note opened within a few seconds after the browser page crashed left the typed text until the next opening. It now looks again
+  after a few seconds and puts it back.
+
+### Added: marks on lines
+
+- **Important, question, decision, follow up** on any line beside the checkbox: bullets, numbers, checkboxes, quotes and plain
+  lines, on several selected lines at once. Set and removed with Alt+Shift+I, Q, D and U, from the / menu or the line's menu; undo works.
+- A line shows a small sign with its word for screen readers. In the Markdown it is `{important}`, `{question}`, `{decision}`
+  or `{follow up}` at the start of the line, readable in any editor and kept by export and import.
+- **Marks** in Notes lists them all, filtered by mark, person, meeting and date. A click goes to the line. Questions and follow
+  ups can be ticked done. Locked notes are never listed.
+- A callout's title takes no mark. Marks are also read inside a centred, coloured or bold line, and notes written before this
+  version are listed from the first start. "Done" in the list has Undo. Search results leave the word out.
+- A note locked somewhere else (another browser, the API) loses its words from an open page within a few seconds.
+
+### Added: a page for a meeting
+
+- **Write a note** on a meeting (Today, Meetings & time) makes one real note: "<meeting>, <date>", with what was in the meeting's
+  small box first, then Notes, Decisions and Open points, or the template you choose for the series. After that it opens the same
+  note. A deleted one asks: restore it, or make a new one.
+- **Open from last time** above the text shows what earlier meetings of the series, or earlier 1:1s with that person, left open.
+  Ticking there ticks the line where it stands.
+- A meeting with a note has a sign in Today and Week. **Prepare 1:1** adds to the note of the next 1:1 when it has one.
+- A meeting with a note is kept when its series ends or changes, or the calendar file drops it. A kept one says why. A series or
+  meeting moved in the calendar takes its note along when there is one clear successor, else **Use that note** is offered.
+- **Prepare 1:1** takes the next 1:1 still to come and makes its note when it has none. When it adds to a note it says so, with **Undo**.
+- The small notes box of a meeting is not locked with its note: the locked note says so and can move the text in. Earlier texts of
+  the box go into the note's encrypted history, and the meeting's own history no longer quotes them; locking the note does the same
+  for them. "Edit meeting" refuses to save the box over a text written meanwhile.
+- Going back to schema 0044 and up again keeps the notes but forgets which meeting each belongs to.
+- Schema 0046: back up, then `ppos migrate up`.
 
 ### Added: screenshots and pictures in notes
 
@@ -35,6 +206,74 @@ migrations (`ppos migrate up`); a backup is taken first.
 - A picture for a locked note is stored encrypted from the first moment.
 - Pictures of a note you left before they were stored are added together, in order. If the note was deleted meanwhile
   you choose: a new note, or drop them. Words copied with their picture (Word, Excel) paste as words; the picture is offered.
+
+### Added: update from Settings
+
+- **Settings → About → Updates** (also **Check for updates** in Ctrl+K): the version running, a button that looks for a newer one
+  (only when pressed; nothing is checked in the background), what is new, and **Update now**.
+- Update now saves your open text (and does not start if something cannot be saved), backs up, downloads, and builds the new
+  version in a folder of its own while the one you use keeps running. Only then it restarts on the same port and data folder; the page
+  reloads itself. If a step fails, or the new one does not start and your data was not changed, you are back on the version you had;
+  where that is not certain to be harmless, nothing is moved and the page says what to do. Changed files, or a file of yours where the
+  new version brings one, stop it by name; nothing is stashed, reset or thrown away. So does a disk without room. After an update the
+  app runs in the background: stop it with `ppos stop`.
+- **Updating runs the code from the address your copy came from, with your rights: whoever can push there decides what runs.** Only
+  `main` of `origin` is followed, the folder's git hooks are not run, and a changed address is asked about once.
+- An update that was cut off is finished from the same place ("Finish the update"). It runs with the lock closed too.
+- `ppos refresh` and `ppos update` take new versions the same way: only `main` of `origin` (on another branch they say so and
+  change nothing), and they stop, naming the file, when git would replace a file of yours that it ignores.
+- Other open windows show "Personal OS was updated: reload". Until reloaded they cannot save; the button saves first. A share view
+  says only "Reload to go on".
+- Only in a browser on the computer that runs the app, on macOS and Linux, from a git copy on `main`. The first time, get this
+  version the old way (`ppos refresh`).
+
+### Fixed: drawings on a locked board could be read from the database file
+
+- **Privacy:** the lock encrypted the words of a board, but not the points of drawn strokes, so handwriting on it stayed readable in the
+  file. The points and the pen's pressure are encrypted now too. For boards you locked earlier this is done once, by itself, at the next
+  unlock; nothing on the board changes. **Backups made before that unlock still hold them**; the app deletes none.
+- The place, size, colour and pen of a stroke stay readable, as for every item on a locked board. How many points it has is told only in
+  steps (up to 64, 128, 256 …); a stroke encrypted before this step came keeps its length until it is changed or the board is locked again.
+- An older version of the app does not open a locked board with drawings and says "a drawing is a list of x,y points". Nothing is lost:
+  update the app, and the board opens.
+- What you copied on a locked board can no longer be pasted once the lock closes, on other boards too. A stroke that is being drawn when
+  the lock closes is dropped.
+
+### Fixed: a board could show as locked right after unlocking
+
+- An answer about the lock that was asked for before the unlock, but came after it, set the board back to "Locked board". Now only an
+  answer asked for after the last change counts, everywhere the app looks at the lock. Text was not lost; a lock that really closes
+  still clears the screen as before.
+
+### Added: pens, a marker and an eraser on boards
+
+- Under the pen tool: thin, medium and thick pens, a see-through marker (words under it stay readable) and an eraser that takes whole
+  strokes, one Undo for one pass. The last pen, its width and colours are remembered. Lines are smoothed; a real pen's pressure changes
+  the width a little.
+- Shift draws a straight line; holding still at the end of a nearly straight stroke straightens it.
+- **While presenting,** D draws over the slide. It is not part of the board: "Keep on board" puts it there, else it is gone after the show.
+- Drawings made before look as they did.
+
+### Notes: find and replace
+
+- Ctrl+F in an open note opens a slim bar: the count ("3 of 12"), Enter and Shift+Enter for the next and previous hit, match case,
+  whole words. Ctrl+H adds replace (on a Mac: Cmd+Option+F). "Replace all" is one Undo step and says how many it replaced.
+- It opens folded parts to show a hit and finds words across bold or coloured parts. Blocks kept as written are searched but not
+  changed, and you are told how many were left. In the split view it works in the pane you are in.
+- Replaced words take the look (bold, colour, link) of the first letter of what was found.
+- A letter with an accent is found however it is stored (one sign or two) and is never cut in half.
+
+### Notes: tables you can work with
+
+- At the table under the pointer or with the cursor: a grip for the column and for the row (insert, move, duplicate, delete, align,
+  sort, header row, delete the table) and a "+" at the right and lower edge. From the keyboard: Alt+Shift+T, or Ctrl+K.
+- One copied cell pasted over several selected cells fills them all. Raised and lowered digits keep their look (x², H₂O). Where
+  "1.500" could be read two ways, sorting follows the browser's number format.
+- Enter goes to the cell below, Shift+Enter breaks the line inside a cell, Tab past the end adds a row.
+- Cells pasted from Excel, LibreOffice or a web page become a table, or fill the table from the cursor on. Copied cells paste into a
+  spreadsheet as cells. Merged cells and lists in a cell become plain ones, and you are told.
+- A table is as wide as its text and a wide one scrolls inside the note. It is stored as an ordinary Markdown table.
+- A list, heading, code block or divider can no longer be made inside a cell: it could not be saved.
 
 ### Added: a line for a note without opening it
 

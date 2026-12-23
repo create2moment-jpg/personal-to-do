@@ -5,6 +5,8 @@ import { addPictures } from "../components/editor/pictureUploads";
 export const PICTURE_TYPES = "image/png,image/jpeg,image/gif,image/webp";
 const KEPT = /^image\/(png|jpe?g|gif|webp)$/;
 
+export const isPicture = (f: File) => KEPT.test(f.type);
+
 /** The picture files in a paste or a drop (a screenshot is on the clipboard as a file). */
 export const imageFiles = (dt: DataTransfer | null | undefined): File[] => [...(dt?.files ?? [])].filter((f) => KEPT.test(f.type));
 
@@ -35,14 +37,17 @@ export async function clipboardPictures(): Promise<File[] | null> {
 }
 
 /** Ask for picture files; never resolves when the dialog is closed without one. */
-export function pickPictures(multiple = true): Promise<File[]> {
+export const pickPictures = (multiple = true) => pickFiles(multiple, PICTURE_TYPES, "Picture from a file");
+
+/** Ask for files (of any kind without `accept`); never resolves when the dialog is closed without one. */
+export function pickFiles(multiple = true, accept = "", label = "Files to keep with the note"): Promise<File[]> {
   return new Promise((resolve) => {
     const input = document.createElement("input");
     input.type = "file";
-    input.accept = PICTURE_TYPES;
+    if (accept) input.accept = accept;
     input.multiple = multiple;
     input.hidden = true;
-    input.setAttribute("aria-label", "Picture from a file");
+    input.setAttribute("aria-label", label);
     input.onchange = () => {
       resolve([...(input.files ?? [])]);
       input.remove();

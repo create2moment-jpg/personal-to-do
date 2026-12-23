@@ -25,6 +25,9 @@ class WorkspaceSettings:
     default_task_minutes: int = 30  # what a task without an estimate counts as in capacity
     default_estimate_minutes: int = 30  # estimate given to a new task made in the app (0 = none)
     estimate_step_minutes: int = 15  # the step of the +/- buttons on a card
+    picture_text: bool = False  # read words in pictures, on this computer, so search finds them
+    speaking: bool = False  # a microphone button; the words are made on this computer
+    speaking_language: str = "auto"  # auto | de | en
     # Screen layouts (sidebar, right panel, Today widgets, Week sizes): one JSON document the app
     # owns and validates. Here it is only kept (and size-checked) so it is in backups and exports.
     layouts: dict[str, Any] = field(default_factory=dict)

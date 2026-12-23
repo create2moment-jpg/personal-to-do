@@ -1,6 +1,7 @@
 import { openTidy } from "../lib/noteTidy";
+import { tryUndo } from "../lib/tryUndo";
 import { Command, defaultFilter } from "cmdk";
-import { BookOpenText, CalendarPlus, ClipboardPaste, ImagePlus, FileText, Filter, FolderInput, Inbox, KeyRound, Keyboard, LayoutDashboard, Library, ListChecks, ListTodo, Lock, Monitor, Moon, NotebookPen, PanelLeft, PanelRight, Phone, Pin, Plus, Repeat, ScreenShare, Search, SquareCheck, SquarePen, Sun, Terminal, Workflow, Zap } from "lucide-react";
+import { BookOpenText, CalendarPlus, ClipboardPaste, ImageIcon, ImagePlus, FileText, Filter, FolderInput, Inbox, KeyRound, Keyboard, LayoutDashboard, Library, ListChecks, ListTodo, Lock, Monitor, Moon, NotebookPen, PanelLeft, PanelRight, Phone, Pin, Plus, Repeat, ScreenShare, Search, SquareCheck, SquarePen, Sun, Terminal, Workflow, Zap, RefreshCw, Table as TableIcon, PictureInPicture2, Flag } from "lucide-react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -10,6 +11,7 @@ import { askToMoveNote } from "./notes/moves";
 import { api } from "../lib/api";
 import { loadMisc } from "../lib/miscPrefs";
 import { boardCommands } from "../lib/boardCommands";
+import { tableCommands } from "../lib/tableCommands";
 import { restoreSnapshots, snapshotWithDue } from "../lib/bulk";
 import { ALL_NAV } from "../lib/nav";
 import { snippetParts } from "../lib/highlight";
@@ -19,8 +21,10 @@ import { DARK_PALETTES, type DarkPalette, loadAppearance, setAppearance } from "
 import type { DocHit, SearchFound, SearchHit } from "../lib/types";
 import { useUi } from "../lib/ui-store";
 import { pasteScreenshot, pictureFromFile } from "./ShotHost";
+import { showBoardPicture, showPicture } from "../lib/readPicture";
 import { lockNow } from "./Lock";
 import { openShare } from "../lib/shareView";
+import { openSmallWindow, targetHere } from "../lib/smallWindow";
 import { vault } from "../lib/vault";
 import { beginLayoutEdit, switchToLayout } from "../lib/layoutEdit";
 import { comboLabel, shortcutsOf } from "../lib/layoutKeys";
@@ -28,6 +32,7 @@ import { IS_APPLE } from "../lib/platform";
 import { openCommands } from "../lib/blankEvents";
 import { allLayouts, useLayoutStore } from "../lib/layoutStore";
 import { scratchPanel } from "../lib/scratchRuntime";
+import { askForCheck } from "../lib/updateRun";
 import { toggleSidebarPinned } from "../lib/sidebarState";
 import { Dialog, Keys, Kbd } from "./primitives";
 import { errorText } from "../lib/errors";
@@ -53,7 +58,7 @@ function rank(value: string, search: string, keywords?: string[]): number {
 const SUGGEST_VALUE = "complete-value ";
 const SUGGEST_NAME = "complete-name ";
 const SIMILAR = "similar-match ";
-const NOTHING: SearchFound = { hits: [], documents: [], similar: [], similar_documents: [], notices: [] };
+const NOTHING: SearchFound = { hits: [], documents: [], similar: [], similar_documents: [], pictures: [], notices: [] };
 
 const OPEN: TaskStatus[] = ["backlog", "planned", "in_progress", "blocked"];
 /** How many open tasks ⌘K can match by name (the newest first); beyond that it says so instead of "no match". */
@@ -131,7 +136,7 @@ function MenuBody({ onClose }: { onClose: () => void }) {
           ? {
               action: {
                 label: "Undo",
-                onClick: () => void restoreTask(before).then(() => invalidateTasks(qc)).catch((e: Error) => toast.error(`${what}: ${e.message}`)),
+                onClick: () => tryUndo(() => restoreTask(before).then(() => invalidateTasks(qc)), what),
               },
             }
           : {};
@@ -311,6 +316,29 @@ function MenuBody({ onClose }: { onClose: () => void }) {
 
         {docHits.length > 0 && <Command.Group heading="Documents">{docHits.map((h) => passageRow(h, ""))}</Command.Group>}
 
+        {(found.pictures?.length ?? 0) > 0 && (
+          <Command.Group heading="In pictures">
+            {found.pictures!.map((h) => (
+              <Command.Item
+                key={`pic-${h.picture}`}
+                value={`pic ${h.title} ${h.picture} ${q}`}
+                onSelect={run(() => {
+                  ui.navigate(h.entity_type === "board" ? "boards" : "notes", h.entity_id);
+                  if (h.entity_type === "note") showPicture(h.picture);
+                  else showBoardPicture(h.entity_id, h.picture);
+                })}
+              >
+                <ImageIcon />
+                <span>{h.title}</span>
+                <span className="cmd-snippet">
+                  <Marked snippet={h.snippet} />
+                </span>
+                <span className="cmd-hint">in a picture</span>
+              </Command.Item>
+            ))}
+          </Command.Group>
+        )}
+
         {found.similar.length + found.similar_documents.length > 0 && (
           <Command.Group heading="Similar (spelled a little differently)">
             {found.similar.map((h) => hitRow(h, SIMILAR))}
@@ -347,6 +375,11 @@ function MenuBody({ onClose }: { onClose: () => void }) {
               <Workflow /> Draw a diagram
             </Command.Item>
           )}
+          {tableCommands().map((t) => (
+            <Command.Item key={t.label} value={t.label} onSelect={run(t.run)}>
+              <TableIcon /> {t.label}
+            </Command.Item>
+          ))}
           {boardCommands().map((b) => (
             // a window is opened straight from the key press, or the browser blocks it
             <Command.Item key={b.label} value={`${b.label} on this board`} onSelect={b.label.startsWith("Share view") ? () => (onClose(), b.run()) : run(b.run)}>
@@ -370,6 +403,15 @@ function MenuBody({ onClose }: { onClose: () => void }) {
           <Command.Item value="scratchpad scratch pad notepad drafts commands" onSelect={run(scratchPanel.open)}>
             <SquarePen /> Scratchpad (open over this page) <span className="cmd-hint"><Keys combo="Alt P" /></span>
           </Command.Item>
+          {/* at once, not after a frame: a window opens only straight from the key or the click */}
+          <Command.Item value="small window scratchpad on top floating mini picture in picture" onSelect={() => (onClose(), openSmallWindow({ kind: "scratch" }))}>
+            <PictureInPicture2 /> Scratchpad in a small window
+          </Command.Item>
+          {targetHere(location.hash).kind === "note" && (
+            <Command.Item value="small window this note on top floating mini picture in picture" onSelect={() => (onClose(), openSmallWindow(targetHere(location.hash)))}>
+              <PictureInPicture2 /> This note in a small window <span className="cmd-hint"><Keys combo="Alt Shift W" /></span>
+            </Command.Item>
+          )}
           <Command.Item value="tidy the inbox weekly notes file sort" onSelect={run(openTidy)}>
             <Inbox /> Tidy the Inbox
           </Command.Item>
@@ -384,6 +426,9 @@ function MenuBody({ onClose }: { onClose: () => void }) {
               <FolderInput /> Move this note to…
             </Command.Item>
           )}
+          <Command.Item value="check for updates upgrade new version software update" onSelect={run(() => (askForCheck(), ui.navigate("settings", "about-update")))}>
+            <RefreshCw /> Check for updates
+          </Command.Item>
           <Command.Item value="keyboard shortcuts help" onSelect={run(ui.openShortcuts)}>
             <Keyboard /> Keyboard shortcuts <span className="cmd-hint"><Kbd>?</Kbd></span>
           </Command.Item>
@@ -393,6 +438,9 @@ function MenuBody({ onClose }: { onClose: () => void }) {
           {ALL_NAV.filter((n) => !named.includes(n)).map(goTo)}
           <Command.Item value="go to open points" keywords={["checklist", "unticked", "notes"]} onSelect={run(() => ui.navigate("notes", "open-points"))}>
             <ListTodo /> Open points
+          </Command.Item>
+          <Command.Item value="go to marks" keywords={["important", "question", "decision", "follow up", "notes"]} onSelect={run(() => ui.navigate("notes", "marks"))}>
+            <Flag /> Marks
           </Command.Item>
         </Command.Group>
 

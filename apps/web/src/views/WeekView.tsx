@@ -9,7 +9,8 @@ import {
 } from "@dnd-kit/core";
 import { horizontalListSortingStrategy, SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { useQuery } from "@tanstack/react-query";
-import { AlarmClock, CalendarCheck2, ChevronDown, ChevronLeft, ChevronRight, ClipboardCheck, CalendarRange, Minimize2, Rocket, Sparkles, Target } from "lucide-react";
+import { AlarmClock, CalendarCheck2, ChevronDown, ChevronLeft, ChevronRight, ClipboardCheck, CalendarRange, Minimize2, NotebookPen, Rocket, Sparkles, Target, Printer } from "lucide-react";
+import { printPage } from "../lib/printPage";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { DayTimeChart } from "../components/charts";
@@ -35,6 +36,7 @@ import { addDays, clockTime, cx, formatMinutes, friendlyDate, isoDay, mondayOf, 
 import { DayHandle } from "../components/DayHandle";
 import { clampGridRem, columnTemplate, dayKind, dropOnCell, groupDayTasks, groupLanes, hiddenSummary, isFolded, isHidden, laneSummary, parseCellId, weekdayIndex, nextFreeHalfHour, statusCounts, type StripKey } from "../lib/weekModel";
 import { SEGMENTS, setFocusMode, toggleFocusMode, useFocusMode, useMedia, useWeekPrefs } from "../lib/weekPrefs";
+import "../styles/open-points.css";
 import "../styles/planning.css";
 import "../styles/week.css";
 import { AddRow } from "./TodayView";
@@ -124,6 +126,11 @@ export function WeekView({ initialTab = "plan" }: { initialTab?: Tab }) {
               {week.sprint.goal && <span className="faint"> {week.sprint.goal}</span>}
             </span>
           )}
+          {tab === "plan" && week && (
+            <button className="btn sm ghost" title="Print this week, or save it as PDF" onClick={() => printPlan(week, range)}>
+              <Printer /> Print
+            </button>
+          )}
           {tab === "plan" && <WeekControls prefs={prefs} set={setPrefs} focusMode={focusMode} onFocus={toggleFocusMode} anyOff={workdays.length < 7} />}
         </div>
         <div className="wk-sub-row">
@@ -165,6 +172,18 @@ export function WeekView({ initialTab = "plan" }: { initialTab?: Tab }) {
       )}
     </div>
   );
+}
+
+function printPlan(week: Week, range: string) {
+  const box = (done: boolean | undefined) => (done ? "[x]" : "[ ]");
+  printPage(`Week ${range}`, "", [
+    { heading: "Objectives", list: week.plan.objectives.map((o) => `${box(o.done)} ${o.text}`) },
+    ...week.days.map((d) => ({
+      heading: friendlyDate(d.day),
+      list: [...d.meetings.filter((m) => m.effective_status !== "skipped" && !m.source_cancelled).map((m) => `${clockTime(new Date(m.start_at))} ${m.title}`), ...d.tasks.map((t) => `${box(t.status === "done")} ${t.title}`)],
+    })),
+    { heading: "Notes", text: week.plan.notes },
+  ]);
 }
 
 const fmt = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
@@ -461,12 +480,13 @@ function WeekPlan({ week, today, prefs, setPrefs, focusMode, strip, workdays, la
                       type="button"
                       className="wk-rail"
                       onClick={() => setPeek((p) => [...p, d.day])}
-                      aria-label={`Show ${label}: ${plural(open.length, "open task", "open tasks")}${d.meetings.length ? `, ${plural(d.meetings.length, "meeting", "meetings")}` : ""}`}
+                      aria-label={`Show ${label}: ${plural(open.length, "open task", "open tasks")}${d.meetings.length ? `, ${plural(d.meetings.length, "meeting", "meetings")}${d.meetings.some((m) => m.note_id) ? ", with a note" : ""}` : ""}`}
                       title={`${label}: folded. Click to open; drop a task here to plan it for this day.`}
                     >
                       <span className="wd-name">{wk}</span>
                       <span className="wd-date">{Number(d.day.slice(8))}</span>
                       <span className={cx("wk-badge", open.length === 0 && "zero")}>{open.length}</span>
+                      {d.meetings.some((m) => m.note_id) && <NotebookPen className="wk-note" aria-hidden />}
                     </button>
                     <SortableContext id={d.day} items={[]} strategy={verticalListSortingStrategy}>
                       <span />
@@ -770,6 +790,23 @@ function WeekReviewPanel({ week, onPlanNext }: { week: Week; onPlanNext: () => v
             }}
           >
             Save draft
+          </button>
+          <button
+            className="btn ghost"
+            title="Print the review, or save it as PDF"
+            onClick={() =>
+              printPage(`Weekly review, week of ${week.week_start}`, `${r.done} of ${r.planned} planned tasks done`, [
+                { heading: "Objectives", list: r.objectives.map((o) => `${o.done ? "[x]" : "[ ]"} ${o.text}`) },
+                { heading: "Wins", text: fields.review_wins.value },
+                { heading: "Lessons", text: fields.review_lessons.value },
+                { heading: "Risks & blockers", text: fields.review_risks.value },
+                { heading: "Next week's focus", text: fields.review_next_focus.value },
+                { heading: "Done", list: r.done_titles },
+                { heading: "Open", list: r.open_titles },
+              ])
+            }
+          >
+            <Printer /> Print
           </button>
           {week.plan.review_completed_at && <span className="chip green">Reviewed</span>}
         </div>

@@ -136,6 +136,7 @@ function Shot({ files, line, setLine, asking, onKeep, onAdded, onClose }: ShotPr
   const [failed, setFailed] = useState<string | null>(null);
   const sent = useRef(new Map<File, string>()); // stored already: "Try again" does not send it twice
   const placed = useRef(new Set<File>());
+  const unclaimed = useRef<string[]>([]); // uploads made before their note is
   const lost = useRef<{ sig: string; title: string; key: string } | null>(null);
 
   const upload = async (noteId?: string) => {
@@ -144,7 +145,9 @@ function Shot({ files, line, setLine, asking, onKeep, onAdded, onClose }: ShotPr
       let url = sent.current.get(f);
       if (!url) {
         await checkPicture(f);
-        url = (await api.uploadNoteImage(f, noteId)).url;
+        const tag = noteId ? undefined : randomId();
+        if (tag) unclaimed.current.push(tag);
+        url = (await api.uploadNoteImage(f, noteId, tag)).url;
         sent.current.set(f, url);
       }
       text.push(pictureMarkdown(captionFor(f), url));
@@ -169,6 +172,7 @@ function Shot({ files, line, setLine, asking, onKeep, onAdded, onClose }: ShotPr
       const sig = `${line}\n${body}`; // an answer that was lost: the same key, so no second note
       if (lost.current?.sig !== sig) lost.current = { sig, title, key: randomId() };
       const made = await api.createNote({ title: lost.current.title, kind: "general", body, client_key: lost.current.key });
+      for (const tag of unclaimed.current.splice(0)) void api.claimUpload(tag, made.id).catch(() => undefined);
       void qc.invalidateQueries({ queryKey: ["notes"] });
       toast.success(`Note “${made.title}” made`, { action: { label: "Open", onClick: () => ui.navigate("notes", made.id) } });
       return true;

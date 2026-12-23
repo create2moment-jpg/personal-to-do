@@ -26,7 +26,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from contextlib import closing, contextmanager, suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath
 from typing import Any, Literal
@@ -37,6 +37,7 @@ from ppos.infrastructure.backup_crypto import (
     decrypt_file,
     encrypt_file,
     is_encrypted,
+    opens_to,
 )
 from ppos.infrastructure.config import DATA_SUBDIRS, Settings, ensure_data_dir
 from ppos.infrastructure.db import close_connections, connect, out_of_room
@@ -237,8 +238,10 @@ def create_backup(
     dest_dir: Path | None = None,
     passphrase: str | None = None,
     damaged: Damaged = "unchecked",
+    check: bool = False,
 ) -> BackupInfo:
-    return _create_backup_file(settings, label, dest_dir, passphrase, damaged)
+    """``check``: read the finished file back and compare it before it counts as a backup."""
+    return _create_backup_file(settings, label, dest_dir, passphrase, damaged, check)
 
 
 def _create_backup_file(
@@ -247,6 +250,7 @@ def _create_backup_file(
     dest_dir: Path | None = None,
     passphrase: str | None = None,
     damaged: Damaged = "unchecked",
+    check: bool = False,
 ) -> BackupInfo:
     """Write a verified archive; with a passphrase it is encrypted (AES-256-GCM, Argon2id).
 
@@ -254,22 +258,48 @@ def _create_backup_file(
     crash never leaves something that looks like a backup but is cut short.
     """
     try:
-        if passphrase is None:
+        if passphrase is None and not check:
             return _create_whole_backup(settings, label, dest_dir, False, damaged)
         plain = _create_whole_backup(settings, label, dest_dir, True, damaged)
-        final = plain.path.with_name(plain.path.name[: -len(PARTIAL)] + ".enc")
-        partial = final.with_name(final.name + PARTIAL)
+        final = plain.path.with_name(plain.path.name[: -len(PARTIAL)])
+        partial = final.with_name(f"{final.name}.enc{PARTIAL}")
         try:
+            if check and not _reads_back(plain.path):
+                raise BackupError(_NOT_THE_SAME)
+            if passphrase is None:
+                plain.path.replace(final)
+                return replace(plain, path=final)
             with staging(settings, "encrypt"):  # says that this process is at work
                 encrypt_file(plain.path, partial, passphrase)
             _sync(partial)
+            if check:
+                _forget_file(partial)
+                if not opens_to(partial, passphrase, _sha256(plain.path)):
+                    raise BackupError(_NOT_THE_SAME)
+            final = final.with_name(final.name + ".enc")
             partial.replace(final)
         finally:
             plain.path.unlink(missing_ok=True)  # never leave the unencrypted archive behind
             partial.unlink(missing_ok=True)
-        return BackupInfo(final, plain.files, plain.schema_version, plain.created_at)
+        return replace(plain, path=final)
     except OSError as exc:  # a full disk or a read-only folder: say so, never a bare 500
         raise BackupError(explain_os_error(exc)) from exc
+
+
+_NOT_THE_SAME = (
+    "The backup was not the same when it was read back, so it was thrown away. Older backups were "
+    "kept. The disk may be failing: try again, and keep a copy in a second place."
+)
+
+
+def _forget_file(path: Path) -> None:
+    with path.open("rb") as fh:
+        forget_cached(fh.fileno())
+
+
+def _reads_back(archive: Path) -> bool:
+    _forget_file(archive)
+    return archive_is_good(archive)
 
 
 def _sync(path: Path) -> None:
@@ -351,6 +381,41 @@ def space_for_backup(settings: Settings) -> int:
     db = settings.db_path.stat().st_size if settings.db_path.exists() else 0
     others = sum(p.stat().st_size for p in _data_files(settings.local_data_dir))
     return 4 * db + others
+
+
+def carried_files(root: Path) -> list[Path]:
+    """The files of a data folder that a backup carries (the database is apart)."""
+    return _data_files(root)
+
+
+def forget_cached(fd: int) -> None:
+    """Ask the system to read the file from the disk next time, not from memory (best effort)."""
+    if hasattr(os, "posix_fadvise"):
+        with suppress(OSError):
+            os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
+
+
+def _members(tar: tarfile.TarFile) -> Iterator[tuple[str, bytes]]:
+    for member in tar:
+        fh = tar.extractfile(member)
+        digest = hashlib.sha256()
+        if fh is not None:
+            for block in iter(lambda fh=fh: fh.read(1 << 20), b""):  # type: ignore[misc]
+                digest.update(block)
+        yield member.name, digest.digest()
+
+
+def archive_is_good(archive: Path) -> bool:
+    """Every file named in the archive's list is in it and matches its check sum."""
+    try:
+        with tarfile.open(archive, "r:gz") as tar:
+            fh = tar.extractfile(MANIFEST)
+            want: dict[str, str] = json.loads(fh.read())["files"] if fh else {}
+        with tarfile.open(archive, "r:gz") as tar:
+            have = {name: digest.hex() for name, digest in _members(tar)}
+        return bool(want) and all(have.get(name) == digest for name, digest in want.items())
+    except (tarfile.TarError, EOFError, OSError, KeyError, ValueError, TypeError):
+        return False
 
 
 def _clean_snapshot(dst: sqlite3.Connection) -> None:
@@ -1675,6 +1740,7 @@ EXPORT_EXCLUDED = {
     "embeddings": "search-by-meaning vectors; rebuilt by Assistant → update index",
     "note_points": "the checklist lines of notes; rebuilt from the notes",
     "upgrade_steps": "bookkeeping",
+    "picture_text": "words read from pictures; read again",
 }
 
 

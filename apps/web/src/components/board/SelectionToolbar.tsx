@@ -1,5 +1,6 @@
+import { readWords, usePictureReading } from "../../lib/readPicture";
 import { useLayoutEffect, useRef, useState } from "react";
-import { AlignCenterHorizontal, ArrowUpRight, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalSpaceAround, AlignStartHorizontal, AlignStartVertical, AlignVerticalSpaceAround, BringToFront, Circle, Copy, Diamond, LayoutGrid, MessageSquare, Minus, MoreHorizontal, Network, Pin, PinOff, Plus, SendToBack, Square, Trash2, Wand2, Waypoints } from "lucide-react";
+import { AlignCenterHorizontal, ArrowUpRight, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalSpaceAround, AlignStartHorizontal, AlignStartVertical, AlignVerticalSpaceAround, BringToFront, Circle, Copy, Diamond, LayoutGrid, MessageSquare, ScanText, Minus, MoreHorizontal, Network, Pin, PinOff, Plus, SendToBack, Square, Trash2, Wand2, Waypoints } from "lucide-react";
 import { align, bounds, distribute, hasFormat, isBox, isKanbanColumn, isPinned, PALETTE, tidy } from "../../lib/board";
 import { arrowShape } from "../../lib/boardArrows";
 import { withArrowsBetween } from "../../lib/boardCopy";
@@ -34,6 +35,7 @@ export function SelectionToolbar({ board }: { board: LoadedBoard }) {
   const ends = arrows.flatMap((c) => arrowShape(c, byId) ?? []).flatMap((s) => [s.from, s.to]);
   const selBox = arrows.length ? (ends.length ? { x: Math.min(...ends.map((p) => p.x)), y: Math.min(...ends.map((p) => p.y)) } : null) : bounds(selected);
   const one = selected.length === 1 ? selected[0]! : null;
+  const reading = usePictureReading().data;
   const at = (v: typeof vp) => ({ left: selBox ? Math.max(8, selBox.x * v.zoom + v.x) : 0, top: selBox ? Math.max(8, selBox.y * v.zoom + v.y - 52) : 0 });
   const edited = editing ? byId.get(editing) : undefined;
   const text = edited && hasFormat(edited) ? edited : null;
@@ -157,6 +159,11 @@ export function SelectionToolbar({ board }: { board: LoadedBoard }) {
           {one && isKanbanColumn(one) && (
             <button className="btn sm ghost" aria-label="Add column" title="Add a column to the right of this board's last one" onClick={() => addColumn(one)}>
               <Plus /> Column
+            </button>
+          )}
+          {!inShareView && one?.kind === "image" && reading?.available && (
+            <button className="btn icon sm ghost" aria-label="Read the words in this picture" title="Read the words in this picture, so that search finds it" onClick={() => void readWords("boards", one.text)}>
+              <ScanText />
             </button>
           )}
           {!inShareView && one && one.kind !== "connector" && (

@@ -5,6 +5,7 @@ import { api, type TaskListParams } from "./api";
 import { errorText } from "./errors";
 import { onLockSignal } from "./lockSignal";
 import type { AiStatus, Note, NoteKind, Project, Task, TaskStatus, Today } from "./types";
+import { snapshot, undoMoves } from "./bulk";
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -28,6 +29,9 @@ queryClient.setQueryDefaults(["ai-status"], {
 onLockSignal((s) => {
   if (s.type !== "item-locked" || s.kind !== "note") return;
   for (const k of ["task-notes", "open-points", "note-connections"]) void queryClient.resetQueries({ queryKey: [k] });
+  // anything kept of other screens may hold its words: what is not on screen is forgotten, the rest is read again
+  queryClient.removeQueries({ type: "inactive", predicate: (q) => !["lock", "locked-notes", "settings"].includes(String(q.queryKey[0])) });
+  for (const k of [["note", s.id], ["versions", s.id], ["note-graph"], ["person"], ["people-overview"], ["timeline"], ["note-tidy"], ["boards"]]) void queryClient.invalidateQueries({ queryKey: k });
   // the list of notes keeps its rows; the locked one loses its first words at once, not when the list is next read
   const blank = () =>
     queryClient.setQueriesData<{ items: { id: string; preview?: string; locked?: boolean }[] }>({ queryKey: ["notes", "page"] }, (old) =>
@@ -131,7 +135,7 @@ export function useToggleDone() {
         if (next === "done")
           toast.success("Completed", {
             description: t.title,
-            action: { label: "Undo", onClick: () => void api.moveTask(t.id, { status: prev }).then(() => invalidateTasks(qc)).catch((e: Error) => toast.error(e.message)) },
+            action: { label: "Undo", onClick: () => undoMoves([snapshot(t)]) },
           });
       })
       .catch((e: Error) => toast.error(e.message));

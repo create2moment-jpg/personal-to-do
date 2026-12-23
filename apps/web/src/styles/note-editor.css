@@ -105,6 +105,7 @@
   body:has(.doc.with-handles) *:not(:has(.doc.with-handles), .doc.with-handles, .doc.with-handles *) { display: none !important; }
   html:has(.doc.with-handles), body:has(.doc.with-handles), body *:has(.doc.with-handles) { display: block !important; position: static !important; overflow: visible !important; width: auto !important; height: auto !important; min-height: 0 !important; max-height: none !important; margin: 0 !important; padding: 0 !important; transform: none !important; contain: none !important; }
   .doc.with-handles { max-width: none; padding: 0; margin: 0; transform: none !important; opacity: 1 !important; }
+  html:has(.doc.with-handles), body:has(.doc.with-handles) { background: #fff !important; }
   .ProseMirror .nb-folded { content-visibility: visible !important; }
   .nb-handle, .nb-bar, .nb-menu, .nb-mark, .ProseMirror .nb-fold, .doc.with-handles > :not(.note-body, .doc-title, .note-frontmatter) { display: none !important; }
   .ProseMirror .nb-is-folded[data-hidden-blocks]::after { content: none; }

@@ -20,6 +20,7 @@ from fastapi.testclient import TestClient
 from ppos import cli
 from ppos.application.ports import NoteQuery
 from ppos.bootstrap import build_container
+from ppos.infrastructure import backup
 from ppos.infrastructure.backup import (
     AutoBackup,
     BackupError,
@@ -73,6 +74,49 @@ def test_the_daily_backup_of_a_damaged_database_keeps_the_older_ones(
     assert client.get("/api/health").json()["backup_problem"] == said  # at the top of every page
     assert [b.name for b in list_backups(settings)] == before
     assert not list(settings.backups_dir.glob("*.partial"))
+
+
+@pytest.mark.parametrize("how", HOW)
+@pytest.mark.parametrize("passphrase", [None, "a long enough passphrase"])
+def test_back_up_now_says_that_the_database_is_damaged(
+    client: TestClient, settings: Settings, how: str, passphrase: str | None
+) -> None:
+    client.post("/api/notes", json={"title": "Giraffe"})
+    good = client.post("/api/backup", json={}).json()["created"]
+    damage(settings.db_path, how)
+    r = client.post("/api/backup", json={"passphrase": passphrase})
+    assert r.status_code == 400 and "database on this computer is damaged" in r.json()["detail"]
+    assert [b.name for b in list_backups(settings)] == [good]
+    assert [p.name for p in settings.backups_dir.iterdir()] == [good]
+
+
+@pytest.mark.parametrize("passphrase", [None, "a long enough passphrase"])
+def test_back_up_now_reads_the_file_back(
+    client: TestClient, settings: Settings, passphrase: str | None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A disk that did not keep what was written: the file never counts as a backup."""
+    client.post("/api/notes", json={"title": "Giraffe"})
+    good = client.post("/api/backup", json={}).json()["created"]
+    sync = backup._sync
+    ending = ".enc.partial" if passphrase else ".tar.gz.partial"
+
+    def loses_a_byte(path: Path) -> None:
+        sync(path)
+        if path.name.endswith(ending):
+            with path.open("r+b") as fh:
+                fh.seek(path.stat().st_size // 2)
+                was = fh.read(1)
+                fh.seek(-1, 1)
+                fh.write(bytes([was[0] ^ 0xFF]))
+
+    monkeypatch.setattr(backup, "_sync", loses_a_byte)
+    r = client.post("/api/backup", json={"passphrase": passphrase})
+    assert r.status_code == 400 and "not the same when it was read back" in r.json()["detail"]
+    assert [p.name for p in settings.backups_dir.iterdir()] == [good]
+    monkeypatch.undo()
+    made = client.post("/api/backup", json={"passphrase": passphrase}).json()["created"]
+    body = {"name": made, "confirm": True, "passphrase": passphrase}
+    assert client.post("/api/backup/restore", json=body).status_code == 200
 
 
 @pytest.mark.parametrize("how", HOW)

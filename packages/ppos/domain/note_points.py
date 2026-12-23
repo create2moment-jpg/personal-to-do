@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass
 
 from ppos.domain.notes import front_matter_end, preview
@@ -36,13 +37,11 @@ def digest_of(line: str) -> str:
     return hashlib.sha256(line.encode("utf-8", "surrogatepass")).hexdigest()[:16]
 
 
-def points(body: str) -> list[Point]:
-    if "[" not in body:
-        return []
+def lines(body: str) -> Iterator[tuple[int, str, str]]:
+    """(where, line, heading above it) for the lines that are neither code, front matter, empty
+    nor headings."""
     code = code_in(body)
     front = front_matter_end(body)
-    tied = dict(boxes(body))  # a link after a line break inside the item is the item's too
-    out: list[Point] = []
     heading = ""
     in_code = 0  # the first range of code that does not end before the line
     for found in _LINE.finditer(body):
@@ -56,6 +55,15 @@ def points(body: str) -> list[Point]:
         if "#" in line and (title := _HEADING.match(line)):
             heading = preview(title[1], limit=WORDS)
             continue
+        yield start, line, heading
+
+
+def points(body: str) -> list[Point]:
+    if "[" not in body:
+        return []
+    tied = dict(boxes(body))  # a link after a line break inside the item is the item's too
+    out: list[Point] = []
+    for start, line, heading in lines(body):
         box = BOX.match(line)
         if not box:
             continue

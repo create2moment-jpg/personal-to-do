@@ -17,6 +17,7 @@ export const GLOBAL: [string, string][] = [
   ["Week: focus mode (hide sidebar, gadgets, Topics)", "\\"],
   ["Sidebar: pin / unpin (Show on hover) or collapse to icons", "["],
   ["Share view: only the open board (elsewhere: a new empty board)", "Alt Shift V"],
+  ["Small window: the open note, else the Scratchpad (again: close)", "Alt Shift W"],
 ];
 
 export const TASKS: [string, string][] = [
@@ -24,6 +25,7 @@ export const TASKS: [string, string][] = [
   ["Complete focused task (any list)", "X"],
   ["Pick up / drop task (keyboard)", "Space"],
   ["Move picked-up task", "← ↑ → ↓"],
+  ["Speak instead of typing: hold (note, Scratchpad, capture)", "Ctrl Shift Space"],
   ["Save capture, keep open", `${MOD} ↵`],
   ["Close panel (saves what you typed)", "Esc"],
   ["Prompt Book: previous / next page", "← →"],

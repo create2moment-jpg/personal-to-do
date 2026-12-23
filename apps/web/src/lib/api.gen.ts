@@ -182,6 +182,10 @@ export interface BoardOut {
   viewport: Record<string, number>;
   version: number;
   locked: boolean;
+  starred: boolean;
+  is_template: boolean;
+  project_id: string | null;
+  area_id: string | null;
   pictures_open: number;
   created_at: string;
   updated_at: string;
@@ -402,6 +406,11 @@ export interface ChunkOut {
   extractor_version: string;
 }
 
+export interface ClaimIn {
+  upload: string;
+  owner_id: string;
+}
+
 export interface CleanSafetyIn {
   confirm?: boolean;
   names?: string[];
@@ -483,6 +492,10 @@ export interface CopyChangeIn {
 
 export interface CopyCheckIn {
   passphrase: string;
+}
+
+export interface CopyIn {
+  template?: boolean;
 }
 
 export interface CopySetUpIn {
@@ -576,6 +589,10 @@ export interface DeletedBoardOut {
   viewport: Record<string, number>;
   version: number;
   locked: boolean;
+  starred: boolean;
+  is_template: boolean;
+  project_id: string | null;
+  area_id: string | null;
   pictures_open: number;
   created_at: string;
   updated_at: string;
@@ -664,6 +681,13 @@ export interface DrawingOut {
   title: string;
 }
 
+export interface DrawnIn {
+  id: string;
+  name: string;
+  files?: ("pdf" | "png" | "svg" | "txt")[];
+  problem?: string;
+}
+
 export interface DroppedOut {
   text: string;
   reason: string;
@@ -727,6 +751,13 @@ export interface ExplainIn {
   improved: string;
 }
 
+export interface ExportIn {
+  include_locked?: boolean;
+  readable_by_anyone?: boolean;
+  separator?: "," | ";";
+  boards?: DrawnIn[];
+}
+
 export interface FactOut {
   id: string;
   document_id: string;
@@ -780,6 +811,12 @@ export interface FieldIn {
   hidden?: boolean;
 }
 
+export interface FileIn {
+  starred?: boolean | null;
+  project_id?: string | null;
+  area_id?: string | null;
+}
+
 export interface FilterModel {
   home?: NoteHome | null;
   project_id?: string | null;
@@ -793,6 +830,11 @@ export interface FilterModel {
   date_range?: string | null;
   date_from?: string | null;
   date_to?: string | null;
+}
+
+export interface FoundBoard {
+  id: string;
+  snippet: string;
 }
 
 export interface FromTemplateIn {
@@ -919,6 +961,7 @@ export interface HealthOut {
   restore_notice: string | null;
   backup_problem: string | null;
   copy_reminder: string | null;
+  build: string;
   disk_full: string | null;
   disk_low: string | null;
   disk_help: string | null;
@@ -1110,10 +1153,54 @@ export interface LockUnlockIn {
   recovery_key?: string | null;
 }
 
+export interface MadeFromOut {
+  id: string;
+  title: string;
+  is_template: boolean;
+}
+
 export interface MadeTask {
   item_id: string;
   task_id: string;
   title: string;
+}
+
+export interface MarkDone {
+  note_id: string;
+  position: number;
+  digest: string;
+  rev: number;
+  kind: "question" | "follow up";
+  done: boolean;
+}
+
+export interface MarkOut {
+  kind: string;
+  done: boolean;
+}
+
+export interface MarkedLineOut {
+  position: number;
+  digest: string;
+  heading: string;
+  text: string;
+  marks: MarkOut[];
+  people: string[];
+}
+
+export interface MarkedNoteOut {
+  note_id: string;
+  title: string;
+  rev: number;
+  date: string;
+  meeting_id: string | null;
+  meeting: string | null;
+  lines: MarkedLineOut[];
+}
+
+export interface MarksOut {
+  notes: MarkedNoteOut[];
+  people: Record<string, string>;
 }
 
 export interface MeetingBlockOut {
@@ -1127,6 +1214,16 @@ export interface MeetingBlockOut {
 }
 
 export type MeetingKind = "meeting" | "call";
+
+export interface MeetingNoteOpen {
+  deleted?: "restore" | "new" | null;
+  use?: string | null;
+}
+
+export interface MeetingNoteOut {
+  note_id: string;
+  deleted: boolean;
+}
 
 export interface MeetingOut {
   id: string;
@@ -1152,9 +1249,25 @@ export interface MeetingOut {
   cadence: string | null;
   source_cancelled: boolean;
   upcoming: boolean;
+  note_id: string | null;
+  note_from: OldNoteOut | null;
+  off_pattern: boolean;
+}
+
+export interface MeetingPageOut {
+  meeting_id: string;
+  title: string;
+  start_at: string;
+  all_day: boolean;
+  people: string[];
+  last_time: OpenPointsOut;
+  box_unlocked: boolean;
 }
 
 export interface MeetingUpdate {
+  base?: Record<string, unknown> | null;
+  save_key?: string | null;
+  earlier_keys?: string[];
   status?: string | null;
   attended_minutes?: number | null;
   rating?: number | null;
@@ -1182,6 +1295,24 @@ export interface MindMapPlanOut {
   left_out: number;
   too_deep: number;
   limit: number;
+}
+
+export interface MinutesLineOut {
+  text: string;
+  based_on: string[];
+}
+
+export interface MinutesOut {
+  title: string;
+  markdown: string;
+  model: boolean;
+  left_out: string[];
+}
+
+export interface MinutesSummaryOut {
+  lines: MinutesLineOut[];
+  left_out: number;
+  whole: boolean;
 }
 
 export interface MoveAllIn {
@@ -1263,6 +1394,7 @@ export interface NoteHomesUndoIn {
   renamed?: Record<string, string>;
   new_areas?: string[];
   new_project?: string | null;
+  boards?: PlacedNote[];
 }
 
 export type NoteKind = "general" | "journal" | "meeting" | "technical" | "project" | "idea" | "learning" | "career_evidence" | "template";
@@ -1429,6 +1561,12 @@ export interface NoteVersionOut {
   reason: string;
 }
 
+export interface OldNoteOut {
+  meeting_id: string;
+  title: string;
+  start_at: string;
+}
+
 export interface OpenIn {
   kind: "month" | "bimonth" | "quarter" | "year";
   period: string;
@@ -1585,6 +1723,30 @@ export interface PersonPatch {
   talking_points?: string | null;
 }
 
+export interface PictureHitOut {
+  entity_type: string;
+  entity_id: string;
+  title: string;
+  snippet: string;
+  picture: string;
+}
+
+export interface PictureReadIn {
+  folder: "note-files" | "boards";
+  name: string;
+}
+
+export interface PictureReadOut {
+  words: number;
+}
+
+export interface PictureReadingOut {
+  enabled: boolean;
+  available: boolean;
+  done: number;
+  waiting: number;
+}
+
 export interface PlaceIn {
   home: NoteHome;
   project_id?: string | null;
@@ -1637,6 +1799,24 @@ export interface PointUndo {
   task_id: string;
   rev: number;
   version: number;
+}
+
+export interface PrepTarget {
+  note_id: string | null;
+}
+
+export interface PrepUndo {
+  note_id: string;
+  rev: number;
+  version: number;
+}
+
+export interface PreparedOut {
+  id: string;
+  title: string;
+  added: boolean;
+  rev: number;
+  undo: number | null;
 }
 
 export interface ProgressOut {
@@ -1783,6 +1963,7 @@ export interface RestructuredOut {
   renamed: Record<string, string>;
   new_areas: string[];
   new_project: string | null;
+  boards: PlacedNote[];
 }
 
 export interface RevealIn {
@@ -1904,6 +2085,7 @@ export interface SearchFoundOut {
   documents: SearchPassageOut[];
   similar: SearchHitOut[];
   similar_documents: SearchPassageOut[];
+  pictures: PictureHitOut[];
   notices: string[];
 }
 
@@ -1969,6 +2151,7 @@ export interface SeriesOut {
   source: "ics" | "app";
   plan: Record<string, unknown> | null;
   people: string[];
+  template_id: string | null;
 }
 
 export interface SeriesPlanPatch {
@@ -1999,6 +2182,7 @@ export interface SeriesUpdate {
   topic?: string | null;
   notes?: string | null;
   people?: string[] | null;
+  template_id?: string | null;
 }
 
 export interface SetupIn {
@@ -2012,6 +2196,14 @@ export interface SheetIn {
 export interface ShownBoard {
   id: string;
   deleted_at: string;
+}
+
+export interface SketchOut {
+  items: (Record<string, unknown>)[];
+}
+
+export interface SketchesOut {
+  templates: Record<string, (Record<string, unknown>)[]>;
 }
 
 export interface SkillIn {
@@ -2096,6 +2288,22 @@ export interface SpanOut {
   start: string;
   end: string;
   minutes: number;
+}
+
+export interface SpeechStatusOut {
+  enabled: boolean;
+  available: boolean;
+  program: string;
+  model: string;
+  folder: string;
+}
+
+export interface SpeechTestOut {
+  seconds: number;
+}
+
+export interface SpeechTextOut {
+  text: string;
 }
 
 export interface SprintComplete {
@@ -2491,6 +2699,52 @@ export interface UndoneOut {
   inbox: string[];
 }
 
+export interface UpdateChangeOut {
+  id: string;
+  date: string;
+  title: string;
+}
+
+export interface UpdateJobOut {
+  status: string;
+  id: string | null;
+  steps: UpdateStepOut[];
+  message: string | null;
+  command: string | null;
+  backup: string | null;
+  from_build: string | null;
+  to_build: string | null;
+  output: string;
+}
+
+export interface UpdateRunIn {
+  confirm: boolean;
+  source?: string | null;
+}
+
+export interface UpdateStatusOut {
+  running_build: string;
+  running_date: string;
+  folder_build: string;
+  stale: boolean;
+  checked_at: number | null;
+  check_problem: string | null;
+  folder: string;
+  problem: string | null;
+  changed_files: string[];
+  source: string;
+  new_source: boolean;
+  new_count: number;
+  changes: UpdateChangeOut[];
+  notes: string[];
+}
+
+export interface UpdateStepOut {
+  key: string;
+  label: string;
+  state: string;
+}
+
 export interface UseIn {
   values?: Record<string, string>;
   body?: string | null;
@@ -2636,6 +2890,9 @@ export interface WorkspaceSettingsOut {
   default_task_minutes: number;
   default_estimate_minutes: number;
   estimate_step_minutes: number;
+  picture_text: boolean;
+  speaking: boolean;
+  speaking_language: string;
   layouts: Record<string, unknown>;
   layouts_rev: string;
   work_minutes: number;
@@ -2652,6 +2909,9 @@ export interface WorkspaceSettingsUpdate {
   default_task_minutes?: number | null;
   default_estimate_minutes?: number | null;
   estimate_step_minutes?: number | null;
+  picture_text?: boolean | null;
+  speaking?: boolean | null;
+  speaking_language?: "auto" | "de" | "en" | null;
   layouts?: Record<string, unknown> | null;
   expected_layouts_rev?: string | null;
 }

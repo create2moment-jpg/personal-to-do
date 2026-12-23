@@ -1,0 +1,15 @@
+/* The small window (B-156): its own document, so the page fills it. */
+.small-body { margin: 0; overflow: hidden; }
+.small-win { box-sizing: border-box; height: 100vh; display: flex; flex-direction: column; gap: 0.4286rem; padding: 0.5714rem; background: var(--bg); color: var(--text); }
+.small-head { display: flex; min-width: 0; }
+.small-head .scratch-tabs { flex: 1; min-width: 0; }
+.small-title { margin: 0; font-size: 1rem; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.small-title svg { width: 0.9286rem; height: 0.9286rem; vertical-align: -0.1em; }
+.small-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4286rem; }
+.small-back { margin-left: auto; }
+.small-said { display: flex; align-items: center; justify-content: space-between; gap: 0.5714rem; font-size: 0.8571rem; color: var(--text-2); }
+.small-win .scratch-text { min-height: 0; }
+.small-win .locked-panel { flex: 1; }
+.small-files { display: flex; flex-wrap: wrap; gap: 0.2857rem; max-height: 4.6rem; overflow-y: auto; font-size: 0.8571rem; }
+.small-note { margin: 0; font-size: 0.8393rem; color: var(--text-2); }
+.small-foot { display: flex; align-items: center; justify-content: space-between; gap: 0.5714rem; font-size: 0.75rem; }

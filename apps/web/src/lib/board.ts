@@ -31,8 +31,29 @@ export interface BoardMeta {
   updated_at: string;
   item_count: number;
   locked?: boolean;
+  starred?: boolean;
+  /** Offered when a board is started, and not listed with the others. */
+  is_template?: boolean;
+  project_id?: string | null;
+  area_id?: string | null;
   /** Just locked: pictures that stay readable, because something unlocked uses them. */
   pictures_open?: number;
+}
+
+/** One thing of a board drawn small (the server's `sketch`): where and what colour, never its words. */
+export interface SketchItem {
+  k: ItemKind | "line";
+  x?: number;
+  y?: number;
+  w?: number;
+  h?: number;
+  c?: string | null;
+  s?: string; // a shape's form
+  n?: number; // grey lines for its text
+  p?: number[]; // a line: x1, y1, x2, y2
+  d?: string; // a drawing's points
+  vw?: number;
+  vh?: number;
 }
 
 /** A board in the trash: it stays until it is deleted for good. */

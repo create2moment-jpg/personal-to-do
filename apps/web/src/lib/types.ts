@@ -105,6 +105,8 @@ export type CapturePreview = Api.CapturePreviewOut;
  * - `copy_reminder`: The encrypted copy in a second place is overdue.
  * - `disk_full`: Nothing can be saved now; `disk_low`: little space is left; `disk_help`: what helps.
  */
+export type UpdateStatus = Api.UpdateStatusOut;
+export type UpdateJob = Api.UpdateJobOut;
 export type Health = Narrow<Api.HealthOut, { ai: { enabled: boolean; note: string } }>;
 
 // ------------------------------------------------------------------ Phase 2/3
@@ -495,6 +497,12 @@ export type TaskRef = Api.TaskRefOut;
 export type NoteLine = Api.NoteLineOut;
 export type OpenPoints = Api.OpenPointsOut;
 export type NotePoints = Api.NotePointsOut;
+export type Marks = Api.MarksOut;
 export type OpenPoint = Api.OpenPointOut;
 export type PointRef = Api.PointRef;
 export type PointTask = Api.PointTask;
+export type MeetingPage = Api.MeetingPageOut;
+
+export type Minutes = Api.MinutesOut;
+
+export type MinutesSummary = Api.MinutesSummaryOut;

@@ -457,7 +457,7 @@ test("history: what was replaced and when; an old value is shown on demand and c
 test("Recently deleted: undo, restore, and delete for good only after a question", async () => {
   await option("Alarm at the cabin").click();
   await page.getByRole("button", { name: "Delete entry" }).click();
-  await page.getByRole("button", { name: "Undo" }).click(SLOW);
+  await page.getByRole("button", { name: "Undo", exact: true }).click(SLOW);
   await expect(option("Alarm at the cabin")).toBeVisible(SLOW);
   await option("Alarm at the cabin").click();
   await page.getByRole("button", { name: "Delete entry" }).click();

@@ -129,12 +129,22 @@ With a local model a line *Say what to draw* stands above the text; what the mod
 box (`.bo-list`), one line on what does not happen, the lock question (`.bo-locked`), then Cancel and one button that
 says what it makes. A search inside such a dialog lists its results under the field (`.bo-found`).
 
+## Boards: the home
+
+A grid of cards, each a 16:10 picture of the board (`BoardSketch`, colours through CSS), its name and one quiet line. The star and the
+"…" menu lie on the picture and show on hover, on focus and always on touch screens; a set star stays visible. Templates are a row
+of small cards that scrolls sideways. A locked board's picture is a lock. Locking a board that has readable copies or templates
+asks first ("What was made from it stays readable:") with each name as a button that opens it; without any it locks at once.
+
 ## Boards: the bars
 
 **Shapes and icons.** One button: the Shape tool, and under it, while it is in use, the choice of the shape (and "Icon…").
 A selected shape keeps rectangle, ellipse and diamond as buttons; the others are one menu, "More shapes". The outline of the newer
 shapes is one geometry (`lib/boardShapes`) for the canvas, the exports and where arrows dock. An icon's colours are the arrow colours
 and the ink: they are readable in both themes.
+
+**Drawing in a note.** "/" → Drawing opens the board over the whole page, with the same tools and no second frame around it; the back
+arrow reads "Back to the note". Beside the board's name, quietly: the note it was drawn in and its home.
 
 **Mark up.** A selected picture has "Mark up": a dialog with one row of tools, the picture, and one plain sentence on what saving does.
 After saving, the same dialog says that the original is still stored and offers to remove it (a red button, asked once). One strong red
@@ -149,6 +159,19 @@ out, and More. What adds to the board lives in the tool bar, under Insert. A new
 bar gets a button only for something used all the time. Labels (`.lbl`) give way by the board's width, entries never.
 Menus of the bars use `BarMenu` (keyboard, on screen at every width), and each entry is also offered to Ctrl+K
 (`lib/boardCommands.ts`).
+
+## Notes: tables
+
+A table is as wide as its text, never wider than the note; a wide one scrolls inside itself. Its handles are quiet and appear only
+at the table in use: one grip on the top border for the column, one on the left border for the row, a low "+" beside and under the
+table. Their menus are the block menu's (`.nb-menu`), with the same names as in Ctrl+K. A cell holds text: nothing that Markdown
+could not write is offered or accepted in it, and what is pasted is made plain and the person is told.
+
+## Notes: find and replace
+
+A slim bar under the note's toolbar, at the right, over the text: it takes no room and the note does not jump. The replace line is
+folded away until asked for. All hits are marked softly (yellow), the current one strongly with an outline, so it does not rest on
+colour alone. Escape closes it and leaves the cursor at the hit.
 
 ## Checklist for new UI
 

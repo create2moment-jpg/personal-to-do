@@ -9,6 +9,10 @@ class ValidationError(PposError):
     """Input violates a domain rule."""
 
 
+class ReadingStoppedError(ValidationError):
+    """A reading was given up, not failed: it can be tried again."""
+
+
 class KdfError(ValidationError):
     """Stored password settings (KDF parameters) are damaged, out of bounds or unsupported."""
 
@@ -28,6 +32,10 @@ class NotFoundError(PposError):
 
 class ConflictError(PposError):
     """Operation conflicts with current state (e.g. dependency cycle)."""
+
+
+class BusyError(ConflictError):
+    """Something that runs one at a time is running."""
 
 
 class ChangedElsewhereError(ConflictError):
