@@ -1,8 +1,10 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { Archive, Copy, ShieldAlert, Sparkles, WrapText, X } from "lucide-react";
+import { Archive, Clipboard, Copy, ShieldAlert, Sparkles, WrapText, X } from "lucide-react";
 import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api } from "../../lib/api";
+import { askToFill } from "../../lib/blankEvents";
+import { blankTarget, parseBlanks } from "../../lib/blanks";
 import { errorText } from "../../lib/errors";
 import { invalidateTasks } from "../../lib/queries";
 import { type CleanTool, CLEAN_TOOLS, countText, extendToLines, looksLikeSecret } from "../../lib/scratchClean";
@@ -86,6 +88,10 @@ export function ScratchEditor({ mode, onClose }: { mode: "panel" | "page"; onClo
     return () => window.removeEventListener("ppos-scratch-focus", focusIt);
   }, [showArchive, placeCaret]);
 
+  // the cursor or selection, for "Fill in": shown only where there is a blank
+  const [picked, setPicked] = useState({ pad: "", start: 0, end: 0 });
+  const follow = (el: HTMLTextAreaElement) => setPicked({ pad: el.dataset.pad ?? "", start: el.selectionStart, end: el.selectionEnd });
+
   const remember = () => {
     const el = ta.current;
     if (el?.dataset.pad) saveCaret(el.dataset.pad, { start: el.selectionStart, end: el.selectionEnd, top: el.scrollTop });
@@ -96,6 +102,18 @@ export function ScratchEditor({ mode, onClose }: { mode: "panel" | "page"; onClo
   const secret = useMemo(() => looksLikeSecret(deferred), [deferred]);
   const counts = useMemo(() => countText(body), [body]);
   const near = body.length > 200_000 && new TextEncoder().encode(body).length > 900_000;
+
+  const fillable = useMemo(() => {
+    if (picked.pad !== id) return "";
+    const text = blankTarget(deferred, picked.start, picked.end);
+    return parseBlanks(text).length ? text : "";
+  }, [deferred, picked, id]);
+  const fillIn = () => {
+    const el = ta.current;
+    if (!el) return;
+    const text = blankTarget(el.value, el.selectionStart, el.selectionEnd); // as it is now; the pad is not touched
+    if (parseBlanks(text).length) askToFill({ text, locked: false });
+  };
 
   const closeTab = (tabId: string) => {
     const label = snap.pads.find((p) => p.id === tabId)?.label ?? "pad";
@@ -269,6 +287,11 @@ export function ScratchEditor({ mode, onClose }: { mode: "panel" | "page"; onClo
             <button type="button" className="btn sm" onClick={() => void copyAll()}>
               <Copy /> Copy all
             </button>
+            {fillable && (
+              <button type="button" className="btn sm" title={picked.end > picked.start ? "Fill in the blanks of the selection, then copy" : "Fill in the blanks of this paragraph, then copy"} onClick={fillIn}>
+                <Clipboard /> Fill in
+              </button>
+            )}
             <ScratchMenu
               label="Make…"
               items={[
@@ -319,7 +342,11 @@ export function ScratchEditor({ mode, onClose }: { mode: "panel" | "page"; onClo
               data-enable-grammarly="false"
               wrap={wrap ? "soft" : "off"}
               placeholder="Type or paste here. It is saved as you type."
-              onChange={(e) => store.setBody(pad.id, e.currentTarget.value, e.currentTarget.selectionStart)}
+              onChange={(e) => {
+                store.setBody(pad.id, e.currentTarget.value, e.currentTarget.selectionStart);
+                follow(e.currentTarget);
+              }}
+              onSelect={(e) => follow(e.currentTarget)}
               onKeyDown={onKeyDown}
               onKeyUp={remember}
               onMouseUp={remember}

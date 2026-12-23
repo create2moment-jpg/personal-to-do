@@ -96,3 +96,16 @@ export function rememberValues(text: string, values: Record<string, string>): vo
     /* storage full or blocked: nothing is remembered */
   }
 }
+
+/** What "Fill in" acts on in a plain text: the selection, or else the paragraph (lines with no empty one between) at the cursor. */
+export function blankTarget(text: string, start: number, end: number): string {
+  if (end > start) return text.slice(start, end);
+  const lines = text.split("\n");
+  let at = text.slice(0, start).split("\n").length - 1;
+  const full = (i: number) => (lines[i] ?? "").trim() !== "";
+  if (!full(at)) return "";
+  let last = at;
+  while (full(at - 1)) at--;
+  while (full(last + 1)) last++;
+  return lines.slice(at, last + 1).join("\n");
+}
