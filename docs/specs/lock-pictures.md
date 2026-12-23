@@ -24,7 +24,7 @@ A picture is **used openly** if any text in the database that is not encrypted h
 book pages and scratch pads count), or if it is on a board that is not locked. It is **used under the lock** if a locked note (text, versions,
 trash) has its address or it is on a locked board.
 
-- Under the lock only: encrypted. Used openly as well: stays open, and locking says "2 pictures are also used in unlocked notes and stay readable".
+- Under the lock only: encrypted. Used openly as well: stays open, and locking says "2 pictures are also used in things that are not locked and stay readable".
 - Used by nothing (an upload not saved yet, a leftover) or a file whose content does not fit its name: left as it is.
 - Used openly but only there encrypted (text copied out of a locked note, a lock that was removed): put back in the open.
 

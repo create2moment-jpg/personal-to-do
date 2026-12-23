@@ -17,7 +17,7 @@ test("lock: pictures of a locked note open with it, and the message says which s
   await page.goto(`/#/notes/${note.id}`);
   await expect.poll(shown).toBe(2);
   await page.getByRole("button", { name: "Lock", exact: true }).click();
-  await expect(page.getByText("1 picture is also used in unlocked notes and stays readable.")).toBeVisible();
+  await expect(page.getByText("1 picture is also used in things that are not locked and stays readable.")).toBeVisible();
   await page.reload();
   await expect.poll(shown).toBe(2);
   expect((await request.get(own)).headers()["cache-control"]).toBe("no-store");
