@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 
 from ppos.domain.pictures import (
     IN_TEXT,
@@ -68,6 +68,75 @@ class SqlitePictureUses:
             yield f"note:{r['id']}", held["note"]["body"]
             for v in held["versions"]:
                 yield f"note:{r['id']}@{v['version']}", v["body"]
+
+    def uses(self, names: Sequence[str], owner: str) -> set[str]:
+        """Who has one of these names in readable form, in words. The history of ``owner`` (a note's
+        or board's earlier versions, and what is worked out from them) is not counted. A locked note
+        or board is only called that."""
+        found: set[str] = set()
+        for table, held in self._rows(names):
+            mine = owner in (held.get("note_id"), held.get("board_id"))
+            if table == "notes":
+                found.add("this note" if held["id"] == owner else self._named("note", held["id"]))
+            elif table == "board_items":
+                found.add("this board" if mine else self._named("board", held["board_id"]))
+            elif mine:
+                continue
+            elif table == "note_versions":
+                found.add("an earlier version of " + self._named("note", held["note_id"]))
+            elif table == "board_version_pictures":
+                found.add("an earlier version of " + self._named("board", held["board_id"]))
+            elif table == "note_trash":
+                found.add("a deleted note (in the trash)")
+            else:
+                found.add("other text in the app")
+        return found
+
+    def had(self, p: Picture, names: Sequence[str], owner: str) -> bool:
+        """The note or board shows it, or an earlier version of it did."""
+        return any(
+            owner in (held.get("note_id"), held.get("board_id"))
+            or (table == "notes" and held["id"] == owner)
+            for table, held in self._rows(names)
+        )
+
+    def owner_exists(self, folder: str, owner: str) -> bool:
+        table = "boards" if folder == "boards" else "notes"
+        return bool(self._c.execute(f"SELECT 1 FROM {table} WHERE id = ?", (owner,)).fetchone())
+
+    def _rows(self, names: Sequence[str]) -> Iterator[tuple[str, dict[str, object]]]:
+        tables = self._c.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table'"
+            " AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'search_index%'"
+            # words read from a picture, and the like, are no use of it
+            " AND name NOT IN"
+            " ('audit_log', 'board_versions', 'embeddings', 'board_image_marks', 'picture_text')"
+        ).fetchall()
+        for (table,) in tables:
+            columns = [r["name"] for r in self._c.execute(f'PRAGMA table_info("{table}")')]
+            has = " OR ".join(f'instr("{c}", ?)' for c in columns for _ in names)
+            values = [n for _ in columns for n in names]
+            for row in self._c.execute(f'SELECT * FROM "{table}" WHERE {has}', values):
+                yield table, dict(row)
+
+    def _named(self, kind: str, ident: object) -> str:
+        table = "boards" if kind == "board" else "notes"
+        row = self._c.execute(
+            f"SELECT title, locked FROM {table} WHERE id = ?", (ident,)
+        ).fetchone()
+        if row is None:
+            return f"a deleted {kind}"
+        return f"a locked {kind}" if row["locked"] else f"the {kind} “{row['title']}”"
+
+    def anything_locked(self) -> bool:
+        return bool(
+            self._c.execute(
+                "SELECT EXISTS (SELECT 1 FROM notes WHERE locked = 1)"
+                " OR EXISTS (SELECT 1 FROM boards WHERE locked = 1)"
+                " OR EXISTS (SELECT 1 FROM note_trash"
+                " WHERE json_extract(payload, '$.note.locked') = 1)"
+            ).fetchone()[0]
+        )
 
     def locked_boards(self) -> list[str]:
         return [r[0] for r in self._c.execute("SELECT id FROM boards WHERE locked = 1")]

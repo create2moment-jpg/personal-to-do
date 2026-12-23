@@ -545,10 +545,12 @@ class BoardService:
             board = self._require(uow, board_id)
         sha = hashlib.sha256(data).hexdigest()
         name = f"{sha}{ext}"
-        if board.locked and self._pictures is not None:
-            self._pictures.add_locked(on_board(name), data)
-            return name
-        self._files.save(sha, ext, data)
+        if self._pictures is None:
+            self._files.save(sha, ext, data)
+        else:
+            self._pictures.add(on_board(name), data, board.locked, board.id)
+            if board.locked:
+                return name
         with self._uow() as uow:  # a picture that was about to be removed gets a fresh grace period
             uow.boards.refresh_image_mark(name, self._clock.now())
             uow.commit()
@@ -1000,6 +1002,11 @@ class BoardService:
             if new_items or deletes:
                 going = len(before.keys() & gone)
                 self.versions.before_change(uow, board, list(before.values()), keep, going)
+            if self._pictures is not None:
+                changed = [*deletes, *(i.id for i in new_items)]
+                shown = (before[x] for x in changed if x in before)
+                taken = {on_board(i.text) for i in shown if i.kind == "image"}
+                self._pictures.taken_from(board_id, taken)
             if deletes:
                 uow.boards.delete_items(board_id, list(deletes))
             for item in new_items:

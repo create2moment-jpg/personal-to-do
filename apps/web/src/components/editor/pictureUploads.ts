@@ -14,7 +14,7 @@ import { captionFor, checkPicture, clipboardPictures, isPicture, pickFiles, pick
 import { checkFile, fileLabel, fileMarkdown, fileMenu, isFileAddress, sizeText } from "../../lib/noteFiles";
 import { onUnlocked } from "../../lib/lock";
 import { pictureMarkdown } from "../../lib/pictureText";
-import { wasLockedNote } from "../../lib/noteSaver";
+import { randomId, wasLockedNote } from "../../lib/noteSaver";
 import { keys, queryClient } from "../../lib/queries";
 import type { Note } from "../../lib/types";
 import { askBeforeLosing } from "../../lib/unsaved";
@@ -56,13 +56,13 @@ onUnlocked(() => {
 const markdownOf = (file: File, url: string) => (isPicture(file) ? pictureMarkdown(captionFor(file), url) : fileMarkdown(file.name, url, file.size));
 const what = (list: Upload[]) => (list.every((u) => isPicture(u.file)) ? "picture" : list.some((u) => isPicture(u.file)) ? "picture and file" : "file");
 
-async function upload(file: File, noteId?: string): Promise<string> {
+async function upload(file: File, noteId?: string, tag?: string): Promise<string> {
   if (!isPicture(file)) {
     checkFile(file);
     return (await api.uploadNoteFile(file, noteId)).url;
   }
   await checkPicture(file);
-  return (await api.uploadNoteImage(file, noteId)).url;
+  return (await api.uploadNoteImage(file, noteId, tag)).url;
 }
 
 const mine = (noteId: string) => [...uploads.values()].filter((u) => u.noteId === noteId);
@@ -249,10 +249,17 @@ async function newNoteFor(noteId: string) {
     // a locked note's pictures go into a locked note, stored encrypted from the first moment
     const empty = locked ? await api.createNote({ title, kind: "general", body: "", locked: true }) : null;
     const text: string[] = [];
-    for (const u of list) text.push(markdownOf(u.file, !locked && u.url ? u.url : await upload(u.file, empty?.id)));
+    const tags: string[] = []; // uploads made before their note is
+    for (const u of list) {
+      const done = !locked && u.url;
+      const tag = done || empty ? undefined : randomId();
+      if (tag) tags.push(tag);
+      text.push(markdownOf(u.file, done || (await upload(u.file, empty?.id, tag))));
+    }
     const body = text.join("\n\n");
     const made = empty ? await api.updateNote(empty.id, { body, base_rev: empty.rev }) : await api.createNote({ title, kind: "general", body });
     list.forEach(forget);
+    for (const tag of tags) void api.claimUpload(tag, made.id).catch(() => undefined);
     void queryClient.invalidateQueries({ queryKey: ["notes"] });
     toast.success(`Note “${title}” made`, { action: { label: "Open", onClick: () => (window.location.hash = `/notes/${made.id}`) } });
   } catch (e) {

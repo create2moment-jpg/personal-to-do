@@ -1,7 +1,7 @@
 /** The tools of a selected picture in a note (B-151). */
 import type { Editor } from "@tiptap/core";
 import { NodeSelection } from "@tiptap/pm/state";
-import { AlignCenter, AlignLeft, AlignRight, Captions, Copy, Download, Maximize2, Replace, ScanText, Trash2 } from "lucide-react";
+import { AlignCenter, AlignLeft, AlignRight, Captions, Copy, Download, Maximize2, PencilRuler, Replace, ScanText, Trash2 } from "lucide-react";
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api } from "../../lib/api";
@@ -11,6 +11,7 @@ import { checkPicture, pickPictures } from "../../lib/noteImages";
 import { readWords, usePictureReading } from "../../lib/readPicture";
 import { cleanCaption, withCaption } from "../../lib/pictureText";
 import { cx } from "../../lib/util";
+import { NoteMarkup } from "../markup/NoteMarkup";
 import { MIN_WIDTH, OPEN_PICTURE_EVENT, type OpenPicture, setPicture } from "./pictureView";
 
 interface Chosen {
@@ -94,6 +95,7 @@ export function PictureBar({ editor, noteId, wrap }: { editor: Editor; noteId: s
   const [inside, setInside] = useState(true);
   const reading = usePictureReading().data;
   const [caption, setCaption] = useState<string | null>(null);
+  const [marking, setMarking] = useState<{ src: string; pos: number } | null>(null);
   /** What the open caption field holds, and whose it is: leaving the field keeps it. */
   const draft = useRef<{ text: string; was: string; pos: number; src: string } | null>(null);
   const keep = useRef<(stay: boolean) => void>(() => {});
@@ -166,6 +168,7 @@ export function PictureBar({ editor, noteId, wrap }: { editor: Editor; noteId: s
 
   return (
     <>
+      {marking && <NoteMarkup editor={editor} noteId={noteId} src={marking.src} pos={marking.pos} onClose={() => setMarking(null)} />}
       {pic && inside && (
         <div
           className="note-pic-bar"
@@ -223,6 +226,7 @@ export function PictureBar({ editor, noteId, wrap }: { editor: Editor; noteId: s
               {tool("Open large", Maximize2, () => window.dispatchEvent(new CustomEvent<OpenPicture>(OPEN_PICTURE_EVENT, { detail: { src: pic.src, alt: pic.alt } })))}
               {ours(pic.src) && tool("Copy picture", Copy, () => void copyPicture(pic.src))}
               {ours(pic.src) && tool("Save as file", Download, () => void openApiFile(pic.src, { download: fileName(pic.src, pic.alt) }).catch((e) => toast.error(errorText(e))))}
+              {pic.src.startsWith("/api/notes/files/") && tool("Mark up", PencilRuler, () => setMarking({ src: pic.src, pos: pic.pos }))}
               {reading?.available && NOTE_FILE.test(pic.src) && tool("Read the words in this picture", ScanText, () => void readWords("note-files", NOTE_FILE.exec(pic.src)![1]!))}
               {tool("Replace picture", Replace, () => void replace(pic))}
               {tool("Delete picture", Trash2, () => void editor.chain().focus().deleteSelection().run())}

@@ -1,0 +1,28 @@
+/** Marking up a picture of a note. The note then shows the new one (Undo in the text brings the old one back). */
+import type { Editor } from "@tiptap/core";
+import { api } from "../../lib/api";
+import { setPicture } from "../editor/pictureView";
+import { MarkupDialog } from "./MarkupDialog";
+
+export function NoteMarkup({ editor, noteId, src, pos, onClose }: { editor: Editor; noteId: string; src: string; pos: number; onClose: () => void }) {
+  return (
+    <MarkupDialog
+      onClose={onClose}
+      target={{
+        where: "notes",
+        name: src.slice(src.lastIndexOf("/") + 1),
+        owner: noteId,
+        save: async (picture, size) => {
+          const { url } = await api.uploadNoteImage(picture, noteId);
+          if (editor.isDestroyed) throw new Error("The note was left before the new picture was stored.");
+          // typing elsewhere may have moved it
+          let at = editor.state.doc.nodeAt(pos)?.attrs.src === src ? pos : -1;
+          editor.state.doc.descendants((n, p) => void (at < 0 && n.type.name === "image" && n.attrs.src === src && (at = p)));
+          if (at < 0) throw new Error("The picture is no longer in the note.");
+          const width = editor.state.doc.nodeAt(at)!.attrs.width as number | null;
+          setPicture(editor, at, { src: url, ...(width && { width: Math.max(40, Math.round((width * size.w) / size.was.w)) }) });
+        },
+      }}
+    />
+  );
+}

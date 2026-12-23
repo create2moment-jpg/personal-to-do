@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import importlib.util
 import sqlite3
+import threading
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -45,10 +46,20 @@ class Work:
 
 
 class Counter:
-    """Counts what every connection of the app does."""
+    """Counts what every connection of the app does for a request. The app's own background work
+    (reading pictures, copies) may run at any moment, more so on a busy machine: not counted."""
 
     def __init__(self) -> None:
-        self.work = Work()
+        self._work = Work()
+
+    @property
+    def work(self) -> Work:
+        mine = threading.current_thread().name.startswith(("AnyIO", "MainThread", "asyncio"))
+        return self._work if mine else Work()
+
+    @work.setter
+    def work(self, work: Work) -> None:
+        self._work = work
 
     def connect(self, path: Path | str) -> sqlite3.Connection:
         conn = connect(path)
@@ -130,7 +141,7 @@ def test_the_work_of_a_read_stays_small(counted: tuple[TestClient, Counter], pat
     assert client.get(path).status_code == 200
     work = counter.work
     statements, rows, ksteps = LIMITS[path]
-    assert work.statements <= statements, work
+    assert 0 < work.statements <= statements, work  # 0: nothing was counted at all
     assert work.rows <= rows, work
     assert work.ksteps <= ksteps, work
 
@@ -151,4 +162,5 @@ def test_the_work_of_a_save_stays_small(counted: tuple[TestClient, Counter], wha
     }[what]
     counter.work = Work()
     assert client.patch(path, json=body).status_code == 200
+    assert counter.work.statements > 0
     assert counter.work.ksteps <= WRITE_LIMITS[what], counter.work

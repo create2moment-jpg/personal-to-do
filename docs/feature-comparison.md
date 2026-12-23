@@ -13,6 +13,7 @@ text snippets, private data that stays here. 5 = used daily or prevents loss, 1 
 | Feature | Value | Here | Note |
 |---|---|---|---|
 | Paste a screenshot, size it, caption | 5 | partly | Paste into an open note works. From any page, with size and caption: being built (B-151) |
+| Mark up a screenshot: crop, black out, arrows, numbers | 4 | yes | In notes and on boards; the original can be removed for good |
 | Tables: add, move and sort columns and rows | 5 | yes | Also paste from and copy to a spreadsheet; no merged cells |
 | Find (and replace) inside a page | 5 | yes | Ctrl+F and Ctrl+H in the open note; exact text, no patterns |
 | Files kept with a note (PDF, Excel, Word) | 4 | yes | Any file up to 50 MB, a chip in the note: B-154 |

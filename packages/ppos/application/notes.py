@@ -442,6 +442,9 @@ class NoteService:
             if content_changed and starts_new:
                 note.version += 1
                 note.last_snapshot_at = now
+            if self._pictures is not None and "body" in changes:
+                gone = pictures_in(note.body) - pictures_in(str(changes["body"] or ""))
+                self._pictures.taken_from(note.id, gone)
             for key, value in changes.items():
                 if key == "tags":
                     value = normalize_tags(value)
@@ -671,14 +674,14 @@ class NoteService:
         if self._pictures is not None:
             self._pictures.arrived(pictures_in(body), note_id)
 
-    def save_attachment(self, data: bytes, note_id: str | None = None) -> str:
+    def save_attachment(self, data: bytes, note_id: str | None = None, upload: str = "") -> str:
         """Store a picture for notes (content-addressed, type from the bytes); its file name.
         For a locked note (``note_id``) it is never written in the open."""
         if not data:
             raise ValidationError("that file is empty")
         if len(data) > MAX_IMAGE:
             raise ValidationError("images up to 10 MB are supported")
-        return self._store(image_ext(data), data, note_id)
+        return self._store(image_ext(data), data, note_id, upload)
 
     def save_file(self, filename: str, data: bytes, note_id: str | None = None) -> str:
         """Keep any file with a note, stored like a picture; its stored name. The person's name
@@ -692,15 +695,13 @@ class NoteService:
             ext = ".bin"  # a picture ending only for that picture: nothing else is sent as one
         return self._store(ext, data, note_id)
 
-    def _store(self, ext: str, data: bytes, note_id: str | None) -> str:
+    def _store(self, ext: str, data: bytes, note_id: str | None, upload: str = "") -> str:
         if self._pictures is None:
             raise ValidationError("file storage is not available")
         name = f"{hashlib.sha256(data).hexdigest()}{ext}"
+        locked = bool(note_id) and self.get(note_id or "").locked
         stored = Picture(FOLDERS["notes"], name)
-        if note_id and self.get(note_id).locked:
-            self._pictures.add_locked(stored, data)
-        else:
-            self._pictures.add_open(stored, data, note_id)
+        self._pictures.add(stored, data, locked, note_id or "", upload)
         return name
 
     def attachment(self, name: str) -> tuple[bytes, str, bool]:

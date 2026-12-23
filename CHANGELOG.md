@@ -33,6 +33,19 @@ migrations (`ppos migrate up`); a backup is taken first.
   model that is not on this computer is refused. One switch in Settings → Local AI turns it off. So far tried with the test stand-in
   only, not with a real model.
 
+### Fixed: what goes to the local model never passes a proxy
+
+- With a proxy set for the whole computer (`http_proxy`, common in offices) and no exception for `127.0.0.1`, the text sent to the
+  local AI went to that proxy. Now the app talks to a model on this computer directly, always. If a model server sends to another
+  address, this is not followed any more: the API key would go along.
+
+### Added: mark up a screenshot (notes and boards)
+
+- **Mark up** on a selected picture: crop, black out, box, arrow, numbers that count on, and words. Saving makes a new picture that takes
+  its place; what was blacked out or cut off is not in the new file, and nothing of the old file's metadata is.
+- The original stays stored, and the dialog says so. **Remove the original for good** deletes it (asked once), only when nothing but
+  this note's or board's own history uses it.
+
 ### Changed: saving is quick with years of data
 
 - Saving a note, task or board no longer reads the whole search index to find its old entry. With 25,000 notes and tasks a save takes
