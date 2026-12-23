@@ -33,6 +33,24 @@ export function useBoardView(board: BoardState) {
     const timer = setTimeout(() => type(""), 4000);
     return () => clearTimeout(timer);
   });
+  /** The speaker's own window, when the show began, and a word to the speaker (the app's toasts are not shown on a slide). */
+  const [presenter, setPresenter] = useState<Window | null>(null);
+  const presenterRef = useRef<Window | null>(null);
+  const [startedAt, setStartedAt] = useState(0);
+  const [notice, setNotice] = useState("");
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(""), 8000);
+    return () => clearTimeout(timer);
+  }, [notice]);
+  const keepPresenter = (win: Window | null) => setPresenter((presenterRef.current = win));
+  const openPresenter = () => {
+    setNotice("");
+    if (presenterRef.current && !presenterRef.current.closed) return presenterRef.current.focus();
+    const win = window.open("", "ppos-presenter", "popup,width=1100,height=720");
+    if (!win) return setNotice("The browser blocked the presenter window. Allow pop-ups for this page, then press S again.");
+    keepPresenter(win);
+  };
   const [exportOpen, setExportOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [screen, setScreen] = useState({ w: 800, h: 600 });
@@ -96,10 +114,13 @@ export function useBoardView(board: BoardState) {
     setSteps(null);
     announce(""); // what was said before must not give away what has not come yet
     setShow({ slide: first, step: 0, came: false });
+    setStartedAt(Date.now());
+    setNotice("");
     void document.documentElement.requestFullscreen?.().catch(() => undefined);
   };
   const stopPresent = () => {
     setShow(null);
+    keepPresenter(null); // its component closes the window
     if (savedVp.current) setVp(savedVp.current);
     if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
   };
@@ -123,7 +144,9 @@ export function useBoardView(board: BoardState) {
   }, [presenting, screen, slideList]);
   useEffect(() => {
     const onFs = () => {
-      if (!document.fullscreenElement && presentingRef.current !== null) {
+      // with the speaker's window open, leaving full screen (to move the slides to another screen) is not the end
+      const speaker = presenterRef.current && !presenterRef.current.closed;
+      if (!document.fullscreenElement && presentingRef.current !== null && !speaker) {
         setShow(null);
         if (savedVp.current) setVp(savedVp.current);
       }
@@ -182,7 +205,7 @@ export function useBoardView(board: BoardState) {
   };
   return {
     liveView, vp, finder, setFinder, hit, setHit, showMap, presenting, show: showing, stepCounts, present, exportOpen, setExportOpen, moreOpen, setMoreOpen, screen, setVp,
-    presentingRef, matches, slideList, centerOn, showMatch, toggleMap, startPresent, stopPresent, overview, setOverview, typed, typedRef, type, goToSlide, goToTyped, toWorld, zoomAt, fit, kbdItem, focusItem,
+    presentingRef, matches, slideList, centerOn, showMatch, toggleMap, startPresent, stopPresent, presenter, keepPresenter, openPresenter, startedAt, notice, overview, setOverview, typed, typedRef, type, goToSlide, goToTyped, toWorld, zoomAt, fit, kbdItem, focusItem,
     focusStop,
   };
 }

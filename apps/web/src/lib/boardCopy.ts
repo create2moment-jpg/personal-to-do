@@ -63,3 +63,6 @@ export function copyItems(chosen: BoardItem[], all: BoardItem[], dx: number, dy:
   const links = src.filter((i) => i.kind === "connector" && has(i.from_id) && has(i.to_id)).map((i) => ({ ...moved(i), from_id: i.from_id && ids.get(i.from_id)!, to_id: i.to_id && ids.get(i.to_id)! }));
   return { items: regroup([...boxes, ...links]), ids };
 }
+
+/** Speaker notes stay on a locked board: a frame taken from it to another board comes without them. */
+export const withoutNotes = (items: BoardItem[]): BoardItem[] => items.map((i) => (i.style?.notes === undefined ? i : { ...i, style: (({ notes: _notes, ...rest }) => rest)(i.style) }));

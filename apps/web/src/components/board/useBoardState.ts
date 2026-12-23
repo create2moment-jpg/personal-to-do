@@ -15,6 +15,7 @@ import type { Drag, Tool } from "./tools";
 export let boardClip: BoardItem[] = [];
 /** The board they were copied on. */
 export let boardClipFrom = "";
+export let boardClipLocked = false;
 
 /** What a board's screen remembers: its items, the selection, what is being edited, and the messages it raised. */
 export function useBoardState(boardId: string) {
@@ -111,6 +112,7 @@ export function useBoardState(boardId: string) {
   const setClip = (c: BoardItem[]) => {
     clipboard.current = boardClip = c;
     boardClipFrom = boardId;
+    boardClipLocked = !!meta?.locked;
   };
 
   // ---- comments and dot-voting (B-045)

@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { type BoardItem, slides } from "./board";
+import { copyItems, withoutNotes } from "./boardCopy";
+import { mergeStyle } from "./boardSync";
+import { printHtml } from "../components/boardExtras";
 import { joinEdits, movedTo, nextShown, slideNumbers, withOrder } from "./slideOrder";
 
 const frame = (id: string, x: number, style: Record<string, unknown> = {}): BoardItem => ({ id, kind: "frame", x, y: 0, w: 100, h: 80, z: 0, text: id, color: null, style, ref_type: null, ref_id: null, from_id: null, to_id: null });
@@ -46,5 +49,26 @@ describe("text typed in the slide list", () => {
     expect(joinEdits("a", "c", "", " / ")).toBe("c");
     expect(joinEdits("a", "a", "", " / ")).toBe("");
     expect(joinEdits("a", "", "b", " / ")).toBe("b");
+  });
+});
+
+describe("speaker notes", () => {
+  const items = [frame("a", 0, { notes: "say <forty>", slide: 2 }), frame("b", 200, { slide: 1, skip: true })];
+  it("are in the PDF only when asked for, and a skipped slide is not in it", () => {
+    expect(printHtml(items, {}, "T")).not.toContain("forty");
+    const html = printHtml(items, {}, "T", {}, true);
+    expect(html).toContain("<p>say &lt;forty&gt;</p>");
+    expect(html.match(/class="page"/g)).toHaveLength(1);
+  });
+  it("written in two places are joined, and clearing gives way to writing", () => {
+    expect(mergeStyle({ notes: "a" }, { notes: "b" }, { notes: "c" }).notes).toBe("b\n\nc");
+    expect(mergeStyle({ notes: "a" }, { notes: "b" }, {}).notes).toBe("b");
+    expect(mergeStyle({ notes: "a" }, { notes: "a" }, {}).notes).toBeUndefined();
+    expect(mergeStyle({ notes: "a" }, {}, { notes: "c" }).notes).toBe("c");
+  });
+  it("go along on the same board, not from a locked board to another; a place among the slides never goes along", () => {
+    expect(copyItems(items, items, 0, 0, true).items[0]!.style).toMatchObject({ notes: "say <forty>", slide: 2 });
+    expect(copyItems(items, items, 0, 0, false).items[0]!.style.slide).toBeUndefined();
+    expect(withoutNotes(items)[0]!.style).toEqual({ slide: 2 });
   });
 });

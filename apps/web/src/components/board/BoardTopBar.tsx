@@ -11,7 +11,7 @@ import { restoreBoard } from "../boardTrash";
 import { DrawButton } from "./draw/DrawPanel";
 import { IdeasButton } from "./outcome/IdeasPanel";
 import { SlidesButton } from "./slides/SlidesPanel";
-import { EXPORTS } from "./tools";
+import { EXPORTS, NOTES_EXPORT } from "./tools";
 import type { LoadedBoard } from "./types";
 
 /** Delete a board now (it waits in "Recently deleted" until you delete it for good); the toast's Undo brings it back. */
@@ -60,6 +60,7 @@ export function BoardTopBar({ board }: { board: LoadedBoard }) {
     placeImage,
   } = board;
   const openCount = openComments(items).length;
+  const exports = !meta.locked && items.some((i) => i.kind === "frame" && i.style.notes) ? [...EXPORTS, NOTES_EXPORT] : EXPORTS;
   const copyLink = async () => {
     await navigator.clipboard.writeText(`[[board:${meta.title}]]`).catch(() => undefined);
     toast.success("Link copied", { description: `Paste [[board:${meta.title}]] into any note.` });
@@ -85,7 +86,7 @@ export function BoardTopBar({ board }: { board: LoadedBoard }) {
       toast.error((e as Error).message);
     }
   };
-  const runExport = (fn: (typeof EXPORTS)[number][1]) => {
+  const runExport = (fn: (typeof exports)[number][1]) => {
     setExportOpen(false);
     void fn(items, refs, meta.title).catch((e: Error) => toast.error(`Export failed: ${e.message}`));
   };
@@ -140,7 +141,7 @@ export function BoardTopBar({ board }: { board: LoadedBoard }) {
             </button>
             {exportOpen && (
               <div className="menu-pop" role="menu" aria-label="Export" onMouseLeave={() => setExportOpen(false)}>
-                {EXPORTS.map(([label, fn]) => (
+                {exports.map(([label, fn]) => (
                   <button key={label} role="menuitem" onClick={() => runExport(fn)}>
                     {label}
                   </button>
@@ -167,7 +168,7 @@ export function BoardTopBar({ board }: { board: LoadedBoard }) {
                   ["Card", () => setCardPicker(true)],
                   [`Comments ${openCount}`, () => setCommentsPanel((o) => !o)],
                   ["Vote", toggleVoting],
-                  ...EXPORTS.map(([label, fn]) => [`Export ${label}`, () => runExport(fn)] as const),
+                  ...exports.map(([label, fn]) => [`Export ${label}`, () => runExport(fn)] as const),
                   ["Delete board", removeBoard],
                 ] as const
               ).map(([label, fn]) => (

@@ -123,6 +123,9 @@ Drawn boxes are blue, decisions yellow, round ends green.
 
 ## Presenting a board
 
+- The presenter window: this slide large on the left, what comes next smaller above the notes, the time so far big, the clock quiet.
+  Notes are 1.35rem and scroll. Two buttons, Back and Next. Messages to the speaker are a small pill above the bar (toasts are
+  not shown on a slide).
 - All slides (G) covers the screen with the slides in their order; the current one has a soft accent rim, skipped ones are faded.
 - The slide list is a side panel like Ideas and Draw: one row per slide (number, small picture, name, an eye to skip it). The
   picture is the drag handle; a skipped slide is faded and has "–" for a number.

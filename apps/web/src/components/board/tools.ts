@@ -1,5 +1,5 @@
 import { ArrowUpRight, Frame, Hand, MousePointer2, PenLine, Square, StickyNote, Table as TableIcon, Type } from "lucide-react";
-import type { Box } from "../../lib/board";
+import type { BoardItem, Box, CardRef } from "../../lib/board";
 import type { End, Point, Side } from "../../lib/boardArrows";
 import type { Handle } from "../../lib/boardGuides";
 import { exportPdf, exportPng, exportSvg } from "../boardExtras";
@@ -22,6 +22,8 @@ export const EXPORTS = [
   ["SVG (vector)", exportSvg],
   ["PDF: one page per frame", exportPdf],
 ] as const;
+/** Speaker notes leave the board only when this is chosen, and never from a locked board. */
+export const NOTES_EXPORT = ["PDF with speaker notes", (items: BoardItem[], refs: Record<string, CardRef>, title: string) => exportPdf(items, refs, title, true)] as const;
 
 
 export type Drag =

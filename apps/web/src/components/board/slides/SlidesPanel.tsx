@@ -1,4 +1,4 @@
-import { Eye, EyeOff, Presentation, X } from "lucide-react";
+import { Eye, EyeOff, NotebookPen, Presentation, X } from "lucide-react";
 import { memo, useRef, useState } from "react";
 import type { BoardItem, CardRef } from "../../../lib/board";
 import { movedTo, slideNumbers, withOrder } from "../../../lib/slideOrder";
@@ -36,6 +36,9 @@ function Slides({ board }: { board: LoadedBoard }) {
   const [drag, setDrag] = useState<{ id: string; to: number } | null>(null);
   const moved = useRef(false);
   const press = useRef<{ x: number; y: number } | null>(null);
+  /** The slide whose notes are open for writing. */
+  const [writing, setWriting] = useState<string | null>(null);
+  const notesOf = (id: string) => String(items.find((i) => i.id === id)?.style.notes ?? "");
 
   const move = (id: string, to: number) => {
     const next = movedTo(ids, id, to);
@@ -133,6 +136,17 @@ function Slides({ board }: { board: LoadedBoard }) {
             >
               {s.skip ? <EyeOff /> : <Eye />}
             </button>
+            <button
+              type="button"
+              className={cx("btn icon sm ghost b-slide-notes-toggle", notesOf(s.id) && "has")}
+              aria-expanded={writing === s.id}
+              aria-label={`Notes for ${s.title || "untitled slide"}`}
+              title="Speaker notes: shown only in your presenter window"
+              onClick={() => setWriting(writing === s.id ? null : s.id)}
+            >
+              <NotebookPen />
+            </button>
+            {writing === s.id && <Notes stored={notesOf(s.id)} held={held} label={`Speaker notes for ${s.title || "untitled slide"}`} save={(text) => patch(s.id, (f) => ({ ...f, style: { ...f.style, notes: text || undefined } }))} />}
           </li>
         ))}
       </ol>
@@ -164,5 +178,22 @@ function Name({ slide, n, held, save }: { slide: Slide; n: number; held: Set<() 
         }
       }}
     />
+  );
+}
+
+/** The most that can be written for one slide (the server takes more, so two people's notes can be joined). */
+const MAX_NOTES = 4000;
+
+function Notes({ stored, held, label, save }: { stored: string; held: Set<() => boolean>; label: string; save: (text: string) => void }) {
+  const { revert: _revert, ...field } = useHeldText(stored, save, held, "\n\n");
+  return (
+    <div className="b-slide-notes">
+      <textarea className="textarea" aria-label={label} placeholder="What you want to say. Only you see this." autoFocus maxLength={MAX_NOTES} {...field} />
+      {field.value.length > MAX_NOTES * 0.75 && (
+        <span role="status">
+          {field.value.length.toLocaleString()} of {MAX_NOTES.toLocaleString()} characters
+        </span>
+      )}
+    </div>
   );
 }

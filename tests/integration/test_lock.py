@@ -251,3 +251,41 @@ def test_a_retried_copy_is_locked_when_the_note_was_locked_in_between(container:
     assert again.id == first.id and again.locked
     assert "SECRET1" not in str(_raw(container, "SELECT * FROM notes"))
     assert "SECRET1" not in str(_raw(container, "SELECT * FROM note_versions"))
+
+
+def test_speaker_notes_are_encrypted_and_two_writers_both_keep_theirs(
+    container: Container, clock: FixedClock
+) -> None:
+    """A frame's speaker notes are words of the board (B-122)."""
+    boards, locks = container.boards, container.locks
+    b = boards.create()
+    frame = {"id": "f1", "kind": "frame", "text": "Plan", "x": 0, "y": 0, "w": 400, "h": 300}
+    boards.apply_changes(b.id, [frame | {"style": {"notes": "Say the number: 40 layoffs"}}], [])
+    assert not container.search("layoffs")  # notes are for the speaker: search does not read them
+    locks.setup(PW)
+    boards.lock(b.id)
+
+    def stored() -> str:
+        return str(_raw(container, "SELECT style FROM board_items WHERE board_id = ?", b.id))
+
+    assert "layoffs" not in stored() and '"notes"' in stored()
+    seen = boards.get(b.id).items[0]
+    assert seen.style["notes"] == "Say the number: 40 layoffs"
+
+    def write(notes: str) -> None:
+        patch = {"id": "f1", "base": seen.updated_at.isoformat(), "style": {"notes": notes}}
+        boards.save_changes(b.id, [patch | {"base_values": {"style": seen.style}}], [])
+
+    clock.advance(seconds=1)
+    write("Start with the why")
+    clock.advance(seconds=1)
+    write("Then the plan")  # written from the same starting point as the one before
+    assert boards.get(b.id).items[0].style["notes"] == "Start with the why\n\nThen the plan"
+    assert "why" not in stored() and "plan" not in stored()
+    longest = {"id": "f1", "style": {"notes": "\U0001f600" * 10_000}}
+    boards.apply_changes(b.id, [longest], [])  # fits even as ciphertext
+    assert len(boards.get(b.id).items[0].style["notes"]) == 10_000
+    with pytest.raises(ValidationError, match="notes"):
+        boards.apply_changes(
+            b.id, [{"id": "f2", "kind": "frame", "style": {"notes": "x" * 10_001}}], []
+        )

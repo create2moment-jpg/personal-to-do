@@ -143,3 +143,141 @@ test("while presenting: G shows all slides, a click goes there, a skipped one op
   await expect(all).toBeHidden();
   await expect(bar).toBeVisible(); // Escape closed the grid, not the show
 });
+
+const NOTES = "Start with the number: forty";
+const startShow = async (page: Page) => {
+  await page.getByRole("button", { name: "Present" }).click();
+  return page.getByRole("toolbar", { name: "Presentation" });
+};
+const writeNotes = async (page: Page, name: string, text: string) => {
+  const panel = await openSlides(page);
+  await panel.getByRole("button", { name: `Notes for ${name}` }).click();
+  await panel.getByLabel(`Speaker notes for ${name}`).fill(text);
+};
+const speaker = async (page: Page, bar: ReturnType<Page["getByRole"]>) => {
+  const opening = page.waitForEvent("popup");
+  await bar.getByRole("button", { name: "Presenter window" }).click();
+  return opening;
+};
+
+test("speaker notes: written in the slide list, seen only in the presenter window, which drives the show", async ({ page, request }) => {
+  const { id, t } = await three(request);
+  await page.goto(`/#/boards/${id}`);
+  await page.locator(".board-world .b-shape").first().waitFor();
+  await writeNotes(page, "Alpha", NOTES);
+  const bar = await startShow(page);
+  await expect.poll(async () => (await load(request, id)).find((i) => i.id === `a${t}`)!.style.notes).toBe(NOTES);
+  await page.evaluate(() => (document.documentElement.dataset.theme = "dark"));
+  const win = await speaker(page, bar);
+  await expect(win.getByRole("region", { name: "Notes" })).toContainText(NOTES);
+  await expect(win.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect(win.getByText("Slide 1 of 3 · Alpha")).toBeVisible();
+  await expect(win.getByRole("heading", { name: "Next slide" })).toBeVisible();
+  expect(await page.locator("body").innerText()).not.toContain(NOTES);
+  // keys and buttons in both windows
+  await win.keyboard.press("ArrowRight");
+  await expect(bar).toContainText("2 / 3 · Beta");
+  await expect(win.getByRole("region", { name: "Notes" })).toContainText("No notes");
+  await win.getByRole("button", { name: "Back" }).click();
+  await expect(bar).toContainText("1 / 3 · Alpha");
+  await win.getByRole("button", { name: "Next" }).focus();
+  await win.keyboard.press("Enter"); // presses the button once
+  await expect(bar).toContainText("2 / 3 · Beta");
+  await page.keyboard.press("ArrowRight");
+  await expect(win.getByText("Slide 3 of 3 · Gamma")).toBeVisible();
+  await expect(win.getByRole("heading", { name: "That was the last" })).toBeVisible();
+
+  // closed by hand: the show goes on, and it can be opened again
+  await win.close();
+  await page.keyboard.press("ArrowLeft");
+  await expect(bar).toContainText("2 / 3 · Beta");
+  const again = await speaker(page, bar);
+  await expect(again.getByText("Slide 2 of 3 · Beta")).toBeVisible();
+  // the end of the show takes it along
+  const gone = again.waitForEvent("close");
+  await page.keyboard.press("Escape");
+  await gone;
+
+  // a reload of the board leaves no dead window behind
+  const bar2 = await startShow(page);
+  const third = await speaker(page, bar2);
+  await expect(third.getByRole("region", { name: "Notes" })).toBeVisible();
+  const closed = third.waitForEvent("close");
+  await page.reload();
+  await closed;
+});
+
+test("presenter window: blocked by the browser is said, and presenting goes on; notes have a limit that is shown", async ({ page, request }) => {
+  const { id } = await three(request);
+  await page.addInitScript(() => (window.open = () => null));
+  await page.goto(`/#/boards/${id}`);
+  await page.locator(".board-world .b-shape").first().waitFor();
+  await writeNotes(page, "Alpha", "x".repeat(5000));
+  const panel = page.getByRole("complementary", { name: "Slides" });
+  await expect(panel.getByLabel("Speaker notes for Alpha")).toHaveValue("x".repeat(4000));
+  await expect(panel).toContainText("4,000 of 4,000 characters");
+  const bar = await startShow(page);
+  await bar.getByRole("button", { name: "Presenter window" }).click();
+  await expect(page.locator(".b-goto")).toContainText("blocked the presenter window");
+  await page.keyboard.press("ArrowRight");
+  await expect(bar).toContainText("2 / 3 · Beta");
+});
+
+test("a locked board: notes are stored encrypted, the lock closing ends the show and the window, no PDF with notes", async ({ page, request }) => {
+  const { id, t } = await three(request);
+  const s = (await (await request.get("/api/lock")).json()) as { configured: boolean };
+  await request.post(s.configured ? "/api/lock/unlock" : "/api/lock/setup", { data: { password: PASSWORD } });
+  expect((await request.post(`/api/boards/${id}/lock`)).ok()).toBe(true);
+  await page.goto(`/#/boards/${id}`);
+  await page.locator(".board-world .b-shape").first().waitFor();
+  await writeNotes(page, "Alpha", NOTES);
+  const bar = await startShow(page);
+  await expect.poll(async () => (await load(request, id)).find((i) => i.id === `a${t}`)!.style.notes).toBe(NOTES);
+  expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain("forty");
+  const win = await speaker(page, bar);
+  await expect(win.getByRole("region", { name: "Notes" })).toContainText(NOTES);
+  expect((await (await request.get("/api/search?q=forty")).text())).not.toContain("forty:");
+  const closed = win.waitForEvent("close");
+  await request.post("/api/lock/lock"); // closed from elsewhere (another device, the idle time): the page finds out
+  await closed;
+  await expect(page.getByRole("button", { name: "Unlock" })).toBeVisible();
+  await expect(bar).toBeHidden();
+  expect(await page.locator("body").innerText()).not.toContain("forty");
+});
+
+test("notes leave a board only when asked: PDF with notes by choice, none from a locked board, not with a copy of it", async ({ page, request }) => {
+  const { id, t } = await three(request);
+  await page.goto(`/#/boards/${id}`);
+  await page.locator(".board-world .b-shape").first().waitFor();
+  const offered = async () => {
+    await page.getByRole("button", { name: "Export" }).click();
+    const names = await page.getByRole("menu", { name: "Export" }).getByRole("menuitem").allInnerTexts();
+    await page.keyboard.press("Escape");
+    await page.mouse.move(0, 400);
+    return names.join("|");
+  };
+  expect(await offered()).not.toContain("speaker notes");
+  await writeNotes(page, "Alpha", NOTES);
+  await page.getByRole("button", { name: "Close slides" }).click();
+  await expect.poll(async () => (await load(request, id)).find((i) => i.id === `a${t}`)!.style.notes).toBe(NOTES);
+  await page.reload();
+  await page.locator(".board-world .b-shape").first().waitFor();
+  expect(await offered()).toContain("PDF with speaker notes");
+
+  const s = (await (await request.get("/api/lock")).json()) as { configured: boolean };
+  await request.post(s.configured ? "/api/lock/unlock" : "/api/lock/setup", { data: { password: PASSWORD } });
+  expect((await request.post(`/api/boards/${id}/lock`)).ok()).toBe(true);
+  await page.reload();
+  await page.locator(".board-world .b-shape").first().waitFor();
+  expect(await offered()).not.toContain("speaker notes");
+
+  // the frame copied to another board comes without its notes
+  const other = await three(request);
+  await page.locator(`[data-item="a${t}"]`).click({ position: { x: 14, y: 14 } });
+  await page.keyboard.press("Control+c");
+  await page.evaluate((to) => (location.hash = `#/boards/${to}`), other.id);
+  await page.locator(`[data-item="a${other.t}"]`).waitFor();
+  await page.keyboard.press("Control+v");
+  await expect.poll(async () => (await load(request, other.id)).filter((i) => i.kind === "frame").length).toBe(4);
+  expect(JSON.stringify(await load(request, other.id))).not.toContain("forty");
+});

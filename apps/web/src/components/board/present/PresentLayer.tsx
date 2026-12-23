@@ -7,6 +7,8 @@ import { PresentBar } from "../../boardExtras";
 import type { LoadedBoard } from "../types";
 import { AllSlides } from "./AllSlides";
 import { Pointer } from "./Pointer";
+import { PresenterView } from "./PresenterView";
+import { PresenterWindow } from "./PresenterWindow";
 import { usePreload } from "./usePreload";
 import "../../../styles/board-present.css";
 import "../../../styles/board-slides.css";
@@ -18,7 +20,7 @@ const SWIPE = 60;
 
 /** What lies over a slide while presenting: everything outside it covered, clicks and swipes, the pointer and the bar. */
 export function PresentLayer({ board }: { board: LoadedBoard }) {
-  const { items, presenting, show, stepCounts, slideList, vp, present, stopPresent, overview, setOverview, typed, type } = board;
+  const { items, presenting, show, stepCounts, slideList, vp, present, stopPresent, overview, setOverview, typed, type, presenter, keepPresenter, openPresenter, notice, meta } = board;
   // pictures of a later step are fetched when the slide opens, so they are there with their click
   const frameId = presenting === null ? null : (slideList[presenting]?.id ?? null);
   const places = frameId ? framesOfItems(items) : null;
@@ -120,10 +122,15 @@ export function PresentLayer({ board }: { board: LoadedBoard }) {
       />
       {pointer && !overview && <Pointer start={mouse.current} slide={presenting} onTap={tap} />}
       {overview && <AllSlides board={board} />}
-      {typed && (
+      {(typed || (notice && !presenter)) && (
         <div className="b-goto" role="status">
-          Slide {typed} · press Enter
+          {typed ? `Slide ${typed} · press Enter` : notice}
         </div>
+      )}
+      {presenter && (
+        <PresenterWindow win={presenter} title={meta.title} onClosed={() => keepPresenter(null)}>
+          <PresenterView board={board} />
+        </PresenterWindow>
       )}
       <PresentBar
         index={number === null ? null : number - 1}
@@ -138,6 +145,7 @@ export function PresentLayer({ board }: { board: LoadedBoard }) {
         onStep={(d) => tap(d < 0)}
         overview={overview}
         onOverview={() => setOverview(!overview)}
+        onPresenter={openPresenter}
         onExit={stopPresent}
       />
     </div>

@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CircleDot, Search, X, LayoutGrid } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CircleDot, Search, X, LayoutGrid, MonitorSpeaker } from "lucide-react";
 import { cx } from "../lib/util";
 import { useEffect, useRef } from "react";
 import { type Box, type BoardItem, type CardRef, bounds, fill, isBox, slides, toSvg, visibleBox } from "../lib/board";
@@ -63,13 +63,15 @@ export async function exportPng(items: BoardItem[], refs: Record<string, CardRef
 }
 
 /** The print page: one landscape page per frame (or the whole board), each scaled to fit. */
-export function printHtml(items: BoardItem[], refs: Record<string, CardRef>, title: string, images: Record<string, string> = {}): string {
+export function printHtml(items: BoardItem[], refs: Record<string, CardRef>, title: string, images: Record<string, string> = {}, withNotes = false): string {
   const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   const all = slides(items);
   const shown = all.filter((s) => !s.skip);
   const pages = (shown.length ? shown : all).map((s) => {
     const svg = toSvg(items, refs, s.title || title, { box: s, images });
-    return `<section class="page">${s.title ? `<h2>${esc(s.title)}</h2>` : ""}<img alt="${esc(s.title || title)}" src="data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}"></section>`;
+    const notes = withNotes ? items.find((i) => i.id === s.id)?.style.notes : undefined;
+    const under = typeof notes === "string" && notes.trim() ? `<p>${esc(notes)}</p>` : "";
+    return `<section class="page">${s.title ? `<h2>${esc(s.title)}</h2>` : ""}<img alt="${esc(s.title || title)}" src="data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}">${under}</section>`;
   });
   return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>
 @page { size: A4 landscape; margin: 10mm; }
@@ -78,18 +80,19 @@ html, body { margin: 0; font-family: Inter, system-ui, sans-serif; }
 .page:last-child { break-after: auto; page-break-after: auto; }
 h2 { margin: 0 0 4mm; font-size: 14pt; }
 img { flex: 1; min-height: 0; width: 100%; object-fit: contain; }
+p { margin: 4mm 0 0; max-height: 60mm; overflow: hidden; white-space: pre-wrap; font-size: 10pt; line-height: 1.4; }
 </style></head><body>${pages.join("")}</body></html>`;
 }
 
 /** Opens the system print dialog; "Save as PDF" there gives one page per frame. */
-export async function exportPdf(items: BoardItem[], refs: Record<string, CardRef>, title: string) {
+export async function exportPdf(items: BoardItem[], refs: Record<string, CardRef>, title: string, withNotes = false) {
   const frame = document.createElement("iframe");
   frame.setAttribute("aria-hidden", "true");
   frame.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0";
   document.body.appendChild(frame);
   const doc = frame.contentDocument!;
   doc.open();
-  doc.write(printHtml(items, refs, title, await imageData(items)));
+  doc.write(printHtml(items, refs, title, await imageData(items), withNotes));
   doc.close();
   await Promise.all([...doc.images].map((i) => i.decode().catch(() => undefined)));
   frame.contentWindow!.focus();
@@ -203,9 +206,9 @@ export function FindBar({ query, onQuery, count, index, onStep, onClose }: { que
 
 // ---------------------------------------------------------------- present (B-046)
 
-export function PresentBar({ index, total, title, step, steps, atStart, atEnd, pointer, onPointer, onStep, onExit, overview, onOverview }: {
+export function PresentBar({ index, total, title, step, steps, atStart, atEnd, pointer, onPointer, onStep, onExit, overview, onOverview, onPresenter }: {
   index: number | null; total: number; title: string; step: number; steps: number; atStart: boolean; atEnd: boolean; pointer: boolean;
-  onPointer: () => void; onStep: (d: 1 | -1) => void; onExit: () => void; overview: boolean; onOverview: () => void;
+  onPointer: () => void; onStep: (d: 1 | -1) => void; onExit: () => void; overview: boolean; onOverview: () => void; onPresenter: () => void;
 }) {
   return (
     // a click with the mouse leaves the focus where it was: the space bar goes on showing the next step
@@ -230,6 +233,9 @@ export function PresentBar({ index, total, title, step, steps, atStart, atEnd, p
       </button>
       <button className={cx("btn icon sm ghost", overview && "on")} aria-label="All slides" aria-pressed={overview} title="All slides (G). Or type a slide number and press Enter" onClick={onOverview}>
         <LayoutGrid />
+      </button>
+      <button className="btn icon sm ghost" aria-label="Presenter window" title="Presenter window (S): your notes, the next slide and the time. F for full screen again" onClick={onPresenter}>
+        <MonitorSpeaker />
       </button>
       <button className="btn sm ghost" onClick={onExit}>
         Exit

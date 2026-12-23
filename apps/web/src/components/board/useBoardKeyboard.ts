@@ -2,18 +2,18 @@ import { useEffect } from "react";
 import { toast } from "sonner";
 import { type BoardItem, DEFAULT_SIZE, formatTable, isBox, isPinned, MAX_TEXT, newId, snap, tableFromPaste } from "../../lib/board";
 import { freezeArrows, isLoose, type Side } from "../../lib/boardArrows";
-import { forClipboard, withArrowsBetween } from "../../lib/boardCopy";
+import { forClipboard, withArrowsBetween, withoutNotes } from "../../lib/boardCopy";
 import { type Dir, neighbour, stepStop } from "../../lib/boardKeys";
 import { isTypingTarget } from "../../lib/util";
 import { TOOLS } from "./tools";
 import type { WithGestures } from "./useBoardGestures";
-import { boardClip, boardClipFrom } from "./useBoardState";
+import { boardClip, boardClipFrom, boardClipLocked } from "./useBoardState";
 
 /** Keyboard shortcuts and pasting. */
 export function useBoardKeyboard(board: WithGestures) {
   const {
     setTool, selRef, setSel, editing, setCellBoth, announce, kbdEdit, stage, space, itemsRef, clipboard, setClip, setResultsOpen, votingRef, resultsRef,
-    liveView, setFinder, present, screen, presentingRef, stopPresent, overview, setOverview, typedRef, type, goToTyped, toWorld, zoomAt, fit, kbdItem, focusItem, focusStop, commit,
+    liveView, setFinder, present, screen, presentingRef, stopPresent, overview, setOverview, typedRef, type, goToTyped, openPresenter, toWorld, zoomAt, fit, kbdItem, focusItem, focusStop, commit,
     update, removeSelection, toggleVoting, addLinked, groupSelected, ungroupSelected, mindAdd, undo, redo, topZ, add, startEdit, duplicate, placeImage,
   } = board;
   // ---- keyboard
@@ -33,6 +33,8 @@ export function useBoardKeyboard(board: WithGestures) {
         else if (typed && e.key === "Backspace") type(typed.slice(0, -1));
         else if (typed && e.key === "Escape") type("");
         else if (e.key.toLowerCase() === "g") setOverview((o) => !o);
+        else if (e.key.toLowerCase() === "s") openPresenter();
+        else if (e.key.toLowerCase() === "f") void (!document.fullscreenElement && document.documentElement.requestFullscreen?.().catch(() => undefined));
         else if (overview) {
           if (e.key !== "Escape") return; // the grid has its own arrows; nothing moves behind it
           setOverview(false);
@@ -94,7 +96,9 @@ export function useBoardKeyboard(board: WithGestures) {
         if (words) void navigator.clipboard?.writeText(words).catch(() => undefined); // also paste-able into a note or email
       } else if (mod && (k === "v" || k === "d") && (k === "d" ? sel.size : clipboard.current.length)) {
         e.preventDefault();
-        duplicate(k === "d" ? withArrowsBetween(items.filter((i) => sel.has(i.id)), items) : clipboard.current, k === "d" || boardClipFrom === board.boardId);
+        const here = k === "d" || boardClipFrom === board.boardId;
+        const from = k === "d" ? withArrowsBetween(items.filter((i) => sel.has(i.id)), items) : clipboard.current;
+        duplicate(!here && boardClipLocked ? withoutNotes(from) : from, here);
       } else if ((e.key === "Delete" || e.key === "Backspace") && sel.size) {
         e.preventDefault();
         removeSelection();

@@ -6,6 +6,14 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: speaker notes and a presenter window
+
+- Write **notes** for a slide in the slide list (up to 4,000 characters; encrypted on a locked board like other text).
+- While presenting, **S** (or the button in the bar) opens a **presenter window**: this slide, what the next press brings, your
+  notes, the clock and the time so far. Keys and Back / Next work in both windows; **F** brings full screen back.
+- Notes are never on the slides, in search, in the local model's reading or in exports, except *PDF with speaker notes*
+  (not offered on a locked board). A frame copied from a locked board to another board comes without them.
+
 ### Added: all slides while presenting
 
 - **G** (or the grid button in the bar) shows every slide; a click goes there, and a skipped one can be opened from here.

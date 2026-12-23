@@ -40,6 +40,10 @@ export function BoardCanvas({ boardId }: { boardId: string }) {
   useEffect(() => {
     if (withGestures.lockedOut) forgetDraw(boardId);
   }, [withGestures.lockedOut, boardId]);
+  // the lock closing ends the show (the speaker's window with it), or the password box would get a presentation's keys
+  useEffect(() => {
+    if (withGestures.lockedOut && withGestures.presenting !== null) withGestures.stopPresent();
+  });
   useEffect(() => () => void (secret && forgetDraw(boardId)), [secret, boardId]);
   const board = { ...withGestures, ...useSmart(withGestures) };
   const {
