@@ -1,6 +1,6 @@
 /* The Draw panel of a board and its preview on the canvas. It stands where the Ideas panel stands (board-outcome.css). */
 .b-draw-panel p { margin: 0; }
-.bd-write { --bd-pad: 8px; --bd-line: 20px; position: relative; flex: 0 1 18rem; min-height: 8rem; }
+.bd-write { --bd-pad: 8px; box-sizing: border-box; --bd-line: 20px; position: relative; flex: 0 1 18rem; min-height: 8rem; }
 .bd-write .textarea { position: relative; width: 100%; height: 100%; resize: none; padding: var(--bd-pad) 10px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; line-height: var(--bd-line); tab-size: 2; background: transparent; white-space: pre; }
 .bd-marks { position: absolute; inset: 1px; overflow: hidden; border-radius: var(--radius-sm); pointer-events: none; }
 .bd-marks i { position: absolute; left: 0; right: 0; height: var(--bd-line); background: color-mix(in srgb, var(--orange) 18%, transparent); border-left: 3px solid var(--orange); }
@@ -29,11 +29,12 @@
 .b-ghost-gone path:not(.face) { stroke: var(--red); stroke-width: 1.5; opacity: 0.6; }
 .board-shell.presenting :is(.b-ghost, .b-draw-panel) { display: none; }
 
+.board-stage:has(.b-draw-panel) .b-hint { display: none; }
+
 @media (max-width: 640px) {
-  .b-draw-panel.b-ideas { padding-bottom: 8px; }
-  .b-draw-panel .bo-draw-about { display: none; }
-  .bd-write { flex: 1 0 6rem; min-height: 6rem; }
+  .b-draw-panel.b-ideas { height: 58%; gap: 6px; }
+  .b-draw-panel .bo-draw-about, .b-draw-panel .bd-help ul { display: none; }
+  .bd-write { flex: 1 1 4rem; min-height: 4rem; }
   .bd-write .textarea { font-size: 16px; } /* smaller would make a phone zoom in */
-  .bd-help ul { display: none; }
-  .bd-foot { position: sticky; bottom: -8px; background: var(--surface); padding: 6px 0; }
+  .bd-foot { margin-top: 0; }
 }

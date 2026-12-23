@@ -37,7 +37,7 @@ export function sizeBoxes(nodes: DiagramNode[]): Map<string, Size> {
   for (const n of nodes) {
     let w: number = width;
     // a diamond and an ellipse hold less: they grow wider before they grow tall
-    if (n.shape !== "rect") while (w < 320 && (longestWord(n.name) > roomIn(n.shape, w) || heightFor(n, w) > w * 0.6)) w += 20;
+    if (n.shape !== "rect") while (w < 280 && (longestWord(n.name) > roomIn(n.shape, w) || heightFor(n, w) > MIN_H[n.shape])) w += 20;
     out.set(n.key, { w, h: Math.ceil(heightFor(n, w) / 2) * 2 });
   }
   return out;

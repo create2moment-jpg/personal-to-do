@@ -6,6 +6,16 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: words to a diagram on boards (Smart drawing, step 2; no model needed)
+
+- **Draw** (top bar and ⌘K while *Smart drawing* is on): write `Order -> Check? -> Ship`, `Check? -> Tell customer: no`, an indented list
+  for a tree, or a plain Mermaid flowchart. The preview grows on the board as you type; **Place** adds ordinary shapes and arrows as one
+  group and one undo step, in a free place of the view. A line that is not understood is marked and named; the rest still draws.
+  At most 60 boxes.
+- **Edit drawing** (toolbar of a selected drawing): change the text. Boxes are matched by name; what you moved stays, words you wrote in a
+  box stay, new boxes stand beside their neighbour, removed ones are marked red before you press *Update*.
+- On a locked board the drawing's text is encrypted with the board's other text.
+
 ### Added: one command for everything
 
 - **`commands/refresh.sh`** (or `ppos refresh`) repairs the `ppos` shell command, gets the latest version, stops the running app, builds
