@@ -382,6 +382,7 @@ for (const what of ["notes", "name"] as const)
   });
 
 test("presenting a locked board: what a person does counts as use; the presenter window warns a minute before", async ({ page, request }) => {
+  test.setTimeout(90_000); // it waits out the pause between two reports, three times
   const { id } = await three(request);
   const s = (await (await request.get("/api/lock")).json()) as { configured: boolean };
   await request.post(s.configured ? "/api/lock/unlock" : "/api/lock/setup", { data: { password: PASSWORD } });
