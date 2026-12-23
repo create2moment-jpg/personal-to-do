@@ -6,6 +6,10 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Fixed: after unlocking a board, the page could show the text from before your last change
+
+- The change was saved, but the screen showed the older text. A read of the board that a save overtakes is now read again.
+
 ### Fixed: the password box stays away while a locked board is only looked at
 
 - Moving or zooming a board at the moment its lock closes no longer opens the password box by itself.
