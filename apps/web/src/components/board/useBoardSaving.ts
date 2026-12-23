@@ -12,7 +12,7 @@ import { BoardSync, claimOutboxes, claimTabId, listOutboxes, type Outbox, releas
 import type { Keep } from "../../lib/boardVersions";
 import { onUnlocked } from "../../lib/lock";
 import { onLockSignal } from "../../lib/lockSignal";
-import { registerUnsaved } from "../../lib/unsaved";
+import { registerFlush, registerUnsaved } from "../../lib/unsaved";
 import { debounce } from "../../lib/util";
 import { restoreBoard } from "../boardTrash";
 import type { WithView } from "./useBoardView";
@@ -455,6 +455,14 @@ export function useBoardSaving(board: WithView) {
   useEffect(
     () => registerUnsaved(() => sync.dirty || sync.sending.size > 0 || pendingBox.current !== null || saveStateRef.current === "error" || flushDraftsRef.current()),
     [sync],
+  );
+  useEffect(
+    () =>
+      registerFlush(() => {
+        flushDraftsRef.current(); // text still in an open box
+        return sync.settle();
+      }),
+    [sync, flushDraftsRef],
   );
   // leaving this board (another screen, or an error screen): keep what is unsaved
   const metaRef = useRef(meta);

@@ -300,6 +300,21 @@ class NoteService:
         uow.audit.record("note", note.id, "create", details=details)
         return note
 
+    def create_once(self, client_key: str, title: str, body: str, **fields: Any) -> Note:
+        """``create``, but a retry of a request whose answer was lost makes no second note."""
+        with self._copy_lock:
+            again = self._recent.get(client_key)
+            if again is not None:
+                try:
+                    first = self.get(again)
+                    if first.body == body:  # else it is another note to make
+                        return first
+                except NotFoundError:
+                    pass
+            made = self.create(title, body, **fields)
+            self._recent.remember(client_key, made.id)
+            return made
+
     def create_copy(
         self,
         title: str,
@@ -642,15 +657,23 @@ class NoteService:
             return {"removed": len(plan.delete), "skipped": len(plan.skipped)}
 
     # ---------------------------------------------------------------- pictures pasted into notes
-    def save_attachment(self, data: bytes) -> str:
-        """Store a picture for notes (content-addressed, type from the bytes); its file name."""
+    def save_attachment(self, data: bytes, note_id: str | None = None) -> str:
+        """Store a picture for notes (content-addressed, type from the bytes); its file name.
+        For a locked note (``note_id``) it is never written in the open."""
         if self._files is None:
             raise ValidationError("image storage is not available")
-        if not data or len(data) > MAX_IMAGE:
+        if not data:
+            raise ValidationError("that file is empty")
+        if len(data) > MAX_IMAGE:
             raise ValidationError("images up to 10 MB are supported")
         ext = image_ext(data)
         sha = hashlib.sha256(data).hexdigest()
-        self._files.save(sha, ext, data)
+        if note_id and self.get(note_id).locked:
+            if self._pictures is None:
+                raise ValidationError("image storage is not available")
+            self._pictures.add_locked(Picture(FOLDERS["notes"], f"{sha}{ext}"), data)
+        else:
+            self._files.save(sha, ext, data)
         return f"{sha}{ext}"
 
     def attachment(self, name: str) -> tuple[bytes, str, bool]:

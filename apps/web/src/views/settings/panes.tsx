@@ -8,6 +8,7 @@ import { BackupSettings } from "../../components/BackupSettings";
 import { BoardVersionSpace } from "../../components/BoardVersionSpace";
 import { DurationInput } from "../../components/DurationPicker";
 import { LayoutsPane } from "./LayoutsPane";
+import { UpdateSettings, useRunningVersion } from "../../components/UpdateSettings";
 import { GadgetSettings } from "../../components/GadgetSettings";
 import { LockSettings } from "../../components/Lock";
 import { Keys } from "../../components/primitives";
@@ -818,19 +819,21 @@ export function KeyboardPane() {
 
 export function AboutPane() {
   const { data: health } = useHealth();
+  const version = useRunningVersion(health?.build);
   return (
     <>
       <Group title="This app">
-        <Row id="about-version" help={`App ${health?.version ?? "…"} · database schema v${health?.schema_version ?? "…"}`}>
+        <Row id="about-version" help={[`App ${health?.version ?? "…"}`, version, `database schema v${health?.schema_version ?? "…"}`].filter(Boolean).join(" · ")}>
           <span className={health?.demo ? "chip orange" : "chip green"}>{health?.demo ? "Demo" : "Private"}</span>
         </Row>
         <Row id="about-data" stack>
-          <div className="sx-help" style={{ display: "flex", gap: 6, alignItems: "center" }}>
-            <HardDrive size={14} /> Lives apart from the app: upgrades never touch it.
+          <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+            <HardDrive size={14} aria-hidden />
+            <div className="sx-code">{health?.data_dir ?? "…"}</div>
           </div>
-          <div className="sx-code">{health?.data_dir ?? "…"}</div>
         </Row>
       </Group>
+      <UpdateSettings />
       <Group title="Documentation" footer="The guides are in the docs folder of the project.">
         <Row id="about-docs" stack>
           <div className="sx-code">docs/importing.md · docs/data-and-backups.md · docs/design-system.md · docs/architecture.md</div>
