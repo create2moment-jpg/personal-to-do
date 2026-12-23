@@ -717,7 +717,8 @@ class SqliteNoteRepository:
         )
         if "](#/task/" in body:  # the trigger has written the row with the links
             row = self._c.execute(
-                "SELECT rowid, body FROM search_index WHERE entity_type = 'note' AND entity_id = ?",
+                "SELECT rowid, body FROM search_index WHERE rowid = (SELECT entry"
+                " FROM search_index_rows WHERE entity_type = 'note' AND entity_id = ?)",
                 (note_id,),
             ).fetchone()
             if row:
