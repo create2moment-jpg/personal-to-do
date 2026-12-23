@@ -6,6 +6,7 @@ light look, one 16:9 slide per entry. Nothing is read from or sent to the networ
 
 from __future__ import annotations
 
+import base64
 import io
 import itertools
 import math
@@ -37,6 +38,13 @@ GEOMETRY = {
     "round": MSO_SHAPE.ROUNDED_RECTANGLE,
     "ellipse": MSO_SHAPE.OVAL,
     "diamond": MSO_SHAPE.DIAMOND,
+    "cylinder": MSO_SHAPE.CAN,
+    "cloud": MSO_SHAPE.CLOUD,
+    "document": MSO_SHAPE.FLOWCHART_DOCUMENT,
+    "hexagon": MSO_SHAPE.HEXAGON,
+    "parallelogram": MSO_SHAPE.PARALLELOGRAM,
+    "triangle": MSO_SHAPE.ISOSCELES_TRIANGLE,
+    "callout": MSO_SHAPE.RECTANGULAR_CALLOUT,
 }
 ALIGN = {"left": PP_ALIGN.LEFT, "center": PP_ALIGN.CENTER, "right": PP_ALIGN.RIGHT}
 VALIGN = {"top": MSO_ANCHOR.TOP, "middle": MSO_ANCHOR.MIDDLE, "bottom": MSO_ANCHOR.BOTTOM}
@@ -212,6 +220,8 @@ def _glue(connector: Any, el: dict[str, Any], made: dict[str, tuple[Any, dict[st
             "bottom": (box["x"] + box["w"] / 2, box["y"] + box["h"]),
             "right": (box["x"] + box["w"], box["y"] + box["h"] / 2),
         }
+        if box.get("geom") not in ("rect", "round", "ellipse", "diamond"):
+            continue  # the other shapes number their sites differently: the end stays where it is
         for side, (sx, sy) in sides.items():
             if math.hypot(px - sx, py - sy) < 1.5:
                 sites = SITES["ellipse" if box.get("geom") == "ellipse" else "rect"]
@@ -327,7 +337,8 @@ def _table(shapes: Any, el: dict[str, Any], place: _Place) -> None:
 
 def _picture(shapes: Any, el: dict[str, Any], place: _Place, image: ImageReader) -> None:
     try:
-        data = image(el["name"])
+        inline = el.get("data")
+        data = base64.b64decode(inline.split(",", 1)[1]) if inline else image(el["name"])
         with Image.open(io.BytesIO(data)) as picture:
             width, height = picture.size
             if picture.format not in ("PNG", "JPEG", "GIF"):  # PowerPoint does not take WebP

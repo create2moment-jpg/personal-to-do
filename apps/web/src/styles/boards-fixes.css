@@ -51,6 +51,26 @@
 :root[data-theme="dark"] .b-shape .b-text { color: var(--ink, var(--text)); }
 :root[data-theme="dark"] .b-table .b-table-grid th { background: color-mix(in srgb, var(--fill) 22%, var(--surface-2)); color: var(--text); }
 
+/* ---- more shapes and icons: the outline is drawn (ShapeArt), so the box itself has none */
+.b-shape.shape-own { overflow: visible; }
+.b-shape:is(.shape-cylinder, .shape-cloud, .shape-person, .shape-document, .shape-hexagon, .shape-parallelogram, .shape-triangle, .shape-callout, .shape-icon) { border: none; border-radius: 0; background: transparent; }
+.b-shape.shape-icon { padding: 0; }
+:root[data-theme="dark"] .b-shape:is(.shape-cylinder, .shape-cloud, .shape-person, .shape-document, .shape-hexagon, .shape-parallelogram, .shape-triangle, .shape-callout, .shape-icon) { background: transparent; }
+.b-shape-art { position: absolute; left: 0; top: 0; overflow: visible; z-index: -1; pointer-events: none; }
+.b-shape-art.flat { z-index: 0; }
+.b-shape-art .face { fill: var(--fill); stroke: #55555c; stroke-width: 1.5; }
+.b-shape-art .over { fill: none; stroke: #55555c; stroke-width: 1.5; }
+:root[data-theme="dark"] .b-shape-art .face { fill: var(--shape-fill); stroke: var(--text-3); }
+:root[data-theme="dark"] .b-shape-art .over { stroke: var(--text-3); }
+.b-shape-art .b-icon { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.b-shape-mini { width: 16px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; }
+.b-swatch.ink { background: var(--text); }
+.b-icon-picker { width: min(420px, 92vw); }
+.b-icon-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(40px, 1fr)); gap: 4px; }
+.b-picker .b-icon-grid button { display: grid; place-items: center; height: 40px; padding: 0; background: transparent; border: 0; border-radius: 6px; color: var(--text); }
+.b-picker .b-icon-grid button:is(:hover, :focus-visible) { background: var(--bg-sunken); }
+.b-icon-grid svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
 /* ---- shell: the sidebar footer (Settings, New capture) stays in view; only the groups scroll */
 .sidebar-foot { position: sticky; bottom: 0; background: var(--bg-sunken); z-index: 2; }
 

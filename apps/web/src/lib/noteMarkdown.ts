@@ -347,8 +347,13 @@ const isEmphasis = (m: PMMark) => m.type.name in SIGN;
 const isSimple = (block: PMNode) =>
   block.content.content.every((n, i, all) => !n.marks.some(isEmphasis) || (n.isText && n.marks.every(isEmphasis) && !(n.marks.length > 1 && n.marks.some((m) => m.type.name === "strike")) && /^[\p{L}\p{N}](?:.*[\p{L}\p{N}])?$/u.test(n.text!) && ![all[i - 1], all[i + 1]].some((x) => x?.marks.some(isEmphasis))));
 /** Whole `[[links]]`: one that was made bold as a whole is not cut by the stars, or it is no link any more. */
-const linksIn = (s: string) => s.match(/\[\[[^[\]\n]*\]\]/g)?.length ?? 0;
-const embedsIn = (s: string) => s.match(/(?<!\\)!\[\[[^[\]\n]*\]\]/g)?.length ?? 0;
+const linksIn = (s: string): string[] => s.match(/\[\[[^[\]\n]*\]\]/g) ?? [];
+const embedsIn = (s: string): string[] => s.match(/(?<!\\)!\[\[[^[\]\n]*\]\]/g) ?? [];
+/** Those of `need` that `have` holds, too (one that is there twice counts twice). */
+const shared = (need: string[], have: string[]) => {
+  const rest = [...have];
+  return need.filter((x) => rest.includes(x) && rest.splice(rest.indexOf(x), 1));
+};
 const tagsIn = (s: string) => s.match(/<[a-z/!?]/gi)?.length ?? 0;
 /** The same line without any bold, italic or struck part. */
 const withoutEmphasis = (block: PMNode) => block.copy(joined(block.content.content.map((x) => x.mark(x.marks.filter((m) => !isEmphasis(m))))));
@@ -404,20 +409,21 @@ const own = (state: SerializerState) => {
         Object.assign(state, now);
         return bare;
       };
-      const count = (of: (s: string) => number) => {
-        const typed = block.content.content.reduce((sum, x) => sum + of(x.text ?? ""), 0);
-        return plain ? Math.min(typed, of(plainLine())) : typed;
+      // which ones have to be there, not how many: one that is no link even without bold must not stand in for one that was cut
+      const wanted = (of: (s: string) => string[]) => {
+        const typed = block.content.content.flatMap((x) => of(x.text ?? ""));
+        return plain ? shared(typed, of(plainLine())) : typed;
       };
       const letters = plain ? readBack(plainLine()) : lettersOf(block);
-      const links = count(linksIn);
-      const embeds = count(embedsIn);
+      const links = wanted(linksIn);
+      const embeds = wanted(embedsIn);
       // `&amp` and `;` with stars between them: the same letters, but the note would not be written like this again
       const whole = !block.content.content.some((x, i, all) => /&#?\w+$/.test(x.text ?? "") && all[i + 1]?.text?.startsWith(";"));
       // `<` beside a letter that was not escaped, because stars stood between them when it was written: read as text, but the same applies
       const opened = (s: string) => tagsIn(s) > 0 && tagsIn(s) > tagsIn(plainLine());
       const right = () => {
         const s = line();
-        return readBack(s) === letters && linksIn(s) >= links && embedsIn(s) >= embeds && !(whole && /&(?:amp;)?#?\w+[*~]+;/.test(s)) && !opened(s);
+        return readBack(s) === letters && shared(links, linksIn(s)).length === links.length && shared(embeds, embedsIn(s)).length === embeds.length && !(whole && /&(?:amp;)?#?\w+[*~]+;/.test(s)) && !opened(s);
       };
       return { letters, links, embeds, right };
     };
@@ -457,7 +463,7 @@ const own = (state: SerializerState) => {
         return;
       }
     }
-    const other = plain.letters !== aim.letters || plain.links !== aim.links || plain.embeds !== aim.embeds;
+    const other = plain.letters !== aim.letters || plain.links.length !== aim.links.length || plain.embeds.length !== aim.embeds.length;
     aim = plain;
     if (other && asEver(aim)) return;
     if (holds(holdEmphasis(n), aim)) return;

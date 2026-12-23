@@ -26,7 +26,7 @@ function safeBracket(s: string, i: number, startOfLine: boolean): number {
   const rest = s.slice(i);
   const next = (len: number) => rest[len];
   let m = WIKILINK.exec(rest);
-  if (m) return next(m[0].length) === "(" ? 0 : m[0].length; // `[[a]](b)` would become a link
+  if (m) return m[0].length;
   if ((m = FOOTNOTE.exec(rest))) return next(m[0].length) === "(" ? 0 : m[0].length;
   if (i === 0 && startOfLine && (m = CALLOUT.exec(rest))) return m[0].length;
   if ((m = PAIR.exec(rest))) {
@@ -61,6 +61,10 @@ export function escapeText(str: string, ctx: EscapeContext): string {
       if (len) {
         out += str.slice(i, i + len);
         i += len - 1;
+        if (str[i + 1] === "(" && str[i - 1] === "]") {
+          out += "\\("; // `[[a]](b)` would be read as a web link: with the bracket escaped it stays a `[[link]]`
+          i++;
+        }
       } else out += "\\[";
     } else if (c === "]") out += "\\]";
     else if (c === "\\") {
