@@ -207,15 +207,21 @@ test("a picture is copied, pasted by the slash menu, replaced and saved as a fil
   await expect.poll(() => body(request, note.id)).toContain(url);
 });
 
-test("on a board the picture goes on the board, with its line", async ({ page, request }) => {
+test("on a board a paste goes straight on the board; Ctrl+K asks and takes a line with it", async ({ page, request }) => {
   const board = (await (await request.post("/api/boards", { data: { title: `Pictures ${stamp()}` } })).json()) as { id: string };
   await page.goto(`/#/boards/${board.id}`);
   await expect(page.getByRole("application", { name: "Board canvas" })).toBeVisible();
   await paste(page, "image.png");
+  await expect(page.locator(".b-image img")).toHaveCount(1);
+  await expect(box(page)).toHaveCount(0);
+  await page.keyboard.press("Control+k");
+  await page.keyboard.type("paste a screenshot");
+  await page.keyboard.press("Enter");
+  await paste(page, "image.png");
   await expect(box(page).getByRole("radio", { name: "On this board" })).toBeChecked();
   await box(page).getByLabel("A line with the picture").fill("Wall photo");
   await page.keyboard.press("Enter");
-  await expect(page.locator(".b-image img")).toHaveCount(1);
+  await expect(page.locator(".b-image img")).toHaveCount(2);
   await expect(page.getByText("Wall photo")).toBeVisible();
   await expect(page.locator(".board-save")).toHaveText("Saved");
 });

@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import base64
+import io
+import zipfile
 from typing import Any
 
 from fastapi.testclient import TestClient
 
+from ppos.bootstrap import Container
 from ppos.domain.notes import preview
 from ppos.infrastructure.config import Settings
 
@@ -41,3 +44,13 @@ def test_a_picture_uploaded_for_a_locked_note_is_only_stored_encrypted(
     assert (
         client.post("/api/notes/attachments?note_id=nothing-here", content=PNG).status_code == 404
     )
+
+
+def test_the_export_takes_a_picture_that_has_a_title(container: Container) -> None:
+    name = container.notes.save_attachment(PNG)
+    container.notes.create(title="Titled", body=f'![Plan|90](/api/notes/files/{name} "Plan")')
+    data = container.vault.export_zip()
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        text = next(z.read(n).decode() for n in z.namelist() if n.endswith("Titled.md"))
+        assert f'![Plan|90](attachments/{name} "Plan")' in text
+        assert any(n.endswith(f"attachments/{name}") for n in z.namelist())

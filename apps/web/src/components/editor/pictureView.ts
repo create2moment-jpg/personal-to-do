@@ -4,6 +4,7 @@ import type { Node as PMNode } from "@tiptap/pm/model";
 import { NodeSelection } from "@tiptap/pm/state";
 import type { NodeView } from "@tiptap/pm/view";
 import { setImgSrc } from "../../lib/bind";
+import { captionShown } from "../../lib/pictureText";
 
 export const OPEN_PICTURE_EVENT = "ppos:picture-open";
 export interface OpenPicture {
@@ -38,11 +39,11 @@ export function pictureView(first: PMNode, editor: Editor, getPos: () => number 
     const { src, alt, title, width } = node.attrs as { src?: string; alt?: string | null; title?: string | null; width?: number | null };
     if (alt) img.setAttribute("alt", alt);
     else img.removeAttribute("alt");
-    if (title) img.setAttribute("title", title);
+    if (title && title !== alt) img.setAttribute("title", title);
     else img.removeAttribute("title");
     img.style.width = width ? `${width}px` : "";
     caption.textContent = alt ?? "";
-    caption.hidden = !alt;
+    caption.hidden = !captionShown(alt, title);
     if (img.dataset.want !== (src ?? "")) setImgSrc(img, src);
   };
   show();

@@ -1,6 +1,6 @@
 /**
  * A screenshot from anywhere (B-151): Ctrl+V with a picture on the clipboard outside a text field, or "Paste a
- * screenshot", shows it and asks where it goes. Nothing is sent before that choice; the picture is held in memory only.
+ * screenshot", shows it and asks where it goes (a paste on an open board goes straight onto the board). Nothing is sent before that choice; the picture is held in memory only.
  */
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
@@ -46,7 +46,8 @@ export function ShotHost({ view }: { view: ViewId }) {
         const target = e.target instanceof Element ? e.target : null;
         if (isTypingTarget(e.target) || NEVER.includes(here) || target?.closest(".scratch-panel")) return;
         const dialog = document.querySelector('[role="dialog"]');
-        if ((dialog && dialog.getAttribute("aria-label") !== "Quick capture") || document.querySelector(".board-shell.presenting")) return;
+        if (dialog && dialog.getAttribute("aria-label") !== "Quick capture") return;
+        if (!dialog && document.querySelector(".board-stage")) return; // on an open board it goes straight onto it
       }
       e.preventDefault();
       e.stopImmediatePropagation();

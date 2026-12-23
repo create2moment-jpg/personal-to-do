@@ -8,7 +8,7 @@ import { api } from "../../lib/api";
 import { openApiFile, signedUrl } from "../../lib/bind";
 import { errorText } from "../../lib/errors";
 import { pickPictures } from "../../lib/noteImages";
-import { cleanCaption } from "../../lib/pictureText";
+import { cleanCaption, withCaption } from "../../lib/pictureText";
 import { cx } from "../../lib/util";
 import { MIN_WIDTH, OPEN_PICTURE_EVENT, type OpenPicture, setPicture } from "./pictureView";
 
@@ -136,7 +136,7 @@ export function PictureBar({ editor, noteId, wrap }: { editor: Editor; noteId: s
   );
   const commit = (p: Chosen) => {
     if (caption === null) return;
-    setPicture(editor, p.pos, { alt: cleanCaption(caption) });
+    setPicture(editor, p.pos, withCaption(cleanCaption(caption), editor.state.doc.nodeAt(p.pos)?.attrs ?? {}));
     setCaption(null);
     editor.commands.focus();
   };

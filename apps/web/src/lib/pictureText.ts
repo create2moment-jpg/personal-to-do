@@ -14,3 +14,17 @@ export const joinAlt = (alt: string, width: number | null | undefined) => (width
 
 /** What a typed caption may hold: nothing that would end the picture's brackets or read as a width. */
 export const cleanCaption = (text: string) => text.replace(/[[\]]/g, "").replace(/\s*\|\s*/g, " / ").replace(/\s+/g, " ").trim();
+
+/**
+ * A dropped or pasted file gives the picture its name as alt text; that is not a caption. A name is taken for one when
+ * it is a single word, ends like a file, or is what cameras and screenshot tools write. A caption typed here that looks
+ * like that is also written as the title (`![Plan](address "Plan")`), so it shows all the same.
+ */
+const FILE_LIKE = /^\S+$|\.(png|jpe?g|gif|webp|heic|bmp|tiff?)$|^(screen ?shot|pasted image|whatsapp image|img|image|dsc|pxl|photo|scan)\b.*\d\d/i;
+export const captionShown = (alt: string | null | undefined, title: string | null | undefined) => !!alt && (!!title || !FILE_LIKE.test(alt));
+
+/** The attributes of a picture that is given this caption; a title of its own is left alone. */
+export function withCaption(caption: string, old: { alt?: string | null; title?: string | null }): { alt: string; title: string | null } {
+  const own = old.title && old.title !== old.alt ? old.title : null;
+  return { alt: caption, title: own ?? (caption && FILE_LIKE.test(caption) ? caption : null) };
+}

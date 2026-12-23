@@ -3,7 +3,7 @@ import { Editor } from "@tiptap/core";
 import { afterAll, describe, expect, it } from "vitest";
 import { guardMarkdown } from "./noteGuard";
 import { noteExtensions } from "./noteMarkdown";
-import { cleanCaption, joinAlt, splitAlt } from "./pictureText";
+import { captionShown, cleanCaption, joinAlt, splitAlt, withCaption } from "./pictureText";
 
 const ed = new Editor({ extensions: noteExtensions(), content: "" });
 afterAll(() => ed.destroy());
@@ -31,6 +31,15 @@ describe("a picture's width and caption in a note", () => {
     }
     rt(`<span style="display: block; text-align: center">![x|200](${URL})</span>`);
     expect(ed.state.doc.firstChild!.attrs.textAlign).toBe("center");
+  });
+  it("does not show a bare file name as a caption, but does show one that was typed", () => {
+    for (const name of ["shot", "IMG_2031", "my-diagram-v2", "Screenshot 2026-12-23 at 14.05", "a plan.png", ""]) expect(captionShown(name, null)).toBe(false);
+    expect(captionShown("Sales by month", null)).toBe(true);
+    expect(withCaption("The plan", {})).toEqual({ alt: "The plan", title: null });
+    expect(withCaption("Plan", { alt: "shot" })).toEqual({ alt: "Plan", title: "Plan" });
+    expect(withCaption("Two words", { alt: "Plan", title: "Plan" })).toEqual({ alt: "Two words", title: null });
+    expect(withCaption("Plan", { alt: "x", title: "their own" })).toEqual({ alt: "Plan", title: "their own" });
+    expect(captionShown("Plan", "Plan")).toBe(true);
   });
   it("keeps captions free of what would break the picture", () => {
     expect(cleanCaption(" a [b] | 300\n c ")).toBe("a b / 300 c");
