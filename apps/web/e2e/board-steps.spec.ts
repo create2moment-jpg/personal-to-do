@@ -92,3 +92,111 @@ test("steps: a group counts once, a pinned item stays, a copy of the frame has t
   await page.keyboard.press("Control+d");
   await expect.poll(async () => Object.values(await steps(request, id)).sort()).toEqual([1, 1, 2, 2, 2, 2, 3, 3]);
 });
+
+const stepped = (i: object & { style?: object }, step: number) => ({ ...i, style: { ...i.style, step } });
+const deck = [
+  frame("f1", 0, 0, "Flow"),
+  stepped(box("order", 40, 60, "Order arrives"), 1),
+  stepped(box("check", 320, 60, "Check stock"), 2),
+  stepped(box("ship", 600, 60, "Ship it", { style: { shape: "rect", group: "g1" } }), 3),
+  stepped(box("mail", 600, 280, "Send a mail", { style: { shape: "rect", group: "g1" } }), 3),
+  box("always", 40, 280, "Always here"),
+  arrow("a1", "order", "check"),
+  arrow("a2", "check", "ship"),
+  frame("f2", 1000, 0, "No steps"),
+  box("plain", 1100, 100, "Plain slide"),
+  frame("f3", 2000, 0, "End"),
+  stepped(box("last", 2100, 100, "Thank you"), 1),
+];
+/** What of the deck is in the page: items by id, and arrows. */
+const shown = (page: Page) => page.locator(".board-world [data-item]:not(.b-frame)").evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.item!).sort().join(" "));
+const present = async (page: Page) => {
+  await page.getByRole("button", { name: "Present" }).click();
+  return page.getByRole("toolbar", { name: "Presentation" });
+};
+
+test("steps: presented forwards and backwards, what has not come is not in the page, exports are complete", async ({ page, request }) => {
+  const id = await make(request, deck);
+  await page.goto(`/#/boards/${id}`);
+  await expect(page.locator(".b-shape")).toHaveCount(7);
+  const before = await load(request, id);
+  const bar = await present(page);
+  await expect(bar).toContainText("1 / 3 · Flow");
+  await expect(bar).toContainText("Step 0 of 3");
+  await expect.poll(() => shown(page)).toBe("always plain"); // "plain" is on the next slide, which has no steps
+  for (const text of ["Order arrives", "Check stock", "Ship it", "Send a mail", "Thank you"]) expect(await page.locator(".board-shell").innerHTML()).not.toContain(text);
+  await expect(bar.getByRole("button", { name: "Back" })).toBeDisabled();
+
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(() => shown(page)).toBe("always order plain");
+  await expect(page.locator('[data-item="order"]')).toHaveClass(/b-come/);
+  expect(await page.locator('[data-item="order"]').evaluate((e) => getComputedStyle(e).animationName)).toBe("b-come");
+  await page.keyboard.press(" ");
+  await expect.poll(() => shown(page)).toBe("a1 always check order plain");
+  await page.locator(".b-present-cover").click(); // the group comes as one, its arrow with it
+  await expect.poll(() => shown(page)).toBe("a1 a2 always check mail order plain ship");
+  await expect(bar).toContainText("Step 3 of 3");
+
+  await page.keyboard.press("ArrowRight");
+  await expect(bar).toContainText("2 / 3 · No steps");
+  await expect(bar).not.toContainText("Step");
+  await expect.poll(() => shown(page)).toContain("plain");
+  expect(await shown(page)).not.toContain("last");
+  await page.keyboard.press("ArrowLeft"); // back to a slide: complete, and nothing fades
+  await expect(bar).toContainText("Step 3 of 3");
+  await expect(page.locator(".b-come")).toHaveCount(0);
+  await page.keyboard.press("ArrowLeft");
+  await expect(bar).toContainText("Step 2 of 3");
+  await expect.poll(() => shown(page)).not.toContain("ship");
+
+  await page.keyboard.press("Shift+ArrowRight");
+  await expect(bar).toContainText("2 / 3");
+  await page.keyboard.press("Shift+ArrowRight");
+  await expect(bar).toContainText("Step 0 of 1");
+  await page.keyboard.press("Shift+ArrowLeft");
+  await expect(bar).toContainText("2 / 3");
+  await page.keyboard.press("End");
+  await expect(bar).toContainText("Step 1 of 1");
+  await expect(bar.getByRole("button", { name: "Next" })).toBeDisabled();
+  await page.keyboard.press("Home");
+  await expect(bar).toContainText("Step 0 of 3");
+  // the bar's own buttons, by mouse and by keyboard
+  await bar.getByRole("button", { name: "Next" }).click();
+  await expect(bar).toContainText("Step 1 of 3");
+  await page.keyboard.press(" "); // the click did not take the focus: space goes on
+  await expect(bar).toContainText("Step 2 of 3");
+  await page.keyboard.press("Escape");
+  await expect(bar).toBeHidden();
+  await expect.poll(() => shown(page)).toBe("a1 a2 always check last mail order plain ship");
+
+  await page.getByRole("button", { name: "Export" }).click();
+  const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("menuitem", { name: /SVG/ }).click()]);
+  const svg = Buffer.concat((await (await download.createReadStream()).toArray()) as Buffer[]).toString();
+  for (const word of ["Order", "Check", "Ship", "mail", "Always", "Plain", "Thank"]) expect(svg).toContain(word);
+  expect(await load(request, id)).toEqual(before); // presenting saved nothing
+});
+
+test("steps: touch taps and swipes, reduced motion", async ({ browser, request }) => {
+  const id = await make(request, deck);
+  const context = await browser.newContext({ hasTouch: true, reducedMotion: "reduce", viewport: { width: 1200, height: 800 } });
+  const page = await context.newPage();
+  await page.goto(`/#/boards/${id}`);
+  const bar = await present(page);
+  await page.touchscreen.tap(600, 300);
+  await expect(bar).toContainText("Step 1 of 3");
+  expect(await page.locator('[data-item="order"]').getAttribute("class")).not.toContain("b-come");
+  const cdp = await context.newCDPSession(page);
+  const swipe = async (from: number, to: number) => {
+    const touch = (x: number) => [{ x, y: 300 }];
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: touch(from) });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: touch((from + to) / 2) });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: touch(to) });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  };
+  await swipe(800, 500);
+  await expect(bar).toContainText("Step 2 of 3");
+  await swipe(400, 700);
+  await expect(bar).toContainText("Step 1 of 3");
+  await context.close();
+});
+

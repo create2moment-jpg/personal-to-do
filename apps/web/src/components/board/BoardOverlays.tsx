@@ -1,6 +1,7 @@
-import { commentAnchor, commentsOf, findItems, itemText, PIN, slideArea } from "../../lib/board";
+import { commentAnchor, commentsOf, findItems, itemText, PIN } from "../../lib/board";
 import { CommentPopover, CommentsPanel, VoteBanner } from "../boardComments";
-import { FindBar, Minimap, PresentBar } from "../boardExtras";
+import { FindBar, Minimap } from "../boardExtras";
+import { PresentLayer } from "./present/PresentLayer";
 import { useFollowView } from "./useLiveView";
 import type { LoadedBoard } from "./types";
 
@@ -8,7 +9,7 @@ import type { LoadedBoard } from "./types";
 export function BoardOverlays({ board }: { board: LoadedBoard }) {
   const {
     items, refs, setSel, commentDraft, openComment, commentsPanel, setCommentsPanel, showResolved, setShowResolved, voting, resultsOpen, setResultsOpen,
-    liveView, vp, finder, setFinder, hit, setHit, showMap, presenting, screen, matches, slideList, centerOn, showMatch, stopPresent, stepSlide, saveCommentText,
+    liveView, vp, finder, setFinder, hit, setHit, showMap, presenting, screen, matches, centerOn, showMatch, saveCommentText,
     closeComment, resolveComment, deleteComment, goToComment, clearVotes, toggleVoting,
   } = board;
   const byId = new Map(items.map((i) => [i.id, i]));
@@ -41,29 +42,7 @@ export function BoardOverlays({ board }: { board: LoadedBoard }) {
           onClose={() => setFinder(null)}
         />
       )}
-      {presenting !== null && (
-        <>
-          {slideList[presenting] && (
-            <div
-              className="b-present-spot"
-              aria-hidden
-              style={(() => {
-                const a = slideArea(slideList[presenting]!);
-                return { left: a.x * vp.zoom + vp.x, top: a.y * vp.zoom + vp.y, width: a.w * vp.zoom, height: a.h * vp.zoom };
-              })()}
-            />
-          )}
-          <div
-            className="b-present-cover"
-            aria-hidden
-            onPointerDown={(e) => e.stopPropagation()}
-            onWheel={(e) => e.stopPropagation()}
-            onDoubleClick={(e) => e.stopPropagation()}
-            onClick={(e) => stepSlide(e.shiftKey ? -1 : 1)}
-          />
-          <PresentBar index={presenting} total={slideList.length} title={slideList[presenting]?.title ?? ""} onStep={stepSlide} onExit={stopPresent} />
-        </>
-      )}
+      {presenting !== null && <PresentLayer board={board} />}
       {presenting === null && voting && (
         <VoteBanner
           items={items}

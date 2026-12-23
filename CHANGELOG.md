@@ -6,6 +6,15 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: step by step while presenting a board
+
+- A frame can show its items **one by one**: select it, *Steps* → *Show one by one*. An order is proposed (reading order, along the
+  arrows; an arrow comes with the item it leads to, a group as one, pinned items are there from the start). Click items in the order
+  you want, *Together with the one before*, *Always there*, earlier or later; each change is one undo step.
+- While presenting: → / Space / click (or a swipe) shows the next step, then the next slide; ← goes one back; Shift with → or ← a whole
+  slide; Home and End. The bar shows slide and step. What has not come yet is not in the page at all; exports show every slide complete.
+  The dots of the canvas are no longer shown on a slide.
+
 ### Added: one command for everything
 
 - **`commands/refresh.sh`** (or `ppos refresh`) repairs the `ppos` shell command, gets the latest version, stops the running app, builds

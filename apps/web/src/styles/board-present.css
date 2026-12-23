@@ -1,0 +1,8 @@
+/* ---- presenting: what comes step by step */
+.board-shell.presenting .board-dots { display: none; } /* a slide, not a canvas to work on */
+.b-present-step { font-size: 0.86rem; color: var(--text-3); font-variant-numeric: tabular-nums; white-space: nowrap; padding-right: 4px; }
+.b-present-pos { font-variant-numeric: tabular-nums; }
+.b-come { animation: b-come 0.28s ease-out both; }
+@keyframes b-come { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .b-come { animation: none; } }
+:root[data-motion="reduced"] .b-come { animation: none; }

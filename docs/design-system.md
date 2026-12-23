@@ -106,3 +106,11 @@ nothing — absence of priority is the default, not a label.
 - [ ] Loading, empty and error states designed.
 - [ ] No horizontal scroll at 390 px width.
 - [ ] Covered by a Playwright test of the main interaction.
+
+## Presenting a board
+
+- Nothing of the editor on a slide: no dots, toolbars, pins, comments or toasts. What has not come yet is not in the page.
+- A step fades in over 0.28 s, only when going forwards; not with reduced motion. Going back is instant.
+- While an order is set, small accent numbers sit on the items' corners (constant screen size), "–" with a dashed ring for "always
+  there", and one toolbar like the selection toolbar.
+
