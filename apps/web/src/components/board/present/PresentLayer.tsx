@@ -11,6 +11,7 @@ import { Blackout } from "./Blackout";
 import { Pointer } from "./Pointer";
 import { PresenterView } from "./PresenterView";
 import { PresenterWindow } from "./PresenterWindow";
+import { useKeepOpen } from "./useKeepOpen";
 import { usePreload } from "./usePreload";
 import "../../../styles/board-present.css";
 import "../../../styles/board-slides.css";
@@ -28,6 +29,7 @@ export function PresentLayer({ board }: { board: LoadedBoard }) {
   const frameId = presenting === null ? null : (slideList[presenting]?.id ?? null);
   const places = frameId ? framesOfItems(items) : null;
   usePreload(places ? items.filter((i) => i.kind === "image" && places.get(i.id) === frameId).map((i) => i.text) : []);
+  const { used, keep } = useKeepOpen(!!meta.locked);
   const [pointer, setPointer] = useState(false);
   const [idle, setIdle] = useState(false);
   const mouse = useRef<{ x: number; y: number } | null>(null);
@@ -174,8 +176,8 @@ export function PresentLayer({ board }: { board: LoadedBoard }) {
         </div>
       )}
       {presenter && (
-        <PresenterWindow win={presenter} title={meta.title} onClosed={() => keepPresenter(null)}>
-          <PresenterView board={board} />
+        <PresenterWindow win={presenter} title={meta.title} onClosed={() => keepPresenter(null)} onUse={used}>
+          <PresenterView board={board} onKeepOpen={keep} />
         </PresenterWindow>
       )}
       <PresentBar

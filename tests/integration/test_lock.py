@@ -289,3 +289,22 @@ def test_speaker_notes_are_encrypted_and_two_writers_both_keep_theirs(
         boards.apply_changes(
             b.id, [{"id": "f2", "kind": "frame", "style": {"notes": "x" * 10_001}}], []
         )
+
+
+def test_use_while_presenting_restarts_the_idle_time_and_never_reopens(
+    container: Container, clock: FixedClock
+) -> None:
+    t = [0.0]
+    locks = LockService(
+        container.uow, clock, AesGcmLockCrypto(), lambda: t[0],
+        kdf={"n": 2**10, "r": 8, "p": 1},
+    )  # fmt: skip
+    locks.setup(PW)
+    idle = locks.status()["seconds_left"]
+    t[0] += idle - 30
+    assert locks.status()["seconds_left"] == 30  # asking is not using
+    locks.used()
+    assert locks.status()["seconds_left"] == idle
+    t[0] += idle + 1
+    locks.used()
+    assert not locks.is_unlocked()

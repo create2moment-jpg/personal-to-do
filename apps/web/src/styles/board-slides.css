@@ -59,3 +59,4 @@
 /* the small slides are drawn as on paper (like the exports): in the dark they are turned down, so none of them glares */
 :root[data-theme="dark"] :is(.b-slide-pic img, .b-allslide-pic img, .b-presenter section img) { filter: brightness(0.82); }
 :root[data-theme="dark"] :is(.b-slide-pic, .b-allslide-pic) { background: #d1d1d1; }
+.b-presenter-lock { display: flex; align-items: center; gap: 10px; color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }

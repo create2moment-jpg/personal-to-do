@@ -1,6 +1,7 @@
 import { Eye, EyeOff, GalleryVerticalEnd, NotebookPen, X } from "lucide-react";
 import { memo, useRef, useState } from "react";
 import type { BoardItem, CardRef } from "../../../lib/board";
+import { loadGone } from "../../../lib/boardGone";
 import { movedTo, slideNumbers, withOrder } from "../../../lib/slideOrder";
 import { cx } from "../../../lib/util";
 import type { LoadedBoard } from "../types";
@@ -26,7 +27,7 @@ export function SlidesPanel({ board }: { board: LoadedBoard }) {
 }
 
 function Slides({ board }: { board: LoadedBoard }) {
-  const { items, refs, itemsRef, commit, slideList, setSlidesOpen, setSel, centerOn, announce, held, liveView, screen } = board;
+  const { items, refs, itemsRef, boardId, goneRef, commit, slideList, setSlidesOpen, setSel, centerOn, announce, held, liveView, screen } = board;
   const pictures = usePictures(items);
   const framed = slideList.filter((s): s is Slide & { id: string } => s.id !== null);
   const ids = framed.map((s) => s.id);
@@ -52,6 +53,12 @@ function Slides({ board }: { board: LoadedBoard }) {
     return n < 0 ? rows.length : n;
   };
   const patch = (id: string, change: (f: BoardItem) => BoardItem) => commit(itemsRef.current.map((i) => (i.id === id ? change(i) : i)));
+  /** Typed words are saved on their frame. When it has been deleted on another tab or device meanwhile, the frame as it was,
+   *  with the words, goes to the same "Restore" offer as any other text typed on a deleted item. */
+  const keepTyped = (frame: BoardItem, change: (f: BoardItem) => BoardItem) => {
+    if (itemsRef.current.some((i) => i.id === frame.id)) return patch(frame.id, change);
+    goneRef.current([change(loadGone(boardId).find((i) => i.id === frame.id) ?? frame)]);
+  };
   const show = (s: Slide & { id: string }) => {
     setSel(new Set([s.id]));
     centerOn(s.x + s.w / 2, s.y + s.h / 2, Math.min(1.5, Math.max(0.1, Math.min((screen.w - 420) / s.w, (screen.h - 120) / s.h, liveView.current.zoom))));
@@ -125,7 +132,7 @@ function Slides({ board }: { board: LoadedBoard }) {
             >
               <Thumb items={items} refs={refs} slide={s} pictures={pictures} />
             </button>
-            <Name slide={s} n={n} held={held} save={(text) => patch(s.id, (f) => ({ ...f, text }))} />
+            <Name slide={s} n={n} held={held} save={(text) => keepTyped(items.find((i) => i.id === s.id)!, (f) => ({ ...f, text }))} />
             <button
               type="button"
               className="btn icon sm ghost b-slide-skip"
@@ -146,7 +153,7 @@ function Slides({ board }: { board: LoadedBoard }) {
             >
               <NotebookPen />
             </button>
-            {writing === s.id && <Notes stored={notesOf(s.id)} held={held} label={`Speaker notes for ${s.title || "untitled slide"}`} save={(text) => patch(s.id, (f) => ({ ...f, style: { ...f.style, notes: text || undefined } }))} />}
+            {writing === s.id && <Notes stored={notesOf(s.id)} held={held} label={`Speaker notes for ${s.title || "untitled slide"}`} save={(text) => keepTyped(items.find((i) => i.id === s.id)!, (f) => ({ ...f, style: { ...f.style, notes: text || undefined } }))} />}
           </li>
         ))}
       </ol>

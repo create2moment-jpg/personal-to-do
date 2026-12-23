@@ -165,7 +165,8 @@ export function useBoardConflicts(board: WithSaving) {
     let notes = 0;
     for (const stashed of [...list].sort((a, b) => rank(a) - rank(b))) {
       const { updated_at: _rev, ...mine } = stashed;
-      const typed = mine.text.trim().length > 0;
+      const notesOf = (i: { style: BoardItem["style"] }) => String(i.style.notes ?? ""); // a frame's speaker notes are typed words too
+      const typed = mine.text.trim().length > 0 || notesOf(mine).length > 0;
       const earlier = pendingGone.current.get(mine.id);
       if (earlier && earlier.ids.every((id) => itemsRef.current.some((i) => i.id === id))) {
         carried.set(mine.id, earlier.ids); // restored a moment ago and still being saved: never a second copy
@@ -174,13 +175,13 @@ export function useBoardConflicts(board: WithSaving) {
       const now = server.get(mine.id) ?? add.find((a) => a.id === mine.id);
       if (now) {
         // it is back already (an undo elsewhere, or another Restore): this tab's words must not be thrown away
-        if (!typed || now.text === mine.text) {
+        if (!typed || (now.text === mine.text && notesOf(now) === notesOf(mine))) {
           already++;
           carried.set(mine.id, []); // the server holds it
           continue;
         }
         // a copy of exactly this text already sits on the board (an earlier Restore whose save was replayed after a reload): no second one
-        if (typed && [...byId.values(), ...add].some((o) => o.id !== mine.id && o.id !== now.id && o.text === mine.text)) {
+        if (typed && [...byId.values(), ...add].some((o) => o.id !== mine.id && o.id !== now.id && o.text === mine.text && notesOf(o) === notesOf(mine))) {
           already++;
           carried.set(mine.id, []);
           continue;

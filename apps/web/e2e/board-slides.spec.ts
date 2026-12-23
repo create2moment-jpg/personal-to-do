@@ -251,6 +251,8 @@ test("a locked board: notes are stored encrypted, the lock closing ends the show
   await closed;
   await expect(page.getByRole("button", { name: "Unlock" })).toBeVisible();
   await expect(bar).toBeHidden();
+  await page.waitForTimeout(2000);
+  await expect(page.getByRole("dialog", { name: "Unlock" })).toHaveCount(0); // nothing asks for the password by itself
   expect(await page.locator("body").innerText()).not.toContain("forty");
 });
 
@@ -357,4 +359,116 @@ test("zoom while presenting: double-click or Z on an item, again or Esc goes bac
   await page.waitForTimeout(600);
   await page.mouse.move(inBeta.x + 20, inBeta.y + 20);
   expect(parseFloat(await glide())).toBeLessThan(0.01);
+});
+
+for (const what of ["notes", "name"] as const)
+  test(`a slide's ${what} being typed when its frame is deleted in another window is offered back`, async ({ page, request }) => {
+    const { id, t } = await three(request);
+    await page.goto(`/#/boards/${id}`);
+    await page.locator(".board-world .b-shape").first().waitFor();
+    const panel = await openSlides(page);
+    if (what === "notes") await panel.getByRole("button", { name: "Notes for Alpha" }).click();
+    const field = what === "notes" ? panel.getByLabel("Speaker notes for Alpha") : panel.getByLabel("Name of slide 1");
+    await field.fill("Typed and not saved yet");
+    expect((await request.post(`/api/boards/${id}/changes`, { data: { deletes: [`a${t}`] } })).ok()).toBe(true);
+    await expect(page.getByText("This item was deleted on another tab or device")).toBeVisible({ timeout: 20_000 });
+    await page.getByRole("button", { name: "Restore" }).click();
+    await expect
+      .poll(async () => {
+        const f = (await load(request, id)).find((i) => i.kind === "frame" && JSON.stringify(i).includes("Typed and not saved yet"));
+        return what === "notes" ? f?.style.notes : f?.text;
+      })
+      .toBe("Typed and not saved yet");
+  });
+
+test("presenting a locked board: what a person does counts as use; the presenter window warns a minute before", async ({ page, request }) => {
+  const { id } = await three(request);
+  const s = (await (await request.get("/api/lock")).json()) as { configured: boolean };
+  await request.post(s.configured ? "/api/lock/unlock" : "/api/lock/setup", { data: { password: PASSWORD } });
+  expect((await request.post(`/api/boards/${id}/lock`)).ok()).toBe(true);
+  let uses = 0;
+  let left: number | null = null; // what the page is told is left (null: the truth)
+  page.context().on("request", (r) => void (r.url().endsWith("/api/lock/use") && uses++));
+  await page.context().route("**/api/lock", async (route) => {
+    const answer = await route.fetch();
+    const body = await answer.json();
+    await route.fulfill({ response: answer, json: left === null ? body : { ...body, seconds_left: left } });
+  });
+  await page.goto(`/#/boards/${id}`);
+  await page.locator(".board-world .b-shape").first().waitFor();
+  await page.keyboard.press("Shift");
+  await page.waitForTimeout(500);
+  expect(uses).toBe(0); // not presenting: nothing
+  const bar = await startShow(page);
+  const win = await speaker(page, bar);
+  await expect(win.getByRole("alert")).toHaveCount(0);
+  // nobody does anything: nothing is sent, however long (longer than the throttle)
+  await page.waitForTimeout(1000);
+  const before = uses;
+  await page.waitForTimeout(12_000);
+  expect(uses).toBe(before);
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(() => uses).toBe(before + 1);
+  await page.waitForTimeout(10_500);
+  await win.keyboard.press("ArrowLeft"); // a key in the presenter window counts too
+  await expect.poll(() => uses).toBe(before + 2);
+  await page.waitForTimeout(10_500);
+  await page.mouse.move(300, 300);
+  await page.mouse.move(420, 380);
+  await expect.poll(() => uses).toBe(before + 3);
+  left = 40;
+  await expect(win.getByRole("alert")).toContainText(/locks in \d+ s/, { timeout: 8000 });
+  expect(await page.locator("body").innerText()).not.toContain("locks in"); // not on the audience's screen
+  const now = uses;
+  left = null;
+  await win.getByRole("button", { name: "Keep open" }).click();
+  await expect.poll(() => uses).toBeGreaterThan(now);
+  await expect(win.getByRole("alert")).toHaveCount(0);
+});
+
+test("the presenter window reloaded there is drawn again, and keys still work", async ({ page, request }) => {
+  const { id } = await three(request);
+  await page.goto(`/#/boards/${id}`);
+  await page.locator(".board-world .b-shape").first().waitFor();
+  const bar = await startShow(page);
+  const win = await speaker(page, bar);
+  await expect(win.getByText("Slide 1 of 3 · Alpha")).toBeVisible();
+  await win.evaluate(() => location.reload()).catch(() => undefined);
+  await expect(win.getByText("Slide 1 of 3 · Alpha")).toBeVisible();
+  await win.keyboard.press("ArrowRight");
+  await expect(bar).toContainText("2 / 3 · Beta");
+  await expect(win.getByText("Slide 2 of 3 · Beta")).toBeVisible();
+});
+
+test("the PDF: long notes go on to further pages; with every slide skipped it is refused like the show", async ({ page, request }) => {
+  const { id, t } = await three(request);
+  const notes = Array.from({ length: 90 }, (_, n) => `Point number ${n + 1}`).join("\n");
+  expect((await request.post(`/api/boards/${id}/changes`, { data: { upserts: [{ id: `n${t}`, kind: "frame", x: 1500, y: 0, w: 400, h: 300, z: -1, text: "Long", color: "gray", style: { notes } }] } })).ok()).toBe(true);
+  await page.goto(`/#/boards/${id}`);
+  await page.locator(".board-world .b-shape").first().waitFor();
+  const exportAs = async (name: string) => {
+    await page.getByRole("button", { name: "Export" }).click();
+    await page.getByRole("menuitem", { name }).click();
+  };
+  const pages = async (name: string) => {
+    await exportAs(name);
+    const frame = page.locator("iframe[aria-hidden]").last();
+    await expect(frame).toBeAttached();
+    await expect.poll(() => frame.evaluate((f: HTMLIFrameElement) => f.contentDocument?.querySelectorAll(".page").length ?? 0)).toBe(4);
+    const html = await frame.evaluate((f: HTMLIFrameElement) => f.contentDocument!.documentElement.outerHTML);
+    await frame.evaluate((f) => f.remove());
+    const print = await page.context().newPage();
+    await print.setContent(html);
+    const count = (await print.pdf({ preferCSSPageSize: true })).toString("latin1").match(/\/Type\s*\/Page\b/g)!.length;
+    await print.close();
+    return count;
+  };
+  expect(await pages("PDF: one page per frame")).toBe(4);
+  expect(await pages("PDF with speaker notes")).toBeGreaterThan(4);
+  const panel = await openSlides(page);
+  for (const name of ["Alpha", "Beta", "Gamma", "Long"]) await panel.getByRole("button", { name: `Skip ${name}` }).click();
+  await page.getByRole("button", { name: "Close slides" }).click();
+  await exportAs("PDF: one page per frame");
+  await expect(page.getByText("every slide is skipped", { exact: false })).toBeVisible();
+  await expect(page.locator("iframe[aria-hidden]")).toHaveCount(0);
 });

@@ -1,5 +1,7 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
+import { api } from "../../../lib/api";
 import { type BoardItem, slides } from "../../../lib/board";
 import { moveShow, notYet } from "../../../lib/boardSteps";
 import { nextShown, slideNumbers } from "../../../lib/slideOrder";
@@ -13,8 +15,10 @@ export const elapsed = (ms: number) => {
 };
 
 /** What the speaker sees: this slide as it is now, what the next press brings, the notes, the clock and the time so far. */
-export function PresenterView({ board }: { board: LoadedBoard }) {
-  const { items, refs, slideList, presenting, show, stepCounts, present, startedAt, typed, notice } = board;
+export function PresenterView({ board, onKeepOpen }: { board: LoadedBoard; onKeepOpen: () => void }) {
+  const { items, refs, slideList, presenting, show, stepCounts, overview, setOverview, startedAt, typed, notice, meta } = board;
+  // (asked for every few seconds anyway while a locked board is open; asking does not count as use)
+  const lock = useQuery({ queryKey: ["lock"], queryFn: api.lockStatus, enabled: !!meta.locked, refetchInterval: 5000 });
   const pictures = usePictures(items);
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
@@ -33,6 +37,9 @@ export function PresenterView({ board }: { board: LoadedBoard }) {
   };
   const slide = slideList[presenting]!;
   const notes = slide.id ? items.find((i) => i.id === slide.id)?.style.notes : undefined;
+  // the same keys as on the board, so a black screen or the grid is left first, as there
+  const step = (key: string) => (overview ? setOverview(false) : void window.dispatchEvent(new KeyboardEvent("keydown", { key, cancelable: true })));
+  const left = meta.locked && lock.data?.unlocked ? Math.ceil(lock.data.seconds_left - (now - lock.dataUpdatedAt) / 1000) : null;
   return (
     // (a portal's events climb the React tree: none of this window's may reach the board's own handlers)
     <div className="b-presenter" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}>
@@ -60,12 +67,20 @@ export function PresenterView({ board }: { board: LoadedBoard }) {
         {typeof notes === "string" && notes.trim() ? notes : <span className="faint">No notes for this slide</span>}
       </section>
       <footer>
-        <button type="button" className="btn" disabled={at.step === 0 && nextShown(skip, at.slide, -1) === null} onClick={() => present("back")}>
+        <button type="button" className="btn" disabled={at.step === 0 && nextShown(skip, at.slide, -1) === null} onClick={() => step("ArrowLeft")}>
           <ChevronLeft aria-hidden /> Back
         </button>
-        <button type="button" className="btn primary" disabled={last} onClick={() => present("next")}>
+        <button type="button" className="btn primary" disabled={last} onClick={() => step("ArrowRight")}>
           Next <ChevronRight aria-hidden />
         </button>
+        {left !== null && left <= 60 && (
+          <span className="b-presenter-lock" role="alert">
+            The board locks in {Math.max(0, left)} s and the show ends.
+            <button type="button" className="btn" onClick={onKeepOpen}>
+              Keep open
+            </button>
+          </span>
+        )}
         <span className="faint" role="status">
           {typed ? `Slide ${typed} · press Enter` : notice}
         </span>

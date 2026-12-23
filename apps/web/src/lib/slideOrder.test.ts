@@ -58,7 +58,12 @@ describe("speaker notes", () => {
     expect(printHtml(items, {}, "T")).not.toContain("forty");
     const html = printHtml(items, {}, "T", {}, true);
     expect(html).toContain("<p>say &lt;forty&gt;</p>");
-    expect(html.match(/class="page"/g)).toHaveLength(1);
+    expect(html.match(/class="page[" ]/g)).toHaveLength(1);
+  });
+  it("run on to further pages in the PDF instead of being cut", () => {
+    const html = printHtml([frame("a", 0, { notes: "long ".repeat(700) })], {}, "T", {}, true);
+    expect(html).toContain('class="page noted"');
+    expect(html).not.toContain("max-height");
   });
   it("written in two places are joined, and clearing gives way to writing", () => {
     expect(mergeStyle({ notes: "a" }, { notes: "b" }, { notes: "c" }).notes).toBe("b\n\nc");

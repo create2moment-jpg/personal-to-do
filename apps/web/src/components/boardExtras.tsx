@@ -82,11 +82,11 @@ export function printHtml(items: BoardItem[], refs: Record<string, CardRef>, tit
   const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   const all = slides(items);
   const shown = all.filter((s) => !s.skip);
-  const pages = (shown.length ? shown : all).map((s) => {
+  const pages = shown.map((s) => {
     const svg = toSvg(items, refs, s.title || title, { box: s, images });
     const notes = withNotes ? items.find((i) => i.id === s.id)?.style.notes : undefined;
     const under = typeof notes === "string" && notes.trim() ? `<p>${esc(notes)}</p>` : "";
-    return `<section class="page">${s.title ? `<h2>${esc(s.title)}</h2>` : ""}<img alt="${esc(s.title || title)}" src="data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}">${under}</section>`;
+    return `<section class="page${under ? " noted" : ""}">${s.title ? `<h2>${esc(s.title)}</h2>` : ""}<img alt="${esc(s.title || title)}" src="data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}">${under}</section>`;
   });
   return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>
 @page { size: A4 landscape; margin: 10mm; }
@@ -95,12 +95,17 @@ html, body { margin: 0; font-family: Inter, system-ui, sans-serif; }
 .page:last-child { break-after: auto; page-break-after: auto; }
 h2 { margin: 0 0 4mm; font-size: 14pt; }
 img { flex: 1; min-height: 0; width: 100%; object-fit: contain; }
-p { margin: 4mm 0 0; max-height: 60mm; overflow: hidden; white-space: pre-wrap; font-size: 10pt; line-height: 1.4; }
+/* with notes the page is as long as they are: they go on to further sheets */
+.page.noted { display: block; height: auto; }
+.page.noted img { display: block; height: 120mm; }
+p { margin: 4mm 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 10pt; line-height: 1.4; }
 </style></head><body>${pages.join("")}</body></html>`;
 }
 
 /** Opens the system print dialog; "Save as PDF" there gives one page per frame. */
 export async function exportPdf(items: BoardItem[], refs: Record<string, CardRef>, title: string, withNotes = false) {
+  const all = slides(items);
+  if (all.length && all.every((s) => s.skip)) throw new Error("every slide is skipped. Open the slide list and take one back in");
   const frame = document.createElement("iframe");
   frame.setAttribute("aria-hidden", "true");
   frame.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0";
