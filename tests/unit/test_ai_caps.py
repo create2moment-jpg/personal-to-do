@@ -154,13 +154,20 @@ def test_a_stream_is_limited_by_its_silence_not_its_length(serve: Callable[[Send
     provider = OpenAICompatibleProvider(serve(steady), "m", 0.6, False, "")
     assert "".join(provider.stream("s", "p", temperature=0, max_tokens=10)) == "a" * 8
 
+    def thinking(h: BaseHTTPRequestHandler) -> None:
+        for piece in [b": ping", b'data: {"choices":[{"delta":{"reasoning":"hm"}}]}'] * 4:
+            h.wfile.write(piece + b"\n\n")
+            h.wfile.flush()
+            time.sleep(0.15)
+        h.wfile.write(_sse("done") + b"data: [DONE]\n\n")
+
+    provider = OpenAICompatibleProvider(serve(thinking), "m", 0.6, False, "")
+    assert "".join(provider.stream("s", "p", temperature=0, max_tokens=10)) == "done"
+
     def silent(h: BaseHTTPRequestHandler) -> None:
         h.wfile.write(_sse("a"))
         h.wfile.flush()
-        for _ in range(20):  # alive, but says nothing new
-            h.wfile.write(b": ping\n\n")
-            h.wfile.flush()
-            time.sleep(0.15)
+        time.sleep(2)
 
     provider = OpenAICompatibleProvider(serve(silent), "m", 0.6, False, "")
     with pytest.raises(AIUnavailableError, match="took too long"):

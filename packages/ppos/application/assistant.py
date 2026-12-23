@@ -1141,7 +1141,8 @@ class AssistantService:
             {"question": question, "sources": block, "today": self._clock.today().isoformat()},
         )
         # only read by the person, never saved: the placeholders become words again
-        answer = hidden.shown(strip_think(text))
+        veil.note(question)
+        answer = hidden.shown(veil.read(strip_think(text)))
         seen = [(hidden.shown(title), hidden.shown(body)) for title, body in seen]
         with self._uow.read() as uow:
             if Veil(uow).has_more_than(veil):
@@ -1303,7 +1304,7 @@ class AssistantService:
             },
         )
         # of the plan only the order of task ids is ever applied: the rest is only read
-        plan, dropped = parse_day_plan(hidden.shown(text), set(candidates))
+        plan, dropped = parse_day_plan(hidden.shown(veil.read(text)), set(candidates))
         return PlanProposal(
             day, plan, dropped, {k: v.title for k, v in candidates.items()}, model,
             view.capacity.capacity_minutes, view.time.meeting_minutes if view.time else 0,

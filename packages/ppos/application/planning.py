@@ -13,7 +13,6 @@ from ppos.application.bases import one_line, refuse_stale
 from ppos.application.meetings import MeetingService
 from ppos.application.ports import TaskQuery, UnitOfWork, UnitOfWorkFactory
 from ppos.application.settings import SettingsService
-from ppos.domain import hidden
 from ppos.domain.daily import DailyPlan, summarize_capacity
 from ppos.domain.meetings import DayTime, Meeting, MeetingSeries, day_time
 from ppos.domain.planning import (
@@ -260,7 +259,6 @@ class SprintService:
         needed) or back to the backlog."""
         if rollover not in ("next", "backlog"):
             raise ValidationError("rollover must be 'next' or 'backlog'")
-        hidden.refuse(summary, lessons)
         now = self._clock.now()
         next_sprint: Sprint | None = None
         if rollover == "next":

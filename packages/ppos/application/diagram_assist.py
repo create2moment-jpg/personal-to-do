@@ -84,6 +84,7 @@ class DiagramAssistService:
         )
         # locked names get placeholders, and come back in the drawing
         veil = veil_now(self._uow)
+        veil.note(values.get("wish", ""))
         held: dict[str, str] = {}
         if "current" in values:
             values["current"] = veil.mask(values["current"], held)
@@ -91,7 +92,7 @@ class DiagramAssistService:
         answer, model, ref, _ = self._run(
             template, {**values, "retry": veil.scrub(veil.mask(retry, held)) if retry else retry}
         )
-        answer = restore(answer, held)
+        answer = restore(veil.read(answer), held)
         self._open(board_id)  # locked or deleted while the model worked: the answer is thrown away
         with self._uow() as uow:
             uow.audit.record(

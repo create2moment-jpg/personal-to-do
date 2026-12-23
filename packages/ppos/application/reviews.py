@@ -166,7 +166,6 @@ class ReviewService:
         unknown = set(changes) - set(SECTIONS) - {"ai_model", "ai_template"}
         if unknown:
             raise ValidationError(f"fields not editable: {sorted(unknown)}")
-        hidden.refuse(*(str(v) for k, v in changes.items() if k in SECTIONS))
         with self._uow() as uow:
             r = self._require(uow, review_id)
             texts = {k: v for k, v in changes.items() if k in SECTIONS}
@@ -254,10 +253,12 @@ class ReviewService:
                 "items": "\n".join(f"[{k}] {v}" for k, v in shown.items()),
             },
         )
-        raw = parse_draft(text)
+        raw = parse_draft(veil.read(text))
         gone = sum(hidden.holds(b) for bullets in raw.values() for b in bullets)
         raw = {k: [b for b in v if not hidden.holds(b)] for k, v in raw.items()}
-        checked = check_draft(raw, shown, label, self._clock.today())
+        # figures are looked for in the words only: a placeholder's number is no source
+        said = {k: hidden.shown(v) for k, v in shown.items()}
+        checked = check_draft(raw, said, hidden.shown(label), self._clock.today())
         with self._uow() as uow:
             uow.audit.record(
                 subject[0],

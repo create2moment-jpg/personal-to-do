@@ -223,13 +223,14 @@ class AskService:
             )
         try:
             text, model, ref, ms = self._run(template, values)
-            return text[:MAX_REPLY], model, ref, ms
+            return seen.veil.read(text[:MAX_REPLY]), model, ref, ms
         finally:
             self._busy.release()
 
     def _ask(self, question: str) -> Generator[Event]:
         with self._uow.read() as uow:
             seen = _Seen(Veil(uow))
+        seen.veil.note(question)
         looks_made: list[dict[str, Any]] = []
         done: set[Look] = set()
         seen.until = time.monotonic() + MAX_SECONDS

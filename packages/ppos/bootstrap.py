@@ -272,10 +272,11 @@ def build_container(
         _, max_tokens = ai.generation_params(settings.llm_temperature, settings.llm_max_tokens)
         room = min(MAX_ANSWER_CHARS, int(max_tokens * 3.5))  # as the context estimate counts
         if ai.name != "none" and len(prompt) > room:
+            more = ", or raise Max output tokens in Settings → Local AI"
             raise ValidationError(
                 f"this prompt is too long to be improved in one go: {len(prompt):,} characters, "
-                f"and the model may write about {room:,}. Improve it in parts, or raise Max "
-                "output tokens in Settings → Local AI"
+                f"and the model may write about {room:,}. Improve it in parts"
+                f"{more if room < MAX_ANSWER_CHARS else ''}"
             )
 
     def improver(original: str, style_instruction: str) -> tuple[str, str, str, int]:

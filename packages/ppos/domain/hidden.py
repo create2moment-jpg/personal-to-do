@@ -1,8 +1,9 @@
 """What stands for something locked in the text a model is shown.
 
 Each locked title gets a placeholder of its own, in signs nobody types, so that it is known for
-sure when a model writes it back. Nothing that holds one is ever saved: a proposed line that does
-is left out and that is said, and the services that write text refuse it."""
+sure when a model writes it back. What a model proposes is checked for it: a line that holds one is
+left out and that is said, and an approved proposal that holds one is refused. What the person saves
+themselves is never checked."""
 
 from __future__ import annotations
 
@@ -13,6 +14,42 @@ from ppos.shared.errors import ValidationError
 # a model may lose one of the two brackets: the signs together are enough to know it by
 _ANY = re.compile(r"⟦\s*¤\s*\d{0,6}\s*⟧?|¤\s*\d{0,6}\s*⟧")
 SHOWN = "(locked)"  # what a person reads in its place, on screen only
+
+
+# the forms a model may make of one. In a pair of brackets, or bare
+_INSIDE = r"[*_`\s]*¤\s*(\d{1,6})[*_`\s]*"
+_CHANGED = re.compile(
+    "|".join(
+        [rf"{re.escape(a)}{_INSIDE}{re.escape(b)}" for a, b in ("[]", "()", "⟦⟧", "【】", "{}")]
+        + [r"⟦[*_`\s]*(\d{1,6})[*_`\s]*⟧", r"¤\s?(\d{1,6})"]
+    )
+)
+
+
+_ESCAPED = re.compile(r"\\u(00a4|27e6|27e7|3010|3011)", re.IGNORECASE)  # as JSON may write them
+
+
+def forms(text: str) -> set[str]:
+    """What in ``text`` could be taken for a changed placeholder: the person's own stays."""
+    return {m[0] for m in _CHANGED.finditer(text)}
+
+
+def numbers(text: str) -> set[int]:
+    return {int(next(g for g in m.groups() if g)) for m in _CHANGED.finditer(text)}
+
+
+def put_right(answer: str, used: set[int], own: set[str]) -> str:
+    """A model's answer with the placeholders it changed a little written as they were. Only those
+    that were given to it, and never what stands so in the person's own text."""
+    if not used:
+        return answer
+
+    def right(m: re.Match[str]) -> str:
+        n = int(next(g for g in m.groups() if g))
+        return placeholder(n) if n in used and m[0] not in own else m[0]
+
+    answer = _ESCAPED.sub(lambda m: chr(int(m[1], 16)), answer)
+    return _CHANGED.sub(right, answer)
 
 
 def placeholder(n: int) -> str:
@@ -29,7 +66,7 @@ def shown(text: str) -> str:
 
 
 def refuse(*texts: str | None) -> None:
-    """The last check before a text is written, in the one place all writers use."""
+    """The last check before an approved proposal of a model is written."""
     if any(t and holds(t) for t in texts):
         raise ValidationError(
             "this text holds a stand-in for something locked: write it in your own words"

@@ -14,6 +14,7 @@ import unicodedata
 from urllib.parse import unquote
 
 from ppos.application.ports import UnitOfWork, UnitOfWorkFactory
+from ppos.domain import hidden
 from ppos.domain.hidden import placeholder
 
 _WIKI = re.compile(r"\[\[([^\[\]\n]{1,300})\]\]")
@@ -109,6 +110,16 @@ class Veil:
             (t for t in self._locked if len(t) >= 4 and t not in _PLAIN), key=len, reverse=True
         )
         self._find = re.compile("|".join(map(re.escape, self._names))) if self._names else None
+        self._used: set[int] = set()  # placeholders that stand in what was sent
+        self._own: set[str] = set()  # what the person wrote that looks like a changed one
+
+    def note(self, text: str) -> None:
+        """A text of the person's that goes to the model as it is."""
+        self._own |= hidden.forms(text)
+
+    def read(self, answer: str) -> str:
+        """A model's answer, before anything is taken from it."""
+        return hidden.put_right(answer, self._used, self._own)
 
     def has_more_than(self, earlier: Veil) -> bool:
         """Something was locked, or a locked thing renamed, since ``earlier`` was read."""
@@ -127,11 +138,14 @@ class Veil:
 
     def scrub(self, text: str, cut: bool = False) -> str:
         """``cut``: the text is the start of a longer one, so it may end inside a title."""
+        self.note(text)
+        before = hidden.numbers(text)
         text = _WIKI.sub(lambda m: self._code.get(self._target(m[1]), m[0]), text)
         if "#/" in text:  # no address without it
             text = _ADDRESS.sub(lambda m: self._address(m), text)
         if self._find:
             text = self._blank(text, cut or text.endswith("…"))
+        self._used |= hidden.numbers(text) - before
         # data cannot close its own fence
         return re.sub(r">{3,}", ">>", re.sub(r"<{3,}", "<<", text))
 
@@ -188,6 +202,7 @@ class Veil:
         """For a text that comes back into the person's own work (a drawing): each locked name
         gets a placeholder of its own, and ``restore`` puts it back into what the model wrote.
         Line by line: what stands on two lines of a drawing is two things."""
+        self.note(text)
         if not self._find:
             return text
         lines = []
@@ -199,6 +214,7 @@ class Veil:
                     if not word:
                         word = placeholder(len(held) + 1)
                         held[word] = line[a:b]
+                        self._used.add(len(held))
                     out += [line[done:a], word]
                 done = max(done, b)
             out.append(line[done:])

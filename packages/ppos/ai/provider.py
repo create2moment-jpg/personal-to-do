@@ -330,7 +330,9 @@ class OpenAICompatibleProvider(_HttpProvider):
         message = choice.get("message") or {}
         text = str(message.get("content") or "")
         if not text.strip() and (
-            message.get("reasoning_content") or choice.get("finish_reason") == "length"
+            message.get("reasoning_content")  # llama.cpp
+            or message.get("reasoning")  # Ollama
+            or choice.get("finish_reason") == "length"
         ):
             raise AIOutputError(
                 "the model used all output tokens while reasoning and gave no answer — "
@@ -395,10 +397,9 @@ class OpenAICompatibleProvider(_HttpProvider):
         try:
             with self._open(req, timeout=self.timeout) as resp:
                 written = 0
-                heard = time.monotonic()  # when it last wrote or thought something
+                # silence is the socket's time limit: whatever arrives (text, thinking under any
+                # name, a ping) counts
                 for line in _lines(resp, max(_MIN_STREAM_SECONDS, self.timeout * 20)):
-                    if time.monotonic() - heard > self.timeout:
-                        raise TimeoutError("no new text")
                     if not line.startswith("data:"):
                         continue
                     data = line[5:].strip()
@@ -409,10 +410,7 @@ class OpenAICompatibleProvider(_HttpProvider):
                     except ValueError:
                         continue
                     choice = (event.get("choices") or [{}])[0]
-                    delta = choice.get("delta") or {}
-                    piece = delta.get("content")
-                    if piece or delta.get("reasoning_content"):
-                        heard = time.monotonic()
+                    piece = (choice.get("delta") or {}).get("content")
                     if piece:
                         written += len(str(piece))
                         if written > MAX_ANSWER_CHARS:

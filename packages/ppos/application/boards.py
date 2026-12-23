@@ -16,7 +16,6 @@ from ppos.application.locking import LockService
 from ppos.application.pictures import LockedPictures
 from ppos.application.ports import UnitOfWork, UnitOfWorkFactory
 from ppos.application.tasks import TaskService
-from ppos.domain import hidden
 from ppos.domain.board_home import sketch
 from ppos.domain.boards import (
     IMAGE_NAME,
@@ -464,7 +463,6 @@ class BoardService:
         return board
 
     def _store(self, uow: UnitOfWork, board: Board, item: BoardItem) -> None:
-        hidden.refuse(item.text)
         if board.locked and item.kind == "image":
             item = self._hide_name(uow, board, item)
         if board.locked:

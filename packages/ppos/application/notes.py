@@ -14,7 +14,6 @@ from ppos.application.locking import LockService
 from ppos.application.pictures import LockedPictures
 from ppos.application.ports import NoteQuery, UnitOfWork, UnitOfWorkFactory
 from ppos.application.trash import plan_empty, require_same_stamp
-from ppos.domain import hidden
 from ppos.domain.boards import MAX_IMAGE, MIME, image_ext
 from ppos.domain.note_content import closed_box, closer
 from ppos.domain.note_homes import NoteHome, Placement, placement
@@ -279,7 +278,6 @@ class NoteService:
     ) -> Note:
         """``create`` as one step of a larger transaction: the caller commits. ``private``: the
         title comes from locked text, so the history does not repeat it."""
-        hidden.refuse(title, body)
         unknown = set(fields) - NOTE_CREATE_FIELDS
         if unknown:
             raise ValidationError(f"unknown note fields: {sorted(unknown)}")
@@ -405,7 +403,6 @@ class NoteService:
         unknown = set(changes) - NOTE_EDITABLE_FIELDS
         if unknown:
             raise ValidationError(f"fields not editable: {sorted(unknown)}")
-        hidden.refuse(*(v for v in changes.values() if isinstance(v, str)))
         now = self._clock.now()
         with self._uow() as uow:
             note = self._open(uow, _require_note(uow, note_id))

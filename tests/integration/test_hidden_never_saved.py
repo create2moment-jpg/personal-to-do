@@ -316,14 +316,6 @@ def _own(value: str, old: str) -> bool:
     return all(line.strip() in old for line in value.splitlines() if NAME in line)
 
 
-@pytest.mark.parametrize("path", ["notes", "tasks"])
-def test_a_stand_in_is_refused_where_texts_are_saved_and_the_word_is_not(
-    client: TestClient, path: str
-) -> None:
-    assert client.post(f"/api/{path}", json={"title": "a ⟦¤1⟧ b"}).status_code == 422
-    assert client.post(f"/api/{path}", json={"title": "(locked) by hand"}).status_code == 201
-
-
 def test_a_title_of_only_unseen_signs_is_empty(client: TestClient) -> None:
     assert client.post("/api/tasks", json={"title": "\u200b\u200d"}).status_code == 422
     note = client.post("/api/notes", json={"title": "\u200b", "body": "x"}).json()
@@ -339,3 +331,94 @@ def test_a_drawing_keeps_the_persons_own_words(client: TestClient, model: Model)
     assert r.status_code == 200 and r.json()["text"] == current, r.text
     sent = model.sent[-1]
     assert NAME not in sent and "Hidden1 -> " in sent and "Papagei\nFusion" in sent, sent
+
+
+def test_the_number_of_a_stand_in_is_no_source(client: TestClient, model: Model) -> None:
+    run = Run(client, model, False)
+    for n in range(1, 6):  # five locked titles: one of them is number 5
+        note = _note(client, f"Zz{n} Falcon{'x' * n}", "x")
+        assert client.post(f"/api/notes/{note}/lock").status_code == 200
+    today = _now(client).date().isoformat()
+    task = _task(client, "Send Zed and Zz5 Falconxxxxx", scheduled_date=today)
+    client.patch(f"/api/tasks/{task}", json={"status": "done"})
+    monday = _now(client).date() - timedelta(days=_now(client).date().weekday())
+    number: list[str] = []
+
+    def say(prompt: str) -> str:
+        code, text = re.findall(r"^\[(\w+)\] (.*Send Zed.*)$", prompt, re.M)[0]
+        number.extend(re.findall(r"⟦¤(\d+)⟧", text))
+        return json.dumps({"highlights": [f"Sent {number[0]} parcels [{code}]"]})
+
+    model.says = [say]
+    got = run.post(f"/api/reviews/week/{monday.isoformat()}/draft")
+    (line,) = got["sections"]["highlights"]
+    assert number and "Number not found" in got["flags"].get(line, ""), got
+
+
+CHANGED = ["[¤{n}]", "(¤{n})", "¤{n}", "⟦{n}⟧", "【¤{n}】", "⟦**¤{n}**⟧", "[ ¤ {n} ]"]
+
+
+@pytest.mark.parametrize("form", CHANGED)
+def test_a_stand_in_the_model_changed_a_little_is_still_one(
+    client: TestClient, model: Model, form: str
+) -> None:
+    run = Run(client, model, True)
+    board = _board(client, f"Zed one {NAME}", "Zed two")
+    said = f"ask {form.format(n=1)} again"
+    model.says = [json.dumps({"ideas": [{"text": said}, {"text": "Zed three"}]})]
+    got = run.post(f"/api/boards/{board}/brainstorm/ideas")
+    assert [i["text"] for i in got["ideas"]] == ["Zed three"] and got["locked"] == 1, got
+
+
+def test_the_persons_own_signs_are_left_alone(client: TestClient, model: Model) -> None:
+    run = Run(client, model, True)
+    current = f"Pay (¤1) -> ⟦1⟧\n¤1 -> {NAME}"
+    board = _board(client, current)
+    model.says = [lambda p: current.replace(NAME, "[¤1]")]
+    got = run.post(f"/api/boards/{board}/diagram/draft", {"wish": "keep", "current": current})
+    assert got["text"].startswith("Pay (¤1) -> ⟦1⟧\n¤1 -> "), got
+    assert "[¤1]" not in got["text"], got  # the model's changed one is caught
+
+
+def test_nothing_locked_and_such_signs_are_just_words(client: TestClient, model: Model) -> None:
+    run = Run(client, model, False)
+    board = _board(client, "Zed one", "Zed two")
+    model.says = [json.dumps({"ideas": [{"text": "cost ¤1 and [¤2]"}]})]
+    got = run.post(f"/api/boards/{board}/brainstorm/ideas")
+    assert [i["text"] for i in got["ideas"]] == ["cost ¤1 and [¤2]"], got
+
+
+def test_the_owners_saves_and_locking_are_never_refused(client: TestClient) -> None:
+    _lock_on(client)
+    odd = "a ⟦¤1⟧ b"
+    note = _note(client, odd, odd)
+    assert client.post(f"/api/notes/{note}/lock").status_code == 200
+    _task(client, odd)
+    board = _board(client, odd, "plain")
+    for locked in (True, False):
+        how = client.post if locked else client.delete
+        r = how(f"/api/boards/{board}/lock")
+        assert r.status_code == 200, r.text
+
+
+def test_an_approved_proposal_holding_a_stand_in_is_refused(client: TestClient) -> None:
+    board = _board(client, "Zed")
+    r = client.post(
+        f"/api/boards/{board}/outcomes/ideas", json={"key": "k" * 12, "ideas": ["a ⟦¤1⟧"]}
+    )
+    assert r.status_code == 422, r.text
+
+
+def test_the_weekly_workflow_says_what_it_left_out(client: TestClient, model: Model) -> None:
+    run = Run(client, model, True)
+    today = _now(client).date().isoformat()
+    task = _task(client, f"Send {run.say}", scheduled_date=today)
+    client.patch(f"/api/tasks/{task}", json={"status": "done"})
+    model.says = [
+        lambda p: json.dumps(
+            {"learnings": [f"{t} [{c}]" for c, t in re.findall(r"^\[(\w+)\] (.*)$", p, re.M)]}
+        )
+    ]
+    c = client.app.state.container  # type: ignore[attr-defined]
+    got = c.workflows._week_review({"day": today})
+    assert any("left out" in n and "locked" in n for n in got.notes), got.notes

@@ -245,6 +245,7 @@ class BrainstormService:
         text, model, ref, _ = self._run(
             template, {"topic": veil.scrub(shown.topic), "items": lines, **extra}
         )
+        text = veil.read(text)
         with self._uow() as uow:
             # the model may have worked for minutes: what was locked or deleted meanwhile must not
             # come back in its words

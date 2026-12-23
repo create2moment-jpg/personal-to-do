@@ -27,6 +27,7 @@ from ppos.application.notes import NoteService
 from ppos.application.ports import UnitOfWork, UnitOfWorkFactory
 from ppos.application.tasks import TaskService
 from ppos.application.undo import UndoBin
+from ppos.domain import hidden
 from ppos.domain.board_outcomes import (
     START,
     Outline,
@@ -499,6 +500,7 @@ class BoardOutcomeService:
         """An approved summary as a note: every point with the stickies it is based on."""
         if not points:
             raise ValidationError("choose at least one point")
+        hidden.refuse(title, *(text for text, _ in points))
         if any(not text.strip() or not ids for text, ids in points):
             raise ValidationError("every point needs text and at least one sticky it is based on")
         request = {
@@ -714,6 +716,7 @@ class BoardOutcomeService:
         self, board_id: str, key: str, themes: Sequence[tuple[str, Sequence[str]]]
     ) -> Outcome:
         """A frame for each approved theme, with its stickies moved into it."""
+        hidden.refuse(*(name for name, _ in themes))
         ids = [i for _, members in themes for i in members]
         if not themes or any(not name.strip() or not members for name, members in themes):
             raise ValidationError("every theme needs a name and at least one item")
@@ -760,6 +763,7 @@ class BoardOutcomeService:
 
     def add_ideas(self, board_id: str, key: str, ideas: Sequence[str]) -> Outcome:
         """A sticky for each approved idea, right of what is on the board."""
+        hidden.refuse(*ideas)
         texts = [t.strip() for t in ideas]
         if not texts or not all(texts):
             raise ValidationError("choose at least one idea, each with some text")

@@ -95,6 +95,7 @@ class NoteTidyService:
                 "note": veil.scrub(f"{note.title}\n\n{words_only(note.body)}")[:3000],
             }
         )
+        answer = veil.read(answer)
         place, tags = read_answer(answer, places)
         # a tag with a stand-in in it is no tag (the reader drops it): say that one was
         gone = sum(

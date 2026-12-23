@@ -154,7 +154,7 @@ class MinutesService:
         if not lines:
             raise ValidationError("the note has no text to sum up")
         answer = self._ask(head | {"lines": "\n".join(rows)})
-        rows = answer.splitlines()
+        rows = veil.read(answer).splitlines()
         open_rows = [r for r in rows if not hidden.holds(r)]
         kept, left = read_summary("\n".join(open_rows), lines)
         return Summary(
