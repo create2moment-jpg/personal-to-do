@@ -1147,7 +1147,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
             <pre>{front}</pre>
           </details>
         )}
-        <MeetingPanel key={noteId} noteId={noteId} />
+        <MeetingPanel key={noteId} noteId={noteId} note={note} />
         <NoteBody
           editor={editor}
           note={note}

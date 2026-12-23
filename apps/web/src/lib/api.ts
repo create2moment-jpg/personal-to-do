@@ -4,6 +4,8 @@ import type {
   NoteLine,
   OpenPoints,
   Marks,
+  Minutes,
+  MinutesSummary,
   PointRef,
   PointTask,
   MeetingPage,
@@ -390,6 +392,8 @@ export const api = {
   endSeries: (key: string) => request<{ removed: number; kept: number }>("DELETE", `/api/meeting-series/${encodeURIComponent(key)}`),
   openMeetingNote: (id: string, how: { deleted?: "restore" | "new"; use?: string } = {}) => request<{ note_id: string; deleted: boolean }>("POST", `/api/meetings/${id}/note`, how),
   takeMeetingBox: (noteId: string) => request<void>("POST", `/api/notes/${noteId}/meeting/take-box`),
+  minutes: (noteId: string) => request<Minutes>("GET", `/api/notes/${noteId}/minutes`),
+  minutesSummary: (noteId: string) => request<MinutesSummary>("POST", `/api/notes/${noteId}/minutes/summary`),
   meetingPage: (noteId: string) => request<MeetingPage | null>("GET", `/api/notes/${noteId}/meeting`),
   updateSeries: (key: string, changes: Based<Partial<Pick<MeetingSeries, "default_status" | "rating" | "notes" | "template_id">> & { topic?: string | null; people?: string[] }>, keepalive = false) =>
     request<unknown>("PATCH", `/api/meeting-series/${encodeURIComponent(key)}`, changes, keepalive),

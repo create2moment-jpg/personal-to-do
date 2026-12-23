@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, FileText } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { api } from "../../lib/api";
@@ -7,12 +7,16 @@ import { errorText } from "../../lib/errors";
 import { keys } from "../../lib/queries";
 import { hasUnsavedText } from "../../lib/unsavedNote";
 import { clockTime, cx } from "../../lib/util";
+import type { Minutes, Note } from "../../lib/types";
+import { MinutesDialog } from "./MinutesDialog";
 import { OpenPoints } from "./OpenPoints";
 
 const FOLDED = "ppos.meeting.lastTime.folded";
 
 /** Above the text of a meeting's note (B-119): which meeting, and what earlier ones left open. Never part of the text. */
-export function MeetingPanel({ noteId }: { noteId: string }) {
+export function MeetingPanel({ noteId, note }: { noteId: string; note?: Note }) {
+  const [minutes, setMinutes] = useState<Minutes | null>(null);
+  const [writing, setWriting] = useState(false);
   const [folded, setFolded] = useState(() => localStorage.getItem(FOLDED) === "1");
   // words of other notes: never from memory, one may have been locked since
   const { data, isFetchedAfterMount } = useQuery({ queryKey: ["open-points", "meeting", noteId], queryFn: () => api.meetingPage(noteId), staleTime: 0 });
@@ -30,6 +34,16 @@ export function MeetingPanel({ noteId }: { noteId: string }) {
       toast.error(errorText(e));
     }
   };
+  // from what is saved: with text still on its way the minutes would miss it
+  const makeMinutes = async () => {
+    if (hasUnsavedText(noteId)) return void toast.error("This note has text that is not saved yet", { description: "Try again in a moment." });
+    try {
+      setMinutes(await api.minutes(noteId));
+      setWriting(true);
+    } catch (e) {
+      toast.error(errorText(e));
+    }
+  };
   const day = new Date(data.start_at).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric" });
   const open = data.last_time.notes.reduce((n, x) => n + x.points.length, 0);
   const fold = () => {
@@ -41,6 +55,14 @@ export function MeetingPanel({ noteId }: { noteId: string }) {
       <p className="faint">
         {[data.title, `${day}${data.all_day ? "" : `, ${clockTime(data.start_at)}`}`, data.people.join(", ")].filter(Boolean).join(" · ")}
       </p>
+      {note && !note.locked && (
+        <>
+          <button type="button" className="btn sm" onClick={() => void makeMinutes()}>
+            <FileText /> Minutes
+          </button>
+          <MinutesDialog open={writing} onClose={() => setWriting(false)} noteId={noteId} note={note} minutes={minutes} />
+        </>
+      )}
       {data.box_unlocked && (
         <p className="mp-box">
           The meeting’s small notes box is not locked.{" "}

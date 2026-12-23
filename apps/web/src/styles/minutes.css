@@ -1,0 +1,16 @@
+/* minutes of a meeting (B-126) */
+.minutes { display: flex; flex-direction: column; gap: 10px; padding: 18px; max-height: min(82vh, 900px); }
+.minutes h2 { margin: 0; font-size: 18px; }
+.minutes p { margin: 0; }
+.minutes-scroll { overflow-y: auto; min-height: 120px; display: flex; flex-direction: column; gap: 14px; }
+.minutes-text { border: 1px solid var(--line, var(--border)); border-radius: 10px; padding: 12px 16px; min-height: 180px; overflow-wrap: anywhere; }
+.minutes-text:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.minutes-text h1 { font-size: 20px; margin: 0 0 8px; }
+.minutes-text h2 { font-size: 15px; margin: 14px 0 6px; }
+.minutes-proposal { border: 1px dashed var(--accent); border-radius: 10px; padding: 12px 16px; }
+.minutes-proposal h3 { margin: 0 0 4px; font-size: 14px; }
+.minutes-proposal > ul { list-style: none; padding: 0; margin: 8px 0; display: flex; flex-direction: column; gap: 10px; }
+.minutes-proposal ul ul { margin: 2px 0 6px; font-size: 13px; }
+.minutes-proposal .btn { margin-right: 6px; }
+.minutes-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.minutes-actions .grow { flex: 1; }
