@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import type { BoardItem, BoardMeta, CardRef } from "../../lib/board";
 import { History } from "../../lib/boardHistory";
 import type { ConflictPair, SaveStatus } from "../../lib/boardSync";
+import { useMiscPrefs } from "../../lib/miscPrefs";
 import { useUi } from "../../lib/ui-store";
 import type { CellPos } from "../boardTable";
 import type { Drag, Tool } from "./tools";
@@ -44,6 +45,8 @@ export function useBoardState(boardId: string) {
   };
   const [drag, setDrag] = useState<Drag | null>(null);
   const [gridSnap, setGridSnap] = useState(true);
+  /** Smart drawing (Settings → Boards, and beside Snap): off means none of it runs. */
+  const smart = useMiscPrefs().smart;
   const [cardPicker, setCardPicker] = useState(false);
   const [penColor, setPenColor] = useState("#3b3b45");
   const imageInput = useRef<HTMLInputElement>(null);
@@ -113,7 +116,7 @@ export function useBoardState(boardId: string) {
   resultsRef.current = resultsOpen;
   return {
     boardId, ui, qc, meta, setMeta, items, setItems, refs, setRefs, tool, setTool, sel, selRef, setSel, editing, setEditing, cell, cellRef, cellDraft,
-    editDraft, commentDraft, flushDraftsRef, setCellBoth, drag, setDrag, gridSnap, setGridSnap, cardPicker, setCardPicker, penColor, setPenColor,
+    editDraft, commentDraft, flushDraftsRef, setCellBoth, drag, setDrag, gridSnap, setGridSnap, smart, cardPicker, setCardPicker, penColor, setPenColor,
     imageInput, saveState, saveStateRef, setSaveState, live, announce, boardToasts, say, restoreRef, commitRef, pendingGone, confirmGoneRef, keepBothRef,
     goneRef, offerGoneRef, keptRef, editingRef, openCommentRef, kbdEdit, stage, space, history, staleEdit, dragStart, itemsRef, clipboard, setClip,
     openComment, setOpenComment, commentsPanel, setCommentsPanel, showResolved, setShowResolved, voting, setVoting, resultsOpen, setResultsOpen,
