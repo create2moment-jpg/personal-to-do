@@ -6,6 +6,11 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Fixed: text left on the way
+
+- Quick capture: closed while what you entered was still being saved, it is offered again at the next start (**Open** puts it back
+  in the box). Sent once more, nothing is made twice. Nothing is kept for a locked note.
+
 ### Changed: saving is quick with years of data
 
 - Saving a note, task or board no longer reads the whole search index to find its old entry. With 25,000 notes and tasks a save takes

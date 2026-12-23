@@ -138,6 +138,8 @@ test("note lines: a locked note is offered only while the lock is open", async (
   await page.keyboard.press("Enter");
   await expect.poll(() => bodyOf(request, note.id)).toContain("more");
   expect(await page.evaluate(() => localStorage.getItem("ppos-line-targets") ?? "")).not.toContain(note.id);
+  // nothing for the locked note is left in the browser
+  expect(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("ppos:capture:")))).toEqual([]);
 });
 
 
