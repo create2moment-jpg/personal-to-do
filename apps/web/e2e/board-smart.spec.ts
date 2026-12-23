@@ -66,7 +66,9 @@ test("a suggestion moves nothing until it is applied, and Undo is exact", async 
     const r = (await page.locator(`[data-item="${n}"]`).boundingBox())!;
     expect(c.x < r.x + r.width && c.x + c.width > r.x && c.y < r.y + r.height && c.y + c.height > r.y).toBe(false);
   }
-  await page.keyboard.press("Tab");
+  // one sticky is selected: Tab is the mind map's, and the chip does not claim it
+  await expect(chip(page).locator("kbd")).toHaveCount(0);
+  await chip(page).getByRole("button", { name: "Apply" }).click();
   await expect.poll(async () => (await at(request, id, "c")).y).toBe(150);
   await page.waitForTimeout(1400);
   await page.keyboard.press("Control+z");
@@ -75,7 +77,38 @@ test("a suggestion moves nothing until it is applied, and Undo is exact", async 
   await expect(chip(page)).toHaveCount(0); // taken back: not offered again
 });
 
+test("Tab keeps what it does, and applies only where it would do nothing else", async ({ page, request }) => {
+  const id = await open(page, request, [sticky("a", 100, 150), sticky("b", 340, 260), sticky("c", 580, 260)], true);
+  await page.getByRole("checkbox", { name: "Snap" }).uncheck();
+  await page.locator('[data-item="b"]').click();
+  await page.locator('[data-item="c"]').click({ modifiers: ["Shift"] });
+  const r = (await page.locator('[data-item="c"]').boundingBox())!;
+  await page.mouse.move(r.x + 80, r.y + 45);
+  await page.mouse.down();
+  await page.mouse.move(r.x + 80, r.y - 51, { steps: 6 }); // two move together
+  await page.mouse.up();
+  await expect(chip(page).locator("kbd")).toHaveText("Tab");
+  // on a control, Tab moves on
+  await page.getByRole("button", { name: "Zoom in" }).focus();
+  await expect(chip(page).locator("kbd")).toHaveCount(0);
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "Fit to content" })).toBeFocused();
+  await saved(page);
+  expect((await at(request, id, "c")).y).toBe(164);
+  await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+  await expect(chip(page).locator("kbd")).toHaveText("Tab");
+  await page.keyboard.press("Tab");
+  await expect.poll(async () => (await at(request, id, "c")).y).toBe(150);
+  // one sticky: Tab adds a mind-map child, as ever
+  await page.keyboard.press("Escape");
+  await move(page, "c", 0, 14);
+  await expect(chip(page)).toBeVisible();
+  await page.keyboard.press("Tab");
+  await expect(page.locator(".b-sticky")).toHaveCount(4);
+});
+
 test("turned down stays turned down, Escape too, and after three it is quiet until the board is opened again", async ({ page, request }) => {
+  test.slow(); // several waits of more than a second each
   const id = await open(page, request, ROW, true);
   await move(page, "c", 0, -96);
   await chip(page).getByRole("button", { name: "No" }).click();
@@ -132,7 +165,7 @@ test("Fit arrows and Tidy drawing show a preview first; pinned stays", async ({ 
   await expect(chip(page)).toContainText("Tidy this drawing");
   await page.waitForTimeout(600);
   expect(await load(request, id)).toEqual(before);
-  await chip(page).getByRole("button", { name: "Apply" }).click();
+  await page.keyboard.press("Tab"); // nothing has the focus and several items are selected
   await saved(page);
   const after = await load(request, id);
   const [a, b, c, p] = ["a", "b", "c", "p"].map((n) => after.find((i) => i.id === n)!);

@@ -268,7 +268,7 @@ function placeLabel(points: Point[], text: string, ix: Index, taken: Box[], line
       const x = p.x + (q.x - p.x) * t;
       const y = p.y + (q.y - p.y) * t;
       // above a flat piece; on an upright one, or beside it
-      const spots = Math.abs(q.y - p.y) < 0.05 ? [{ x, y }] : [{ x, y: y + 10 }, { x: x + w / 2 + 5, y: y + 10 }, { x: x - w / 2 - 5, y: y + 10 }];
+      const spots = Math.abs(q.y - p.y) < 0.05 ? [{ x, y: y - 1 }] : [{ x, y: y + 10 }, { x: x + w / 2 + 5, y: y + 10 }, { x: x - w / 2 - 5, y: y + 10 }];
       for (const at of spots) {
         first ??= at;
         const box = { x: at.x - w / 2, y: at.y - 18, w, h: 15 };
@@ -366,7 +366,10 @@ function layout(arrows: BoardItem[], byId: ReadonlyMap<string, BoardItem>): Map<
       const span = (i: Box) => (flat(plan.a) ? [i.y, i.y + i.h] : [i.x, i.x + i.w]) as [number, number];
       const fits = (i: Box, v: number) => v > span(i)[0] + 6 && v < span(i)[1] - 6;
       if (alone[n]![0] && alone[n]![1]) {
-        const v = inLine(a, b, flat(plan.a));
+        let v = inLine(a, b, flat(plan.a));
+        // a diamond is left and entered at its tip: the straight line runs through its middle
+        const tip = [a, b].find((i) => i.kind === "shape" && i.style.shape === "diamond");
+        if (v !== null && tip && fits(tip === a ? b : a, middle(tip, plan.a))) v = middle(tip, plan.a);
         if (v !== null) at = [v, v];
       } else if (inLine(a, b, flat(plan.a)) !== null) {
         if (alone[n]![0] && fits(a, at[1])) at = [at[1], at[1]];
