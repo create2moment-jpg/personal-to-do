@@ -385,6 +385,15 @@ export interface ChecklistIn {
   lines: string;
 }
 
+export interface ChecklistOut {
+  id: string;
+  name: string;
+  lines: string[];
+  uses: number;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface ChecklistsApplyIn {
   day?: string | null;
   title?: string;
@@ -940,6 +949,30 @@ export interface HabitIn {
   name: string;
   cadence?: string;
   emoji?: string | null;
+}
+
+export interface HabitOut {
+  id: string;
+  name: string;
+  created_at: string;
+  emoji: string | null;
+  cadence: "daily" | "weekdays" | "weekly";
+  archived: boolean;
+  position: number;
+}
+
+export interface HabitRowOut {
+  id: string;
+  name: string;
+  created_at: string;
+  emoji: string | null;
+  cadence: "daily" | "weekdays" | "weekly";
+  archived: boolean;
+  position: number;
+  done_today: boolean;
+  streak: number;
+  rate_30d: number;
+  last_7: boolean[];
 }
 
 export interface HealthOut {
@@ -1713,9 +1746,54 @@ export interface PauseIn {
   paused: boolean;
 }
 
+export interface PersonDetailOut {
+  id: string;
+  name: string;
+  role: string;
+  meetings_90d: number;
+  minutes_90d: number;
+  last_met: string | null;
+  next_meeting: string | null;
+  talking_points: string;
+  minutes_30d: number;
+  avg_rating: number | null;
+  meetings: PersonMeetingOut[];
+  follow_ups: PersonFollowUpOut[];
+  notes: PersonNoteOut[];
+}
+
+export interface PersonFollowUpOut {
+  id: string;
+  title: string;
+  status: string;
+  due_date: string | null;
+}
+
 export interface PersonIn {
   name: string;
   role?: string;
+}
+
+export interface PersonMeetingOut {
+  id: string;
+  title: string;
+  kind: string;
+  start_at: string;
+  day: string;
+  minutes: number;
+  rating: number | null;
+  note: string;
+  upcoming: boolean;
+  skipped: boolean;
+  cancelled: boolean;
+}
+
+export interface PersonNoteOut {
+  id: string;
+  title: string;
+  linked: boolean;
+  snippet: string;
+  updated_at: string;
 }
 
 export interface PersonPatch {
@@ -1727,6 +1805,17 @@ export interface PersonPatch {
   name?: string | null;
   role?: string | null;
   talking_points?: string | null;
+}
+
+export interface PersonRowOut {
+  id: string;
+  name: string;
+  role: string;
+  meetings_90d: number;
+  minutes_90d: number;
+  last_met: string | null;
+  next_meeting: string | null;
+  follow_ups: number;
 }
 
 export interface PictureHitOut {
@@ -1970,6 +2059,10 @@ export interface RestructuredOut {
   new_areas: string[];
   new_project: string | null;
   boards: PlacedNote[];
+}
+
+export interface RevOut {
+  rev: number;
 }
 
 export interface RevealIn {

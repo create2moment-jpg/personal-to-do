@@ -1,4 +1,4 @@
-import type { PictureReadingOut, SpeechStatusOut } from "./api.gen";
+import type { ChecklistsApplyIn, CheckIn, ChecklistIn, ChecklistOut, HabitIn, HabitOut, HabitRowOut, PersonDetailOut, PersonIn, PersonPatch, PersonRowOut, PictureReadingOut, PrepTarget, PrepUndo, PreparedOut, RevOut, SpeechStatusOut } from "./api.gen";
 import { askInOrder, lockWasClosed, lockWasOpen } from "./lockOrder";
 import { sendLockSignal } from "./lockSignal";
 import { RESTORED_MESSAGE, isRestored } from "./restoreGuard";
@@ -468,10 +468,10 @@ export const api = {
   explainChanges: (original: string, improved: string) => request<{ notes: string[]; model: string }>("POST", "/api/book/explain-changes", { original, improved }),
   calendarMonth: (month: string) => request<{ day: string; meetings: number; planned: number; due: number; done: number }[]>("GET", `/api/calendar/month/${month}`),
   peopleOverview: () => request<PersonRow[]>("GET", "/api/people-overview"),
-  addPerson: (name: string, role = "") => request<PersonRow>("POST", "/api/people-overview", { name, role }),
+  addPerson: (name: string, role = "") => request<PersonRow>("POST", "/api/people-overview", { name, role } satisfies PersonIn),
   person: (id: string) => request<PersonDetail>("GET", `/api/people-overview/${id}`),
   updatePerson: (id: string, changes: Based<{ name?: string; role?: string; talking_points?: string }>, keepalive = false) =>
-    request<void>("PATCH", `/api/people-overview/${id}`, changes, keepalive),
+    request<void>("PATCH", `/api/people-overview/${id}`, changes satisfies PersonPatch, keepalive),
   deletePerson: (id: string) => request<{ undo: string }>("DELETE", `/api/people/${id}`),
   undoDeletePerson: (token: string) => request<{ id: string; name: string }>("POST", `/api/people/undo-delete/${token}`),
   backups: () => request<BackupStatus>("GET", "/api/backup"),
@@ -495,18 +495,18 @@ export const api = {
     if (!res.ok) throw await apiError(res);
     return (await res.json()) as RestoreResult;
   },
-  prepTarget: (id: string) => request<{ note_id: string | null }>("GET", `/api/people-overview/${id}/prep-note`),
-  prepNote: (id: string) => request<{ id: string; title: string; added: boolean; rev: number; undo: number | null }>("POST", `/api/people-overview/${id}/prep-note`),
-  undoPrep: (id: string, made: { note_id: string; rev: number; version: number }) => request<{ rev: number }>("POST", `/api/people-overview/${id}/prep-note/undo`, made),
+  prepTarget: (id: string) => request<PrepTarget>("GET", `/api/people-overview/${id}/prep-note`),
+  prepNote: (id: string) => request<PreparedOut>("POST", `/api/people-overview/${id}/prep-note`),
+  undoPrep: (id: string, made: { note_id: string; rev: number; version: number }) => request<RevOut>("POST", `/api/people-overview/${id}/prep-note/undo`, made satisfies PrepUndo),
   habits: () => request<HabitRow[]>("GET", "/api/habits"),
-  addHabit: (name: string, cadence = "daily") => request<HabitRow>("POST", "/api/habits", { name, cadence }),
-  checkHabit: (id: string, done: boolean) => request<void>("POST", `/api/habits/${id}/check`, { done }),
+  addHabit: (name: string, cadence = "daily") => request<HabitOut>("POST", "/api/habits", { name, cadence } satisfies HabitIn),
+  checkHabit: (id: string, done: boolean) => request<void>("POST", `/api/habits/${id}/check`, { done } satisfies CheckIn),
   archiveHabit: (id: string) => request<void>("POST", `/api/habits/${id}/archive`),
   checklists: () => request<ChecklistRow[]>("GET", "/api/checklists"),
   checklistStarters: () => request<ChecklistRow[]>("POST", "/api/checklists/starters"),
-  saveChecklist: (name: string, lines: string, id?: string) => (id ? request<ChecklistRow>("PUT", `/api/checklists/${id}`, { name, lines }) : request<ChecklistRow>("POST", "/api/checklists", { name, lines })),
+  saveChecklist: (name: string, lines: string, id?: string) => (id ? request<ChecklistRow>("PUT", `/api/checklists/${id}`, { name, lines } satisfies ChecklistIn) : request<ChecklistRow>("POST", "/api/checklists", { name, lines } satisfies ChecklistIn)),
   deleteChecklist: (id: string) => request<void>("DELETE", `/api/checklists/${id}`),
-  applyChecklist: (id: string, day: string | null, title = "") => request<Task>("POST", `/api/checklists/${id}/apply`, { day, title }),
+  applyChecklist: (id: string, day: string | null, title = "") => request<Task>("POST", `/api/checklists/${id}/apply`, { day, title } satisfies ChecklistsApplyIn),
   boards: () => request<BoardMeta[]>("GET", "/api/boards"),
   boardTemplates: () => request<Record<string, string>>("GET", "/api/boards/templates"),
   boardTemplateSketches: () => request<{ templates: Record<string, SketchItem[]> }>("GET", "/api/boards/templates/sketches"),
@@ -713,42 +713,7 @@ export const api = {
   searchWords: () => request<SearchWords>("GET", "/api/search/words"),
 };
 
-export interface PersonRow {
-  id: string;
-  name: string;
-  role: string;
-  meetings_90d: number;
-  minutes_90d: number;
-  last_met: string | null;
-  next_meeting: string | null;
-  follow_ups: number;
-}
-
-export interface PersonDetail extends Omit<PersonRow, "follow_ups"> {
-  talking_points: string;
-  minutes_30d: number;
-  avg_rating: number | null;
-  meetings: { id: string; title: string; kind: string; start_at: string; day: string; minutes: number; rating: number | null; note: string; upcoming: boolean; skipped: boolean }[];
-  follow_ups: { id: string; title: string; status: string; due_date: string | null }[];
-  notes: { id: string; title: string; linked: boolean; snippet: string; updated_at: string }[];
-}
-
-export interface ChecklistRow {
-  id: string;
-  name: string;
-  lines: string[];
-  uses: number;
-  created_at: string;
-  updated_at: string;
-}
-
-export interface HabitRow {
-  id: string;
-  name: string;
-  emoji: string | null;
-  cadence: "daily" | "weekdays" | "weekly";
-  done_today: boolean;
-  streak: number;
-  rate_30d: number;
-  last_7: boolean[];
-}
+export type PersonRow = PersonRowOut;
+export type PersonDetail = PersonDetailOut;
+export type ChecklistRow = ChecklistOut;
+export type HabitRow = HabitRowOut;

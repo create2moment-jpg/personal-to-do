@@ -9,6 +9,8 @@ from fastapi import APIRouter, status
 from pydantic import BaseModel, Field
 
 from ppos.application.people import PersonSummary
+from ppos_api.answers import declared
+from ppos_api.answers.people_habits import PersonDetailOut, PersonRowOut, RevOut
 from ppos_api.deps import ContainerDep
 from ppos_api.schemas import BasedOn
 
@@ -27,7 +29,7 @@ def _summary(s: PersonSummary) -> dict[str, Any]:
     }
 
 
-@router.get("")
+@router.get("", responses=declared(list[PersonRowOut]))
 def people(c: ContainerDep) -> list[dict[str, Any]]:
     return [_summary(s) for s in c.people.all()]
 
@@ -37,12 +39,12 @@ class PersonIn(BaseModel):
     role: str = Field(default="", max_length=120)
 
 
-@router.post("", status_code=status.HTTP_201_CREATED)
+@router.post("", status_code=status.HTTP_201_CREATED, responses=declared(PersonRowOut, 201))
 def add(body: PersonIn, c: ContainerDep) -> dict[str, Any]:
     return _summary(c.people.add(body.name, body.role))
 
 
-@router.get("/{person_id}")
+@router.get("/{person_id}", responses=declared(PersonDetailOut))
 def detail(person_id: str, c: ContainerDep) -> dict[str, Any]:
     d = c.people.detail(person_id)
     return {
@@ -106,6 +108,6 @@ def prep(person_id: str, c: ContainerDep) -> PreparedOut:
     )
 
 
-@router.post("/{person_id}/prep-note/undo")
+@router.post("/{person_id}/prep-note/undo", responses=declared(RevOut))
 def prep_undo(person_id: str, body: PrepUndo, c: ContainerDep) -> dict[str, int]:
     return {"rev": c.people.undo_prep(body.note_id, body.rev, body.version)}

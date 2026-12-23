@@ -9,12 +9,14 @@ from typing import Any
 from fastapi import APIRouter, status
 from pydantic import BaseModel, Field
 
+from ppos_api.answers import declared
+from ppos_api.answers.people_habits import HabitOut, HabitRowOut
 from ppos_api.deps import ContainerDep
 
 router = APIRouter(prefix="/api/habits", tags=["habits"])
 
 
-@router.get("")
+@router.get("", responses=declared(list[HabitRowOut]))
 def habits(c: ContainerDep, day: date | None = None) -> list[dict[str, Any]]:
     return [
         {
@@ -34,7 +36,7 @@ class HabitIn(BaseModel):
     emoji: str | None = Field(default=None, max_length=16)
 
 
-@router.post("", status_code=status.HTTP_201_CREATED)
+@router.post("", status_code=status.HTTP_201_CREATED, responses=declared(HabitOut, 201))
 def add(body: HabitIn, c: ContainerDep) -> dict[str, Any]:
     return asdict(c.habits.add(body.name, body.cadence, body.emoji))
 
