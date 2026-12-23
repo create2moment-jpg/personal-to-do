@@ -162,7 +162,7 @@ def edit_series_plan(series_key: str, body: SeriesPlanPatch, c: ContainerDep) ->
     if body.recurrence is not None:
         changes["recurrence"] = Recurrence(**body.recurrence.model_dump())
     s = c.meetings.edit_series(series_key, changes)
-    return {"series_key": s.series_key, "cadence": s.cadence, "title": s.title}
+    return {"series_key": s.series_key, "cadence": s.cadence, "title": s.title, "kept": s.kept}
 
 
 @router.delete("/api/meeting-series/{series_key}", status_code=status.HTTP_200_OK)
@@ -173,7 +173,7 @@ def end_series(series_key: str, c: ContainerDep) -> dict[str, int]:
 
 @router.patch("/api/meeting-series/{series_key:path}", response_model=dict)
 def update_series(series_key: str, body: SeriesUpdate, c: ContainerDep) -> dict[str, str]:
-    s = c.meetings.update_series(series_key, body.model_dump(exclude_unset=True))
+    s = c.meetings.update_series(series_key, *body.parts())
     return {"series_key": s.series_key, "default_status": s.default_status}
 
 

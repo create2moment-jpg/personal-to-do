@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 
 from ppos.application.people import PersonSummary
 from ppos_api.deps import ContainerDep
+from ppos_api.schemas import BasedOn
 
 router = APIRouter(prefix="/api/people-overview", tags=["people"])
 
@@ -55,19 +56,23 @@ def detail(person_id: str, c: ContainerDep) -> dict[str, Any]:
     }
 
 
-class PersonPatch(BaseModel):
+class PersonPatch(BasedOn):
+    # (as a page from before "base" was for every field sends them)
+    base_talking_points: str | None = Field(default=None, max_length=20_000)
+    base_role: str | None = Field(default=None, max_length=120)
     name: str | None = Field(default=None, max_length=120)
     role: str | None = Field(default=None, max_length=120)
     talking_points: str | None = Field(default=None, max_length=20_000)
-    # the talking points this save was based on: another tab may have changed them since (409)
-    base_talking_points: str | None = Field(default=None, max_length=20_000)
 
 
 @router.patch("/{person_id}", status_code=status.HTTP_204_NO_CONTENT)
 def update(person_id: str, body: PersonPatch, c: ContainerDep) -> None:
-    c.people.update(
-        person_id, body.role, body.talking_points, body.name, base_points=body.base_talking_points
-    )
+    _, base = body.parts()
+    if body.base_talking_points is not None:
+        base.setdefault("talking_points", body.base_talking_points)
+    if body.base_role is not None:
+        base.setdefault("role", body.base_role)
+    c.people.update(person_id, body.role, body.talking_points, body.name, base)
 
 
 @router.post("/{person_id}/prep-note")

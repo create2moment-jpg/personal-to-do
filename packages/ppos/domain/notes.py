@@ -47,6 +47,12 @@ PREVIEW_SOURCE = 1200  # how much of a note's text a list reads to show its firs
 _MD_TASK = re.compile(r"[ \t]*(?<!!)\[task\]\(#/task/[A-Za-z0-9_-]+\)")
 
 
+def front_matter_end(text: str) -> int:
+    """Where the text after the front matter begins (0 without front matter)."""
+    m = _FRONT_BLOCK.match(text)
+    return m.end() if m else 0
+
+
 def preview(text: str, title: str = "", limit: int = 240) -> str:
     """The first words of a note as plain text (``text`` may be only its beginning)."""
     text = text.removeprefix("\ufeff")

@@ -7,6 +7,8 @@ from dataclasses import asdict
 from datetime import date, datetime
 from typing import Any
 
+from ppos.application.bases import one_line, refuse_stale
+from ppos.application.idempotency import Request
 from ppos.application.ports import TaskQuery, UnitOfWork, UnitOfWorkFactory
 from ppos.application.trash import plan_empty, require_same_stamp
 from ppos.domain.notes import EntityType
@@ -135,14 +137,20 @@ class TaskService:
         status: TaskStatus = TaskStatus.BACKLOG,
         scheduled_date: date | None = None,
         completed_at: datetime | None = None,
+        request: Request | None = None,
+        timebox_start: str | None = None,
         **fields: Any,
     ) -> Task:
         """``completed_at`` only matters for a task created as done (an import keeps the day it
-        was really finished); otherwise a done task counts as finished now."""
+        was really finished); otherwise a done task counts as finished now.
+
+        ``request``: the quick add it comes from; it is noted, so a repeat makes nothing."""
         with self._uow() as uow:
             task = self.create_in(
                 uow,
                 title,
+                request=request,
+                timebox_start=timebox_start,
                 status=status,
                 scheduled_date=scheduled_date,
                 completed_at=completed_at,
@@ -151,13 +159,18 @@ class TaskService:
             uow.commit()
             return task
 
+    def now(self) -> datetime:
+        return self._clock.now()
+
     def create_in(
         self,
         uow: UnitOfWork,
         title: str,
         *,
         task_id: str | None = None,
+        request: Request | None = None,
         private: bool = False,
+        timebox_start: str | None = None,
         status: TaskStatus = TaskStatus.BACKLOG,
         scheduled_date: date | None = None,
         completed_at: datetime | None = None,
@@ -187,26 +200,32 @@ class TaskService:
             status = TaskStatus.PLANNED
         fields.setdefault("position", uow.tasks.max_position(status, scheduled_date) + 1)
         task = Task(
-            id=task_id or new_id(),
+            id=task_id or (request.id if request else new_id()),
             title=title,
             created_at=now,
             updated_at=now,
             status=status,
             scheduled_date=scheduled_date,
             completed_at=(completed_at or now) if status == TaskStatus.DONE else None,
+            timebox_start=parse_start(timebox_start),
             **fields,
         )
         uow.tasks.add(task)
         details = {} if private else {"title": task.title}
+        if request:
+            details |= request.details
         uow.audit.record("task", task.id, "create", details=details)
         return task
 
-    def update(self, task_id: str, changes: Mapping[str, Any]) -> Task:
+    def update(
+        self, task_id: str, changes: Mapping[str, Any], base: Mapping[str, Any] | None = None
+    ) -> Task:
         unknown = set(changes) - TASK_EDITABLE_FIELDS
         if unknown:
             raise ValidationError(f"fields not editable here: {sorted(unknown)}")
         with self._uow() as uow:
             task = _require_task(uow, task_id)
+            refuse_stale(uow, f"task:{task_id}", base, changes, task, {"title": one_line})
             before = asdict(task)
             _check_structure(uow, task, changes)
             for key, value in changes.items():
@@ -595,12 +614,15 @@ class ProjectService:
             uow.commit()
             return project
 
-    def update(self, project_id: str, changes: Mapping[str, Any]) -> Project:
+    def update(
+        self, project_id: str, changes: Mapping[str, Any], base: Mapping[str, Any] | None = None
+    ) -> Project:
         unknown = set(changes) - PROJECT_EDITABLE_FIELDS
         if unknown:
             raise ValidationError(f"fields not editable: {sorted(unknown)}")
         with self._uow() as uow:
             project = _require_project(uow, project_id)
+            refuse_stale(uow, f"project:{project_id}", base, changes, project, {"name": one_line})
             data = asdict(project) | dict(changes)
             data["status"] = ProjectStatus(data["status"])
             data["updated_at"] = self._clock.now()

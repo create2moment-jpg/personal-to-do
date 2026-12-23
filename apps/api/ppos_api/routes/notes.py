@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from datetime import date
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Query, Request, Response, status
 from pydantic import BaseModel, Field
@@ -189,6 +189,94 @@ def star_note(note_id: str, c: ContainerDep) -> NoteOut:
 @router.delete("/api/notes/{note_id}/star", response_model=NoteOut)
 def unstar_note(note_id: str, c: ContainerDep) -> NoteOut:
     return NoteOut.model_validate(c.notes.star(note_id, False))
+
+
+class OpenTaskOut(Out):
+    id: str
+    task_id: str
+    title: str
+    status: str
+    scheduled_date: date | None
+
+
+class OpenPointOut(Out):
+    position: int
+    digest: str
+    heading: str
+    text: str
+    task: OpenTaskOut | None
+    people: list[str]
+
+
+class NotePointsOut(Out):
+    note_id: str
+    title: str
+    rev: int
+    updated_at: str
+    project_id: str | None
+    points: list[OpenPointOut]
+
+
+class OpenPointsOut(Out):
+    notes: list[NotePointsOut]
+    people: dict[str, str]
+    projects: dict[str, str]
+
+
+class PointRef(BaseModel):
+    """A line as the list showed it: nothing is written when the note has changed since."""
+
+    note_id: str = Field(max_length=64)
+    position: int = Field(ge=0)
+    digest: str = Field(max_length=64)
+    rev: int
+
+
+class PointTicked(Out):
+    rev: int
+
+
+class PointTask(Out):
+    task_id: str
+    title: str
+    rev: int
+    version: int
+    was: Literal["new", "trash", "purged", "kept"]
+
+
+class PointUndo(BaseModel):
+    note_id: str = Field(max_length=64)
+    task_id: str = Field(max_length=64)
+    rev: int
+    version: int = Field(ge=1)
+
+
+@router.get("/api/notes/points", response_model=OpenPointsOut)
+def open_points(
+    c: ContainerDep, person: str | None = Query(default=None, max_length=64)
+) -> OpenPointsOut:
+    """Every unticked checklist line of the notes; locked and archived notes are not looked at."""
+    return OpenPointsOut.model_validate(c.open_points.list(person))
+
+
+@router.post("/api/notes/points/tick", response_model=PointTicked)
+def tick_point(body: PointRef, c: ContainerDep) -> PointTicked:
+    rev = c.open_points.tick(body.note_id, body.position, body.digest, body.rev)
+    return PointTicked(rev=rev)
+
+
+@router.post(
+    "/api/notes/points/task", response_model=PointTask, status_code=status.HTTP_201_CREATED
+)
+def task_for_point(body: PointRef, c: ContainerDep) -> PointTask:
+    made = c.open_points.make_task(body.note_id, body.position, body.digest, body.rev)
+    return PointTask.model_validate(made)
+
+
+@router.post("/api/notes/points/task/undo", response_model=PointTicked)
+def undo_task_for_point(body: PointUndo, c: ContainerDep) -> PointTicked:
+    rev = c.open_points.undo_task(body.note_id, body.task_id, body.rev, body.version)
+    return PointTicked(rev=rev)
 
 
 @router.get("/api/notes/titles")

@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 from ppos.domain.documents import MAX_DOCUMENT_BYTES, DocStatus, Document
 from ppos.shared.errors import ValidationError
 from ppos_api.deps import ContainerDep
+from ppos_api.schemas import BasedOn
 
 router = APIRouter(tags=["knowledge"])
 
@@ -54,7 +55,7 @@ class IngestOut(BaseModel):
     duplicate: bool
 
 
-class DocumentPatch(BaseModel):
+class DocumentPatch(BasedOn):
     title: str | None = Field(default=None, max_length=300)
     kind: str | None = None
 
@@ -138,7 +139,7 @@ def original(doc_id: str, c: ContainerDep) -> Response:
 
 @router.patch("/api/documents/{doc_id}", response_model=DocumentOut)
 def update(doc_id: str, body: DocumentPatch, c: ContainerDep) -> DocumentOut:
-    return out(c.documents.update(doc_id, body.model_dump(exclude_unset=True)))
+    return out(c.documents.update(doc_id, *body.parts()))
 
 
 @router.post("/api/documents/{doc_id}/reindex")

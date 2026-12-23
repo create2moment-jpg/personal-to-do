@@ -5,6 +5,7 @@
 import { api } from "./api";
 import { requestUnlock } from "./lock";
 import { onLockSignal } from "./lockSignal";
+import { askOlder } from "./askOlder";
 import { planRecovery } from "./noteRecover";
 import { allSavers, type Changes, claimOutboxes, isSecretNote, peekOutboxes, setSecretNote, wasLockedNote } from "./noteSaver";
 import { copyKey, retryKeeping } from "./recoveryCopy";
@@ -163,7 +164,8 @@ export async function recoverLockedEntries(changed: (id: string) => void): Promi
             changed(id);
           }
           else if (plan.kind === "copy") await createNoteCopy(id, { title: note.title, copy_label: "unsaved copy", body: plan.body, client_key: copyKey(`recover:${r.key}`, plan.body) });
-          r.done();
+          if (plan.ask) askOlder(r, id, note, plan.ask, { read: () => api.note(id), save: (c, rev) => api.updateNote(id, { ...(c as Partial<Note>), base_rev: rev }).then(() => changed(id)) });
+          else r.done();
         } catch {
           r.release(); // still there for the next time
         }

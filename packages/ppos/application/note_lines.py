@@ -6,12 +6,12 @@ never overwritten. A closed locked note is neither suggested nor written to.
 
 from __future__ import annotations
 
-import hashlib
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import tzinfo
 
+from ppos.application.idempotency import Request
 from ppos.application.notes import NoteService
 from ppos.application.ports import UnitOfWork, UnitOfWorkFactory
 from ppos.domain.note_content import parts
@@ -299,9 +299,9 @@ class NoteLineService:
     # ------------------------------------------------------------ write
     def add(self, ask: LineRequest) -> LineAdded:
         with self._one_at_a_time:
-            request = _hash(ask.key)[:32] if ask.key else None
-            print_ = _hash(ask.key or "", ask.text)
-            if request and (earlier := self._added_before(request, print_, ask)):
+            # the same kind of key as a quick add has (B-142): known for good, noted in the history
+            request = Request.of("note-line", ask.key, ask.text)
+            if request and (earlier := self._added_before(request, ask)):
                 return earlier
             for attempt in range(3):
                 plan = self.plan(ask)
@@ -314,20 +314,20 @@ class NoteLineService:
                         "where the line goes has changed: look at it, then press Enter again"
                     )
                 try:
-                    return self._write(plan, request, print_)
+                    return self._write(plan, request)
                 except ConflictError:  # saved in between: read the newer text
                     if attempt == 2:
                         raise
             raise AssertionError("unreachable")
 
-    def _added_before(self, request: str, print_: str, ask: LineRequest) -> LineAdded | None:
+    def _added_before(self, request: Request, ask: LineRequest) -> LineAdded | None:
         """What the first request with this key did; None: this is the first. A line deleted since
         is not written again."""
         with self._uow.read() as uow:
-            kept = uow.audit.request_details(_AUDIT[0], request, _AUDIT[1], request)
+            kept = uow.audit.request_details(_AUDIT[0], request.id, _AUDIT[1], request.id)
         if kept is None:
             return None
-        if kept["print"] != print_:
+        if kept["print"] != request.print:
             raise ConflictError("this key was used for another text")
         try:
             note = self._notes.get(kept["note_id"])
@@ -346,7 +346,7 @@ class NoteLineService:
             repeated=True,
         )
 
-    def _write(self, plan: LinePlan, request: str | None, print_: str) -> LineAdded:
+    def _write(self, plan: LinePlan, request: Request | None) -> LineAdded:
         heading = plan.heading if plan.under >= 0 or plan.new_heading else None
         made = plan.note_id is None
         if plan.note_id is None:
@@ -370,11 +370,10 @@ class NoteLineService:
                 return
             uow.audit.record(
                 _AUDIT[0],
-                request,
+                request.id,
                 _AUDIT[1],
                 details={
-                    "request": request,
-                    "print": print_,
+                    **request.details,
                     "note_id": note.id,
                     "heading": heading,
                     "clock": plan.line_clock,
@@ -427,7 +426,3 @@ class NoteLineService:
                 self._notes.delete(note.id)
                 return None
             return self._notes.update(note.id, {"body": body}, base_rev=note.rev)
-
-
-def _hash(*parts: str) -> str:
-    return hashlib.sha256("\0".join(parts).encode("utf-8", "surrogatepass")).hexdigest()

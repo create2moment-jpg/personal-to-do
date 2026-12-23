@@ -7,10 +7,13 @@ process and only lasts ``WINDOW_SECONDS``: it guards retries, not long-term iden
 
 from __future__ import annotations
 
+import hashlib
+import json
 import threading
 import time
 import unicodedata
 from collections.abc import Callable
+from dataclasses import dataclass
 
 WINDOW_SECONDS = 15 * 60
 MAX_KEYS = 2000
@@ -56,6 +59,36 @@ def fit_title(base: str, suffix: str, limit: int = MAX_TITLE) -> str:
     if len(base) > room:
         base = cut_graphemes(base, max(room - 1, 1)).rstrip() + "…"
     return base + suffix
+
+
+def made_id(what: str, key: str | None) -> str | None:
+    """The id of what a request makes, from its key: the same request sent again finds it, however
+    much later (what is made from a board has its ids this way too)."""
+    if not key:
+        return None
+    return _hash(what, key)
+
+
+@dataclass(frozen=True)
+class Request:
+    """One quick add: its id comes from the key, and what was asked for is noted in the history with
+    it. So a repeat is known after a restart too, and also when what it made was deleted since."""
+
+    id: str
+    print: str
+
+    @classmethod
+    def of(cls, what: str, key: str | None, *contents: object) -> Request | None:
+        made = made_id(what, key)
+        return cls(made, _hash(key, *contents)) if made else None
+
+    @property
+    def details(self) -> dict[str, str]:
+        return {"request": self.id, "print": self.print}
+
+
+def _hash(*parts: object) -> str:
+    return hashlib.sha256(json.dumps(parts, default=str).encode()).hexdigest()[:32]
 
 
 class RecentCreates:

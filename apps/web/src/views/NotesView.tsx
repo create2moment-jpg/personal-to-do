@@ -21,7 +21,9 @@ import { guardMarkdown } from "../lib/noteGuard";
 import { detectLayout, editorText, joinFrontMatter, type Layout, noteExtensions, splitFrontMatter, withLayout } from "../lib/noteMarkdown";
 import { withoutFormats } from "../lib/noteFormats";
 import { isHeld, onHold } from "../lib/noteHold";
+import { focusBeforeClick } from "../lib/clickCaret";
 import { adopt, type Changes, claimOutboxes, describeSaveError, followServer, hookUnload, NoteSaver, peekOutboxes, saverFor, type SaveState, setSecretNote, writeOutbox } from "../lib/noteSaver";
+import { askOlder } from "../lib/askOlder";
 import { planRecovery } from "../lib/noteRecover";
 import { createNoteCopy, discardSeen, firstLines, readableCopiesGone, showNote, stillKept } from "../lib/lockedCopy";
 import { copyKey, keepUntilStored, RECOVER_EVENT, retryKeeping, useKeepFailing } from "../lib/recoveryCopy";
@@ -30,6 +32,7 @@ import { KIND_META } from "../components/notes/kinds";
 import { NoteHomeButton } from "../components/notes/MoveDialog";
 import { NoteMindMap } from "../components/board/outcome/MindMap";
 import { TemplateMenu, VaultMenu } from "../components/notes/NoteMenus";
+import { OpenPoints } from "../components/notes/OpenPoints";
 import { NotesBrowser, useOpened } from "../components/notes/NotesBrowser";
 import { useOpenByTitle } from "../components/notes/useOpenByTitle";
 import { NoteTrashButton } from "../components/noteTrash";
@@ -38,6 +41,7 @@ import "../styles/note-formats.css";
 import { motion } from "framer-motion";
 import {
   History,
+  ListTodo,
   Lock,
   LockOpen,
   Network,
@@ -61,12 +65,13 @@ import { useUi } from "../lib/ui-store";
 import { cx, relativeTime, wordDiff } from "../lib/util";
 
 const GRAPH = "~graph";
+const POINTS = "~points";
 
 /** Words after `#/notes/` that are pages of the API, not notes: they show "Not found" instead of trying to open a note. */
-const NOT_NOTES = new Set(["titles", "tags", "trash", "export.zip", "import", "files", "search", "connections", "homes", "areas", "views", "projects", "move", "restructure", "content"]);
+const NOT_NOTES = new Set(["titles", "tags", "trash", "export.zip", "import", "files", "search", "connections", "homes", "areas", "views", "projects", "move", "restructure", "content", "points"]);
 
 export function NotesView({ noteId: routeId }: { noteId?: string }) {
-  const noteId = routeId === "graph" ? GRAPH : routeId; // `#/notes/graph` is the graph
+  const noteId = routeId === "graph" ? GRAPH : routeId === "open-points" ? POINTS : routeId; // `#/notes/graph` is the graph
   const notFound = !!routeId && NOT_NOTES.has(routeId);
   const ui = useUi();
   const qc = useQueryClient();
@@ -76,14 +81,14 @@ export function NotesView({ noteId: routeId }: { noteId?: string }) {
   const [beside, setBeside] = useState<string | null>(() => loadBeside());
   const [swap, setSwap] = useState<{ from: string; to: string } | null>(null);
   const besideRaw = swap && noteId === swap.to ? swap.from : beside; // a swap is one visual step, so neither pane remounts
-  const besideId = effectiveBeside(noteId, besideRaw, GRAPH);
+  const besideId = effectiveBeside(noteId === POINTS ? GRAPH : noteId, besideRaw, GRAPH);
   useEffect(() => {
     if (swap && noteId === swap.to) (setBeside(swap.from), setSwap(null));
     else if (swap && noteId !== swap.from) setSwap(null); // navigated elsewhere before the swap landed
     else if (beside && beside === noteId) setBeside(null); // the main pane took over that note (or it was promoted)
   }, [swap, beside, noteId]);
   useEffect(() => saveBeside(beside), [beside]);
-  const canBeside = !!noteId && noteId !== GRAPH;
+  const canBeside = !!noteId && noteId !== GRAPH && noteId !== POINTS;
   const openBeside = (id: string) => id !== noteId && setBeside(id);
   const onGone = useCallback(() => setBeside(null), []);
   useOpened(canBeside && !notFound ? noteId : undefined);
@@ -117,6 +122,9 @@ export function NotesView({ noteId: routeId }: { noteId?: string }) {
           <button className={cx("btn sm", noteId === GRAPH ? "primary" : "ghost")} onClick={() => ui.navigate("notes", GRAPH)} title="Graph of linked notes">
             <Network /> Graph
           </button>
+          <button className={cx("btn sm", noteId === POINTS ? "primary" : "ghost")} onClick={() => ui.navigate("notes", "open-points")} title="Unticked checklist lines of all notes">
+            <ListTodo /> Open points
+          </button>
           <TemplateMenu />
           <NoteTrashButton />
           <VaultMenu />
@@ -131,6 +139,15 @@ export function NotesView({ noteId: routeId }: { noteId?: string }) {
             </h1>
             <p className="faint" style={{ marginTop: 0 }}>Every note and the [[links]] between them. Hover to highlight neighbours; click to open; drag to pin, double-click to release.</p>
             <NoteGraph height={620} onOpen={(id, ghost) => (id ? ui.navigate("notes", id) : ghost && void openByTitle(ghost))} />
+          </div>
+        </div>
+      ) : noteId === POINTS ? (
+        <div className="editor-wrap">
+          <div className="doc">
+            <h1 className="page-title" style={{ fontSize: "1.4rem", marginBottom: 12 }}>
+              Open points
+            </h1>
+            <OpenPoints />
           </div>
         </div>
       ) : notFound ? (
@@ -243,7 +260,7 @@ const freshNotes = new Map<string, number>();
 function afterSave(qc: ReturnType<typeof useQueryClient>, n: Note) {
   void qc.cancelQueries({ queryKey: keys.note(n.id) }); // a refetch that started before this save would bring the older text back
   qc.setQueryData(keys.note(n.id), n);
-  for (const k of ["notes", "note-titles", "note-connections", "note-graph"]) void qc.invalidateQueries({ queryKey: [k] });
+  for (const k of ["notes", "note-titles", "note-connections", "note-graph", "open-points"]) void qc.invalidateQueries({ queryKey: [k] });
   void qc.invalidateQueries({ queryKey: keys.versions(n.id) });
   if (n.links_updated) {
     void qc.invalidateQueries({ queryKey: ["note"] }); // notes whose [[links]] were rewritten: any open pane reloads them
@@ -287,7 +304,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
   );
   const state: SaveState = useSyncExternalStore(saver.subscribe, () => saver.state);
   const saveMessage = useSyncExternalStore(saver.subscribe, () => saver.message);
-  if (note) saver.label = note.title; // the outbox entry remembers it, to name this note's waiting text after it is purged
+  if (note) saver.hold(note); // the outbox entry remembers it, to name this note's waiting text after it is purged
   useEffect(() => hookUnload(), []);
   useEffect(() => onUnlocked(() => void saver.retryNow()), [saver]); // save what was typed while it locked
   useEffect(() => {
@@ -303,11 +320,18 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
     const idle = !saver.hasPending && !saver.saving && saver.state === "saved";
     for (const r of claimOutboxes(noteId, { ownIsLeftover: idle })) {
       const plan = planRecovery(r.entry, note, saver.hasPending || saver.saving);
-      if (plan.kind === "drop") r.done();
+      const settled = () => {
+        if (!plan.ask) return r.done();
+        askOlder(r, noteId, note, plan.ask, {
+          read: () => api.note(noteId),
+          save: (c, rev) => api.updateNote(noteId, { ...(c as Partial<Note>), base_rev: rev }).then((n) => afterSave(qc, n)),
+        }, (c) => c.title !== undefined && titleDraft.current === null && setTitle(c.title));
+      };
+      if (plan.kind === "drop") settled();
       else if (plan.kind === "queue") {
         // a locked note gets no new browser copy, so the old one is only removed once the text is saved
-        if (!note.locked) r.done();
-        else saver.whenSaved(r.done); // however many tries it takes
+        if (!note.locked) settled();
+        else saver.whenSaved(settled); // however many tries it takes
         saver.setRev(note.rev, note.body);
         saver.queue(plan.changes);
         writeOutbox(noteId, saver.outboxEntry()); // in this tab's own entry right away, in case this tab is killed too
@@ -327,7 +351,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
           },
         }).then((stored) => {
           if (!stored) return r.release();
-          r.done();
+          settled();
           void qc.invalidateQueries({ queryKey: ["notes"] });
           toast.warning(`“${note.title}” changed after you left; the text you typed was kept as a new note`, { duration: 10_000 });
         });
@@ -404,6 +428,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
       editable: true,
       editorProps: {
         attributes: { "aria-label": "Note text", "aria-multiline": "true", role: "textbox" },
+        handleDOMEvents: { mousedown: focusBeforeClick }, // keys typed right after the click go where it was
         // a screenshot on the clipboard or a picture file dropped in: stored on the server, linked as ![](…)
         handlePaste: (_view, event) => {
           const files = imageFiles(event.clipboardData);
@@ -670,7 +695,9 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
     el.style.height = `${el.scrollHeight}px`;
   }, [title, note?.id]);
   useEffect(() => {
-    if (note && title === null) setTitle(note.title === "Untitled" ? "" : note.title);
+    if (!note || title !== null) return;
+    const t = saver.outboxEntry().pending.title ?? note.title; // one typed before the page closed is on its way
+    setTitle(t === "Untitled" ? "" : t);
   }, [note, title]);
   useEffect(() => {
     if (note && focusTitleFor === noteId && titleInput.current) {

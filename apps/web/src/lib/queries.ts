@@ -24,8 +24,22 @@ queryClient.setQueryDefaults(["ai-status"], {
   },
 });
 
-// "From note" shows words of a note: once one is locked (here or in another window) none of them stay on the screen.
-onLockSignal((s) => void (s.type === "item-locked" && s.kind === "note" && queryClient.resetQueries({ queryKey: ["task-notes"] })));
+// "From note" and the open points show words of notes: once one is locked (here or in another window) none of them stay.
+onLockSignal((s) => {
+  if (s.type !== "item-locked" || s.kind !== "note") return;
+  for (const k of ["task-notes", "open-points", "note-connections"]) void queryClient.resetQueries({ queryKey: [k] });
+  // the list of notes keeps its rows; the locked one loses its first words at once, not when the list is next read
+  const blank = () =>
+    queryClient.setQueriesData<{ items: { id: string; preview?: string; locked?: boolean }[] }>({ queryKey: ["notes", "page"] }, (old) =>
+      old && { ...old, items: old.items.map((n) => (n.id === s.id ? { ...n, preview: "", locked: true } : n)) },
+    );
+  blank();
+  // a read that began before the lock must not bring them back
+  void queryClient.cancelQueries({ queryKey: ["notes"] }).then(() => {
+    blank();
+    return queryClient.invalidateQueries({ queryKey: ["notes"] });
+  });
+});
 
 export const keys = {
   today: (day: string) => ["today", day] as const,
@@ -40,7 +54,7 @@ export const keys = {
 
 /** Anything that changes tasks invalidates every task-shaped view. */
 export function invalidateTasks(qc: QueryClient = queryClient) {
-  for (const k of ["today", "tasks", "task", "task-refs", "task-notes", "task-count", "task-rollups", "task-trails", "blocked-ids", "task-deps", "task-dependents", "project-stats", "week", "sprint", "sprints", "timeline"]) void qc.invalidateQueries({ queryKey: [k] });
+  for (const k of ["today", "tasks", "task", "task-refs", "task-notes", "open-points", "task-count", "task-rollups", "task-trails", "blocked-ids", "task-deps", "task-dependents", "project-stats", "week", "sprint", "sprints", "timeline"]) void qc.invalidateQueries({ queryKey: [k] });
 }
 
 /** Meetings affect capacity, so they refresh day/week views too. */

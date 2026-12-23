@@ -10,6 +10,8 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone, tzinfo
 from typing import Any
 
+from ppos.application.bases import refuse_stale
+from ppos.application.idempotency import Request
 from ppos.application.ports import UnitOfWork, UnitOfWorkFactory
 from ppos.application.settings import SettingsService
 from ppos.application.undo import UndoBin
@@ -166,6 +168,10 @@ class TimeInsights:
     reconsider: list[dict[str, Any]] = field(default_factory=list)
 
 
+def _noted(request: Request | None) -> dict[str, Any]:
+    return dict(request.details) if request else {}
+
+
 class MeetingService:
     def __init__(
         self,
@@ -311,7 +317,9 @@ class MeetingService:
         note: str = "",
         rating: int | None = None,
         kind: MeetingKind = MeetingKind.CALL,
+        request: Request | None = None,
     ) -> Meeting:
+        """``request``: the quick add it comes from, as for tasks."""
         if not 1 <= minutes <= 12 * 60:
             raise ValidationError("duration must be between 1 minute and 12 hours")
         tz = self._settings.tz()  # read before opening a transaction
@@ -324,7 +332,7 @@ class MeetingService:
             )
             topic_id = uow.topics.get_or_create(topic).id if topic and topic.strip() else None
             meeting = Meeting(
-                id=new_id(),
+                id=request.id if request else new_id(),
                 source="manual",
                 kind=kind,
                 title=title or (f"Call with {', '.join(people or [])}" if people else "Call"),
@@ -340,7 +348,9 @@ class MeetingService:
                 updated_at=now,
             )
             uow.meetings.add(meeting)
-            uow.audit.record("meeting", meeting.id, "log_call", details={"minutes": minutes})
+            uow.audit.record(
+                "meeting", meeting.id, "log_call", details={"minutes": minutes} | _noted(request)
+            )
             uow.commit()
             return meeting
 
@@ -366,8 +376,10 @@ class MeetingService:
         note: str = "",
         kind: str = "meeting",
         recurrence: Recurrence | None = None,
+        request: Request | None = None,
     ) -> Meeting | MeetingSeries:
-        """Add a meeting (or call) to the calendar — once, or as a recurring series."""
+        """Add a meeting (or call) to the calendar — once, or as a recurring series. ``request``:
+        the quick add it comes from, as for tasks."""
         if not title.strip():
             raise ValidationError("give the meeting a title")
         plan = SeriesPlan(
@@ -384,15 +396,18 @@ class MeetingService:
             tz = self._settings.tz()
             with self._uow() as uow:
                 m = self._occurrence(uow, title, plan, day, None, tz)
+                m.id = request.id if request else m.id
                 m.note = note
                 uow.meetings.add(m)
-                uow.audit.record("meeting", m.id, "schedule", details={"minutes": minutes})
+                uow.audit.record(
+                    "meeting", m.id, "schedule", details={"minutes": minutes} | _noted(request)
+                )
                 uow.commit()
                 return m
-        key = f"app:{new_id()}"
+        key = f"app:{request.id if request else new_id()}"
         with self._uow() as uow:
             uow.meetings.set_series_plan(key, title.strip(), recurrence.describe(), plan.to_dict())
-            created = self._materialise(uow, key, title.strip(), plan, from_day=day)
+            created, _ = self._materialise(uow, key, title.strip(), plan, from_day=day)
             if plan.topic:
                 s = uow.meetings.get_series(key)
                 assert s is not None
@@ -402,7 +417,8 @@ class MeetingService:
                 "meeting_series",
                 key,
                 "create",
-                details={"cadence": recurrence.describe(), "occurrences": created},
+                details={"cadence": recurrence.describe(), "occurrences": created}
+                | _noted(request),
             )
             uow.commit()
             series = uow.meetings.get_series(key)
@@ -448,7 +464,7 @@ class MeetingService:
                 s = uow.meetings.get_series(key) or s
                 s.topic_id = uow.topics.get_or_create(new_plan.topic).id if new_plan.topic else None
                 uow.meetings.update_series(s)
-            self._materialise(
+            _, kept = self._materialise(
                 uow,
                 key,
                 title,
@@ -463,6 +479,7 @@ class MeetingService:
             uow.commit()
             out = uow.meetings.get_series(key)
             assert out is not None
+            out.kept = kept
             return out
 
     def end_series(self, key: str) -> tuple[int, int]:
@@ -512,7 +529,7 @@ class MeetingService:
                     if existing
                     else plan.first_day
                 )
-                added += self._materialise(uow, key, s.title, plan, from_day=start)
+                added += self._materialise(uow, key, s.title, plan, from_day=start)[0]
             if added:
                 uow.commit()
         return added
@@ -556,7 +573,8 @@ class MeetingService:
         from_day: date,
         replace_future: bool = False,
         replace_people: bool = False,
-    ) -> int:
+    ) -> tuple[int, int]:
+        """(occurrences the plan has from ``from_day``, meetings kept on a day it no longer has)."""
         tz = self._settings.tz()
         horizon = self._clock.today() + timedelta(days=IMPORT_FUTURE_DAYS)
         existing: dict[str, Meeting] = {}
@@ -579,9 +597,13 @@ class MeetingService:
                 old.people_ids = m.people_ids
             old.updated_at = m.updated_at
             uow.meetings.update(old)
+        kept = 0
         for gone in existing.values():  # dates the new pattern no longer has
-            uow.meetings.delete(gone.id)
-        return len(days)
+            if annotated(gone, with_people=False):  # what you wrote on it is never thrown away
+                kept += not gone.cancelled
+            else:
+                uow.meetings.delete(gone.id)
+        return len(days), kept
 
     def get(self, meeting_id: str) -> tuple[Meeting, dict[str, MeetingSeries]]:
         with self._uow.read() as uow:
@@ -664,7 +686,9 @@ class MeetingService:
             uow.audit.record("meeting", meeting_id, "restore")
             uow.commit()
 
-    def update_series(self, key: str, changes: Mapping[str, Any]) -> MeetingSeries:
+    def update_series(
+        self, key: str, changes: Mapping[str, Any], base: Mapping[str, Any] | None = None
+    ) -> MeetingSeries:
         allowed = {"default_status", "rating", "topic", "notes", "people"}
         unknown = set(changes) - allowed
         if unknown:
@@ -673,6 +697,9 @@ class MeetingService:
             s = uow.meetings.get_series(key)
             if s is None:
                 raise NotFoundError("meeting series", key)
+            topic = next((t.name for t in uow.topics.find() if t.id == s.topic_id), None)
+            now = {**vars(s), "topic": topic, "people": s.people_ids}
+            refuse_stale(uow, f"series:{key}", base, changes, now)
             for k, v in changes.items():
                 if k == "default_status":
                     if v not in ("attending", "skipped"):
