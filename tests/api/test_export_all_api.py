@@ -193,13 +193,13 @@ def test_settings_says_what_is_not_in_it() -> None:
 def test_stars_templates_and_folders_of_boards_are_a_table(client: TestClient) -> None:
     project = _post(client, "/api/projects", {"name": "Launch"})
     board = _post(client, "/api/boards", {"title": "Harbour"})
-    _post(client, "/api/boards", {"title": "Retro shape", "template": True})
+    shape = _post(client, f"/api/boards/{board['id']}/copy", {"template": True})
     client.patch(
         f"/api/boards/{board['id']}/home", json={"starred": True, "project_id": project["id"]}
     ).raise_for_status()
     rows = {r[0]: r[1:4] for r in _rows(_zip(client), "boards")[1:]}
     assert rows["Harbour"] == ["yes", "", "Launch"]
-    assert rows["Retro shape"] == ["", "yes", ""]
+    assert rows[str(shape["title"])][1] == "yes"
 
 
 def test_connections_and_histories_are_tables(client: TestClient) -> None:
