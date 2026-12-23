@@ -74,22 +74,24 @@ export async function putLineAway(line: Line, noteId: string | null, quiet = fal
   return put;
 }
 
+/** The locked copies made of kept lines: the line's key and the new note. */
+export type LineCopy = { key: string; id: string };
 /**
- * Before a note is locked: its kept lines are put away. The locked copies made now, for the caller to name; null when
- * a line could not be put away: the caller must not lock then.
+ * Before a note is locked: its kept lines are put away. Not `ok`: a line could not be put away, and the caller must not
+ * lock. The copies made until then are there all the same, for the caller to name.
  */
-export async function keptLinesGone(noteId: string): Promise<string[] | null> {
-  const copies: string[] = [];
+export async function keptLinesGone(noteId: string): Promise<{ ok: boolean; copies: LineCopy[] }> {
+  const copies: LineCopy[] = [];
   try {
     for (const line of keptLines()) {
       if ((await putLineAway(line, null)).state !== "waiting" || (await noteOfLine(line)) !== noteId) continue;
       const put = await putLineAway(line, noteId, true);
       if (put.state === "arrived") tellGone(line.key, "arrived", put.note_id);
-      else if (put.note_id) copies.push(put.note_id);
+      else if (put.note_id) copies.push({ key: line.key, id: put.note_id });
     }
-    return copies;
+    return { ok: true, copies };
   } catch {
-    return null;
+    return { ok: false, copies };
   }
 }
 
