@@ -1,5 +1,5 @@
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
-import { closeSync, mkdtempSync, openSync, rmSync, writeSync } from "node:fs";
+import { closeSync, existsSync, mkdtempSync, openSync, rmSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -29,6 +29,8 @@ const fill = () => {
     closeSync(fd);
   }
 };
+// While a request of the page before is still on its way the database is open, and on a full disk it can go on being read.
+const databaseClosed = () => expect.poll(() => existsSync(join(disk, "data", "db", "ppos.sqlite3-shm")), { timeout: 15_000 }).toBe(false);
 const makeRoom = () => rmSync(join(disk, "film"), { force: true });
 
 test.beforeAll(async ({}, info) => {
@@ -109,7 +111,9 @@ test("the disk is full while the app is open: one banner, what is typed is kept,
 });
 
 test("the app opened on a full disk says why nothing is shown, and opens when there is space", async ({ page }) => {
+  await databaseClosed();
   fill();
+  await databaseClosed();
   await page.goto(`${BASE}/#/today`);
   await expect(page.getByRole("heading", { name: "The disk is full" })).toBeVisible();
   await expect(banner(page)).toContainText("goes on by itself");

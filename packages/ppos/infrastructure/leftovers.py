@@ -18,15 +18,14 @@ from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from ppos.infrastructure.db import connect
+from ppos.infrastructure.db import connect, fold_in_the_log
 from ppos.infrastructure.old_titles import any_left, forget_all
 
 log = logging.getLogger("ppos.leftovers")
 
 MERGE_SEARCH_INDEX = "INSERT INTO search_index(search_index) VALUES ('optimize')"
 # ``PRAGMA user_version``: inside the database, so a backup, a restore and a moved folder keep it.
-# 1: no text of locked things in the free parts; 2: nor their earlier titles in the history.
-CLEAN = 2
+CLEAN = 1
 # In the audit log, before each try: a restored older database has none, and is cleaned at once.
 _TRY = ("database", "database", "clean_up")
 RETRY_AFTER = timedelta(days=1)
@@ -37,14 +36,10 @@ def mark_clean(conn: sqlite3.Connection) -> None:
 
 
 def needs_cleaning(conn: sqlite3.Connection) -> bool:
-    """Something was locked, and parts of this file may be older than ``secure_delete``, or the
-    history still says what it was called before."""
-    done = conn.execute("PRAGMA user_version").fetchone()[0]
-    if done >= CLEAN:
+    """Something was locked, and parts of this file may be older than ``secure_delete``."""
+    if conn.execute("PRAGMA user_version").fetchone()[0] >= CLEAN:
         return False
-    if any_left(conn):
-        return True
-    return done == 0 and bool(
+    return bool(
         conn.execute(
             "SELECT EXISTS (SELECT 1 FROM audit_log"
             " WHERE action = 'lock' AND entity_type IN ('note', 'board'))"
@@ -52,17 +47,26 @@ def needs_cleaning(conn: sqlite3.Connection) -> bool:
     )
 
 
-def clean(conn: sqlite3.Connection) -> None:
-    """Write the whole database anew, without its free space. Killed in here, SQLite goes back to
-    the file as it was, and it runs again next time: the mark comes last."""
+def forget_old_titles(conn: sqlite3.Connection) -> None:
+    """What locked things were called before, in the history. No mark for it: it is looked up each
+    time, and there is nothing left to find after the first."""
+    if not any_left(conn):
+        return
     conn.execute("PRAGMA secure_delete = ON")
     conn.execute("BEGIN IMMEDIATE")
     try:
         forget_all(conn)
+        conn.execute(MERGE_SEARCH_INDEX)
         conn.execute("COMMIT")
     except BaseException:
         conn.execute("ROLLBACK")
         raise
+
+
+def clean(conn: sqlite3.Connection) -> None:
+    """Write the whole database anew, without its free space. Killed in here, SQLite goes back to
+    the file as it was, and it runs again next time: the mark comes last."""
+    conn.execute("PRAGMA secure_delete = ON")
     conn.execute(MERGE_SEARCH_INDEX)  # first: VACUUM copies the index as it is, old words included
     conn.execute("VACUUM")
     mark_clean(conn)
@@ -79,7 +83,8 @@ def _size(path: Path) -> int:
 class LeftoverCleaner:
     """Runs ``clean`` once for a database that needs it, on its own thread. Whatever stops it (no
     space, a busy database, a failed backup) is logged, and the next start or lock tries again. Once
-    a backup was made for it, only a day later: each try makes a new one."""
+    a backup was made for it, only a day later: each try makes a new one. Old titles in the history
+    do not wait for any of that: they are a few rows, and no backup holds them."""
 
     def __init__(
         self,
@@ -106,7 +111,7 @@ class LeftoverCleaner:
             return None
         started = False
         try:
-            if self._needed():
+            if self._history_waits() or self._needed():
                 thread = threading.Thread(target=self._run, name="ppos-leftovers", daemon=True)
                 thread.start()
                 started = True
@@ -121,6 +126,15 @@ class LeftoverCleaner:
     def _needed(self) -> bool:
         with closing(connect(self._db)) as conn:
             return needs_cleaning(conn) and not self._tried_today(conn)
+
+    def _history_waits(self) -> bool:
+        with closing(connect(self._db)) as conn:
+            return any_left(conn)
+
+    def _forget(self) -> None:
+        with closing(connect(self._db)) as conn:
+            forget_old_titles(conn)
+            fold_in_the_log(conn)
 
     def _tried_today(self, conn: sqlite3.Connection) -> bool:
         """It failed after its backup. The backup is not used for another try: the data may have
@@ -153,6 +167,8 @@ class LeftoverCleaner:
             self._running.release()
 
     def _try(self) -> None:
+        if self._history_waits():
+            self._alone(self._forget)
         if not self._needed():
             return
         if not self._has_space():

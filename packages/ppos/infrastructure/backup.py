@@ -40,7 +40,7 @@ from ppos.infrastructure.backup_crypto import (
 )
 from ppos.infrastructure.config import DATA_SUBDIRS, Settings, ensure_data_dir
 from ppos.infrastructure.db import close_connections, connect, out_of_room
-from ppos.infrastructure.leftovers import clean, needs_cleaning
+from ppos.infrastructure.leftovers import clean, forget_old_titles, needs_cleaning
 from ppos.infrastructure.migrations import current_version
 from ppos.infrastructure.vault_store import live_vault_kept
 from ppos.shared.errors import PposError
@@ -357,6 +357,7 @@ def _clean_snapshot(dst: sqlite3.Connection) -> None:
     """A database from before ``secure_delete`` that is not cleaned yet: a new backup must not carry
     what is left of locked text. A backup that cannot be cleaned is still better than none."""
     try:
+        forget_old_titles(dst)
         if needs_cleaning(dst):
             clean(dst)
     except sqlite3.Error as exc:  # an empty or damaged database is for the caller to judge

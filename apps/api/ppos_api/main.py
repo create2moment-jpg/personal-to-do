@@ -118,6 +118,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     settings = settings or Settings()
     workspace = open_workspace(settings, clock)
 
+    security.log_paths_only()
     app = FastAPI(title="Personal Productivity & AI OS", version=__version__)
     app.state.workspace = workspace  # read by deps.current_workspace only
     # shortcuts for tests and scripts; the app itself asks current_workspace

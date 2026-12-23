@@ -21,7 +21,9 @@ migrations (`ppos migrate up`); a backup is taken first.
 - A task title, project or board name with a line break is no longer taken for "changed elsewhere".
 - **Privacy:** the first title of a note is often its first line, and the history kept it readable after you renamed and locked the note.
   Locking a note or board now removes every title but the present one from its history; a note's versions keep theirs, encrypted. For what
-  you locked earlier this is done once, by itself: the history after the next start (with a backup first), the versions at the next unlock.
+  you locked earlier this is done by itself: the history at the next start, the versions at the next unlock. Backups from before that
+  unlock still hold the old titles of versions, one named `pre-clean-up` too.
+- **Privacy:** the server's log no longer shows what was searched for: it says the address without what comes after the `?`.
 
 ### Fixed: after unlocking a board, the page could show the text from before your last change
 
