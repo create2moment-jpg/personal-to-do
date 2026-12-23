@@ -9,6 +9,7 @@ import { cx } from "../../lib/util";
 import { blockAround, chunks, droppedBy, duplicate, kindOf, move, remove, sameUnit, serializerOf, turnable, turnInto, type TurnKind, type Unit } from "./blockModel";
 import { hiddenSpans, nameOf } from "./blockNames";
 import { foldableAt, foldablesOf, flip, foldAll } from "./folding";
+import { MARK_KINDS, markLines, MARKS, toggleMark } from "./lineMarks";
 import { lineAt } from "./makeTask";
 import type { TextAsk } from "./moveText";
 import { taskTieStorage } from "./taskTie";
@@ -56,6 +57,10 @@ export function BlockMenu({ editor, held, anchor, focusFirst, onToNote, onUnit, 
     editor.view.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, para! + 1)));
     ties?.make?.(keep);
   };
+  // the lines a mark goes on: all of several selected blocks, else the first line of this one
+  const all = stale ? [] : markLines(held.doc, unit.from, unit.to);
+  const marking = several ? all.filter((l) => l.end > l.start) : all.slice(0, 1);
+  const marked: [number, number] = several ? [unit.from, unit.to] : [marking[0]?.start ?? 0, marking[0]?.start ?? 0];
   const now = node && (unit.kind === "item" ? kindOf(held.doc.resolve(unit.from).parent) : kindOf(node));
 
   useLayoutEffect(() => {
@@ -167,6 +172,24 @@ export function BlockMenu({ editor, held, anchor, focusFirst, onToNote, onUnit, 
           <div className="nb-sep" role="separator" />
         </>
       ) : null}
+      {!stale && marking.length > 0 && (
+        <>
+          <div className="nb-label" id="nb-mark-label">
+            Mark
+          </div>
+          <div className="nb-turn" role="group" aria-labelledby="nb-mark-label">
+            {MARK_KINDS.map((k) => {
+              const on = marking.every((l) => l.marks.some((m) => m.kind === k));
+              return (
+                <button key={k} type="button" role="menuitemcheckbox" aria-checked={on} className={cx(on && "on")} title={MARKS[k].shown} onClick={() => act(() => toggleMark(editor.state, k, marked[0], marked[1]))}>
+                  <span aria-hidden="true">{MARKS[k].sign}</span> {MARKS[k].name}
+                </button>
+              );
+            })}
+          </div>
+          <div className="nb-sep" role="separator" />
+        </>
+      )}
       {line && ties?.make && (
         <>
           {task && (

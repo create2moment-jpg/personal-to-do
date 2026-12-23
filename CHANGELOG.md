@@ -22,6 +22,13 @@ downloads nothing ([steps for Linux](docs/speaking.md)). Only put model files yo
 - The sound goes only to PersonalOS on your computer and is not saved or logged. Locked notes: only while the lock is
   open. Never in the vault.
 
+### Changed: "Back up now" checks the backup
+
+- The new file is read back from the disk and compared before it counts as a backup, an encrypted one by opening it with its
+  passphrase. A file that is not the same is thrown away, and you are told.
+- When the database itself is damaged, "Back up now" says so and makes no backup, as the daily one does. Older backups stay.
+  `ppos backup` in a terminal still copies what is there.
+
 ### Added: words in pictures are found by search
 
 Needs migration (`ppos migrate up`) and Tesseract on the computer (not installed by the app; nothing is downloaded).
@@ -55,6 +62,18 @@ Needs migration (`ppos migrate up`) and Tesseract on the computer (not installed
 
 - A note opened within a few seconds after the browser page crashed left the typed text until the next opening. It now looks again
   after a few seconds and puts it back.
+
+### Added: marks on lines
+
+- **Important, question, decision, follow up** on any line beside the checkbox: bullets, numbers, checkboxes, quotes and plain
+  lines, on several selected lines at once. Set and removed with Alt+Shift+I, Q, D and U, from the / menu or the line's menu; undo works.
+- A line shows a small sign with its word for screen readers. In the Markdown it is `{important}`, `{question}`, `{decision}`
+  or `{follow up}` at the start of the line, readable in any editor and kept by export and import.
+- **Marks** in Notes lists them all, filtered by mark, person, meeting and date. A click goes to the line. Questions and follow
+  ups can be ticked done. Locked notes are never listed.
+- A callout's title takes no mark. Marks are also read inside a centred, coloured or bold line, and notes written before this
+  version are listed from the first start. "Done" in the list has Undo. Search results leave the word out.
+- A note locked somewhere else (another browser, the API) loses its words from an open page within a few seconds.
 
 ### Added: a page for a meeting
 

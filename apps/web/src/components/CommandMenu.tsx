@@ -1,6 +1,6 @@
 import { openTidy } from "../lib/noteTidy";
 import { Command, defaultFilter } from "cmdk";
-import { BookOpenText, CalendarPlus, ClipboardPaste, ImageIcon, ImagePlus, FileText, Filter, FolderInput, Inbox, KeyRound, Keyboard, LayoutDashboard, Library, ListChecks, ListTodo, Lock, Monitor, Moon, NotebookPen, PanelLeft, PanelRight, Phone, Pin, Plus, Repeat, ScreenShare, Search, SquareCheck, SquarePen, Sun, Terminal, Workflow, Zap, RefreshCw, Table as TableIcon, PictureInPicture2 } from "lucide-react";
+import { BookOpenText, CalendarPlus, ClipboardPaste, ImageIcon, ImagePlus, FileText, Filter, FolderInput, Inbox, KeyRound, Keyboard, LayoutDashboard, Library, ListChecks, ListTodo, Lock, Monitor, Moon, NotebookPen, PanelLeft, PanelRight, Phone, Pin, Plus, Repeat, ScreenShare, Search, SquareCheck, SquarePen, Sun, Terminal, Workflow, Zap, RefreshCw, Table as TableIcon, PictureInPicture2, Flag } from "lucide-react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -437,6 +437,9 @@ function MenuBody({ onClose }: { onClose: () => void }) {
           {ALL_NAV.filter((n) => !named.includes(n)).map(goTo)}
           <Command.Item value="go to open points" keywords={["checklist", "unticked", "notes"]} onSelect={run(() => ui.navigate("notes", "open-points"))}>
             <ListTodo /> Open points
+          </Command.Item>
+          <Command.Item value="go to marks" keywords={["important", "question", "decision", "follow up", "notes"]} onSelect={run(() => ui.navigate("notes", "marks"))}>
+            <Flag /> Marks
           </Command.Item>
         </Command.Group>
 

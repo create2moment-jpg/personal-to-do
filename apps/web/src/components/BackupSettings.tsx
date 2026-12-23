@@ -75,7 +75,7 @@ export function BackupSettings() {
       const r = await api.backUpNow(encrypt ? passphrase : undefined);
       qc.setQueryData(["backups"], r);
       setPassphrase("");
-      toast.success(encrypt ? "Encrypted backup saved" : "Backup saved", { description: `${r.created} · in your data folder's backups` });
+      toast.success(encrypt ? "Encrypted backup saved" : "Backup saved", { description: `Read back and checked. ${r.created}, in your data folder's backups` });
     } catch (e) {
       toast.error((e as Error).message);
     } finally {

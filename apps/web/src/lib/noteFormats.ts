@@ -208,7 +208,7 @@ const openTag = (m: PMMark) => {
   return v ? span(`${v.prop}: ${v.css[m.attrs.value as string]}`) : "<u>";
 };
 const EMPHASIS = new Set(["bold", "italic", "strike", "link"]);
-const CALLOUT = /^\[![A-Za-z]+\][+-]?/;
+export const CALLOUT = /^\[![A-Za-z]+\][+-]?/;
 // what must not be cut by a tag: it is one thing only when its letters stand together
 const WHOLE = /!?\[\[[^[\]\n]*\]\]|\[\^[^[\]\s]+\]|={2,}|(?:https?|ftp):\/\/\S+|#[\w/-]+/g;
 
