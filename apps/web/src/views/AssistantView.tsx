@@ -1,14 +1,17 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, BookOpenText, CalendarClock, CalendarRange, FileText, LayoutDashboard, Loader2, NotebookPen, RefreshCw, Search, ShieldCheck, Sparkles, SquareCheck, Star, Target, Users, Wand2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { AlertTriangle, BookOpenText, CalendarClock, CalendarRange, FileText, LayoutDashboard, Loader2, NotebookPen, RefreshCw, Search, ShieldCheck, Sparkles, Square, SquareCheck, Star, Target, Users, Wand2 } from "lucide-react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
+import { JobChips, Pick, Progress, useLookups } from "../components/ask/Lookups";
 import { api } from "../lib/api";
+import { ask, askStore } from "../lib/ask";
 import { keepAnswers, loadAnswers, onAnswersForgotten } from "../lib/assistantAnswers";
 import { invalidateTasks } from "../lib/queries";
 import type { AssistantAnswer, AssistantSource, DayPlanProposal } from "../lib/types";
 import type { ViewId } from "../lib/ui-store";
 import { useUi } from "../lib/ui-store";
 import { cx, formatMinutes, isoDay } from "../lib/util";
+import "../styles/ask.css";
 import "../styles/work-growth.css";
 
 const KIND: Record<AssistantSource["kind"], { label: string; icon: typeof FileText }> = {
@@ -23,6 +26,7 @@ const KIND: Record<AssistantSource["kind"], { label: string; icon: typeof FileTe
   review: { label: "Review", icon: CalendarRange },
   skill: { label: "Skill", icon: Target },
   evidence: { label: "Career evidence", icon: FileText },
+  day: { label: "Day", icon: CalendarRange },
 };
 
 function useOpenSource() {
@@ -66,9 +70,33 @@ export function AssistantView({ initialQuestion }: { initialQuestion?: string } 
     ...(health?.demo ? ["What did I decide about hybrid retrieval?", "Summarise my notes on the eval harness"] : []),
   ];
 
-  const submit = async (mode: "ask" | "search") => {
-    const text = q.trim();
-    if (text.length < 3) return;
+  // "Ask and prepare": off or without a local model there is no trace of it, and Ask is the single question
+  const askStatus = useQuery({ queryKey: ["ask-status"], queryFn: ask.status, staleTime: 0, refetchOnMount: "always" });
+  const lookups = !!askStatus.data?.on && !askStatus.data.why;
+  const known = !askStatus.isPending;
+  const kept = useSyncExternalStore(askStore.subscribe, askStore.get);
+  const looking = useLookups((a) => setAnswers((xs) => [a, ...xs].slice(0, 10)));
+  const [job, setJob] = useState<"" | "meeting" | "notes">("");
+  const [day, setDay] = useState<DayPlanProposal | null>(null);
+  const [planning, setPlanning] = useState(false);
+
+  const searchInstead = async (text: string, why: string) => {
+    // the model didn't answer: say so plainly and still show what your records contain
+    toast.error("The local model didn't answer", { description: why });
+    try {
+      setResults({ q: text, ...(await api.assistantSearch(text)) });
+    } catch {
+      /* search failing too: the toast above is enough */
+    }
+  };
+
+  const submit = async (mode: "ask" | "search", text = q.trim()) => {
+    if (text.length < 3 || busy || looking.busy || (mode === "ask" && !known)) return;
+    if (mode === "ask" && lookups) {
+      setResults(null);
+      looking.question(text, (why) => void searchInstead(text, why));
+      return;
+    }
     setBusy(true);
     try {
       if (mode === "ask") {
@@ -80,17 +108,34 @@ export function AssistantView({ initialQuestion }: { initialQuestion?: string } 
         setResults({ q: text, ...r });
       }
     } catch (e) {
-      if (mode === "ask") {
-        // the model didn't answer: say so plainly and still show what your records contain
-        toast.error("The local model didn't answer", { description: (e as Error).message });
-        try {
-          setResults({ q: text, ...(await api.assistantSearch(text)) });
-        } catch {
-          /* search failing too: the toast above is enough */
-        }
-      } else toast.error((e as Error).message);
+      if (mode === "ask") await searchInstead(text, (e as Error).message);
+      else toast.error((e as Error).message);
     } finally {
       setBusy(false);
+    }
+  };
+
+  // a question from the command menu
+  useEffect(() => {
+    if (!known) return;
+    const fromMenu = () => {
+      const question = askStore.take();
+      if (!question) return;
+      setQ(question);
+      void submit("ask", question);
+    };
+    fromMenu();
+    return askStore.subscribe(fromMenu);
+  }, [known, lookups]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const planMyDay = async () => {
+    setPlanning(true);
+    try {
+      setDay(await api.planDay(isoDay()));
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setPlanning(false);
     }
   };
 
@@ -132,59 +177,72 @@ export function AssistantView({ initialQuestion }: { initialQuestion?: string } 
         </div>
       )}
 
-      <div className="assistant-layout">
-        <div>
-          <form
-            className="card ask-box"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void submit(ai ? "ask" : "search");
+      <div className="assistant-column">
+        <form
+          className="card ask-box"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void submit(ai ? "ask" : "search");
+          }}
+        >
+          <textarea
+            className="ask-input"
+            rows={2}
+            value={q}
+            maxLength={2000}
+            placeholder={ai ? "Ask about your work — e.g. What did I decide last week?" : "Search everything you've written — notes, documents, boards, tasks, meetings, prompts"}
+            aria-label="Ask the assistant"
+            onChange={(e) => setQ(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                void submit(ai ? "ask" : "search");
+              }
             }}
-          >
-            <textarea
-              className="ask-input"
-              rows={2}
-              value={q}
-              placeholder={ai ? "Ask about your work — e.g. What did I decide last week?" : "Search everything you've written — notes, documents, boards, tasks, meetings, prompts"}
-              aria-label="Ask the assistant"
-              onChange={(e) => setQ(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey) {
-                  e.preventDefault();
-                  void submit(ai ? "ask" : "search");
-                }
-              }}
-            />
-            <div className="ask-actions">
-              <span className="faint">
-                <ShieldCheck size={13} /> Uses only your records on this machine
-              </span>
-              <button type="button" className="btn sm ghost" disabled={busy || q.trim().length < 3} onClick={() => void submit("search")}>
-                <Search /> Search
+          />
+          <div className="ask-actions">
+            <span className="faint">
+              <ShieldCheck size={13} /> Uses only your records on this machine
+            </span>
+            <button type="button" className="btn sm ghost" disabled={busy || looking.busy || q.trim().length < 3} onClick={() => void submit("search")}>
+              <Search /> Search
+            </button>
+            {looking.busy ? (
+              <button key="stop" type="button" className="btn sm" onClick={looking.stop}>
+                <Square /> Stop
               </button>
-              {ai && (
-                <button type="submit" className="btn sm primary" disabled={busy || q.trim().length < 3}>
+            ) : (
+              ai && (
+                <button key="ask" type="submit" className="btn sm primary" disabled={busy || !known || q.trim().length < 3}>
                   {busy ? <Loader2 className="spin" /> : <Sparkles />} Ask
                 </button>
-              )}
-            </div>
-          </form>
-
-          {results && <SearchResults {...results} />}
-          {answers.map((a, i) => (
-            <AnswerCard key={`${a.question}-${i}`} a={a} />
-          ))}
-          {!results && answers.length === 0 && (
-            <div className="assistant-hints">
-              {hints.map((h) => (
-                <button key={h} className="filter-chip" onClick={() => setQ(h)}>
-                  {h}
-                </button>
-              ))}
-            </div>
-          )}
+              )
+            )}
+          </div>
+        </form>
+        {askStatus.data?.why && <p className="ask-why">{askStatus.data.why}</p>}
+        <div className="ask-jobs">
+          {lookups && <JobChips job={job} setJob={setJob} busy={looking.busy} prepare={looking.prepare} />}
+          <button className="filter-chip" disabled={!ai || planning} title={ai ? "Up to three top priorities from today’s tasks; nothing changes until you approve" : "Turn on Local AI in Settings"} onClick={() => void planMyDay()}>
+            {planning && <Loader2 size={13} className="spin" />} Plan my day
+          </button>
         </div>
-        <PlanDayCard enabled={ai} />
+        {lookups && job && <Pick job={job} busy={looking.busy} start={(body) => (setJob(""), looking.prepare(body))} />}
+        {!results && answers.length === 0 && !day && !(lookups && (kept.plan || kept.looked.length || looking.busy)) && (
+          <div className="assistant-hints">
+            {hints.map((h) => (
+              <button key={h} className="filter-chip" onClick={() => setQ(h)}>
+                {h}
+              </button>
+            ))}
+          </div>
+        )}
+        {day && <DayPlan p={day} onClose={() => setDay(null)} />}
+        {lookups && <Progress busy={looking.busy} />}
+        {results && <SearchResults {...results} />}
+        {answers.map((a, i) => (
+          <AnswerCard key={`${a.question}-${i}`} a={a} />
+        ))}
       </div>
     </div>
   );
@@ -319,37 +377,16 @@ function SearchResults({ q, sources, semantic }: { q: string; sources: Assistant
   );
 }
 
-function PlanDayCard({ enabled }: { enabled: boolean }) {
+/** What "Plan my day" proposes: nothing changes until it is approved. */
+function DayPlan({ p, onClose }: { p: DayPlanProposal; onClose: () => void }) {
   const ui = useUi();
   const qc = useQueryClient();
-  const [p, setP] = useState<DayPlanProposal | null>(null);
-  const [busy, setBusy] = useState(false);
   return (
-    <aside className="card plan-card" aria-label="Plan my day">
+    <section className="card plan-card" aria-label="Plan my day">
       <h3>
         <Wand2 size={16} /> Plan my day
       </h3>
       <p className="faint">Proposes up to three top priorities from today’s open, overdue and due tasks. Nothing changes until you approve.</p>
-      {!p && (
-        <button
-          className="btn primary"
-          disabled={!enabled || busy}
-          title={enabled ? "" : "Turn on Local AI in Settings"}
-          onClick={async () => {
-            setBusy(true);
-            try {
-              setP(await api.planDay(isoDay()));
-            } catch (e) {
-              toast.error((e as Error).message);
-            } finally {
-              setBusy(false);
-            }
-          }}
-        >
-          {busy ? <Loader2 className="spin" /> : <Sparkles />} Propose a plan
-        </button>
-      )}
-      {p && (
         <div className="plan-proposal">
           <div className="faint" style={{ fontSize: "0.82rem" }}>
             Capacity {formatMinutes(p.capacity_minutes)} · meetings {formatMinutes(p.meeting_minutes)}
@@ -381,7 +418,7 @@ function PlanDayCard({ enabled }: { enabled: boolean }) {
             </div>
           )}
           <div className="plan-actions">
-            <button className="btn ghost" onClick={() => setP(null)}>
+            <button className="btn ghost" onClick={() => onClose()}>
               Dismiss
             </button>
             <button
@@ -392,7 +429,7 @@ function PlanDayCard({ enabled }: { enabled: boolean }) {
                   await api.applyDayPlan(p.day, p.top.map((t) => t.id));
                   invalidateTasks(qc);
                   toast.success("Today’s top priorities set ⭐", { action: { label: "Open Today", onClick: () => ui.navigate("today") } });
-                  setP(null);
+                  onClose();
                 } catch (e) {
                   toast.error("Couldn't set the priorities", { description: (e as Error).message });
                 }
@@ -402,7 +439,6 @@ function PlanDayCard({ enabled }: { enabled: boolean }) {
             </button>
           </div>
         </div>
-      )}
-    </aside>
+    </section>
   );
 }

@@ -12,6 +12,7 @@ import { count, leftOutText } from "./model";
 import { type Ask, type Idea, outcomeState, type Point, setOutcome, type Summary, type Theme, useOutcomeState } from "./store";
 import { useOutcomes } from "./useOutcomes";
 import "../../../styles/board-outcome.css";
+import { leftOutLocked } from "../../../lib/leftOut";
 
 const ASKS: [Ask, string, typeof Group, string][] = [
   ["themes", "Group and name", Group, "Sorts the stickies into themes with a name"],
@@ -90,7 +91,7 @@ function Panel({ board }: { board: LoadedBoard }) {
       // a new answer replaces the old suggestions, but never one the person wrote in
       set((o) => ({
         busy: null,
-        about: { ask: what, read: r.read, notRead: r.not_read, shortened: r.shortened },
+        about: { ask: what, read: r.read, notRead: r.not_read, shortened: r.shortened, locked: r.locked },
         sources: { ...o.sources, ...Object.fromEntries(r.sources.map((x) => [x.item_id, x])) },
         ...("themes" in r ? { themes: [...o.themes.filter((t) => t.edited), ...r.themes.map((t): Theme => ({ key: key(), name: t.name, ids: t.item_ids }))], nothing: r.themes.length ? null : what } : {}),
         ...("ideas" in r ? { ideas: [...o.ideas.filter((i) => i.edited), ...r.ideas.map((i): Idea => ({ key: key(), text: i.text, ids: i.item_ids }))], nothing: r.ideas.length ? null : what } : {}),
@@ -250,10 +251,11 @@ function Panel({ board }: { board: LoadedBoard }) {
           </>
         )}
         {!s.busy && s.nothing && <span>{NOTHING[s.nothing]}</span>}
-        {!s.busy && s.about && (s.about.notRead > 0 || s.about.shortened > 0) && (
+        {!s.busy && s.about && (s.about.notRead > 0 || s.about.shortened > 0 || !!s.about.locked) && (
           <span>
             {s.about.notRead > 0 && `${count(s.about.notRead, "item")} did not fit or could not be read, so this does not cover everything. `}
             {s.about.shortened > 0 && `${count(s.about.shortened, "long item")} ${s.about.shortened === 1 ? "was" : "were"} read without the end.`}
+            {s.about.locked ? leftOutLocked(s.about.locked, s.about.ask === "themes" ? "theme" : s.about.ask === "ideas" ? "idea" : "point") : ""}
           </span>
         )}
       </div>

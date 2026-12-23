@@ -20,7 +20,7 @@ export interface OutcomeState {
   /** The request being waited for; an answer to an older one is dropped. */
   run: number;
   error: { ask: Ask; text: string } | null;
-  about: { ask: Ask; read: number; notRead: number; shortened: number } | null;
+  about: { ask: Ask; read: number; notRead: number; shortened: number; locked?: number } | null;
   /** The last question that brought nothing. */
   nothing: Ask | null;
   themes: Theme[];

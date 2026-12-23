@@ -1,13 +1,14 @@
 import { openTidy } from "../lib/noteTidy";
 import { tryUndo } from "../lib/tryUndo";
 import { Command, defaultFilter } from "cmdk";
-import { BookOpenText, CalendarPlus, ClipboardPaste, ImageIcon, ImagePlus, FileText, Filter, FolderInput, Inbox, KeyRound, Keyboard, LayoutDashboard, Library, ListChecks, ListTodo, Lock, Monitor, Moon, NotebookPen, PanelLeft, PanelRight, Phone, Pin, Plus, Repeat, ScreenShare, Search, SquareCheck, SquarePen, Sun, Terminal, Workflow, Zap, RefreshCw, Table as TableIcon, PictureInPicture2, Flag } from "lucide-react";
+import { BookOpenText, CalendarPlus, ClipboardPaste, ImageIcon, ImagePlus, FileText, Filter, FolderInput, Inbox, KeyRound, Keyboard, LayoutDashboard, Library, ListChecks, ListTodo, Lock, Monitor, Moon, NotebookPen, PanelLeft, PanelRight, Phone, Pin, Plus, Repeat, ScreenShare, Search, Sparkles, SquareCheck, SquarePen, Sun, Terminal, Workflow, Zap, RefreshCw, Table as TableIcon, PictureInPicture2, Flag } from "lucide-react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { type Action, commandHint, commandPhrases, parseCommand } from "../lib/commands";
 import { invalidateTasks } from "../lib/queries";
 import { askToMoveNote } from "./notes/moves";
+import { ask, askStore } from "../lib/ask";
 import { api } from "../lib/api";
 import { loadMisc } from "../lib/miscPrefs";
 import { boardCommands } from "../lib/boardCommands";
@@ -127,6 +128,9 @@ function MenuBody({ onClose }: { onClose: () => void }) {
   // "Draw" is offered on an open board, while Smart drawing is on
   const onBoard = loadMisc().smart && /^#\/boards\/[^/?]/.test(location.hash);
   const hint = action ? null : commandHint(q, tasks, when, tasks.length >= TASK_CAP);
+  // "ask …": the local model looks it up, on the Assistant page (only while that is on and usable)
+  const { data: asking } = useQuery({ queryKey: ["ask-status"], queryFn: ask.status, staleTime: 30_000 });
+  const question = asking?.on && !asking.why ? (/^ask[\s:]+(.{3,500})$/i.exec(q.trim())?.[1] ?? "") : "";
   const doAction = async (a: Action) => {
     try {
       // Remember how the task looked, so every action offers a real Undo.
@@ -291,6 +295,15 @@ function MenuBody({ onClose }: { onClose: () => void }) {
         {commandsFirst && <Command.Group heading="Command">{commandsItem}</Command.Group>}
 
         {named.length > 0 && <Command.Group heading="Page">{named.map(goTo)}</Command.Group>}
+
+        {question && (
+          <Command.Group heading="Ask">
+            <Command.Item value={`ask ${q}`} onSelect={run(() => (askStore.later(question), ui.navigate("ai")))} className="cmd-do">
+              <Sparkles /> <span>Ask: {question}</span>
+              <span className="cmd-hint">looks it up</span>
+            </Command.Item>
+          </Command.Group>
+        )}
 
         {action && (
           <Command.Group heading="Do">

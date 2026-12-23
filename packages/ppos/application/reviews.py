@@ -13,10 +13,12 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Any
 
+from ppos.application.ask_veil import veil_now
 from ppos.application.bases import refuse_stale
 from ppos.application.goals import GoalService
 from ppos.application.meetings import MeetingService
 from ppos.application.ports import TaskQuery, UnitOfWork, UnitOfWorkFactory
+from ppos.domain import hidden
 from ppos.domain.career import EVIDENCE_KINDS
 from ppos.domain.reviews import (
     KINDS,
@@ -61,6 +63,7 @@ class Draft:
     derived: dict[str, str] = field(
         default_factory=dict
     )  # bullet -> arithmetic of a derived number
+    locked: int = 0  # suggestions left out: they name something locked
 
 
 _KIND_WORD = {"month": "monthly", "bimonth": "bi-monthly", "quarter": "quarterly", "year": "annual"}
@@ -240,15 +243,22 @@ class ReviewService:
         items = {i["id"]: i["text"] for i in snapshot.get("items", [])}
         if not items:
             raise ValidationError("nothing recorded in this period to draft from")
+        veil = veil_now(self._uow)  # locked names do not go along
+        shown = {k: veil.scrub(v) for k, v in items.items()}
         text, model, template, _ = self._run(
             DRAFT_TEMPLATE,
             {
-                "period_label": label,
+                "period_label": veil.scrub(label),
                 "kind": kind_word,
-                "items": "\n".join(f"[{k}] {v}" for k, v in items.items()),
+                "items": "\n".join(f"[{k}] {v}" for k, v in shown.items()),
             },
         )
-        checked = check_draft(parse_draft(text), items, label, self._clock.today())
+        raw = parse_draft(veil.read(text))
+        gone = sum(hidden.holds(b) for bullets in raw.values() for b in bullets)
+        raw = {k: [b for b in v if not hidden.holds(b)] for k, v in raw.items()}
+        # figures are looked for in the words only: a placeholder's number is no source
+        said = {k: hidden.shown(v) for k, v in shown.items()}
+        checked = check_draft(raw, said, hidden.shown(label), self._clock.today())
         with self._uow() as uow:
             uow.audit.record(
                 subject[0],
@@ -268,6 +278,7 @@ class ReviewService:
             sources,
             checked.flags,
             checked.derived,
+            gone,
         )
 
     def markdown(self, review_id: str) -> str:

@@ -20,6 +20,14 @@ from ppos.shared.errors import PposError
 
 LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1", "host.docker.internal"}
 
+# what is read from a model server has an end
+MAX_ANSWER_CHARS = 32_768
+_MIB = 1024 * 1024
+_MAX_BODY = {"/embeddings": 64 * _MIB, "/models": 2 * _MIB, "/api/tags": 2 * _MIB}
+_MAX_CHAT_BODY = _MIB  # more than the answer: what a model thought comes along
+_MAX_STREAM = 8 * _MIB
+_MIN_STREAM_SECONDS = 3600.0  # a whole stream; its real limit is how long it says nothing
+
 
 class AIUnavailableError(PposError):
     """No local model is configured or it cannot be reached."""
@@ -63,7 +71,52 @@ class DisabledProvider:
         return False
 
 
-def _is_local(base_url: str) -> bool:
+def _too_long() -> AIOutputError:
+    return AIOutputError(
+        "the model server's reply is longer than the app reads (an answer: 32,768 characters) — "
+        "ask for less, or lower Max output tokens in Settings → Local AI"
+    )
+
+
+def _too_slow(seconds: float) -> AIUnavailableError:
+    return AIUnavailableError(
+        f"the model took too long to answer (limit: {seconds:g} s) — try again, ask for less, "
+        "or raise the time limit in Settings → Local AI"
+    )
+
+
+def _answer(text: str) -> str:
+    if len(text) > MAX_ANSWER_CHARS:
+        raise _too_long()
+    return text
+
+
+def _chunks(resp: Any, limit: int, seconds: float) -> Iterator[bytes]:
+    """The body as it arrives. The socket's own time limit starts again with every byte, so the
+    whole has one too."""
+    until = time.monotonic() + seconds
+    size = 0
+    while chunk := resp.read1(65536):
+        size += len(chunk)
+        if size > limit:
+            raise _too_long()
+        if time.monotonic() > until:
+            raise TimeoutError("the reply did not end")
+        yield chunk
+
+
+def _lines(resp: Any, seconds: float) -> Iterator[str]:
+    rest = b""
+    for chunk in _chunks(resp, _MAX_STREAM, seconds):
+        *whole, rest = (rest + chunk).split(b"\n")
+        if len(rest) > _MAX_CHAT_BODY:
+            raise _too_long()
+        for line in whole:
+            yield line.decode("utf-8", "replace").strip()
+    yield rest.decode("utf-8", "replace").strip()
+
+
+def is_local(base_url: str) -> bool:
     """On this computer, and nothing in it that one reader takes for the host and another not."""
     parts = urlparse(base_url)
     odd = "@" in parts.netloc or "\\" in parts.netloc
@@ -72,7 +125,7 @@ def _is_local(base_url: str) -> bool:
 
 def _check_local(base_url: str, allow_remote: bool) -> None:
     host = urlparse(base_url).hostname or ""
-    if not _is_local(base_url) and not allow_remote:
+    if not is_local(base_url) and not allow_remote:
         raise AIUnavailableError(
             f"Refusing non-local AI endpoint {host!r}. Private data stays on this machine; "
             "set PPOS_LLM_ALLOW_REMOTE=true only for a trusted host you control."
@@ -111,7 +164,7 @@ class _HttpProvider:
         self.timeout = timeout
         self._api_key = api_key or None  # never logged, never persisted
         handlers: list[urllib.request.BaseHandler] = [_NoRedirect()]
-        if _is_local(base_url):  # a proxy (an office's, set for the whole computer) would read it
+        if is_local(base_url):  # a proxy (an office's, set for the whole computer) would read it
             handlers.append(urllib.request.ProxyHandler({}))
         self._open = urllib.request.build_opener(*handlers).open
 
@@ -130,13 +183,22 @@ class _HttpProvider:
         )
         try:
             with self._open(req, timeout=timeout) as resp:
-                return json.loads(resp.read())
+                limit = _MAX_BODY.get(path, _MAX_CHAT_BODY)
+                return json.loads(b"".join(_chunks(resp, limit, timeout)))
+        except AIOutputError as exc:
+            if path in ("/models", "/api/tags"):  # who asks for these expects "not there"
+                raise AIUnavailableError(
+                    f"{self.base_url}{path} sent a list longer than the app reads"
+                ) from exc
+            raise
         except urllib.error.HTTPError as exc:
             hint = _hint(exc.code)
             raise AIUnavailableError(
-                f"model server returned HTTP {exc.code}{hint}: {exc.read()[:200]!r}"
+                f"model server returned HTTP {exc.code}{hint}: {exc.read(200)!r}"
             ) from exc
-        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        except TimeoutError as exc:  # it was reached: it did not finish in time
+            raise _too_slow(timeout) from exc
+        except (urllib.error.URLError, OSError) as exc:
             raise AIUnavailableError(
                 f"cannot reach the model at {self.base_url} — is your local model server "
                 "(llama.cpp, Ollama, …) running?"
@@ -176,7 +238,7 @@ class OllamaProvider(_HttpProvider):
             },
         )
         text = str(data.get("message", {}).get("content", ""))
-        return LLMResult(text, self.model, int((time.perf_counter() - start) * 1000))
+        return LLMResult(_answer(text), self.model, int((time.perf_counter() - start) * 1000))
 
     def generate_vision(
         self, system: str, prompt: str, images: list[tuple[str, bytes]], *, max_tokens: int
@@ -199,7 +261,7 @@ class OllamaProvider(_HttpProvider):
             },
         )
         text = str(data.get("message", {}).get("content", ""))
-        return LLMResult(text, self.model, int((time.perf_counter() - start) * 1000))
+        return LLMResult(_answer(text), self.model, int((time.perf_counter() - start) * 1000))
 
     def reachable(self) -> bool:
         return self._get_ok("/api/tags")
@@ -268,14 +330,16 @@ class OpenAICompatibleProvider(_HttpProvider):
         message = choice.get("message") or {}
         text = str(message.get("content") or "")
         if not text.strip() and (
-            message.get("reasoning_content") or choice.get("finish_reason") == "length"
+            message.get("reasoning_content")  # llama.cpp
+            or message.get("reasoning")  # Ollama
+            or choice.get("finish_reason") == "length"
         ):
             raise AIOutputError(
                 "the model used all output tokens while reasoning and gave no answer — "
                 "raise Max output tokens or lower Reasoning effort in Settings → Local AI"
             )
         model = str(data.get("model") or self.model)
-        return LLMResult(text, model, int((time.perf_counter() - start) * 1000))
+        return LLMResult(_answer(text), model, int((time.perf_counter() - start) * 1000))
 
     def generate_vision(
         self, system: str, prompt: str, images: list[tuple[str, bytes]], *, max_tokens: int
@@ -303,7 +367,7 @@ class OpenAICompatibleProvider(_HttpProvider):
         choice = (data.get("choices") or [{}])[0]
         text = str((choice.get("message") or {}).get("content") or "")
         model = str(data.get("model") or self.model)
-        return LLMResult(text, model, int((time.perf_counter() - start) * 1000))
+        return LLMResult(_answer(text), model, int((time.perf_counter() - start) * 1000))
 
     def stream(
         self, system: str, prompt: str, *, temperature: float, max_tokens: int
@@ -332,8 +396,10 @@ class OpenAICompatibleProvider(_HttpProvider):
         )
         try:
             with self._open(req, timeout=self.timeout) as resp:
-                for raw in resp:
-                    line = raw.decode("utf-8", "replace").strip()
+                written = 0
+                # silence is the socket's time limit: whatever arrives (text, thinking under any
+                # name, a ping) counts
+                for line in _lines(resp, max(_MIN_STREAM_SECONDS, self.timeout * 20)):
                     if not line.startswith("data:"):
                         continue
                     data = line[5:].strip()
@@ -346,13 +412,18 @@ class OpenAICompatibleProvider(_HttpProvider):
                     choice = (event.get("choices") or [{}])[0]
                     piece = (choice.get("delta") or {}).get("content")
                     if piece:
+                        written += len(str(piece))
+                        if written > MAX_ANSWER_CHARS:
+                            raise _too_long()
                         yield str(piece)
         except urllib.error.HTTPError as exc:
             hint = _hint(exc.code)
             raise AIUnavailableError(
-                f"model server returned HTTP {exc.code}{hint}: {exc.read()[:200]!r}"
+                f"model server returned HTTP {exc.code}{hint}: {exc.read(200)!r}"
             ) from exc
-        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        except TimeoutError as exc:
+            raise _too_slow(self.timeout) from exc
+        except (urllib.error.URLError, OSError) as exc:
             raise AIUnavailableError(
                 f"cannot reach the model at {self.base_url} — is your local model server "
                 "(llama.cpp, Ollama, …) running?"

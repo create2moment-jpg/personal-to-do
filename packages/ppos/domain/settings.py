@@ -26,6 +26,7 @@ class WorkspaceSettings:
     default_estimate_minutes: int = 30  # estimate given to a new task made in the app (0 = none)
     estimate_step_minutes: int = 15  # the step of the +/- buttons on a card
     picture_text: bool = False  # read words in pictures, on this computer, so search finds them
+    ask_ai: bool = True  # "Ask and prepare": shown only while a local model is on
     speaking: bool = False  # a microphone button; the words are made on this computer
     speaking_language: str = "auto"  # auto | de | en
     # Screen layouts (sidebar, right panel, Today widgets, Week sizes): one JSON document the app

@@ -26,6 +26,7 @@ class MinutesSummaryOut(BaseModel):
     lines: list[MinutesLineOut]
     left_out: int
     whole: bool
+    locked: int = 0  # sentences left out: they name something locked
 
 
 @router.get("/api/notes/{note_id}/minutes", response_model=MinutesOut | None)

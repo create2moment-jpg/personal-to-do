@@ -23,6 +23,7 @@ from ppos.application.planning import WeekService
 from ppos.application.ports import NoteQuery, TaskQuery, UnitOfWorkFactory
 from ppos.application.reviews import ReviewService
 from ppos.application.tasks import TaskService
+from ppos.domain import hidden
 from ppos.domain.goals import period_of
 from ppos.domain.meetings import union_minutes, working_window
 from ppos.domain.note_refresh import write
@@ -534,6 +535,8 @@ class WorkflowService:
                 f" Lessons, risks and focus drafted by {draft.model}; each cites your records, but "
                 "check them yourself."
             )
+            if draft.locked:
+                run.notes.append(hidden.left_out(draft.locked, "drafted point"))
             if draft.dropped:
                 listed = "; ".join(f"“{strip_cites(b)}” ({why})" for b, why in draft.dropped[:4])
                 run.notes.append(

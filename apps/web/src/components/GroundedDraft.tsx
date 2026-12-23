@@ -6,6 +6,7 @@ import { api } from "../lib/api";
 import { readableBullet } from "../lib/citations";
 import { draftReadyToast } from "../lib/draftToast";
 import type { ReviewDraft, ReviewSection } from "../lib/types";
+import { leftOutLocked } from "../lib/leftOut";
 
 export interface DraftField<K extends string> {
   key: K;
@@ -105,6 +106,7 @@ export function GroundedDraft<K extends string>({ fetchDraft, fields, onUse }: {
               </button>
             </div>
           )}
+          {!!draft.locked && <p className="faint">{leftOutLocked(draft.locked).trim()}</p>}
           {draft.dropped.length > 0 && (
             <details className="dropped-box">
               <summary>

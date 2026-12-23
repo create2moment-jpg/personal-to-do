@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import threading
 import time
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Generator, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
@@ -459,7 +459,7 @@ class BookService:
 
     def improve_stream(
         self, node_id: str, style: str, body: str | None = None
-    ) -> Iterator[dict[str, Any]]:
+    ) -> Generator[dict[str, Any]]:
         """Validate now, then yield ``delta`` events while the model writes and one
         final ``done`` event carrying the stored suggestion (or an ``error`` event)."""
         original = self._improve_input(node_id, style, body)
@@ -467,7 +467,7 @@ class BookService:
             raise self._no_ai()
         chunks, model, template = self._improver_stream(original, IMPROVE_STYLES[style])
 
-        def events() -> Iterator[dict[str, Any]]:
+        def events() -> Generator[dict[str, Any]]:
             start = time.perf_counter()
             parts: list[str] = []
             try:
