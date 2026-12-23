@@ -13,6 +13,7 @@ import type { Mark as PMMark, Node as PMNode } from "@tiptap/pm/model";
 import StarterKit from "@tiptap/starter-kit";
 import { Markdown } from "tiptap-markdown";
 import { Callouts, EmbedSlots } from "../components/noteBlocks";
+import { CodeCopy } from "../components/noteCodeCopy";
 import { setImgSrc } from "./bind";
 import { NoteFormats, writeInline } from "./noteFormats";
 import { Diagrams } from "../components/noteDiagram";
@@ -506,6 +507,7 @@ export function noteExtensions(opts: NoteExtensionOptions = {}): Extensions {
     WikiLink.configure({}), // an own copy: a shared one also shares what a click on a link opens
     Callouts,
     EmbedSlots,
+    CodeCopy,
     Diagrams,
     Maths,
   ];
