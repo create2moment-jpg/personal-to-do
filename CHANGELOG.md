@@ -6,6 +6,11 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Fixed: a busy local model is not called off
+
+- When the local model answers the first short check too late (busy, or still loading), the app asks again every 5 seconds. Before,
+  "Local AI off" stayed until the page was opened again.
+
 ### Added: daily helps on boards
 
 - **Copy as picture:** the selection, or one frame, to the clipboard as a PNG (2x), drawn like the export: *Ctrl+Shift+C*, the new

@@ -37,7 +37,8 @@ export function Assist({ boardId, text, now, setText }: { boardId: string; text:
   const [ideas, setIdeas] = useState<DrawProposalOut[]>([]);
   const run = useRef(0);
   useEffect(() => () => void run.current++, []); // the panel closed: an answer still on the way is dropped
-  if (!ai.data?.enabled || !ai.data.reachable) return null;
+  // a model at work may miss the check: the line stays, with its Stop button
+  if (!busy && (!ai.data?.enabled || !ai.data.reachable)) return null;
 
   const take = (t: string) => {
     if (mine === null && now().trim()) setMine(now());
