@@ -6,6 +6,11 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Fixed: a model server cannot keep the app reading
+
+- What is read from the model server now has an end (an answer: 32,768 characters; lists and search vectors have their own limits),
+  also when it only trickles. A longer reply is refused with a message, not cut.
+
 ### Fixed: locked titles are blanked for the single question too
 
 - **Ask** on the Assistant page now blanks the titles of locked notes and boards where they stand in open text, before the model

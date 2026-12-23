@@ -20,6 +20,14 @@ from ppos.shared.errors import PposError
 
 LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1", "host.docker.internal"}
 
+# what is read from a model server has an end
+MAX_ANSWER_CHARS = 32_768
+_MIB = 1024 * 1024
+_MAX_BODY = {"/embeddings": 64 * _MIB, "/models": 2 * _MIB, "/api/tags": 2 * _MIB}
+_MAX_CHAT_BODY = _MIB  # more than the answer: what a model thought comes along
+_MAX_STREAM = 8 * _MIB
+_MIN_STREAM_SECONDS = 600.0
+
 
 class AIUnavailableError(PposError):
     """No local model is configured or it cannot be reached."""
@@ -61,6 +69,44 @@ class DisabledProvider:
 
     def reachable(self) -> bool:
         return False
+
+
+def _too_long() -> AIOutputError:
+    return AIOutputError(
+        "the model server's reply is longer than the app reads (an answer: 32,768 characters) — "
+        "ask for less, or lower Max output tokens in Settings → Local AI"
+    )
+
+
+def _answer(text: str) -> str:
+    if len(text) > MAX_ANSWER_CHARS:
+        raise _too_long()
+    return text
+
+
+def _chunks(resp: Any, limit: int, seconds: float) -> Iterator[bytes]:
+    """The body as it arrives. The socket's own time limit starts again with every byte, so the
+    whole has one too."""
+    until = time.monotonic() + seconds
+    size = 0
+    while chunk := resp.read1(65536):
+        size += len(chunk)
+        if size > limit:
+            raise _too_long()
+        if time.monotonic() > until:
+            raise TimeoutError("the reply did not end")
+        yield chunk
+
+
+def _lines(resp: Any, seconds: float) -> Iterator[str]:
+    rest = b""
+    for chunk in _chunks(resp, _MAX_STREAM, seconds):
+        *whole, rest = (rest + chunk).split(b"\n")
+        if len(rest) > _MAX_CHAT_BODY:
+            raise _too_long()
+        for line in whole:
+            yield line.decode("utf-8", "replace").strip()
+    yield rest.decode("utf-8", "replace").strip()
 
 
 def _is_local(base_url: str) -> bool:
@@ -130,11 +176,18 @@ class _HttpProvider:
         )
         try:
             with self._open(req, timeout=timeout) as resp:
-                return json.loads(resp.read())
+                limit = _MAX_BODY.get(path, _MAX_CHAT_BODY)
+                return json.loads(b"".join(_chunks(resp, limit, timeout)))
+        except AIOutputError as exc:
+            if path in ("/models", "/api/tags"):  # who asks for these expects "not there"
+                raise AIUnavailableError(
+                    f"{self.base_url}{path} sent a list longer than the app reads"
+                ) from exc
+            raise
         except urllib.error.HTTPError as exc:
             hint = _hint(exc.code)
             raise AIUnavailableError(
-                f"model server returned HTTP {exc.code}{hint}: {exc.read()[:200]!r}"
+                f"model server returned HTTP {exc.code}{hint}: {exc.read(200)!r}"
             ) from exc
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
             raise AIUnavailableError(
@@ -176,7 +229,7 @@ class OllamaProvider(_HttpProvider):
             },
         )
         text = str(data.get("message", {}).get("content", ""))
-        return LLMResult(text, self.model, int((time.perf_counter() - start) * 1000))
+        return LLMResult(_answer(text), self.model, int((time.perf_counter() - start) * 1000))
 
     def generate_vision(
         self, system: str, prompt: str, images: list[tuple[str, bytes]], *, max_tokens: int
@@ -199,7 +252,7 @@ class OllamaProvider(_HttpProvider):
             },
         )
         text = str(data.get("message", {}).get("content", ""))
-        return LLMResult(text, self.model, int((time.perf_counter() - start) * 1000))
+        return LLMResult(_answer(text), self.model, int((time.perf_counter() - start) * 1000))
 
     def reachable(self) -> bool:
         return self._get_ok("/api/tags")
@@ -275,7 +328,7 @@ class OpenAICompatibleProvider(_HttpProvider):
                 "raise Max output tokens or lower Reasoning effort in Settings → Local AI"
             )
         model = str(data.get("model") or self.model)
-        return LLMResult(text, model, int((time.perf_counter() - start) * 1000))
+        return LLMResult(_answer(text), model, int((time.perf_counter() - start) * 1000))
 
     def generate_vision(
         self, system: str, prompt: str, images: list[tuple[str, bytes]], *, max_tokens: int
@@ -303,7 +356,7 @@ class OpenAICompatibleProvider(_HttpProvider):
         choice = (data.get("choices") or [{}])[0]
         text = str((choice.get("message") or {}).get("content") or "")
         model = str(data.get("model") or self.model)
-        return LLMResult(text, model, int((time.perf_counter() - start) * 1000))
+        return LLMResult(_answer(text), model, int((time.perf_counter() - start) * 1000))
 
     def stream(
         self, system: str, prompt: str, *, temperature: float, max_tokens: int
@@ -332,8 +385,8 @@ class OpenAICompatibleProvider(_HttpProvider):
         )
         try:
             with self._open(req, timeout=self.timeout) as resp:
-                for raw in resp:
-                    line = raw.decode("utf-8", "replace").strip()
+                written = 0
+                for line in _lines(resp, max(_MIN_STREAM_SECONDS, self.timeout * 4)):
                     if not line.startswith("data:"):
                         continue
                     data = line[5:].strip()
@@ -346,11 +399,14 @@ class OpenAICompatibleProvider(_HttpProvider):
                     choice = (event.get("choices") or [{}])[0]
                     piece = (choice.get("delta") or {}).get("content")
                     if piece:
+                        written += len(str(piece))
+                        if written > MAX_ANSWER_CHARS:
+                            raise _too_long()
                         yield str(piece)
         except urllib.error.HTTPError as exc:
             hint = _hint(exc.code)
             raise AIUnavailableError(
-                f"model server returned HTTP {exc.code}{hint}: {exc.read()[:200]!r}"
+                f"model server returned HTTP {exc.code}{hint}: {exc.read(200)!r}"
             ) from exc
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
             raise AIUnavailableError(
