@@ -188,6 +188,21 @@ describe("formats in a note's Markdown", () => {
     };
     expect(same(note(line(["$", "italic"], ["![[Emb]]", "bold"], ["x"])))).toContain("![[Emb]]");
     expect(same(note(line(["a"], ["b ![[Emb]]", "bold"], ["x"])))).toContain("![[Emb]]");
+    // every link stays one, also beside one that a `(` follows
+    const linked: [string, ...string[]][][] = [
+      [["[[Plan]]", "bold"], ["(alt) und Vor"], ["[[Haus]]bau", "italic"]],
+      [["Vor"], ["[[Plan]]", "bold"], ["(alt)", "italic"]],
+      [["日本"], ["[[N]]", "bold"], ["(b)です"]],
+      [["see [[Plan]](alt)"]],
+    ];
+    for (const parts of linked) {
+      const out = same(note(line(...parts)));
+      const links = (s: string) => s.match(/\[\[[^[\]]*\]\]/g);
+      expect(links(out), out).toEqual(links(parts.map((p) => p[0]).join("")));
+      expect(md().trimEnd()).toBe(out);
+    }
+    load("see \\[[Plan]\\](alt)"); // as it was written before: opens as text
+    expect(md().trimEnd()).toBe("see [[Plan]]\\(alt)");
     for (const name of ["__init__", "a __init__ b", "___x___", "see __a_b__."]) {
       same(note(line([name])));
       expect(marks(), name).toEqual([]);

@@ -123,7 +123,7 @@ export function SkillsView() {
 function CategoryInput({ skill }: { skill: Skill }) {
   const qc = useQueryClient();
   const field = useKeptField("skill.category", skill.id, skill.category, { required: true, hold: true, onSaved: () => refresh(qc) });
-  return <input className="input" list="skill-categories" value={field.value} aria-label={`Category for ${skill.name}`} onChange={(e) => field.change(e.target.value)} onBlur={() => void field.flush()} />;
+  return <input className="input" list="skill-categories" ref={field.ref} value={field.value} aria-label={`Category for ${skill.name}`} onChange={(e) => field.change(e.target.value)} onBlur={() => void field.flush()} />;
 }
 
 function SkillLine({ row, levels, categories, onLink }: { row: SkillRow; levels: SkillMatrix["levels"]; categories: string[]; onLink: () => void }) {

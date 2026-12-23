@@ -132,7 +132,7 @@ function PersonPage({ id }: { id: string }) {
         </span>
         <div style={{ flex: 1, minWidth: 0 }}>
           <h2>{p.name}</h2>
-          <input className="person-role" maxLength={120} value={role.value} placeholder="Role (e.g. Staff engineer, my manager)" aria-label="Role" onChange={(e) => role.change(e.target.value)} onBlur={() => void role.flush()} />
+          <input className="person-role" maxLength={120} value={role.value} placeholder="Role (e.g. Staff engineer, my manager)" aria-label="Role" ref={role.ref} onChange={(e) => role.change(e.target.value)} onBlur={() => void role.flush()} />
         </div>
         <div className="person-actions">
           <button className="btn sm" onClick={() => ui.openLogCall({ people: [p.name] })}>

@@ -270,6 +270,7 @@ function SeriesRow({ s, onEdit }: { s: MeetingSeries; onEdit: () => void }) {
       <input
         className="input"
         style={{ height: 28 }}
+        ref={topic.ref}
         value={topic.value}
         placeholder="Topic"
         aria-label={`Topic for ${s.title}`}

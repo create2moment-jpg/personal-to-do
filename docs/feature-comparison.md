@@ -45,7 +45,7 @@ text snippets, private data that stays here. 5 = used daily or prevents loss, 1 
 | Words to a diagram with AI | 5 | yes | With a local model, as a preview to confirm; not yet tried with the owner's own model |
 | Group stickies, summarise with AI | 4 | yes | Proposals only |
 | Export: picture, PDF, PowerPoint | 5 | yes | Not yet tried in a real PowerPoint |
-| Earlier versions of a board | 4 | partly | Undo and recently deleted; named and automatic versions: B-158 |
+| Earlier versions of a board | 4 | yes | More → Earlier versions: kept by themselves and by name, to look at and bring back |
 | Icons and more shapes | 4 | yes | Offline icon search; database, cloud, person and more |
 | Thicker pen, highlighter, eraser | 4 | yes | Three widths, a marker, an eraser for whole strokes; drawing over a slide |
 | Templates | 3 | partly | A few; more, and own ones from a selection: B-062, B-116 |

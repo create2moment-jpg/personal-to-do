@@ -177,3 +177,8 @@ The share view is one board and its bar: the title (read only), Find, Present, D
 or "End share view". Nothing is added to it without a row in the table of [specs/share-view.md](specs/share-view.md): it is a
 list of what is let in.
 
+## Quick capture: a line for a note
+
+Where it goes is one sentence of bold parts with chevrons (note › heading › first/last) above the line itself, shown with an
+accent bar as it will be written. Choices (heading list, *First | Last*) sit under it; a note or heading to be made is a button,
+never made by Enter alone.

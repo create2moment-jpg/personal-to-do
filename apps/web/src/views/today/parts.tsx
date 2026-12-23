@@ -120,6 +120,7 @@ export function ObjectiveInput({ day, value }: { day: string; value: string }) {
   return (
     <input
       className="objective-input"
+      ref={field.ref}
       value={field.value}
       placeholder="Set today’s objective — what would make today a win?"
       aria-label="Daily objective"
@@ -274,9 +275,9 @@ export function ReviewCard({ day, review, tasks }: { day: string; review: DailyR
           <label key={key} className={full ? "full" : undefined}>
             {label}
             {full ? (
-              <input className="input" value={fields[key].value} placeholder={placeholder} onChange={(e) => fields[key].change(e.target.value)} onBlur={() => void fields[key].flush()} />
+              <input className="input" ref={fields[key].ref} value={fields[key].value} placeholder={placeholder} onChange={(e) => fields[key].change(e.target.value)} onBlur={() => void fields[key].flush()} />
             ) : (
-              <textarea className="textarea" rows={3} value={fields[key].value} placeholder={placeholder} onChange={(e) => fields[key].change(e.target.value)} onBlur={() => void fields[key].flush()} />
+              <textarea className="textarea" rows={3} ref={fields[key].ref} value={fields[key].value} placeholder={placeholder} onChange={(e) => fields[key].change(e.target.value)} onBlur={() => void fields[key].flush()} />
             )}
           </label>
         ))}

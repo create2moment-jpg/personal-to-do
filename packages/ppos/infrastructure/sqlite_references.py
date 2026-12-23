@@ -22,6 +22,8 @@ NOT_A_USE = {
     "note_points": "the checklist lines, made from the notes themselves",
     "upgrade_steps": "bookkeeping",
     "note_versions": "older texts of a note; its text now is looked at",
+    "board_versions": "older states of a board; its items now are looked at",
+    "board_version_pictures": "names of pictures",
     "prompt_versions": "older texts of a prompt",
     "document_chunks": "text of imported files",
     "schema_migrations": "bookkeeping",
