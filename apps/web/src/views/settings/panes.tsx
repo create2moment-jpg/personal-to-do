@@ -663,7 +663,7 @@ function Speaking() {
     ? ""
     : speech.available
       ? `Uses ${speech.program} with ${speech.model}.`
-      : `Needs whisper.cpp (its whisper-cli program; macOS: brew install whisper-cpp) and a model file such as ggml-small.bin in ${speech.folder}, or name them with PPOS_SPEECH_PROGRAM and PPOS_SPEECH_MODEL in .env. ${speech.program ? "The program is there, the model is not." : speech.model ? "The model is there, the program is not." : "Neither is there yet."} Nothing is downloaded by the app.`;
+      : `Needs whisper.cpp (its whisper-cli program; macOS: brew install whisper-cpp) and a model file such as ggml-small.bin in ${speech.folder}, or name them with PPOS_SPEECH_PROGRAM and PPOS_SPEECH_MODEL in .env (only model files you trust; steps for Linux in docs/speaking.md). ${speech.program ? "The program is there, the model is not." : speech.model ? "The model is there, the program is not." : "Neither is there yet."} Nothing is downloaded by the app.`;
   return (
     <Group title="Speaking" footer="The sound goes to PersonalOS on your own computer and its speech program, never to a cloud, and is not saved.">
       <Row id="speaking" className="switch-row" help={`A microphone button in notes, the Scratchpad and quick capture, or hold ${HOLD_KEYS}. What was heard is shown first; you accept it. ${state}`}>

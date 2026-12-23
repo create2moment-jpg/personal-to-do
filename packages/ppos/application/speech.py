@@ -15,7 +15,9 @@ from ppos.application.notes import NoteService
 from ppos.application.settings import SettingsService
 from ppos.infrastructure import speech
 from ppos.infrastructure.config import Settings
-from ppos.shared.errors import LockedError, ReadingStoppedError, ValidationError
+from ppos.shared.errors import BusyError, LockedError, ReadingStoppedError, ValidationError
+
+BUSY = "Another recording is being turned into words; try again in a moment"
 
 
 @dataclass(frozen=True)
@@ -49,7 +51,12 @@ class SpeechService:
             folder=str(speech.MODEL_FOLDER),
         )
 
-    def text(self, wav: bytes, note_id: str | None = None) -> str:
+    def busy(self) -> bool:
+        return self._one.locked()
+
+    def text(
+        self, wav: bytes, note_id: str | None = None, given_up: Callable[[], bool] = lambda: False
+    ) -> str:
         """The words of a recording. For a locked note only while the lock is open; the lock
         closing while it works stops the program and drops everything."""
         if not self._settings.get().speaking:
@@ -61,7 +68,7 @@ class SpeechService:
             return locked and not self._locks.is_unlocked()
 
         def stop() -> bool:
-            return closed() or self.should_stop()
+            return given_up() or closed() or self.should_stop()
 
         if closed():
             raise LockedError("locked — enter your password to open it")
@@ -71,14 +78,16 @@ class SpeechService:
             if closed():
                 raise LockedError("the note was locked: the recording was dropped") from None
             raise
+        # the note may have been locked while the program worked
+        locked = bool(note_id) and self._notes.get(note_id or "").locked
         if closed():
             raise LockedError("the note was locked: the recording was dropped")
         return words
 
-    def test(self) -> float:
+    def test(self, given_up: Callable[[], bool] = lambda: False) -> float:
         """Run the program once on a second of silence; how long it took."""
         begun = time.monotonic()
-        self._run(speech.silence(), self.should_stop)
+        self._run(speech.silence(), lambda: given_up() or self.should_stop())
         return time.monotonic() - begun
 
     def _run(self, wav: bytes, stop: Callable[[], bool]) -> str:
@@ -87,7 +96,11 @@ class SpeechService:
         if not program or not model:
             raise ValidationError("the speech program or its model is not there (Settings → Notes)")
         language = self._settings.get().speaking_language
-        with self._one:
+        if not self._one.acquire(blocking=False):  # refused, never queued
+            raise BusyError(BUSY)
+        try:
             if stop():
                 raise ReadingStoppedError("stopped: nothing was kept")
             return speech.transcribe(program, model, wav, language, stop)
+        finally:
+            self._one.release()

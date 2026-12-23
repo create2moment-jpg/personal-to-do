@@ -49,7 +49,7 @@ _ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 def git_env() -> dict[str, str]:
     """An environment in which git and ssh never ask anything: they fail with a message instead."""
     return {
-        **os.environ,
+        **{k: v for k, v in os.environ.items() if k != "PPOS_API_TOKEN"},  # never passed on
         "LC_ALL": "C",
         "GIT_TERMINAL_PROMPT": "0",
         "GIT_ASKPASS": "",

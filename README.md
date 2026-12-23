@@ -193,7 +193,7 @@ press `c` and type `Prep review #demo !1 ~45m @tomorrow`, press `Ctrl/⌘ K`, op
   `ggml-base.bin` (about 142 MB, quicker, more mistakes) in `~/.local/share/ppos-speech`, or name
   them with `PPOS_SPEECH_PROGRAM` and `PPOS_SPEECH_MODEL`. Nothing is downloaded by the app. The
   sound goes only to PersonalOS on your computer and is not saved. **Settings → Notes → Speaking**
-  says what is missing and tries it.
+  says what is missing and tries it. Steps for Linux: [docs/speaking.md](docs/speaking.md).
 - **Boards** (`g o`), Miro-style whiteboards: an infinite canvas with sticky
   notes, text, shapes (rectangle, ellipse, diamond), frames that carry their
   contents, and arrows that stay attached (with labels). Live **cards** show

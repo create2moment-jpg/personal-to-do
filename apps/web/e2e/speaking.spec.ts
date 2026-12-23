@@ -86,10 +86,37 @@ test("the Scratchpad, in the dark", async ({ page }) => {
   const pad = page.getByRole("textbox", { name: /Scratchpad text/ });
   await pad.fill("note:\n");
   await record(page);
+  await expect(page).toHaveTitle(/^\u{1F534} /u);
   await page.screenshot({ path: test.info().outputPath("scratch-recording.png") });
   await speakButton(page).or(page.getByRole("button", { name: "Stop recording" })).click();
   await expect(page.getByRole("textbox", { name: /What was heard/ })).toHaveValue(HEARD);
+  await expect(page.getByRole("textbox", { name: /What was heard/ })).toHaveAttribute("spellcheck", "false");
+  await expect(page).not.toHaveTitle(/\u{1F534}/u);
   await page.screenshot({ path: test.info().outputPath("scratch-proposal.png") });
   await page.getByRole("button", { name: "Insert" }).click();
   await expect(pad).toHaveValue(`note:\n${HEARD}`);
+});
+
+test("Cancel while the words are being made gives the request up; the small window has no microphone", async ({ page }) => {
+  await page.goto("/#/today");
+  await expect(page.locator("main h1").first()).toBeVisible();
+  await page.keyboard.press("Alt+p");
+  const scratch = page.locator(".scratch-panel");
+  await expect(speakButton(page)).toBeVisible();
+  // the answer never comes: Cancel must end the request itself, which is what stops the program
+  await page.route("**/api/speech/text*", () => undefined);
+  const given = page.waitForEvent("requestfailed", (r) => r.url().includes("/api/speech/text"));
+  await record(page);
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await given;
+  await expect(panel(page)).toHaveCount(0);
+  const next = page.context().waitForEvent("page");
+  await scratch.getByRole("button", { name: "Open in a small window" }).click();
+  const small = await next;
+  await expect(small.getByRole("textbox")).toBeVisible();
+  await expect(speakButton(small)).toHaveCount(0);
+  await small.keyboard.press("Control+Shift+Space");
+  await expect(panel(small)).toHaveCount(0);
+  await expect(panel(page)).toHaveCount(0);
 });

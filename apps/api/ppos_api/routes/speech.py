@@ -3,15 +3,46 @@ on this computer and is dropped; it is written nowhere."""
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Query, Request
-from starlette.concurrency import run_in_threadpool
+import asyncio
+import threading
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from typing import TypeVar
 
+from fastapi import APIRouter, Query, Request
+
+from ppos.application.speech import BUSY, SpeechService
 from ppos.infrastructure.speech import MAX_WAV_BYTES
-from ppos.shared.errors import ValidationError
+from ppos.shared.errors import BusyError, ValidationError
 from ppos_api.deps import ContainerDep
 from ppos_api.schemas import Out
 
 router = APIRouter()
+
+T = TypeVar("T")
+# The speech program is waited for on threads of its own, never on those that answer requests.
+_THREADS = ThreadPoolExecutor(max_workers=4, thread_name_prefix="ppos-speech")
+
+
+async def _run(
+    request: Request, speech: SpeechService, work: Callable[[Callable[[], bool]], T]
+) -> T:
+    """One at a time: a second one is refused at once. A browser that goes away (Cancel, Esc,
+    another page, the tab closed) stops the program."""
+    if speech.busy():
+        raise BusyError(BUSY)
+    given_up = threading.Event()
+
+    async def watch() -> None:
+        while (await request.receive())["type"] != "http.disconnect":
+            pass
+        given_up.set()
+
+    watcher = asyncio.create_task(watch())
+    try:
+        return await asyncio.get_running_loop().run_in_executor(_THREADS, work, given_up.is_set)
+    finally:
+        watcher.cancel()
 
 
 class SpeechStatusOut(Out):
@@ -51,9 +82,12 @@ async def text(
         data += chunk
         if len(data) > MAX_WAV_BYTES:
             raise ValidationError("a recording holds 2 minutes at most")
-    return SpeechTextOut(text=await run_in_threadpool(c.speech.text, bytes(data), note_id))
+    wav = bytes(data)
+    words = await _run(request, c.speech, lambda gone: c.speech.text(wav, note_id, gone))
+    return SpeechTextOut(text=words)
 
 
 @router.post("/api/speech/test", response_model=SpeechTestOut)
-def test(c: ContainerDep) -> SpeechTestOut:
-    return SpeechTestOut(seconds=round(c.speech.test(), 1))
+async def test(request: Request, c: ContainerDep) -> SpeechTestOut:
+    seconds = await _run(request, c.speech, c.speech.test)
+    return SpeechTestOut(seconds=round(seconds, 1))

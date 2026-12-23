@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from ppos.bootstrap import Container
-from ppos.infrastructure import speech
+from ppos.infrastructure import piped, speech
 from ppos.shared.errors import LockedError, ReadingStoppedError, ValidationError
 
 pytestmark = pytest.mark.skipif(os.name != "posix", reason="the stand-in is a script")
@@ -76,7 +76,7 @@ def test_off_missing_or_not_a_recording(speaking: Container, tmp_path: Path) -> 
 
 def test_a_failure_that_ends_well_is_still_a_failure(speaking: Container, tmp_path: Path) -> None:
     stand_in(tmp_path, 'cat >/dev/null; echo "error: failed to read audio" >&2')
-    with pytest.raises(ValidationError, match="failed to read audio"):
+    with pytest.raises(ValidationError, match="could not read the sound"):
         speaking.speech.text(WAV)
     stand_in(tmp_path, "cat >/dev/null; exit 3")
     with pytest.raises(ValidationError, match="ended with 3"):
@@ -114,3 +114,45 @@ def test_a_restore_stops_it(speaking: Container, tmp_path: Path) -> None:
     speaking.speech.should_stop = lambda: True
     with pytest.raises(ReadingStoppedError):
         speaking.speech.text(WAV)
+
+
+def test_only_known_noises_and_nothing_unseen() -> None:
+    said = (
+        "[BLANK_AUDIO] Call (the office) [urgent] (Applaus) [Music]"
+        "\u202e now\x07\u200b *yes*\n\tplease"
+    )
+    assert speech.clean(said) == "Call (the office) [urgent] now *yes* please"
+
+
+def test_a_program_that_talks_without_end_is_stopped(speaking: Container, tmp_path: Path) -> None:
+    stand_in(tmp_path, "cat >/dev/null; yes words")
+    with pytest.raises(ValidationError, match="far too much"):
+        speaking.speech.text(WAV)
+
+
+def test_tools_see_no_secret(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("PPOS_API_TOKEN", "secret-token")
+    monkeypatch.setenv("SOME_API_KEY", "secret-key")
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "0")
+    program = str(stand_in(tmp_path, "env"))
+    code, out, _ = piped.run_piped([program], b"", timeout=10, env={"OMP_THREAD_LIMIT": "1"})
+    assert code == 0 and "secret" not in out and "PPOS_" not in out
+    assert "PATH=" in out and "CUDA_VISIBLE_DEVICES=0" in out and "OMP_THREAD_LIMIT=1" in out
+    code, out, _ = piped.run_piped([str(stand_in(tmp_path, "env"))], b"x" * 3_000_000, timeout=10)
+    assert code == 0  # it never read what it was given
+
+
+def test_a_note_locked_while_it_worked(
+    speaking: Container, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    speaking.locks.setup("a long password")
+    note = speaking.notes.create(title="Open", body="x")
+
+    def heard(*_: object) -> str:
+        speaking.notes.lock(note.id)
+        speaking.locks.lock()
+        return "words"
+
+    monkeypatch.setattr(speech, "transcribe", heard)
+    with pytest.raises(LockedError, match="dropped"):
+        speaking.speech.text(WAV, note.id)

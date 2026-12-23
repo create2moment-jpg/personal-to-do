@@ -38,7 +38,7 @@ from ppos.shared.errors import (
     TooManyAttemptsError,
     ValidationError,
 )
-from ppos_api import picture_reader, security
+from ppos_api import ending, picture_reader, security
 from ppos_api.deps import WorkspaceDep, current_workspace
 from ppos_api.maintenance import RESTORING_MESSAGE
 from ppos_api.routes import (
@@ -133,7 +133,9 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     workspace = open_workspace(settings, clock)
 
     security.log_paths_only()
-    app = FastAPI(title="Personal Productivity & AI OS", version=__version__)
+    app = FastAPI(
+        title="Personal Productivity & AI OS", version=__version__, lifespan=ending.lifespan
+    )
     app.state.workspace = workspace  # read by deps.current_workspace only
     # shortcuts for tests and scripts; the app itself asks current_workspace
     app.state.container = workspace.container

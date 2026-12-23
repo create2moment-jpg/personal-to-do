@@ -10,11 +10,12 @@ import io
 import os
 import re
 import shutil
+import unicodedata
 import wave
 from collections.abc import Callable
 from pathlib import Path
 
-from ppos.infrastructure.piped import StoppedError, run_piped
+from ppos.infrastructure.piped import StoppedError, TooMuchOutputError, run_piped
 from ppos.shared.errors import ReadingStoppedError, ValidationError
 
 RATE = 16_000
@@ -24,8 +25,18 @@ TIMEOUT_S = 180.0
 PROGRAMS = ("whisper-cli", "whisper-cpp")
 MODEL_FOLDER = Path("~/.local/share/ppos-speech")
 _PREFERRED = ("ggml-small", "ggml-base", "ggml-medium", "ggml-tiny", "ggml-large")
-# what the model writes for sounds that are no words: [BLANK_AUDIO], (music), *cough*
-_NOISE = re.compile(r"\[[^\]\n]*\]|\([^)\n]*\)|\*[^*\n]*\*")
+# What the model writes for sounds that are no words. Only these are taken out: anything else in
+# brackets was said.
+_NOISES = frozenset(
+    """blank_audio|blank audio|music|music playing|soft music|applause|laughter|laughs|silence|noise
+    |background noise|inaudible|cough|coughs|coughing|sighs|typing|musik|applaus|lachen|stille
+    |rauschen|geräusch|geräusche|hintergrundgeräusche|unverständlich|husten|seufzen|tippen""".replace(
+        "\n", ""
+    )
+    .replace("    ", "")
+    .split("|")
+)
+_BRACKETED = re.compile(r"\[([^\]\n]*)\]|\(([^)\n]*)\)|\*([^*\n]*)\*")
 
 
 def find_program(wanted: str = "") -> str | None:
@@ -71,6 +82,22 @@ def silence(seconds: float = 1.0) -> bytes:
     return out.getvalue()
 
 
+def clean(heard: str) -> str:
+    """One line of plain words: no noise words, nothing unseen and nothing that turns the direction
+    of the text around."""
+    text = "".join(
+        c if not unicodedata.category(c).startswith(("C", "Z")) else " "
+        for c in heard
+        if c in "\n\t\r" or unicodedata.category(c) not in ("Cc", "Cf", "Cs", "Co", "Cn")
+    )
+
+    def noise(found: re.Match[str]) -> str:
+        inner = next(g for g in found.groups() if g is not None)
+        return " " if inner.strip(" .!").lower() in _NOISES else found.group()
+
+    return " ".join(_BRACKETED.sub(noise, text).replace("♪", " ").split())
+
+
 def transcribe(
     program: str, model: Path, wav: bytes, language: str, stop: Callable[[], bool] = lambda: False
 ) -> str:
@@ -82,12 +109,23 @@ def transcribe(
         raise ReadingStoppedError("stopped: nothing was kept") from exc
     except TimeoutError as exc:
         raise ValidationError("the speech program took too long and was stopped") from exc
+    except TooMuchOutputError as exc:
+        raise ValidationError("the speech program wrote far too much and was stopped") from exc
     except OSError as exc:
         raise ValidationError(f"the speech program could not be run: {exc.strerror}") from exc
-    text = " ".join(_NOISE.sub(" ", out).split())
-    # whisper-cli ends with 0 also when it could not read the sound
+    # whisper-cli ends with 0 also when it could not read the sound. Its own words are not shown:
+    # only what kind of failure it was.
     if code != 0 or (not out.strip() and "error:" in err):
-        errors = [line for line in err.splitlines() if "error" in line.lower()]
-        detail = errors[0][:200] if errors else f"it ended with {code}"
-        raise ValidationError(f"the speech program failed: {detail}")
-    return text
+        raise ValidationError(f"the speech program failed: {_why(err, code)}")
+    return clean(out)
+
+
+def _why(err: str, code: int) -> str:
+    low = err.lower()
+    if "failed to initialize" in low or "failed to load" in low:
+        return "the model could not be loaded"
+    if "failed to read" in low or "failed to open" in low:
+        return "it could not read the sound"
+    if "unknown argument" in low:
+        return "it does not know an option the app uses (is it whisper-cli of whisper.cpp?)"
+    return f"it ended with {code}"

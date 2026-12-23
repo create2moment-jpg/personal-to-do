@@ -35,6 +35,8 @@ export interface SpeakAsk {
 
 export const useSpeechStatus = () => useQuery({ queryKey: ["speech"], queryFn: api.speechStatus, staleTime: 30_000 });
 
+const DOT = "\u{1F534} ";
+
 let taken = false; // one recording at a time, wherever it was asked for
 
 /** A microphone button and what goes with it: recording, waiting, and the words to accept. */
@@ -170,6 +172,16 @@ export function useSpeak({ scope, insert, of, noteId, locked, place }: SpeakAsk)
     if (shut) now.current.drop();
   }, [shut]);
 
+  // a recording started with the button goes on when you look elsewhere: the tab says so
+  const recording = phase.at === "recording";
+  useEffect(() => {
+    if (!recording) return;
+    document.title = `${DOT}${document.title}`;
+    return () => {
+      document.title = document.title.replace(DOT, "");
+    };
+  }, [recording]);
+
   const busy = phase.at !== "idle";
   const panelRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -208,6 +220,7 @@ export function useSpeak({ scope, insert, of, noteId, locked, place }: SpeakAsk)
         <>
           <textarea
             className="speak-words"
+            spellCheck={false} // what was heard is not sent anywhere to be checked
             aria-label="What was heard: correct it, then Enter"
             autoFocus
             rows={Math.min(6, Math.max(2, Math.ceil(phase.text.length / 48)))}
