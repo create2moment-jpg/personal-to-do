@@ -179,7 +179,7 @@ class AskService:
 
     def _guarded(self, events: Iterator[Event]) -> Iterator[Event]:
         if not self._busy.acquire(blocking=False):
-            yield {"type": "error", "message": "The model is busy with another question."}
+            yield {"type": "error", "message": "The model is still busy with earlier questions. Try again in a moment."}
             return
         try:
             yield from events

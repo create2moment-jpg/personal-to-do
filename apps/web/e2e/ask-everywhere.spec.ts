@@ -33,6 +33,12 @@ test("a question shows what was looked up and names its source; Stop stops", asy
   await card(page).getByRole("button", { name: "Stop" }).click();
   await page.waitForTimeout(3600);
   await expect(card(page).getByRole("article")).toHaveCount(0);
+  await card(page).getByRole("button", { name: "Look it up" }).click();
+  await card(page).getByRole("button", { name: "Stop" }).click();
+  await page.waitForTimeout(3600);
+  await question.fill("what is open?"); // a stopped question gives its place back
+  await card(page).getByRole("button", { name: "Look it up" }).click();
+  await expect(card(page).getByRole("article", { name: "Answer: what is open?" })).toBeVisible();
 });
 
 test("plan my week: loads before and after, one step left out, done and undone", async ({ page, request }) => {
