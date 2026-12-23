@@ -44,6 +44,7 @@ from ppos_api.routes import (
     assistant,
     backup,
     board_outcomes,
+    board_pptx,
     boards,
     book,
     brainstorm,
@@ -270,6 +271,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     app.include_router(timebox.router)
     app.include_router(workflows.router)
     app.include_router(board_outcomes.router)
+    app.include_router(board_pptx.router)
     app.include_router(brainstorm.router)
     app.include_router(boards.router)
     app.include_router(diagram.router)

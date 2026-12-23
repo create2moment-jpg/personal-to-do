@@ -12,7 +12,7 @@ import { DrawButton } from "./draw/DrawPanel";
 import { IdeasButton } from "./outcome/IdeasPanel";
 import { setOutcome } from "./outcome/store";
 import { SlidesButton } from "./slides/SlidesPanel";
-import { EXPORTS, NOTES_EXPORT } from "./tools";
+import { EXPORTS, NOTES_EXPORTS } from "./tools";
 import type { LoadedBoard } from "./types";
 
 /** Delete a board now (it waits in "Recently deleted" until you delete it for good); the toast's Undo brings it back. */
@@ -61,7 +61,7 @@ export function BoardTopBar({ board }: { board: LoadedBoard }) {
     placeImage, askLeaving,
   } = board;
   const openCount = openComments(items).length;
-  const exports = !meta.locked && items.some((i) => i.kind === "frame" && i.style.notes) ? [...EXPORTS, NOTES_EXPORT] : EXPORTS;
+  const exports = !meta.locked && items.some((i) => i.kind === "frame" && i.style.notes) ? [...EXPORTS, ...NOTES_EXPORTS] : EXPORTS;
   const copyLink = async () => {
     await navigator.clipboard.writeText(`[[board:${meta.title}]]`).catch(() => undefined);
     toast.success("Link copied", { description: `Paste [[board:${meta.title}]] into any note.` });

@@ -3,6 +3,7 @@ import { cx } from "../lib/util";
 import { useEffect, useRef } from "react";
 import { type Box, type BoardItem, type CardRef, bounds, fill, isBox, slides, toSvg, visibleBox } from "../lib/board";
 import { apiFetch } from "../lib/bind";
+import { boardDeck } from "../lib/boardPptx";
 
 // ---------------------------------------------------------------- export (B-046)
 
@@ -75,6 +76,13 @@ export async function copyPicture(items: BoardItem[], refs: Record<string, CardR
     const blob = await png;
     return { copied: false, file: () => download(blob, fileName(title, "png")) };
   }
+}
+
+/** PowerPoint: real text, shapes and tables, written by this computer's server; nothing goes out. */
+export async function exportPptx(items: BoardItem[], refs: Record<string, CardRef>, title: string, withNotes = false) {
+  const res = await apiFetch("/api/board-export/pptx", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(boardDeck(items, refs, title, withNotes)) });
+  if (!res.ok) throw new Error(res.status === 422 ? "the board holds more than a presentation can take" : `the server answered ${res.status}`);
+  download(await res.blob(), fileName(title, "pptx"));
 }
 
 /** The print page: one landscape page per frame (or the whole board), each scaled to fit. */
