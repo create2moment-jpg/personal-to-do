@@ -28,6 +28,8 @@ trash) has its address or it is on a locked board.
 - Used by nothing (an upload not saved yet, a leftover) or a file whose content does not fit its name: left as it is.
 - Used openly but only there encrypted (text copied out of a locked note, a lock that was removed): put back in the open.
 
+A picture uploaded for a locked note (the upload names the note) is written encrypted only; with the lock closed it is refused (423).
+
 **When:** right after a save, for the pictures in it; and for everything after each unlock, each lock and each "delete for good", in the
 background. An older version of the app may have changed something in between: the next unlock puts that right too.
 

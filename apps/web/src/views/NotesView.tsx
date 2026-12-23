@@ -3,6 +3,7 @@ import { type Editor, useEditor } from "@tiptap/react";
 import { Selection } from "@tiptap/pm/state";
 import { NoteAssist } from "../components/NoteAssist";
 import { NoteBody } from "../components/editor/NoteBody";
+import { rememberNote } from "../lib/pictureTarget";
 import { FormatBar } from "../components/editor/FormatBar";
 import { moveTextTo } from "../components/editor/moveTextTo";
 import { noteTools } from "../components/editor/noteTools";
@@ -216,6 +217,7 @@ function NoteGate({ noteId, ...pane }: { noteId: string } & PaneProps) {
   const qc = useQueryClient();
   const { data: note, isError } = useQuery({ queryKey: keys.note(noteId), queryFn: () => api.note(noteId), retry: false });
   useEffect(() => showNote(noteId), [noteId]);
+  useEffect(() => void (note && rememberNote(noteId)), [!!note, noteId]); // eslint-disable-line react-hooks/exhaustive-deps
   if (note?.locked) setSecretNote(noteId, true); // the locked panel learns it too
   if (isError && !note)
     return (

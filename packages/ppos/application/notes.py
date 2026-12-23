@@ -560,15 +560,21 @@ class NoteService:
             return {"removed": len(plan.delete), "skipped": len(plan.skipped)}
 
     # ---------------------------------------------------------------- pictures pasted into notes
-    def save_attachment(self, data: bytes) -> str:
-        """Store a picture for notes (content-addressed, type from the bytes); its file name."""
+    def save_attachment(self, data: bytes, note_id: str | None = None) -> str:
+        """Store a picture for notes (content-addressed, type from the bytes); its file name.
+        For a locked note (``note_id``) it is never written in the open."""
         if self._files is None:
             raise ValidationError("image storage is not available")
         if not data or len(data) > MAX_IMAGE:
             raise ValidationError("images up to 10 MB are supported")
         ext = image_ext(data)
         sha = hashlib.sha256(data).hexdigest()
-        self._files.save(sha, ext, data)
+        if note_id and self.get(note_id).locked:
+            if self._pictures is None:
+                raise ValidationError("image storage is not available")
+            self._pictures.add_locked(Picture(FOLDERS["notes"], f"{sha}{ext}"), data)
+        else:
+            self._files.save(sha, ext, data)
         return f"{sha}{ext}"
 
     def attachment(self, name: str) -> tuple[bytes, str, bool]:

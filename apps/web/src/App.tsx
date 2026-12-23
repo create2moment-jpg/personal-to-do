@@ -7,6 +7,7 @@ import { Ellipsis, NotebookPen, PanelLeft, Plus, Search, Sun, Inbox } from "luci
 import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CommandMenu } from "./components/CommandMenu";
 import { QuickCapture } from "./components/QuickCapture";
+import { ShotHost } from "./components/ShotHost";
 import { RightRail } from "./components/RightRail";
 import { ShortcutsDialog } from "./components/ShortcutsDialog";
 import { ScratchPanel } from "./components/scratch/ScratchPanel";
@@ -455,6 +456,7 @@ export function App() {
       <LeaveEditDialog open={leaveTo !== null} onClose={() => setLeaveTo(null)} onDone={() => { const t = leaveTo; setLeaveTo(null); if (t) window.location.hash = t; }} />
       <MoreMenu open={moreOpen} view={view} onClose={() => setMoreOpen(false)} onNavigate={navigate} />
       <QuickCapture open={capture.open} initial={capture.initial} onClose={() => setCapture({ open: false })} />
+      <ShotHost view={view} />
       <CommandMenu open={paletteOpen} onClose={() => setPaletteOpen(false)} />
       <ShortcutsDialog open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
       <LogCallDialog open={callDraft !== null} draft={callDraft ?? undefined} onClose={() => setCallDraft(null)} />

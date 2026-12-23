@@ -11,6 +11,8 @@ import { invalidateTasks, invalidateTime } from "../lib/queries";
 import type { CapturePreview } from "../lib/types";
 import { clockTime, formatMinutes, isoDay, relativeDay } from "../lib/util";
 import { MOD } from "../lib/platform";
+import { imageFiles } from "../lib/noteImages";
+import { offerPictures } from "../lib/pictureTarget";
 import { Dialog, Kbd } from "./primitives";
 import "../styles/planning.css";
 import { errorText } from "../lib/errors";
@@ -147,7 +149,16 @@ function CaptureBody({ initial, onClose, onDraft, asking, onKeep }: { initial?: 
   const KindIcon = text ? kindIcon : Sparkles;
 
   return (
-    <div>
+    <div
+      onPaste={(e) => {
+        // a screenshot (a picture and no words) is asked about on its own; what is typed here stays
+        const pictures = e.clipboardData.getData("text/plain") ? [] : imageFiles(e.clipboardData);
+        if (!pictures.length) return;
+        e.preventDefault();
+        offerPictures(pictures);
+        if (!text.trim()) onClose();
+      }}
+    >
       <div className="capture-input-row">
         <KindIcon />
         <input
