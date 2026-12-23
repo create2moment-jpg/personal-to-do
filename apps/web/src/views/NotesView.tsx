@@ -3,6 +3,7 @@ import { type Editor, useEditor } from "@tiptap/react";
 import { Selection } from "@tiptap/pm/state";
 import { NoteAssist } from "../components/NoteAssist";
 import { NoteBody } from "../components/editor/NoteBody";
+import { PictureViewer } from "../components/editor/PictureViewer";
 import { rememberNote } from "../lib/pictureTarget";
 import { FormatBar } from "../components/editor/FormatBar";
 import { moveTextTo } from "../components/editor/moveTextTo";
@@ -111,6 +112,8 @@ export function NotesView({ noteId: routeId }: { noteId?: string }) {
   };
 
   return (
+    <>
+    <PictureViewer />
     <NotesBrowser
       activeId={noteId}
       split={!!besideId}
@@ -198,6 +201,7 @@ export function NotesView({ noteId: routeId }: { noteId?: string }) {
         </div>
       )}
     </NotesBrowser>
+    </>
   );
 }
 

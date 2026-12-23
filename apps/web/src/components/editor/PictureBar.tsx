@@ -1,0 +1,204 @@
+/** The tools of a selected picture in a note (B-151). */
+import type { Editor } from "@tiptap/core";
+import { NodeSelection } from "@tiptap/pm/state";
+import { AlignCenter, AlignLeft, AlignRight, Captions, Copy, Download, Maximize2, Replace, Trash2 } from "lucide-react";
+import { type RefObject, useEffect, useState } from "react";
+import { toast } from "sonner";
+import { api } from "../../lib/api";
+import { openApiFile, signedUrl } from "../../lib/bind";
+import { errorText } from "../../lib/errors";
+import { pickPictures } from "../../lib/noteImages";
+import { cleanCaption } from "../../lib/pictureText";
+import { cx } from "../../lib/util";
+import { MIN_WIDTH, OPEN_PICTURE_EVENT, type OpenPicture, setPicture } from "./pictureView";
+
+interface Chosen {
+  pos: number;
+  src: string;
+  alt: string;
+  width: number | null;
+  align: string;
+  inTable: boolean;
+  top: number;
+  left: number;
+  /** The width it is shown at, and the widest it can be. */
+  shown: number;
+  widest: number;
+}
+
+function chosen(editor: Editor, wrap: HTMLElement): Chosen | null {
+  const s = editor.state.selection;
+  if (!(s instanceof NodeSelection) || s.node.type.name !== "image" || !editor.isEditable) return null;
+  const dom = editor.view.nodeDOM(s.from) as HTMLElement | null;
+  const img = dom?.querySelector("img");
+  if (!dom || !img) return null;
+  const at = dom.getBoundingClientRect();
+  const base = wrap.getBoundingClientRect();
+  let inTable = false;
+  for (let d = s.$from.depth; d > 0; d--) inTable ||= s.$from.node(d).type.name === "table";
+  const { src, alt, width } = s.node.attrs as { src: string; alt?: string | null; width?: number | null };
+  return {
+    pos: s.from,
+    src,
+    alt: alt ?? "",
+    width: width ?? null,
+    align: (s.$from.parent.attrs.textAlign as string | null) || "left",
+    inTable,
+    top: at.top - base.top,
+    left: at.left - base.left,
+    shown: Math.round(img.getBoundingClientRect().width),
+    widest: Math.round(Math.min(img.naturalWidth || wrap.clientWidth, editor.view.dom.clientWidth)),
+  };
+}
+
+function align(editor: Editor, pos: number, to: "left" | "center" | "right") {
+  const $at = editor.state.doc.resolve(pos);
+  const tr = editor.state.tr.setNodeMarkup($at.before(), undefined, { ...$at.parent.attrs, textAlign: to === "left" ? null : to });
+  editor.view.dispatch(tr.setSelection(NodeSelection.create(tr.doc, pos)));
+}
+
+/** The clipboard takes PNG only, so anything else is drawn into one first. */
+async function copyPicture(src: string) {
+  const png = (async () => {
+    const res = await fetch(await signedUrl(src));
+    if (!res.ok) throw new Error("the picture could not be read");
+    const blob = await res.blob();
+    if (blob.type === "image/png") return blob;
+    const bitmap = await createImageBitmap(blob);
+    const canvas = document.createElement("canvas");
+    canvas.width = bitmap.width;
+    canvas.height = bitmap.height;
+    canvas.getContext("2d")!.drawImage(bitmap, 0, 0);
+    return new Promise<Blob>((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("the picture could not be converted"))), "image/png"));
+  })();
+  try {
+    await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
+    toast.success("Picture copied");
+  } catch (e) {
+    toast.error("The picture was not copied", { description: errorText(e) });
+  }
+}
+
+/** Behind this app (or inside the text): the page may read it. Pictures from elsewhere are not loaded at all. */
+const ours = (src: string) => src.startsWith("/api/") || src.startsWith("data:");
+const fileName = (src: string, alt: string) => {
+  const ext = /\.(png|jpg|gif|webp)(?:$|\?)/.exec(src)?.[1] ?? "png";
+  return `${alt.replace(/[\\/:*?"<>|]/g, " ").trim().slice(0, 80) || "picture"}.${ext}`;
+};
+
+export function PictureBar({ editor, noteId, wrap }: { editor: Editor; noteId: string; wrap: RefObject<HTMLDivElement> }) {
+  const [pic, setPic] = useState<Chosen | null>(null);
+  const [inside, setInside] = useState(true);
+  const [caption, setCaption] = useState<string | null>(null);
+  useEffect(() => {
+    const el = wrap.current;
+    if (!el) return;
+    const read = () => setPic(chosen(editor, el));
+    const moved = () => {
+      setCaption(null);
+      read();
+    };
+    const focus = () => setInside(true);
+    const blur = (e: FocusEvent) => !el.contains(e.relatedTarget as Node | null) && setInside(false);
+    editor.on("selectionUpdate", moved);
+    editor.on("update", read);
+    el.addEventListener("focusin", focus);
+    el.addEventListener("focusout", blur);
+    el.addEventListener("load", read, true); // the picture arrived: its size is known now
+    return () => {
+      editor.off("selectionUpdate", moved);
+      editor.off("update", read);
+      el.removeEventListener("focusin", focus);
+      el.removeEventListener("focusout", blur);
+      el.removeEventListener("load", read, true);
+    };
+  }, [editor, wrap]);
+
+  const replace = async (p: Chosen) => {
+    const [file] = await pickPictures(false);
+    if (!file) return;
+    try {
+      const { url } = await api.uploadNoteImage(file, noteId);
+      if (editor.isDestroyed) return;
+      // typing may have moved it while the file was chosen
+      let pos = editor.state.doc.nodeAt(p.pos)?.attrs.src === p.src ? p.pos : -1;
+      editor.state.doc.descendants((n, at) => void (pos < 0 && n.type.name === "image" && n.attrs.src === p.src && (pos = at)));
+      if (pos >= 0) setPicture(editor, pos, { src: url });
+    } catch (e) {
+      toast.error("Not replaced: the picture is as it was", { description: errorText(e) });
+    }
+  };
+
+  const tool = (label: string, Icon: typeof Copy, run: () => void, on?: boolean) => (
+    <button type="button" className={cx("btn icon sm ghost", on && "on")} aria-label={label} title={label} aria-pressed={on} onMouseDown={(e) => e.preventDefault()} onClick={run}>
+      <Icon />
+    </button>
+  );
+  const commit = (p: Chosen) => {
+    if (caption === null) return;
+    setPicture(editor, p.pos, { alt: cleanCaption(caption) });
+    setCaption(null);
+    editor.commands.focus();
+  };
+
+  return (
+    <>
+      {pic && inside && (
+        <div
+          className="note-pic-bar"
+          role="toolbar"
+          aria-label="Picture"
+          style={{ top: pic.top, left: pic.left }}
+          onKeyDown={(e) => {
+            if (e.key !== "Escape") return;
+            e.stopPropagation();
+            setCaption(null);
+            editor.commands.focus();
+          }}
+        >
+          {caption !== null ? (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                commit(pic);
+              }}
+            >
+              <input className="input" autoFocus value={caption} aria-label="Caption" placeholder="Caption" onChange={(e) => setCaption(e.target.value)} />
+              <button className="btn sm primary">Set</button>
+            </form>
+          ) : (
+            <>
+              {!pic.inTable && (
+                <>
+                  {tool("Align left", AlignLeft, () => align(editor, pic.pos, "left"), pic.align === "left")}
+                  {tool("Align centre", AlignCenter, () => align(editor, pic.pos, "center"), pic.align === "center")}
+                  {tool("Align right", AlignRight, () => align(editor, pic.pos, "right"), pic.align === "right")}
+                </>
+              )}
+              <input
+                type="range"
+                className="note-pic-width"
+                aria-label="Picture width"
+                title="Width"
+                min={MIN_WIDTH}
+                max={Math.max(MIN_WIDTH, pic.widest)}
+                step={1}
+                value={Math.min(pic.width ?? pic.widest, pic.widest)}
+                onChange={(e) => {
+                  const w = Number(e.target.value);
+                  setPicture(editor, pic.pos, { width: w >= pic.widest ? null : w });
+                }}
+              />
+              {tool("Caption", Captions, () => setCaption(pic.alt))}
+              {tool("Open large", Maximize2, () => window.dispatchEvent(new CustomEvent<OpenPicture>(OPEN_PICTURE_EVENT, { detail: { src: pic.src, alt: pic.alt } })))}
+              {ours(pic.src) && tool("Copy picture", Copy, () => void copyPicture(pic.src))}
+              {ours(pic.src) && tool("Save as file", Download, () => void openApiFile(pic.src, { download: fileName(pic.src, pic.alt) }).catch((e) => toast.error(errorText(e))))}
+              {tool("Replace picture", Replace, () => void replace(pic))}
+              {tool("Delete picture", Trash2, () => void editor.chain().focus().deleteSelection().run())}
+            </>
+          )}
+        </div>
+      )}
+    </>
+  );
+}

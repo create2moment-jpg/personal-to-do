@@ -14,7 +14,8 @@ import StarterKit from "@tiptap/starter-kit";
 import { Markdown } from "tiptap-markdown";
 import { Callouts, EmbedSlots } from "../components/noteBlocks";
 import { CodeCopy } from "../components/noteCodeCopy";
-import { setImgSrc } from "./bind";
+import { pictureView } from "../components/editor/pictureView";
+import { joinAlt, splitAlt } from "./pictureText";
 import { NoteFormats, writeInline } from "./noteFormats";
 import { Diagrams } from "../components/noteDiagram";
 import { Maths } from "../components/noteMath";
@@ -433,6 +434,7 @@ export const NoteMarkdownRules = Extension.create({
     patch("hardBreak", serializeBreak);
     patch("codeBlock", serializeCode);
     patch("link", linkMark);
+    patch("image", serializeImage);
   },
 });
 
@@ -459,29 +461,29 @@ export const NoteImage = Image.extend({
       },
     ];
   },
-  addNodeView() {
-    return ({ node }) => {
-      const img = document.createElement("img");
-      const show = (n: PMNode) => {
-        const { alt, title } = n.attrs as { alt?: string | null; title?: string | null };
-        if (alt) img.setAttribute("alt", alt);
-        else img.removeAttribute("alt");
-        if (title) img.setAttribute("title", title);
-        else img.removeAttribute("title");
-        setImgSrc(img, (n.attrs as { src?: string }).src);
-      };
-      show(node);
-      return {
-        dom: img,
-        update: (n) => {
-          if (n.type !== node.type) return false;
-          show(n);
-          return true;
-        },
-      };
+  addAttributes() {
+    return {
+      ...this.parent?.(),
+      // `![caption|400](…)`: see lib/pictureText
+      alt: { default: null, parseHTML: (el: HTMLElement) => splitAlt(el.getAttribute("alt")).alt },
+      width: {
+        default: null,
+        parseHTML: (el: HTMLElement) => splitAlt(el.getAttribute("alt")).width ?? (Number(el.getAttribute("data-width")) || null),
+        renderHTML: (a: { width?: number | null }) => (a.width ? { width: a.width, "data-width": a.width } : {}),
+      },
     };
   },
+  addNodeView() {
+    return ({ node, editor, getPos }) => pictureView(node, editor, getPos as () => number | undefined);
+  },
 });
+
+/** As tiptap-markdown writes a picture, plus its width. */
+const serializeImage: Serialize = (state, node) => {
+  const { src, alt, title, width } = node.attrs as { src: string; alt?: string | null; title?: string | null; width?: number | null };
+  const esc = (state as unknown as { esc: (s: string) => string }).esc.bind(state);
+  state.write(`![${joinAlt(esc(alt || ""), width)}](${src.replace(/[()]/g, "\\$&")}${title ? ` "${title.replace(/"/g, '\\"')}"` : ""})`);
+};
 
 /** The editor's full extension list (shared by the app and the Markdown round-trip tests). */
 export function noteExtensions(opts: NoteExtensionOptions = {}): Extensions {

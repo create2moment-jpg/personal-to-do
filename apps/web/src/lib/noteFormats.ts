@@ -266,9 +266,16 @@ const hasFormats = (block: PMNode) => {
 /** Can this paragraph or heading be aligned? Not the name of a callout, and nothing where there is no text. */
 export const canAlign = (block: PMNode) => (block.type.name === "paragraph" || block.type.name === "heading") && !CALLOUT.test(block.textContent);
 
+/** A line that is only a picture can be aligned too. */
+const holdsPicture = (block: PMNode) => {
+  let found = false;
+  block.forEach((n) => void (found ||= n.type.name === "image"));
+  return found;
+};
+
 /** What `renderInline` does, with the note's own formats. A block without any is written by `renderInline` itself, as ever. */
 export function writeInline(state: State, block: PMNode, fromBlockStart = true): void {
-  const align = (ALIGN_VALUES as readonly unknown[]).includes(block.attrs.textAlign) && canAlign(block) && !/^\s*$/.test(block.textContent) && block.firstChild!.type.name !== "hardBreak" ? alignTag(block.attrs.textAlign as string) : "";
+  const align = (ALIGN_VALUES as readonly unknown[]).includes(block.attrs.textAlign) && canAlign(block) && (!/^\s*$/.test(block.textContent) || holdsPicture(block)) && block.firstChild!.type.name !== "hardBreak" ? alignTag(block.attrs.textAlign as string) : "";
   if (!align && !hasFormats(block)) return state.renderInline(block, fromBlockStart);
   let all = pieces(block);
   if (align) {
