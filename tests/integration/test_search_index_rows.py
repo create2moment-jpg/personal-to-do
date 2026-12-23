@@ -12,7 +12,7 @@ from ppos.infrastructure.migrations import discover, downgrade, upgrade
 
 MIGRATIONS = Path(__file__).parents[2] / "migrations"
 AT = "2026-01-01T00:00:00+00:00"
-VERSION = 50
+VERSION = 49
 
 
 @pytest.fixture
