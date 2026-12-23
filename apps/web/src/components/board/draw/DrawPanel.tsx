@@ -7,6 +7,7 @@ import { takeIn } from "../../../lib/diagramMerge";
 import { type Direction, MAX_SOURCE, parseDiagram, withDirection } from "../../../lib/diagramText";
 import { setOutcome, useOutcomeState } from "../outcome/store";
 import type { LoadedBoard } from "../types";
+import { Assist } from "./Assist";
 import { drawState, setDraw, useDrawState } from "./store";
 import "../../../styles/board-draw.css";
 
@@ -78,12 +79,17 @@ export function DrawPanel({ board }: { board: LoadedBoard }) {
 }
 
 function Panel({ board }: { board: LoadedBoard }) {
-  const { boardId, items, itemsRef, commit, setSel, liveView, screen, setVp, announce, stage } = board;
+  const { boardId, meta, items, itemsRef, commit, setSel, liveView, screen, setVp, announce, stage } = board;
   const { text: draft, edit } = useDrawState(boardId);
   const text = edit ? edit.text : draft;
   const setText = (t: string) => {
     const s = drawState(boardId);
-    setDraw(boardId, s.edit ? { edit: { ...s.edit, text: t.slice(0, MAX_SOURCE) } } : { text: t.slice(0, MAX_SOURCE) });
+    const next = t.slice(0, MAX_SOURCE);
+    if (!s.edit) return setDraw(boardId, { text: next });
+    // Undo (and Redo) of "Take in their changes" also goes back to what the text is compared with
+    const { before, after } = s.edit.took ?? {};
+    const was = before?.text === next ? before.was : after?.text === next ? after.was : s.edit.was;
+    setDraw(boardId, { edit: { ...s.edit, text: next, was } });
   };
   const source = useDeferredValue(text);
   const diagram = useMemo(() => parseDiagram(source), [source]);
@@ -159,8 +165,8 @@ function Panel({ board }: { board: LoadedBoard }) {
     if (!s || !el) return;
     const theirs = drawingSource(itemsRef.current, s.ref);
     const merged = takeIn(s.text, s.was, theirs);
-    setDraw(boardId, { edit: { ...s, was: theirs } });
-    if (merged === s.text) return;
+    if (merged === s.text) return void setDraw(boardId, { edit: { ...s, was: theirs } });
+    setDraw(boardId, { edit: { ...s, was: theirs, took: { before: { text: s.text, was: s.was }, after: { text: merged, was: theirs } } } });
     // through the field itself, so that its own Undo takes it back
     el.focus();
     el.select();
@@ -237,6 +243,18 @@ function Panel({ board }: { board: LoadedBoard }) {
           “{l.name}” has {l.what}; it will be removed.
         </p>
       ))}
+      {!meta?.locked && !gone && (
+        <Assist
+          key={edit?.ref.id ?? "new"}
+          boardId={boardId}
+          text={text}
+          now={() => {
+            const s = drawState(boardId);
+            return s.edit ? s.edit.text : s.text;
+          }}
+          setText={setText}
+        />
+      )}
       <div className="bd-write">
         <div className="bd-marks" aria-hidden>
           {[...bad].map((line) => (

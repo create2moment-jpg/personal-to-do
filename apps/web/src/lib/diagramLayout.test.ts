@@ -90,4 +90,16 @@ describe("laying out a drawing", () => {
       expect([...arrange(d).boxes]).toEqual([...l.boxes]);
     }
   });
+  it("goes on in a further column when a flow gets long, and not before", () => {
+    const chain = (n: number) => parseDiagram(Array.from({ length: n - 1 }, (_, i) => `Step ${i} -> Step ${i + 1}`).join("\n"));
+    const short = arrange(chain(10));
+    expect(new Set([...short.boxes.values()].map((b) => b.x)).size).toBe(1);
+    const long = arrange(chain(40));
+    expect(long.h).toBeLessThan(long.w * 2);
+    expect(Math.min(1300 / long.w, 900 / long.h)).toBeGreaterThan(0.6);
+    expect(overlaps(long)).toEqual([]);
+    expect(long.boxes.get("step 39")!.x).toBeGreaterThan(long.boxes.get("step 0")!.x);
+    // what is changed later is laid out unfolded
+    expect(new Set([...arrange(chain(40), sizeBoxes(chain(40).nodes), false).boxes.values()].map((b) => b.x)).size).toBe(1);
+  });
 });

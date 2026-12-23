@@ -16,7 +16,7 @@ const open = async (page: Page, id: string) => {
   await expect(page.locator(".board-stage")).toBeVisible();
 };
 const panel = (page: Page, name = "Draw") => page.getByRole("complementary", { name, exact: true });
-const writing = (page: Page) => page.getByLabel("What to draw");
+const writing = (page: Page) => page.getByLabel("What to draw", { exact: true });
 const preview = (page: Page) => page.getByTestId("draw-preview");
 const shape = (page: Page, words: string) => page.locator(".board-stage .b-item.b-shape", { hasText: words });
 const FLOW = "Order -> Check?\nCheck? -> Ship: yes\nCheck? -> Tell customer: no";
@@ -209,6 +209,9 @@ test("another window changes the drawing while it is being edited: the text take
   await expect(writing(page)).toHaveValue("%% mine\nA -> B\nA -> Mine\nhalf ->\nB -> Theirs");
   await writing(page).press("Control+z");
   await expect(writing(page)).toHaveValue("%% mine\nA -> B\nA -> Mine\nhalf ->");
+  // taken back: their box is unseen again, the notice returns and nothing of theirs is marked
+  await expect(panel(page).getByText("changed in another window")).toBeVisible();
+  await expect(preview(page).locator(".b-draw-ghost-gone")).toHaveCount(0);
   await writing(page).press("Control+Shift+z");
   await expect(writing(page)).toHaveValue(/B -> Theirs$/);
   await panel(page).getByRole("button", { name: "Update" }).click();

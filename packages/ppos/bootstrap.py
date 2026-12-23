@@ -20,6 +20,7 @@ from ppos.application.capture import CaptureService
 from ppos.application.career import CareerService
 from ppos.application.checklists import ChecklistService
 from ppos.application.daily import DayService
+from ppos.application.diagram_assist import DiagramAssistService
 from ppos.application.documents import DocumentService, Extractor, JobRunner
 from ppos.application.facts import FactService
 from ppos.application.goals import GoalService
@@ -113,6 +114,7 @@ class Container:
     boards: BoardService
     board_outcomes: BoardOutcomeService
     brainstorm: BrainstormService
+    diagram_assist: DiagramAssistService
     vault: VaultService
     task_links: TaskLinkService
     people: PeopleService
@@ -365,6 +367,7 @@ def build_container(
         boards=boards,
         board_outcomes=BoardOutcomeService(uow, clock, boards, tasks, notes),
         brainstorm=BrainstormService(uow, clock, boards, run_template, lambda: ai.name != "none"),
+        diagram_assist=DiagramAssistService(uow, run_template, lambda: ai.name != "none"),
         locks=locks,
         secrets_vault=secrets_vault,
         vault_sync=VaultSyncService(

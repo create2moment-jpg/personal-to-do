@@ -158,9 +158,8 @@ export function newDrawing(diagram: Diagram, source: string, items: BoardItem[],
 const GAP = 24;
 const meets = (a: Box, b: Box, by = GAP) => a.x < b.x + b.w + by && b.x < a.x + a.w + by && a.y < b.y + b.h + by && b.y < a.y + a.h + by;
 
-/** A rename, only when it is plain: exactly one name went and exactly one came, in the same place of the text (joined as
- *  the old one was, perhaps by more; with no arrow, at the same position). The box keeps its place, words, comments and
- *  arrows. In every other case nothing is guessed. */
+/** A rename, only when it is plain: exactly one name went and exactly one came, at the same position in the order of the
+ *  text and joined as the old one was (perhaps by more). The box keeps its place, words, comments and arrows. In every other case nothing is guessed. */
 function renamed(before: Diagram, after: Diagram, match: Map<string, BoardItem>, free: BoardItem[]) {
   const now = new Set(after.nodes.map((n) => n.key));
   const was = new Set(before.nodes.map((n) => n.key));
@@ -172,7 +171,7 @@ function renamed(before: Diagram, after: Diagram, match: Map<string, BoardItem>,
   const joins = (d: Diagram, key: string) => d.edges.flatMap((e) => (e.from === key ? [`>${e.to}`] : e.to === key ? [`<${e.from}`] : []));
   const old = joins(before, o);
   const next = new Set(joins(after, n));
-  const same = old.length ? old.every((j) => next.has(j)) : before.nodes.indexOf(gone[0]!) === after.nodes.indexOf(came[0]!);
+  const same = before.nodes.indexOf(gone[0]!) === after.nodes.indexOf(came[0]!) && old.every((j) => next.has(j));
   if (box && same) match.set(n, box);
 }
 
@@ -209,9 +208,10 @@ export function changedDrawing(diagram: Diagram, source: string, items: BoardIte
   });
   const gone = new Set(goes.map((b) => b.id));
 
+  // (never folded here: what is there stays, and a new box goes beside its neighbour)
   const direction = diagram.direction ?? (before.nodes.length ? arrange(before).direction : null);
   const sizes = sizeBoxes(diagram.nodes);
-  const layout = arrange({ ...diagram, direction }, sizes);
+  const layout = arrange({ ...diagram, direction }, sizes, false);
   const flat = layout.direction === "LR";
 
   // ---- kept boxes: the same place, the new words unless the owner wrote their own

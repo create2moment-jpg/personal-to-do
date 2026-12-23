@@ -16,6 +16,13 @@
 .bd-foot { margin-top: auto; }
 .bd-lost { border-left-color: var(--orange) !important; }
 .bd-moved { font-size: 0.82rem; padding: 5px 8px; border-radius: var(--radius-sm); border-left: 3px solid var(--accent); background: color-mix(in srgb, var(--accent) 9%, transparent); }
+.bd-ask { display: grid; gap: 6px; flex: none; }
+.bd-say { flex-wrap: nowrap; }
+.bd-say .input { flex: 1; min-width: 0; }
+.bd-said:empty { display: none; }
+.bd-ideas { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.bd-ideas .btn { width: 100%; justify-content: flex-start; height: auto; min-height: 30px; white-space: normal; text-align: left; }
+.b-draw-panel { overflow-y: auto; }
 
 /* the preview: dashed until it is placed */
 .b-draw-ghost { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; z-index: 6; }
@@ -37,6 +44,6 @@
   .b-draw-panel.b-ideas { height: 58%; gap: 6px; }
   .b-draw-panel .bo-draw-about, .b-draw-panel .bd-help ul { display: none; }
   .bd-write { flex: 1 1 4rem; min-height: 4rem; }
-  .bd-write .textarea { font-size: 16px; } /* smaller would make a phone zoom in */
+  .bd-say .input, .bd-write .textarea { font-size: 16px; } /* smaller would make a phone zoom in */
   .bd-foot { margin-top: 0; }
 }

@@ -35,6 +35,16 @@ migrations (`ppos migrate up`); a backup is taken first.
   The dots of the canvas are no longer shown on a slide, and in the dark a frame on screen is a quiet surface instead of mid-grey.
   A drawing placed by *Draw* is shown box by box, along its arrows; pictures of later steps are loaded when their slide opens.
 
+### Added: say what to draw (Smart drawing, step 3; your local model)
+
+- In the Draw panel: **Say what to draw** ("a support ticket from report to fix", "add a check before shipping"). The model writes only the
+  text; you see it with its preview, change what you like, then *Place* or *Update*. **Suggest improvements** offers up to three versions.
+- Only your wish and this drawing's text are sent to the model, never anything else of the board, and never anything of a locked board.
+  An answer that cannot be read is asked for once more, then refused; your text stays. *Stop* drops an answer on its way.
+- Without a local model the line is not shown.
+- A long flow (16 boxes or more, over twice as high as wide) goes on in further columns, so that it can be read on a screen.
+  Editing never moves what is there.
+
 ### Added: smart drawing on boards (step 1)
 
 - A switch **Smart drawing**, beside *Snap* and in Settings, Boards. It is **off at first**; off, nothing is suggested, offered or fitted.
