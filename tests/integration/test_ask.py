@@ -287,7 +287,7 @@ def test_tasks_from_a_note_are_tied_to_their_lines_and_undone(
         "book the room",
     ]
     back = client.post("/api/ask/undo", json={"undo": done["undo"]}).json()
-    assert back == {"undone": 3, "left": []}
+    assert back == {"undone": 3, "left": [], "partly": []}
     assert _tasks(client) == []
     assert "#/task/" not in client.get(f"/api/notes/{note}").json()["body"]
 

@@ -67,7 +67,7 @@ export const ask = {
   prepare: (body: { job: "week" | "meeting" | "notes"; meeting_id?: string; note_ids?: string[] }, onEvent: (e: AskEvent) => void, signal: AbortSignal) => streamEvents("/api/ask/prepare", body, onEvent, signal),
   apply: (steps: Step[], key: string) =>
     request<{ done: string[]; failed: Left[]; undo: string }>("POST", "/api/ask/apply", { key, steps: steps.map((s) => Object.fromEntries(SENT.filter((k) => s[k] !== undefined).map((k) => [k, s[k]]))) }),
-  undo: (undo: string) => request<{ undone: number; left: Left[] }>("POST", "/api/ask/undo", { undo }),
+  undo: (undo: string) => request<{ undone: number; left: Left[]; partly: Left[] }>("POST", "/api/ask/undo", { undo }),
 };
 
 export type Picked = Step & { key: number; on: boolean };
@@ -75,7 +75,7 @@ export interface Kept {
   question: string;
   looked: Looked[];
   plan: (Omit<Prepared, "steps"> & { steps: Picked[] }) | null;
-  result: { done: string[]; failed: Left[]; undo: string; undone?: number; left?: Left[] } | null;
+  result: { done: string[]; failed: Left[]; undo: string; undone?: number; left?: Left[]; partly?: Left[] } | null;
 }
 export const NOTHING_KEPT: Kept = { question: "", looked: [], plan: null, result: null };
 

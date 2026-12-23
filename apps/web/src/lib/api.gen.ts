@@ -169,6 +169,7 @@ export interface AskUndoIn {
 export interface AskUndoneOut {
   undone: number;
   left: StepLeft[];
+  partly: StepLeft[];
 }
 
 export interface AssistantApplyIn {

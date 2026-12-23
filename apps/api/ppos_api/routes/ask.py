@@ -67,7 +67,8 @@ class UndoIn(BaseModel):
 
 class UndoneOut(BaseModel):
     undone: int
-    left: list[StepLeft]
+    left: list[StepLeft]  # not undone
+    partly: list[StepLeft]  # undone, but the note's text stays as it is now
 
 
 class MeetingChoice(BaseModel):
@@ -115,5 +116,9 @@ def apply(body: ApplyIn, c: ContainerDep) -> AppliedOut:
 
 @router.post("/undo", response_model=UndoneOut)
 def undo(body: UndoIn, c: ContainerDep) -> UndoneOut:
-    back, left = c.ask_steps.undo(body.undo)
-    return UndoneOut(undone=back, left=[StepLeft(title=t, why=w) for t, w in left])
+    back, left, partly = c.ask_steps.undo(body.undo)
+    return UndoneOut(
+        undone=back,
+        left=[StepLeft(title=t, why=w) for t, w in left],
+        partly=[StepLeft(title=t, why=w) for t, w in partly],
+    )

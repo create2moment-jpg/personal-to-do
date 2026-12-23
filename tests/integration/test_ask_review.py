@@ -56,14 +56,14 @@ def test_undo_keeps_what_was_typed_into_the_note_since(client: TestClient, model
     undone = _undo(client, applied)
     body = _body(client, note)
     assert "Typed afterwards" in body and "#/task/" not in body and _tasks(client) == []
-    assert len(undone["left"]) == 2 and "text" in undone["left"][0]["why"]
+    assert len(undone["partly"]) == 2
 
 
 def test_undo_of_an_untouched_note_puts_it_back(client: TestClient, model: Model) -> None:
     before = "- [ ] book the room\n- [ ] send the plan"
     note = _note(client, "Kickoff", before)
     applied = _apply(client, _from_notes(client, model, note, "TASK P1\nTASK P2"))
-    assert _undo(client, applied) == {"undone": 2, "left": []}
+    assert _undo(client, applied) == {"undone": 2, "left": [], "partly": []}
     assert _body(client, note) == before
 
 
@@ -358,3 +358,42 @@ def test_the_time_limit_holds_between_lookups_and_rows(
     last = _events(client, "question", {"question": "what is open?"})[-1]
     assert last["type"] == "error" and "too long" in last["message"]
     assert looked == ["tasks"] and len(model.sent) == 1
+
+
+def test_a_title_of_direction_signs_only_writes_nothing(client: TestClient, model: Model) -> None:
+    note = _note(client, "Kickoff", "- [ ] \u202e")
+    got = _from_notes(client, model, note, "TASK P1")
+    step = got["steps"][0] | {"title": "\u202e\u2066"}
+    out = _apply(client, got, [step])
+    assert out.status_code == 422, out.text
+    assert _tasks(client) == [] and "#/task/" not in _body(client, note)
+
+
+def test_undo_says_what_happened_to_each_step(client: TestClient, model: Model) -> None:
+    note = _note(client, "Kickoff", "- [ ] book the room\n- [ ] send the plan")
+    applied = _apply(client, _from_notes(client, model, note, "TASK P1\nTASK P2"))
+    _type(client, note, _body(client, note) + "\nTyped afterwards")
+    undone = _undo(client, applied)
+    assert undone["undone"] == 2 and undone["left"] == []
+    assert [p["title"] for p in undone["partly"]] == ["send the plan", "book the room"]
+    assert all("changed since" in p["why"] for p in undone["partly"])
+
+
+def test_undo_does_not_say_typed_when_nothing_was(client: TestClient, model: Model) -> None:
+    note = _note(client, "Kickoff", "- [ ] book the room\n- [ ] send the plan")
+    applied = _apply(client, _from_notes(client, model, note, "TASK P1\nTASK P2"))
+    second = next(t for t in _tasks(client) if t["title"] == "send the plan")
+    client.patch(f"/api/tasks/{second['id']}", json={"title": "send it to Bo"})
+    undone = _undo(client, applied)
+    assert [x["title"] for x in undone["left"]] == ["send the plan"]
+    assert [x["title"] for x in undone["partly"]] == ["book the room"]
+    assert "changed since" not in undone["partly"][0]["why"]
+
+
+def test_the_same_key_with_another_list_is_refused(client: TestClient, model: Model) -> None:
+    note = _note(client, "Kickoff", "nothing to tick")
+    got = _from_notes(client, model, note, "TASK book the room\nTASK order coffee")
+    assert _apply(client, got, got["steps"][:1]).status_code == 200
+    other = _apply(client, got, got["steps"][1:])
+    assert other.status_code == 409 and "already" in other.text
+    assert len(_tasks(client)) == 1

@@ -246,6 +246,11 @@ function Result() {
           Not done: {f.title}. {f.why}
         </p>
       ))}
+      {result.partly?.map((f, i) => (
+        <p key={i} className="ask-why">
+          {f.title}: the task and its link are gone. The note's text stays as it is now, because {f.why}.
+        </p>
+      ))}
       {result.left?.map((f, i) => (
         <p key={i} className="ask-why">
           Left as it is: {f.title} ({f.why}).

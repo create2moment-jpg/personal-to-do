@@ -20,11 +20,14 @@ from ppos.application.undo import UndoBin
 from ppos.domain.pictures import shown_name
 from ppos.domain.tasks import Priority, Task, TaskStatus
 from ppos.shared.clock import Clock
-from ppos.shared.errors import NotFoundError, PposError, ValidationError
+from ppos.shared.errors import ConflictError, NotFoundError, PposError, ValidationError
 
 MAX_APPLY = 20
 Applied = tuple[list[str], list[tuple[str, str]], str]
-_TEXT_KEPT = "the note was changed since, so your text stays: only the task and its link are gone"
+Undone = tuple[int, list[tuple[str, str]], list[tuple[str, str]]]
+# why a note was not put back as a whole, when its task and link could be taken back
+_CHANGED = "the note was changed since"
+_SIBLING = "another task made from this note stays"
 
 
 @dataclass(frozen=True)
@@ -71,7 +74,8 @@ class AskStepService:
         self._points = open_points
         self._require = require
         self._undo = UndoBin()
-        self._applied: OrderedDict[str, Applied] = OrderedDict()  # by the list's key
+        # by the list's key: what it was, and what came of it
+        self._applied: OrderedDict[str, tuple[list[Step], Applied]] = OrderedDict()
         self._one = threading.Lock()
 
     def forget(self) -> None:
@@ -80,21 +84,26 @@ class AskStepService:
 
     def apply(self, steps: list[Step], key: str) -> Applied:
         """(done, [(not done, why)], token for one Undo). A list that was done already is not
-        done again: the same result comes back."""
+        done again: the same result comes back. Another list under that key is refused."""
         self._require()
         with self._one:
             if key not in self._applied:
-                self._applied[key] = self._apply(steps)
+                self._applied[key] = (list(steps), self._apply(steps))
                 while len(self._applied) > 50:
                     self._applied.popitem(last=False)
-            return self._applied[key]
+            was, result = self._applied[key]
+            if was != steps:
+                raise ConflictError(
+                    "this list was done already, with other steps: prepare it again"
+                )
+            return result
 
     def _apply(self, steps: list[Step]) -> Applied:
         if not 1 <= len(steps) <= MAX_APPLY:
             raise ValidationError(f"choose between 1 and {MAX_APPLY} steps")
         today = self._clock.today()
         for s in steps:
-            if not s.title.strip():
+            if not shown_name(s.title).strip():  # as it will be written
                 raise ValidationError("every step needs a title")
             if s.day and not today <= s.day <= today + timedelta(days=90):
                 raise ValidationError("choose a day from today on, within three months")
@@ -167,21 +176,23 @@ class AskStepService:
         task = self._tasks.create(title, scheduled_date=s.day, **fields)
         return _Done("task", task.title, task.id, _as_left(task))
 
-    def undo(self, token: str) -> tuple[int, list[tuple[str, str]]]:
-        """(taken back, [(left as it is, why)]), the last step first."""
+    def undo(self, token: str) -> Undone:
+        """(taken back, left as it is, taken back but for the note's text), the last step first."""
         done: list[_Done] = self._undo.take(token)
         back = 0
         left: list[tuple[str, str]] = []
+        partly: list[tuple[str, str]] = []
         # a note is put back as it was only while it is as our own steps left it: the revision
-        # it has then, or None once something of it has to stay
+        # it has then, or why it cannot be
         after = {d.note_id: d.rev for d in done if d.kind == "line"}
-        revs: dict[str, int | None] = {}
+        revs: dict[str, int | str] = {}
         for note_id, rev in after.items():
             try:
-                revs[note_id] = rev if self._notes.get(note_id).rev == rev else None
+                revs[note_id] = rev if self._notes.get(note_id).rev == rev else _CHANGED
             except PposError:
-                revs[note_id] = None
+                revs[note_id] = _CHANGED
         for d in reversed(done):
+            kept = revs.get(d.note_id) if d.kind == "line" else None
             try:
                 why = self._back(d, revs)
             except NotFoundError:
@@ -190,18 +201,20 @@ class AskStepService:
                 why = str(exc)
             if why:
                 left.append((d.title, why))
-            if not why or why == _TEXT_KEPT:
+                if d.kind == "line" and isinstance(revs.get(d.note_id), int):
+                    revs[d.note_id] = _SIBLING  # its link stays: the text before would lose it
+            else:
                 back += 1
-            elif d.kind == "line":
-                revs[d.note_id] = None  # its link stays, so the text before would lose it
-        return back, left
+                if isinstance(kept, str):
+                    partly.append((d.title, kept))
+        return back, left, partly
 
     def _unchanged(self, task_id: str, after: dict[str, Any] | None) -> bool:
         with self._uow.read() as uow:
             t = uow.tasks.get(task_id)
         return t is not None and t.deleted_at is None and _as_left(t) == after
 
-    def _back(self, d: _Done, revs: dict[str, int | None]) -> str:
+    def _back(self, d: _Done, revs: dict[str, int | str]) -> str:
         """ "" when taken back as it was; else what stays, and why."""
         if d.kind == "note":
             note = self._notes.get(d.id)
@@ -220,11 +233,11 @@ class AskStepService:
         elif d.kind == "task":
             self._tasks.delete(d.id)
         else:
-            rev = revs.get(d.note_id)
-            new = self._points.undo_task(d.note_id, d.id, -1 if rev is None else rev, d.version)
-            if rev is None:
-                return _TEXT_KEPT
-            revs[d.note_id] = new
+            rev = revs[d.note_id]
+            if isinstance(rev, int):
+                revs[d.note_id] = self._points.undo_task(d.note_id, d.id, rev, d.version)
+            else:  # only the link and the task go, never the text
+                self._points.undo_task(d.note_id, d.id, -1, d.version)
         return ""
 
 
