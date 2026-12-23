@@ -24,6 +24,7 @@ from ppos.ai.provider import AIOutputError, AIUnavailableError
 from ppos.infrastructure.backup import restore_notice
 from ppos.infrastructure.config import REPO_ROOT, Settings
 from ppos.infrastructure.db import connect
+from ppos.infrastructure.document_store import sweep_parts
 from ppos.infrastructure.migrations import current_version
 from ppos.infrastructure.ocr import sweep_leftovers
 from ppos.infrastructure.updater import Updater
@@ -148,6 +149,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     if secrets_vault.switched_off(settings) is None:
         workspace.container.vault_sync.start()  # does nothing until the owner set it up
     sweep_leftovers(settings.local_data_dir / "cache" / "ocr")  # of a reading the app died in
+    sweep_parts(settings.local_data_dir)  # of an upload the app was killed in
     picture_reader.start(workspace.container.picture_text, workspace.maintenance)
     workspace.container.speech.should_stop = lambda: workspace.maintenance.restoring
     secrets_vault.install(app, settings)  # first, so it runs last: after the guard below

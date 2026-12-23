@@ -38,7 +38,7 @@ import { planRecovery } from "../lib/noteRecover";
 import { createNoteCopy, discardSeen, firstLines, readableCopiesGone, showNote, stillKept } from "../lib/lockedCopy";
 import { copyKey, keepUntilStored, RECOVER_EVENT, retryKeeping, useKeepFailing } from "../lib/recoveryCopy";
 import { noteDeleted } from "../components/editor/pictureUploads";
-import { explainUnsupported, imageFiles, insertImages, unsupportedImages, wordsWithPicture } from "../lib/noteImages";
+import { insertImages, isPicture, wordsWithPicture } from "../lib/noteImages";
 import { KIND_META } from "../components/notes/kinds";
 import { NoteHomeButton } from "../components/notes/MoveDialog";
 import { NoteMindMap } from "../components/board/outcome/MindMap";
@@ -453,15 +453,9 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
       editorProps: {
         attributes: { "aria-label": "Note text", "aria-multiline": "true", role: "textbox" },
         handleDOMEvents: { mousedown: focusBeforeClick }, // keys typed right after the click go where it was
-        // a screenshot on the clipboard or a picture file dropped in: stored on the server, linked as ![](…)
+        // a screenshot on the clipboard or a file dropped in: stored on the server, a picture shown, any other file linked
         handlePaste: (_view, event) => {
-          const files = imageFiles(event.clipboardData);
-          const odd = unsupportedImages(event.clipboardData);
-          if (!files.length && odd.length) {
-            event.preventDefault();
-            explainUnsupported(odd);
-            return true;
-          }
+          const files = [...(event.clipboardData?.files ?? [])];
           if (!files.length || !editorRef.current) return false;
           event.preventDefault();
           if (wordsWithPicture(event.clipboardData, files)) {
@@ -469,20 +463,15 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
             if (html) _view.pasteHTML(html);
             else _view.pasteText(event.clipboardData!.getData("text/plain"));
             const ed = editorRef.current;
-            toast("A picture of it was copied too", { action: { label: "Add the picture", onClick: () => void (ed.isDestroyed || insertImages(ed, files)) } });
+            const picture = files.every(isPicture);
+            toast(picture ? "A picture of it was copied too" : "A file was copied too", { action: { label: picture ? "Add the picture" : "Add the file", onClick: () => void (ed.isDestroyed || insertImages(ed, files)) } });
             return true;
           }
           void insertImages(editorRef.current, files);
           return true;
         },
         handleDrop: (view, event) => {
-          const files = imageFiles((event as DragEvent).dataTransfer);
-          const odd = unsupportedImages((event as DragEvent).dataTransfer);
-          if (!files.length && odd.length) {
-            event.preventDefault();
-            explainUnsupported(odd);
-            return true;
-          }
+          const files = [...((event as DragEvent).dataTransfer?.files ?? [])];
           if (!files.length || !editorRef.current) return false;
           event.preventDefault();
           const at = view.posAtCoords({ left: (event as DragEvent).clientX, top: (event as DragEvent).clientY })?.pos;

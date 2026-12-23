@@ -1174,6 +1174,21 @@ class SqliteLinkRepository:
 _MD_ESCAPE = re.compile(r"\\([\\`*_{}\[\]()#+\-.!|<>~$])")
 
 
+# a kept file or a picture in a snippet: its words, not its address (marks may stand in the words)
+_STORED_LINK = re.compile(
+    r"!?\[((?:\\.|[^\[\]\\]|\[(?:\\.|[^\[\]\\])*\])*)\]\(/api/(?:notes|boards)/files/[^)\s]*(?:\s+\"[^\"]*\")?\)"
+)
+_STORED_ADDRESS = re.compile(  # what is left of one that the snippet cut
+    r"\]?\(/api/(?:notes|boards)/files/[^)\s]*(?:\s+\"[^\"]*\")?\)?"
+)
+
+
+def _snippet_words(snip: str) -> str:
+    snip = _STORED_LINK.sub(r"\1", snip)
+    snip = _STORED_ADDRESS.sub("", snip)
+    return _MD_ESCAPE.sub(r"\1", snip)  # the editor's \[ \* \| escapes are noise here
+
+
 class SqliteSearchIndex:
     def __init__(self, conn: sqlite3.Connection, titles: TitleWords | None = None) -> None:
         self._c = conn
@@ -1309,7 +1324,7 @@ class SqliteSearchIndex:
 
 
 def _snippet(entity_type: str, text: str, lit: tuple[str, str]) -> str:
-    text = _MD_ESCAPE.sub(r"\1", text)  # the editor's \[ \* \| escapes are noise here
+    text = _snippet_words(text)
     return without_mark_words(text, lit) if entity_type == "note" else text
 
 

@@ -19,8 +19,11 @@ import io
 import posixpath
 import re
 import zipfile
+import zlib
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any
 from urllib.parse import unquote
 
@@ -28,21 +31,27 @@ from ppos.application.notes import NoteService
 from ppos.application.ports import NoteQuery, UnitOfWorkFactory
 from ppos.application.task_links import boxes_as_tasks, refs_in
 from ppos.application.vault_homes import INBOX, HomeFinder, HomeFolders, wanted_home
-from ppos.domain.boards import MAX_IMAGE, image_ext
+from ppos.domain.boards import MAX_IMAGE, MIME, image_ext
 from ppos.domain.file_names import file_name, fit_path
 from ppos.domain.note_homes import Placement
 from ppos.domain.notes import Note, NoteKind, inline_tags
+from ppos.domain.pictures import MAX_FILE_BYTES, shown_name
 from ppos.domain.task_links import task_ids, without_box_letters
-from ppos.domain.wikilinks import retarget_links, title_key
+from ppos.domain.wikilinks import code_ranges, retarget_links, title_key
 from ppos.shared.clock import Clock
 from ppos.shared.errors import LockedError, ValidationError
 from ppos.shared.text import decode_text
 
-MAX_ARCHIVE = 50 * 1024 * 1024
+# what one import takes, zipped and unpacked: an export holds every picture and file, so it is large
+MAX_IMPORT = 2 * 1024**3
+TOO_LARGE_TO_IMPORT = (
+    "that is too large to import: 2 GB at most, zipped or unpacked. Unzip it and import it "
+    "in parts, each zipped with its attachments folder."
+)
+MAX_NOTES_TOTAL = 200 * 1024 * 1024  # the text of all notes, unpacked
 MAX_EXPORTED = 100_000  # notes in one export
 MAX_FILE = 2 * 1024 * 1024
 MAX_FILES = 5000
-MAX_PICTURES_TOTAL = 200 * 1024 * 1024
 FOLDERS = {  # the folder says the kind of a file that does not (and in exports made before homes)
     NoteKind.GENERAL: "Notes",
     NoteKind.JOURNAL: "Journal",
@@ -60,12 +69,20 @@ _KIND_BY_FOLDER.update(
 )
 _DAY_STEM = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _IMAGE_EXT = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
-_API_FILE = re.compile(
-    r"!\[((?:\\.|[^\]\\])*)\]\(/api/notes/files/([0-9a-f]{64}\.(?:png|jpg|gif|webp))(\s+\"(?:\\.|[^\"\\])*\")?\)"
-)
+# the address of a stored picture or kept file where a link has it: whatever its words are
+_API_FILE = re.compile(r"(?<=\]\()/api/notes/files/([0-9a-f]{64}\.[a-z0-9]{1,10})(?=[\s)])")
 _MD_IMAGE = re.compile(r"!\[((?:\\.|[^\]\\])*)\]\(([^)\s]+?)(\s+\"[^\"]*\")?\)")
 _EMBED_IMAGE = re.compile(
     r"!\[\[([^\]|#]+?\.(?:png|jpe?g|gif|webp))(?:\|([^\]]*))?\]\]", re.IGNORECASE
+)
+# What a link names, as ``[name](attachments/x.pdf)`` or ``[name](<files/a b.pdf>)`` write it
+_LINKED = re.compile(r"(?<=\]\()(?:<[^<>\n]+>|[^)\s]+?)(?=(?:\s+\"[^\"]*\")?\))")
+# Obsidian's ``![[x.pdf]]`` shows a file inside the note; here it comes in as a link to the file
+_EMBED_FILE = re.compile(r"!\[\[([^\]|#]+?\.[A-Za-z0-9]{1,10})(?:\|[^\]]*)?\]\]")
+_WORDS = r"(?:\\.|[^\[\]\\]|\[(?:\\.|[^\[\]\\])*\])*"  # of a link: brackets two deep
+_KEPT_WORDS = re.compile(rf"(?<![!\\])\[({_WORDS})\](?=\(/api/notes/files/)")
+_KEPT_LINK = re.compile(
+    rf"(?<![!\\])\[({_WORDS})\]\(/api/notes/files/([0-9a-f]{{64}}\.[a-z0-9]{{1,10}})"
 )
 _SIZE = re.compile(r"\d+(?:x\d+)?")
 NEWER_GRACE = timedelta(seconds=2)
@@ -76,6 +93,45 @@ _FRONT = re.compile(r"^---\r?\n(.*?)\r?\n---\r?\n?", re.DOTALL)
 _OWN_KEYS = frozenset({"title", "kind", "tags", "date", "created", "updated", "starred"})
 _KEY_LINE = re.compile(r"^([A-Za-z_][\w-]*)\s*:")
 _DUP_SUFFIX = re.compile(r" \(\d+\)$")
+
+
+def _not_taken_back(entries: list[zipfile.ZipInfo]) -> str:
+    """The import's limits, said when an export passes one (in plain ASCII: it goes in a header)."""
+    notes = [i for i in entries if i.filename.lower().endswith(".md")]
+    zipped = sum(i.compress_size for i in entries)
+    if max(zipped, sum(i.file_size for i in entries)) > MAX_IMPORT:
+        return (
+            "This export is over 2 GB, more than one import takes: unzip it and import it "
+            "in parts, each zipped with its attachments folder."
+        )
+    if len(notes) > MAX_FILES or sum(i.file_size for i in notes) > MAX_NOTES_TOTAL:
+        return (
+            f"One import takes {MAX_FILES} notes and 200 MB of text: unzip this export and import "
+            "it folder by folder, each zipped with the attachments folder."
+        )
+    large = sum(i.file_size > MAX_FILE for i in notes)
+    if large:
+        return (
+            f"{large} note(s) are over 2 MB of text: the import leaves them out. Their files are "
+            "in this export."
+        )
+    return ""
+
+
+def _outside_code(pattern: re.Pattern[str], body: str) -> list[re.Match[str]]:
+    """The matches that are not in code: what is written there is shown, not followed."""
+    code = code_ranges(body)
+    return [m for m in pattern.finditer(body) if not any(a <= m.start() < b for a, b in code)]
+
+
+def _sub_outside_code(
+    pattern: re.Pattern[str], change: Callable[[re.Match[str]], str], body: str
+) -> str:
+    out, at = [], 0
+    for m in _outside_code(pattern, body):
+        out += [body[at : m.start()], change(m)]
+        at = m.end()
+    return "".join(out) + body[at:]
 
 
 def obsidian_body(body: str) -> str:
@@ -329,6 +385,7 @@ class NotesWritten:
     locked: list[str] = field(default_factory=list)  # titles of the locked notes left out
     missing: list[str] = field(default_factory=list)  # pictures whose file is not there
     beyond: int = 0  # notes past MAX_EXPORTED, not written
+    kept: dict[str, str] = field(default_factory=dict)  # a kept file in the zip -> its name
 
 
 class VaultService:
@@ -350,10 +407,15 @@ class VaultService:
 
     def export_zip_counted(self) -> tuple[bytes, int]:
         """The vault zip, and how many locked notes were left out of it."""
+        return self.export_zip_checked()[:2]
+
+    def export_zip_checked(self) -> tuple[bytes, int, str]:
+        """The same, and what of it the import here would not take back ("" when all of it)."""
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
             out = self.write_notes(z)
             locked = len(out.locked)
+            trouble = _not_taken_back(z.infolist())
             z.writestr(
                 "README.txt",
                 "Personal OS notes\n\nExported as an Obsidian-compatible vault: one Markdown file"
@@ -369,9 +431,10 @@ class VaultService:
                     f"\n{out.beyond} note(s) beyond the first {MAX_EXPORTED} are not included.\n"
                     if out.beyond
                     else ""
-                ),
+                )
+                + (f"\n{trouble}\n" if trouble else ""),
             )
-        return buf.getvalue(), locked
+        return buf.getvalue(), locked, trouble
 
     def write_notes(
         self,
@@ -439,10 +502,13 @@ class VaultService:
                 for line in homes[n.id].front
             ]
             text = to_markdown(n, obsidian_body(body), aliases, front)
+            for m in _outside_code(_KEPT_LINK, ticked):
+                name = m.group(2)
+                if name in pictures and name.rsplit(".", 1)[1] not in MIME:
+                    words = shown_name(re.sub(r"\\(.)", r"\1", m.group(1)))
+                    written.kept.setdefault(f"{prefix}attachments/{name}", words)
             z.writestr(prefix + path, with_layout(text, bom, crlf).encode("utf-8"))
             written.files.append((prefix + path, n.title))
-            # files kept with a note (B-154) go in here, next to its pictures, under the same rule
-            # for locked notes
         return written
 
     def _pictures_out(
@@ -458,7 +524,7 @@ class VaultService:
         """Stored picture links become ``attachments/<hash>.png``; the files go in the zip."""
 
         def swap(m: re.Match[str]) -> str:
-            name = m.group(2)
+            name = m.group(1)
             if name not in pictures:
                 try:
                     data = self._notes.attachment(name)[0]
@@ -472,27 +538,36 @@ class VaultService:
                     return m.group(0)
                 z.writestr(f"{prefix}attachments/{name}", data)
                 pictures.add(name)
-            return f"![{m.group(1)}]({up}attachments/{name}{m.group(3) or ''})"
+            return f"{up}attachments/{name}"
 
         return _API_FILE.sub(swap, body)
 
     # ------------------------------------------------------------------ import
     def import_files(
-        self, filename: str, data: bytes, *, dry_run: bool = False, newer: str = "keep"
+        self, filename: str, data: bytes | Path, *, dry_run: bool = False, newer: str = "keep"
     ) -> ImportResult:
         """Import a vault. ``dry_run`` only reports. ``newer`` says what to do with a note that was
         edited here after the file was exported: ``keep`` (default), ``copy`` (import the file as
         "… (from vault)") or ``overwrite``."""
         if newer not in ("keep", "copy", "overwrite"):
             raise ValidationError("newer must be keep, copy or overwrite")
-        if len(data) > MAX_ARCHIVE:
-            raise ValidationError("files up to 50 MB can be imported")
+        source: Path | io.BytesIO
+        if isinstance(data, Path):
+            size, source = data.stat().st_size, data
+            with data.open("rb") as f:
+                start = f.read(4)
+        else:
+            size, source, start = len(data), io.BytesIO(data), data[:4]
+        if size > MAX_IMPORT:
+            raise ValidationError(TOO_LARGE_TO_IMPORT)
         result = ImportResult(dry_run=dry_run)
         files: list[tuple[str, bytes]] = []
-        pictures: dict[str, bytes] = {}  # path -> bytes
-        if data.startswith(b"PK\x03\x04"):
+        pictures: dict[str, zipfile.ZipInfo] = {}  # read one at a time, when it is stored
+        others: dict[str, zipfile.ZipInfo] = {}  # other files: taken when a note links to them
+        z: zipfile.ZipFile
+        if start == b"PK\x03\x04":
             try:
-                z = zipfile.ZipFile(io.BytesIO(data))
+                z = zipfile.ZipFile(source)
             except zipfile.BadZipFile as exc:
                 raise ValidationError("the zip file is damaged") from exc
             visible = [
@@ -508,12 +583,17 @@ class VaultService:
                 if posixpath.splitext(i.filename.lower())[1] in _IMAGE_EXT
                 and i.file_size <= MAX_IMAGE
             ]
+            others = {
+                i.filename: i
+                for i in visible
+                if posixpath.splitext(i.filename.lower())[1] not in _IMAGE_EXT | {".md"}
+            }
             result.attachments_skipped = len(visible) - len(members) - len(images)
-            if sum(i.file_size for i in images) > MAX_PICTURES_TOTAL:
-                raise ValidationError("the pictures in the archive add up to too much data")
+            if sum(i.file_size for i in visible) > MAX_IMPORT:
+                raise ValidationError(TOO_LARGE_TO_IMPORT)
             if len(members) > MAX_FILES:
                 raise ValidationError(f"at most {MAX_FILES} notes per import")
-            if sum(i.file_size for i in members) > MAX_ARCHIVE * 4:
+            if sum(i.file_size for i in members) > MAX_NOTES_TOTAL:
                 raise ValidationError("the archive expands to too much data")
             for i in members:
                 if i.file_size > MAX_FILE:
@@ -521,9 +601,11 @@ class VaultService:
                     continue
                 files.append((i.filename, z.read(i)))
             for i in images:
-                pictures[i.filename] = z.read(i)
+                pictures[i.filename] = i
         elif filename.lower().endswith(".md"):
-            files.append((filename, data))
+            if size > MAX_NOTES_TOTAL:
+                raise ValidationError("that note is too large to import")
+            files.append((filename, data.read_bytes() if isinstance(data, Path) else data))
         else:
             raise ValidationError("import a vault .zip or a .md file")
 
@@ -548,11 +630,13 @@ class VaultService:
                 e.action = "skip-error"
         result.places = finder.made
         self._retarget_paths(entries)
-        stored = self._store_pictures(pictures, dry_run, result)
+        stored = self._store_pictures(z, pictures, dry_run, result) if pictures else {}
+        kept = self._store_files(z, entries, others, dry_run, result) if others else {}
         if not dry_run:
             for e in entries:
                 if e.action in ("create", "update"):
                     e.body = self._pictures_in(e.body, e.path, stored)
+                    e.body = self._files_in(e.body, e.path, kept)
         for e in entries:
             if e.action in ("create", "update") and not dry_run:
                 try:
@@ -782,11 +866,18 @@ class VaultService:
             e.body = retarget_links(e.body, resolve, label)
 
     def _store_pictures(
-        self, pictures: dict[str, bytes], dry_run: bool, result: ImportResult
+        self,
+        z: zipfile.ZipFile,
+        pictures: dict[str, zipfile.ZipInfo],
+        dry_run: bool,
+        result: ImportResult,
     ) -> dict[str, str]:
         """Store the vault's pictures like pasted ones (path -> stored name)."""
         out: dict[str, str] = {}
-        for path, data in pictures.items():
+        for path, info in pictures.items():
+            data = self._member(z, info, result)
+            if data is None:
+                continue
             if dry_run:
                 try:
                     image_ext(data)  # the type comes from the bytes: a fake .png is not a picture
@@ -803,10 +894,70 @@ class VaultService:
         return out
 
     @staticmethod
-    def _pictures_in(body: str, note_path: str, stored: dict[str, str]) -> str:
-        """Point ``![[pic.png]]`` and ``![](attachments/pic.png)`` at the stored pictures."""
+    def _member(z: zipfile.ZipFile, info: zipfile.ZipInfo, result: ImportResult) -> bytes | None:
+        """One picture or file of the zip; a damaged one is said and left out."""
+        try:
+            return z.read(info)
+        except (zipfile.BadZipFile, zlib.error, EOFError):
+            result.errors.append(f"{info.filename}: damaged in the zip, not imported")
+            result.attachments_skipped += 1
+            return None
+
+    def _store_files(
+        self,
+        z: zipfile.ZipFile,
+        entries: list[_Entry],
+        others: dict[str, zipfile.ZipInfo],
+        dry_run: bool,
+        result: ImportResult,
+    ) -> dict[str, str]:
+        """Keep the files that the imported notes link to (path -> stored name)."""
+        wanted: dict[str, None] = {}
+        here = {path: path for path in others}
+        for e in entries:
+            if e.action not in ("create", "update"):
+                continue
+            find = self._finder(e.path, here)
+            refs = [m.group(0) for m in _outside_code(_LINKED, e.body)]
+            for ref in refs + [m.group(1) for m in _outside_code(_EMBED_FILE, e.body)]:
+                if path := find(ref):
+                    wanted[path] = None
+        out: dict[str, str] = {}
+        for path in wanted:
+            if not 0 < others[path].file_size <= MAX_FILE_BYTES:
+                continue  # stays counted as skipped
+            name = path.rsplit("/", 1)[-1]
+            if dry_run:
+                out[path] = path
+            elif (data := self._member(z, others[path], result)) is not None:
+                out[path] = self._notes.save_file(name, data)
+        result.attachments_skipped -= len(out)
+        result.attachments_imported += len(out)
+        return out
+
+    def _files_in(self, body: str, note_path: str, stored: dict[str, str]) -> str:
+        """Point ``[x](attachments/x.pdf)`` and ``![[x.pdf]]`` at the kept files."""
         if not stored:
             return body
+        find = self._finder(note_path, stored)
+
+        def link(m: re.Match[str]) -> str:
+            name = find(m.group(0))
+            return f"/api/notes/files/{name}" if name else m.group(0)
+
+        def embed(m: re.Match[str]) -> str:
+            name = find(m.group(1))
+            label = m.group(1).rsplit("/", 1)[-1]
+            return f"[{label}](/api/notes/files/{name})" if name else m.group(0)
+
+        body = _sub_outside_code(_EMBED_FILE, embed, body)
+        body = _sub_outside_code(_LINKED, link, body)
+        # the words of a file's link are what is shown and saved: no direction or control signs
+        return _sub_outside_code(_KEPT_WORDS, lambda m: f"[{shown_name(m.group(1))}]", body)
+
+    @staticmethod
+    def _finder(note_path: str, stored: dict[str, str]) -> Callable[[str], str | None]:
+        """What a reference in the note at ``note_path`` names, of what came with it."""
         by_name: dict[str, str] = {}
         for path, name in stored.items():
             by_name.setdefault(path.rsplit("/", 1)[-1].casefold(), name)
@@ -820,6 +971,15 @@ class VaultService:
                 if cand in stored:
                     return stored[cand]
             return by_name.get(ref.rsplit("/", 1)[-1].casefold())
+
+        return find
+
+    @staticmethod
+    def _pictures_in(body: str, note_path: str, stored: dict[str, str]) -> str:
+        """Point ``![[pic.png]]`` and ``![](attachments/pic.png)`` at the stored pictures."""
+        if not stored:
+            return body
+        find = VaultService._finder(note_path, stored)
 
         def embed(m: re.Match[str]) -> str:
             name = find(m.group(1))
@@ -839,7 +999,7 @@ class VaultService:
                 else m.group(0)
             )
 
-        return _MD_IMAGE.sub(md_image, _EMBED_IMAGE.sub(embed, body))
+        return _sub_outside_code(_MD_IMAGE, md_image, _sub_outside_code(_EMBED_IMAGE, embed, body))
 
     def _apply(self, e: _Entry, by_id: dict[str, Note], result: ImportResult) -> None:
         if e.action == "update" and e.note_id:

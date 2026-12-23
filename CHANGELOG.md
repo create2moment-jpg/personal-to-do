@@ -33,6 +33,17 @@ downloads nothing ([steps for Linux](docs/speaking.md)). Only put model files yo
 - After Ctrl+A in the Scratchpad and a visit to another page, the whole text was still selected, so the next key replaced it. Now
   only the place of the cursor is remembered.
 
+### Added: files with a note
+
+- Drop or paste any file into a note, or choose it with `/file`: up to 50 MB, shown as a chip with its name and size. A click
+  offers **Save a copy**, and **Open** for a PDF, a picture or plain text. Nothing is opened or run by itself.
+- A file of a locked note is encrypted like its pictures. Files are in backups and in the notes export, and the import brings
+  linked files back. "Export everything" holds them too, locked ones only when you ask. The app never removes one.
+- A notes export that is more than one import takes (2 GB, 5,000 notes, 200 MB of text, 2 MB a note) now says so, and how to
+  import it in parts.
+- What a killed upload left half written is removed at the next start.
+- SVG, HEIC and other pictures a note cannot show are now kept as files instead of being refused.
+
 ### Changed: "Back up now" checks the backup
 
 - The new file is read back from the disk and compared before it counts as a backup, an encrypted one by opening it with its

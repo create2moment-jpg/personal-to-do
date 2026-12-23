@@ -10,5 +10,6 @@
 .small-said { display: flex; align-items: center; justify-content: space-between; gap: 0.5714rem; font-size: 0.8571rem; color: var(--text-2); }
 .small-win .scratch-text { min-height: 0; }
 .small-win .locked-panel { flex: 1; }
+.small-files { display: flex; flex-wrap: wrap; gap: 0.2857rem; max-height: 4.6rem; overflow-y: auto; font-size: 0.8571rem; }
 .small-note { margin: 0; font-size: 0.8393rem; color: var(--text-2); }
 .small-foot { display: flex; align-items: center; justify-content: space-between; gap: 0.5714rem; font-size: 0.75rem; }

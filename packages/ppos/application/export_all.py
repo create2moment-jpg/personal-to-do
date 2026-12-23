@@ -374,7 +374,7 @@ class ExportAllService:
             for folder, items in sorted(folders.items())
         )
         left = [f"Note: {e(t)}" for t in notes.locked] + left_boards
-        missing = [f"Picture of a note: {e(n)} (missing or locked)" for n in notes.missing]
+        missing = [f"Picture or file of a note: {e(n)} (missing or locked)" for n in notes.missing]
         if notes.beyond:
             missing.insert(
                 0,
@@ -413,6 +413,7 @@ class ExportAllService:
             + section("Boards", board_items)
             + f"<h2>Notes ({len(notes.files)})</h2>{note_list or '<p>None.</p>'}"
             + section("Files", [link(p, t) for p, t in files])
+            + section("Files kept with notes", [link(p, t) for p, t in notes.kept.items()])
             + section("Scratch pads and prompt book", [link(p, t) for p, t in pages])
             + section("Left out: locked", left, "Nothing was left out because it is locked.")
             + (section("Missing", missing) if missing else "")

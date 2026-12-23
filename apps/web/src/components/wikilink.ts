@@ -61,6 +61,7 @@ export const WikiLink = Extension.create<Record<string, never>, WikiLinkStorage>
           decorations: (state) => key.getState(state) as DecorationSet,
           handleClick: (view, pos, event) => {
             if (event.altKey) return false; // Alt+click: place the cursor to edit the link text
+            if ((event.target as Element).closest?.("a[href^='/api/notes/files/']")) return false; // [[…]] in a file's name
             const found = (key.getState(view.state) as DecorationSet).find(pos, pos);
             const d = found[0];
             if (!d) return false;
