@@ -5,11 +5,12 @@ import { MotionConfig } from "framer-motion";
 import type { ReactNode } from "react";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { Toaster } from "sonner";
+import { toast, Toaster } from "sonner";
 import { App } from "./App";
 import { BindGate } from "./components/BindGate";
 import { ConnectionBanner } from "./components/ConnectionBanner";
 import { ErrorBoundary } from "./components/ErrorBoundary";
+import { quietWhileFull } from "./lib/diskFull";
 import { cachedTimeZone, setWorkspaceTimeZone } from "./lib/util";
 import { queryClient } from "./lib/queries";
 import { applyAppearance, loadAppearance, useAppearance } from "./lib/theme";
@@ -30,6 +31,7 @@ import "./styles/blanks.css";
   if (z) setWorkspaceTimeZone(z);
 }
 captureBindFromUrl(); // first: before anything reads the address (the pairing secret rides in its fragment)
+quietWhileFull(toast);
 applyAppearance(loadAppearance());
 applyZoom(loadZoom());
 // "Open at launch": an address with no route yet (the app was just started) goes to the chosen view; any real link is left alone

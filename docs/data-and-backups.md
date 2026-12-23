@@ -115,7 +115,7 @@ next use of the app.
 - **Locked with an earlier version:** the database file can still have pieces of that text. The app cleans the whole file **once**, by itself,
   in the background after the next start (or after the next lock). It makes a normal backup first (`...-pre-clean-up.tar.gz`), needs free
   disk space of about six times the database, and tries again if it cannot: at the next start or lock, or a day later when the backup was
-  already made. That backup does **not** hold the old text (its copy is cleaned too), and you can delete it like any other when you no longer
+  already made. That backup does **not** hold the old text (its copy is cleaned too; for old titles see below), and you can delete it like any other when you no longer
   need it. While it runs, SQLite keeps a working copy of the database in the system's temporary folder (readable by you only, and gone at the
   end). To have it elsewhere, start the app with `SQLITE_TMPDIR=<folder>` (macOS and Linux).
 - **New backups** hold none of these pieces.
@@ -127,8 +127,9 @@ next use of the app.
   (`...-pre-lock-pictures.tar.gz`). That backup and older ones **still hold the open pictures**. An older version of the app shows such a
   picture as missing; it is not lost.
 - **Earlier titles** of a locked note or board are removed from the history (`audit_log`), and encrypted in the versions of a note. The
-  present title stays readable. For what you locked with an earlier version, the history is done in the same clean-up as above, and the
-  versions at the next unlock. A backup made between the two can still have the old titles of versions.
+  present title stays readable. For what you locked with an earlier version, the history is done at the next start (a few rows, no backup)
+  and the versions at the next unlock, as that needs your password. **Every backup made before that unlock still holds the old titles of
+  those versions**, one named `pre-clean-up` too: it holds none of the old text, but it can hold these titles.
 - **Not covered:** the present title, `[[links]]` and tasks elsewhere that repeat the words of a locked note, pictures your browser showed before you locked them (the app asks it to forget them), exports you made, and what a disk or its snapshots keep of
   overwritten files. Disk encryption helps against that.
 
@@ -206,3 +207,10 @@ note stays, with its text, history and project. Take a backup first if you may w
 Code: push to any remote, e.g. an office mirror (`git remote add office …`).
 No data is involved. Data: `ppos backup`, copy the archive, `ppos restore` on
 the new machine.
+
+## When the disk is full
+
+The app then cannot even open its database. It says so at the start, in `ppos doctor` and in one banner in the page. What was saved is still
+there. Free some space (the message names the app's own biggest things; old backups and exports can be moved to another disk) and
+the page goes on by itself; after a failed start, start it again. A warning comes earlier: under 300 MB free, or when the next daily backup may
+not fit. The app never deletes anything to make room.

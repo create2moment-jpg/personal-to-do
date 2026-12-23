@@ -48,6 +48,9 @@
 .backup-section .setting-row > .backup-actions { flex: 0 0 auto; margin: 0; }
 .backup-section .copy-folder { flex: 1 1 14rem; min-width: 0; }
 .backup-section .copy-select { width: auto; max-width: 14rem; flex: 0 0 auto; }
+.conn-help { display: inline; }
+.conn-help summary { display: inline; cursor: pointer; text-decoration: underline; }
+.conn-help[open] summary { display: block; }
 .conn-banner.calm { background: var(--surface-2); color: var(--text); border-bottom: 1px solid var(--border); }
 .backup-section .copy-last { overflow-wrap: anywhere; }
 
