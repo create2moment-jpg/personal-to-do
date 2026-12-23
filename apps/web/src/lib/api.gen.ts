@@ -1205,11 +1205,54 @@ export interface NoteHomesUndoIn {
 
 export type NoteKind = "general" | "journal" | "meeting" | "technical" | "project" | "idea" | "learning" | "career_evidence" | "template";
 
-export interface NoteLineOut {
-  note_id: string;
+export interface NoteLineIn {
+  text: string;
+  note_id?: string | null;
+  under?: number | null;
+  under_text?: string;
+  first?: boolean;
+  create_note?: boolean;
+  create_heading?: boolean;
+  recent?: string[];
+}
+
+export interface NoteLinePlanOut {
+  status: string;
+  message: string;
+  note_id: string | null;
   title: string;
+  journal: boolean;
+  new_note: boolean;
+  heading: string | null;
+  under: number;
+  new_heading: boolean;
+  first: boolean;
   line: string;
-  link_id: string;
+  locked: boolean;
+  headings: string[];
+  suggestions: NoteLineRefOut[];
+  recent: NoteLineRefOut[];
+}
+
+export interface NoteLineRefOut {
+  id: string;
+  title: string;
+  locked: boolean;
+}
+
+export interface NoteLineUndoIn {
+  note_id: string;
+  rev: number;
+  before: string;
+  line: string;
+}
+
+export interface NoteLinesNoteLineOut {
+  note: NoteOut;
+  before: string;
+  line: string;
+  title: string;
+  heading: string | null;
 }
 
 export interface NoteMadeOut {
@@ -2058,6 +2101,13 @@ export interface TaskUpdate {
   unschedule?: boolean;
   timebox_start?: string | null;
   kind?: TaskKind | null;
+}
+
+export interface TasksNoteLineOut {
+  note_id: string;
+  title: string;
+  line: string;
+  link_id: string;
 }
 
 export interface TasksOut {
