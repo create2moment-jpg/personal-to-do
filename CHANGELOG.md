@@ -6,6 +6,24 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: words in pictures are found by search
+
+Needs migration (`ppos migrate up`) and Tesseract on the computer (not installed by the app; nothing is downloaded).
+
+- **Settings → Notes → Words in pictures**, off at first: pictures of notes and boards are read in the background, one at
+  a time. **Read the words in this picture** does one by hand. Search shows them under **In pictures**.
+- Read on this computer only. Pictures of locked notes and boards are never read; locking removes what was read, also
+  from the database file. Switching the setting off removes it too. Backups made while it is on hold the words,
+  also of pictures locked later.
+- A very large picture is read scaled down, one asked for by hand goes before the others, and a restore does not wait
+  for a reading: it stops it.
+
+### Fixed: reading a scan leaves no copy behind
+
+- An app killed while it read a scanned PDF left the pages, unencrypted, in `ppos-ocr-…` folders in the system's
+  temporary folder. The pages now lie in a private folder in the data folder's cache, which is cleared at the next
+  start, and old `ppos-ocr-…` folders of yours are removed once they are an hour old.
+
 ### Added: a page for a meeting
 
 - **Write a note** on a meeting (Today, Meetings & time) makes one real note: "<meeting>, <date>", with what was in the meeting's

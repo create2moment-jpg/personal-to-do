@@ -1,6 +1,7 @@
 import dataclasses
 import os
 import subprocess
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -90,7 +91,7 @@ def test_ocr_language_is_validated() -> None:
     if ocr_tools() is None:
         pytest.skip("Tesseract / Poppler not installed")
     with pytest.raises(ValidationError, match="language"):
-        ocr_pdf(b"%PDF-1.4", lang="eng; rm -rf /")
+        ocr_pdf(b"%PDF-1.4", Path("unused"), lang="eng; rm -rf /")
 
 
 @pytest.mark.skipif(ocr_tools() is None, reason="Tesseract / Poppler not installed")
