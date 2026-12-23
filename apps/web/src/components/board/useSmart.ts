@@ -3,7 +3,7 @@ import { toast } from "sonner";
 import { type BoardItem, isBox } from "../../lib/board";
 import { fitArrows } from "../../lib/boardFit";
 import { diffStep, type Step } from "../../lib/boardHistory";
-import { applyChanges, suggest, type Suggestion } from "../../lib/boardSuggest";
+import { applyChanges, suggest, type Suggestion, tidyDrawing } from "../../lib/boardSuggest";
 import type { WithGestures } from "./useBoardGestures";
 
 /** About this long after the last change a suggestion comes. */
@@ -13,7 +13,7 @@ const ENOUGH = 3;
 
 /** What is shown and can be applied: the board as it would be, and the words for it. */
 export interface Proposal {
-  kind: "suggestion" | "fit";
+  kind: "suggestion" | "fit" | "tidy";
   text: string;
   next: BoardItem[];
   /** The items that would change. */
@@ -31,11 +31,12 @@ const touched = (s: Step) =>
     }),
   );
 
-/** Smart drawing on this screen: the quiet suggestion after a change, and "Fit arrows" for the selection. Nothing is changed before Apply; with the switch off none of it runs. */
+/** Smart drawing on this screen: the quiet suggestion after a change, and "Fit arrows" and "Tidy drawing" for the
+ *  selection. Nothing is changed before Apply; with the switch off none of it runs. */
 export function useSmart(board: WithGestures) {
   const { smart, items, itemsRef, sel, drag, editing, cell, tool, presenting, voting, openComment, finder, history, update, announce, stage } = board;
   const [hint, setHint] = useState<Suggestion | null>(null);
-  const [asked, setAsked] = useState<{ kind: "fit"; ids: Set<string> } | null>(null);
+  const [asked, setAsked] = useState<{ kind: "fit" | "tidy"; ids: Set<string> } | null>(null);
   const mind = useRef({ seen: new WeakSet<Step>(), pending: null as Set<string> | null, declined: new Set<string>(), no: 0, last: items });
   const busy = !!drag || !!editing || !!cell || tool !== "select" || presenting !== null || voting || !!openComment || finder !== null;
 
@@ -84,7 +85,7 @@ export function useSmart(board: WithGestures) {
 
   const preview = useMemo(() => {
     if (!smart || busy) return null;
-    if (asked) return fitArrows(items, asked.ids);
+    if (asked) return asked.kind === "fit" ? fitArrows(items, asked.ids) : tidyDrawing(items, asked.ids);
     return hint ? applyChanges(items, hint.changes) : null;
   }, [smart, busy, asked, hint, items]);
 
@@ -115,7 +116,7 @@ export function useSmart(board: WithGestures) {
     };
     proposal = {
       kind: asked?.kind ?? "suggestion",
-      text: asked ? "Fit these arrows" : hint!.text,
+      text: asked ? (asked.kind === "fit" ? "Fit these arrows" : "Tidy this drawing") : hint!.text,
       next: preview,
       changed,
       apply: () => {
@@ -148,13 +149,13 @@ export function useSmart(board: WithGestures) {
     return () => window.removeEventListener("keydown", onKey, true);
   }, [shown]);
 
-  const fitSelected = () => {
+  const ask = (kind: "fit" | "tidy") => {
     const ids = new Set(sel);
-    if (!fitArrows(items, ids)) return void toast("These arrows are fitted already");
+    if (!(kind === "fit" ? fitArrows(items, ids) : tidyDrawing(items, ids))) return void toast(kind === "fit" ? "These arrows are fitted already" : "This drawing is tidy already");
     setHint(null);
-    setAsked({ kind: "fit", ids });
+    setAsked({ kind, ids });
     announce("Preview shown. Tab applies, Escape cancels.");
   };
-  return { proposal, fitSelected };
+  return { proposal, fitSelected: () => ask("fit"), tidySelected: () => ask("tidy") };
 }
 export type WithSmart = WithGestures & ReturnType<typeof useSmart>;
