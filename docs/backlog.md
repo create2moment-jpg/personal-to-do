@@ -206,7 +206,7 @@ with a reason).
 | B-142 | Inline fields: closing the page right after typing sends without looking at the server first, so a newer text of another window can be overwritten; a quick add whose day or project step fails after the task was made is offered again and would make a second one | 2026-12-23 | idea — found in the field-save review | — |
 | B-143 | Pictures in a locked note or board are not encrypted by the lock (only the text is; the docs say so): encrypt them when locking, open them after unlocking, and leave pictures alone that something unlocked uses too | 2026-12-23 | done — [spec](specs/lock-pictures.md); three independent reviews | Lock, Notes, Boards |
 | B-144 | Week lanes: after other tests have filled the week, a double-click on a row divider brings the row back 4 px off its first height (`e2e/week-lanes.spec.ts`, "a row divider resizes"); alone the test passes. Find what differs in the grid height | 2026-12-23 | idea — cosmetic | Week |
-| B-145 | With not one byte free on the disk the app cannot open its database and only says "disk I/O error". Say in plain words that the disk is full and what helps, at the start and while running; nothing is lost today | 2026-12-23 | idea, priority 2 — found in the review of the locked pictures | Data |
+| B-145 | With not one byte free on the disk the app cannot open its database and only says "disk I/O error". Say in plain words that the disk is full and what helps, at the start and while running; nothing is lost today | 2026-12-23 | done — `infrastructure/disk_space.py`, `lib/diskFull.ts`; tests `test_disk_full.py` and `e2e/disk-full.spec.ts` on a real full tmpfs | Data |
 
 ## Next up (proposed order, updated 2026-12-22)
 

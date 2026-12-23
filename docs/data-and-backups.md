@@ -203,3 +203,10 @@ note stays, with its text, history and project. Take a backup first if you may w
 Code: push to any remote, e.g. an office mirror (`git remote add office …`).
 No data is involved. Data: `ppos backup`, copy the archive, `ppos restore` on
 the new machine.
+
+## When the disk is full
+
+The app then cannot even open its database. It says so at the start, in `ppos doctor` and in one banner in the page. What was saved is still
+there. Free some space (the message names the app's own biggest things; old backups and exports can be moved to another disk) and
+the page goes on by itself; after a failed start, start it again. A warning comes earlier: under 300 MB free, or when the next daily backup may
+not fit. The app never deletes anything to make room.

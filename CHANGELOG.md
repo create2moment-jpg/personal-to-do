@@ -6,6 +6,13 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: a full disk is said in plain words
+
+- **When the disk is full,** `ppos serve`, `ppos doctor` and one banner in the page say which folder's disk it is, that what was saved is
+  still there, and what helps, with the biggest things of the app's own and their size. Nothing is deleted. What you type stays kept in this browser
+  as when the app is stopped, and it all goes on by itself once there is room.
+- **A quiet word before that,** when little space is left. It can be put off until tomorrow.
+
 ### Fixed: the password box stays away while a locked board is only looked at
 
 - Moving or zooming a board at the moment its lock closes no longer opens the password box by itself.
