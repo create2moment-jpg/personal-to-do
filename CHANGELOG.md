@@ -55,7 +55,7 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ### Added: groups on boards (B-057)
 
-- **Fields keep what you type when a save fails.** Task text, objectives, reviews, sprint goal and notes, board and document titles and skill category are kept in this browser and sent again, also after a reload; a newer text from another window is not overwritten without asking.
+- **Fields keep what you type when a save fails.** Task text, objectives, reviews, sprint goal, name and notes, project name and area, meeting topic, roadmap rename, board and document titles and skill category are kept in this browser and sent again, also after a reload; a newer text from another window is not overwritten without asking. A quick add or bullet point that failed stays in its box.
 - **Ctrl/Cmd+G** (or Group in the toolbar) puts the selected items into a group: a click selects all of it, and it is moved, copied and
   deleted as one. **Ctrl/Cmd+click** picks one item of it; double-click still edits. **Ctrl/Cmd+Shift+G** takes it apart.
 - On a phone the whole selection toolbar can be reached, and the corners of the selected item are easier to catch with a finger.
