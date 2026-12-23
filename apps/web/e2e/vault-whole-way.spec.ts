@@ -1,11 +1,11 @@
 import { expect, test } from "@playwright/test";
-import { create, lockNow, SLOW, startVaultServer, unlock, type VaultServer } from "./vaultServer";
+import { create, lockNow, SLOW, startVaultServer, unlock, type VaultServer, VAULT_PORT } from "./vaultServer";
 
 // The whole way through the password vault once, against the real server with the real encryption. Everything typed is made up.
 let v: VaultServer;
 test.beforeAll(async ({ browser }) => {
   test.setTimeout(180_000);
-  v = await startVaultServer(browser, Number(process.env.PPOS_E2E_VAULT_PORT ?? 8794) + 1);
+  v = await startVaultServer(browser, VAULT_PORT + 1);
 });
 test.afterAll(() => v?.stop());
 
