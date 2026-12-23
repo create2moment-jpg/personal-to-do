@@ -166,6 +166,8 @@ const ProjectDetail = forwardRef<HTMLElement, { project: Project; areas: string[
   const name = useKeptField("project.name", project.id, project.name, { required: true, hold: true, onSaved: () => toast.success("Renamed") });
   const area = useKeptField("project.area", project.id, project.area ?? "", { hold: true, onSaved: () => toast.success("Area saved") });
   const [confirming, setConfirming] = useState(false);
+  const { data: allBoards } = useQuery({ queryKey: ["boards"], queryFn: api.boards, enabled: confirming, staleTime: 0 });
+  const filedBoards = allBoards?.filter((b) => !b.is_template && b.project_id === project.id).length ?? 0;
   const where = { project_id: project.id, top_level: true };
   const [limit, setLimit] = useState(500);
   const { data: tasks = [] } = useTasks({ ...where, limit });
@@ -274,7 +276,7 @@ const ProjectDetail = forwardRef<HTMLElement, { project: Project; areas: string[
             .catch((e: Error) => toast.error(e.message))
         }
       >
-        The project goes away; its {total} {total === 1 ? "task" : "tasks"} stay, without a project, and its notes go to the Inbox of Notes. Archive it instead to hide it but keep it.
+        The project goes away; its {total} {total === 1 ? "task" : "tasks"} stay, without a project, and its notes go to the Inbox of Notes.{filedBoards > 0 && (filedBoards === 1 ? " The board filed under it stays in Boards, no longer filed." : ` The ${filedBoards} boards filed under it stay in Boards, no longer filed.`)} Archive it instead to hide it but keep it.
       </ConfirmDialog>
     </motion.section>
   );

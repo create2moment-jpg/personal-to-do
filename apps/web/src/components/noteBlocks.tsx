@@ -13,7 +13,7 @@ import { Plugin, PluginKey, TextSelection } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
-import {
+import { Flag,
   AlertTriangle,
   ChevronRight,
   CalendarDays,
@@ -45,6 +45,7 @@ import {
   Workflow,
   type LucideIcon,
 } from "lucide-react";
+import { LineMarks, MARK_KINDS, MARKS, markLine } from "./editor/lineMarks";
 import { taskTieStorage } from "./editor/taskTie";
 import { Markdown } from "tiptap-markdown";
 import { CodeCopy } from "./noteCodeCopy";
@@ -207,6 +208,7 @@ export const SLASH_COMMANDS: SlashCommand[] = [
   { id: "todo", label: "Checklist", hint: "[ ] to do", keywords: "todo task checkbox checklist", icon: CheckSquare, run: (e) => e.chain().focus().toggleTaskList().run() },
   { id: "task", label: "Make a task", hint: "from this line", keywords: "make task todo tie action", icon: ListTodo, run: (e) => taskTieStorage(e)?.make?.(false) },
   { id: "task-keep", label: "Make a task and keep it here", hint: "as a checklist line", keywords: "make task keep tie action", icon: ListPlus, run: (e) => taskTieStorage(e)?.make?.(true), onDemand: true },
+  ...MARK_KINDS.map((k): SlashCommand => ({ id: `mark-${k.replace(" ", "-")}`, label: `Mark: ${MARKS[k].name.toLowerCase()}`, hint: MARKS[k].shown, keywords: `mark flag sign ${k}`, icon: Flag, run: (e) => markLine(e, k), onDemand: true })),
   { id: "quote", label: "Quote", hint: "> quote", keywords: "quote blockquote", icon: Quote, run: (e) => e.chain().focus().toggleBlockquote().run() },
   { id: "note", label: "Callout: note", hint: "> [!note]", keywords: "callout note box", icon: Info, run: callout("note") },
   { id: "tip", label: "Callout: tip", hint: "> [!tip]", keywords: "callout tip idea hint box", icon: Lightbulb, run: callout("tip") },
@@ -335,7 +337,7 @@ function ReadOnlyMarkdown({ markdown }: { markdown: string }) {
   const editor = useEditor(
     {
       editable: false,
-      extensions: [StarterKit, TaskList, TaskItem.configure({ nested: true }), Table, TableRow, TableHeader, TableCell, Markdown.configure({ html: true }), ...FormatsOnly, Callouts, Diagrams, Maths, Highlights, CodeCopy],
+      extensions: [StarterKit, TaskList, TaskItem.configure({ nested: true }), Table, TableRow, TableHeader, TableCell, Markdown.configure({ html: true }), ...FormatsOnly, Callouts, Diagrams, Maths, Highlights, CodeCopy, LineMarks],
       content: markdown,
     },
     [markdown],

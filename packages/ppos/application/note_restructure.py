@@ -13,6 +13,7 @@ from typing import Literal
 from ppos.application.note_homes import after_last, still_there
 from ppos.application.notes import require_place
 from ppos.application.ports import UnitOfWork, UnitOfWorkFactory
+from ppos.domain.boards import Board
 from ppos.domain.note_homes import (
     MAX_AREA_DEPTH,
     MAX_NAME,
@@ -44,6 +45,7 @@ class Restructured:
     renamed: dict[str, str] = field(default_factory=dict)  # folders that got a new name
     new_areas: list[str] = field(default_factory=list)
     new_project: str | None = None
+    boards: dict[str, Placement] = field(default_factory=dict)  # boards: where they were filed
 
 
 @dataclass
@@ -201,6 +203,7 @@ class NoteRestructureService:
                     uow.note_homes.place(note_id, where)
                     out.moved += 1
 
+            _boards_back(uow, was.boards)
             views = {v.id: v for v in uow.note_homes.views()}
             for v in was.views:
                 if v.id in views:
@@ -213,8 +216,10 @@ class NoteRestructureService:
             for area_id in was.new_areas:
                 if area_id not in areas:
                     continue
-                if any(a.parent_id == area_id for a in areas.values()) or uow.note_homes.notes_in(
-                    area_ids=[area_id]
+                if (
+                    any(a.parent_id == area_id for a in areas.values())
+                    or uow.note_homes.notes_in(area_ids=[area_id])
+                    or any(b.area_id == area_id for b in _filed(uow))
                 ):
                     out.kept.append(areas[area_id].name)
                 else:
@@ -227,6 +232,7 @@ class NoteRestructureService:
                     project.updated_at != project.created_at
                     or uow.note_homes.project_used(project.id)
                     or uow.links.for_entity(EntityType.PROJECT, project.id)
+                    or any(b.project_id == project.id for b in _filed(uow))
                 ):
                     out.kept.append(project.name)
                 else:
@@ -343,6 +349,12 @@ class _Step:
         for note_id, (old, new) in self._placed.items():
             out.before[note_id] = old
             homes.place(note_id, new)
+        for board in _filed(self._uow):  # those filed in a folder that goes follow its notes
+            if board.area_id in self.gone:
+                to = self._final(board.area_id)
+                out.boards[board.id] = Placement(NoteHome.AREA, area_id=board.area_id)
+                board.project_id, board.area_id = to.project_id, to.area_id
+                self._uow.boards.file(board)
         for area_id in self.gone:  # empty by now
             homes.delete_area(area_id)
         self._uow.audit.record(
@@ -356,6 +368,21 @@ class _Step:
         while to.area_id in self.gone:
             to = self.gone[to.area_id]
         return to
+
+
+def _filed(uow: UnitOfWork) -> list[Board]:
+    """Every board, those in the trash too: a restored one is still where it belongs."""
+    return [b for trashed in (False, True) for b, _ in uow.boards.all(trashed=trashed)]
+
+
+def _boards_back(uow: UnitOfWork, was: dict[str, Placement]) -> None:
+    """Undo: boards go back into their folders, where the folder is there again."""
+    areas = {a.id for a in uow.note_homes.areas()}
+    for board in _filed(uow):
+        old = was.get(board.id)
+        if old is not None and old.area_id in areas:
+            board.project_id, board.area_id = None, old.area_id
+            uow.boards.file(board)
 
 
 def _save(uow: UnitOfWork, was: dict[str, NoteArea], areas: dict[str, NoteArea]) -> None:

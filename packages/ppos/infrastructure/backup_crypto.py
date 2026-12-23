@@ -165,6 +165,19 @@ def decrypt_file(src: Path, dest: Path, passphrase: str) -> None:
                 fout.write(plain)
 
 
+def opens_to(src: Path, passphrase: str, sha256: str) -> bool:
+    """Does this file open with the passphrase, to exactly the file with this check sum?"""
+    digest = hashlib.sha256()
+    try:
+        with src.open("rb") as fin:
+            head, aead = _open_header(fin, passphrase)
+            for plain in _read_chunks(fin, aead, head):
+                digest.update(plain)
+    except BackupCryptoError:
+        return False
+    return digest.hexdigest() == sha256
+
+
 def _read_chunks(fin: BinaryIO, aead: AESGCM, head: bytes) -> Iterator[bytes]:
     prefix = head[-8:]
     counter = 0

@@ -43,6 +43,7 @@ import { KIND_META } from "../components/notes/kinds";
 import { NoteHomeButton } from "../components/notes/MoveDialog";
 import { NoteMindMap } from "../components/board/outcome/MindMap";
 import { TemplateMenu, VaultMenu } from "../components/notes/NoteMenus";
+import { LineMarkList } from "../components/notes/LineMarkList";
 import { OpenPoints } from "../components/notes/OpenPoints";
 import { NotesBrowser, useOpened } from "../components/notes/NotesBrowser";
 import { useOpenByTitle } from "../components/notes/useOpenByTitle";
@@ -52,6 +53,7 @@ import "../styles/note-formats.css";
 import { motion } from "framer-motion";
 import {
   History,
+  Flag,
   ListTodo,
   Lock,
   LockOpen,
@@ -65,7 +67,9 @@ import {
   FolderSync,
   GitFork,
   PictureInPicture2,
+  Printer,
 } from "lucide-react";
+import { printNotesInLight } from "../lib/printPage";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import { EmptyState, Sheet } from "../components/primitives";
@@ -78,12 +82,14 @@ import { cx, relativeTime, wordDiff } from "../lib/util";
 
 const GRAPH = "~graph";
 const POINTS = "~points";
+const MARKS = "~marks";
 
 /** Words after `#/notes/` that are pages of the API, not notes: they show "Not found" instead of trying to open a note. */
 const NOT_NOTES = new Set(["titles", "tags", "trash", "export.zip", "import", "files", "search", "connections", "homes", "areas", "views", "projects", "move", "restructure", "content", "points"]);
 
 export function NotesView({ noteId: routeId }: { noteId?: string }) {
-  const noteId = routeId === "graph" ? GRAPH : routeId === "open-points" ? POINTS : routeId; // `#/notes/graph` is the graph
+  useEffect(() => printNotesInLight(), []);
+  const noteId = routeId === "graph" ? GRAPH : routeId === "open-points" ? POINTS : routeId === "marks" ? MARKS : routeId; // `#/notes/graph` is the graph
   const notFound = !!routeId && NOT_NOTES.has(routeId);
   const ui = useUi();
   const qc = useQueryClient();
@@ -93,14 +99,14 @@ export function NotesView({ noteId: routeId }: { noteId?: string }) {
   const [beside, setBeside] = useState<string | null>(() => loadBeside());
   const [swap, setSwap] = useState<{ from: string; to: string } | null>(null);
   const besideRaw = swap && noteId === swap.to ? swap.from : beside; // a swap is one visual step, so neither pane remounts
-  const besideId = effectiveBeside(noteId === POINTS ? GRAPH : noteId, besideRaw, GRAPH);
+  const besideId = effectiveBeside(noteId === POINTS || noteId === MARKS ? GRAPH : noteId, besideRaw, GRAPH);
   useEffect(() => {
     if (swap && noteId === swap.to) (setBeside(swap.from), setSwap(null));
     else if (swap && noteId !== swap.from) setSwap(null); // navigated elsewhere before the swap landed
     else if (beside && beside === noteId) setBeside(null); // the main pane took over that note (or it was promoted)
   }, [swap, beside, noteId]);
   useEffect(() => saveBeside(beside), [beside]);
-  const canBeside = !!noteId && noteId !== GRAPH && noteId !== POINTS;
+  const canBeside = !!noteId && noteId !== GRAPH && noteId !== POINTS && noteId !== MARKS;
   const openBeside = (id: string) => id !== noteId && setBeside(id);
   const onGone = useCallback(() => setBeside(null), []);
   useOpened(canBeside && !notFound ? noteId : undefined);
@@ -139,6 +145,9 @@ export function NotesView({ noteId: routeId }: { noteId?: string }) {
           <button className={cx("btn sm", noteId === POINTS ? "primary" : "ghost")} onClick={() => ui.navigate("notes", "open-points")} title="Unticked checklist lines of all notes">
             <ListTodo /> Open points
           </button>
+          <button className={cx("btn sm", noteId === MARKS ? "primary" : "ghost")} onClick={() => ui.navigate("notes", MARKS)} title="Lines marked important, question, decision or follow up">
+            <Flag /> Marks
+          </button>
           <TemplateMenu />
           <NoteTrashButton />
           <VaultMenu />
@@ -162,6 +171,15 @@ export function NotesView({ noteId: routeId }: { noteId?: string }) {
               Open points
             </h1>
             <OpenPoints />
+          </div>
+        </div>
+      ) : noteId === MARKS ? (
+        <div className="editor-wrap">
+          <div className="doc">
+            <h1 className="page-title" style={{ fontSize: "1.4rem", marginBottom: 12 }}>
+              Marks
+            </h1>
+            <LineMarkList />
           </div>
         </div>
       ) : notFound ? (
@@ -415,7 +433,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
   const { data: boardsData } = useQuery({ queryKey: ["boards"], queryFn: api.boards, staleTime: 60_000 });
   // boards take part in [[ ]] as "board:<title>" — autocomplete, colours and clicks all just work
   const titles = useMemo(
-    () => [...(titlesData ?? []), ...(boardsData ?? []).map((b) => ({ id: `board:${b.id}`, title: `board:${b.title}`, kind: "board", updated_at: b.updated_at }))],
+    () => [...(titlesData ?? []), ...(boardsData ?? []).filter((b) => !b.is_template).map((b) => ({ id: `board:${b.id}`, title: `board:${b.title}`, kind: "board", updated_at: b.updated_at }))],
     [titlesData, boardsData],
   );
   const openByTitle = useOpenByTitle();
@@ -988,6 +1006,9 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
           <button className="btn sm ghost" disabled={held} onClick={() => setHistoryOpen(true)} title="Version history">
             <History /> History
           </button>
+          <button className="btn sm ghost" disabled={held} onClick={() => window.print()} title="Print this note, or save it as PDF">
+            <Printer /> Print
+          </button>
           <button
             className="btn sm ghost"
             disabled={held}
@@ -1395,7 +1416,7 @@ function BoardEmbeds({ body }: { body: string }) {
   const ui = useUi();
   const { data: boards = [] } = useQuery({ queryKey: ["boards"], queryFn: api.boards, staleTime: 60_000 });
   const names = [...new Set([...body.replace(/\\([[\]|])/g, "$1").matchAll(/\[\[board:([^\]|#]+)/gi)].map((m) => titleKey(m[1]!)))];
-  const found = names.map((n) => boards.find((b) => titleKey(b.title) === n)).filter((b): b is NonNullable<typeof b> => !!b);
+  const found = names.map((n) => boards.find((b) => !b.is_template && titleKey(b.title) === n)).filter((b): b is NonNullable<typeof b> => !!b);
   if (!found.length) return null;
   return (
     <section className="board-embeds" aria-label="Boards in this note">

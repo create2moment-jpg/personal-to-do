@@ -23,6 +23,7 @@ from ppos.application.checklists import ChecklistService
 from ppos.application.daily import DayService
 from ppos.application.diagram_assist import DiagramAssistService
 from ppos.application.documents import DocumentService, Extractor, JobRunner
+from ppos.application.export_all import ExportAllService
 from ppos.application.facts import FactService
 from ppos.application.goals import GoalService
 from ppos.application.habits import HabitService
@@ -34,6 +35,7 @@ from ppos.application.meetings import MeetingService
 from ppos.application.note_content import NoteContentService
 from ppos.application.note_homes import NoteHomeService
 from ppos.application.note_lines import NoteLineService
+from ppos.application.note_marks import NoteMarksService
 from ppos.application.note_restructure import NoteRestructureService
 from ppos.application.note_tidy import NoteTidyService
 from ppos.application.notes import LinkService, NoteService
@@ -65,6 +67,7 @@ from ppos.infrastructure.backup import LostDatabaseError, lost_database
 from ppos.infrastructure.config import Settings, ensure_data_dir
 from ppos.infrastructure.db import connect
 from ppos.infrastructure.document_store import DocumentStore
+from ppos.infrastructure.export_rows import ExportRows
 from ppos.infrastructure.extract import (
     EXTRACTOR_VERSION,
     document_title,
@@ -127,8 +130,10 @@ class Container:
     brainstorm: BrainstormService
     diagram_assist: DiagramAssistService
     vault: VaultService
+    export_all: ExportAllService
     task_links: TaskLinkService
     open_points: OpenPointsService
+    note_marks: NoteMarksService
     people: PeopleService
     checklists: ChecklistService
     habits: HabitService
@@ -359,6 +364,7 @@ def build_container(
     )
     open_points = OpenPointsService(uow, notes, tasks)
     meeting_notes = MeetingNoteService(uow, clock, workspace.tz, notes, open_points)
+    vault = VaultService(notes, uow, clock)
     picture_reading = PictureTextService(
         uow,
         workspace,
@@ -428,9 +434,18 @@ def build_container(
         vault_recovery=VaultRecovery(secrets_vault, SealedBox()),
         scratch=scratch,
         snippets=SnippetService(uow),
-        vault=VaultService(notes, uow, clock),
+        vault=vault,
+        export_all=ExportAllService(
+            vault,
+            boards,
+            documents,
+            ExportRows(settings.db_path, settings.local_data_dir),
+            clock,
+            workspace.tz,
+        ),
         task_links=TaskLinkService(uow),
         open_points=open_points,
+        note_marks=NoteMarksService(uow, notes),
         meeting_notes=meeting_notes,
         people=PeopleService(uow, clock, notes, workspace.tz, meeting_notes),
         checklists=ChecklistService(uow, clock, tasks),

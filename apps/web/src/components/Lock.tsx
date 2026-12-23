@@ -3,7 +3,7 @@ import { Copy, KeyRound, Loader2, Lock, LockOpen, ShieldAlert } from "lucide-rea
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api } from "../lib/api";
-import { announceUnlocked, finishUnlock, forgetLockedContent, onUnlockAsked, picturesEncrypted, requestUnlock, useLockStatus } from "../lib/lock";
+import { announceUnlocked, finishUnlock, forgetLockedContent, onUnlockAsked, picturesEncrypted, requestUnlock, useLockStatus, useLocksElsewhere } from "../lib/lock";
 import { recoverLockedEntries } from "../lib/lockedCopy";
 import { Dialog } from "./primitives";
 
@@ -22,6 +22,7 @@ export function UnlockDialog() {
   const [recovery, setRecovery] = useState<string | null>(null);
   const encryptedBefore = useRef(0);
 
+  useLocksElsewhere(); // this dialog is always there
   useEffect(
     () =>
       onUnlockAsked((why) => {

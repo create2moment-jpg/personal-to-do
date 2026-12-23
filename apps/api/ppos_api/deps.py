@@ -5,6 +5,7 @@ from typing import Annotated
 from fastapi import Depends, Request
 
 from ppos.bootstrap import Container
+from ppos.infrastructure.updater import Updater
 from ppos_api.workspace import Workspace
 
 
@@ -24,3 +25,14 @@ def get_container(workspace: WorkspaceDep) -> Container:
 
 
 ContainerDep = Annotated[Container, Depends(get_container)]
+
+
+def program_updater(request: Request) -> Updater:
+    """The updater of the program itself: one for the whole server, whatever workspace is open."""
+    updater: Updater = request.app.state.updater
+    return updater
+
+
+def started_by_command(request: Request) -> bool:
+    """Was this server started by ``ppos``, which can also start it again?"""
+    return bool(getattr(request.app.state, "served_by_cli", False))
