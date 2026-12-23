@@ -383,6 +383,22 @@ test("a lost answer makes one new note; a replaced picture that could not be is 
   await expect(page.getByText("The picture was not replaced")).toBeVisible();
 });
 
+test("a note locked and deleted while its picture was on the way: the new note is locked too", async ({ page, request }) => {
+  const status = (await (await request.get("/api/lock")).json()) as { configured: boolean };
+  await (status.configured ? request.post("/api/lock/unlock", { data: { password: PASSWORD } }) : request.post("/api/lock/setup", { data: { password: PASSWORD } }));
+  const note = await make(request, `Locked later ${stamp()}`, "Before");
+  await slowUploads(page, [3000]);
+  await typeAt(page, note.id);
+  await paste(page, "late.png");
+  await expect(page.locator(".note-upload")).toHaveCount(1);
+  expect((await request.post(`/api/notes/${note.id}/lock`)).ok()).toBe(true);
+  expect((await request.delete(`/api/notes/${note.id}`)).ok()).toBe(true);
+  await page.getByRole("button", { name: "Put it in a new note" }).click();
+  await expect(page.getByText("Note “Pictures from a deleted note” made")).toBeVisible();
+  const found = (await (await request.get("/api/notes?q=Pictures from a deleted note")).json()) as { id: string; locked: boolean; updated_at: string }[];
+  expect(found.sort((a, b) => b.updated_at.localeCompare(a.updated_at))[0]!.locked).toBe(true);
+});
+
 // pictures for the review
 test("looks, light and dark", async ({ page, request }) => {
   const dir = process.env.PICS;

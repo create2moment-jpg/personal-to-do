@@ -12,6 +12,7 @@ import { api } from "../../lib/api";
 import { captionFor, checkPicture, clipboardPictures, pickPictures } from "../../lib/noteImages";
 import { onUnlocked } from "../../lib/lock";
 import { pictureMarkdown } from "../../lib/pictureText";
+import { wasLockedNote } from "../../lib/noteSaver";
 import { keys, queryClient } from "../../lib/queries";
 import type { Note } from "../../lib/types";
 import { askBeforeLosing } from "../../lib/unsaved";
@@ -103,6 +104,7 @@ async function send(u: Upload) {
     const status = (e as { status?: number } | null)?.status;
     u.error = status === undefined && e instanceof TypeError ? "Not added: Personal OS can’t be reached." : `Not added: ${(e as Error).message}`;
     redraw(u.noteId);
+    placeNext(u.noteId);
     void appendLater(u.noteId); // others of a note left meanwhile do not wait for this one
     return void orphaned(u.noteId);
   }
@@ -117,6 +119,8 @@ function place(u: Upload) {
   const view = views.get(u.noteId);
   if (!view) return void appendLater(u.noteId);
   if (!view.editable) return void setTimeout(() => place(u), 300); // the note is held: its text is on the way elsewhere
+  // in the order they were pasted: a later one waits for those before it (a failed one is not waited for)
+  if (mine(u.noteId).find((x) => !x.error) !== u) return;
   const { schema, doc } = view.state;
   const node = schema.nodes.image!.create({ src: u.url, alt: captionFor(u.file) });
   const from = Math.min(u.pos, doc.content.size);
@@ -135,6 +139,13 @@ function place(u: Upload) {
   }
   forget(u);
   view.dispatch(tr.setMeta(key, { done: u.id, from, to } satisfies Done));
+  placeNext(u.noteId);
+}
+
+/** The first one still to go in, when it is stored already. */
+function placeNext(noteId: string) {
+  const next = mine(noteId).find((x) => !x.error);
+  if (next?.url) place(next);
 }
 
 /**
@@ -193,9 +204,11 @@ async function orphaned(noteId: string) {
 
 async function newNoteFor(noteId: string) {
   const list = mine(noteId);
-  const locked = list.some((u) => u.locked);
   const title = "Pictures from a deleted note";
   try {
+    // it may have been locked after the pictures were pasted: the trash and this browser still know
+    const trashed = await api.deletedNotes({ ids: [noteId] });
+    const locked = wasLockedNote(noteId) || list.some((u) => u.locked) || trashed.items.some((n) => n.locked);
     // a locked note's pictures go into a locked note, stored encrypted from the first moment
     const empty = locked ? await api.createNote({ title, kind: "general", body: "", locked: true }) : null;
     const text: string[] = [];
@@ -299,7 +312,7 @@ export const PictureUploads = Extension.create<{ noteId: string }, { noteId: str
           const menu = (e: Event) => void fromMenu(editor, (e as CustomEvent<"paste" | "file">).detail);
           view.dom.addEventListener(NOTE_PICTURE_EVENT, menu);
           // stored while the note was not shown
-          setTimeout(() => mine(noteId).forEach((u) => u.url && !u.error && place(u)), 0);
+          setTimeout(() => placeNext(noteId), 0);
           return {
             destroy: () => {
               view.dom.removeEventListener(NOTE_PICTURE_EVENT, menu);

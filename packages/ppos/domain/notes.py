@@ -37,7 +37,7 @@ _MD_NOISE = re.compile(
     re.MULTILINE,
 )
 # a width behind the caption (`![caption|400](…)`) is not words
-_MD_IMAGE_LINK = re.compile(r"!\[([^\]]*?)(?:\\?\|(?:[4-9]\d|[1-9]\d\d|1\d{3}|2000))?\]\([^)]*\)")
+_MD_IMAGE_LINK = re.compile(r"!\[((?:\\.|[^\]\\])*?)(?:\\?\|(?:[4-9]\d|[1-9]\d\d|1\d{3}|2000))?\]\([^)]*\)")
 _MD_LINK = re.compile(r"\[([^\]]+)\]\([^)]*\)")
 _MD_WIKI = re.compile(r"!?\[\[([^\]|#]*)(?:#[^\]|]*)?(?:\|([^\]]*))?\]\]")
 _MD_EMPHASIS = re.compile(r"(\*\*|__|~~|==|`|(?<!\w)[*_]|[*_](?!\w))")

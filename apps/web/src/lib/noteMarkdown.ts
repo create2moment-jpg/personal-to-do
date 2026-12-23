@@ -904,6 +904,9 @@ export const NoteImage = Image.extend({
   addAttributes() {
     return {
       ...this.parent?.(),
+      // text stays text: without these the editor reads a title of "2024" or "true" as a number or a yes/no, and fails
+      src: { default: null, parseHTML: (el: HTMLElement) => el.getAttribute("src") },
+      title: { default: null, parseHTML: (el: HTMLElement) => el.getAttribute("title") },
       // `![caption|400](…)`: see lib/pictureText
       alt: { default: null, parseHTML: (el: HTMLElement) => splitAlt(el.getAttribute("alt")).alt },
       width: {
@@ -921,7 +924,7 @@ export const NoteImage = Image.extend({
 /** As tiptap-markdown writes a picture, plus its width. */
 const serializeImage: Serialize = (state, node) => {
   const { src, alt, title, width } = node.attrs as { src: string; alt?: string | null; title?: string | null; width?: number | null };
-  state.write(`![${joinAlt(escapeAlt(alt || ""), width)}](${src.replace(/[()]/g, "\\$&")}${title ? ` "${escapeTitle(title)}"` : ""})`);
+  state.write(`![${joinAlt(escapeAlt(alt || ""), width)}](${src.replace(/[()]/g, "\\$&")}${title ? ` "${escapeTitle(title, alt ?? "")}"` : ""})`);
 };
 
 /** The editor's full extension list (shared by the app and the Markdown round-trip tests). */

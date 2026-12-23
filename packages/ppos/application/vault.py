@@ -59,9 +59,9 @@ _KIND_BY_FOLDER.update(
 _DAY_STEM = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _IMAGE_EXT = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
 _API_FILE = re.compile(
-    r"!\[([^\]]*)\]\(/api/notes/files/([0-9a-f]{64}\.(?:png|jpg|gif|webp))(\s+\"(?:\\.|[^\"\\])*\")?\)"
+    r"!\[((?:\\.|[^\]\\])*)\]\(/api/notes/files/([0-9a-f]{64}\.(?:png|jpg|gif|webp))(\s+\"(?:\\.|[^\"\\])*\")?\)"
 )
-_MD_IMAGE = re.compile(r"!\[([^\]]*)\]\(([^)\s]+?)(\s+\"[^\"]*\")?\)")
+_MD_IMAGE = re.compile(r"!\[((?:\\.|[^\]\\])*)\]\(([^)\s]+?)(\s+\"[^\"]*\")?\)")
 _EMBED_IMAGE = re.compile(
     r"!\[\[([^\]|#]+?\.(?:png|jpe?g|gif|webp))(?:\|([^\]]*))?\]\]", re.IGNORECASE
 )

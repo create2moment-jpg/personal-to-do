@@ -68,3 +68,12 @@ def test_a_note_sent_again_with_its_key_is_made_once(container: Container) -> No
 def test_an_empty_file_is_said_in_plain_words(container: Container) -> None:
     with pytest.raises(ValidationError, match="empty"):
         container.notes.save_attachment(b"")
+
+
+def test_a_caption_with_brackets_is_exported_and_previewed(container: Container) -> None:
+    name = container.notes.save_attachment(PNG)
+    body = f"![a \\[b\\] c|90](/api/notes/files/{name})"
+    container.notes.create(title="Bracketed", body=body)
+    assert preview(body) == "a [b] c"
+    with zipfile.ZipFile(io.BytesIO(container.vault.export_zip())) as z:
+        assert any(n.endswith(f"attachments/{name}") for n in z.namelist())

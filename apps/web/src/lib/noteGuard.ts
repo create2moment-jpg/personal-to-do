@@ -111,7 +111,8 @@ function canonTable(lines: string[]): string[] | null {
 
 /** A block's text with the harmless differences smoothed out, so two spellings of the same thing compare equal. */
 export function canon(src: string): string {
-  let s = trimLines(src.replace(/\r\n/g, "\n"));
+  // in a picture, `$` and `<!--` are written so that they stay part of it (lib/pictureText): the same words
+  let s = trimLines(src.replace(/\r\n/g, "\n")).replace(/!\[(?:\\.|[^\]\\\n])*\]\([^\n)]*\)/g, (m) => m.replace(/&#36;/g, "$").replace(/&lt;!--/g, "<!--").replace(/\\<!--/g, "<!--"));
   const table = canonTable(s.split("\n"));
   if (table) return table.join("\n");
   s = canonQuote(canonList(s.split("\n"))).join("\n");
@@ -146,6 +147,15 @@ function parts(e: Editor, text: string): { kind: string; from: number; to: numbe
 
 const LIST_BLOCK = /^(bullet|ordered)_list$/;
 
+/** A block the editor fails on is one it cannot hold: it stays as written, the rest of the note opens. */
+const tried = <T,>(run: () => T, otherwise: T): T => {
+  try {
+    return run();
+  } catch {
+    return otherwise;
+  }
+};
+
 /** Does this block come back from the editor as it is (or as an accepted, stable equivalent)? */
 function holds(e: Editor, src: string, kind: string, prevKind: string): boolean {
   if (src.includes(RAW_PREFIX) || src.includes(END_LINE) || src.includes(START_LINE)) return false;
@@ -167,7 +177,7 @@ export function guardMarkdown(text: string): string {
   const src = text.replace(/\r\n/g, "\n");
   if (!src.trim()) return text;
   const e = guardEditor();
-  const exact = roundTrip(e, src) === src.replace(/\s+$/, "");
+  const exact = tried(() => roundTrip(e, src) === src.replace(/\s+$/, ""), false);
   const source = src.split("\n");
   const lines = [...source];
   const blocks = parts(e, src);
@@ -178,10 +188,11 @@ export function guardMarkdown(text: string): string {
     for (const [i, b] of blocks.entries()) {
       const chunk = source.slice(b.from, b.to).join("\n").replace(/\s+$/, "");
       const asTags = keepTags(chunk); // underline or a colour written in another order than ours: its tags stay tags, the block stays text
-      if (chunk.trim() && asTags !== chunk && !holds(e, chunk, b.kind, prev) && canon(roundTrip(e, asTags)) === canon(chunk)) {
+      const held = !chunk.trim() || tried(() => holds(e, chunk, b.kind, prev), false);
+      if (!held && asTags !== chunk && tried(() => canon(roundTrip(e, asTags)) === canon(chunk), false)) {
         lines.splice(b.from, b.to - b.from, ...keepTags(source.slice(b.from, b.to).join("\n")).split("\n"));
         kept = true;
-      } else if (chunk.trim() && !holds(e, chunk, b.kind, prev)) {
+      } else if (!held) {
         // a list right above it with no blank line between (`- a`, `+ b`) is kept with it: a blank line would come between them
         const above = blocks[i - 1];
         if (above?.to === b.from && LIST_BLOCK.test(above.kind) && LIST_BLOCK.test(b.kind) && lines[b.from - 1]!.trim() && swaps[swaps.length - 1]?.to !== above.to)

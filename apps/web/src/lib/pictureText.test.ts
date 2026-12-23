@@ -42,7 +42,7 @@ describe("a picture's width and caption in a note", () => {
     expect(captionShown("Plan", "Plan")).toBe(true);
   });
   it("keeps the words of a caption or file name as typed, never as a kept block", () => {
-    const words = ["a*b*c", "2*3", "run `make` now", "`one", "C:\\temp\\new", "end\\", "Q&amp;A here", "a & b", "&#35; one", "<b>bold</b> plan", "a < b > c", "a_b_ _c", "==marked== text", "++more++ x", "~~gone~~ $x$", "# not a heading", '"quoted" one', "[[not a link"];
+    const words = ["a*b*c", "2*3", "run `make` now", "`one", "C:\\temp\\new", "end\\", "Q&amp;A here", "a & b", "&#35; one", "<b>bold</b> plan", "a < b > c", "a_b_ _c", "==marked== text", "++more++ x", "~~gone~~ $x$", "# not a heading", '"quoted" one', "[[not a link", "[x] a](y)"];
     for (const typed of words) {
       const caption = cleanCaption(typed);
       const { title } = withCaption(caption, {});
@@ -67,8 +67,33 @@ describe("a picture's width and caption in a note", () => {
     expect(splitAlt("a|2000").width).toBe(2000);
   });
   it("keeps captions free of what would break the picture", () => {
-    expect(cleanCaption(" a [b] | 300\n c ")).toBe("a b / 300 c");
+    expect(cleanCaption(" a [b] | c |\n 300 ")).toBe("a [b] | c / 300");
     expect(splitAlt("a|120")).toEqual({ alt: "a", width: 120 });
     expect(joinAlt("a", null)).toBe("a");
+  });
+});
+
+describe("a title or caption that looks like something else", () => {
+  it("opens: a number or yes/no in a title, a number as the address", () => {
+    for (const src of ["2024", "400", "3.5", "-1", "true", "false"].map((v) => `![${v}](${URL} "${v}")`).concat("![a](2024)")) {
+      expect(rt(src), src).toBe(src);
+      expect(pictures()).toHaveLength(1);
+    }
+  });
+  it("stays a picture with $ or comment signs in the caption, beside others in the line", () => {
+    for (const caption of ["100$", "$", "a$b", "$x", "1$ 2$", "-->", "<!--", "a-->b", "x <!--", "<!-->", "100$ <!-- &#36;"]) {
+      const attrs = { src: URL, alt: caption, title: withCaption(caption, {}).title, width: 300 };
+      const image = { type: "image", attrs };
+      ed.commands.setContent({ type: "doc", content: [{ type: "paragraph", content: [image, { type: "text", text: " b $y --> <!-- z" }] }, { type: "paragraph", content: [image] }, { type: "paragraph", content: [{ type: "text", text: "end --> $" }] }] }, false);
+      const written = md();
+      expect(guardMarkdown(written), caption).toBe(written);
+      expect(rt(written), caption).toBe(written);
+      expect(pictures().map((p) => p.alt), caption).toEqual([caption, caption]);
+    }
+  });
+  it("leaves what other programs wrote with these signs as readable as before", () => {
+    for (const src of [`![100$](${URL})`, `![<!--](${URL})`, `![Cost $5](${URL})`]) {
+      expect(guardMarkdown(src), src).toBe(src);
+    }
   });
 });
