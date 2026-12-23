@@ -52,7 +52,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, use
 import { toast } from "sonner";
 import { EmptyState, Sheet } from "../components/primitives";
 import { api } from "../lib/api";
-import { ensureUnlocked, onUnlocked, requestUnlock } from "../lib/lock";
+import { ensureUnlocked, lockedPicturesNote, onUnlocked, requestUnlock } from "../lib/lock";
 import { keys } from "../lib/queries";
 import type { Note, NoteKind, NoteVersion } from "../lib/types";
 import { useUi } from "../lib/ui-store";
@@ -923,7 +923,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
           <button
             className="btn sm ghost"
             disabled={held}
-            title={note.locked ? "Store this note unencrypted again" : "Encrypt this note with your lock password; it is left out of search, the AI and exports"}
+            title={note.locked ? "Store this note unencrypted again" : "Encrypt this note and its pictures with your lock password; it is left out of search, the AI and exports"}
             onClick={async () => {
               await commitRef.current();
               if (!(await saver.flush())) return void toast.error("Your latest edits aren’t saved yet — try again in a moment.");
@@ -945,7 +945,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
                 qc.setQueryData(keys.note(noteId), n);
                 saver.setRev(n.rev, n.body);
                 for (const k of ["notes", "note-connections", "note-graph"]) void qc.invalidateQueries({ queryKey: [k] });
-                toast.success(n.locked ? "Note locked" : "Lock removed", { description: n.locked ? "Encrypted. It opens with your password, and locks again when idle." : undefined });
+                toast.success(n.locked ? "Note locked" : "Lock removed", { description: n.locked ? ["Encrypted. It opens with your password, and locks again when idle.", lockedPicturesNote(n.pictures_open)].filter(Boolean).join(" ") : undefined });
               } catch (e) {
                 toast.error((e as Error).message);
               } finally {

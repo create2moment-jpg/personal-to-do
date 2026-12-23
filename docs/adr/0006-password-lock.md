@@ -41,8 +41,8 @@ the interface alone would protect nothing.
 
 - Forgetting both the password and the recovery key means locked content is
   gone. This is stated at setup and in Settings.
-- Titles stay visible (lists, links, ⌘K). Images placed on a locked board are
-  not encrypted. Positions and colours on a board are not encrypted.
+- Titles stay visible (lists, links, ⌘K). Images placed on a locked board were
+  not encrypted until the amendment about pictures below. Positions and colours on a board are not encrypted.
 - Backups and `ppos export` copy locked content as ciphertext together with
   the wrapped keys: a restored copy opens with the same password. Backups made
   **before** a note was locked still hold it unencrypted; use encrypted backups
@@ -107,3 +107,8 @@ What this does not do: a backup or an old copy of the database made before the c
 wrapped with the old setting, and changing the password does not alter those copies either. Delete them if
 they are somewhere others can reach. An **older version of the app** cannot open a lock or an encrypted backup
 made by this one; go back to an older version only together with a backup made by it.
+
+## Amendment 2026-12-23: pictures
+
+Pictures that only locked notes and boards use are encrypted with the same data key, in files of their own with names made by HMAC. One that
+something unlocked uses too stays open, and the app says so. See [the design](../specs/lock-pictures.md).

@@ -121,7 +121,12 @@ next use of the app.
 - **New backups** hold none of these pieces.
 - **Older backups** were made while the text was open, and **still hold it**. The app deletes none of them. If that matters to you, delete
   them yourself in Settings → Backup & Data, in your second place, and wherever else you keep copies.
-- **Not covered:** pictures (they are not encrypted by a lock), titles, exports you made, and what a disk or its snapshots keep of
+- **Pictures** of what you lock are encrypted too (`note-files/locked`, `boards/locked`), its older versions and the trash included. A picture
+  that something unlocked uses as well stays readable, and the app says how many; it is encrypted once the last unlocked use is gone. For
+  what you locked with an earlier version, this is done once, in the background after the next unlock, with a normal backup first
+  (`...-pre-lock-pictures.tar.gz`). That backup and older ones **still hold the open pictures**. An older version of the app shows such a
+  picture as missing; it is not lost.
+- **Not covered:** titles, pictures your browser showed before you locked them (the app asks it to forget them), exports you made, and what a disk or its snapshots keep of
   overwritten files. Disk encryption helps against that.
 
 ## Restore

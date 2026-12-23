@@ -168,7 +168,12 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     @app.exception_handler(PposError)
     async def _ppos_error(_: Request, exc: PposError) -> JSONResponse:
         code = next((c for t, c in _STATUS.items() if isinstance(exc, t)), 400)
-        return JSONResponse({"detail": str(exc), "error": type(exc).__name__}, status_code=code)
+        return JSONResponse(
+            {"detail": str(exc), "error": type(exc).__name__},
+            status_code=code,
+            # what is asked for again after unlocking is not answered from the browser's memory
+            headers={"Cache-Control": "no-store"} if code == 423 else None,
+        )
 
     def _half_emoji() -> JSONResponse:
         # a lone half of an emoji (a surrogate) cannot be stored as text: a clear refusal, not a 500

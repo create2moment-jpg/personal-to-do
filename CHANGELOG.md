@@ -6,6 +6,21 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Fixed: the full export with a lock set up
+
+- **The JSON export of everything** failed as soon as a password for locked notes and boards was set. Locked things are in it
+  encrypted, with the lock's keys (encrypted too, as in a backup).
+
+### Added: a lock also encrypts the pictures
+
+- **Locking a note or board encrypts its pictures too,** those of older versions and the trash included. With the lock open they show as
+  before; the browser does not keep them. File names no longer tell which picture it is.
+- **A picture that something unlocked uses as well stays readable.** The message after locking says how many. It is encrypted once the last
+  unlocked use is gone. Removing the lock puts the pictures back.
+- **What you locked before** is done once, in the background after the next unlock, with a normal backup first (`...-pre-lock-pictures`).
+  **That backup and older ones still hold the open pictures;** delete them yourself if that matters to you.
+- An older version of the app shows a locked picture as missing. Nothing is lost.
+
 ### Changed: a busy local model is found again by itself
 
 ### Added: zoom into one item while presenting

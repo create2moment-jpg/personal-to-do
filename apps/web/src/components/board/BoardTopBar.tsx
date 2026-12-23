@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { api } from "../../lib/api";
 import { type BoardMeta, openComments } from "../../lib/board";
 import { loadGone } from "../../lib/boardGone";
-import { ensureUnlocked } from "../../lib/lock";
+import { ensureUnlocked, lockedPicturesNote } from "../../lib/lock";
 import { cx } from "../../lib/util";
 import { useKeptField } from "../../lib/useKeptField";
 import { restoreBoard } from "../boardTrash";
@@ -81,7 +81,7 @@ export function BoardTopBar({ board }: { board: LoadedBoard }) {
       setMeta(b);
       void qc.invalidateQueries({ queryKey: ["boards"] });
       if (b.locked) await load({ keepView: true }); // saves onto the board what closed tabs left in this browser, then removes it
-      toast.success(b.locked ? "Board locked" : "Lock removed");
+      toast.success(b.locked ? "Board locked" : "Lock removed", { description: b.locked ? lockedPicturesNote(b.pictures_open) : undefined });
     } catch (e) {
       toast.error((e as Error).message);
     }
@@ -117,7 +117,7 @@ export function BoardTopBar({ board }: { board: LoadedBoard }) {
           <button className="btn sm ghost" title="Copy a link to paste into a note — the note then shows this board" onClick={copyLink}>
             <Copy /> Link for a note
           </button>
-          <button className="btn sm ghost" title={meta.locked ? "Store this board unencrypted again" : "Encrypt this board's text with your lock password; it is left out of search"} onClick={() => void toggleLock()}>
+          <button className="btn sm ghost" title={meta.locked ? "Store this board unencrypted again" : "Encrypt this board's text and pictures with your lock password; it is left out of search"} onClick={() => void toggleLock()}>
             {meta.locked ? <LockOpen /> : <Lock />} {meta.locked ? "Remove lock" : "Lock"}
           </button>
           <button className="btn sm ghost" onClick={() => imageInput.current?.click()} title="Add an image (or paste / drop one on the board)">
