@@ -6,7 +6,12 @@ from __future__ import annotations
 import errno
 import json
 import os
-from collections.abc import Callable
+import re
+import shutil
+import tarfile
+import threading
+import time
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -14,17 +19,18 @@ import pytest
 
 from ppos import cli
 from ppos.bootstrap import Container
-from ppos.infrastructure import backup_copy, synced_folders
+from ppos.infrastructure import backup_copy, synced_folders, this_computer
 from ppos.infrastructure.backup import create_backup, restore_backup
 from ppos.infrastructure.backup_copy import BackupCopier
+from ppos.infrastructure.backup_crypto import BackupCryptoError
 from ppos.infrastructure.config import Settings
 from ppos.infrastructure.synced_folders import (
-    find_onedrive,
+    look,
     online_only,
-    service_of,
     synced_backups,
     synced_data,
 )
+from ppos.infrastructure.this_computer import computer_tag
 from ppos.shared.clock import FixedClock
 from ppos.shared.errors import ValidationError
 from tests.integration.test_backup_copy import (
@@ -37,9 +43,10 @@ from tests.integration.test_backup_copy import (
     copier,
     now,
     quick_hashing,
+    usb,
 )
 
-__all__ = ["copier", "now", "quick_hashing"]
+__all__ = ["copier", "now", "quick_hashing", "usb"]
 RECALLED = 0x0040_0000
 
 
@@ -55,6 +62,15 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(synced_folders, "MOUNTS", tmp_path / "mounts")
     monkeypatch.setattr(synced_folders, "SYSTEM_CONFIG", tmp_path / "none")
     return folder
+
+
+def find_onedrive() -> list[synced_folders.Found]:
+    return look(Settings())[0]
+
+
+def service_of(path: Path) -> str | None:
+    found = synced_folders.service_of(path)
+    return found.name if found else None
 
 
 def _file(path: Path, text: str = "") -> Path:
@@ -118,8 +134,6 @@ def test_mounts_are_found_and_one_that_hangs_holds_nothing_up(
     hung = _mount(tmp_path, "onedrive2:", "hung")
     monkeypatch.setattr(synced_folders, "_ANSWER", 0.2)
     real = Path.is_dir
-    import threading
-
     never = threading.Event()
 
     def is_dir(self: Path) -> bool:
@@ -164,10 +178,21 @@ def test_windows_and_mac_folders(home: Path, monkeypatch: pytest.MonkeyPatch) ->
         ("Documents", None),
         ("Dropboxes", None),
         ("OneDriver notes", None),
+        ("onedrive-notes-old", None),
     ],
 )
 def test_the_usual_names_are_known(home: Path, folder: str, service: str | None) -> None:
     assert service_of(home / folder / "Data") == service
+
+
+def test_a_name_alone_is_no_proof(home: Path) -> None:
+    data = home / "My Drive" / "Data"
+    only_name = synced_data(Settings(local_data_dir=data))
+    assert only_name and "may lie" in only_name.title and "only the name" in only_name.message
+    line = f"gdrive: {str(home / 'My Drive').replace(' ', chr(92) + '040')} fuse.rclone rw"
+    synced_folders.MOUNTS.write_text(line + " 0 0\n", encoding="utf-8")
+    sure = synced_data(Settings(local_data_dir=data))
+    assert sure and "lies in" in sure.title and "seems to lie" in sure.message
 
 
 def test_folders_with_other_names_are_known_from_the_programs_settings(home: Path) -> None:
@@ -219,7 +244,7 @@ def test_backups_that_are_not_encrypted_in_a_synced_folder(
     away = settings.model_copy(update={"backup_dir": cloud})
     with _client(away, clock) as client:
         (risk,) = client.get("/api/backup/synced-folders").json()["risks"]
-    assert risk["title"] == "Your daily backups lie in a synced folder"
+    assert risk["title"] == "Your daily backups may lie in a synced folder"
     assert "not encrypted" in risk["message"] and "PPOS_BACKUP_DIR" in risk["steps"][0]
     monkeypatch.setenv("PPOS_BACKUP_DIR", str(cloud))
     data = str(settings.local_data_dir)
@@ -228,7 +253,7 @@ def test_backups_that_are_not_encrypted_in_a_synced_folder(
     report = tmp_path / "report.txt"
     assert cli.main(["--data-dir", data, "doctor", "--report", "--out", str(report)]) == 0
     text = report.read_text(encoding="utf-8")
-    assert "WARNING: Your daily backups lie in a synced folder (OneDrive)" in text
+    assert "WARNING: Your daily backups may lie in a synced folder (OneDrive)" in text
     assert "OneDrive - …/ppos" in text and "Example" not in text
     # the same with a link inside the data folder
     link = settings.local_data_dir / "backups"
@@ -282,28 +307,17 @@ def _away(monkeypatch: pytest.MonkeyPatch, is_away: Callable[[os.stat_result], b
 def test_files_that_are_only_online_are_never_opened_counted_or_deleted(
     copier: BackupCopier, cloud: Path, now: Now, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    copier.set_up(str(cloud), WORDS)
-    for _ in range(4):
-        copier.run_now()
-        now.later(days=1)
-    before = _copies(cloud)
+    before = _fill(copier, cloud, now, 6)
     away = {p.stat().st_ino for p in before[:2]}
     _away(monkeypatch, lambda st: st.st_ino in away)
-    opened: list[str] = []
-    real = Path.open
-
-    def spy(self: Path, *args: object, **kw: object) -> object:
-        opened.append(self.name)
-        return real(self, *args, **kw)  # type: ignore[call-overload]
-
-    monkeypatch.setattr(Path, "open", spy)
-    _change(copier, keep=2, confirm_delete=True)
+    _change(copier, keep=3, confirm_delete=True)
+    opened = _opened(monkeypatch)
     copier.run_now()
     left = _copies(cloud)
-    assert left[:2] == before[:2] and len(left) == 4  # two online, two within the limit
+    assert left[:2] == before[:2] and left[2:5] == before[3:]  # one of the four here was too many
     assert not {p.name for p in before[:2]} & set(opened)
     st = copier.status()
-    assert st["copies"] == 2 and "2 files there are only online" in st["warning"]
+    assert st["copies"] == 4 and "2 files there are only online" in st["warning"]
 
 
 def test_a_copy_that_is_taken_away_before_the_check_does_not_count(
@@ -318,19 +332,15 @@ def test_a_copy_that_is_taken_away_before_the_check_does_not_count(
 
 
 def test_conflict_copies_are_said_kept_and_can_be_restored(
-    copier: BackupCopier, cloud: Path, settings: Settings, tmp_path: Path, now: Now
+    copier: BackupCopier, cloud: Path, tmp_path: Path, now: Now
 ) -> None:
-    copier.set_up(str(cloud), WORDS)
-    copier.run_now()
-    first = _copies(cloud)[0]
+    first = _fill(copier, cloud, now, 4)[0]
     twin = first.with_name(first.name.replace(".tar.gz.enc", ".tar.gz-LAPTOP.enc"))
     twin.write_bytes(first.read_bytes())
-    _change(copier, keep=1, confirm_delete=True)
-    now.later(days=1)
+    _change(copier, keep=3, confirm_delete=True)
     copier.run_now()
-    st = copier.status()
-    assert not first.exists() and twin.exists() and st["copies"] == 1
-    assert "1 file there looks like a second version" in st["warning"]
+    assert not first.exists() and twin.exists()
+    assert "1 file there looks like a second version" in copier.status()["warning"]
     fresh = Settings(local_data_dir=tmp_path / "new computer")
     restore_backup(fresh, twin, passphrase=WORDS)
     assert fresh.db_path.is_file()
@@ -360,15 +370,327 @@ def test_what_a_mount_answers_is_explained(
     assert words in copier.status()["problem"]
 
 
-def test_onedriver_files_are_not_opened_to_look_whose_they_are(
-    copier: BackupCopier, tmp_path: Path
+def test_on_onedriver_the_limit_does_nothing_and_the_page_says_so(
+    copier: BackupCopier, tmp_path: Path, now: Now, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     folder = _mount(tmp_path, "onedriver", "drive", "fuse.onedriver")
-    copier.set_up(str(folder), WORDS)
+    before = _fill(copier, folder, now, 4)
+    _change(copier, keep=3, confirm_delete=True)
+    opened = _opened(monkeypatch)
     copier.run_now()
-    copier.run_now()
+    assert _copies(folder)[:4] == before and not {p.name for p in before} & set(opened)
     st = copier.status()
-    assert st["copies"] == 1 and "1 file there is only online" in st["warning"]
+    assert st["copies"] == 5 and "Your limit does nothing here" in st["warning"]
+
+
+# ------------------------------------------------------------------ what a limit deletes there
+def _fill(copier: BackupCopier, folder: Path, now: Now, n: int) -> list[Path]:
+    copier.set_up(str(folder), WORDS)
+    for _ in range(n):
+        copier.run_now()
+        now.later(days=1)
+    assert len(_copies(folder)) == n, copier.status()
+    return _copies(folder)
+
+
+def _opened(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    names: list[str] = []
+    real = Path.open
+
+    def spy(self: Path, *args: object, **kw: object) -> object:
+        names.append(self.name)
+        return real(self, *args, **kw)  # type: ignore[call-overload]
+
+    monkeypatch.setattr(Path, "open", spy)
+    return names
+
+
+def _set_stored_limit(settings: Settings, keep: int) -> None:
+    """As an earlier version, or a folder that was no synced one then, left it."""
+    path = settings.local_data_dir / "config" / "backup-copy.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data.pop("check")
+    data["keep"] = keep
+    path.write_text(json.dumps({**data, "check": backup_copy._check_sum(data)}), encoding="utf-8")
+
+
+def test_in_a_synced_folder_three_copies_stay_and_none_goes_in_the_run_that_wrote(
+    copier: BackupCopier, cloud: Path, settings: Settings, now: Now, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    before = _fill(copier, cloud, now, 5)
+    with pytest.raises(ValidationError, match="at least 3"):
+        _change(copier, keep=1, confirm_delete=True)
+    _set_stored_limit(settings, 1)
+    st = copier.status()
+    assert st["keep"] == 1 and st["keep_min"] == 3 and "counts as 3 here" in st["keep_note"]
+    _change(copier, remind_days=5)  # other settings can be changed all the same
+    seen: dict[str, list[Path]] = {}
+    monkeypatch.setattr(
+        backup_copy, "_checkpoint", lambda step: seen.update({step: _copies(cloud)})
+    )
+    copier.run_now()
+    assert seen["archive"] == before[2:]  # what goes is gone before a new one is written
+    assert _copies(cloud)[:3] == before[2:] and len(_copies(cloud)) == 4
+    copier.run_now()
+    assert _copies(cloud)[:2] == before[3:] and len(_copies(cloud)) == 4
+
+
+@pytest.mark.parametrize("harm", ["changed", "gone"])
+def test_nothing_goes_when_the_newest_is_not_what_was_written(
+    copier: BackupCopier, cloud: Path, now: Now, harm: str
+) -> None:
+    before = _fill(copier, cloud, now, 5)
+    _change(copier, keep=3, confirm_delete=True)
+    if harm == "changed":
+        blob = bytearray(before[-1].read_bytes())
+        blob[-1] ^= 1
+        before[-1].write_bytes(blob)
+    else:
+        before.pop().unlink()
+    copier.run_now()
+    assert set(before) <= set(_copies(cloud))
+    assert "no older one was deleted" in copier.status()["warning"]
+    copier.run_now()  # the one written now is whole: it goes on
+    assert len(_copies(cloud)) == 4 and before[0] not in _copies(cloud)
+
+
+def test_two_computers_on_one_folder_do_not_count_or_delete_each_others_copies(
+    copier: BackupCopier, cloud: Path, now: Now, settings: Settings, tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # fmt: skip
+    mine = _fill(copier, cloud, now, 4)
+    _change(copier, keep=3, confirm_delete=True)
+    copied = tmp_path / "copied by hand"
+    shutil.copytree(settings.local_data_dir, copied)
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "the other computer"))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "the other computer"))
+    other = BackupCopier(Settings(local_data_dir=copied), now=now)
+    for _ in range(6):
+        other.run_now()
+        now.later(days=1)
+    assert _copies(cloud)[:4] == mine and len(_copies(cloud)) == 4 + 4
+    st = other.status()
+    assert st["copies"] == 4 and "4 files there are from another computer" in st["warning"]
+
+
+def test_the_id_of_the_computer_is_in_no_backup_and_differs_when_the_home_was_copied(
+    settings: Settings, container: Container, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    monkeypatch.setattr(this_computer, "SYSTEM_ID", _file(tmp_path / "machine-id", "one"))
+    tag = computer_tag(b"s" * 16)
+    assert tag and tag == computer_tag(b"s" * 16) != computer_tag(b"t" * 16)
+    (stored,) = (p for p in (tmp_path / "state").rglob("*") if p.is_file())
+    assert not stored.is_relative_to(settings.local_data_dir)
+    with tarfile.open(create_backup(settings, label="manual").path) as tar:
+        assert not [n for n in tar.getnames() if "computer-id" in n]
+    _file(tmp_path / "machine-id", "two")
+    assert computer_tag(b"s" * 16) != tag
+    stored.write_text("damaged", encoding="ascii")
+    assert computer_tag(b"s" * 16) is None
+
+
+def test_copies_of_an_earlier_version_and_without_an_id_are_never_deleted(
+    copier: BackupCopier, cloud: Path, now: Now, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with monkeypatch.context() as m:
+        m.setattr(backup_copy, "computer_tag", lambda _set: None)
+        old = _fill(copier, cloud, now, 5)
+        _change(copier, keep=3)
+        copier.run_now()
+        assert "has no id" in copier.status()["warning"]
+    old = _copies(cloud)
+    for _ in range(5):
+        copier.run_now()
+        now.later(days=1)
+    assert _copies(cloud)[:6] == old and len(_copies(cloud)) == 6 + 4
+    st = copier.status()
+    assert st["copies"] == 4 and st["warning"].count("from an earlier version") == 1
+
+
+@pytest.mark.parametrize("synced", [True, False])
+def test_only_own_whole_named_copies_go(
+    copier: BackupCopier, cloud: Path, usb: Path, now: Now, synced: bool
+) -> None:
+    folder = cloud if synced else usb
+    before = _fill(copier, folder, now, 4)
+    tag = before[0].name.split("-")[3]
+    name = "ppos-copy-2020010{}T000000000000Z-{}-00000000.tar.gz.enc"
+    (folder / name.format(1, tag)).write_bytes(b"PPOSENC3" + b"o" * 200)  # another set-up's
+    (folder / name.format(2, tag)).write_bytes(b"not a copy at all")
+    (folder / name.format(3, "0" * 8)).write_bytes(before[0].read_bytes())
+    (folder / "holiday.jpg").write_bytes(b"picture")
+    (folder / f"{before[0].stem} (conflicted copy).enc").write_bytes(b"x")
+    (folder / name.format(4, tag)).symlink_to(before[0])
+    others = {p for p in folder.iterdir() if p not in before}
+    _change(copier, keep=3, confirm_delete=True)
+    for _ in range(3):
+        copier.run_now()
+        now.later(days=1)
+    assert all(p.is_symlink() or p.exists() for p in others)
+    own = [p for p in _copies(folder) if p not in others]
+    assert len(own) == (4 if synced else 3) and not set(before[:3]) & set(own)
+
+
+def test_content_that_changed_under_a_remembered_name_is_looked_at_again(
+    copier: BackupCopier, cloud: Path, now: Now
+) -> None:
+    before = _fill(copier, cloud, now, 4)
+    _change(copier, keep=4, confirm_delete=True)
+    copier.run_now()  # all are known now
+    st = before[0].stat()
+    before[0].write_bytes(b"x" * st.st_size)
+    os.utime(before[0], ns=(st.st_atime_ns, st.st_mtime_ns))  # nothing to notice from outside
+    copier.run_now()
+    assert before[0].exists()
+
+
+def test_a_clock_set_back_deletes_nothing_by_mistake(
+    copier: BackupCopier, cloud: Path, now: Now
+) -> None:
+    now.later(days=1000)
+    future = _fill(copier, cloud, now, 2)
+    now.later(days=-1010)
+    _change(copier, keep=3)
+    for _ in range(6):
+        copier.run_now()
+        now.later(days=1)
+    left = _copies(cloud)
+    assert left[-2:] == future and len(left) == 2 + 4
+
+
+def test_older_copies_are_not_read_without_a_limit_and_once_with_one(
+    copier: BackupCopier, tmp_path: Path, now: Now, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    before = _fill(copier, _mount(tmp_path, "onedrive:", "cloud"), now, 3)
+    names = {p.name for p in before}
+    opened = _opened(monkeypatch)
+    copier.run_now()
+    assert not names & set(opened) and copier.status()["copies"] == 4
+    _change(copier, keep=30)
+    for _ in range(3):
+        copier.run_now()
+    assert [opened.count(n) for n in names] == [1, 1, 1]
+
+
+def test_an_unfinished_file_has_a_name_the_programs_leave_out(
+    copier: BackupCopier, cloud: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    copier.set_up(str(cloud), WORDS)
+
+    names: list[str] = []
+
+    def stop(step: str) -> None:
+        if step == "written":
+            names.extend(p.name for p in cloud.iterdir() if "ppos-copy" in p.name)
+
+    monkeypatch.setattr(backup_copy, "_checkpoint", stop)
+    monkeypatch.setattr(Path, "unlink", lambda *_, **__: (_ for _ in ()).throw(OSError()))
+    monkeypatch.setattr(backup_copy, "copy_is_good", lambda *_: False)
+    copier.run_now()  # what is left cannot be removed now
+    assert re.fullmatch(r"~ppos-copy-.*\.enc\.tmp", names[0]) and (cloud / names[0]).exists()
+    monkeypatch.undo()
+    BackupCopier(copier._settings).run_now()
+    assert not (cloud / names[0]).exists() and len(_copies(cloud)) == 1
+
+
+# ------------------------------------------------------------------ places that hang
+@pytest.fixture
+def hung(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[[Path], None]]:
+    """Every question about these folders waits, as on a mount whose program died."""
+    folders: list[Path] = []
+    release = threading.Event()
+    real = Path.is_dir
+
+    def is_dir(self: Path) -> bool:
+        if any(f == self or f in self.parents for f in folders):
+            release.wait(60)
+        return real(self)
+
+    monkeypatch.setattr(Path, "is_dir", is_dir)
+    yield folders.append
+    release.set()
+
+
+def _waiting() -> int:
+    return sum(t.name == "ppos-synced-folder" for t in threading.enumerate())
+
+
+def test_five_hung_mounts_cost_the_page_one_wait_once(
+    settings: Settings, clock: FixedClock, tmp_path: Path, hung: Callable[[Path], None], cloud: Path
+) -> None:
+    for n in range(5):
+        hung(_mount(tmp_path, f"onedrive{n}:", f"hung{n}"))
+    before = _waiting()
+    with _client(settings, clock) as client:
+        begin = time.monotonic()
+        first = client.get("/api/backup/synced-folders").json()
+        assert time.monotonic() - begin < 4
+        begin = time.monotonic()
+        for _ in range(3):
+            assert client.get("/api/backup/synced-folders").json() == first
+        assert time.monotonic() - begin < 1
+    assert [f["path"] for f in first["onedrive"]] == [str(cloud)]
+    assert _waiting() == before + 5
+
+
+def test_a_hung_folder_of_a_program_does_not_stop_copies_to_another_place(
+    copier: BackupCopier, home: Path, tmp_path: Path, usb: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    drive = _mount(tmp_path, "onedrive:", "drive")
+    _file(home / ".config" / "onedrive" / "config", f'sync_dir = "{drive}"\n')
+    asked: list[Path] = []
+    monkeypatch.setattr(synced_folders, "is_inside", lambda _path, root: asked.append(root))
+    copier.set_up(str(usb), WORDS)
+    copier.run_now()
+    assert len(_copies(usb)) == 1 and drive not in asked
+
+
+def test_a_copy_to_a_folder_that_hangs_ends_with_a_clear_message(
+    copier: BackupCopier, cloud: Path, hung: Callable[[Path], None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    copier.set_up(str(cloud), WORDS)
+    monkeypatch.setattr(backup_copy, "PROBE", 0.2)
+    before = _waiting()
+    hung(cloud)
+    for _ in range(3):
+        begin = time.monotonic()
+        copier.run_now()
+        assert time.monotonic() - begin < 5
+        assert "The folder does not answer" in copier.status()["problem"]
+    assert _waiting() == before + 1
+
+
+# ------------------------------------------------------------------ restoring what is not whole
+@pytest.mark.parametrize("content", [b"", b"\0" * 40, b"\0" * 100_000])
+def test_an_empty_file_is_said_plainly(
+    settings: Settings, clock: FixedClock, container: Container, tmp_path: Path, content: bytes,
+    capsys: pytest.CaptureFixture[str],
+) -> None:  # fmt: skip
+    file = tmp_path / "ppos-copy.tar.gz.enc"
+    file.write_bytes(content)
+    with _client(settings, clock) as client:
+        r = client.post(
+            "/api/backup/restore-upload", content=content, headers={"X-Confirm-Restore": "yes"}
+        )
+    assert r.status_code == 400 and "not fully downloaded yet" in r.json()["detail"]
+    assert cli.main(["--data-dir", str(tmp_path / "x"), "restore", str(file)]) == 1
+    err = capsys.readouterr().err
+    assert "not fully downloaded yet" in err and "gzip" not in err
+
+
+@pytest.mark.parametrize("left", [30, 150, 5000, -1])
+def test_a_copy_that_is_cut_off_is_said_plainly(
+    copier: BackupCopier, cloud: Path, now: Now, tmp_path: Path, left: int
+) -> None:
+    file = tmp_path / "cut.enc"
+    whole = _fill(copier, cloud, now, 1)[0].read_bytes()
+    file.write_bytes(whole[:left])
+    with pytest.raises(BackupCryptoError, match="not fully downloaded yet"):
+        restore_backup(Settings(local_data_dir=tmp_path / "x"), file, passphrase=WORDS)
+    file.write_bytes(whole[:5000] + b"\0" * (len(whole) - 5000))
+    with pytest.raises(BackupCryptoError, match="wrong passphrase, or the file is damaged"):
+        restore_backup(Settings(local_data_dir=tmp_path / "x"), file, passphrase=WORDS)
 
 
 def test_the_marks_of_windows_and_mac() -> None:

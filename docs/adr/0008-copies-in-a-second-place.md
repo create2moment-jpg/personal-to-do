@@ -51,10 +51,13 @@ be encrypted (it leaves the computer), and nobody is there to type a passphrase 
 **The set-up belongs to this computer.** It is in the data folder's `config/`, is left out of backups like the API
 token, and a restore keeps the live one. A new computer does not start writing into the old one's folder.
 
-A data folder that is **copied by hand** takes the set-up along, with its id. Both computers then see the same copies as their own,
-and a limit on one deletes the other's. The app cannot tell this by itself: `config/install_id` is copied too, and names of the machine
-change in containers and after a system update, which would stop the owner's own clean-up. The user guide says to restore instead, or to
-set the copies up again with another folder.
+A data folder that is **copied by hand** takes the set-up along, with its id. So the name of every copy also holds a mark of the computer:
+a hash of an id in the user's folder for program state (outside the data folder, in no backup), of `/etc/machine-id` on Linux (for when
+the whole home folder is copied), and of the set-up's id. Only copies with this computer's mark are counted and deleted. A new id (a new
+container, a system installed again) means that older copies stay, which is the safe side. Copies from before this mark stay too.
+
+**In a synced folder** (B-139) at least three copies stay, and nothing is deleted in the run that wrote: an old copy goes at the start of
+a later run, after the newest one was read again and has the check sum it was written with.
 
 ## Limits
 

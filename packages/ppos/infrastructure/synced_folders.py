@@ -2,7 +2,8 @@
 warning when the data itself lies in such a folder (B-139).
 
 Only looks at names, mounts and the settings files of those programs on this computer. No network,
-no sign-in, and no file that holds a password is opened. It cannot see whether anything was
+no sign-in. Of a settings file only the lines with a folder are kept (an old one of Nextcloud can
+hold a password too); rclone's, with its keys, is not opened. It cannot see whether anything was
 uploaded.
 """
 
@@ -13,11 +14,12 @@ import os
 import platform
 import re
 import threading
-from collections.abc import Callable, Iterator
+import time
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TypeVar
+from typing import Any, TypeVar
 
 from ppos.infrastructure.config import Settings, is_inside
 
@@ -32,11 +34,11 @@ SUBFOLDER = "Personal OS copies"
 _RCLONE_CACHE = (
     "Start rclone with --vfs-cache-mode writes, or each copy is downloaded again for its check."
 )
-_ANSWER = 3.0  # seconds: a mount whose program died can block a file call for ever
+_ANSWER = 3.0  # seconds, for all questions of a page together: a dead mount can block for ever
 
 # what the programs call their folders
 _NAMES = (
-    (ONEDRIVE, re.compile(r"^OneDrive($| ?- ?.+)", re.IGNORECASE)),
+    (ONEDRIVE, re.compile(r"^OneDrive($| - .+)")),
     ("Dropbox", re.compile(r"^Dropbox($| \(.+\)$|-)", re.IGNORECASE)),
     ("Google Drive", re.compile(r"^(Google ?Drive($|[ -])|My Drive$)", re.IGNORECASE)),
     ("iCloud Drive", re.compile(r"^(iCloud ?Drive|com~apple~CloudDocs|Mobile Documents)")),
@@ -79,18 +81,50 @@ class _Mount:
     kind: str
 
 
-def _answers(work: Callable[[], T]) -> T | None:
-    """None: no answer in time (the folder's program hangs), or an error."""
-    done: list[T] = []
+@dataclass(frozen=True)
+class Service:
+    """``sure``: a program's settings, a mount or the system says so, not only the name."""
 
-    def run() -> None:
-        with suppress(OSError):
-            done.append(work())
+    name: str
+    sure: bool
 
-    thread = threading.Thread(target=run, daemon=True, name="ppos-synced-folder")
-    thread.start()
-    thread.join(_ANSWER)
-    return done[0] if done else None
+
+class _Question:
+    """One question about a place, in its own thread."""
+
+    def __init__(self, work: Callable[[], Any]) -> None:
+        self.answer: list[Any] = []
+        self.gave_up = False  # somebody waited for it to the end already
+
+        def run() -> None:
+            with suppress(OSError, RuntimeError):
+                self.answer.append(work())
+
+        self.thread = threading.Thread(target=run, daemon=True, name="ppos-synced-folder")
+        self.thread.start()
+
+
+_open: dict[str, _Question] = {}
+_open_lock = threading.Lock()
+
+
+def ask(questions: Mapping[str, Callable[[], T]], limit: float) -> dict[str, T]:
+    """Ask all at the same time and wait ``limit`` seconds in total. Missing in the answer: an
+    error, or no answer. A question that is still open is not asked again: there is never a
+    second thread that waits for the same place, and nobody waits for a hanging one twice."""
+    end = time.monotonic() + limit
+    asked: dict[str, _Question] = {}
+    with _open_lock:
+        for key in [k for k, q in _open.items() if not q.thread.is_alive()]:
+            del _open[key]
+        for key, work in questions.items():
+            if key not in _open:
+                _open[key] = _Question(work)
+            asked[key] = _open[key]
+    for q in asked.values():
+        q.thread.join(0 if q.gave_up else max(0.0, end - time.monotonic()))
+        q.gave_up = q.thread.is_alive()
+    return {key: q.answer[0] for key, q in asked.items() if q.answer}
 
 
 def _config_home() -> Path:
@@ -153,18 +187,19 @@ def _candidates() -> Iterator[Found]:
                 note = "" if "onedrive" in m.source.lower() else "Only if this one is OneDrive. "
                 yield Found(m.path, f"rclone, “{m.source}”", note + _RCLONE_CACHE)
     for path in sorted(home.glob("OneDrive*")):
-        yield Found(path, "a folder with that name")
+        yield Found(path, "only the name looks like it")
 
 
-def find_onedrive() -> list[Found]:
-    """Likely OneDrive folders that are there now, the surest first."""
-    out: dict[Path, Found] = {}
+def look(settings: Settings) -> tuple[list[Found], list[SyncedRisk]]:
+    """For the page: likely OneDrive folders that are there now, the surest first, and what lies
+    in a synced folder but should not."""
+    out: dict[str, Found] = {}
     for found in _candidates():
-        if found.path in out or not found.path.is_absolute():
-            continue
-        if _answers(found.path.is_dir):
-            out[found.path] = found
-    return list(out.values())
+        if found.path.is_absolute():
+            out.setdefault(f"is it there {found.path}", found)
+    questions: dict[str, Callable[[], Any]] = {k: f.path.is_dir for k, f in out.items()}
+    answers = ask({**questions, **_risk_questions(settings)}, _ANSWER)
+    return [f for k, f in out.items() if answers.get(k)], _risks(answers)
 
 
 def _roots() -> Iterator[tuple[str, Path]]:
@@ -184,8 +219,10 @@ def _roots() -> Iterator[tuple[str, Path]]:
     with suppress(ValueError, AttributeError, TypeError, KeyError):
         for account in json.loads(_text(info)).values():
             yield "Dropbox", Path(account["path"])
-    for line in re.findall(r"localPath=(.+)", _text(nextcloud / "nextcloud.cfg")):
-        yield "Nextcloud", Path(line.strip())
+    with suppress(OSError), (nextcloud / "nextcloud.cfg").open(encoding="utf-8") as fh:
+        for line in fh:
+            if match := re.search(r"localPath=(.+)", line):
+                yield "Nextcloud", Path(match[1].strip())
 
 
 def _mount_of(path: Path) -> _Mount | None:
@@ -193,34 +230,41 @@ def _mount_of(path: Path) -> _Mount | None:
     return max(over, key=lambda m: len(m.path.parts), default=None)
 
 
-def service_of(path: Path) -> str | None:
-    """The program that seems to keep this folder in step, or None. ``path`` need not exist."""
-    ways = {path}
+def _macs_own(path: Path) -> bool:
+    """Where macOS itself puts the folders of these programs."""
+    library = Path.home() / "Library"
+    return any(library / n in path.parents for n in ("CloudStorage", "Mobile Documents"))
+
+
+def service_of(path: Path) -> Service | None:
+    """The program that seems to keep this folder in step, or None. ``path`` need not exist. Can
+    block on a dead mount: use it through ``ask``."""
+    ways = [path]
     with suppress(OSError, RuntimeError):
-        ways.add(path.resolve())
+        ways.append(path.resolve())
+    roots = [(service, root) for service, root in _roots() if root.is_absolute()]
     for way in ways:
-        for service, root in _roots():
-            if root.is_absolute() and (way == root or root in way.parents or is_inside(way, root)):
-                return service
-        for part in (way, *way.parents):
-            for service, name in _NAMES:
-                if name.match(part.name):
-                    return service
+        for service, root in roots:
+            if way == root or root in way.parents:
+                return Service(service, sure=True)
         if mount := _mount_of(way):
             known = mount.kind == "fuse.onedriver" or "onedrive" in mount.source.lower()
-            return ONEDRIVE if known else "rclone"
+            return Service(ONEDRIVE if known else "rclone", sure=True)
+    for service, root in roots:  # a root that is a link
+        # not one on a mount: comparing would ask it, and it may hang although ``path`` is well
+        if _mount_of(root) is None and is_inside(path, root):
+            return Service(service, sure=True)
+    for way in ways:
+        for part in (way, *way.parents):
+            for service, name in _NAMES:
+                if name.match(part.name) or (_macs_own(part) and part.name.startswith(service)):
+                    return Service(service, sure=_macs_own(way))
     return None
 
 
-def read_means_download(folder: Path) -> bool:
-    """onedriver fetches a whole file when it is opened, unless it has it already, and has no mark
-    that says which ones it has."""
-    mount = _mount_of(folder)
-    return mount is not None and mount.kind == "fuse.onedriver"
-
-
 def mount_kind(folder: Path) -> str | None:
-    """ "fuse.rclone", "fuse.onedriver" or None."""
+    """ "fuse.rclone", "fuse.onedriver" or None. onedriver fetches a whole file when it is opened,
+    unless it has it already, and has no mark that says which ones it has."""
     mount = _mount_of(folder)
     return mount.kind if mount else None
 
@@ -232,18 +276,29 @@ def online_only(st: os.stat_result) -> bool:
     )
 
 
+def _lies(service: Service) -> str:
+    return "lies" if service.sure else "may lie"
+
+
+def _seems(service: Service) -> str:
+    if service.sure:
+        return f"seems to lie in a folder that {service.name} keeps in step"
+    return f"may lie in a folder that {service.name} keeps in step (only the name looks like it)"
+
+
 def synced_data(settings: Settings) -> SyncedRisk | None:
     """Does the live data lie in a synced folder? The app never moves it: ``steps`` say how."""
     data = settings.local_data_dir
-    if service := service_of(data):
+    if found := service_of(data):
+        service = found.name
         fresh = Path.home() / "PersonalProductivityData"
         free = fresh != data and not fresh.exists() and service_of(fresh) is None
         place = str(fresh) if free else "a new folder that no sync program keeps in step"
         return SyncedRisk(
-            "Your data lies in a synced folder",
+            f"Your data {_lies(found)} in a synced folder",
             service,
             data,
-            f"Your data folder {data} seems to lie in a folder that {service} keeps in step. "
+            f"Your data folder {data} {_seems(found)}. "
             "A sync program can upload a database while it changes, put an older state back or "
             "make a second one, and that damages it. It also uploads your data without encryption.",
             (
@@ -264,12 +319,13 @@ def synced_data(settings: Settings) -> SyncedRisk | None:
         ("vault-sync", "folder for the sync of the password vault"),
     ):
         path = data / name
-        if path.is_symlink() and (service := service_of(path)):
+        if path.is_symlink() and (found := service_of(path)):
+            service = found.name
             return SyncedRisk(
-                "Your data lies in a synced folder",
+                f"Your data {_lies(found)} in a synced folder",
                 service,
                 path,
-                f"The {what} ({path}) is a link into a folder that {service} keeps in step. A sync "
+                f"The {what} ({path}) is a link, and its target {_seems(found)}. A sync "
                 "program can change files while the app writes them, and that damages them.",
                 (
                     "Make a backup, then stop Personal OS.",
@@ -287,9 +343,10 @@ def synced_backups(settings: Settings) -> SyncedRisk | None:
     folder they go with it: ``synced_data`` says so.)"""
     folder, data = settings.backups_dir, settings.local_data_dir
     within = folder == data or data in folder.parents
-    service = service_of(folder)
-    if service is None or (within and service_of(data)):
+    found = service_of(folder)
+    if found is None or (within and service_of(data)):
         return None
+    service = found.name
     if within:
         change = f"Stop Personal OS and put a real folder in the place of the link {folder}."
     else:
@@ -299,11 +356,11 @@ def synced_backups(settings: Settings) -> SyncedRisk | None:
             "in step. Then start Personal OS again."
         )
     return SyncedRisk(
-        "Your daily backups lie in a synced folder",
+        f"Your daily backups {'lie' if found.sure else 'may lie'} in a synced folder",
         service,
         folder,
-        f"The folder for your backups {folder} seems to lie in a folder that {service} keeps in "
-        "step. The daily backups and the safety backups are not encrypted, so everything in them "
+        f"The folder for your backups {folder} {_seems(found)}. "
+        "The daily backups and the safety backups are not encrypted, so everything in them "
         f"that is not locked goes to {service} readable. If it belongs to your company, its rules "
         "count too.",
         (
@@ -317,8 +374,19 @@ def synced_backups(settings: Settings) -> SyncedRisk | None:
     )
 
 
+def _risk_questions(settings: Settings) -> dict[str, Callable[[], SyncedRisk | None]]:
+    return {
+        f"data {settings.local_data_dir}": lambda: synced_data(settings),
+        f"backups {settings.backups_dir}": lambda: synced_backups(settings),
+    }
+
+
+def _risks(answers: dict[str, Any]) -> list[SyncedRisk]:
+    return [r for r in answers.values() if isinstance(r, SyncedRisk)]
+
+
 def synced_risks(settings: Settings) -> list[SyncedRisk]:
-    return [r for r in (synced_data(settings), synced_backups(settings)) if r]
+    return _risks(ask(_risk_questions(settings), _ANSWER))
 
 
 def risk_lines(risk: SyncedRisk) -> list[str]:

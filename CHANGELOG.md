@@ -6,6 +6,13 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Improved: a limit for copies in a second place is safer
+
+- **Two computers that write into one folder** no longer count or delete each other's copies: the file name now holds a mark of the
+  computer. Copies made before stay until you delete them yourself.
+- **In a synced folder at least three copies stay**, and an old one goes only with a later copy, after the newest was read again.
+- Restoring a file that is empty, cut off or not fully downloaded says so.
+
 ### Added: copies in a OneDrive folder, and a warning about data in synced folders
 
 - **Copies in a second place** can go into a OneDrive folder that a program on this computer keeps in step (Office 365 too). It finds

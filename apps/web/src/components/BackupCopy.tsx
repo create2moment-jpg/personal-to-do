@@ -260,7 +260,7 @@ export function BackupCopy() {
           )}
           {st.service && (
             <p className="s-help" data-testid="copy-service">
-              This folder seems to be kept in step by {st.service}. This computer writes the file, {st.service} brings it up: Personal OS cannot see whether it arrived, or whether {st.service} is paused or full. To check, open {st.service} in the browser now and then and look for{" "}
+              This folder {st.service_sure ? "seems to be" : "may be"} kept in step by {st.service}{st.service_sure ? "" : " (only its name looks like it)"}. This computer writes the file, {st.service} brings it up: Personal OS cannot see whether it arrived, or whether {st.service} is paused or full. To check, open {st.service} in the browser now and then and look for{" "}
               {st.last ? (
                 <>
                   <b>{st.last.name}</b> ({size(st.last.size)})
@@ -316,7 +316,7 @@ export function BackupCopy() {
           <div className="setting-row">
             <div>
               <div className="s-label">Keep</div>
-              <div className="s-help">With a limit, the oldest copies are deleted after a newer one was checked. Other files in the folder are never touched.{st.service ? ` What is deleted here, ${st.service} deletes on its side too; its recycle bin may keep it for a while.` : ""}</div>
+              <div className="s-help">With a limit, the oldest copies made on this computer are deleted after a newer one was checked. Other files in the folder are never touched.{st.service ? ` Here at least ${st.keep_min} stay, and an old one goes only with a later copy, as the newest may not have left this computer yet: so there can be one more than the limit. What is deleted here, ${st.service} deletes on its side too; its recycle bin may keep it for a while.` : ""}{st.keep_note && <b data-testid="copy-keep-note"> {st.keep_note}</b>}</div>
             </div>
             <select
               className="input copy-select"
@@ -330,7 +330,7 @@ export function BackupCopy() {
               }}
             >
               <option value="all">Every copy</option>
-              {withCurrent(KEEP, st.keep).map((n) => (
+              {withCurrent(KEEP.filter((n) => n >= st.keep_min), st.keep).map((n) => (
                 <option key={n} value={n}>
                   The newest {n}
                 </option>
@@ -410,7 +410,7 @@ export function BackupCopy() {
         }}
       >
         <p style={{ margin: 0 }}>
-          After the next good copy, the {doomed === 1 ? "oldest copy" : `${doomed} oldest copies`} in the folder will be deleted for good, and later one for each new copy.
+          {st.service ? "With the next copies" : "After the next good copy"}, the {doomed === 1 ? "oldest copy" : `${doomed} oldest copies`} in the folder will be deleted for good, and later one for each new copy.
         </p>
       </ConfirmDialog>
     </section>

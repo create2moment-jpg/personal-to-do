@@ -11,8 +11,9 @@ verified backup is made, encrypted and copied there. Reasons and limits: docs/ad
   comes from a small file in the data folder.
 - **A copy counts only after it was read back.** It is written under a ``.partial`` name, forced to
   the disk, read, decrypted and compared, then renamed.
-- **Nothing in the folder is overwritten, and only own old copies are deleted**: right name, right
-  id inside the file, beyond the limit the owner set, and only after a newer copy was verified.
+- **Nothing in the folder is overwritten, and only own old copies are deleted**: right name (it says
+  which computer), right id inside the file, beyond the limit the owner set, and only after a newer
+  copy was verified. In a synced folder at the earliest in the next run, and at least three stay.
 """
 
 from __future__ import annotations
@@ -29,10 +30,10 @@ import shutil
 import threading
 from collections.abc import Callable
 from contextlib import AbstractContextManager, nullcontext, suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, TypeVar
+from typing import Any, BinaryIO, TypeVar, cast
 
 from ppos.infrastructure.backup import (
     COPY_FILES,
@@ -61,11 +62,13 @@ from ppos.infrastructure.backup_crypto import (
 )
 from ppos.infrastructure.config import REPO_ROOT, Settings, is_inside
 from ppos.infrastructure.synced_folders import (
+    Service,
+    ask,
     mount_kind,
     online_only,
-    read_means_download,
     service_of,
 )
+from ppos.infrastructure.this_computer import computer_tag
 from ppos.shared.errors import ConflictError, ValidationError
 
 log = logging.getLogger("ppos.backup")
@@ -80,7 +83,11 @@ REMIND_DAYS = 7
 MAX_REMIND_DAYS = 90
 MAX_KEEP_COPIES = 1000
 SPARE = 16 * 1024 * 1024
-_NAME = re.compile(r"^ppos-copy-\d{8}T\d{12}Z-[0-9a-f]{8}\.tar\.gz\.enc$")
+SYNCED_KEEP = 3  # the least in a synced folder: the newest ones may not have left this computer
+PROBE = 60.0  # seconds for the first look at the folder: a sleeping disk needs some
+ONEDRIVER = "fuse.onedriver"
+# the time, the computer (older copies have none), and a random part
+_NAME = re.compile(r"^ppos-copy-\d{8}T\d{12}Z-(?:([0-9a-f]{8})-)?[0-9a-f]{8}\.tar\.gz\.enc$")
 
 # what sync programs make of a copy when they think two computers wrote it: "...-LAPTOP.enc"
 _CONFLICT = re.compile(r"^ppos-copy-\d{8}T\d{12}Z-[0-9a-f]{8}.*\.enc.*$")
@@ -301,8 +308,16 @@ class BackupCopier:
             "problem": problem if config.enabled else None,
             "warning": found.get("warning"),
             "service": found.get("service"),
+            "service_sure": bool(found.get("service_sure")),
+            "keep_min": SYNCED_KEEP if found.get("service") else 1,
+            "keep_note": None,
             "reminder": None,
         }
+        if config.keep is not None and out["service"] and config.keep < SYNCED_KEEP:
+            out["keep_note"] = (
+                f"Your limit of {config.keep} counts as {SYNCED_KEEP} here, because the newest "
+                f"copy may not have reached {out['service']} yet."
+            )
         waited = self._now() - (at or config.since)
         if config.enabled and waited > timedelta(days=config.remind_days):
             days = waited.days
@@ -413,13 +428,23 @@ class BackupCopier:
                 _within(FOLDER_TIMEOUT, lambda: self._claim(target, old.keys))
             if target != old.folder or (enabled and not old.enabled):
                 since = self._now()
+            if keep is not None and keep < SYNCED_KEEP and keep != old.keep:
+                look = ask({f"service {target}": lambda: service_of(target)}, FOLDER_TIMEOUT)
+                if look.get(f"service {target}"):
+                    raise ValidationError(
+                        f"In a folder of a sync program at least {SYNCED_KEEP} copies are kept: "
+                        "the newest one may not have left this computer yet"
+                    )
             lower = keep is not None and (old.keep is None or keep < old.keep)
             state = self._state()
             there = int(state.get("copies") or 0) if state.get("folder") == str(target) else 0
             if lower and keep is not None and there + 1 > keep and not confirm_delete:
                 n = there + 1 - keep
+                when = (
+                    "With the next copies" if state.get("service") else "After the next good copy"
+                )
                 raise ConflictError(
-                    f"After the next good copy, the {n} oldest cop{'y' if n == 1 else 'ies'} in "
+                    f"{when}, the {n} oldest cop{'y' if n == 1 else 'ies'} in "
                     "that folder will be deleted. Confirm to continue."
                 )
             self._save_config(CopyConfig(enabled, target, keep, remind_days, old.keys, since))
@@ -523,9 +548,20 @@ class BackupCopier:
     def _copy(self, config: CopyConfig, state: dict[str, Any]) -> None:
         folder, keys = config.folder, config.keys
         self._at("looking")
-        state["service"] = service = service_of(folder)
-        state["mount"] = mount_kind(folder)
-        if not folder.is_dir():
+
+        def look() -> tuple[Service | None, str | None, bool]:
+            return service_of(folder), mount_kind(folder), folder.is_dir()
+
+        answer = ask({f"copies {folder}": look}, PROBE).get(f"copies {folder}")
+        if answer is None:
+            raise FolderMissingError(
+                "The folder does not answer. Is the disk or network share working, or the program "
+                "that shows the folder? The copy is tried again by itself."
+            )
+        found, state["mount"], there = answer
+        state["service"] = service = found.name if found else None
+        state["service_sure"] = found is not None and found.sure
+        if not there:
             raise FolderMissingError(
                 f"The {service} folder is not there. Is {service} running and signed in on this "
                 "computer, or was the folder renamed? The copy is made by itself when it is back."
@@ -542,6 +578,13 @@ class BackupCopier:
             )
         self._clean_leftovers(folder, state)
         state["same_disk"] = folder.stat().st_dev == self._settings.local_data_dir.stat().st_dev
+
+        notes: list[str] = []
+        if service:
+            try:
+                self._tidy_synced(folder, state, notes)
+            except (OSError, BackupError, ValidationError):  # older copies stay, that is all
+                log.warning("old copies could not be looked through", exc_info=True)
 
         self._at("preparing")
         with staging(self._settings, "copy") as tmp:
@@ -566,7 +609,7 @@ class BackupCopier:
         self._save_state(state)
         _checkpoint("recorded")
         try:
-            self._tidy(copy, state)
+            self._tidy(state, notes)
         except (OSError, BackupError, ValidationError) as exc:  # the copy itself is good
             log.warning("the folder of the second copy could not be listed", exc_info=True)
             state["warning"] = f"The copy is good, but the folder could not be listed: {exc}"
@@ -577,8 +620,10 @@ class BackupCopier:
         if usage.total and usage.free < size + SPARE:
             raise OSError(errno.ENOSPC, "not enough space")
         stamp = self._now().strftime("%Y%m%dT%H%M%S%fZ")
-        final = folder / f"ppos-copy-{stamp}-{secrets.token_hex(4)}.tar.gz.enc"
-        partial = final.with_name(final.name + PARTIAL)
+        tag = computer_tag(keys.set_id)
+        mark = f"{tag}-" if tag else ""
+        final = folder / f"ppos-copy-{stamp}-{mark}{secrets.token_hex(4)}.tar.gz.enc"
+        partial = final.with_name(_partial(final.name, bool(state.get("service"))))
         # on record before it exists: after a crash, exactly this file is removed
         mine = {"folder": str(folder), "name": partial.name}
         state["leftovers"] = [*_leftovers(state), mine]
@@ -599,8 +644,9 @@ class BackupCopier:
                     "The sync program took the copy off this computer before it could be checked, "
                     "so it does not count. Set the folder to be kept on this computer."
                 )
-            with partial.open("rb") as fin:
-                if not copy_is_good(fin, sealed):
+            with partial.open("rb") as fh:
+                fin = _Hashing(fh)
+                if not copy_is_good(cast(BinaryIO, fin), sealed) or fin.read(1):
                     raise BackupError(
                         "The copy was not the same when it was read back, so it was thrown away. "
                         "The disk may be failing."
@@ -615,6 +661,8 @@ class BackupCopier:
                 partial.unlink(missing_ok=True)
             raise
         state["leftovers"] = [x for x in _leftovers(state) if x != mine]
+        digest = fin.digest.hexdigest()
+        state["newest"] = {"folder": str(folder), "name": final.name, "sha256": digest}
         return CopyFile(final.name, size)
 
     def _clean_leftovers(self, folder: Path, state: dict[str, Any]) -> None:
@@ -625,45 +673,118 @@ class BackupCopier:
             if item["folder"] != str(folder):
                 rest.append(item)
                 continue
-            if name.endswith(PARTIAL) and _NAME.match(name[: -len(PARTIAL)]):
+            whole = name[: -len(PARTIAL)] if name.endswith(PARTIAL) else name[1 : -len(_TMP)]
+            if _NAME.match(whole) and name in (_partial(whole, False), _partial(whole, True)):
                 (folder / name).unlink(missing_ok=True)
         state["leftovers"] = rest
 
-    def _tidy(self, newest: CopyFile, state: dict[str, Any]) -> None:
-        """Measure what is there and delete own copies beyond the limit, if one is set."""
-        config = self._require()  # as it is now: the limit may have been changed meanwhile
-        folder = Path(state["folder"])
-        copies, away, conflicts = own_copies(
-            folder, config.keys.set_id, newest, sealed=read_means_download(folder)
-        )
-        notes = []
-        if away:
+    def _limit(self, folder: Path, synced: bool) -> tuple[int | None, bytes]:
+        """How many copies stay, as it is set now (it may have been changed meanwhile)."""
+        config = self._require()
+        keep = config.keep if config.folder == folder else None
+        return max(keep, SYNCED_KEEP) if keep and synced else keep, config.keys.set_id
+
+    def _find(self, state: dict[str, Any], keep: int | None, set_id: bytes) -> Folder:
+        """What is in the folder. Only with a limit are own copies opened, for the id inside, and
+        each one once: what was read is remembered by name, size and time."""
+        tag, before = computer_tag(set_id), state.get("seen")
+        there = Folder(no_id=tag is None)
+        seen: dict[str, Any] = {}
+        look_inside = keep is not None and state.get("mount") != ONEDRIVER
+        for entry in os.scandir(state["folder"]):
+            if not entry.is_file(follow_symlinks=False):
+                continue
+            name = _NAME.match(entry.name)
+            if name is None:
+                there.conflicts += bool(_CONFLICT.match(entry.name)) and not _unfinished(entry.name)
+                continue
+            if name[1] is None or tag is None:
+                there.unmarked += 1
+                continue
+            if name[1] != tag:
+                there.others += 1
+                continue
+            with suppress(OSError):
+                st = entry.stat()
+                if look_inside:
+                    if online_only(st):
+                        there.away += 1
+                        continue
+                    was = before.get(entry.name) if isinstance(before, dict) else None
+                    now = [st.st_size, st.st_mtime_ns]
+                    if not isinstance(was, list) or was[:2] != now:
+                        was = [*now, _is_ours(Path(entry.path), set_id)]
+                    seen[entry.name] = was
+                    if was[2] is not True:
+                        continue
+                there.own.append(CopyFile(entry.name, st.st_size))
+        there.own.sort(key=lambda c: (c.at, c.name), reverse=True)
+        state["seen"] = seen
+        return there
+
+    def _delete_old(
+        self, folder: Path, own: list[CopyFile], keep: int, set_id: bytes, notes: list[str]
+    ) -> None:
+        """All but the first ``keep`` of ``own``, newest first. Each is opened once more before
+        it goes: the right name is not enough."""
+        for old in self._real(own)[keep:]:
+            path = folder / old.name
+            try:
+                if online_only(path.lstat()) or not _is_ours(path, set_id):
+                    continue
+                path.unlink(missing_ok=True)
+                own.remove(old)
+            except FileNotFoundError:
+                own.remove(old)
+            except OSError as exc:
+                log.warning("an old copy could not be deleted", exc_info=True)
+                notes.append(f"An old copy could not be deleted: {exc.strerror or exc}.")
+
+    def _real(self, own: list[CopyFile]) -> list[CopyFile]:
+        # A copy from "the future" was made while the clock was wrong. It takes no place of a
+        # real one, and nobody knows how old it is, so it stays until its date has come.
+        soon = (self._now() + timedelta(minutes=5)).strftime("%Y%m%dT%H%M%S%fZ")
+        return [c for c in own if c.at <= soon]
+
+    def _tidy_synced(self, folder: Path, state: dict[str, Any], notes: list[str]) -> None:
+        """In a synced folder old copies go before a new one is written, not after it: the new one
+        may not have left this computer yet. And only when the newest is still what was written."""
+        keep, set_id = self._limit(folder, synced=True)
+        if keep is None or state.get("mount") == ONEDRIVER:
+            return
+        there = self._find(state, keep, set_id)
+        real = self._real(there.own)
+        if len(real) <= keep:
+            return
+        newest = state.get("newest")
+        if not isinstance(newest, dict) or newest.get("folder") != str(folder):
+            return  # not written by this version: from the next copy on it is known
+        if newest.get("name") != real[0].name:
             notes.append(
-                f"{_files(away)} there {'is' if away == 1 else 'are'} only online: not looked "
-                "into, because that would download everything. They do not count for the limit "
-                "and are not deleted."
+                "The newest copy is not here now, or only online, so no older one was deleted."
             )
-        if conflicts:
+        elif _sha256(folder / real[0].name) != newest.get("sha256"):
             notes.append(
-                f"{_files(conflicts)} there {'looks' if conflicts == 1 else 'look'} like a second "
-                "version made by a sync program. It is a copy like the others and can be restored; "
-                "the app does not count or delete it."
+                f"The newest copy, {real[0].name}, is no longer what was written, so no older one "
+                "was deleted."
             )
-        if config.keep is not None and config.folder == folder:
-            # A copy from "the future" was made while the clock was wrong. It takes no place of a
-            # real one, and nobody knows how old it is, so it stays until its date has come.
-            soon = (self._now() + timedelta(minutes=5)).strftime("%Y%m%dT%H%M%S%fZ")
-            older = [c for c in copies if c.name != newest.name and c.at <= soon]
-            for old in older[config.keep - 1 :]:
-                try:
-                    (folder / old.name).unlink(missing_ok=True)
-                    copies.remove(old)
-                except OSError as exc:
-                    log.warning("an old copy could not be deleted", exc_info=True)
-                    notes.append(f"An old copy could not be deleted: {exc.strerror or exc}.")
-        state["warning"] = " ".join(notes) or None
-        state["copies"] = len(copies)
-        state["used"] = sum(c.size for c in copies)
+        else:
+            self._delete_old(folder, there.own, keep, set_id, notes)
+
+    def _tidy(self, state: dict[str, Any], notes: list[str]) -> None:
+        """Measure what is there. Not in a synced folder: delete own copies beyond the limit."""
+        folder, synced = Path(state["folder"]), bool(state.get("service"))
+        keep, set_id = self._limit(folder, synced)
+        there = self._find(state, keep, set_id)
+        newest = state["newest"]["name"]
+        if keep is not None and not synced:
+            first = [c for c in there.own if c.name == newest]
+            rest = [c for c in there.own if c.name != newest]
+            self._delete_old(folder, first + rest, keep, set_id, notes)
+            there = self._find(state, keep, set_id)
+        state["warning"] = " ".join([*notes, *there.notes(keep, state.get("mount"))]) or None
+        state["copies"] = len(there.own)
+        state["used"] = sum(c.size for c in there.own)
         state["free"] = shutil.disk_usage(folder).free
 
 
@@ -690,6 +811,9 @@ _OFF: dict[str, Any] = {
     "problem": None,
     "warning": None,
     "service": None,
+    "service_sure": False,
+    "keep_min": 1,
+    "keep_note": None,
     "reminder": None,
 }
 _NO_DISK = "the disk is not connected. "
@@ -706,6 +830,15 @@ Leave this note here: the app looks for it, to be sure that the right disk is co
 """
 
 
+_TMP = ".tmp"
+
+
+def _partial(name: str, synced: bool) -> str:
+    """The name while it is written. In a synced folder one that the programs leave out: the
+    lists of the Linux client (``~*``, ``*.tmp``) and of Nextcloud (``~*.tmp``) have it."""
+    return f"~{name}{_TMP}" if synced else name + PARTIAL
+
+
 def _note_path(folder: Path, keys: CopyKeys) -> Path:
     return folder / f"personal-os-copies-{keys.set_id.hex()[:12]}.txt"
 
@@ -719,34 +852,90 @@ def _leftovers(state: dict[str, Any]) -> list[dict[str, str]]:
     ]
 
 
-def own_copies(
-    folder: Path, set_id: bytes, newest: CopyFile, *, sealed: bool = False
-) -> tuple[list[CopyFile], int, int]:
-    """This set-up's finished copies, newest first: by name AND by the id inside the file, so a
-    renamed copy, another computer's copies and everything else are never counted or deleted.
-    Then how many files are only online (``sealed``: all but the newest count as that): opening
-    one would download it, so nobody knows whose they are. Then the conflict copies."""
-    found, away, conflicts = [], 0, 0
-    for entry in os.scandir(folder):
-        if not entry.is_file(follow_symlinks=False):
-            continue
-        if not _NAME.match(entry.name):
-            conflicts += bool(_CONFLICT.match(entry.name) and not entry.name.endswith(PARTIAL))
-            continue
-        with suppress(OSError):
-            if entry.name == newest.name:  # this run wrote and checked it
-                found.append(newest)
-            elif sealed or online_only(entry.stat()):
-                away += 1
-            else:
-                with Path(entry.path).open("rb") as fh:
-                    if copy_set_id(fh) == set_id:
-                        found.append(CopyFile(entry.name, entry.stat().st_size))
-    return sorted(found, key=lambda c: (c.at, c.name), reverse=True), away, conflicts
+@dataclass
+class Folder:
+    """The finished copies in the folder. ``own``: made by this set-up on this computer, by name
+    and (with a limit) by the id inside, newest first. Nothing else is ever counted or deleted."""
+
+    own: list[CopyFile] = field(default_factory=list)
+    others: int = 0  # made on another computer
+    no_id: bool = False  # this computer has none, so nothing can be said to be its own
+    unmarked: int = 0  # the name does not say where (made before 2026-12-23)
+    away: int = 0  # only online: opening one would download it
+    conflicts: int = 0
+
+    def notes(self, keep: int | None, mount: str | None) -> list[str]:
+        out = []
+        if keep is not None and mount == ONEDRIVER:
+            out.append(
+                "Your limit does nothing here: onedriver downloads every file that is looked "
+                "into, so no old copy is deleted. Delete them yourself."
+            )
+        if self.others:
+            out.append(f"{_files(self.others)} there {_are(self.others)} from another computer.")
+        if self.no_id:
+            out.append(
+                "This computer has no id to tell its copies from those of another one (its folder "
+                "for program state cannot be written), so none is counted or deleted."
+            )
+        elif self.unmarked:
+            out.append(
+                f"{_files(self.unmarked)} there {_are(self.unmarked)} from an earlier version, "
+                "which did not note the computer. The app does not count or delete "
+                f"{'it' if self.unmarked == 1 else 'them'}; delete what you no longer need "
+                "yourself."
+            )
+        if self.away:
+            out.append(
+                f"{_files(self.away)} there {_are(self.away)} only online: not looked into, "
+                "because that would download everything. They do not count for the limit and are "
+                "not deleted."
+            )
+        if self.conflicts:
+            out.append(
+                f"{_files(self.conflicts)} there {'looks' if self.conflicts == 1 else 'look'} "
+                "like a second version made by a sync program. It is a copy like the others and "
+                "can be restored; the app does not count or delete it."
+            )
+        return out
+
+
+class _Hashing:
+    """Reads a file and takes the check sum of what passes."""
+
+    def __init__(self, inner: BinaryIO) -> None:
+        self._inner = inner
+        self.digest = hashlib.sha256()
+
+    def read(self, size: int = -1) -> bytes:
+        data = self._inner.read(size)
+        self.digest.update(data)
+        return data
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as fh:
+        for block in iter(lambda: fh.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def _is_ours(path: Path, set_id: bytes) -> bool:
+    with path.open("rb") as fh:
+        return copy_set_id(fh) == set_id
+
+
+def _unfinished(name: str) -> bool:
+    return name.endswith(PARTIAL)
 
 
 def _files(n: int) -> str:
     return f"{n} file{'' if n == 1 else 's'}"
+
+
+def _are(n: int) -> str:
+    return "is" if n == 1 else "are"
 
 
 def _publish(partial: Path, final: Path) -> None:

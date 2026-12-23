@@ -43,7 +43,7 @@ from ppos.infrastructure.backup import (
     staging,
 )
 from ppos.infrastructure.backup_crypto import MIN_PASSPHRASE, BackupCryptoError
-from ppos.infrastructure.synced_folders import find_onedrive, synced_risks
+from ppos.infrastructure.synced_folders import look
 from ppos.shared.errors import ConflictError, NotFoundError, ValidationError
 from ppos_api.deps import WorkspaceDep
 from ppos_api.workspace import Workspace
@@ -287,14 +287,15 @@ def copy_status(ws: WorkspaceDep) -> dict[str, Any]:
 @router.get("/synced-folders")
 def synced_folders(ws: WorkspaceDep) -> SyncedFoldersOut:
     """What sync programs keep in step on this computer. Looks at local files only."""
+    found, risks = look(ws.settings)
     return SyncedFoldersOut(
         onedrive=[
             OneDriveFolderOut(path=str(f.path), suggested=str(f.suggested), how=f.how, note=f.note)
-            for f in find_onedrive()
+            for f in found
         ],
         risks=[
             SyncedRiskOut(title=r.title, service=r.service, message=r.message, steps=list(r.steps))
-            for r in synced_risks(ws.settings)
+            for r in risks
         ],
     )
 

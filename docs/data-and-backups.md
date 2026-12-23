@@ -100,9 +100,12 @@ folder of their own in it, `Personal OS copies`. With copies already set up: **F
 - **"Last good copy" means: written and checked on this computer.** OneDrive brings it up afterwards, and Personal OS cannot see whether it
   arrived, or whether OneDrive is paused or full. Look now and then in the browser for the newest `ppos-copy-…` file and its size.
 - **Deleting:** as everywhere, nothing is deleted unless you set a limit, and then only own older copies after a newer one was checked. What
-  is deleted in the folder, OneDrive deletes on its side too.
+  is deleted in the folder, OneDrive deletes on its side too. **In a synced folder at least three copies stay** (a smaller limit counts as
+  three), and an old one goes only when a later copy is made, after the newest was read again and is whole: it may not have left this
+  computer yet. So there can be one more than the limit. This applies also when only the name of the folder looks like a synced one.
 - **Files that are only online** (cloud symbol) are not opened, because that would download them. They do not count for the limit and are
-  not deleted. To restore one, choose "Always keep on this device" first, or let the restore wait for the download.
+  not deleted. To restore one, choose "Always keep on this device" first, or let the restore wait for the download. A file
+  that has not arrived completely is refused ("not fully downloaded yet"), and nothing is changed.
 - **Second versions** such as `ppos-copy-…-LAPTOP.enc`, made by a sync program, are left alone and can be restored like the others.
 
 *The commands, options and file places below were checked against the projects' own documentation and source on 2026-12-23, not run.*
@@ -126,7 +129,9 @@ folder of their own in it, `Personal OS copies`. With copies already set up: **F
 7. After the first copy: `onedrive --display-sync-status` says `IN SYNC` when nothing waits any more, and
    `systemctl --user status onedrive.service` whether it runs. Then look in the browser.
 
-The unfinished file of a copy ends in `.partial`, which this client leaves out by itself. Its second versions are called
+While a copy is written in a synced folder it is called `~ppos-copy-….enc.tmp`. This client and Nextcloud leave such names out by
+themselves. For OneDrive's own program and Dropbox this could not be looked up: there the unfinished file may be uploaded, and then once
+more under its final name. The second versions of this client are called
 `…-<computer>-safeBackup-0001.enc`.
 
 **Linux, with rclone:** `rclone config` (type `onedrive`; here named `onedrive`), then
@@ -134,8 +139,11 @@ The unfinished file of a copy ends in `.partial`, which this client leaves out b
 closed. **Without `--vfs-cache-mode writes`** each copy is downloaded again to check it, and a failed upload is not repeated. After a
 restart of the computer it has to be started again; until then the app sees an empty folder without its note and writes nothing.
 
-**Linux, with onedriver:** it fetches files when they are opened and has no mark for those it already has. So only the newest copy is
-counted, and a limit deletes nothing there. It takes no files while the computer is offline.
+**Linux, with onedriver:** it fetches a whole file when it is opened and has no mark for those it already has. So older copies are never
+looked into, **your limit does nothing there**, and the page says so. It takes no files while the computer is offline.
+
+**What is read again:** without a limit no older copy is opened. With one, the start of each own copy is read once and again before it is
+deleted, and the newest one is read as a whole before an older one goes. With rclone that can download one copy for each new one.
 
 ### Never keep the data itself in a synced folder
 
@@ -145,9 +153,12 @@ changes, put an older state back or make a second one, which damages it, and it 
 same way when the folder for the backups (`PPOS_BACKUP_DIR`) lies in one: the daily backups and the safety backups are not encrypted. It knows the
 usual names of these folders and the programs' own settings; other programs, or "Desktop & Documents" in iCloud, it does not notice.
 
-**A second computer needs its own set-up.** If you copy the whole data folder to another computer by hand, both computers think the
-copies in the folder are theirs, and with a limit one deletes the other's. Bring your data over with a restore instead (that
-leaves the set-up behind), or set the copies up again there with another folder.
+**Two computers on one folder** do not count or delete each other's copies: the name of a copy holds a short mark of the computer that
+made it (it says nothing about the computer). The mark comes from an id in your own folder for program state, outside the data folder and
+in no backup: `~/.local/state/personal-os/computer-id` (Windows: `%LOCALAPPDATA%`, macOS: `~/Library/Application Support`). If that file is
+lost, or in a container that is made anew, the older copies count as another computer's and the limit leaves them. Copies made before
+2026-12-23 have no mark; the limit never deletes them, so delete the ones you no longer need yourself. Two copies of the data folder on
+the *same* computer are not told apart. A second computer is still best set up on its own (a restore leaves the set-up behind).
 
 **If the database is damaged,** neither this copy nor the daily backup is made, the app says so, and no older one is deleted. Restore
 the newest backup from before the damage: Settings → Backup & Data. The damaged data is kept in the safety backup.

@@ -253,6 +253,11 @@ export interface CopyStatus {
   warning: string | null;
   /** The sync program whose folder it seems to be ("OneDrive"), or null. */
   service: string | null;
+  /** Not only by its name. */
+  service_sure: boolean;
+  /** The smallest limit in this folder, and why a smaller one that is set counts as more. */
+  keep_min: number;
+  keep_note: string | null;
   reminder: string | null;
 }
 

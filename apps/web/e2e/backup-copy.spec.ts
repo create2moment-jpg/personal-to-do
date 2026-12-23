@@ -143,6 +143,9 @@ test("a OneDrive folder is offered, never chosen; the copies get a folder of the
     expect(readFileSync(join(suggested, copies(suggested)[0]!)).subarray(0, 7).toString()).toBe("PPOSENC");
     await expect(box.getByTestId("copy-service")).toContainText(copies(suggested)[0]!);
     await expect(box.getByTestId("copy-service")).toContainText("paused or full");
+    await expect(box.getByTestId("copy-service")).toContainText("may be kept in step"); // only its name says so
+    await expect(box.getByLabel("How many copies to keep").locator("option").nth(1)).toHaveText("The newest 3");
+    await expect(box).toContainText("Here at least 3 stay");
     await box.getByRole("button", { name: "Find OneDrive…" }).click();
     await expect(box.getByRole("radio", { name: drive })).toBeChecked();
     await page.setViewportSize({ width: 390, height: 800 });
