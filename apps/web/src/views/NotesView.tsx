@@ -430,7 +430,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
   const { data: boardsData } = useQuery({ queryKey: ["boards"], queryFn: api.boards, staleTime: 60_000 });
   // boards take part in [[ ]] as "board:<title>" — autocomplete, colours and clicks all just work
   const titles = useMemo(
-    () => [...(titlesData ?? []), ...(boardsData ?? []).map((b) => ({ id: `board:${b.id}`, title: `board:${b.title}`, kind: "board", updated_at: b.updated_at }))],
+    () => [...(titlesData ?? []), ...(boardsData ?? []).filter((b) => !b.is_template).map((b) => ({ id: `board:${b.id}`, title: `board:${b.title}`, kind: "board", updated_at: b.updated_at }))],
     [titlesData, boardsData],
   );
   const openByTitle = useOpenByTitle();
@@ -1421,7 +1421,7 @@ function BoardEmbeds({ body }: { body: string }) {
   const ui = useUi();
   const { data: boards = [] } = useQuery({ queryKey: ["boards"], queryFn: api.boards, staleTime: 60_000 });
   const names = [...new Set([...body.replace(/\\([[\]|])/g, "$1").matchAll(/\[\[board:([^\]|#]+)/gi)].map((m) => titleKey(m[1]!)))];
-  const found = names.map((n) => boards.find((b) => titleKey(b.title) === n)).filter((b): b is NonNullable<typeof b> => !!b);
+  const found = names.map((n) => boards.find((b) => !b.is_template && titleKey(b.title) === n)).filter((b): b is NonNullable<typeof b> => !!b);
   if (!found.length) return null;
   return (
     <section className="board-embeds" aria-label="Boards in this note">

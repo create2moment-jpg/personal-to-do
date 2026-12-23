@@ -13,6 +13,18 @@ migrations (`ppos migrate up`); a backup is taken first.
 - When the database itself is damaged, "Back up now" says so and makes no backup, as the daily one does. Older backups stay.
   `ppos backup` in a terminal still copies what is there.
 
+### Added: a home for your boards
+
+- **Every board shows a small picture of itself,** in light and dark. It has boxes, lines and colours, no typed text (pen strokes are drawn, so handwriting on an open board can be read); a locked board shows a
+  lock and its title, never a picture, and its words are not found. Before a board is locked, copies and templates made from it are
+  named (they stay readable) and can be opened.
+- **Star, search, sort and file.** Starred boards come first; search looks in titles and in the text on boards; **Move to…** files a
+  board under a project or an area folder, the same ones notes use. Boards follow a folder that is merged or turned into a project
+  (and come back with Undo); deleting a project or area keeps its boards, unfiled, and says so.
+- **Six new templates** (Eisenhower, 5 whys, fishbone, lean canvas, pros and cons, user journey), each with a preview, and **Save as
+  template** for a board of your own.
+- Needs `ppos migrate up` (0048; a backup is taken first).
+
 ### Added: words in pictures are found by search
 
 Needs migration (`ppos migrate up`) and Tesseract on the computer (not installed by the app; nothing is downloaded).

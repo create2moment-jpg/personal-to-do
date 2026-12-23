@@ -1,11 +1,12 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Copy, Download, History, Lock, LockOpen, MessageSquare, MoreHorizontal, Presentation, ScreenShare, Search, SquarePlus, Trash2, Vote } from "lucide-react";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { api } from "../../lib/api";
 import { type BoardMeta, openComments } from "../../lib/board";
 import { offerBoardCommands } from "../../lib/boardCommands";
 import { loadGone } from "../../lib/boardGone";
+import { ConfirmDialog } from "../ConfirmDialog";
 import { ensureUnlocked, lockedPicturesNote } from "../../lib/lock";
 import { cx } from "../../lib/util";
 import { openShare } from "../../lib/shareView";
@@ -22,7 +23,7 @@ import type { LoadedBoard } from "./types";
 import "../../styles/board-bar.css";
 
 /** Delete a board now (it waits in "Recently deleted" until you delete it for good); the toast's Undo brings it back. */
-async function deleteBoardWithUndo(qc: QueryClient, id: string, title: string): Promise<boolean> {
+export async function deleteBoardWithUndo(qc: QueryClient, id: string, title: string): Promise<boolean> {
   try {
     await api.deleteBoard(id);
   } catch (e) {
@@ -73,7 +74,8 @@ export function BoardTopBar({ board }: { board: LoadedBoard }) {
     await navigator.clipboard.writeText(`[[board:${meta.title}]]`).catch(() => undefined);
     toast.success("Link copied", { description: `Paste [[board:${meta.title}]] into any note.` });
   };
-  const toggleLock = async () => {
+  const [staysReadable, setStaysReadable] = useState<Awaited<ReturnType<typeof api.boardCopies>>>([]);
+  const toggleLock = async (asked = false) => {
     await settle();
     if (!meta.locked && loadGone(boardId).length) {
       // their text is stored readable in this browser: decide about it first, then nothing readable stays behind
@@ -82,6 +84,11 @@ export function BoardTopBar({ board }: { board: LoadedBoard }) {
       reofferSoon();
       return;
     }
+    if (!meta.locked && !asked) {
+      const copies = await api.boardCopies(boardId).catch(() => []);
+      if (copies.length) return setStaysReadable(copies); // the lock question says what it does not cover
+    }
+    setStaysReadable([]);
     if (!(await ensureUnlocked())) return;
     try {
       const b = meta.locked ? await api.removeBoardLock(boardId) : await api.lockBoard(boardId);
@@ -184,6 +191,16 @@ export function BoardTopBar({ board }: { board: LoadedBoard }) {
         >
           <MoreHorizontal /> <span className="lbl">More</span>
         </BarMenu>
+        <ConfirmDialog open={staysReadable.length > 0} title="Lock this board?" confirmLabel="Lock" onClose={() => setStaysReadable([])} onConfirm={() => void toggleLock(true)}>
+          <span>What was made from it stays readable:</span>
+          <span className="board-copies">
+            {staysReadable.map((c) => (
+              <button key={c.id} type="button" className="btn sm" title={`Open “${c.title}”`} onClick={() => (setStaysReadable([]), ui.navigate("boards", c.id))}>
+                {c.title}
+              </button>
+            ))}
+          </span>
+        </ConfirmDialog>
         <input
           ref={imageInput}
           type="file"

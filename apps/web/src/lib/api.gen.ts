@@ -178,6 +178,10 @@ export interface BoardOut {
   viewport: Record<string, number>;
   version: number;
   locked: boolean;
+  starred: boolean;
+  is_template: boolean;
+  project_id: string | null;
+  area_id: string | null;
   pictures_open: number;
   created_at: string;
   updated_at: string;
@@ -481,6 +485,10 @@ export interface CopyCheckIn {
   passphrase: string;
 }
 
+export interface CopyIn {
+  template?: boolean;
+}
+
 export interface CopySetUpIn {
   folder: string;
   passphrase: string;
@@ -572,6 +580,10 @@ export interface DeletedBoardOut {
   viewport: Record<string, number>;
   version: number;
   locked: boolean;
+  starred: boolean;
+  is_template: boolean;
+  project_id: string | null;
+  area_id: string | null;
   pictures_open: number;
   created_at: string;
   updated_at: string;
@@ -771,6 +783,12 @@ export interface FieldIn {
   hidden?: boolean;
 }
 
+export interface FileIn {
+  starred?: boolean | null;
+  project_id?: string | null;
+  area_id?: string | null;
+}
+
 export interface FilterModel {
   home?: NoteHome | null;
   project_id?: string | null;
@@ -784,6 +802,11 @@ export interface FilterModel {
   date_range?: string | null;
   date_from?: string | null;
   date_to?: string | null;
+}
+
+export interface FoundBoard {
+  id: string;
+  snippet: string;
 }
 
 export interface FromTemplateIn {
@@ -1102,6 +1125,12 @@ export interface LockUnlockIn {
   recovery_key?: string | null;
 }
 
+export interface MadeFromOut {
+  id: string;
+  title: string;
+  is_template: boolean;
+}
+
 export interface MadeTask {
   item_id: string;
   task_id: string;
@@ -1319,6 +1348,7 @@ export interface NoteHomesUndoIn {
   renamed?: Record<string, string>;
   new_areas?: string[];
   new_project?: string | null;
+  boards?: PlacedNote[];
 }
 
 export type NoteKind = "general" | "journal" | "meeting" | "technical" | "project" | "idea" | "learning" | "career_evidence" | "template";
@@ -1870,6 +1900,7 @@ export interface RestructuredOut {
   renamed: Record<string, string>;
   new_areas: string[];
   new_project: string | null;
+  boards: PlacedNote[];
 }
 
 export interface RevealIn {
@@ -2102,6 +2133,14 @@ export interface SheetIn {
 export interface ShownBoard {
   id: string;
   deleted_at: string;
+}
+
+export interface SketchOut {
+  items: (Record<string, unknown>)[];
+}
+
+export interface SketchesOut {
+  templates: Record<string, (Record<string, unknown>)[]>;
 }
 
 export interface SkillIn {

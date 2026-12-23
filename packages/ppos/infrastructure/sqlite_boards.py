@@ -37,6 +37,10 @@ class SqliteBoardRepository:
             viewport=json.loads(r["viewport"] or "{}"),
             version=r["version"],
             locked=bool(r["locked"]),
+            starred=bool(r["starred"]),
+            is_template=bool(r["is_template"]),
+            project_id=r["project_id"],
+            area_id=r["area_id"],
             deleted_at=datetime.fromisoformat(r["deleted_at"]) if r["deleted_at"] else None,
             created_at=datetime.fromisoformat(r["created_at"]),
             updated_at=datetime.fromisoformat(r["updated_at"]),
@@ -67,9 +71,11 @@ class SqliteBoardRepository:
     def add(self, b: Board) -> None:
         self._c.execute(
             "INSERT INTO boards (id, title, emoji, viewport, version, locked, created_at,"
-            " updated_at) VALUES (?,?,?,?,?,?,?,?)",
+            " updated_at, starred, is_template, project_id, area_id)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
             (b.id, b.title, b.emoji, json.dumps(b.viewport), b.version, int(b.locked),
-             b.created_at.isoformat(), b.updated_at.isoformat()),
+             b.created_at.isoformat(), b.updated_at.isoformat(), int(b.starred),
+             int(b.is_template), b.project_id, b.area_id),
         )  # fmt: skip
 
     def update(self, b: Board) -> None:
@@ -85,6 +91,13 @@ class SqliteBoardRepository:
                 b.updated_at.isoformat(),
                 b.id,
             ),
+        )
+
+    def file(self, b: Board) -> None:
+        """Its star and where it is filed only: the board itself did not change."""
+        self._c.execute(
+            "UPDATE boards SET starred=?, project_id=?, area_id=? WHERE id=?",
+            (int(b.starred), b.project_id, b.area_id, b.id),
         )
 
     def get(self, board_id: str, *, trashed: bool = False) -> Board | None:

@@ -77,6 +77,8 @@ export interface Restructured {
   renamed: Record<string, string>;
   new_areas: string[];
   new_project: string | null;
+  /** Boards that changed folder with it, and where they were. */
+  boards: PlacedNote[];
 }
 export interface Undone {
   moved: number;

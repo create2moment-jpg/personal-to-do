@@ -145,6 +145,8 @@ next use of the app.
   present title stays readable. For what you locked with an earlier version, the history is done at the next start (a few rows, no backup)
   and the versions at the next unlock, as that needs your password. **Every backup made before that unlock still holds the old titles of
   those versions**, one named `pre-clean-up` too: it holds none of the old text, but it can hold these titles.
+- **Copies and templates** made from a board (**Make a copy**, **Save as template**, a copy of an earlier version) are boards of their
+  own: what was made from a board you lock stays readable. The lock question names them and opens them; lock or delete them there.
 - **Not covered:** the present title, `[[links]]` and tasks elsewhere that repeat the words of a locked note, pictures your browser showed before you locked them (the app asks it to forget them), exports you made, and what a disk or its snapshots keep of
   overwritten files. Disk encryption helps against that.
 
