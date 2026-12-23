@@ -1,5 +1,7 @@
 import { expect, test } from "@playwright/test";
 
+test.use({ serviceWorkers: "block" }); // it would hide the requests from page.route
+
 test("tidy the Inbox from the command menu: move with Enter, archive with A, undo all", async ({ page }) => {
   // the notes other specs left in the Inbox go to the Library first: one sitting shows a hundred at most
   for (;;) {
@@ -22,12 +24,27 @@ test("tidy the Inbox from the command menu: move with Enter, archive with A, und
   const sheet = page.getByRole("dialog", { name: "Tidy the Inbox" });
   await expect(sheet.getByText(`Areas › Zebra ${id}`, { exact: false })).toBeVisible();
   await expect(sheet.getByRole("button", { name: /^Move/ })).toBeFocused();
+  // a save that fails leaves the keyboard where it was
+  await page.route("**/api/notes/move", (r) => r.fulfill({ status: 500, body: "{}" }), { times: 1 });
+  await page.keyboard.press("Enter");
+  await expect(page.locator("[data-sonner-toast][data-type=error]")).toBeVisible();
+  await expect(sheet.getByRole("button", { name: /^Move/ })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(sheet.getByRole("heading", { name: titles[1] })).toBeVisible();
   await expect(sheet.getByRole("button", { name: /Other place/ })).toBeFocused();
   await page.keyboard.press("a");
   await expect.poll(homes).toEqual(["area", "archive"]);
   await sheet.getByRole("button", { name: /Undo all/ }).click();
+  await expect.poll(homes).toEqual(["inbox", "inbox"]);
+  // closed in the middle: Undo is offered once more, and again when it fails
+  await expect(sheet.getByRole("button", { name: /^Move/ })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect.poll(homes).toEqual(["area", "inbox"]);
+  await page.keyboard.press("Escape");
+  await expect(sheet).toBeHidden();
+  await page.route("**/api/notes/move", (r) => r.fulfill({ status: 500, body: "{}" }), { times: 1 });
+  await page.locator("[data-sonner-toast]", { hasText: "Tidied 1 note" }).getByRole("button", { name: "Undo", exact: true }).click();
+  await page.getByRole("button", { name: "Try again", exact: true }).click();
   await expect.poll(homes).toEqual(["inbox", "inbox"]);
   await page.request.post(`/api/notes/areas/${area.id}/delete`, { data: { to: null } });
 });

@@ -1,0 +1,84 @@
+/* Speaking instead of typing (B-141). */
+.speak-panel {
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-lg);
+  padding: 8px 10px;
+  margin: 6px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: 34rem;
+  font-size: 0.9286rem;
+}
+.speak-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.speak-row > span {
+  flex: 1;
+}
+.speak-words {
+  width: 100%;
+  resize: vertical;
+  font: inherit;
+  color: var(--text);
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 6px 8px;
+}
+.speak-words:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+.speak-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--red);
+  animation: speak-pulse 1.2s ease-in-out infinite;
+}
+@keyframes speak-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .speak-dot {
+    animation: none;
+  }
+}
+.speak-mic.on {
+  color: var(--red-text);
+}
+/* in a note: the button stays at the lower right of what is on screen, the panel at the cursor */
+.speak-dock {
+  position: sticky;
+  bottom: 12px;
+  display: flex;
+  justify-content: flex-end;
+  pointer-events: none;
+  z-index: 3;
+}
+.speak-dock > * {
+  pointer-events: auto;
+}
+.speak-at .speak-panel {
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 20;
+  margin: 4px 0 0;
+}
+/* in the Draw box */
+.bd-speak {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+.bd-speak .speak-panel {
+  align-self: stretch;
+}

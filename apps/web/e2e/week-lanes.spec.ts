@@ -107,7 +107,7 @@ test("dragging a card to another day and row changes its date and status; Undo p
   await expect(cell(page, thu, "active").locator(`[data-task-id="${t.id}"]`)).toBeVisible();
   const toast = page.locator("[data-sonner-toast]", { hasText: "Moved to" });
   await expect(toast).toContainText("In progress");
-  await toast.getByRole("button", { name: "Undo" }).click();
+  await toast.getByRole("button", { name: "Undo", exact: true }).click();
   await expect.poll(async () => (await getTask(page, t.id)).scheduled_date).toBe(tue);
   expect((await getTask(page, t.id)).status).toBe("planned");
   // onto the Done row: completed

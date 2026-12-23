@@ -147,6 +147,12 @@ def rewrite_note(user_message: str) -> str:
     return "\n".join(line[:1].upper() + line[1:] for line in text.splitlines())
 
 
+def minutes_summary(user_message: str) -> str:
+    """The first decision or line in its own words, and one invented sentence (must be dropped)."""
+    first = re.search(r"^\[1\] (?:decision: |open: )?(.+)$", user_message, re.MULTILINE)
+    return f"- {first.group(1) if first else 'Nothing'}. [1]\n- Bob will pay 900. [1]"
+
+
 def plan_answer(user_message: str) -> str:
     """Pick the first two task ids offered, plus one invented id (must be dropped)."""
     ids = re.findall(r"^([0-9a-f]{32}) \|", user_message, re.MULTILINE)
@@ -306,6 +312,8 @@ class Handler(BaseHTTPRequestHandler):
                 blobs = [base64.b64decode(u.split(",", 1)[1]) for u in urls]
             user = "\n".join(read_image(b) for b in blobs)
             answer = user
+        elif user.startswith("Sum up this meeting:"):
+            answer = minutes_summary(user)
         elif "Reply with exactly: OK" in user:
             answer = "OK"
         elif "review for" in user and "Each line is one item with its ID" in user:

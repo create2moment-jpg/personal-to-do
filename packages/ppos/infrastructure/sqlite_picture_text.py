@@ -5,6 +5,7 @@ from __future__ import annotations
 import sqlite3
 from collections.abc import Iterable
 
+from ppos.domain.boards import IMAGE_NAME
 from ppos.domain.pictures import Picture, on_board, pictures_in
 
 
@@ -21,6 +22,8 @@ class SqlitePictureText:
             " AND instr(body, '/files/') ORDER BY updated_at DESC"
         ):
             for p in pictures_in(r["body"]):
+                if not IMAGE_NAME.match(p.name):
+                    continue  # a file kept with the note: nothing to read words from
                 found.setdefault(p, []).append(("note", r["id"], r["title"]))
         for r in self._c.execute(
             "SELECT b.id, b.title, i.text FROM board_items i JOIN boards b ON b.id = i.board_id"

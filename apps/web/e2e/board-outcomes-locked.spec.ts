@@ -37,6 +37,6 @@ test("from a locked board nothing is made before an explicit yes, and the helper
   await dialog.getByLabel(/This board is locked/).check();
   await make.click();
   await expect(page.getByText("1 task made")).toBeVisible();
-  await page.locator("[data-sonner-toast]", { hasText: "1 task made" }).getByRole("button", { name: "Undo" }).click();
+  await page.locator("[data-sonner-toast]", { hasText: "1 task made" }).getByRole("button", { name: "Undo", exact: true }).click();
   await expect(page.locator('.b-sticky[data-item="a"]')).toContainText("SECRET dormouse gift");
 });

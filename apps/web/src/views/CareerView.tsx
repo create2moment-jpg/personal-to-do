@@ -11,6 +11,7 @@ import { skippedNote } from "../lib/undoNote";
 import type { CareerLevel, CareerRow, Fact } from "../lib/types";
 import { useUi } from "../lib/ui-store";
 import { cx } from "../lib/util";
+import { tryUndo } from "../lib/tryUndo";
 
 const KIND_ONE: Record<string, string> = { achievement: "Achievement", responsibility: "Responsibility", competency: "Competency", strength: "Strength" };
 const EVIDENCE_KINDS = Object.keys(KIND_ONE);
@@ -134,15 +135,13 @@ function ExpectationCard({ row, onLink }: { row: CareerRow; onLink: () => void }
       toast.success("Expectation removed", {
         action: {
           label: "Undo",
-          onClick: () =>
-            void api
+          onClick: () => tryUndo(() => api
               .undoDeleteExpectation(undo)
               .then((r) => {
                 void qc.invalidateQueries({ queryKey: ["facts"] });
                 refresh();
                 skippedNote(r);
-              })
-              .catch((err: Error) => toast.error(err.message)),
+              })),
         },
       });
     } catch (err) {

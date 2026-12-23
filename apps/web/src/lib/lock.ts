@@ -20,7 +20,7 @@ export interface LockStatus {
 /** What to say after locking: pictures that something unlocked uses too stay as they are. */
 export function lockedPicturesNote(open: number | undefined): string | undefined {
   if (!open) return undefined;
-  return open === 1 ? "1 picture is also used in things that are not locked and stays readable." : `${open} pictures are also used in things that are not locked and stay readable.`;
+  return open === 1 ? "1 picture or file is also used in things that are not locked and stays readable." : `${open} pictures or files are also used in things that are not locked and stay readable.`;
 }
 
 /** After unlocking: how many pictures were encrypted in the background; 0 when there were none. */

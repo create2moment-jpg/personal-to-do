@@ -271,7 +271,7 @@ test("deleting a note goes to the trash: Undo and the Deleted notes list bring i
   const toast = page.locator("[data-sonner-toast]", { hasText: `Deleted “Trash ${s}”` });
   await expect(toast).toBeVisible();
   expect((await request.get(`/api/notes/${note.id}`)).status()).toBe(404);
-  await toast.getByRole("button", { name: "Undo" }).click();
+  await toast.getByRole("button", { name: "Undo", exact: true }).click();
   await expect.poll(async () => (await request.get(`/api/notes/${note.id}`)).status()).toBe(200);
   await expect(page.locator(".ProseMirror")).toContainText("Keep me safe");
 

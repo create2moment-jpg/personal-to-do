@@ -4,6 +4,7 @@ import { errorText } from "../../lib/errors";
 import { homesApi, type HomeId, type Moved, type PlacedNote, type Placement } from "../../lib/noteHomes";
 import { queryClient } from "../../lib/queries";
 import type { Note } from "../../lib/types";
+import { tryUndo } from "../../lib/tryUndo";
 
 /** Everything that shows where notes are: lists, counts, the open note's home. Texts are not reloaded. */
 export function refreshHomes(qc: QueryClient = queryClient) {
@@ -30,8 +31,7 @@ export function announceMoved(r: Moved, where: string, title?: string, qc: Query
     duration: 10_000,
     action: {
       label: "Undo",
-      onClick: () =>
-        void homesApi
+      onClick: () => tryUndo(() => homesApi
           .move(r.before, true)
           .then((back) => {
             const lost = new Set(back.inbox);
@@ -39,8 +39,7 @@ export function announceMoved(r: Moved, where: string, title?: string, qc: Query
             refreshHomes(qc);
             sayInbox(back.inbox.length);
             if (back.missing.length) toast.warning(`${count(back.missing.length)} could not be put back: deleted meanwhile`);
-          })
-          .catch((e: unknown) => toast.error(errorText(e))),
+          })),
     },
   });
 }

@@ -498,6 +498,8 @@ class WorkspaceSettingsOut(BaseModel):
     estimate_step_minutes: int = 15
     picture_text: bool = False
     ask_ai: bool = True
+    speaking: bool = False
+    speaking_language: str = "auto"
     layouts: dict[str, Any] = Field(default_factory=dict)
     layouts_rev: str = ""  # fingerprint of `layouts`; a save sends it back
     work_minutes: int
@@ -520,6 +522,8 @@ class WorkspaceSettingsUpdate(BaseModel):
     estimate_step_minutes: int | None = Field(default=None, ge=5, le=30)
     picture_text: bool | None = None
     ask_ai: bool | None = None
+    speaking: bool | None = None
+    speaking_language: Literal["auto", "de", "en"] | None = None
     layouts: dict[str, Any] | None = None
     # the `layouts_rev` this change is based on: 409 when the stored one is another by now
     expected_layouts_rev: str | None = None

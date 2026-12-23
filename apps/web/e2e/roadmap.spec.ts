@@ -189,7 +189,7 @@ test("the progress rolls up and follows a task being completed", async ({ page }
   const epic = await make(page, `E-${id}`, "epic", ini.id);
   const story = await make(page, `S-${id}`, "story", epic.id);
   const t1 = await make(page, `T1-${id}`, "task", story.id, { estimate_minutes: 60 });
-  await make(page, `T2-${id}`, "task", story.id, { estimate_minutes: 30 });
+  const t2 = await make(page, `T2-${id}`, "task", story.id, { estimate_minutes: 30 });
   await openRoadmap(page);
   await expect(row(page, ini.id).locator(".rm-pct")).toHaveText("0%");
   await expect(row(page, ini.id).locator(".rm-est")).toHaveText("1h 30m");
@@ -199,6 +199,13 @@ test("the progress rolls up and follows a task being completed", async ({ page }
   await expect(row(page, epic.id).locator(".rm-bar")).toHaveAttribute("aria-label", /50% done, 1 of 2/);
   await row(page, t1.id).getByRole("button", { name: `Reopen T1-${id}` }).click();
   await expect(row(page, ini.id).locator(".rm-pct")).toHaveText("0%");
+  // Undo of "done" puts it back where it was: no day it did not have, and its own place in the list
+  const was = await get(page, t2.id);
+  await row(page, t2.id).getByRole("button", { name: `Mark T2-${id} done` }).click();
+  await page.locator("[data-sonner-toast]", { hasText: `T2-${id}` }).getByRole("button", { name: "Undo", exact: true }).click();
+  await expect.poll(async () => (await get(page, t2.id)).status).toBe(was.status);
+  const { scheduled_date, position } = await get(page, t2.id);
+  expect({ scheduled_date, position }).toEqual({ scheduled_date: was.scheduled_date, position: was.position });
 });
 
 test("dragging re-files an item, and Undo puts it back", async ({ page }) => {
@@ -211,7 +218,7 @@ test("dragging re-files an item, and Undo puts it back", async ({ page }) => {
   await dragTo(page, row(page, s.id), row(page, b.id), "inside");
   await expect.poll(async () => (await get(page, s.id)).parent_id).toBe(b.id);
   await expect(page.getByText("Filed under").first()).toBeVisible();
-  await page.getByRole("button", { name: "Undo" }).first().click();
+  await page.getByRole("button", { name: "Undo", exact: true }).first().click();
   await expect.poll(async () => (await get(page, s.id)).parent_id).toBe(a.id);
   await expect(row(page, s.id)).toBeVisible();
   await page.waitForTimeout(600);
@@ -511,4 +518,19 @@ test.describe("leaving while rows wait", () => {
     await page.evaluate(() => (location.hash = "#/today"));
     await expect.poll(async () => (await Promise.all(["one", "two", "three"].map((n) => byTitle(page, `Q-${id} ${n}`)))).filter(Boolean).length, { timeout: 15_000 }).toBe(3);
   });
+});
+
+test("a long name gets the space up to the columns; the Add button lies over it only while the row is in use", async ({ page }) => {
+  const ini = await make(page, `A long name ${"that goes on ".repeat(12)}${uid()}`, "initiative");
+  await openRoadmap(page);
+  await page.mouse.move(0, 0);
+  const cell = row(page, ini.id).locator(".rm-title");
+  const add = cell.locator(".rm-add");
+  await expect(add).toHaveCSS("opacity", "0");
+  const [c, n] = [(await cell.boundingBox())!, (await cell.locator(".rm-name").boundingBox())!];
+  expect(c.x + c.width - (n.x + n.width)).toBeLessThan(20);
+  await row(page, ini.id).hover();
+  await expect(add).toHaveCSS("opacity", "1");
+  await add.click();
+  await expect(page.locator(".rm-composer")).toBeVisible();
 });

@@ -14,7 +14,6 @@ import os
 import re
 import shutil
 import stat
-import subprocess
 import tempfile
 import time
 from collections.abc import Callable, Iterator
@@ -24,6 +23,7 @@ from pathlib import Path
 from PIL import Image
 
 from ppos.domain.documents import ExtractedPage
+from ppos.infrastructure.piped import StoppedError, TooMuchOutputError, run_piped
 from ppos.shared.errors import ReadingStoppedError, ValidationError
 
 DPI = 300
@@ -47,12 +47,10 @@ def ocr_version() -> str:
     if tools is None:
         return ""
     try:
-        out = subprocess.run(  # noqa: S603 - fixed argument list
-            [tools[1], "--version"], capture_output=True, text=True, timeout=10, check=False
-        )
-    except (OSError, subprocess.TimeoutExpired):
+        _, out, err = run_piped([tools[1], "--version"], b"", timeout=10)
+    except (OSError, TimeoutError, StoppedError, TooMuchOutputError):
         return "tesseract"
-    first = (out.stdout or out.stderr).splitlines()[:1]
+    first = (out or err).splitlines()[:1]
     return first[0].strip().replace(" ", "-") if first else "tesseract"
 
 
@@ -87,25 +85,25 @@ def ocr_pdf(data: bytes, work: Path, lang: str = "eng") -> list[ExtractedPage]:
         return pages
 
 
-def _env() -> dict[str, str]:
-    """One thread per page unless the owner chose a number. Tesseract's threads mostly wait for each
-    other: on a busy computer they took 13 times the processor time for the same text."""
-    return {"OMP_THREAD_LIMIT": "1", **os.environ}
+# One thread per page unless the owner chose a number. Tesseract's threads mostly wait for each
+# other: on a busy computer they took 13 times the processor time for the same text.
+_ENV = {"OMP_THREAD_LIMIT": "1"}
 
 
 def _run(args: list[str], timeout: int) -> str:
+    name = Path(args[0]).name
     try:
-        out = subprocess.run(  # noqa: S603 - fixed argument list, no shell
-            args, capture_output=True, text=True, timeout=timeout, check=False, env=_env()
-        )
-    except subprocess.TimeoutExpired as exc:
+        code, out, err = run_piped(args, b"", timeout=timeout, env=_ENV)
+    except StoppedError as exc:
+        raise ReadingStoppedError("the reading was stopped; try again in a moment") from exc
+    except (TimeoutError, TooMuchOutputError) as exc:
         raise ValidationError("OCR took too long and was stopped") from exc
     except OSError as exc:
-        raise ValidationError(f"could not run {Path(args[0]).name}: {exc}") from exc
-    if out.returncode != 0:
-        detail = (out.stderr or "").strip().splitlines()[-1:] or ["unknown error"]
-        raise ValidationError(f"{Path(args[0]).name} failed: {detail[0][:200]}")
-    return out.stdout
+        raise ValidationError(f"could not run {name}: {exc}") from exc
+    if code != 0:
+        detail = err.strip().splitlines()[-1:] or ["unknown error"]
+        raise ValidationError(f"{name} failed: {detail[0][:200]}")
+    return out
 
 
 def ocr_image(data: bytes, lang: str = "eng", stop: Callable[[], bool] = lambda: False) -> str:
@@ -142,36 +140,18 @@ def _not_too_large(data: bytes) -> bytes:
 
 
 def _pipe(args: list[str], data: bytes, stop: Callable[[], bool]) -> str:
-    deadline = time.monotonic() + PAGE_TIMEOUT_S
     try:
-        proc = subprocess.Popen(  # noqa: S603 - fixed argument list, no shell
-            args,
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            env=_env(),
-        )
+        code, out, err = run_piped(args, data, timeout=PAGE_TIMEOUT_S, stop=stop, env=_ENV)
+    except StoppedError as exc:
+        raise ReadingStoppedError("the reading was stopped; try again in a moment") from exc
+    except (TimeoutError, TooMuchOutputError) as exc:
+        raise ValidationError("OCR took too long and was stopped") from exc
     except OSError as exc:
         raise ValidationError(f"could not run tesseract: {exc}") from exc
-    first: bytes | None = data
-    with proc:
-        try:
-            while True:
-                if stop():
-                    raise ReadingStoppedError("the reading was stopped; try again in a moment")
-                if time.monotonic() > deadline:
-                    raise ValidationError("OCR took too long and was stopped")
-                try:
-                    out, err = proc.communicate(first, timeout=0.2)
-                    break
-                except subprocess.TimeoutExpired:
-                    first = None  # the rest of the picture is still being handed over
-        finally:
-            proc.kill()  # nothing to do when it has ended
-    if proc.returncode != 0:
-        detail = err.decode("utf-8", "replace").strip().splitlines()[-1:] or ["unknown error"]
+    if code != 0:
+        detail = err.strip().splitlines()[-1:] or ["unknown error"]
         raise ValidationError(f"tesseract failed: {detail[0][:200]}")
-    return out.decode("utf-8", "replace")
+    return out
 
 
 @contextmanager

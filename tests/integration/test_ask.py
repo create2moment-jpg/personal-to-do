@@ -137,6 +137,19 @@ def test_text_in_a_note_is_data_and_nothing_is_changed(client: TestClient, model
     assert [t["id"] for t in _tasks(client)] == [kept]
 
 
+INSIDE = "what-the-file-holds"
+
+
+def _file(client: TestClient, name: str, note_id: str | None = None) -> str:
+    r = client.post(
+        "/api/notes/attachments",
+        params={"filename": name} | ({"note_id": note_id} if note_id else {}),
+        content=f"{INSIDE} {name}".encode(),
+    )
+    assert r.status_code == 200, r.text
+    return f"[{name}]({r.json()['url']})"
+
+
 def test_nothing_locked_reaches_the_model_not_even_by_name(
     client: TestClient, model: Model
 ) -> None:
@@ -150,8 +163,11 @@ def test_nothing_locked_reaches_the_model_not_even_by_name(
         client,
         "Week plan",
         f"see [[{SECRET} raise]] and ![[board:{SECRET} map]] and [it](#/notes/{secret})\n"
-        f"- [ ] !important read [[{SECRET} raise|the thing]] soon",
+        f"- [ ] !important read [[{SECRET} raise|the thing]] soon\n"
+        f"{_file(client, 'agenda.txt')}",
     )
+    held = _file(client, f"{SECRET}-pay.txt", secret)
+    client.patch(f"/api/notes/{secret}", json={"body": f"{SECRET}\n{held}"})
     _task(client, "Call Bo", description=f"From the note [[{SECRET} raise]]")
     _task(client, "Plain work", description=f"see [x](#/boards/{board})")
     _task(client, f"Think about {SECRET} raise", scheduled_date=_yesterday(client))
@@ -191,6 +207,7 @@ def test_nothing_locked_reaches_the_model_not_even_by_name(
     sent = "\n".join(model.sent)
     assert "Week plan" in sent and "(locked)" in sent  # the lookups did find things
     assert SECRET not in sent.lower()
+    assert "agenda.txt" in sent and INSIDE not in sent  # a file's name, never what is in it
     assert ">>>" not in model.sent[-1].split("<<<", 1)[1].rsplit(">>>", 1)[0]
 
 

@@ -700,6 +700,13 @@ export interface DrawTextOut {
   model: string;
 }
 
+export interface DrawnIn {
+  id: string;
+  name: string;
+  files?: ("pdf" | "png" | "svg" | "txt")[];
+  problem?: string;
+}
+
 export interface DroppedOut {
   text: string;
   reason: string;
@@ -761,6 +768,13 @@ export interface ExpectationPatch {
 export interface ExplainIn {
   original: string;
   improved: string;
+}
+
+export interface ExportIn {
+  include_locked?: boolean;
+  readable_by_anyone?: boolean;
+  separator?: "," | ";";
+  boards?: DrawnIn[];
 }
 
 export interface FactOut {
@@ -1306,6 +1320,24 @@ export interface MindMapPlanOut {
   left_out: number;
   too_deep: number;
   limit: number;
+}
+
+export interface MinutesLineOut {
+  text: string;
+  based_on: string[];
+}
+
+export interface MinutesOut {
+  title: string;
+  markdown: string;
+  model: boolean;
+  left_out: string[];
+}
+
+export interface MinutesSummaryOut {
+  lines: MinutesLineOut[];
+  left_out: number;
+  whole: boolean;
 }
 
 export interface MoveAllIn {
@@ -2284,6 +2316,22 @@ export interface SpanOut {
   minutes: number;
 }
 
+export interface SpeechStatusOut {
+  enabled: boolean;
+  available: boolean;
+  program: string;
+  model: string;
+  folder: string;
+}
+
+export interface SpeechTestOut {
+  seconds: number;
+}
+
+export interface SpeechTextOut {
+  text: string;
+}
+
 export interface SprintComplete {
   rollover?: string;
   summary?: string;
@@ -2881,6 +2929,8 @@ export interface WorkspaceSettingsOut {
   estimate_step_minutes: number;
   picture_text: boolean;
   ask_ai: boolean;
+  speaking: boolean;
+  speaking_language: string;
   layouts: Record<string, unknown>;
   layouts_rev: string;
   work_minutes: number;
@@ -2899,6 +2949,8 @@ export interface WorkspaceSettingsUpdate {
   estimate_step_minutes?: number | null;
   picture_text?: boolean | null;
   ask_ai?: boolean | null;
+  speaking?: boolean | null;
+  speaking_language?: "auto" | "de" | "en" | null;
   layouts?: Record<string, unknown> | null;
   expected_layouts_rev?: string | null;
 }

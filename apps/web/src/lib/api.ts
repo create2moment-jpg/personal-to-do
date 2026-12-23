@@ -1,4 +1,4 @@
-import type { PictureReadingOut } from "./api.gen";
+import type { PictureReadingOut, SpeechStatusOut } from "./api.gen";
 import { askInOrder, lockWasClosed, lockWasOpen } from "./lockOrder";
 import { sendLockSignal } from "./lockSignal";
 import { RESTORED_MESSAGE, isRestored } from "./restoreGuard";
@@ -8,6 +8,8 @@ import type {
   NoteLine,
   OpenPoints,
   Marks,
+  Minutes,
+  MinutesSummary,
   PointRef,
   PointTask,
   MeetingPage,
@@ -198,13 +200,14 @@ export interface SaveKeys {
  *  one goes without: if the page is gone too soon, the copy kept in this browser is offered at the next start. */
 export const KEEPALIVE_BYTES = 60_000;
 
-export async function request<T>(method: string, path: string, body?: unknown, keepalive = false, asksToUnlock = method !== "GET"): Promise<T> {
+export async function request<T>(method: string, path: string, body?: unknown, keepalive = false, asksToUnlock = method !== "GET", signal?: AbortSignal): Promise<T> {
   if (method !== "GET" && isRestored() && !path.startsWith("/api/backup")) throw new Error(RESTORED_MESSAGE);
   const json = body === undefined ? undefined : JSON.stringify(body, (_k, v) => (typeof v === "string" ? wellFormed(v) : v)); // a lone half of an emoji cannot be stored: it never goes out
   const res = await apiFetch(path, {
     method,
     headers: json === undefined ? undefined : { "Content-Type": "application/json" },
     body: json,
+    signal,
     keepalive: keepalive && (json === undefined || new TextEncoder().encode(json).length < KEEPALIVE_BYTES),
   });
   if (!res.ok) {
@@ -348,6 +351,12 @@ export const api = {
     if (!res.ok) throw await apiError(res);
     return (await res.json()) as { name: string; url: string };
   },
+  uploadNoteFile: async (file: File, noteId?: string) => {
+    // any file to keep with a note; only the ending of its name is used
+    const res = await apiFetch(`/api/notes/attachments${qs({ note_id: noteId, filename: file.name.slice(-200) || "file" })}`, { method: "POST", body: file });
+    if (!res.ok) throw await apiError(res);
+    return (await res.json()) as { name: string; url: string };
+  },
   versions: (id: string) => request<NoteVersion[]>("GET", `/api/notes/${id}/versions`),
   restoreVersion: (id: string, v: number) => request<Note>("POST", `/api/notes/${id}/versions/${v}/restore`),
 
@@ -357,6 +366,14 @@ export const api = {
     request<Project>("POST", "/api/projects", data),
 
   settings: () => request<WorkspaceSettings>("GET", "/api/settings"),
+  speechStatus: () => request<SpeechStatusOut>("GET", "/api/speech"),
+  speechTest: () => request<{ seconds: number }>("POST", "/api/speech/test", {}),
+  /** The sound goes in the body of this one request and is kept nowhere. */
+  speechText: async (wav: Blob, into: { noteId?: string; boardId?: string }, signal: AbortSignal) => {
+    const res = await apiFetch(`/api/speech/text${qs({ note_id: into.noteId, board_id: into.boardId })}`, { method: "POST", body: wav, signal });
+    if (!res.ok) throw await apiError(res);
+    return (await res.json()) as { text: string };
+  },
   pictureReading: () => request<PictureReadingOut>("GET", "/api/pictures/reading"),
   readPicture: (folder: "note-files" | "boards", name: string) => request<{ words: number }>("POST", "/api/pictures/read", { folder, name }),
   updateSettings: (changes: Partial<WorkspaceSettings> & { expected_layouts_rev?: string }) => request<WorkspaceSettings>("PATCH", "/api/settings", changes),
@@ -397,6 +414,8 @@ export const api = {
   endSeries: (key: string) => request<{ removed: number; kept: number }>("DELETE", `/api/meeting-series/${encodeURIComponent(key)}`),
   openMeetingNote: (id: string, how: { deleted?: "restore" | "new"; use?: string } = {}) => request<{ note_id: string; deleted: boolean }>("POST", `/api/meetings/${id}/note`, how),
   takeMeetingBox: (noteId: string) => request<void>("POST", `/api/notes/${noteId}/meeting/take-box`),
+  minutes: (noteId: string) => request<Minutes | null>("GET", `/api/notes/${noteId}/minutes`),
+  minutesSummary: (noteId: string, signal?: AbortSignal) => request<MinutesSummary>("POST", `/api/notes/${noteId}/minutes/summary`, undefined, false, true, signal),
   meetingPage: (noteId: string) => request<MeetingPage | null>("GET", `/api/notes/${noteId}/meeting`),
   updateSeries: (key: string, changes: Based<Partial<Pick<MeetingSeries, "default_status" | "rating" | "notes" | "template_id">> & { topic?: string | null; people?: string[] }>, keepalive = false) =>
     request<unknown>("PATCH", `/api/meeting-series/${encodeURIComponent(key)}`, changes, keepalive),

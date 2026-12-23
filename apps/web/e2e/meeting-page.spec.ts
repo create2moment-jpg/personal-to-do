@@ -72,7 +72,7 @@ test("Prepare 1:1 makes the next meeting's note, adds to it, and takes that back
   const added = page.locator("[data-sonner-toast]").filter({ hasText: "Added to" });
   await expect(added).toBeVisible();
   expect(await body()).toContain(`second ${stamp}`);
-  await added.getByRole("button", { name: "Undo" }).click();
+  await added.getByRole("button", { name: "Undo", exact: true }).click();
   await expect.poll(body).toBe(before);
 });
 

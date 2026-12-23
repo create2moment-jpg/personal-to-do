@@ -13,6 +13,7 @@ import type { Fact, Skill, SkillMatrix, SkillRow } from "../lib/types";
 import { useUi } from "../lib/ui-store";
 import { cx, relativeTime } from "../lib/util";
 import { Kpi } from "./WeekView";
+import { tryUndo } from "../lib/tryUndo";
 
 const EVIDENCE_KINDS = ["achievement", "responsibility", "competency", "strength"];
 
@@ -139,7 +140,7 @@ function SkillLine({ row, levels, categories, onLink }: { row: SkillRow; levels:
       setConfirmRemove(false);
       toast.success(`Removed “${s.name}”`, {
         description: "Its rating history was removed with it.",
-        action: { label: "Undo", onClick: () => void api.undoDeleteSkill(undo).then((r) => { refresh(qc); skippedNote(r); }).catch((e: Error) => toast.error(e.message)) },
+        action: { label: "Undo", onClick: () => tryUndo(() => api.undoDeleteSkill(undo).then((r) => { refresh(qc); skippedNote(r); })) },
       });
     } catch (e) {
       toast.error((e as Error).message);

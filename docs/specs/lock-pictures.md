@@ -33,6 +33,14 @@ A picture uploaded for a locked note (the upload names the note) is written encr
 **When:** right after a save, for the pictures in it; and for everything after each unlock, each lock and each "delete for good", in the
 background. An older version of the app may have changed something in between: the next unlock puts that right too.
 
+## Files kept with a note (B-154)
+
+The same folder (`note-files`), the same upload, the same encryption; only the ending is free, and a picture ending is kept only for that
+picture. Where this page says picture, it holds for them. Their name and size are words of the note's text. They are sent only to be saved
+(`application/octet-stream`, attachment). An upload in the open for a note whose text is not saved yet counts as used, so it is not
+encrypted away in between. After an hour it counts no more and, with the lock open, is encrypted by itself. Nothing removes a file.
+At start, half-written `<hash>.<ending>.part` files of a killed upload are removed (never one being written).
+
 ## Never lose one
 
 - **Encrypt:** write `.enc.part`, flush to the disk, rename, read back, decrypt, compare with the original. Then, holding the database's write

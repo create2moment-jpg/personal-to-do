@@ -79,7 +79,7 @@ test("a double click makes one task, and Undo leaves neither task nor link", asy
   await expect(toast(page, `Task made: once ${stamp}`)).toHaveCount(1);
   const tasks = async () => ((await (await page.request.get(`/api/tasks?q=${stamp}`)).json()) as { title: string }[]).filter((t) => t.title.includes(String(stamp)));
   expect(await tasks()).toHaveLength(1);
-  await toast(page, `Task made: once ${stamp}`).getByRole("button", { name: "Undo" }).click();
+  await toast(page, `Task made: once ${stamp}`).getByRole("button", { name: "Undo", exact: true }).click();
   await expect(list(page).getByRole("button", { name: `Make a task: once ${stamp}` })).toBeVisible();
   expect(((await (await page.request.get(`/api/notes/${n.id}`)).json()) as { body: string }).body).toBe(before);
   expect(await tasks()).toHaveLength(0);

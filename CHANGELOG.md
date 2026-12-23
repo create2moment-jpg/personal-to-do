@@ -18,6 +18,56 @@ migrations (`ppos migrate up`); a backup is taken first.
   model that is not on this computer is refused. One switch in Settings → Local AI turns it off. So far tried with the test stand-in
   only, not with a real model.
 
+### Changed: saving is quick with years of data
+
+- Saving a note, task or board no longer reads the whole search index to find its old entry. With 25,000 notes and tasks a save takes
+  about a third of the time, and renaming a note that 230 others link to 0.4 s instead of 3 s.
+- Schema 0049: back up, then `ppos migrate up`.
+
+### Added: speaking instead of typing
+
+Off at first. Needs [whisper.cpp](https://github.com/ggml-org/whisper.cpp) and a model file on the computer; the app
+downloads nothing ([steps for Linux](docs/speaking.md)). Only put model files you trust there. No migration.
+
+- **Settings → Notes → Speaking**: what is missing, **Try it**, the language (recognised, German or English).
+- A microphone button in notes, the Scratchpad, quick capture and the **Draw** box of a board, or hold **Ctrl+Shift+Space**. While it records it
+  says so, with the time; two minutes at most; **Esc** drops it.
+- What was heard is shown first. Correct it, then **Insert**: it goes in at the cursor as if typed, and one Undo takes it
+  back. Nothing is put in by itself.
+- **Cancel**, **Esc**, leaving the page or closing the app stops the program at once; one recording at a time.
+- The app's pages may use the microphone, never the camera or your location. Local tools (speech, OCR) see none of the
+  app's settings or keys.
+- The sound goes only to PersonalOS on your computer and is not saved or logged. Locked notes: only while the lock is
+  open. Never in the vault.
+
+### Fixed: the Scratchpad never comes back with everything selected
+
+- After Ctrl+A in the Scratchpad and a visit to another page, the whole text was still selected, so the next key replaced it. Now
+  only the place of the cursor is remembered.
+
+### Added: files with a note
+
+- Drop or paste any file into a note, or choose it with `/file`: up to 50 MB, shown as a chip with its name and size. A click
+  offers **Save a copy**, and **Open** for a PDF, a picture or plain text. Nothing is opened or run by itself.
+- A file of a locked note is encrypted like its pictures. Files are in backups and in the notes export, and the import brings
+  linked files back. "Export everything" holds them too, locked ones only when you ask. The app never removes one.
+- A notes export that is more than one import takes (2 GB, 5,000 notes, 200 MB of text, 2 MB a note) now says so, and how to
+  import it in parts.
+- What a killed upload left half written is removed at the next start.
+- SVG, HEIC and other pictures a note cannot show are now kept as files instead of being refused.
+
+### Added: minutes of a meeting
+
+- **Minutes** above a meeting's note makes a clean text from it: title, date, people, decisions, open points with who and until
+  when, taken from the headings and marks. Change it, then copy it for an e-mail (with formatting or as plain text), save it
+  as a file, or keep it as a new note. Nothing is sent.
+- With a local model, **Propose a summary** suggests a few lines, each shown with the note's lines it rests on, to accept or
+  drop one by one. A line is shown only when its words stand in the note's lines in the same order and it says "not" as they
+  do; it can still be wrong. At most five lines, with Stop while the model works. Not offered for locked notes.
+- German headings (Beschlüsse, Offene Punkte, Aufgaben, Nächste Schritte, Teilnehmer …) and dates ("bis Freitag", "fällig am
+  12.01.2027") are read too. The dialog lists the lines that are not in the draft, each with Add. Only web and mail addresses
+  go into the copies.
+
 ### Changed: "Back up now" checks the backup
 
 - The new file is read back from the disk and compared before it counts as a backup, an encrypted one by opening it with its
@@ -36,6 +86,48 @@ migrations (`ppos migrate up`); a backup is taken first.
 - **Six new templates** (Eisenhower, 5 whys, fishbone, lean canvas, pros and cons, user journey), each with a preview, and **Save as
   template** for a board of your own.
 - Needs `ppos migrate up` (0048; a backup is taken first).
+
+### Added: export everything, and printing
+
+- **Settings → Backup & Data → Export everything** makes one zip you can read without the app: notes as Markdown in their folders
+  with their pictures, every board as PNG, SVG and PDF (slide notes and comments as text), tasks, projects, weeks, days, meetings,
+  sprints, people, goals, reviews, habits, checklists, skills and career expectations as CSV for Excel, scratch pads, the prompt
+  book, your files, and an `index.html` that lists it all. Passwords are never in it.
+- It is a copy to read, not a full copy to restore from (that is the backup); the index and Settings name what is not in it.
+  Links, task dependencies, goal and skill ties, meeting notes and series, skill ratings and sprint changes are tables too.
+- One export at a time, up to 1 GB of pictures, files and texts and 100,000 notes; beyond that it says so.
+- Locked notes and boards are left out and listed by title. **Include locked notes and boards** needs the lock open and one more
+  yes: the zip is readable by anyone.
+- A note, a week, a weekly review and a review have **Print**; "Save as PDF" in the print dialog makes the file. A note prints in
+  the light colours also from a dark theme.
+
+### Fixed: the vault's notice about an old recovery code
+
+- Setting up the way back in again takes away the notice that the code before it no longer works.
+
+### Improved: small things on the screen
+
+- **Roadmap**: a name gets the whole width; the Add button lies over its end only while you point at the row.
+- **Day timeline**: what happens at the same time lies side by side instead of on top of each other.
+- **Layout editor**: X hides and + brings back; the eye now only shows whether something is visible. The note "too narrow to move or
+  resize" no longer appears when there is room.
+
+### Fixed: cards made from stickies that lie close together
+
+- **Turn into…** no longer lets a card grow over the sticky beside or below it; where there is no room it keeps the sticky's size.
+
+### Fixed: Undo that failed, and the weekly tidy
+
+- An **Undo** that could not reach the app says so and offers **Try again**; before, its message was gone. When the app refuses it
+  (changed since), it only says why.
+- **Undo of "Completed"** puts a task back where it was: its place in the list, and no day it did not have.
+- **Tidy the Inbox**: closing it offers Undo once more, and the keys go on working after a save that failed.
+
+### Fixed: small things in notes that are prepared again
+
+- One new talking point beside a table or a code block is added alone, not with the whole table or code again.
+- **Plan my week** says which objectives were left out because a week holds three, and says so when none fitted.
+- "Save a version" keeps the app's label ("prepared") on the text the app wrote.
 
 ### Added: words in pictures are found by search
 

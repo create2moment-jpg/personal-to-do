@@ -38,7 +38,7 @@ test("B-128: a shape from the menu and an icon from the search, one undo step ea
   await saved(page);
   expect((await load(request, id)).map((i) => [i.style.shape, i.style.icon]).sort()).toEqual([["cylinder", undefined], ["icon", "User"]]);
 
-  await page.getByRole("button", { name: "Undo" }).click();
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
   await expect(page.locator(".b-shape.shape-icon")).toHaveCount(0);
   await expect(page.locator(".b-shape.shape-cylinder")).toHaveCount(1);
 
@@ -47,7 +47,7 @@ test("B-128: a shape from the menu and an icon from the search, one undo step ea
   await page.getByRole("button", { name: "Icon in the shape" }).click();
   await page.getByRole("dialog", { name: "Choose an icon" }).locator(".b-icon-grid button").first().click();
   await expect(page.locator(".b-shape.shape-cylinder .b-icon")).toHaveAttribute("data-icon", "User");
-  await page.getByRole("button", { name: "Undo" }).click();
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
   await expect(page.locator(".b-shape.shape-cylinder .b-icon")).toHaveCount(0);
 });
 

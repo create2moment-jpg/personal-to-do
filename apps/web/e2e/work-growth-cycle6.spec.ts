@@ -76,7 +76,7 @@ test("people: deleting a person causes no failed requests, and Undo brings them 
   await expect(toast).toBeVisible();
   await page.waitForTimeout(800);
   expect(failed).toEqual([]);
-  await toast.getByRole("button", { name: "Undo" }).click();
+  await toast.getByRole("button", { name: "Undo", exact: true }).click();
   await expect(page.locator("[data-sonner-toast]", { hasText: `${name} is back` })).toBeVisible();
 });
 

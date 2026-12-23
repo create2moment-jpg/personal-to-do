@@ -1,4 +1,5 @@
 import type { QueryClient } from "@tanstack/react-query";
+import { tryUndo } from "../../lib/tryUndo";
 import { ArrowLeft, Copy, Download, History, Lock, LockOpen, MessageSquare, MoreHorizontal, Presentation, ScreenShare, Search, SquarePlus, Trash2, Vote } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -39,7 +40,7 @@ export async function deleteBoardWithUndo(qc: QueryClient, id: string, title: st
     duration: 8000,
     action: {
       label: "Undo",
-      onClick: () => void restoreBoard(qc, id).catch((e: Error) => toast.error(`Could not restore the board: ${e.message}`)),
+      onClick: () => tryUndo(() => restoreBoard(qc, id), "Could not restore the board"),
     },
   });
   return true;

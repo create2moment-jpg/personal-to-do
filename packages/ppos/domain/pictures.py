@@ -1,4 +1,5 @@
-"""The pictures a text shows: which files, and how one is packed before it is encrypted."""
+"""The pictures and files a text shows or keeps: which ones, and how one is packed before it is
+encrypted. A file kept with a note is stored like a picture; only its ending is free."""
 
 from __future__ import annotations
 
@@ -11,7 +12,12 @@ SEALED_PICTURE = "sealed_picture"  # in a board item's style: the encrypted name
 # What the audit log says when all pictures of what was locked before are encrypted. There, because
 # it travels with the data and older versions of the app do not mind.
 PICTURES_DONE = "encrypt_pictures"
-_ADDRESS = re.compile(r"/api/(notes|boards)/files/([0-9a-f]{64}\.(?:png|jpg|gif|webp))(?![0-9a-z])")
+_NAME = r"[0-9a-f]{64}\.[a-z0-9]{1,10}"
+FILE_NAME = re.compile(_NAME)  # <sha-256 of the content>.<ending>; use fullmatch
+_ADDRESS = re.compile(rf"/api/(notes|boards)/files/({_NAME})(?![0-9a-z])")
+MAX_FILE_BYTES = 50 * 1024 * 1024  # a file kept with a note
+# endings the data folder uses itself: unfinished writes and encrypted files
+_OWN_ENDINGS = ("part", "enc", "tmp")
 _BLOCK = 64 * 1024
 
 
@@ -28,6 +34,24 @@ def pictures_in(text: str) -> set[Picture]:
     if IN_TEXT not in text:
         return set()
     return {Picture(FOLDERS[where], name) for where, name in _ADDRESS.findall(text)}
+
+
+def file_ext(filename: str) -> str:
+    """The ending a kept file is stored under: its own, when it is a plain one."""
+    ext = filename.rpartition(".")[2].lower() if "." in filename else ""
+    plain = re.fullmatch(r"[a-z0-9]{1,10}", ext) and ext not in _OWN_ENDINGS
+    return f".{ext}" if plain else ".bin"
+
+
+# signs that turn the reading direction, and control signs
+_HIDDEN_SIGNS = re.compile(
+    "[\x00-\x08\x0b-\x1f\x7f-\x9f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]"
+)
+
+
+def shown_name(name: str) -> str:
+    """A file's name as it is shown and saved: `…\\u202Efdp.exe` must not read as a PDF."""
+    return _HIDDEN_SIGNS.sub("", name)
 
 
 def on_board(name: str) -> Picture:

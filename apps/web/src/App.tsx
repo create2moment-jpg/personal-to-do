@@ -4,7 +4,7 @@ import { ResumeKept } from "./components/ResumeKept";
 import { TidyInbox } from "./components/tidy/TidyInbox";
 import { motion } from "framer-motion";
 import { Ellipsis, NotebookPen, PanelLeft, Plus, Search, Sun, Inbox } from "lucide-react";
-import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { CommandMenu } from "./components/CommandMenu";
 import { QuickCapture } from "./components/QuickCapture";
 import { ShotHost } from "./components/ShotHost";
@@ -94,13 +94,16 @@ function LayoutEditBarHost() {
     if (!main) return;
     const read = () => {
       const g = document.querySelector<HTMLElement>(".lw-grid");
-      setNarrow(g?.dataset.cols !== "12");
+      setNarrow(!!g && g.dataset.cols !== "12");
       setFewer(!!g && g.dataset.cols !== g.dataset.realCols);
     };
     read();
     const ro = new ResizeObserver(read);
     ro.observe(main);
-    return () => ro.disconnect();
+    // the grid comes later than the bar, and changes its columns without the page changing its size
+    const mo = new MutationObserver(read);
+    mo.observe(main, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-cols", "data-real-cols"] });
+    return () => (ro.disconnect(), mo.disconnect());
   }, []);
   return <LayoutEditBar narrow={narrow} fewer={fewer} />;
 }
@@ -208,7 +211,8 @@ export function App() {
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
 
-  useEffect(() => {
+  // before the first paint: a key pressed as soon as the app is on screen counts
+  useLayoutEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();

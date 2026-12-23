@@ -4,6 +4,7 @@ import { HOMES_KEY, type Homes, homesApi, type PlaceId, type Restructured } from
 import { countNotes } from "../../lib/noteTree";
 import { queryClient } from "../../lib/queries";
 import { refreshHomes, sayInbox } from "./moves";
+import { tryUndo } from "../../lib/tryUndo";
 
 /** The left column and every note's home again; what is being typed in an open note belongs to the editor. */
 async function refresh(): Promise<Homes | undefined> {
@@ -40,8 +41,7 @@ export async function reshape(run: () => Promise<Restructured>, say: (r: Restruc
     duration: 12_000,
     action: {
       label: "Undo",
-      onClick: () =>
-        void homesApi
+      onClick: () => tryUndo(() => homesApi
           .undo(r)
           .then(async (back) => {
             await refresh();
@@ -51,8 +51,7 @@ export async function reshape(run: () => Promise<Restructured>, say: (r: Restruc
               duration: 4000,
               description: [back.kept.length && `“${back.kept.join("”, “")}” stays, because it is in use now.`, back.missing.length && `${countNotes(back.missing.length)} could not be put back: deleted meanwhile.`].filter(Boolean).join(" ") || undefined,
             });
-          })
-          .catch((e: unknown) => toast.error(errorText(e))),
+          })),
     },
   });
   return r;

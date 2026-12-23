@@ -65,7 +65,7 @@ test("m7-1 and m7-2: the trash sheet is fresh after delete and Undo, and a faile
   const restore = page.getByRole("button", { name: `Restore “Fresh ${s}”` }); // named after its page
   await expect(restore).toBeVisible();
   await page.keyboard.press("Escape");
-  await toast(page, `Deleted “Fresh ${s}”`).getByRole("button", { name: "Undo" }).click();
+  await toast(page, `Deleted “Fresh ${s}”`).getByRole("button", { name: "Undo", exact: true }).click();
   await expect.poll(async () => (await request.get(`/api/book-nodes/${node.id}`)).status()).toBe(200);
   await page.getByRole("button", { name: "Deleted pages" }).click();
   await expect(page.getByRole("button", { name: `Restore “Fresh ${s}”` })).toHaveCount(0); // not listed after Undo
@@ -123,7 +123,7 @@ test("m7-4: a chapter is deleted from the contents with its pages, and Undo brin
   await page.getByRole("button", { name: "Deleted pages" }).click();
   await expect(page.getByRole("button", { name: `Restore “Chapter ${s}”` })).toBeVisible();
   await page.keyboard.press("Escape");
-  await toast(page, `Deleted “Chapter ${s}”`).getByRole("button", { name: "Undo" }).click();
+  await toast(page, `Deleted “Chapter ${s}”`).getByRole("button", { name: "Undo", exact: true }).click();
   await expect(toc).toContainText(`Inside ${s}`);
   expect((await getNode(request, pg.id)).body).toBe("inner text");
   expect(await pagesLike(request, s)).toHaveLength(3);

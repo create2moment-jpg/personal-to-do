@@ -41,7 +41,7 @@ test("B-064: pens, a straight line, the marker and the eraser, each one undo ste
   await panel(page).getByRole("button", { name: "Eraser" }).click();
   await draw(page, [650, 270], [650, 440]); // across the first two
   await expect(page.locator(".b-drawing")).toHaveCount(1);
-  await page.getByRole("button", { name: "Undo" }).click();
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
   await expect(page.locator(".b-drawing")).toHaveCount(3);
   await saved(page);
   expect(await load(request, id)).toHaveLength(3);
@@ -128,7 +128,7 @@ test("strokes on a locked board: drawn, erased and undone as before, gone while 
   await panel(page).getByRole("button", { name: "Eraser" }).click();
   await draw(page, [700, 460], [700, 560]);
   await expect(page.locator(".b-drawing")).toHaveCount(2);
-  await page.getByRole("button", { name: "Undo" }).click();
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
   await expect(page.locator(".b-drawing")).toHaveCount(3);
   await saved(page);
   const lines = () => page.locator(".b-draw").evaluateAll((all) => all.map((s) => s.innerHTML).sort());

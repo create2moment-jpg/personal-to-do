@@ -30,7 +30,7 @@ test("make an area, move notes there by search, drag and keyboard, and undo each
   await expect(toast(page, `“Alpha ${s}” moved to Areas › Career ${s}`)).toBeVisible();
   await expect(page.getByRole("button", { name: `Move to… (now in Areas › Career ${s})` })).toBeVisible();
   expect(await homeOf(request, a.id)).toEqual(["area", area.id]);
-  await toast(page, `“Alpha ${s}” moved`).getByRole("button", { name: "Undo" }).click();
+  await toast(page, `“Alpha ${s}” moved`).getByRole("button", { name: "Undo", exact: true }).click();
   await expect.poll(() => homeOf(request, a.id)).toEqual(["inbox", null]);
 
   // the command menu says where a note lives, and moves the open one
@@ -64,7 +64,7 @@ test("make an area, move notes there by search, drag and keyboard, and undo each
   await page.keyboard.press("Enter");
   await expect(toast(page, "2 notes moved to Library")).toBeVisible();
   expect(await homeOf(request, a.id)).toEqual(["library", null]);
-  await toast(page, "2 notes moved to Library").getByRole("button", { name: "Undo" }).click();
+  await toast(page, "2 notes moved to Library").getByRole("button", { name: "Undo", exact: true }).click();
   await expect.poll(() => homeOf(request, b.id)).toEqual(["area", area.id]); // each back where it was
   await expect.poll(() => homeOf(request, a.id)).toEqual(["inbox", null]);
 });
@@ -83,7 +83,7 @@ test("deleting an area asks where its notes go, and Undo brings back folder and 
   await dialog.getByRole("combobox").selectOption({ label: "Library" });
   await dialog.getByRole("button", { name: "Move notes and delete" }).click();
   await expect.poll(() => homeOf(request, n.id)).toEqual(["library", null]);
-  await toast(page, `Deleted “Team ${s}”`).getByRole("button", { name: "Undo" }).click();
+  await toast(page, `Deleted “Team ${s}”`).getByRole("button", { name: "Undo", exact: true }).click();
   await expect.poll(() => homeOf(request, n.id)).toEqual(["area", sub.id]);
   await expect(places(page).getByRole("button", { name: new RegExp(`^Feedback ${s}`) })).toBeVisible();
 });
@@ -101,7 +101,7 @@ test("archiving a project only offers to archive its notes", async ({ page, requ
   expect(await homeOf(request, n.id)).toEqual(["project", p.id]); // nothing happened by itself
   await offer.getByRole("button", { name: "Archive notes" }).click();
   await expect.poll(async () => (await homeOf(request, n.id))[0]).toBe("archive");
-  await toast(page, "1 note moved to the Archive").getByRole("button", { name: "Undo" }).click();
+  await toast(page, "1 note moved to the Archive").getByRole("button", { name: "Undo", exact: true }).click();
   await expect.poll(() => homeOf(request, n.id)).toEqual(["project", p.id]);
 });
 

@@ -3,24 +3,33 @@
 
     .venv/bin/python scripts/third_party_notices.py          # (re)generate the file
     .venv/bin/python scripts/third_party_notices.py --check  # fail if the file is out of date
+    .venv/bin/python scripts/third_party_notices.py --rust   # after a new pyrage: fetch the texts
 
 Python: the packages pinned in requirements.lock, read from the active environment
 (run it in the project's .venv). npm: the production packages in apps/web/package-lock.json,
 read from apps/web/node_modules (run `npm ci` first). Identical licence texts are printed once.
+
+The wheel of pyrage holds compiled Rust libraries, listed in the SBOM inside it, but not their
+licence texts. ``--rust`` downloads each one from crates.io, compares its SHA-256 with the SBOM and
+keeps the licence files in scripts/rust_licences.json; nothing else goes to the network.
 """
 
 from __future__ import annotations
 
 import contextlib
 import hashlib
+import io
 import json
 import re
 import sys
+import tarfile
+import urllib.request
 from importlib import metadata
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "THIRD-PARTY-NOTICES.md"
+RUST = ROOT / "scripts" / "rust_licences.json"
 LICENCE_FILE = re.compile(r"^(licen[cs]e|copying|notice)", re.IGNORECASE)
 
 MIT_TEXT = "Permission is hereby granted, free of charge"
@@ -125,8 +134,65 @@ def npm_packages() -> list[dict[str, object]]:
     return out
 
 
+def bundled_crates() -> list[dict[str, str]]:
+    """What is compiled into the wheel of pyrage (not what was only used to build it)."""
+    dist = metadata.distribution("pyrage")
+    sbom = next(f for f in dist.files or [] if str(f).endswith(".cyclonedx.json"))
+    parts = json.loads(Path(str(dist.locate_file(sbom))).read_text(encoding="utf-8"))["components"]
+    out = []
+    for c in parts:
+        if c.get("scope") == "excluded":
+            continue
+        one = c["licenses"][0]
+        lic = one.get("expression") or one["license"].get("id") or one["license"]["name"]
+        lic = "Unicode licence" if lic == "Unknown" else lic  # the SBOM holds only its text
+        sha = next(h["content"] for h in c["hashes"] if h["alg"] == "SHA-256")
+        out.append({"name": c["name"], "version": c["version"], "license": lic, "sha256": sha})
+    return sorted(out, key=lambda c: (c["name"], c["version"]))
+
+
+def fetch_rust() -> None:
+    texts: dict[str, str] = {}
+    crates: list[dict[str, object]] = []
+    for c in bundled_crates():
+        file = f"{c['name']}-{c['version']}"
+        url = f"https://static.crates.io/crates/{c['name']}/{file}.crate"
+        with urllib.request.urlopen(url, timeout=60) as answer:
+            data = answer.read()
+        if hashlib.sha256(data).hexdigest() != c["sha256"]:
+            raise SystemExit(f"{file}: not the file the SBOM names")
+        keys = []
+        with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tar:
+            for m in sorted(tar.getmembers(), key=lambda m: m.name):
+                inner = m.name.split("/")[1:]
+                if not (m.isfile() and len(inner) == 1 and LICENCE_FILE.match(inner[0])):
+                    continue
+                held = tar.extractfile(m)
+                assert held is not None
+                text = held.read().decode("utf-8", "replace").replace("\r\n", "\n").strip()
+                key = hashlib.sha256(re.sub(r"\s+", " ", text).encode()).hexdigest()[:16]
+                texts.setdefault(key, text)
+                keys.append(key)
+        crates.append({**c, "texts": keys})
+        if not keys:
+            print(f"{file}: no licence file inside ({c['license']})")
+    RUST.write_text(
+        json.dumps({"crates": crates, "texts": texts}, indent=1, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+
+
+def rust_packages() -> list[dict[str, object]]:
+    kept = json.loads(RUST.read_text(encoding="utf-8"))
+    has = [(c["name"], c["version"], c["sha256"]) for c in kept["crates"]]
+    if has != [(c["name"], c["version"], c["sha256"]) for c in bundled_crates()]:
+        raise SystemExit("pyrage bundles other libraries now: run this script with --rust")
+    return [{**c, "texts": [kept["texts"][k] for k in c["texts"]]} for c in kept["crates"]]
+
+
 def render() -> str:
-    py, js = python_packages(), npm_packages()
+    py, js, rust = python_packages(), npm_packages(), rust_packages()
     lines = [
         "# Third-party notices",
         "",
@@ -136,7 +202,11 @@ def render() -> str:
         "",
     ]
     texts: dict[str, tuple[str, list[str]]] = {}
-    for title, pkgs in (("Python packages (server)", py), ("npm packages (web app)", js)):
+    for title, pkgs in (
+        ("Python packages (server)", py),
+        ("Rust libraries inside the pyrage wheel", rust),
+        ("npm packages (web app)", js),
+    ):
         lines += [f"## {title}", "", "| Package | Version | Licence |", "|---|---|---|"]
         for p in pkgs:
             lines.append(
@@ -166,6 +236,8 @@ def render() -> str:
 
 
 def main() -> int:
+    if "--rust" in sys.argv:
+        fetch_rust()
     text = render()
     if "--check" in sys.argv:
         if not OUT.exists() or OUT.read_text(encoding="utf-8") != text:

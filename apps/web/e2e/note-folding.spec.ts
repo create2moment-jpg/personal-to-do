@@ -117,7 +117,7 @@ test("typing over a folded part says so and gives it back; an empty toggle has a
   await page.keyboard.type("New");
   const said = page.locator("[data-sonner-toast]").filter({ hasText: "2 hidden blocks deleted" });
   await expect(said).toBeVisible();
-  await said.getByRole("button", { name: "Undo" }).click();
+  await said.getByRole("button", { name: "Undo", exact: true }).click();
   await expect.poll(async () => (await stored(page, id)).body).toMatch(/New[^]*# One\n\nalpha text\n\nbeta text/);
   // Ctrl+Z instead of the message: the message goes away, so the text cannot come back twice
   const twice = await make(page, "# One\n\nalpha text\n\n# Two\n\nx\n");

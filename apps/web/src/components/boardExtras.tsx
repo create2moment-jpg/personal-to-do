@@ -44,7 +44,7 @@ export async function imageData(items: BoardItem[]): Promise<Record<string, stri
   return out;
 }
 
-async function svgToPng(svg: string, want = 2, background: string | null = "#ffffff"): Promise<Blob> {
+export async function svgToPng(svg: string, want = 2, background: string | null = "#ffffff", type: "image/png" | "image/jpeg" = "image/png"): Promise<Blob> {
   const img = new Image();
   img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
   await img.decode();
@@ -58,7 +58,7 @@ async function svgToPng(svg: string, want = 2, background: string | null = "#fff
     ctx.fillRect(0, 0, canvas.width, canvas.height);
   }
   ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-  return new Promise((ok, bad) => canvas.toBlob((b) => (b ? ok(b) : bad(new Error("could not make the PNG"))), "image/png"));
+  return new Promise((ok, bad) => canvas.toBlob((b) => (b ? ok(b) : bad(new Error("could not make the picture"))), type, 0.92));
 }
 
 export async function exportSvg(items: BoardItem[], refs: Record<string, CardRef>, title: string) {

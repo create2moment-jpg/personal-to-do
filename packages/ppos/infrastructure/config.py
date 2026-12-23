@@ -94,6 +94,9 @@ class Settings(BaseSettings):
     # OCR for scanned PDFs, used only when Tesseract + Poppler are installed locally.
     ocr_enabled: bool = True
     ocr_lang: str = "eng"  # Tesseract language(s), e.g. eng+deu
+    # Speaking instead of typing: whisper.cpp's program and a model file, both put there by you.
+    speech_program: str = ""  # else whisper-cli (or whisper-cpp) on the PATH
+    speech_model: Path | None = None  # else a ggml-*.bin in ~/.local/share/ppos-speech
     # Escape hatch for unusual layouts; never enable for real personal data.
     allow_data_dir_in_repo: bool = False
 
