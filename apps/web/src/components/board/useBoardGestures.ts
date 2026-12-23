@@ -97,6 +97,7 @@ export function useBoardGestures(board: WithEditing) {
     pressed.current = null;
     if (touchDown(e)) return;
     if (editing) return;
+    if (e.button === 2) return; // the right button opens the menu: it never drags or deselects
     liveView.finish(); // a zoom that is still gliding: what is under the pointer now is what counts
     if (votingRef.current) {
       // vote mode: a click adds a dot (Alt+click removes one); nothing else on the canvas reacts

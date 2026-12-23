@@ -4,7 +4,7 @@ import { type BoardItem, isBox } from "../../lib/board";
 import { fitArrows } from "../../lib/boardFit";
 import { diffStep, type Step } from "../../lib/boardHistory";
 import { applyChanges, suggest, type Suggestion, tidyDrawing } from "../../lib/boardSuggest";
-import type { WithGestures } from "./useBoardGestures";
+import type { WithActions } from "./useBoardActions";
 
 /** About this long after the last change a suggestion comes. */
 const WAIT = 1000;
@@ -35,7 +35,7 @@ const touched = (s: Step) =>
 
 /** Smart drawing on this screen: the quiet suggestion after a change, and "Fit arrows" and "Tidy drawing" for the
  *  selection. Nothing is changed before Apply; with the switch off none of it runs. */
-export function useSmart(board: WithGestures) {
+export function useSmart(board: WithActions) {
   const { smart, items, itemsRef, sel, drag, editing, cell, tool, presenting, voting, openComment, finder, history, update, announce, stage } = board;
   const [hint, setHint] = useState<Suggestion | null>(null);
   const [asked, setAsked] = useState<{ kind: "fit" | "tidy"; ids: Set<string> } | null>(null);
@@ -180,4 +180,4 @@ export function useSmart(board: WithGestures) {
   };
   return { proposal, fitSelected: () => ask("fit"), tidySelected: () => ask("tidy") };
 }
-export type WithSmart = WithGestures & ReturnType<typeof useSmart>;
+export type WithSmart = WithActions & ReturnType<typeof useSmart>;

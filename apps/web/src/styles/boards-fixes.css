@@ -155,3 +155,11 @@
 .b-tf-link { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .b-tf-link .input { width: 15rem; }
 .b-tf-error { flex-basis: 100%; color: var(--red-text); font-size: 0.8rem; }
+
+/* the board's right-click menu */
+.menu-pop.b-menu { position: fixed; right: auto; top: auto; z-index: 60; min-width: 15rem; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); overflow-y: auto; }
+.menu-pop.b-menu button { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+.menu-pop.b-menu button:disabled { opacity: 0.45; cursor: default; }
+.menu-pop.b-menu button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.menu-pop.b-menu kbd { font: inherit; font-size: 0.76rem; color: var(--text-3); }
+@media (pointer: coarse) { .menu-pop.b-menu kbd { display: none; } .menu-pop.b-menu button { min-height: 2.5rem; } }

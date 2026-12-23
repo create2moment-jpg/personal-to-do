@@ -6,6 +6,12 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: daily helps on boards
+
+- **Copy as picture:** the selection, or one frame, to the clipboard as a PNG (2x), drawn like the export: *Ctrl+Shift+C*, the new
+  right-click menu, or *More actions* (for touch). White or the slide's background. A locked board asks first. Where the browser
+  refuses the clipboard, the file is offered instead.
+
 ### Added: smart drawing on boards (step 1)
 
 - A switch **Smart drawing**, beside *Snap* and in Settings, Boards. It is **off at first**; off, nothing is suggested, offered or fitted.

@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { AlignCenterHorizontal, ArrowUpRight, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalSpaceAround, AlignStartHorizontal, AlignStartVertical, AlignVerticalSpaceAround, BringToFront, Circle, Copy, Diamond, LayoutGrid, MessageSquare, Minus, Network, Pin, PinOff, Plus, SendToBack, Square, Trash2, Wand2, Waypoints } from "lucide-react";
+import { AlignCenterHorizontal, ArrowUpRight, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalSpaceAround, AlignStartHorizontal, AlignStartVertical, AlignVerticalSpaceAround, BringToFront, Circle, Copy, Diamond, LayoutGrid, MessageSquare, Minus, MoreHorizontal, Network, Pin, PinOff, Plus, SendToBack, Square, Trash2, Wand2, Waypoints } from "lucide-react";
 import { align, bounds, distribute, hasFormat, isBox, isKanbanColumn, isPinned, PALETTE, tidy } from "../../lib/board";
 import { arrowShape } from "../../lib/boardArrows";
 import { withArrowsBetween } from "../../lib/boardCopy";
@@ -19,7 +19,7 @@ import type { LoadedBoard } from "./types";
 /** The toolbar above the selection. */
 export function SelectionToolbar({ board }: { board: LoadedBoard }) {
   const {
-    items, sel, editing, drag, voting, liveView, vp, update, removeSelection, addComment, arrange, connectSelected, smart, fitSelected, tidySelected, groupSelected, ungroupSelected, mindLayout, addColumn, topZ, tableOp, toggleHeader, duplicate,
+    items, sel, editing, drag, voting, liveView, vp, update, removeSelection, addComment, arrange, connectSelected, smart, setMenu, fitSelected, tidySelected, groupSelected, ungroupSelected, mindLayout, addColumn, topZ, tableOp, toggleHeader, duplicate,
   } = board;
   const links = items.filter((i) => i.kind === "connector");
   const selected = items.filter((i) => sel.has(i.id));
@@ -219,6 +219,18 @@ export function SelectionToolbar({ board }: { board: LoadedBoard }) {
           </button>
           <button className="btn icon sm ghost" aria-label="Duplicate" onClick={() => duplicate(withArrowsBetween(selected, items))}>
             <Copy />
+          </button>
+          <button
+            className="btn icon sm ghost"
+            aria-label="More actions"
+            aria-haspopup="menu"
+            title="More: copy as picture and the rest of the right-click menu"
+            onClick={(e) => {
+              const r = e.currentTarget.getBoundingClientRect();
+              setMenu({ x: r.left, y: r.bottom + 4 });
+            }}
+          >
+            <MoreHorizontal />
           </button>
           <button className="btn icon sm ghost danger" aria-label="Delete selection" onClick={removeSelection}>
             <Trash2 />

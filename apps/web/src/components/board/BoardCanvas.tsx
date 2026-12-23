@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { cx } from "../../lib/util";
 import { BoardItems } from "./BoardItems";
+import { BoardMenu } from "./BoardMenu";
 import { BoardOverlays } from "./BoardOverlays";
 import { BoardLoadErrorScreen, DeletedBoardScreen, LockedBoardScreen } from "./BoardScreens";
 import { BoardTools } from "./BoardTools";
@@ -13,6 +14,7 @@ import { TurnIntoDialog } from "./outcome/TurnInto";
 import { SelectionToolbar } from "./SelectionToolbar";
 import { SmartChip } from "./SmartDrawing";
 import { useSmart } from "./useSmart";
+import { useBoardActions } from "./useBoardActions";
 import { useBoardConflicts } from "./useBoardConflicts";
 import { useBoardEditing } from "./useBoardEditing";
 import { useBoardGestures } from "./useBoardGestures";
@@ -30,11 +32,12 @@ export function BoardCanvas({ boardId }: { boardId: string }) {
   const withConflicts = { ...withSaving, ...useBoardConflicts(withSaving) };
   const withEditing = { ...withConflicts, ...useBoardEditing(withConflicts) };
   const withGestures = { ...withEditing, ...useBoardGestures(withEditing) };
-  useBoardKeyboard(withGestures);
-  const board = { ...withGestures, ...useSmart(withGestures) };
+  const withActions = { ...withGestures, ...useBoardActions(withGestures) };
+  useBoardKeyboard(withActions);
+  const board = { ...withActions, ...useSmart(withActions) };
   const {
     meta, items, tool, setEditing, drag, cardPicker, setCardPicker, live, stage, commentsPanel, voting, presenting, toWorld, lockedOut, boardGone,
-    loadError, load, settle, add, placeImage, onPointerDownCapture, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDoubleClick,
+    loadError, load, settle, add, placeImage, onPointerDownCapture, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDoubleClick, onContextMenu,
   } = board;
   if (boardGone) return <DeletedBoardScreen board={board} />;
   if (lockedOut) return <LockedBoardScreen board={board} />;
@@ -58,7 +61,7 @@ export function BoardCanvas({ boardId }: { boardId: string }) {
         Skip to the board
       </a>
       <p id="board-kbd-hint" className="sr-only">
-        Arrow keys move between items. Page Down and Page Up step through every item, then the arrows, then the comments. Enter or F2 edits the item or an arrow label. Delete removes it. Shift with arrows moves it. Control with an arrow key adds a linked item on that side. Control A selects everything, Control G groups what is selected, Control Shift G takes a group apart. While you edit a text, Control B, I and U make the selected words bold, italic or underlined, and Control Shift 7, 8 or 9 makes a list. N adds a sticky note in the middle of the view. Escape leaves the board.
+        Arrow keys move between items. Page Down and Page Up step through every item, then the arrows, then the comments. Enter or F2 edits the item or an arrow label. Delete removes it. Shift with arrows moves it. Control with an arrow key adds a linked item on that side. Control A selects everything, Control G groups what is selected, Control Shift G takes a group apart. Control Shift C copies the selection as a picture, and the right-click menu or the menu key has more. While you edit a text, Control B, I and U make the selected words bold, italic or underlined, and Control Shift 7, 8 or 9 makes a list. N adds a sticky note in the middle of the view. Escape leaves the board.
       </p>
       <BoardTopBar board={loaded} />
 
@@ -71,6 +74,7 @@ export function BoardCanvas({ boardId }: { boardId: string }) {
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerCancel}
         onDoubleClick={onDoubleClick}
+        onContextMenu={onContextMenu}
         onDragOver={(e) => e.dataTransfer.types.includes("Files") && e.preventDefault()}
         onDrop={(e) => {
           const files = [...e.dataTransfer.files].filter((f) => f.type.startsWith("image/"));
@@ -99,6 +103,7 @@ export function BoardCanvas({ boardId }: { boardId: string }) {
         )}
       </div>
       <TurnIntoDialog board={loaded} />
+      <BoardMenu board={loaded} />
       {cardPicker && (
         <CardPicker
           onClose={() => setCardPicker(false)}

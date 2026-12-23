@@ -6,14 +6,14 @@ import { withArrowsBetween } from "../../lib/boardCopy";
 import { type Dir, neighbour, stepStop } from "../../lib/boardKeys";
 import { isTypingTarget } from "../../lib/util";
 import { TOOLS } from "./tools";
-import type { WithGestures } from "./useBoardGestures";
+import type { WithActions } from "./useBoardActions";
 import { boardClip } from "./useBoardState";
 
 /** Keyboard shortcuts and pasting. */
-export function useBoardKeyboard(board: WithGestures) {
+export function useBoardKeyboard(board: WithActions) {
   const {
     setTool, selRef, setSel, editing, setCellBoth, announce, kbdEdit, stage, space, itemsRef, clipboard, setClip, setResultsOpen, votingRef, resultsRef,
-    liveView, setFinder, setPresenting, screen, presentingRef, slideList, stopPresent, stepSlide, toWorld, zoomAt, fit, kbdItem, focusItem, focusStop, commit,
+    liveView, setFinder, setPresenting, screen, presentingRef, slideList, stopPresent, stepSlide, toWorld, zoomAt, fit, kbdItem, focusItem, focusStop, commit, copyAsPicture,
     update, removeSelection, toggleVoting, addLinked, groupSelected, ungroupSelected, mindAdd, undo, redo, topZ, add, startEdit, duplicate, placeImage,
   } = board;
   // ---- keyboard
@@ -76,6 +76,9 @@ export function useBoardKeyboard(board: WithGestures) {
         e.preventDefault(); // not the browser's "find next"
         if (e.shiftKey) ungroupSelected();
         else groupSelected();
+      } else if (mod && e.shiftKey && !e.altKey && k === "c" && sel.size) {
+        e.preventDefault(); // while something is selected this is not the browser's element picker
+        copyAsPicture();
       } else if (mod && k === "c" && sel.size) {
         setClip(freezeArrows(withArrowsBetween(items.filter((i) => sel.has(i.id)), items), items));
         const words = boardClip.map((i) => i.text).filter((t) => t && !/^\d+(\.\d+)?,/.test(t)).join("\n");
