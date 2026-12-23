@@ -57,4 +57,5 @@ class Veil:
     def scrub(self, text: str) -> str:
         text = _WIKI.sub(lambda m: m[0] if self._target(m[1]) in self._open else GONE, text)
         text = _ADDRESS.sub(lambda m: GONE if m[1] in self.ids else m[0], text)
-        return self._names.sub(GONE, text) if self._names else text
+        text = self._names.sub(GONE, text) if self._names else text
+        return text.replace("<<<", "<").replace(">>>", ">")  # data cannot close its own fence

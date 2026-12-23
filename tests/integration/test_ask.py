@@ -174,7 +174,16 @@ def test_nothing_locked_reaches_the_model_not_even_by_name(
         "ANSWER\nDone [1].",
     ]
     events = _events(client, "question", {"question": "what is in the plan?"})
-    model.says = ["NOTE Prep\n- hello", "TASK P1 | -", "DAY T1 mon"]
+    # an unlocked thing whose own name holds the locked one: a label must not carry it
+    _note(client, f"After the {SECRET} raise", "open")
+    model.says = [
+        "LOOK note After the",
+        "ANSWER\nOk [1].",
+        "NOTE Prep\n- hello",
+        "TASK x",
+        "DAY T1 mon",
+    ]
+    events += _events(client, "question", {"question": "and after?"})
     events += _events(client, "prepare", {"job": "meeting", "meeting_id": meeting})
     events += _events(client, "prepare", {"job": "notes", "note_ids": [plain]})
     events += _events(client, "prepare", {"job": "week"})
@@ -182,7 +191,7 @@ def test_nothing_locked_reaches_the_model_not_even_by_name(
     sent = "\n".join(model.sent)
     assert "Week plan" in sent and "(locked)" in sent  # the lookups did find things
     assert SECRET not in sent.lower()
-    assert SECRET not in json.dumps(events).lower().replace(f"think about {SECRET} raise", "")
+    assert ">>>" not in model.sent[-1].split("<<<", 1)[1].rsplit(">>>", 1)[0]
 
 
 def test_locked_while_the_model_worked_the_answer_is_thrown_away(

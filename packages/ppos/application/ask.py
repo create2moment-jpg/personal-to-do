@@ -29,6 +29,7 @@ from ppos.application.settings import SettingsService
 from ppos.domain.ask import Look, Written, parse_day, parse_steps, parse_turn
 from ppos.domain.assistant import Source, check_answer, keyword_terms, strip_think
 from ppos.domain.meetings import Meeting
+from ppos.domain.notes import Note
 from ppos.domain.tasks import Task, TaskStatus
 from ppos.domain.text_format import words_only
 from ppos.shared.clock import Clock
@@ -99,7 +100,7 @@ class _Seen:
             elif len(text) > len(known.text):
                 known.text = text[:600]
         more = f" ({len(rows)} found, {len(lines)} shown)" if len(lines) < len(rows) else ""
-        block = f"{label}{more}:\n" + ("\n".join(lines) if lines else "nothing")
+        block = f"{self.veil.scrub(label)}{more}:\n" + ("\n".join(lines) if lines else "nothing")
         self.size += len(block)
         self.blocks.append(block)
 
@@ -302,7 +303,7 @@ class AskService:
     def _look(self, look: Look, seen: _Seen) -> tuple[str, list[Row]]:
         words = look.words
         if look.what == "search":
-            return f"search “{words}”", self._search(words)
+            return f"search “{words}”", self._search(words, seen.veil)
         if look.what == "tasks":
             return self._tasks(words, seen.veil)
         if look.what == "note":
@@ -317,12 +318,10 @@ class AskService:
             return self._open_points(words, seen.veil)
         return "marked lines", self._marked()
 
-    def _search(self, words: str) -> list[Row]:
+    def _search(self, words: str, veil: Veil) -> list[Row]:
         if len(words) < 2 or not keyword_terms(words):
             return []
         sources, _ = self._assistant.search(words, MAX_ROWS)
-        with self._uow.read() as uow:
-            veil = Veil(uow)
         return [
             Row(s.kind, s.id, s.title, s.link, f"{s.title}: {s.text[:220]}")
             for s in sources
@@ -394,12 +393,13 @@ class AskService:
 
     def _note(self, words: str, seen: _Seen) -> tuple[str, list[Row]]:
         known = seen.source(words, "note")
+        found: list[Note | None] = []
         with self._uow.read() as uow:
             if known:
                 found = [uow.notes.get(known.id)]
             else:
-                found = list(uow.notes.find(NoteQuery(title_contains=words, limit=1)))
-                found = found if words else []
+                named = uow.notes.find(NoteQuery(title_contains=words, limit=20)) if words else []
+                found += [n for n in named if not n.locked][:1]
         rows = [
             Row(
                 "note",
@@ -420,7 +420,11 @@ class AskService:
                 ids = [known.id.partition("~")[0]]
             else:
                 key = words.strip().lower()
-                ids = [b.id for b, _ in uow.boards.all() if key and key in b.title.lower()][:1]
+                ids = [
+                    b.id
+                    for b, _ in uow.boards.all()
+                    if key and not b.locked and key in b.title.lower()
+                ][:1]
             texts = uow.boards.texts(ids) if ids else []
         rows = []
         if texts:
@@ -792,18 +796,18 @@ class AskService:
                 continue
             if w.ref:
                 note, p = lines[w.ref]
-                step = self._task_step(seen.veil.scrub(p.text)[:200], w)
+                step = self._task_step(p.text[:200], w)  # to the person: their own words
                 step |= {
                     "note_id": note.note_id,
                     "position": p.position,
                     "digest": p.digest,
                     "rev": note.rev,
-                    "from_note": seen.veil.scrub(note.title),
+                    "from_note": note.title,
                 }
             else:
                 step = self._task_step(seen.veil.scrub(w.title), w)
                 if one:
-                    step |= {"note_id": one.id, "from_note": seen.veil.scrub(one.title)}
+                    step |= {"note_id": one.id, "from_note": one.title}
             steps.append(step)
         message = "" if steps else "The model gave nothing usable. Nothing was prepared."
         yield _steps(steps, [], "model", model, dropped, message, seen.sources)
