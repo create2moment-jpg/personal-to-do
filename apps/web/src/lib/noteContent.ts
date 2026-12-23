@@ -51,7 +51,12 @@ export interface ContentMove {
   key: string;
 }
 
+export interface ContentAdded {
+  target: Note;
+  undo: ContentUndo;
+}
 export const contentApi = {
+  add: (a: { target_id: string; target_rev: number; piece: string; key: string }) => request<ContentAdded>("POST", "/api/notes/content/add", a),
   outline: (id: string) => request<NoteOutline>("GET", `/api/notes/${id}/outline`),
   move: (m: ContentMove) => request<ContentMoved>("POST", "/api/notes/content/move", m),
   undo: (u: ContentUndo) => request<{ links_kept: number }>("POST", "/api/notes/content/undo", u),

@@ -91,3 +91,23 @@ test("/template puts a filled template at the cursor, keeps the rest, and undoes
   await expect(editor).toContainText("last line");
   await expect(editor).not.toContainText("agenda");
 });
+
+test("Scratchpad: add the text to the end of a note, keep the pad, and undo", async ({ page, request }) => {
+  const s = stamp();
+  const target = await note(request, `Journal ${s}`, "what was there");
+  const body = async () => ((await (await request.get(`/api/notes/${target.id}`)).json()) as { body: string }).body;
+  await page.goto("/#/scratch");
+  const pad = page.getByRole("textbox", { name: /Scratchpad text/ });
+  await pad.fill(`from the pad ${s}`);
+  await page.getByRole("button", { name: "Make…" }).click();
+  await page.getByRole("menuitem", { name: /Add to an existing note/ }).click();
+  const dialog = page.getByRole("dialog", { name: "Add to a note" });
+  await dialog.getByPlaceholder("Add to which note?").fill(`Journal ${s}`);
+  await page.getByRole("option", { name: `Journal ${s}` }).click();
+  await expect(page.getByText(`Added to “Journal ${s}”`)).toBeVisible();
+  expect(await body()).toBe(`what was there\n\nfrom the pad ${s}`);
+  await expect(pad).toHaveValue(`from the pad ${s}`);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(page.getByText("Taken out again")).toBeVisible();
+  expect(await body()).toBe("what was there");
+});

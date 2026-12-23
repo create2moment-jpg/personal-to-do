@@ -363,6 +363,18 @@ export interface ConnectIn {
   own_passphrase_ok?: boolean;
 }
 
+export interface ContentAddIn {
+  target_id: string;
+  target_rev: number;
+  piece: string;
+  key?: string;
+}
+
+export interface ContentAddedOut {
+  target: NoteOut;
+  undo: ContentUndoIO;
+}
+
 export interface ContentMoveIn {
   source_id: string;
   source_rev: number;

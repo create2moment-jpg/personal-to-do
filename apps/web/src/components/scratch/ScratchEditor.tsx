@@ -10,6 +10,8 @@ import { isBig, replaceRange, targetRange } from "../../lib/scratchEdit";
 import { getCaret, saveCaret, useScratch } from "../../lib/scratchRuntime";
 import { useUi } from "../../lib/ui-store";
 import { cx } from "../../lib/util";
+import { addTextToNote } from "../editor/moveTextTo";
+import { AddToNoteDialog } from "./AddToNoteDialog";
 import { ScratchArchive } from "./ScratchArchive";
 import { ScratchMenu } from "./ScratchMenu";
 import { ScratchTabs } from "./ScratchTabs";
@@ -41,6 +43,7 @@ export function ScratchEditor({ mode, onClose }: { mode: "panel" | "page"; onClo
   const [wrap, setWrap] = useState(readWrap);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [showArchive, setShowArchive] = useState(false);
+  const [adding, setAdding] = useState<string | null>(null); // the text on its way into a note
   const [quiet, setQuiet] = useState<Set<string>>(() => new Set());
   const pad = snap.pads.find((p) => p.id === snap.activeId);
   const id = pad?.id ?? "";
@@ -216,6 +219,12 @@ export function ScratchEditor({ mode, onClose }: { mode: "panel" | "page"; onClo
     }
   };
 
+  const addToNote = () => {
+    const text = textToUse();
+    if (!text) return void toast("The pad is empty");
+    setAdding(text);
+  };
+
   const toggleWrap = () => {
     setWrap((w) => {
       try {
@@ -261,6 +270,7 @@ export function ScratchEditor({ mode, onClose }: { mode: "panel" | "page"; onClo
         <ScratchArchive store={store} onOpened={() => setShowArchive(false)} />
       ) : (
         <>
+          <AddToNoteDialog open={adding !== null} onClose={() => setAdding(null)} onPick={(to) => adding !== null && void addTextToNote(adding, to, qc, (n) => ui.navigate("notes", n.id))} />
           <div className="scratch-bar" role="toolbar" aria-label="Pad tools">
             <ScratchMenu label="Clean up" icon={<Sparkles />} items={[
               ...CLEAN_TOOLS.map((t) => ({ label: t.label, hint: t.hint, onSelect: () => runTool(t) })),
@@ -273,6 +283,7 @@ export function ScratchEditor({ mode, onClose }: { mode: "panel" | "page"; onClo
               label="Make…"
               items={[
                 { label: "Make a note", hint: "First line is the title", onSelect: () => void make("note") },
+                { label: "Add to an existing note", hint: "Goes at its end; the pad stays", onSelect: addToNote },
                 { label: "Make a task", hint: "First line is the title, the rest the description", onSelect: () => void make("task") },
                 { label: "Add to Prompt Book", hint: "The text becomes a page", onSelect: () => void make("prompt") },
               ]}
