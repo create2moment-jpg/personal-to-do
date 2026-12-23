@@ -363,6 +363,18 @@ export interface ConnectIn {
   own_passphrase_ok?: boolean;
 }
 
+export interface ContentAddIn {
+  target_id: string;
+  target_rev: number;
+  piece: string;
+  key?: string;
+}
+
+export interface ContentAddedOut {
+  target: NoteOut;
+  undo: ContentUndoIO;
+}
+
 export interface ContentMoveIn {
   source_id: string;
   source_rev: number;
@@ -545,6 +557,12 @@ export interface DocumentPatch {
   kind?: string | null;
 }
 
+export interface DraftIn {
+  wish: string;
+  current?: string;
+  error?: string;
+}
+
 export interface DraftOut {
   sections: Record<string, string[]>;
   dropped: ([string, string])[];
@@ -553,6 +571,21 @@ export interface DraftOut {
   sources: Record<string, string>;
   flags: Record<string, string>;
   derived: Record<string, string>;
+}
+
+export interface DrawProposalOut {
+  title: string;
+  text: string;
+}
+
+export interface DrawSuggestOut {
+  proposals: DrawProposalOut[];
+  model: string;
+}
+
+export interface DrawTextOut {
+  text: string;
+  model: string;
 }
 
 export interface DroppedOut {
@@ -1758,6 +1791,15 @@ export interface SkillsRowOut {
   goal_ids: string[];
 }
 
+export interface SnippetOut {
+  source: "note" | "page";
+  id: string;
+  index: number;
+  title: string;
+  text: string;
+  starred: boolean;
+}
+
 export interface SourceOut {
   number: number;
   item_id: string;
@@ -1839,6 +1881,11 @@ export interface StartFromIn {
   understood?: boolean;
   passphrase: string;
   open_anyway?: boolean;
+}
+
+export interface SuggestIn {
+  current: string;
+  error?: string;
 }
 
 export interface SuggestionOut {

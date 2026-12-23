@@ -610,6 +610,9 @@ export function BoardsPane() {
       <Row id="board-minimap" className="switch-row">
         {(l) => <Switch checked={m.minimap} labelledBy={l} onChange={(v) => setMisc({ minimap: v })} />}
       </Row>
+      <Row id="board-smart" className="switch-row">
+        {(l) => <Switch checked={m.smart} labelledBy={l} onChange={(v) => setMisc({ smart: v })} />}
+      </Row>
     </Group>
   );
 }

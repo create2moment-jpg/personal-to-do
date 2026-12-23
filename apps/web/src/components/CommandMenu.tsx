@@ -1,6 +1,6 @@
 import { openTidy } from "../lib/noteTidy";
 import { Command, defaultFilter } from "cmdk";
-import { BookOpenText, CalendarPlus, FileText, FolderInput, Inbox, KeyRound, Keyboard, LayoutDashboard, Library, ListChecks, ListTodo, Lock, Monitor, Moon, NotebookPen, PanelLeft, PanelRight, Phone, Pin, Plus, Repeat, Search, SquareCheck, SquarePen, Sun, Zap } from "lucide-react";
+import { BookOpenText, CalendarPlus, FileText, FolderInput, Inbox, KeyRound, Keyboard, LayoutDashboard, Library, ListChecks, ListTodo, Lock, Monitor, Moon, NotebookPen, PanelLeft, PanelRight, Phone, Pin, Plus, Repeat, Search, SquareCheck, SquarePen, Sun, Terminal, Workflow, Zap } from "lucide-react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -8,6 +8,7 @@ import { type Action, commandHint, commandPhrases, parseCommand } from "../lib/c
 import { invalidateTasks } from "../lib/queries";
 import { askToMoveNote } from "./notes/moves";
 import { api } from "../lib/api";
+import { loadMisc } from "../lib/miscPrefs";
 import { restoreSnapshots, snapshotWithDue } from "../lib/bulk";
 import { ALL_NAV } from "../lib/nav";
 import { snippetParts } from "../lib/highlight";
@@ -19,11 +20,13 @@ import { useUi } from "../lib/ui-store";
 import { lockNow } from "./Lock";
 import { vault } from "../lib/vault";
 import { beginLayoutEdit } from "../lib/layoutEdit";
+import { openCommands } from "../lib/blankEvents";
 import { activate, allLayouts, useLayoutStore } from "../lib/layoutStore";
 import { scratchPanel } from "../lib/scratchRuntime";
 import { toggleSidebarPinned } from "../lib/sidebarState";
 import { Dialog, Keys, Kbd } from "./primitives";
 import { errorText } from "../lib/errors";
+import { NEEDS_A_WORD, onlyLeftOut, SEARCH_TIP } from "../lib/searchSyntax";
 
 const LOCK_WORDS = "lock now locked notes boards password";
 const LOCK_VAULT = "lock the vault now";
@@ -101,6 +104,8 @@ function MenuBody({ onClose }: { onClose: () => void }) {
   };
   const today = isoDay(); // "today" is the workspace's day
   const action = parseCommand(q, tasks, today, checklists, when);
+  // "Draw" is offered on an open board, while Smart drawing is on
+  const onBoard = loadMisc().smart && /^#\/boards\/[^/?]/.test(location.hash);
   const hint = action ? null : commandHint(q, tasks, when, tasks.length >= TASK_CAP);
   const doAction = async (a: Action) => {
     try {
@@ -213,6 +218,12 @@ function MenuBody({ onClose }: { onClose: () => void }) {
       <Lock /> Lock now
     </Command.Item>
   );
+  const commandsFirst = typedName.length >= 4 && "commands".startsWith(typedName);
+  const commandsItem = (
+    <Command.Item value="commands snippets fill in blanks ssh git curl copy" onSelect={run(openCommands)}>
+      <Terminal /> Commands…
+    </Command.Item>
+  );
   const goTo = (n: (typeof ALL_NAV)[number]) => (
     <Command.Item key={n.id} value={`go to ${n.label}`} onSelect={run(() => ui.navigate(n.id))}>
       <n.icon /> {n.label}
@@ -229,10 +240,12 @@ function MenuBody({ onClose }: { onClose: () => void }) {
       <Command.List>
         <Command.Empty>
           No results for “{q}”.
-          {hint && <div className="faint" style={{ marginTop: 4 }}>{hint}</div>}
+          <div className="faint" style={{ marginTop: 4 }}>{onlyLeftOut(q) ? NEEDS_A_WORD : (hint ?? SEARCH_TIP)}</div>
         </Command.Empty>
 
         {lockFirst && <Command.Group heading="Command">{lockItem}</Command.Group>}
+
+        {commandsFirst && <Command.Group heading="Command">{commandsItem}</Command.Group>}
 
         {named.length > 0 && <Command.Group heading="Page">{named.map(goTo)}</Command.Group>}
 
@@ -287,10 +300,16 @@ function MenuBody({ onClose }: { onClose: () => void }) {
           <Command.Item value="new recurring meeting series repeat weekly daily" onSelect={run(() => ui.openScheduleMeeting({ recurring: true }))}>
             <Repeat /> New recurring meeting
           </Command.Item>
+          {onBoard && (
+            <Command.Item value="draw a diagram flowchart tree from words" onSelect={run(() => window.dispatchEvent(new Event("ppos:draw")))}>
+              <Workflow /> Draw a diagram
+            </Command.Item>
+          )}
           <Command.Item value="checklists templates release onboarding" onSelect={run(() => ui.openChecklists())}>
             <ListChecks /> Checklists…
           </Command.Item>
           {!lockFirst && lockItem}
+          {!commandsFirst && commandsItem}
           <Command.Item value="new vault entry password login key secret add" onSelect={run(() => { vault.want("new"); ui.navigate("vault"); })}>
             <KeyRound /> New vault entry
           </Command.Item>

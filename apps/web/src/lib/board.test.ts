@@ -58,7 +58,7 @@ describe("find, slides, fit (B-046, B-047)", () => {
   it("orders frames as slides by rows, then left to right", () => {
     const items = [mk("f3", "frame", 0, 520, 400, 300, "Three"), mk("f2", "frame", 450, 20, 400, 300, "Two"), mk("f1", "frame", 0, 0, 400, 300, "One"), mk("s", "sticky", 10, 10, 50, 50)];
     expect(slides(items).map((s) => s.title)).toEqual(["One", "Two", "Three"]);
-    expect(slides([mk("s", "sticky", 10, 20, 50, 60)])).toEqual([{ x: 10, y: 20, w: 50, h: 60, title: "", id: null }]);
+    expect(slides([mk("s", "sticky", 10, 20, 50, 60)])).toEqual([{ x: 10, y: 20, w: 50, h: 60, title: "", id: null, skip: false }]);
     expect(slides([])).toEqual([]);
   });
 

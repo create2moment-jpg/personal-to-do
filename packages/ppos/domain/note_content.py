@@ -7,6 +7,7 @@ its lines, everything around it stays as it is, byte for byte.
 from __future__ import annotations
 
 import html
+import os.path
 import re
 from collections import Counter
 from dataclasses import dataclass
@@ -94,6 +95,40 @@ def _same_list(above: str, piece: str) -> bool:
     return all(_list_kind(x) == first for x in tops)
 
 
+def _ends_in_list(above: str) -> bool:
+    """Is the last block of the text a list (so that indented text after it would join it)?"""
+    flush = False  # a line with no indent has been passed
+    for line in reversed(above.splitlines()):
+        if _BULLET.match(line):
+            return True
+        if not line.strip():
+            if flush:
+                return False
+        elif not line[0].isspace():
+            flush = True
+    return False
+
+
+def _outdent(piece: str) -> str:
+    """``piece`` without the indent that would make it part of a list above it. Indented code
+    stays code (fenced); no line loses anything but blanks at its start."""
+    lines = piece.split("\n")
+    if not lines[0][:1].isspace():
+        return piece
+    common = os.path.commonprefix([x[: len(x) - len(x.lstrip())] for x in lines if x.strip()])  # noqa: RUF071 (blanks, not paths)
+    lines = [x[len(common) :] if x.startswith(common) else x.lstrip() for x in lines]
+    if len(common.expandtabs(4)) >= 4 and not _BULLET.match(lines[0].lstrip()):
+        fence = "```"
+        while any(x.lstrip().startswith(fence) for x in lines):
+            fence += "`"
+        return "\n".join([fence, *lines, fence])
+    for i, line in enumerate(lines):  # a first line indented more than the rest
+        if line.strip() and not line[0].isspace():
+            break
+        lines[i] = line.lstrip()
+    return "\n".join(lines)
+
+
 def insert(body: str, piece: str, under: int | None = None) -> str:
     """``piece`` as blocks of its own at the end of ``body``, or at the end of what is under a
     heading (its number in ``parts``). A piece that begins with a heading goes after the
@@ -121,6 +156,8 @@ def insert(body: str, piece: str, under: int | None = None) -> str:
     if above[end - 1 : end + 1] == "\r\n":
         end -= 1
     head, blank = above[:end], above[end:]
+    if _ends_in_list(head):
+        piece = _outdent(piece)
     gap = "" if not head.strip("\ufeff") else "\n" if _same_list(head, piece) else "\n\n"
     more = "\n" * (2 - blank.count("\n")) if below else ""
     text = gap + piece

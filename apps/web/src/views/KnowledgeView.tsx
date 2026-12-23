@@ -48,7 +48,11 @@ export function KnowledgeView({ arg }: { arg?: string }) {
   const [q, setQ] = useState("");
   const [kind, setKind] = useState("other");
   const [over, setOver] = useState(false);
-  const { data: hits = [] } = useQuery({ queryKey: ["doc-search", q], queryFn: () => api.searchDocuments(q), enabled: q.trim().length > 1 });
+  // asked again when a document has been read, renamed or deleted: an answer from before that may miss its passages
+  const library = docs.map((d) => `${d.id}:${d.status}:${d.processed_at}:${d.title}`).join();
+  const search = useQuery({ queryKey: ["doc-search", q, library], queryFn: () => api.searchDocuments(q), enabled: q.trim().length > 1, placeholderData: (old, prev) => (prev?.queryKey[1] === q ? old : undefined) });
+  const hits = search.data ?? [];
+  const reading = docs.some((d) => d.status === "queued" || d.status === "processing");
   const fileRef = useRef<HTMLInputElement>(null);
   const selected = docs.find((d) => d.id === docId) ?? (q ? undefined : docs[0]);
 
@@ -122,7 +126,7 @@ export function KnowledgeView({ arg }: { arg?: string }) {
                 </button>
               ))
             : docs.map((d) => <DocRow key={d.id} d={d} active={d.id === selected?.id} onOpen={() => ui.navigate("knowledge", d.id)} />)}
-          {q.trim().length > 1 && hits.length === 0 && <div className="faint" style={{ padding: 14, fontSize: "0.93rem" }}>No passages match.</div>}
+          {q.trim().length > 1 && hits.length === 0 && <div className="faint" style={{ padding: 14, fontSize: "0.93rem" }}>{search.isError ? "The search failed. Change a word to try again." : search.isPending ? "Searching…" : reading ? "No passages match yet. A document is still being read." : "No passages match."}</div>}
           {!isLoading && docs.length === 0 && !q && <div className="faint" style={{ padding: 14, fontSize: "0.93rem" }}>No documents yet.</div>}
         </div>
       </aside>

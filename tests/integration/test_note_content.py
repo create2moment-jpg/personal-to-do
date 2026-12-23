@@ -272,3 +272,27 @@ def test_over_the_api(client: TestClient) -> None:
     assert client.post("/api/notes/content/undo", json=done["undo"]).status_code == 200
     assert client.get(f"/api/notes/{b['id']}").json()["body"] == b["body"]
     assert client.post("/api/notes/content/undo", json=done["undo"]).status_code == 409
+
+
+def test_text_from_outside_goes_at_the_end_once_and_can_be_undone(container: Container) -> None:
+    c = container
+    target = c.notes.create(title="Log", body="first\n")
+    done = c.note_content.add(target.id, target.rev, "from the pad\n", "k1")
+    assert done.target.body.startswith("first\n\nfrom the pad")
+    again = c.note_content.add(target.id, target.rev, "from the pad\n", "k1")  # answer was lost
+    assert again.target.body == done.target.body and again.undo == done.undo
+    with pytest.raises(ConflictError):
+        c.note_content.add(target.id, target.rev, "more", "k2")  # an old revision
+    with pytest.raises(ValidationError):
+        c.note_content.add(target.id, done.target.rev, "  \n")
+    c.note_content.undo(done.undo)
+    assert c.notes.get(target.id).body == "first\n"
+
+
+def test_a_lost_answer_for_a_note_deleted_since_says_so(container: Container) -> None:
+    c = container
+    target = c.notes.create("Gone soon", "first\n")
+    c.note_content.add(target.id, target.rev, "text", "k")
+    c.notes.delete(target.id)
+    with pytest.raises(GoneError, match="deleted since"):
+        c.note_content.add(target.id, target.rev, "text", "k")

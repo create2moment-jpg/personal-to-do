@@ -26,8 +26,19 @@ export function holdUnload(): () => void {
 }
 
 /** The message for texts that could not be saved; it stays until it is dealt with. */
-export function offerAgain(titles: string[], retry: () => void) {
-  toast.error(`Not saved: ${titles.map((t) => `“${t}”`).join(", ")}`, { duration: Infinity, action: { label: "Try again", onClick: retry } });
+export function offerAgain(titles: string[], retry: () => void, id?: string) {
+  toast.error(`Not saved: ${titles.map((t) => `“${t}”`).join(", ")}`, { ...(id ? { id } : {}), duration: Infinity, action: { label: "Try again", onClick: retry } });
+}
+
+/** The "Not saved" message of a box's text, to take it away once that text is sent or cleared from the box. */
+const offers = new Map<string, string>();
+let offered = 0;
+const offerKey = (lane: string, text: string) => JSON.stringify([lane, text]);
+function withdraw(lane: string, text: string) {
+  const id = offers.get(offerKey(lane, text));
+  if (id === undefined) return;
+  offers.delete(offerKey(lane, text));
+  toast.dismiss(id);
 }
 
 const lanes = new Map<string, Promise<unknown>>();
@@ -52,7 +63,11 @@ export function saveInTurn(job: Save): Promise<boolean> {
     } catch (e) {
       toast.error(errorText(e));
     }
-    if (!ok && !job.putBack?.()) offerAgain([job.text], () => void saveInTurn({ ...job, putBack: undefined }));
+    if (!ok && !job.putBack?.()) {
+      const id = `not-saved-${(offered += 1)}`; // a new id each time: a dismissed one would swallow the next
+      offers.set(offerKey(job.lane, job.text), id);
+      offerAgain([job.text], () => void saveInTurn({ ...job, putBack: undefined }), id);
+    }
     release();
     return ok;
   };
@@ -90,16 +105,25 @@ const DRAFT = "ppos:draft:";
 type Box = (next: string, of: string) => boolean;
 const boxes = new Map<string, Set<Box>>();
 
-export function readDrafts(key: string): string[] {
+function parse(stored: string | null): string[] {
   try {
-    const list: unknown = JSON.parse(window.localStorage.getItem(DRAFT + key) ?? "[]");
+    const list: unknown = JSON.parse(stored ?? "[]");
     return Array.isArray(list) ? list.filter((x): x is string => typeof x === "string") : [];
   } catch {
     return [];
   }
 }
 
+export function readDrafts(key: string): string[] {
+  try {
+    return parse(window.localStorage.getItem(DRAFT + key));
+  } catch {
+    return [];
+  }
+}
+
 function writeDrafts(key: string, list: string[]) {
+  for (const text of readDrafts(key)) if (!list.includes(text)) withdraw(key, text);
   try {
     if (list.length) window.localStorage.setItem(DRAFT + key, JSON.stringify(list));
     else window.localStorage.removeItem(DRAFT + key);
@@ -126,34 +150,70 @@ export function dropDraft(key: string, text: string) {
   boxes.get(key)?.forEach((show) => show(readDrafts(key)[0] ?? "", text));
 }
 
+/**
+ * What one box holds. `draft` is the waiting text the box was really given (on mount, by a failed save, or next in line):
+ * only that one is edited or removed with the box, never a waiting text that merely reads the same as what was typed.
+ */
+export interface BoxState {
+  text: string;
+  draft: string | null;
+}
+
+/** The box as it is when it is given the first waiting text (or nothing). */
+export const given = (key: string, typed = ""): BoxState => {
+  const first = typed ? undefined : readDrafts(key)[0];
+  return { text: first ?? typed, draft: first ?? null };
+};
+
+/** The person changed the box to `v` (empty also: it was sent). */
+export function typedInBox(key: string, box: BoxState, v: string): BoxState {
+  const list = readDrafts(key);
+  const at = box.draft === null ? -1 : list.indexOf(box.draft);
+  if (at < 0) return v ? { text: v, draft: null } : given(key);
+  list.splice(at, 1, ...(v ? [v] : []));
+  writeDrafts(key, list);
+  return v ? { text: v, draft: v } : given(key);
+}
+
 /** The text of a quick-add box whose failed text survives leaving the page. */
 export function useDraft(key: string): [string, (v: string) => void] {
-  const [value, setValue] = useState(() => readDrafts(key)[0] ?? "");
-  const shown = useRef(value);
-  shown.current = value;
+  const [value, setValue] = useState(() => given(key).text);
+  const box = useRef<BoxState | null>(null);
+  box.current ??= given(key);
+  const show = (next: BoxState) => {
+    box.current = next;
+    setValue(next.text);
+  };
+  const keyed = useRef(key);
   useEffect(() => {
-    setValue((v) => readDrafts(key)[0] ?? v);
-    const box: Box = (next, of) => {
-      if (shown.current && shown.current !== of) return false;
-      shown.current = next;
-      setValue(next);
+    // the box now stands for another list (the next day, another project): a failed text stays with its own, only text
+    // that was just typed moves along
+    const moved = keyed.current !== key;
+    keyed.current = key;
+    const now = box.current!;
+    show(moved ? given(key, now.draft === null ? now.text : "") : now.text ? now : given(key));
+    const put: Box = (next, of) => {
+      const { text } = box.current!;
+      if (text && text !== of) return false; // text typed since is never replaced
+      show({ text: next, draft: next || null });
       return true;
     };
     const set = boxes.get(key) ?? new Set<Box>();
-    boxes.set(key, set.add(box));
-    return () => void set.delete(box);
-  }, [key]);
-  return [
-    value,
-    (v: string) => {
-      const list = readDrafts(key);
-      const at = list.indexOf(shown.current);
-      shown.current = v;
-      if (at < 0) return setValue((shown.current = v || (list[0] ?? "")));
-      // the kept text is being changed, sent (emptied) or removed
-      list.splice(at, 1, ...(v ? [v] : []));
-      writeDrafts(key, list);
-      setValue((shown.current = v || (list[0] ?? "")));
-    },
-  ];
+    boxes.set(key, set.add(put));
+    // another window sent or cleared the text this box was given: it is not offered twice
+    const elsewhere = (e: StorageEvent) => {
+      if (e.key !== DRAFT + key) return;
+      const before = parse(e.oldValue);
+      const left = parse(e.newValue);
+      for (const text of before) if (!left.includes(text)) withdraw(key, text);
+      const { draft } = box.current!;
+      if (draft !== null && before.includes(draft) && !left.includes(draft)) show(given(key));
+    };
+    window.addEventListener("storage", elsewhere);
+    return () => {
+      set.delete(put);
+      window.removeEventListener("storage", elsewhere);
+    };
+  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  return [value, (v: string) => show(typedInBox(key, box.current!, v))];
 }

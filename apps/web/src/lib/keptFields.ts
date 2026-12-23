@@ -238,6 +238,8 @@ function inTurn<T>(field: string, job: () => Promise<T>): Promise<T> {
   return next;
 }
 
+let asks = 0;
+
 export class Kept {
   readonly saver: FieldSaver;
   readonly listeners = new Set<(v: string) => void>();
@@ -284,14 +286,23 @@ export class Kept {
         onValue: (v) => this.listeners.forEach((l) => l(v)),
         ask: k.oneLine
           ? (theirs, mine, choose) => {
-              toast.warning(`${k.label} was changed elsewhere`, {
-                id: toastId,
-                duration: Infinity,
-                dismissible: false,
-                description: `There it is now “${show(theirs)}”. You typed “${show(mine)}”.`,
-                action: { label: "Use mine", onClick: choose.mine },
-                cancel: { label: "Keep theirs", onClick: choose.theirs },
-              });
+              toast.dismiss(toastId); // "not saved yet" gives way to the question
+              let answered = false;
+              const answer = (chosen: () => void) => () => {
+                answered = true;
+                chosen();
+              };
+              // nothing is sent until there is an answer: a question swiped away is asked again (under a new id)
+              const put = () =>
+                void toast.warning(`${k.label} was changed elsewhere`, {
+                  id: `${toastId}-ask-${(asks += 1)}`,
+                  duration: Infinity,
+                  description: `There it is now “${show(theirs)}”. You typed “${show(mine)}”.`,
+                  action: { label: "Use mine", onClick: answer(choose.mine) },
+                  cancel: { label: "Keep theirs", onClick: answer(choose.theirs) },
+                  onDismiss: () => void (answered || setTimeout(put, 300)),
+                });
+              put();
             }
           : undefined,
         notify: (e) => {

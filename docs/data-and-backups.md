@@ -106,6 +106,24 @@ Try it once: restore into an empty folder with `ppos --data-dir /tmp/try-restore
 How the app encrypts without knowing the passphrase, and what this does not protect against:
 [ADR-0008](adr/0008-copies-in-a-second-place.md).
 
+## What is locked or deleted for good
+
+When you lock a note or board, delete something for good or empty a trash, its text is overwritten in the database file, in the search
+index and in SQLite's log (`-wal`), not only marked as free. If something is reading the database at that moment, the log is cleaned at the
+next use of the app.
+
+- **Locked with an earlier version:** the database file can still have pieces of that text. The app cleans the whole file **once**, by itself,
+  in the background after the next start (or after the next lock). It makes a normal backup first (`...-pre-clean-up.tar.gz`), needs free
+  disk space of about six times the database, and tries again if it cannot: at the next start or lock, or a day later when the backup was
+  already made. That backup does **not** hold the old text (its copy is cleaned too), and you can delete it like any other when you no longer
+  need it. While it runs, SQLite keeps a working copy of the database in the system's temporary folder (readable by you only, and gone at the
+  end). To have it elsewhere, start the app with `SQLITE_TMPDIR=<folder>` (macOS and Linux).
+- **New backups** hold none of these pieces.
+- **Older backups** were made while the text was open, and **still hold it**. The app deletes none of them. If that matters to you, delete
+  them yourself in Settings → Backup & Data, in your second place, and wherever else you keep copies.
+- **Not covered:** pictures (they are not encrypted by a lock), titles, exports you made, and what a disk or its snapshots keep of
+  overwritten files. Disk encryption helps against that.
+
 ## Restore
 
 ```bash

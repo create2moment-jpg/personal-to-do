@@ -38,6 +38,7 @@ from ppos.infrastructure.backup_crypto import (
 )
 from ppos.infrastructure.config import DATA_SUBDIRS, Settings, ensure_data_dir
 from ppos.infrastructure.db import close_connections, connect
+from ppos.infrastructure.leftovers import clean, needs_cleaning
 from ppos.infrastructure.migrations import current_version
 from ppos.infrastructure.vault_store import live_vault_kept
 from ppos.shared.errors import PposError
@@ -342,14 +343,38 @@ def _data_files(root: Path) -> list[Path]:
     return found
 
 
+def space_for_backup(settings: Settings) -> int:
+    """At most this much free space for one more backup: its copy of the database, cleaning that
+    copy, and the archive."""
+    db = settings.db_path.stat().st_size if settings.db_path.exists() else 0
+    others = sum(p.stat().st_size for p in _data_files(settings.local_data_dir))
+    return 4 * db + others
+
+
+def _clean_snapshot(dst: sqlite3.Connection) -> None:
+    """A database from before ``secure_delete`` that is not cleaned yet: a new backup must not carry
+    what is left of locked text. A backup that cannot be cleaned is still better than none."""
+    try:
+        if needs_cleaning(dst):
+            clean(dst)
+    except sqlite3.Error as exc:  # an empty or damaged database is for the caller to judge
+        logging.getLogger("ppos.backup").warning(
+            "leftovers of locked text could not be removed from the backup: %s", exc
+        )
+
+
 def _snapshot(db: Path, snap: Path, damaged: Damaged) -> tuple[int, bool]:
     """Copy the live database to ``snap``; returns its schema version and whether only the bare
     file could be taken. The check runs on the copy, so nothing waits for it to use the data."""
     if not db.exists():  # opening it would make an empty one
         raise DamagedDatabaseError(_DAMAGED_DATABASE)
     try:
-        with closing(connect(db)) as src, closing(sqlite3.connect(snap)) as dst:
+        with (
+            closing(connect(db)) as src,
+            closing(sqlite3.connect(snap, isolation_level=None)) as dst,
+        ):
             src.backup(dst)
+            _clean_snapshot(dst)
             version = current_version(dst)
             if damaged == "refuse" and (
                 version < 1 or dst.execute("PRAGMA integrity_check(1)").fetchone()[0] != "ok"

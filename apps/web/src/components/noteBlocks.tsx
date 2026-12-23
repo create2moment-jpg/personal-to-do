@@ -25,7 +25,7 @@ import {
   Heading2,
   Heading3,
   Info,
-  LayoutDashboard,
+  LayoutDashboard, LayoutTemplate,
   Lightbulb,
   Link2,
   List,
@@ -36,6 +36,7 @@ import {
   Minus,
   Quote,
   Sigma,
+  Signpost,
   Table as TableIcon,
   Variable,
   Workflow,
@@ -43,6 +44,7 @@ import {
 } from "lucide-react";
 import { taskTieStorage } from "./editor/taskTie";
 import { Markdown } from "tiptap-markdown";
+import { CodeCopy } from "./noteCodeCopy";
 import { api } from "../lib/api";
 import { calloutLabel } from "./editor/calloutLabel";
 import { Highlights } from "./editor/highlight";
@@ -57,7 +59,7 @@ import { titleKey } from "./wikilink";
 // ---------------------------------------------------------------- callouts (B-039)
 
 /** Obsidian callout types we style; others fall back to "note". */
-export const CALLOUTS = ["note", "info", "tip", "success", "question", "warning", "danger", "important", "example", "quote"] as const;
+export const CALLOUTS = ["note", "info", "tip", "success", "question", "warning", "danger", "important", "example", "quote", "decision"] as const;
 const CALLOUT_RE = /^(\[!([a-zA-Z]+)\][+-]?)[ \t]*/;
 const calloutKey = new PluginKey<CalloutState>("callouts");
 
@@ -190,6 +192,9 @@ function insertMath(e: Editor, source: string, back: number) {
   e.commands.setTextSelection(e.state.selection.from - back);
 }
 
+/** Asks the page to show the template picker for this editor. */
+export const TEMPLATE_EVENT = "ppos-insert-template";
+
 export const SLASH_COMMANDS: SlashCommand[] = [
   { id: "h1", label: "Heading 1", hint: "Big section title", keywords: "title h1 heading", icon: Heading1, run: (e) => e.chain().focus().setNode("heading", { level: 1 }).run() },
   { id: "h2", label: "Heading 2", hint: "Section", keywords: "h2 heading subtitle", icon: Heading2, run: (e) => e.chain().focus().setNode("heading", { level: 2 }).run() },
@@ -202,6 +207,7 @@ export const SLASH_COMMANDS: SlashCommand[] = [
   { id: "quote", label: "Quote", hint: "> quote", keywords: "quote blockquote", icon: Quote, run: (e) => e.chain().focus().toggleBlockquote().run() },
   { id: "note", label: "Callout: note", hint: "> [!note]", keywords: "callout note box", icon: Info, run: callout("note") },
   { id: "tip", label: "Callout: tip", hint: "> [!tip]", keywords: "callout tip idea hint box", icon: Lightbulb, run: callout("tip") },
+  { id: "decision", label: "Decision", hint: "> [!decision]", keywords: "callout decision decided agreed outcome record box", icon: Signpost, run: callout("decision") },
   { id: "toggle", label: "Toggle", hint: "> [!note]-", keywords: "toggle fold collapse details collapsible section", icon: ChevronRight, run: toggle },
   { id: "warning", label: "Callout: warning", hint: "> [!warning]", keywords: "callout warning caution risk box", icon: AlertTriangle, run: callout("warning") },
   { id: "code", label: "Code block", hint: "```", keywords: "code snippet pre", icon: Code, run: (e) => e.chain().focus().toggleCodeBlock().run() },
@@ -220,6 +226,7 @@ export const SLASH_COMMANDS: SlashCommand[] = [
   { id: "link", label: "Link to a note", hint: "[[Note]]", keywords: "link wiki note reference", icon: Link2, run: (e) => e.chain().focus().insertContent("[[").run() },
   { id: "embed", label: "Embed a note", hint: "![[Note]] shows it here", keywords: "embed transclude include note", icon: FileInput, run: (e) => e.chain().focus().insertContent("![[").run() },
   { id: "board", label: "Embed a board", hint: "[[board:Name]]", keywords: "board whiteboard miro embed", icon: LayoutDashboard, run: (e) => e.chain().focus().insertContent("[[board:").run() },
+  { id: "template", label: "Template", hint: "Insert one here", keywords: "template snippet insert meeting daily", icon: LayoutTemplate, run: (e) => void e.view.dom.dispatchEvent(new CustomEvent(TEMPLATE_EVENT)) },
   {
     id: "date",
     label: "Today's date",
@@ -322,7 +329,7 @@ function ReadOnlyMarkdown({ markdown }: { markdown: string }) {
   const editor = useEditor(
     {
       editable: false,
-      extensions: [StarterKit, TaskList, TaskItem.configure({ nested: true }), Table, TableRow, TableHeader, TableCell, Markdown.configure({ html: false }), Callouts, Diagrams, Maths, Highlights],
+      extensions: [StarterKit, TaskList, TaskItem.configure({ nested: true }), Table, TableRow, TableHeader, TableCell, Markdown.configure({ html: false }), Callouts, Diagrams, Maths, Highlights, CodeCopy],
       content: markdown,
     },
     [markdown],
@@ -348,7 +355,7 @@ function NoteEmbed({ embed, titles, onOpen }: { embed: EmbedRef; titles: { id: s
     content = md === null ? <div className="faint">No heading “{embed.heading}” in that note.</div> : md.trim() ? <ReadOnlyMarkdown markdown={withoutFormats(md)} /> : <div className="faint">Empty note</div>;
   }
   return (
-    <figure className="note-embed" aria-label={`Embedded note ${label}`}>
+    <figure className="note-embed" aria-label={`Embedded note ${label}`} data-secret={note?.locked ? "" : undefined}>
       <figcaption>
         <button className="link-like" onClick={() => onOpen(hit?.id ?? null, embed.title)} title="Open this note">
           <FileInput size={13} /> {label}

@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { api, type TaskListParams } from "./api";
 import { errorText } from "./errors";
 import { onLockSignal } from "./lockSignal";
-import type { Note, NoteKind, Project, Task, TaskStatus, Today } from "./types";
+import type { AiStatus, Note, NoteKind, Project, Task, TaskStatus, Today } from "./types";
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -12,6 +12,15 @@ export const queryClient = new QueryClient({
     mutations: {
       onError: (e) => toast.error(errorText(e)),
     },
+  },
+});
+
+// A model that is busy (or still loading) can answer the short check too late: ask again until it is there, instead of
+// calling it off until the page is opened anew. Not asked again when local AI is turned off.
+queryClient.setQueryDefaults(["ai-status"], {
+  refetchInterval: (q) => {
+    const s = q.state.data as AiStatus | undefined;
+    return s?.enabled && !s.reachable ? 5_000 : false;
   },
 });
 

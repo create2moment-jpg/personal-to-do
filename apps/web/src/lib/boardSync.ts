@@ -80,10 +80,20 @@ export function mergeStyle(base: Record<string, unknown>, current: Record<string
       const total = Math.max(0, Math.trunc(((out[key] as number) ?? 0) + ((n as number) ?? 0) - ((b as number) ?? 0)));
       if (total) out[key] = total;
       else delete out[key];
+    } else if (key === "notes" && !same(out[key], b) && !same(out[key], n)) {
+      // written in two places: one after the other, as the server joins them
+      const both = joinNotes(out[key], n);
+      if (both) out[key] = both;
     } else if (n === undefined || n === null) delete out[key];
     else out[key] = n;
   }
   return out;
+}
+
+function joinNotes(theirs: unknown, mine: unknown): unknown {
+  if (typeof theirs !== "string" || !theirs.trim()) return mine;
+  if (typeof mine !== "string" || !mine.trim() || theirs.includes(mine)) return theirs;
+  return mine.includes(theirs) ? mine : `${theirs}\n\n${mine}`;
 }
 
 /** Cell-wise three-way merge of a table's text (rows by newline, cells by tab): different cells both stay. Null: a real conflict. */
@@ -172,7 +182,8 @@ export function withGuard(patch: Record<string, unknown>, item: BoardItem, guard
 /** Where a copy of the user's version goes when their text collides with someone else's: right of the original. */
 export function conflictCopy(mine: BoardItem, theirs: BoardItem, id: string, z: number): BoardItem {
   const { updated_at: _rev, ...rest } = mine;
-  const { votes: _votes, ...style } = rest.style; // a copy does not count the dots twice
+  // a copy does not count the dots twice, and is no part of a drawing (whose text it must not carry off)
+  const { votes: _votes, draw: _draw, drawName: _name, drawSrc: _text, ...style } = rest.style;
   return { ...rest, style, id, x: theirs.x + theirs.w + 16, y: theirs.y, z };
 }
 
@@ -643,7 +654,8 @@ export async function tabAlive(tab: string, now: number = Date.now(), store: Sto
   }
   try {
     const at = Number(store.getItem(`ppos-tab-live:${tab}`));
-    return !!at && now - at < 60_000;
+    // a hidden window's timer may run only once a minute: well beyond that before it counts as closed
+    return !!at && now - at < 150_000;
   } catch {
     return false;
   }

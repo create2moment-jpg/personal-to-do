@@ -5,7 +5,8 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
-from collections.abc import Iterator
+import threading
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -34,7 +35,9 @@ from ppos.domain.notes import (
 from ppos.domain.projects import Project, ProjectStatus
 from ppos.domain.task_links import without_links
 from ppos.domain.tasks import Priority, Task, TaskKind, TaskStatus, TreeRow
-from ppos.infrastructure.db import connect
+from ppos.infrastructure.db import connect, fold_in_the_log
+from ppos.infrastructure.fts_query import to_fts_query
+from ppos.infrastructure.leftovers import MERGE_SEARCH_INDEX
 from ppos.infrastructure.mention_sql import HAS_UNUSUAL_SQL, phrase_query
 from ppos.infrastructure.sqlite_boards import SqliteBoardRepository
 from ppos.infrastructure.sqlite_book import SqliteBookRepository
@@ -797,6 +800,15 @@ class SqliteNoteRepository:
             (body, note_id, version),
         )
 
+    def command_notes(self) -> list[tuple[str, str, str, bool]]:
+        """Unlocked notes that may hold a command to copy: (id, title, body, starred), newest first."""
+        rows = self._c.execute(
+            "SELECT id, title, body, starred FROM notes WHERE locked = 0"
+            " AND (instr(body, '```') > 0 OR instr(body, '~~~') > 0)"
+            " AND (starred OR instr(body, '{{') > 0) ORDER BY updated_at DESC, id"
+        )
+        return [(r[0], r[1], r[2], bool(r[3])) for r in rows]
+
     def set_starred(self, note_id: str, starred: bool) -> None:
         self._c.execute("UPDATE notes SET starred = ? WHERE id = ?", (int(starred), note_id))
 
@@ -1035,15 +1047,6 @@ class SqliteLinkRepository:
         )
 
 
-_FTS_TOKEN_RE = re.compile(r"\w+", re.UNICODE)
-
-
-def to_fts_query(text: str) -> str:
-    """Turn free user text into a safe FTS5 prefix query (no operator injection)."""
-    tokens = _FTS_TOKEN_RE.findall(text)
-    return " ".join(f'"{t}"*' for t in tokens[:12])
-
-
 _MD_ESCAPE = re.compile(r"\\([\\`*_{}\[\]()#+\-.!|<>~$])")
 
 
@@ -1133,6 +1136,7 @@ class SqliteUnitOfWork:
     def __init__(self, conn: sqlite3.Connection, *, read_only: bool = False) -> None:
         self.conn = conn
         self.read_only = read_only
+        self.wiped = False
         self.tasks = SqliteTaskRepository(conn)
         self.projects = SqliteProjectRepository(conn)
         self.notes = SqliteNoteRepository(conn)
@@ -1163,6 +1167,10 @@ class SqliteUnitOfWork:
         self.scratch = SqliteScratchRepository(conn)
         self.lock_keys = SqliteLockKeyRepository(conn)
 
+    def wipe(self) -> None:
+        self.conn.execute(MERGE_SEARCH_INDEX)
+        self.wiped = True
+
     def commit(self) -> None:
         if self.read_only:
             raise ReadOnlyUnitOfWorkError("commit() inside a read unit of work")
@@ -1174,6 +1182,9 @@ class SqliteUnitOfWork:
     def rollback(self) -> None:
         if self.conn.in_transaction:
             self.conn.execute("ROLLBACK")
+
+
+MAX_WAIT_FOR_CLEANING = 600.0  # seconds
 
 
 class SqliteUnitOfWorkFactory:
@@ -1189,17 +1200,43 @@ class SqliteUnitOfWorkFactory:
 
     def __init__(self, db_path: Path | str) -> None:
         self._db_path = db_path
+        self._log_waits = False  # wiped text may still be in the database file or its log
+        self._open = threading.Event()  # cleared while the whole database is rewritten
+        self._open.set()
+        self.on_wiped: Callable[[], object] = lambda: None
+
+    def alone(self, work: Callable[[], None]) -> None:
+        """Run ``work``, which holds the database for longer than a save would wait: new write
+        units queue here instead of giving up. Reading goes on."""
+        self._open.clear()
+        try:
+            work()
+        finally:
+            self._open.set()
+        self._log_waits = True
+
+    def _finish(self, uow: SqliteUnitOfWork) -> None:
+        uow.rollback()  # anything not explicitly committed is discarded
+        if uow.wiped or self._log_waits:
+            self._log_waits = False  # first: another thread may set it meanwhile
+            if not fold_in_the_log(uow.conn):
+                self._log_waits = True  # a reader is in the way: the next unit tries
 
     @contextmanager
     def __call__(self) -> Iterator[SqliteUnitOfWork]:
+        self._open.wait(MAX_WAIT_FOR_CLEANING)
         conn = connect(self._db_path)
         uow = SqliteUnitOfWork(conn)
         conn.execute("BEGIN IMMEDIATE")
         try:
             yield uow
         finally:
-            uow.rollback()  # anything not explicitly committed is discarded
-            conn.close()
+            try:
+                self._finish(uow)
+            finally:
+                conn.close()
+        if uow.wiped:
+            self.on_wiped()
 
     @contextmanager
     def read(self) -> Iterator[SqliteUnitOfWork]:
@@ -1210,5 +1247,7 @@ class SqliteUnitOfWorkFactory:
             conn.execute("BEGIN")
             yield uow
         finally:
-            uow.rollback()
-            conn.close()
+            try:
+                self._finish(uow)
+            finally:
+                conn.close()

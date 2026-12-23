@@ -35,6 +35,11 @@ MAX_TABLE_ROWS = 50
 MAX_TABLE_COLS = 12
 MAX_COORD = 1_000_000.0
 MADE_NOTE = "made_note"  # in an item's style: the id of the note that was made from it
+# In an item's style, words of the board all the same (a drawing made from words keeps the name of a
+# box and its whole text; a frame keeps the speaker notes of its slide): encrypted on locked boards
+# like the item's own text. Longest allowed. The editor stops notes at 4000: the rest is for two
+# people's notes written at once, and it fits MAX_SEALED even as ciphertext of 4-byte signs.
+SEALED_STYLE = {"drawName": 200, "drawSrc": 6000, "notes": 10_000}
 _ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 _POINTS = re.compile(r"^-?\d+(\.\d+)?,-?\d+(\.\d+)?( -?\d+(\.\d+)?,-?\d+(\.\d+)?)*$")
 IMAGE_NAME = re.compile(r"^[0-9a-f]{64}\.(png|jpg|gif|webp)$")
@@ -88,6 +93,13 @@ def check_style(item: BoardItem, before: Mapping[str, Any] | None = None) -> Non
     """Refuse a wrong group for an item, or a wrong look for an arrow. Only for what a save sets or
     changes: what is stored already must never keep a board from opening, and words this version
     does not know are kept."""
+    for key, most in SEALED_STYLE.items():
+        words = item.style.get(key)
+        if words is None or (before is not None and before.get(key) == words):
+            continue
+        if not isinstance(words, str) or len(words) > most:
+            whose = "a slide's" if key == "notes" else "a drawing's"
+            raise ValidationError(f"{whose} {key} is at most {most} characters of text")
     group = item.style.get("group")
     is_new = group is not None and (before is None or before.get("group") != group)
     if is_new and not (isinstance(group, str) and _ID.match(group)):
@@ -177,7 +189,10 @@ class BoardItem:
             raise ValidationError("color must be #rrggbb or a colour name")
         if not isinstance(self.style, dict):
             raise ValidationError("item style must be an object")
-        if len(str(self.style)) > 2000:
+        words = {k for k in SEALED_STYLE if isinstance(self.style.get(k), str)}
+        if any(len(self.style[k]) > MAX_SEALED for k in words):
+            raise ValidationError("item style is too large")
+        if len(str({k: v for k, v in self.style.items() if k not in words})) > 2000:
             raise ValidationError("item style is too large")
         votes = self.style.get("votes")
         if votes is not None and (
