@@ -9,6 +9,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "
 import { createPortal } from "react-dom";
 import { api, ApiError } from "../../lib/api";
 import { errorText } from "../../lib/errors";
+import { closeFileMenu, filesIn, listenForFiles } from "../../lib/noteFiles";
 import { forgetLockedContent, onUnlocked } from "../../lib/lock";
 import { onLockSignal } from "../../lib/lockSignal";
 import { makeFrom, type MakeKind, MADE } from "../../lib/makeFrom";
@@ -41,7 +42,9 @@ export function SmallWindowHost() {
     };
     doc.addEventListener("keydown", onKey);
     const unwatch = watchCompositions(doc);
+    const unlisten = listenForFiles(doc);
     return () => {
+      unlisten();
       doc.removeEventListener("keydown", onKey);
       unwatch();
     };
@@ -408,6 +411,9 @@ function NoteText({ small, note, saver, state, message, onBack }: { small: Small
   const held = useSyncExternalStore(onHold, () => isHeld(note.id));
   const [composed, setComposed] = useState(0);
   saver.hold(note);
+  // the text is shown as it is written, so its files are listed under it, to open or save
+  const [files, setFiles] = useState(() => filesIn(first));
+  useEffect(() => () => closeFileMenu(), []); // gone with the note (it names one of its files)
   const soon = useSoon(small.win, () => void saver.flush());
 
   useEffect(() => {
@@ -419,6 +425,7 @@ function NoteText({ small, note, saver, state, message, onBack }: { small: Small
     saver.setRev(note.rev, note.body);
     layout.current = detectLayout(note.body);
     const text = editorText(note.body);
+    setFiles(filesIn(text));
     if (el.value === text) return;
     const old = el.value;
     const [a, b] = [el.selectionStart, el.selectionEnd];
@@ -435,6 +442,7 @@ function NoteText({ small, note, saver, state, message, onBack }: { small: Small
   }, []);
 
   const typed = (el: HTMLTextAreaElement) => {
+    setFiles(filesIn(el.value));
     saver.queue({ body: withLayout(el.value, layout.current) });
     writeOutbox(note.id, saver.outboxEntry()); // at once (never for a locked note): kept even if the browser dies now
     soon();
@@ -470,6 +478,15 @@ function NoteText({ small, note, saver, state, message, onBack }: { small: Small
         onChange={(e) => typed(e.currentTarget)}
         onKeyDown={(e) => tabKey(e, typed)}
       />
+      {files.length > 0 && (
+        <div className="small-files" role="group" aria-label="Files in this note">
+          {files.map((f, i) => (
+            <a key={i} href={f.href} title={f.size || undefined}>
+              {f.label}
+            </a>
+          ))}
+        </div>
+      )}
       <Foot
         small={small}
         tone={state === "saved" ? "saved" : state === "saving" || state === "dirty" ? "saving" : "error"}

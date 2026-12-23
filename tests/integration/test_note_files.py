@@ -164,3 +164,51 @@ def test_export_import_and_backup_carry_files(container: Container) -> None:
 
     with tarfile.open(create_backup(s).path) as tar:
         assert f"note-files/{name_of(PDF)[:2]}/{name_of(PDF)}" in tar.getnames()
+
+
+def test_a_large_export_comes_back(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    big = [bytes([i]) * (30 * 1024 * 1024) for i in (1, 2)]  # over what one import took before
+    links = []
+    for i, data in enumerate(big):
+        r = client.post("/api/notes/attachments", params={"filename": f"{i}.bin"}, content=data)
+        assert r.status_code == 200, r.text
+        links.append(f"[{i}.bin]({r.json()['url']})")
+    client.post("/api/notes", json={"title": "Big", "body": "\n\n".join(links)})
+    export = io.BytesIO(client.get("/api/notes/export.zip").content)
+    out = io.BytesIO()  # stored, so that the zip itself is large too
+    with zipfile.ZipFile(export) as src, zipfile.ZipFile(out, "w") as dst:
+        for info in src.infolist():
+            dst.writestr(info.filename, src.read(info))
+    assert len(out.getvalue()) > 50 * 1024 * 1024
+    r = client.post("/api/notes/import", params={"filename": "v.zip"}, content=out.getvalue())
+    assert r.status_code == 200, r.text
+    assert (r.json()["attachments_imported"], r.json()["errors"]) == (2, [])
+    from ppos_api.routes import notes
+
+    monkeypatch.setattr(notes, "MAX_IMPORT", 100)
+    r = client.post("/api/notes/import", params={"filename": "v.zip"}, content=out.getvalue())
+    assert r.status_code == 422 and "2 GB at most" in r.text
+
+
+def test_a_name_is_found_by_search_but_not_in_a_locked_note(client: TestClient) -> None:
+    def found(q: str) -> list[str]:
+        return [h["title"] for h in client.get("/api/search", params={"q": q}).json()]
+
+    r = client.post("/api/notes/attachments", params={"filename": "x.pdf"}, content=PDF)
+    body = f'[Quarterly ledger.pdf]({r.json()["url"]} "96 KB")'
+    note = client.post("/api/notes", json={"title": "Papers", "body": body}).json()["id"]
+    assert found("ledger") == ["Papers"]
+    assert found("quarterly ledger.pdf") == ["Papers"]
+    hit = client.get("/api/search", params={"q": "ledger"}).json()[0]
+    assert hit["snippet"] == "Quarterly [ledger].pdf"  # the words and the match, no address
+    client.post("/api/lock/setup", json={"password": PW})
+    client.post(f"/api/notes/{note}/lock")
+    assert found("ledger") == []
+
+
+def test_files_are_never_read_for_words(container: Container) -> None:
+    c = container
+    c.notes.save_file("report.pdf", PDF)
+    c.notes.create(title="N", body=link(PDF))
+    with c.uow.read() as uow:
+        assert uow.picture_text.owners() == {}

@@ -8,6 +8,7 @@ import { apiError } from "./api";
 import { apiFetch } from "./bind";
 import { errorText } from "./errors";
 import { requestUnlock } from "./lock";
+import { onLockSignal } from "./lockSignal";
 import "../styles/note-files.css";
 
 export const MAX_FILE_BYTES = 50 * 1024 * 1024;
@@ -49,6 +50,23 @@ export function saveName(label: string, ext: string): string {
   return ext === "bin" || name.toLowerCase().endsWith(`.${ext}`) ? name : `${name}.${ext}`;
 }
 
+export interface KeptFile {
+  href: string;
+  label: string;
+  size: string;
+}
+const LINK = /(!?)\[((?:\\.|[^[\]\\]|\[(?:\\.|[^[\]\\])*\])*)\]\((\/api\/notes\/files\/[0-9a-f]{64}\.[a-z0-9]{1,10})(?:\s+"((?:\\.|[^"\\])*)")?\)/g;
+
+/** The files a note's Markdown text links to, in their order: for where the text is shown as it is written. */
+export const filesIn = (text: string): KeptFile[] =>
+  [...text.matchAll(LINK)].filter((m) => !m[1]).map((m) => ({ href: m[3]!, label: m[2]!.replace(/\\([\\`*_{}[\]()#+\-.!|<>~])/g, "$1"), size: m[4] ?? "" }));
+
+/** Copies handed to the browser; let go after a while, and when the lock closes. */
+const handed = new Set<string>();
+const letGo = (url: string) => {
+  if (handed.delete(url)) URL.revokeObjectURL(url);
+};
+
 async function fetchFile(href: string): Promise<ArrayBuffer | null> {
   for (let asked = false; ; asked = true) {
     const res = await apiFetch(href);
@@ -59,7 +77,7 @@ async function fetchFile(href: string): Promise<ArrayBuffer | null> {
   }
 }
 
-async function hand(href: string, label: string, how: "open" | "save") {
+async function hand(doc: Document, href: string, label: string, how: "open" | "save", failed: (why: string) => void) {
   const ext = ADDRESS.exec(href)?.[2];
   if (!ext) return;
   try {
@@ -67,18 +85,19 @@ async function hand(href: string, label: string, how: "open" | "save") {
     if (!data) return;
     // the type is ours, from the ending: a file can never make itself a page
     const url = URL.createObjectURL(new Blob([data], { type: how === "open" ? SHOWN[ext] : "application/octet-stream" }));
-    const a = document.createElement("a");
+    handed.add(url);
+    const a = doc.createElement("a"); // in the window that was clicked
     a.href = url;
     if (how === "open") {
       a.target = "_blank";
       a.rel = "noreferrer";
     } else a.download = saveName(label, ext);
-    document.body.appendChild(a);
+    doc.body.appendChild(a);
     a.click();
     a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 5 * 60_000);
+    setTimeout(() => letGo(url), 5 * 60_000);
   } catch (e) {
-    toast.error(how === "open" ? "Not opened" : "Not saved", { description: errorText(e) });
+    failed(errorText(e));
   }
 }
 
@@ -93,32 +112,41 @@ export function fileMenu(link: HTMLAnchorElement, byKey = false) {
   if (!ext) return;
   const label = link.textContent ?? "";
   const size = link.getAttribute("title");
-  const menu = document.createElement("div");
+  const doc = link.ownerDocument;
+  const win = doc.defaultView ?? window;
+  const menu = doc.createElement("div");
   menu.className = "menu-pop note-file-pop";
   menu.setAttribute("role", "dialog");
   menu.setAttribute("aria-label", `File ${label}`);
-  const about = document.createElement("span");
+  const about = doc.createElement("span");
   about.textContent = [ext === "bin" ? "file" : ext.toUpperCase(), size].filter(Boolean).join(" · ");
   menu.append(about);
-  const before = byKey ? (document.activeElement as HTMLElement | null) : null;
+  const before = byKey ? (doc.activeElement as HTMLElement | null) : null;
   const button = (words: string, how: "open" | "save") => {
-    const b = document.createElement("button");
+    const b = doc.createElement("button");
     b.type = "button";
     b.className = "btn sm";
     b.textContent = words;
     b.onclick = () => {
       close();
-      void hand(href, label, how);
+      void hand(doc, href, label, how, (why) => {
+        const title = how === "open" ? "Not opened" : "Not saved";
+        // the app's messages are in its own window: in the small one it is said at the file
+        if (doc === document) return void toast.error(title, { description: why });
+        fileMenu(link);
+        const said = doc.querySelector(".note-file-pop > span");
+        if (said) said.textContent = `${title}: ${why}`;
+      });
     };
     menu.append(b);
   };
   if (SHOWN[ext]) button("Open", "open");
   button("Save a copy", "save");
-  document.body.appendChild(menu);
+  doc.body.appendChild(menu);
   const at = link.getBoundingClientRect();
   const box = menu.getBoundingClientRect();
-  menu.style.left = `${Math.max(8, Math.min(at.left, window.innerWidth - box.width - 8))}px`;
-  menu.style.top = `${at.bottom + box.height + 12 > window.innerHeight ? at.top - box.height - 4 : at.bottom + 4}px`;
+  menu.style.left = `${Math.max(8, Math.min(at.left, win.innerWidth - box.width - 8))}px`;
+  menu.style.top = `${at.bottom + box.height + 12 > win.innerHeight ? at.top - box.height - 4 : at.bottom + 4}px`;
   const onKey = (e: KeyboardEvent) => {
     const inside = menu.contains(e.target as Node);
     if (e.key === "Escape") {
@@ -131,31 +159,48 @@ export function fileMenu(link: HTMLAnchorElement, byKey = false) {
   const onDown = (e: Event) => void (menu.contains(e.target as Node) || close());
   function close() {
     menu.remove();
-    window.removeEventListener("keydown", onKey, true);
-    window.removeEventListener("mousedown", onDown, true);
-    window.removeEventListener("scroll", close, true);
-    window.removeEventListener("hashchange", close);
+    win.removeEventListener("keydown", onKey, true);
+    win.removeEventListener("mousedown", onDown, true);
+    win.removeEventListener("scroll", close, true);
+    win.removeEventListener("hashchange", close);
     shut = null;
   }
-  window.addEventListener("keydown", onKey, true);
-  window.addEventListener("mousedown", onDown, true);
-  window.addEventListener("scroll", close, true);
-  window.addEventListener("hashchange", close);
+  win.addEventListener("keydown", onKey, true);
+  win.addEventListener("mousedown", onDown, true);
+  win.addEventListener("scroll", close, true);
+  win.addEventListener("hashchange", close);
   shut = close;
   if (byKey) menu.querySelector("button")?.focus();
 }
 
-// wherever a note is shown (the editor, an embed, an old version): the address alone would be refused without our header
-if (typeof document !== "undefined") {
+// nothing of a locked note stays behind: the menu names a file, and the copies handed out can be read
+onLockSignal((signal) => {
+  if (signal.type !== "lock-closed") return;
+  closeFileMenu();
+  handed.forEach(letGo);
+});
+
+/**
+ * Wherever a note is shown in `doc` (the editor, an embed, an old version, the small window): a kept file's address
+ * alone would be refused without our header, so a click asks instead. Returns how to stop listening.
+ */
+export function listenForFiles(doc: Document): () => void {
   const onClick = (e: MouseEvent) => {
     const link = (e.target as Element | null)?.closest?.("a[href^='/api/notes/files/']") as HTMLAnchorElement | null;
     // not the links the app clicks itself to save something (they hang off the body)
-    if (!link || link.parentElement === document.body || !isFileAddress(link.getAttribute("href"))) return;
+    if (!link || link.parentElement === doc.body || !isFileAddress(link.getAttribute("href"))) return;
     if (e.altKey) return void e.preventDefault(); // Alt+click: put the cursor in its name
     if (e.type === "auxclick" && e.button !== 1) return;
     e.preventDefault();
     fileMenu(link, e.detail === 0);
   };
-  document.addEventListener("click", onClick, true);
-  document.addEventListener("auxclick", onClick, true);
+  doc.addEventListener("click", onClick, true);
+  doc.addEventListener("auxclick", onClick, true);
+  return () => {
+    doc.removeEventListener("click", onClick, true);
+    doc.removeEventListener("auxclick", onClick, true);
+    closeFileMenu();
+  };
 }
+
+if (typeof document !== "undefined") listenForFiles(document);

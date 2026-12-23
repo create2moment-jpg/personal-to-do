@@ -16,11 +16,13 @@ from ppos.application.note_content import (
     Outline,
     Step,
 )
+from ppos.application.vault import MAX_IMPORT, TOO_LARGE_TO_IMPORT
 from ppos.domain.note_homes import NoteSort
 from ppos.domain.notes import EntityType
 from ppos.domain.pictures import FOLDERS, MAX_FILE_BYTES, Picture
+from ppos.infrastructure.backup import staging
 from ppos.shared.errors import ValidationError
-from ppos_api.deps import ContainerDep
+from ppos_api.deps import ContainerDep, WorkspaceDep
 from ppos_api.pictures import forget_cached_pictures, picture
 from ppos_api.routes.note_homes import ListFilter
 from ppos_api.schemas import (
@@ -95,6 +97,7 @@ def export_vault(c: ContainerDep) -> Response:
 async def import_vault(
     request: Request,
     c: ContainerDep,
+    ws: WorkspaceDep,
     filename: str = "notes.zip",
     dry_run: bool = False,
     newer: str = "keep",
@@ -105,10 +108,20 @@ async def import_vault(
     edited here after the file was exported (``newer``: keep / copy / overwrite); identical notes
     are skipped; a title that is taken gets a numeric suffix. ``dry_run`` only reports.
     """
-    data = await request.body()
-    r = await run_in_threadpool(
-        lambda: c.vault.import_files(filename, data, dry_run=dry_run, newer=newer)
-    )  # keep the server responsive
+    if int(request.headers.get("content-length") or 0) > MAX_IMPORT:
+        raise ValidationError(TOO_LARGE_TO_IMPORT)
+    with staging(ws.settings, "upload") as tmp:  # to disk as it comes: an export can be large
+        path = tmp / "import.bin"
+        size = 0
+        with path.open("wb") as fh:
+            async for chunk in request.stream():
+                size += len(chunk)
+                if size > MAX_IMPORT:
+                    raise ValidationError(TOO_LARGE_TO_IMPORT)
+                fh.write(chunk)
+        r = await run_in_threadpool(
+            lambda: c.vault.import_files(filename, path, dry_run=dry_run, newer=newer)
+        )  # keep the server responsive
     return {
         "created": r.created,
         "updated": r.updated,

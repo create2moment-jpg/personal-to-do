@@ -19,9 +19,11 @@ import io
 import posixpath
 import re
 import zipfile
+import zlib
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any
 from urllib.parse import unquote
 
@@ -39,10 +41,15 @@ from ppos.shared.clock import Clock
 from ppos.shared.errors import ValidationError
 from ppos.shared.text import decode_text
 
-MAX_ARCHIVE = 50 * 1024 * 1024
+# what one import takes, zipped and unpacked: an export holds every picture and file, so it is large
+MAX_IMPORT = 2 * 1024**3
+TOO_LARGE_TO_IMPORT = (
+    "that is too large to import: 2 GB at most, zipped or unpacked. Unzip it and import it "
+    "in parts, each zipped with its attachments folder."
+)
+MAX_NOTES_TOTAL = 200 * 1024 * 1024  # the text of all notes, unpacked
 MAX_FILE = 2 * 1024 * 1024
 MAX_FILES = 5000
-MAX_PICTURES_TOTAL = 200 * 1024 * 1024
 FOLDERS = {  # the folder says the kind of a file that does not (and in exports made before homes)
     NoteKind.GENERAL: "Notes",
     NoteKind.JOURNAL: "Journal",
@@ -418,23 +425,30 @@ class VaultService:
 
     # ------------------------------------------------------------------ import
     def import_files(
-        self, filename: str, data: bytes, *, dry_run: bool = False, newer: str = "keep"
+        self, filename: str, data: bytes | Path, *, dry_run: bool = False, newer: str = "keep"
     ) -> ImportResult:
         """Import a vault. ``dry_run`` only reports. ``newer`` says what to do with a note that was
         edited here after the file was exported: ``keep`` (default), ``copy`` (import the file as
         "… (from vault)") or ``overwrite``."""
         if newer not in ("keep", "copy", "overwrite"):
             raise ValidationError("newer must be keep, copy or overwrite")
-        if len(data) > MAX_ARCHIVE:
-            raise ValidationError("files up to 50 MB can be imported")
+        source: Path | io.BytesIO
+        if isinstance(data, Path):
+            size, source = data.stat().st_size, data
+            with data.open("rb") as f:
+                start = f.read(4)
+        else:
+            size, source, start = len(data), io.BytesIO(data), data[:4]
+        if size > MAX_IMPORT:
+            raise ValidationError(TOO_LARGE_TO_IMPORT)
         result = ImportResult(dry_run=dry_run)
         files: list[tuple[str, bytes]] = []
-        pictures: dict[str, bytes] = {}  # path -> bytes
+        pictures: dict[str, zipfile.ZipInfo] = {}  # read one at a time, when it is stored
         others: dict[str, zipfile.ZipInfo] = {}  # other files: taken when a note links to them
         z: zipfile.ZipFile
-        if data.startswith(b"PK\x03\x04"):
+        if start == b"PK\x03\x04":
             try:
-                z = zipfile.ZipFile(io.BytesIO(data))
+                z = zipfile.ZipFile(source)
             except zipfile.BadZipFile as exc:
                 raise ValidationError("the zip file is damaged") from exc
             visible = [
@@ -456,11 +470,11 @@ class VaultService:
                 if posixpath.splitext(i.filename.lower())[1] not in _IMAGE_EXT | {".md"}
             }
             result.attachments_skipped = len(visible) - len(members) - len(images)
-            if sum(i.file_size for i in images) > MAX_PICTURES_TOTAL:
-                raise ValidationError("the pictures in the archive add up to too much data")
+            if sum(i.file_size for i in visible) > MAX_IMPORT:
+                raise ValidationError(TOO_LARGE_TO_IMPORT)
             if len(members) > MAX_FILES:
                 raise ValidationError(f"at most {MAX_FILES} notes per import")
-            if sum(i.file_size for i in members) > MAX_ARCHIVE * 4:
+            if sum(i.file_size for i in members) > MAX_NOTES_TOTAL:
                 raise ValidationError("the archive expands to too much data")
             for i in members:
                 if i.file_size > MAX_FILE:
@@ -468,9 +482,11 @@ class VaultService:
                     continue
                 files.append((i.filename, z.read(i)))
             for i in images:
-                pictures[i.filename] = z.read(i)
+                pictures[i.filename] = i
         elif filename.lower().endswith(".md"):
-            files.append((filename, data))
+            if size > MAX_NOTES_TOTAL:
+                raise ValidationError("that note is too large to import")
+            files.append((filename, data.read_bytes() if isinstance(data, Path) else data))
         else:
             raise ValidationError("import a vault .zip or a .md file")
 
@@ -495,7 +511,7 @@ class VaultService:
                 e.action = "skip-error"
         result.places = finder.made
         self._retarget_paths(entries)
-        stored = self._store_pictures(pictures, dry_run, result)
+        stored = self._store_pictures(z, pictures, dry_run, result) if pictures else {}
         kept = self._store_files(z, entries, others, dry_run, result) if others else {}
         if not dry_run:
             for e in entries:
@@ -731,11 +747,18 @@ class VaultService:
             e.body = retarget_links(e.body, resolve, label)
 
     def _store_pictures(
-        self, pictures: dict[str, bytes], dry_run: bool, result: ImportResult
+        self,
+        z: zipfile.ZipFile,
+        pictures: dict[str, zipfile.ZipInfo],
+        dry_run: bool,
+        result: ImportResult,
     ) -> dict[str, str]:
         """Store the vault's pictures like pasted ones (path -> stored name)."""
         out: dict[str, str] = {}
-        for path, data in pictures.items():
+        for path, info in pictures.items():
+            data = self._member(z, info, result)
+            if data is None:
+                continue
             if dry_run:
                 try:
                     image_ext(data)  # the type comes from the bytes: a fake .png is not a picture
@@ -750,6 +773,16 @@ class VaultService:
                 result.attachments_skipped += 1
         result.attachments_imported = len(out)
         return out
+
+    @staticmethod
+    def _member(z: zipfile.ZipFile, info: zipfile.ZipInfo, result: ImportResult) -> bytes | None:
+        """One picture or file of the zip; a damaged one is said and left out."""
+        try:
+            return z.read(info)
+        except (zipfile.BadZipFile, zlib.error, EOFError):
+            result.errors.append(f"{info.filename}: damaged in the zip, not imported")
+            result.attachments_skipped += 1
+            return None
 
     def _store_files(
         self,
@@ -770,14 +803,15 @@ class VaultService:
             for ref in refs + [m.group(1) for m in _EMBED_FILE.finditer(e.body)]:
                 if path := find(ref):
                     wanted[path] = None
-        if sum(others[p].file_size for p in wanted) > MAX_PICTURES_TOTAL:
-            raise ValidationError("the files in the archive add up to too much data")
         out: dict[str, str] = {}
         for path in wanted:
             if not 0 < others[path].file_size <= MAX_FILE_BYTES:
                 continue  # stays counted as skipped
             name = path.rsplit("/", 1)[-1]
-            out[path] = path if dry_run else self._notes.save_file(name, z.read(others[path]))
+            if dry_run:
+                out[path] = path
+            elif (data := self._member(z, others[path], result)) is not None:
+                out[path] = self._notes.save_file(name, data)
         result.attachments_skipped -= len(out)
         result.attachments_imported += len(out)
         return out

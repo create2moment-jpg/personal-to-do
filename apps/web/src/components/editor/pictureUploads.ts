@@ -7,6 +7,7 @@ import { type Editor, Extension } from "@tiptap/core";
 import { NodeSelection, Plugin, PluginKey, TextSelection } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import { splitBlock } from "@tiptap/pm/commands";
+import { canSplit } from "@tiptap/pm/transform";
 import { toast } from "sonner";
 import { api } from "../../lib/api";
 import { captionFor, checkPicture, clipboardPictures, isPicture, pickFiles, pickPictures } from "../../lib/noteImages";
@@ -145,15 +146,29 @@ function place(u: Upload) {
     ? schema.nodes.image!.create({ src: u.url, alt: captionFor(u.file) })
     : schema.text(fileLabel(u.file.name), [schema.marks.link!.create({ href: u.url, title: sizeText(u.file.size) })]);
   const from = Math.min(u.pos, doc.content.size);
-  const $at = doc.resolve(from);
   const tr = view.state.tr;
+  let at = from;
+  // each file on a line of its own: after one that is there already, a new line first
+  const before = doc.resolve(from).nodeBefore;
+  if (!isPicture(u.file) && before && before.marks.some((m) => m.type.name === "link" && isFileAddress(m.attrs.href as string))) {
+    const $from = doc.resolve(from);
+    const inCell = $from.depth > 1 && /^table(Cell|Header)$/.test($from.node($from.depth - 1).type.name);
+    if (!inCell && canSplit(tr.doc, from)) {
+      tr.split(from);
+      at = from + 2;
+    } else {
+      tr.insert(from, schema.nodes.hardBreak!.create()); // in a table cell a line break is how lines are kept
+      at = from + 1;
+    }
+  }
+  const $at = tr.doc.resolve(at);
   let to: number;
   if ($at.parent.inlineContent && $at.parent.canReplaceWith($at.index(), $at.index(), node.type, node.marks)) {
-    tr.insert(from, node);
-    to = from + node.nodeSize;
+    tr.insert(at, node);
+    to = at + node.nodeSize;
   } else {
     // a code block or between blocks: a line of its own after it
-    const after = $at.parent.inlineContent ? $at.after() : from;
+    const after = $at.parent.inlineContent ? $at.after() : at;
     const line = schema.nodes.paragraph!.create(null, node);
     tr.insert(after, line);
     to = after + line.nodeSize - 1;
