@@ -155,8 +155,9 @@ function Quick({ layout }: { layout: Layout }) {
         >
           {asking ? "Press the keys…" : combo ? <Keys combo={comboLabel(combo, IS_APPLE)} /> : "None"}
         </button>
-        {combo && !asking && (
-          <button type="button" className="lay-key-x" aria-label={`Remove the shortcut of ${layout.name}`} title="Remove the shortcut" onClick={() => setQuick(layout.id, { key: "" })}>
+        {combo && asking && (
+          // (pressing it must not take the focus first, which would end the asking)
+          <button type="button" className="lay-key-x" aria-label={`Remove the shortcut of ${layout.name}`} title="Remove the shortcut (Backspace)" onMouseDown={(e) => e.preventDefault()} onClick={() => (setQuick(layout.id, { key: "" }), stop())}>
             <X />
           </button>
         )}

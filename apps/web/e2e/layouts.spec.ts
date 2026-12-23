@@ -302,7 +302,7 @@ test("rename, duplicate, delete with Undo, workspace default, export and import"
 test("a card shows Use and Edit; the rest is in the menu, which works by keyboard", async ({ page }) => {
   await page.goto("/#/settings/layouts");
   const wide = page.locator('.lay-card[data-layout="wide"]');
-  await expect(wide.getByRole("button")).toHaveCount(3); // Use, Edit, More
+  await expect(wide.getByRole("group", { name: "Wide actions" }).getByRole("button")).toHaveCount(3); // Use, Edit, More (the shortcut has its own line)
   await expect(wide.getByRole("button", { name: "Use" })).toBeVisible();
   await expect(wide.getByRole("button", { name: "Edit" })).toBeVisible();
   await wide.getByRole("button", { name: /^More actions/ }).focus();
@@ -948,6 +948,7 @@ test("layouts have shortcuts and can open a page; a taken combination is said at
   await page.keyboard.press("Alt+Shift+KeyW");
   await expect(key).toHaveText(/Alt.*Shift.*W/);
   await card("focus").getByLabel("Page opened with Focus").selectOption("boards");
+  await card("wide").locator(".lay-key").click();
   await card("wide").getByRole("button", { name: "Remove the shortcut of Wide" }).click();
   await expect(card("wide").locator(".lay-key")).toHaveText("None");
 

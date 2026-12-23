@@ -1,6 +1,6 @@
 import { openTidy } from "../lib/noteTidy";
 import { Command, defaultFilter } from "cmdk";
-import { BookOpenText, CalendarPlus, FileText, Filter, FolderInput, Inbox, KeyRound, Keyboard, LayoutDashboard, Library, ListChecks, ListTodo, Lock, Monitor, Moon, NotebookPen, PanelLeft, PanelRight, Phone, Pin, Plus, Repeat, Search, SquareCheck, SquarePen, Sun, Terminal, Workflow, Zap } from "lucide-react";
+import { BookOpenText, CalendarPlus, FileText, Filter, FolderInput, Inbox, KeyRound, Keyboard, LayoutDashboard, Library, ListChecks, ListTodo, Lock, Monitor, Moon, NotebookPen, PanelLeft, PanelRight, Phone, Pin, Plus, Repeat, ScreenShare, Search, SquareCheck, SquarePen, Sun, Terminal, Workflow, Zap } from "lucide-react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -19,6 +19,7 @@ import { DARK_PALETTES, type DarkPalette, loadAppearance, setAppearance } from "
 import type { DocHit, SearchFound, SearchHit } from "../lib/types";
 import { useUi } from "../lib/ui-store";
 import { lockNow } from "./Lock";
+import { openShare } from "../lib/shareView";
 import { vault } from "../lib/vault";
 import { beginLayoutEdit, switchToLayout } from "../lib/layoutEdit";
 import { comboLabel, shortcutsOf } from "../lib/layoutKeys";
@@ -340,10 +341,14 @@ function MenuBody({ onClose }: { onClose: () => void }) {
             </Command.Item>
           )}
           {boardCommands().map((b) => (
-            <Command.Item key={b.label} value={`${b.label} on this board`} onSelect={run(b.run)}>
+            // a window is opened straight from the key press, or the browser blocks it
+            <Command.Item key={b.label} value={`${b.label} on this board`} onSelect={b.label.startsWith("Share view") ? () => (onClose(), b.run()) : run(b.run)}>
               <LayoutDashboard /> {b.label}
             </Command.Item>
           ))}
+          <Command.Item value="share view new empty board sketch present draw only" onSelect={() => { onClose(); void openShare(null); /* at once: a later window is blocked */ }}>
+            <ScreenShare /> Share view: new empty board <span className="cmd-hint">on a board: <Keys combo="Alt Shift V" /></span>
+          </Command.Item>
           <Command.Item value="checklists templates release onboarding" onSelect={run(() => ui.openChecklists())}>
             <ListChecks /> Checklists…
           </Command.Item>

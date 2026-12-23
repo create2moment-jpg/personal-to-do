@@ -28,7 +28,7 @@ const remindLater = () => {
 
 /** Watches the local server. While it is unreachable the app says so (instead of "Loading…" for ever)
  *  and comes back by itself when `ppos serve` is running again. */
-export function ConnectionBanner() {
+export function ConnectionBanner({ quiet = false }: { /** Only what stops the work (no notices about backups): the share view. */ quiet?: boolean }) {
   const qc = useQueryClient();
   const [state, setState] = useState<State>("ok");
   const [first, setFirst] = useState(true); // nothing has loaded yet: show a full screen
@@ -92,6 +92,7 @@ export function ConnectionBanner() {
       document.removeEventListener("visibilitychange", on);
     };
   }, [qc]);
+  if (state === "ok" && quiet) return null;
   if (state === "ok" && backupProblem && !notice)
     return (
       <div className="conn-banner" role="alert" data-testid="backup-problem">

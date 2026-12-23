@@ -36,6 +36,7 @@ import {
 import { BALANCED, standardLayout, STANDARD_LAYOUTS } from "./layoutStandard";
 import { loadPanelCollapsed } from "./panelState";
 import { queryClient } from "./queries";
+import { inShareView } from "./shareView";
 
 /**
  * Where layouts live. The list of own layouts is one document in the workspace settings on the server (so it is in backups and
@@ -1032,7 +1033,8 @@ const getDraft = () => main.get().draft;
 export const useDraft = (): Draft | null => useSyncExternalStore(subscribeLayout, getDraft, getDraft);
 export const draftChanged = (d: Draft | null): boolean => !!d && !sameContent(d.layout, d.original);
 
-if (typeof window !== "undefined") {
+// (a share view follows no layouts: a word about them would name them)
+if (typeof window !== "undefined" && !inShareView) {
   window.addEventListener("resize", main.onResize);
   window.addEventListener("storage", (e) => main.onStorage(e.key));
   window.addEventListener("pagehide", main.onLeave);
