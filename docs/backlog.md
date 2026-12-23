@@ -199,6 +199,9 @@ with a reason).
 | B-135 | "Check again on …": a date on a note that must stay true, shown in the weekly tidy | 2026-12-23 | wishlist, priority 3; from the market research | Notes |
 | B-136 | PDF: a page on a board, highlights that land in a note or on a board with a link back to the page | 2026-12-23 | wishlist, priority 3; from the market research | Knowledge, Boards |
 | B-137 | A table on a board as a simple chart; the same item glides between two slides; link to one paragraph of a note | 2026-12-23 | wishlist, priority 3; from the market research | Boards, Notes |
+| B-138 | Export everything in one zip that can be read without the app: notes as Markdown, boards as pictures and PDF, tasks, weeks and meetings as tables, attached files; locked things only when unlocked and asked. A note, a week or a review as PDF | 2026-12-23 | wanted by the owner, later. Today: notes as zip, boards as PDF / PNG / SVG, all data as JSON (`ppos export`), backups | Settings → Backup & Data, Notes |
+| B-139 | Office 365 (OneDrive / SharePoint) as an optional place for copies, never the default. First a folder that OneDrive keeps in step (works with "Copies in a second place", encrypted); then perhaps a direct sign-in. The live database never lies in a synced folder; the company's rules decide what may go there | 2026-12-23 | wanted by the owner, later | Settings → Backup & Data |
+| B-140 | Local AI that works across the whole app, as cloud assistants do, on the owner's own harness ("Strata") and local models: asks its own follow-up lookups in tasks, notes, boards and meetings, shows its sources, and prepares several steps as one list to approve (plan the week, prepare a meeting, minutes to tasks, a topic to a board with slides). Off by one switch; locked things and the vault stay invisible | 2026-12-23 | wanted by the owner, later; needs from the owner: how the harness is called | Assistant, everywhere |
 
 ## Next up (proposed order, updated 2026-12-22)
 
