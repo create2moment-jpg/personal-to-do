@@ -127,6 +127,14 @@ With a local model a line *Say what to draw* stands above the text; what the mod
 box (`.bo-list`), one line on what does not happen, the lock question (`.bo-locked`), then Cancel and one button that
 says what it makes. A search inside such a dialog lists its results under the field (`.bo-found`).
 
+## Boards: the bars
+
+The top bar holds what is about the whole board: find, show it, help with it (Draw, Ideas, Comments), protect it, take it
+out, and More. What adds to the board lives in the tool bar, under Insert. A new entry goes into More or Insert first; the
+bar gets a button only for something used all the time. Labels (`.lbl`) give way by the board's width, entries never.
+Menus of the bars use `BarMenu` (keyboard, on screen at every width), and each entry is also offered to Ctrl+K
+(`lib/boardCommands.ts`).
+
 ## Checklist for new UI
 
 - [ ] Works in light and dark, all six accents, both densities.

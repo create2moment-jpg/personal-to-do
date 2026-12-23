@@ -194,7 +194,8 @@ press `c` and type `Prep review #demo !1 ~45m @tomorrow`, press `Ctrl/⌘ K`, op
   your local model group, name and suggest. Colours, text sizes, multi-select (Shift or drag a box),
   resize, duplicate (Ctrl+D), copy/paste, undo/redo, snap to grid, Ctrl+scroll
   to zoom, Space+drag to pan, fit to content. Templates:
-  retrospective, SWOT, weekly planning, mind map. Freehand **pen** (P) and
+  retrospective, SWOT, weekly planning, mind map. Images, cards, kanban columns
+  and a note as a mind map are under **Insert** in the tool bar. Freehand **pen** (P) and
   **images** (button, paste or drop — stored locally). Board text shows up in
   Ctrl/⌘ K search. Keys: V select, H pan, S sticky, T text, R shape, F frame, L arrow,
   P pen. **Arrange**: with several items selected, align edges or centres,

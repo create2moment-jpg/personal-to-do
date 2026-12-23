@@ -6,6 +6,14 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Changed: a calmer bar above a board
+
+- The bar keeps Find, **Present** (its arrow opens the slide list), Draw, Ideas, Comments (with a number only when there
+  are some), the lock, Export and **More**. Labels give way before anything is moved.
+- **Image, Card, Insert kanban and Mind map of a note** are under **Insert** in the tool bar on the left. **Vote, Link for
+  a note and Delete board** are under More.
+- All of them are also found by name in Ctrl+K on an open board. The menus work with the arrow keys and Esc.
+
 ### Added: a note as a mind map, and new tasks under an epic or story
 
 - **Make a mind map** from a note (the fork button above it) or on a board (**Mind map of a note**). Headings and nested
