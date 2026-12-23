@@ -6,6 +6,11 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: small daily helps in notes
+
+- **Search** (Ctrl+K, documents and the notes filter): `"exact words"` must stand together, `-word` (or `-"two words"`) leaves out
+  what has it. Plain words work as before. Word endings are still ignored (*reviews* finds *review*).
+
 ### Added: one command for everything
 
 - **`commands/refresh.sh`** (or `ppos refresh`) repairs the `ppos` shell command, gets the latest version, stops the running app, builds

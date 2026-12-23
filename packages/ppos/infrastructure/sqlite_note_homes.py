@@ -20,6 +20,7 @@ from ppos.domain.note_homes import (
 )
 from ppos.domain.notes import PREVIEW_SOURCE, NoteKind, NoteSummary, preview
 from ppos.domain.wikilinks import title_key
+from ppos.infrastructure.fts_query import has_operators, to_fts_query
 
 _WORD = re.compile(r"\w+", re.UNICODE)
 _SUBTREE = (
@@ -82,8 +83,19 @@ def note_where(query: NoteQuery) -> tuple[str, list[Any]]:
         add("starred = ?", int(query.starred))
     if query.title_contains:
         add("lower(title) LIKE ? ESCAPE '\\'", f"%{_like(query.title_contains.lower())}%")
-    if query.text:
-        fts = " ".join(f'"{w}"*' for w in _WORD.findall(query.text)[:12])
+    if query.text and has_operators(query.text):
+        # exact words or a minus: the index alone decides (it holds the titles too)
+        fts = to_fts_query(query.text)
+        if fts:
+            add(
+                "id IN (SELECT entity_id FROM search_index"
+                " WHERE search_index MATCH ? AND entity_type = 'note')",
+                fts,
+            )  # fmt: skip
+        else:
+            add("0")  # only words to leave out: there is nothing to look for
+    elif query.text:
+        fts = to_fts_query(query.text)
         title = "lower(title) LIKE ? ESCAPE '\\'"
         needle = f"%{_like(query.text.lower())}%"
         if fts:

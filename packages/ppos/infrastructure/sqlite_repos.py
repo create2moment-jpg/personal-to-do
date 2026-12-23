@@ -25,6 +25,7 @@ from ppos.domain.notes import (
 from ppos.domain.projects import Project, ProjectStatus
 from ppos.domain.tasks import Priority, Task, TaskKind, TaskStatus, TreeRow
 from ppos.infrastructure.db import connect
+from ppos.infrastructure.fts_query import to_fts_query
 from ppos.infrastructure.mention_sql import HAS_UNUSUAL_SQL, phrase_query
 from ppos.infrastructure.sqlite_boards import SqliteBoardRepository
 from ppos.infrastructure.sqlite_book import SqliteBookRepository
@@ -884,15 +885,6 @@ class SqliteLinkRepository:
             " OR (target_type = ? AND target_id = ?)",
             (entity_type.value, entity_id, entity_type.value, entity_id),
         )
-
-
-_FTS_TOKEN_RE = re.compile(r"\w+", re.UNICODE)
-
-
-def to_fts_query(text: str) -> str:
-    """Turn free user text into a safe FTS5 prefix query (no operator injection)."""
-    tokens = _FTS_TOKEN_RE.findall(text)
-    return " ".join(f'"{t}"*' for t in tokens[:12])
 
 
 _MD_ESCAPE = re.compile(r"\\([\\`*_{}\[\]()#+\-.!|<>~$])")

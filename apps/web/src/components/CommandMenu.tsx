@@ -24,6 +24,7 @@ import { scratchPanel } from "../lib/scratchRuntime";
 import { toggleSidebarPinned } from "../lib/sidebarState";
 import { Dialog, Keys, Kbd } from "./primitives";
 import { errorText } from "../lib/errors";
+import { NEEDS_A_WORD, onlyLeftOut, SEARCH_TIP } from "../lib/searchSyntax";
 
 const LOCK_WORDS = "lock now locked notes boards password";
 const LOCK_VAULT = "lock the vault now";
@@ -229,7 +230,7 @@ function MenuBody({ onClose }: { onClose: () => void }) {
       <Command.List>
         <Command.Empty>
           No results for “{q}”.
-          {hint && <div className="faint" style={{ marginTop: 4 }}>{hint}</div>}
+          <div className="faint" style={{ marginTop: 4 }}>{onlyLeftOut(q) ? NEEDS_A_WORD : (hint ?? SEARCH_TIP)}</div>
         </Command.Empty>
 
         {lockFirst && <Command.Group heading="Command">{lockItem}</Command.Group>}

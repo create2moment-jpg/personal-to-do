@@ -10,6 +10,7 @@ import { keys, usePeople } from "../../lib/queries";
 import type { Note, NoteKind, NoteSummary } from "../../lib/types";
 import { useUi } from "../../lib/ui-store";
 import { cx } from "../../lib/util";
+import { NEEDS_A_WORD, onlyLeftOut, SEARCH_TIP } from "../../lib/searchSyntax";
 import { onShowTag } from "../NoteTags";
 import { HomesRail } from "./HomesRail";
 import { KIND_META } from "./kinds";
@@ -191,6 +192,7 @@ export function NotesBrowser({ activeId, split, onOpen, onCreate, tools, childre
           Search all notes
         </button>
       )}
+      {settled.trim() && <span className="faint">{onlyLeftOut(settled) ? NEEDS_A_WORD : SEARCH_TIP}</span>}
     </>
   ) : place === "home:inbox" ? (
     "The Inbox is empty. New notes arrive here; move them to where they belong."
