@@ -1,4 +1,4 @@
-import type { AutoIn, BackupIn, BackupMadeOut, BoardImageOut, BoardImportedOut, BoardRevisionOut, BoardsPurgedOut, CalendarImportOut, CaptureReadByAiOut, CaptureRequest, CheckIn, ChecklistIn, ChecklistOut, ChecklistsApplyIn, CleanSafetyIn, CopyChangeIn, CopyCheckIn, CopyIn, CopyOpensOut, CopySetUpIn, DayMarksOut, DayReviewDraftOut, DayRolledOut, DefaultEstimateBody, EstimatesGivenOut, EstimatesUndoneOut, FileIn, ForgottenOut, HabitIn, HabitOut, HabitRowOut, NoteFileOut, NoteTagOut, NoteTitleOut, NoteTrashOut, NotesImportedOut, PersonDetailOut, PersonIn, PersonPatch, PersonRowOut, PictureReadingOut, PrepTarget, PrepUndo, PreparedOut, PreviousCheckOut, ProjectCountsOut, PurgeIn, PutBackIn, RemoveVersionsIn, RestoreIn, RevOut, RollOverRequest, RollOverUndoneOut, ScheduledOut, SchemasScheduleIn, SeriesEndedOut, SeriesPlanSavedOut, SeriesSavedOut, SpeechStatusOut, TaskCountOut, TrashEmptiedOut, UndoRecordOut, VersionName, VersionsRemovedOut, WeekRolledOut, WithoutEstimateOut } from "./api.gen";
+import type { AutoIn, BackupIn, BackupMadeOut, BoardImageOut, BoardImportedOut, BoardRevisionOut, BoardsPurgedOut, CalendarImportOut, CaptureReadByAiOut, CaptureRequest, CareerLinkIn, CheckIn, ChecklistIn, ChecklistOut, ChecklistsApplyIn, CleanSafetyIn, CopyChangeIn, CopyCheckIn, CopyIn, CopyOpensOut, CopySetUpIn, DayMarksOut, DayReviewDraftOut, DayRolledOut, DefaultEstimateBody, EstimatesGivenOut, EstimatesUndoneOut, EvidenceLinkedOut, ExpectationEvidenceOut, FactRef, FileIn, ForgottenOut, HabitIn, HabitOut, HabitRowOut, LockIdleIn, LockSetUpOut, LockUnlockIn, NoteFileOut, NoteTagOut, NoteTitleOut, NoteTrashOut, NotesImportedOut, PasswordIn, PersonDetailOut, PersonIn, PersonPatch, PersonRowOut, PictureReadingOut, PrepTarget, PrepUndo, PreparedOut, PreviousCheckOut, ProjectCountsOut, PurgeIn, PutBackIn, QueuedOut, RemoveVersionsIn, RestoreIn, RevOut, RollOverRequest, RollOverUndoneOut, ScheduledOut, SchemasScheduleIn, SeriesEndedOut, SeriesPlanSavedOut, SeriesSavedOut, SetupIn, SpeechStatusOut, TaskCountOut, TrashEmptiedOut, UndoRecordOut, UndoTokenOut, VersionName, VersionsRemovedOut, WeekRolledOut, WithoutEstimateOut, WorkflowScheduleOut } from "./api.gen";
 import { askInOrder, lockWasClosed, lockWasOpen } from "./lockOrder";
 import { sendLockSignal } from "./lockSignal";
 import { RESTORED_MESSAGE, isRestored } from "./restoreGuard";
@@ -545,13 +545,13 @@ export const api = {
   },
   /** Always one that was asked for after the last change this page knows of (lib/lockOrder). */
   lockStatus: () => askInOrder(() => request<LockStatus>("GET", "/api/lock")),
-  lockSetup: (password: string) => request<LockStatus & { recovery_key: string }>("POST", "/api/lock/setup", { password }).then((s) => (lockWasOpen(), s)),
-  unlock: (secret: { password?: string; recovery_key?: string }) => request<LockStatus>("POST", "/api/lock/unlock", secret).then((s) => (lockWasOpen(), s)),
+  lockSetup: (password: string) => request<LockSetUpOut>("POST", "/api/lock/setup", { password } satisfies SetupIn).then((s) => (lockWasOpen(), s)),
+  unlock: (secret: { password?: string; recovery_key?: string }) => request<LockStatus>("POST", "/api/lock/unlock", secret satisfies LockUnlockIn).then((s) => (lockWasOpen(), s)),
   lockNow: () => request<void>("POST", "/api/lock/lock").then(() => lockWasClosed()),
   /** A person is using the open locked content without reading anything new (presenting). Never unlocks. */
   lockUse: () => askInOrder(() => request<LockStatus>("POST", "/api/lock/use")),
-  changeLockPassword: (body: { new_password: string; current_password?: string; recovery_key?: string }) => request<LockStatus>("POST", "/api/lock/password", body).then((s) => (lockWasOpen(), s)),
-  setLockIdle: (idle_minutes: number) => request<LockStatus>("PATCH", "/api/lock", { idle_minutes }),
+  changeLockPassword: (body: { new_password: string; current_password?: string; recovery_key?: string }) => request<LockStatus>("POST", "/api/lock/password", body satisfies PasswordIn).then((s) => (lockWasOpen(), s)),
+  setLockIdle: (idle_minutes: number) => request<LockStatus>("PATCH", "/api/lock", { idle_minutes } satisfies LockIdleIn),
   lockNote: (id: string) =>
     request<Note>("POST", `/api/notes/${id}/lock`).then((n) => (sendLockSignal({ type: "item-locked", kind: "note", id }), n)),
   removeNoteLock: (id: string) => request<Note>("DELETE", `/api/notes/${id}/lock`),
@@ -571,7 +571,7 @@ export const api = {
   workflows: () => request<Record<string, string>>("GET", "/api/workflows"),
   workflowRuns: () => request<WorkflowRun[]>("GET", "/api/workflows/runs"),
   workflowRun: (id: string) => request<WorkflowRun>("GET", `/api/workflows/runs/${id}`),
-  workflowSchedules: () => request<Record<string, { enabled: boolean; weekday: number; at_time: string; last_run_on: string | null }>>("GET", "/api/workflows/schedules"),
+  workflowSchedules: () => request<Record<string, WorkflowScheduleOut>>("GET", "/api/workflows/schedules"),
   setWorkflowSchedule: (workflow: string, s: { enabled: boolean; weekday: number; at_time: string }) => request<void>("PUT", `/api/workflows/schedules/${workflow}`, s),
   runDueWorkflows: () => request<WorkflowRun[]>("POST", "/api/workflows/schedules/run-due"),
   runWorkflow: (workflow: string, params: { day?: string; level?: string } = {}) => request<WorkflowRun>("POST", `/api/workflows/${workflow}/run`, params),
@@ -587,7 +587,7 @@ export const api = {
   document: (id: string) => request<DocumentDetail>("GET", `/api/documents/${id}`),
   updateDocument: (id: string, changes: Based<{ title?: string; kind?: string }>, keepalive = false) => request<DocumentInfo>("PATCH", `/api/documents/${id}`, changes, keepalive),
   deleteDocument: (id: string) => request<void>("DELETE", `/api/documents/${id}`),
-  reindexDocument: (id: string) => request<{ queued: number }>("POST", `/api/documents/${id}/reindex`),
+  reindexDocument: (id: string) => request<QueuedOut>("POST", `/api/documents/${id}/reindex`),
   searchDocuments: (q: string) => request<DocHit[]>("GET", `/api/documents/search${qs({ q })}`),
   /** Import a vault; with `dryRun` nothing is written and the result says what would happen. */
   importNotes: async (file: File, opts: { dryRun?: boolean; newer?: "keep" | "copy" | "overwrite" } = {}) => {
@@ -635,18 +635,18 @@ export const api = {
   createSkill: (body: { name: string; category?: string; description?: string; target_level?: number | null; level?: number | null; from_fact_id?: string | null }) =>
     request<Skill>("POST", "/api/skills", body),
   updateSkill: (id: string, changes: Based<Partial<Pick<Skill, "name" | "category" | "description" | "target_level">>>, keepalive = false) => request<Skill>("PATCH", `/api/skills/${id}`, changes, keepalive),
-  deleteSkill: (id: string) => request<{ undo: string }>("DELETE", `/api/skills/${id}`),
+  deleteSkill: (id: string) => request<UndoTokenOut>("DELETE", `/api/skills/${id}`),
   undoDeleteSkill: (token: string) => request<{ skipped?: string[] }>("POST", `/api/skills/undo-delete/${token}`),
   rateSkill: (id: string, level: number, note = "") => request<unknown>("POST", `/api/skills/${id}/ratings`, { level, note }),
   skillSuggestions: (id: string) => request<EvidenceSuggestion[]>("GET", `/api/skills/${id}/suggestions`),
   linkSkillEvidence: (id: string, factId: string, on = true) =>
-    on ? request<{ origin: string }>("POST", `/api/skills/${id}/evidence`, { fact_id: factId }) : request<void>("DELETE", `/api/skills/${id}/evidence/${factId}`),
+    on ? request<EvidenceLinkedOut>("POST", `/api/skills/${id}/evidence`, { fact_id: factId } satisfies FactRef) : request<void>("DELETE", `/api/skills/${id}/evidence/${factId}`),
   skillGoal: (id: string) => request<Goal>("POST", `/api/skills/${id}/goal`),
   goals: (year: number) => request<GoalTree>("GET", `/api/goals?year=${year}`),
   goalsFlat: () => request<Goal[]>("GET", "/api/goals/flat"),
   createGoal: (body: Partial<Goal> & { title: string; horizon: GoalHorizon }) => request<Goal>("POST", "/api/goals", body),
   updateGoal: (id: string, changes: Partial<Goal>) => request<Goal>("PATCH", `/api/goals/${id}`, changes),
-  deleteGoal: (id: string) => request<{ undo: string }>("DELETE", `/api/goals/${id}`),
+  deleteGoal: (id: string) => request<UndoTokenOut>("DELETE", `/api/goals/${id}`),
   undoDeleteGoal: (token: string) => request<{ skipped?: string[] }>("POST", `/api/goals/undo-delete/${token}`),
   goalTasks: (id: string) => request<Task[]>("GET", `/api/goals/${id}/tasks`),
   addGoalTask: (id: string, title: string, estimate_minutes: number | null) => request<Task>("POST", `/api/goals/${id}/tasks`, { title, estimate_minutes }),
@@ -654,10 +654,10 @@ export const api = {
     on ? request<void>("POST", `/api/goals/${id}/${kind}s`, { id: otherId }) : request<void>("DELETE", `/api/goals/${id}/${kind}s/${otherId}`),
   addExpectation: (body: { level: string; text: string; competency?: string | null }) => request<Expectation>("POST", "/api/career/expectations", body),
   updateExpectation: (id: string, changes: { level?: string; text?: string; competency?: string }) => request<Expectation>("PATCH", `/api/career/expectations/${id}`, changes),
-  deleteExpectation: (id: string) => request<{ undo: string }>("DELETE", `/api/career/expectations/${id}`),
+  deleteExpectation: (id: string) => request<UndoTokenOut>("DELETE", `/api/career/expectations/${id}`),
   undoDeleteExpectation: (token: string) => request<{ skipped?: string[] }>("POST", `/api/career/expectations/undo-delete/${token}`),
   evidenceSuggestions: (id: string) => request<EvidenceSuggestion[]>("GET", `/api/career/expectations/${id}/suggestions`),
-  linkEvidence: (id: string, factId: string) => request<{ id: string; origin: string }>("POST", `/api/career/expectations/${id}/evidence`, { fact_id: factId }),
+  linkEvidence: (id: string, factId: string) => request<ExpectationEvidenceOut>("POST", `/api/career/expectations/${id}/evidence`, { fact_id: factId } satisfies CareerLinkIn),
   unlinkEvidence: (id: string, factId: string) => request<void>("DELETE", `/api/career/expectations/${id}/evidence/${factId}`),
   gapTask: (id: string) => request<Task>("POST", `/api/career/expectations/${id}/gap-task`),
 

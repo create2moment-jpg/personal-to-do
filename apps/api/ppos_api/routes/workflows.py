@@ -10,6 +10,10 @@ from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
 from ppos.domain.workflows import WorkflowRun
+from ppos_api.answers import declared
+from ppos_api.answers.settings import (
+    WorkflowScheduleOut,
+)
 from ppos_api.deps import ContainerDep, WorkspaceDep
 
 router = APIRouter(prefix="/api/workflows", tags=["workflows"])
@@ -46,7 +50,7 @@ def catalog(c: ContainerDep) -> dict[str, str]:
     return c.workflows.catalog()
 
 
-@router.get("/schedules")
+@router.get("/schedules", responses=declared(dict[str, WorkflowScheduleOut]))
 def schedules(c: ContainerDep) -> dict[str, dict[str, Any]]:
     return c.workflows.schedules()
 

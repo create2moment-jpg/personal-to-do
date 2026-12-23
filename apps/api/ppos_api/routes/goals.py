@@ -10,6 +10,10 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from ppos.application.goals import GoalNode
 from ppos.domain.goals import GoalPace
+from ppos_api.answers import declared
+from ppos_api.answers.settings import (
+    UndoTokenOut,
+)
 from ppos_api.deps import ContainerDep
 from ppos_api.schemas import TaskOut
 
@@ -147,7 +151,7 @@ def update(goal_id: str, body: GoalPatch, c: ContainerDep) -> GoalOut:
     return GoalOut.model_validate(c.goals.update(goal_id, body.model_dump(exclude_unset=True)))
 
 
-@router.delete("/{goal_id}")
+@router.delete("/{goal_id}", responses=declared(UndoTokenOut))
 def delete(goal_id: str, c: ContainerDep) -> dict[str, str]:
     """Delete a goal; the token undoes it (same goal, links, sub-goals and tasks)."""
     return {"undo": c.goals.delete(goal_id)}

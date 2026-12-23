@@ -225,13 +225,7 @@ export interface Improvement {
 
 export type ImproveEvent = { type: "delta"; text: string } | ({ type: "done" } & Improvement) | { type: "error"; message: string };
 
-export interface AiStatus {
-  enabled: boolean;
-  provider: string;
-  model: string;
-  reachable: boolean;
-  local_only: boolean;
-}
+export type AiStatus = Api.AiStatusOut;
 
 // ------------------------------------------------------------------ Knowledge
 export type DocStatus = Api.DocStatus;
@@ -281,26 +275,10 @@ export interface LlmConfig {
   embedding_model: string;
 }
 
-export interface AiConfigState {
-  config: LlmConfig;
-  source: "app" | "env";
-  key_source: "session" | "env" | "none";
-  presets: Record<LlmPreset, string>;
-  local_only: boolean;
-  active: { provider: string; model: string };
-  /** Only on Apply: whether the model server answered right after saving. */
-  reachable?: boolean;
-}
+/** The server's state, with the presets the settings page knows. */
+export type AiConfigState = Omit<Api.AiStateOut, "config" | "presets"> & { config: LlmConfig; presets: Record<LlmPreset, string> };
 
-export interface AiTestReport {
-  ok: boolean;
-  model: string;
-  latency_ms: number;
-  reply: string;
-  error: string;
-  models: string[];
-  checks: { name: string; ok: boolean; ms: number; detail: string }[];
-}
+export type AiTestReport = Api.AiTestOut;
 
 // ------------------------------------------------------------------ Goals
 export type GoalHorizon = Goal["horizon"];

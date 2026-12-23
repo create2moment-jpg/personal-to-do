@@ -29,6 +29,11 @@ export interface AddressIn {
   address: string;
 }
 
+export interface AiActiveOut {
+  provider: string;
+  model: string;
+}
+
 export interface AiApplyIn {
   enabled: boolean;
   preset: string;
@@ -43,6 +48,41 @@ export interface AiApplyIn {
   embedding_model?: string;
   api_key?: string | null;
   clear_key?: boolean;
+}
+
+export interface AiCheckOut {
+  name: string;
+  ok: boolean;
+  ms: number;
+  detail: string;
+}
+
+export interface AiStateOut {
+  config: LLMConfig;
+  source: "app" | "env";
+  key_source: "session" | "env" | "none";
+  presets: Record<string, string>;
+  local_only: boolean;
+  active: AiActiveOut;
+  reachable?: boolean;
+}
+
+export interface AiStatusOut {
+  enabled: boolean;
+  provider: string;
+  model: string;
+  reachable: boolean;
+  local_only: boolean;
+}
+
+export interface AiTestOut {
+  ok: boolean;
+  model: string;
+  latency_ms: number;
+  reply: string;
+  error: string;
+  models: string[];
+  checks: AiCheckOut[];
 }
 
 export interface AppliedItem {
@@ -1023,9 +1063,18 @@ export interface EstimatesUndoneOut {
   restored: number;
 }
 
+export interface EvidenceLinkedOut {
+  origin: string;
+}
+
 export interface Expect {
   expected_rev?: number | null;
   expected_stamp?: string | null;
+}
+
+export interface ExpectationEvidenceOut {
+  id: string;
+  origin: string;
 }
 
 export interface ExpectationIn {
@@ -1465,6 +1514,20 @@ export interface KeptOut {
   reason: string;
 }
 
+export interface LLMConfig {
+  enabled: boolean;
+  preset: string;
+  base_url: string;
+  model: string;
+  api_key_env: string;
+  reasoning_effort: string;
+  temperature: number;
+  max_tokens: number;
+  context_limit: number;
+  timeout_seconds: number;
+  embedding_model: string;
+}
+
 export interface LevelOut {
   level: string;
   total: number;
@@ -1494,6 +1557,29 @@ export interface LinkOut {
 
 export interface LockIdleIn {
   idle_minutes: number;
+}
+
+export interface LockSetUpOut {
+  configured: boolean;
+  unlocked: boolean;
+  seconds_left: number;
+  idle_minutes: number;
+  idle_choices: number[];
+  pictures_running?: boolean;
+  pictures_encrypted?: number;
+  locked_notes?: string[];
+  recovery_key: string;
+}
+
+export interface LockStateOut {
+  configured: boolean;
+  unlocked: boolean;
+  seconds_left: number;
+  idle_minutes: number;
+  idle_choices: number[];
+  pictures_running?: boolean;
+  pictures_encrypted?: number;
+  locked_notes?: string[];
 }
 
 export interface LockUnlockIn {
@@ -2395,6 +2481,10 @@ export interface QuestionIn {
   answer: string;
 }
 
+export interface QueuedOut {
+  queued: number;
+}
+
 export interface RankedOut {
   name: string;
   minutes: number;
@@ -3265,6 +3355,10 @@ export interface UndoRecordOut {
   stamp: string;
 }
 
+export interface UndoTokenOut {
+  undo: string;
+}
+
 export interface UndoneOut {
   moved: number;
   missing: string[];
@@ -3461,6 +3555,13 @@ export interface WeeklyPlanUpdate {
 
 export interface WithoutEstimateOut {
   count: number;
+}
+
+export interface WorkflowScheduleOut {
+  enabled: boolean;
+  weekday: number;
+  at_time: string;
+  last_run_on: string | null;
 }
 
 export interface WorkflowsApplyIn {

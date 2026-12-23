@@ -16,6 +16,8 @@ from typing import Any
 
 from fastapi.testclient import TestClient
 
+from ppos.ai.runtime import Check, TestReport
+
 Answers = Iterator[tuple[tuple[str, str], Any]]
 
 
@@ -270,6 +272,55 @@ def _notes(c: TestClient) -> Answers:
     yield ("DELETE", f"{path}/trash"), c.delete(f"{path}/trash", params=query)
 
 
+def _settings(c: TestClient) -> Answers:
+    yield ("GET", "/api/lock"), c.get("/api/lock")
+    secret = {"password": "correct horse battery"}
+    yield ("POST", "/api/lock/setup"), c.post("/api/lock/setup", json=secret)
+    yield ("POST", "/api/lock/unlock"), c.post("/api/lock/unlock", json=secret)
+    yield ("POST", "/api/lock/use"), c.post("/api/lock/use")
+    change = {"new_password": "staple gun battery", "current_password": "correct horse battery"}
+    yield ("POST", "/api/lock/password"), c.post("/api/lock/password", json=change)
+    yield ("PATCH", "/api/lock"), c.patch("/api/lock", json={"idle_minutes": 10})
+
+    yield ("GET", "/api/workflows/schedules"), c.get("/api/workflows/schedules")
+    yield ("POST", "/api/documents/reindex"), c.post("/api/documents/reindex?outdated=false")
+    named = {"filename": "a.txt"}
+    doc = c.post("/api/documents", params=named, content=b"some words to find").json()["document"]
+    path = "/api/documents/{doc_id}/reindex"
+    yield ("POST", path), c.post(f"/api/documents/{doc['id']}/reindex")
+
+    ai = c.app.state.container.ai  # type: ignore[attr-defined]
+    ai.reachable = lambda: False
+    ai.detect_model = lambda: None
+    state = c.get("/api/ai/config")
+    yield ("GET", "/api/ai/config"), state
+    body = state.json()["config"] | {"enabled": False}
+    yield ("PUT", "/api/ai/config"), c.put("/api/ai/config", json=body)
+    checks = [Check("models", False, 3, "no")]
+    ai.test = lambda *a, **k: TestReport(False, "m", 3, "", "no answer", ["m"], checks)
+    yield ("POST", "/api/ai/test"), c.post("/api/ai/test", json=body)
+    yield ("GET", "/api/ai/status"), c.get("/api/ai/status")
+
+    goal = c.post("/api/goals", json={"title": "Aim", "horizon": "quarter"}).json()
+    yield ("DELETE", "/api/goals/{goal_id}"), c.delete(f"/api/goals/{goal['id']}")
+    skill = c.post("/api/skills", json={"name": "Weaving"}).json()
+    accepted = c.get("/api/facts", params={"status": "accepted"}).json()
+    proof = ("achievement", "responsibility", "competency", "strength")
+    fact = next(f["id"] for f in accepted if f["kind"] in proof)
+    one = f"/api/skills/{skill['id']}"
+    yield (
+        ("POST", "/api/skills/{skill_id}/evidence"),
+        c.post(f"{one}/evidence", json={"fact_id": fact}),
+    )
+    yield ("DELETE", "/api/skills/{skill_id}"), c.delete(one)
+    wanted = {"level": "senior", "text": "Explains things"}
+    exp = c.post("/api/career/expectations", json=wanted).json()
+    one = f"/api/career/expectations/{exp['id']}"
+    path = "/api/career/expectations/{expectation_id}"
+    yield ("POST", f"{path}/evidence"), c.post(f"{one}/evidence", json={"fact_id": fact})
+    yield ("DELETE", path), c.delete(one)
+
+
 AREAS: dict[str, Area] = {
     "people_habits": Area(
         [
@@ -356,5 +407,28 @@ AREAS: dict[str, Area] = {
             ("POST", "/api/notes/attachments"),
         ],
         _notes,
+    ),
+    "settings": Area(
+        [
+            ("GET", "/api/lock"),
+            ("POST", "/api/lock/setup"),
+            ("POST", "/api/lock/unlock"),
+            ("POST", "/api/lock/use"),
+            ("POST", "/api/lock/password"),
+            ("PATCH", "/api/lock"),
+            ("GET", "/api/workflows/schedules"),
+            ("POST", "/api/documents/reindex"),
+            ("POST", "/api/documents/{doc_id}/reindex"),
+            ("GET", "/api/ai/config"),
+            ("PUT", "/api/ai/config"),
+            ("POST", "/api/ai/test"),
+            ("GET", "/api/ai/status"),
+            ("DELETE", "/api/goals/{goal_id}"),
+            ("POST", "/api/skills/{skill_id}/evidence"),
+            ("DELETE", "/api/skills/{skill_id}"),
+            ("POST", "/api/career/expectations/{expectation_id}/evidence"),
+            ("DELETE", "/api/career/expectations/{expectation_id}"),
+        ],
+        _settings,
     ),
 }
