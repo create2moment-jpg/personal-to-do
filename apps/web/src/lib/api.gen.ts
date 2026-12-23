@@ -1171,6 +1171,7 @@ export interface LookOut {
   items: UnusedOut[];
   waiting: number;
   unknown: number;
+  unreadable: boolean;
 }
 
 export interface MadeFromOut {

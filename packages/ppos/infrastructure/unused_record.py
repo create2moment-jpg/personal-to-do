@@ -9,6 +9,7 @@ import json
 import math
 import os
 import re
+import tempfile
 from pathlib import Path
 
 from ppos.domain.pictures import Seen
@@ -42,10 +43,16 @@ class UnusedRecord:
 
     def write(self, looked: float, seen: dict[str, Seen]) -> None:
         self._path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        tmp = self._path.with_name(self._path.name + ".part")
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump({"version": 1, "looked": looked, "seen": seen}, f)
-            f.flush()
-            os.fsync(f.fileno())
-        tmp.replace(self._path)  # whole, or the one before
+        # a name of its own: a second copy of the app may be writing at this moment
+        fd, name = tempfile.mkstemp(
+            prefix=self._path.name + ".", suffix=".part", dir=self._path.parent
+        )
+        tmp = Path(name)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump({"version": 1, "looked": looked, "seen": seen}, f)
+                f.flush()
+                os.fsync(f.fileno())
+            tmp.replace(self._path)  # whole, or the one before
+        finally:
+            tmp.unlink(missing_ok=True)

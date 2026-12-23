@@ -133,12 +133,17 @@ export function FreeSpace() {
           </ul>
         </div>
       )}
-      {look && !look.closed && (
+      {look?.unreadable && (
+        <p data-testid="unused-unreadable" role="status">
+          Something locked cannot be read, so nothing is listed: a file it uses could be among them.
+        </p>
+      )}
+      {look && !look.closed && !look.unreadable && (
         <>
           <p data-testid="unused-count" role="status">
             {look.items.length ? `${things(look.items.length)} that nothing uses, ${size(bytes(look.items))}.` : look.waiting ? "Nothing can be removed yet." : "Nothing to remove: everything stored is in use."}
             {" Only files that nothing has used for a day are listed."}
-            {look.waiting > 0 && ` ${things(look.waiting)} more can be removed from tomorrow.`}
+            {look.waiting > 0 && ` ${things(look.waiting)} more can be removed from tomorrow, when looked at again within two days.`}
             {look.unknown > 0 && ` ${things(look.unknown)} are encrypted and can only be looked at with the lock open.`}
           </p>
           {look.items.length > 0 && (

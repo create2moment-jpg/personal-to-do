@@ -18,7 +18,8 @@ from fastapi.testclient import TestClient
 
 from ppos.application import free_space
 from ppos.bootstrap import Container, build_container
-from ppos.domain.pictures import Picture
+from ppos.domain.locks import SEALED_PREFIX
+from ppos.domain.pictures import Picture, Seen
 from ppos.infrastructure.backup import (
     PREVIOUS_MARKER,
     AutoBackup,
@@ -28,9 +29,9 @@ from ppos.infrastructure.backup import (
     restore_into_running_app,
 )
 from ppos.infrastructure.config import Settings
-from ppos.infrastructure.unused_record import RECORD
+from ppos.infrastructure.unused_record import RECORD, UnusedRecord
 from ppos.shared.clock import FixedClock
-from ppos.shared.errors import LockedError, ValidationError
+from ppos.shared.errors import ConflictError, LockedError, ValidationError
 from ppos_api import unused_look
 from ppos_api.maintenance import Maintenance
 
@@ -469,7 +470,8 @@ def test_a_clock_that_jumps_ahead_is_no_day(
     age_files(settings)
     assert listed(c) == set()  # the first look
     real = time.time
-    monkeypatch.setattr(free_space.time, "time", lambda: real() + 2 * 86400)
+    # a day and a half: further ahead and the looks are too far apart to count at all
+    monkeypatch.setattr(free_space.time, "time", lambda: real() + 36 * 3600)
     assert listed(c) == set() and c.free_space.remove([one])[0] == 0 and files(settings) == 1
     ran = time.monotonic  # the app really running for some hours
     monkeypatch.setattr(free_space.time, "monotonic", lambda: ran() + 5 * 3600)
@@ -778,3 +780,108 @@ def test_a_marked_up_original_can_still_be_removed_after_it_was_taken_out(
     c.notes.update(n, {"body": "start"})  # the marked-up copy took its place
     assert c.pictures.remove(Picture("note-files", name_of("x")), n) == []
     assert files(c.settings) == 0
+
+
+@pytest.mark.parametrize("why", ["the app was off", "the lock was closed"])
+def test_after_two_days_without_a_look_every_file_waits_anew(
+    container: Container, why: str
+) -> None:
+    c = container
+    one = orphan(c, "x")
+    if why == "the lock was closed":
+        c.locks.setup(PW)
+        c.notes.create(title="S", body="secret", locked=True)
+    c.free_space.look()  # written down
+    if why == "the lock was closed":
+        c.locks.lock()
+    age(c.settings)
+    if why == "the lock was closed":
+        assert not c.free_space.look_if_due()  # no look, though one is due
+    age(c.settings)  # more than two days, in which it may have been used and taken out again
+    if why == "the lock was closed":
+        c.locks.unlock(PW)
+    else:
+        assert c.free_space.remove([one])[0] == 0  # nor through a list made before
+    look = c.free_space.look()
+    assert (look.unused, look.waiting) == ([], 1)
+    later(c)
+    assert listed(c) == {name_of("x")}
+
+
+def test_a_killed_removal_has_its_line_in_the_log(settings: Settings) -> None:
+    c = build_container(settings)
+    _many(c, 3)
+    child = multiprocessing.get_context("spawn").Process(
+        target=_killed_at, args=(str(settings.local_data_dir), -1)
+    )
+    child.start()
+    child.join(60)
+    assert child.exitcode == -signal.SIGKILL and files(settings) == 2
+    with build_container(settings).uow.read() as uow:
+        lines = uow.conn.execute(  # type: ignore[attr-defined]
+            "SELECT details FROM audit_log WHERE action = 'remove_unused'"
+        ).fetchall()
+    assert [json.loads(r[0]) for r in lines] == [{"count": 3}]
+
+
+def test_something_locked_that_cannot_be_read_stops_the_look_quietly(
+    container: Container, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    c = container
+    one = orphan(c, "x")
+    c.locks.setup(PW)
+    n = c.notes.create(title="SECRETTITLE", body="secret", locked=True).id
+    later(c)
+    with c.uow() as uow:
+        uow.conn.execute(  # type: ignore[attr-defined]
+            "UPDATE notes SET body = ? WHERE id = ?", (SEALED_PREFIX + "AAAA" * 8, n)
+        )
+        uow.commit()
+    caplog.clear()
+    real = time.time
+    monkeypatch.setattr(free_space.time, "time", lambda: real() + 2 * 3600)
+    for _ in range(3):  # as the app asks every five minutes
+        assert not c.free_space.look_if_due()
+    look = c.free_space.look()
+    assert (look.unused, look.unreadable) == ([], True)
+    said = [r for r in caplog.records if r.name == "ppos.storage"]
+    assert len(said) == 1 and said[0].exc_info is None and "SECRET" not in said[0].getMessage()
+    with pytest.raises(ConflictError):
+        c.free_space.remove([one])
+    assert files(c.settings) == 1
+    monkeypatch.setattr(free_space.time, "time", lambda: real() + 27 * 3600)  # the next day
+    assert not c.free_space.look_if_due()
+    assert len([r for r in caplog.records if r.name == "ppos.storage"]) == 2
+
+
+def test_two_copies_of_the_app_may_write_the_record_at_once(settings: Settings) -> None:
+    build_container(settings)
+    failed: list[BaseException] = []
+    seen = {f"note-files/{name_of(str(i))}": Seen(1.0, "r", 1.0) for i in range(2000)}
+
+    def write() -> None:
+        try:
+            for _ in range(30):
+                UnusedRecord(settings.local_data_dir).write(1.0, seen)
+        except BaseException as exc:  # told to the test's own thread
+            failed.append(exc)
+
+    both = [threading.Thread(target=write) for _ in range(2)]
+    for t in both:
+        t.start()
+    for t in both:
+        t.join(60)
+    assert failed == [] and UnusedRecord(settings.local_data_dir).read() == (1.0, seen)
+    assert [p.name for p in (settings.local_data_dir / "config").glob("unused*")] == [
+        "unused-since.json"
+    ]
+
+
+def test_no_removal_starts_while_a_restore_runs(client: TestClient, settings: Settings) -> None:
+    client.post("/api/notes/attachments", content=png("x"))
+    client.get("/api/storage/unused")
+    age(settings)
+    one = {"folder": "note-files", "name": name_of("x"), "sealed": False}
+    with client.app.state.maintenance.exclusive():  # type: ignore[attr-defined]
+        assert client.post("/api/storage/remove", json={"items": [one]}).status_code == 503
+    assert files(settings) == 1

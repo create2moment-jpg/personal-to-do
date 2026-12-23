@@ -10,13 +10,17 @@ Only files named as the app names them, where it puts them, are listed or touche
 A file is offered, and removed, only when two looks at least a day apart both found it unused: an
 editor still open, or a second window with older text, can bring a link back. A clock that jumps
 ahead is no day: the second look must also be hours later as the running app counts them, or be in
-another run of it. The first look that finds a file unused writes that down (``UnusedSince``), a
-look that finds it used strikes it. No
-save knows about any of this. A gap stays: unused at both looks, used in between and taken out again
-just before the removal."""
+another run of it. Looks that are far apart prove little: when the last one was more than two days
+ago (the app was off, the lock closed), every file starts anew. The first look that finds a file
+unused writes that down (``UnusedSince``), a look that finds it used strikes it. No save knows about
+any of this. A gap stays: unused at both looks, used in between and taken out again just before the
+removal.
+
+While something locked cannot be read, nothing is listed: a file it uses could be among them."""
 
 from __future__ import annotations
 
+import logging
 import re
 import threading
 import time
@@ -29,7 +33,7 @@ from ppos.application.pictures import LockedPictures
 from ppos.application.ports import UnitOfWork, UnitOfWorkFactory
 from ppos.domain.pictures import FOLDERS, Picture, Seen, is_stored_name
 from ppos.shared.clock import new_id
-from ppos.shared.errors import LockedError, ValidationError
+from ppos.shared.errors import ConflictError, LockedError, ValidationError
 
 _NAMED = 20  # how many of those that stayed are told what uses them
 _PORTION = 200  # removed at a time, so that no save waits for the whole removal
@@ -39,6 +43,8 @@ _HIDDEN = re.compile("[0-9a-f]{64}")
 UNUSED_FOR = 24 * 3600  # between the first look that found a file unused and its removal
 RUN_FOR = 4 * 3600  # of it, at least this long as the app counts, when it is the same run
 _LOOK_EVERY = 24 * 3600  # by itself
+_APART = 2 * 24 * 3600  # looks further apart than this do not count together
+log = logging.getLogger("ppos.storage")
 
 Asked = tuple[str, str, bool]  # folder, name, sealed
 
@@ -50,6 +56,13 @@ class UnusedSince(Protocol):
 
 def _entry(folder: str, name: str, sealed: bool) -> str:
     return f"{folder}/locked/{name}" if sealed else f"{folder}/{name}"
+
+
+class UnreadableError(ConflictError):
+    """Something locked cannot be read, so it is not known what it uses."""
+
+    def __init__(self) -> None:
+        super().__init__("something locked cannot be read, so nothing can be said to be unused")
 
 
 @dataclass(frozen=True)
@@ -67,6 +80,7 @@ class Look:
     unused: list[Unused]
     waiting: int = 0  # unused, but not for a day yet (or uploaded within the hour)
     unknown: int = 0  # encrypted files that need the lock open to be looked at
+    unreadable: bool = False  # something locked cannot be read: nothing can be said
 
 
 @dataclass(frozen=True)
@@ -97,6 +111,7 @@ class FreeSpace:
     ) -> None:
         self._since = since
         self._run = new_id()  # this run of the app
+        self._failed = 0.0  # when the look by itself last could not read something
         self._looking = threading.Lock()  # one look at a time reads and writes the record
         self._uow = uow
         self._locks = locks
@@ -104,8 +119,11 @@ class FreeSpace:
 
     def _uses(self, key: bytes | None) -> _Uses:
         """Every text is read once, not once for each file."""
-        with self._uow.read() as uow:
-            names = self._pictures.mentioned(uow, key)
+        try:
+            with self._uow.read() as uow:
+                names = self._pictures.mentioned(uow, key)
+        except (LockedError, ValueError, KeyError, TypeError) as exc:  # damaged, not closed
+            raise UnreadableError() from exc
         hidden: set[str] = set()
         if key is not None:
             hidden = {
@@ -128,12 +146,21 @@ class FreeSpace:
             return False
         return seen.run != self._run or time.monotonic() - seen.mono >= RUN_FOR
 
+    def _recorded(self) -> dict[str, Seen]:
+        """What an earlier look found, while that look is recent enough to build on."""
+        looked, seen = self._since.read()
+        return seen if 0 <= time.time() - looked <= _APART else {}
+
     def look_if_due(self) -> bool:
         """The look the app takes by itself, once a day; whether it took one."""
         looked, _ = self._since.read()
-        if 0 <= time.time() - looked < _LOOK_EVERY:
+        if any(0 <= time.time() - at < _LOOK_EVERY for at in (looked, self._failed)):
             return False
-        return not self.look().closed
+        look = self.look()
+        if look.unreadable:
+            self._failed = time.time()
+            log.warning("unused files not looked for today: something locked cannot be read")
+        return not (look.closed or look.unreadable)
 
     def look(self) -> Look:
         """Reads the data only, so saving goes on meanwhile; writes down what is unused. With
@@ -146,7 +173,10 @@ class FreeSpace:
         with self._uow.read() as uow:
             if self._closed(uow, key):
                 return Look(True, [])
-        used = self._uses(key)
+        try:
+            used = self._uses(key)
+        except UnreadableError:  # not a full look: the record stays as it is
+            return Look(False, [], unreadable=True)
         pictures = self._pictures
         unused: list[Unused] = []
         unknown = 0
@@ -173,7 +203,7 @@ class FreeSpace:
                 elif not used.of(h, None, True):
                     unused.append(Unused(folder, h, True, size, when))
         now = time.time()
-        _, before = self._since.read()
+        before = self._recorded()
         seen: dict[str, Seen] = {}
         offered: list[Unused] = []
         for u in unused:
@@ -204,7 +234,7 @@ class FreeSpace:
         key = self._locks.key_if_open()
         stayed: list[tuple[Asked, str | None]] = []  # None: in use
         removed = freed = 0
-        _, since = self._since.read()  # what an earlier look found; only a look writes it
+        since = self._recorded()  # only a look writes it
         with self._uow() as uow:
             uow.pause()
             if self._closed(uow, key):
@@ -266,15 +296,18 @@ class FreeSpace:
                 staying.append((one, "it has not been unused for a day yet"))
             else:
                 going.append((one, found[0]))
-        # first the words read from them, so that none are left of a file that is gone
+        # First the words read from them, so that none are left of a file that is gone, and the
+        # line in the log, so that a removal that is killed has one
         opened = [Picture(f, n) for (f, n, sealed), _ in going if not sealed]
         marks = [p.name for p in opened if p.folder == "boards"]
-        if opened and uow.picture_text.forget(opened) + len(marks):
-            for name in marks:
-                uow.boards.clear_image_mark(name)
-            uow.wipe()
-            uow.commit()
+        if going:
+            if opened and uow.picture_text.forget(opened) + len(marks):
+                for name in marks:
+                    uow.boards.clear_image_mark(name)
+                uow.wipe()
+            self._note(uow, "remove_unused", len(going))
             if uow.data_version() != seen[0]:  # somebody came between
+                self._note(uow, "remove_unused_not_done", len(going))
                 return None
         removed = freed = 0
         for one, size in going:
@@ -284,11 +317,14 @@ class FreeSpace:
                     freed += size
             except OSError as exc:
                 staying.append((one, f"it could not be deleted: {exc.strerror or exc}"))
-        if removed:
-            uow.audit.record("picture", "storage", "remove_unused", details={"count": removed})
-            uow.commit()
+        if removed < len(going):
+            self._note(uow, "remove_unused_not_done", len(going) - removed)
         stayed += staying
         return removed, freed
+
+    def _note(self, uow: UnitOfWork, action: str, count: int) -> None:
+        uow.audit.record("picture", "storage", action, details={"count": count})
+        uow.commit()
 
     def _kept(self, key: bytes | None, stayed: list[tuple[Asked, str | None]]) -> list[Kept]:
         kept: list[Kept] = []

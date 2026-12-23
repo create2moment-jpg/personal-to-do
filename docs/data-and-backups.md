@@ -231,13 +231,16 @@ An editor that is still open can bring a link back, so a file is offered and rem
 apart both found it unused. The app looks by itself once a day while it is open and nothing is being saved, after the
 daily backup; with something locked and the lock closed it does not look. What the looks found is kept in
 `config/unused-since.json` (file names, which are hashes, and times). A clock that is set ahead does not count as a day:
-the second look must also be at least four hours of running after the first, or in another run of the app. After any
+the second look must also be at least four hours of running after the first, or in another run of the app. Looks more than two days apart (the app was off, the lock stayed closed) do not count
+together: every file waits anew. While something locked cannot be read, nothing is listed. After any
 restore (in the app, from the terminal, or Put back) there is no record, so the day starts again. A record that is damaged
 is started again.
 Files not named as the app names them are never listed or touched.
 
 Known gap: a file that was unused at both looks, was put back into a text in between and taken out again just before the
-removal, is still removed, although an editor open since then could bring the link back.
+removal, is still removed, although an editor open since then could bring the link back. The same holds for a use
+between two looks that nobody saw, up to two days apart, and for a clock that is set a day or two ahead followed by a
+restart of the app: the next look then counts the file as a day old.
 With something locked, the lock has to be open. Removing is for good; backups made before still hold the files, and
 backups themselves are not removed there.
 
