@@ -90,12 +90,18 @@ def _minutes(m: Meeting) -> int:
 
 class PeopleService:
     def __init__(
-        self, uow: UnitOfWorkFactory, clock: Clock, notes: NoteService, tz: Callable[[], tzinfo]
+        self,
+        uow: UnitOfWorkFactory,
+        clock: Clock,
+        notes: NoteService,
+        tz: Callable[[], tzinfo],
+        page_of: Callable[[str, datetime], str | None] | None = None,
     ) -> None:
         self._uow = uow
         self._clock = clock
         self._notes = notes
         self._tz = tz
+        self._page_of = page_of
 
     def _window(self, uow: UnitOfWork) -> tuple[list[Meeting], dict[str, MeetingSeries]]:
         now = self._clock.now().astimezone(timezone.utc)
@@ -295,8 +301,11 @@ class PeopleService:
             fresh.append((f"Last time ({last['day']})", last["note"].strip() or "- no notes"))
         fresh.append(("Notes", ""))
         title = f"1:1 {name} {today.isoformat()}"
+        # the next 1:1 with them that has its page already: prepare that note (B-119)
+        page = self._page_of(person_id, self._clock.now()) if self._page_of else None
         with self._uow.read() as uow:
-            existing = next(
+            existing = uow.notes.get(page) if page else None
+            existing = existing or next(
                 (
                     n
                     for n in uow.notes.find(NoteQuery(kind=NoteKind.MEETING, limit=300))
@@ -305,6 +314,8 @@ class PeopleService:
                 None,
             )
         if existing is not None:
+            if existing.id == page:  # the meeting's own page: only the parts, no first line
+                fresh = [(h, t) for h, t in fresh if h not in ("", "Notes")]
             # same meeting, same day: add what is new, every line of the note stays
             return self._notes.bring_up_to_date(existing, fresh, ["- none on file", "- no notes"])
         return self._notes.create(

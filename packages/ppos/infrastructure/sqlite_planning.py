@@ -511,6 +511,55 @@ class SqliteMeetingRepository:
     def delete(self, meeting_id: str) -> None:
         self._c.execute("DELETE FROM meetings WHERE id = ?", (meeting_id,))
 
+    # ---- the note of a meeting (B-119)
+    def note_of(self, meeting_id: str) -> tuple[str, str] | None:
+        """(note id, "live", "trash" or "gone")."""
+        r = self._c.execute(
+            "SELECT m.note_id, EXISTS(SELECT 1 FROM notes n WHERE n.id = m.note_id),"
+            " EXISTS(SELECT 1 FROM note_trash t WHERE t.id = m.note_id)"
+            " FROM meeting_notes m WHERE m.meeting_id = ?",
+            (meeting_id,),
+        ).fetchone()
+        return (r[0], "live" if r[1] else "trash" if r[2] else "gone") if r else None
+
+    def link_note(self, meeting_id: str, note_id: str) -> None:
+        self._c.execute(
+            "INSERT OR REPLACE INTO meeting_notes (meeting_id, note_id) VALUES (?, ?)",
+            (meeting_id, note_id),
+        )
+
+    def meeting_of_note(self, note_id: str) -> str | None:
+        r = self._c.execute(
+            "SELECT meeting_id FROM meeting_notes WHERE note_id = ?", (note_id,)
+        ).fetchone()
+        return str(r[0]) if r else None
+
+    def live_notes(self) -> dict[str, str]:
+        rows = self._c.execute(
+            "SELECT m.meeting_id, m.note_id FROM meeting_notes m JOIN notes n ON n.id = m.note_id"
+        )
+        return {r[0]: r[1] for r in rows}
+
+    def with_note(self) -> set[str]:
+        """Meetings that have a note, also one in the trash: they are the owner's, never removed."""
+        rows = self._c.execute(
+            "SELECT meeting_id FROM meeting_notes WHERE note_id IN"
+            " (SELECT id FROM notes UNION ALL SELECT id FROM note_trash)"
+        )
+        return {r[0] for r in rows}
+
+    def series_templates(self) -> dict[str, str]:
+        rows = self._c.execute("SELECT series_key, template_id FROM series_templates")
+        return {r[0]: r[1] for r in rows}
+
+    def set_series_template(self, series_key: str, template_id: str | None) -> None:
+        self._c.execute("DELETE FROM series_templates WHERE series_key = ?", (series_key,))
+        if template_id:
+            self._c.execute(
+                "INSERT INTO series_templates (series_key, template_id) VALUES (?, ?)",
+                (series_key, template_id),
+            )
+
     def set_people(self, meeting_id: str, people_ids: list[str]) -> None:
         self._c.execute("DELETE FROM meeting_people WHERE meeting_id = ?", (meeting_id,))
         for pid in dict.fromkeys(people_ids):

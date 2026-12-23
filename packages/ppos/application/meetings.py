@@ -266,8 +266,9 @@ class MeetingService:
             gone = uow.meetings.missing_from_import(
                 filename, {e.external_key for e in events if e.external_key}, now, end
             )
-            hide = [m for m in gone if not annotated(m)]
-            keep = [m for m in gone if annotated(m)]
+            noted = uow.meetings.with_note()
+            keep = [m for m in gone if annotated(m) or m.id in noted]
+            hide = [m for m in gone if m not in keep]
             cancelled = marked = 0
             if remove_missing:
                 cancelled = uow.meetings.cancel([m.id for m in hide])
@@ -477,7 +478,8 @@ class MeetingService:
             occurrences = [m for m in uow.meetings.occurrences(key) if not m.cancelled]
             past = [m for m in occurrences if m.start_at < now]
             future = [m for m in occurrences if m.start_at >= now]
-            kept = [m for m in future if annotated(m, with_people=False)]
+            noted = uow.meetings.with_note()
+            kept = [m for m in future if annotated(m, with_people=False) or m.id in noted]
             for m in future:
                 if m not in kept:
                     uow.meetings.delete(m.id)  # an unannotated future occurrence is just a slot
@@ -579,8 +581,10 @@ class MeetingService:
                 old.people_ids = m.people_ids
             old.updated_at = m.updated_at
             uow.meetings.update(old)
+        noted = uow.meetings.with_note()
         for gone in existing.values():  # dates the new pattern no longer has
-            uow.meetings.delete(gone.id)
+            if gone.id not in noted:  # one with a note stays
+                uow.meetings.delete(gone.id)
         return len(days)
 
     def get(self, meeting_id: str) -> tuple[Meeting, dict[str, MeetingSeries]]:
@@ -663,6 +667,13 @@ class MeetingService:
             uow.meetings.restore(meeting_id)
             uow.audit.record("meeting", meeting_id, "restore")
             uow.commit()
+
+    def series_of(self, key: str) -> MeetingSeries:
+        with self._uow.read() as uow:
+            s = uow.meetings.get_series(key)
+        if s is None:
+            raise NotFoundError("meeting series", key)
+        return s
 
     def update_series(self, key: str, changes: Mapping[str, Any]) -> MeetingSeries:
         allowed = {"default_status", "rating", "topic", "notes", "people"}

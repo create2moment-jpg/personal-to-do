@@ -533,6 +533,16 @@ class MeetingOut(BaseModel):
     cadence: str | None
     source_cancelled: bool = False  # cancelled in the calendar file; kept with your notes
     upcoming: bool = False  # has not started: never shown as "attended" unless you said so
+    note_id: str | None = None  # its meeting page (B-119), when it has one
+
+
+class MeetingNoteOpen(BaseModel):
+    deleted: Literal["restore", "new"] | None = None  # the note is in the trash: which
+
+
+class MeetingNoteOut(BaseModel):
+    note_id: str
+    deleted: bool
 
 
 class MeetingUpdate(BaseModel):
@@ -598,6 +608,7 @@ class SeriesUpdate(BaseModel):
     topic: str | None = None
     notes: str | None = None
     people: list[str] | None = None  # linked to every occurrence
+    template_id: str | None = None  # of its meeting notes; null: the short built-in one
 
 
 class SeriesOut(BaseModel):
@@ -616,6 +627,7 @@ class SeriesOut(BaseModel):
     source: Literal["ics", "app"] = "ics"
     plan: dict[str, Any] | None = None
     people: list[str] = []
+    template_id: str | None = None
 
 
 class IcsImportIn(BaseModel):

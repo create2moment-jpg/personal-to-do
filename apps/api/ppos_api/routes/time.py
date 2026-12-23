@@ -15,6 +15,8 @@ from ppos_api.schemas import (
     IcsImportIn,
     IcsImportOut,
     InsightsOut,
+    MeetingNoteOpen,
+    MeetingNoteOut,
     MeetingOut,
     MeetingUpdate,
     NamedOut,
@@ -104,6 +106,13 @@ def update_meeting(meeting_id: str, body: MeetingUpdate, c: ContainerDep) -> Mee
     return MeetingSerializer(c)(m, series)
 
 
+@router.post("/api/meetings/{meeting_id}/note", response_model=MeetingNoteOut)
+def open_meeting_note(meeting_id: str, body: MeetingNoteOpen, c: ContainerDep) -> MeetingNoteOut:
+    """The meeting's note, made on the first call (B-119)."""
+    opened = c.meeting_notes.open(meeting_id, body.deleted)
+    return MeetingNoteOut(note_id=opened.note_id, deleted=opened.deleted)
+
+
 @router.delete("/api/meetings/{meeting_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_meeting(meeting_id: str, c: ContainerDep) -> Response:
     c.meetings.delete(meeting_id)
@@ -120,6 +129,7 @@ def restore_meeting(meeting_id: str, c: ContainerDep) -> MeetingOut:
 
 @router.get("/api/meeting-series", response_model=list[SeriesOut])
 def list_series(c: ContainerDep) -> list[SeriesOut]:
+    templates = c.meeting_notes.templates()
     return [
         SeriesOut(
             series_key=o.series.series_key,
@@ -137,6 +147,7 @@ def list_series(c: ContainerDep) -> list[SeriesOut]:
             source=o.series.source,
             plan=o.series.plan,
             people=o.people,
+            template_id=templates.get(o.series.series_key),
         )
         for o in c.meetings.series_overview()
     ]
@@ -173,7 +184,13 @@ def end_series(series_key: str, c: ContainerDep) -> dict[str, int]:
 
 @router.patch("/api/meeting-series/{series_key:path}", response_model=dict)
 def update_series(series_key: str, body: SeriesUpdate, c: ContainerDep) -> dict[str, str]:
-    s = c.meetings.update_series(series_key, body.model_dump(exclude_unset=True))
+    changes = body.model_dump(exclude_unset=True)
+    if "template_id" in changes:
+        c.meeting_notes.set_template(series_key, changes.pop("template_id"))
+        if not changes:
+            found = c.meetings.series_of(series_key)
+            return {"series_key": found.series_key, "default_status": found.default_status}
+    s = c.meetings.update_series(series_key, changes)
     return {"series_key": s.series_key, "default_status": s.default_status}
 
 

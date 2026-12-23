@@ -1017,6 +1017,15 @@ export interface MeetingBlockOut {
 
 export type MeetingKind = "meeting" | "call";
 
+export interface MeetingNoteOpen {
+  deleted?: "restore" | "new" | null;
+}
+
+export interface MeetingNoteOut {
+  note_id: string;
+  deleted: boolean;
+}
+
 export interface MeetingOut {
   id: string;
   source: "ics" | "manual";
@@ -1041,6 +1050,16 @@ export interface MeetingOut {
   cadence: string | null;
   source_cancelled: boolean;
   upcoming: boolean;
+  note_id: string | null;
+}
+
+export interface MeetingPageOut {
+  meeting_id: string;
+  title: string;
+  start_at: string;
+  all_day: boolean;
+  people: string[];
+  last_time: OpenPointsOut;
 }
 
 export interface MeetingUpdate {
@@ -1696,6 +1715,7 @@ export interface SeriesOut {
   source: "ics" | "app";
   plan: Record<string, unknown> | null;
   people: string[];
+  template_id: string | null;
 }
 
 export interface SeriesPlanPatch {
@@ -1723,6 +1743,7 @@ export interface SeriesUpdate {
   topic?: string | null;
   notes?: string | null;
   people?: string[] | null;
+  template_id?: string | null;
 }
 
 export interface SetupIn {

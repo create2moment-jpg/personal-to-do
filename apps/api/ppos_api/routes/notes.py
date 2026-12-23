@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import date
+from datetime import date, datetime
 from typing import Any
 
 from fastapi import APIRouter, Query, Request, Response, status
@@ -246,6 +246,33 @@ class PointTicked(Out):
 class PointTask(Out):
     task_id: str
     title: str
+
+
+class MeetingPageOut(BaseModel):
+    """What goes with a meeting's note (B-119): the meeting, and what earlier ones left open."""
+
+    meeting_id: str
+    title: str
+    start_at: datetime
+    all_day: bool
+    people: list[str]
+    last_time: OpenPointsOut
+
+
+@router.get("/api/notes/{note_id}/meeting", response_model=MeetingPageOut | None)
+def meeting_page(note_id: str, c: ContainerDep) -> MeetingPageOut | None:
+    page = c.meeting_notes.page(note_id)
+    if page is None:
+        return None
+    m = page.meeting
+    return MeetingPageOut(
+        meeting_id=m.id,
+        title=m.title,
+        start_at=m.start_at,
+        all_day=m.all_day,
+        people=page.people,
+        last_time=OpenPointsOut.model_validate(page.last_time),
+    )
 
 
 @router.get("/api/notes/points", response_model=OpenPointsOut)
