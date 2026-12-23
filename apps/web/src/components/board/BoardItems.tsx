@@ -3,6 +3,7 @@ import type { Drag } from "./tools";
 import { type CSSProperties, useRef } from "react";
 import { alignOf, type BoardItem, cardsIn, commentAnchor, commentsOf, fill, isBox, isKanbanColumn, isPinned, valignNow, fontOf, sizeOf, defaultValign, hasFormat, type Box, visibleBox } from "../../lib/board";
 import { isColor } from "../../lib/textFormat";
+import { inShareView } from "../../lib/shareView";
 import { arrowLook, arrowHeads, arrowShape, moveEnd, newArrow } from "../../lib/boardArrows";
 import { tick } from "../../lib/boardFormat";
 import { focusable, itemLabel, stopLabel } from "../../lib/boardKeys";
@@ -80,7 +81,7 @@ export function BoardItems({ board }: { board: LoadedBoard }) {
   const draft = drag?.mode === "link" && (!drag.side || drag.now !== drag.start) ? arrowShape(draftArrow(drag.from, drag.over ?? drag.now), byId) : null;
   const target = drag?.mode === "link" || drag?.mode === "end" ? drag.over : null;
   const targetBox = target ? byId.get(target) : undefined;
-  const comments = commentsOf(drawnItems);
+  const comments = inShareView ? [] : commentsOf(drawnItems); // review notes are the person's own
   const rovingId = sel.size === 1 ? [...sel][0]! : (focusable(items)[0]?.id ?? "");
   /** Props that make an item a keyboard stop with a spoken name. */
   const itemA11y = (i: BoardItem) => ({
@@ -107,7 +108,7 @@ export function BoardItems({ board }: { board: LoadedBoard }) {
         <div key={f.id} data-item={f.id} {...itemA11y(f)} className={cx("b-frame", isKanbanColumn(f) && "kanban", sel.has(f.id) && "sel")} style={{ left: f.x, top: f.y, width: f.w, height: f.h, ["--tint" as string]: fill(f.color, "gray") }}>
           <div className="b-frame-title">{editing === f.id ? <Editor item={f} onDone={(t) => commitText(f.id, t)} onDraft={(t) => (editDraft.current = { id: f.id, text: t })} single /> : <>{f.text || "Frame"}{isKanbanColumn(f) && ` · ${cardsIn(f, drawnItems).length}`}</>}</div>
           {isPinned(f) && <Pin size={12} className="b-pin" aria-label="Pinned" />}
-          <MadeLink item={f} refs={refs} selected={sel.has(f.id)} />
+          {!inShareView && <MadeLink item={f} refs={refs} selected={sel.has(f.id)} />}
         </div>
       ))}
       <svg className="b-links" aria-hidden>
@@ -212,7 +213,7 @@ export function BoardItems({ board }: { board: LoadedBoard }) {
             )}
             {isPinned(i) && <Pin size={12} className="b-pin" aria-label="Pinned" />}
             <VoteBadge item={i} />
-            <MadeLink item={i} refs={refs} selected={sel.has(i.id)} />
+            {!inShareView && <MadeLink item={i} refs={refs} selected={sel.has(i.id)} />}
           </div>
         );
       })}

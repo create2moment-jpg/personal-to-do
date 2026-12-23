@@ -97,6 +97,27 @@ test("keys, the Aa menu on selected text and the / menu; all of it by keyboard",
   await expect.poll(() => body(page, id)).toContain('<span style="color: seagreen">leaf</span>');
 });
 
+test("an embedded note shows its formats and no other HTML; the name of a callout says why it is not aligned", async ({ page }) => {
+  const tag = Date.now();
+  await make(page, `Inner ${tag}`, '<span style="display: block; text-align: center"><span style="color: crimson">red</span> <u>under</u></span>\n\n<b onclick="alert(1)">tag</b>\n');
+  const text = `![[Inner ${tag}]]\n\n> [!tip] Good idea\n>\n> below\n`;
+  const id = await make(page, `Outer ${tag}`, text);
+  await open(page, id);
+  const inner = page.locator(".note-embed");
+  await expect(inner.locator(".tf-color-red")).toHaveText("red");
+  await expect(inner.locator("u")).toHaveText("under");
+  await expect(inner.locator("p").first()).toHaveCSS("text-align", "center");
+  await expect(inner).toContainText('<b onclick="alert(1)">tag</b>');
+  await expect(inner.locator("[onclick]")).toHaveCount(0);
+  await editor(page).getByText("Good idea").click();
+  await top(page).getByRole("button", { name: "Align centre" }).click();
+  await expect(page.getByText("The name of a callout cannot be aligned")).toBeVisible();
+  expect((await body(page, id)).trim()).toBe(text.trim());
+  await editor(page).getByText("below", { exact: true }).click();
+  await top(page).getByRole("button", { name: "Align centre" }).click();
+  await expect.poll(() => body(page, id)).toContain('> <span style="display: block; text-align: center">below</span>');
+});
+
 test("on a phone the toolbar is one row that scrolls, and the page does not", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const id = await make(page, `Phone ${Date.now()}`, TEXT);

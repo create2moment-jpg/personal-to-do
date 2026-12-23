@@ -2,6 +2,7 @@
 import { createElement, useMemo, useState, useSyncExternalStore } from "react";
 import { snap, visibleBox } from "../../lib/board";
 import { iconWords, recentIcons, rememberIcon, searchIcons, useIcons } from "../../lib/boardIcons";
+import { inShareView } from "../../lib/shareView";
 import type { LoadedBoard } from "./types";
 
 /** What the icon is for: a new item, or these shapes. */
@@ -24,7 +25,7 @@ const SIZE: [number, number] = [80, 96];
 function Dialog({ board, ids }: { board: LoadedBoard; ids?: string[] }) {
   const [q, setQ] = useState("");
   const icons = useIcons(true);
-  const recent = useMemo(recentIcons, []);
+  const recent = useMemo(() => (inShareView ? [] : recentIcons()), []); // what was used before says something about other boards
   const found = icons ? searchIcons(q, icons.keys(), recent) : [];
   const has = ids && board.items.some((i) => ids.includes(i.id) && i.style.icon && i.style.shape !== "icon");
 

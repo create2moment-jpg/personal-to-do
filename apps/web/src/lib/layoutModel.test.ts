@@ -26,6 +26,7 @@ import {
   drawn,
   upgradeLayout,
   EMPTY_DOC,
+  wireDoc,
 } from "./layoutModel";
 import { BALANCED, STANDARD_LAYOUTS } from "./layoutStandard";
 
@@ -280,5 +281,31 @@ describe("two windows", () => {
   it("makes names unique", () => {
     expect(uniqueName("Focus", ["Focus", "Focus (2)"])).toBe("Focus (3)");
     expect(uniqueName("  ", [])).toBe("Layout");
+  });
+});
+
+describe("shortcuts and pages of layouts", () => {
+  const doc = (quick?: LayoutsDoc["quick"]): LayoutsDoc => ({ ...EMPTY_DOC, ...(quick ? { quick } : {}) });
+
+  it("a document from before them reads as it did, and one with them is stored and read back whole", () => {
+    expect(parseLayoutsDoc({ schema: 1, own: [], defaultId: "focus" }).doc.quick).toBeUndefined();
+    expect(wireDoc(doc())).not.toHaveProperty("quick");
+    const read = parseLayoutsDoc({ schema: 1, own: [], defaultId: "balanced", quick: { focus: { key: "", page: "boards", later: 1 }, bad: "x", wide: { key: 7 } } }).doc;
+    expect(read.quick).toEqual({ focus: { key: "", page: "boards", later: 1 }, wide: {} });
+    expect(parseLayoutsDoc(wireDoc(read)).doc.quick).toEqual(read.quick);
+  });
+
+  it("takes them back from an older app's cache, which kept them as unknown fields", () => {
+    const read = parseLayoutsDoc({ schema: 1, own: [], defaultId: "balanced", extra: { quick: { focus: { key: "Alt+Shift+Digit7" } } } }).doc;
+    expect(read.quick).toEqual({ focus: { key: "Alt+Shift+Digit7" } });
+    expect(read.extra).toBeUndefined();
+  });
+
+  it("merges field by field, and a server without them removes nothing", () => {
+    const base = doc({ focus: { key: "Alt+Shift+Digit7", page: "boards" } });
+    const local = doc({ focus: { key: "", page: "boards" }, wide: { page: "week" } });
+    const server = doc({ focus: { key: "Alt+Shift+Digit7", page: "notes" }, balanced: { key: "Alt+Shift+KeyW" } });
+    expect(mergeDocs(base, local, server).doc.quick).toEqual({ focus: { key: "", page: "notes" }, wide: { page: "week" }, balanced: { key: "Alt+Shift+KeyW" } });
+    expect(mergeDocs(base, base, doc()).doc.quick).toEqual(base.quick); // an older backup
   });
 });

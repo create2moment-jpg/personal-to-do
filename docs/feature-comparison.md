@@ -41,7 +41,7 @@ text snippets, private data that stays here. 5 = used daily or prevents loss, 1 
 | Stickies, shapes, frames, pen, pictures | 5 | yes | |
 | Arrows that fit, guides, tidy, groups, copy the look | 5 | yes | |
 | Presenting: slides, steps, pointer, speaker notes | 5 | yes | |
-| Show others a board and nothing else | 5 | being built | B-149 |
+| Show others a board and nothing else | 5 | yes | Share view, a window of its own |
 | Words to a diagram with AI | 5 | yes | With a local model, as a preview to confirm; not yet tried with the owner's own model |
 | Group stickies, summarise with AI | 4 | yes | Proposals only |
 | Export: picture, PDF, PowerPoint | 5 | yes | Not yet tried in a real PowerPoint |
@@ -68,10 +68,10 @@ text snippets, private data that stays here. 5 = used daily or prevents loss, 1 
 | Embeds, callouts, diagrams, maths, folding, outline | 3 | yes | |
 | Two notes side by side | 4 | yes | |
 | Templates, daily note | 4 | yes | Templates that ask questions: B-134 |
-| Saved layouts (workspaces) | 4 | yes | With an editor; a key for each: being built (B-150) |
+| Saved layouts (workspaces) | 4 | yes | With an editor and a key for each |
 | Canvas | 5 | yes | Boards |
 | Properties and tables of notes (Bases) | 3 | no | B-068; a saved view inside a note first: B-133 |
-| Own keyboard shortcuts | 3 | no | B-159; for layouts being built (B-150) |
+| Own keyboard shortcuts | 3 | no | B-159; layouts have them |
 | Link to one paragraph | 3 | partly | Headings yes, paragraphs: B-137 |
 | Related notes by meaning | 3 | no | B-132 |
 | Count of words, footnotes list | 1 | no | Footnotes are kept as written |

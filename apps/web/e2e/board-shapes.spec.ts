@@ -98,3 +98,21 @@ test("B-128: the shapes, their words and the arrows on them, on the board and in
     await page.screenshot({ path: `${out}/icons-dark.png` });
   }
 });
+
+test("B-128: in a share view shapes and icons work, and no earlier choice is shown", async ({ page, request }) => {
+  const b = (await (await request.post("/api/boards", { data: { title: `Shown ${Date.now().toString(36)}` } })).json()) as { id: string };
+  await page.addInitScript(() => localStorage.setItem("ppos-board-icons", JSON.stringify(["Skull"])));
+  await page.goto(`/?share=${b.id}`);
+  await page.getByRole("button", { name: "Shape (R)" }).click();
+  await page.getByRole("button", { name: "Choose shape" }).click();
+  await page.getByRole("menuitemcheckbox", { name: "Cloud" }).click();
+  await page.mouse.click(600, 400);
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".b-shape.shape-cloud")).toHaveCount(1);
+  await page.getByRole("button", { name: "Insert", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Icon" }).click();
+  const picker = page.getByRole("dialog", { name: "Choose an icon" });
+  await expect(picker.locator(".b-icon-grid button").first()).toHaveAttribute("aria-label", "database");
+  await picker.getByRole("button", { name: "server", exact: true }).click();
+  await expect(page.locator(".b-shape.shape-icon .b-icon")).toBeVisible();
+});

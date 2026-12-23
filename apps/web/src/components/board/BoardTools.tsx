@@ -3,6 +3,7 @@ import { Fragment, useEffect, useState } from "react";
 import { setMisc } from "../../lib/miscPrefs";
 import { cx } from "../../lib/util";
 import { IconPicker } from "./IconPicker";
+import { inShareView } from "../../lib/shareView";
 import { InsertMenu } from "./InsertMenu";
 import { ShapeToolMenu } from "./ShapeControls";
 import { TOOLS } from "./tools";
@@ -25,7 +26,7 @@ export function BoardTools({ board }: { board: LoadedBoard }) {
       <div className="b-tools" role="toolbar" aria-label="Board tools" onPointerDown={(e) => e.stopPropagation()}>
         {TOOLS.map((t) => (
           <Fragment key={t.id}>
-          <button disabled={voting} className={cx("btn icon ghost", tool === t.id && "on")} aria-pressed={tool === t.id} aria-label={`${t.label} (${t.key})`} title={`${t.label} — ${t.key}`} onClick={() => setTool(t.id)}>
+          <button disabled={voting} className={cx("btn icon ghost", tool === t.id && "on")} aria-pressed={tool === t.id} aria-label={`${t.label} (${t.key})`} title={inShareView && t.key === "F" ? t.label : `${t.label} — ${t.key}`} onClick={() => setTool(t.id)}>
             <t.icon />
           </button>
           {t.id === "shape" && tool === "shape" && <ShapeToolMenu board={board} />}
