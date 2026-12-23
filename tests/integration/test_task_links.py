@@ -157,3 +157,24 @@ def test_a_foreign_tick_counts_without_a_living_task(container: Container) -> No
     container.tasks.purge(t.id)
     assert skipped() == []
     assert container.notes.get(note.id).body == _line(t.id) + "\n"
+
+
+def test_export_and_import_leave_an_untied_box_above_a_block(container: Container) -> None:
+    t = container.tasks.create("Done")
+    container.tasks.move(t.id, status=TaskStatus.DONE)
+    belows = ["---", "***", "___", "<div>"]
+    for n, below in enumerate(belows):
+        container.notes.create(f"Rule {n}", f"- [ ] a\n{below}\n[task](#/task/{t.id})\n")
+    container.notes.create("Quote", f"- [ ] a\n> quote [task](#/task/{t.id})\n")
+    titles = [*(f"Rule {n}" for n in range(len(belows))), "Quote"]
+    for title in titles:
+        assert "- [ ] a" in _exported(container, title), title
+    ticked = io.BytesIO()
+    with (
+        zipfile.ZipFile(io.BytesIO(container.vault.export_zip())) as old,
+        zipfile.ZipFile(ticked, "w") as new,
+    ):
+        for name in old.namelist():
+            new.writestr(name, old.read(name).replace(b"- [ ]", b"- [x]"))
+    result = container.vault.import_files("vault.zip", ticked.getvalue(), dry_run=True)
+    assert result.skipped == []
