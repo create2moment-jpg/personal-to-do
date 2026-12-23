@@ -6,7 +6,14 @@ import json
 import sqlite3
 from datetime import datetime
 
-from ppos.domain.boards import TEXT_KINDS, Board, BoardItem, BoardText
+from ppos.domain.boards import (
+    SEALABLE_KINDS,
+    SEALED_STYLE,
+    TEXT_KINDS,
+    Board,
+    BoardItem,
+    BoardText,
+)
 from ppos.domain.locks import SEALED_PREFIX
 from ppos.domain.pictures import SEALED_PICTURE, Picture, on_board
 
@@ -124,6 +131,23 @@ class SqliteBoardRepository:
             ).fetchone()
             is not None
         )
+
+    def locked_with_open_words(self) -> list[str]:
+        """Locked boards (also in the trash) with something in the clear that is encrypted on them:
+        locked by a version that did not do it."""
+        words, kinds = tuple(SEALED_STYLE), SEALABLE_KINDS
+        prefix = len(SEALED_PREFIX)
+        rows = self._c.execute(
+            "SELECT b.id FROM boards b WHERE b.locked = 1 AND EXISTS ("
+            " SELECT 1 FROM board_items i WHERE i.board_id = b.id AND ("
+            f" (i.kind IN ({','.join('?' * len(kinds))}) AND i.text <> ''"
+            f"  AND substr(i.text, 1, {prefix}) <> ?)"
+            " OR EXISTS (SELECT 1 FROM json_each(COALESCE(NULLIF(i.style, ''), '{}')) s"
+            f"  WHERE s.key IN ({','.join('?' * len(words))}) AND s.type = 'text'"
+            f"  AND s.value <> '' AND substr(s.value, 1, {prefix}) <> ?)))",
+            (*kinds, SEALED_PREFIX, *words, SEALED_PREFIX),
+        )
+        return [r[0] for r in rows]
 
     def purge_trash(self, board_id: str) -> list[str]:
         """Remove one board that is in the trash, items and versions with it. Never touches a live board.

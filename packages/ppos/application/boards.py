@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
@@ -34,6 +35,12 @@ from ppos.domain.pictures import SEALED_PICTURE, Picture, on_board
 from ppos.domain.text_format import words_only
 from ppos.shared.clock import Clock, new_id
 from ppos.shared.errors import ConflictError, LockedError, NotFoundError, ValidationError
+
+log = logging.getLogger("ppos.boards")
+
+
+def _checkpoint(step: str) -> None:
+    """A boundary between two steps. Tests stop the process here."""
 
 
 class FileStore(Protocol):
@@ -320,11 +327,13 @@ class BoardService:
 
     @staticmethod
     def _sealed(board: Board, item: BoardItem, turn: Callable[[str, str], str]) -> BoardItem:
-        """The item with its words (its text, and those in its style) sealed or opened."""
+        """The item with its words (its text or its points, and those in its style) sealed or
+        opened."""
         label = f"board:{board.id}:{item.id}"
         changes: dict[str, Any] = {}
         if item.kind in SEALABLE_KINDS and item.text:
-            changes["text"] = turn(label, item.text)
+            own = f"{label}:points" if item.kind == "drawing" else label
+            changes["text"] = turn(own, item.text)
         words = {
             k: turn(f"{label}:{k}", v)
             for k in SEALED_STYLE
@@ -334,8 +343,60 @@ class BoardService:
             changes["style"] = item.style | words
         return replace(item, **changes) if changes else item
 
+    def seal_what_is_open(self) -> None:
+        """What boards locked by an earlier version still hold in the clear: the points of their
+        drawings. Each board in one transaction, compared before it counts, and the old text wiped.
+        In the background after an unlock: does not keep the lock open, and changes neither
+        revisions nor dates (an open editor notices nothing)."""
+        locks = self._lock_service()
+        if locks.key_if_open() is None:
+            return
+        with self._uow.read() as uow:
+            todo = uow.boards.locked_with_open_words()
+        for board_id in todo:
+            key = locks.key_if_open()
+            if key is None:
+                return  # the next unlock goes on
+            try:
+                self._seal_open_words(key, board_id)
+            except Exception:  # one board must not keep the others, or the pictures, open
+                log.warning("a locked board stays partly readable until later", exc_info=True)
+
+    def _seal_open_words(self, key: bytes, board_id: str) -> None:
+        crypto = self._lock_service().crypto
+
+        def seal(label: str, text: str) -> str:
+            return text if text.startswith(SEALED_PREFIX) else crypto.seal(key, label, text)
+
+        with self._uow() as uow:
+            board = uow.boards.get(board_id) or uow.boards.get(board_id, trashed=True)
+            if board is None or not board.locked:
+                return  # meanwhile
+            changed: dict[str, tuple[BoardItem, BoardItem]] = {}
+            for was in uow.boards.items(board_id):
+                item = self._sealed(board, was, seal)
+                if item != was:
+                    uow.boards.upsert_item(item)
+                    changed[was.id] = (was, item)
+                    _checkpoint("item")
+
+            def same(label: str, text: str) -> str:
+                return crypto.open(key, label, text)
+
+            for stored in uow.boards.items(board_id):
+                if stored.id in changed:
+                    was, item = changed[stored.id]
+                    opened = self._sealed(board, was, same)  # with what was encrypted before
+                    if stored != item or self._sealed(board, stored, same) != opened:
+                        raise LockedError("an encrypted drawing could not be checked")
+            uow.wipe()
+            _checkpoint("wiped")
+            uow.commit()
+            _checkpoint("committed")
+        log.info("encrypted %s drawing(s) of a board locked earlier", len(changed))
+
     # -- pictures: a locked board holds a name that says nothing, and the real one encrypted, under
-    # a label (":picture") that no word of SEALED_STYLE has
+    # a label (":picture") that no word of SEALED_STYLE has (nor ":points", that of a stroke)
     def _named(self, board: Board, i: BoardItem) -> BoardItem:
         sealed = i.style.get(SEALED_PICTURE)
         if i.kind != "image" or not isinstance(sealed, str):

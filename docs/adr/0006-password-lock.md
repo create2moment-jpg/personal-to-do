@@ -112,3 +112,9 @@ made by this one; go back to an older version only together with a backup made b
 
 Pictures that only locked notes and boards use are encrypted with the same data key, in files of their own with names made by HMAC. One that
 something unlocked uses too stays open, and the app says so. See [the design](../specs/lock-pictures.md).
+
+## Amendment 2026-12-23: drawings
+
+The points of a drawn stroke (label `board:<board>:<item>:points`) and the pen's pressure (`:press`) are encrypted like the words of a board.
+Boards locked before are found by looking at each unlock (an unencrypted value on a locked board; 5 ms for 2,000 strokes) and encrypted in one
+transaction each. There is no mark that it was done, so a restored older backup is handled again.

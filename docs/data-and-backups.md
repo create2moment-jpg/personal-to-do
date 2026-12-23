@@ -126,6 +126,11 @@ next use of the app.
   what you locked with an earlier version, this is done once, in the background after the next unlock, with a normal backup first
   (`...-pre-lock-pictures.tar.gz`). That backup and older ones **still hold the open pictures**. An older version of the app shows such a
   picture as missing; it is not lost.
+- **Drawings** on a board you lock are encrypted too: the points of each stroke and the pen's pressure. For boards locked with an earlier
+  version this is done once, in the background after the next unlock. No backup is made for it (it would hold the points once more); each
+  board is changed as a whole or not at all, and compared first. **Every backup made before that unlock still holds the points.** Where a
+  stroke is, how large it is, its colour, its pen and roughly how many points it has stay readable: that can hint at the look of the
+  handwriting (how many strokes, where), but not what they form. An older version of the app cannot open such a board; nothing is lost.
 - **Earlier versions** of a board you lock are encrypted with it, with their names and what changed in words, those from before too.
 - **Earlier titles** of a locked note or board are removed from the history (`audit_log`), and encrypted in the versions of a note. The
   present title stays readable. For what you locked with an earlier version, the history is done at the next start (a few rows, no backup)
