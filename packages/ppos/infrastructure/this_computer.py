@@ -19,7 +19,8 @@ log = logging.getLogger("ppos.backup")
 SYSTEM_ID = Path("/etc/machine-id")
 
 
-def _id_file() -> Path:
+def id_file() -> Path:
+    """Where the id lies. Without this file a new one is made."""
     system = platform.system()
     if system == "Windows":
         base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
@@ -30,20 +31,55 @@ def _id_file() -> Path:
     return base / "personal-os" / "computer-id"
 
 
-def _stored() -> str:
-    path = _id_file()
-    path.parent.mkdir(parents=True, exist_ok=True)
+class NoIdError(Exception):
+    """A sentence for the owner: why this computer has no id that can be relied on."""
+
+
+def _read(path: Path) -> str | None:
     try:
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    except FileExistsError:
-        text = path.read_text(encoding="ascii").strip()
-        if not re.fullmatch(r"[0-9a-f]{32}", text):
-            raise ValueError("the id of this computer is damaged") from None
-        return text
-    text = secrets.token_hex(16)
-    with os.fdopen(fd, "w", encoding="ascii") as fh:
-        fh.write(text)
+        text = path.read_text(encoding="utf-8", errors="replace").strip()
+    except FileNotFoundError:
+        return None
+    if not re.fullmatch(r"[0-9a-f]{32}", text):
+        raise NoIdError(
+            f"The id of this computer was lost or is damaged. Delete the file {path}, and the next "
+            "copy makes a new one."
+        )
     return text
+
+
+def _stored() -> str:
+    path = id_file()
+    if text := _read(path):
+        return text
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fresh = path.with_name(f"{path.name}.{secrets.token_hex(4)}.tmp")
+    try:
+        with os.fdopen(os.open(fresh, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as fh:
+            fh.write(secrets.token_hex(16))
+            fh.flush()
+            os.fsync(fh.fileno())
+        try:
+            os.link(fresh, path)  # when two start at once, the first one's id stays
+        except FileExistsError:
+            pass
+        except OSError:  # no hard links here
+            fresh.replace(path)
+    finally:
+        fresh.unlink(missing_ok=True)
+    if text := _read(path):
+        return text
+    raise OSError("the id of this computer is gone again")
+
+
+def why_no_id() -> str:
+    try:
+        _stored()
+    except NoIdError as exc:
+        return str(exc)
+    except (OSError, RuntimeError):
+        pass
+    return "This computer has no id: its folder for program state cannot be read or written."
 
 
 def computer_tag(set_id: bytes) -> str | None:
@@ -51,7 +87,7 @@ def computer_tag(set_id: bytes) -> str | None:
     the computer. None: it has no id that can be relied on."""
     try:
         stored = _stored()
-    except (OSError, ValueError, RuntimeError):
+    except (OSError, NoIdError, RuntimeError):
         log.warning("this computer has no id to tell its copies apart", exc_info=True)
         return None
     try:

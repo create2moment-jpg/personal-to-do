@@ -22,7 +22,7 @@ migrations (`ppos migrate up`); a backup is taken first.
 ### Improved: a limit for copies in a second place is safer
 
 - **Two computers that write into one folder** no longer count or delete each other's copies: the file name now holds a mark of the
-  computer. Copies made before stay until you delete them yourself.
+  computer. In a synced folder, copies made before stay until you delete them yourself.
 - **In a synced folder at least three copies stay**, and an old one goes only with a later copy, after the newest was read again.
 - Restoring a file that is empty, cut off or not fully downloaded says so.
 

@@ -157,7 +157,9 @@ usual names of these folders and the programs' own settings; other programs, or 
 made it (it says nothing about the computer). The mark comes from an id in your own folder for program state, outside the data folder and
 in no backup: `~/.local/state/personal-os/computer-id` (Windows: `%LOCALAPPDATA%`, macOS: `~/Library/Application Support`). If that file is
 lost, or in a container that is made anew, the older copies count as another computer's and the limit leaves them. Copies made before
-2026-12-23 have no mark; the limit never deletes them, so delete the ones you no longer need yourself. Two copies of the data folder on
+2026-12-23 have no mark: in a synced folder the limit never deletes them, so delete the ones you no longer need yourself; in any other
+folder they count like the rest, as before. If a computer was cloned with everything on it, both have the same id: the page then says that
+another computer with the same id writes here, and to delete that file on one of the two. Two copies of the data folder on
 the *same* computer are not told apart. A second computer is still best set up on its own (a restore leaves the set-up behind).
 
 **If the database is damaged,** neither this copy nor the daily backup is made, the app says so, and no older one is deleted. Restore

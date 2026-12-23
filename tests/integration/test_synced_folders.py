@@ -470,7 +470,11 @@ def test_two_computers_on_one_folder_do_not_count_or_delete_each_others_copies(
         now.later(days=1)
     assert _copies(cloud)[:4] == mine and len(_copies(cloud)) == 4 + 4
     st = other.status()
-    assert st["copies"] == 4 and "4 files there are from another computer" in st["warning"]
+    assert (
+        st["copies"] == 4
+        and "4 files there are from another computer, or from this one before its id was lost"
+        in (st["warning"])
+    )
 
 
 def test_the_id_of_the_computer_is_in_no_backup_and_differs_when_the_home_was_copied(
@@ -486,8 +490,107 @@ def test_the_id_of_the_computer_is_in_no_backup_and_differs_when_the_home_was_co
         assert not [n for n in tar.getnames() if "computer-id" in n]
     _file(tmp_path / "machine-id", "two")
     assert computer_tag(b"s" * 16) != tag
-    stored.write_text("damaged", encoding="ascii")
-    assert computer_tag(b"s" * 16) is None
+    for damaged in ("", "damaged", "\0" * 32):
+        stored.write_text(damaged, encoding="ascii")
+        assert computer_tag(b"s" * 16) is None and stored.read_text(encoding="ascii") == damaged
+        assert "was lost or is damaged" in this_computer.why_no_id()
+        assert str(stored) in this_computer.why_no_id()
+
+
+def test_the_id_is_whole_or_not_there(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "state"))
+    path = this_computer.id_file()
+    with monkeypatch.context() as m:
+        m.setattr(os, "fsync", lambda _fd: (_ for _ in ()).throw(OSError(28, "full")))
+        assert computer_tag(b"s" * 16) is None and list(path.parent.iterdir()) == []
+        assert "cannot be read or written" in this_computer.why_no_id()
+    with monkeypatch.context() as m:  # a disk without hard links
+        m.setattr(os, "link", lambda *_: (_ for _ in ()).throw(OSError(1, "no links")))
+        first = computer_tag(b"s" * 16)
+    assert first and first == computer_tag(b"s" * 16) and list(path.parent.iterdir()) == [path]
+    path.unlink()
+    real = os.link
+
+    def second_wins(src: Path, dst: Path) -> None:  # another start made one a moment before
+        dst.write_text("a" * 32, encoding="ascii")
+        real(src, dst)
+
+    monkeypatch.setattr(os, "link", second_wins)
+    assert computer_tag(b"s" * 16) and path.read_text(encoding="ascii") == "a" * 32
+    assert list(path.parent.iterdir()) == [path]
+
+
+def _without_marks(folder: Path) -> list[Path]:
+    """The copies there get names as an earlier version gave them."""
+    return [p.rename(p.with_name(re.sub(r"Z-[0-9a-f]{8}-", "Z-", p.name))) for p in _copies(folder)]
+
+
+def test_in_a_plain_folder_copies_without_a_mark_count_as_before(
+    copier: BackupCopier, usb: Path, now: Now
+) -> None:
+    _fill(copier, usb, now, 3)
+    old = _without_marks(usb)
+    foreign = usb / old[0].name.replace("Z-", "Z-00000000-")
+    foreign.write_bytes(old[0].read_bytes())  # our id inside, another computer's mark
+    for _ in range(3):
+        copier.run_now()
+        now.later(days=1)
+    others = usb / "ppos-copy-20200101T000000000000Z-00000000.tar.gz.enc"
+    others.write_bytes(b"PPOSENC3" + b"o" * 200)  # an old name, another set-up's id inside
+    assert len(_copies(usb)) == 3 + 3 + 2 and copier.status()["copies"] == 6
+    assert "earlier version" not in (copier.status()["warning"] or "")
+    _change(copier, keep=1, confirm_delete=True)
+    copier.run_now()
+    left = {p.name for p in _copies(usb)}
+    last = copier.status()["last"]["name"]
+    assert left == {last, foreign.name, others.name} and copier.status()["copies"] == 1
+
+
+def test_a_plain_folder_that_is_found_to_be_synced_and_the_other_way_round(
+    copier: BackupCopier, usb: Path, now: Now, home: Path
+) -> None:
+    _fill(copier, usb, now, 3)
+    old = _without_marks(usb)
+    _change(copier, keep=4)
+    copier.run_now()
+    now.later(days=1)
+    assert copier.status()["copies"] == 4 and set(old) < set(_copies(usb))
+    settings_file = _file(home / ".config" / "onedrive" / "config", f'sync_dir = "{usb}"\n')
+    _change(copier, keep=3, confirm_delete=True)
+    for _ in range(5):
+        copier.run_now()
+        now.later(days=1)
+    st = copier.status()
+    assert set(old) < set(_copies(usb)) and st["copies"] == 4 and len(_copies(usb)) == 3 + 4
+    assert "3 files there are from an earlier version" in st["warning"]
+    settings_file.unlink()
+    before = _copies(usb)
+    copier.run_now()  # not synced any more, or only not seen now: nothing goes yet
+    now.later(days=1)
+    assert set(before) < set(_copies(usb))
+    copier.run_now()
+    assert len(_copies(usb)) == 3 and not set(old) & set(_copies(usb))
+
+
+def test_another_computer_with_the_same_id_is_named(
+    copier: BackupCopier, cloud: Path, now: Now, settings: Settings, tmp_path: Path
+) -> None:
+    _fill(copier, cloud, now, 4)
+    _change(copier, keep=3, confirm_delete=True)
+    copier.run_now()
+    now.later(days=1)
+    clone = tmp_path / "clone"
+    shutil.copytree(settings.local_data_dir, clone)
+    other = BackupCopier(Settings(local_data_dir=clone), now=now)
+    other.run_now()
+    now.later(days=1)
+    before = _copies(cloud)
+    copier.run_now()
+    assert set(before) < set(_copies(cloud))
+    warning = copier.status()["warning"]
+    assert "Another computer with the same id" in warning
+    assert str(this_computer.id_file()) in warning
 
 
 def test_copies_of_an_earlier_version_and_without_an_id_are_never_deleted(
@@ -497,8 +600,9 @@ def test_copies_of_an_earlier_version_and_without_an_id_are_never_deleted(
         m.setattr(backup_copy, "computer_tag", lambda _set: None)
         old = _fill(copier, cloud, now, 5)
         _change(copier, keep=3)
+        m.setattr(backup_copy, "why_no_id", lambda: "No id.")
         copier.run_now()
-        assert "has no id" in copier.status()["warning"]
+        assert "No id. Until then no copy here is counted" in copier.status()["warning"]
     old = _copies(cloud)
     for _ in range(5):
         copier.run_now()

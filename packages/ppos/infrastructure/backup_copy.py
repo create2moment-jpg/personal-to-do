@@ -68,7 +68,7 @@ from ppos.infrastructure.synced_folders import (
     online_only,
     service_of,
 )
-from ppos.infrastructure.this_computer import computer_tag
+from ppos.infrastructure.this_computer import computer_tag, id_file, why_no_id
 from ppos.shared.errors import ConflictError, ValidationError
 
 log = logging.getLogger("ppos.backup")
@@ -290,7 +290,8 @@ class BackupCopier:
         if running and since is not None and self._now() - since > SLOW:
             problem = (
                 "One step of the copy has been running for a long time. The folder may not be "
-                "answering."
+                "answering. If it stays like this, restart the app: that ends the copy, and a new "
+                "one starts by itself."
             )
         out = {
             "configured": True,
@@ -684,11 +685,14 @@ class BackupCopier:
         keep = config.keep if config.folder == folder else None
         return max(keep, SYNCED_KEEP) if keep and synced else keep, config.keys.set_id
 
-    def _find(self, state: dict[str, Any], keep: int | None, set_id: bytes) -> Folder:
+    def _find(self, state: dict[str, Any], keep: int | None, set_id: bytes, synced: bool) -> Folder:
         """What is in the folder. Only with a limit are own copies opened, for the id inside, and
-        each one once: what was read is remembered by name, size and time."""
+        each one once: what was read is remembered by name, size and time.
+
+        Copies without a computer's mark: elsewhere the id inside is enough to be own, as before
+        there were marks. A synced folder reaches other computers, so there it is not."""
         tag, before = computer_tag(set_id), state.get("seen")
-        there = Folder(no_id=tag is None)
+        there = Folder(why_no_id() if tag is None else None, synced)
         seen: dict[str, Any] = {}
         look_inside = keep is not None and state.get("mount") != ONEDRIVER
         for entry in os.scandir(state["folder"]):
@@ -698,15 +702,15 @@ class BackupCopier:
             if name is None:
                 there.conflicts += bool(_CONFLICT.match(entry.name)) and not _unfinished(entry.name)
                 continue
-            if name[1] is None or tag is None:
+            if name[1] is None and synced:
                 there.unmarked += 1
                 continue
-            if name[1] != tag:
+            if name[1] is not None and name[1] != tag:
                 there.others += 1
                 continue
             with suppress(OSError):
                 st = entry.stat()
-                if look_inside:
+                if look_inside or name[1] is None:
                     if online_only(st):
                         there.away += 1
                         continue
@@ -752,16 +756,24 @@ class BackupCopier:
         keep, set_id = self._limit(folder, synced=True)
         if keep is None or state.get("mount") == ONEDRIVER:
             return
-        there = self._find(state, keep, set_id)
+        known = state.get("seen") or {}
+        there = self._find(state, keep, set_id, synced=True)
         real = self._real(there.own)
         if len(real) <= keep:
             return
         newest = state.get("newest")
         if not isinstance(newest, dict) or newest.get("folder") != str(folder):
             return  # not written by this version: from the next copy on it is known
-        if newest.get("name") != real[0].name:
+        if real[0].at > str(newest.get("name"))[len("ppos-copy-") :] and real[0].name not in known:
             notes.append(
-                "The newest copy is not here now, or only online, so no older one was deleted."
+                "Another computer with the same id seems to write into this folder, so no older "
+                f"copy was deleted: on one of the two, delete the file {id_file()}, and its next "
+                "copy makes a new id."
+            )
+        elif newest.get("name") != real[0].name:
+            notes.append(
+                "The copy made last is not the newest one here (deleted, only online, or the clock "
+                "was changed), so no older one was deleted."
             )
         elif _sha256(folder / real[0].name) != newest.get("sha256"):
             notes.append(
@@ -775,13 +787,16 @@ class BackupCopier:
         """Measure what is there. Not in a synced folder: delete own copies beyond the limit."""
         folder, synced = Path(state["folder"]), bool(state.get("service"))
         keep, set_id = self._limit(folder, synced)
-        there = self._find(state, keep, set_id)
+        there = self._find(state, keep, set_id, synced)
         newest = state["newest"]["name"]
-        if keep is not None and not synced:
+        # When a folder no longer looks synced, that may be a mistake of one moment (a settings
+        # file that could not be read). So the first run that sees it deletes nothing yet.
+        was_synced, state["was_synced"] = state.get("was_synced"), synced
+        if keep is not None and not synced and not was_synced:
             first = [c for c in there.own if c.name == newest]
             rest = [c for c in there.own if c.name != newest]
             self._delete_old(folder, first + rest, keep, set_id, notes)
-            there = self._find(state, keep, set_id)
+            there = self._find(state, keep, set_id, synced)
         state["warning"] = " ".join([*notes, *there.notes(keep, state.get("mount"))]) or None
         state["copies"] = len(there.own)
         state["used"] = sum(c.size for c in there.own)
@@ -857,10 +872,11 @@ class Folder:
     """The finished copies in the folder. ``own``: made by this set-up on this computer, by name
     and (with a limit) by the id inside, newest first. Nothing else is ever counted or deleted."""
 
+    no_id: str | None  # why this computer has none
+    synced: bool
     own: list[CopyFile] = field(default_factory=list)
     others: int = 0  # made on another computer
-    no_id: bool = False  # this computer has none, so nothing can be said to be its own
-    unmarked: int = 0  # the name does not say where (made before 2026-12-23)
+    unmarked: int = 0  # in a synced folder: the name does not say where
     away: int = 0  # only online: opening one would download it
     conflicts: int = 0
 
@@ -872,12 +888,13 @@ class Folder:
                 "into, so no old copy is deleted. Delete them yourself."
             )
         if self.others:
-            out.append(f"{_files(self.others)} there {_are(self.others)} from another computer.")
-        if self.no_id:
             out.append(
-                "This computer has no id to tell its copies from those of another one (its folder "
-                "for program state cannot be written), so none is counted or deleted."
+                f"{_files(self.others)} there {_are(self.others)} from another computer, or from "
+                "this one before its id was lost: not counted and not deleted."
             )
+        if self.no_id:
+            until = "Until then no copy here" if self.synced else "Until then no copy with an id"
+            out.append(f"{self.no_id} {until} is counted or deleted.")
         elif self.unmarked:
             out.append(
                 f"{_files(self.unmarked)} there {_are(self.unmarked)} from an earlier version, "

@@ -54,7 +54,9 @@ token, and a restore keeps the live one. A new computer does not start writing i
 A data folder that is **copied by hand** takes the set-up along, with its id. So the name of every copy also holds a mark of the computer:
 a hash of an id in the user's folder for program state (outside the data folder, in no backup), of `/etc/machine-id` on Linux (for when
 the whole home folder is copied), and of the set-up's id. Only copies with this computer's mark are counted and deleted. A new id (a new
-container, a system installed again) means that older copies stay, which is the safe side. Copies from before this mark stay too.
+container, a system installed again) means that older copies stay, which is the safe side. Copies from before this mark
+stay too in a synced folder; in any other folder the id inside is enough for them, as before. A folder that no longer looks synced loses
+nothing in the first run that sees it so.
 
 **In a synced folder** (B-139) at least three copies stay, and nothing is deleted in the run that wrote: an old copy goes at the start of
 a later run, after the newest one was read again and has the check sum it was written with.
