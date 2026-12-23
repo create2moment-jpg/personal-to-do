@@ -1,4 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { openDrawing } from "../components/drawing/store";
+import { followRename } from "../components/drawing/NoteDrawing";
 import { TextSelection } from "@tiptap/pm/state";
 import { type Editor, useEditor } from "@tiptap/react";
 import { Selection } from "@tiptap/pm/state";
@@ -1206,7 +1208,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
             else void openByTitle(t, pane.onOpenHere);
           }}
         />
-        <BoardEmbeds body={note.body} />
+        <BoardEmbeds body={note.body} editor={editor} />
         <NoteConnections
           noteId={note.id}
           onOpenNote={(id) => {
@@ -1395,8 +1397,7 @@ function HistorySheet({
 
 /** New note from a template (notes of kind “Template”; {{date}}, {{time}}, {{weekday}}, {{title}} are filled in). */
 /** [[board:Title]] in a note: a live, clickable preview of that board under the text. */
-function BoardEmbeds({ body }: { body: string }) {
-  const ui = useUi();
+function BoardEmbeds({ body, editor }: { body: string; editor: Editor | null }) {
   const { data: boards = [] } = useQuery({ queryKey: ["boards"], queryFn: api.boards, staleTime: 60_000 });
   const names = [...new Set([...body.replace(/\\([[\]|])/g, "$1").matchAll(/\[\[board:([^\]|#]+)/gi)].map((m) => titleKey(m[1]!)))];
   const found = names.map((n) => boards.find((b) => titleKey(b.title) === n)).filter((b): b is NonNullable<typeof b> => !!b);
@@ -1404,7 +1405,7 @@ function BoardEmbeds({ body }: { body: string }) {
   return (
     <section className="board-embeds" aria-label="Boards in this note">
       {found.map((b) => (
-        <BoardPreview key={b.id} id={b.id} locked={b.locked} onOpen={() => ui.navigate("boards", b.id)} />
+        <BoardPreview key={b.id} id={b.id} locked={b.locked} onOpen={() => openDrawing({ board: b.id, title: b.title, onClose: (title) => editor && followRename(editor, b.title, title) })} />
       ))}
     </section>
   );

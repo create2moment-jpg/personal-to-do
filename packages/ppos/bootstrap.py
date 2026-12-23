@@ -22,6 +22,7 @@ from ppos.application.checklists import ChecklistService
 from ppos.application.daily import DayService
 from ppos.application.diagram_assist import DiagramAssistService
 from ppos.application.documents import DocumentService, Extractor, JobRunner
+from ppos.application.drawings import DrawingService
 from ppos.application.facts import FactService
 from ppos.application.goals import GoalService
 from ppos.application.habits import HabitService
@@ -98,6 +99,7 @@ class Container:
     note_restructure: NoteRestructureService
     note_content: NoteContentService
     note_lines: NoteLineService
+    drawings: DrawingService
     note_tidy: NoteTidyService
     links: LinkService
     days: DayService
@@ -364,6 +366,7 @@ def build_container(
         note_restructure=NoteRestructureService(uow, clock),
         note_content=NoteContentService(uow, clock, notes),
         note_lines=NoteLineService(uow, notes, clock, workspace.tz),
+        drawings=DrawingService(uow, clock, locks),
         note_tidy=NoteTidyService(
             uow,
             lambda: ai.name != "none",

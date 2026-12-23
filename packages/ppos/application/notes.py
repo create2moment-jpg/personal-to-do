@@ -581,7 +581,15 @@ class NoteService:
             if note.locked:
                 self._lock_service().key()  # deleting locked content needs the password too
             uow.notes.trash(note_id, now)
+            # which note a drawing comes from outlives the trash: a restored note has it again
+            drawings = [
+                k
+                for k in uow.links.for_entity(EntityType.NOTE, note_id)
+                if k.target_type is EntityType.BOARD
+            ]
             uow.links.delete_for_entity(EntityType.NOTE, note_id)
+            for link in drawings:
+                uow.links.add(link)
             uow.audit.record("note", note_id, "delete", details={"title": note.title})
             uow.commit()
             return True

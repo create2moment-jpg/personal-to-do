@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { NOTE_DRAWING_EVENT } from "./drawing/NoteDrawing";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import Table from "@tiptap/extension-table";
@@ -27,7 +28,7 @@ import {
   Heading2,
   Heading3,
   Info,
-  LayoutDashboard, LayoutTemplate,
+  LayoutDashboard, PenTool, LayoutTemplate,
   Lightbulb,
   Link2,
   List,
@@ -229,6 +230,7 @@ export const SLASH_COMMANDS: SlashCommand[] = [
   { id: "divider", label: "Divider", hint: "---", keywords: "divider line hr rule separator", icon: Minus, run: (e) => e.chain().focus().setHorizontalRule().run() },
   { id: "link", label: "Link to a note", hint: "[[Note]]", keywords: "link wiki note reference", icon: Link2, run: (e) => e.chain().focus().insertContent("[[").run() },
   { id: "embed", label: "Embed a note", hint: "![[Note]] shows it here", keywords: "embed transclude include note", icon: FileInput, run: (e) => e.chain().focus().insertContent("![[").run() },
+  { id: "drawing", label: "Drawing", hint: "a new board, here", keywords: "drawing draw sketch whiteboard excalidraw diagram", icon: PenTool, run: (e) => void e.view.dom.dispatchEvent(new CustomEvent(NOTE_DRAWING_EVENT)) },
   { id: "board", label: "Embed a board", hint: "[[board:Name]]", keywords: "board whiteboard miro embed", icon: LayoutDashboard, run: (e) => e.chain().focus().insertContent("[[board:").run() },
   { id: "template", label: "Template", hint: "Insert one here", keywords: "template snippet insert meeting daily", icon: LayoutTemplate, run: (e) => void e.view.dom.dispatchEvent(new CustomEvent(TEMPLATE_EVENT)) },
   {

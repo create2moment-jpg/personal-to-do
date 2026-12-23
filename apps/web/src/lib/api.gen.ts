@@ -171,6 +171,10 @@ export interface BoardIn {
   emoji?: string | null;
 }
 
+export interface BoardOriginOut {
+  origin: OriginOut | null;
+}
+
 export interface BoardOut {
   id: string;
   title: string;
@@ -653,6 +657,11 @@ export interface DrawSuggestOut {
 export interface DrawTextOut {
   text: string;
   model: string;
+}
+
+export interface DrawingOut {
+  board_id: string;
+  title: string;
 }
 
 export interface DroppedOut {
@@ -1446,6 +1455,12 @@ export interface OpenTaskOut {
   title: string;
   status: string;
   scheduled_date: string | null;
+}
+
+export interface OriginOut {
+  note_id: string;
+  title: string;
+  home: string;
 }
 
 export interface OriginalIn {

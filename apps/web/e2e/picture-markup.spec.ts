@@ -125,3 +125,18 @@ test("B-131 note: the note shows the new picture and keeps the original unless i
   await dialog.getByRole("button", { name: "Keep the original" }).click();
   expect((await request.get(url)).status()).toBe(200);
 });
+
+test("B-162: clicking a selected picture leaves it selected", async ({ page, request }) => {
+  const png = await shot(page, 33);
+  const { url } = (await (await request.post("/api/notes/attachments", { data: png })).json()) as { url: string };
+  const note = (await (await request.post("/api/notes", { data: { title: `Twice ${Date.now()}`, body: `![shot](${url})\n\nAfter` } })).json()) as { id: string };
+  await page.goto(`/#/notes/${note.id}`);
+  const picture = page.locator(".ProseMirror img[alt=shot]");
+  const bar = page.getByRole("toolbar", { name: "Picture" });
+  for (let click = 0; click < 4; click++) {
+    await picture.click();
+    await page.waitForTimeout(600); // not a double click
+    await expect(bar).toBeVisible();
+    await expect(page.locator(".note-pic.ProseMirror-selectednode")).toHaveCount(1);
+  }
+});

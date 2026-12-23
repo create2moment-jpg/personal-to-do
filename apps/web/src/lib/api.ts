@@ -83,7 +83,7 @@ import type {
   TaskStatus,
   Today,
 } from "./types";
-import type { AddedLineOut, NoteLineIn, NoteLinePlanOut, NoteLineUndoIn, NoteLineUndoneOut } from "./api.gen";
+import type { AddedLineOut, BoardOriginOut, DrawingOut, NoteLineIn, NoteLinePlanOut, NoteLineUndoIn, NoteLineUndoneOut } from "./api.gen";
 import type { BoardItem, BoardMeta, CardRef, DeletedBoard } from "./board";
 import type { ChangesResult } from "./boardSync";
 import type { BoardVersionSpaceOut } from "./api.gen";
@@ -531,6 +531,8 @@ export const api = {
   lockUse: () => request<LockStatus>("POST", "/api/lock/use"),
   changeLockPassword: (body: { new_password: string; current_password?: string; recovery_key?: string }) => request<LockStatus>("POST", "/api/lock/password", body),
   setLockIdle: (idle_minutes: number) => request<LockStatus>("PATCH", "/api/lock", { idle_minutes }),
+  newDrawing: (noteId: string) => request<DrawingOut>("POST", `/api/notes/${noteId}/drawing`),
+  boardOrigin: (id: string) => request<BoardOriginOut>("GET", `/api/boards/${id}/origin`),
   lockNote: (id: string) =>
     request<Note>("POST", `/api/notes/${id}/lock`).then((n) => (sendLockSignal({ type: "item-locked", kind: "note", id }), n)),
   removeNoteLock: (id: string) => request<Note>("DELETE", `/api/notes/${id}/lock`),
