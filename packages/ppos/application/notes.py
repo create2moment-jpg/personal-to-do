@@ -629,6 +629,18 @@ class NoteService:
         """After a restore: an old backup may hold notes from before links and #tags were kept."""
         self._inline_ready = False
         self.ensure_link_index()
+        self.ensure_note_points()
+
+    def ensure_note_points(self) -> int:
+        """Read the checklist lines of the notes written before they were kept (once, after
+        migration 0044; later writes keep them up to date). No note is changed."""
+        with self._uow.read() as uow:
+            if not uow.notes.index_pending():
+                return 0
+        with self._uow() as uow:
+            count = uow.notes.build_index() if uow.notes.index_pending() else 0
+            uow.commit()
+            return count
 
     def ensure_link_index(self) -> int:
         """Build the [[link]] index once for notes written before it existed."""

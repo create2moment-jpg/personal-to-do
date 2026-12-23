@@ -285,6 +285,9 @@ class LockedPictures:
         while True:
             try:
                 self.write_later(self.everything)
+            except LockedError:
+                if self._locks.key_if_open() is not None:  # closed meanwhile: no fault
+                    log.warning("pictures of locked things: one could not be read", exc_info=True)
             except Exception:
                 log.warning("pictures of locked things: trying again later", exc_info=True)
             with self._state:

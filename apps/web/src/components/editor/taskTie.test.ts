@@ -12,6 +12,7 @@ import type { TaskRef } from "../../lib/types";
 import { move, unitAt } from "./blockModel";
 import { addTie, asCheckLine, lineAt, makeTask } from "./makeTask";
 import { noteTools } from "./noteTools";
+import { findPointLine } from "./reveal";
 import { taskFrom } from "./selectionText";
 import { findTies, redrawTies, taskTieStorage } from "./taskTie";
 
@@ -184,5 +185,17 @@ describe("a locked note", () => {
     expect(shown()).toEqual([0, false]);
     e.commands.insertContentAt(at(e, "End", true), "!");
     expect(md(e)).toContain("- [ ] one [task](#/task/a1)");
+  });
+});
+
+describe("the line of an open point", () => {
+  it("is found by its words near its place, else by its place", () => {
+    const e = open("- [ ] call\n- [x] send **figures** [task](#/task/a1)\n\ntext\n\n- [ ] call\n- [ ] [[Ana|her]] too");
+    const words = (pos: number | null) => (pos === null ? null : e.state.doc.nodeAt(pos)!.textContent);
+    const item = (position: number, text: string) => findPointLine(e, position, text);
+    expect(words(item(1, "send figures"))).toContain("send figures");
+    expect(item(0, "call")).toBeLessThan(item(2, "call")!);
+    expect(words(item(3, "her too"))).toContain("too"); // written another way in the editor: by its place
+    expect(item(9, "gone")).toBeNull();
   });
 });

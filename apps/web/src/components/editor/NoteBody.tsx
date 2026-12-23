@@ -15,7 +15,7 @@ import { MoveTextDialog } from "./MoveTextDialog";
 import { foldingStorage } from "./folding";
 import { rememberFolds } from "./foldMemory";
 import { boxOf, domAt, type DropPlace, dropAt, firstLine, scrollerOf, unitAtY } from "./geometry";
-import { findPlace, onHeadingAsked, reveal, takeHeading, takeTaskLine } from "./reveal";
+import { findPlace, findPointLine, onHeadingAsked, reveal, takeHeading, takePointLine, takeTaskLine } from "./reveal";
 import { findTies } from "./taskTie";
 import { offerFold } from "./undoDelete";
 import { useTaskTies } from "./useTaskTies";
@@ -52,6 +52,9 @@ export function NoteBody({ editor, note, quiet, onMoveText }: NoteBodyProps) {
       const link = takeTaskLine(id);
       const tie = link && findTies(editor.state.doc).find((t) => t.id === link);
       if (tie) reveal(editor, tie.item ?? tie.block);
+      const point = takePointLine(id);
+      const at = point ? findPointLine(editor, point.position, point.text) : null;
+      if (at !== null) reveal(editor, at);
       const heading = takeHeading(title);
       if (!heading) return;
       const pos = findPlace(editor, heading);

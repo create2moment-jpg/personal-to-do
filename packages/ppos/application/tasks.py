@@ -159,6 +159,9 @@ class TaskService:
             uow.commit()
             return task
 
+    def now(self) -> datetime:
+        return self._clock.now()
+
     def create_in(
         self,
         uow: UnitOfWork,

@@ -34,6 +34,7 @@ from ppos.application.note_homes import NoteHomeService
 from ppos.application.note_restructure import NoteRestructureService
 from ppos.application.note_tidy import NoteTidyService
 from ppos.application.notes import LinkService, NoteService
+from ppos.application.open_points import OpenPointsService
 from ppos.application.people import PeopleService
 from ppos.application.pictures import LockedPictures
 from ppos.application.planning import SprintService, WeekService
@@ -121,6 +122,7 @@ class Container:
     diagram_assist: DiagramAssistService
     vault: VaultService
     task_links: TaskLinkService
+    open_points: OpenPointsService
     people: PeopleService
     checklists: ChecklistService
     habits: HabitService
@@ -211,6 +213,7 @@ def build_container(
         pictures,
     )
     notes.ensure_link_index()  # once, for notes written before [[links]] were indexed
+    notes.ensure_note_points()  # once, after the migration that added them
     meetings = MeetingService(uow, clock, workspace, parse_ics)
     sprints = SprintService(uow, clock, workspace)
 
@@ -409,6 +412,7 @@ def build_container(
         snippets=SnippetService(uow),
         vault=VaultService(notes, uow, clock),
         task_links=TaskLinkService(uow),
+        open_points=OpenPointsService(uow, notes, tasks),
         people=PeopleService(uow, clock, notes, workspace.tz),
         checklists=ChecklistService(uow, clock, tasks),
         habits=HabitService(uow, clock),
