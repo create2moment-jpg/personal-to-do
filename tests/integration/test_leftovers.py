@@ -17,11 +17,13 @@ import time
 from collections import namedtuple
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
+from ppos import cli
 from ppos.application.ports import NoteQuery
 from ppos.bootstrap import Container, build_container
 from ppos.domain.book import NodeKind
@@ -296,6 +298,50 @@ def test_without_a_backup_nothing_is_rewritten(
     assert ws.leftovers.start()  # not blocked by the failure
     finish()
     assert is_clean(settings)
+
+
+def test_a_failed_rewrite_makes_no_backup_after_backup(
+    settings: Settings, clock: FixedClock, old: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def made() -> int:
+        return len(list(settings.backups_dir.glob("ppos-*-pre-clean-up.tar.gz")))
+
+    def fails(conn: sqlite3.Connection) -> None:
+        raise sqlite3.OperationalError("database or disk is full")
+
+    with monkeypatch.context() as m:
+        m.setattr(leftovers, "clean", fails)
+        for _ in range(3):
+            ws = start(settings, clock)
+        note = ws.container.notes.create(title="Later").id
+        ws.container.locks.unlock(PW)
+        ws.container.notes.lock(note)
+        finish()
+        assert made() == 1 and not is_clean(settings)
+    later = datetime.now(timezone.utc) + leftovers.RETRY_AFTER
+    monkeypatch.setattr(leftovers, "_now", lambda: later)
+    start(settings, clock)
+    assert made() == 2 and is_clean(settings) and left(settings, old) == set()
+
+
+def test_a_command_meanwhile_says_that_the_app_is_busy(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    build_container(settings)
+    holder = connect(settings.db_path)
+    holder.execute("BEGIN IMMEDIATE")
+
+    def write(args: object) -> int:
+        conn = connect(settings.db_path)
+        conn.execute("PRAGMA busy_timeout = 0")
+        conn.execute("BEGIN IMMEDIATE")
+        return 0
+
+    monkeypatch.setattr(cli, "cmd_doctor", write)
+    assert cli.main(["--data-dir", str(settings.local_data_dir), "doctor"]) == 1
+    said = capsys.readouterr().err
+    assert "busy" in said and "Try again" in said and "permissions" not in said
+    holder.close()
 
 
 def test_a_save_meanwhile_waits_and_is_kept(

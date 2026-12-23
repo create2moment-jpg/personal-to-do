@@ -10,7 +10,9 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 - **After locking,** pieces of the old text stayed in unused parts of `ppos.sqlite3`, in the search index and sometimes in its log. Now they
   are overwritten, also when you delete something for good or empty a trash.
-- **What you locked before** is cleaned once, by itself, in the background after the next start, with a normal backup first.
+- **What you locked before** is cleaned once, by itself, in the background after the next start, with a normal backup first
+  (`...-pre-clean-up`). That backup does not hold the old text either; delete it like any other when you no longer need it.
+- A `ppos` command that meets the database while it is being cleaned says so, instead of "database is locked".
 - New backups hold none of it. **Backups made before you locked something still hold its text;** none is deleted. Delete them yourself if
   that matters to you.
 
