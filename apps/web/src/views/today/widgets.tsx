@@ -61,7 +61,7 @@ export function HeroWidget() {
             </div>
           </div>
           <h1 className="hero-title">{prettyDay(day)}</h1>
-          <ObjectiveInput key={`${day}-${plan.objective}`} day={day} value={plan.objective} />
+          <ObjectiveInput key={day} day={day} value={plan.objective} />
         </div>
         <div className="hero-stats">
           <ProgressRing value={progress} label={`${doneCount} of ${topLevel.length} tasks done`} />

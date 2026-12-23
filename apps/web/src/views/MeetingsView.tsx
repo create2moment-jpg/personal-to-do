@@ -1,3 +1,4 @@
+import { useKeptField } from "../lib/useKeptField";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { motion } from "framer-motion";
 import { BarChart3, CalendarClock, CalendarPlus, Pencil, ChevronLeft, ChevronRight, FileUp, ListChecks, Phone, Repeat, ShieldCheck, ThumbsDown, Upload } from "lucide-react";
@@ -199,7 +200,7 @@ function SeriesRow({ s, onEdit }: { s: MeetingSeries; onEdit: () => void }) {
   const qc = useQueryClient();
   const [ending, setEnding] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [topic, setTopic] = useState(s.topic ?? "");
+  const topic = useKeptField("series.topic", s.series_key, s.topic ?? "", { hold: true });
   const [people, setPeople] = useState((s.people ?? []).join(", "));
   const update = (changes: Parameters<typeof api.updateSeries>[1]) =>
     api.updateSeries(s.series_key, changes).then(() => invalidateTime(qc)).catch((e: Error) => toast.error(e.message));
@@ -269,11 +270,11 @@ function SeriesRow({ s, onEdit }: { s: MeetingSeries; onEdit: () => void }) {
       <input
         className="input"
         style={{ height: 28 }}
-        value={topic}
+        value={topic.value}
         placeholder="Topic"
         aria-label={`Topic for ${s.title}`}
-        onChange={(e) => setTopic(e.target.value)}
-        onBlur={() => topic !== (s.topic ?? "") && void update({ topic: topic || null })}
+        onChange={(e) => topic.change(e.target.value)}
+        onBlur={() => void topic.flush()}
       />
       <div className="sr-cost">
         {skipped ? "0m" : formatMinutes(s.minutes_per_month)}

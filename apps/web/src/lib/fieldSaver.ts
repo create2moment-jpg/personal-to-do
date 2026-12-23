@@ -89,6 +89,8 @@ export class FieldSaver {
   private inflight: Promise<void> | null = null;
   private autoRetries = 0;
   private closed = false;
+  /** A question is open (`ask`): nothing is sent until it is answered. */
+  private asking = false;
   /** Texts sent whose outcome is unknown: the server may hold one of them already. Newest last. */
   private maybeSent: string[] = [];
 
@@ -152,6 +154,7 @@ export class FieldSaver {
   async flush(unloading = false): Promise<void> {
     clearTimeout(this.timer);
     clearTimeout(this.retryTimer);
+    if (this.asking) return;
     if (this.inflight) {
       await this.inflight;
       if ((this.value !== this.base || this.maybeSent.length) && !this.failing) return this.flush(unloading);
@@ -178,6 +181,17 @@ export class FieldSaver {
   /** The field is on screen (again). */
   open(): void {
     this.closed = false;
+  }
+
+  /** The person gave the unsaved text up. */
+  discard(): void {
+    clearTimeout(this.timer);
+    clearTimeout(this.retryTimer);
+    this.asking = this.failing = this.shownError = false;
+    this.maybeSent = [];
+    this.value = this.base;
+    this.clear();
+    this.d.onValue(this.base);
   }
 
   /** Stop timers (the field is gone). Pending text stays in storage. */
@@ -246,13 +260,16 @@ export class FieldSaver {
     const typedSince = this.value !== mine ? this.value : mine;
     if (this.d.ask) {
       this.failing = true; // waits for the answer
+      this.asking = true;
       this.d.ask(server, typedSince, {
         mine: () => {
+          this.asking = false;
           this.base = server;
           this.maybeSent = [];
           void this.retry();
         },
         theirs: () => {
+          this.asking = false;
           this.failing = false;
           this.value = this.base = server;
           this.maybeSent = [];

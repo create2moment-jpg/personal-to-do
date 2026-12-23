@@ -10,8 +10,9 @@
  */
 import { toast } from "sonner";
 import { api } from "./api";
-import { FieldSaver, type FieldStore, readPending } from "./fieldSaver";
-import { invalidateTasks, keys, queryClient } from "./queries";
+import { holdTab, tabAlive } from "./boardSync";
+import { errorStatus, FieldSaver, type FieldStore, readPending } from "./fieldSaver";
+import { invalidateTasks, invalidateTime, keys, queryClient } from "./queries";
 import type { Task, WeeklyObjective } from "./types";
 import { registerUnsaved } from "./unsaved";
 
@@ -34,6 +35,12 @@ function found<T>(x: T | undefined): T {
 }
 
 const again = (...queryKey: string[]) => void queryClient.invalidateQueries({ queryKey });
+
+function againProjects(): void {
+  void queryClient.invalidateQueries({ queryKey: keys.projects });
+  again("project-stats");
+  invalidateTasks(queryClient);
+}
 
 export const tagList = (v: string) => v.split(/[\s,]+/).filter(Boolean);
 
@@ -134,6 +141,42 @@ export const KINDS = {
       again("sprints");
     },
   },
+  "sprint.name": {
+    label: "Sprint name",
+    oneLine: true,
+    read: async (id) => found((await api.sprints()).find((s) => s.id === id)).name,
+    write: async (id, v) => {
+      await api.updateSprint(id, { name: v.trim() });
+      again("sprints");
+    },
+  },
+  "project.name": {
+    label: "Project name",
+    oneLine: true,
+    read: async (id) => found((await api.projects()).find((p) => p.id === id)).name,
+    write: async (id, v) => {
+      await api.updateProject(id, { name: v.trim() });
+      againProjects();
+    },
+  },
+  "project.area": {
+    label: "Project area",
+    oneLine: true,
+    read: async (id) => found((await api.projects()).find((p) => p.id === id)).area ?? "",
+    write: async (id, v) => {
+      await api.updateProject(id, { area: v.trim() || null });
+      againProjects();
+    },
+  },
+  "series.topic": {
+    label: "Topic",
+    oneLine: true,
+    read: async (key) => found((await api.meetingSeries()).find((s) => s.series_key === key)).topic ?? "",
+    write: async (key, v) => {
+      await api.updateSeries(key, { topic: v || null });
+      invalidateTime(queryClient);
+    },
+  },
   "board.title": {
     label: "Board title",
     oneLine: true,
@@ -168,6 +211,9 @@ export const KINDS = {
 export type KindName = keyof typeof KINDS;
 
 const PREFIX = "ppos:keep:";
+/** Each window keeps its own copies (`<field>@<page>`): they never overwrite or send one another's while open. */
+const PAGE = `k${Math.random().toString(36).slice(2, 10)}`;
+const storageKey = (kind: string, id: string, owner = PAGE) => `${PREFIX}${kind}|${id}@${owner}`;
 
 function browserStore(): FieldStore | null {
   try {
@@ -182,6 +228,16 @@ function friendly(message: string): string {
   return /failed to fetch|networkerror|load failed|network request failed/i.test(message) ? "you're offline, or Personal OS isn't running" : message;
 }
 
+const lanes = new Map<string, Promise<unknown>>();
+
+/** Reading and writing one field is one step: two copies of it, here or in two windows, are compared one after the other. */
+function inTurn<T>(field: string, job: () => Promise<T>): Promise<T> {
+  if (navigator.locks?.request) return navigator.locks.request(`ppos-keep-field:${field}`, job) as Promise<T>;
+  const next = (lanes.get(field) ?? Promise.resolve()).then(job, job);
+  lanes.set(field, next.catch(() => undefined));
+  return next;
+}
+
 export class Kept {
   readonly saver: FieldSaver;
   readonly listeners = new Set<(v: string) => void>();
@@ -194,24 +250,35 @@ export class Kept {
     readonly kind: KindName,
     readonly id: string,
     server: string,
+    key = storageKey(kind, id),
   ) {
     const k: Kind = KINDS[kind];
     const same = k.same ?? ((v: string) => v.trim());
     this.same = same;
-    const toastId = `keep-${kind}-${id}`;
+    const toastId = `keep-${key}`;
     const show = k.show ?? ((v: string) => v);
     this.saver = new FieldSaver(
       {
-        key: `${PREFIX}${kind}|${id}`,
+        key,
         store: browserStore(),
-        send: async (value, base, keepalive) => {
-          if (!keepalive) {
+        send: (value, base, keepalive) => {
+          const put = async () => {
+            try {
+              await k.write(id, value, keepalive);
+            } catch (e) {
+              // the server's own refusal (a name that is taken) is not "changed elsewhere": it is said, not asked about
+              if (errorStatus(e) !== 409) throw e;
+              throw Object.assign(new Error((e as Error).message), { status: 422 });
+            }
+            this.replaced = { text: same(base), until: Date.now() + 5000 };
+            this.savedListeners.forEach((l) => l(value));
+          };
+          if (keepalive) return put(); // the page is closing: there is no time to look first
+          return inTurn(`${kind}|${id}`, async () => {
             const now = same(await k.read(id));
             if (now !== same(base) && now !== same(value)) throw Object.assign(new Error("changed elsewhere"), { status: 409 });
-          }
-          await k.write(id, value, keepalive);
-          this.replaced = { text: same(base), until: Date.now() + 5000 };
-          this.savedListeners.forEach((l) => l(value));
+            await put();
+          });
         },
         fetchServer: () => k.read(id),
         onValue: (v) => this.listeners.forEach((l) => l(v)),
@@ -220,6 +287,7 @@ export class Kept {
               toast.warning(`${k.label} was changed elsewhere`, {
                 id: toastId,
                 duration: Infinity,
+                dismissible: false,
                 description: `There it is now “${show(theirs)}”. You typed “${show(mine)}”.`,
                 action: { label: "Use mine", onClick: choose.mine },
                 cancel: { label: "Keep theirs", onClick: choose.theirs },
@@ -227,12 +295,23 @@ export class Kept {
             }
           : undefined,
         notify: (e) => {
+          if (e.kind === "error" && e.status === 404) {
+            const text = this.saver.value;
+            toast.error(`${k.label} not saved: it was deleted`, {
+              id: toastId,
+              duration: Infinity,
+              description: `You typed “${show(text)}”.`,
+              action: { label: "Copy", onClick: () => void navigator.clipboard.writeText(show(text)).catch(() => toast.error("Could not copy")) },
+              cancel: { label: "Discard", onClick: () => this.saver.discard() },
+            });
+            return;
+          }
           if (e.kind === "error") {
             toast.error(`${k.label} not saved yet: ${friendly(e.message)}`, {
               id: toastId,
               duration: Infinity,
               closeButton: true,
-              description: "What you typed is kept on this device and sent again.",
+              description: e.status === 422 ? "What you typed is kept on this device." : "What you typed is kept on this device and sent again.",
               action: { label: "Retry", onClick: e.retry },
             });
             return;
@@ -266,6 +345,9 @@ function listen(): void {
   const each = (fn: (s: FieldSaver) => unknown) => () => all.forEach((k) => void fn(k.saver));
   // Closing: what was typed a moment ago goes with a request that survives the page. A save that has failed is not
   // sent blind; it stays in this browser and is compared with the server next time.
+  holdTab(PAGE);
+  // a window that was closed leaves its copies: taken over when one comes back to the front
+  window.addEventListener("focus", () => void resumeKept());
   window.addEventListener("pagehide", each((s) => !s.failing && s.dirty && s.flush(true)));
   window.addEventListener("online", each((s) => s.resume()));
   document.addEventListener("visibilitychange", () => {
@@ -276,7 +358,7 @@ function listen(): void {
 
 export function keptField(kind: KindName, id: string, server: string): Kept {
   listen();
-  const key = `${PREFIX}${kind}|${id}`;
+  const key = storageKey(kind, id);
   let k = all.get(key);
   if (k) k.follow(server);
   else {
@@ -287,20 +369,47 @@ export function keptField(kind: KindName, id: string, server: string): Kept {
   return k;
 }
 
-/** At start: send what an earlier visit of this browser could not save, whether or not its field is opened again. */
-export function resumeKept(): void {
+/**
+ * Send what an earlier page (before a reload, or a window that was closed) could not save, whether or not its field
+ * is opened again. Copies of a window that is still open are its own.
+ */
+export async function resumeKept(): Promise<void> {
   const store = browserStore();
   if (!store) return;
+  listen();
   let stored: string[] = [];
   try {
     stored = Object.keys(window.localStorage).filter((key) => key.startsWith(PREFIX));
   } catch {
     return;
   }
+  const left: { key: string; kind: KindName; id: string; at: string }[] = [];
   for (const key of stored) {
-    const [kind, id] = key.slice(PREFIX.length).split("|");
+    const [, kind, id, owner] = /^ppos:keep:([^|]+)\|(.*)@([^@]*)$/.exec(key) ?? [];
     const pending = readPending(store, key);
-    if (pending && id && kind && Object.prototype.hasOwnProperty.call(KINDS, kind)) keptField(kind as KindName, id, pending.base);
+    if (!pending || !id || !kind || owner === PAGE || all.has(key) || !Object.prototype.hasOwnProperty.call(KINDS, kind)) continue;
+    if (await tabAlive(owner!)) continue;
+    left.push({ key, kind: kind as KindName, id, at: pending.at });
+  }
+  // the newest of a field becomes this window's (its field shows it); older ones are sent beside it, and compared
+  for (const { key, kind, id } of left.sort((a, b) => b.at.localeCompare(a.at))) {
+    const pending = readPending(store, key);
+    if (!pending || all.has(key)) continue;
+    const mine = storageKey(kind, id);
+    const own = all.get(mine);
+    if (!readPending(store, mine) && !own?.saver.dirty) {
+      try {
+        store.setItem(mine, JSON.stringify(pending));
+        store.removeItem(key);
+      } catch {
+        continue;
+      }
+      if (own) own.saver.recover(pending.base);
+      else keptField(kind, id, pending.base);
+    } else {
+      const other = new Kept(kind, id, pending.base, key);
+      all.set(key, other);
+      other.saver.recover(pending.base);
+    }
   }
 }
-

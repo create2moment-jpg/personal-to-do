@@ -5,7 +5,9 @@ test.use({ serviceWorkers: "block" });
 
 const get = async (r: APIRequestContext, url: string) => (await r.get(url)).json();
 const post = async (r: APIRequestContext, url: string, data: object) => (await r.post(url, { data })).json();
-const today = () => new Date().toISOString().slice(0, 10);
+/** Today where the workspace is, which is not always the UTC day. */
+let zone = "UTC";
+const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: zone }).format(new Date());
 
 interface Field {
   name: string;
@@ -87,6 +89,40 @@ const FIELDS: Field[] = [
       return { box: p.getByLabel(`Category for ${s.name}`), server };
     },
   },
+  ...(["name", "area"] as const).map((key) => ({
+    name: `project ${key}`,
+    open: async (p: Page) => {
+      const made = await post(p.request, "/api/projects", { name: `Project ${Date.now()}` });
+      await p.goto("/#/projects");
+      await p.getByText(made.name, { exact: true }).first().click();
+      return {
+        box: p.getByLabel(`Project ${key}`, { exact: true }),
+        server: async () => (await get(p.request, "/api/projects")).find((x: { id: string }) => x.id === made.id)[key] as string,
+      };
+    },
+  })),
+  {
+    name: "sprint name",
+    open: async (p) => {
+      let all = await get(p.request, "/api/sprints");
+      if (!all.some((s: { status: string }) => s.status !== "completed")) all = [await post(p.request, "/api/sprints", { goal: "g" })];
+      await p.goto("/#/sprint");
+      const box = p.getByLabel("Sprint name");
+      await box.waitFor();
+      const id = ((await p.getByLabel("Switch sprint").count()) ? await p.getByLabel("Switch sprint").inputValue() : all.find((s: { status: string }) => s.status !== "completed").id) as string;
+      return { box, server: async () => (await get(p.request, "/api/sprints")).find((s: { id: string }) => s.id === id).name as string };
+    },
+  },
+  {
+    name: "meeting topic",
+    open: async (p) => {
+      await p.goto("/#/meetings");
+      await p.getByRole("tab", { name: "Recurring" }).click();
+      const box = p.getByLabel(/^Topic for/).first();
+      const title = ((await box.getAttribute("aria-label")) ?? "").replace("Topic for ", "");
+      return { box, server: async () => (await get(p.request, "/api/meeting-series")).find((x: { title: string }) => x.title === title).topic ?? "" };
+    },
+  },
   {
     name: "document title",
     open: async (p) => {
@@ -115,6 +151,7 @@ const failure = (page: Page) => page.locator("[data-sonner-toast]").filter({ has
 // the other specs read the demo week: it is put back as it was
 let week: { objectives: unknown[]; review_wins: string };
 test.beforeAll(async ({ request }) => {
+  zone = (await get(request, "/api/settings")).timezone;
   week = (await get(request, `/api/weeks/${today()}`)).plan;
 });
 test.afterAll(async ({ request }) => {
@@ -185,4 +222,184 @@ test("a kept text does not overwrite a newer one from another window without ask
   expect(await x.server("title")()).toBe("Theirs, newer");
   await ask.getByRole("button", { name: "Use mine" }).click();
   await expect.poll(x.server("title")).toBe("Mine, typed while saving failed");
+});
+
+test("a roadmap rename that fails is kept and sent again", async ({ page }) => {
+  const t = await post(page.request, "/api/tasks", { title: `Initiative ${Date.now()}`, kind: "initiative", status: "backlog" });
+  await page.goto("/#/roadmap");
+  const row = page.locator(".rm-row").filter({ hasText: t.title });
+  await row.focus();
+  await page.keyboard.press("F2");
+  const state = await breakServer(page, "saves", 1);
+  await page.locator(".rm-rename").fill(`${t.title} renamed`);
+  await page.keyboard.press("Enter");
+  await expect.poll(() => state.failed).toBe(1);
+  await page.evaluate(() => (location.hash = "#/analytics"));
+  await expect.poll(async () => (await get(page.request, `/api/tasks/${t.id}`)).title, { timeout: 15_000 }).toBe(`${t.title} renamed`);
+});
+
+const ADD_BOXES: { name: string; open: (page: Page) => Promise<() => Locator> }[] = [
+  {
+    name: "Today",
+    open: async (p) => {
+      await p.goto("/#/today");
+      return () => p.getByLabel("Add task (~50m)");
+    },
+  },
+  {
+    name: "Backlog",
+    open: async (p) => {
+      await p.goto("/#/backlog");
+      return () => p.getByLabel("Add to backlog — press Enter");
+    },
+  },
+  {
+    name: "a goal's tasks",
+    open: async (p) => {
+      await p.goto("/#/goals");
+      return () => p.getByPlaceholder(/^Add a task (that moves|for) this goal/).first();
+    },
+  },
+];
+
+for (const a of ADD_BOXES) {
+  test(`${a.name}: a quick add that failed is still in its box after leaving and after a reload`, async ({ page }) => {
+    const box = await a.open(page);
+    await box().waitFor();
+    const here = await page.evaluate(() => location.hash);
+    const state = await breakServer(page, "saves");
+    const text = `quick ${Date.now()}`;
+    await box().fill(text);
+    await box().press("Enter");
+    await expect.poll(() => state.failed).toBeGreaterThan(0);
+    await expect(box()).toHaveValue(text);
+    await page.evaluate(() => (location.hash = "#/analytics"));
+    await expect(box()).toHaveCount(0);
+    await page.evaluate((h) => (location.hash = h), here);
+    await expect(box()).toHaveValue(text);
+    await page.reload();
+    await expect(box()).toHaveValue(text);
+    state.on = false;
+    await box().press("Enter");
+    await expect(box()).toHaveValue("");
+    await page.waitForTimeout(2000); // a reload while the save is on its way would put the text back, as not saved
+    await page.reload();
+    await expect(box()).toHaveValue("");
+  });
+}
+
+test("a bullet point that could not be saved is still on its card after leaving", async ({ page }) => {
+  const t = await post(page.request, "/api/tasks", { title: `Bullet ${Date.now()}`, scheduled_date: today() });
+  await page.goto("/#/week");
+  const point = page.getByLabel(`New bullet point for ${t.title}`);
+  await page.getByRole("button", { name: `Add a bullet point to ${t.title}` }).click();
+  const state = await breakServer(page, "saves");
+  await point.fill("do not lose me");
+  await point.press("Enter");
+  await expect(point).toHaveValue("do not lose me");
+  await page.evaluate(() => (location.hash = "#/analytics"));
+  await page.reload();
+  await page.evaluate(() => (location.hash = "#/week"));
+  await expect(point).toHaveValue("do not lose me");
+  state.on = false;
+  await point.press("Enter");
+  await expect.poll(async () => (await get(page.request, `/api/tasks/${t.id}`)).description).toContain("do not lose me");
+  await page.request.delete(`/api/tasks/${t.id}`);
+});
+
+// What the review of the first version found.
+for (const name of ["task title", "board title", "skill category", "document title"]) {
+  test(`${name}: emptied with Backspace keeps the old one, also after a letter of it was saved`, async ({ page }) => {
+    const { box, server } = await FIELDS.find((f) => f.name === name)!.open(page);
+    await box.waitFor();
+    await expect(box).not.toHaveValue("");
+    const old = await box.inputValue();
+    const erase = async () => {
+      await box.click();
+      await box.press("Control+End");
+      for (let i = (await box.inputValue()).length; i > 1; i--) await box.press("Backspace");
+    };
+    await erase();
+    await box.press("Backspace");
+    await box.press("Tab");
+    await expect(box).toHaveValue(old);
+    await page.waitForTimeout(900);
+    expect(await server()).toBe(old);
+    await erase();
+    await page.waitForTimeout(900); // one letter left: it may be saved
+    await box.press("Backspace");
+    await box.press("Tab");
+    await expect(box).toHaveValue(old);
+    await expect.poll(server).toBe(old);
+    await erase();
+    await box.press("Backspace");
+    await box.pressSequentially("New name");
+    await box.press("Tab");
+    await expect.poll(server).toBe("New name");
+  });
+}
+
+test("the daily objective keeps the cursor while it saves", async ({ page }) => {
+  await page.goto("/#/today");
+  const box = page.getByLabel("Daily objective");
+  await box.fill("");
+  await box.pressSequentially("Ship the ");
+  await page.waitForTimeout(1500);
+  await expect(box).toBeFocused();
+  await page.keyboard.type("review");
+  await box.press("Tab");
+  await expect.poll(async () => (await get(page.request, "/api/today")).plan.objective).toBe("Ship the review");
+});
+
+test("Use mine works with the cursor still in the field", async ({ page }) => {
+  const x = await task(page);
+  const box = page.locator(".sheet-title");
+  await box.waitFor();
+  await page.request.patch(`/api/tasks/${x.t.id}`, { data: { title: "Theirs" } });
+  await box.fill("Mine");
+  const ask = page.locator("[data-sonner-toast]").filter({ hasText: "was changed elsewhere" });
+  await expect(ask).toBeVisible();
+  await box.focus();
+  await ask.getByRole("button", { name: "Use mine" }).click();
+  await expect.poll(x.server("title")).toBe("Mine");
+  await expect(ask).toHaveCount(0);
+});
+
+test("two windows with the server away: neither text is lost, and one does not send the other’s", async ({ context, page }) => {
+  const x = await task(page);
+  const second = await context.newPage();
+  await second.goto("/#/backlog");
+  await second.getByText(x.t.title).first().click();
+  const fields = [page, second].map((p) => p.locator(".sheet").getByLabel("Description"));
+  const states = [await breakServer(page, "saves"), await breakServer(second, "saves")];
+  await fields[0]!.fill("from the first window");
+  await fields[1]!.fill("from the second window");
+  for (const f of fields) await f.press("Tab");
+  await expect.poll(() => states[0]!.failed * states[1]!.failed).toBeGreaterThan(0);
+  // a third window, while both are open, leaves their text alone
+  const third = await context.newPage();
+  await third.goto("/#/today");
+  await third.waitForTimeout(1500);
+  expect(await x.server("description")()).toBe("");
+  await third.close();
+  await page.close();
+  await second.close();
+  const later = await context.newPage();
+  await later.goto("/#/today");
+  await expect.poll(x.server("description"), { timeout: 20_000 }).toContain("from the first window");
+  await expect.poll(x.server("description"), { timeout: 20_000 }).toContain("from the second window");
+});
+
+test("a kept text of a deleted task can be copied or discarded", async ({ page }) => {
+  const x = await task(page);
+  const state = await breakServer(page, "saves");
+  await page.locator(".sheet-title").fill("Typed before it was deleted");
+  await expect(failure(page)).toBeVisible();
+  await page.request.delete(`/api/tasks/${x.t.id}`);
+  state.on = false;
+  await page.reload();
+  const gone = page.locator("[data-sonner-toast]").filter({ hasText: "it was deleted" });
+  await expect(gone.getByRole("button", { name: "Copy" })).toBeVisible();
+  await gone.getByRole("button", { name: "Discard" }).click();
+  await expect.poll(() => page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("ppos:keep:")))).not.toContainEqual(expect.stringContaining(x.t.id));
 });

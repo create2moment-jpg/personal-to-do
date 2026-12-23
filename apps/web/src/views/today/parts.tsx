@@ -1,6 +1,6 @@
 import { errorText } from "../../lib/errors";
 import { openTidy } from "../../lib/noteTidy";
-import { saveInTurn, useGiveBack } from "../../lib/saveInTurn";
+import { dropDraft, putDraft, saveInTurn, useDraft } from "../../lib/saveInTurn";
 import {
   
   
@@ -154,10 +154,10 @@ export function CapacityInput({ day, value }: { day: string; value: number }) {
  * Quick add. The text goes through quick capture, so #tags, !priority, ~estimate, @day and
  * +project work here too; `defaults` (the day or project of the list it sits in) fill the rest.
  */
-export function AddRow({ defaults, onAdd, placeholder = "Add task", autoFocus }: { defaults?: AddDefaults; placeholder?: string; autoFocus?: boolean; onAdd?: (title: string, estimate: number | null) => Promise<unknown> }) {
+export function AddRow({ defaults, onAdd, placeholder = "Add task", autoFocus, box = "" }: { box?: string; defaults?: AddDefaults; placeholder?: string; autoFocus?: boolean; onAdd?: (title: string, estimate: number | null) => Promise<unknown> }) {
   const ui = useUi();
-  const [value, setValue] = useState("");
-  const giveBack = useGiveBack(value, setValue);
+  const lane = `add:${placeholder}:${defaults?.scheduled_date ?? ""}:${defaults?.project_id ?? ""}:${box}`;
+  const [value, setValue] = useDraft(lane);
   const add = async (text: string): Promise<boolean> => {
     if (onAdd) {
       // a list with its own way of creating (e.g. linking to a goal): only "~50m" is understood
@@ -185,7 +185,22 @@ export function AddRow({ defaults, onAdd, placeholder = "Add task", autoFocus }:
           if (e.key !== "Enter" || e.nativeEvent.isComposing || !value.trim()) return;
           const text = value;
           setValue("");
-          void saveInTurn({ lane: `add:${placeholder}:${defaults?.scheduled_date ?? ""}:${defaults?.project_id ?? ""}`, text, save: () => add(text), putBack: giveBack(text) });
+          let failed = false;
+          const save = async () => {
+            const ok = await add(text).catch((err: unknown) => {
+              failed = true;
+              throw err;
+            });
+            if (!ok) failed = true;
+            else if (failed) dropDraft(lane, text); // "Try again" saved what waits in the box
+            return ok;
+          };
+          // back into its box (unless something else is in it), and kept there; a box that is gone is also offered again
+          const putBack = () => {
+            failed = true;
+            return putDraft(lane, text);
+          };
+          void saveInTurn({ lane, text, save, putBack });
         }}
       />
     </label>
