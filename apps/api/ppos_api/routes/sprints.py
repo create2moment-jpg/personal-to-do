@@ -64,7 +64,7 @@ def create_sprint(body: SprintCreate, c: ContainerDep) -> SprintOut:
 
 @router.patch("/api/sprints/{sprint_id}", response_model=SprintOut)
 def update_sprint(sprint_id: str, body: SprintUpdate, c: ContainerDep) -> SprintOut:
-    return sprint_out(c.sprints.update(sprint_id, body.model_dump(exclude_unset=True)))
+    return sprint_out(c.sprints.update(sprint_id, *body.parts()))
 
 
 @router.delete("/api/sprints/{sprint_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -153,10 +153,10 @@ def week(day: date, c: ContainerDep) -> WeekOut:
 
 @router.patch("/api/weeks/{day}", response_model=WeeklyPlanOut)
 def update_week(day: date, body: WeeklyPlanUpdate, c: ContainerDep) -> WeeklyPlanOut:
-    changes = body.model_dump(exclude_unset=True)
+    changes, base = body.parts()
     if "objectives" in changes:
         changes["objectives"] = [dict(o) for o in changes["objectives"]]
-    return _plan_out(c.weeks.update_plan(day, changes))
+    return _plan_out(c.weeks.update_plan(day, changes, base))
 
 
 @router.get("/api/weeks/{day}/review", response_model=WeekReviewOut)

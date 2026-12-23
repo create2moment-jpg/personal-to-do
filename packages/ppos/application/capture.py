@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, timedelta, timezone, tzinfo
 
+from ppos.application.idempotency import RecentCreates, made_id
 from ppos.application.meetings import MeetingService
 from ppos.application.notes import NoteService
 from ppos.application.ports import UnitOfWorkFactory
@@ -18,7 +20,7 @@ from ppos.domain.repeat import first_on_or_after, to_rule
 from ppos.domain.settings import WorkspaceSettings
 from ppos.domain.tasks import Task
 from ppos.shared.clock import Clock
-from ppos.shared.errors import ValidationError
+from ppos.shared.errors import NotFoundError, ValidationError
 
 
 @dataclass
@@ -52,6 +54,8 @@ class CaptureService:
         self._notes = notes
         self._meetings = meetings
         self._tz = tz
+        self._recent = RecentCreates()  # notes and meetings, as for copies of notes
+        self._one_at_a_time = threading.Lock()
 
     def preview(self, text: str) -> tuple[ParsedCapture, str | None]:
         """Parse without saving (live preview in the capture bar).
@@ -119,7 +123,7 @@ class CaptureService:
         parsed.estimate_minutes = parsed.estimate_minutes or DEFAULT_MEETING_MINUTES
         return parsed
 
-    def _capture_meeting(self, parsed: ParsedCapture) -> CaptureResult:
+    def _capture_meeting(self, parsed: ParsedCapture, note: str) -> CaptureResult:
         if self._meetings is None:
             raise ValidationError("meetings are not available")
         if not parsed.title:
@@ -135,24 +139,80 @@ class CaptureService:
             parsed.estimate_minutes,
             people=parsed.people,
             topic=parsed.tags[0] if parsed.tags else None,
+            note=note,
             recurrence=parsed.recurrence,
         )
         if isinstance(out, Meeting):
             return CaptureResult(parsed, meeting=out, warnings=[])
         return CaptureResult(parsed, series=out, warnings=[])
 
-    def capture(self, text: str) -> CaptureResult:
+    def capture(
+        self,
+        text: str,
+        *,
+        original: str = "",
+        scheduled_date: date | None = None,
+        project_id: str | None = None,
+        key: str | None = None,
+    ) -> CaptureResult:
+        """All of it in one step, or nothing. ``original``: your own words, when AI rewrote them.
+        ``scheduled_date`` and ``project_id``: for a task whose text names none (the list it was
+        typed into). ``key``: sent again with the same one, nothing is made twice."""
         if not text.strip():
             raise ValidationError("nothing to capture")
+        with self._one_at_a_time:  # a repeat waits for the first
+            again = self._recent.get(key)
+            if again is not None:
+                found = self._made_before(text, *again.split(":", 1))
+                if found is not None:
+                    return found
+            out = self._capture(text, original, scheduled_date, project_id, key)
+            made = (
+                f"meeting:{out.meeting.id}"
+                if out.meeting
+                else f"note:{out.note.id}"
+                if out.note
+                else f"series:{out.series.series_key}"
+                if out.series
+                else None
+            )
+            if made:  # a task is found by its id
+                self._recent.remember(key, made)
+            return out
+
+    def _made_before(self, text: str, what: str, made: str) -> CaptureResult | None:
+        """None: it was deleted since, so it is made anew."""
+        parsed = parse_capture(text, self._clock.today(), self._last_workday())
+        try:
+            if what == "note":
+                return CaptureResult(parsed, note=self._notes.get(made), warnings=[])
+            assert self._meetings is not None
+            if what == "meeting":
+                return CaptureResult(parsed, meeting=self._meetings.get(made)[0], warnings=[])
+            with self._uow.read() as uow:
+                series = uow.meetings.get_series(made)
+            return CaptureResult(parsed, series=series, warnings=[]) if series else None
+        except NotFoundError:
+            return None
+
+    def _capture(
+        self,
+        text: str,
+        original: str,
+        list_day: date | None,
+        list_project: str | None,
+        key: str | None,
+    ) -> CaptureResult:
         parsed = parse_capture(text, self._clock.today(), self._last_workday())
         warnings: list[str] = []
         if parsed.kind == CaptureKind.CALL:
-            return self._capture_call(parsed)
+            return self._capture_call(parsed, original)
         if parsed.kind == CaptureKind.MEETING:
-            return self._capture_meeting(parsed)
+            return self._capture_meeting(parsed, original)
         if parsed.kind in (CaptureKind.IDEA, CaptureKind.NOTE):
             kind = NoteKind.IDEA if parsed.kind == CaptureKind.IDEA else NoteKind.GENERAL
-            note = self._notes.create(body=parsed.title, kind=kind, tags=parsed.tags)
+            body = f"{parsed.title}\n\nMy words: {original}" if original else parsed.title
+            note = self._notes.create(body=body, kind=kind, tags=parsed.tags)
             return CaptureResult(parsed, note=note, warnings=warnings)
 
         if not parsed.title:
@@ -167,7 +227,7 @@ class CaptureService:
                 project_id = project.id
         for token in parsed.unparsed:
             warnings.append(f"didn't understand {token!r}; it stays in the title")
-        day = self.task_day(parsed)
+        day = self.task_day(parsed) or list_day
         warnings.extend(self.deadline_warnings(day, parsed.due_date))
         task = self._tasks.create(
             parsed.title,
@@ -181,10 +241,11 @@ class CaptureService:
                 if parsed.recurrence
                 else None
             ),
-            project_id=project_id,
+            project_id=project_id or list_project,
+            description=original,
+            timebox_start=parsed.start_time if day is not None else None,
+            task_id=made_id("capture", key),
         )
-        if parsed.start_time and day is not None:
-            task = self._tasks.timebox(task.id, day, parsed.start_time)
         return CaptureResult(parsed, task=task, warnings=warnings)
 
     def _estimate_for(self, given: int | None) -> int | None:
@@ -193,7 +254,7 @@ class CaptureService:
             return given
         return self._workspace().default_estimate_minutes or None
 
-    def _capture_call(self, parsed: ParsedCapture) -> CaptureResult:
+    def _capture_call(self, parsed: ParsedCapture, note: str) -> CaptureResult:
         if self._meetings is None:
             raise ValidationError("call logging is not available")
         if not parsed.people and not parsed.title:
@@ -212,5 +273,6 @@ class CaptureService:
             minutes=minutes,
             people=parsed.people,
             topic=parsed.tags[0] if parsed.tags else None,
+            note=note,
         )
         return CaptureResult(parsed, meeting=meeting, warnings=[])

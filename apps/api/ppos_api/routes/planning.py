@@ -8,7 +8,6 @@ from typing import Any
 
 from fastapi import APIRouter, Query, Response, status
 
-from ppos.application.capture import CaptureResult
 from ppos.domain.daily import CapacitySummary
 from ppos_api.deps import ContainerDep
 from ppos_api.schemas import (
@@ -77,14 +76,14 @@ def today(c: ContainerDep, day: date | None = None) -> TodayOut:
 
 @router.patch("/api/days/{day}", response_model=DailyPlanOut)
 def update_day(day: date, body: DailyPlanUpdate, c: ContainerDep) -> DailyPlanOut:
-    return DailyPlanOut.model_validate(c.days.update_plan(day, body.model_dump(exclude_unset=True)))
+    return DailyPlanOut.model_validate(c.days.update_plan(day, *body.parts()))
 
 
 @router.put("/api/days/{day}/review", response_model=DailyPlanOut)
 def save_review(day: date, body: DailyReviewUpdate, c: ContainerDep) -> DailyPlanOut:
-    changes = body.model_dump(exclude_unset=True)
+    changes, base = body.parts()
     complete = bool(changes.pop("complete", False))
-    return DailyPlanOut.model_validate(c.days.save_review(day, changes, complete))
+    return DailyPlanOut.model_validate(c.days.save_review(day, changes, complete, base))
 
 
 @router.get("/api/days/{day}/review-draft")
@@ -201,25 +200,19 @@ _TIME_PHRASE = re.compile(
 )
 
 
-def _keep_words(c: ContainerDep, result: CaptureResult, original: str) -> None:
-    """The words you typed before AI rewrote them stay with what was created from them."""
-    if result.task is not None and not result.task.description.strip():
-        c.tasks.update(result.task.id, {"description": original})
-        result.task = c.tasks.get(result.task.id)
-    elif result.meeting is not None:
-        note = f"{result.meeting.note}\n\n{original}".strip()
-        result.meeting = c.meetings.update(result.meeting.id, {"note": note})
-    elif result.note is not None:
-        body = f"{result.note.body}\n\nMy words: {original}".strip()
-        result.note = c.notes.update(result.note.id, {"body": body})
-
-
 @router.post("/api/capture", response_model=CaptureOut, status_code=status.HTTP_201_CREATED)
 def capture(body: CaptureRequest, c: ContainerDep) -> CaptureOut:
-    result = c.capture.capture(body.text)
+    # the words you typed before AI rewrote them stay with what is created from them
     original = (body.original or "").strip()
-    if original and " ".join(original.split()) != " ".join(body.text.split()):
-        _keep_words(c, result, original)
+    if " ".join(original.split()) == " ".join(body.text.split()):
+        original = ""
+    result = c.capture.capture(
+        body.text,
+        original=original,
+        scheduled_date=body.scheduled_date,
+        project_id=body.project_id,
+        key=body.client_key,
+    )
     return CaptureOut(
         kind=result.parsed.kind.value,
         task=TaskOut.model_validate(result.task) if result.task else None,
@@ -267,6 +260,4 @@ def delete_project(project_id: str, c: ContainerDep) -> Response:
 
 @router.patch("/api/projects/{project_id}", response_model=ProjectOut)
 def update_project(project_id: str, body: ProjectUpdate, c: ContainerDep) -> ProjectOut:
-    return ProjectOut.model_validate(
-        c.projects.update(project_id, body.model_dump(exclude_unset=True))
-    )
+    return ProjectOut.model_validate(c.projects.update(project_id, *body.parts()))

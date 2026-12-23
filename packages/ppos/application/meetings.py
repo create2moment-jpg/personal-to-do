@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone, tzinfo
 from typing import Any
 
+from ppos.application.bases import refuse_stale
 from ppos.application.ports import UnitOfWork, UnitOfWorkFactory
 from ppos.application.settings import SettingsService
 from ppos.application.undo import UndoBin
@@ -664,7 +665,9 @@ class MeetingService:
             uow.audit.record("meeting", meeting_id, "restore")
             uow.commit()
 
-    def update_series(self, key: str, changes: Mapping[str, Any]) -> MeetingSeries:
+    def update_series(
+        self, key: str, changes: Mapping[str, Any], base: Mapping[str, Any] | None = None
+    ) -> MeetingSeries:
         allowed = {"default_status", "rating", "topic", "notes", "people"}
         unknown = set(changes) - allowed
         if unknown:
@@ -673,6 +676,8 @@ class MeetingService:
             s = uow.meetings.get_series(key)
             if s is None:
                 raise NotFoundError("meeting series", key)
+            topic = next((t.name for t in uow.topics.find() if t.id == s.topic_id), None)
+            refuse_stale(base, changes, {**vars(s), "topic": topic, "people": s.people_ids})
             for k, v in changes.items():
                 if k == "default_status":
                     if v not in ("attending", "skipped"):

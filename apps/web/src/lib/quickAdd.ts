@@ -16,14 +16,19 @@ export interface AddDefaults {
 /**
  * The inline "Add" rows speak the same language as quick capture (#tag, !1, ~20m, @tomorrow,
  * +project …): the text goes through the capture parser, and the row's own day or project only
- * fills what the text left out.
+ * fills what the text left out. All in one request: it is saved whole or not at all.
  */
 /** null: nothing was saved. "elsewhere": saved, but not as a task (a meeting, a note). */
-export async function quickAdd(text: string, defaults: AddDefaults = {}): Promise<Task | "elsewhere" | null> {
+/** `key`: the same one for every try of one text, so a try whose answer was lost does not make a second task. */
+export async function quickAdd(text: string, defaults: AddDefaults = {}, key?: string): Promise<Task | "elsewhere" | null> {
   try {
-    const r = await api.capture(text);
+    const r = await api.capture(text, {
+      ...(defaults.scheduled_date ? { scheduled_date: defaults.scheduled_date } : {}),
+      ...(defaults.project_id ? { project_id: defaults.project_id } : {}),
+      ...(key ? { client_key: key } : {}),
+    });
     r.warnings.forEach((w) => toast.warning(w));
-    let task = r.task;
+    const task = r.task;
     if (!task) {
       invalidateTasks();
       invalidateTime();
@@ -31,8 +36,6 @@ export async function quickAdd(text: string, defaults: AddDefaults = {}): Promis
       toast.success(r.meeting || r.series ? "Meeting added" : "Saved", { description: "That wasn't a task, so it went where quick capture would put it." });
       return "elsewhere";
     }
-    if (defaults.scheduled_date && !task.scheduled_date) task = await api.moveTask(task.id, { scheduled_date: defaults.scheduled_date });
-    if (defaults.project_id && !task.project_id) task = await api.updateTask(task.id, { project_id: defaults.project_id });
     invalidateTasks();
     return task;
   } catch (e) {

@@ -82,7 +82,23 @@ class TaskCreate(BaseModel):
     outline_position: float | None = None  # its place among its siblings in the roadmap outline
 
 
-class TaskUpdate(BaseModel):
+class BasedOn(BaseModel):
+    """A change of fields that people type into."""
+
+    base: dict[str, Any] | None = Field(
+        default=None,
+        max_length=20,
+        description="for a field that is sent: what was in it when the typing began. The save is "
+        "refused (409) when another window has changed it since",
+    )
+
+    def parts(self) -> tuple[dict[str, Any], dict[str, Any] | None]:
+        """(what was sent, its base)."""
+        changes = self.model_dump(exclude_unset=True)
+        return changes, changes.pop("base", None)
+
+
+class TaskUpdate(BasedOn):
     title: str | None = Field(default=None, min_length=1, max_length=500)
     description: str | None = None
     notes: str | None = None
@@ -156,7 +172,7 @@ class ProjectCreate(BaseModel):
     emoji: str | None = Field(default=None, max_length=16)
 
 
-class ProjectUpdate(BaseModel):
+class ProjectUpdate(BasedOn):
     name: str | None = Field(default=None, min_length=1, max_length=200)
     description: str | None = None
     area: str | None = None
@@ -290,14 +306,14 @@ class DailyPlanOut(Out):
     capacity_mode: Literal["auto", "manual"] = "auto"
 
 
-class DailyPlanUpdate(BaseModel):
+class DailyPlanUpdate(BasedOn):
     objective: str | None = Field(default=None, max_length=1000)
     capacity_minutes: int | None = Field(default=None, ge=0, le=1440)
     top_priority_ids: list[str] | None = Field(default=None, max_length=3)
     capacity_mode: str | None = Field(default=None, pattern="^(auto|manual)$")
 
 
-class DailyReviewUpdate(BaseModel):
+class DailyReviewUpdate(BasedOn):
     unfinished: str | None = None
     blockers: str | None = None
     learning: str | None = None
@@ -338,6 +354,12 @@ class CaptureRequest(BaseModel):
     # what you typed before AI rewrote it into ``text``: kept as the task's description, the
     # meeting's note or the note's text, so the words you wrote are never thrown away
     original: str | None = Field(default=None, max_length=10_000)
+    # the list it was typed into: fills what the text leaves out, in the same step
+    scheduled_date: PlanDate = None
+    project_id: str | None = None
+    client_key: str | None = Field(  # sent again with the same key, nothing is made twice
+        default=None, min_length=8, max_length=80
+    )
 
 
 class DatesParseRequest(BaseModel):
@@ -460,7 +482,7 @@ class SprintCreate(BaseModel):
     end_date: date | None = None
 
 
-class SprintUpdate(BaseModel):
+class SprintUpdate(BasedOn):
     name: str | None = None
     goal: str | None = None
     start_date: date | None = None
@@ -593,7 +615,7 @@ class SeriesPlanPatch(BaseModel):
     kind: str | None = Field(default=None, pattern="^(meeting|call)$")
 
 
-class SeriesUpdate(BaseModel):
+class SeriesUpdate(BasedOn):
     default_status: str | None = Field(default=None, pattern="^(attending|skipped)$")
     rating: int | None = Field(default=None, ge=1, le=5)
     topic: str | None = None
@@ -685,7 +707,7 @@ class WeeklyPlanOut(BaseModel):
     review_completed_at: datetime | None
 
 
-class WeeklyPlanUpdate(BaseModel):
+class WeeklyPlanUpdate(BasedOn):
     objectives: list[WeeklyObjectiveOut] | None = Field(default=None, max_length=3)
     notes: str | None = None
     review_wins: str | None = None

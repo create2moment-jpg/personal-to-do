@@ -7,6 +7,7 @@ from dataclasses import asdict
 from datetime import date, datetime
 from typing import Any
 
+from ppos.application.bases import refuse_stale
 from ppos.application.ports import TaskQuery, UnitOfWork, UnitOfWorkFactory
 from ppos.application.trash import plan_empty, require_same_stamp
 from ppos.domain.notes import EntityType
@@ -135,14 +136,24 @@ class TaskService:
         status: TaskStatus = TaskStatus.BACKLOG,
         scheduled_date: date | None = None,
         completed_at: datetime | None = None,
+        task_id: str | None = None,
+        timebox_start: str | None = None,
         **fields: Any,
     ) -> Task:
         """``completed_at`` only matters for a task created as done (an import keeps the day it
-        was really finished); otherwise a done task counts as finished now."""
+        was really finished); otherwise a done task counts as finished now.
+
+        ``task_id`` (from ``idempotency.made_id``): sent again, what the first request made is
+        returned, also after the app was restarted. One that was deleted since is made anew."""
         with self._uow() as uow:
+            made = uow.tasks.get(task_id) if task_id else None
+            if made is not None and made.deleted_at is None:
+                return made
             task = self.create_in(
                 uow,
                 title,
+                task_id=None if made else task_id,
+                timebox_start=timebox_start,
                 status=status,
                 scheduled_date=scheduled_date,
                 completed_at=completed_at,
@@ -158,6 +169,7 @@ class TaskService:
         *,
         task_id: str | None = None,
         private: bool = False,
+        timebox_start: str | None = None,
         status: TaskStatus = TaskStatus.BACKLOG,
         scheduled_date: date | None = None,
         completed_at: datetime | None = None,
@@ -194,6 +206,7 @@ class TaskService:
             status=status,
             scheduled_date=scheduled_date,
             completed_at=(completed_at or now) if status == TaskStatus.DONE else None,
+            timebox_start=parse_start(timebox_start),
             **fields,
         )
         uow.tasks.add(task)
@@ -201,12 +214,15 @@ class TaskService:
         uow.audit.record("task", task.id, "create", details=details)
         return task
 
-    def update(self, task_id: str, changes: Mapping[str, Any]) -> Task:
+    def update(
+        self, task_id: str, changes: Mapping[str, Any], base: Mapping[str, Any] | None = None
+    ) -> Task:
         unknown = set(changes) - TASK_EDITABLE_FIELDS
         if unknown:
             raise ValidationError(f"fields not editable here: {sorted(unknown)}")
         with self._uow() as uow:
             task = _require_task(uow, task_id)
+            refuse_stale(base, changes, task)
             before = asdict(task)
             _check_structure(uow, task, changes)
             for key, value in changes.items():
@@ -595,12 +611,15 @@ class ProjectService:
             uow.commit()
             return project
 
-    def update(self, project_id: str, changes: Mapping[str, Any]) -> Project:
+    def update(
+        self, project_id: str, changes: Mapping[str, Any], base: Mapping[str, Any] | None = None
+    ) -> Project:
         unknown = set(changes) - PROJECT_EDITABLE_FIELDS
         if unknown:
             raise ValidationError(f"fields not editable: {sorted(unknown)}")
         with self._uow() as uow:
             project = _require_project(uow, project_id)
+            refuse_stale(base, changes, project)
             data = asdict(project) | dict(changes)
             data["status"] = ProjectStatus(data["status"])
             data["updated_at"] = self._clock.now()

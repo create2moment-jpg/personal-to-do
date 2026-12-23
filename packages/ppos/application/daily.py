@@ -7,6 +7,7 @@ from dataclasses import dataclass, field, replace
 from datetime import date, timedelta, timezone
 from typing import Any
 
+from ppos.application.bases import refuse_stale
 from ppos.application.ports import TaskQuery, UnitOfWorkFactory
 from ppos.domain.daily import CapacitySummary, DailyPlan, summarize_capacity
 from ppos.domain.meetings import DayTime, Meeting, MeetingSeries
@@ -140,13 +141,16 @@ class DayService:
             due_elsewhere=due_elsewhere,
         )
 
-    def update_plan(self, day: date, changes: Mapping[str, Any]) -> DailyPlan:
+    def update_plan(
+        self, day: date, changes: Mapping[str, Any], base: Mapping[str, Any] | None = None
+    ) -> DailyPlan:
         allowed = {"objective", "capacity_minutes", "top_priority_ids", "capacity_mode"}
         unknown = set(changes) - allowed
         if unknown:
             raise ValidationError(f"fields not editable: {sorted(unknown)}")
         with self._uow() as uow:
             plan = uow.days.get(day) or DailyPlan(day=day, capacity_minutes=self._default_capacity)
+            refuse_stale(base, changes, plan)
             for tid in changes.get("top_priority_ids", []):
                 if uow.tasks.get(tid) is None:
                     raise NotFoundError("task", tid)
@@ -170,13 +174,20 @@ class DayService:
             uow.commit()
             return updated
 
-    def save_review(self, day: date, changes: Mapping[str, Any], complete: bool) -> DailyPlan:
+    def save_review(
+        self,
+        day: date,
+        changes: Mapping[str, Any],
+        complete: bool,
+        base: Mapping[str, Any] | None = None,
+    ) -> DailyPlan:
         unknown = set(changes) - REVIEW_FIELDS
         if unknown:
             raise ValidationError(f"unknown review fields: {sorted(unknown)}")
         now = self._clock.now()
         with self._uow() as uow:
             plan = uow.days.get(day) or DailyPlan(day=day, capacity_minutes=self._default_capacity)
+            refuse_stale(base, changes, plan.review)
             review = replace(plan.review, **dict(changes))
             if complete:
                 review.completed_at = now
