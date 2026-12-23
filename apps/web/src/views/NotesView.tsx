@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { openDrawing } from "../components/drawing/store";
-import { followRename } from "../components/drawing/NoteDrawing";
+import { useLockTogether } from "../components/drawing/LockWithDrawings";
+import { openFromNote } from "../components/drawing/NoteDrawing";
 import { TextSelection } from "@tiptap/pm/state";
 import { type Editor, useEditor } from "@tiptap/react";
 import { Selection } from "@tiptap/pm/state";
@@ -428,6 +428,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
     },
     [noteId, qc, saver],
   );
+  const lockTogether = useLockTogether();
   const commitRef = useRef(commitTitle);
   commitRef.current = commitTitle;
 
@@ -1017,6 +1018,8 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
             onClick={async () => {
               await commitRef.current();
               if (!(await saver.flush())) return void toast.error("Your latest edits aren’t saved yet — try again in a moment.");
+              const plan = note.locked ? null : await lockTogether.before(noteId, editor ? bodyOf(editor) : note.body).catch((e: Error) => void toast.error("Not locked", { description: e.message }));
+              if (plan === undefined || (!note.locked && !plan)) return;
               if (!(await ensureUnlocked())) return;
               locking.current = !note.locked;
               if (!note.locked && !((await readableCopiesGone(noteId, () => recoverRef.current())) && (await saver.flush()))) {
@@ -1030,12 +1033,16 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
                 });
               }
               try {
+                // its drawings first: the note is locked only once it is known which of them are
+                const also = plan ? await lockTogether.lockAlong(plan) : "";
+                if (also === null) return;
+                if (plan?.both) void qc.invalidateQueries({ queryKey: ["boards"] });
                 const n = note.locked ? await api.removeNoteLock(noteId) : await api.lockNote(noteId);
                 setSecretNote(noteId, !!n.locked);
                 qc.setQueryData(keys.note(noteId), n);
                 saver.setRev(n.rev, n.body);
                 for (const k of ["notes", "note-connections", "note-graph"]) void qc.invalidateQueries({ queryKey: [k] });
-                toast.success(n.locked ? "Note locked" : "Lock removed", { description: n.locked ? ["Encrypted. It opens with your password, and locks again when idle.", lockedPicturesNote(n.pictures_open)].filter(Boolean).join(" ") : undefined });
+                toast.success(n.locked ? "Note locked" : "Lock removed", { description: n.locked ? ["Encrypted. It opens with your password, and locks again when idle.", also, lockedPicturesNote(n.pictures_open)].filter(Boolean).join(" ") : undefined });
               } catch (e) {
                 toast.error((e as Error).message);
               } finally {
@@ -1054,6 +1061,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
         </fieldset>
         {editor && <NoteFind key={noteId} editor={editor} />}
       </div>
+      {lockTogether.dialog}
       {state === "conflict" && (
         <div className="note-banner conflict" role="alert">
           <span className="grow">
@@ -1224,7 +1232,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
             else void openByTitle(t, pane.onOpenHere);
           }}
         />
-        <BoardEmbeds body={note.body} editor={editor} />
+        <BoardEmbeds noteId={noteId} body={note.body} />
         <NoteConnections
           noteId={note.id}
           onOpenNote={(id) => {
@@ -1413,7 +1421,7 @@ function HistorySheet({
 
 /** New note from a template (notes of kind “Template”; {{date}}, {{time}}, {{weekday}}, {{title}} are filled in). */
 /** [[board:Title]] in a note: a live, clickable preview of that board under the text. */
-function BoardEmbeds({ body, editor }: { body: string; editor: Editor | null }) {
+function BoardEmbeds({ noteId, body }: { noteId: string; body: string }) {
   const { data: boards = [] } = useQuery({ queryKey: ["boards"], queryFn: api.boards, staleTime: 60_000 });
   const names = [...new Set([...body.replace(/\\([[\]|])/g, "$1").matchAll(/\[\[board:([^\]|#]+)/gi)].map((m) => titleKey(m[1]!)))];
   const found = names.map((n) => boards.find((b) => !b.is_template && titleKey(b.title) === n)).filter((b): b is NonNullable<typeof b> => !!b);
@@ -1421,7 +1429,7 @@ function BoardEmbeds({ body, editor }: { body: string; editor: Editor | null }) 
   return (
     <section className="board-embeds" aria-label="Boards in this note">
       {found.map((b) => (
-        <BoardPreview key={b.id} id={b.id} locked={b.locked} onOpen={() => openDrawing({ board: b.id, title: b.title, onClose: (title) => editor && followRename(editor, b.title, title) })} />
+        <BoardPreview key={b.id} id={b.id} locked={b.locked} onOpen={() => void openFromNote(noteId, { board: b.id, title: b.title })} />
       ))}
     </section>
   );

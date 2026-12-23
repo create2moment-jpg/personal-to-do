@@ -317,6 +317,8 @@ class BoardService:
             pictures.boards = self
         # told after a board's words changed (saved, imported, restored, unlocked); must be quick
         self.on_change: Callable[[str], None] = lambda board_id: None
+        # links in notes follow a rename, in its transaction; says how many could not
+        self.on_retitle: Callable[[UnitOfWork, str, str, str], int] = lambda *_: 0
         self.versions = BoardVersions(self, uow, clock, locks, pictures)
 
     # ---------------------------------------------------------------- locking
@@ -795,12 +797,15 @@ class BoardService:
             if b.locked:
                 self._lock_service().key()
             refuse_stale(uow, f"board:{board_id}", base, changes, b, {"title": board_title})
+            old_title = b.title
             for k, v in changes.items():
                 setattr(b, k, v)
             b.updated_at = self._clock.now()
             Board.__post_init__(b)
             uow.boards.update(b)
             uow.boards.reindex(b.id)
+            if b.title != old_title:
+                b.links_left = self.on_retitle(uow, b.id, old_title, b.title)
             if b.locked and "title" in changes:
                 self._forget_old_titles(uow, b)
             uow.commit()

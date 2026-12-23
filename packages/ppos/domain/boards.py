@@ -179,6 +179,7 @@ class Board:
     is_template: bool = False  # offered when a board is started, not listed with the others
     project_id: str | None = None  # filed under a project, or under an area folder, or neither
     area_id: str | None = None
+    links_left: int = 0  # not stored: after a rename, notes whose link could not follow
 
     def __post_init__(self) -> None:
         self.title = board_title(self.title)

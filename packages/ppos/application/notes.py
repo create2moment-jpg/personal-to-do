@@ -31,8 +31,10 @@ from ppos.domain.tasks import normalize_tags
 from ppos.domain.wikilinks import (
     headings,
     link_first_mention,
+    linkable,
     mention_finder,
     parse_links,
+    rename_board_links,
     rename_links,
     render_template,
     snippet,
@@ -765,6 +767,49 @@ class NoteService:
                 "note", note.id, "rename_links", details={"from": old_title, "notes": changed}
             )
         return changed
+
+    def follow_board_rename(self, uow: UnitOfWork, board_id: str, old: str, new: str) -> int:
+        """``[[board:Old]]`` follows a board's new name, in the rename's own transaction. A locked
+        note keeps no link index: the one the board was drawn in is rewritten while the lock is
+        open. Returns how many notes could not follow."""
+        if title_key(old) == title_key(new) or uow.boards.title_taken(old, board_id):
+            return 0  # the links still find this board, or another one that has the old name
+        can = linkable(new) and not uow.boards.title_taken(new, board_id)
+        sources = set(uow.notes.sources_linking(title_key(f"board:{old}")))
+        sources.update(
+            k.source_id
+            for k in uow.links.for_entity(EntityType.BOARD, board_id)
+            if k.source_type is EntityType.NOTE
+        )
+        now = self._clock.now()
+        left = 0
+        for source_id in sorted(sources):
+            note = uow.notes.get(source_id)
+            if note is None:
+                continue
+            if note.locked:
+                if self._locks is None or self._locks.key_if_open() is None:
+                    left += 1
+                    continue
+                note = self._open(uow, note)
+            body, count = rename_board_links(note.body, old, new)
+            if not count:
+                continue
+            if not can:
+                left += 1
+                continue
+            note.body = body
+            note.version += 1
+            note.last_snapshot_at = now
+            note.updated_at = now
+            note.rev += 1
+            uow.notes.update(note)
+            if note.locked:
+                self._save_locked(uow, note, now, "link rename")
+            else:
+                uow.notes.add_version(_snapshot(note, now, "link rename"))
+                _index_links(uow, note)
+        return left
 
     def data_replaced(self) -> None:
         """After a restore: an old backup may hold notes from before links and #tags were kept."""

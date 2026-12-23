@@ -39,6 +39,7 @@ class BoardOut(BaseModel):
     created_at: datetime
     updated_at: datetime
     item_count: int = 0
+    links_left: int = 0  # just renamed: notes (locked) whose link to it could not follow
 
 
 def _board(b: Board, n: int = 0) -> BoardOut:

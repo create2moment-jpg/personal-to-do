@@ -81,3 +81,174 @@ test("in a locked note the drawing is locked from the start", async ({ page, req
   expect((await request.post("/api/lock/lock")).ok()).toBe(true);
   expect((await request.get(`/api/boards/${made.id}`)).status()).toBe(423);
 });
+
+const boardOf = async (request: APIRequestContext, title: string) => (await boards(request)).find((b) => b.title === title)!;
+const noteOf = async (request: APIRequestContext, id: string) => (await (await request.get(`/api/notes/${id}`)).json()) as { locked: boolean; body: string };
+async function openLock(request: APIRequestContext) {
+  const s = (await (await request.get("/api/lock")).json()) as { configured: boolean };
+  expect((await request.post(`/api/lock/${s.configured ? "unlock" : "setup"}`, { data: { password: PASSWORD } })).ok()).toBe(true);
+}
+const drawingRegion = (page: Page) => page.getByRole("region", { name: "Drawing" });
+
+test("locking the note later asks about its drawing and says what stays open", async ({ page, request }) => {
+  await openLock(request);
+  const linked = `Linked only ${Date.now()}`;
+  await request.post("/api/boards", { data: { title: linked } });
+  const title = `Lock later ${Date.now()}`;
+  const { id } = await note(request, title);
+  await insertDrawing(page, id);
+  await page.keyboard.press("Escape");
+  await expect(drawingRegion(page)).toHaveCount(0);
+  await page.locator(".ProseMirror p", { hasText: "Start" }).click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(` see [[board:${linked}]]`);
+  const name = `${title} drawing`;
+  const ask = page.getByRole("dialog", { name: `Lock its drawing “${name}” too?` });
+  const lock = page.getByRole("button", { name: "Lock", exact: true });
+
+  await lock.click();
+  await expect(ask).toBeVisible();
+  await shot(page, "drawing-lock-ask");
+  await ask.getByRole("button", { name: "Cancel" }).click();
+  await expect(ask).toHaveCount(0);
+  expect((await noteOf(request, id)).locked).toBe(false);
+
+  // a drawing that cannot be locked is named, and the note waits for a yes
+  await page.route("**/api/boards/*/lock", (r) => r.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ detail: "disk is full" }) }));
+  await lock.click();
+  await ask.getByRole("button", { name: "Lock both" }).click();
+  const anyway = page.getByRole("dialog", { name: "Lock the note anyway?" });
+  await expect(anyway).toContainText(`“${name}”: disk is full`);
+  await anyway.getByRole("button", { name: "Cancel" }).click();
+  expect((await noteOf(request, id)).locked).toBe(false);
+  await page.unroute("**/api/boards/*/lock");
+
+  await lock.click();
+  await ask.getByRole("button", { name: "Only the note" }).click();
+  await expect(page.getByText(`The drawing “${name}” stays open.`)).toBeVisible();
+  await expect(page.getByText(`The board “${linked}” linked here stays open.`)).toBeVisible();
+  expect((await noteOf(request, id)).locked).toBe(true);
+  expect((await boardOf(request, name)).locked).toBe(false);
+
+  await page.getByRole("button", { name: "Remove lock" }).click();
+  await expect(lock).toBeVisible();
+  await lock.click();
+  await ask.getByRole("button", { name: "Lock both" }).click();
+  await expect(page.getByText(`Its drawing “${name}” is locked too.`)).toBeVisible();
+  expect((await boardOf(request, name)).locked).toBe(true);
+  // taking the note's lock off leaves the drawing as it is
+  await page.getByRole("button", { name: "Remove lock" }).click();
+  await expect(lock).toBeVisible();
+  expect((await boardOf(request, name)).locked).toBe(true);
+  expect((await boardOf(request, linked)).locked).toBe(false);
+});
+
+test("a drawing renamed and left by a reload keeps its link", async ({ page, request }) => {
+  const title = `Rename me ${Date.now()}`;
+  const { id } = await note(request, title);
+  await insertDrawing(page, id);
+  const name = `Ground floor ${Date.now()}`;
+  await page.getByRole("textbox", { name: "Board title" }).fill(name);
+  await page.getByRole("textbox", { name: "Board title" }).press("Tab");
+  await expect.poll(() => bodyOf(request, id)).toContain(`[[board:${name}|${name}]]`);
+  await page.reload();
+  await expect(page.getByRole("region", { name: "Boards in this note" }).getByText(name)).toBeVisible();
+
+  // renamed again and closed: the note behind takes the new link, and typing goes on without a conflict
+  await page.getByRole("region", { name: "Boards in this note" }).getByText(name).click();
+  await page.getByRole("textbox", { name: "Board title" }).fill(`${name} b`);
+  await page.getByRole("button", { name: "Back to the note" }).click();
+  await expect(page.locator(".ProseMirror")).toContainText(`${name} b`);
+  await page.locator(".ProseMirror p", { hasText: "Start" }).click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" and more");
+  await expect.poll(() => bodyOf(request, id)).toContain("Start and more");
+  expect(await bodyOf(request, id)).toContain(`[[board:${name} b|`);
+});
+
+test("text selected while the board is being made is not replaced", async ({ page, request }) => {
+  const title = `Slow ${Date.now()}`;
+  const { id } = await note(request, title);
+  let go = () => {};
+  const held = new Promise<void>((done) => (go = done));
+  await page.route("**/api/notes/*/drawing", async (r) => (await held, r.continue()));
+  await page.goto(`/#/notes/${id}`);
+  await page.locator(".ProseMirror p", { hasText: "Start" }).click();
+  await page.keyboard.press("End");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("/drawing");
+  await expect(page.getByRole("listbox", { name: "Insert" })).toBeVisible();
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("typed meanwhile");
+  await page.keyboard.press("Shift+Home");
+  go();
+  await expect(drawingRegion(page)).toBeVisible();
+  await expect.poll(() => bodyOf(request, id)).toContain("[[board:");
+  const body = await bodyOf(request, id);
+  // where it was asked for, and what was typed and then selected is all still there
+  expect(body).toContain(`[[board:${title} drawing|${title} drawing]]typed meanwhile`);
+  // the selection is still only those words
+  await page.keyboard.press("Escape");
+  await expect(drawingRegion(page)).toHaveCount(0);
+  await page.keyboard.type("other words");
+  await expect.poll(() => bodyOf(request, id)).toContain(`${title} drawing]]other words`);
+});
+
+test("a save that never answers does not keep the drawing open", async ({ page, request }) => {
+  const title = `Hanging ${Date.now()}`;
+  const { id } = await note(request, title);
+  await insertDrawing(page, id);
+  await page.route("**/api/boards/*/changes", () => undefined);
+  await page.keyboard.press("n");
+  await page.keyboard.type("kept words");
+  await page.getByRole("button", { name: "Back to the note" }).click();
+  await expect(drawingRegion(page)).toHaveCount(0, { timeout: 8000 });
+  // kept in this browser, and sent once the server answers again
+  await page.unroute("**/api/boards/*/changes");
+  const made = await boardOf(request, `${title} drawing`);
+  await page.goto(`/#/boards/${made.id}`);
+  await expect.poll(async () => JSON.stringify(await (await request.get(`/api/boards/${made.id}`)).json()), { timeout: 20_000 }).toContain("kept words");
+});
+
+test("Escape ends typing or a tool first, then closes, wherever the focus is", async ({ page, request }) => {
+  const title = `Escape ${Date.now()}`;
+  const { id } = await note(request, title);
+  await insertDrawing(page, id);
+  const reopen = () => page.getByRole("region", { name: "Boards in this note" }).getByText(`${title} drawing`).click();
+  // after typing on a sticky
+  await page.keyboard.press("n");
+  await page.keyboard.type("words");
+  await page.keyboard.press("Escape");
+  await expect(drawingRegion(page)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(drawingRegion(page)).toHaveCount(0);
+  // with a tool taken
+  await reopen();
+  await expect(page.getByRole("application", { name: "Board canvas" })).toBeVisible();
+  await page.keyboard.press("p");
+  await page.keyboard.press("Escape");
+  await expect(drawingRegion(page)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(drawingRegion(page)).toHaveCount(0);
+  // from the board's name field
+  await reopen();
+  await page.getByRole("textbox", { name: "Board title" }).click();
+  await page.keyboard.press("Escape");
+  await expect(drawingRegion(page)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(drawingRegion(page)).toHaveCount(0);
+});
+
+test("a lost answer makes no second drawing", async ({ page, request }) => {
+  const title = `Lost ${Date.now()}`;
+  const { id } = await note(request, title);
+  let lost = false;
+  await page.route("**/api/notes/*/drawing", async (r) => {
+    if (lost) return r.continue();
+    lost = true;
+    await r.fetch(); // the server made it
+    await r.abort("connectionreset");
+  });
+  await insertDrawing(page, id);
+  expect((await boards(request)).filter((b) => b.title.startsWith(title)).map((b) => b.title)).toEqual([`${title} drawing`]);
+});

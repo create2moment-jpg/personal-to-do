@@ -81,7 +81,16 @@ def parse_links(body: str) -> list[WikiLink]:
     return out
 
 
-def rename_links(body: str, old_title: str, new_title: str) -> tuple[str, int]:
+def rename_board_links(body: str, old_title: str, new_title: str) -> tuple[str, int]:
+    """``[[board:Old]]`` links follow a board's new name, as does a text that said the old one."""
+    return rename_links(
+        body, f"board:{old_title}", f"board:{new_title}", shown=(old_title, new_title)
+    )
+
+
+def rename_links(
+    body: str, old_title: str, new_title: str, shown: tuple[str, str] | None = None
+) -> tuple[str, int]:
     """Point every link to ``old_title`` at ``new_title``, keeping headings and aliases."""
     old = title_key(old_title)
     count = 0
@@ -92,6 +101,8 @@ def rename_links(body: str, old_title: str, new_title: str) -> tuple[str, int]:
         if title_key(target) != old:
             return m.group(0)
         count += 1
+        if shown and alias and title_key(alias) == title_key(shown[0]):
+            alias = shown[1]
         # inside a table cell the alias separator is written \| and must stay so
         escaped = m.group(1).startswith("\\") or _ESC_PIPE in m.group(2)
         inner = (

@@ -574,7 +574,8 @@ export const api = {
   lockUse: () => askInOrder(() => request<LockStatus>("POST", "/api/lock/use")),
   changeLockPassword: (body: { new_password: string; current_password?: string; recovery_key?: string }) => request<LockStatus>("POST", "/api/lock/password", body).then((s) => (lockWasOpen(), s)),
   setLockIdle: (idle_minutes: number) => request<LockStatus>("PATCH", "/api/lock", { idle_minutes }),
-  newDrawing: (noteId: string) => request<DrawingOut>("POST", `/api/notes/${noteId}/drawing`),
+  newDrawing: (noteId: string, client_key: string) => request<DrawingOut>("POST", `/api/notes/${noteId}/drawing`, { client_key }, false, true, AbortSignal.timeout(8000)),
+  noteDrawings: (noteId: string) => request<DrawingOut[]>("GET", `/api/notes/${noteId}/drawings`),
   boardOrigin: (id: string) => request<BoardOriginOut>("GET", `/api/boards/${id}/origin`),
   lockNote: (id: string) =>
     request<Note>("POST", `/api/notes/${id}/lock`).then((n) => (sendLockSignal({ type: "item-locked", kind: "note", id }), n)),

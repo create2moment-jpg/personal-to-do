@@ -6,6 +6,13 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Fixed
+
+- Drawings in notes (B-157): locking a note asks about its drawing and says what stays open; a
+  renamed board keeps its links in notes, however the drawing was left; a selection made while the
+  board is being created is not replaced; a save that never answers no longer keeps the drawing
+  open; Escape closes it after drawing too; a lost answer makes no second empty board.
+
 ### Fixed: what goes to the local model never passes a proxy
 
 - With a proxy set for the whole computer (`http_proxy`, common in offices) and no exception for `127.0.0.1`, the text sent to the

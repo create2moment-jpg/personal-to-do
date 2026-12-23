@@ -183,7 +183,10 @@ export const KINDS = {
     oneLine: true,
     read: async (id) => found((await api.boards()).find((b) => b.id === id)).title,
     write: async (id, v, base, keepalive, keep) => {
-      await api.updateBoard(id, { title: v, base: { title: base }, ...keep }, keepalive);
+      const saved = await api.updateBoard(id, { title: v, base: { title: base }, ...keep }, keepalive);
+      // links in notes followed on the server
+      again("note");
+      if (saved.links_left) toast.warning("A link to this board could not follow its new name", { description: `In ${saved.links_left === 1 ? "a locked note" : `${saved.links_left} notes`}: unlock it and correct the link there.` });
       again("boards");
       again("board", id);
     },
