@@ -23,7 +23,7 @@ const SHOWN = 60;
 
 function Preview({ item }: { item: UnusedOut }) {
   const src = useSignedUrl(isPicture(item) ? fileUrl(item) : undefined);
-  if (isPicture(item)) return <img src={src} alt={`Unused picture, last added or used ${added(item)}`} loading="lazy" />;
+  if (isPicture(item)) return <img src={src} alt={`Unused picture added ${added(item)}`} loading="lazy" />;
   return <span className="unused-kind">{item.sealed ? <Lock size={18} aria-label="Encrypted" /> : item.name.split(".").pop()}</span>;
 }
 
@@ -136,8 +136,9 @@ export function FreeSpace() {
       {look && !look.closed && (
         <>
           <p data-testid="unused-count" role="status">
-            {look.items.length ? `${things(look.items.length)} that nothing uses, ${size(bytes(look.items))}.` : "Nothing to remove: everything stored is in use."}
-            {" Files used in the last day are not listed."}
+            {look.items.length ? `${things(look.items.length)} that nothing uses, ${size(bytes(look.items))}.` : look.waiting ? "Nothing can be removed yet." : "Nothing to remove: everything stored is in use."}
+            {" Only files that nothing has used for a day are listed."}
+            {look.waiting > 0 && ` ${things(look.waiting)} more can be removed from tomorrow.`}
             {look.unknown > 0 && ` ${things(look.unknown)} are encrypted and can only be looked at with the lock open.`}
           </p>
           {look.items.length > 0 && (
@@ -151,7 +152,7 @@ export function FreeSpace() {
                         <input
                           type="checkbox"
                           checked={ticked.has(id)}
-                          aria-label={`${item.sealed ? "Encrypted file" : isPicture(item) ? "Picture" : "File"} last added or used ${added(item)}, ${size(item.size)}`}
+                          aria-label={`${item.sealed ? "Encrypted file" : isPicture(item) ? "Picture" : "File"} added ${added(item)}, ${size(item.size)}`}
                           onChange={(e) => setTicked((t) => new Set(e.target.checked ? [...t, id] : [...t].filter((x) => x !== id)))}
                         />
                         <Preview item={item} />

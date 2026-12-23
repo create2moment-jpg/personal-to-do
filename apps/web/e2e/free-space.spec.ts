@@ -1,5 +1,5 @@
 /** Settings → Backup & Data → Free up space (B-093). */
-import { existsSync, readdirSync, statSync, utimesSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
@@ -41,6 +41,17 @@ function age(name: string) {
   for (const data of readdirSync(tmpdir())) if (data.startsWith("ppos-e2e-") && existsSync(join(tmpdir(), data, "note-files"))) walk(join(tmpdir(), data, "note-files"));
 }
 
+/** As if the look that found it unused had been two days ago. */
+function lookedLongAgo(names: string[]) {
+  for (const data of readdirSync(tmpdir()).filter((d) => d.startsWith("ppos-e2e-"))) {
+    const file = join(tmpdir(), data, "config", "unused-since.json");
+    if (!existsSync(file)) continue;
+    const record = JSON.parse(readFileSync(file, "utf8")) as { seen: Record<string, number> };
+    for (const name of names) if (record.seen[`note-files/${name}`]) record.seen[`note-files/${name}`] -= 172800;
+    writeFileSync(file, JSON.stringify(record));
+  }
+}
+
 test("nothing is ticked, only what is ticked goes, and what is used again stays", async ({ page, request }) => {
   const s = (await (await request.get("/api/lock")).json()) as { configured: boolean };
   expect((await request.post(`/api/lock/${s.configured ? "unlock" : "setup"}`, { data: { password: PASSWORD } })).ok()).toBe(true);
@@ -54,6 +65,10 @@ test("nothing is ticked, only what is ticked goes, and what is used again stays"
   const card = page.getByRole("region", { name: "Free up space" });
   await expect(card.getByTestId("space-lines")).toContainText("Backups");
   await card.getByRole("button", { name: "Look for unused pictures and files" }).click();
+  // the first look only writes down what nothing uses
+  await expect(card.getByTestId("unused-count")).toContainText("more can be removed from tomorrow");
+  lookedLongAgo(made.map((m) => m.url.split("/").pop()!));
+  await card.getByRole("button", { name: "Look again" }).click();
   await expect(card.getByTestId("unused-count")).toContainText("that nothing uses");
   await expect(card.getByRole("checkbox", { checked: true })).toHaveCount(0);
   await expect(card.getByRole("button", { name: "Remove…" })).toBeDisabled();

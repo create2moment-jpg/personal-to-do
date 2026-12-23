@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import multiprocessing
 import os
 import signal
@@ -15,13 +16,15 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from ppos.application.pictures import UNUSED_FOR
+from ppos.application import free_space
 from ppos.bootstrap import Container, build_container
 from ppos.domain.pictures import Picture
-from ppos.infrastructure.backup import create_backup
+from ppos.infrastructure.backup import AutoBackup, create_backup, restore_backup
 from ppos.infrastructure.config import Settings
 from ppos.shared.clock import FixedClock
 from ppos.shared.errors import LockedError, ValidationError
+from ppos_api import unused_look
+from ppos_api.maintenance import Maintenance
 
 PW = "correct horse"
 
@@ -38,13 +41,31 @@ def link(word: str) -> str:
     return f"![x](/api/notes/files/{name_of(word)})"
 
 
+DAY = 25 * 3600
+
+
+def record(settings: Settings) -> Path:
+    return settings.local_data_dir / "config" / "unused-since.json"
+
+
 def age(settings: Settings) -> None:
-    """As if nothing had been uploaded or taken out in the last day."""
+    """As if a day had gone by: for the files and for the record of what is unused."""
     for folder in ("note-files", "boards"):
         for path in (settings.local_data_dir / folder).rglob("*"):
             if path.is_file():
-                when = path.stat().st_mtime - UNUSED_FOR - 1
+                when = path.stat().st_mtime - DAY
                 os.utime(path, (when, when))
+    if record(settings).exists():
+        held = json.loads(record(settings).read_text())
+        held["looked"] -= DAY
+        held["seen"] = {k: v - DAY for k, v in held["seen"].items()}
+        record(settings).write_text(json.dumps(held))
+
+
+def later(c: Container) -> None:
+    """A look, and a day after it."""
+    c.free_space.look()
+    age(c.settings)
 
 
 def listed(c: Container) -> set[str]:
@@ -58,7 +79,7 @@ def files(settings: Settings) -> int:
 
 def orphan(c: Container, word: str) -> tuple[str, str, bool]:
     c.notes.save_attachment(png(word))
-    age(c.settings)
+    later(c)
     return ("note-files", name_of(word), False)
 
 
@@ -84,18 +105,18 @@ def test_whatever_still_has_it_keeps_it(container: Container, clock: FixedClock)
     item(c, b, "s", "sticky", f"see /api/notes/files/{name_of('sticky')}")
     clock.advance(hours=2)  # so that the board keeps a version before the change
     c.boards.apply_changes(b, [], ["j", "s"])  # only an earlier version of the board has them
-    age(c.settings)
+    later(c)
     assert listed(c) == {name_of("orphan")}
 
 
-def test_an_upload_of_the_last_day_is_not_listed(container: Container) -> None:
+def test_an_upload_of_the_last_hour_is_not_listed(container: Container) -> None:
     c = container
     c.notes.save_attachment(png("new"))
     look = c.free_space.look()
-    assert (look.unused, look.recent) == ([], 1)
+    assert (look.unused, look.waiting) == ([], 1)
     removed, _, kept = c.free_space.remove([("note-files", name_of("new"), False)])
     assert removed == 0 and kept[0].why and files(c.settings) == 1
-    age(c.settings)
+    later(c)
     assert listed(c) == {name_of("new")}
 
 
@@ -108,7 +129,7 @@ def test_removing_takes_the_file_and_the_words_read_from_it(container: Container
     reader.read(Picture("note-files", name_of("x")))
     c.notes.delete(n)
     c.notes.purge_deleted(n)
-    age(c.settings)
+    later(c)
     one = ("note-files", name_of("x"), False)
     removed, freed, kept = c.free_space.remove([one, one])
     assert (removed, freed, kept) == (1, len(png("x")), [])
@@ -178,7 +199,7 @@ def test_locked_notes_and_boards_keep_theirs_and_dead_encrypted_files_go(
     item(c, b, "s", "sticky", link("sticky"))
     c.notes.save_attachment(png("sticky"), n)
     c.boards.save_image(b, png("unused-on-board"))
-    age(c.settings)
+    later(c)
     found = c.free_space.look().unused
     # "dead" is in the history of note n, so it stays; only the board's unused upload goes
     assert [(u.folder, u.sealed) for u in found] == [("boards", True)]
@@ -281,7 +302,7 @@ def test_killed_in_the_middle_the_rest_is_listed_again(settings: Settings) -> No
     used = c.notes.create(title="U", body="x").id
     c.notes.save_attachment(png("used"), used)
     c.notes.update(used, {"body": link("used")})
-    age(settings)
+    later(c)
     child = multiprocessing.get_context("spawn").Process(
         target=_killed, args=(str(settings.local_data_dir),)
     )
@@ -298,6 +319,7 @@ def test_killed_in_the_middle_the_rest_is_listed_again(settings: Settings) -> No
 
 def test_over_the_api(client: TestClient, settings: Settings) -> None:
     client.post("/api/notes/attachments", content=png("x"))
+    client.get("/api/storage/unused")
     age(settings)
     look = client.get("/api/storage/unused").json()
     assert [i["name"] for i in look["items"]] == [name_of("x")] and not look["closed"]
@@ -338,7 +360,7 @@ def _sticky(c: Container) -> Callable[[str], object]:
 
 
 @pytest.mark.parametrize("where", [_scratch_pad, _task, _note, _locked_note, _sticky])
-def test_taken_out_counts_as_used_for_a_day(
+def test_taken_out_is_offered_only_a_day_after_a_look_found_it_unused(
     settings: Settings, where: Callable[[Container], Callable[[str], object]]
 ) -> None:
     c = build_container(settings)
@@ -347,22 +369,23 @@ def test_taken_out_counts_as_used_for_a_day(
     c.notes.save_attachment(png("x"))
     write(link("x"))
     age(settings)
+    assert listed(c) == set()  # in use: not written down
     write("")
-    again = build_container(settings)  # a restart does not forget it
+    again = build_container(settings)  # a restart in between
     if again.locks.status()["configured"]:
         again.locks.unlock(PW)
-    assert (listed(again), again.free_space.look().recent) == (set(), 1)
-    assert again.free_space.remove([one])[0] == 0
-    assert files(settings) == 1
+    look = again.free_space.look()
+    assert (look.unused, look.waiting) == ([], 1)
+    assert again.free_space.remove([one])[0] == 0 and files(settings) == 1
+    third = build_container(settings)  # and between the two looks
+    if third.locks.status()["configured"]:
+        third.locks.unlock(PW)
     age(settings)
-    if where in (_scratch_pad, _task, _sticky):
-        assert listed(again) == {name_of("x")}
+    assert len(listed(third)) == 1
 
 
 @pytest.mark.parametrize("locked", [False, True])
-def test_a_note_deleted_for_good_counts_from_that_moment(
-    container: Container, locked: bool
-) -> None:
+def test_a_note_deleted_for_good_waits_a_day_too(container: Container, locked: bool) -> None:
     c = container
     if locked:
         c.locks.setup(PW)
@@ -371,13 +394,120 @@ def test_a_note_deleted_for_good_counts_from_that_moment(
     c.notes.update(n, {"body": link("x")}, force_snapshot=True)
     c.notes.delete(n)
     age(c.settings)
-    c.locks.lock()
+    assert listed(c) == set()
     c.notes.purge_deleted(n)
-    if locked:
-        c.locks.unlock(PW)
-    assert listed(c) == set() and c.free_space.look().recent == 1
-    age(c.settings)
+    look = c.free_space.look()
+    assert (look.unused, look.waiting) == ([], 1)
+    later(c)
     assert len(listed(c)) == 1
+
+
+def test_used_again_at_a_look_it_is_struck_from_the_record(container: Container) -> None:
+    c = container
+    orphan(c, "x")
+    n = c.notes.create(title="N", body="start").id
+    c.notes.update(n, {"body": link("x")})
+    assert listed(c) == set() and name_of("x") not in record(c.settings).read_text()
+    c.notes.update(n, {"body": "start"})
+    age(c.settings)
+    assert listed(c) == set()  # counted anew from this look
+
+
+def test_a_file_written_again_after_it_was_seen_waits_anew(container: Container) -> None:
+    c = container
+    one = orphan(c, "x")
+    assert c.free_space.remove([one])[0] == 1
+    c.notes.save_attachment(png("x"))
+    path = next(p for p in (c.settings.local_data_dir / "note-files").rglob("*.png"))
+    os.utime(path, (time.time() - 2 * 3600,) * 2)
+    look = c.free_space.look()
+    assert (look.unused, look.waiting) == ([], 1)
+
+
+def test_with_the_lock_closed_the_record_is_left_alone(container: Container) -> None:
+    c = container
+    orphan(c, "x")
+    c.locks.setup(PW)
+    c.notes.create(title="S", body="secret", locked=True)
+    c.locks.lock()
+    before = record(c.settings).read_bytes()
+    assert c.free_space.look().closed and not c.free_space.look_if_due()
+    assert record(c.settings).read_bytes() == before
+    c.locks.unlock(PW)
+    assert listed(c) == {name_of("x")}
+
+
+def test_a_clock_that_jumps(container: Container, monkeypatch: pytest.MonkeyPatch) -> None:
+    c = container
+    one = orphan(c, "x")
+    assert listed(c) == {name_of("x")}
+    real = time.time
+    monkeypatch.setattr(free_space.time, "time", lambda: real() - 30 * 86400)  # back
+    assert listed(c) == set() and c.free_space.remove([one])[0] == 0
+    monkeypatch.setattr(free_space.time, "time", real)
+    assert listed(c) == set()  # what was written down then is older than the file: anew
+    monkeypatch.setattr(free_space.time, "time", lambda: real() + DAY)  # ahead
+    assert listed(c) == {name_of("x")}
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [
+        "",
+        "{",
+        "[]",
+        "null",
+        '{"version": 2, "looked": 1, "seen": {}}',
+        '{"version": 1, "looked": 1, "seen": {"../x": 1}}',
+        '{"version": 1, "looked": 1, "seen": []}',
+        '{"version": 1, "looked": "x", "seen": {}}',
+        "[" * 100_000,
+    ],
+)
+def test_a_damaged_record_starts_again_and_offers_nothing(
+    container: Container, damage: str
+) -> None:
+    c = container
+    one = orphan(c, "x")
+    record(c.settings).write_text(damage)
+    assert c.free_space.remove([one])[0] == 0
+    look = c.free_space.look()
+    assert (look.unused, look.waiting) == ([], 1)
+    later(c)
+    assert listed(c) == {name_of("x")}
+
+
+def test_the_look_the_app_takes_by_itself(container: Container) -> None:
+    c = container
+    c.notes.save_attachment(png("x"))
+    age(c.settings)
+    maintenance = Maintenance(c.settings.local_data_dir)
+    backup = AutoBackup(c.settings)
+    maintenance.begin_write()
+    assert not unused_look.step(c.free_space, maintenance, backup)  # somebody is saving
+    maintenance.end_write(request=False)
+    assert unused_look.step(c.free_space, maintenance, backup)
+    assert not unused_look.step(c.free_space, maintenance, backup)  # once a day
+    age(c.settings)
+    assert listed(c) == {name_of("x")}
+    assert files(c.settings) == 1  # it removes nothing
+    age(c.settings)
+    assert unused_look.step(c.free_space, maintenance, backup)
+
+
+def test_a_restored_backup_brings_its_own_record_or_none(settings: Settings) -> None:
+    c = build_container(settings)
+    c.notes.save_attachment(png("x"))
+    age(settings)
+    without = create_backup(settings).path
+    later(c)
+    with_it = create_backup(settings, label="second").path
+    assert listed(c) == {name_of("x")}
+    restore_backup(settings, without, force=True)
+    assert not record(settings).exists()
+    assert listed(build_container(settings)) == set()
+    restore_backup(settings, with_it, force=True)
+    assert listed(build_container(settings)) == {name_of("x")}
 
 
 def _strays(settings: Settings) -> list[Path]:
@@ -406,7 +536,7 @@ def test_only_stored_names_in_their_own_folder_are_listed_or_touched(
     c = container
     one = orphan(c, "x")
     strays = _strays(c.settings)
-    age(c.settings)
+    later(c)
     assert [(u.folder, u.name) for u in c.free_space.look().unused] == [one[:2]]
     for bad in (name_of("stray")[:64] + ".part", name_of("stray")[:64] + ".tmp"):
         with pytest.raises(ValidationError):
@@ -456,14 +586,14 @@ def test_an_escaped_or_capital_address_is_a_use(container: Container, escaped: s
     name = name_of("x")
     text = name.replace(".", "\\.") if escaped == "slash" else name.upper()
     c.notes.create(title="N", body=f"![x](/api/notes/files/{text})")
-    age(c.settings)
+    later(c)
     assert listed(c) == set()
 
 
 def _many(c: Container, count: int) -> list[tuple[str, str, bool]]:
     for i in range(count):
         c.notes.save_attachment(png(f"m{i}"))
-    age(c.settings)
+    later(c)
     return [("note-files", name_of(f"m{i}"), False) for i in range(count)]
 
 
@@ -535,7 +665,7 @@ def test_killed_at_any_step_nothing_used_is_gone_and_it_can_be_done_again(
     _many(c, 250)
     c.notes.save_attachment(png("used"))
     c.notes.create(title="U", body=link("used"))
-    age(settings)
+    later(c)
     child = multiprocessing.get_context("spawn").Process(
         target=_killed_at, args=(str(settings.local_data_dir), step)
     )
@@ -553,6 +683,7 @@ def test_a_restore_waits_for_a_removal_and_brings_everything_back(
     client: TestClient, settings: Settings
 ) -> None:
     client.post("/api/notes/attachments", content=png("x"))
+    client.get("/api/storage/unused")
     age(settings)
     backup = create_backup(settings).path.name
     c = client.app.state.container  # type: ignore[attr-defined]
@@ -587,14 +718,6 @@ def test_a_restore_waits_for_a_removal_and_brings_everything_back(
     removal.join(30)
     restore.join(60)
     assert answers == [200, 200] and files(settings) == 1
-
-
-def test_a_day_not_an_hour(container: Container) -> None:
-    c = container
-    c.notes.save_attachment(png("x"))
-    path = next(p for p in (c.settings.local_data_dir / "note-files").rglob("*.png"))
-    os.utime(path, (time.time() - 23 * 3600,) * 2)
-    assert (listed(c), c.free_space.look().recent) == (set(), 1)
 
 
 def test_a_marked_up_original_can_still_be_removed_after_it_was_taken_out(

@@ -87,6 +87,7 @@ from ppos.infrastructure.ocr import ocr_image, ocr_pdf, ocr_tools, ocr_version
 from ppos.infrastructure.process_guard import protect_memory
 from ppos.infrastructure.space import measure
 from ppos.infrastructure.sqlite_repos import SqliteUnitOfWorkFactory
+from ppos.infrastructure.unused_record import UnusedRecord
 from ppos.infrastructure.vault_attempts import AttemptFile
 from ppos.infrastructure.vault_git import SyncNotesFile, VaultGit
 from ppos.infrastructure.vault_recovery import SealedBox
@@ -226,7 +227,6 @@ def build_container(
     board_files = DocumentStore(settings.local_data_dir, "boards")
     pictures = LockedPictures(uow, locks, {"note-files": note_files, "boards": board_files})
     uow.on_pictures = pictures.follow
-    uow.on_taken_out = pictures.taken_out
     notes = NoteService(
         uow,
         clock,
@@ -396,7 +396,7 @@ def build_container(
         note_content=NoteContentService(uow, clock, notes),
         note_lines=NoteLineService(uow, notes, clock, workspace.tz),
         drawings=DrawingService(uow, clock, locks),
-        free_space=FreeSpace(uow, locks, pictures),
+        free_space=FreeSpace(uow, locks, pictures, UnusedRecord(settings.local_data_dir)),
         measure_space=lambda: measure(settings),
         minutes=MinutesService(
             uow,

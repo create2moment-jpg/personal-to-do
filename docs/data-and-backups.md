@@ -226,10 +226,16 @@ next use of the app.
 
 Settings → Backup & Data → **Free up space** shows where the space goes and, when asked, lists the pictures and files
 that nothing uses any more. Nothing is removed by time or by itself. A file counts as used when its name stands anywhere
-in the app's data (also earlier versions, the trash, locked notes and boards). A file that was added, taken out of a text
-or left behind by deleting something for good counts as used for another day, because an editor that is still open can
-bring the link back; the file's own time keeps this across restarts. Files not named as the app names them are never
-listed or touched.
+in the app's data (also earlier versions, the trash, locked notes and boards), and for an hour after it was added.
+An editor that is still open can bring a link back, so a file is offered and removed only when two looks at least 24 hours
+apart both found it unused. The app looks by itself once a day while it is open and nothing is being saved, after the
+daily backup; with something locked and the lock closed it does not look. What the looks found is kept in
+`config/unused-since.json` (file names, which are hashes, and times); it goes into backups. A restore brings the
+backup's record, or none, and then the day starts again. A record that is damaged is started again.
+Files not named as the app names them are never listed or touched.
+
+Known gap: a file that was unused at both looks, was put back into a text in between and taken out again just before the
+removal, is still removed, although an editor open since then could bring the link back.
 With something locked, the lock has to be open. Removing is for good; backups made before still hold the files, and
 backups themselves are not removed there.
 

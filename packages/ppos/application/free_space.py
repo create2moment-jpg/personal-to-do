@@ -3,16 +3,24 @@ says so.
 
 "Used" is meant widely. A file is used when its name stands anywhere in the database (every table,
 so those of later versions too; earlier versions and the trash), in the words of a locked note or
-board, or inside an earlier version of a board; or when it was uploaded, or taken out of a text,
-within the last day. What cannot be looked into is not listed: with something locked and the lock
-closed there is no list. Only files named as the app names them, where it puts them, are listed or
-touched."""
+board, or inside an earlier version of a board; or when it was uploaded within the last hour. What
+cannot be looked into is not listed: with something locked and the lock closed there is no list.
+Only files named as the app names them, where it puts them, are listed or touched.
+
+A file is offered, and removed, only when two looks at least a day apart both found it unused: an
+editor still open, or a second window with older text, can bring a link back. The first look that
+finds a file unused writes that down (``UnusedSince``), a look that finds it used strikes it. No
+save knows about any of this. A gap stays: unused at both looks, used in between and taken out again
+just before the removal."""
 
 from __future__ import annotations
 
 import re
+import threading
+import time
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Protocol
 
 from ppos.application.locking import LockService
 from ppos.application.pictures import LockedPictures
@@ -23,9 +31,26 @@ from ppos.shared.errors import LockedError, ValidationError
 _NAMED = 20  # how many of those that stayed are told what uses them
 _PORTION = 200  # removed at a time, so that no save waits for the whole removal
 _LOOKS = 3  # looks without the write lock before one is taken with it
+_GAP = 0.11  # seconds between portions
 _HIDDEN = re.compile("[0-9a-f]{64}")
+UNUSED_FOR = 24 * 3600  # between the first look that found a file unused and its removal
+_LOOK_EVERY = 24 * 3600  # by itself
 
 Asked = tuple[str, str, bool]  # folder, name, sealed
+
+
+class UnusedSince(Protocol):
+    def read(self) -> tuple[float, dict[str, float]]: ...
+    def write(self, looked: float, seen: dict[str, float]) -> None: ...
+
+
+def _entry(folder: str, name: str, sealed: bool) -> str:
+    return f"{folder}/locked/{name}" if sealed else f"{folder}/{name}"
+
+
+def _long_unused(since: float | None, written: float, now: float) -> bool:
+    """A file written after it was seen unused is another one; a time ahead of the clock is now."""
+    return since is not None and written <= since <= now and now - since >= UNUSED_FOR
 
 
 @dataclass(frozen=True)
@@ -34,14 +59,14 @@ class Unused:
     name: str  # the file's name; for an encrypted one that nothing names, its hidden name
     sealed: bool  # only there encrypted: no preview, no name
     size: int
-    added: float  # when it was last added or taken out
+    added: float  # when it was last added
 
 
 @dataclass(frozen=True)
 class Look:
     closed: bool  # something is locked and so is the lock: nothing can be said
     unused: list[Unused]
-    recent: int = 0  # used within the last day, not listed
+    waiting: int = 0  # unused, but not for a day yet (or uploaded within the hour)
     unknown: int = 0  # encrypted files that need the lock open to be looked at
 
 
@@ -65,8 +90,14 @@ class _Uses:
 
 class FreeSpace:
     def __init__(
-        self, uow: UnitOfWorkFactory, locks: LockService, pictures: LockedPictures
+        self,
+        uow: UnitOfWorkFactory,
+        locks: LockService,
+        pictures: LockedPictures,
+        since: UnusedSince,
     ) -> None:
+        self._since = since
+        self._looking = threading.Lock()  # one look at a time reads and writes the record
         self._uow = uow
         self._locks = locks
         self._pictures = pictures
@@ -87,16 +118,28 @@ class FreeSpace:
     def _closed(self, uow: UnitOfWork, key: bytes | None) -> bool:
         return key is None and uow.pictures.anything_locked()
 
+    def look_if_due(self) -> bool:
+        """The look the app takes by itself, once a day; whether it took one."""
+        looked, _ = self._since.read()
+        if 0 <= time.time() - looked < _LOOK_EVERY:
+            return False
+        return not self.look().closed
+
     def look(self) -> Look:
-        """Reads only: saving goes on meanwhile."""
+        """Reads the data only, so saving goes on meanwhile; writes down what is unused. With
+        something locked and the lock closed it looks at nothing and leaves the record alone."""
+        with self._looking:
+            return self._look()
+
+    def _look(self) -> Look:
         key = self._locks.key_if_open()
         with self._uow.read() as uow:
             if self._closed(uow, key):
                 return Look(True, [])
         used = self._uses(key)
         pictures = self._pictures
-        found: list[Unused] = []
-        recent = unknown = 0
+        unused: list[Unused] = []
+        unknown = 0
         for folder in FOLDERS.values():
             opened: dict[str, tuple[int, float]] = {}
             sealed: dict[str, tuple[int, float]] = {}
@@ -112,20 +155,28 @@ class FreeSpace:
                 twin = sealed.pop(h, None) if h else None
                 if used.of(name, h, False):
                     continue
-                if pictures.is_recent(max(when, twin[1] if twin else 0.0)):
-                    recent += 1
-                    continue
-                found.append(Unused(folder, name, False, size + (twin[0] if twin else 0), when))
+                size, when = size + (twin[0] if twin else 0), max(when, twin[1] if twin else 0.0)
+                unused.append(Unused(folder, name, False, size, when))
             for h, (size, when) in sealed.items():
                 if key is None:
                     unknown += 1
                 elif not used.of(h, None, True):
-                    if pictures.is_recent(when):
-                        recent += 1
-                    else:
-                        found.append(Unused(folder, h, True, size, when))
-        found.sort(key=lambda u: (-u.added, u.folder, u.name))
-        return Look(False, found, recent, unknown)
+                    unused.append(Unused(folder, h, True, size, when))
+        now = time.time()
+        _, before = self._since.read()
+        seen: dict[str, float] = {}
+        offered: list[Unused] = []
+        for u in unused:
+            entry = _entry(u.folder, u.name, u.sealed)
+            since = before.get(entry)
+            if since is None or since > now or u.added > since:
+                since = now
+            seen[entry] = since
+            if _long_unused(since, u.added, now) and not pictures.is_recent(u.added):
+                offered.append(u)
+        self._since.write(now, seen)  # what is used again, or gone, is no longer in it
+        offered.sort(key=lambda u: (-u.added, u.folder, u.name))
+        return Look(False, offered, len(unused) - len(offered), unknown)
 
     def remove(self, asked: Sequence[Asked]) -> tuple[int, int, list[Kept]]:
         """Remove those of ``asked`` (folder, name, sealed) that are still unused at this moment:
@@ -143,6 +194,7 @@ class FreeSpace:
         key = self._locks.key_if_open()
         stayed: list[tuple[Asked, str | None]] = []  # None: in use
         removed = freed = 0
+        _, since = self._since.read()  # what an earlier look found; only a look writes it
         with self._uow() as uow:
             uow.pause()
             if self._closed(uow, key):
@@ -162,8 +214,11 @@ class FreeSpace:
                         assert seen is not None
                         done = None
                         if seen[0] == uow.data_version():
-                            done = self._portion(uow, key, seen, portion, stayed)
+                            done = self._portion(uow, key, seen, portion, since, stayed)
                         uow.pause()
+                    # SQLite's waiters only look now and then (at most 0.1 s apart): without a gap
+                    # they would miss the lock between two portions, and wait for the whole removal
+                    time.sleep(_GAP)
                     if done is not None:
                         removed += done[0]
                         freed += done[1]
@@ -176,6 +231,7 @@ class FreeSpace:
         key: bytes | None,
         seen: tuple[int, _Uses],
         portion: list[Asked],
+        since: dict[str, float],
         stayed: list[tuple[Asked, str | None]],
     ) -> tuple[int, int] | None:
         """Under both locks: (how many went, their bytes). None when somebody wrote in between,
@@ -195,7 +251,9 @@ class FreeSpace:
             if seen[1].of(name, h, sealed):
                 staying.append((one, None))
             elif pictures.is_recent(found[1]):
-                staying.append((one, "it was added or used in the last day"))
+                staying.append((one, "it was added within the last hour"))
+            elif not _long_unused(since.get(_entry(*one)), found[1], time.time()):
+                staying.append((one, "it has not been unused for a day yet"))
             else:
                 going.append((one, found[0]))
         # first the words read from them, so that none are left of a file that is gone

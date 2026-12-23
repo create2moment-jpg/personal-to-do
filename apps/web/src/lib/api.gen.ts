@@ -1159,7 +1159,7 @@ export interface LockUnlockIn {
 export interface LookOut {
   closed: boolean;
   items: UnusedOut[];
-  recent: number;
+  waiting: number;
   unknown: number;
 }
 

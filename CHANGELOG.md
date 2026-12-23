@@ -10,9 +10,9 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 - **Settings → Backup & Data → Free up space**: where the space goes, and on request the pictures and files that nothing
   uses, with previews. Nothing is ticked and nothing is removed by itself; what you tick is removed after a second
-  question, and whatever is used again by then stays and is named. Files used in the last day are not listed, also those
-  taken out of a text or left by something deleted for good. A long removal goes in portions, so saving goes on meanwhile,
-  and a file that cannot be deleted is named and does not stop the others.
+  question, and whatever is used again by then stays and is named. A file is offered only when nothing has used it at two
+  looks at least a day apart; the app looks by itself once a day when idle, after the daily backup. A long removal goes in
+  portions, so saving goes on meanwhile, and a file that cannot be deleted is named and does not stop the others.
 
 ### Added: a drawing inside a note
 

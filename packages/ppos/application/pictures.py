@@ -11,7 +11,6 @@ import logging
 import threading
 import time
 from collections.abc import Callable, Iterable, Iterator, Mapping
-from contextlib import suppress
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -35,10 +34,6 @@ BATCH = 20  # pictures between two looks at the whole database
 # An upload counts as a use for this long, or until a text with it is saved: its note, board or
 # editor may not be saved yet. Kept as the file's own time too, so removal knows after a restart.
 ARRIVING_FOR = 3600.0
-# A file taken out of a text, or uploaded, is used for a day more: an editor left open can bring the
-# link back. Counted on the file's time, which therefore outlasts a restart. A take-out sets that
-# time as if it were an upload just over an hour old, so it does not look newly added to ``remove``.
-UNUSED_FOR = 24 * 3600 + ARRIVING_FOR
 JUST_ADDED = "was just added again"
 
 
@@ -202,32 +197,7 @@ class LockedPictures:
 
     def taken_from(self, owner: str, pictures: Iterable[Picture]) -> None:
         """A save is taking these out of a note or board: it did have them."""
-        pictures = set(pictures)
         self._had.setdefault(owner, set()).update(pictures)
-        self.taken_out({p.name for p in pictures}, False)
-
-    def taken_out(self, names: set[str], locked: bool) -> None:
-        """A write takes these names out of a text, or deletes ``locked`` things for good (then
-        it cannot be said which encrypted files they had: all of them)."""
-        when = time.time() - ARRIVING_FOR - 1
-        key = self._locks.key_if_open()
-        for folder in FOLDERS.values():
-            store = self._stores[folder]
-            paths: list[str] = []
-            for name in names:
-                stem = name.split(".")[0]
-                paths += [Picture(folder, name).path, self._sealed_path(folder, stem)]
-                if key is not None:
-                    paths.append(
-                        self._sealed_path(folder, self._hidden(key, Picture(folder, name)))
-                    )
-            if locked:
-                paths += [rel for rel, _, _ in store.listing() if rel.endswith(".enc")]
-            for rel in paths:
-                found = store.size(rel)
-                if found and found[1] < when:
-                    with suppress(OSError):  # the save goes through whatever the file says
-                        store.set_modified(rel, when)
 
     def arrived(self, pictures: set[Picture], note_id: str | None = None) -> None:
         """A saved text has these now, so they need not be held any more: an open text (any:
@@ -305,13 +275,6 @@ class LockedPictures:
                 continue
             if not self._sealed_already(key, p, data):
                 self._write_sealed(key, p, data)
-            else:  # the copy that stays keeps the later of both times
-                sealed, was = (
-                    self._sealed_path(p.folder, self._hidden(key, p)),
-                    store.modified(p.path),
-                )
-                if was is not None and was > (store.modified(sealed) or was):
-                    store.set_modified(sealed, was)
             _checkpoint("sealed")
             ready.append(p)
         if not ready:
@@ -382,7 +345,7 @@ class LockedPictures:
         return self._stores[folder].listing()
 
     def is_recent(self, when: float) -> bool:
-        return time.time() - when < UNUSED_FOR
+        return time.time() - when < ARRIVING_FOR
 
     def _forms(self, key: bytes | None, folder: str, name: str, sealed: bool) -> list[str]:
         """Where one file can lie; for an encrypted one ``name`` is its hidden name."""

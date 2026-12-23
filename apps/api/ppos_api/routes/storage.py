@@ -41,7 +41,7 @@ class UnusedOut(StoredIn):
 class LookOut(BaseModel):
     closed: bool
     items: list[UnusedOut]
-    recent: int
+    waiting: int
     unknown: int
 
 
@@ -80,7 +80,7 @@ def unused(response: Response, c: ContainerDep) -> LookOut:
         )
         for u in look.unused
     ]
-    return LookOut(closed=look.closed, items=items, recent=look.recent, unknown=look.unknown)
+    return LookOut(closed=look.closed, items=items, waiting=look.waiting, unknown=look.unknown)
 
 
 @router.post("/api/storage/remove", response_model=RemovedOut)

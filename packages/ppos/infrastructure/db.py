@@ -8,37 +8,25 @@ import shutil
 import sqlite3
 import threading
 import weakref
-from collections.abc import Callable, Iterable
+from collections.abc import Iterable
 from pathlib import Path
-from typing import Any
 
 
-class Connection(sqlite3.Connection):
+class _Connection(sqlite3.Connection):
     """A plain connection that knows its file and can be weakly tracked (``close_connections``)."""
 
     file: Path
-    watch: Callable[[str], None] | None = None  # sees each statement before it runs
-
-    def execute(self, sql: str, parameters: Any = (), /) -> sqlite3.Cursor:
-        if self.watch is not None:
-            self.watch(sql)
-        return super().execute(sql, parameters)
-
-    def executemany(self, sql: str, parameters: Any, /) -> sqlite3.Cursor:
-        if self.watch is not None:
-            self.watch(sql)
-        return super().executemany(sql, parameters)
 
 
 # Every open connection of this process, whichever workspace it belongs to: nothing reads it except
 # ``close_connections``, which picks those of one file.
-_open: weakref.WeakSet[Connection] = weakref.WeakSet()
+_open: weakref.WeakSet[_Connection] = weakref.WeakSet()
 _open_lock = threading.Lock()
 
 
 def connect(path: Path | str) -> sqlite3.Connection:
     conn = sqlite3.connect(
-        str(path), timeout=10, isolation_level=None, check_same_thread=False, factory=Connection
+        str(path), timeout=10, isolation_level=None, check_same_thread=False, factory=_Connection
     )
     conn.file = _same_file(path)
     with _open_lock:
