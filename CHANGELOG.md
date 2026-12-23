@@ -8,6 +8,8 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ### Fixed
 
+- Vault, sync with Git: a passphrase changed at the very moment a sync was running made the app ask for
+  “the passphrase of the other computer” again and again. The new one is now sent. Nothing was lost.
 - Settings → Backup & Data on a narrow screen: the text about daily backups has the full width. Week
   view: “+ Meeting” in today's column is no longer cut off.
 - A lock that is closed in another browser, or over the API, is noticed by every open window within a
