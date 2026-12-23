@@ -276,6 +276,8 @@ press `c` and type `Prep review #demo !1 ~45m @tomorrow`, press `Ctrl/⌘ K`, op
   day** proposes three priorities that only apply when you approve.
 - **Scales to your monitor**: comfortable text on 24″ and 32″ screens
   (Display size: Auto / S / M / L / XL), optional celebration moments.
+- **Export everything** (Settings → Backup & Data): one zip readable without the app, with notes, board pictures and PDF,
+  tables for Excel and a page listing it all; locked things only when asked. Notes, weeks and reviews have **Print** (save as PDF).
 - **CLI**: `ppos serve | migrate | backup [--encrypt] | restore | export | import | demo | doctor | token`, and `ppos --version`.
 
 ### Moving from another tool

@@ -199,7 +199,7 @@ with a reason).
 | B-135 | "Check again on …": a date on a note that must stay true, shown in the weekly tidy | 2026-12-23 | wishlist, priority 3; from the market research | Notes |
 | B-136 | PDF: a page on a board, highlights that land in a note or on a board with a link back to the page | 2026-12-23 | wishlist, priority 3; from the market research | Knowledge, Boards |
 | B-137 | A table on a board as a simple chart; the same item glides between two slides; link to one paragraph of a note | 2026-12-23 | wishlist, priority 3; from the market research | Boards, Notes |
-| B-138 | Export everything in one zip that can be read without the app: notes as Markdown, boards as pictures and PDF, tasks, weeks and meetings as tables, attached files; locked things only when unlocked and asked. A note, a week or a review as PDF | 2026-12-23 | wanted by the owner, later. Today: notes as zip, boards as PDF / PNG / SVG, all data as JSON (`ppos export`), backups | Settings → Backup & Data, Notes |
+| B-138 | Export everything in one zip that can be read without the app: notes as Markdown, boards as pictures and PDF, tasks, weeks and meetings as tables, attached files; locked things only when unlocked and asked. A note, a week or a review as PDF | 2026-12-23 | done — `application/export_all.py`, `lib/exportAll.ts`; tests `test_export_all_api.py`, `e2e/export-all.spec.ts`. Files kept with notes join it with B-154. Waiting for a security review | Settings → Backup & Data, Notes |
 | B-139 | Office 365 (OneDrive / SharePoint) as an optional place for copies, never the default. First a folder that OneDrive keeps in step (works with "Copies in a second place", encrypted); then perhaps a direct sign-in. The live database never lies in a synced folder; the company's rules decide what may go there | 2026-12-23 | wanted by the owner, later | Settings → Backup & Data |
 | B-140 | Local AI that works across the whole app, as cloud assistants do, on the owner's own harness ("Strata") and local models: asks its own follow-up lookups in tasks, notes, boards and meetings, shows its sources, and prepares several steps as one list to approve (plan the week, prepare a meeting, minutes to tasks, a topic to a board with slides). Off by one switch; locked things and the vault stay invisible | 2026-12-23 | wanted by the owner, later, not a focus now; "Strata" is an open project on GitHub, to be looked at when this starts | Assistant, everywhere |
 | B-141 | Speaking instead of typing, turned into text on this computer (a local speech model, nothing goes out): hold a key and dictate into a note, the scratchpad or quick capture; say what to draw or change on a board, with the same text and preview as smart drawing. A microphone button only when it is turned on; the recording is kept only if wanted. Takes in B-069 | 2026-12-23 | wanted by the owner, later; after the local AI of B-112. Speech model and its licence to be chosen | Notes, Scratchpad, Boards |
@@ -236,8 +236,8 @@ with a reason).
 | 2 | B-064 pen tools, B-131 markup on screenshots | presenting and explaining |
 | 3 | B-154 files with a note | nothing gets lost, everything in one place |
 | 4 | B-155 marks on lines, B-126 minutes from rough notes | meetings |
-| 5 | B-062 boards home and templates | quicker to reach |
-| 6 | B-138 export everything, B-141 speaking, B-140 AI across the app, B-139 Office 365 | wanted by the owner, later |
+| 5 | B-131 drawing on screenshots, B-154 files with notes, B-126 minutes | in the last checks |
+| 6 | B-141 speaking, B-140 AI across the app, B-139 Office 365 | wanted by the owner |
 | Between | B-093 to B-096, B-105 to B-110, B-146 to B-148 | small corrections and upkeep, taken along |
 | Later | B-063, B-068, B-078, B-090 to B-092, B-113 to B-116, B-130, B-132 to B-137, B-157, B-159 to B-161 | nice to have, or only if missed |
 

@@ -25,6 +25,20 @@ migrations (`ppos migrate up`); a backup is taken first.
   template** for a board of your own.
 - Needs `ppos migrate up` (0048; a backup is taken first).
 
+### Added: export everything, and printing
+
+- **Settings → Backup & Data → Export everything** makes one zip you can read without the app: notes as Markdown in their folders
+  with their pictures, every board as PNG, SVG and PDF (slide notes and comments as text), tasks, projects, weeks, days, meetings,
+  sprints, people, goals, reviews, habits, checklists, skills and career expectations as CSV for Excel, scratch pads, the prompt
+  book, your files, and an `index.html` that lists it all. Passwords are never in it.
+- It is a copy to read, not a full copy to restore from (that is the backup); the index and Settings name what is not in it.
+  Links, task dependencies, goal and skill ties, meeting notes and series, skill ratings and sprint changes are tables too.
+- One export at a time, up to 1 GB of pictures, files and texts and 100,000 notes; beyond that it says so.
+- Locked notes and boards are left out and listed by title. **Include locked notes and boards** needs the lock open and one more
+  yes: the zip is readable by anyone.
+- A note, a week, a weekly review and a review have **Print**; "Save as PDF" in the print dialog makes the file. A note prints in
+  the light colours also from a dark theme.
+
 ### Added: words in pictures are found by search
 
 Needs migration (`ppos migrate up`) and Tesseract on the computer (not installed by the app; nothing is downloaded).
