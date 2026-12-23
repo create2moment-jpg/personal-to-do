@@ -79,6 +79,54 @@ test("the lock closes while a text box is open: the text comes back after unlock
   await expect.poll(() => asksOnClose(page)).toBe(false);
 });
 
+/** Holds the `nth` read of the board from now on: it is read at once, and answered only after a save has been. */
+async function answerReadAfterSave(page: Page, id: string, nth: number) {
+  const state = { reads: 0, late: false };
+  let saved = () => undefined as void;
+  const afterSave = new Promise<void>((done) => (saved = done));
+  page.on("response", (r) => void (r.url().endsWith(`/api/boards/${id}/changes`) && r.ok() && setTimeout(saved, 300)));
+  await page.route(`**/api/boards/${id}`, async (route) => {
+    if (route.request().method() !== "GET") return route.continue();
+    const mine = ++state.reads;
+    const res = await route.fetch();
+    if (mine === nth) await afterSave;
+    await route.fulfill({ response: res });
+    if (mine === nth) state.late = true;
+  });
+  return state;
+}
+
+test("a read of the board that answers after the kept text was saved does not bring the old text back", async ({ page, request }) => {
+  const { id } = await make(request, "Late answer");
+  await open(page, id);
+  await type(page, "SECRET half typed");
+  await closeLock(request);
+  await expect(panel(page)).toBeVisible({ timeout: 15_000 });
+  // unlocking from the panel reads the board twice: the second answer is from before the save the first one starts
+  const read = await answerReadAfterSave(page, id, 2);
+  await unlockHere(page);
+  await expect.poll(() => read.late, { timeout: 15_000 }).toBe(true);
+  await page.waitForTimeout(500);
+  // at once: the look for changes would put it right some seconds later
+  expect(await page.locator('[data-item="a"]').innerText()).toContain("SECRET half typed");
+  expect(await texts(request, id)).toContain("SECRET half typed");
+});
+
+test("the same for a look for changes that a save overtakes", async ({ page, request }) => {
+  const { id } = await make(request, "Overtaken", false);
+  await open(page, id);
+  const read = await answerReadAfterSave(page, id, 1);
+  await request.post(`/api/boards/${id}/changes`, { data: { upserts: [sticky("b", "from elsewhere", { x: 400 })] } });
+  await page.evaluate(() => window.dispatchEvent(new Event("focus"))); // looks now, not in some seconds
+  await expect.poll(() => read.reads).toBe(1);
+  await type(page, "typed meanwhile");
+  await away(page);
+  await expect.poll(() => read.late, { timeout: 15_000 }).toBe(true);
+  await page.waitForTimeout(500);
+  expect(await page.locator('[data-item="a"]').innerText()).toContain("typed meanwhile");
+  await expect(page.locator('[data-item="b"]')).toContainText("from elsewhere");
+});
+
 test("a second refused save leaves the unlock dialog alone while the password is typed", async ({ page, request }) => {
   const { id } = await make(request, "Asked twice");
   await open(page, id);
