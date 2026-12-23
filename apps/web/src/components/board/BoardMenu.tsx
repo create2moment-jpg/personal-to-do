@@ -38,7 +38,7 @@ export function BoardMenu({ board }: { board: LoadedBoard }) {
           setLeaving(null);
         }}
       >
-        The picture holds this board&apos;s text unencrypted: anything that can read your clipboard can read it.
+        The copy holds this board&apos;s text unencrypted: anything that can read your clipboard or the file can read it.
       </ConfirmDialog>
     </>
   );
