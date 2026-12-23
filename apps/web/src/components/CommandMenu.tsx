@@ -9,6 +9,7 @@ import { invalidateTasks } from "../lib/queries";
 import { askToMoveNote } from "./notes/moves";
 import { api } from "../lib/api";
 import { loadMisc } from "../lib/miscPrefs";
+import { boardCommands } from "../lib/boardCommands";
 import { restoreSnapshots, snapshotWithDue } from "../lib/bulk";
 import { ALL_NAV } from "../lib/nav";
 import { snippetParts } from "../lib/highlight";
@@ -305,6 +306,11 @@ function MenuBody({ onClose }: { onClose: () => void }) {
               <Workflow /> Draw a diagram
             </Command.Item>
           )}
+          {boardCommands().map((b) => (
+            <Command.Item key={b.label} value={`${b.label} on this board`} onSelect={run(b.run)}>
+              <LayoutDashboard /> {b.label}
+            </Command.Item>
+          ))}
           <Command.Item value="checklists templates release onboarding" onSelect={run(() => ui.openChecklists())}>
             <ListChecks /> Checklists…
           </Command.Item>
