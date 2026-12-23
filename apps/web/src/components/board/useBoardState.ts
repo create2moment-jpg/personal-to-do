@@ -13,6 +13,8 @@ import type { Drag, Tool } from "./tools";
 
 /** Copied items: kept across boards (and put on the system clipboard as plain text). */
 export let boardClip: BoardItem[] = [];
+/** The board they were copied on. */
+export let boardClipFrom = "";
 
 /** What a board's screen remembers: its items, the selection, what is being edited, and the messages it raised. */
 export function useBoardState(boardId: string) {
@@ -105,6 +107,7 @@ export function useBoardState(boardId: string) {
   const clipboard = useRef<BoardItem[]>(boardClip);
   const setClip = (c: BoardItem[]) => {
     clipboard.current = boardClip = c;
+    boardClipFrom = boardId;
   };
 
   // ---- comments and dot-voting (B-045)

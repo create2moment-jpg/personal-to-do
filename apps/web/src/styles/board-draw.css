@@ -14,6 +14,7 @@
 .bd-help ul { margin: 0; padding-left: 1.1rem; display: grid; gap: 3px; }
 .bd-help code { font-size: 0.78rem; }
 .bd-foot { margin-top: auto; }
+.bd-moved { font-size: 0.82rem; padding: 5px 8px; border-radius: var(--radius-sm); border-left: 3px solid var(--accent); background: color-mix(in srgb, var(--accent) 9%, transparent); }
 
 /* the preview: dashed until it is placed */
 .b-draw-ghost { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; z-index: 6; }

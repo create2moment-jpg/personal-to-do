@@ -357,8 +357,8 @@ export function useBoardEditing(board: WithConflicts) {
   };
 
   /** Copies next to the originals. */
-  const duplicate = (chosen: BoardItem[]) => {
-    const made = copyItems(chosen, itemsRef.current, 30, 30).items;
+  const duplicate = (chosen: BoardItem[], sameBoard = true) => {
+    const made = copyItems(chosen, itemsRef.current, 30, 30, sameBoard).items;
     commit([...itemsRef.current, ...made]);
     setSel(new Set(made.map((i) => i.id)));
   };

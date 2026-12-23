@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { type BoardItem, isBox } from "./board";
 import { fitRoutes } from "./boardFit";
-import { copyItems, withArrowsBetween } from "./boardCopy";
+import { copyItems, forClipboard, withArrowsBetween } from "./boardCopy";
 import { changedDrawing, drawingOf, drawingParts, drawingSource, freePlace, newDrawing, type Plan } from "./diagramBoard";
 import { MAX_BOXES, parseDiagram } from "./diagramText";
 
@@ -123,5 +123,62 @@ describe("a drawing on a board", () => {
         }
       }
     }
+  });
+  it("sends the drawing's text only with a copy of all of it that stays on the board", () => {
+    const p = make(FLOW);
+    const one = [box(p.items, "Order")];
+    const all = p.items.filter(isBox);
+    const texts = (items: BoardItem[]) => items.filter((i) => i.style.drawSrc).length;
+    expect(texts(copyItems(one, p.items, 10, 10).items)).toBe(0);
+    expect(texts(forClipboard(one, p.items))).toBe(0);
+    expect(texts(copyItems(forClipboard(one, p.items), [], 10, 10, false).items)).toBe(0);
+    expect(texts(copyItems(all, p.items, 10, 10).items)).toBe(3);
+    // off its board: no text, and no name the box does not show
+    const own = edit(p.items, "Ship", { text: "Send it" });
+    const away = copyItems(own.filter(isBox), [], 0, 0, false).items;
+    expect(texts(away)).toBe(0);
+    expect(JSON.stringify(away)).not.toContain("Ship");
+    expect(parseDiagram(drawingSource(away, drawingOf(away, new Set(away.map((i) => i.id)))!)).nodes).toHaveLength(4);
+  });
+  it("never removes a copy: it is another drawing, and a second box of a name is not a removed one", () => {
+    const p = make(FLOW);
+    const copy = copyItems([box(p.items, "Order")], p.items, 500, 0).items;
+    expect(copy[0]!.style.draw).not.toBe(box(p.items, "Order").style.draw);
+    const twin: BoardItem = { ...box(p.items, "Order"), id: "twin", x: 900 };
+    const next = change({ items: [...p.items, ...copy, twin], ids: p.ids }, FLOW);
+    expect(next.removed).toEqual([]);
+    expect(next.items.some((i) => i.id === "twin" || i.id === copy[0]!.id)).toBe(true);
+  });
+  it("counts a sealed value on an open board as missing", () => {
+    const p = make(FLOW);
+    const sealed = p.items.map((i) => (i.style.drawSrc ? { ...i, style: { ...i.style, drawSrc: "enc1:AAAA" } } : i));
+    expect(drawingSource(sealed, drawingOf(sealed, new Set(p.ids))!)).not.toContain("enc1:");
+  });
+  it("keeps a renamed box, with its place, own words, comments and arrows", () => {
+    const p = make(FLOW);
+    const comment: BoardItem = { ...box(p.items, "Order"), id: "why", kind: "comment", text: "why?", style: {}, to_id: box(p.items, "Ship").id };
+    const items = [...edit(p.items, "Ship", { x: 700, y: 700 }), comment];
+    const ship = box(items, "Ship").id;
+    const next = change({ items, ids: p.ids }, FLOW.replace("Ship", "Send"));
+    expect(box(next.items, "Send")).toMatchObject({ id: ship, x: 700, y: 700 });
+    expect(next.removed).toEqual([]);
+    expect(next.items).toContainEqual(comment);
+    expect(arrows(next.items.filter((i) => i.kind !== "comment"))).toEqual(["Check?>Send:yes", "Check?>Tell customer:no", "Order>Check?"]);
+    const own = change({ items: edit(items, "Ship", { text: "Ship by van" }), ids: p.ids }, FLOW.replace("Ship", "Send"));
+    expect(box(own.items, "Ship by van")).toMatchObject({ id: ship, style: { drawName: "Send" } });
+  });
+  it("does not bring back what was deleted by hand, and names what is there", () => {
+    const p = make(FLOW);
+    const ref = drawingOf(p.items, new Set(p.ids))!;
+    const gone = box(p.items, "Ship").id;
+    const left = p.items.filter((i) => i.id !== gone && i.to_id !== gone);
+    const text = drawingSource(left, ref);
+    expect(text).not.toContain("Ship");
+    const next = changedDrawing(parseDiagram(text), text, left, ref);
+    expect([next.added, next.removed]).toEqual([[], []]);
+    // a box another window added, under a text that does not know it yet
+    const more = change(p, `${FLOW}\nShip -> Invoice`);
+    const stale = more.items.map((i) => (i.style.drawSrc ? { ...i, style: { ...i.style, drawSrc: FLOW } } : i));
+    expect(drawingSource(stale, ref)).toContain("Ship -> Invoice");
   });
 });
