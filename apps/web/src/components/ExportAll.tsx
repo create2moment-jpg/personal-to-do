@@ -14,6 +14,22 @@ function save(blob: Blob, name: string) {
   setTimeout(() => URL.revokeObjectURL(a.href), 30_000);
 }
 
+// the same words as in the zip's index (packages/ppos/application/export_all.py; a test compares them)
+const NOT_A_BACKUP = "This is a copy to read, not a full copy to restore from: for that, make a backup.";
+const NOT_IN = [
+  "passwords",
+  "boards as data the app can edit (they are pictures here)",
+  "earlier versions of notes, boards and prompts",
+  "what is in the trash",
+  "the activity history and the numbers reviews were worked out from",
+  "the templates and offers of meeting series and the calendar files imported",
+  "workflow schedules and runs",
+  "saved note views",
+  "words read from pictures",
+  "what was taken out of documents",
+  "settings and the setup of the lock",
+];
+
 /** Settings → Backup & Data: everything in one zip that can be read without the app (B-138). */
 export function ExportAll() {
   const [locked, setLocked] = useState(false);
@@ -48,7 +64,7 @@ export function ExportAll() {
   return (
     <Group
       title="Take everything with you"
-      footer="One zip you can read without the app: notes with their pictures, boards as pictures and PDF, tasks, weeks, meetings, people, goals and reviews as tables, your files, and a page that lists it all. It is made only when you press the button and saved where your browser saves files; nothing is sent anywhere. Passwords are never in it."
+      footer={`One zip you can read without the app: notes with their pictures, boards as pictures and PDF, tasks, weeks, meetings, people, goals, reviews and how they are connected as tables, your files, and a page that lists it all. It is made only when you press the button and saved where your browser saves files; nothing is sent anywhere. ${NOT_A_BACKUP} Not in it: ${NOT_IN.join(", ")}.`}
     >
       <Row id="export-locked" label="Include locked notes and boards" help="Off: they are left out and listed by title. On: you are asked again, because anyone who has the zip can read them.">
         <Switch checked={locked} onChange={setLocked} label="Include locked notes and boards" disabled={!!progress} />

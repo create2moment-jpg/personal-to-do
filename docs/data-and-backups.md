@@ -61,6 +61,10 @@ the archive on your USB stick or cloud drive still carries them. If it is somewh
 (a new backup replaces it), or at least make the old token useless: set a new one (`PPOS_API_TOKEN`, or delete
 `config/api_token` and restart) and sign every browser out with `ppos pair --reset`.
 
+**Words read from pictures are part of the database.** Backups made while **Words in pictures** is on (or after a
+picture was read by hand) hold the words, also of pictures you lock later. Locking removes them from the data folder,
+not from older backups.
+
 ## Automatic copies in a second place
 
 Settings → Backup & Data → **Copies in a second place**. Off until you set it up.
@@ -129,8 +133,9 @@ next use of the app.
 - **Drawings** on a board you lock are encrypted too: the points of each stroke and the pen's pressure. For boards locked with an earlier
   version this is done once, in the background after the next unlock. No backup is made for it (it would hold the points once more); each
   board is changed as a whole or not at all, and compared first. **Every backup made before that unlock still holds the points.** Where a
-  stroke is, how large it is, its colour, its pen and roughly how many points it has stay readable: that can hint at the look of the
-  handwriting (how many strokes, where), but not what they form. An older version of the app cannot open such a board; nothing is lost.
+  stroke is, how large it is, its colour, its pen and very roughly how many points it has (up to 64, 128, 256 …) stay readable: that can hint at the look of the
+  handwriting (how many strokes, where), but not what they form. An older version of the app does not open
+  such a board and says "a drawing is a list of x,y points". Nothing is lost: update the app, and the board opens.
 - **Earlier versions** of a board you lock are encrypted with it, with their names and what changed in words, those from before too.
 - **Earlier titles** of a locked note or board are removed from the history (`audit_log`), and encrypted in the versions of a note. The
   present title stays readable. For what you locked with an earlier version, the history is done at the next start (a few rows, no backup)
@@ -178,12 +183,15 @@ If `vault/` or something in it is a link, the backup stops with a message: it wo
 
 ## Export
 
-**Settings → Backup & Data → Export everything** makes a zip to read without the app: notes (Markdown), boards (PNG, SVG, PDF),
-tasks, weeks, meetings and more as tables (CSV), your files and an `index.html` that lists them. It is built in memory, never written
-into the data folder and sent nowhere. Locked notes and boards are left out and listed, unless you ask for them with the lock open;
-then **anyone who has the zip can read them**. Passwords, the trash, earlier versions and settings are not in it, and it cannot be
-imported back: to keep or move your data, make a backup. With 5,000 notes of 300 words the server needed about 10 s for a zip of
-5 MB.
+**Settings → Backup & Data → Export everything** makes a zip to read without the app. It is not a full copy to restore from (that
+is the backup). It holds: notes (Markdown), boards (PNG, SVG, PDF),
+tasks, weeks, meetings and more as tables (CSV), your files and an `index.html` that lists them. It is built in memory, never written into
+the data folder and sent nowhere. Locked notes and boards are left out and listed, unless you ask for them with the lock open;
+then **anyone who has the zip can read them**. Not in it: passwords, boards as editable data, earlier versions, the trash, the
+activity history, meeting-series templates and offers, imported calendar files, workflow schedules and runs, saved note views,
+words read from pictures, what was taken out of documents, and settings. One export runs at a time, and it takes at most 1 GB of
+pictures, files and texts (the server needs about that much memory, plus 100 MB). With 5,000 notes of 300 words it needed about
+10 s for a zip of 5 MB; 1 GB of pictures took 32 s.
 
 `ppos export` writes all your data to a single JSON file — readable without
 this app. The tables are discovered from the database schema, so every

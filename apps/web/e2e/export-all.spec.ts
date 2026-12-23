@@ -36,7 +36,7 @@ test("the zip holds notes, tables, board pictures and PDF; locked things only wh
   const board = await post("/api/boards", { title: "Roadmap Übersicht" });
   const item = (kind: string, over: object) => ({ id: `${kind}-${Date.now()}`, kind, x: 0, y: 0, w: 160, h: 120, z: 1, text: "", color: null, style: {}, ...over });
   const changed = await request.post(`/api/boards/${board.id}/changes`, {
-    data: { upserts: [item("frame", { w: 800, h: 450, z: 0, text: "First slide", style: { notes: "say hello" } }), item("sticky", { x: 100, y: 100, text: "Grüße vom Brett" })], deletes: [] },
+    data: { upserts: [item("frame", { w: 800, h: 450, z: 0, text: "First slide", style: { notes: "say hello" } }), item("sticky", { x: 100, y: 100, text: "Grüße vom Brett" }), item("drawing", { x: 300, y: 200, w: 90, h: 30, z: 2, text: "0,0 40.5,30 90,12.5", color: "#c2255c", style: { vw: 90, vh: 30, stroke: 3, smooth: 1, pen: "marker" } })], deletes: [] },
   });
   expect(changed.ok(), await changed.text()).toBe(true);
   const hidden = await post("/api/boards", { title: "Hidden board" });
@@ -50,6 +50,7 @@ test("the zip holds notes, tables, board pictures and PDF; locked things only wh
   const names = Object.keys(open);
   for (const ending of ["pdf", "png", "svg", "txt"]) expect(names).toContain(`boards/Roadmap Übersicht.${ending}`);
   expect(open["boards/Roadmap Übersicht.svg"]).toContain("Grüße vom Brett");
+  expect(open["boards/Roadmap Übersicht.svg"]).toContain("#c2255c"); // ink drawn with a pen, also over a slide
   expect(open["boards/Roadmap Übersicht.pdf"]!.startsWith("%PDF-1.4")).toBe(true);
   expect(open["boards/Roadmap Übersicht.txt"]).toContain("say hello");
   expect(names.some((n) => n.startsWith("notes/") && n.endsWith("Büro Übersicht.md"))).toBe(true);

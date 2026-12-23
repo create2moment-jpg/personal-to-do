@@ -46,10 +46,11 @@ _TABLES: list[tuple[str, str, str]] = [
     (
         "tasks",
         "Title,Status,Priority,Project,Area,Due,Planned for,Repeats,Estimate (min),Spent (min),"
-        "Tags#,Description,Notes,Part of,Goal,Sprint,Created@,Done@,Kind",
+        "Tags#,Description,Notes,Part of,Goal,Sprint,Created@,Done@,Kind,Time,In the sprint as",
         "SELECT t.title, t.status, t.priority, p.name, t.area, t.due_date, t.scheduled_date,"
         " t.recurrence, t.estimate_minutes, t.actual_minutes, t.tags, t.description, t.notes,"
-        " up.title, g.title, s.name, t.created_at, t.completed_at, t.kind FROM tasks t"
+        " up.title, g.title, s.name, t.created_at, t.completed_at, t.kind, t.timebox_start,"
+        " t.commitment FROM tasks t"
         " LEFT JOIN projects p ON p.id = t.project_id LEFT JOIN tasks up ON up.id = t.parent_id"
         " LEFT JOIN goals g ON g.id = t.goal_id LEFT JOIN sprints s ON s.id = t.sprint_id"
         " WHERE t.deleted_at IS NULL ORDER BY t.created_at, t.rowid",
@@ -67,9 +68,12 @@ _TABLES: list[tuple[str, str, str]] = [
     ),
     (
         "days",
-        "Day,Objective,Unfinished,Blockers,Learning,Wins,Tomorrow,Reviewed@",
+        "Day,Objective,Unfinished,Blockers,Learning,Wins,Tomorrow,Reviewed@,Top priorities,"
+        "Capacity (min)",
         "SELECT day, objective, review_unfinished, review_blockers, review_learning, review_wins,"
-        " review_tomorrow, review_completed_at FROM daily_plans ORDER BY day",
+        " review_tomorrow, review_completed_at, (SELECT group_concat(t.title, '; ')"
+        " FROM json_each(d.top_priority_ids) i JOIN tasks t ON t.id = i.value"
+        " WHERE t.deleted_at IS NULL), capacity_minutes FROM daily_plans d ORDER BY day",
     ),
     (
         "sprints",
@@ -85,9 +89,11 @@ _TABLES: list[tuple[str, str, str]] = [
     ),
     (
         "goals",
-        "Title,Horizon,Period,Status,Part of,Description,Measured in,Start,Target,Now,Achieved@",
+        "Title,Horizon,Period,Status,Part of,Description,Measured in,Start,Target,Now,Achieved@,"
+        "Set by hand (%)",
         "SELECT g.title, g.horizon, g.period, g.status, up.title, g.description, g.metric_unit,"
-        " g.metric_start, g.metric_target, g.metric_current, g.achieved_at FROM goals g"
+        " g.metric_start, g.metric_target, g.metric_current, g.achieved_at, g.manual_progress"
+        " FROM goals g"
         " LEFT JOIN goals up ON up.id = g.parent_id ORDER BY g.period, g.position",
     ),
     (
@@ -119,21 +125,121 @@ _TABLES: list[tuple[str, str, str]] = [
         "Level,Expectation,Competency",
         "SELECT level, text, competency FROM career_expectations ORDER BY level, position",
     ),
+    (
+        "task dependencies",
+        "Task,Waits for",
+        "SELECT t.title, o.title FROM task_dependencies d JOIN tasks t ON t.id = d.task_id"
+        " JOIN tasks o ON o.id = d.depends_on WHERE t.deleted_at IS NULL AND o.deleted_at IS NULL"
+        " ORDER BY t.title",
+    ),
+    (
+        "links",
+        "From kind,From,To kind,To",
+        "WITH n(kind, id, name) AS (SELECT 'task', id, title FROM tasks WHERE deleted_at IS NULL"
+        " UNION ALL SELECT 'note', id, title FROM notes"
+        " UNION ALL SELECT 'meeting', id, title FROM meetings"
+        " UNION ALL SELECT 'project', id, name FROM projects"
+        " UNION ALL SELECT 'goal', id, title FROM goals"
+        " UNION ALL SELECT 'document', id, title FROM documents"
+        " UNION ALL SELECT 'person', id, name FROM people)"
+        " SELECT l.source_type, coalesce(a.name, l.source_id), l.target_type,"
+        " coalesce(b.name, l.target_id) FROM links l"
+        " LEFT JOIN n a ON a.kind = l.source_type AND a.id = l.source_id"
+        " LEFT JOIN n b ON b.kind = l.target_type AND b.id = l.target_id"
+        " WHERE NOT (l.source_type = 'task' AND a.id IS NULL)"
+        " AND NOT (l.target_type = 'task' AND b.id IS NULL) ORDER BY l.created_at, l.rowid",
+    ),
+    (
+        "meeting notes",
+        "Meeting,From@,Note",
+        "SELECT m.title, m.start_at, n.title FROM meeting_notes mn"
+        " JOIN meetings m ON m.id = mn.meeting_id JOIN notes n ON n.id = mn.note_id"
+        " ORDER BY m.start_at",
+    ),
+    (
+        "meeting series",
+        "Title,How often,Attending,Rating,Notes,Topic",
+        "SELECT s.title, s.cadence, s.default_status, s.rating, s.notes, t.name"
+        " FROM meeting_series s LEFT JOIN topics t ON t.id = s.topic_id"
+        " ORDER BY s.title COLLATE NOCASE",
+    ),
+    (
+        "goal ties",
+        "Goal,Tied to,Which",
+        "SELECT g.title, 'project', p.name FROM goal_projects x JOIN goals g ON g.id = x.goal_id"
+        " JOIN projects p ON p.id = x.project_id UNION ALL"
+        " SELECT g.title, 'skill', s.name FROM goal_skills x JOIN goals g ON g.id = x.goal_id"
+        " JOIN skills s ON s.id = x.skill_id UNION ALL"
+        " SELECT g.title, 'career expectation', c.text FROM goal_expectations x"
+        " JOIN goals g ON g.id = x.goal_id"
+        " JOIN career_expectations c ON c.id = x.expectation_id ORDER BY 1, 2, 3",
+    ),
+    (
+        "skill ratings",
+        "Skill,Level,Note,Rated@",
+        "SELECT s.name, r.level, r.note, r.rated_at FROM skill_ratings r"
+        " JOIN skills s ON s.id = r.skill_id ORDER BY s.name COLLATE NOCASE, r.rated_at",
+    ),
+    (
+        "skill evidence",
+        "Skill,Evidence",
+        "SELECT s.name, f.statement FROM skill_evidence e JOIN skills s ON s.id = e.skill_id"
+        " JOIN facts f ON f.id = e.fact_id ORDER BY s.name COLLATE NOCASE",
+    ),
+    (
+        "career evidence",
+        "Expectation,Evidence,Note",
+        "SELECT c.text, f.statement, e.note FROM evidence_links e"
+        " JOIN career_expectations c ON c.id = e.expectation_id JOIN facts f ON f.id = e.fact_id"
+        " ORDER BY c.level, c.position",
+    ),
+    (
+        "sprint changes",
+        "Sprint,Task,What,As,After the start,When@",
+        "SELECT s.name, t.title, e.action, e.commitment,"
+        " CASE WHEN e.after_start THEN 'yes' ELSE '' END, e.at FROM sprint_scope_events e"
+        " JOIN sprints s ON s.id = e.sprint_id JOIN tasks t ON t.id = e.task_id"
+        " WHERE t.deleted_at IS NULL ORDER BY e.at, e.id",
+    ),
+    # marked places: board templates and stars (0048), files kept with a note (0049)
 ]
 
 _MEETINGS = (
     "SELECT m.title, m.start_at, m.end_at, m.kind, m.all_day, m.location, m.organizer,"
-    " m.cancelled, m.note, t.name AS topic, (SELECT group_concat(p.name, ', ')"
+    " m.cancelled, m.note, m.status, m.attended_minutes, m.rating, t.name AS topic,"
+    " (SELECT group_concat(p.name, ', ')"
     " FROM meeting_people mp JOIN people p ON p.id = mp.person_id WHERE mp.meeting_id = m.id)"
-    " AS who, (SELECT max(n.locked) FROM meeting_notes mn JOIN notes n ON n.id = mn.note_id"
+    " AS who, (SELECT max(coalesce(n.locked, json_extract(x.payload, '$.note.locked')))"
+    " FROM meeting_notes mn LEFT JOIN notes n ON n.id = mn.note_id"
+    " LEFT JOIN note_trash x ON x.id = mn.note_id"  # a deleted locked note keeps its box out too
     " WHERE mn.meeting_id = m.id) AS locked FROM meetings m LEFT JOIN topics t ON t.id = m.topic_id"
     " ORDER BY m.start_at"
 )
 
 
 class ExportRows:
-    def __init__(self, db_path: Path) -> None:
+    def __init__(self, db_path: Path, data_dir: Path) -> None:
         self._db = db_path
+        self._data = data_dir
+
+    def size(self, include_locked: bool) -> int:
+        """About how many bytes go into an export: pictures and files on disk, and the texts."""
+        total = 0
+        for folder in ("note-files", "boards"):
+            for path in (self._data / folder).rglob("*"):
+                if (include_locked or "locked" not in path.parts) and path.is_file():
+                    total += path.stat().st_size
+        conn = connect(self._db)
+        try:
+            row = conn.execute(
+                "SELECT (SELECT coalesce(sum(size_bytes), 0) FROM documents)"
+                " + (SELECT coalesce(sum(length(CAST(body AS BLOB))), 0) FROM notes)"
+                " + (SELECT coalesce(sum(length(CAST(body AS BLOB))), 0) FROM book_nodes)"
+                " + (SELECT coalesce(sum(length(CAST(body AS BLOB))), 0) FROM scratch_pads)"
+            ).fetchone()
+            return total + int(row[0])
+        finally:
+            conn.close()
 
     def read(self, tz: tzinfo, include_locked: bool) -> Rows:
         conn = connect(self._db)
@@ -172,9 +278,15 @@ class ExportRows:
                         m["topic"] or "",
                         "yes" if m["cancelled"] else "",
                         box or "",
+                        m["status"] or "",
+                        "" if m["attended_minutes"] is None else m["attended_minutes"],
+                        "" if m["rating"] is None else m["rating"],
                     ]
                 )
-            head = "Title,From,To,Kind,All day,Where,Organizer,People,Topic,Cancelled,Notes box"
+            head = (
+                "Title,From,To,Kind,All day,Where,Organizer,People,Topic,Cancelled,Notes box,"
+                "Attending,Minutes attended,Rating"
+            )
             tables.insert(4, Table("meetings", head.split(","), meetings))
             return Rows(tables, self._pages(conn))
         finally:

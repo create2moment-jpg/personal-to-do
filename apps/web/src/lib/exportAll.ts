@@ -100,7 +100,7 @@ async function drawBoard(board: ListedBoard, signal: AbortSignal): Promise<{ dra
 /** The finished zip, and the boards that are not fully in it. */
 export async function makeExport({ includeLocked, onProgress, signal }: ExportChoice): Promise<{ zip: Blob; problems: string[] }> {
   onProgress({ done: 0, total: 0, what: "Looking at the boards" });
-  const listed = (await (await answer(await apiFetch("/api/export-all/boards", { signal }))).json()) as ListedBoard[];
+  const listed = (await (await answer(await apiFetch(`/api/export-all/boards?include_locked=${includeLocked}`, { signal }))).json()) as ListedBoard[];
   const wanted = listed.filter((b) => includeLocked || !b.locked);
   const total = wanted.length + 1;
   const boards: Drawn[] = [];

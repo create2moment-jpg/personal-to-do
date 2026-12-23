@@ -601,12 +601,42 @@ export function NotesPane() {
           </button>
         </Row>
       </Group>
+      <PictureWords />
       <Group title="Prompt book">
         <Row id="book-spread" className="switch-row">
           {(l) => <Switch checked={m.spread} labelledBy={l} onChange={(v) => setMisc({ spread: v })} />}
         </Row>
       </Group>
     </>
+  );
+}
+
+/** Words in pictures (B-129): off until switched on; says what is missing instead of failing quietly. */
+function PictureWords() {
+  const qc = useQueryClient();
+  const { data: s } = useSettings();
+  const { data: reading } = useQuery({ queryKey: ["picture-reading"], queryFn: api.pictureReading, refetchInterval: 5_000 });
+  const change = (on: boolean) =>
+    void api
+      .updateSettings({ picture_text: on })
+      .then((u) => {
+        qc.setQueryData(["settings"], u);
+        void qc.invalidateQueries({ queryKey: ["picture-reading"] });
+      })
+      .catch((e: Error) => toast.error(e.message));
+  const state = !reading
+    ? ""
+    : !reading.available
+      ? "Needs Tesseract on this computer (Ubuntu: sudo apt install tesseract-ocr, macOS: brew install tesseract). Nothing is downloaded by the app."
+      : s?.picture_text
+        ? `${reading.done} read, ${reading.waiting} to go.`
+        : "Off. Switching it off forgets what was read.";
+  return (
+    <Group title="Pictures" footer="Read on this computer only. Pictures of locked notes and boards are never read, and locking forgets their words. Backups made while it is on hold the words, also of pictures locked later.">
+      <Row id="picture-text" className="switch-row" help={`Search finds words in pictures of notes and boards. ${state}`}>
+        {(l) => <Switch checked={!!s?.picture_text} labelledBy={l} disabled={!s || (!reading?.available && !s.picture_text)} onChange={change} />}
+      </Row>
+    </Group>
   );
 }
 

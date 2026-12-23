@@ -14,6 +14,7 @@ import csv
 import html
 import io
 import re
+import threading
 import zipfile
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
@@ -23,12 +24,103 @@ from urllib.parse import quote
 
 from ppos.application.boards import BoardService
 from ppos.application.documents import DocumentService
-from ppos.application.vault import NotesWritten, VaultService, file_name
+from ppos.application.vault import NotesWritten, VaultService
+from ppos.domain.file_names import file_name, fit_path
 from ppos.shared.clock import Clock
-from ppos.shared.errors import ValidationError
+from ppos.shared.errors import ConflictError, ValidationError
 
 BOARD_FILES = ("pdf", "png", "svg", "txt")
+ONE_AT_A_TIME = "an export is already being made: wait for it to end, then start again"
 EXCEL_CELL = 32_000  # Excel holds 32,767 characters in a cell; more spills into further rows
+# Everything a table of the database holds is here, named to the person, or internal. A test goes
+# through the tables of a new database: a new table must be put in one of the three.
+EXPORTED = frozenset(
+    {
+        "board_items",
+        "boards",
+        "book_nodes",
+        "books",
+        "career_expectations",
+        "checklists",
+        "daily_plans",
+        "documents",
+        "evidence_links",
+        "goal_expectations",
+        "goal_projects",
+        "goal_skills",
+        "goals",
+        "habit_checks",
+        "habits",
+        "links",
+        "meeting_notes",
+        "meeting_people",
+        "meeting_series",
+        "meetings",
+        "note_areas",
+        "note_home_names",
+        "notes",
+        "people",
+        "person_profiles",
+        "projects",
+        "reviews",
+        "scratch_pads",
+        "skill_evidence",
+        "skill_ratings",
+        "skills",
+        "sprint_scope_events",
+        "sprints",
+        "task_dependencies",
+        "tasks",
+        "topics",
+        "weekly_plans",
+    }
+)
+# (how the person reads it, the tables). The same words stand in Settings (ExportAll.tsx).
+NOT_IN: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("passwords", ()),
+    ("boards as data the app can edit (they are pictures here)", ()),
+    (
+        "earlier versions of notes, boards and prompts",
+        ("note_versions", "board_versions", "board_version_pictures", "prompt_versions"),
+    ),
+    ("what is in the trash", ("note_trash", "book_trash")),
+    ("the activity history and the numbers reviews were worked out from", ("audit_log",)),
+    (
+        "the templates and offers of meeting series and the calendar files imported",
+        ("series_templates", "meeting_offers", "calendar_imports"),
+    ),
+    ("workflow schedules and runs", ("workflow_schedules", "workflow_runs")),
+    ("saved note views", ("note_views",)),
+    ("words read from pictures", ("picture_text",)),
+    ("what was taken out of documents", ("document_chunks", "fact_runs", "facts")),
+    ("settings and the setup of the lock", ("workspace_settings", "ai_settings", "lock_keys")),
+)
+INTERNAL: dict[str, str] = {
+    "board_image_marks": "bookkeeping of which board pictures may be removed",
+    "embeddings": "search-by-meaning vectors, rebuilt from the rest",
+    "schema_migrations": "which upgrades the database has had",
+    "note_links": "the [[links]] stand in the text of the notes",
+    "note_points": "the checklist lines of the notes, rebuilt from them",
+    "search_index": "full-text index, rebuilt from the rest",
+    "search_index_config": "full-text index",
+    "search_index_content": "full-text index",
+    "search_index_data": "full-text index",
+    "search_index_docsize": "full-text index",
+    "search_index_idx": "full-text index",
+    "sqlite_sequence": "the database's own counters",
+    "upgrade_steps": "bookkeeping of upgrades",
+}
+# marked places: the boards home (schema 0048: templates, stars) and files kept with a note (0049)
+# put their tables into one of the three lists above, and their rows or files into the zip
+NOT_A_BACKUP = "This is a copy to read, not a full copy to restore from: for that, make a backup."
+
+
+def not_included() -> str:
+    return ", ".join(words for words, _ in NOT_IN)
+
+
+# what the server may hold in memory: the pictures, files and texts that go in
+MAX_BYTES = 1024**3
 MAX_ENTRIES = 60_000  # a zip in its plain form counts to 65,535 and the page adds the boards
 _RISKY = ("=", "+", "-", "@", "\t", "\r")
 
@@ -54,6 +146,8 @@ class Rows:
 
 class RowSource(Protocol):
     def read(self, tz: tzinfo, include_locked: bool) -> Rows: ...
+
+    def size(self, include_locked: bool) -> int: ...
 
 
 @dataclass
@@ -136,6 +230,22 @@ class ExportAllService:
         self._rows = rows
         self._clock = clock
         self._tz = tz
+        self._busy = threading.Lock()
+
+    def check(self, include_locked: bool) -> None:
+        """Before anything is drawn or packed: is one running, and will it fit."""
+        if self._busy.locked():
+            raise ConflictError(ONE_AT_A_TIME)
+        self._check_size(include_locked)
+
+    def _check_size(self, include_locked: bool) -> None:
+        size = self._rows.size(include_locked)
+        if size > MAX_BYTES:
+            raise ValidationError(
+                f"too large to export in one zip: your pictures, files and texts are"
+                f" {size / 1024**3:.1f} GB and the most is {MAX_BYTES / 1024**3:.0f} GB."
+                " A backup holds everything."
+            )
 
     def boards(self) -> list[BoardListed]:
         used: set[str] = set()
@@ -146,6 +256,16 @@ class ExportAllService:
         return listed
 
     def build(self, *, include_locked: bool, separator: str, drawn: Sequence[BoardDrawn]) -> bytes:
+        # one at a time: each holds everything in memory
+        if not self._busy.acquire(blocking=False):
+            raise ConflictError(ONE_AT_A_TIME)
+        try:
+            self._check_size(include_locked)
+            return self._build(include_locked, separator, drawn)
+        finally:
+            self._busy.release()
+
+    def _build(self, include_locked: bool, separator: str, drawn: Sequence[BoardDrawn]) -> bytes:
         if separator not in (",", ";"):
             raise ValidationError("the separator is a comma or a semicolon")
         boards = self.boards()
@@ -184,7 +304,7 @@ class ExportAllService:
         used: set[str] = set()
         out = []
         for page in pages:
-            stem = "/".join(file_name(part) for part in page.path)
+            stem = fit_path("/".join(file_name(part) for part in page.path))
             path = _unique(used, stem, ".md")
             z.writestr(path, page.body.encode("utf-8", "replace"))
             out.append((path, path[:-3]))
@@ -203,9 +323,8 @@ class ExportAllService:
             stem, dot, ending = doc.filename.rpartition(".")
             if not dot:
                 stem, ending = doc.filename, ""
-            path = _unique(
-                used, f"files/{file_name(stem)}", f".{file_name(ending)}" if ending else ""
-            )
+            tail = f".{file_name(ending)[:16]}" if ending else ""
+            path = _unique(used, fit_path(f"files/{file_name(stem)}"), tail)
             z.writestr(path, data)
             out.append((path, doc.title))
         return out, lost
@@ -256,7 +375,13 @@ class ExportAllService:
             for folder, items in sorted(folders.items())
         )
         left = [f"Note: {e(t)}" for t in notes.locked] + left_boards
-        missing = [f"Picture of a note: {e(n)}" for n in notes.missing]
+        missing = [f"Picture of a note: {e(n)} (missing or locked)" for n in notes.missing]
+        if notes.beyond:
+            missing.insert(
+                0,
+                f"<strong>{notes.beyond} notes are not in this export: it holds at most"
+                f" {len(notes.files) + len(notes.locked)}.</strong>",
+            )
         missing += [f"File: {e(n)}" for n in lost]
         now = self._clock.now().astimezone(self._tz()).strftime("%Y-%m-%d %H:%M")
         warning = (
@@ -277,7 +402,8 @@ class ExportAllService:
             "h3{font-size:1rem;margin-bottom:0}</style></head><body>"
             f"<h1>Personal OS export</h1><p>Made on {e(now)}. Unpack the zip first, then open the"
             " links. Notes are Markdown text files, tables open in Excel.</p>"
-            f"{warning}<p>Passwords are never in this export.</p>"
+            f"{warning}<p><strong>{e(NOT_A_BACKUP)}</strong></p>"
+            f"<p>Not in it: {e(not_included())}.</p>"
             + section(
                 "Tables",
                 [
@@ -291,8 +417,5 @@ class ExportAllService:
             + section("Scratch pads and prompt book", [link(p, t) for p, t in pages])
             + section("Left out: locked", left, "Nothing was left out because it is locked.")
             + (section("Missing", missing) if missing else "")
-            + "<h2>Not in this export</h2><p>Passwords, what is in the trash, earlier versions of"
-            " notes and boards, settings, the Assistant's history and data taken from documents."
-            " To move or restore the app's data use a backup instead.</p>"
-            "</body></html>"
+            + "</body></html>"
         )

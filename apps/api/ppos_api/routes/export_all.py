@@ -18,8 +18,10 @@ router = APIRouter(prefix="/api/export-all", tags=["export"])
 
 
 @router.get("/boards")
-def boards(c: ContainerDep) -> list[dict[str, Any]]:
-    """The boards to draw, with the file name each gets in the zip."""
+def boards(c: ContainerDep, include_locked: bool = False) -> list[dict[str, Any]]:
+    """The boards to draw, with the file name each gets in the zip. Asked first: it also says when
+    an export is running or would be too large, before the page draws anything."""
+    c.export_all.check(include_locked)
     return [asdict(b) for b in c.export_all.boards()]
 
 

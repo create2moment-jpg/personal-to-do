@@ -25,6 +25,7 @@ from ppos.infrastructure.backup import restore_notice
 from ppos.infrastructure.config import REPO_ROOT, Settings
 from ppos.infrastructure.db import connect
 from ppos.infrastructure.migrations import current_version
+from ppos.infrastructure.ocr import sweep_leftovers
 from ppos.infrastructure.updater import Updater
 from ppos.shared.clock import Clock
 from ppos.shared.errors import (
@@ -37,7 +38,7 @@ from ppos.shared.errors import (
     TooManyAttemptsError,
     ValidationError,
 )
-from ppos_api import security
+from ppos_api import picture_reader, security
 from ppos_api.deps import WorkspaceDep, current_workspace
 from ppos_api.maintenance import RESTORING_MESSAGE
 from ppos_api.routes import (
@@ -62,6 +63,7 @@ from ppos_api.routes import (
     note_tidy,
     notes,
     people,
+    picture_text,
     planning,
     reviews,
     scratch,
@@ -142,6 +144,8 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     build = app.state.updater.running_build or f"{__version__}-{_built_at(settings)}"
     if secrets_vault.switched_off(settings) is None:
         workspace.container.vault_sync.start()  # does nothing until the owner set it up
+    sweep_leftovers(settings.local_data_dir / "cache" / "ocr")  # of a reading the app died in
+    picture_reader.start(workspace.container.picture_text, workspace.maintenance)
     secrets_vault.install(app, settings)  # first, so it runs last: after the guard below
     app.add_middleware(
         CORSMiddleware,
@@ -330,6 +334,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     app.include_router(diagram.router)
     app.include_router(export_all.router)
     app.include_router(people.router)
+    app.include_router(picture_text.router)
     app.include_router(checklists.router)
     app.include_router(habits.router)
     app.include_router(lock.router)

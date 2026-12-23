@@ -29,6 +29,7 @@ from ppos.application.ports import NoteQuery, UnitOfWorkFactory
 from ppos.application.task_links import boxes_as_tasks, refs_in
 from ppos.application.vault_homes import INBOX, HomeFinder, HomeFolders, wanted_home
 from ppos.domain.boards import MAX_IMAGE, image_ext
+from ppos.domain.file_names import file_name, fit_path
 from ppos.domain.note_homes import Placement
 from ppos.domain.notes import Note, NoteKind, inline_tags
 from ppos.domain.task_links import task_ids, without_box_letters
@@ -38,6 +39,7 @@ from ppos.shared.errors import LockedError, ValidationError
 from ppos.shared.text import decode_text
 
 MAX_ARCHIVE = 50 * 1024 * 1024
+MAX_EXPORTED = 100_000  # notes in one export
 MAX_FILE = 2 * 1024 * 1024
 MAX_FILES = 5000
 MAX_PICTURES_TOTAL = 200 * 1024 * 1024
@@ -69,18 +71,11 @@ _SIZE = re.compile(r"\d+(?:x\d+)?")
 NEWER_GRACE = timedelta(seconds=2)
 _ESCAPED_LINK = re.compile(r"\\\[\\\[(.+?)\\\]\\\]")
 _ESCAPED_CALLOUT = re.compile(r"^((?:>[ \t]?)+)\\\[!([A-Za-z]+)\\\]", re.MULTILINE)
-_UNSAFE = re.compile(r'[\\/:*?"<>|#^\[\]\x00-\x1f]')
 _FRONT = re.compile(r"^---\r?\n(.*?)\r?\n---\r?\n?", re.DOTALL)
 # what a file's front matter says about the note itself (the rest is the person's own: kept)
 _OWN_KEYS = frozenset({"title", "kind", "tags", "date", "created", "updated", "starred"})
 _KEY_LINE = re.compile(r"^([A-Za-z_][\w-]*)\s*:")
 _DUP_SUFFIX = re.compile(r" \(\d+\)$")
-
-
-def file_name(title: str) -> str:
-    """A title as a portable file name (Obsidian forbids some characters)."""
-    name = " ".join(_UNSAFE.sub(" ", title).split()).strip(" .")[:120]
-    return name or "Untitled"
 
 
 def obsidian_body(body: str) -> str:
@@ -333,6 +328,7 @@ class NotesWritten:
     files: list[tuple[str, str]] = field(default_factory=list)  # path in the zip, title
     locked: list[str] = field(default_factory=list)  # titles of the locked notes left out
     missing: list[str] = field(default_factory=list)  # pictures whose file is not there
+    beyond: int = 0  # notes past MAX_EXPORTED, not written
 
 
 class VaultService:
@@ -368,6 +364,11 @@ class VaultService:
                     " them.\n"
                     if locked
                     else ""
+                )
+                + (
+                    f"\n{out.beyond} note(s) beyond the first {MAX_EXPORTED} are not included.\n"
+                    if out.beyond
+                    else ""
                 ),
             )
         return buf.getvalue(), locked
@@ -385,8 +386,9 @@ class VaultService:
         Locked notes are left out, unless ``include_locked``: then the lock must be open (423
         otherwise) and they are written readable. ``relative_pictures`` points picture links at
         the pictures from the note's own folder, for readers that do not know a vault."""
-        everything = self._notes.find(NoteQuery(limit=100_000))
+        everything = self._notes.find(NoteQuery(limit=MAX_EXPORTED))
         written = NotesWritten()
+        written.beyond = max(0, self._notes.count(NoteQuery()) - len(everything))
         notes = []
         for n in everything:
             if not n.locked:
@@ -407,6 +409,8 @@ class VaultService:
         homes = {n.id: folders.of(n) for n in notes}
         for n in notes:
             base = f"{homes[n.id].folder}/{file_name(n.title)}"
+            if prefix:  # not the vault: its folders must stay as the homes are named
+                base = fit_path(base, len(prefix))
             path, i = f"{base}.md", 2
             while path.casefold() in used:
                 path, i = f"{base} ({i}).md", i + 1
@@ -417,7 +421,7 @@ class VaultService:
         stem_for: dict[str, str] = {}
         for n in sorted(notes, key=lambda x: x.updated_at, reverse=True):  # the newest wins a tie
             stem_for.setdefault(title_key(n.title), paths[n.id][1])
-        pictures: dict[str, bytes] = {}
+        pictures: set[str] = set()  # written as they come: they are not all held twice
         for n in notes:
             path, stem = paths[n.id]
             bom, crlf = layout_of(n.body)  # a note keeps its byte-order mark and line endings
@@ -425,19 +429,31 @@ class VaultService:
                 ticked = boxes_as_tasks(uow, plain_text(n.body), n.updated_at)
             body = retarget_links(ticked, lambda t: stem_for.get(title_key(t)))
             up = "../" * path.count("/") if relative_pictures else ""
-            body = self._pictures_out(body, pictures, up, written.missing)
+            body = self._pictures_out(
+                body, z, prefix, pictures, up, written.missing, include_locked
+            )
             aliases = [n.title] if stem != n.title else None
-            text = to_markdown(n, obsidian_body(body), aliases, homes[n.id].front)
+            folder = path.rsplit("/", 1)[0]
+            front = [
+                f'ppos_folder: "{folder}"' if prefix and line.startswith("ppos_folder:") else line
+                for line in homes[n.id].front
+            ]
+            text = to_markdown(n, obsidian_body(body), aliases, front)
             z.writestr(prefix + path, with_layout(text, bom, crlf).encode("utf-8"))
             written.files.append((prefix + path, n.title))
             # files kept with a note (B-154) go in here, next to its pictures, under the same rule
             # for locked notes
-        for name, data in pictures.items():
-            z.writestr(f"{prefix}attachments/{name}", data)
         return written
 
     def _pictures_out(
-        self, body: str, pictures: dict[str, bytes], up: str, missing: list[str]
+        self,
+        body: str,
+        z: zipfile.ZipFile,
+        prefix: str,
+        pictures: set[str],
+        up: str,
+        missing: list[str],
+        include_locked: bool,
     ) -> str:
         """Stored picture links become ``attachments/<hash>.png``; the files go in the zip."""
 
@@ -445,12 +461,17 @@ class VaultService:
             name = m.group(2)
             if name not in pictures:
                 try:
-                    pictures[name] = self._notes.attachment(name)[0]
+                    data = self._notes.attachment(name)[0]
                 except LockedError:
-                    raise
+                    if include_locked:  # the lock closed under the export
+                        raise
+                    missing.append(name)  # with the lock shut nobody can say which it is
+                    return m.group(0)
                 except Exception:  # missing file: leave the link as it is
                     missing.append(name)
                     return m.group(0)
+                z.writestr(f"{prefix}attachments/{name}", data)
+                pictures.add(name)
             return f"![{m.group(1)}]({up}attachments/{name}{m.group(3) or ''})"
 
         return _API_FILE.sub(swap, body)
