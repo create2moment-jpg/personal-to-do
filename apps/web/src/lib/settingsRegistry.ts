@@ -103,6 +103,7 @@ export const ROWS: RowMeta[] = [
   r("tasks", "tasks-give-estimate", "Give the default to open tasks", "One-off: every open task that has no estimate gets the default estimate. Undo is offered.", "estimate bulk apply existing unestimated"),
   r("tasks", "tasks-quick-add", "Quick-add language", "The same words work in quick capture and in every Add row.", "syntax tag priority estimate schedule due repeat project capture # ! ~ @ +"),
   r("notes", "notes-beside", "Second pane", "The note kept in the Open beside pane of Notes. Ctrl/Cmd-click a note to open it beside.", "split beside pane remembered note"),
+  r("notes", "picture-text", "Words in pictures", "Search finds words in pictures of notes and boards. Read on this computer only.", "ocr tesseract screenshot search image text"),
   r("notes", "book-spread", "Prompt book spread", "Two pages side by side in the Prompt Book on screens 1900 px wide or more.", "pages two page spread book wide"),
   r("boards", "board-minimap", "Minimap", "The small overview in the corner of a board canvas.", "map overview canvas corner navigator"),
   r("boards", "board-share", "Share view", "One board in its own window, to show to other people, with nothing else of the app. It protects against looking only: share that window, not the whole screen.", "present screen sharing video call privacy draw window"),

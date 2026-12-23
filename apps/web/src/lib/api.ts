@@ -1,3 +1,4 @@
+import type { PictureReadingOut } from "./api.gen";
 import { sendLockSignal } from "./lockSignal";
 import { RESTORED_MESSAGE, isRestored } from "./restoreGuard";
 import type {
@@ -352,6 +353,8 @@ export const api = {
     request<Project>("POST", "/api/projects", data),
 
   settings: () => request<WorkspaceSettings>("GET", "/api/settings"),
+  pictureReading: () => request<PictureReadingOut>("GET", "/api/pictures/reading"),
+  readPicture: (folder: "note-files" | "boards", name: string) => request<{ words: number }>("POST", "/api/pictures/read", { folder, name }),
   updateSettings: (changes: Partial<WorkspaceSettings> & { expected_layouts_rev?: string }) => request<WorkspaceSettings>("PATCH", "/api/settings", changes),
 
   sprints: () => request<Sprint[]>("GET", "/api/sprints"),
