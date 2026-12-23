@@ -29,6 +29,7 @@ class SqlitePictureUses:
         tables = self._c.execute(
             "SELECT name FROM sqlite_master WHERE type = 'table'"
             " AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'search_index%'"
+            " AND name <> 'board_versions'"  # compressed: its pictures are listed on their own
         ).fetchall()
         for (table,) in tables:
             columns = [r["name"] for r in self._c.execute(f'PRAGMA table_info("{table}")')]
@@ -40,6 +41,8 @@ class SqlitePictureUses:
         for (name,) in self._c.execute(
             "SELECT i.text FROM board_items i JOIN boards b ON b.id = i.board_id"
             " WHERE i.kind = 'image' AND b.locked = 0"
+            " UNION SELECT p.name FROM board_version_pictures p JOIN board_versions v"
+            " ON v.board_id = p.board_id AND v.number = p.number WHERE v.sealed = 0"
         ):
             found.add(on_board(name))
         return found

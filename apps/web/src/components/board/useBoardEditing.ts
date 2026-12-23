@@ -8,6 +8,7 @@ import { copyItems } from "../../lib/boardCopy";
 import { fitArrows } from "../../lib/boardFit";
 import { group, ungroup } from "../../lib/boardGroups";
 import { applyStep } from "../../lib/boardHistory";
+import type { Keep } from "../../lib/boardVersions";
 import { focusable } from "../../lib/boardKeys";
 import type { CellMove } from "../boardTable";
 import type { WithConflicts } from "./useBoardConflicts";
@@ -156,7 +157,7 @@ export function useBoardEditing(board: WithConflicts) {
     setOpenComment(null);
     setFinder(null);
   };
-  const arrange = (pos: { id: string; x: number; y: number }[]) => pos.length && commit(place(items, pos));
+  const arrange = (pos: { id: string; x: number; y: number }[], keep?: Keep) => pos.length && commit(place(items, pos), { keep });
   /** With smart drawing on, an arrow that is new here is fitted from the start. */
   const fitNew = (next: BoardItem[]) => {
     if (!smart) return next;
@@ -206,7 +207,7 @@ export function useBoardEditing(board: WithConflicts) {
     commit(next);
     announce("Group taken apart.");
   };
-  const mindLayout = (id: string) => arrange(mindMapLayout(items, id));
+  const mindLayout = (id: string) => arrange(mindMapLayout(items, id), "tidy");
   const insertKanban = () => {
     const r = stage.current!.getBoundingClientRect();
     const cols = newKanban(toWorld(r.left + r.width / 2, r.top + r.height / 2), itemsRef.current);

@@ -1,5 +1,5 @@
 import type { QueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Copy, Download, Lock, LockOpen, MessageSquare, MoreHorizontal, Presentation, ScreenShare, Search, SquarePlus, Trash2, Vote } from "lucide-react";
+import { ArrowLeft, Copy, Download, History, Lock, LockOpen, MessageSquare, MoreHorizontal, Presentation, ScreenShare, Search, SquarePlus, Trash2, Vote } from "lucide-react";
 import { useEffect } from "react";
 import { toast } from "sonner";
 import { api } from "../../lib/api";
@@ -65,7 +65,7 @@ export function BoardTopBar({ board }: { board: LoadedBoard }) {
   const {
     boardId, ui, qc, meta, setMeta, items, refs, imageInput, saveState, commentsPanel, setCommentsPanel, voting, finder, setFinder,
     exportOpen, setExportOpen, moreOpen, setMoreOpen, startPresent, lockedRef, load, settle, leaveToBoards, reofferSoon, toggleVoting,
-    placeImage, askLeaving,
+    placeImage, askLeaving, versionsOpen, setVersionsOpen,
   } = board;
   const openCount = openComments(items).length;
   const exports = !meta.locked && items.some((i) => i.kind === "frame" && i.style.notes) ? [...EXPORTS, ...NOTES_EXPORTS] : EXPORTS;
@@ -101,12 +101,25 @@ export function BoardTopBar({ board }: { board: LoadedBoard }) {
     await settle(); // nothing typed in the last moments is lost if the delete is undone
     if (await deleteBoardWithUndo(qc, boardId, meta.title)) ui.navigate("boards");
   };
+  /** The versions are looked at over the board: whatever is open or typed on it is put away first. */
+  const showVersions = () => {
+    board.flushDraftsRef.current();
+    board.setSel(new Set());
+    board.setEditing(null);
+    board.setCellBoth(null);
+    board.setOpenComment(null);
+    board.setSteps(null);
+    board.setTool("select");
+    setFinder(null);
+    if (voting) toggleVoting();
+    setVersionsOpen(true);
+  };
   const find = () => setFinder((f) => (f === null ? "" : null));
   const toggleComments = () => setCommentsPanel((o) => !o);
   const lockName = meta.locked ? "Remove lock" : "Lock";
   // the same entries by name in Ctrl+K ("Draw a diagram" is offered there already)
   useEffect(() =>
-    offerBoardCommands([
+    offerBoardCommands(versionsOpen ? [] : [
       { label: "Find on this board", run: () => setFinder("") },
       { label: "Present", run: startPresent },
       { label: "Slides", run: () => board.setSlidesOpen(true) },
@@ -118,6 +131,7 @@ export function BoardTopBar({ board }: { board: LoadedBoard }) {
       { label: "Link for a note", run: () => void copyLink() },
       { label: "Share view: only this board", run: () => void openShare(boardId) },
       { label: "Vote", run: toggleVoting },
+      { label: "Earlier versions", run: showVersions },
       { label: "Delete board", run: () => void removeBoard() },
     ]),
   );
@@ -164,6 +178,7 @@ export function BoardTopBar({ board }: { board: LoadedBoard }) {
             { label: "Share view: new empty board", run: () => void openShare(null), icon: <SquarePlus /> },
             { label: "Link for a note", run: () => void copyLink(), icon: <Copy />, apart: true },
             { label: "Vote", run: toggleVoting, icon: <Vote />, checked: voting },
+            { label: "Earlier versions", run: showVersions, icon: <History /> },
             { label: "Delete board", run: () => void removeBoard(), icon: <Trash2 />, danger: true, apart: true },
           ]}
         >

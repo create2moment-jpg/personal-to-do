@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import type { Keep } from "../../lib/boardVersions";
 import { type BoardItem, isBox } from "../../lib/board";
 import { fitArrows } from "../../lib/boardFit";
 import { diffStep, type Step } from "../../lib/boardHistory";
@@ -45,7 +46,7 @@ export function useSmart(board: WithActions) {
   const [left, setLeft] = useState(0); // a text field was left that a suggestion waited for
   const mind = useRef({ seen: new WeakSet<Step>(), pending: null as Set<string> | null, declined: new Set<string>(), no: 0, last: items });
   const drawing = useDrawState(board.boardId).open; // a drawing is being written: nothing else is suggested
-  const busy = drawing || !!drag || !!editing || !!cell || tool !== "select" || presenting !== null || voting || !!openComment || finder !== null || !!steps; // the numbers of the steps are no place for a chip
+  const busy = drawing || !!drag || !!editing || !!cell || tool !== "select" || presenting !== null || voting || !!openComment || finder !== null || !!steps || board.versionsOpen; // the numbers of the steps are no place for a chip
 
   // Read while rendering, so that it belongs to the items of the same render. The effect of a drag's last move can run
   // after the release has already recorded its step; reading it there used the step up, and nothing was suggested.
@@ -109,13 +110,13 @@ export function useSmart(board: WithActions) {
   }, [smart, busy, asked, hint, items]);
 
   /** Put it on the board as one step. */
-  const take = (next: BoardItem[]) => {
+  const take = (next: BoardItem[], keep?: Keep) => {
     const now = new Map(itemsRef.current.map((i) => [i.id, i]));
     const by = new Map(next.filter((i) => now.get(i.id) !== i).map((i) => [i.id, i]));
     update([...by.keys()], (i) => {
       const n = by.get(i.id)!;
       return { x: n.x, y: n.y, w: n.w, h: n.h, style: n.style };
-    });
+    }, { keep });
   };
 
   /** Tab keeps what it does: it adds a mind-map child to one sticky or shape, and it moves on from a control or an item.
@@ -151,7 +152,7 @@ export function useSmart(board: WithActions) {
       tab: tabFree(),
       apply: () => {
         done(false);
-        take(preview);
+        take(preview, asked?.kind === "tidy" ? "tidy" : undefined);
         announce("Applied. Undo takes it back.");
       },
       dismiss: () => done(true),
