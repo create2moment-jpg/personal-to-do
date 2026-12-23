@@ -212,6 +212,7 @@ with a reason).
 | B-148 | Quick capture (the dialog): closed while its line is on the way, the line is not offered at the next start (the browser asks before closing; the rows in lists do put it back) | 2026-12-23 | open | Capture |
 | B-149 | Present a board to someone without exposing the other tools: show one board and nothing else | 2026-12-23 | done — [spec](specs/share-view.md) | Boards |
 | B-150 | A shortcut to open custom views of the tool (custom layouts) | 2026-12-23 | done — `lib/layoutKeys.ts`; the list in Settings → Layouts, Ctrl+K and the help show them; a layout can open a page | Layouts |
+| B-151 | Store pictures: a screenshot goes into the app from anywhere and works in a note as in OneNote ("if I take a screenshot I should be able to save it like in OneNote for better note taking"). Ctrl+V outside a field, quick capture, Ctrl+K and "/" ask where it goes; width, align, caption, large view, copy, save, replace, delete; placeholders and "Try again" | 2026-12-23 | built, to be reviewed. Crop and markers stay in B-131; search of text in pictures is open | Notes, Boards |
 | B-152 | Notes, tables: add, delete and move columns and rows (buttons at the table and keys), header row, alignment per column, sort, width that fits the text; paste from Excel and copy to Excel; a wide table scrolls | 2026-12-23 | in progress, priority 1 — from the [comparison](feature-comparison.md); value 5 | Notes |
 | B-153 | Notes: find and replace inside the open note (Ctrl+F, Ctrl+H), with count, next, previous, also in folded parts; each replacement can be undone | 2026-12-23 | in progress, priority 1 — from the comparison; value 5 | Notes |
 | B-154 | Files kept with a note (PDF, Excel, Word, zip): dropped in, shown as a chip, opened or saved again, in backups and exports, encrypted with a locked note; nothing is run or opened by itself | 2026-12-23 | planned, priority 2 — from the comparison; value 4 | Notes |
@@ -223,6 +224,8 @@ with a reason).
 | B-160 | Sums while typing in notes and the scratchpad (`12*8=`) | 2026-12-23 | idea, priority 4 — from the comparison; value 2 | Notes |
 | B-161 | Import from OneNote (its Word export, pictures included) into notes | 2026-12-23 | idea — only if the owner wants old notebooks here; value 2 | Import |
 | B-163 | Earlier versions of large boards take about 40 KB each at 500 items, and every backup carries them: keep only the differences, or share the compression between versions | 2026-12-23 | idea, priority 4 — from the review of B-158; the size is shown in Settings → Backup & Data | Boards, Backup |
+
+| B-162 | Notes: clicking a picture that is already selected deselects it; the next click selects it again (appears to be the editor library's own behaviour) | 2026-12-23 | idea, priority 4 | Notes |
 
 ## Next up (order of 2026-12-23, by value for the owner; see the [comparison](feature-comparison.md))
 

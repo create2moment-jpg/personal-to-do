@@ -25,7 +25,7 @@ function refresh(qc: QueryClient, m: Pick<ContentMoved, "undo">) {
 }
 
 /** Put text that is in no note (the Scratchpad) at the end of one; the toast can take it back. */
-export async function addTextToNote(piece: string, to: NoteOutline, qc: QueryClient, open: (n: Note) => void): Promise<void> {
+export async function addTextToNote(piece: string, to: Pick<NoteOutline, "id">, qc: QueryClient, open: (n: Note) => void, kept = "The pad still has the text."): Promise<boolean> {
   const asking = `add-text-${randomId()}`;
   const release = holdNote(to.id);
   let known = true;
@@ -33,7 +33,7 @@ export async function addTextToNote(piece: string, to: NoteOutline, qc: QueryCli
     for (const queryKey of [keys.note(to.id), keys.versions(to.id), ["notes"]]) void qc.invalidateQueries({ queryKey });
   };
   try {
-    if (!(await allStored([to.id]))) return void toast.error("Nothing was added", { description: "Your latest typing in that note could not be saved first. Try again in a moment." });
+    if (!(await allStored([to.id]))) return (toast.error("Nothing was added", { description: "Your latest typing in that note could not be saved first. Try again in a moment." }), false);
     const now = await contentApi.outline(to.id);
     const what = { target_id: to.id, target_rev: now.rev, piece, key: asking };
     const done = await untilAnswered(
@@ -48,12 +48,14 @@ export async function addTextToNote(piece: string, to: NoteOutline, qc: QueryCli
       action: { label: "Undo", onClick: () => void takeBackAdd(done, qc) },
       cancel: { label: "Open", onClick: () => open(done.target) },
     });
+    return true;
   } catch (e) {
     known = !(e instanceof UnclearError);
-    if (!known) return void toast.error("It is not clear whether the text was added", { duration: Infinity, description: "Nothing is lost: the pad is as it was. Reload the page to see what is stored." });
+    if (!known) return (toast.error("It is not clear whether it was added", { duration: Infinity, description: `Nothing is lost. ${kept} Reload the page to see what is stored.` }), false);
     reload();
-    if (e instanceof ApiError && e.status === 410) return void toast.warning("It can’t be checked now", { duration: Infinity, description: `${errorText(e)} The pad still has the text.` });
+    if (e instanceof ApiError && e.status === 410) return (toast.warning("It can’t be checked now", { duration: Infinity, description: `${errorText(e)} ${kept}` }), false);
     toast.error("Nothing was added", { description: errorText(e) });
+    return false;
   } finally {
     if (known) release();
   }

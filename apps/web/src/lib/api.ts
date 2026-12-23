@@ -334,8 +334,9 @@ export const api = {
   emptyNoteTrash: (until: string, expect: number) => request<EmptyResult>("DELETE", `/api/notes/trash${qs({ until, expect })}`),
   purgeDeletedNote: (id: string, deletedAt?: string) => request<void>("DELETE", `/api/notes/trash/${id}${qs({ deleted_at: deletedAt })}`),
   /** Store a picture pasted or dropped into a note; the url goes into the note as ![](url). */
-  uploadNoteImage: async (file: Blob) => {
-    const res = await apiFetch("/api/notes/attachments", { method: "POST", body: file });
+  uploadNoteImage: async (file: Blob, noteId?: string) => {
+    // the note it goes into: a picture for a locked note is stored encrypted from the start
+    const res = await apiFetch(`/api/notes/attachments${qs({ note_id: noteId })}`, { method: "POST", body: file });
     if (!res.ok) throw await apiError(res);
     return (await res.json()) as { name: string; url: string };
   },

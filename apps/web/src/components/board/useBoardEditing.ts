@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { toast } from "sonner";
 import { api } from "../../lib/api";
 import { lastShape, shapeSize } from "../../lib/boardShapes";
-import { addKanbanColumn, addMindNode, type BoardItem, bounds, commentAnchor, DEFAULT_SIZE, fitBox, formatTable, isBox, isPinned, isVotable, mindMapLayout, newId, newKanban, parseTable, PIN, place, resizedTable, snap, totalVotes, visibleBox, votesOf } from "../../lib/board";
+import { addKanbanColumn, addMindNode, type BoardItem, bounds, commentAnchor, DEFAULT_SIZE, fitBox, formatTable, isBox, isPinned, isVotable, mindMapLayout, MAX_TEXT, newId, newKanban, parseTable, PIN, place, resizedTable, snap, totalVotes, visibleBox, votesOf } from "../../lib/board";
 import { linkedCopy, newArrow, type Side } from "../../lib/boardArrows";
 import { copyItems } from "../../lib/boardCopy";
 import { fitArrows } from "../../lib/boardFit";
@@ -367,7 +367,8 @@ export function useBoardEditing(board: WithConflicts) {
   };
 
   /** Upload an image and place it (scaled to at most 480 px) centred on a point. */
-  const placeImage = async (file: Blob, at?: { x: number; y: number }) => {
+  /** ``line``: words that come with the picture, put under it in the same step. False: nothing was added. */
+  const placeImage = async (file: Blob, at?: { x: number; y: number }, line?: string): Promise<boolean> => {
     try {
       const { name } = await api.boardImage(boardId, file);
       // measured from the file itself: the stored picture is behind the API and needs a header to fetch
@@ -384,10 +385,13 @@ export function useBoardEditing(board: WithConflicts) {
       const w = Math.round(dims.w * k);
       const h = Math.round(dims.h * k);
       const item: BoardItem = { id: newId(), kind: "image", x: c.x - w / 2, y: c.y - h / 2, w, h, z: topZ(), text: name, color: null, style: {}, ref_type: null, ref_id: null, from_id: null, to_id: null };
-      commit([...itemsRef.current, item]);
+      const under: BoardItem[] = line ? [{ id: newId(), kind: "text", x: item.x, y: item.y + h + 12, w: Math.max(w, DEFAULT_SIZE.text[0]), h: DEFAULT_SIZE.text[1], z: item.z + 1, text: line.slice(0, MAX_TEXT), color: null, style: {}, ref_type: null, ref_id: null, from_id: null, to_id: null }] : [];
+      commit([...itemsRef.current, item, ...under]);
       setSel(new Set([item.id]));
+      return true;
     } catch (e) {
       toast.error((e as Error).message);
+      return false;
     }
   };
   return {

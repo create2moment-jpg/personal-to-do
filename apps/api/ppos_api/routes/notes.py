@@ -69,7 +69,10 @@ def create_note(body: NoteCreate, c: ContainerDep) -> NoteOut:
         return NoteOut.model_validate(
             c.notes.create_copy(data.pop("title"), label, data.pop("body"), client_key=key, **data)
         )
-    return NoteOut.model_validate(c.notes.create(data.pop("title"), data.pop("body"), **data))
+    title, text = data.pop("title"), data.pop("body")
+    if key:
+        return NoteOut.model_validate(c.notes.create_once(key, title, text, **data))
+    return NoteOut.model_validate(c.notes.create(title, text, **data))
 
 
 @router.get("/api/notes/export.zip")
@@ -121,10 +124,15 @@ async def import_vault(
 
 
 @router.post("/api/notes/attachments")
-async def upload_attachment(request: Request, c: ContainerDep) -> dict[str, str]:
-    """Store a picture pasted or dropped into a note (PNG, JPEG, GIF, WebP; type from the bytes)."""
+async def upload_attachment(
+    request: Request, c: ContainerDep, note_id: str | None = None
+) -> dict[str, str]:
+    """Store a picture pasted or dropped into a note (PNG, JPEG, GIF, WebP; type from the bytes).
+
+    ``note_id``: the note it goes into. For a locked one it is stored encrypted only (423 while
+    the lock is closed)."""
     data = await request.body()
-    name = await run_in_threadpool(c.notes.save_attachment, data)
+    name = await run_in_threadpool(c.notes.save_attachment, data, note_id)
     return {"name": name, "url": f"/api/notes/files/{name}"}
 
 

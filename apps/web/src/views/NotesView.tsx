@@ -4,6 +4,8 @@ import { type Editor, useEditor } from "@tiptap/react";
 import { Selection } from "@tiptap/pm/state";
 import { NoteAssist } from "../components/NoteAssist";
 import { NoteBody } from "../components/editor/NoteBody";
+import { PictureViewer } from "../components/editor/PictureViewer";
+import { rememberNote } from "../lib/pictureTarget";
 import { FormatBar } from "../components/editor/FormatBar";
 import { moveTextTo } from "../components/editor/moveTextTo";
 import { noteTools } from "../components/editor/noteTools";
@@ -30,7 +32,8 @@ import { askOlder } from "../lib/askOlder";
 import { planRecovery } from "../lib/noteRecover";
 import { createNoteCopy, discardSeen, firstLines, readableCopiesGone, showNote, stillKept } from "../lib/lockedCopy";
 import { copyKey, keepUntilStored, RECOVER_EVENT, retryKeeping, useKeepFailing } from "../lib/recoveryCopy";
-import { explainUnsupported, imageFiles, insertImages, unsupportedImages } from "../lib/noteImages";
+import { noteDeleted } from "../components/editor/pictureUploads";
+import { explainUnsupported, imageFiles, insertImages, unsupportedImages, wordsWithPicture } from "../lib/noteImages";
 import { KIND_META } from "../components/notes/kinds";
 import { NoteHomeButton } from "../components/notes/MoveDialog";
 import { NoteMindMap } from "../components/board/outcome/MindMap";
@@ -115,6 +118,8 @@ export function NotesView({ noteId: routeId }: { noteId?: string }) {
   };
 
   return (
+    <>
+    <PictureViewer />
     <NotesBrowser
       activeId={noteId}
       split={!!besideId}
@@ -202,6 +207,7 @@ export function NotesView({ noteId: routeId }: { noteId?: string }) {
         </div>
       )}
     </NotesBrowser>
+    </>
   );
 }
 
@@ -221,6 +227,7 @@ function NoteGate({ noteId, ...pane }: { noteId: string } & PaneProps) {
   const qc = useQueryClient();
   const { data: note, isError } = useQuery({ queryKey: keys.note(noteId), queryFn: () => api.note(noteId), retry: false });
   useEffect(() => showNote(noteId), [noteId]);
+  useEffect(() => void (note && rememberNote(noteId)), [!!note, noteId]); // eslint-disable-line react-hooks/exhaustive-deps
   if (note?.locked) setSecretNote(noteId, true); // the locked panel learns it too
   if (isError && !note)
     return (
@@ -443,6 +450,14 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
           }
           if (!files.length || !editorRef.current) return false;
           event.preventDefault();
+          if (wordsWithPicture(event.clipboardData, files)) {
+            const html = event.clipboardData!.getData("text/html").replace(/<img\b[^>]*>/gi, ""); // its own address leads nowhere
+            if (html) _view.pasteHTML(html);
+            else _view.pasteText(event.clipboardData!.getData("text/plain"));
+            const ed = editorRef.current;
+            toast("A picture of it was copied too", { action: { label: "Add the picture", onClick: () => void (ed.isDestroyed || insertImages(ed, files)) } });
+            return true;
+          }
           void insertImages(editorRef.current, files);
           return true;
         },
@@ -893,6 +908,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
           toast.warning("Your latest text could not be saved first, so it was kept as a new note");
         }
         await api.deleteNote(noteId);
+        noteDeleted(noteId); // a picture still on its way into it
       } catch (e) {
         return void toast.error(describeSaveError(e).message);
       }

@@ -36,11 +36,12 @@ _MD_NOISE = re.compile(
     r"|(?:```|~~~).*$|\|?[-:| ]{3,}$)",
     re.MULTILINE,
 )
-_MD_IMAGE_LINK = re.compile(r"!\[([^\]]*)\]\([^)]*\)")
+# a width behind the caption (`![caption|400](…)`) is not words
+_MD_IMAGE_LINK = re.compile(r"!\[((?:\\.|[^\]\\])*?)(?:\\?\|(?:[4-9]\d|[1-9]\d\d|1\d{3}|2000))?\]\([^)]*\)")
 _MD_LINK = re.compile(r"\[([^\]]+)\]\([^)]*\)")
 _MD_WIKI = re.compile(r"!?\[\[([^\]|#]*)(?:#[^\]|]*)?(?:\|([^\]]*))?\]\]")
 _MD_EMPHASIS = re.compile(r"(\*\*|__|~~|==|`|(?<!\w)[*_]|[*_](?!\w))")
-_MD_ESCAPED = re.compile(r"\\([\\`*_{}\[\]()#+\-.!|<>~$])")
+_MD_ESCAPED = re.compile(r"\\([\\`*_{}\[\]()#+\-.!|<>~$&])")
 PREVIEW_SOURCE = 1200  # how much of a note's text a list reads to show its first lines
 
 
