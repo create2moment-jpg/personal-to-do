@@ -6,6 +6,12 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Internal: web types for most calls that answered with a plain dictionary (B-095)
+
+- Habits, checklists, people, backups, tasks in bulk, roll-overs, the calendar, meetings, boards, notes, the lock,
+  the model server, the scratch pad lists and more now have declared answer models, so the web app's types for them
+  are generated. No answer changes. Request bodies in `lib/api.ts` are checked against the server's models.
+
 ### Fixed: you are told where a kept line went
 
 - "A line typed for a locked note was kept as a locked copy" has an Open button now, also after the page was closed
