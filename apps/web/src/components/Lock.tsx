@@ -118,7 +118,7 @@ export function UnlockDialog() {
                 ? reason && !/locked —/.test(reason)
                   ? reason
                   : "Enter your password to open locked notes and boards."
-                : "One password protects every note and board you lock. Locked content is encrypted on this computer and is left out of search, the AI and exports."}
+                : "One password protects every note and board you lock. Locked content is encrypted on this computer and is left out of search, the AI and exports. Backups made before you lock something still hold its text."}
             </p>
             <input
               className="input"
@@ -210,7 +210,7 @@ export function LockSettings({ focus }: { focus?: boolean }) {
       </h3>
       <p>
         Lock private notes and boards with a password (in a note or board: <strong>Lock</strong>). Their content is encrypted on this computer and left out of search, the AI and exports. Titles stay
-        visible. Images on a locked board are not encrypted.
+        visible. Images on a locked board are not encrypted. Backups made before you locked something still hold its text; they are kept until you delete them in Backup &amp; Data.
       </p>
       {!s ? null : !s.configured ? (
         <div className="setting-row">

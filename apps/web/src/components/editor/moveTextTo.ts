@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { api, ApiError } from "../../lib/api";
 import { errorText } from "../../lib/errors";
 import { requestUnlock } from "../../lib/lock";
-import { type ContentMove, type ContentMoved, contentApi, linkTo, type TextTarget, UnclearError, untilAnswered } from "../../lib/noteContent";
+import { type ContentAdded, type ContentMove, type ContentMoved, contentApi, linkTo, type NoteOutline, type TextTarget, UnclearError, untilAnswered } from "../../lib/noteContent";
 import { holdNote } from "../../lib/noteHold";
 import { allSavers, randomId, setSecretNote } from "../../lib/noteSaver";
 import { keys } from "../../lib/queries";
@@ -22,6 +22,55 @@ async function allStored(ids: string[]): Promise<boolean> {
 function refresh(qc: QueryClient, m: Pick<ContentMoved, "undo">) {
   for (const k of ["notes", "note-titles", "note-connections", "note-graph", ...(m.undo.links.length ? ["note"] : [])]) void qc.invalidateQueries({ queryKey: [k] });
   for (const id of [m.undo.source?.id, m.undo.target?.id]) if (id) for (const queryKey of [keys.note(id), keys.versions(id)]) void qc.invalidateQueries({ queryKey });
+}
+
+/** Put text that is in no note (the Scratchpad) at the end of one; the toast can take it back. */
+export async function addTextToNote(piece: string, to: NoteOutline, qc: QueryClient, open: (n: Note) => void): Promise<void> {
+  const asking = `add-text-${randomId()}`;
+  const release = holdNote(to.id);
+  let known = true;
+  const reload = () => {
+    for (const queryKey of [keys.note(to.id), keys.versions(to.id), ["notes"]]) void qc.invalidateQueries({ queryKey });
+  };
+  try {
+    if (!(await allStored([to.id]))) return void toast.error("Nothing was added", { description: "Your latest typing in that note could not be saved first. Try again in a moment." });
+    const now = await contentApi.outline(to.id);
+    const what = { target_id: to.id, target_rev: now.rev, piece, key: asking };
+    const done = await untilAnswered(
+      () => contentApi.add(what),
+      () => toast.loading("No answer from the app", { id: asking, duration: Infinity, description: "Checking whether the text was added. Until then that note can’t be changed." }),
+    ).finally(() => toast.dismiss(asking));
+    setSecretNote(to.id, !!done.target.locked);
+    qc.setQueryData(keys.note(to.id), done.target); // open in this window: it follows
+    reload();
+    toast.success(`Added to “${done.target.title}”`, {
+      duration: 10_000,
+      action: { label: "Undo", onClick: () => void takeBackAdd(done, qc) },
+      cancel: { label: "Open", onClick: () => open(done.target) },
+    });
+  } catch (e) {
+    known = !(e instanceof UnclearError);
+    if (!known) return void toast.error("It is not clear whether the text was added", { duration: Infinity, description: "Nothing is lost: the pad is as it was. Reload the page to see what is stored." });
+    reload();
+    toast.error("Nothing was added", { description: errorText(e) });
+  } finally {
+    if (known) release();
+  }
+}
+
+async function takeBackAdd(done: ContentAdded, qc: QueryClient) {
+  const { id } = done.target;
+  try {
+    if (!(await allStored([id]))) return void toast.error("Not undone", { description: "Your latest typing could not be saved first. Try again in a moment." });
+    if (done.target.locked && !(await api.lockStatus()).unlocked && !(await requestUnlock("Unlock to undo this."))) return;
+    await untilAnswered(() => contentApi.undo(done.undo), () => {});
+    toast.success("Taken out again");
+  } catch (e) {
+    if (e instanceof UnclearError) return void toast.error("It is not clear whether it was undone", { duration: Infinity, description: "Nothing is lost. Reload the page: it shows what is stored." });
+    toast.error("Not undone", { description: errorText(e) });
+  } finally {
+    for (const queryKey of [keys.note(id), keys.versions(id), ["notes"]]) void qc.invalidateQueries({ queryKey });
+  }
 }
 
 export interface MoveTextDeps {

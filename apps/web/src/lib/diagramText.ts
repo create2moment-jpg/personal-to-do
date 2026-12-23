@@ -64,11 +64,15 @@ interface Part {
   dashed: boolean;
   head: boolean;
   label: string;
+  /** Where the arrow before it starts, and where the part itself starts and ends, in the line. */
+  at: number;
+  from: number;
+  to: number;
 }
 
 /** The line cut at its arrows. Arrows inside "quotes" or (brackets) are words. */
 function cut(line: string, brackets: boolean): { parts: Part[]; open: boolean } {
-  const parts: Part[] = [{ raw: "", dashed: false, head: true, label: "" }];
+  const parts: Part[] = [{ raw: "", dashed: false, head: true, label: "", at: 0, from: 0, to: line.length }];
   let depth = 0;
   let quote = false;
   for (let i = 0; i < line.length; ) {
@@ -87,6 +91,8 @@ function cut(line: string, brackets: boolean): { parts: Part[]; open: boolean } 
     else if (!depth) {
       const a = ARROWS.find(([t]) => line.startsWith(t, i));
       if (a) {
+        const at = i;
+        last.to = i;
         i += a[0].length;
         let label = "";
         // Mermaid's `-->|yes|`
@@ -95,7 +101,7 @@ function cut(line: string, brackets: boolean): { parts: Part[]; open: boolean } 
           label = m[1]!;
           i += m[0].length;
         }
-        parts.push({ raw: "", dashed: a[1], head: a[2], label });
+        parts.push({ raw: "", dashed: a[1], head: a[2], label, at, from: i, to: line.length });
         continue;
       }
     }
@@ -181,12 +187,17 @@ interface Link {
   label: string;
 }
 type Row =
-  | { kind: "chain"; line: number; text: string; refs: Ref[]; links: Link[] }
+  | { kind: "chain"; line: number; text: string; refs: Ref[]; links: Link[]; s: string; parts: Part[] }
   | { kind: "item"; line: number; text: string; indent: number; body: string; listed: boolean };
 
 const NOT_READ = /^(subgraph\b|end$|classDef\b|class\s|style\s|linkStyle\b|click\s|%%\{)/;
 
-export function parseDiagram(source: string): Diagram {
+/** Which boxes a line that was read names, for changing a text line by line. */
+type Traced =
+  | { kind: "chain"; line: number; s: string; parts: Part[]; refs: Ref[]; keys: (string | null)[] }
+  | { kind: "item"; line: number; indent: number; key: string; parent: number | null; label: boolean };
+
+export function parseDiagram(source: string, trace?: Traced[]): Diagram {
   const problems: Problem[] = [];
   const out: Diagram = { nodes: [], edges: [], direction: null, problems };
   let lines = source.slice(0, MAX_SOURCE).split(/\r\n?|\n/);
@@ -250,7 +261,7 @@ export function parseDiagram(source: string): Diagram {
       refs.push(ref);
       if (i > 0) links.push({ dashed: p.dashed, head: p.head, label: (unquote(label) ?? label).trim().slice(0, MAX_LABEL) });
     }
-    rows.push({ kind: "chain", line, text: s, refs, links });
+    rows.push({ kind: "chain", line, text: s, refs, links, s, parts });
   });
 
   // ---- Mermaid ids: `A[Start]` anywhere names every `A`
@@ -307,16 +318,19 @@ export function parseDiagram(source: string): Diagram {
   };
 
   /** The open branches of the indented list: who is at which depth. */
-  let stack: { indent: number; node: DiagramNode }[] = [];
+  let stack: { indent: number; node: DiagramNode; line: number }[] = [];
   rows.forEach((r, at) => {
     if (r.kind === "chain") {
       stack = [];
       let prev: DiagramNode | null = null;
+      const keys: (string | null)[] = [];
       r.refs.forEach((ref, i) => {
         const next = node(ref, r.line, r.text);
+        keys.push(next?.key ?? null);
         if (prev && next) join(prev, next, r.links[i - 1]!, r.line, r.text);
         prev = next;
       });
+      trace?.push({ kind: "chain", line: r.line, s: r.s, parts: r.parts, refs: r.refs, keys });
       return;
     }
     while (stack.length && stack[stack.length - 1]!.indent >= r.indent) stack.pop();
@@ -339,7 +353,8 @@ export function parseDiagram(source: string): Diagram {
     const made = node(ref, r.line, r.text);
     if (!made) return;
     if (parent) join(parent.node, made, { dashed: false, head: true, label }, r.line, r.text);
-    stack.push({ indent: r.indent, node: made });
+    stack.push({ indent: r.indent, node: made, line: r.line });
+    trace?.push({ kind: "item", line: r.line, indent: r.indent, key: made.key, parent: parent?.line ?? null, label: !!label });
   });
 
   out.nodes = [...nodes.values()];
@@ -402,4 +417,112 @@ export function withDirection(source: string, direction: Direction | null): stri
     else lines.splice(at, 1);
   } else if (direction) lines.unshift(direction);
   return lines.join("\n");
+}
+
+/** The text without these boxes and arrows, changed only where a line names one of them: remarks, half-typed lines and
+ *  everything else stay as written. A chain is cut where one is missing; the branches of a list that lose their parent
+ *  move to the end, on their own. */
+export function removeBoxes(source: string, gone: ReadonlySet<string>, goneArrows: ReadonlySet<string> = new Set()): string {
+  const trace: Traced[] = [];
+  parseDiagram(source, trace);
+  const lines = source.split(/\r\n?|\n/);
+  const out: (string | null)[] = [...lines];
+  const cutOff = (a: string | null, b: string | null) => !!a && !!b && goneArrows.has(`${a}\u0000${b}`);
+  const named = new Set<string>();
+  const alone: { line: (string | null)[]; at: number; key: string; text: string; id: boolean }[] = [];
+  const pieces = new Map<number, (string | null)[]>(); // what is left of a line that was cut, in order
+  const moved: string[] = [];
+  const items = new Map(trace.flatMap((t) => (t.kind === "item" ? [[t.line, t] as const] : [])));
+  const home = new Map<number, number>(); // the line of a list → the line that starts the block it moves with
+
+  for (const t of trace) {
+    const full = lines[t.line - 1]!;
+    if (t.kind === "item") {
+      const parent = t.parent === null ? undefined : items.get(t.parent);
+      if (gone.has(t.key)) out[t.line - 1] = null;
+      else if (parent && (gone.has(parent.key) || cutOff(parent.key, t.key))) home.set(t.line, t.line);
+      else if (parent && home.has(parent.line)) home.set(t.line, home.get(parent.line)!);
+      if (!gone.has(t.key) && !home.has(t.line)) named.add(t.key);
+      continue;
+    }
+    if (!t.keys.some((k, i) => (k !== null && gone.has(k)) || (i > 0 && cutOff(t.keys[i - 1]!, k)))) {
+      for (const k of t.keys) if (k) named.add(k);
+      continue;
+    }
+    const prefix = /^[ \t]*(?:(?:[-*•+]|\d{1,2}[.)])\s+)?/.exec(full)![0];
+    const word = (i: number) => {
+      let raw = t.s.slice(t.parts[i]!.from, t.parts[i]!.to);
+      const at = i > 0 ? labelAt(raw) : -1;
+      if (at >= 0) raw = raw.slice(0, at);
+      return raw.replace(/^\s*(?:[-*•+]|\d{1,2}[.)])\s+/, "").trim();
+    };
+    const kept: (string | null)[] = [];
+    let run: number[] = [];
+    const close = () => {
+      if (run.length > 1) {
+        kept.push(prefix + word(run[0]!) + " " + run.slice(1).map((i) => t.s.slice(t.parts[i]!.at, t.parts[i]!.to).trim()).join(" "));
+        for (const i of run) if (t.keys[i]) named.add(t.keys[i]!);
+      } else if (run.length) alone.push({ line: kept, at: kept.push(null) - 1, key: t.keys[run[0]!] ?? "", text: prefix + word(run[0]!), id: !!t.refs[run[0]!]!.id });
+      run = [];
+    };
+    t.keys.forEach((k, i) => {
+      if (k !== null && gone.has(k)) return close();
+      if (i > 0 && cutOff(t.keys[i - 1]!, k)) close();
+      run.push(i);
+    });
+    close();
+    pieces.set(t.line - 1, kept);
+  }
+
+  // a line that is no chain any more must not give the indented lines below it a parent nobody wrote: the box left alone goes
+  // to the end, and lines that would now hang under an earlier one move there too
+  const stays = new Set<number>(); // moved for that reason: written even when nothing hangs below them
+  for (const [at, kept] of pieces) {
+    if (kept.some((k) => k !== null)) continue;
+    const below: (Traced & { kind: "item" })[] = [];
+    for (let i = trace.findIndex((x) => x.line === at + 1) + 1; i < trace.length; i++) {
+      const t = trace[i]!;
+      if (t.kind !== "item") break;
+      below.push(t);
+    }
+    if (!below.length || below[0]!.indent === 0) continue;
+    for (let i = alone.length - 1; i >= 0; i--) {
+      if (alone[i]!.line !== kept) continue;
+      const a = alone.splice(i, 1)[0]!;
+      if (!a.id && named.has(a.key)) continue;
+      named.add(a.key);
+      moved.push(a.text.trim());
+    }
+    for (const t of below) {
+      const earlier = trace.some((x) => x.kind === "item" && x.line <= at && x.indent < t.indent && !gone.has(x.key));
+      if (gone.has(t.key)) continue;
+      if (t.parent === null && t.indent > 0 && earlier) home.set(t.line, t.line), stays.add(t.line);
+      else if (t.parent !== null && home.has(t.parent)) home.set(t.line, home.get(t.parent)!);
+    }
+  }
+
+  // the branches that lost their parent
+  for (const [line, start] of home) {
+    const t = items.get(line)!;
+    const first = items.get(start)!;
+    let text = lines[line - 1]!;
+    out[line - 1] = null;
+    if (line === start) {
+      if (t.label) text = text.slice(0, text.lastIndexOf(":"));
+      const lonely = ![...home].some(([l, s]) => s === start && l !== start);
+      if (lonely && named.has(t.key) && !stays.has(line)) continue;
+    }
+    const lead = /^[ \t]*/.exec(lines[start - 1]!)![0].length;
+    moved.push(text.slice(Math.min(lead, /^[ \t]*/.exec(text)![0].length)));
+    named.add(first.key);
+    named.add(t.key);
+  }
+  // a box left alone by a cut chain stays named
+  for (const a of alone) {
+    if (!a.id && named.has(a.key)) continue;
+    named.add(a.key);
+    a.line[a.at] = a.text;
+  }
+  for (const [at, kept] of pieces) out[at] = kept.filter((k) => k !== null).join("\n") || null;
+  return [...out.filter((l) => l !== null), ...moved].join("\n");
 }

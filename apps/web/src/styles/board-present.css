@@ -22,3 +22,5 @@
   :root:not([data-motion="full"]) .board-stage:has(.b-show.gliding) .board-world, :root:not([data-motion="full"]) .b-show.gliding .b-present-spot { transition: none; }
 }
 :root[data-motion="reduced"] .board-stage:has(.b-show.gliding) .board-world, :root[data-motion="reduced"] .b-show.gliding .b-present-spot { transition: none; }
+/* B: black, above the slide, the pointer and the bar */
+.b-blackout { position: fixed; inset: 0; z-index: 60; background: #000; cursor: none; touch-action: none; }

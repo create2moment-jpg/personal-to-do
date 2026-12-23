@@ -363,6 +363,18 @@ export interface ConnectIn {
   own_passphrase_ok?: boolean;
 }
 
+export interface ContentAddIn {
+  target_id: string;
+  target_rev: number;
+  piece: string;
+  key?: string;
+}
+
+export interface ContentAddedOut {
+  target: NoteOut;
+  undo: ContentUndoIO;
+}
+
 export interface ContentMoveIn {
   source_id: string;
   source_rev: number;
@@ -545,6 +557,12 @@ export interface DocumentPatch {
   kind?: string | null;
 }
 
+export interface DraftIn {
+  wish: string;
+  current?: string;
+  error?: string;
+}
+
 export interface DraftOut {
   sections: Record<string, string[]>;
   dropped: ([string, string])[];
@@ -553,6 +571,21 @@ export interface DraftOut {
   sources: Record<string, string>;
   flags: Record<string, string>;
   derived: Record<string, string>;
+}
+
+export interface DrawProposalOut {
+  title: string;
+  text: string;
+}
+
+export interface DrawSuggestOut {
+  proposals: DrawProposalOut[];
+  model: string;
+}
+
+export interface DrawTextOut {
+  text: string;
+  model: string;
 }
 
 export interface DroppedOut {
@@ -1105,6 +1138,13 @@ export interface NoteHomesUndoIn {
 }
 
 export type NoteKind = "general" | "journal" | "meeting" | "technical" | "project" | "idea" | "learning" | "career_evidence" | "template";
+
+export interface NoteLineOut {
+  note_id: string;
+  title: string;
+  line: string;
+  link_id: string;
+}
 
 export interface NoteMadeOut {
   board_id: string;
@@ -1786,6 +1826,11 @@ export interface StartFromIn {
   open_anyway?: boolean;
 }
 
+export interface SuggestIn {
+  current: string;
+  error?: string;
+}
+
 export interface SuggestionOut {
   fact: FactOut;
   document_title: string;
@@ -1879,6 +1924,15 @@ export interface TaskOut {
   repeat_anchor: string | null;
   kind: TaskKind;
   parent_kind: TaskKind | null;
+}
+
+export interface TaskRefOut {
+  id: string;
+  task_id: string;
+  title: string;
+  status: TaskStatus;
+  scheduled_date: string | null;
+  deleted_at: string | null;
 }
 
 export type TaskStatus = "backlog" | "planned" | "in_progress" | "blocked" | "done";

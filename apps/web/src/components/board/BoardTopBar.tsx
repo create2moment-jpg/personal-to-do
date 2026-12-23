@@ -57,7 +57,7 @@ export function BoardTopBar({ board }: { board: LoadedBoard }) {
   const {
     boardId, ui, qc, meta, setMeta, items, refs, setCardPicker, imageInput, saveState, commentsPanel, setCommentsPanel, voting, finder, setFinder,
     exportOpen, setExportOpen, moreOpen, setMoreOpen, startPresent, lockedRef, load, settle, leaveToBoards, reofferSoon, toggleVoting, insertKanban,
-    placeImage,
+    placeImage, askLeaving,
   } = board;
   const openCount = openComments(items).length;
   const exports = !meta.locked && items.some((i) => i.kind === "frame" && i.style.notes) ? [...EXPORTS, NOTES_EXPORT] : EXPORTS;
@@ -88,7 +88,7 @@ export function BoardTopBar({ board }: { board: LoadedBoard }) {
   };
   const runExport = (fn: (typeof exports)[number][1]) => {
     setExportOpen(false);
-    void fn(items, refs, meta.title).catch((e: Error) => toast.error(`Export failed: ${e.message}`));
+    askLeaving(() => void fn(items, refs, meta.title).catch((e: Error) => toast.error(`Export failed: ${e.message}`)));
   };
   const removeBoard = async () => {
     await settle(); // nothing typed in the last moments is lost if the delete is undone
@@ -107,7 +107,7 @@ export function BoardTopBar({ board }: { board: LoadedBoard }) {
         <button className="btn sm ghost" aria-pressed={finder !== null} title="Find on this board — Ctrl+F" onClick={() => setFinder((f) => (f === null ? "" : null))}>
           <Search /> <span className="lbl">Find</span>
         </button>
-        <button className="btn sm ghost" title="Present: each frame becomes a slide (← → to move, G for all slides, Z to zoom, S for the presenter window, P for the pointer, Esc to stop)" onClick={startPresent}>
+        <button className="btn sm ghost" title="Present: each frame becomes a slide (← → to move, G for all slides, Z to zoom, S for the presenter window, P for the pointer, B for a black screen, Esc to stop)" onClick={startPresent}>
           <Presentation /> <span className="lbl">Present</span>
         </button>
         <SlidesButton board={board} />

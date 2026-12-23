@@ -1,3 +1,4 @@
+import { TASK_HREF } from "./lib/taskLinks";
 import { ResumeKept } from "./components/ResumeKept";
 import { TidyInbox } from "./components/tidy/TidyInbox";
 import { motion } from "framer-motion";
@@ -169,7 +170,16 @@ export function App() {
   );
 
   useEffect(() => {
-    const onHash = () => {
+    const onHash = (e?: HashChangeEvent) => {
+      // a task link of a note followed outside the editor (an embed, a copied address): the task opens over the page
+      const task = TASK_HREF.exec(window.location.hash)?.[1];
+      if (task) {
+        const back = e?.oldURL.split("#")[1];
+        window.history.replaceState(null, "", back && !TASK_HREF.test(`#${back}`) ? `#${back}` : "#/today");
+        setTaskId(task);
+        setRoute(routeFromHash());
+        return;
+      }
       const next = routeFromHash();
       // Edit layout lives on Today: going anywhere else asks what to do with the changes first
       if (isEditing() && next.view !== "today") {
@@ -185,6 +195,7 @@ export function App() {
       setRoute(next);
     };
     window.addEventListener("hashchange", onHash);
+    if (TASK_HREF.test(window.location.hash)) onHash(); // the page was opened at a task's address
     if (isEditing() && routeFromHash().view !== "today") window.location.hash = "#/today"; // a reload in edit mode comes back to the page being edited
     return () => window.removeEventListener("hashchange", onHash);
   }, []);

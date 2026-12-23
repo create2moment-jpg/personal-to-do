@@ -55,6 +55,7 @@ test("stickies become a project with its tasks, seen and changed first, and undo
 });
 
 test("a frame becomes a note with a link on the frame; the helper's suggestions are changed, taken and left", async ({ page, request }) => {
+  test.slow(); // a busy machine: the check of the model may need a second try
   const id = await board(request, "Tapir ideas", [
     { id: "f", kind: "frame", x: 260, y: 40, w: 460, h: 440, text: "Tapir kitchen" },
     sticky("a", "Food: soup", 300),

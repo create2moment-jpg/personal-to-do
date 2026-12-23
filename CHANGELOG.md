@@ -34,6 +34,24 @@ migrations (`ppos migrate up`); a backup is taken first.
   Alt with ↑ ↓), **skip** one, or **rename** it (the name is the frame's title). The show and the PDF use that order; a board
   where nobody set one is in reading order, as before.
 
+### Fixed: a busy local model is not called off
+
+- When the local model answers the first short check too late (busy, or still loading), the app asks again every 5 seconds. Before,
+  "Local AI off" stayed until the page was opened again.
+
+### Added: daily helps on boards
+
+- **Copy as picture:** the selection, or one frame, to the clipboard as a PNG (2x), drawn like the export: *Ctrl+Shift+C*, the new
+  right-click menu, or *More actions* (for touch). White or the slide's background. A locked board asks first, and so do the PNG, SVG and PDF exports now. Where the browser
+  refuses the clipboard, the file is offered instead.
+- **Copy and paste the look** (*Ctrl+Alt+C*, *Ctrl+Alt+V*, or the menu): fill, line, font, text size and alignment, also between
+  kinds (what both have). Never words, the item's size, links, votes, pins or groups. One Undo.
+- **Change type** in the menu: sticky, rectangle, ellipse, diamond, text. It stays the same item (words with their format, arrows,
+  group, comments, votes) and grows taller when the words need it. One Undo.
+- **Make room:** hold *M* and drag on empty canvas (also inside a frame). Everything right of the line, or below it, moves along;
+  a frame the line cuts grows; pinned items stay. A line shows where. One Undo; Esc cancels.
+- **Black screen while presenting:** *B*; any key or a click brings the slide back as it was.
+
 ### Added: a pointer while presenting
 
 - **P** (press for on and off, or hold it), or the button in the bar: a bright dot with a short trail follows the mouse or finger.
@@ -49,6 +67,16 @@ migrations (`ppos migrate up`); a backup is taken first.
   slide; Home and End. The bar shows slide and step. What has not come yet is not in the page at all; exports show every slide complete.
   The dots of the canvas are no longer shown on a slide, and in the dark a frame on screen is a quiet surface instead of mid-grey.
   A drawing placed by *Draw* is shown box by box, along its arrows; pictures of later steps are loaded when their slide opens.
+
+### Added: say what to draw (Smart drawing, step 3; your local model)
+
+- In the Draw panel: **Say what to draw** ("a support ticket from report to fix", "add a check before shipping"). The model writes only the
+  text; you see it with its preview, change what you like, then *Place* or *Update*. **Suggest improvements** offers up to three versions.
+- Only your wish and this drawing's text are sent to the model, never anything else of the board, and never anything of a locked board.
+  An answer that cannot be read is asked for once more, then refused; your text stays. *Stop* drops an answer on its way.
+- Without a local model the line is not shown.
+- A long flow (16 boxes or more, over twice as high as wide) goes on in further columns, so that it can be read on a screen.
+  Editing never moves what is there.
 
 ### Added: smart drawing on boards (step 1)
 
@@ -73,7 +101,38 @@ migrations (`ppos migrate up`); a backup is taken first.
 - On a locked board the drawing's text is encrypted with the board's other text. It goes with a copy only when the whole drawing is
   copied on the same board; a copy of single boxes carries their own words only. A copy is a drawing of its own.
 - The text offered for editing follows the board: a box deleted by hand does not come back. A renamed step keeps its box. When the
-  drawing changes while its text is open (another window), the text takes that in and says so.
+  drawing changes while its text is open (another window), the panel says so; *Take in their changes* adds them to your text.
+  Your text is never changed unasked, and what you were not shown is never removed.
+
+### Added: a task tied to its line in a note
+
+- **Make a task** on a checklist line (selected text, the `/` menu or the block menu) makes the task and ties it to that line with a small
+  chip. A plain line stays as it is, unless you choose **Make a task and keep it here**. One Undo takes back both.
+- The box of a tied line is the task: tick it in the note, in Today, Week or the board, and the other follows. The chip shows the planned day and opens the task.
+- The task says **From note**, with the line and the way back to it.
+- In the note's text the tie is a plain link, `[task](#/task/…)`. The app never writes to a note for it: the `[x]` is brought up to date
+  when you next save the note yourself, and in exports.
+
+### Fixed: the old text of a locked note or board could still be read in the database file
+
+- **After locking,** pieces of the old text stayed in unused parts of `ppos.sqlite3`, in the search index and sometimes in its log. Now they
+  are overwritten, also when you delete something for good or empty a trash.
+- **What you locked before** is cleaned once, by itself, in the background after the next start, with a normal backup first
+  (`...-pre-clean-up`). That backup does not hold the old text either; delete it like any other when you no longer need it.
+- A `ppos` command that meets the database while it is being cleaned says so, instead of "database is locked".
+- New backups hold none of it. **Backups made before you locked something still hold its text;** none is deleted. Delete them yourself if
+  that matters to you.
+
+### Added: small daily helps in notes
+
+- **Copy a code block:** a button in its corner on hover or keyboard focus, always there on touch, also in embedded and read-only
+- **Insert a template here:** "Template" in the `/` menu puts one in at the cursor, with {{date}}, {{time}}, {{weekday}} and {{title}} filled in. One Undo takes it out; nothing is replaced.
+- **Scratchpad into a note:** "Add to an existing note" puts the pad's text (or the selected part) at the end of the note you pick. The pad stays as it is, and the message offers Undo.
+- **Decision callout:** "Decision" in the `/` menu (`> [!decision]`), with a calm teal look in light and dark. In the file and in exports it is plain Markdown.
+- **Scratchpad menus stay on screen:** on a narrow window "Make…" no longer runs off the right edge.
+  notes. It copies exactly the block's text.
+- **Search** (Ctrl+K, documents and the notes filter): `"exact words"` must stand together, `-word` (or `-"two words"`) leaves out
+  what has it. Plain words work as before. Word endings are still ignored (*reviews* finds *review*).
 
 ### Added: one command for everything
 

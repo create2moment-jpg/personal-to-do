@@ -231,6 +231,7 @@ def put_back(name: str, body: PutBackIn, ws: WorkspaceDep) -> dict[str, Any]:
                 raise NotFoundError("previous data", name) from exc
             raise  # a real reason (the folder could not be swapped, a full disk): say it as it is
         _reload(ws)
+    ws.leftovers.start()  # the restored data can be from before it was cleaned
     return {**result, **_out(ws), "restore_epoch": maintenance.epoch}
 
 
@@ -310,6 +311,7 @@ def _restore(ws: Workspace, archive: Path, passphrase: str | None) -> dict[str, 
     # no writes from the safety backup until the swap is done, the search index included
     with maintenance.exclusive(), ws.container.assistant.index_held():
         result = _swap(ws, archive, passphrase)
+    ws.leftovers.start()  # the restored data can be from before it was cleaned
     return {**result, **_out(ws), "restore_epoch": maintenance.epoch}
 
 

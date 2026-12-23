@@ -449,6 +449,13 @@ h1, h2, h3, h4 { margin: 0; letter-spacing: -0.02em; }
 .ProseMirror code { font-family: var(--mono); font-size: 0.86em; background: var(--bg-sunken); border: 1px solid var(--border); border-radius: 0.3571rem; padding: 1px 0.3571rem; }
 .ProseMirror pre { background: var(--bg-sunken); border: 1px solid var(--border); border-radius: var(--radius); padding: 1rem 1.1429rem; overflow-x: auto; }
 .ProseMirror pre code { background: none; border: 0; padding: 0; }
+/* the copy button of a code block: a line of no height before it, the button in the block's top right corner */
+.ProseMirror .code-copy { position: relative; display: flex; justify-content: flex-end; align-items: flex-start; gap: 0.3rem; padding-right: 0.4rem; height: 0; z-index: 2; user-select: none; }
+.ProseMirror .code-copy button { flex: none; margin-top: 0.3rem; font: inherit; font-size: 0.7857rem; line-height: 1.6; padding: 0 0.5rem; color: var(--text-2); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); cursor: pointer; opacity: 0; }
+.ProseMirror .code-copy:has(+ pre:hover) button, .ProseMirror .code-copy:hover button, .ProseMirror .code-copy button:focus-visible { opacity: 1; }
+.ProseMirror .code-copy + pre.note-math-block::before { right: 4.2rem; } /* its name makes way */
+@media (hover: none) { .ProseMirror .code-copy button { opacity: 1; min-height: 2.1rem; padding: 0 0.8rem; } .ProseMirror .code-copy + pre { padding-top: 2.8rem; } }
+@media print { .ProseMirror .code-copy { display: none; } }
 .ProseMirror hr { border: 0; border-top: 1px solid var(--border-strong); margin: 1.6em 0; }
 .ProseMirror a { color: var(--accent-text); text-decoration: underline; text-underline-offset: 0.2143rem; text-decoration-color: color-mix(in srgb, var(--accent) 40%, transparent); }
 .ProseMirror table { border-collapse: collapse; width: 100%; font-size: 0.92em; }
@@ -1364,7 +1371,7 @@ h1, h2, h3, h4 { margin: 0; letter-spacing: -0.02em; }
 .b-link.sel :is(line, path):not(.hit) { stroke: var(--accent); stroke-width: calc(var(--ln-w, 2) + 1); }
 .b-link.sel.own :is(line, path):not(.hit) { stroke: var(--ln); }
 .b-link.sel.own .hit { stroke: color-mix(in srgb, var(--accent) 28%, transparent) !important; }
-.b-link text { font-size: 12px; fill: var(--text-2); paint-order: stroke; stroke: var(--bg-sunken); stroke-width: 4px; }
+.b-link text { font-size: 12px; fill: var(--text-2); paint-order: stroke; stroke: var(--bg-sunken); stroke-width: 4px; stroke-linejoin: round; }
 .b-link-end { fill: var(--surface); stroke: var(--accent); cursor: move; pointer-events: all; }
 .b-link-target { fill: none; stroke: var(--accent); stroke-width: 2; }
 .b-dot { all: unset; position: absolute; z-index: 4; width: 28px; height: 28px; cursor: crosshair; touch-action: none; }
@@ -1514,6 +1521,7 @@ h1, h2, h3, h4 { margin: 0; letter-spacing: -0.02em; }
 .callout-warning, .callout-important, .callout-question { --c: var(--orange) !important; }
 .callout-danger { --c: var(--red) !important; }
 .callout-example, .callout-quote { --c: var(--purple) !important; }
+.callout-decision { --c: color-mix(in srgb, var(--blue) 35%, var(--green)) !important; } /* a calm teal, its own in light and dark */
 .ProseMirror .callout-marker { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--c); background: color-mix(in srgb, var(--c) 16%, transparent); border-radius: 4px; padding: 1px 5px; margin-right: 4px; }
 
 /* ---- Notes: "/" menu (B-040) */

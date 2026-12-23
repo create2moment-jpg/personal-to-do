@@ -23,6 +23,18 @@ export function takeHeading(title: string): string | null {
   wish = null;
   return heading;
 }
+/** "From note" on a task: the note scrolls to the line tied with this link, once it is on the screen. */
+let line: { note: string; link: string; at: number } | null = null;
+export function askTaskLine(note: string, link: string) {
+  line = { note, link, at: Date.now() };
+  window.dispatchEvent(new Event(EVENT));
+}
+export function takeTaskLine(note: string): string | null {
+  if (!line || line.note !== note || Date.now() - line.at > 60_000) return null;
+  const { link } = line;
+  line = null;
+  return link;
+}
 export function onHeadingAsked(run: () => void): () => void {
   window.addEventListener(EVENT, run);
   return () => window.removeEventListener(EVENT, run);

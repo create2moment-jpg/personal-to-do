@@ -6,14 +6,14 @@ import { forClipboard, withArrowsBetween, withoutNotes } from "../../lib/boardCo
 import { type Dir, neighbour, stepStop } from "../../lib/boardKeys";
 import { isTypingTarget } from "../../lib/util";
 import { TOOLS } from "./tools";
-import type { WithGestures } from "./useBoardGestures";
+import type { WithActions } from "./useBoardActions";
 import { boardClip, boardClipFrom, boardClipLocked } from "./useBoardState";
 
 /** Keyboard shortcuts and pasting. */
-export function useBoardKeyboard(board: WithGestures) {
+export function useBoardKeyboard(board: WithActions) {
   const {
     setTool, selRef, setSel, editing, setCellBoth, announce, kbdEdit, stage, space, itemsRef, clipboard, setClip, setResultsOpen, votingRef, resultsRef,
-    liveView, setFinder, present, screen, presentingRef, stopPresent, overview, setOverview, typedRef, type, goToTyped, openPresenter, zoomedRef, zoomTo, toWorld, zoomAt, fit, kbdItem, focusItem, focusStop, commit,
+    liveView, setFinder, present, screen, presentingRef, stopPresent, toWorld, zoomAt, fit, kbdItem, focusItem, focusStop, commit, drag, cancelDrag, setRoomKey, roomKey, copyAsPicture, copyLook, pasteLook, overview, setOverview, typedRef, type, goToTyped, openPresenter, zoomedRef, zoomTo,
     update, removeSelection, toggleVoting, addLinked, groupSelected, ungroupSelected, mindAdd, undo, redo, topZ, add, startEdit, duplicate, placeImage,
   } = board;
   // ---- keyboard
@@ -22,6 +22,13 @@ export function useBoardKeyboard(board: WithGestures) {
       // what is selected and on the board right now, not as of the last paint (a key pressed right after a click)
       const sel = selRef.current;
       const items = itemsRef.current;
+      // make room: M is let go wherever the focus is by then
+      if (e.type === "keyup" && e.key.toLowerCase() === "m" && roomKey.current) setRoomKey(false);
+      if (e.type === "keydown" && e.key === "Escape" && drag?.mode === "room") {
+        e.preventDefault();
+        cancelDrag();
+        return;
+      }
       if (presentingRef.current !== null) {
         if (e.type !== "keydown") return;
         if (e.ctrlKey || e.metaKey || e.altKey) return; // the browser's own keys (print is not "pointer")
@@ -77,7 +84,10 @@ export function useBoardKeyboard(board: WithGestures) {
       }
       if (e.type !== "keydown") return;
       const k = e.key.toLowerCase();
-      if (mod && k === "z") {
+      if (!mod && !e.altKey && !e.shiftKey && k === "m") {
+        e.preventDefault();
+        if (!roomKey.current) setRoomKey(true);
+      } else if (mod && k === "z") {
         e.preventDefault();
         if (e.shiftKey) redo();
         else undo();
@@ -91,6 +101,14 @@ export function useBoardKeyboard(board: WithGestures) {
         e.preventDefault(); // not the browser's "find next"
         if (e.shiftKey) ungroupSelected();
         else groupSelected();
+      } else if (mod && e.altKey && (e.code === "KeyC" || e.code === "KeyV") && sel.size) {
+        // by the key, not the letter: with Alt a Mac writes another one
+        e.preventDefault();
+        if (e.code === "KeyC") copyLook();
+        else pasteLook();
+      } else if (mod && e.shiftKey && !e.altKey && k === "c" && sel.size) {
+        e.preventDefault(); // while something is selected this is not the browser's element picker
+        copyAsPicture();
       } else if (mod && k === "c" && sel.size) {
         setClip(forClipboard(freezeArrows(withArrowsBetween(items.filter((i) => sel.has(i.id)), items), items), items));
         const words = boardClip.map((i) => i.text).filter((t) => t && !/^\d+(\.\d+)?,/.test(t)).join("\n");
@@ -209,7 +227,10 @@ export function useBoardKeyboard(board: WithGestures) {
       if (lines.some((l) => l.length > MAX_TEXT)) toast.warning("Long lines shortened", { description: `A sticky holds ${MAX_TEXT.toLocaleString()} characters.` });
     };
     // copying something in another app replaces what was copied on the board
-    const onBlur = () => setClip([]);
+    const onBlur = () => {
+      setClip([]);
+      setRoomKey(false); // the key's release goes to the other window
+    };
     window.addEventListener("paste", onPaste);
     window.addEventListener("blur", onBlur);
     return () => {

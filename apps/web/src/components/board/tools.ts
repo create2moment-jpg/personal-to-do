@@ -1,5 +1,7 @@
+import type { BoardItem } from "../../lib/board";
+import type { Axis } from "../../lib/boardRoom";
 import { ArrowUpRight, Frame, Hand, MousePointer2, PenLine, Square, StickyNote, Table as TableIcon, Type } from "lucide-react";
-import type { BoardItem, Box, CardRef } from "../../lib/board";
+import type { Box, CardRef } from "../../lib/board";
 import type { End, Point, Side } from "../../lib/boardArrows";
 import type { Handle } from "../../lib/boardGuides";
 import { exportPdf, exportPng, exportSvg } from "../boardExtras";
@@ -35,4 +37,6 @@ export type Drag =
   | { mode: "link"; from: string | Point; start: Point; now: Point; over: string | null; side?: Side }
   /** One end of an arrow is being moved. */
   | { mode: "end"; id: string; end: End; start: Point; now: Point; over: string | null }
+  /** Make room: a line at `start`, upright ("x") or level ("y") once the drag shows which; `by` is how far it was pulled. */
+  | { mode: "room"; start: Point; axis: Axis | null; by: number; base: BoardItem[] }
   | { mode: "pen"; points: { x: number; y: number }[] };

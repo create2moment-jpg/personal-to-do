@@ -237,6 +237,7 @@ class ScratchService:
                 raise NotFoundError("deleted pad", pad_id)
             require_same_stamp(pad_id, pad.deleted_at, deleted_at)
             uow.scratch.purge(pad_id)
+            uow.wipe()
             uow.commit()
 
     def empty_trash(self, until: str, expect: int) -> dict[str, int]:
@@ -245,6 +246,8 @@ class ScratchService:
         with self._uow() as uow:
             plan = plan_empty(uow.scratch.trash_stamps(), until, expect)
             uow.scratch.purge_ids(plan.delete)
+            if plan.delete:
+                uow.wipe()
             uow.commit()
             return {"removed": len(plan.delete), "skipped": len(plan.skipped)}
 

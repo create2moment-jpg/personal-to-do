@@ -7,6 +7,7 @@ import { cx } from "../../../lib/util";
 import { PresentBar } from "../../boardExtras";
 import type { LoadedBoard } from "../types";
 import { AllSlides } from "./AllSlides";
+import { Blackout } from "./Blackout";
 import { Pointer } from "./Pointer";
 import { PresenterView } from "./PresenterView";
 import { PresenterWindow } from "./PresenterWindow";
@@ -193,6 +194,7 @@ export function PresentLayer({ board }: { board: LoadedBoard }) {
         onPresenter={openPresenter}
         onExit={stopPresent}
       />
+      <Blackout />
     </div>
   );
 }
