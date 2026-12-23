@@ -19,6 +19,13 @@ migrations (`ppos migrate up`); a backup is taken first.
 - When a note or page had been changed elsewhere and you chose **Overwrite with mine**, the text it replaced was gone. It is
   now kept in History first.
 
+### Added: a full disk is said in plain words
+
+- **When the disk is full,** `ppos serve`, `ppos doctor` and one banner in the page say which folder's disk it is, that what was saved is
+  still there, and what helps, with the biggest things of the app's own and their size. Nothing is deleted. What you type stays kept in this browser
+  as when the app is stopped, and it all goes on by itself once there is room.
+- **A quiet word before that,** when little space is left. It can be put off until tomorrow.
+
 ### Fixed: a title typed earlier no longer replaces a newer one, and old titles of locked things are hidden
 
 - A title, type, tags or rating of a note or Prompt Book page that this browser still held was written at the next opening, also over a
@@ -27,7 +34,9 @@ migrations (`ppos migrate up`); a backup is taken first.
 - A task title, project or board name with a line break is no longer taken for "changed elsewhere".
 - **Privacy:** the first title of a note is often its first line, and the history kept it readable after you renamed and locked the note.
   Locking a note or board now removes every title but the present one from its history; a note's versions keep theirs, encrypted. For what
-  you locked earlier this is done once, by itself: the history after the next start (with a backup first), the versions at the next unlock.
+  you locked earlier this is done by itself: the history at the next start, the versions at the next unlock. Backups from before that
+  unlock still hold the old titles of versions, one named `pre-clean-up` too.
+- **Privacy:** the server's log no longer shows what was searched for: it says the address without what comes after the `?`.
 
 ### Fixed: changing the days of a series threw away what you had written on coming meetings
 

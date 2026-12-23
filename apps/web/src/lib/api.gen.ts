@@ -892,6 +892,9 @@ export interface HealthOut {
   restore_notice: string | null;
   backup_problem: string | null;
   copy_reminder: string | null;
+  disk_full: string | null;
+  disk_low: string | null;
+  disk_help: string | null;
 }
 
 export interface HintOut {
