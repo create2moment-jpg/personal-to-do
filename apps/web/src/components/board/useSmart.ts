@@ -4,6 +4,7 @@ import { type BoardItem, isBox } from "../../lib/board";
 import { fitArrows } from "../../lib/boardFit";
 import { diffStep, type Step } from "../../lib/boardHistory";
 import { applyChanges, suggest, type Suggestion, tidyDrawing } from "../../lib/boardSuggest";
+import { useDrawState } from "./draw/store";
 import type { WithGestures } from "./useBoardGestures";
 
 /** About this long after the last change a suggestion comes. */
@@ -40,7 +41,8 @@ export function useSmart(board: WithGestures) {
   const [hint, setHint] = useState<Suggestion | null>(null);
   const [asked, setAsked] = useState<{ kind: "fit" | "tidy"; ids: Set<string> } | null>(null);
   const mind = useRef({ seen: new WeakSet<Step>(), pending: null as Set<string> | null, declined: new Set<string>(), no: 0, last: items });
-  const busy = !!drag || !!editing || !!cell || tool !== "select" || presenting !== null || voting || !!openComment || finder !== null;
+  const drawing = useDrawState(board.boardId).open; // a drawing is being written: nothing else is suggested
+  const busy = drawing || !!drag || !!editing || !!cell || tool !== "select" || presenting !== null || voting || !!openComment || finder !== null;
 
   useEffect(() => {
     const m = mind.current;

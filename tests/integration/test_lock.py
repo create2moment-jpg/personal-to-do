@@ -93,6 +93,38 @@ def test_locked_board_text_is_encrypted(container: Container) -> None:
     assert container.search("Layoffs")
 
 
+def test_the_words_of_a_drawing_are_encrypted_with_the_board(container: Container) -> None:
+    """A drawing made from words keeps its text in the items' style (B-smart drawing)."""
+    boards, locks = container.boards, container.locks
+    b = boards.create()
+    source = "Layoffs -> Tell nobody?\n" + "Layoffs -> Severance plan: quietly\n" * 150
+    style = {"draw": "d1", "drawName": "Layoffs", "drawSrc": source, "group": "g1"}
+    box = {"id": "s1", "kind": "shape", "text": "Layoffs", "x": 0, "y": 0, "style": style}
+    boards.apply_changes(b.id, [box], [])
+    locks.setup(PW)
+    boards.lock(b.id)
+
+    def stored() -> str:
+        return str(_raw(container, "SELECT style FROM board_items WHERE board_id = ?", b.id))
+
+    assert "Layoffs" not in stored() and "Severance" not in stored() and '"draw"' in stored()
+    assert boards.get(b.id).items[0].style == style
+    boards.apply_changes(b.id, [{"id": "s1", "style": style | {"drawName": "Cuts"}}], [])
+    assert "Cuts" not in stored()
+    assert boards.get(b.id).items[0].style["drawName"] == "Cuts"
+    locks.lock()
+    with pytest.raises(LockedError):
+        boards.get(b.id)
+    locks.unlock(PW)
+    boards.remove_lock(b.id)
+    assert "Severance" in stored()
+    assert boards.get(b.id).items[0].style["drawSrc"] == source
+    too_long = box | {"id": "s2", "style": {"drawSrc": "x" * 6001}}
+    for bad in (too_long, box | {"id": "s3", "style": {"drawName": 7}}):
+        with pytest.raises(ValidationError, match="drawing"):
+            boards.apply_changes(b.id, [bad], [])
+
+
 def test_password_rules_change_attempts_and_idle_timeout(
     container: Container, clock: FixedClock
 ) -> None:

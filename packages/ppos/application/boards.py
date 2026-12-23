@@ -17,6 +17,7 @@ from ppos.domain.boards import (
     MAX_IMAGE,
     MAX_ITEMS,
     SEALABLE_KINDS,
+    SEALED_STYLE,
     TEMPLATES,
     Board,
     BoardItem,
@@ -284,17 +285,27 @@ class BoardService:
         if not board.locked:
             return items
         locks = self._lock_service()
-        return [
-            replace(i, text=locks.open(f"board:{board.id}:{i.id}", i.text))
-            if i.kind in SEALABLE_KINDS and i.text
-            else i
-            for i in items
-        ]
+        return [self._sealed(board, i, locks.open) for i in items]
+
+    @staticmethod
+    def _sealed(board: Board, item: BoardItem, turn: Callable[[str, str], str]) -> BoardItem:
+        """The item with its words (its text, and those in its style) sealed or opened."""
+        label = f"board:{board.id}:{item.id}"
+        changes: dict[str, Any] = {}
+        if item.kind in SEALABLE_KINDS and item.text:
+            changes["text"] = turn(label, item.text)
+        words = {
+            k: turn(f"{label}:{k}", v)
+            for k in SEALED_STYLE
+            if isinstance(v := item.style.get(k), str) and v
+        }
+        if words:
+            changes["style"] = item.style | words
+        return replace(item, **changes) if changes else item
 
     def _store(self, uow: UnitOfWork, board: Board, item: BoardItem) -> None:
-        if board.locked and item.kind in SEALABLE_KINDS and item.text:
-            label = f"board:{board.id}:{item.id}"
-            item = replace(item, text=self._lock_service().seal(label, item.text))
+        if board.locked:
+            item = self._sealed(board, item, self._lock_service().seal)
         uow.boards.upsert_item(item)
 
     # -- steps of a larger transaction (the caller commits, then calls ``on_change``)
