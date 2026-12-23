@@ -105,6 +105,7 @@ export const ROWS: RowMeta[] = [
   r("notes", "notes-beside", "Second pane", "The note kept in the Open beside pane of Notes. Ctrl/Cmd-click a note to open it beside.", "split beside pane remembered note"),
   r("notes", "book-spread", "Prompt book spread", "Two pages side by side in the Prompt Book on screens 1900 px wide or more.", "pages two page spread book wide"),
   r("boards", "board-minimap", "Minimap", "The small overview in the corner of a board canvas.", "map overview canvas corner navigator"),
+  r("boards", "board-smart", "Smart drawing", "Arrows that fit the boxes, and quiet suggestions to line things up. Nothing moves until you apply it. Off: the board works as without it.", "diagram arrows fit align suggestion tidy intelligent drawing"),
 
   r("work", "work-timezone", "Time zone", "Detected from this device on first run. Decides what “today” is and what time the timeline shows.", "timezone clock region"),
   r("work", "work-hours", "Working hours", "Used for capacity and the timeline.", "start end workday office"),

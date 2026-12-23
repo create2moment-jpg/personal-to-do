@@ -27,6 +27,7 @@ from ppos.domain.pictures import Picture, pictures_in
 from ppos.domain.projects import Project, ProjectStatus
 from ppos.domain.tasks import Priority, Task, TaskKind, TaskStatus, TreeRow
 from ppos.infrastructure.db import connect, fold_in_the_log
+from ppos.infrastructure.fts_query import to_fts_query
 from ppos.infrastructure.leftovers import MERGE_SEARCH_INDEX
 from ppos.infrastructure.mention_sql import HAS_UNUSUAL_SQL, phrase_query
 from ppos.infrastructure.sqlite_boards import SqliteBoardRepository
@@ -395,6 +396,13 @@ class SqliteTaskRepository:
         ).fetchone()
         return str(row[0]) if row else None
 
+    def repeat_followups(self) -> dict[str, str]:
+        rows = self._c.execute(
+            "SELECT json_extract(details, '$.from'), entity_id FROM audit_log"
+            " WHERE entity_type = 'task' AND action = 'repeat' ORDER BY id"
+        )
+        return {str(r[0]): str(r[1]) for r in rows}
+
     def dependencies(self) -> dict[str, set[str]]:
         edges: dict[str, set[str]] = {}
         for task_id, dep in self._c.execute("SELECT task_id, depends_on FROM task_dependencies"):
@@ -545,6 +553,10 @@ class SqliteNoteRepository:
     def texts(self, ids: list[str]) -> list[NoteText]:
         return self._texts("id IN (SELECT value FROM json_each(?))", (json.dumps(ids),))
 
+    def holding(self, fragment: str) -> list[NoteText]:
+        """Notes that are not locked and whose text has these letters, newest first."""
+        return self._texts("locked = 0 AND instr(body, ?) > 0", (fragment,))
+
     def mention_candidates(self, title: str) -> list[NoteText]:
         """Every note whose text may name ``title`` (some do not: the domain rule decides), newest
         first. Never misses one; see ``mention_sql``."""
@@ -659,6 +671,15 @@ class SqliteNoteRepository:
             "UPDATE note_versions SET body = ? WHERE note_id = ? AND version = ?",
             (body, note_id, version),
         )
+
+    def command_notes(self) -> list[tuple[str, str, str, bool]]:
+        """Unlocked notes that may hold a command to copy: (id, title, body, starred), newest first."""
+        rows = self._c.execute(
+            "SELECT id, title, body, starred FROM notes WHERE locked = 0"
+            " AND (instr(body, '```') > 0 OR instr(body, '~~~') > 0)"
+            " AND (starred OR instr(body, '{{') > 0) ORDER BY updated_at DESC, id"
+        )
+        return [(r[0], r[1], r[2], bool(r[3])) for r in rows]
 
     def set_starred(self, note_id: str, starred: bool) -> None:
         self._c.execute("UPDATE notes SET starred = ? WHERE id = ?", (int(starred), note_id))
@@ -895,15 +916,6 @@ class SqliteLinkRepository:
             " OR (target_type = ? AND target_id = ?)",
             (entity_type.value, entity_id, entity_type.value, entity_id),
         )
-
-
-_FTS_TOKEN_RE = re.compile(r"\w+", re.UNICODE)
-
-
-def to_fts_query(text: str) -> str:
-    """Turn free user text into a safe FTS5 prefix query (no operator injection)."""
-    tokens = _FTS_TOKEN_RE.findall(text)
-    return " ".join(f'"{t}"*' for t in tokens[:12])
 
 
 _MD_ESCAPE = re.compile(r"\\([\\`*_{}\[\]()#+\-.!|<>~$])")

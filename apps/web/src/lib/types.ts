@@ -86,6 +86,7 @@ export type Capacity = Api.CapacityOut;
 export type Today = Api.TodayOut;
 
 export type SearchHit = Api.SearchHitOut;
+export type Snippet = Api.SnippetOut;
 
 export type CaptureResult = Narrow<Api.CaptureOut, { series: { series_key: string; title: string; cadence: string } | null }>;
 
@@ -487,3 +488,5 @@ export interface NoteGraphData {
   nodes: { id: string; title: string; kind: string; ghost: boolean; degree: number }[];
   edges: { source: string; target: string }[];
 }
+export type TaskRef = Api.TaskRefOut;
+export type NoteLine = Api.NoteLineOut;

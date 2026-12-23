@@ -8,7 +8,14 @@ from fastapi import APIRouter, Query, Request, Response, status
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
-from ppos.application.note_content import ContentMove, ContentMoved, ContentUndo, Outline, Step
+from ppos.application.note_content import (
+    ContentAdded,
+    ContentMove,
+    ContentMoved,
+    ContentUndo,
+    Outline,
+    Step,
+)
 from ppos.domain.note_homes import NoteSort
 from ppos.domain.notes import EntityType
 from ppos_api.deps import ContainerDep
@@ -288,6 +295,26 @@ class ContentUndoneOut(Out):
 def move_content(body: ContentMoveIn, c: ContainerDep) -> ContentMoved:
     """Move (or copy) a part of a note into another one: both change, or none does."""
     return c.note_content.move(ContentMove(**body.model_dump()))
+
+
+class ContentAddIn(BaseModel):
+    target_id: str
+    target_rev: int
+    piece: str = Field(max_length=5_000_000)
+    key: str = Field(
+        default="", max_length=100, description="sent again with the same key, it is done once"
+    )
+
+
+class ContentAddedOut(Out):
+    target: NoteOut
+    undo: ContentUndoIO
+
+
+@router.post("/api/notes/content/add", response_model=ContentAddedOut)
+def add_content(body: ContentAddIn, c: ContainerDep) -> ContentAdded:
+    """Put text that is in no note at the end of one; ``content/undo`` takes it back."""
+    return c.note_content.add(**body.model_dump())
 
 
 @router.post("/api/notes/content/undo", response_model=ContentUndoneOut)

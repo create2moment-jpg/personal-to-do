@@ -17,9 +17,9 @@ from ppos.domain.boards import (
     MADE_NOTE,
     MAX_IMAGE,
     MAX_ITEMS,
-    MAX_STYLE,
     MIME,
     SEALABLE_KINDS,
+    SEALED_STYLE,
     TEMPLATES,
     Board,
     BoardItem,
@@ -91,6 +91,16 @@ ITEM_FIELDS = (
 CONTENT_FIELDS = frozenset({"kind", "text", "ref_type", "ref_id", "from_id", "to_id"})
 
 
+def _join_notes(theirs: object, mine: object) -> object:
+    """Speaker notes that two editors changed at once: one after the other (cleared notes give way
+    to written ones)."""
+    if not isinstance(theirs, str) or not theirs.strip():
+        return mine
+    if not isinstance(mine, str) or not mine.strip() or mine in theirs:
+        return theirs
+    return mine if theirs in mine else f"{theirs}\n\n{mine}"
+
+
 def merge_style(
     base: Mapping[str, Any], current: Mapping[str, Any], new: Mapping[str, Any]
 ) -> dict[str, Any]:
@@ -108,6 +118,10 @@ def merge_style(
                 out[key] = total
             else:
                 out.pop(key, None)
+        elif key == "notes" and out.get(key) not in (b, n):
+            both = _join_notes(out.get(key), n)  # written in two places: neither is dropped
+            if both:
+                out[key] = both
         elif n is None:
             out.pop(key, None)
         else:
@@ -197,7 +211,12 @@ def merge_fields(
             continue
         base = base_values[k]
         if k == "style" and isinstance(new, Mapping) and isinstance(base, Mapping):
-            out[k] = merge_style(base, cur, new)
+            merged_style = merge_style(base, cur, new)
+            notes = merged_style.get("notes")
+            if isinstance(notes, str) and len(notes) > SEALED_STYLE["notes"]:
+                clash.append(k)  # too long to join: the editor keeps its own in a copy
+            else:
+                out[k] = merged_style
         elif cur == base or k not in CONTENT_FIELDS:
             out[k] = new
         elif (
@@ -293,14 +312,26 @@ class BoardService:
             return items
         locks = self._lock_service()
         locks.key()  # also when it holds nothing but pictures
-        return [
-            replace(i, text=locks.open(f"board:{board.id}:{i.id}", i.text))
-            if i.kind in SEALABLE_KINDS and i.text
-            else i
-            for i in items
-        ]
+        return [self._sealed(board, i, locks.open) for i in items]
 
-    # -- pictures: a locked board holds a name that says nothing, and the real one encrypted
+    @staticmethod
+    def _sealed(board: Board, item: BoardItem, turn: Callable[[str, str], str]) -> BoardItem:
+        """The item with its words (its text, and those in its style) sealed or opened."""
+        label = f"board:{board.id}:{item.id}"
+        changes: dict[str, Any] = {}
+        if item.kind in SEALABLE_KINDS and item.text:
+            changes["text"] = turn(label, item.text)
+        words = {
+            k: turn(f"{label}:{k}", v)
+            for k in SEALED_STYLE
+            if isinstance(v := item.style.get(k), str) and v
+        }
+        if words:
+            changes["style"] = item.style | words
+        return replace(item, **changes) if changes else item
+
+    # -- pictures: a locked board holds a name that says nothing, and the real one encrypted, under
+    # a label (":picture") that no word of SEALED_STYLE has
     def _named(self, board: Board, i: BoardItem) -> BoardItem:
         sealed = i.style.get(SEALED_PICTURE)
         if i.kind != "image" or not isinstance(sealed, str):
@@ -323,8 +354,6 @@ class BoardService:
         uow.pictures.closed.add(picture)
         sealed = self._lock_service().seal(f"board:{board.id}:{i.id}:picture", i.text)
         style = {**i.style, SEALED_PICTURE: sealed}
-        if len(str(style)) > MAX_STYLE:
-            return i  # no room: the picture is still encrypted, only its name stays
         return replace(i, text=self._pictures.hidden_name(picture), style=style)
 
     def pictures(self, uow: UnitOfWork, board_id: str) -> set[Picture]:
@@ -333,18 +362,16 @@ class BoardService:
         return {on_board(i.text) for i in shown}
 
     def has_open_names(self, uow: UnitOfWork, board_id: str) -> bool:
-        return any(
-            i.kind == "image"
-            and SEALED_PICTURE not in i.style
-            and len(str(i.style)) < MAX_STYLE - 300
-            for i in uow.boards.items(board_id)
-        )
+        items = uow.boards.items(board_id)
+        return any(i.kind == "image" and SEALED_PICTURE not in i.style for i in items)
 
     def store_pictures_again(self, uow: UnitOfWork, board_id: str) -> None:
         board = self._either(uow, board_id)
+        locks = self._lock_service()
         for i in uow.boards.items(board_id):
             if i.kind == "image":
-                self._store(uow, board, self._named(board, i))
+                i = self._named(board, i)
+                self._store(uow, board, self._sealed(board, i, locks.open) if board.locked else i)
 
     def _either(self, uow: UnitOfWork, board_id: str) -> Board:
         board = uow.boards.get(board_id) or uow.boards.get(board_id, trashed=True)
@@ -355,9 +382,8 @@ class BoardService:
     def _store(self, uow: UnitOfWork, board: Board, item: BoardItem) -> None:
         if board.locked and item.kind == "image":
             item = self._hide_name(uow, board, item)
-        if board.locked and item.kind in SEALABLE_KINDS and item.text:
-            label = f"board:{board.id}:{item.id}"
-            item = replace(item, text=self._lock_service().seal(label, item.text))
+        if board.locked:
+            item = self._sealed(board, item, self._lock_service().seal)
         uow.boards.upsert_item(item)
 
     # -- steps of a larger transaction (the caller commits, then calls ``on_change``)

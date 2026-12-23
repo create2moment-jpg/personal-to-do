@@ -15,13 +15,15 @@ import { MoveTextDialog } from "./MoveTextDialog";
 import { foldingStorage } from "./folding";
 import { rememberFolds } from "./foldMemory";
 import { boxOf, domAt, type DropPlace, dropAt, firstLine, scrollerOf, unitAtY } from "./geometry";
-import { findPlace, onHeadingAsked, reveal, takeHeading } from "./reveal";
+import { findPlace, onHeadingAsked, reveal, takeHeading, takeTaskLine } from "./reveal";
+import { findTies } from "./taskTie";
 import { offerFold } from "./undoDelete";
+import { useTaskTies } from "./useTaskTies";
 import { SelectionBar } from "./SelectionBar";
 
 export interface NoteBodyProps {
   editor: Editor | null;
-  note: { id: string; title: string; locked?: boolean };
+  note: { id: string; title: string; locked?: boolean; updated_at?: string };
   /** Another menu of the editor is open (the "/" menu, the [[ list): the handle and the toolbar keep out of its way. */
   quiet?: boolean;
   /** Blocks are to go into another note (chosen in the dialog). */
@@ -34,6 +36,7 @@ export function NoteBody({ editor, note, quiet, onMoveText }: NoteBodyProps) {
   const { id, title, locked } = note;
   const [ask, setAsk] = useState<TextAsk | null>(null);
   const toNote = onMoveText && setAsk;
+  useTaskTies(editor, note);
   // a locked note leaves no trace of its folds in this browser
   useEffect(() => {
     const st = editor && foldingStorage(editor);
@@ -46,6 +49,9 @@ export function NoteBody({ editor, note, quiet, onMoveText }: NoteBodyProps) {
   useEffect(() => {
     if (!editor) return;
     const go = () => {
+      const link = takeTaskLine(id);
+      const tie = link && findTies(editor.state.doc).find((t) => t.id === link);
+      if (tie) reveal(editor, tie.item ?? tie.block);
       const heading = takeHeading(title);
       if (!heading) return;
       const pos = findPlace(editor, heading);
@@ -55,7 +61,7 @@ export function NoteBody({ editor, note, quiet, onMoveText }: NoteBodyProps) {
     const raf = requestAnimationFrame(go);
     const off = onHeadingAsked(go);
     return () => (cancelAnimationFrame(raf), off());
-  }, [editor, title]);
+  }, [editor, title, id]);
   return (
     <div className="note-body" ref={wrap}>
       {editor && <BlockHandle editor={editor} wrap={wrap} quiet={!!quiet} onToNote={toNote} />}

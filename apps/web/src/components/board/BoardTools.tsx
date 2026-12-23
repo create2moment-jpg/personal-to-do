@@ -1,5 +1,6 @@
 import { Map as MapIcon, Maximize, Minus, Plus, Redo2, Undo2 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { setMisc } from "../../lib/miscPrefs";
 import { cx } from "../../lib/util";
 import { TOOLS } from "./tools";
 import type { LiveView } from "./useLiveView";
@@ -15,7 +16,7 @@ function ZoomPercent({ live, zoom }: { live: LiveView; zoom: number }) {
 
 /** The tools at the side of the canvas, and zoom. */
 export function BoardTools({ board }: { board: LoadedBoard }) {
-  const { tool, setTool, gridSnap, setGridSnap, penColor, setPenColor, voting, liveView, vp, showMap, toggleMap, zoomAt, fit, undo, redo } = board;
+  const { tool, setTool, gridSnap, setGridSnap, penColor, setPenColor, voting, liveView, vp, showMap, toggleMap, zoomAt, fit, undo, redo, smart } = board;
   return (
     <>
       <div className="b-tools" role="toolbar" aria-label="Board tools" onPointerDown={(e) => e.stopPropagation()}>
@@ -40,6 +41,9 @@ export function BoardTools({ board }: { board: LoadedBoard }) {
       <div className="b-zoom" onPointerDown={(e) => e.stopPropagation()}>
         <label className="b-snap" title="Snap to other items and to a 10 px grid. Hold Ctrl (Cmd on a Mac) while dragging to place freely.">
           <input type="checkbox" checked={gridSnap} onChange={(e) => setGridSnap(e.target.checked)} /> Snap
+        </label>
+        <label className="b-snap" title="Smart drawing: arrows that fit, and suggestions to line things up. Nothing moves until you apply it.">
+          <input type="checkbox" aria-label="Smart drawing" checked={smart} onChange={(e) => setMisc({ smart: e.target.checked })} /> Smart<span className="b-smart-long"> drawing</span>
         </label>
         <button className="btn icon sm ghost" aria-label="Zoom out" onClick={() => zoomAt(1 / 1.2)}>
           <Minus />

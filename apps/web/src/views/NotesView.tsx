@@ -10,6 +10,7 @@ import { askHeading, revealHeading } from "../components/editor/reveal";
 import { NoteConnections } from "../components/NoteConnections";
 import { NoteGraph } from "../components/NoteGraph";
 import { NoteTagEditor } from "../components/NoteTags";
+import { NoteTemplatePicker } from "../components/NoteTemplatePicker";
 import { filterSlash, NoteEmbeds, slashQuery, type SlashCommand } from "../components/noteBlocks";
 import { BesidePicker, NotesSplit } from "../components/NotesSplit";
 import { effectiveBeside, loadBeside, saveBeside, wantsBeside } from "../components/notesSplit";
@@ -628,7 +629,8 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
     return () => dom.removeEventListener("keydown", onKey, true);
   });
 
-  const slashItems = slash ? filterSlash(slash.query) : [];
+  // a template is blocks: in a table cell it would be squashed into one line
+  const slashItems = slash ? filterSlash(slash.query).filter((c) => c.id !== "template" || !editor?.isActive("table")) : [];
   const runSlash = (cmd: SlashCommand) => {
     if (!editor || !slash) return;
     editor.chain().focus().deleteRange({ from: slash.from, to: slash.to }).run();
@@ -1023,7 +1025,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
           </button>
         </div>
       )}
-      <motion.article className="doc with-handles" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2 }}>
+      <motion.article className="doc with-handles" data-secret={note.locked ? "" : undefined} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2 }}>
         <textarea
           ref={titleInput}
           className="doc-title"
@@ -1120,6 +1122,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
             ))}
           </div>
         )}
+        <NoteTemplatePicker editor={editor} note={note} title={title ?? note.title} />
         <NoteEmbeds
           editor={editor}
           selfId={note.id}

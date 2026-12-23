@@ -28,8 +28,9 @@ the interface alone would protect nothing.
   arrows and cards; search sees the title only.
 - Unlocking holds the data key **in server memory only**. It is forgotten
   after a chosen idle time (1–60 min, default 10; using locked content keeps it
-  open), on "Lock now" and when the app stops. Five wrong attempts in a row
-  start a growing wait (up to 5 minutes).
+  open, and so does a person presenting a locked board: `POST /api/lock/use`,
+  which never unlocks), on "Lock now" and when the app stops. Five wrong attempts
+  in a row start a growing wait (up to 5 minutes).
 - Reading, editing, deleting, exporting or removing the lock of locked content
   needs the lock to be open. Locked notes are left out of the AI, people
   mentions, vault exports and backlinks.

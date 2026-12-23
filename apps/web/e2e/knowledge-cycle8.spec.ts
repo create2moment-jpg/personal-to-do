@@ -245,3 +245,17 @@ test("p8-2: the improve panel names the model as soon as it opens", async ({ pag
   await page.getByRole("button", { name: "Improve with AI" }).click();
   await expect(page.locator(".improve")).toContainText("fake-llm");
 });
+
+test("a model that answers the first check too late is found without opening the page again", async ({ page, request }) => {
+  const node = await makeNode(request, "page", `Late ${stamp()}`, "write a prompt");
+  let late = true;
+  await page.route("**/api/ai/status", async (route) => {
+    const r = await route.fetch();
+    await route.fulfill({ response: r, json: { ...(await r.json()), ...(late ? { enabled: true, reachable: false } : {}) } });
+  });
+  await page.goto(`/#/book/${node.id}`);
+  await page.getByRole("button", { name: "Improve with AI" }).click();
+  await expect(page.locator(".improve")).toContainText("not reachable");
+  late = false;
+  await expect(page.locator(".improve")).not.toContainText("not reachable", { timeout: 15_000 });
+});

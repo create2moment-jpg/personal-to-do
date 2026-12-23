@@ -143,6 +143,15 @@ class SqliteBookRepository:
         r = self._c.execute("SELECT * FROM book_nodes WHERE id = ?", (node_id,)).fetchone()
         return self._node(r) if r else None
 
+    def command_pages(self) -> list[tuple[str, str, str, bool]]:
+        """Pages with blanks or a rating: (id, title, body, rated), last used or changed first."""
+        rows = self._c.execute(
+            "SELECT id, title, body, rating FROM book_nodes WHERE kind = 'page' AND body <> ''"
+            " AND (rating IS NOT NULL OR instr(body, '{{') > 0)"
+            " ORDER BY coalesce(last_used_at, updated_at) DESC, id"
+        )
+        return [(r[0], r[1], r[2], r[3] is not None) for r in rows]
+
     def nodes(self, book_id: str) -> list[BookNode]:
         rows = self._c.execute(
             "SELECT * FROM book_nodes WHERE book_id = ? ORDER BY position, created_at", (book_id,)

@@ -170,6 +170,7 @@ export const ROW_STATE: Record<string, RowState> = {
   "week-focus": { changed: (s) => s.focus, reset: (s) => ({ ...s, focus: false }), value: (s) => onOff(s.focus), def: "Off" },
   "today-getting-started": misc("gettingStarted", (v) => (v ? "May show" : "Dismissed")),
   "board-minimap": misc("minimap", (v) => onOff(v)),
+  "board-smart": misc("smart", (v) => onOff(v)),
   "book-spread": misc("spread", (v) => onOff(v)),
   "notes-beside": misc("beside", (v) => (v ? "A note is remembered" : "None")),
   "work-hours": {

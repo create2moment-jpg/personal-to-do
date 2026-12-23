@@ -468,6 +468,12 @@ test("two bullet points: one that a later save carried along is not offered agai
   away = false;
   await point.press("Enter");
   await expect.poll(description).toBe("- one\n- two\n- [ ] three");
+  // the same line as one already there, not saved: it comes back to the box
+  away = true;
+  await point.fill("one");
+  await point.press("Enter");
+  await expect(point).toHaveValue("one");
+  away = false;
   await page.request.delete(`/api/tasks/${t.id}`);
 });
 
@@ -492,4 +498,26 @@ test("“Not saved” goes once its text is sent from the box, and two windows d
   await expect(other).toHaveValue("");
   await expect(page.locator("[data-sonner-toast]").filter({ hasText: "Not saved:" })).toHaveCount(0);
   await expect.poll(async () => (await get(page.request, `/api/tasks?limit=500&q=${encodeURIComponent(text)}`)).length).toBe(1);
+});
+
+test("typing past a waiting quick add does not take it over", async ({ page }) => {
+  await page.goto("/#/backlog");
+  const box = page.getByLabel("Add to backlog — press Enter");
+  await box.waitFor();
+  const state = await breakServer(page, "saves");
+  await box.fill("Milk");
+  await box.press("Enter");
+  await expect.poll(() => state.failed).toBeGreaterThan(0);
+  await expect(box).toHaveValue("Milk");
+  const stored = () => page.evaluate(() => Object.entries(localStorage).filter(([k]) => k.startsWith("ppos:draft:")).map(([, v]) => v));
+  await box.fill(""); // cleared: forgotten
+  expect(await stored()).toEqual([]);
+  await box.fill("Milk");
+  await box.press("Enter");
+  await expect(box).toHaveValue("Milk");
+  await box.fill("Bread"); // the waiting text is now Bread
+  await box.press("Enter");
+  await expect(box).toHaveValue("Bread");
+  expect(await stored()).toEqual(['["Bread"]']);
+  await box.fill("");
 });

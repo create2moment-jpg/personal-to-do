@@ -109,12 +109,14 @@ export function CardBullets({ task, desc, apply, adding, setAdding, show }: { ta
     checkbox ||= t !== text.trim();
     setText("");
     const line = bulletLine(t, checkbox);
+    const count = (text: string) => text.split(/\r?\n/).filter((l) => l === line).length;
+    const before = count(desc); // a line like this may be there already
     apply(
       (d) => appendBullet(d, t, checkbox),
       checkbox ? "Added a checklist item" : "Added a bullet point",
       (d) => removeLastLine(d, line),
       // not saved: back into its box, and kept there
-      (now) => void (now.split(/\r?\n/).includes(line) || putDraft(box, checkbox ? `[ ] ${t}` : t)),
+      (now) => void (count(now) > before || putDraft(box, checkbox ? `[ ] ${t}` : t)),
     );
   };
   return (

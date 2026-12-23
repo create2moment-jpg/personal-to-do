@@ -1,11 +1,8 @@
 import type { Editor } from "@tiptap/core";
 import { TextSelection } from "@tiptap/pm/state";
-import { Check, Code, Copy, FileOutput, Link2, ListTodo, type LucideIcon, Unlink } from "lucide-react";
+import { Check, Code, Copy, FileOutput, Link2, ListPlus, ListTodo, type LucideIcon, Unlink } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { toast } from "sonner";
-import { api } from "../../lib/api";
-import { invalidateTasks } from "../../lib/queries";
 import { MOD } from "../../lib/platform";
 import { useUi } from "../../lib/ui-store";
 import { cx } from "../../lib/util";
@@ -14,6 +11,7 @@ import type { BlockKeysStorage } from "./blockKeys";
 import { unitOfSelection } from "./blockModel";
 import { hiddenSpans } from "./blockNames";
 import { noteTool, roam, ValueList } from "./FormatBar";
+import { lineAt, makeTask } from "./makeTask";
 import type { TextAsk } from "./moveText";
 import { linkAddress, taskFrom } from "./selectionText";
 import { ALIGN_TOOLS, inTable, NOTE_TOOLS, VALUE_TOOLS, type ValueTool } from "./textFormats";
@@ -175,25 +173,16 @@ export function SelectionBar({ editor, note, quiet, onToNote }: { editor: Editor
     const unit = unitOfSelection(editor.state, hiddenSpans(editor));
     if (unit) onToNote?.({ op, unit, doc: editor.state.doc });
   };
-  const makeTask = async () => {
+  /** The one line the selected text is in; null when it spans several, or a line that carries no task. */
+  const oneLine = () => (editor.state.selection.$from.sameParent(editor.state.selection.$to) ? lineAt(editor.state, editor.state.selection.from) : null);
+  const askTask = async (keep: boolean) => {
     const task = taskFrom(editor.state, note.title);
     if (!task || busy) return;
-    if (note.locked) return void toast.error("A locked note can’t make tasks", { description: "The task would hold its text unencrypted." });
     setBusy(true);
-    try {
-      const made = await api.createTask(task);
-      invalidateTasks();
-      toast.success(`Task made: ${made.title.length > 60 ? `${made.title.slice(0, 59)}…` : made.title}`, {
-        description: "It is in the backlog. The note was not changed.",
-        action: { label: "Undo", onClick: () => void api.deleteTask(made.id).then(() => invalidateTasks(), (e: Error) => toast.error(e.message)) },
-        cancel: { label: "Open", onClick: () => ui.openTask(made.id) },
-      });
-    } catch (e) {
-      toast.error("The task was not made", { description: (e as Error).message });
-    } finally {
-      setBusy(false);
-    }
+    await makeTask(editor, { note, at: oneLine() ? editor.state.selection.from : null, keep, task, open: ui.openTask });
+    setBusy(false);
   };
+  const line = note.locked ? null : oneLine();
   return createPortal(
     <div
       ref={bar}
@@ -286,9 +275,14 @@ export function SelectionBar({ editor, note, quiet, onToNote }: { editor: Editor
               </div>
             </div>
           )}
-          <button type="button" className="nb-tool wide" aria-label="Make a task" disabled={busy} title={note.locked ? "Not for a locked note: the task would hold its text unencrypted" : "Make a task from this text (the note stays as it is)"} onClick={() => void makeTask()}>
+          <button type="button" className="nb-tool wide" aria-label="Make a task" disabled={busy} title={note.locked ? "Not for a locked note: the task would hold its text unencrypted" : line?.kind === "check" ? "Make a task and tie it to this line" : "Make a task from this text (the note stays as it is)"} onClick={() => void askTask(false)}>
             <ListTodo aria-hidden="true" /> <span className="nb-words">Make a task</span>
           </button>
+          {line?.kind === "plain" && !line.tie && (
+            <button type="button" className="nb-tool" aria-label="Make a task and keep it here" title="Make a task and keep it here (the line becomes a checklist line)" disabled={busy} onClick={() => void askTask(true)}>
+              <ListPlus aria-hidden="true" />
+            </button>
+          )}
           {onToNote && (
             <>
               <button type="button" className="nb-tool" aria-label="Move these blocks to a note" title="Move to note… (the whole blocks the text is in)" onClick={() => toNote("move")}>
