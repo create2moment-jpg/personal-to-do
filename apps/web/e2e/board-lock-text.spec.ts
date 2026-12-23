@@ -127,6 +127,35 @@ test("the same for a look for changes that a save overtakes", async ({ page, req
   await expect(page.locator('[data-item="b"]')).toContainText("from elsewhere");
 });
 
+test("the view stays where it was moved to while a new card is read again", async ({ page, request }) => {
+  const { id } = await make(request, "Card view", false);
+  await open(page, id);
+  await page.waitForTimeout(1500); // the first view is saved
+  let answer = () => undefined as void;
+  const held = new Promise<void>((done) => (answer = done));
+  let asked = false;
+  await page.route(`**/api/boards/${id}`, async (route) => {
+    if (route.request().method() !== "GET") return route.continue();
+    const res = await route.fetch();
+    asked = true;
+    await held;
+    await route.fulfill({ response: res });
+  });
+  await page.getByRole("button", { name: "Insert", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Card" }).click();
+  await page.getByRole("dialog", { name: "Add a card" }).locator("button").first().click();
+  await expect.poll(() => asked).toBe(true);
+  const c = (await canvas(page).boundingBox())!;
+  await page.mouse.move(c.x + c.width / 2, c.y + c.height - 80);
+  await page.mouse.wheel(0, 240);
+  const top = async () => Math.round((await page.locator('[data-item="a"]').boundingBox())!.y);
+  await page.waitForTimeout(300);
+  const moved = await top();
+  answer();
+  await page.waitForTimeout(800);
+  expect(await top()).toBe(moved);
+});
+
 test("a second refused save leaves the unlock dialog alone while the password is typed", async ({ page, request }) => {
   const { id } = await make(request, "Asked twice");
   await open(page, id);

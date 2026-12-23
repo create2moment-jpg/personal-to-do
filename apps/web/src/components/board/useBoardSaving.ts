@@ -170,6 +170,7 @@ export function useBoardSaving(board: WithView) {
         lockedRef.current = true;
       }
       const sync = syncRef.current;
+      const onScreen = itemsRef.current.length > 0; // then the view is where the person has it by now: it stays
       let r: Awaited<ReturnType<typeof api.board>>;
       let locksBefore: number;
       let claimed: Awaited<ReturnType<typeof claimOutboxes>>;
@@ -197,6 +198,7 @@ export function useBoardSaving(board: WithView) {
         // An answer a save has overtaken may show older text than the server has, and the next edit would start from it: read again.
         if (!overtaken()) break;
         await sync.settle();
+        if (closed.current) return false; // left meanwhile: nothing to show any more
       }
       const wasLocked = lockedRef.current;
       /** The board as the server sent it, or locked, when it was locked while the answer was on its way. */
@@ -247,7 +249,7 @@ export function useBoardSaving(board: WithView) {
         readableGone(boardId);
       }
       const v = r.board.viewport;
-      if (!opts.keepView && v && v.zoom) setVp({ x: v.x ?? 0, y: v.y ?? 0, zoom: v.zoom });
+      if (!opts.keepView && !onScreen && v && v.zoom) setVp({ x: v.x ?? 0, y: v.y ?? 0, zoom: v.zoom });
       if (!opts.keepView) offerGoneRef.current(); // items deleted elsewhere that were edited here before the board was closed
       return true;
     },
