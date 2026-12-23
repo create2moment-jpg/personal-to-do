@@ -6,6 +6,13 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: a board as PowerPoint
+
+- **Export → PowerPoint (.pptx):** one 16:9 slide per frame, in the order of the slide list, skipped ones left out; a board without
+  frames on one slide. Words, boxes, stickies and tables stay real and editable; straight and right-angle arrows stay tied to their
+  shapes; curved ones are editable lines. Speaker notes only with *PowerPoint with speaker notes*. A locked board asks first.
+  The file is made on your computer; nothing is sent anywhere. New dependency: `python-pptx` (run `commands/refresh.sh`).
+
 ### Added: zoom into one item while presenting
 
 - **Double-click** an item, or point at it and press **Z**: the view glides to it. Again, **Esc** or a click goes back (no

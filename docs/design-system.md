@@ -101,6 +101,8 @@ At most one at a time, never while the person is typing, dragging or presenting,
 Right-click, the menu key, or *More actions* in the selection toolbar open the same menu (`.menu-pop.b-menu`): short verbs, the
 keys on the right (hidden on touch), arrows move through it, Esc closes. A text box keeps the browser's own menu.
 
+- **PowerPoint export** always has the light look: the board's fills, ink `#1d1d22`, the slide title 24 pt bold at the top left, no shadows.
+
 ## Interaction rules
 
 - Every action is keyboard reachable; shortcuts are shown where the action lives.

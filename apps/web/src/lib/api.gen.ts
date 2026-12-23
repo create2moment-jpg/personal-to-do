@@ -227,6 +227,13 @@ export interface BookTreeOut {
   nodes: BookNodeOut[];
 }
 
+export interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
 export interface BurndownPointOut {
   day: string;
   remaining_minutes: number;
@@ -495,6 +502,11 @@ export interface DayTimeOut {
   meeting_minutes_total: number;
   available_minutes: number;
   capacity_minutes: number;
+}
+
+export interface DeckIn {
+  title?: string;
+  slides: SlideIn[];
 }
 
 export interface DefaultEstimateBody {
@@ -947,6 +959,36 @@ export interface InsightsOut {
   reconsider: (Record<string, unknown>)[];
 }
 
+export interface Item {
+  x?: number;
+  y?: number;
+  w?: number;
+  h?: number;
+  type: "shape" | "line" | "table" | "picture";
+  id?: string | null;
+  geom?: "rect" | "round" | "ellipse" | "diamond" | "none" | null;
+  fill?: string | null;
+  line?: string | null;
+  line_width?: number;
+  radius?: number;
+  text?: TextIn | null;
+  label?: boolean;
+  points?: ([number, number])[];
+  arrow?: boolean;
+  color?: string | null;
+  width?: number;
+  dash?: boolean;
+  start_arrow?: boolean;
+  end_arrow?: boolean;
+  from?: string | null;
+  to?: string | null;
+  rows?: string[][];
+  widths?: number[];
+  header?: boolean;
+  header_fill?: string;
+  name?: string | null;
+}
+
 export interface ItemsOut {
   board_id: string;
   undo: string | null;
@@ -1293,6 +1335,14 @@ export interface PageOut {
   rev: number;
 }
 
+export interface Para {
+  runs: Run[];
+  mark?: "bullet" | "number" | "check" | null;
+  label?: string | null;
+  indent?: number;
+  done?: boolean;
+}
+
 export interface ParsedWhenOut {
   day: string | null;
   start_time: string | null;
@@ -1567,6 +1617,15 @@ export interface RollupOut {
   descendants: number;
 }
 
+export interface Run {
+  t: string;
+  b?: boolean;
+  i?: boolean;
+  u?: boolean;
+  s?: boolean;
+  href?: string | null;
+}
+
 export interface RunIn {
   day?: string | null;
   level?: string | null;
@@ -1741,6 +1800,13 @@ export interface SkillsRowOut {
   evidence: SkillsEvidenceOut[];
   suggestion_count: number;
   goal_ids: string[];
+}
+
+export interface SlideIn {
+  title?: string;
+  notes?: string;
+  box: Box;
+  items: Item[];
 }
 
 export interface SourceOut {
@@ -1982,6 +2048,18 @@ export interface TestIn {
   timeout_seconds: number;
   embedding_model?: string;
   api_key?: string | null;
+}
+
+export interface TextIn {
+  paras: Para[];
+  size: number;
+  bold?: boolean;
+  color?: string | null;
+  align?: "left" | "center" | "right";
+  valign?: "top" | "middle" | "bottom";
+  font?: "sans" | "serif" | "mono" | "hand";
+  inset?: number;
+  rtl?: boolean;
 }
 
 export interface TheirsIn {
